@@ -39,3 +39,4 @@
 - 2026-12-28. Opened the import task after finding the framework on the default branch.
 - 2026-12-28. Recorded the GitHub downloads and import checks. The study is available for review.
 - 2026-12-28. Tested the downloaded sources in a fresh environment. The 4,096 new full re-solves matched the archived numerical rows. Rebuilding the Lean library reproduced the core proof export exactly. [PR #1](https://github.com/joe51111jwd/Creative-AI/pull/1) contains the verification details.
+- 2026-12-28. Nanoda accepted the downloaded 1,024-edit proof. Recorded the large-diff CI issue and its test in [the ledger](../../LEDGER.md#entry-002-follow-up-checks).

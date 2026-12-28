@@ -54,9 +54,10 @@ jobs:
             exit 0
           fi
 
+          # With pipefail, grep -q can close a long input pipe before echo finishes.
           missing=""
-          echo "$changed" | grep -qx 'LEDGER.md'  || missing="$missing LEDGER.md"
-          echo "$changed" | grep -qx 'HANDOFF.md' || missing="$missing HANDOFF.md"
+          grep -Fqx 'LEDGER.md'  <<< "$changed" || missing="$missing LEDGER.md"
+          grep -Fqx 'HANDOFF.md' <<< "$changed" || missing="$missing HANDOFF.md"
 
           if [ -n "$missing" ]; then
             echo "::error title=Agent docs not updated::This PR changes code but does not update:$missing. Append an entry to LEDGER.md and rewrite HANDOFF.md, or add the 'skip-ledger' label if nothing needs logging."
@@ -141,7 +142,7 @@ jobs:
             exit 0
           fi
 
-          if echo "$changed" | grep -Eq '^docs/conversations/[0-9]{4}-[0-9]{2}-[0-9]{2}-.+\.md$'; then
+          if grep -Eq '^docs/conversations/[0-9]{4}-[0-9]{2}-[0-9]{2}-.+\.md$' <<< "$changed"; then
             echo "A conversation entry is part of this PR."
             exit 0
           fi

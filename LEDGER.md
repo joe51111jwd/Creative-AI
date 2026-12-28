@@ -57,3 +57,8 @@ Append-only session log. This is the project's memory.
   - `ruff check --isolated --select E9,F63,F7,F82 .` passed. A wider advisory run with `--select E4,E7,E9,F,I` reported 79 I001, 47 E741, 20 E402 and 2 F401 findings. The main library `editbounds/` passed both selections. The original tree retains the 148 findings and 64 end-of-file blank lines to preserve its hashes.
 - Brief conflicts or change requests: none
 - Next step: Review the import on `codex/elasticity-reanalysis`. Keep the optional data snapshot out of the merge.
+
+#### Entry 002 follow-up checks
+- The clean GitHub ZIP reproduced every non-timing field for 4,096 fresh full solves, plus all 1,024 small-beam steps. The Lean-only ZIP built from the pinned dependency cache. It reproduced all 1,511 theorem names and axiom sets and the exact core export bytes. Nanoda accepted `frontier.ndjson` from the downloaded proof branch.
+- [Run 52378040970](https://github.com/joe51111jwd/Creative-AI/actions/runs/52378040970) flagged both required files even though the diff listed them. Reproduced the error with the 43,803-byte change list in an 8 KiB pipe and with an 8,192-path fixture. Under `pipefail`, an early exit from `grep -q` can make the writer fail.
+- Updated `.github/workflows/agent-docs-check.yml` to pass the list by here-string and match literal filenames. The original branch and ten local cases passed the shell step with expected outcomes, including failure when either required file was absent. No label or permission changes.

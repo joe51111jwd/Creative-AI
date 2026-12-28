@@ -122,9 +122,10 @@ Before you say "done", "finished", or "complete", all of these are true:
 - [x] C-006b Import the verified files under `elasticity/` and link the report and offline example from the repository index.
 - [x] C-006c Check file hashes, the two archived edit walks, the Python suite, and the generated proof sources. Run the example against the stored decisions.
 - [x] C-006d Record the results in the handoff, ledger and review request. Keep release and merge decisions separate.
+- [x] C-006e Reproduce the false missing-document result on the large import. Verify required and missing files against the same shell step.
 
 T-006 uses this task checklist in place of the generic per-task template. All study tests and the correctness lint checks passed. The optional style scan found 148 existing issues, retained to preserve the checksum manifest. See [ledger entry 002](LEDGER.md#entry-002). The reference import introduces no product build or type-check configuration. See [PR #1](https://github.com/joe51111jwd/Creative-AI/pull/1) for the checks run from the GitHub downloads.
 
-The PR passed all three repository checks. A clean install from the study ZIP passed all 231 Python tests. Fresh full solves matched 4,096 rows. The rebuilt core Lean export matched the original byte for byte.
+All three checks passed on the initial PR. The follow-up at `00d6a32` exposed an intermittent failure of the required-document check on the large diff. With the pipe removed from the filename checks, the real branch and ten local fixtures gave the expected results. A clean install from the study ZIP passed all 231 Python tests. Fresh full solves matched 4,096 rows. The rebuilt core Lean export matched the original byte for byte.
 
 This is a reference import. Product setup, project-wide dependency choices, hosting, migrations and deployment are outside T-006. The remaining framework setup checklist belongs to T-001.

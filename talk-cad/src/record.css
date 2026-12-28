@@ -1,0 +1,53 @@
+/* Recording: only used when the page is served from this computer. */
+#record { display: none }
+[data-record] #record { grid-area: record; display: flex; flex-direction: column; background: var(--dye); color: #fff; overflow-y: auto }
+[data-record] :is(#corner #stop, #corner #flip) { display: none }
+[data-record=only] main { grid-template: "stage record" minmax(0, 1fr) "type record" auto / minmax(0, 1fr) minmax(360px, 430px) }
+[data-record=only] :is(#model, #tools, aside, #photo-label, #example, #undo, #redo, #new, #save, #part-name) { display: none }
+[data-record] #stage[data-mode=idle] :is(#views, #ask) { display: none }
+[data-record=only] main:not(:has(#stage[data-mode=live])) #type { visibility: hidden }
+[data-record=only] .bar::before { content: 'Talk CAD'; padding-left: 8px; font: 600 18px/1 var(--head) }
+[data-record=live] main { grid-template: "record record" auto "stage model" minmax(220px, 56fr) "tools model" auto "type model" auto "side model" 44fr / minmax(330px, 41fr) 59fr }
+[data-record=live] #record { max-height: 38dvh }
+[data-record=live] #record:has(.bar-rec) .pad { display: none }
+
+#record .pad { padding: 18px 20px 24px; display: grid; gap: 12px; align-content: start }
+#record h2 { font: 600 21px/1.2 var(--head) } #record * + h2 { margin-top: 10px }
+#record :is(button, .button) { min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px; background: #0b1a4580; color: #fff; font-weight: 500; text-decoration: none; display: inline-grid; place-items: center }
+#record :is(button, .button):hover { background: #0b1a45c0 }
+#record button.main { background: #fff; color: #0b1a45; font-weight: 600 }
+#record .where { font-size: 14px; color: #ced8f5; overflow-wrap: anywhere } #record .where:empty { display: none }
+.switch { display: flex; gap: 12px; align-items: flex-start; cursor: pointer }
+.switch input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--guess); flex: none }
+.switch b { display: block; font-weight: 600 } .switch small { font-size: 14px; color: #ced8f5 }
+.sessions li { border-top: 1px solid #ffffff38 }
+.sessions a { display: flex; justify-content: space-between; gap: 12px; min-height: 44px; align-items: center; color: #fff; text-decoration: none } .sessions a:hover b { text-decoration: underline }
+.sessions b { font-weight: 500 } .none { padding: 12px 0; color: #ced8f5 }
+
+.bar-rec { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 10px 20px; background: linear-gradient(#0000 60%, #0001), var(--steel); color: #14171a }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: #c8190a; flex: none }
+.clock { font: 600 30px/1 var(--head); font-variant-numeric: tabular-nums }
+#record .bar-rec button { background: #14171a; color: #fff; white-space: nowrap } #record .bar-rec #mark { background: #fff; color: #14171a }
+.brief { font: 600 17px var(--head); margin-left: 14px; font-variant-numeric: tabular-nums } [data-record=only] .brief { display: none }
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
+#record .sides button { place-items: center start; border: 2px solid transparent }
+#record .sides .next { border-color: #fff }
+#record .sides [aria-pressed=true] { background: #fff; color: #0b1a45 } #record .sides [aria-pressed=true]::after { content: none }
+#record dl { margin: 0; display: grid } #record dt { font-size: 14px; color: #ced8f5; padding-top: 8px; border-top: 1px solid #ffffff38 } #record dd { margin: 0 0 8px; font: 600 18px/1.25 var(--head); font-variant-numeric: tabular-nums }
+.level { display: inline-block; vertical-align: middle; width: 160px; height: 8px; margin-right: 10px; border-radius: 4px; background: #0b1a45; overflow: hidden } .level i { display: block; height: 100%; width: 0; background: #fff; transition: width .3s }
+#record :is(input:not([type=checkbox]), textarea, select) { font: inherit; width: 100%; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 8px; background: #fff; color: #14171a }
+#record form { display: grid; gap: 8px } #record dd select { font: 16px Barlow, system-ui, sans-serif; margin-top: 6px } #record dd p { margin-top: 6px; font: 14px/1.4 Barlow, system-ui, sans-serif }
+@media (max-width: 760px) { [data-record=only] main { display: flex } [data-record=only] #stage { height: 56dvh } #record { order: 0 } }
+
+/* watching it back */
+.review { height: 100dvh }
+.review header { display: flex; align-items: center; gap: 14px; padding: 8px 14px; flex: none } .review header h1 { margin: 0; font: 600 21px/1.2 var(--head) } .review header a { color: inherit } .review select, .review button { font: inherit; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink) }
+.films { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; background: #14171a; flex: 0 1 44dvh; min-height: 160px }
+.films video { width: 100%; height: 100%; object-fit: contain; background: #14171a; min-height: 0 }
+.transport { display: flex; gap: 8px; align-items: center; padding: 8px 14px; flex: none } .transport output { font: 600 22px var(--head); font-variant-numeric: tabular-nums; min-width: 128px }
+#track { width: 100%; height: 178px; display: block; flex: none; cursor: pointer; background: var(--dye) }
+.below { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
+.below > * { overflow-y: auto; padding: 10px 14px 20px } .below h2 { font: 600 18px var(--head); margin: 6px 0 }
+#story button { display: grid; grid-template-columns: 62px 1fr; gap: 8px; width: 100%; min-height: 34px; padding: 4px 8px; border: 0; border-radius: 6px; background: none; text-align: left; align-items: baseline } #story button:not([aria-current]):hover { background: var(--field) } #story time { font: 500 15px var(--head); color: var(--soft); font-variant-numeric: tabular-nums } #story [aria-current=true] { background: var(--ink); color: var(--panel) } #story [aria-current=true] time { color: inherit } #story .bad { color: var(--guess-ink); font-weight: 600 }
+#detail { border-left: 1px solid var(--line) } #detail pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.45 ui-monospace, monospace; background: var(--field); padding: 10px; border-radius: 8px; margin: 6px 0 } #detail figure { margin: 8px 0; font-size: 14px } #detail img { max-width: 100%; border-radius: 6px; display: block } #detail p { margin: 4px 0 }
+@media (max-width: 760px) { .review { height: auto } .films, .below { grid-template-columns: 1fr } .films { flex: none } }

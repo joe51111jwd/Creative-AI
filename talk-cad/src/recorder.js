@@ -1,0 +1,319 @@
+// Records a whole session to a folder on this computer, through the local
+// server: the camera with sound, the screen, stills, every frame's timing, and
+// every event with what caused it. Video goes to disk each second, so closing
+// the page or losing power costs the last second at most.
+import { recordTo } from './trace.js';
+
+const STILLS_PER_SECOND = 2;
+const FILM = [
+  'video/mp4;codecs=avc1.64002A,mp4a.40.2', 'video/mp4;codecs=avc1.64002A,opus', 'video/mp4;codecs=avc1.640033,opus', 'video/mp4',
+  'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm',
+];
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const pad = (n, w = 6) => String(n).padStart(w, '0');
+
+export async function connectRecorder(on) {
+  if (globalThis.claude?.use || !['localhost', '127.0.0.1'].includes(location.hostname)) return null;
+  const info = await fetch('/rec/info').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  return info && createRecorder(info, on);
+}
+
+function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {}) {
+  let now = null; // the session being recorded
+
+  const post = async (url, body) => {
+    const r = await fetch(url, { method: 'POST', body });
+    if (!r.ok) throw Object.assign(new Error(await r.text()), { status: r.status });
+    return r.headers.get('content-type')?.includes('json') ? r.json() : null;
+  };
+
+  async function begin() {
+    const { id, folder, free } = await post('/rec/new', JSON.stringify({
+      page: location.href, browser: navigator.userAgent, language: navigator.language, cores: navigator.hardwareConcurrency,
+      screen: [screen.width, screen.height], window: [innerWidth, innerHeight], pixelRatio: devicePixelRatio,
+      stillsPerSecond: STILLS_PER_SECOND,
+    }));
+    const s = {
+      id, folder, free, zero: performance.now(), serial: 0, lines: [], frames: ['frame,t_ms,capture_ms,presented,width,height'],
+      ends: {}, chains: {}, pending: new Set(), bytes: 0, films: {}, parts: {}, counts: {}, totals: {}, timers: [], stills: 0, over: false, tracks: [],
+    };
+    const t = () => +(performance.now() - s.zero).toFixed(1);
+
+    // Each file is written in order, at a known place, so a retry never doubles anything.
+    s.write = (file, blob) => {
+      const at = s.ends[file] ?? 0;
+      s.ends[file] = at + blob.size;
+      const job = (s.chains[file] ?? Promise.resolve()).then(async () => {
+        for (let pause = 500; ; pause = Math.min(pause * 2, 4000)) {
+          try {
+            await post(`/rec/${id}/write?file=${encodeURIComponent(file)}&at=${at}`, blob);
+            s.bytes += blob.size;
+            if (s.trouble) onTrouble((s.trouble = ''));
+            return;
+          } catch (e) {
+            onTrouble((s.trouble = e.status === 507 ? 'This computer is out of disk space. The recording is not being saved.' : 'The recording is not reaching the disk. Is the Talk CAD window in Terminal still open? It will catch up when it is.'));
+            await wait(pause);
+          }
+        }
+      });
+      s.chains[file] = job;
+      s.pending.add(job);
+      job.finally(() => s.pending.delete(job));
+    };
+    s.flush = () => {
+      for (const [key, file] of [['lines', 'events.ndjson'], ['frames', 'frames.csv']]) {
+        if (s[key].length) s.write(file, new Blob([s[key].splice(0).join('\n'), '\n']));
+      }
+    };
+    s.event = (type, data = {}, cause = null) => {
+      const e = { id: ++s.serial, t: t(), type, ...(cause && { cause }), ...data };
+      s.lines.push(JSON.stringify(e));
+      s.totals[type] = (s.totals[type] ?? 0) + 1;
+      return e.id;
+    };
+    s.count = (name) => (s.counts[name] = (s.counts[name] ?? 0) + 1);
+    s.file = (name, blob) => {
+      s.write(name, blob);
+      return name;
+    };
+    s.t = t;
+    now = s;
+    recordTo(s);
+    s.event('session', { session: id });
+    return s;
+  }
+
+  // One continuous film. If the browser drops it (the picture changed size, say),
+  // the next segment starts at once.
+  function film(name, stream, bits, tries = 0) {
+    const s = now;
+    const mimeType = FILM.find((f) => MediaRecorder.isTypeSupported(f));
+    const file = `${name}-${(s.parts[name] = (s.parts[name] ?? 0) + 1)}.${mimeType.startsWith('video/mp4') ? 'mp4' : 'webm'}`;
+    // A key frame each second: MP4 only reaches the disk at key frames.
+    const m = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: bits, audioBitsPerSecond: 160000, videoKeyFrameIntervalDuration: 1000 });
+    const { width, height, frameRate, deviceId, ...rest } = stream.getVideoTracks()[0].getSettings();
+    let wanted = true;
+    m.onstart = () => s.event('film-start', { film: name, file, mimeType, bits, width, height, asked_fps: frameRate, label: stream.getVideoTracks()[0].label, settings: rest });
+    m.ondataavailable = (e) => e.data.size && s.write(file, e.data);
+    m.onerror = (e) => s.event('error', { where: `film ${name}`, text: String(e.error?.message ?? e.error ?? 'stopped') });
+    const ended = new Promise((ok) => (m.onstop = () => {
+      s.event('film-end', { film: name, file });
+      ok();
+      if (wanted && !s.over && tries < 8 && stream.getVideoTracks()[0].readyState === 'live') film(name, stream, bits, tries + 1);
+    }));
+    m.start(1000);
+    s.films[name] = {
+      stop() {
+        wanted = false;
+        if (m.state !== 'inactive') m.stop();
+        return ended;
+      },
+    };
+  }
+
+  // About 0.16 bits a pixel keeps small edges and ruler ticks readable.
+  const rate = (track, fps) => {
+    const { width = 1920, height = 1080 } = track.getSettings();
+    return Math.round(Math.min(45e6, Math.max(6e6, width * height * fps * 0.16)));
+  };
+
+  async function filmCamera(stream, mic) {
+    const s = now;
+    await s.films.camera?.stop();
+    const [track] = stream.getVideoTracks();
+    s.camera = track;
+    film('camera', new MediaStream([track, ...(mic?.getAudioTracks() ?? [])]), rate(track, track.getSettings().frameRate ?? 30));
+    track.addEventListener('ended', () => {
+      if (s.over || s.camera !== track) return;
+      s.event('error', { where: 'camera', text: 'the camera disconnected' });
+      onTrouble('The camera disconnected. Pick it again below.');
+    });
+  }
+
+  // Every frame the browser shows us, with the time the camera took it.
+  function clockFrames(video) {
+    const s = now;
+    let n = 0;
+    const each = (_, m) => {
+      if (s.over) return;
+      s.count('camera frames shown');
+      s.size = [m.width, m.height];
+      s.frames.push([++n, s.t(), m.captureTime ? (m.captureTime - s.zero).toFixed(1) : '', m.presentedFrames, m.width, m.height].join(','));
+      video.requestVideoFrameCallback(each);
+    };
+    video.requestVideoFrameCallback?.(each);
+  }
+
+  // Full-size stills, each scored for sharpness and movement so the good ones are easy to find.
+  function takeStills(video) {
+    const s = now;
+    const small = new OffscreenCanvas(240, 135);
+    const sg = small.getContext('2d', { willReadFrequently: true });
+    let busy = false;
+    let before = null;
+    return async () => {
+      if (busy) return s.count('stills skipped');
+      if (!video.videoWidth || video.readyState < 2) return;
+      busy = true;
+      try {
+        const t = s.t();
+        const full = new OffscreenCanvas(video.videoWidth, video.videoHeight);
+        full.getContext('2d').drawImage(video, 0, 0);
+        sg.drawImage(full, 0, 0, 240, 135);
+        const { data } = sg.getImageData(0, 0, 240, 135);
+        const grey = new Float32Array(240 * 135);
+        for (let i = 0; i < grey.length; i++) grey[i] = data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11;
+        let sum = 0;
+        let square = 0;
+        let moved = 0;
+        for (let y = 1; y < 134; y++) {
+          for (let x = 1; x < 239; x++) {
+            const i = y * 240 + x;
+            const edge = 4 * grey[i] - grey[i - 1] - grey[i + 1] - grey[i - 240] - grey[i + 240];
+            sum += edge;
+            square += edge * edge;
+            if (before) moved += Math.abs(grey[i] - before[i]);
+          }
+        }
+        const n = 133 * 238;
+        before = grey;
+        const blob = await full.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
+        if (s.over) return;
+        const file = s.file(`stills/${pad(++s.stills)}.jpg`, blob);
+        s.count('stills');
+        s.event('still', { file, taken: t, sharp: +(square / n - (sum / n) ** 2).toFixed(1), moved: +(moved / n).toFixed(2) });
+      } catch (e) {
+        s.event('error', { where: 'still', text: e.message });
+      } finally {
+        busy = false;
+      }
+    };
+  }
+
+  function listenLevel(mic) {
+    const ctx = new AudioContext();
+    const meter = ctx.createAnalyser();
+    ctx.createMediaStreamSource(mic).connect(meter);
+    const wave = new Float32Array(meter.fftSize);
+    now.loud = 0;
+    now.meter = ctx;
+    return () => {
+      meter.getFloatTimeDomainData(wave);
+      now.loud = Math.max(now.loud, Math.sqrt(wave.reduce((a, v) => a + v * v, 0) / wave.length));
+    };
+  }
+
+  function everySecond(s) {
+    let last = performance.now();
+    let paints = 0;
+    let slow = 0;
+    const paint = () => {
+      paints++;
+      if (!s.over) requestAnimationFrame(paint);
+    };
+    requestAnimationFrame(paint);
+    try {
+      s.long = new PerformanceObserver((l) => l.getEntries().forEach((e) => (slow += e.duration)));
+      s.long.observe({ entryTypes: ['longtask'] });
+    } catch {
+      /* not measured in this browser */
+    }
+    return () => {
+      const span = (performance.now() - last) / 1000;
+      last = performance.now();
+      const per = Object.fromEntries(Object.entries(s.counts).map(([k, n]) => [k, +(n / span).toFixed(1)]));
+      s.counts = {};
+      const { deliveredFrames, discardedFrames, totalFrames } = s.camera?.stats ?? {};
+      // The camera's own count where the browser gives it; frames shown on the page otherwise.
+      const fresh = s.counted?.track === s.camera && deliveredFrames !== undefined ? deliveredFrames - s.counted.n : null;
+      s.counted = { track: s.camera, n: deliveredFrames };
+      const cameraFps = fresh === null ? (per['camera frames shown'] ?? 0) : +(fresh / span).toFixed(1);
+      const stats = {
+        per_second: per, camera_fps: cameraFps, screen_fps: +(paints / span).toFixed(1), busy_ms: Math.round(slow), mic: s.loud === undefined ? null : +s.loud.toFixed(4),
+        camera: totalFrames === undefined ? null : { delivered: deliveredFrames, discarded: discardedFrames, total: totalFrames },
+        size: s.size, written: s.bytes, waiting: Object.values(s.ends).reduce((a, b) => a + b, 0) - s.bytes, memory: performance.memory?.usedJSHeapSize ?? null,
+      };
+      paints = slow = 0;
+      if (s.loud !== undefined) s.loud = 0;
+      s.event('stats', stats);
+      onStats({ ...stats, seconds: s.t() / 1000, stills: s.stills, totals: s.totals, free: s.free - s.bytes });
+    };
+  }
+
+  const every = (ms, run) => now.timers.push(setInterval(run, ms));
+  const press = (e) => {
+    const el = e.target.closest?.('button, a, summary, label, select, [data-side]');
+    if (el) now?.pressed?.(el.id || el.dataset.view || el.dataset.save || el.dataset.side || '', el.textContent.trim().slice(0, 60));
+  };
+  const watchers = {
+    error: (e) => now.event('error', { where: 'page', text: e.message, at: `${e.filename}:${e.lineno}`, stack: e.error?.stack }),
+    unhandledrejection: (e) => now.event('error', { where: 'promise', text: String(e.reason?.message ?? e.reason), stack: e.reason?.stack }),
+    visibilitychange: () => now.event('visible', { visible: !document.hidden }),
+    resize: () => now.event('resize', { window: [innerWidth, innerHeight] }),
+    pagehide: () => now.flush(),
+    beforeunload: (e) => e.preventDefault(),
+  };
+
+  return {
+    info,
+    get on() {
+      return Boolean(now);
+    },
+    get id() {
+      return now?.id;
+    },
+    // Must run first in the click: the browser only offers the screen right then.
+    askScreen: () => navigator.mediaDevices.getDisplayMedia?.({ video: { frameRate: { ideal: 30 } }, audio: false, preferCurrentTab: true }).catch(() => null) ?? null,
+    askMic: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }).catch(() => null),
+    async start({ video, stream, mic, screen, model, onPress }) {
+      const s = await begin();
+      s.mic = mic;
+      s.pressed = onPress;
+      if (!mic) s.event('error', { where: 'mic', text: 'no microphone: this recording has no sound' });
+      await filmCamera(stream, mic);
+      if (screen) {
+        s.tracks.push(...screen.getTracks());
+        film('screen', screen, 8e6);
+      } else {
+        s.event('no-screen', { text: 'screen sharing was declined; the 3D view is filmed instead' });
+        film('model', model.captureStream(30), 6e6);
+      }
+      clockFrames(video);
+      if (mic) every(100, listenLevel(mic));
+      every(1000 / STILLS_PER_SECOND, takeStills(video));
+      every(1000, everySecond(s));
+      every(500, s.flush);
+      for (const [k, f] of Object.entries(watchers)) addEventListener(k, f);
+      document.addEventListener('click', press, true);
+      return s.id;
+    },
+    camera: (stream) => now && filmCamera(stream, now.mic),
+    // Resolves once everything is on disk (or 15 seconds have gone by without that happening).
+    async stop(extra = {}) {
+      const s = now;
+      if (!s) return null;
+      s.event('stop');
+      s.timers.forEach(clearInterval);
+      document.removeEventListener('click', press, true);
+      for (const [k, f] of Object.entries(watchers)) removeEventListener(k, f);
+      s.over = true;
+      await Promise.all(Object.values(s.films).map((f) => f.stop()));
+      for (const [name, blob] of Object.entries(extra)) if (blob) s.write(name, blob);
+      s.flush();
+      s.tracks.forEach((t) => t.stop());
+      s.mic?.getTracks().forEach((t) => t.stop());
+      s.meter?.close();
+      s.long?.disconnect();
+      const seconds = s.t() / 1000;
+      const all = Promise.all([...s.pending]).then(() => true);
+      const safe = await Promise.race([all, wait(15000).then(() => false)]);
+      now = null;
+      recordTo(null);
+      const summary = safe ? await post(`/rec/${s.id}/finish`, JSON.stringify({ seconds })).catch(() => null) : null;
+      return { id: s.id, folder: s.folder, seconds, bytes: s.bytes, safe, summary };
+    },
+    notes: (id, notes) => post(`/rec/${id}/notes`, JSON.stringify(notes)),
+    reveal: (id) => post(`/rec/${id}/reveal`),
+    list: () => fetch('/rec/list').then((r) => r.json()),
+  };
+}

@@ -10,6 +10,9 @@ import { createPanel, guesses, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
 import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
+import { connectRecorder } from './recorder.js';
+import { createRecordPanel } from './record-panel.js';
+import { keepFile, recording, trace } from './trace.js';
 
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -35,6 +38,9 @@ const store = {
   },
 };
 
+// Served from this computer, the page records, and only builds live if asked to.
+const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem(text) });
+
 const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, units: null, example: false });
 let s = fresh(); // everything worth keeping over a reload
 let past = [];
@@ -45,6 +51,9 @@ const connecting = connectClaude().then((c) => {
   claude = c;
   draw();
 });
+let building = !recorder || store.get(`${STORE}-build`) === true;
+let why = null; // the event behind whatever happens next
+let requests = 0;
 let turn = null; // the request in flight
 let timer = 0;
 let waitingSince = 0;
@@ -78,10 +87,18 @@ const engine = createEngine({
   },
 });
 
-const camera = createCamera($('video'), { onViews: drawViews });
+const camera = createCamera($('video'), {
+  onViews: drawViews,
+  want() {
+    if (!recorder) return {};
+    const id = store.get(`${STORE}-device`);
+    return { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 }, ...(id && { deviceId: { ideal: id }, facingMode: undefined }) };
+  },
+});
 const measure = createMeasure({ canvas: $('measure-canvas'), onChange: drawReading });
 
 const voice = createVoice({
+  local: () => Boolean(recorder) && !building,
   onStart() {
     phrase = { start: camera.live ? camera.grab() : null, at: Date.now() };
   },
@@ -91,13 +108,16 @@ const voice = createVoice({
     caption(text, true);
   },
   onFinal(text) {
+    const said = trace('words', { text });
     if (echo(text)) phrase = null;
-    else heard(text);
+    else heard(text, { cause: said });
   },
   onState(state, reason) {
     $('mic').setAttribute('aria-pressed', String(state === 'on'));
-    $('mic').textContent = state === 'on' ? 'Mic on' : state === 'starting' ? 'Mic starting' : 'Mic off';
-    if (state === 'off' && reason && !['stopped', 'viewer_stopped', 'aborted'].includes(reason)) say(micCopy(reason));
+    $('mic').textContent = state === 'on' ? 'Mic on' : state === 'starting' || state === 'pack' ? 'Mic starting' : 'Mic off';
+    trace('mic', { state, reason });
+    rec?.words(state, reason);
+    if (state === 'off' && reason && building && !['stopped', 'viewer_stopped', 'aborted'].includes(reason)) say(micCopy(reason));
   },
 });
 
@@ -120,7 +140,7 @@ const panel = createPanel({
     const p = s.part.params[name];
     edit(() => applyLine(s.part, { param: name, value: p.conflict.value, unit: p.conflict.unit, source: 'typed' }), stepsUsing(s.part, name));
   },
-  onFocus: (name) => engine.build(s.part, stepsUsing(s.part, name)),
+  onFocus: (name) => rebuild(stepsUsing(s.part, name)),
   onHide: (id) => edit(() => {
     const f = s.part.features.find((x) => x.id === id);
     if (f.off) delete f.off;
@@ -131,6 +151,8 @@ const panel = createPanel({
 
 // ---------- the part ----------
 
+const rebuild = (ghosts = [], cause = why) => engine.build(s.part, ghosts, cause);
+
 function remember(before) {
   past.push(before);
   if (past.length > 80) past.shift();
@@ -140,7 +162,7 @@ function remember(before) {
 function edit(change, ghosts = []) {
   remember(clone(s.part));
   change();
-  engine.build(s.part, ghosts);
+  rebuild(ghosts);
   draw();
 }
 
@@ -150,7 +172,7 @@ function step(from, to) {
   to.push(clone(s.part));
   s.part = from.pop();
   setAsk('');
-  engine.build(s.part);
+  rebuild();
   draw();
   return true;
 }
@@ -170,7 +192,7 @@ function newPart() {
   caption('');
   say('');
   problem('');
-  engine.build(s.part);
+  rebuild();
   draw();
 }
 
@@ -188,7 +210,7 @@ function unshelve() {
   ({ s, past, future } = shelved);
   shelved = null;
   setAsk(s.ask.text, s.ask.params);
-  engine.build(s.part);
+  rebuild();
   draw();
 }
 
@@ -206,27 +228,38 @@ const COMMANDS = [
   [/^show me the (right )?side( view)?( of the model)?$/, () => viewer.look('right')],
 ];
 
-function heard(text, picture = null) {
+const REC_COMMANDS = [
+  [/^(mark (it|that|this)|mark a problem|that'?s wrong|that is wrong)$/, () => rec.mark(why)],
+  [/^(stop|end|finish) recording$/, () => stopCamera()],
+];
+
+function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
+  why = trace('heard', { text, via }, cause);
   leaveExample();
   problem('');
   caption(text);
   const plain = text.toLowerCase().replace(/[.,!?]/g, '').replace(/^(okay|ok|um|uh|now|please|so) /, '').trim();
   const pictures = phrase;
   phrase = null;
-  for (const [pattern, run] of COMMANDS) {
+  if (recorder?.on) rec.heard(plain, why);
+  for (const [pattern, run] of [...COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]) {
     const m = pattern.exec(plain);
-    if (m) return run(m);
+    if (m) {
+      why = trace('command', { text: plain }, why);
+      return run(m);
+    }
   }
   // A plain change to one known size happens on the spot, without waiting for Claude.
   const line = turn ? null : quickEdit(text, s.part, bareUnit(), s.ask.params);
   if (line) {
+    why = trace('edit', { line }, why);
     edit(() => applyLine(s.part, line), stepsUsing(s.part, line.param));
     s.talk.push({ who: 'person', text });
     say(`${line.label} is ${formatSize(line.value, line.unit)}.`);
     settleAsk(line.param);
     return save();
   }
-  s.talk.push({ who: 'person', text, fresh: true });
+  s.talk.push({ who: 'person', text, fresh: true, event: why });
   if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.' });
   else {
     if (pictures?.start) shots.push({ shot: pictures.start, text: `The camera as they began saying "${text.slice(0, 60)}".` });
@@ -269,7 +302,7 @@ function sawSomething() {
 
 async function pictures(task) {
   const out = [];
-  const room = claude.maxImages;
+  const room = claude?.maxImages ?? 6;
   const add = (shot, text) => {
     if (shot && !out.some((o) => o.shot && camera.same(o.shot, shot))) out.push({ shot, blob: shot.blob, text });
   };
@@ -293,32 +326,57 @@ async function pictures(task) {
 
 // ---------- asking Claude ----------
 
+// One request. When only recording, everything Claude would have been given is
+// written down exactly as it would have been sent, and goes nowhere.
+async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report }) {
+  const input = { part: s.part, talk: s.talk, pictures: pics.map((p) => p.text), report: seen, task, lastAsk, units: bareUnit() };
+  const prompt = buildPrompt(input);
+  if (recording()) {
+    const n = String(++requests).padStart(3, '0');
+    const files = pics.map((p, i) => ({ file: keepFile(`requests/${n}-${i + 1}.jpg`, p.blob), text: p.text, taken: p.shot?.event ?? null }));
+    const file = keepFile(`requests/${n}.json`, new Blob([JSON.stringify({ ...input, pictures: files, effort, sent: building, prompt }, null, 2)]));
+    mine.event = trace('request', { task, file, pictures: files.length, effort, sent: building, causes }, causes[0]);
+  }
+  if (!building) return;
+  const began = performance.now();
+  let first = null;
+  const lineIn = lineReader((line) => mine === turn && take(line, mine));
+  const full = await claude.ask({
+    prompt, images: pics.map((p) => p.blob), effort, signal: mine.stop.signal,
+    onText(t) {
+      first ??= performance.now() - began;
+      lineIn.push(t);
+    },
+  });
+  trace('reply', { ms: Math.round(performance.now() - began), first_ms: Math.round(first ?? 0), text: full }, mine.event);
+  if (mine === turn) lineIn.push(full, true);
+}
+
 async function ask(task) {
   clearTimeout(timer);
-  if (!claude) await connecting;
-  if (!claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
+  if (building && !claude) await connecting;
+  if (building && !claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
   if (turn) return; // whatever was said meanwhile goes in the next one
   leaveExample();
   problem('');
   waitingSince = 0;
   failedTask = null;
   const mine = (turn = { stop: new AbortController(), before: null, touched: new Set(), errors: [], ask: null });
-  busy(true);
+  if (building) busy(true);
   const said = s.talk.filter((t) => t.fresh);
   if (task === 'talk' && !said.length) task = 'look';
   const pics = await pictures(task).catch(() => []);
   const sentShots = shots.length;
-  const lineIn = lineReader((line) => mine === turn && take(line, mine));
   let ok = false;
   try {
-    const prompt = buildPrompt({ part: s.part, talk: s.talk, pictures: pics.map((p) => p.text), report, task, lastAsk: s.ask.text, units: bareUnit() });
-    const full = await claude.ask({ prompt, images: pics.map((p) => p.blob), effort: task === 'check' ? 'medium' : 'low', signal: mine.stop.signal, onText: (t) => lineIn.push(t) });
+    const causes = [...said.map((t) => t.event), ...pics.map((p) => p.shot?.event)].filter(Boolean);
+    await send({ task, pics, effort: task === 'check' ? 'medium' : 'low', lastAsk: s.ask.text, mine, causes: said.length ? causes : [...causes, why].filter(Boolean) });
     if (mine !== turn) return;
-    lineIn.push(full, true);
     ok = true;
   } catch (e) {
     if (mine !== turn) return;
     failedTask = task;
+    trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
     problem(errorCopy(e), true);
   }
   if (ok) {
@@ -329,7 +387,14 @@ async function ask(task) {
     if (mine !== turn) return;
     await repair(mine);
     if (mine !== turn) return;
-    if (!mine.stopped) setAsk(mine.ask?.text ?? '', mine.ask?.params ?? []);
+    why = mine.event ?? why;
+    if (building && !mine.stopped) setAsk(mine.ask?.text ?? '', mine.ask?.params ?? []);
+    if (building && recording() && s.part.features.length) {
+      const name = `models/${String(requests).padStart(3, '0')}`;
+      const data = new Blob([JSON.stringify(s.part, null, 2)]);
+      // Not waited for: recording never holds the session up.
+      viewer.sheet().then((picture) => trace('model', { file: keepFile(`${name}.jpg`, picture), part: keepFile(`${name}.json`, data) }, mine.event)).catch(() => {});
+    }
   }
   turn = null;
   busy(false);
@@ -346,10 +411,8 @@ async function repair(mine) {
   if (!mine.touched.size || (!bad.length && !mine.errors.length)) return;
   const problems = [...bad, ...mine.errors.map((text) => ({ id: null, level: 'error', text }))];
   mine.errors = [];
-  const lineIn = lineReader((line) => mine === turn && take(line, mine));
   try {
-    const prompt = buildPrompt({ part: s.part, talk: s.talk, report: { ...report, problems }, task: 'repair', units: bareUnit() });
-    lineIn.push(await claude.ask({ prompt, images: [], effort: 'medium', signal: mine.stop.signal, onText: (t) => lineIn.push(t) }), true);
+    await send({ task: 'repair', effort: 'medium', mine, causes: [mine.event].filter(Boolean), seen: { ...report, problems } });
     await engine.settled();
   } catch {
     /* the part stays as it is, with the problem shown beside the step */
@@ -359,6 +422,7 @@ async function repair(mine) {
 function take(line, mine) {
   const before = mine.before ?? clone(s.part);
   const res = applyLine(s.part, line);
+  why = trace('line', { line, result: res.kind, changed: Boolean(res.changed), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
   if (res.changed && !mine.before) remember((mine.before = before));
   if (res.kind === 'error') mine.errors.push(res.text);
   if (res.kind === 'say') {
@@ -373,12 +437,13 @@ function take(line, mine) {
     setAsk('');
     say(res.text);
     s.talk.push({ who: 'claude', text: res.text });
-    engine.build(s.part);
+    rebuild();
+    draw();
   }
   if (!res.changed) return;
   if (res.kind === 'feature') mine.touched.add(res.id);
   const ghosts = res.kind === 'feature' ? [res.id] : res.kind === 'param' && !res.isNew ? stepsUsing(s.part, res.name) : [];
-  if (['param', 'feature', 'remove'].includes(res.kind)) engine.build(s.part, ghosts);
+  if (['param', 'feature', 'remove'].includes(res.kind)) rebuild(ghosts);
   draw();
 }
 
@@ -422,7 +487,10 @@ function caption(text, partial = false) {
   $('heard').textContent = text;
   $('heard').className = partial ? 'partial' : '';
 }
-const say = (text) => ($('said').textContent = text);
+function say(text) {
+  if (text) trace('shown', { where: 'said', text }, why);
+  $('said').textContent = text;
+}
 
 function busy(on) {
   $('said').classList.toggle('busy', on);
@@ -432,6 +500,7 @@ function busy(on) {
 }
 
 function problem(text, retry = false) {
+  if (text) trace('shown', { where: 'problem', text }, why);
   $('problem').hidden = !text;
   $('problem').firstElementChild.textContent = text;
   $('retry').hidden = !retry;
@@ -439,6 +508,7 @@ function problem(text, retry = false) {
 
 function setAsk(text, params = []) {
   s.ask = { text, params };
+  if (text) trace('shown', { where: 'ask', text, params }, why);
   $('ask').hidden = !text;
   $('ask-text').textContent = text;
   if (text && !s.example) speak(text);
@@ -501,6 +571,7 @@ const justAsked = () => Date.now() - (store.get(`${STORE}-camera`) ?? 0) < 60000
 
 async function startCamera() {
   leaveExample();
+  if (recorder) return startRecording();
   if (store.get(`${STORE}-camera-ok`) || justAsked()) voice.start(); // has to run inside the click
   store.set(`${STORE}-camera`, Date.now());
   $('idle-note').textContent = 'Allow the camera, then the microphone.';
@@ -542,8 +613,91 @@ async function usePhotos(files) {
   ask('look');
 }
 
+// ---------- recording ----------
+
+const rec = recorder && createRecordPanel({
+  recorder,
+  building: () => building,
+  onBuild(on) {
+    building = on;
+    store.set(`${STORE}-build`, on);
+    trace('build live', { on }, why);
+    layOut();
+  },
+  async onDevice(id) {
+    store.set(`${STORE}-device`, id);
+    try {
+      await camera.start();
+      await recorder.camera(camera.stream);
+      problem('');
+    } catch (e) {
+      problem(`That camera could not start (${e.message}).`);
+    }
+  },
+  onGuide: (text) => setAsk(text),
+  onStop: () => stopCamera(),
+});
+
+function layOut() {
+  if (!recorder) return;
+  document.body.dataset.record = building ? 'live' : 'only';
+  $('words').placeholder = building ? 'Or type it: “the hole is 8 mm, 12 from the edge”' : 'Or type a note';
+  $('start').textContent = 'Start recording';
+  $('idle').querySelector('p').textContent = building
+    ? 'Turn the part around as you talk. The model builds as you go, and the whole session is recorded.'
+    : 'Turn the part around as you talk. The whole session is recorded on this computer, so the model can be worked out and fixed afterwards.';
+}
+
+async function startRecording() {
+  $('start').disabled = true;
+  $('idle-note').textContent = 'Allow this tab to be shared, then the camera and microphone.';
+  try {
+    if (!building) voice.prepareLocal();
+    const screen = await recorder.askScreen();
+    await camera.start();
+    const mic = await recorder.askMic();
+    if (!building) newPart();
+    requests = 0;
+    why = null;
+    await recorder.start({
+      video: $('video'), stream: camera.stream, mic, screen, model: $('view'),
+      onPress: (id, label) => (why = trace('press', { control: id, label })),
+    });
+    camera.forget(); // so every side this recording relies on is in it
+    trace('build live', { on: building });
+  } catch (e) {
+    camera.stop();
+    $('idle-note').textContent = e.name === 'NotFoundError' ? 'No camera was found on this computer.'
+      : e.name === 'NotAllowedError' ? 'The camera is not allowed. Click the camera icon in the address bar, allow it, then press Start again. On a Mac, also check System Settings, Privacy & Security, Camera.'
+        : `Recording could not start: ${e.message}`;
+    return;
+  } finally {
+    $('start').disabled = false;
+  }
+  $('still').hidden = true;
+  $('idle-note').textContent = '';
+  setMode('live');
+  rec.started(camera.stream);
+  voice.start();
+  if (building && !s.part.features.length) setAsk('Hold the part up and tell me what it is.');
+  draw();
+  navigator.wakeLock?.request('screen').catch(() => {});
+}
+
+async function finishRecording() {
+  stopTurn();
+  const solid = s.part.features.length > 0;
+  const made = async (format) => (solid ? engine.export(s.part, format).catch(() => null) : null);
+  const done = await recorder.stop({
+    'project.json': new Blob([JSON.stringify(snapshot(), null, 2)]), 'model.step': await made('step'), 'model.stl': await made('stl'),
+  });
+  setAsk('');
+  rec.stopped(done);
+}
+
 function stopCamera() {
   voice.stop();
+  if (recorder?.on) finishRecording();
   camera.stop();
   $('still').src = 'example/1.jpg';
   $('still').hidden = false;
@@ -582,7 +736,7 @@ function useReading() {
   if (!name) return $('measured-name').focus();
   const hit = Object.entries(s.part.params).find(([, p]) => p.label.toLowerCase() === name.toLowerCase());
   closeMeasure();
-  if (!hit) return heard(`I measured the ${name}: ${reading.value} ${reading.unit}.`, frozen);
+  if (!hit) return heard(`I measured the ${name}: ${reading.value} ${reading.unit}.`, { picture: frozen, via: 'measured' });
   // They measured it on purpose, so it replaces whatever was there.
   edit(() => {
     s.part.params[hit[0]] = { label: hit[1].label, value: reading.value, unit: reading.unit, source: 'tap' };
@@ -598,7 +752,7 @@ function useReading() {
 function showExample() {
   s = { ...fresh(), example: true };
   for (const beat of EXAMPLE) for (const line of beat.lines) applyLine(s.part, line);
-  engine.build(s.part);
+  rebuild();
   draw();
 }
 
@@ -606,7 +760,7 @@ async function playExample() {
   stopTurn();
   if (!s.example && s.part.features.length) shelved = { s, past, future };
   s = { ...fresh(), example: true };
-  engine.build(s.part);
+  rebuild();
   draw();
   past = [];
   const me = ++playing;
@@ -630,7 +784,7 @@ async function playExample() {
       const res = applyLine(s.part, line);
       if (res.kind === 'say') say(res.text);
       if (res.kind === 'ask') setAsk(res.text, res.params);
-      if (res.changed && s.part.features.length) engine.build(s.part, res.kind === 'feature' ? [res.id] : stepsUsing(s.part, res.name ?? ''));
+      if (res.changed && s.part.features.length) rebuild(res.kind === 'feature' ? [res.id] : stepsUsing(s.part, res.name ?? ''));
       draw();
       await wait(res.kind === 'feature' ? 700 : 220);
     }
@@ -690,7 +844,7 @@ async function openFile(file) {
     newPart();
     s = { ...fresh(), ...data, part: { ...emptyPart(), ...data.part }, example: false };
     setAsk(s.ask.text, s.ask.params);
-    engine.build(s.part);
+    rebuild();
     draw();
     save();
     $('save').open = false;
@@ -704,6 +858,7 @@ async function openFile(file) {
 
 $('start').onclick = startCamera;
 $('stop').onclick = stopCamera;
+layOut();
 $('photo').onchange = $('more').onchange = (e) => {
   const files = [...e.target.files];
   e.target.value = '';
@@ -738,7 +893,7 @@ $('type').onsubmit = (e) => {
   if (!text) return;
   $('words').value = '';
   if (mode === 'playing') endExample();
-  heard(text);
+  heard(text, { via: 'typed' });
 };
 $('undo').onclick = undo;
 $('redo').onclick = redo;
@@ -774,9 +929,13 @@ const kept = globalThis.claude?.hot?.data ?? store.get(STORE);
 if (kept?.part?.features?.length && !kept.example) {
   s = { ...fresh(), ...kept };
   setAsk(s.ask.text, s.ask.params);
+  rebuild();
+  draw();
+} else if (building) showExample();
+else {
   engine.build(s.part);
   draw();
-} else showExample();
+}
 setMode('idle');
 if (justAsked() && !store.get(`${STORE}-camera-ok`)) $('idle-note').textContent = 'Press Start again. The page reloads once after you allow the camera or mic.';
 

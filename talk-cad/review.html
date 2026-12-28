@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Talk CAD recordings</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="src/style.css">
+<link rel="stylesheet" href="src/record.css">
+</head>
+<body class="review">
+<header><a href="./">Talk CAD</a><h1 id="title">Recording</h1><span class="grow"></span><select id="which" aria-label="Recording"></select></header>
+<div class="films"><video id="camera" playsinline aria-label="Camera"></video><video id="screen" muted playsinline aria-label="Screen"></video></div>
+<div class="transport">
+  <button id="play">Play</button><button id="back" aria-label="One frame back">−1 frame</button><button id="on" aria-label="One frame on">+1 frame</button>
+  <output id="clock">0:00.0</output>
+  <select id="speed" aria-label="Speed"><option value="0.25">¼ speed</option><option value="1" selected>Normal speed</option><option value="2">2×</option><option value="4">4×</option></select>
+  <span id="facts"></span>
+</div>
+<canvas id="track" aria-label="Timeline. Use the list below with the keyboard."></canvas>
+<div class="below"><section id="story" aria-label="What happened"></section><section id="detail" aria-label="Details"></section></div>
+<script type="module" src="src/review.js"></script>
+</body>
+</html>

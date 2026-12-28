@@ -1,6 +1,7 @@
 // The page's side of the CAD worker. Rebuilds are coalesced: while one is
 // running only the newest part waits, so a fast talker never builds a backlog.
 import { clone } from './model.js';
+import { trace } from './trace.js';
 
 export function createEngine({ onBuilt, onStatus }) {
   const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
@@ -27,8 +28,12 @@ export function createEngine({ onBuilt, onStatus }) {
       const job = next;
       next = null;
       try {
-        onBuilt(await call({ type: 'build', part: job.part, ghosts: job.ghosts }), job.part);
+        const began = performance.now();
+        const out = await call({ type: 'build', part: job.part, ghosts: job.ghosts });
+        trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, pieces: out.pieces, problems: out.problems, part: job.part }, job.causes.at(-1));
+        onBuilt(out, job.part);
       } catch (e) {
+        trace('error', { where: 'CAD engine', text: e.message, part: job.part }, job.causes.at(-1));
         onStatus({ type: 'broken', text: e.message });
       }
     }
@@ -37,8 +42,8 @@ export function createEngine({ onBuilt, onStatus }) {
 
   return {
     // `ghosts` are the steps to light up. Resolves once nothing is left to build.
-    build(part, ghosts = []) {
-      next = { part: clone(part), ghosts: [...new Set([...(next?.ghosts ?? []), ...ghosts])] };
+    build(part, ghosts = [], cause = null) {
+      next = { part: clone(part), ghosts: [...new Set([...(next?.ghosts ?? []), ...ghosts])], causes: [...(next?.causes ?? []), ...(cause ? [cause] : [])] };
       return (running ??= run());
     },
     settled: () => running ?? Promise.resolve(),

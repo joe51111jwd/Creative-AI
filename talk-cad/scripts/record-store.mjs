@@ -1,0 +1,129 @@
+// The disk side of recording: one folder per session under recordings/.
+import { spawn } from 'node:child_process';
+import { createReadStream } from 'node:fs';
+import { mkdir, open, readFile, readdir, stat, statfs, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { summarize } from './summary.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const HOME = path.resolve(process.env.TALK_CAD_RECORDINGS ?? path.join(root, 'recordings'));
+const TYPES = { mp4: 'video/mp4', webm: 'video/webm', jpg: 'image/jpeg', json: 'application/json', ndjson: 'text/plain; charset=utf-8', csv: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', txt: 'text/plain; charset=utf-8' };
+const ID = /^\d{8}-\d{6}(-\d+)?$/;
+const FILE = /^([a-z]+\/)?[a-z0-9-]+\.[a-z0-9]+$/;
+
+const version = (() => {
+  try {
+    const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return { commit: git('rev-parse', '--short', 'HEAD'), edited: Boolean(git('status', '--porcelain', '--', '.')) };
+  } catch {
+    return { commit: null, edited: null };
+  }
+})();
+
+async function body(req) {
+  const parts = [];
+  for await (const c of req) parts.push(c);
+  return Buffer.concat(parts);
+}
+const readJson = async (file) => JSON.parse(await readFile(file, 'utf8').catch(() => 'null'));
+const patch = async (dir, more) => {
+  const file = path.join(dir, 'session.json');
+  const all = { ...(await readJson(file)), ...more };
+  await writeFile(file, `${JSON.stringify(all, null, 2)}\n`);
+  return all;
+};
+async function free() {
+  const { bavail, bsize } = await statfs(HOME);
+  return bavail * bsize;
+}
+
+export async function record(req, res, url) {
+  const send = (code, data) => {
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(data ?? {}));
+  };
+  const [, , id, action, ...rest] = url.pathname.split('/').map(decodeURIComponent);
+  await mkdir(HOME, { recursive: true });
+  try {
+    if (id === 'info') return send(200, { home: HOME, free: await free(), ...version });
+    if (id === 'list') {
+      const ids = (await readdir(HOME)).filter((d) => ID.test(d)).sort().reverse();
+      return send(200, await Promise.all(ids.map((d) => readJson(path.join(HOME, d, 'session.json')).then((s) => ({ ...s, id: d })))));
+    }
+    if (id === 'new' && req.method === 'POST') {
+      const about = JSON.parse(await body(req));
+      const d = new Date();
+      const two = (n) => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+      let name = stamp;
+      for (let n = 2; ; n++) {
+        try {
+          await mkdir(path.join(HOME, name));
+          break;
+        } catch (e) {
+          if (e.code !== 'EEXIST') throw e;
+          name = `${stamp}-${n}`;
+        }
+      }
+      const dir = path.join(HOME, name);
+      for (const sub of ['stills', 'views', 'requests', 'models']) await mkdir(path.join(dir, sub));
+      await patch(dir, { id: name, started: d.toISOString(), finished: false, app: version, ...about });
+      return send(200, { id: name, folder: dir, free: await free() });
+    }
+
+    if (!ID.test(id ?? '')) return send(404);
+    const dir = path.join(HOME, id);
+    if (!(await stat(dir).catch(() => null))) return send(404);
+
+    if (req.method === 'POST' && action === 'write') {
+      const file = url.searchParams.get('file') ?? '';
+      if (!FILE.test(file)) return send(400);
+      const data = await body(req);
+      const f = await open(path.join(dir, file), 'r+').catch(() => open(path.join(dir, file), 'w'));
+      try {
+        await f.write(data, 0, data.length, Number(url.searchParams.get('at')) || 0);
+      } finally {
+        await f.close();
+      }
+      return send(200);
+    }
+    if (req.method === 'POST' && action === 'finish') {
+      await patch(dir, { ...JSON.parse(await body(req)), finished: true });
+      return send(200, await summarize(dir));
+    }
+    if (req.method === 'POST' && action === 'notes') {
+      const { name = '', notes = '' } = JSON.parse(await body(req));
+      await patch(dir, { name: String(name), notes: String(notes) });
+      return send(200, await summarize(dir));
+    }
+    if (req.method === 'POST' && action === 'reveal') {
+      if (process.platform === 'darwin') spawn('open', [dir], { stdio: 'ignore', detached: true }).unref();
+      return send(200, { folder: dir });
+    }
+    if (req.method === 'GET' && action === 'summary') return send(200, await summarize(dir));
+    if (req.method === 'GET' && action === 'file') {
+      const file = rest.join('/');
+      if (!FILE.test(file)) return send(400);
+      const size = (await stat(path.join(dir, file)).catch(() => null))?.size;
+      if (size === undefined) return send(404);
+      // Video players ask for pieces, or cannot skip around.
+      const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+      const from = m ? (m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]))) : 0;
+      const to = m?.[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+      if (m && from >= size) return res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end();
+      res.writeHead(m ? 206 : 200, {
+        'Content-Type': TYPES[file.split('.').at(-1)] ?? 'application/octet-stream', 'Content-Length': Math.max(0, to - from + 1), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
+        ...(m && { 'Content-Range': `bytes ${from}-${to}/${size}` }),
+      });
+      if (!size) return res.end();
+      return createReadStream(path.join(dir, file), { start: from, end: to }).on('error', () => res.destroy()).pipe(res);
+    }
+    return send(404);
+  } catch (e) {
+    console.error(`recording: ${e.message}`);
+    if (!res.headersSent) send(e.code === 'ENOSPC' ? 507 : 500, { error: e.message });
+    else res.destroy();
+  }
+}

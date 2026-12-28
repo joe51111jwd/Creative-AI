@@ -1,0 +1,156 @@
+// Turns a session's raw events into SUMMARY.md (for people and agents) and
+// summary.json (for programs). Works on unfinished recordings too.
+//   node scripts/summary.mjs recordings/<id>
+import { open, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+const clock = (ms) => `${Math.floor(ms / 60000)}:${(ms / 1000 % 60).toFixed(1).padStart(4, '0')}`;
+const short = (s, n = 110) => (String(s ?? '').length > n ? `${String(s).slice(0, n)}…` : String(s ?? '')).replace(/\s+/g, ' ');
+
+// The pictures and seconds really in a film, counted from the file itself (MP4 only).
+async function countFrames(file) {
+  if (!file.endsWith('.mp4')) return null;
+  const f = await open(file).catch(() => null);
+  if (!f) return null;
+  const at = async (pos, n) => {
+    const b = Buffer.alloc(n);
+    const { bytesRead } = await f.read(b, 0, n, pos);
+    return b.subarray(0, bytesRead);
+  };
+  const boxes = function* (b, from = 0) {
+    for (let p = from; p + 8 <= b.length; ) {
+      const size = b.readUInt32BE(p);
+      if (size < 8) return;
+      yield [b.toString('latin1', p + 4, p + 8), b.subarray(p + 8, p + size)];
+      p += size;
+    }
+  };
+  try {
+    const frames = {};
+    let video = null;
+    for (let pos = 0; ; ) {
+      const head = await at(pos, 16);
+      if (head.length < 8) break;
+      const kind = head.toString('latin1', 4, 8);
+      const size = head.readUInt32BE(0) === 1 && head.length === 16 ? Number(head.readBigUInt64BE(8)) : head.readUInt32BE(0);
+      if (size < 8) break;
+      if (kind === 'moov' || kind === 'moof') {
+        for (const [name, box] of boxes(await at(pos, size), 8)) {
+          const inside = Object.fromEntries([...boxes(box)].filter(([k]) => k !== 'trun'));
+          if (name === 'trak' && box.includes('vide')) video = inside.tkhd.readUInt32BE(inside.tkhd[0] === 1 ? 20 : 12);
+          if (name === 'traf') for (const [k, run] of boxes(box)) if (k === 'trun') frames[inside.tfhd.readUInt32BE(4)] = (frames[inside.tfhd.readUInt32BE(4)] ?? 0) + run.readUInt32BE(4);
+        }
+      }
+      pos += size;
+    }
+    return frames[video] ?? null;
+  } finally {
+    await f.close();
+  }
+}
+
+export const readEvents = async (dir) => (await readFile(path.join(dir, 'events.ndjson'), 'utf8').catch(() => '')).split('\n').flatMap((l) => {
+  try {
+    return l ? [JSON.parse(l)] : [];
+  } catch {
+    return []; // the last line of a recording that was cut off
+  }
+});
+
+export const describe = (e) => ({
+  heard: () => `${e.via === 'typed' ? 'Typed' : 'Heard'} "${short(e.text)}"`,
+  mark: () => 'PROBLEM MARKED',
+  side: () => `Showing: ${e.side}`,
+  view: () => `Kept a picture of a new side (${e.file})`,
+  request: () => `${e.sent ? 'Asked Claude' : 'Would have asked Claude'} to ${e.task}, with ${e.pictures} pictures (${e.file})`,
+  reply: () => `Claude finished in ${(e.ms / 1000).toFixed(1)} s`,
+  line: () => `Claude: ${short(JSON.stringify(e.line))}${e.result === 'error' ? ` REJECTED: ${e.error}` : ''}`,
+  build: () => `Model rebuilt in ${Math.round(e.ms)} ms: ${e.steps} steps${e.problems?.length ? `, PROBLEMS: ${short(JSON.stringify(e.problems))}` : ''}`,
+  edit: () => `Changed on the spot: ${short(JSON.stringify(e.line))}`,
+  command: () => `Command: ${e.text}`,
+  shown: () => `Page ${e.where === 'ask' ? 'asked' : 'said'} "${short(e.text)}"`,
+  press: () => `Pressed ${e.label || e.control}`,
+  error: () => `ERROR in ${e.where}: ${short(e.text)}`,
+}[e.type]?.());
+
+export async function summarize(dir) {
+  const session = JSON.parse(await readFile(path.join(dir, 'session.json'), 'utf8').catch(() => '{}'));
+  const events = await readEvents(dir);
+  const of = (type) => events.filter((e) => e.type === type);
+  // The first second holds start-up, the last may be cut short.
+  const stats = of('stats').slice(1);
+  const names = [...new Set(stats.flatMap((e) => Object.keys(e.per_second)))];
+  const seconds = session.seconds ?? (events.at(-1)?.t ?? 0) / 1000;
+  const fps = stats.map((e) => e.camera_fps ?? 0);
+  const ends = Object.fromEntries(of('film-end').map((e) => [e.file, e.t]));
+  const films = await Promise.all(of('film-start').map(async (e) => {
+    const frames = await countFrames(path.join(dir, e.file));
+    const long = ((ends[e.file] ?? seconds * 1000) - e.t) / 1000;
+    return { file: e.file, starts_ms: e.t, size: [e.width, e.height], seconds: +long.toFixed(1), frames, fps: frames && long > 0 ? +(frames / long).toFixed(1) : null };
+  }));
+  const stills = of('still');
+  const files = {};
+  for (const f of await readdir(dir, { recursive: true })) {
+    const s = await stat(path.join(dir, f));
+    if (!s.isFile()) continue;
+    const key = f.includes(path.sep) ? `${f.split(path.sep)[0]}/` : f;
+    files[key] = { count: (files[key]?.count ?? 0) + 1, bytes: (files[key]?.bytes ?? 0) + s.size };
+  }
+  const sharpest = Object.values(Object.groupBy(stills, (e) => Math.floor(e.taken / 5000))).map((g) => g.toSorted((a, b) => b.sharp - a.sharp)[0]);
+  const last = stats.at(-1) ?? {};
+  const out = {
+    id: path.basename(dir), name: session.name ?? '', seconds: +seconds.toFixed(1),
+    camera: { size: last.size ?? null, fps: +mean(fps).toFixed(1), slowest_second: fps.length ? Math.min(...fps) : null, discarded: last.camera?.discarded ?? null },
+    per_second: Object.fromEntries(names.map((n) => [n, +mean(stats.map((e) => e.per_second[n] ?? 0)).toFixed(2)])),
+    screen_fps: +mean(stats.map((e) => e.screen_fps)).toFixed(1),
+    silent_seconds: stats.filter((e) => e.mic !== null && e.mic < 0.002).length,
+    events: Object.fromEntries(Object.entries(Object.groupBy(events, (e) => e.type)).map(([k, v]) => [k, v.length])),
+    films,
+    files,
+  };
+  await writeFile(path.join(dir, 'summary.json'), `${JSON.stringify(out, null, 2)}\n`);
+
+  // What led to what, indented under its cause.
+  const kids = Map.groupBy(events.filter((e) => e.cause), (e) => e.cause);
+  const known = new Set(events.map((e) => e.id));
+  const story = [];
+  const tell = (e, depth) => {
+    const text = describe(e);
+    if (text) story.push(`${'  '.repeat(depth)}- \`${clock(e.t)}\` #${e.id} ${text}`);
+    for (const k of kids.get(e.id) ?? []) tell(k, depth + (text ? 1 : 0));
+  };
+  events.filter((e) => !e.cause || !known.has(e.cause)).forEach((e) => tell(e, 0));
+  const near = (t) => stills.reduce((a, b) => (Math.abs(b.taken - t) < Math.abs((a?.taken ?? Infinity) - t) ? b : a), null)?.file ?? 'no still';
+  const list = (items) => (items.length ? items.map((x) => `- ${x}`).join('\n') : '- none');
+  await writeFile(path.join(dir, 'SUMMARY.md'), `# ${out.name || 'Recording'} ${out.id}
+
+${session.finished ? '' : 'This recording was cut off; everything up to the last second is here.\n\n'}${session.notes ? `**What the person said afterwards:** ${session.notes}\n\n` : ''}- Length: ${out.seconds} s
+- Camera: ${out.camera.size?.join(' × ') ?? 'unknown'} at ${out.camera.fps} frames a second (slowest second ${out.camera.slowest_second})
+${films.map((f) => `- ${f.file}: ${f.size.join(' × ')}, ${f.seconds} s${f.frames ? `, ${f.frames} frames on disk, ${f.fps} a second` : ''}`).join('\n')}
+- Each second: ${Object.entries(out.per_second).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing counted'}
+- Seconds with no sound at all: ${out.silent_seconds}
+- App version: ${session.app?.commit ?? 'unknown'}${session.app?.edited ? ' with local edits' : ''}
+
+## Problems the person marked
+${list(of('mark').map((e) => `\`${clock(e.t)}\` see ${near(e.t)}`))}
+
+## Errors
+${list(of('error').map((e) => `\`${clock(e.t)}\` ${e.where}: ${short(e.text)}`))}
+
+## Sharpest still in each five seconds
+${list(sharpest.map((e) => `\`${clock(e.taken)}\` ${e.file}`))}
+
+## What led to what
+${story.join('\n') || '- nothing'}
+
+## Files
+${list(Object.entries(files).map(([k, v]) => `${k} ${v.count > 1 ? `${v.count} files, ` : ''}${(v.bytes / 1e6).toFixed(2)} MB`))}
+
+RECORDINGS.md in the app's folder explains every file.
+`);
+  return out;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(JSON.stringify(await summarize(path.resolve(process.argv[2])), null, 2));

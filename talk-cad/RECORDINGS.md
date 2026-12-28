@@ -1,0 +1,56 @@
+# Recordings
+
+Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`; it is written for people and agents alike. Nothing here is ever committed to git or sent anywhere by the app.
+
+| File | What it is |
+|---|---|
+| `SUMMARY.md`, `summary.json` | rates, problems the person marked, errors, and what led to what |
+| `session.json` | when, which browser, screen and app version, plus `name` and `notes`: what the person said the part was and what should have been right |
+| `camera-1.mp4` | the camera with the microphone, every frame. A new number starts if the camera is changed |
+| `screen-1.mp4` | the whole page as it looked. `model-1.mp4` instead if sharing the tab was declined |
+| `stills/000001.jpg` | full-size pictures, 2 a second |
+| `views/001.jpg` | the sides the app itself noticed and kept |
+| `requests/001.json` | everything Claude was sent, or would have been: `prompt` word for word, plus the part, talk and pictures it was made from |
+| `requests/001-1.jpg` | the pictures that went with that request, in order |
+| `models/001.jpg`, `.json` | the model after that request, from four sides, and as data (only when building live) |
+| `frames.csv` | one line per camera frame the page drew: time, capture time, running count, size |
+| `events.ndjson` | everything that happened, one JSON object per line |
+| `project.json`, `model.step`, `model.stl` | the part as it stood when recording stopped |
+
+## Time
+
+Every `t` is milliseconds since the recording began. A film begins at the `t` of its `film-start` event, so the picture at time `t` is `(t - starts_ms) / 1000` seconds into the film:
+
+```
+ffmpeg -ss 12.34 -i camera-1.mp4 -frames:v 1 frame.png
+```
+
+## Events
+
+Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Follow `cause` upward to answer "why did this happen?" and search for a `cause` to answer "what did this do?".
+
+| Type | Meaning |
+|---|---|
+| `partial`, `words` | what speech recognition made of the voice so far, and its final version |
+| `heard` | words the app acted on (`via` voice, typed or measured), then `command` or `edit` if they were handled on the spot |
+| `still` | a still, with `sharp` (higher is sharper) and `moved` (0 is steady) |
+| `view` | the app decided this was a new side |
+| `side` | the person said or pressed which side they were showing |
+| `mark` | the person marked a problem. Look at the seconds before it |
+| `request` | Claude was asked, or would have been (`sent: false`). `causes` lists every phrase and picture behind it |
+| `line` | one line of Claude's answer, and whether it was applied |
+| `reply` | the whole answer, with `first_ms` and `ms` |
+| `build` | the CAD engine rebuilt the part: time, volume, size, problems, and the whole part as data |
+| `model` | the model as it stood after a request |
+| `shown` | words the page put on screen |
+| `stats` | once a second: how many of everything, sound level, dropped frames, how busy the page was |
+| `press`, `mic`, `speech`, `visible`, `resize`, `error` | what they sound like |
+
+## Working from a recording
+
+1. Read `SUMMARY.md`: the notes, the marks and the errors say what to fix.
+2. Look at the sharpest stills and `views/` to see the real part.
+3. Open the `requests/*.json` around a mark. The `prompt` and pictures are exact, so running them again reproduces what the app would do.
+4. If the pictures do not show what Claude needed, the fault is in choosing pictures (`src/camera.js`, `pictures()` in `src/app.js`). If they do, it is in the prompt (`src/prompt.js`) or the CAD steps (`src/kernel.js`).
+
+`node scripts/summary.mjs recordings/<id>` writes the summary again.

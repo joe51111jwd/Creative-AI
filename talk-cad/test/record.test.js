@@ -1,0 +1,117 @@
+// Recording: everything reaches the disk, nothing reaches Claude, and what was
+// kept can be watched back and traced from cause to effect.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { bench, openPage, speak, test, text, until, wait } from './page.js';
+
+openPage(null, { build: false });
+
+const HOME = process.env.TALK_CAD_RECORDINGS;
+const sessions = () => readdirSync(HOME).sort();
+const read = (id, file) => readFileSync(path.join(HOME, id, file), 'utf8');
+const events = (id) => read(id, 'events.ndjson').trim().split('\n').map((l) => JSON.parse(l));
+const recording = () => until(() => document.querySelector('.clock')?.textContent > '0:00');
+
+test('one press records, and the screen says what is being kept', async () => {
+  await bench.page.click('#start');
+  await recording();
+  await until(() => /Being written down/.test(document.querySelector('#record').textContent));
+  assert.match(await text('#record'), /frames a second/);
+  assert.match(await text('#ask-text'), /show its front/);
+});
+
+test('words, sides and marks are kept', async () => {
+  await speak('It is an L shaped bracket with two holes in the bottom.');
+  await wait(1200);
+  await speak('this is the back');
+  await until(() => document.querySelector('[data-side=back]').getAttribute('aria-pressed') === 'true');
+  await bench.page.click('[data-side=front]');
+  await until(() => /left side/.test(document.querySelector('#ask-text').textContent));
+  await bench.page.keyboard.press('m');
+  await speak("That's wrong.");
+  await until(() => /\(2\)/.test(document.querySelector('#mark').textContent));
+  await wait(5000);
+});
+
+test('stopping saves a complete session', async () => {
+  await bench.page.click('#stop-recording');
+  await bench.page.getByPlaceholder('What was the part?').fill('Shelf bracket');
+  await bench.page.getByPlaceholder('What should the model get right?', { exact: false }).fill('The bend is a sharp corner.');
+  await bench.page.getByRole('button', { name: 'Save notes' }).click();
+  await until(() => /Notes saved/.test(document.querySelector('#record').textContent));
+  const [id] = sessions();
+  const all = events(id);
+  const summary = JSON.parse(read(id, 'summary.json'));
+  assert.ok(summary.camera.fps > 15, `camera at ${summary.camera.fps}`);
+  assert.ok(summary.per_second.stills > 1 && summary.per_second.stills < 2.6, `${summary.per_second.stills} stills a second`);
+  assert.equal(summary.events.mark, 2);
+  for (const film of summary.films) assert.ok(statSync(path.join(HOME, id, film.file)).size > 50000, film.file);
+  assert.deepEqual(summary.films.map((f) => f.file.split('-')[0]).sort(), ['camera', 'screen']);
+  // Every still an event names is a real picture.
+  for (const e of all.filter((x) => x.type === 'still' || x.type === 'view')) assert.deepEqual([...readFileSync(path.join(HOME, id, e.file)).subarray(0, 2)], [0xff, 0xd8], e.file);
+  assert.match(read(id, 'SUMMARY.md'), /The bend is a sharp corner[\s\S]*Problems the person marked\n- `0:/);
+  assert.ok(read(id, 'frames.csv').split('\n').length > 100);
+});
+
+test('what Claude would have been sent is written down, and nothing was sent', async () => {
+  assert.equal(bench.asked.length, 0);
+  const [id] = sessions();
+  const all = events(id);
+  const byId = new Map(all.map((e) => [e.id, e]));
+  const talk = all.find((e) => e.type === 'request' && e.task === 'talk');
+  assert.equal(talk.sent, false);
+  assert.match(byId.get(talk.cause).text, /L shaped bracket/); // the words that led to it
+  assert.equal(byId.get(byId.get(talk.cause).cause).type, 'words'); // and the mic before that
+  const kept = JSON.parse(read(id, talk.file));
+  assert.match(kept.prompt, /NEW words:\nIt is an L shaped bracket/);
+  assert.ok(kept.pictures.length >= 1);
+  for (const p of kept.pictures) assert.ok(statSync(path.join(HOME, id, p.file)).size > 5000);
+  assert.ok(all.every((e, i) => e.id === i + 1), 'events are numbered in order');
+  assert.doesNotMatch(read(id, 'SUMMARY.md'), /object Object|undefined/);
+  for (const e of all) if (e.cause) assert.ok(byId.has(e.cause), `event ${e.id} has no cause ${e.cause}`);
+});
+
+test('a recording that is cut off still plays', async () => {
+  const [, before] = [null, sessions().length];
+  await bench.page.getByRole('button', { name: 'All recordings' }).click();
+  await bench.page.click('#start');
+  await recording();
+  await wait(4500);
+  bench.page.once('dialog', (d) => d.accept());
+  await bench.page.goto(new URL('review.html', bench.page.url()).href);
+  assert.equal(sessions().length, before + 1);
+  await until(() => document.querySelector('#camera').readyState >= 2);
+  assert.ok(events(sessions().at(-1)).some((e) => e.type === 'view'), 'it finds its own sides, not the last recording’s');
+  assert.match(await text('#facts'), /cut off early/);
+  assert.ok(await bench.page.evaluate(() => document.querySelector('#camera').videoWidth) > 600);
+});
+
+test('watching back shows the words, and what they led to', async () => {
+  await bench.page.goto(new URL(`review.html?id=${sessions()[0]}`, bench.page.url()).href);
+  await bench.page.getByRole('button', { name: /Heard: It is an L shaped/ }).click();
+  await until(() => /It led to/.test(document.querySelector('#detail').textContent));
+  await bench.page.locator('#detail').getByRole('button', { name: /Would have asked Claude/ }).click();
+  await until(() => document.querySelector('#detail img')?.naturalWidth > 300);
+  assert.match(await text('#detail'), /The exact message/);
+  const at = await text('#clock');
+  await bench.page.click('#play');
+  await until((t) => document.querySelector('#clock').textContent > t && !document.querySelector('#camera').paused, at);
+  const apart = await bench.page.evaluate(async () => {
+    await new Promise((ok) => setTimeout(ok, 1200));
+    const [c, s] = ['camera', 'screen'].map((x) => document.getElementById(x));
+    return Math.abs(c.currentTime - s.currentTime);
+  });
+  assert.ok(apart < 0.6, `the two films are ${apart} s apart`);
+});
+
+test('another website cannot use the recorder', async () => {
+  const { origin } = new URL(bench.page.url());
+  const ask = (headers) => fetch(`${origin}/rec/new`, { method: 'POST', body: '{}', headers }).then((r) => r.status);
+  assert.equal(await ask({ origin: 'https://example.com' }), 403);
+  const id = sessions()[0];
+  const write = (file) => fetch(`${origin}/rec/${id}/write?at=0&file=${encodeURIComponent(file)}`, { method: 'POST', body: 'x' }).then((r) => r.status);
+  assert.deepEqual([await write('../../x.json'), await write('/etc/x.txt'), await write('a/../b.txt')], [400, 400, 400]);
+});
+
+test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []));

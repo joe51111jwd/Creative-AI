@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="src/style.css">
+<link rel="stylesheet" href="src/record.css">
 </head>
 <body>
 <claude-header class="bar">
@@ -82,6 +83,8 @@
     <input id="words" placeholder="Or type it: “the hole is 8 mm, 12 from the edge”" aria-label="Describe the part" autocomplete="off" enterkeyhint="send">
     <button>Send</button>
   </form>
+
+  <section id="record" aria-label="Recording"></section>
 
   <section id="model" aria-label="3D model">
     <canvas id="rule" aria-hidden="true"></canvas>

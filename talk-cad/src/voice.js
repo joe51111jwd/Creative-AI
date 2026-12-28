@@ -1,7 +1,10 @@
 // Hands-free listening. Uses the Claude viewer's dictation where it exists and
 // the browser's own speech recognition elsewhere (Safari, a plain local page).
 
-export function createVoice({ onStart, onPartial, onFinal, onState }) {
+import { tally, trace } from './trace.js';
+
+// `local` keeps speech on this computer: the browser's own recogniser or none.
+export function createVoice({ onStart, onPartial, onFinal, onState, local = () => false }) {
   let dictation = null;
   let recognizer = null;
   let wanted = false;
@@ -9,6 +12,8 @@ export function createVoice({ onStart, onPartial, onFinal, onState }) {
   let restarts = 0;
 
   const partial = (text) => {
+    tally('guesses at the words');
+    if (text) trace('partial', { text });
     if (text && !speaking) {
       speaking = true;
       onStart();
@@ -25,6 +30,10 @@ export function createVoice({ onStart, onPartial, onFinal, onState }) {
   };
 
   const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
+
+  const language = navigator.language || 'en-US';
+  const pack = { langs: [language], processLocally: true };
+  let onDevice = Promise.resolve('unavailable');
 
   async function connect() {
     dictation = (await globalThis.claude?.use?.('dictation').catch(() => null)) ?? null;
@@ -44,7 +53,8 @@ export function createVoice({ onStart, onPartial, onFinal, onState }) {
     recognizer = new Recognition();
     recognizer.continuous = true;
     recognizer.interimResults = true;
-    recognizer.lang = navigator.language || 'en-US';
+    recognizer.lang = language;
+    if (local()) recognizer.processLocally = true;
     recognizer.onstart = () => onState('on');
     recognizer.onresult = (e) => {
       restarts = 0;
@@ -79,6 +89,11 @@ export function createVoice({ onStart, onPartial, onFinal, onState }) {
     get on() {
       return wanted;
     },
+    // The language pack downloads once, and only straight from a click. Asking
+    // whether it is there first, with available(), crashes some Chromium builds.
+    prepareLocal() {
+      if (Recognition?.install) onDevice = Recognition.install(pack).then((ok) => (ok ? 'available' : 'unavailable'), (e) => `unavailable: ${e.message}`);
+    },
     // Must be called straight from a click.
     start() {
       if (wanted) return;
@@ -88,6 +103,15 @@ export function createVoice({ onStart, onPartial, onFinal, onState }) {
         dictation.start().catch((e) => {
           wanted = false;
           onState('off', e.code);
+        });
+      } else if (Recognition && local()) {
+        onState('pack');
+        onDevice.then((state) => {
+          trace('speech', { on_this_computer: state });
+          if (!wanted) return;
+          if (state === 'available') return listen();
+          wanted = false;
+          onState('off', 'not_local');
         });
       } else if (Recognition) listen();
       else {

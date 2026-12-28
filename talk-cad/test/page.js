@@ -7,7 +7,9 @@ import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { serve } from '../scripts/serve.mjs';
+
+process.env.TALK_CAD_RECORDINGS = mkdtempSync(path.join(tmpdir(), 'talk-cad-recordings-'));
+const { serve } = await import('../scripts/serve.mjs');
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 export const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -29,7 +31,8 @@ export const bench = {
   errors: [],
 };
 
-export function openPage(setUp) {
+// The page records and builds live unless `build` is false.
+export function openPage(setUp, { build = true } = {}) {
   let server;
   let browser;
   before(async () => {
@@ -48,14 +51,16 @@ export function openPage(setUp) {
     // A motion-JPEG "camera": the four pictures, each held for a while.
     const clip = path.join(mkdtempSync(path.join(tmpdir(), 'talk-cad-')), 'camera.mjpeg');
     writeFileSync(clip, Buffer.concat([1, 2, 3, 4].flatMap((i) => Array(90).fill(readFileSync(`example/${i}.jpg`)))));
-    browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${clip}`] });
+    browser = await chromium.launch({ args: ['--auto-accept-this-tab-capture', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${clip}`] });
     const context = await browser.newContext({ viewport: { width: 1360, height: 850 } });
     const page = (bench.page = await context.newPage());
     page.setDefaultTimeout(9000);
     page.on('pageerror', (e) => bench.errors.push(String(e)));
     page.on('console', (m) => m.type() === 'error' && bench.errors.push(m.text()));
+    await page.addInitScript((live) => localStorage.setItem('talk-cad-build', live), build);
     await page.addInitScript(() => {
       window.SpeechRecognition = window.webkitSpeechRecognition = class {
+        static install = async () => true;
         start() {
           window.mic = this;
           setTimeout(() => this.onstart?.());

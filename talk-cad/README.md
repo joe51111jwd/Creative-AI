@@ -27,17 +27,22 @@ The part is a list of named sizes and a list of steps (extrude, hole, fillet and
 | `src/model.js` | sizes, steps, expressions, numbers out of speech |
 | `src/kernel.js` | builds the solid from the steps |
 | `src/prompt.js` | everything Claude is told |
+| `src/recorder.js`, `record-panel.js`, `trace.js`, `review.js` | recording a session and watching it back |
 | `src/camera.js`, `voice.js`, `measure.js`, `viewer.js`, `panel.js` | the parts of the screen |
 
-## Running it
+## Running it on your computer
 
-The published page is a Claude artifact: it uses the viewer's own Claude account and needs no key. To run it on your own computer with the Claude Code CLI signed in:
+Double-click `start.command` on a Mac, or:
 
 ```
 npm install
 npm run vendor     # bundles the CAD kernel and three.js into vendor/
-npm run serve      # http://localhost:5173, in Chrome
+npm run serve      # http://localhost:4747, in Chrome
 ```
+
+Run this way it **records**: the camera at up to 60 frames a second, your voice, the screen, stills, and every event with what caused it, into `recordings/`. [RECORDINGS.md](RECORDINGS.md) explains the files. Nothing is sent to Claude unless you tick "Build the model live with Claude", which uses the Claude Code CLI signed in on this computer. Pages under `review.html` play a recording back.
+
+The published page is a Claude artifact instead: it uses the viewer's own Claude account, needs no key, and never records.
 
 ```
 npm test           # kernel, logic, and the whole page in Chromium (needs Playwright)

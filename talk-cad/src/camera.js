@@ -1,10 +1,13 @@
 // The live camera: keeps a sharp picture of each side as the part is turned,
 // and grabs the frame that goes with what was just said.
 
+import { keepFile, tally, trace } from './trace.js';
+
 const SIG_W = 40;
 const SIG_H = 30;
 
-export function createCamera(video, { onViews = () => {} } = {}) {
+// `want` adds to what is asked of the camera (a device, a frame rate).
+export function createCamera(video, { onViews = () => {}, want = () => ({}) } = {}) {
   let stream = null;
   let facing = 'environment';
   let timer = 0;
@@ -62,10 +65,15 @@ export function createCamera(video, { onViews = () => {} } = {}) {
   }
 
   const live = () => Boolean(stream) && video.readyState >= 2 && video.videoWidth > 0;
-  const grab = async () => (live() ? shotFrom(video, video.videoWidth, video.videoHeight) : null);
+  const grab = async () => {
+    if (!live()) return null;
+    tally('pictures taken for modelling');
+    return shotFrom(video, video.videoWidth, video.videoHeight);
+  };
 
   function keep(shot) {
     shot.url = URL.createObjectURL(shot.blob);
+    shot.event = trace('view', { view: shot.id, file: keepFile(`views/${String(shot.id).padStart(3, '0')}.jpg`, shot.blob), width: shot.width, height: shot.height });
     views.push(shot);
     if (views.length > 6) URL.revokeObjectURL(views.shift().url);
     onViews(views);
@@ -73,6 +81,7 @@ export function createCamera(video, { onViews = () => {} } = {}) {
 
   async function watch() {
     if (!live() || document.hidden) return;
+    tally('looks for a new side');
     const now = signature(video);
     if (previous) still = differ(now, previous) < 3.5 ? still + 1 : 0;
     previous = now;
@@ -84,13 +93,16 @@ export function createCamera(video, { onViews = () => {} } = {}) {
     get live() {
       return live();
     },
+    get stream() {
+      return stream;
+    },
     get views() {
       return views;
     },
     async start(wanted = facing) {
       const next = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { ideal: wanted }, width: { ideal: 2560 }, height: { ideal: 1440 } },
+        video: { facingMode: { ideal: wanted }, width: { ideal: 2560 }, height: { ideal: 1440 }, ...want() },
       });
       stream?.getTracks().forEach((t) => t.stop());
       facing = wanted;

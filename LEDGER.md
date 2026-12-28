@@ -39,3 +39,21 @@ Append-only session log. This is the project's memory.
   - none
 - Brief conflicts or change requests: none
 - Next step: run the first-run bootstrap in AGENTS.md and lock the brief with the user.
+
+### Entry 002
+- Date: 2026-12-28 15:10 America/New_York
+- Agent: Codex
+- Goal: Import the completed elasticity analysis as standalone reference material for M0, T-006.
+- What changed:
+  - `elasticity/` contains the original distribution with 1,119 manifest entries plus `SHA256SUMS` at `e98900a`. The root README links the report, proofs, numerical data and `examples/beam-tip-limit.html`.
+  - `PLAN.md`, `BOARD.md` and `CHECKLIST.md` track T-006. The product brief remains DRAFT. See the [conversation](docs/conversations/2026-12-28-codex-elasticity.md) and [review](https://github.com/joe51111jwd/Creative-AI/pulls?q=is%3Apr+head%3Acodex%2Felasticity-reanalysis).
+  - Inside `elasticity/`, `python -m pytest -q tests tet_balance bricks/bench bricks/solver` passed all 231 tests in 35.97 seconds. `python3 -S -m scripts.verify_walks` found zero misses in 16,384 intervals over 4,096 archived edits and zero incorrect discards. `python -m scripts.check_evidence` matched the saved records. `python3 -m scripts.walk_proofs --check-source` reproduced all 66 generated sources.
+  - A new GitHub checkout passed `sha256sum -c SHA256SUMS`, the evidence and walk checks, `scripts.demo`, and `scripts.showcase` (winner 8889 of 9,216). `python3 -m scripts.package` regenerated both original ZIPs byte for byte. Offline browser checks covered 4,001 slider values at two viewport sizes.
+  - On the separately fetched proof branch, part and archive hashes passed. The joined file matched the original 163,676,188 bytes. `python3 inspect_exports.py` verified all ten inventories. Only the separate statement challenge permits a placeholder axiom.
+- Decisions (and why):
+  - Preserve the checksummed tree and keep the optional proof archive on its own branch. See D-002 and D-003.
+- Problems:
+  - The release upload host returned HTTP 403. The unpublished draft points to the tracked files. Git downloads and reassembly succeeded.
+  - `ruff check --isolated --select E9,F63,F7,F82 .` passed. A wider advisory run with `--select E4,E7,E9,F,I` reported 79 I001, 47 E741, 20 E402 and 2 F401 findings. The main library `editbounds/` passed both selections. The original tree retains the 148 findings and 64 end-of-file blank lines to preserve its hashes.
+- Brief conflicts or change requests: none
+- Next step: Review the import on `codex/elasticity-reanalysis`. Keep the optional data snapshot out of the merge.

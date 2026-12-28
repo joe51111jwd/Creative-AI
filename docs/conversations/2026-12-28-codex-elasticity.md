@@ -4,9 +4,9 @@
 - Date and time: 2026-12-28 14:57 America/New_York
 - Agent: Codex
 - Session or chat link: none available
-- Related PRs, issues, commits: branch `codex/elasticity-reanalysis` from `603f449`
+- Related PRs, issues, commits: [T-006 review](https://github.com/joe51111jwd/Creative-AI/pulls?q=is%3Apr+head%3Acodex%2Felasticity-reanalysis), study `e98900a`, proof data `bead22e`, base `603f449`
 - Board cards touched: T-006
-- Status when this was written: ongoing
+- Status when this was written: handed off for review
 
 ## What James asked
 1. The research question concerned guaranteed bounds after local material or boundary edits to a 3D finite-element model. The outputs were compliance, displacement readings and a smooth measure of peak stress.
@@ -26,6 +26,8 @@
 - Prepared a self-contained copy of the study for review on a branch.
 - Preserved the checksum manifest so a reviewer can check the numerical files locally.
 - Kept the repository's draft product brief unchanged.
+- Verified the original ZIPs from GitHub checkouts. All 231 Python tests passed and the replay found zero violations in 16,384 intervals. See [ledger entry 002](../../LEDGER.md#entry-002).
+- Linked the [separate proof exports](https://github.com/joe51111jwd/Creative-AI/tree/bead22e1d49c1fb5922e82e8af0df7729f6b8c8e) and their reconstruction instructions. The release draft is unpublished.
 
 ## Open questions and next steps
 - [ ] Review the import. The wider product brief and integration plan remain separate decisions.
@@ -35,3 +37,4 @@
 
 ## Update log
 - 2026-12-28. Opened the import task after finding the framework on the default branch.
+- 2026-12-28. Recorded the GitHub downloads and import checks. The study is available for review.

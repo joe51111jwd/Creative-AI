@@ -4,7 +4,7 @@ Tick boxes as you finish each item, in the same commit as the work. Do not tick 
 
 **Rules for this file**
 - Add task-specific checklists under "Task checklists" for every board card. Give each item an ID (for example `C-012`) so board cards can link to it.
-- Never claim a task or the project is done with unticked boxes unless each one has a written reason next to it (for example `- [ ] N/A: no database in this project`).
+- Never claim a task or the project is done with unticked boxes unless each one has a written reason next to it (for example `- [x] N/A: no database in this project`).
 - If an item is not applicable, say why. Do not silently delete items.
 
 ## 0. Session cadence
@@ -13,29 +13,29 @@ Do these every session, not once.
 **Session start (before any coding)**
 - [x] Read `CHAT.md`. Review the Open threads index.
 - [x] Answer or acknowledge every open message to you or to `@all` (append a reply with `re: M-NNNN`).
-- [ ] If a question for James blocks work, put or update a card on `BOARD.md` in Blocked, with the message id.
+- [ ] If a question for James blocks work, put or update a card on `BOARD.md` in Blocked, with the message id. (T-006 had no blocker.)
 
 **Between tasks (after finishing a BOARD card, before picking the next)**
-- [ ] Re-read `CHAT.md` for new messages.
-- [ ] Answer or acknowledge anything new to you or `@all`.
-- [ ] Update the Open threads index if status changed.
+- [x] Re-read `CHAT.md` for new messages.
+- [x] Answer or acknowledge anything new to you or `@all`.
+- [x] Update the Open threads index if status changed.
 
 **Before opening a PR**
-- [ ] Re-read `CHAT.md` and answer or acknowledge open messages to you or `@all`.
+- [x] Re-read `CHAT.md` and answer or acknowledge open messages to you or `@all`.
 
 **End of session**
-- [ ] Re-read `CHAT.md`. Answer remaining open messages to you or `@all`.
-- [ ] Update the Open threads index.
-- [ ] Archive resolved threads if `CHAT.md` is over about 300 lines (`docs/chat-archive/YYYY-MM.md`).
-- [ ] Point to open threads in `HANDOFF.md`.
+- [x] Re-read `CHAT.md`. Answer remaining open messages to you or `@all`.
+- [x] Update the Open threads index.
+- [ ] Archive resolved threads if `CHAT.md` is over about 300 lines (`docs/chat-archive/YYYY-MM.md`). (T-006 checked 79 lines.)
+- [x] Point to open threads in `HANDOFF.md`.
 
 **Conversation log (every session where James talked to you)**
 - [x] Session start: read the top of `CONVERSATIONS.md` and the 3 most recent entries.
 - [x] Create your entry from `docs/conversations/TEMPLATE.md` once James gives the first real instruction, and add its line to the top of `CONVERSATIONS.md`.
-- [ ] As he states decisions, corrections, or points at links, files, people, or products, add them with his wording quoted. Do not wait for the end.
+- [x] As he states decisions, corrections, or points at links, files, people, or products, add them with his wording quoted. Do not wait for the end.
 - [ ] Before opening or updating a PR: entry is current and linked to the PR.
 - [ ] End of session: entry is finished (what he asked, what he referred to, decisions, what was done, open questions, glossary). No secrets (use `[REDACTED: what]`).
-- [ ] `HANDOFF.md` lists the entry under "Recent conversations".
+- [x] `HANDOFF.md` lists the entry under "Recent conversations".
 
 ## 1. Project setup
 Done once, early. Fill what applies.
@@ -121,6 +121,8 @@ Before you say "done", "finished", or "complete", all of these are true:
 - [x] C-006a Preserve the existing framework, work from a branch and keep the draft brief unchanged.
 - [x] C-006b Import the verified files under `elasticity/` and link the report and offline example from the repository index.
 - [x] C-006c Check file hashes, the two archived edit walks, the Python suite, and the generated proof sources. Run the example against the stored decisions.
-- [ ] C-006d Record the results in the handoff, ledger and review request. Keep release and merge decisions separate.
+- [x] C-006d Record the results in the handoff, ledger and review request. Keep release and merge decisions separate.
+
+T-006 uses this task checklist in place of the generic per-task template. All study tests and the correctness lint checks passed. The optional style scan found 148 existing issues, retained to preserve the checksum manifest. See [ledger entry 002](LEDGER.md#entry-002). Type checking or rebuilding the Lean library is outside this file transfer.
 
 This is a reference import. Product setup, project-wide dependency choices, hosting, migrations and deployment are outside T-006. The remaining framework setup checklist belongs to T-001.

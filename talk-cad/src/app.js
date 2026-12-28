@@ -41,6 +41,10 @@ let past = [];
 let future = [];
 let report = null;
 let claude = null;
+const connecting = connectClaude().then((c) => {
+  claude = c;
+  draw();
+});
 let turn = null; // the request in flight
 let timer = 0;
 let waitingSince = 0;
@@ -93,7 +97,7 @@ const voice = createVoice({
   onState(state, reason) {
     $('mic').setAttribute('aria-pressed', String(state === 'on'));
     $('mic').textContent = state === 'on' ? 'Mic on' : state === 'starting' ? 'Mic starting' : 'Mic off';
-    if (state === 'off' && reason && !['stopped', 'user', 'aborted'].includes(reason)) say(micCopy(reason));
+    if (state === 'off' && reason && !['stopped', 'viewer_stopped', 'aborted'].includes(reason)) say(micCopy(reason));
   },
 });
 
@@ -291,6 +295,7 @@ async function pictures(task) {
 
 async function ask(task) {
   clearTimeout(timer);
+  if (!claude) await connecting;
   if (!claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
   if (turn) return; // whatever was said meanwhile goes in the next one
   leaveExample();
@@ -663,8 +668,11 @@ async function saveFile(format) {
   try {
     const data = format === 'json' ? new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' }) : await engine.export(s.part, format);
     const filename = `${slug()}.${format}`;
-    if (globalThis.claude?.use) await (await globalThis.claude.use('downloads')).save({ filename, data });
-    else {
+    if (globalThis.claude?.use) {
+      const downloads = await globalThis.claude.use('downloads');
+      if (!downloads) throw new Error('files cannot be saved from this view');
+      await downloads.save({ filename, data });
+    } else {
       const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(data), download: filename });
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -772,5 +780,3 @@ if (kept?.part?.features?.length && !kept.example) {
 setMode('idle');
 if (justAsked() && !store.get(`${STORE}-camera-ok`)) $('idle-note').textContent = 'Press Start again. The page reloads once after you allow the camera or mic.';
 
-claude = await connectClaude();
-draw();

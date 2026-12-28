@@ -29,7 +29,7 @@ export const bench = {
   errors: [],
 };
 
-export function openPage() {
+export function openPage(setUp) {
   let server;
   let browser;
   before(async () => {
@@ -71,6 +71,7 @@ export function openPage() {
         send(text, true);
       };
     });
+    if (setUp) await page.addInitScript(setUp);
     await page.goto(`http://localhost:${server.address().port}/`);
   });
   after(async () => {

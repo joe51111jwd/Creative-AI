@@ -10,7 +10,10 @@ export async function connectClaude() {
       ask: async ({ prompt, images, effort, signal, onText }) => {
         const res = await sample(prompt, {
           images: images.length ? images : undefined,
-          effort, signal, cache: false,
+          modelTier: 'default',
+          effort, // low while talking: a quick answer keeps up with speech
+          signal,
+          cache: false,
           onText: ({ text }) => onText(text),
         });
         return res.text;

@@ -1,0 +1,106 @@
+{
+  "seed": 33425,
+  "sources": {
+    "expanding.py": "4737ef3c3bc2948a07df3fb78cfe9ff03d63ddf4f0c34c6542e305851084c5ef",
+    "patch_search.py": "e81470ba991a32a42e591722b4c2cafbb51923d048849adecc40563da1169a76",
+    "gradient.py": "2821c7e031c4f22363724ae3388ae7470627805011f00f4fbabf091150e328e2",
+    "taylor.py": "668dc8080cd195b18a3e4ab3368419e381c362d86629cadfe50d776c2c3aaa73",
+    "quick.py": "450c486a893350b8960653ad2edd8798615f7eefe52ed9332025919f8af610b0",
+    "model.py": "98000dac3a0b50ec178a6d242c1c5724a90fea5c553f45c142e032335514d724",
+    "patch.py": "11a48f2d60bdc2e3fe4465fd98aebab725d45e3a02e81ce87ecdee3dbaea8662",
+    "singular.py": "94b09ef657bcad965b2b310b0763d1651c7d35eb1db5c6a2a2f1db7e2720a010"
+  },
+  "snapshots": {
+    "expanding-unguarded.py.txt": "84221d56b994d74595e43cf9663c66d43d150cc919389e5d7fa7205ada4416bc",
+    "patch-search-unguarded.py.txt": "914083c1691d620a3e06f720116c90826dc7a3ebe61e21fa935b68f3484c88ba"
+  },
+  "state": {
+    "counterexamples": [
+      {
+        "cell": 7,
+        "missing": 0,
+        "cut": 40,
+        "exact": "13410512201525438836808173916828151133553423450898451295226563530460657638373631/37841878864772560047272266952783404603050997443436635047854032643986008571575225",
+        "old_work": [
+          "258976094372896468226327574343492641145150976819/730750818665451459101842416358141509827966271488",
+          "57327678775616403987263783106974802054983144348032112289255174666445/161759680002903838768002090522117784041822866535243434886621661495296"
+        ]
+      },
+      {
+        "cell": 5,
+        "missing": 1,
+        "cut": 29,
+        "exact": "89589550804922278314297017587179782090471453453723050314065803280759429692629101/253215470328442740778991466879128126947514300443759423263405235549784809474190400",
+        "old_work": [
+          "258575883228139970993741174311232431358179750707/730750818665451459101842416358141509827966271488",
+          "28620688475033954738838047600904339482328766046614193678017168599499/80879840001451919384001045261058892020911433267621717443310830747648"
+        ]
+      }
+    ],
+    "guarded_refusals": 9,
+    "intact_boxes_matched": 72
+  },
+  "integer_checks_by_side": {
+    "2": 18,
+    "3": 18,
+    "5": 18
+  },
+  "single_cuts": [
+    {
+      "shape": [
+        2,
+        2,
+        2
+      ],
+      "exact_primal_and_adjoint_entries": 108,
+      "references_sha256": "a1572a51bc25442def6bb1d7e920b8ff8061afbc857506905f1be2b65cfaeb82",
+      "proposals": {
+        "proposal": 12,
+        "zero": 4,
+        "extreme": 4
+      }
+    },
+    {
+      "shape": [
+        4,
+        3,
+        2
+      ],
+      "exact_primal_and_adjoint_entries": 288,
+      "references_sha256": "7a7dfe75f1d3dc62b9ca69e50703208b99751c792902dbf6579aef12b7f94bf7",
+      "proposals": {
+        "proposal": 18,
+        "zero": 6,
+        "extreme": 6
+      }
+    },
+    {
+      "shape": [
+        4,
+        3,
+        3
+      ],
+      "exact_primal_and_adjoint_entries": 384,
+      "references_sha256": "34c67bc9d6b64d0c4aa54bd1451a0fe1e750a9be66e3e2a338f2e72b3005e93e",
+      "proposals": {
+        "proposal": 36,
+        "zero": 12,
+        "extreme": 12
+      }
+    },
+    {
+      "shape": [
+        5,
+        4,
+        4
+      ],
+      "exact_primal_and_adjoint_entries": 750,
+      "references_sha256": "2c8a3f33e8b5cdfd228171b04781827b467a1b7dddd2c765190ea02cc26fe781",
+      "proposals": {
+        "proposal": 36,
+        "zero": 12,
+        "extreme": 12
+      }
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "exact": {
+    "count": 2048,
+    "grid_marks": 122880,
+    "elements": 376938,
+    "holes": 0,
+    "cap_marks": 6250,
+    "input_sha256": "6c0d12d2e78d6ce47d0804992c77805c8f5760087b5f1d023754b8742dc7e25d"
+  },
+  "points": {
+    "count": 1024,
+    "grid_marks": 27648,
+    "elements": 77783,
+    "holes": 0,
+    "cap_marks": 3031,
+    "input_sha256": "2edd527483cac9c21dc9049d1f4cf851ff6964aff3c9e8dc50d7f64e1863631f"
+  },
+  "dispersed": {
+    "count": 2048,
+    "grid_marks": 122880,
+    "elements": 352256,
+    "holes": 16384,
+    "input_sha256": "c39b8e8173bd4f60b4197ee06261c4645785004b7229301530e6ce3d738cb93f"
+  },
+  "green": {
+    "count": 2048,
+    "grid_marks": 122880,
+    "elements": 368576,
+    "holes": 6190,
+    "cap_marks": 4590,
+    "input_sha256": "cc772e742fe08ff89bf03c5982ee16b765009d1c0e61603dd18bd0b222779aa6"
+  },
+  "quartic": {
+    "count": 1024,
+    "grid_marks": 61440,
+    "elements": 182924,
+    "holes": 3556,
+    "cap_marks": 1392,
+    "input_sha256": "f31c873e84eb81745acc49a4389ecac5fa5f91473e90c7cf4af0f734c4f31036"
+  },
+  "envelope": {
+    "count": 1152,
+    "grid_marks": 31104,
+    "elements": 78336,
+    "holes": 4608,
+    "input_sha256": "3a6de99f0c8cf2a71245f13ccedc5cc9320788faeeabdcc9d2f1240ad57301a2"
+  },
+  "port": {
+    "count": 1024,
+    "grid_marks": 18432,
+    "elements": 53410,
+    "holes": 0,
+    "cap_marks": 3234,
+    "input_sha256": "6f820450cbb0be5c28f38fedc443cd75a83022bdb79dbbb7fa4ceb51c8404e57"
+  }
+}

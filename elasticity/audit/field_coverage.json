@@ -1,0 +1,99 @@
+{
+  "mesh": {
+    "nx": 5,
+    "ny": 3,
+    "nz": 2
+  },
+  "distinct_model_inputs": {
+    "exact": 1719,
+    "dispersed": 1940,
+    "green": 2039
+  },
+  "common_inputs": {
+    "exact + dispersed": 0,
+    "exact + green": 0,
+    "dispersed + green": 2
+  },
+  "union_model_inputs": 5696,
+  "distinct_exact_output_tuples": 5693,
+  "first_occurrences_of_equivalent_clamp_inputs": [
+    [
+      {
+        "dataset": "dispersed",
+        "row": 64,
+        "holes": [
+          23
+        ]
+      },
+      {
+        "dataset": "dispersed",
+        "row": 1440,
+        "holes": [
+          21
+        ]
+      }
+    ],
+    [
+      {
+        "dataset": "dispersed",
+        "row": 734,
+        "holes": [
+          29
+        ]
+      },
+      {
+        "dataset": "dispersed",
+        "row": 992,
+        "holes": [
+          27
+        ]
+      }
+    ],
+    [
+      {
+        "dataset": "green",
+        "row": 1689,
+        "holes": [
+          9,
+          32
+        ]
+      },
+      {
+        "dataset": "green",
+        "row": 1937,
+        "holes": [
+          11,
+          32
+        ]
+      }
+    ]
+  ],
+  "grouped_label_counts": {
+    "exact": 2048,
+    "quick-180": 2048,
+    "dispersed": 2048,
+    "ledger-180": 2048,
+    "two_anchors": 2048,
+    "one": 2048,
+    "four": 2048,
+    "four_near": 2048,
+    "projected": 2048
+  },
+  "unique_model_boxes_per_label": {
+    "exact": 1719,
+    "quick-180": 1719,
+    "dispersed": 1940,
+    "ledger-180": 1940,
+    "two_anchors": 2039,
+    "one": 2039,
+    "four": 2039,
+    "four_near": 2039,
+    "projected": 2039
+  },
+  "original_boxes": 4096,
+  "grouped_boxes": 18432,
+  "repeated_original_boxes": 4096,
+  "distinct_model_box_pairs": 15986,
+  "fast_additional_boxes_checked": 2048,
+  "fast_identical_to_quick": 0
+}

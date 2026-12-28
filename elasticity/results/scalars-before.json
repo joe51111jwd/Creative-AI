@@ -1,0 +1,72 @@
+{
+  "sources": {
+    "model": "210b4c61b89aebfb49d27a13e23074dd734db4966d6a07744eccbd7b97376a9f",
+    "binary": "c5c99befaae413a8ee9127c202f0518ab8501fa00bb32e7d875f7db55124992a",
+    "decision": "c0f599e1ec64456fcde6719009d868c23c73f315b17d4567e786809e70ee26d0",
+    "verified": "691e9a8665c2e9a187b267d456720081092b5da7152b00908ecd579b827f5b39"
+  },
+  "numpy": "2.3.5",
+  "moduli": [
+    {
+      "mu": 100,
+      "lam": -60,
+      "dtype": "int8",
+      "K00": "66",
+      "expected_K00": "70/3",
+      "mismatch": true
+    },
+    {
+      "mu": 1,
+      "lam": 0,
+      "dtype": "uint8",
+      "K00": "43",
+      "expected_K00": "1/3",
+      "mismatch": true
+    },
+    {
+      "mu": 30000,
+      "lam": -15000,
+      "dtype": "int16",
+      "K00": "55268/3",
+      "expected_K00": "7500",
+      "mismatch": true
+    }
+  ],
+  "width_200_policy": "update",
+  "expected_policy": "resolve",
+  "false_prune_of_2to53_vs_next_integer": true,
+  "warnings": [
+    "overflow encountered in scalar multiply",
+    "overflow encountered in scalar multiply",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar multiply",
+    "overflow encountered in scalar multiply",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract",
+    "overflow encountered in scalar subtract"
+  ]
+}

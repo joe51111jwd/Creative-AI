@@ -1,0 +1,174 @@
+[
+  {
+    "bits": 9,
+    "uncovered_at_threshold": 9,
+    "quarter_step": 3,
+    "max_scaled_defect": 380,
+    "dual_digits": 20,
+    "outcome": "insufficient separation"
+  },
+  {
+    "bits": 10,
+    "uncovered_at_threshold": 5,
+    "quarter_step": 3,
+    "max_scaled_defect": 420,
+    "dual_digits": 20,
+    "outcome": "insufficient separation"
+  },
+  {
+    "bits": 11,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 360,
+    "dual_digits": 19,
+    "outcome": "insufficient separation"
+  },
+  {
+    "bits": 12,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 2,
+    "max_scaled_defect": 520,
+    "dual_digits": 21,
+    "outcome": "insufficient separation"
+  },
+  {
+    "bits": 13,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 400,
+    "dual_digits": 21,
+    "outcome": "insufficient separation"
+  },
+  {
+    "bits": 14,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 380,
+    "dual_digits": 21,
+    "primal": 0.6767087784906228,
+    "dual": 0.6767162025164212,
+    "nonwinner_floor": 0.6767454735934735,
+    "gap": 2.9271077052310494e-05,
+    "outcome": "certified"
+  },
+  {
+    "bits": 15,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 460,
+    "dual_digits": 21,
+    "primal": 0.6767089428690573,
+    "dual": 0.6767126523088264,
+    "nonwinner_floor": 0.6767453008331359,
+    "gap": 3.264852430944401e-05,
+    "outcome": "certified"
+  },
+  {
+    "bits": 16,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 370,
+    "dual_digits": 22,
+    "primal": 0.6767089775996282,
+    "dual": 0.6767099177014556,
+    "nonwinner_floor": 0.6767456002067774,
+    "gap": 3.56825053217997e-05,
+    "outcome": "certified"
+  },
+  {
+    "bits": 17,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 450,
+    "dual_digits": 23,
+    "primal": 0.67670899691099,
+    "dual": 0.6767094574274756,
+    "nonwinner_floor": 0.6767456823862934,
+    "gap": 3.6224958817786687e-05,
+    "outcome": "certified"
+  },
+  {
+    "bits": 18,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 520,
+    "dual_digits": 23,
+    "primal": 0.67670899991305,
+    "dual": 0.6767095079944483,
+    "nonwinner_floor": 0.6767455438670974,
+    "gap": 3.603587264910168e-05,
+    "outcome": "certified"
+  },
+  {
+    "bits": 19,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 340,
+    "dual_digits": 23,
+    "primal": 0.6767089992127391,
+    "dual": 0.6767093778248684,
+    "nonwinner_floor": 0.6767455876745468,
+    "gap": 3.6209849678427726e-05,
+    "outcome": "certified"
+  },
+  {
+    "bits": 20,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 430,
+    "dual_digits": 23,
+    "primal": 0.6767089998025767,
+    "dual": 0.6767093615398386,
+    "nonwinner_floor": 0.6767455743751574,
+    "gap": 3.621283531872443e-05,
+    "outcome": "certified"
+  },
+  {
+    "bits": 21,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 290,
+    "dual_digits": 23,
+    "primal": 0.6767089996752854,
+    "dual": 0.6767093531167031,
+    "nonwinner_floor": 0.6767455859895563,
+    "gap": 3.623287285316036e-05,
+    "outcome": "certified"
+  },
+  {
+    "bits": 22,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 330,
+    "dual_digits": 24,
+    "primal": 0.6767089997602814,
+    "dual": 0.6767093547872208,
+    "nonwinner_floor": 0.6767455808804205,
+    "gap": 3.622609319966903e-05,
+    "outcome": "certified"
+  },
+  {
+    "bits": 23,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 390,
+    "dual_digits": 25,
+    "primal": 0.6767089997564326,
+    "dual": 0.6767093527564889,
+    "nonwinner_floor": 0.6767455818324668,
+    "gap": 3.622907597792271e-05,
+    "outcome": "certified"
+  },
+  {
+    "bits": 24,
+    "uncovered_at_threshold": 3,
+    "quarter_step": 3,
+    "max_scaled_defect": 400,
+    "dual_digits": 24,
+    "primal": 0.6767089997693001,
+    "dual": 0.6767093545973869,
+    "nonwinner_floor": 0.676745581645726,
+    "gap": 3.622704833902094e-05,
+    "outcome": "certified"
+  }
+]

@@ -1,0 +1,24 @@
+{
+  "shape": [
+    14,
+    5,
+    4
+  ],
+  "seed": 2026122828,
+  "count": 1280,
+  "local_setup": {
+    "cpu_ns": 233847577,
+    "wall_ns": 661824373
+  },
+  "full_setup": {
+    "cpu_ns": 52303254,
+    "wall_ns": 154835380
+  },
+  "sha256": "ec114445d3fabe091bfe2ecb3ac3518b109d21c942672892e3db2c54d048a5b1",
+  "sources": {
+    "scripts/patch_random.py": "e135c5638a5530c2ef3bc818178b125f0ab0ccada9a7e294d5e93bb727efd0a5",
+    "editbounds/expanding.py": "4737ef3c3bc2948a07df3fb78cfe9ff03d63ddf4f0c34c6542e305851084c5ef",
+    "editbounds/refine.py": "aa86bfeab2e455cd5c2ceffbe136f591d0d2b0c88247da127aa050f7d9512a86",
+    "scripts/patch_check.py": "71f54a8a68dbba297085ab7d2bb6edd5d88cbcf573acf866cf66b77f46db49d6"
+  }
+}

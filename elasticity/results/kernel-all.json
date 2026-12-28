@@ -1,0 +1,6696 @@
+{
+  "version": "0.1.0",
+  "sandboxed": true,
+  "report": {
+    "resolve_dependencies": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    },
+    "kernel_reports": {
+      "nanoda": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "lean4lean": {
+        "output": {
+          "proc": {
+            "stdout": "[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.hi22._proof_1_1: lean4lean took 11242\n[anonymous]:thmDecl _private.LocalEdit.ShortChecks.0.LocalEdit.Beam.Cert.dual_small._proof_1_1: lean4lean took 5386\n[anonymous]:thmDecl _private.LocalEdit.BeamSupport.0.LocalEdit.Beam.common_scope._proof_1_1: lean4lean took 2588\n[anonymous]:thmDecl _private.LocalEdit.BeamSupport.0.LocalEdit.Beam.common_bits._proof_1_1: lean4lean took 7880\n[anonymous]:thmDecl _private.LocalEdit.ShortChecks.0.LocalEdit.Beam.Cert.primal_large._proof_1_1: lean4lean took 5326\n[anonymous]:thmDecl _private.LocalEdit.ShortChecks.0.LocalEdit.Beam.Cert.dual_balanced._proof_1_1: lean4lean took 11431\n[anonymous]:thmDecl _private.LocalEdit.LoadCuts.0.LocalEdit.Robust.allCuts._proof_1_1: lean4lean took 26735\n[anonymous]:thmDecl _private.LocalEdit.CubeIdentity.0.LocalEdit.Cube.Data.action._proof_1_1: lean4lean took 1874\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.lo11._proof_1_1: lean4lean took 5814\n[anonymous]:thmDecl _private.LocalEdit.LoadExact.0.LocalEdit.Robust.best_valid._proof_1_3: lean4lean took 12237\n[anonymous]:thmDecl _private.LocalEdit.LoadExact.0.LocalEdit.Robust.best_valid._proof_1_2: lean4lean took 11338\n[anonymous]:thmDecl _private.LocalEdit.LoadExact.0.LocalEdit.Robust.best_valid._proof_1_1: lean4lean took 13063\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.lo00._proof_1_1: lean4lean took 5262\n[anonymous]:thmDecl _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.rigid._proof_1_1: lean4lean took 4256\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.lo01._proof_1_1: lean4lean took 7856\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.hi11._proof_1_1: lean4lean took 23092\n[anonymous]:thmDecl _private.LocalEdit.LoadTrials.0.LocalEdit.Robust.tz1._proof_1_1: lean4lean took 8552\n[anonymous]:thmDecl _private.LocalEdit.Tables.0.LocalEdit.Beam.Cert.profile1._proof_1_1: lean4lean took 6971\n[anonymous]:thmDecl _private.LocalEdit.Ranking.0.LocalEdit.Beam.Cert.third_ok._proof_1_1: lean4lean took 12928\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.hi00._proof_1_1: lean4lean took 22329\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.balance2._proof_1_1: lean4lean took 25371\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.lo02._proof_1_1: lean4lean took 10267\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.lo22._proof_1_1: lean4lean took 6219\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.balance0._proof_1_1: lean4lean took 24885\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.hi02._proof_1_1: lean4lean took 28639\n[anonymous]:thmDecl _private.LocalEdit.CubeOrder.0.LocalEdit.Cube.right._proof_1_1: lean4lean took 2106\n[anonymous]:thmDecl _private.LocalEdit.CubeOrder.0.LocalEdit.Cube.loss_permutation._proof_1_1: lean4lean took 19457\n[anonymous]:thmDecl _private.LocalEdit.CubeIdentity.0.LocalEdit.Cube.Data.retained._proof_1_1: lean4lean took 15004\n[anonymous]:thmDecl _private.LocalEdit.CubeIdentity.0.LocalEdit.Cube.Data.response._proof_1_1: lean4lean took 5588\n[anonymous]:thmDecl _private.LocalEdit.Ranking.0.LocalEdit.Beam.Cert.first_ok._proof_1_1: lean4lean took 10725\n[anonymous]:thmDecl _private.LocalEdit.Ranking.0.LocalEdit.Beam.Cert.pair_ok._proof_1_1: lean4lean took 11170\n[anonymous]:thmDecl _private.LocalEdit.Ranking.0.LocalEdit.Beam.Cert.second_ok._proof_1_1: lean4lean took 11133\n[anonymous]:thmDecl _private.LocalEdit.Tables.0.LocalEdit.Beam.Cert.profile0._proof_1_1: lean4lean took 5732\n[anonymous]:thmDecl _private.LocalEdit.Tables.0.LocalEdit.Beam.Cert.all_covered._proof_1_1: lean4lean took 3223\n[anonymous]:thmDecl _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.sos._proof_1_1: lean4lean took 18952\n[anonymous]:thmDecl _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.projection._proof_1_1: lean4lean took 5945\n[anonymous]:thmDecl _private.LocalEdit.LoadTrials.0.LocalEdit.Robust.z0._proof_1_1: lean4lean took 5780\n[anonymous]:thmDecl _private.LocalEdit.LoadTrials.0.LocalEdit.Robust.ty1._proof_1_1: lean4lean took 7838\n[anonymous]:thmDecl _private.LocalEdit.LoadTrials.0.LocalEdit.Robust.y0._proof_1_1: lean4lean took 5385\n[anonymous]:thmDecl _private.LocalEdit.LoadTrials.0.LocalEdit.Robust.yz._proof_1_1: lean4lean took 7726\n[anonymous]:thmDecl _private.LocalEdit.LoadExact.0.LocalEdit.Robust.next_valid._proof_1_3: lean4lean took 11676\n[anonymous]:thmDecl _private.LocalEdit.LoadExact.0.LocalEdit.Robust.next_valid._proof_1_1: lean4lean took 11520\n[anonymous]:thmDecl _private.LocalEdit.LoadExact.0.LocalEdit.Robust.next_valid._proof_1_2: lean4lean took 10941\n[anonymous]:thmDecl _private.LocalEdit.LoadTrials.0.LocalEdit.Robust.ty0._proof_1_1: lean4lean took 7956\n[anonymous]:thmDecl _private.LocalEdit.LoadTrials.0.LocalEdit.Robust.tz0._proof_1_1: lean4lean took 7229\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.balance1._proof_1_1: lean4lean took 25782\n[anonymous]:thmDecl _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.symmetric._proof_1_1: lean4lean took 3835\n[anonymous]:thmDecl _private.LocalEdit.CubeOrder.0.LocalEdit.Cube.intact_permutation._proof_1_1: lean4lean took 29831\n[anonymous]:thmDecl _private.LocalEdit.MomentCheck.0.LocalEdit.Beam.Broken.Witnesses.m4_eq._proof_1_1: lean4lean took 21923\n[anonymous]:thmDecl _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.hi01._proof_1_1: lean4lean took 33918\n[anonymous]:thmDecl _private.LocalEdit.BrickFormula.0.LocalEdit.Brick.Data.formula_correct._proof_1_1: lean4lean took 5226\nchecked 29013 declarations\n",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "con-ron": {
+        "output": {
+          "proc": {
+            "stdout": "con-ron: accepted 29016 declarations (--verified)\n",
+            "stderr": "con-ron: 2 declarations hoisted ahead of the pinned Nat operations they ground: Nat.mul._f, Nat.mul\n"
+          }
+        },
+        "judgement": "success"
+      },
+      "con-leche": {
+        "output": {
+          "proc": {
+            "stdout": "con-leche: accepted 29016 declarations (--verified)\n",
+            "stderr": "con-leche: 2 declarations hoisted ahead of the pinned Nat operations they ground: Nat.mul._f, Nat.mul\ncon-leche: stats: phases: parse 2.8s (index 0.1s), check 416.7s\ncon-leche: stats: check pool: 416.716s wall, 5 workers, 29016 records, busy 1997.064s (95.8%); tail 34.791s after the last start, 5 busy then, 87.758s worker-time in it (50.4%)\ncon-leche: stats: slowest checks: 210.969s theorem _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.hi01._proof_1_1 (#28000); 142.524s theorem _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.hi02._proof_1_1 (#28021); 139.199s theorem _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.balance2._proof_1_1 (#28016); 120.154s theorem _private.LocalEdit.RoundedCheck.0.LocalEdit.Beam.Broken.Witnesses.hi22._proof_1_1 (#28012); 115.565s theorem _private.LocalEdit.MomentCheck.0.LocalEdit.Beam.Broken.Witnesses.m4_eq._proof_1_1 (#28085)\ncon-leche: stats: peak RSS 13.21 GiB\n"
+          }
+        },
+        "judgement": "success"
+      },
+      "Lean paranoid": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "Lean default": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      }
+    },
+    "check_axioms": {
+      "output": {
+        "str": {
+          "string": "Uses axioms: propext, Classical.choice, Quot.sound"
+        }
+      },
+      "judgement": "success"
+    },
+    "build_report": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    }
+  },
+  "judgement": "accepted",
+  "inventory": {
+    "lean": "Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)",
+    "scope": "all",
+    "count": 1511,
+    "axioms": {
+      "LocalEdit.a_symm": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.affine_evaluation": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.compliance": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.compliance_bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.condense_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.constrained_prune": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.corrected_identity": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.edit_lower": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.edit_residual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.energy_cs": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.energy_nonneg": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.exterior_stress": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.four_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.four_enclosure": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.four_le_two": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.four_sq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.free_measurement": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.full_solution_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.gram_evaluation": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.half_identity": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.hidden_load": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.incompatible": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.isotropic_energy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.linear_output": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.local_work_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.nonsingular_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.pairs_dot": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.part_of_remainder": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.patch_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.peak_enclosure": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.peak_mono": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.point_bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.prune": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.psd_cs": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.range_preserves_support": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.row_cache_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.sharp_cross": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.solve_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.stress_error": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.stress_from_full": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.stress_row_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.sum_patch_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.supported_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.telescope": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.two_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.two_diff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.two_double_product": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.two_neg": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.two_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.two_sq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.unique_equilibrium": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.vm_change": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.vm_rep": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.width_adds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.work_cs": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.work_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "VerifiedEdit.brick": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "VerifiedEdit.condensation": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "VerifiedEdit.impossibility": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "VerifiedEdit.packed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "VerifiedEdit.patch": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "VerifiedEdit.screening": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "VerifiedEdit.stressEnergy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "VerifiedEdit.stressTail": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "VerifiedEdit.update": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.act": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.adjusted": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.attainable": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.balanced_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.block_solution": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.classify": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.decoupled": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.equilibrium_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.join_null": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.lift_exists": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.no_solution": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.null_pair": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.nullity": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.pair_load": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.principal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.reduced_psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.solvable": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.solve_local": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.split_dot": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.split_null": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.unpair": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Arithmetic.cross_range": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Arithmetic.element_range": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Arithmetic.partial_row": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Arithmetic.product_range": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Arithmetic.residual_range": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Arithmetic.step": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Arithmetic.triple_range": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.all_supported": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.common_bits": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.common_scope": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.complementary_ceiling": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.cover_point": [
+        "propext"
+      ],
+      "LocalEdit.Beam.cover_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.endpoints_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.equal_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.exclude": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.final_bits": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.full_scope": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.geometric_tie": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.incumbent": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.optimal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.rank_of": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.rigid": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.same_model": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.short_optimal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.solves": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.table_formula": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.test_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.tied_tet": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.trial_floor": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.two_needed_even_with_scaling": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.variable_scope": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.variational": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Binary64.best": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Binary64.evidence": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Binary64.integer_at_scale": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Binary64.no_middle": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Binary64.optimal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Binary64.pass_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Binary64.rep": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Blocks.checked": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Blocks.dots": [
+        "propext"
+      ],
+      "LocalEdit.Blocks.joined": [
+        "propext"
+      ],
+      "LocalEdit.Blocks.loads": [
+        "propext"
+      ],
+      "LocalEdit.Blocks.residuals": [
+        "propext"
+      ],
+      "LocalEdit.Blocks.same_moment": [
+        "propext"
+      ],
+      "LocalEdit.Blocks.same_residual": [
+        "propext"
+      ],
+      "LocalEdit.Blocks.stresses": [
+        "propext"
+      ],
+      "LocalEdit.Brick.action": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.assembled": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.balanced_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.cancel_transfers": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.coercive": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.combine_eight": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.element_inequality": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.endpoints": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.face_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.floor_quotient": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.integerGram": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.kernel_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.minAbs_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.positive": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.projector": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.quotient_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.real_diagonal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.real_mul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.real_one": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.real_smul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.real_sub": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.real_transpose": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.residual_budget": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.slot_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.total_force": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.total_moment": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.translated_moment": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.wins_or_loses": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Bridge.fixed_old": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Bridge.new_unique": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Bridge.no_finite_upper": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Bridge.old_unique": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Bridge.severed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Bridge.stable_after": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Buffered.after_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Buffered.no_local_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Buffered.old": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Buffered.supported": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Certificate.balance": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Certificate.part": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Certificate.psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.compliance": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.linear": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.nonsingular": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.reconstruction": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.response_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.solution_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.supported": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.all_cuts": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.at_neck": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.axial": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.bottleneck": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.cap_zero": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.cell_pos": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.cell_zero": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.common": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.compliance_upper": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.contribution": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.distinct_necks": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.edge": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.end_value": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.first_zero": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.fixed_volume": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.form_right_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.form_right_scale": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.fourth_le": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.fourth_peak": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.group_widths": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.interpolation": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.old_unique": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.on_step": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.physics": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.rigid": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.sample_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.scaled_sum": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.slab_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.slab_pos": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.slab_rigid": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.slab_scale": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.slab_symm": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.slab_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.stable": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.stress_cell": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.stress_slab": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.stress_upper": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.symm": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.telescope": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.term_le": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.term_nonneg": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.three": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.upper_from_prior": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.vertical": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.vertical_peak": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.width_ends": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.width_positive": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Completion.affine_min": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Completion.orth_of_compatibility": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Completion.pythagoras": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Completion.refold": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Correction.geometric": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Correction.iterate_valid": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Correction.nested": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Correction.nonneg": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Correction.remains_valid": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Correction.smaller": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Correction.step_error": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.C_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.action_formula": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.attained": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.balance": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.both": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.comparison": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.comparison_all": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.equality_all": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.forces": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.gpos": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.gram_formula": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.intact_permutation": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.left": [
+        "propext"
+      ],
+      "LocalEdit.Cube.left_inverse": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.loss_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.loss_permutation": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.loss_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.lost_zero": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.majorant": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.metric_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.metric_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.mixed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.piece_psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.pieces": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.real_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.relabel": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.retained_psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.right": [
+        "propext"
+      ],
+      "LocalEdit.Cube.strain": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.at_top": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.collapsed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.ellipse_decision": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.finite_free": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.line_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.linear": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.nonpositive": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.open_positive": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.parabolic_decision": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.pass_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.quadratic": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.ray_decision": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.rest_at": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.rest_root": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.segment_decision": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.span_test": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.stationary": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.top_decision": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.unbounded_free": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.vertical": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.apply_material": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.assembly_psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.assembly_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.density_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.density_split": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.density_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.element_psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.element_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.material_psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.regularized": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.value_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.broken": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.centered": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.completions": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.degenerate": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.direction": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.drop_act": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.fill_energy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.fill_psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.fill_supported": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.finite": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.half_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.infinite": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.interior": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.least_part": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.lift_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.necessary": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.normalize": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.parabolic": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.parabolic_free": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.parabolic_sharp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.pull": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.rank_act": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.rank_energy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.rank_psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.read_centered": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.reduce": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.restore": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.scaled": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.sharp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.side": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.side_linear": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.side_sharp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.signed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.signed_infinite": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.signed_sharp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.supported_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.work_pos": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Family.multiple": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Family.optional": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Family.prune_family": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Family.trial": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Hidden.eliminate": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Hidden.expand": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Hidden.no_three_bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Hidden.peak_sample": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Hidden.positive": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Hidden.strict_minimum": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interactions.apply_src": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interactions.identity": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interactions.local_balance": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interactions.local_center": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interactions.pair_floor": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interactions.residual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interactions.sum_pairs": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.corners": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.denominator": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.meet_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.minus_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.narrow": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.over_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.plus_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.ratio_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.refinement": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.shift_lower": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.shift_upper": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.times_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.truncation": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.annihilated": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.boundary": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.ellipse": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.ellipse_sharp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.kills": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.no_lower": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.old_on_span": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.parameters": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.proj_ortho": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.proj_pair": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.project": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.reachable": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.screen": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.span_of": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.split": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.strict": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.strict_ellipse": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.strict_parabola": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.strict_side": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.supported": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.top_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Moments.compress": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Moments.estimate": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Moments.linear_squares": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Moments.linear_terms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Moments.mean_floor": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Moments.quadratic": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Moments.sandwich": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Moments.split": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Moments.width": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Observed.functional": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Observed.sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.OneSided.checked": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.OneSided.lift": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.attached": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.beam": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.bind": [],
+      "LocalEdit.P1.block_read": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.cube_closed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.extend_beam": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.fin_tip": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.gradient_nonzero": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.gradients": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.held_zero": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.one_pos": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.one_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.one_zero": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.parent": [],
+      "LocalEdit.P1.perforated": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.strain_read": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.support": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.table": [
+        "propext"
+      ],
+      "LocalEdit.Packed.W_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Packed.W_psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Packed.coeff_eval": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Packed.form_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Packed.form_psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Packed.packed_gram": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Packed.upper_sum": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.affine_sum": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.axis_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.certified": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.convex": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.interpolate": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.located": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.norm_bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.power_value": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.size_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.squares": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.certified_query": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.endpoints": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.equilibrium_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.guaranteed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.lift_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.moment_error": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.read_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.rhs_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.schur_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.stability": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.valid_interval": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.axial": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.directional_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.directional_sq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.jump": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.jump_identity": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.positive_lambda": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.shifted": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.smooth_lower": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.stress_gap": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.zero_lambda": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.change_origin": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.decomposition": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.projected": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.pyth": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.radius": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.remove_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.remove_self": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.remove_smul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.residual_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.residual_smul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.score_mean": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.score_zero": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.transverse": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.transverse_norm": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.two_dot": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.vm_shift": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.contract": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.group_one": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.grouping": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.key_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.merge_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.merge_sorted": [
+        "propext"
+      ],
+      "LocalEdit.Quartic.no_slots": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.rearrange": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.recenter": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.sorted": [
+        "propext"
+      ],
+      "LocalEdit.Radius.add_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.augment_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.defect_action": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.enclosure": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.error_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.isUnit": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.linear": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.mapped": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.mono_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.product_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.quadratic_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.stress_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.sum_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.weighted": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Ranking.bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Ranking.present": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Ranking.stitch": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Ranking.unique": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Reference.jump_identity": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Reference.linear_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Reference.path_stability": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Reference.rank_one_step": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Reference.residual_check": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Replay.batch_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Replay.check_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Replay.linear_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Replay.peak_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualBox.denominators": [
+        "propext"
+      ],
+      "LocalEdit.ResidualBox.product": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualBox.scaled": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualBox.unshrink": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.assembled": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.load_spec": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.residual_spec": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.same_value": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.sample_error": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.verified_summary": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.above": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.allCuts": [
+        "propext"
+      ],
+      "LocalEdit.Robust.best_pos": [],
+      "LocalEdit.Robust.best_valid": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.cast_add_val": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.certificate": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.change_eq": [],
+      "LocalEdit.Robust.change_inc": [
+        "propext"
+      ],
+      "LocalEdit.Robust.checked0": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.checked1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.combine_ok": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.corner_minimum": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.cost_val": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.delta_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.diagonal_continuous": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.diagonal_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.domain_floor": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.domain_positive": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.energy_poly": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.exact_trial": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.exact_value": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.exclusion": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.existence": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.field_scale": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.force_poly": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.grow_left": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.grow_right": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.isolate": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.left_sign": [
+        "propext"
+      ],
+      "LocalEdit.Robust.linear_int": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.next_pos": [],
+      "LocalEdit.Robust.next_valid": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.original": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.permanent_tie": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.polar": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.price_eq": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.radius_exact": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.region_of_root": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.right_sign": [
+        "propext"
+      ],
+      "LocalEdit.Robust.same_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.switch": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.trial": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.trial_poly": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.ty0": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.ty1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.tz0": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.tz1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.unique_radius": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.value": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.win_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.y0": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.yz": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.z0": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Signed.affine": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Signed.attained": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Signed.corner_abs": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Signed.dot_corner": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Signed.encloses": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Signed.full_reading": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Signed.no_wider": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Singular.compliance": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Singular.condense": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Singular.coupling_null": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Singular.linear_unique": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Singular.output": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Singular.unique_or_unbounded": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Singular.unique_vm": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.add_operators": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.adjacent": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.all_steps": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.along": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.backward": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.before_unique": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.bil_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.bil_scale": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.change_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.compatible": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.compliance_band": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.constants": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.correction_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.costs": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.coupled": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.cut_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.each_sample": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.end_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.end_lower": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.end_pair": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.end_translation": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.ends_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.error_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.error_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.exists_unique": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.expected_probes": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.faceAB": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.faceBC": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.faceCA": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.far_trial": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.far_two": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.finite_requires_all": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.first_fix": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.flux": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.force": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.good": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.incompatible": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.inspect_two_thirds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.invariant": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.killA": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.killB": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.killC": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.last_fix": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.layer_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.layer_le": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.layer_nonneg": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.layer_pos": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.layer_smul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.layer_symm": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.local_floor": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.lower": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.momentLayer_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.moment_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.next_inj": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.nominal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.nonneg": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.normalize": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.one_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.one_layer": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.one_width": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.pair_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.pair_scale": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.pair_swap": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.paired_sum": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.periodA": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.periodB": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.periodC": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.periodEnd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.period_vm": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.physics": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.positive": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.residual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.residual_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.right_le": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.right_nonneg": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.right_rigid": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.sample_sq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.separate": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.split": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.stress_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.stress_add_all": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.stress_cap": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.stress_mul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.stress_smul_all": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.supported": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.symmetric": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.telescope_slab": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.total_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.translation": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.translation_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.trial_data": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.trial_load": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.uniform_moment": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.vm2_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.vm2_shift": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.wide_normal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.work_point": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.young": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.z_ok": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.zero_energy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.zz_lower": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.center_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.correction": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.correction_energy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.expansion": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.guaranteed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.intact": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.peak_sum": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.per_sample": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.recover": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.remainder": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.scale_sample": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.slope_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.tangent": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.update": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.variation": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.agree": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.bijective": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.cost_correct": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.diagonal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.dot_eval": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.dropKnown_action": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.energy_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.energy_smul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.equilibrium_existsUnique": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.known_zero": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.lower": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.mergeAux_action": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.merge_action": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.resolve_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.row_append": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.row_restrict": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.row_smul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.row_sub": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.same": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.scale_action": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.split_zero": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.square_expansion": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.stiffness_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.sweep_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.valid_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.zero_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.equilibrate": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.exact_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.expense": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.force": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.inverse_hooke": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.kinematics": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.lift": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.moment": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.rotational_energy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.strain_symm": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.dot_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.fraction_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.many": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.moment_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.nested": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.sum_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.verify_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.widen": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.a.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.affineRow.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.affineRow.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.augment.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.augment.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.density.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.dev.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.four.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.hooke.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.liftExterior.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.pairs.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.peak.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.rhs.congr_simp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.rhs.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.rowCache.congr_simp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.rowCache.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.schur.congr_simp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.schur.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.shifted.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.stressGram.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.stressRow.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.two.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.vm2.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Alternative.Balanced.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.all_four": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.bil_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.bil_flip": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.bil_force": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.bil_self": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.bil_smul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.bil_sub": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.center_bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.checked_mid": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.checked_stress": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.checked_tip": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.checked_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.circle": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.diagonal_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.element_energy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.eps_smul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.eps_sub": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.equilibrium_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.exact_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.gap_cast": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.gap_norm": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.intBil_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.join_sum": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.lower_cast": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.m4_smul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.mid_error": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.mixed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.piece_tie": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.point_bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.root4": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.root_bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.rounded_holds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.row_add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.row_val": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.sample_count": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Broken.signed_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.signed_identity": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.static": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.stress_bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.stress_tie": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.sum_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.test_work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.tetMoment_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.total_tie": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.upper_cast": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.weaken": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.work_bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.C.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.all_covered": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Cert.competitor": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Cert.dual_balanced": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.dual_small": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.first_ok": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.minimal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.pair_ok": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.pair_ub": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.primal_large": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.profile0": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.profile1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.recovery_body": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.second_ok": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.third_ok": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Cert.verified_ranking": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Covered.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Beam.cube.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.denom.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Beam.model.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.objective.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.places.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Beam.tet.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.threshold.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.trialValue.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.winner\u2081.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Beam.winner\u2082.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Binary64.passes.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Binary64.right.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Binary64.test.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Blocks.add.eq_1": [],
+      "LocalEdit.Blocks.join.eq_1": [],
+      "LocalEdit.Blocks.totals.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Brick.Data.checked": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.Data.formula_correct": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.Data.modes_correct": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.Data.projection": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.Data.rigid": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.Data.sos": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.Data.symmetric": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.Data.w_nonnegative": [
+        "propext"
+      ],
+      "LocalEdit.Brick.Data.weighted_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.realM.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.unitK.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Bridge.after.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Bridge.before.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Buffered.energy.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Buffered.equilibrium.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.newK.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.response.congr_simp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.response.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.selected.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Charge.small.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.fourth_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.hidden_allowed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.inspect_half": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.ok": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.peak_pow": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.per_cut": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.separated": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.sum_necks": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.total_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.w_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.base_le": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.cap_value": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.ceiling": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.drop": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.end_skew": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.excess": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.fourth_ceiling": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.layer": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.shear_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.unit_pos": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.adversary": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.every_group": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.linear_lower_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.transcript": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.cap.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.cell.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.form.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.group.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.g\u2080.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.g\u2081.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.g\u2082.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.load.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.matchEdge.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.neck.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.old.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.plain.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.sample.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.slab.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.strain.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.stressTerm.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.term.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.total.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.volume.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.widths.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Correction.shrink.congr_simp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Correction.step.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.Data.action": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.Data.inverse": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.Data.metric": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.Data.missing": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.Data.response": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.Data.retained": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.Jreal.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.MaterialLimit.check": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.MaterialLimit.column": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.MaterialLimit.exact_values": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.MaterialLimit.formula": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.MaterialLimit.no_uniform": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.MaterialLimit.value": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.changeBasis.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.gamma.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.lift.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.lost.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.whole.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.Line.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.Pass.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cut.rest.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.element.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.material.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.stiffness.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.values.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.values.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.Allowed.after": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.Allowed.before": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.Allowed.fixed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.Allowed.psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.drop.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.exteriorLift.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.fill.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Envelope.rankOne.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Hidden.energy.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Hidden.excess.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Hidden.interior.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Hidden.k.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Hidden.strain.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interactions.src.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.meet.eq_1": [],
+      "LocalEdit.Interval.minus.eq_1": [],
+      "LocalEdit.Interval.plus.eq_1": [],
+      "LocalEdit.Joint.proj.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Joint.removeTwo.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Moments.constantTerm.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Moments.total.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Observed.accepted.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Observed.evaluate.eq_1": [],
+      "LocalEdit.Observed.values.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.OneSided.covered.eq_1": [],
+      "LocalEdit.P1.Held.brecOn": [],
+      "LocalEdit.P1.block.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.single.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.P1.strain.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Packed.W.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Packed.form.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.affine.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.baseline.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Pointwise.geometry.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Pointwise.length.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.power.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Pointwise.probe.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Pointwise.reading.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pointwise.row.eq_1": [],
+      "LocalEdit.Pointwise.total.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Port.full.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.load.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.matrix.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.prepare.congr_simp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.prepare.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.query.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.read.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.readFull.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.response.congr_simp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.Slabs.f01": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.Slabs.f12": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.Slabs.f23": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.Slabs.f34": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.Slabs.f45": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.Slabs.hpos": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.Slabs.hsmall": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.Slabs.narrow": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.Slabs.thick": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.change.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.directional.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.normSq.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.p.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Pressure.uniaxial.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.remove.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.residual.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Projection.score.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.coeff4.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.grouped.congr_simp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.grouped.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.merge.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Quartic.mon.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Quartic.shift.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.defect.congr_simp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.defect.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Radius.spread.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Ranking.checked.eq_1": [],
+      "LocalEdit.Ranking.checked.eq_2": [],
+      "LocalEdit.Ranking.checked.eq_def": [],
+      "LocalEdit.Ranking.passes.eq_1": [],
+      "LocalEdit.Reference.outer.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Reference.sym.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Replay.Encases.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Replay.Fraction.le_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Replay.Fraction.pow4_value": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Replay.check.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Replay.linear.eq_1": [],
+      "LocalEdit.Replay.peakTest.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.ResidualBox.Receipt.batch": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualBox.Receipt.global_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualBox.Receipt.sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualBox.prod.eq_1": [],
+      "LocalEdit.ResidualBox.scale.eq_1": [],
+      "LocalEdit.ResidualBox.shrink.eq_1": [],
+      "LocalEdit.ResidualField.absLoad.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.ResidualField.absLoad.eq_2": [
+        "propext"
+      ],
+      "LocalEdit.ResidualField.absLoad.eq_def": [
+        "propext"
+      ],
+      "LocalEdit.ResidualField.absResidual.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.ResidualField.absResidual.eq_2": [
+        "propext"
+      ],
+      "LocalEdit.ResidualField.absResidual.eq_def": [
+        "propext"
+      ],
+      "LocalEdit.ResidualField.loadOne.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.loadOne.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.loadOne.eq_def": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.residualOne.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.residualOne.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.residualOne.eq_def": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.same.eq_1": [],
+      "LocalEdit.ResidualField.samples.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.ResidualField.verified.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Robust.Certificate.excluded": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.Certificate.gap": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.Certificate.increasing": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.Six.costs_eq": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.combine.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.compliance.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.energyData.eq_1": [],
+      "LocalEdit.Robust.forceAt.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.inside.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.pass.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Robust.price.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Signed.coeff.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Signed.sharp.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.A.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.B.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.C.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.D.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.G.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.H.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.P0.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.P1.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.P2.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.PC.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.R.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.alternative.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.axialEnd.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.axialStart.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.bil.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.cut.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.endS.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.energy.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.eng.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.error.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.far.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.front.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.gradA.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.gradB.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.gradC.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.gradEnd.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.hit.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.layer.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.layerB.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.leftPair.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.momentLayer.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.next.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.outer.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.pair.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.pattern.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.reading.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.reading.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.reading.eq_3": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.restraints.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.rightPair.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.sa.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.sb.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.sc.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.side.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.singled.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.stress.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.tariff.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.trial.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Solid.z.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.center.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.grad.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.mixed.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.sample.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.slope.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Taylor.total.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.Plan.bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.Plan.upper": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.cost.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Trial.cost.eq_2": [
+        "propext"
+      ],
+      "LocalEdit.Trial.cost.eq_3": [
+        "propext"
+      ],
+      "LocalEdit.Trial.cost.eq_def": [
+        "propext"
+      ],
+      "LocalEdit.Trial.dropKnown.eq_1": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Trial.dropKnown.eq_2": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Trial.dropKnown.eq_def": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Trial.embed.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.energy.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.energy.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.energy.eq_3": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.energy.eq_def": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.force.eq_1": [],
+      "LocalEdit.Trial.force.eq_2": [],
+      "LocalEdit.Trial.force.eq_3": [],
+      "LocalEdit.Trial.force.eq_def": [],
+      "LocalEdit.Trial.inBounds.eq_1": [],
+      "LocalEdit.Trial.inBounds.eq_2": [],
+      "LocalEdit.Trial.inBounds.eq_3": [],
+      "LocalEdit.Trial.inBounds.eq_def": [],
+      "LocalEdit.Trial.inside.eq_1": [],
+      "LocalEdit.Trial.inside.eq_2": [],
+      "LocalEdit.Trial.inside.eq_def": [],
+      "LocalEdit.Trial.mergeAux.eq_1": [],
+      "LocalEdit.Trial.mergeAux.eq_2": [],
+      "LocalEdit.Trial.mergeAux.eq_3": [],
+      "LocalEdit.Trial.mergeAux.eq_4": [],
+      "LocalEdit.Trial.mergeAux.eq_def": [],
+      "LocalEdit.Trial.resolve.eq_1": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Trial.resolve.eq_2": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Trial.resolve.eq_def": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Trial.restrict.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.stiffness.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.stiffness.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.stiffness.eq_3": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.stiffness.eq_def": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.sweep.eq_1": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Trial.sweep.eq_2": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Trial.sweep.eq_3": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Trial.sweep.eq_def": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Triangle.eps.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.hooke.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Triangle.strain.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.applyRow.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.applyRow.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.applyRow.eq_def": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.displacement.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.dot.eq_1": [],
+      "LocalEdit.Witness.dot.eq_2": [],
+      "LocalEdit.Witness.dot.eq_def": [],
+      "LocalEdit.Witness.intMoment.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Witness.intSum.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Witness.intSum.eq_2": [
+        "propext"
+      ],
+      "LocalEdit.Witness.intSum.eq_def": [
+        "propext"
+      ],
+      "LocalEdit.Witness.momentFraction.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Witness.outer.eq_1": [],
+      "LocalEdit.Witness.realSum.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.realSum.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.realSum.eq_def": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.recompute.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Witness.scale4.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Witness.strainStress.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Witness.verify.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Witness.widens.eq_1": [],
+      "LocalEdit.augment.match_1.congr_eq_1": [],
+      "LocalEdit.augment.match_1.congr_eq_2": [],
+      "LocalEdit.Beam.Broken.Gap.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Lower.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.add": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.addR": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.balanced": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.body_eq": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.common_body": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.cs": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.cube_body": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.flip": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.intMoment_list": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.intWork_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.list_sum": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.mul": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.mulR": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.on_conform": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.scaled_moment": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.smooth_error": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.sub": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.subR": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.work_list": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.balance0": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.balance1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.balance2": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.hi00": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.hi01": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.hi02": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.hi11": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.hi22": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.lo00": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.lo01": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.lo02": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.lo11": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.lo22": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.m4_eq": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.mid_radius": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.ms_ok": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.positive": [],
+      "LocalEdit.Beam.Broken.Witnesses.roots": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Broken.Witnesses.tip_radius": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Broken.bil.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.bil.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.bil.eq_3": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.bil.eq_def": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.board.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Broken.eps.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.holds.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.intBil.eq_1": [],
+      "LocalEdit.Beam.Broken.intBil.eq_2": [],
+      "LocalEdit.Beam.Broken.intBil.eq_3": [],
+      "LocalEdit.Beam.Broken.intBil.eq_def": [],
+      "LocalEdit.Beam.Broken.m4.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.middle.eq_1": [],
+      "LocalEdit.Beam.Broken.midpoint.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.tetMoment.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.tip.eq_1": [],
+      "LocalEdit.Beam.Broken.twice.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.up.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.val.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Table.mk.inj": [],
+      "LocalEdit.Beam.Table.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Table.mk.sizeOf_spec": [],
+      "LocalEdit.Beam.Table.value.eq_1": [],
+      "LocalEdit.Binary64.Evidence.mk.inj": [],
+      "LocalEdit.Binary64.Evidence.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Binary64.Evidence.mk.sizeOf_spec": [],
+      "LocalEdit.Binary64.Gap.mk.inj": [],
+      "LocalEdit.Binary64.Gap.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Binary64.Gap.mk.sizeOf_spec": [],
+      "LocalEdit.Binary64.Screen.mk.inj": [],
+      "LocalEdit.Binary64.Screen.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Binary64.Screen.mk.sizeOf_spec": [],
+      "LocalEdit.Blocks.Block.mk.inj": [],
+      "LocalEdit.Blocks.Block.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Blocks.Block.mk.sizeOf_spec": [],
+      "LocalEdit.Blocks.Totals.mk.inj": [],
+      "LocalEdit.Blocks.Totals.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Blocks.Totals.mk.sizeOf_spec": [],
+      "LocalEdit.Brick.V3.mk.inj": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.V3.mk.injEq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Brick.V3.mk.sizeOf_spec": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.hidden.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.FiniteWidths.wide.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.shear.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Nominal.unit.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.brecOn.eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.done.inj": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.done.injEq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.done.sizeOf_spec": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.path.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.path.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.path.eq_def": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.read.inj": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.read.injEq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.read.sizeOf_spec": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.upper.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.upper.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.upper.eq_def": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.Data.C.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.Data.G.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.Data.J.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.Data.piece.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.MaterialLimit.e.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Cube.MaterialLimit.remaining.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.MaterialLimit.strain.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.MaterialLimit.v.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Cube.MaterialLimit.work.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Elasticity.values.match_1.congr_eq_1": [],
+      "LocalEdit.Elasticity.values.match_1.congr_eq_2": [],
+      "LocalEdit.Interval.Box.holds.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Interval.Box.mk.inj": [],
+      "LocalEdit.Interval.Box.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Interval.Box.mk.sizeOf_spec": [],
+      "LocalEdit.Observed.Rows.mk.inj": [],
+      "LocalEdit.Observed.Rows.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Observed.Rows.mk.sizeOf_spec": [],
+      "LocalEdit.OneSided.Box.mk.inj": [],
+      "LocalEdit.OneSided.Box.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.OneSided.Box.mk.sizeOf_spec": [],
+      "LocalEdit.OneSided.Range.mk.inj": [],
+      "LocalEdit.OneSided.Range.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.OneSided.Range.mk.sizeOf_spec": [],
+      "LocalEdit.Pointwise.Bound.mk.inj": [],
+      "LocalEdit.Pointwise.Bound.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Pointwise.Bound.mk.sizeOf_spec": [],
+      "LocalEdit.Pointwise.Node.mk.inj": [],
+      "LocalEdit.Pointwise.Node.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Pointwise.Node.mk.sizeOf_spec": [],
+      "LocalEdit.Pointwise.Output.mk.inj": [],
+      "LocalEdit.Pointwise.Output.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Pointwise.Output.mk.sizeOf_spec": [],
+      "LocalEdit.Pointwise.Point.mk.inj": [],
+      "LocalEdit.Pointwise.Point.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Pointwise.Point.mk.sizeOf_spec": [],
+      "LocalEdit.Pointwise.Probe.mk.inj": [],
+      "LocalEdit.Pointwise.Probe.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Pointwise.Probe.mk.sizeOf_spec": [],
+      "LocalEdit.Port.Base.mk.inj": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Base.mk.injEq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Base.mk.sizeOf_spec": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Box.mk.inj": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Box.mk.injEq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Box.mk.sizeOf_spec": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Cache.mk.inj": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Cache.mk.injEq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Cache.mk.sizeOf_spec": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Edit.mk.inj": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Edit.mk.injEq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Edit.mk.sizeOf_spec": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Outputs.mk.inj": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Outputs.mk.injEq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Port.Outputs.mk.sizeOf_spec": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Ranking.Goal.mk.inj": [],
+      "LocalEdit.Ranking.Goal.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Ranking.Goal.mk.sizeOf_spec": [],
+      "LocalEdit.Ranking.Row.mk.inj": [],
+      "LocalEdit.Ranking.Row.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Ranking.Row.mk.sizeOf_spec": [],
+      "LocalEdit.Ranking.checked.match_1.congr_eq_1": [],
+      "LocalEdit.Ranking.checked.match_1.congr_eq_2": [],
+      "LocalEdit.Replay.Fraction.mk.inj": [],
+      "LocalEdit.Replay.Fraction.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Replay.Fraction.mk.sizeOf_spec": [],
+      "LocalEdit.Replay.Fraction.pow4.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Replay.Fraction.value.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Replay.Row.mk.inj": [],
+      "LocalEdit.Replay.Row.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Replay.Row.mk.sizeOf_spec": [],
+      "LocalEdit.Replay.Test.mk.inj": [],
+      "LocalEdit.Replay.Test.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Replay.Test.mk.sizeOf_spec": [],
+      "LocalEdit.ResidualBox.Receipt.accepted.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.ResidualBox.Receipt.delta.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.ResidualBox.Receipt.mk.inj": [],
+      "LocalEdit.ResidualBox.Receipt.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.ResidualBox.Receipt.mk.sizeOf_spec": [],
+      "LocalEdit.ResidualBox.Receipt.stress.eq_1": [],
+      "LocalEdit.ResidualBox.Receipt.work.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.ResidualField.absLoad.match_1.congr_eq_1": [],
+      "LocalEdit.ResidualField.absLoad.match_1.congr_eq_2": [],
+      "LocalEdit.Robust.Poly.atLoad.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.Poly.delta.eq_1": [],
+      "LocalEdit.Robust.Poly.diagonal.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Robust.Poly.floor.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Robust.Poly.mk.inj": [],
+      "LocalEdit.Robust.Poly.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Robust.Poly.mk.sizeOf_spec": [],
+      "LocalEdit.Robust.Six.costs.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Robust.Six.gap.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Robust.Six.mk.inj": [],
+      "LocalEdit.Robust.Six.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Robust.Six.mk.sizeOf_spec": [],
+      "LocalEdit.Robust.Triple.energyCoeffs.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Robust.Triple.field.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Robust.Triple.force.eq_1": [],
+      "LocalEdit.Robust.Triple.mk.inj": [],
+      "LocalEdit.Robust.Triple.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Robust.Triple.mk.sizeOf_spec": [],
+      "LocalEdit.Solid.reading.match_1.congr_eq_1": [],
+      "LocalEdit.Solid.reading.match_1.congr_eq_2": [],
+      "LocalEdit.Solid.reading.match_1.congr_eq_3": [],
+      "LocalEdit.Trial.FieldData.mk.inj": [],
+      "LocalEdit.Trial.FieldData.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Trial.FieldData.mk.sizeOf_spec": [],
+      "LocalEdit.Trial.FieldData.u.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.Plan.body.eq_1": [],
+      "LocalEdit.Trial.Plan.body.eq_2": [],
+      "LocalEdit.Trial.Plan.body.eq_def": [],
+      "LocalEdit.Trial.Plan.brecOn.eq": [],
+      "LocalEdit.Trial.Plan.effort.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Trial.Plan.effort.eq_2": [
+        "propext"
+      ],
+      "LocalEdit.Trial.Plan.effort.eq_def": [
+        "propext"
+      ],
+      "LocalEdit.Trial.Plan.field.inj": [],
+      "LocalEdit.Trial.Plan.field.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Trial.Plan.field.sizeOf_spec": [],
+      "LocalEdit.Trial.Plan.pair.inj": [],
+      "LocalEdit.Trial.Plan.pair.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Trial.Plan.pair.sizeOf_spec": [],
+      "LocalEdit.Trial.Plan.reaction.eq_1": [],
+      "LocalEdit.Trial.Plan.reaction.eq_2": [],
+      "LocalEdit.Trial.Plan.reaction.eq_def": [],
+      "LocalEdit.Trial.Tree.brecOn.eq": [],
+      "LocalEdit.Trial.Tree.empty.sizeOf_spec": [],
+      "LocalEdit.Trial.Tree.join.inj": [],
+      "LocalEdit.Trial.Tree.join.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Trial.Tree.join.sizeOf_spec": [],
+      "LocalEdit.Trial.Tree.square.inj": [],
+      "LocalEdit.Trial.Tree.square.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Trial.Tree.square.sizeOf_spec": [],
+      "LocalEdit.Trial.dropKnown.match_1.congr_eq_1": [],
+      "LocalEdit.Trial.dropKnown.match_1.congr_eq_2": [],
+      "LocalEdit.Trial.energy.match_1.congr_eq_1": [],
+      "LocalEdit.Trial.energy.match_1.congr_eq_2": [],
+      "LocalEdit.Trial.energy.match_1.congr_eq_3": [],
+      "LocalEdit.Trial.inBounds.match_1.congr_eq_1": [],
+      "LocalEdit.Trial.inBounds.match_1.congr_eq_2": [],
+      "LocalEdit.Trial.inBounds.match_1.congr_eq_3": [],
+      "LocalEdit.Trial.mergeAux.match_1.congr_eq_1": [],
+      "LocalEdit.Trial.mergeAux.match_1.congr_eq_2": [],
+      "LocalEdit.Trial.mergeAux.match_1.congr_eq_3": [],
+      "LocalEdit.Trial.mergeAux.match_1.congr_eq_4": [],
+      "LocalEdit.Trial.resolve.match_1.congr_eq_1": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Trial.resolve.match_1.congr_eq_2": [
+        "propext",
+        "Classical.choice"
+      ],
+      "LocalEdit.Trial.stiffness.match_1.congr_eq_1": [],
+      "LocalEdit.Trial.stiffness.match_1.congr_eq_2": [],
+      "LocalEdit.Trial.stiffness.match_1.congr_eq_3": [],
+      "LocalEdit.Trial.sweep.match_1.congr_eq_1": [],
+      "LocalEdit.Trial.sweep.match_1.congr_eq_2": [],
+      "LocalEdit.Trial.sweep.match_1.congr_eq_3": [],
+      "LocalEdit.Witness.Equation.mk.inj": [],
+      "LocalEdit.Witness.Equation.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Witness.Equation.mk.sizeOf_spec": [],
+      "LocalEdit.Witness.Field.mk.inj": [],
+      "LocalEdit.Witness.Field.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Witness.Field.mk.sizeOf_spec": [],
+      "LocalEdit.Witness.Stress.mk.inj": [],
+      "LocalEdit.Witness.Stress.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Witness.Stress.mk.sizeOf_spec": [],
+      "LocalEdit.Witness.dot.match_1.congr_eq_1": [],
+      "LocalEdit.Witness.dot.match_1.congr_eq_2": [],
+      "LocalEdit.Witness.intSum.match_1.congr_eq_1": [],
+      "LocalEdit.Witness.intSum.match_1.congr_eq_2": [],
+      "LocalEdit.Beam.Broken.Field.mk.inj": [],
+      "LocalEdit.Beam.Broken.Field.mk.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Broken.Field.mk.sizeOf_spec": [],
+      "LocalEdit.Beam.Broken.Part.body.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.body.eq_2": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.body.eq_3": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.body.eq_def": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.brecOn.eq": [],
+      "LocalEdit.Beam.Broken.Part.cube.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Broken.Part.dual.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.dual.eq_2": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.dual.eq_3": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.dual.eq_def": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.empty.sizeOf_spec": [],
+      "LocalEdit.Beam.Broken.Part.geometry.eq_1": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Broken.Part.intMoment.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.intMoment.eq_2": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.intMoment.eq_3": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.intMoment.eq_def": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.intWork.eq_1": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.intWork.eq_2": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.intWork.eq_3": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.intWork.eq_def": [
+        "propext",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.join.inj": [],
+      "LocalEdit.Beam.Broken.Part.join.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Broken.Part.join.sizeOf_spec": [],
+      "LocalEdit.Beam.Broken.Part.list.eq_1": [],
+      "LocalEdit.Beam.Broken.Part.list.eq_2": [],
+      "LocalEdit.Beam.Broken.Part.list.eq_3": [],
+      "LocalEdit.Beam.Broken.Part.list.eq_def": [],
+      "LocalEdit.Beam.Broken.Part.piece.inj": [],
+      "LocalEdit.Beam.Broken.Part.piece.injEq": [
+        "propext"
+      ],
+      "LocalEdit.Beam.Broken.Part.piece.sizeOf_spec": [],
+      "LocalEdit.Beam.Broken.Part.smooth.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.total.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.work.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.work.eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.work.eq_3": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.Part.work.eq_def": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Beam.Broken.bil.match_1.congr_eq_1": [],
+      "LocalEdit.Beam.Broken.bil.match_1.congr_eq_2": [],
+      "LocalEdit.Beam.Broken.bil.match_1.congr_eq_3": [],
+      "LocalEdit.Column.FiniteWidths.Output.compliance.sizeOf_spec": [],
+      "LocalEdit.Column.FiniteWidths.Output.displacement.sizeOf_spec": [],
+      "LocalEdit.Column.FiniteWidths.Output.stress.sizeOf_spec": [],
+      "LocalEdit.Column.Procedure.upper.match_1.congr_eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Column.Procedure.upper.match_1.congr_eq_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Trial.Plan.body.match_1.congr_eq_1": [],
+      "LocalEdit.Trial.Plan.body.match_1.congr_eq_2": [],
+      "LocalEdit.Beam.Broken.Part.body.match_1.congr_eq_1": [],
+      "LocalEdit.Beam.Broken.Part.body.match_1.congr_eq_2": [],
+      "LocalEdit.Beam.Broken.Part.body.match_1.congr_eq_3": [],
+      "LocalEdit.Beam.Broken.Part.intMoment.match_1.congr_eq_1": [],
+      "LocalEdit.Beam.Broken.Part.intMoment.match_1.congr_eq_2": [],
+      "LocalEdit.Beam.Broken.Part.intMoment.match_1.congr_eq_3": [],
+      "LocalEdit.Beam.Broken.Part.list.match_1.congr_eq_1": [],
+      "LocalEdit.Beam.Broken.Part.list.match_1.congr_eq_2": [],
+      "LocalEdit.Beam.Broken.Part.list.match_1.congr_eq_3": []
+    },
+    "files": {
+      "LocalEdit.lean": "a8355c36144d4beee0955ebc1208c3e3409f7f419d8d4083ba6e46f594995513",
+      "LocalEdit/Alternative.lean": "9c18419380b3a5c04941e9f49b343ad3c74dd125ad697b2172200e02e6702ca7",
+      "LocalEdit/Arithmetic.lean": "8edd90010a316c15a0744b7b1c470d2a04a45c8dca47b49e1826cad6705c7a76",
+      "LocalEdit/Batch.lean": "05871ce88b2a93ff86ec4efbaa5d6838e2283232be244425b3ed41a7f39e5169",
+      "LocalEdit/Beam.lean": "8585facf6255d9718d896ce9d38d6d16d6ca7a4234cf9419e625694673e3c35b",
+      "LocalEdit/BeamSupport.lean": "c2fa15dcca50b88a34e426d37536179ddf27ffbc163f18e0fc1dc02e6ddb92b9",
+      "LocalEdit/Binary64.lean": "5a9aa6e3779d7930ca58f224b3356544145395c16f122a4374a2b6f6b882a2ae",
+      "LocalEdit/Blocks.lean": "d035037998f4ef949084cc60f21c95fdb236a5b06e2018bd7d81500a975c3b0d",
+      "LocalEdit/Board.lean": "92eab3c56391fc5c23886277fafb1755a7b9e2299cf19e9c4873137d730eb775",
+      "LocalEdit/Brick.lean": "7b1ad14b8bb4d841d26567e31da6c634979f796235c9cb263517ed436a911284",
+      "LocalEdit/BrickBound.lean": "abcf9e08ec1e05e4b4deb0b3f627a6bc9799b5160a8540447b1fc4a77c4be075",
+      "LocalEdit/BrickCoercivity.lean": "1f20806c8d445eec81d92d2c63814736cb85c10c7aece917196bf8526f99bf9d",
+      "LocalEdit/BrickData.lean": "174eac01b3be0fc48a0e93ae4b61dab145c287951ac3c7873a71da83d3cb61ef",
+      "LocalEdit/BrickFormula.lean": "8c13175a25e8e660a33140b23042665de50d4db11ecfc8d4c1b2bd27f08e39ed",
+      "LocalEdit/BrickIdentity.lean": "5e933a1e5fead68508db30c435051a79b13ff7269a11771c2463f03bae7f1b05",
+      "LocalEdit/Broken.lean": "0f91222af0074ae95d5faa15bdd4399c92505bef9d9890adc495e3264d84eb78",
+      "LocalEdit/Buffered.lean": "ff75f127b2ac52284ce40565d83b3914bd415a0b6ac833ffbdc76d99b8e174e3",
+      "LocalEdit/Chains.lean": "831866642e147ce9cd4929d734938a36d54431c2aecd45b9e744d3bda78d45d2",
+      "LocalEdit/Charge.lean": "3798c29e6ae70eaec00d2372a58a346a8a29d474b4253ec5f16fc94a3fb5e036",
+      "LocalEdit/Circle.lean": "ef7a3b9971c35aa23f40e2bad8b495ae31756e198a564727e1fd011a55d88f64",
+      "LocalEdit/Column.lean": "2604f72dd814fcd198fab2ffdac598f46f262f4b14f02d57c3a2906091147f12",
+      "LocalEdit/ColumnUpper.lean": "2fa2d21b8b14d23cf571f274f964bfe6628d50b94e8ad6365fddc3d8745b8609",
+      "LocalEdit/Complementary.lean": "cdb28aca6ccea2d9f048e7db3316db86903389750e374809f7e1d8053d4e2218",
+      "LocalEdit/Completion.lean": "189c34fffaf7d2a502ff90f9cfa3b0a399c089e1051b9cbfaf6df0c745fcbd17",
+      "LocalEdit/Condensation.lean": "3319509cff22377b91c0fcb89cf010ff7fd4230986b53499dab0f91fd02734c9",
+      "LocalEdit/Correction.lean": "7b65c465b7adf6f30429e4cf1f5ad319fd6c8876efcfc06e2b9c11fccdb1f0eb",
+      "LocalEdit/Counterexample.lean": "54b8aa21a357b807686ca6f8b880ead6da548a84e73ffbc7724f43a703691205",
+      "LocalEdit/Cube.lean": "fa1eb70bf4a5428211e6991e3d43b58b7b6c34585cce60d2ab635d94cd9ccad4",
+      "LocalEdit/CubeData.lean": "d5eb88848ee132463d85970e1fcb34a9ec8066d04291dc265b0c286fc8ef464f",
+      "LocalEdit/CubeIdentity.lean": "3144019457652382e3ded41cce2e5490746e5c20f83aa07b392a3b6c7746e108",
+      "LocalEdit/CubeOrder.lean": "ac443de6b417322973cb2b29742bc99a89b0f16d4be3b8c99182c229e6969ee4",
+      "LocalEdit/Cut.lean": "0ec11aaa4404a149f2956c536a2dabe7ff35924f6521be313d7fed9f183bd06e",
+      "LocalEdit/Displayed.lean": "f1c2be607fcec1bfe0b2c957b381dfd5c53d5bcca96455d45d6d6e98f3a9df4e",
+      "LocalEdit/Elasticity.lean": "0b380eea0299f66a550b6fa907b0cbb3524432815bcd2e8c0e5535b50a032b5e",
+      "LocalEdit/EndCorrection.lean": "f4f647c1baf2988c37442d7e3f9ccb0277af18ed8f59f3a9ae0db977dff7eef5",
+      "LocalEdit/Energy.lean": "9ef7b132889886391d727b8f98bbcbb8468d017b38b4e542e1eaa982ca94ecac",
+      "LocalEdit/Envelope.lean": "18f4f4a49c27ab1a811e87fa85f71e00d876b4e9c98fc41bc2bff373dc8eb61e",
+      "LocalEdit/Face.lean": "923c92a478b259f7790a29af145b1d5b9e7a9d84579297f41a8a1fe41b6fec87",
+      "LocalEdit/Family.lean": "045d6ff7553709b3fced5c0e732823197e10f4761e0133cf37e3a0667ebd0fad",
+      "LocalEdit/FiniteWidths.lean": "415349da883cdd801ba59eb250a830067a96fdd9a1e50ae93b77c9645d4148b2",
+      "LocalEdit/Flux.lean": "c72fc9c3082034c44beca7ba4dce9c7d84d34b7bde7ea0fcc36b82181f8d1419",
+      "LocalEdit/FourBounds.lean": "fd3478f3cba8307bc5e422d6010eb7e2b6aedd455a9e342544300511cf0042d5",
+      "LocalEdit/Goals.lean": "7065626495a59603a5fce8675f6c602d10ec8e617ccb4ff99e37523f86ff1ed1",
+      "LocalEdit/Half.lean": "4d305f42eac9d1fcd91822f2f520ca3e034e1809a01a2f5b3566686c95f62050",
+      "LocalEdit/Interactions.lean": "52f34c129082db88dd41968204d4360a72b6c9fefc1b5f856c01c54f044b644d",
+      "LocalEdit/Interval.lean": "117929a4c7f4009142d7589ec6263fe530dd01ccb191d8ec9a050b6b750b7d6f",
+      "LocalEdit/Joint.lean": "d7cd856c150675edb7a621070c04c18002afddad5b439e9e75e7eecaa02e123e",
+      "LocalEdit/Limits.lean": "e6e7b6cb38fa1d744c83413348a6b429a75d97524d8a24ed69642565ca192e27",
+      "LocalEdit/Load.lean": "9097c1beaa908db4a1bf964e939b64a3d788a0d63aa79512ecd23e2a4780ff4a",
+      "LocalEdit/LoadCover.lean": "4b3fa2d3908654013b85b57e4776e270b3aaac8a76e9d2413a526fcae921ab17",
+      "LocalEdit/LoadCuts.lean": "0ebdb574410fe0f6d48de7ca659a6baf4888172344d70e9f843f6b4b6a6b9ee9",
+      "LocalEdit/LoadData.lean": "ee24cac58b27511cc4572771e73989a0766a2d3c52420fe5ef0442f797839dca",
+      "LocalEdit/LoadExact.lean": "3f172a6be48002d8a535233dea1860f7c579f1f19bf19f91e913754cba792ff3",
+      "LocalEdit/LoadPolynomial.lean": "4335f0e1ecb026171552264c8800b9b30eb70deaec160d28bf40c86e09a44e15",
+      "LocalEdit/LoadRegion.lean": "49e752925b0a3be95c157ed4f3e68da7861670a89c02ba27264bea94a65f925b",
+      "LocalEdit/LoadTrials.lean": "79867160570e30eb75397a5d37e30182533cbedc64d0608ad17e8b78b66b9079",
+      "LocalEdit/LoadTriple.lean": "039f034a57f0d23801ba54809dc28bc0a2ae4661d602941e141bb05c2c409d3f",
+      "LocalEdit/Main.lean": "25b9e2596b936c66c510a6562507c90f6f25563ba9c7531b89f8e0b438e40b41",
+      "LocalEdit/MaterialLimit.lean": "e796d5a45f5c4a3f446b8eae169f80d7f4ec3470e73a5f1ec1228efe3ea0cb5a",
+      "LocalEdit/Midpoint.lean": "25e77376f7d25ca7eeec11ab72abdb01bd1b1296654a4db38787aa785c5eecf5",
+      "LocalEdit/Minimal.lean": "25a1f21c37407ee495fa5f90704c6aa469464bb1f29e019247b7a32dd8834db1",
+      "LocalEdit/MomentCheck.lean": "9bb06b5c60ce6f78dcd1a36ca37b1e07d2f6ae512a487e3c6b898bf34a77b01b",
+      "LocalEdit/Moments.lean": "2f68cd8afe93130b7390bc4a6e7b7876f5f85b0f0eaf99269982a3b0ecaf4ff9",
+      "LocalEdit/Necks.lean": "cc01f5a544d4c4bc54f8612ef103a000f4b5a3b5dc5a28858199ff476212c61d",
+      "LocalEdit/Nominal.lean": "3c38a39f4ca247bc273dbcd8cc6abfa86e8f1a0b8b5b2a70d990a625ccae1251",
+      "LocalEdit/Observations.lean": "c849d37502e5d0d4e1ba7f0e2b910be33751cd58f2482cc547935268d3b59445",
+      "LocalEdit/OneSided.lean": "491f2d882aa7946ed6c67aa52ed4ca0c1e71a3e98b6f2dc17ab06d319c224d8f",
+      "LocalEdit/Optimum.lean": "7cbaf0b4c888f68deb5657b78da760c9193cebb5cd1911cde0c14e98cc6ef402",
+      "LocalEdit/P1.lean": "b426235319001d7269948dae637bce21db0b09133ef4f5682e587bcbb90872bd",
+      "LocalEdit/Packed.lean": "0901e99a5c9abd1baf8005da0cc0b73ab65802c50a24d43fb54823b7fa21008e",
+      "LocalEdit/Perforated.lean": "87b2b376a91bb3f5052884aaf9379d8a5b56917c1acd805cadfbe1893d1c4c51",
+      "LocalEdit/Period.lean": "32496be866e6f58d9a1905e53e2bc8261945378fb5ce1adb37dca65431f8fc0f",
+      "LocalEdit/Pointwise.lean": "3a84efbef598b30b0704d02a72743e3d54475576c0f570f403406de07a27d0ba",
+      "LocalEdit/Port.lean": "4bd7a17af0c44440a1f19c800ad039155777ce2034928e108df1ef8a757d1c8a",
+      "LocalEdit/Pressure.lean": "94ac342c858d0af90dc55f1c352baa6facc168c9d6d8a2ab79fbd8fe5f973714",
+      "LocalEdit/Prism.lean": "b7ffb76d490077f28f29d3af13ed568a66dadcbc10f762c7a58a12380ac9aff0",
+      "LocalEdit/Probes.lean": "58c989b2ca45e5499d4a05131b91d445fc97abe40df97ef744c9c1e1e8e15a22",
+      "LocalEdit/Projection.lean": "b7cd520dbffa0aa923bc0b19b5510907d9cff27fd3b80af317ddcc617223d237",
+      "LocalEdit/Propagation.lean": "1861c054d4fed3ad6f3724b9e897a0cca88de1e33e06e2e5f940ece11855cb85",
+      "LocalEdit/PropagationError.lean": "3732b6328541ab3e9d06a21c874b86449bd7726319b7445f6f1a431a3499c320",
+      "LocalEdit/Quartic.lean": "1f656e48f616a664c39fccaf11944ddc17bf8c0a8a954824feb41f5d56d83a1a",
+      "LocalEdit/Radius.lean": "1825945f34c0dd0b2f659fff2209514cddfb152c9db2fd32d267b0ce08f85e35",
+      "LocalEdit/RandomProbe.lean": "f317d6f825281eb9bc14c1d65a138fb4ce8c4f4f535c7b424ddaaf84d01c56fd",
+      "LocalEdit/RankData.lean": "0a96933bdce943885ce9d4d847d0899cd8a81ea84f48b6d1be78c52dfbc7d1e5",
+      "LocalEdit/Ranking.lean": "09f39b35d91762f158df90284dceb378f7c4757a42b8caff3816775816c2ca89",
+      "LocalEdit/RationalChecks.lean": "ea12aa9beeee7ba89541413e9ec627dbdaea1501821fd90877621eac1677ca67",
+      "LocalEdit/ReadData.lean": "4a8936ef235b253a3466681a137cf0802d18652f395f9f35b2e15188ad2fab52",
+      "LocalEdit/Reference.lean": "f863014736d21b4e671b6d0d0be43054851414cee6ec315ec38fe4b1a8a3225f",
+      "LocalEdit/ResidualBox.lean": "995df59f3128f20f697a7e4836c66dc9deaf9b22ebad737e2c978ef3234613df",
+      "LocalEdit/ResidualField.lean": "13138cb6cd2060768fa7f7fd93195b4461a5aa6584e6476802d2d123bcf9ccdf",
+      "LocalEdit/Rounded.lean": "cb323ed496fd8ff2bee42f93152fa3cc52a1540fdbc90bf275a677c5e6197750",
+      "LocalEdit/RoundedCheck.lean": "440602ab6d0f30e00c8a201ff5c6fdb2494fa01bec0cc699d6a27a6e8bc5843f",
+      "LocalEdit/RoundedData.lean": "eac8253b15dfc4b965e917151967ee360e6ef5c4bb865aa6a9a046553ab9d252",
+      "LocalEdit/Selection.lean": "186665f7fc3c61402baa91d135d5dc1c586bfa0b86821a58d3d81048650458e6",
+      "LocalEdit/SharpSquare.lean": "15738cded8d99df76fe0669f9864b8533ac19abde22c49cb2aa38af3112b37e3",
+      "LocalEdit/Short.lean": "41a32585c8376b7179e7f9a33bf937602075bbd063a26791b81b51e5f820c14d",
+      "LocalEdit/ShortChecks.lean": "4cfac927550b7412a66ef73ec7f095cc9716632a497c5813f772936b388656e7",
+      "LocalEdit/ShortData.lean": "5c44603065079f214be657e0c9bac4732c2f8c7964c36d47b6280e88026dac7a",
+      "LocalEdit/Signed.lean": "a767de9fb8cfbb763b0fd4296496a152ebec04cc124dc6af188174546c665ee2",
+      "LocalEdit/Singular.lean": "3c80935ea4b3dc9f7a8af9e9047c83a9a6726124ffe23dbfcd539300d474e670",
+      "LocalEdit/SolidProbe.lean": "7e81966656ccad790e283bb997c82b76178bfbe28d5c0b2fc51eb022552e876d",
+      "LocalEdit/Strain.lean": "1751608bcf524974ae1e6928528349a936fab69b6df5ca07c380611ba1311d6d",
+      "LocalEdit/Stress.lean": "d19352d4f30aa67caf0adadc9097b94468ffabf3103566c3db3b64c9096653ad",
+      "LocalEdit/StressError.lean": "8ea70f856f83d2936b1132387290cd1849fa7e66035a2803d0444b4b8b4e3eb8",
+      "LocalEdit/Supported.lean": "7d7d6ae5db96af0fd54a2a97d0f127c729f987775b7f35a91e4b8930f219de09",
+      "LocalEdit/Tables.lean": "02cab3185518b4285e086679b533b4d2f48d59723a910c8d84d1824f13aba69b",
+      "LocalEdit/Taylor.lean": "89277e90c0869838947b675ff8129d235f8d9463d8f03ca353ac56a6e91de369",
+      "LocalEdit/Tie.lean": "8d016c06f0939d25830a87c6180a5fb6ed85be64a37540ba5030754f1fcd2479",
+      "LocalEdit/Trial.lean": "73df401f5d07012a2b2457cdff02050657fcf05b206d6bc0b1f2e6b9a1f8f28f",
+      "LocalEdit/Triangle.lean": "cd74ab2a4b5730210493de303ec48b26096e98c3eeaf0ea50381b8f6019fd350",
+      "LocalEdit/TwoSlabs.lean": "505cbe972e3ab798f92931b03efff2d6392196c0a040a86af1c58538634c7521",
+      "LocalEdit/Uniform.lean": "69ea0d153b4a82689904709fbe9a0f5ce2c49f9db8d6c0e09f7acf668177dd1c",
+      "LocalEdit/VectorCell.lean": "2dadfb8ae94525559faee6d6ea20b872431385669703a5683cb5f3d09a64e9b5",
+      "LocalEdit/VectorCuts.lean": "2358ad4b4740f6c7ec3475ea5f63f6d0d902d5c301be4881f644c571cd48603c",
+      "LocalEdit/VectorFaces.lean": "64eeedc8095725101639aa5092dd9a0f94e5e06e78faa8ff0ef1004ac864c195",
+      "LocalEdit/VectorFlux.lean": "532d5651382fac4f139a944c0efa8cf4856a4420458b03da2d4dcf7c65c4c520",
+      "LocalEdit/VectorLayer.lean": "a1883af2e0596b34a8a734efcb06a28711179c15ad92dd9652cb37aa5dc5310a",
+      "LocalEdit/VectorSolid.lean": "3417e3b2139b8518b3f012934a9867d21b1315247b41b69c989993765cec4381",
+      "LocalEdit/VerifiedQuery.lean": "7e9357086eb496ec977ba6690b7d6cff862fb7ef8690d574704cb4916279a0d4",
+      "LocalEdit/VirtualWork.lean": "2d72947becf8bd70f3e209e6236b27451ef5d6ce7143e47497a344f911f59f22",
+      "LocalEdit/Witness.lean": "1465b4a2b7283c5bc5641f0450b5b95e270ce81dfb362382951f94db3c850824",
+      "lean-toolchain": "8fb7c58358b1b6d48fcc33c9b1346e0b3e1e0fca517e1e3c0f8d36860b75c205",
+      "lake-manifest.json": "3afb8f60544ab156f2f68abd64703fee91cc5e455519167d877369483814289f",
+      "lakefile.toml": "288732ac24fb6cafb346761e7d5efacf48309035f071c4ea91ff4e985ee83a5b",
+      "scripts/Theorems.lean": "f4088b20037f16e63ea71671e52168a2abe3a5973730b7a281b30fb2c8db6170"
+    },
+    "export_bytes": 204951301,
+    "export_sha256": "d102b23a9a7ae20f8d730ce5a3bca9d750073015f0e67d7dd0d1a71358b4a816",
+    "export_seconds": 19.61916240500068
+  },
+  "seconds": 3248.465321866999,
+  "extra_empty_run_mount": true
+}

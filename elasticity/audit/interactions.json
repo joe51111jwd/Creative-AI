@@ -1,0 +1,49 @@
+{
+  "family_cells": [
+    2,
+    3,
+    6,
+    7
+  ],
+  "trial_fields": [
+    "nominal",
+    "zero",
+    "rigid",
+    "dual",
+    "opposite",
+    "random",
+    "large",
+    "tiny"
+  ],
+  "tested_omega": [
+    "0",
+    "1",
+    "-1",
+    "1/8",
+    "3/2",
+    "-7/4",
+    "1024",
+    "-4096",
+    "1606938044258990275541962092341162602522202993782792835301376"
+  ],
+  "distinct_exact_models": 2403,
+  "statistics": {
+    "site_checks": 48,
+    "empty_checks": 3,
+    "exact_raw_reconstructions": 3706,
+    "raw_boxes": 3706,
+    "cumulative_boxes": 3706,
+    "runs": 1178,
+    "zero_steps": 147,
+    "negative_steps": 438,
+    "raw_work_width_grew_millionfold": 288,
+    "one_site_scores": 192,
+    "pair_scores": 1728,
+    "negative_pairs": 458,
+    "positive_pairs": 622,
+    "zero_pairs": 648,
+    "scores_below_truth": 10368,
+    "prefix_checks": 12440,
+    "binary64_overflow_refusals": 8
+  }
+}

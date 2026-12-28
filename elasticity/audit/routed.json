@@ -1,0 +1,27 @@
+{
+  "support_patterns": 3,
+  "active_masks": [
+    31,
+    40,
+    44,
+    45,
+    47,
+    55,
+    56,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63
+  ],
+  "checks": {
+    "mixed_models": 39,
+    "singular_patch": 26,
+    "direct_transfer_checks": 702,
+    "enclosed_boxes": 234,
+    "energy_entries": 2106,
+    "principal_minors": 3276,
+    "dirichlet_extension_matches": 117
+  }
+}

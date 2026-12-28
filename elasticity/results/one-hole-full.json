@@ -1,0 +1,27 @@
+{
+  "count": 9216,
+  "bits": 288,
+  "mesh": [
+    32,
+    8,
+    6
+  ],
+  "work_limit": "256687/100000",
+  "absolute_tip_limit": "45893/6250",
+  "affinity": [
+    2
+  ],
+  "setup": {
+    "cpu_ns": 157916999,
+    "wall_ns": 157921529
+  },
+  "queries": {
+    "cpu_ns": 999566373605,
+    "wall_ns": 1029012999927
+  },
+  "with_log": {
+    "cpu_ns": 1002340060438,
+    "wall_ns": 1031870481490
+  },
+  "sha256": "3fedba1943ea1f1d9be566ae4431702ca56a07bd448fb4e3bfcfe8fe44eac22f"
+}

@@ -1,0 +1,2 @@
+group,parents,children,wins,within_2pct,min_margin,mean_ndof,min_ndof,max_ndof,mean_volume,median_changed,min_changed,max_changed,single_change,add_only,remove_only,mixed,proposals,ties,max_relres,max_relres_pcg,max_disagreement
+h12,10000,10000,4302,2117,0.00010558385223169431,1378.4298,765,2898,181.9033,22.0,1,303,218,3588,3265,3147,13407,18,9.981150046506583e-13,9.999801003537397e-13,4.2088554863539684e-12

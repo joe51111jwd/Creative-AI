@@ -1,0 +1,55 @@
+{
+  "sources": {
+    "editbounds/model.py": "98000dac3a0b50ec178a6d242c1c5724a90fea5c553f45c142e032335514d724",
+    "editbounds/decision.py": "9adf94b3cafce3d894b221a37d73c68e3e2401d3ebc9abf5bcf4ec7f6ca458a6",
+    "editbounds/verified.py": "ed07272ec2da6abbdd0aee76ba1bf46906709afc0dc8a4ad4c8007127e575c50",
+    "editbounds/binary.py": "7dc4da777a436f3c5ff019bdb586746f22295441f9277f53c4afd7e7f14482cf"
+  },
+  "by_type": {
+    "int8_int8": {
+      "pairs": 65536,
+      "invalid_modulus_refusals": 43946,
+      "wide_boxes": 6806,
+      "discarded": 32896,
+      "updated": 32640,
+      "squared_von_mises": 65536,
+      "elements": 21590
+    },
+    "int8_uint8": {
+      "pairs": 65536,
+      "invalid_modulus_refusals": 33024,
+      "wide_boxes": 22155,
+      "discarded": 8256,
+      "updated": 57280,
+      "squared_von_mises": 65536,
+      "elements": 32512
+    },
+    "uint8_int8": {
+      "pairs": 65536,
+      "invalid_modulus_refusals": 12608,
+      "wide_boxes": 22155,
+      "discarded": 57408,
+      "updated": 8128,
+      "squared_von_mises": 65536,
+      "elements": 52928
+    },
+    "uint8_uint8": {
+      "pairs": 65536,
+      "invalid_modulus_refusals": 256,
+      "wide_boxes": 6806,
+      "discarded": 32896,
+      "updated": 32640,
+      "squared_von_mises": 65536,
+      "elements": 65280
+    }
+  },
+  "totals": {
+    "pairs": 262144,
+    "invalid_modulus_refusals": 89834,
+    "wide_boxes": 57922,
+    "discarded": 131456,
+    "updated": 130688,
+    "squared_von_mises": 262144,
+    "elements": 172310
+  }
+}

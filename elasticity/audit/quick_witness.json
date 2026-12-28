@@ -1,0 +1,8 @@
+{
+  "dataset": "quick",
+  "fields": 2048,
+  "matching_batches": 256,
+  "boxes": 4096,
+  "equations": 387390,
+  "elements": 376938
+}

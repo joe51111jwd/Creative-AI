@@ -1,0 +1,156 @@
+{
+  "online_fixed": {
+    "series": 24,
+    "wins": 113,
+    "children": 360,
+    "refined_comparisons": 67,
+    "parent_calls": 67,
+    "child_calls": 0,
+    "maximum_retries": 1,
+    "weak_only_losses": 0,
+    "loses": 247,
+    "judge_calls": 451,
+    "smallest_relative_separation": "3456357027742/2417357845908080583",
+    "approximate_separation": 1.4298077686729989e-06,
+    "closest_decision": [
+      "small-04",
+      14
+    ]
+  },
+  "online_fresh": {
+    "series": 24,
+    "loses": 248,
+    "children": 360,
+    "refined_comparisons": 71,
+    "parent_calls": 73,
+    "child_calls": 2,
+    "maximum_retries": 3,
+    "weak_only_losses": 0,
+    "wins": 112,
+    "judge_calls": 459,
+    "smallest_relative_separation": "16188580433189/6729599489703258147",
+    "approximate_separation": 2.405578587248561e-06,
+    "closest_decision": [
+      "small-04",
+      4
+    ]
+  },
+  "online_h12": {
+    "series": 10000,
+    "loses": 5698,
+    "children": 10000,
+    "refined_comparisons": 2842,
+    "parent_calls": 2846,
+    "child_calls": 5,
+    "maximum_retries": 3,
+    "weak_only_losses": 0,
+    "wins": 4302,
+    "judge_calls": 22851,
+    "smallest_relative_separation": "5929065071/8914674019379520",
+    "approximate_separation": 6.650905078649949e-07,
+    "closest_decision": [
+      "h12-06073",
+      1
+    ]
+  },
+  "baseline_fixed": {
+    "series": 24,
+    "original_overlap": 118,
+    "earlier_tightening_sufficient": 56,
+    "wins": 113,
+    "children": 360,
+    "refined_comparisons": 62,
+    "parent_calls": 62,
+    "child_calls": 0,
+    "maximum_retries": 1,
+    "weak_only_losses": 0,
+    "loses": 247,
+    "judge_calls": 62,
+    "smallest_relative_separation": "627318214323722/25731861831553278843",
+    "approximate_separation": 2.437904487558235e-05,
+    "closest_decision": [
+      "large-01",
+      6
+    ]
+  },
+  "judge_fixed": {
+    "series": 24,
+    "original_overlap": 124,
+    "earlier_tightening_sufficient": 58,
+    "wins": 113,
+    "children": 360,
+    "refined_comparisons": 66,
+    "parent_calls": 66,
+    "child_calls": 0,
+    "maximum_retries": 1,
+    "weak_only_losses": 0,
+    "loses": 247,
+    "judge_calls": 66,
+    "smallest_relative_separation": "690577250248/273182176969391305",
+    "approximate_separation": 2.527900091832769e-06,
+    "closest_decision": [
+      "small-04",
+      23
+    ]
+  },
+  "baseline_fresh": {
+    "series": 24,
+    "original_overlap": 130,
+    "earlier_tightening_sufficient": 69,
+    "loses": 248,
+    "children": 360,
+    "refined_comparisons": 61,
+    "parent_calls": 61,
+    "child_calls": 0,
+    "maximum_retries": 1,
+    "weak_only_losses": 0,
+    "wins": 112,
+    "judge_calls": 61,
+    "smallest_relative_separation": "11272620057626/1674772036862445027",
+    "approximate_separation": 6.730838472049232e-06,
+    "closest_decision": [
+      "nasty-08",
+      8
+    ]
+  },
+  "judge_fresh": {
+    "series": 24,
+    "original_overlap": 120,
+    "earlier_tightening_sufficient": 58,
+    "loses": 248,
+    "children": 360,
+    "refined_comparisons": 62,
+    "parent_calls": 62,
+    "child_calls": 0,
+    "maximum_retries": 1,
+    "weak_only_losses": 0,
+    "wins": 112,
+    "judge_calls": 62,
+    "smallest_relative_separation": "8500572814321/168336250596417151",
+    "approximate_separation": 5.049757722536518e-05,
+    "closest_decision": [
+      "small-07",
+      10
+    ]
+  },
+  "judge_h12": {
+    "series": 10000,
+    "original_overlap": 2842,
+    "earlier_tightening_sufficient": 0,
+    "loses": 5698,
+    "children": 10000,
+    "refined_comparisons": 2842,
+    "parent_calls": 2841,
+    "child_calls": 1,
+    "maximum_retries": 1,
+    "weak_only_losses": 0,
+    "wins": 4302,
+    "judge_calls": 2842,
+    "smallest_relative_separation": "110202324634/100659530798393595",
+    "approximate_separation": 1.0948026854478314e-06,
+    "closest_decision": [
+      "h12-02025",
+      1
+    ]
+  }
+}

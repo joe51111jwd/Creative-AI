@@ -1,0 +1,263 @@
+{
+  "archive_sha256": "949e3f092396bf4d4f4decf501e14aae8ab422a8918d0980ee36cffc11d5e9cf",
+  "bits": 160,
+  "environment": {
+    "cpu_affinity": [
+      0
+    ],
+    "flint_threads": 1,
+    "packages": {
+      "numpy": "2.3.5",
+      "python-flint": "0.9.0",
+      "scipy": "1.17.0",
+      "threadpoolctl": "3.6.0"
+    },
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "pools": [
+      {
+        "architecture": "SkylakeX",
+        "internal_api": "openblas",
+        "num_threads": 1,
+        "user_api": "blas",
+        "version": "0.3.30"
+      },
+      {
+        "architecture": "SkylakeX",
+        "internal_api": "openblas",
+        "num_threads": 1,
+        "user_api": "blas",
+        "version": "0.3.30"
+      }
+    ],
+    "python": "3.12.14"
+  },
+  "generation": "Python Random.choice among legal one-tet moves to new masks, ordered by cube then tetrahedron. Start intact. Exclude equivalent yzx and zyx losses at x=0 for the revisit test. Restart with continuing RNG on dead end.",
+  "mask": "Lexicographic xyz cubes. 6 for intact, 0..5 for missing xyz, xzy, yxz, yzx, zxy, zyx path respectively.",
+  "mesh": "2 x 2 x 2 unit cubes, 48 Kuhn tetrahedra before edits, lambda = mu = 1, x=0 clamped",
+  "methods": "Ledger(quick_anchor(mesh)) and TaylorLedger.prepare(mesh)",
+  "reference": "Fresh signed Jacobians, full 60K assembly, FLINT exact solve, residual, energy, stress equilibrium and squared deviatoric invariant at every step. Then separate model.UNIT residual and vm2 checks.",
+  "restarts": 0,
+  "seed": 1414090329,
+  "source_sha256": {
+    "editbounds/__init__.py": "905a00c2972b3e5e8a3acd407d1687d308ac22e8253f62c8e01a916b3322d1ed",
+    "editbounds/binary.py": "7dc4da777a436f3c5ff019bdb586746f22295441f9277f53c4afd7e7f14482cf",
+    "editbounds/fast.py": "9f79487227aa2e8d515c5848a929a4d1e1077200378c1ec1174bdac932fe93d7",
+    "editbounds/general.py": "c8816251a47a61599cc7b2420777e5c617305707bd84f010353d7b379ea5edc0",
+    "editbounds/gradient.py": "2821c7e031c4f22363724ae3388ae7470627805011f00f4fbabf091150e328e2",
+    "editbounds/green.py": "74aef1dfe1d525c2e8fd84ef7a810e14f68879e7e8fa941a96809d4a6b41f495",
+    "editbounds/model.py": "98000dac3a0b50ec178a6d242c1c5724a90fea5c553f45c142e032335514d724",
+    "editbounds/patch.py": "11a48f2d60bdc2e3fe4465fd98aebab725d45e3a02e81ce87ecdee3dbaea8662",
+    "editbounds/precision.py": "85e52dd0a2a51e3f41417e012c621ff5a408e5346b8093a8e898fb8cee17aa62",
+    "editbounds/quick.py": "450c486a893350b8960653ad2edd8798615f7eefe52ed9332025919f8af610b0",
+    "editbounds/taylor.py": "668dc8080cd195b18a3e4ab3368419e381c362d86629cadfe50d776c2c3aaa73",
+    "editbounds/verified.py": "ed07272ec2da6abbdd0aee76ba1bf46906709afc0dc8a4ad4c8007127e575c50",
+    "scripts/tiny.py": "515cafae514099ff55c1701789a7cd1f07d3008579b79183ef40c6530adf1f3f"
+  },
+  "summary": {
+    "absolute_width": {
+      "ledger": {
+        "compliance": {
+          "max": 0.1495276195665846,
+          "mean": 0.055606359993992244,
+          "median": 0.050204357188049345,
+          "min": 0.0026492210933891144,
+          "p95": 0.11104520593238197
+        },
+        "mid_y": {
+          "max": 0.4659546323852176,
+          "mean": 0.11551210235650843,
+          "median": 0.09458990605251952,
+          "min": 0.0032039931656376273,
+          "p95": 0.27608929741230503
+        },
+        "stress": {
+          "max": 1.6405782981005579,
+          "mean": 0.9600258362598298,
+          "median": 0.9506200165410232,
+          "min": 0.21837119700410138,
+          "p95": 1.4137940821714015
+        },
+        "tip_z": {
+          "max": 0.7720331394758031,
+          "mean": 0.23725822924031537,
+          "median": 0.21130104830042623,
+          "min": 0.012198277366965106,
+          "p95": 0.45838313573472667
+        }
+      },
+      "taylor": {
+        "compliance": {
+          "max": 0.1495276195665846,
+          "mean": 0.055606359993992244,
+          "median": 0.050204357188049345,
+          "min": 0.0026492210933891144,
+          "p95": 0.11104520593238197
+        },
+        "mid_y": {
+          "max": 0.4659546323852176,
+          "mean": 0.11551210235650843,
+          "median": 0.09458990605251952,
+          "min": 0.0032039931656376273,
+          "p95": 0.27608929741230503
+        },
+        "stress": {
+          "max": 1.1314128119762328,
+          "mean": 0.45268008544957145,
+          "median": 0.4063362067229498,
+          "min": 0.02630299106705805,
+          "p95": 0.9055279563255485
+        },
+        "tip_z": {
+          "max": 0.7720331394758031,
+          "mean": 0.23725822924031537,
+          "median": 0.21130104830042623,
+          "min": 0.012198277366965106,
+          "p95": 0.45838313573472667
+        }
+      }
+    },
+    "at_most_half_stress_width": 722,
+    "checks_per_method": {
+      "binary64_containment": 4096,
+      "binary64_outward": 4096,
+      "rational_containment": 4096
+    },
+    "distinct_displacements": 1024,
+    "distinct_masks": 1024,
+    "distinct_truth_tuples": 1024,
+    "holes_histogram": {
+      "1": 1,
+      "2": 1,
+      "3": 3,
+      "4": 42,
+      "5": 149,
+      "6": 299,
+      "7": 359,
+      "8": 170
+    },
+    "issues": [],
+    "max_denominator_bits": 179,
+    "public_P1_checks": 1024,
+    "relative_width_nonzero_truth": {
+      "ledger": {
+        "compliance": {
+          "max": 0.5560888629608749,
+          "mean": 0.22439246468709748,
+          "median": 0.2092183930360429,
+          "min": 0.012826922458119767,
+          "p95": 0.4236154566267748
+        },
+        "mid_y": {
+          "max": 22.44926601140924,
+          "mean": 4.018023139742244,
+          "median": 3.3562445269907677,
+          "min": 0.1283372808256749,
+          "p95": 9.777626898775505
+        },
+        "stress": {
+          "max": 1.6444016325868998,
+          "mean": 1.0173108803293331,
+          "median": 1.0210817322665986,
+          "min": 0.2607757839145241,
+          "p95": 1.4442099030895774
+        },
+        "tip_z": {
+          "max": 3.7515051954422924,
+          "mean": 1.3504233897098596,
+          "median": 1.211309555890683,
+          "min": 0.08394666549772463,
+          "p95": 2.598176771595221
+        }
+      },
+      "taylor": {
+        "compliance": {
+          "max": 0.5560888629608749,
+          "mean": 0.22439246468709748,
+          "median": 0.2092183930360429,
+          "min": 0.012826922458119767,
+          "p95": 0.4236154566267748
+        },
+        "mid_y": {
+          "max": 22.44926601140924,
+          "mean": 4.018023139742244,
+          "median": 3.3562445269907677,
+          "min": 0.1283372808256749,
+          "p95": 9.777626898775505
+        },
+        "stress": {
+          "max": 1.112776787456211,
+          "mean": 0.4756156705086777,
+          "median": 0.43979517324137635,
+          "min": 0.03141065858919096,
+          "p95": 0.912791758461912
+        },
+        "tip_z": {
+          "max": 3.7515051954422924,
+          "mean": 1.3504233897098596,
+          "median": 1.211309555890683,
+          "min": 0.08394666549772463,
+          "p95": 2.598176771595221
+        }
+      }
+    },
+    "removals": 515,
+    "restorations": 509,
+    "rows": 1024,
+    "stress_width_taylor_over_ledger": {
+      "max": 0.6897993553619768,
+      "mean": 0.4386257076631872,
+      "median": 0.4357369714859495,
+      "min": 0.1204508260609298,
+      "p95": 0.6718734842911432
+    },
+    "strictly_narrower_stress": 1024
+  },
+  "times": {
+    "full": {
+      "queries": {
+        "cpu_ns": 2744910641,
+        "wall_ns": 2745108302
+      },
+      "setup": {
+        "cpu_ns": 0,
+        "wall_ns": 0
+      },
+      "total": {
+        "cpu_ns": 2744910641,
+        "wall_ns": 2745108302
+      }
+    },
+    "ledger": {
+      "queries": {
+        "cpu_ns": 159723713,
+        "wall_ns": 159741175
+      },
+      "setup": {
+        "cpu_ns": 16219426,
+        "wall_ns": 16226344
+      },
+      "total": {
+        "cpu_ns": 175943139,
+        "wall_ns": 175967519
+      }
+    },
+    "taylor": {
+      "queries": {
+        "cpu_ns": 281108897,
+        "wall_ns": 315222373
+      },
+      "setup": {
+        "cpu_ns": 24930555,
+        "wall_ns": 24933990
+      },
+      "total": {
+        "cpu_ns": 306039452,
+        "wall_ns": 340156363
+      }
+    }
+  },
+  "timing": "One sequential pass per method. Wall and process CPU nanoseconds from perf_counter_ns and process_time_ns. Each ledger starts with its own setup after clearing the element template cache. The total charges setup and all 1,024 queries. Full solves include assembly, all witness and output computations and internal checks in every query. Imports, walk, cache clearing, public-table recheck, comparisons and archive I/O excluded. Observational timings in a shared environment.",
+  "truth": "Work, z at (2,0,0), y at (1,2,0), 1/10^12 + sum von Mises^4. The ledger and taylor endpoints bound the positive fourth root in slot four.",
+  "widths": "hi - lo on the reported (rooted stress) scale. Relative widths divide by absolute nonzero truth. Statistics use binary64 with nearest-rank p95. Containment checks use exact rational comparisons, raising nonnegative stress endpoints to the fourth power.",
+  "x_over_d": "54 free components, xyz at each node, lexicographic xyz nodes, x=1,2. Force (1/5,1/10,-1/4) at (2,2,2)."
+}

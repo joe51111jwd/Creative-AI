@@ -1,0 +1,50 @@
+{
+  "clock": "time.process_time_ns",
+  "cpu": 2,
+  "created_utc": "2026-12-28T10:01:57.800442+00:00",
+  "frozen_sha256": "e771029e488c68271d30471ada8d25f56d2eb1a7228362fa8dd871faacb5fa45",
+  "group": null,
+  "kernel": "6.18.64",
+  "machine": "x86_64",
+  "mode": "both",
+  "order": "baseline before judge on odd runs, judge before baseline on even runs",
+  "processor": "AMD EPYC 9V74 80-Core Processor",
+  "python": "3.12.14",
+  "raw_sha256": "b7692fc853ef7e95a0312155033b49f7392aa5ba002126b62f46883d546e15ee",
+  "repeats": 3,
+  "solver_sha256": {
+    "__init__.py": "2676c62bbc154e4f9cbc7c8fa548c0bc4f9b5ccb36f129c4ad5b5f3b81513bdc",
+    "ablate.py": "6fdf1a43dfb3c3cdad7a321935ea4e8c8a2fd3abbee7db181540ed1c7823895c",
+    "bridge.cpp": "a81272fd106f53ba419c911aea4688848dd197d98c79a72f3db4801b5a0aa0f9",
+    "certificate.hpp": "f54905910232b2067694a410bad7f380247f81154362b24698ebc20c856e45d7",
+    "certificate.py": "ba587ef5d3b0125930a06076754e8feea12d8348dd05f43c3a45c5462170ae06",
+    "checked.py": "25e6e16841f05641ca9b9fbf0323867b2444c7627fc45cc759836cf1ac8f0064",
+    "element.json": "6a73a032e2e118c258cea848a3f4305c13e395bbe9c876205b5fb51880b91319",
+    "element.py": "8a72a228831c76ae82e19602a47d201a13159cf3949e72a101d2893eab2124e0",
+    "judge.py": "906b0903279ab3f95a167de467f13d63752fb16e160cf93bda08096e94cf676b",
+    "mesh.hpp": "5aeda312a75bee32b1f1f85e3c6fbcc498bc8c762a71d0864814d16488b1c65c",
+    "native.py": "790259537a949c34175fac974bb73ea7f82d2a55c1d1beca958f88cfe54574da",
+    "native_checks.cpp": "a3d518fc7cd542d901f204f8ae8d77244b761fe6b7ae878d62b1b4526e1a0f53",
+    "proposal.cpp": "a95af12f2e1b00c607ea7bf47ddec52fb768f8e3485e4a23250bccbd548f7f27",
+    "support.hpp": "e64751136c6c7df9146ca3662a8cc9298fbcbedc93671cb959843379795fe357",
+    "test_solver.py": "3a435a94ffe0332c587b26e878d11bc2fe4ed77f73a52623406178fdb20750e4",
+    "twogrid.hpp": "dcfdd435c882fca0e65c6bf6a66714fbb2fa0dcf807837e903cce5eafa215e83"
+  },
+  "summary_sha256": "ffcc6604dccf247da272ead58c02bcb946c7e253b41ee30608e1101fbccaf60f",
+  "system": "Linux",
+  "threadpools": [
+    {
+      "architecture": "SkylakeX",
+      "internal_api": "openblas",
+      "num_threads": 1,
+      "version": "0.3.30"
+    },
+    {
+      "architecture": "SkylakeX",
+      "internal_api": "openblas",
+      "num_threads": 1,
+      "version": "0.3.30"
+    }
+  ],
+  "warmup": "each solver on separate 2x2x2 solid, clamped x=0, no retained state"
+}

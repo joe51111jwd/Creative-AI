@@ -1,0 +1,8 @@
+{
+  "dataset": "quartic",
+  "fields": 1024,
+  "matching_batches": 86,
+  "equations": 188496,
+  "elements": 182924,
+  "boxes": 3072
+}

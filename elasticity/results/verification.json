@@ -1,0 +1,348 @@
+{
+  "challenge": [
+    "VerifiedEdit.condensation",
+    "VerifiedEdit.update",
+    "VerifiedEdit.patch",
+    "VerifiedEdit.packed",
+    "VerifiedEdit.stressTail",
+    "VerifiedEdit.stressEnergy",
+    "VerifiedEdit.screening",
+    "VerifiedEdit.impossibility",
+    "VerifiedEdit.brick"
+  ],
+  "library": {
+    "theorem_count": 1511,
+    "modules": 120,
+    "lean": "Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)",
+    "checkers": [
+      "Lean default",
+      "Lean paranoid",
+      "con-leche",
+      "con-ron",
+      "lean4lean",
+      "nanoda"
+    ],
+    "allowed_axioms": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "export_bytes": 204951301,
+    "export_sha256": "d102b23a9a7ae20f8d730ce5a3bca9d750073015f0e67d7dd0d1a71358b4a816"
+  },
+  "auxiliary_library": {
+    "theorem_count": 261,
+    "modules": 4,
+    "checkers": [
+      "Lean default",
+      "Lean paranoid",
+      "con-leche",
+      "con-ron",
+      "lean4lean",
+      "nanoda"
+    ],
+    "export_sha256": "ad5614f0d6e28b8491a968954ea0d2f2568b608be153b0e071201d977eeebcb4",
+    "export_bytes": 80665672
+  },
+  "earlier_statements": {
+    "compared": 1495,
+    "added": 16,
+    "preceding_export_sha256": "977380021b82726b8e915052b3ec8090ff42b4142d874da752979b8621ccc0f3"
+  },
+  "grid_library": {
+    "theorem_count": 218,
+    "files": 17,
+    "checkers": [
+      "Lean default",
+      "Lean paranoid",
+      "con-leche",
+      "con-ron",
+      "lean4lean",
+      "nanoda"
+    ],
+    "export_sha256": "1d5816a14f80a7cfbad2db8a2ca09a531920843fc757ed35e29d053f25be8e70",
+    "export_bytes": 141440608
+  },
+  "large_grid_selection": {
+    "theorem": "BeamCert.Large.ranked",
+    "trial_equalities_outside_lean": 46080,
+    "cuts": 9216,
+    "distinct_fields": 9168,
+    "field_chain_sha256": "d5e300ce7edd4ae2fd907c51cd3d150617fbcb3f578831785ca294e2e87ef205"
+  },
+  "walk": {
+    "edits": 1024,
+    "equations": 55296,
+    "retained": 42560,
+    "scalar_checks": 16384,
+    "mutation_tests": 8,
+    "eligible": 359,
+    "pruned": 350,
+    "selected": 690,
+    "next": 366,
+    "targets": [
+      "BeamCert.Walk.Run.verified_minimum",
+      "BeamCert.Walk.Run.positions",
+      "BeamCert.Walk.Run.limit_change",
+      "BeamCert.Walk.Run.decisions"
+    ],
+    "external": [
+      "nanoda_bin",
+      "leanchecker-paranoid"
+    ],
+    "export_sha256": "6bc3b2ccab4d9d834fa2c12fb8f35af2dc2e84e714ed5457722df89d3c152d3c"
+  },
+  "diagonal": {
+    "theorem_count": 62,
+    "files": 8,
+    "checkers": [
+      "Lean default",
+      "Lean paranoid",
+      "con-leche",
+      "con-ron",
+      "lean4lean",
+      "nanoda"
+    ],
+    "export_sha256": "08127f4b43b450f226dac903bf81bc2c68926696d034be09bfd70747983d4f00",
+    "export_bytes": 123042593,
+    "mask_space": 5764801,
+    "fixed_fields": 55,
+    "tested_walk_states": 1024,
+    "checks_per_format": {
+      "component": 55296,
+      "signed_pair": 1024,
+      "stress": 1024,
+      "work": 1024
+    }
+  },
+  "tip_limits": {
+    "targets": [
+      "BeamCert.Walk.Run.exhaustion",
+      "BeamCert.Walk.Run.actual_positions",
+      "BeamCert.Walk.Run.three_winners"
+    ],
+    "external": [
+      "nanoda_bin"
+    ],
+    "export_sha256": "913c4776036592a94c9dd7c5dc2260b1100582ed390f768f976c38a558edf7f8",
+    "eligible_at_01483": [
+      372,
+      690,
+      370,
+      366
+    ],
+    "step_tip_work": [
+      [
+        372,
+        "15211018102850079973638081112589406887286233728569/105345515092500694801295200845905495190023640386140",
+        "454230107570446602198080704028992183968974289834633/2106910301850013896025904016918109903800472807722800"
+      ],
+      [
+        690,
+        "18190105701478348661255947462476753018623718902517/125639947249527370071457611417281368794818297046830",
+        "134299962621647045114064952286445221633888322953181/628199736247636850357288057086406843974091485234150"
+      ],
+      [
+        366,
+        "6692183152315118005719103853554804142641866113901/45280174792236248786773005799399943148921461673670",
+        "96539917712666772378732658361150247273168085617177/452801747922362487867730057993999431489214616736700"
+      ]
+    ]
+  },
+  "continuous_transfer": {
+    "theorem_count": 9,
+    "checkers": [
+      "Lean default",
+      "Lean paranoid",
+      "con-leche",
+      "con-ron",
+      "lean4lean",
+      "nanoda"
+    ],
+    "export_sha256": "ff6fc79477bdedca3901cf2f7443a9c542aa2d9aa859c121358af014dcf5e968",
+    "trial_count": 1024,
+    "equations": 127980,
+    "true_intervals_per_format": 4096,
+    "analytic_misses": 0,
+    "q1_mismatches": 0,
+    "q1_differs_from_continuum": {
+      "compliance": 1024,
+      "tip": 0,
+      "mean": 1024,
+      "smooth": 1024
+    }
+  },
+  "ordinary_float_comparison": {
+    "boxes": 30720,
+    "comparisons": 122880,
+    "raw_outside": 27730,
+    "display_outside": 27643,
+    "raw_only": 87,
+    "raw_outside_boxes": 7962,
+    "display_outside_boxes": 7962,
+    "boxes_with_raw_only": 85
+  },
+  "extra_receipts": {
+    "taylor-180": {
+      "rows": 2048,
+      "boxes": 2048,
+      "trial_display_intervals": 8192,
+      "batch_theorems": 256
+    },
+    "taylor-1440": {
+      "rows": 2048,
+      "boxes": 2048,
+      "trial_display_intervals": 8192,
+      "batch_theorems": 256
+    },
+    "taylor-6048": {
+      "rows": 2048,
+      "boxes": 2048,
+      "trial_display_intervals": 8192,
+      "batch_theorems": 256
+    },
+    "random": {
+      "rows": 1280,
+      "boxes": 3840,
+      "trial_display_intervals": 5120,
+      "batch_theorems": 160
+    }
+  },
+  "cut_margins": {
+    "one-hole": {
+      "theorem": "FullCuts.fullOptimal",
+      "rows": 9216,
+      "boxes": 9216,
+      "chunks": 72,
+      "scale": 1000000000000,
+      "stress_cut": 867861159247
+    },
+    "patch": {
+      "theorem": "PatchResults.fullOptimal",
+      "rows": 9216,
+      "boxes": 9995,
+      "chunks": 72,
+      "scale": 1000000000000,
+      "stress_cut": 867876579419
+    }
+  },
+  "local_selection": {
+    "rows": 9216,
+    "winning_id": 8889,
+    "visits": [
+      [
+        2,
+        705
+      ],
+      [
+        3,
+        73
+      ],
+      [
+        4,
+        1
+      ]
+    ],
+    "local_checks": 779,
+    "holdout": 1280,
+    "holdout_misses": 0,
+    "control_misses": 0
+  },
+  "stress_adjoint": {
+    "boxes": 6144,
+    "strict_stress_width_improvements": 5952
+  },
+  "selection": {
+    "rows": 9216,
+    "winning_id": 8889,
+    "verified_refinements": 654
+  },
+  "large_trial_summaries": {
+    "queries": 8192,
+    "boxes": 20480,
+    "batch_theorems": 1024,
+    "reference_binary64": 32768
+  },
+  "large_sparse_sample": {
+    "checks": 16,
+    "boxes": 40,
+    "equations": 59991,
+    "elements": 89032
+  },
+  "non_nodal": {
+    "fields": 1024,
+    "equations": 92037,
+    "elements": 77783,
+    "optimal_intervals": 10240
+  },
+  "optional_endpoints": {
+    "fields": 1152,
+    "equations": 93312,
+    "elements": 78336,
+    "boxes": 3456
+  },
+  "grouped_full_fields": {
+    "green": {
+      "fields": 2048,
+      "boxes": 10240,
+      "equations": 382410,
+      "elements": 368576
+    },
+    "quick": {
+      "fields": 2048,
+      "boxes": 4096,
+      "equations": 387390,
+      "elements": 376938
+    },
+    "ledger": {
+      "fields": 2048,
+      "boxes": 4096,
+      "equations": 368640,
+      "elements": 352256
+    },
+    "mapped": {
+      "fields": 1024,
+      "boxes": 1024,
+      "equations": 17652,
+      "elements": 10228
+    },
+    "portcap": {
+      "fields": 1024,
+      "boxes": 1024,
+      "equations": 64998,
+      "elements": 53410
+    },
+    "fast": {
+      "fields": 2048,
+      "boxes": 2048,
+      "equations": 387390,
+      "elements": 376938
+    },
+    "interaction": {
+      "fields": 2048,
+      "boxes": 6144,
+      "equations": 368640,
+      "elements": 352256
+    },
+    "quartic": {
+      "fields": 1024,
+      "boxes": 3072,
+      "equations": 188496,
+      "elements": 182924
+    }
+  },
+  "grouped_totals": {
+    "fields": 13312,
+    "boxes": 31744,
+    "equations": 2165616,
+    "elements": 2073526
+  },
+  "correction_boxes": 4096,
+  "total_boxes": 35840,
+  "optimal_binary64": {
+    "archive": 16384,
+    "mapped": 4096,
+    "portcap": 4096
+  },
+  "local_export_source_log_comparison": "passed"
+}

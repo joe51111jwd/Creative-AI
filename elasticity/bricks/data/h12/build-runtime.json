@@ -1,0 +1,12 @@
+{
+  "stage": "build() for H12 independent reference pairs, before audit and prediction",
+  "seed": 20261229,
+  "wishes": 10000,
+  "children_per_wish": 1,
+  "cpu": 3,
+  "threads": 1,
+  "nice": 10,
+  "process_cpu_seconds": 2473.0815946,
+  "wall_seconds": 3079.3301719640003,
+  "peak_rss_KiB": 258520
+}

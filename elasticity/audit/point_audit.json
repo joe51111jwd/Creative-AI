@@ -1,0 +1,74 @@
+{
+  "checks": {
+    "archive_sha256": "2edd527483cac9c21dc9049d1f4cf851ff6964aff3c9e8dc50d7f64e1863631f",
+    "archived_interval_checks": 10240,
+    "binary64_interval_checks": 10240,
+    "binary64_misses": [],
+    "designs": 1024,
+    "distinct": 851,
+    "distinct_weight_vectors": {
+      "p": 1,
+      "r": 60
+    },
+    "edits": {
+      "add": 354,
+      "move": 316,
+      "remove": 354
+    },
+    "exact_determinant_fallbacks": 0,
+    "exact_truth_entries": 10240,
+    "free_dof_histogram": {
+      "84": 155,
+      "87": 266,
+      "90": 219,
+      "93": 233,
+      "96": 151
+    },
+    "max_weight_r": "16/41",
+    "maximum_width_display_difference_in_ulps": 0.0,
+    "min_weight_r": "17/123",
+    "minimal_binary64_intervals": {
+      "norm_p": 1024,
+      "norm_r": 1024,
+      "px": 1024,
+      "py": 1024,
+      "pz": 1024,
+      "rx": 1024,
+      "ry": 1024,
+      "rz": 1024,
+      "stress": 1024,
+      "work": 1024
+    },
+    "misses": [],
+    "modulus": 1000000007,
+    "nonsingular": 1024,
+    "nonzero_modular_determinants": 1024,
+    "norm_grid_checks": 2048,
+    "oracle_sha256": "f9bd0211334873100fd960bb6fc4e0370b0cf69178296c5a2ab54a0e3e07c026",
+    "probe_element_tests": 155566,
+    "residues_sha256": "8335272a5dfdf20b312052a255dc00f43a98390854adc8797eecf9a8f64eac1d",
+    "source_sha256": "f2d4fcdbe15a04764e115779c9dcb8a198e4bc7acfbc1e0b631132baed4ab4e1",
+    "squared_norm_checks": 2048,
+    "summary_sha256": "c0290f02c4c066fa4383a289fc80e1bf42ea2f0a423fd3c476a4aa71fee51921",
+    "timing_aggregates_match": true,
+    "truth_differences": [],
+    "unique_interior_hits": 2048,
+    "weights_p": [
+      "1/4",
+      "1/4",
+      "1/4",
+      "1/4"
+    ],
+    "zero_integer_residuals": 1024
+  },
+  "run": {
+    "affinity": [
+      0
+    ],
+    "cpu_ns": 17328713491,
+    "nice": 15,
+    "peak_rss_kib": 30104,
+    "python_flint": "0.9.0",
+    "wall_ns": 191781692206
+  }
+}

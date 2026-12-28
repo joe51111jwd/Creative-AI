@@ -1,0 +1,112 @@
+{
+  "summary": {
+    "seed": 2026122923,
+    "rows": 1024,
+    "distinct": 630,
+    "operations": {
+      "move": 355,
+      "remove": 331,
+      "add": 338
+    },
+    "equations": 127980,
+    "minimum_dofs": 60,
+    "maximum_dofs": 192,
+    "q1_mismatches": 0,
+    "continuous_misses": [],
+    "q1_differs_from_continuum": {
+      "compliance": 1024,
+      "tip": 0,
+      "mean": 1024,
+      "smooth": 1024
+    },
+    "bounds_per_format": 4096,
+    "root_bits": 160,
+    "relative_width": {
+      "compliance": {
+        "median": 0.0001488159140384694,
+        "p95": 0.0002715202620887175,
+        "maximum": 0.0003158466459146555
+      },
+      "tip": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "mean": {
+        "median": 0.0007108375916034821,
+        "p95": 0.0010525508029807689,
+        "maximum": 0.0021215935451507737
+      },
+      "smooth": {
+        "median": 0.05449708237087806,
+        "p95": 0.10053450218423621,
+        "maximum": 0.11365328221997782
+      }
+    }
+  },
+  "raw_sha256": "37fcc05101ab1e3ae3f87ade0253b1d11d5a7640add83b4798488774bb9b2978",
+  "generator_sha256": "2529e55f3137cf3dadef2bda1dde7a215c09a042e4642222b8bf55b1fac275c0",
+  "timing": {
+    "pairs": [
+      {
+        "sequence": {
+          "cpu_ns": 22876573,
+          "wall_ns": 22988160
+        },
+        "rebuild": {
+          "cpu_ns": 86687484,
+          "wall_ns": 86691776
+        }
+      },
+      {
+        "rebuild": {
+          "cpu_ns": 124805508,
+          "wall_ns": 124844271
+        },
+        "sequence": {
+          "cpu_ns": 22156769,
+          "wall_ns": 22161821
+        }
+      },
+      {
+        "sequence": {
+          "cpu_ns": 26861155,
+          "wall_ns": 26867005
+        },
+        "rebuild": {
+          "cpu_ns": 88880264,
+          "wall_ns": 89157328
+        }
+      },
+      {
+        "rebuild": {
+          "cpu_ns": 83972306,
+          "wall_ns": 83984049
+        },
+        "sequence": {
+          "cpu_ns": 24261097,
+          "wall_ns": 24264115
+        }
+      },
+      {
+        "sequence": {
+          "cpu_ns": 22777254,
+          "wall_ns": 22782628
+        },
+        "rebuild": {
+          "cpu_ns": 97165689,
+          "wall_ns": 97171275
+        }
+      }
+    ],
+    "exact_q1": {
+      "cpu_ns": 7651998111,
+      "wall_ns": 7694731173
+    },
+    "ratios": {
+      "wall_ns": 3.77114897408057,
+      "cpu_ns": 3.789356211701814
+    }
+  },
+  "flint": "0.9.0"
+}

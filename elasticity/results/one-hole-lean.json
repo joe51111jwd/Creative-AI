@@ -1,0 +1,14 @@
+{
+  "scale": 1000000000000,
+  "rows": 9216,
+  "winner": 8889,
+  "cut": 867861159247,
+  "sources": {
+    "examples/SingleCut.lean": "dcd80dd730e03f47731f9f111ac4aa519c654519f196ee7ac58dc6831db829ed",
+    "LocalEdit/Selection.lean": "186665f7fc3c61402baa91d135d5dc1c586bfa0b86821a58d3d81048650458e6",
+    "results/one-hole-search.json": "a20ff44f8716fd44b3f7196fe18fa08af6b1b10dbbc8e695416b13a144a086fc",
+    "results/one-hole-search.jsonl.gz": "5de9f09b1b861a39dbafa8f3a24ef10c92db1ad9cbfd6bcba5b43b4b2052799d"
+  },
+  "log": "'SingleCut.optimal' depends on axioms: [propext, Classical.choice, Quot.sound]",
+  "seconds": 16.323559216998547
+}

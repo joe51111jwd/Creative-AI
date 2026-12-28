@@ -1,0 +1,90 @@
+{
+  "green": {
+    "fields": 2048,
+    "equations": 382410,
+    "nonzero_determinants_by_prime": {
+      "134217689": 2048
+    },
+    "nonzero_pivots_by_prime": {
+      "134217689": 382410
+    },
+    "determinant_sha256": "95f875c2f61741d24fd254f56e753e4fda42c43cb54ab8b881615814929bb011"
+  },
+  "quick": {
+    "fields": 2048,
+    "equations": 387390,
+    "nonzero_determinants_by_prime": {
+      "134217689": 2048
+    },
+    "nonzero_pivots_by_prime": {
+      "134217689": 387390
+    },
+    "determinant_sha256": "6f6f663827c2b0411178d6916d9b77b6d84f4abbcdebd37bf77782a576889dd7"
+  },
+  "ledger": {
+    "fields": 2048,
+    "equations": 368640,
+    "nonzero_determinants_by_prime": {
+      "134217689": 2048
+    },
+    "nonzero_pivots_by_prime": {
+      "134217689": 368640
+    },
+    "determinant_sha256": "622c23f90913f02c69eba7c9aeb6613802bdc157dfa3312b04bbb07a87968b72"
+  },
+  "interaction": {
+    "fields": 2048,
+    "equations": 368640,
+    "nonzero_determinants_by_prime": {
+      "134217689": 2048
+    },
+    "nonzero_pivots_by_prime": {
+      "134217689": 368640
+    },
+    "determinant_sha256": "622c23f90913f02c69eba7c9aeb6613802bdc157dfa3312b04bbb07a87968b72"
+  },
+  "fast": {
+    "fields": 2048,
+    "equations": 387390,
+    "nonzero_determinants_by_prime": {
+      "134217689": 2048
+    },
+    "nonzero_pivots_by_prime": {
+      "134217689": 387390
+    },
+    "determinant_sha256": "6f6f663827c2b0411178d6916d9b77b6d84f4abbcdebd37bf77782a576889dd7"
+  },
+  "quartic": {
+    "fields": 1024,
+    "equations": 188496,
+    "nonzero_determinants_by_prime": {
+      "134217689": 1024
+    },
+    "nonzero_pivots_by_prime": {
+      "134217689": 188496
+    },
+    "determinant_sha256": "edc018f872bdf1fd9b97bc70c507021604c0931695cefef7804ae074561e6cdc"
+  },
+  "mapped": {
+    "fields": 1024,
+    "equations": 17652,
+    "nonzero_determinants_by_prime": {
+      "134217689": 1024
+    },
+    "nonzero_pivots_by_prime": {
+      "134217689": 17652
+    },
+    "determinant_sha256": "f145802ee85220f5c813d65bbbe74df155180ef94e5bff1c3c5d03343fb6e142"
+  },
+  "portcap": {
+    "fields": 1024,
+    "equations": 64998,
+    "nonzero_determinants_by_prime": {
+      "134217689": 1024
+    },
+    "nonzero_pivots_by_prime": {
+      "134217689": 64998
+    },
+    "determinant_sha256": "29923f5e19d71b555169f9cd1d4fcd60794b94702a8d8816ac5f0d75dc81cc5c"
+  }
+}

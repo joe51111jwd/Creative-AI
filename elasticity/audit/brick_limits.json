@@ -1,0 +1,85 @@
+{
+  "maximum_free_nodes": {
+    "shape": [
+      1024,
+      31,
+      31
+    ],
+    "grid_nodes": 1049600,
+    "free_nodes": 1048576,
+    "active_cubes": 984064,
+    "exact_compliance": "4642262876160",
+    "affine_trial": {
+      "lo_hex": "0x1.0e371b8000000p+42",
+      "hi_hex": "0x1.0e371b8000000p+42"
+    },
+    "adverse_trial": {
+      "lo_hex": "0x0.0p+0",
+      "hi_hex": "inf"
+    },
+    "adverse_Q_bits": 123,
+    "adverse_T_bits": 91,
+    "adverse_s": -970,
+    "adverse_k": 41,
+    "adverse_max_F_bits": 63
+  },
+  "maximum_cells": {
+    "shape": [
+      1024,
+      32,
+      32
+    ],
+    "grid_nodes": 1116225,
+    "active_cubes": 1048576,
+    "corner_truth": "13687318380065849274096052911282056103/435260510094364847297908012597903360",
+    "near_solution": {
+      "lo_hex": "0x1.f723e94373f05p+4",
+      "hi_hex": "0x1.f723e94373f07p+4"
+    },
+    "adverse_trial": {
+      "lo_hex": "0x0.0p+0",
+      "hi_hex": "inf"
+    }
+  },
+  "maximum_dimension": {
+    "shape": [
+      1048576,
+      1,
+      1
+    ],
+    "grid_nodes": 4194308,
+    "active_cubes": 1,
+    "corner_truth": "13687318380065849274096052911282056103/435260510094364847297908012597903360",
+    "near_solution": {
+      "lo_hex": "0x1.f723e94373f05p+4",
+      "hi_hex": "0x1.f723e94373f07p+4"
+    },
+    "adverse_trial": {
+      "lo_hex": "0x0.0p+0",
+      "hi_hex": "inf"
+    }
+  },
+  "maximum_grid": {
+    "shape": [
+      262143,
+      7,
+      7
+    ],
+    "grid_nodes": 16777216,
+    "active_cubes": 1,
+    "corner_truth": "13687318380065849274096052911282056103/435260510094364847297908012597903360",
+    "near_solution": {
+      "lo_hex": "0x1.f723e94373f05p+4",
+      "hi_hex": "0x1.f723e94373f07p+4"
+    },
+    "adverse_trial": {
+      "lo_hex": "0x0.0p+0",
+      "hi_hex": "inf"
+    }
+  },
+  "excess_free": "too many free nodes",
+  "excess_cells": "too many active cubes",
+  "excess_dimension": "unsupported grid dimension",
+  "excess_grid": "unsupported grid size",
+  "max_rss_kib": 387740
+}

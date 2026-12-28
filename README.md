@@ -1,4 +1,21 @@
-# Agent framework
+# Creative AI
+
+## Certified reanalysis after a local edit
+
+[Read the study](elasticity/README.md) · [Illustrated brief](elasticity/output/pdf/elasticity-bounds.pdf) · [Lean proofs](elasticity/LEAN.md) · [Tests and timings](elasticity/results/README.md)
+
+The [elasticity project](elasticity/) bounds compliance, point displacements and a smooth stress measure after changing a 3D finite-element model. It includes Python solvers, exact references, formal proofs and the limits of the guarantees. The main results concern the discrete model. [Continuous bounds](elasticity/continuum.md) require additional assumptions.
+
+To check the two archived walks with Python 3.12 and its standard library, run these commands from the repository root.
+
+```sh
+cd elasticity
+python3 -m scripts.verify_walks
+```
+
+The check compares 16,384 intervals against the recorded answers for 4,096 edits. See [reproduction instructions](elasticity/REPRODUCE.md) for fresh solves, the full test suite and Lean builds. To explore the [359-design decision](elasticity/results/tiny.md), open [the tip-limit example](examples/beam-tip-limit.html) in a browser from a local checkout.
+
+## Agent framework
 
 Keystone docs and rules for AI agents working in any repo. Use this as a GitHub template when you start a new project, or install it into an existing repo with the script below.
 

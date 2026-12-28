@@ -1,0 +1,221 @@
+{
+  "absolute": [
+    "1/1000000",
+    "1/1000000",
+    "1/1000000",
+    "1/100"
+  ],
+  "archive_sha256": "e232d8760cc7690be8ef2ea76aaa3db8b50d001a02d0d39ca8dcf2106b65a9e7",
+  "bins": 4,
+  "bits": 160,
+  "budget": 8,
+  "combined": {
+    "cpu_ns": 20980615920,
+    "wall_ns": 322118687434
+  },
+  "count": 256,
+  "cpu": [
+    1
+  ],
+  "errors": [],
+  "extra_verification_calls": 0,
+  "initial": {
+    "stress": 0.9958918153080349,
+    "work": 0.6637460130710352
+  },
+  "initial_holes": [
+    20,
+    66,
+    102,
+    112,
+    114,
+    126,
+    145,
+    151
+  ],
+  "limit": "9959/10000",
+  "mesh": {
+    "nx": 5,
+    "ny": 3,
+    "nz": 2
+  },
+  "nice": 16,
+  "runner_sha256": "f63f124d20711c3dcf63990117ccd8f2cc25f28fc21f80f21e956bb7272d3285",
+  "seed": 891362096,
+  "startup_calls": 1,
+  "stats": {
+    "full": {
+      "accepted": [],
+      "better_but_infeasible": 2,
+      "calls": {
+        "exact": 256
+      },
+      "distinct_candidates": 256,
+      "exact_calls_total": 257,
+      "false_prunes": 0,
+      "false_updates": 0,
+      "final": {
+        "stress": 0.9958918153080349,
+        "work": 0.6637460130710352
+      },
+      "final_holes": [
+        20,
+        66,
+        102,
+        112,
+        114,
+        126,
+        145,
+        151
+      ],
+      "improvement_pct": 0.0,
+      "infeasible": 254,
+      "stage_cpu_ns": {},
+      "stage_decisions": {},
+      "stage_wall_ns": {},
+      "ties": 0,
+      "undecided": 0,
+      "undecided_ties": 0,
+      "updates": 0
+    },
+    "ledger": {
+      "accepted": [],
+      "better_but_infeasible": 2,
+      "box_checks": 256,
+      "calls": {
+        "exact": 14,
+        "ledger": 256
+      },
+      "distinct_candidates": 256,
+      "exact_calls_total": 15,
+      "false_prunes": 0,
+      "false_updates": 0,
+      "final": {
+        "stress": 0.9958918153080349,
+        "work": 0.6637460130710352
+      },
+      "final_holes": [
+        20,
+        66,
+        102,
+        112,
+        114,
+        126,
+        145,
+        151
+      ],
+      "improvement_pct": 0.0,
+      "infeasible": 254,
+      "local_discards": 242,
+      "stage_cpu_ns": {
+        "exact": 829849785,
+        "ledger": 151114998
+      },
+      "stage_decisions": {
+        "exact_stress": 14,
+        "ledger_worse": 242
+      },
+      "stage_wall_ns": {
+        "exact": 12302313167,
+        "ledger": 2430326402
+      },
+      "strict_local_exclusions": 242,
+      "ties": 0,
+      "undecided": 0,
+      "undecided_ties": 0,
+      "updates": 0
+    },
+    "projected": {
+      "accepted": [],
+      "better_but_infeasible": 2,
+      "box_checks": 270,
+      "calls": {
+        "green": 14,
+        "ledger": 256
+      },
+      "distinct_candidates": 256,
+      "exact_calls_total": 1,
+      "false_prunes": 0,
+      "false_updates": 0,
+      "final": {
+        "stress": 0.9958918153080349,
+        "work": 0.6637460130710352
+      },
+      "final_holes": [
+        20,
+        66,
+        102,
+        112,
+        114,
+        126,
+        145,
+        151
+      ],
+      "improvement_pct": 0.0,
+      "infeasible": 254,
+      "local_discards": 256,
+      "stage_cpu_ns": {
+        "green": 885559819,
+        "ledger": 157496854
+      },
+      "stage_decisions": {
+        "green_stress": 14,
+        "ledger_worse": 242
+      },
+      "stage_wall_ns": {
+        "green": 13631762414,
+        "ledger": 2532955021
+      },
+      "strict_local_exclusions": 256,
+      "ties": 0,
+      "undecided": 0,
+      "undecided_ties": 0,
+      "updates": 0
+    }
+  },
+  "stream_sha256": "3912940ae84d9f3c81958904f810ad0341b81d339cd08d627089bf283942f9f9",
+  "timings": {
+    "full": {
+      "setup": {
+        "cpu_ns": 96482603,
+        "wall_ns": 1504237491
+      },
+      "steps": {
+        "cpu_ns": 15855561948,
+        "wall_ns": 244295633677
+      },
+      "total": {
+        "cpu_ns": 15952049518,
+        "wall_ns": 245799874233
+      }
+    },
+    "ledger": {
+      "setup": {
+        "cpu_ns": 174941619,
+        "wall_ns": 2711988046
+      },
+      "steps": {
+        "cpu_ns": 997244029,
+        "wall_ns": 14828892683
+      },
+      "total": {
+        "cpu_ns": 1172219439,
+        "wall_ns": 17540917254
+      }
+    },
+    "projected": {
+      "setup": {
+        "cpu_ns": 2541479649,
+        "wall_ns": 38510982141
+      },
+      "steps": {
+        "cpu_ns": 1080575218,
+        "wall_ns": 16549041899
+      },
+      "total": {
+        "cpu_ns": 3622066234,
+        "wall_ns": 55060032724
+      }
+    }
+  }
+}

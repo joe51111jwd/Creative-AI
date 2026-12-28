@@ -1,0 +1,132 @@
+{
+  "anchor_terms": 24,
+  "prefixes": 1555,
+  "independent_output_digest": "090a5c7c4cc43c6656c77a9ed2c897cc3b3b708487585c7f5605eb63dd2084f6",
+  "equivalence": {
+    "origins": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        2,
+        1
+      ],
+      [
+        2,
+        0,
+        0
+      ],
+      [
+        4,
+        2,
+        1
+      ]
+    ],
+    "representative_local_ids": [
+      [
+        0,
+        1,
+        2,
+        3,
+        4,
+        3
+      ],
+      [
+        0,
+        1,
+        2,
+        3,
+        4,
+        3
+      ],
+      [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    ],
+    "distinct_operators_and_compliances": 900,
+    "class_sizes": {
+      "1": 576,
+      "2": 288,
+      "4": 36
+    },
+    "minimizers": [
+      [
+        3,
+        0,
+        4,
+        2
+      ],
+      [
+        5,
+        0,
+        4,
+        2
+      ]
+    ],
+    "next_best": [
+      [
+        4,
+        0,
+        4,
+        2
+      ]
+    ]
+  },
+  "total": 1296,
+  "cut_count": 279,
+  "cut_counts_by_depth": {
+    "4": 231,
+    "2": 20,
+    "3": 28
+  },
+  "checks": {
+    "pruned": 1119,
+    "visited": 177
+  },
+  "winner": [
+    3,
+    0,
+    4,
+    2
+  ],
+  "unresolved": [
+    [
+      5,
+      0,
+      4,
+      2
+    ]
+  ],
+  "all_minimizers": [
+    [
+      3,
+      0,
+      4,
+      2
+    ],
+    [
+      5,
+      0,
+      4,
+      2
+    ]
+  ],
+  "minimum_compliance": 0.676709040779506,
+  "next_strict_gap": 7.442888560781251e-05
+}

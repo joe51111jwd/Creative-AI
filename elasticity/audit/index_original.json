@@ -1,0 +1,12 @@
+{
+  "int8": {
+    "old_boxes_exactly_reproduced": 2228,
+    "incorrect_old_hole_lists": 1729,
+    "endpoint_digest_sha256": "04bf526e62f30b65a2c27e6427efa254ed7cfa42e655803fdc99e2b86847c407"
+  },
+  "uint8": {
+    "old_boxes_exactly_reproduced": 2228,
+    "incorrect_old_hole_lists": 0,
+    "endpoint_digest_sha256": "f88be3d33fb6a09a6dad11d71e65338866454865a0c04bfdae9994d3462de7af"
+  }
+}

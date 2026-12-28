@@ -1,0 +1,157 @@
+{
+  "boxes": 40,
+  "checks": 16,
+  "equations": 59991,
+  "elements": 89032,
+  "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "batches": [
+    {
+      "dataset": "cap-1440-347",
+      "boxes": 3,
+      "sha256": "3fdcc34919cd8554eb91de369d8b3fe6d9f7a0e50b9e7657fbcd205cb6cbe08b",
+      "seconds": 44.15414560199861,
+      "equations": 1443,
+      "elements": 1922,
+      "checks": 1
+    },
+    {
+      "dataset": "cap-1440-969",
+      "boxes": 3,
+      "sha256": "cce870dcfff7de6ee857d89dd1f068de043ef3675e07935036c94b3710a8497f",
+      "seconds": 37.2017715280017,
+      "equations": 1455,
+      "elements": 1926,
+      "checks": 1
+    },
+    {
+      "dataset": "cap-1440-114",
+      "boxes": 3,
+      "sha256": "5bd89cf7e17f7b32a4ce69d2794bf0bdc92999a079885083eabe934f08fd44e8",
+      "seconds": 29.9240945370002,
+      "equations": 1452,
+      "elements": 1925,
+      "checks": 1
+    },
+    {
+      "dataset": "cap-1440-1061",
+      "boxes": 3,
+      "sha256": "fbbb7f0acfd8a071edeb2c7d9586a9179e55a838234d25c1302a3a8a0c38428c",
+      "seconds": 28.567369272001088,
+      "equations": 1455,
+      "elements": 1926,
+      "checks": 1
+    },
+    {
+      "dataset": "dispersed-1440-1246",
+      "boxes": 2,
+      "sha256": "1bf27c4a1855647c0147baa823d843b7652c670c2787e20c3a366be8320f2213",
+      "seconds": 29.862386097000126,
+      "equations": 1440,
+      "elements": 1919,
+      "checks": 1
+    },
+    {
+      "dataset": "dispersed-1440-943",
+      "boxes": 2,
+      "sha256": "1500c0b3a182b36dbb94bba6b98a6ed4f1226d2b008c34967cb9d256fbd35b54",
+      "seconds": 27.99187018399971,
+      "equations": 1440,
+      "elements": 1904,
+      "checks": 1
+    },
+    {
+      "dataset": "dispersed-1440-367",
+      "boxes": 2,
+      "sha256": "131c1d835849ad5b45256fb785c2b7bb45a3c353b73019d3186f3f6c0245a4d6",
+      "seconds": 33.10057978500117,
+      "equations": 1440,
+      "elements": 1904,
+      "checks": 1
+    },
+    {
+      "dataset": "dispersed-1440-939",
+      "boxes": 2,
+      "sha256": "63d71958ea37725d08111622b8144341677f4afe65ded0640b4154407817a7aa",
+      "seconds": 41.691574327000126,
+      "equations": 1440,
+      "elements": 1908,
+      "checks": 1
+    },
+    {
+      "dataset": "cap-6048-416",
+      "boxes": 3,
+      "sha256": "71a4da1eb1e55b2ce93a0eb102d8fa9476674d249127ff54c6bf1f7e892b0833",
+      "seconds": 291.969805075998,
+      "equations": 6051,
+      "elements": 9218,
+      "checks": 1
+    },
+    {
+      "dataset": "cap-6048-1549",
+      "boxes": 3,
+      "sha256": "24298f9d5d7002b9f5580fb287f2e3d8555cd6377fc98cc2547ebc814367b8c4",
+      "seconds": 348.9967800080012,
+      "equations": 6063,
+      "elements": 9222,
+      "checks": 1
+    },
+    {
+      "dataset": "cap-6048-113",
+      "boxes": 3,
+      "sha256": "8e7b4c61e9d0042498e9cbb31a159ecdbba06846ab0706a64590ca93570d0f06",
+      "seconds": 301.16144101999816,
+      "equations": 6057,
+      "elements": 9220,
+      "checks": 1
+    },
+    {
+      "dataset": "cap-6048-1061",
+      "boxes": 3,
+      "sha256": "6af982683b56179e7f3afd4b9e43bf699f0827be75cdbcf748bb10329028648e",
+      "seconds": 310.5934720389996,
+      "equations": 6063,
+      "elements": 9222,
+      "checks": 1
+    },
+    {
+      "dataset": "dispersed-6048-1696",
+      "boxes": 2,
+      "sha256": "819031ac133bf6171bd5e563ada8185c19d349615a1388f67ffaa59c656212e2",
+      "seconds": 299.7888406080019,
+      "equations": 6048,
+      "elements": 9215,
+      "checks": 1
+    },
+    {
+      "dataset": "dispersed-6048-463",
+      "boxes": 2,
+      "sha256": "a531f488b501bd61ff15ce37755e10d46583c14adc3503bb6015a78e84b4716e",
+      "seconds": 326.59644678599943,
+      "equations": 6048,
+      "elements": 9200,
+      "checks": 1
+    },
+    {
+      "dataset": "dispersed-6048-207",
+      "boxes": 2,
+      "sha256": "0d47b6027c94448736bc01da5ec0f7f2599ac86fee3b70ce34ca8a3e965bc8e0",
+      "seconds": 290.2088693279984,
+      "equations": 6048,
+      "elements": 9200,
+      "checks": 1
+    },
+    {
+      "dataset": "dispersed-6048-1806",
+      "boxes": 2,
+      "sha256": "e53cfcf542ea1aaf8b9b8a37b25b952a3111a3ee418c0e8dea9745043100c052",
+      "seconds": 298.74425207699824,
+      "equations": 6048,
+      "elements": 9201,
+      "checks": 1
+    }
+  ]
+}

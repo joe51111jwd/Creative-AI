@@ -1,0 +1,15 @@
+{
+  "rounded_data_sha256": "eac8253b15dfc4b965e917151967ee360e6ef5c4bb865aa6a9a046553ab9d252",
+  "primary_sha256": "252e6234839983ced84b8558676e4c3ec4585ec94e705e3a61cf2f5f5b7506fd",
+  "three_load_sha256": "00f03b21e3f59e98ca2857d4c173e4849b9e892bd0be34d47fb7b1ea984b1c41",
+  "shared_trial_entries": 360,
+  "source_load_entries": 5,
+  "edge_path_indices": 36,
+  "primal_entries": 540,
+  "local_free_entries": 1944,
+  "local_clamped_zeros": 216,
+  "nonlocal_zero_padding": 14256,
+  "scalar_integers": 17,
+  "limit_integers": 12,
+  "outward_decimal_endpoints": 8
+}

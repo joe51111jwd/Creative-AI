@@ -1,0 +1,14 @@
+{
+  "checked": [
+    "'BeamCert.Large.constants_correct' does not depend on any axioms",
+    "'BeamCert.Large.ranked' depends on axioms: [propext, Classical.choice, Quot.sound]"
+  ],
+  "seconds": 7.144887575999746,
+  "files": {
+    "certificates/CutResult.lean": "93feeed76c5bb1bb6e9f148d4d7a498f3a615d40a3dddc412d23c2968cd78ca3",
+    "results/kernel-grid.json": "110c627b1e0fe820facd215239d609b46acec1c9d1e554eae9e59b4e22f2cde1",
+    "results/patch-margins.json": "8775f17e756272876a5360074eeab69ee60264af0c4ebfb6f3d0738f67947b18",
+    "scripts/grid_proofs.py": "5c18d035fcc7086f7576882d20985eded691022eed89f1a3dc6a47f8df564ac4"
+  },
+  "log": "ed93a0885649f8297d3ede52676d5c475e9b60ab3bf266fef87f87f0152d94ed"
+}

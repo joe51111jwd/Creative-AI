@@ -1,0 +1,54 @@
+{
+  "dataset": "green",
+  "fields": 2048,
+  "matching_batches": 256,
+  "boxes": 10240,
+  "equations": 382410,
+  "elements": 368576,
+  "distinct": 2039,
+  "type_counts": {
+    "scattered": 512,
+    "cluster": 512,
+    "mixed": 512,
+    "drop_cap": 512
+  },
+  "width_at_most_five_percent": {
+    "one": {
+      "scattered": 512,
+      "cluster": 512,
+      "mixed": 512,
+      "drop_cap": 0
+    },
+    "four": {
+      "scattered": 512,
+      "cluster": 512,
+      "mixed": 512,
+      "drop_cap": 0
+    },
+    "four_near": {
+      "scattered": 512,
+      "cluster": 512,
+      "mixed": 512,
+      "drop_cap": 0
+    },
+    "projected": {
+      "scattered": 512,
+      "cluster": 512,
+      "mixed": 512,
+      "drop_cap": 0
+    },
+    "two_anchors": {
+      "scattered": 512,
+      "cluster": 512,
+      "mixed": 512,
+      "drop_cap": 512
+    }
+  },
+  "stress_comparisons": {
+    "reused_projected": 1536,
+    "projected_narrower": 2048,
+    "two_anchors_equal": 1536,
+    "two_anchors_narrower": 512
+  },
+  "wider_row_ids": {}
+}

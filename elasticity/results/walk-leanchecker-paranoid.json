@@ -1,0 +1,11 @@
+{
+  "checker": "leanchecker-paranoid",
+  "tool_sha256": "cbe6b406cfd5749fd901d8cda759efb688af63b07cedb425d72e6bfef71fe559",
+  "status": 0,
+  "settings": {},
+  "stdout": "Lean default kernel accepts the solution\n",
+  "stderr": "",
+  "seconds": 1162.5857800369995,
+  "export_sha256": "6bc3b2ccab4d9d834fa2c12fb8f35af2dc2e84e714ed5457722df89d3c152d3c",
+  "export_bytes": 153689897
+}

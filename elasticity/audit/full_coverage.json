@@ -1,0 +1,85 @@
+{
+  "labels": 17,
+  "field_rows": 13312,
+  "boxes": 31744,
+  "distinct_model_inputs": 8768,
+  "distinct_after_clamp_equivalence": 8765,
+  "distinct_exact_output_tuples": 8765,
+  "distinct_model_box_pairs": 28604,
+  "group_field_counts": {
+    "quick": 2048,
+    "ledger": 2048,
+    "green": 2048,
+    "interaction": 2048,
+    "fast": 2048,
+    "quartic": 1024,
+    "portcap": 1024,
+    "mapped": 1024
+  },
+  "distinct_inputs_per_group": {
+    "quick": 1719,
+    "ledger": 1940,
+    "green": 2039,
+    "interaction": 1940,
+    "fast": 1719,
+    "quartic": 1024,
+    "portcap": 1024,
+    "mapped": 1024
+  },
+  "shared_model_input_counts": {
+    "quick / fast": 1719,
+    "ledger / green": 2,
+    "ledger / interaction": 1940,
+    "green / interaction": 2
+  },
+  "repeated_boxes_across_labels": {
+    "green/projected / green/two_anchors": 1527,
+    "interaction/1 / interaction/2": 8,
+    "interaction/1 / interaction/3": 3,
+    "interaction/2 / interaction/3": 33
+  },
+  "label_counts": {
+    "exact": 2048,
+    "quick": 2048,
+    "dispersed": 2048,
+    "ledger": 2048,
+    "green/one": 2048,
+    "green/four": 2048,
+    "green/four_near": 2048,
+    "green/projected": 2048,
+    "green/two_anchors": 2048,
+    "interaction/1": 2048,
+    "interaction/2": 2048,
+    "interaction/3": 2048,
+    "fast": 2048,
+    "quartic/projected": 1024,
+    "quartic/grouped": 1024,
+    "quartic/gram": 1024,
+    "port": 2048
+  },
+  "distinct_model_box_pairs_by_label": {
+    "exact": 1719,
+    "quick": 1719,
+    "dispersed": 1940,
+    "ledger": 1940,
+    "green/one": 2039,
+    "green/four": 2039,
+    "green/four_near": 2039,
+    "green/projected": 2039,
+    "green/two_anchors": 2039,
+    "interaction/1": 1940,
+    "interaction/2": 1940,
+    "interaction/3": 1940,
+    "fast": 1719,
+    "quartic/projected": 1024,
+    "quartic/grouped": 1024,
+    "quartic/gram": 1024,
+    "port": 2048
+  },
+  "mapped_family_counts": {
+    "matching": 256,
+    "interpolated": 256,
+    "constrained": 256,
+    "signed": 256
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "holes": [
+    1,
+    6,
+    12,
+    21,
+    28,
+    34,
+    41,
+    43
+  ],
+  "bits": 16,
+  "rounding": {
+    "raw_lo": "-20393/134217728",
+    "raw_hi": "57301/67108864",
+    "clipped_lo": "0",
+    "first_sqrt_lo": "-4219/17179869184",
+    "chained_sqrt_finite": false,
+    "clipped_sqrt_finite": true
+  },
+  "current": {
+    "enclosed": true,
+    "stress_lower": "11827/16384",
+    "stress_upper": "3057/2048"
+  },
+  "versions_sha256": {
+    "verified.py": "ed07272ec2da6abbdd0aee76ba1bf46906709afc0dc8a4ad4c8007127e575c50",
+    "taylor.py": "668dc8080cd195b18a3e4ab3368419e381c362d86629cadfe50d776c2c3aaa73"
+  }
+}

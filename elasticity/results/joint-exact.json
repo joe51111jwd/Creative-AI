@@ -1,0 +1,94 @@
+{
+  "archive_sha256": "3a6de99f0c8cf2a71245f13ccedc5cc9320788faeeabdcc9d2f1240ad57301a2",
+  "candidates": 1152,
+  "decisions": 5303808,
+  "totals": {
+    "point": 268699,
+    "work": 2456276,
+    "retain": 2578621,
+    "joint": 212
+  },
+  "shapes": {
+    "ellipse": 4608
+  },
+  "strict_improvements": 1325948,
+  "discards": 2725187,
+  "false_discards": [],
+  "quadratic_disagreements": [],
+  "problems": [
+    {
+      "name": "tip_z",
+      "sign": 1,
+      "tally": {
+        "point": 260762,
+        "work": 614069,
+        "retain": 451059,
+        "joint": 62
+      },
+      "strict_improvements": 75796
+    },
+    {
+      "name": "tip_z",
+      "sign": -1,
+      "tally": {
+        "retain": 711586,
+        "work": 614069,
+        "point": 206,
+        "joint": 91
+      },
+      "strict_improvements": 587178
+    },
+    {
+      "name": "near_y",
+      "sign": 1,
+      "tally": {
+        "retain": 707979,
+        "work": 614069,
+        "point": 3884,
+        "joint": 20
+      },
+      "strict_improvements": 273431
+    },
+    {
+      "name": "near_y",
+      "sign": -1,
+      "tally": {
+        "retain": 707997,
+        "work": 614069,
+        "joint": 39,
+        "point": 3847
+      },
+      "strict_improvements": 389543
+    }
+  ],
+  "coupled_ids_match": true,
+  "tangent_ids": [],
+  "tally_matches": [
+    true,
+    true,
+    true,
+    true
+  ],
+  "codes": {
+    "retain": 0,
+    "work": 1,
+    "point": 2,
+    "joint": 3,
+    "tangent": 4
+  },
+  "codes_sha256": "c39edf97ba086d58328ff4945f66662811de217f1323a2d2fba8aff77790a375",
+  "run": {
+    "anchor_ns": 39634903,
+    "prepare_ns": 26012405489,
+    "query_ns": 69067610006,
+    "quadratic_ns": 292420390655,
+    "total_cpu_ns": 413918600670,
+    "total_wall_ns": 518893084044,
+    "rss_kib": 77868,
+    "affinity": [
+      4
+    ],
+    "nice": 13,
+    "flint": "0.9.0"
+  }
+}

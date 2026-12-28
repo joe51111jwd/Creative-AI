@@ -1,0 +1,130 @@
+{
+  "malformed_and_empty": "passed",
+  "subset_cases": {
+    "checked": 192,
+    "invertible": 114,
+    "singular_refused": 78,
+    "signed_positive": 292,
+    "signed_negative": 161,
+    "exact_zero": 114
+  },
+  "aspect_ratio_cases": [
+    {
+      "height_exponent": 0,
+      "certified_bits": [
+        64,
+        160,
+        384,
+        768,
+        1280
+      ],
+      "refused_bits": []
+    },
+    {
+      "height_exponent": -8,
+      "certified_bits": [
+        64,
+        160,
+        384,
+        768,
+        1280
+      ],
+      "refused_bits": []
+    },
+    {
+      "height_exponent": -16,
+      "certified_bits": [
+        64,
+        160,
+        384,
+        768,
+        1280
+      ],
+      "refused_bits": []
+    },
+    {
+      "height_exponent": -32,
+      "certified_bits": [
+        160,
+        384,
+        768,
+        1280
+      ],
+      "refused_bits": [
+        64
+      ]
+    },
+    {
+      "height_exponent": -48,
+      "certified_bits": [
+        160,
+        384,
+        768,
+        1280
+      ],
+      "refused_bits": [
+        64
+      ]
+    },
+    {
+      "height_exponent": -64,
+      "certified_bits": [
+        160,
+        384,
+        768,
+        1280
+      ],
+      "refused_bits": [
+        64
+      ]
+    },
+    {
+      "height_exponent": -96,
+      "certified_bits": [
+        384,
+        768,
+        1280
+      ],
+      "refused_bits": [
+        64,
+        160
+      ]
+    },
+    {
+      "height_exponent": -128,
+      "certified_bits": [
+        384,
+        768,
+        1280
+      ],
+      "refused_bits": [
+        64,
+        160
+      ]
+    },
+    {
+      "height_exponent": -192,
+      "certified_bits": [
+        768,
+        1280
+      ],
+      "refused_bits": [
+        64,
+        160,
+        384
+      ]
+    },
+    {
+      "height_exponent": -240,
+      "certified_bits": [
+        768,
+        1280
+      ],
+      "refused_bits": [
+        64,
+        160,
+        384
+      ]
+    }
+  ]
+}

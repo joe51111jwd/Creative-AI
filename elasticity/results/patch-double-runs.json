@@ -1,0 +1,202 @@
+{
+  "runs": [
+    {
+      "order": [
+        "full",
+        "local"
+      ],
+      "full": {
+        "affinity": [
+          2
+        ],
+        "winner": 8889,
+        "rows": 9216,
+        "setup": {
+          "cpu_ns": 63400319,
+          "wall_ns": 69058137
+        },
+        "queries": {
+          "cpu_ns": 157449298898,
+          "wall_ns": 176480957329
+        },
+        "total": {
+          "cpu_ns": 157512699217,
+          "wall_ns": 176550015466
+        },
+        "trace_sha256": "1151c9c5531f195937632f724e576703a4983747b75e8dcbaa638ba91e3a05be",
+        "max_rss_kib": 101184
+      },
+      "local": {
+        "affinity": [
+          2
+        ],
+        "setup": {
+          "cpu_ns": 912138351,
+          "wall_ns": 1157713109
+        },
+        "scan": {
+          "cpu_ns": 5113722605,
+          "wall_ns": 6520324727
+        },
+        "selection": {
+          "cpu_ns": 1981240303,
+          "wall_ns": 2532194370
+        },
+        "total": {
+          "cpu_ns": 8007101259,
+          "wall_ns": 10210232206
+        },
+        "max_rss_kib": 140724,
+        "ids": 9216,
+        "winner": 8889,
+        "visits": {
+          "2": 705,
+          "3": 73,
+          "4": 1
+        },
+        "distinct": 705,
+        "cache": {
+          "hits": 637,
+          "misses": 142,
+          "maxsize": 64,
+          "currsize": 64
+        },
+        "trace_sha256": "a8854c9eb20ee8093fde8b4e7bf33b8f3fc2c2b57abc67f79f9902ee00a779aa"
+      }
+    },
+    {
+      "order": [
+        "local",
+        "full"
+      ],
+      "local": {
+        "affinity": [
+          2
+        ],
+        "setup": {
+          "cpu_ns": 879697979,
+          "wall_ns": 1109381981
+        },
+        "scan": {
+          "cpu_ns": 5491724547,
+          "wall_ns": 7016761131
+        },
+        "selection": {
+          "cpu_ns": 2137754444,
+          "wall_ns": 2738221403
+        },
+        "total": {
+          "cpu_ns": 8509176970,
+          "wall_ns": 10864364515
+        },
+        "max_rss_kib": 141100,
+        "ids": 9216,
+        "winner": 8889,
+        "visits": {
+          "2": 705,
+          "3": 73,
+          "4": 1
+        },
+        "distinct": 705,
+        "cache": {
+          "hits": 637,
+          "misses": 142,
+          "maxsize": 64,
+          "currsize": 64
+        },
+        "trace_sha256": "a8854c9eb20ee8093fde8b4e7bf33b8f3fc2c2b57abc67f79f9902ee00a779aa"
+      },
+      "full": {
+        "affinity": [
+          2
+        ],
+        "winner": 8889,
+        "rows": 9216,
+        "setup": {
+          "cpu_ns": 135804901,
+          "wall_ns": 181268838
+        },
+        "queries": {
+          "cpu_ns": 160656680637,
+          "wall_ns": 164476951034
+        },
+        "total": {
+          "cpu_ns": 160792485538,
+          "wall_ns": 164658219872
+        },
+        "trace_sha256": "1151c9c5531f195937632f724e576703a4983747b75e8dcbaa638ba91e3a05be",
+        "max_rss_kib": 101636
+      }
+    },
+    {
+      "order": [
+        "full",
+        "local"
+      ],
+      "full": {
+        "affinity": [
+          2
+        ],
+        "winner": 8889,
+        "rows": 9216,
+        "setup": {
+          "cpu_ns": 46194704,
+          "wall_ns": 46231938
+        },
+        "queries": {
+          "cpu_ns": 173960159289,
+          "wall_ns": 210421533828
+        },
+        "total": {
+          "cpu_ns": 174006353993,
+          "wall_ns": 210467765766
+        },
+        "trace_sha256": "1151c9c5531f195937632f724e576703a4983747b75e8dcbaa638ba91e3a05be",
+        "max_rss_kib": 101384
+      },
+      "local": {
+        "affinity": [
+          2
+        ],
+        "setup": {
+          "cpu_ns": 1079021791,
+          "wall_ns": 1480238719
+        },
+        "scan": {
+          "cpu_ns": 5543642846,
+          "wall_ns": 7003075988
+        },
+        "selection": {
+          "cpu_ns": 2391115460,
+          "wall_ns": 2981645217
+        },
+        "total": {
+          "cpu_ns": 9013780097,
+          "wall_ns": 11464959924
+        },
+        "max_rss_kib": 141036,
+        "ids": 9216,
+        "winner": 8889,
+        "visits": {
+          "2": 705,
+          "3": 73,
+          "4": 1
+        },
+        "distinct": 705,
+        "cache": {
+          "hits": 637,
+          "misses": 142,
+          "maxsize": 64,
+          "currsize": 64
+        },
+        "trace_sha256": "a8854c9eb20ee8093fde8b4e7bf33b8f3fc2c2b57abc67f79f9902ee00a779aa"
+      }
+    }
+  ],
+  "sha256": "cd957a94c62bc9b3abf29d6240a7df04c38e13f43cc18ff2965cbf0bf5910a17",
+  "sources": {
+    "scripts/patch_float.py": "ffd2642ec321f9a098f4e2b40a5bb1b2371f0ed180d25e15bd2dcc8daef44ea2",
+    "editbounds/reference.py": "a2c5eea0ec99138a1d4aa11747655f39c441e53fea92b8563c49494e3b3c4920",
+    "scripts/patch_trials.py": "a99347632a39a640425d67ceb546cc1da7d527c90fc62705943fe74826aa3e8d"
+  }
+}

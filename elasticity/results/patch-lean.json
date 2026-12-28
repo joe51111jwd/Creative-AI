@@ -1,0 +1,19 @@
+{
+  "rows": 9216,
+  "goal": [
+    8889,
+    2566870000000,
+    7342880000000,
+    867876579419,
+    1000000000000
+  ],
+  "log": "'LocalCuts.optimal' depends on axioms: [propext, Classical.choice, Quot.sound]",
+  "sources": {
+    "examples/LocalCuts.lean": "498923e45e999b858683384648e4437ad709d54794b81148f15a17a1bd60f4a9",
+    "scripts/patch_choice.py": "db07e1ba5aa9affb6ecd2ae817a5368774eeca1a23a7b3d527c153d783a249f9",
+    "LocalEdit/Selection.lean": "186665f7fc3c61402baa91d135d5dc1c586bfa0b86821a58d3d81048650458e6",
+    "results/patch-cuts.jsonl.gz": "a40045e84841be3c7554dc12ad07ba71614f050eff988db7848f8c6e646f5aca",
+    "results/patch-runs.json": "aa5a51a0359177554313f8d11e80e9a3dc636941e4470fd93d1d2816042fcf5d"
+  },
+  "seconds": 18.739499717998115
+}

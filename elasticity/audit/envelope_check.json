@@ -1,0 +1,63 @@
+{
+  "seed": 202612281223,
+  "counts": {
+    "finite_work": 234,
+    "zero_width_work": 76,
+    "stress_checks": 469,
+    "systems": 373,
+    "outside": 155,
+    "old_zero": 61,
+    "zero_exterior_energy": 124,
+    "singular_exterior": 150,
+    "singular_minimum": 319,
+    "singular_new_local": 208,
+    "signed_probes": 2560,
+    "physical_stress": 48,
+    "physical_finite_stress": 32,
+    "distinct_probes_within_systems": 2140,
+    "unbounded_work": 139
+  },
+  "families": {
+    "finite_open_upper": 8,
+    "arbitrary_work": 8,
+    "open_parabola": 8,
+    "ellipsoid_and_free": 8,
+    "null_shift_unlocks_upper": 1,
+    "zero_action": 1,
+    "zero_observed_trace": 1,
+    "empty_local": 2,
+    "random_grams": 288,
+    "tet_add": 16,
+    "tet_delete": 16,
+    "tet_replace": 16
+  },
+  "signed_branches": {
+    "fixed": 928,
+    "ellipsoid": 831,
+    "free_at_finite_work": 33,
+    "free_by_work": 77,
+    "linear_lower": 181,
+    "linear_upper": 172,
+    "parabolic_lower": 90,
+    "parabolic_upper": 91,
+    "independent_modes": 157
+  },
+  "finite_joint": {
+    "upper_excluded": 59,
+    "joint_equalities": 534,
+    "strict_joint_readings": 445,
+    "constructed_strict_pairs": 116,
+    "upper_needs_null_shift": 1,
+    "upper_attained_by_construction": 99,
+    "signed_nontrivial_endpoint": 52,
+    "punctured_line_at_top": 3,
+    "constructed_free_top_pairs": 16,
+    "free_line_at_top": 10
+  },
+  "distinct_systems": 373,
+  "original_full_solves": 746,
+  "constructed_full_solves": 462,
+  "rejected_inputs": 14,
+  "input_and_output_sha256": "3a771ceace97f135bf0a29e0f9d9b44dfaa6c008f6ffcbbdc99710df5590c4e4",
+  "failures": []
+}

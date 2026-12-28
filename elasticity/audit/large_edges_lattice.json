@@ -1,0 +1,103 @@
+{
+  "counts": {
+    "tested": 8192,
+    "strict_increase": 3428,
+    "strict_decrease": 3428,
+    "motion_skipped": 1332,
+    "repeated_inputs": 804,
+    "identical_replays": 804,
+    "repeated_physical_systems": 804
+  },
+  "streams": [
+    {
+      "mode": "cap",
+      "n": 1440,
+      "source_sha256": "e893aee34e6676877118deb48520a4da77b2c166c1feb6c3f53aef9341383c28",
+      "reference_sha256": "217865a551e2ba01061fc6e8813cf98910b00d80038231bb02c62038040ac601",
+      "counts": {
+        "tested": 2048,
+        "strict_increase": 691,
+        "strict_decrease": 690,
+        "motion_skipped": 666,
+        "repeated_inputs": 329,
+        "identical_replays": 329,
+        "repeated_physical_systems": 329
+      },
+      "residues": {
+        "0 mod 5": 311,
+        "2 mod 5": 220,
+        "4 mod 5": 186,
+        "0 mod 1": 865,
+        "3 mod 5": 234,
+        "1 mod 5": 232
+      },
+      "distinct_classes": 1719
+    },
+    {
+      "mode": "dispersed",
+      "n": 1440,
+      "source_sha256": "4b669c6c3cbecdef3ad684ec40fec70948dca1eb72b3e37aea7a921d2fe7408a",
+      "reference_sha256": "f1cbc29aedfc8b73439738d6a5a7989ab275d348fc8c2b7374688e4ffb6c73c4",
+      "counts": {
+        "tested": 2048,
+        "strict_increase": 1023,
+        "strict_decrease": 1024,
+        "repeated_inputs": 73,
+        "identical_replays": 73,
+        "repeated_physical_systems": 73
+      },
+      "residues": {
+        "6 mod 10": 596,
+        "8 mod 10": 500,
+        "4 mod 10": 475,
+        "2 mod 10": 477
+      },
+      "distinct_classes": 1975
+    },
+    {
+      "mode": "cap",
+      "n": 6048,
+      "source_sha256": "3a0456dc2956fc9502d818be39f12e6116115558d25735eb6ad45b62da51aabf",
+      "reference_sha256": "326dfcfeeef9d5ff37e112f7a8774e77d45bb3ea24461fd4a7ef74e8d37f1ae1",
+      "counts": {
+        "tested": 2048,
+        "strict_increase": 691,
+        "strict_decrease": 690,
+        "motion_skipped": 666,
+        "repeated_inputs": 329,
+        "identical_replays": 329,
+        "repeated_physical_systems": 329
+      },
+      "residues": {
+        "2 mod 5": 229,
+        "3 mod 5": 204,
+        "4 mod 5": 257,
+        "0 mod 5": 298,
+        "0 mod 1": 865,
+        "1 mod 5": 195
+      },
+      "distinct_classes": 1719
+    },
+    {
+      "mode": "dispersed",
+      "n": 6048,
+      "source_sha256": "3aa27c08237b284863ca2297fb184bda5fdfcc9d1b1365c80078bc7a81613cad",
+      "reference_sha256": "e9152001f0ef96375eb8d878372813c1f8634227c536667c1acf4b7fc8e33d31",
+      "counts": {
+        "tested": 2048,
+        "strict_increase": 1023,
+        "strict_decrease": 1024,
+        "repeated_inputs": 73,
+        "identical_replays": 73,
+        "repeated_physical_systems": 73
+      },
+      "residues": {
+        "4 mod 10": 504,
+        "6 mod 10": 531,
+        "8 mod 10": 558,
+        "2 mod 10": 455
+      },
+      "distinct_classes": 1975
+    }
+  ]
+}

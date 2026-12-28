@@ -1,0 +1,726 @@
+{
+  "solver": {
+    "manifest_sha256": "a85a3f55905f7d7fcf93075756b9dbb981df36694a59222c08b6ddb2f94dd9f2",
+    "certificate_so": "b286f34240fab39993a86aa4ff9cb1c0f8032d6c30a29b45f9afefbbd90d9dc2",
+    "proposal_so": "9c23af035414c71fd5ef1f37c6e693ae4a2821647117f9d0095b37262808c68e"
+  },
+  "cpu": 4,
+  "niceness": 19,
+  "online_repeats": 3,
+  "runs": {
+    "online_fixed": {
+      "sha256": "9339d26daa4f6a3454808ab298f6184cbb4d839d5171b77fc72a56b103d04ed8",
+      "results": {
+        "large": {
+          "series": 6,
+          "wins": 18,
+          "children": 60,
+          "refined_comparisons": 11,
+          "parent_calls": 11,
+          "child_calls": 0,
+          "loses": 42,
+          "strict_final_best": 6,
+          "refinements_per_child": {
+            "0": 49,
+            "1": 11
+          },
+          "initial_ms_per_child": [
+            4.730421583333333,
+            5.7104575833333335,
+            4.737880783333333
+          ],
+          "first_child_ms_per_child": [
+            29.732730433333334,
+            29.4729491,
+            36.51554515
+          ],
+          "retry_parent_ms_per_child": [
+            4.4449967,
+            4.429761166666666,
+            4.51314765
+          ],
+          "retry_child_ms_per_child": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "all_ms_per_child": [
+            39.32883435,
+            39.97417058333333,
+            46.42723345
+          ],
+          "median_ms": 39.97417058333333
+        },
+        "nasty": {
+          "series": 10,
+          "wins": 32,
+          "children": 100,
+          "refined_comparisons": 16,
+          "parent_calls": 16,
+          "child_calls": 0,
+          "loses": 68,
+          "strict_final_best": 10,
+          "refinements_per_child": {
+            "0": 84,
+            "1": 16
+          },
+          "initial_ms_per_child": [
+            0.3852558,
+            0.39137694,
+            0.37809468
+          ],
+          "first_child_ms_per_child": [
+            1.68179118,
+            1.6531051,
+            1.55692554
+          ],
+          "retry_parent_ms_per_child": [
+            0.21610814,
+            0.21453791,
+            0.20619774
+          ],
+          "retry_child_ms_per_child": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "all_ms_per_child": [
+            2.3941323,
+            2.36928272,
+            2.24084678
+          ],
+          "median_ms": 2.36928272
+        },
+        "small": {
+          "series": 8,
+          "loses": 137,
+          "children": 200,
+          "refined_comparisons": 40,
+          "parent_calls": 40,
+          "child_calls": 0,
+          "wins": 63,
+          "strict_final_best": 8,
+          "refinements_per_child": {
+            "0": 160,
+            "1": 40
+          },
+          "initial_ms_per_child": [
+            0.26811335,
+            0.42713997,
+            0.26979971
+          ],
+          "first_child_ms_per_child": [
+            3.853021925,
+            4.878699295,
+            4.29262302
+          ],
+          "retry_parent_ms_per_child": [
+            0.85960211,
+            1.21514701,
+            1.011050645
+          ],
+          "retry_child_ms_per_child": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "all_ms_per_child": [
+            5.113156805,
+            6.901560745,
+            5.71671209
+          ],
+          "median_ms": 5.71671209
+        }
+      }
+    },
+    "online_fresh": {
+      "sha256": "92234fc3672252a53f01d970638a55a5d86ab9b6e86655d7b0f9878662be7131",
+      "results": {
+        "large": {
+          "series": 6,
+          "loses": 39,
+          "children": 60,
+          "refined_comparisons": 11,
+          "parent_calls": 11,
+          "child_calls": 0,
+          "wins": 21,
+          "strict_final_best": 6,
+          "refinements_per_child": {
+            "0": 49,
+            "1": 11
+          },
+          "initial_ms_per_child": [
+            7.485380316666666,
+            6.542899533333333,
+            5.9636613
+          ],
+          "first_child_ms_per_child": [
+            40.03356435,
+            37.8437283,
+            34.373197133333335
+          ],
+          "retry_parent_ms_per_child": [
+            4.392138216666667,
+            4.39227975,
+            4.325017716666666
+          ],
+          "retry_child_ms_per_child": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "all_ms_per_child": [
+            52.66223101666667,
+            49.25907901666667,
+            44.976109783333335
+          ],
+          "median_ms": 49.25907901666667
+        },
+        "nasty": {
+          "series": 10,
+          "wins": 32,
+          "children": 100,
+          "refined_comparisons": 21,
+          "parent_calls": 23,
+          "child_calls": 2,
+          "loses": 68,
+          "strict_final_best": 10,
+          "refinements_per_child": {
+            "0": 79,
+            "1": 19,
+            "3": 2
+          },
+          "initial_ms_per_child": [
+            0.28098846,
+            0.30549204,
+            0.30177951
+          ],
+          "first_child_ms_per_child": [
+            1.46557212,
+            1.70199192,
+            1.63845002
+          ],
+          "retry_parent_ms_per_child": [
+            0.2456035,
+            0.28294292,
+            0.27530808
+          ],
+          "retry_child_ms_per_child": [
+            0.01213769,
+            0.0172428,
+            0.01514619
+          ],
+          "all_ms_per_child": [
+            2.09360807,
+            2.42308526,
+            2.32924089
+          ],
+          "median_ms": 2.32924089
+        },
+        "small": {
+          "series": 8,
+          "wins": 59,
+          "children": 200,
+          "refined_comparisons": 39,
+          "parent_calls": 39,
+          "child_calls": 0,
+          "loses": 141,
+          "strict_final_best": 8,
+          "refinements_per_child": {
+            "0": 161,
+            "1": 39
+          },
+          "initial_ms_per_child": [
+            0.3033464,
+            0.24207898,
+            0.229697865
+          ],
+          "first_child_ms_per_child": [
+            4.04602831,
+            3.79892856,
+            3.52886066
+          ],
+          "retry_parent_ms_per_child": [
+            0.78694485,
+            0.80126264,
+            0.745511095
+          ],
+          "retry_child_ms_per_child": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "all_ms_per_child": [
+            5.2991144,
+            4.982457535,
+            4.62650718
+          ],
+          "median_ms": 4.982457535
+        }
+      }
+    },
+    "online_h12": {
+      "sha256": "bbce1a403b2d95c5df88bf1f092e0138758b1899ce05a5e163769e19ecfd735a",
+      "results": {
+        "h12": {
+          "series": 10000,
+          "loses": 5698,
+          "children": 10000,
+          "refined_comparisons": 2842,
+          "parent_calls": 2846,
+          "child_calls": 5,
+          "strict_final_best": 10000,
+          "wins": 4302,
+          "refinements_per_child": {
+            "0": 7158,
+            "1": 2837,
+            "2": 1,
+            "3": 4
+          },
+          "initial_ms_per_child": [
+            1.0184899725,
+            1.0965676308,
+            1.0559045266
+          ],
+          "first_child_ms_per_child": [
+            0.6765798257,
+            0.7260054428,
+            0.7092620422
+          ],
+          "retry_parent_ms_per_child": [
+            0.1755512907,
+            0.1921203893,
+            0.1837110775
+          ],
+          "retry_child_ms_per_child": [
+            0.0002857295,
+            0.0002617051,
+            0.0002758974
+          ],
+          "all_ms_per_child": [
+            2.0343306554,
+            2.2162822409,
+            2.1257839893
+          ],
+          "median_ms": 2.1257839893
+        }
+      }
+    },
+    "baseline_fixed": {
+      "sha256": "d7a3877743da2a6b5bddf7758cfc151dcf41a55d7c2e2f0dbab44f4066e3b77d",
+      "results": {
+        "large": {
+          "series": 6,
+          "wins": 18,
+          "children": 60,
+          "refined_comparisons": 10,
+          "parent_calls": 10,
+          "child_calls": 0,
+          "loses": 42,
+          "strict_final_best": 6,
+          "refinements_per_child": {
+            "0": 50,
+            "1": 10
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            14.414988366666666
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            14.883674633333333
+          ],
+          "median_ms": 14.883674633333333
+        },
+        "nasty": {
+          "series": 10,
+          "wins": 32,
+          "children": 100,
+          "refined_comparisons": 14,
+          "parent_calls": 14,
+          "child_calls": 0,
+          "loses": 68,
+          "strict_final_best": 10,
+          "refinements_per_child": {
+            "0": 86,
+            "1": 14
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            0.43397151
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            0.50079477
+          ],
+          "median_ms": 0.50079477
+        },
+        "small": {
+          "series": 8,
+          "loses": 137,
+          "children": 200,
+          "refined_comparisons": 38,
+          "parent_calls": 38,
+          "child_calls": 0,
+          "wins": 63,
+          "strict_final_best": 8,
+          "refinements_per_child": {
+            "0": 162,
+            "1": 38
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            3.15783579
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            3.22484725
+          ],
+          "median_ms": 3.22484725
+        }
+      }
+    },
+    "judge_fixed": {
+      "sha256": "f8e6cdd6049240b160264d0e33f2a0337544fb35d693b5c440f513051fe9f72b",
+      "results": {
+        "large": {
+          "series": 6,
+          "wins": 18,
+          "children": 60,
+          "refined_comparisons": 12,
+          "parent_calls": 12,
+          "child_calls": 0,
+          "loses": 42,
+          "strict_final_best": 6,
+          "refinements_per_child": {
+            "0": 48,
+            "1": 12
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            18.573868083333334
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            18.791304116666666
+          ],
+          "median_ms": 18.791304116666666
+        },
+        "nasty": {
+          "series": 10,
+          "wins": 32,
+          "children": 100,
+          "refined_comparisons": 16,
+          "parent_calls": 16,
+          "child_calls": 0,
+          "loses": 68,
+          "strict_final_best": 10,
+          "refinements_per_child": {
+            "0": 84,
+            "1": 16
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            0.56910202
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            0.63792272
+          ],
+          "median_ms": 0.63792272
+        },
+        "small": {
+          "series": 8,
+          "loses": 137,
+          "children": 200,
+          "refined_comparisons": 38,
+          "parent_calls": 38,
+          "child_calls": 0,
+          "wins": 63,
+          "strict_final_best": 8,
+          "refinements_per_child": {
+            "0": 162,
+            "1": 38
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            3.40439042
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            3.469632205
+          ],
+          "median_ms": 3.469632205
+        }
+      }
+    },
+    "baseline_fresh": {
+      "sha256": "626e54d2782deb19f331f8d9530ef64ba2c9bd98c9298934f3cdddc3c86efd02",
+      "results": {
+        "large": {
+          "series": 6,
+          "loses": 39,
+          "children": 60,
+          "refined_comparisons": 14,
+          "parent_calls": 14,
+          "child_calls": 0,
+          "wins": 21,
+          "strict_final_best": 6,
+          "refinements_per_child": {
+            "0": 46,
+            "1": 14
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            20.782952616666666
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            20.95962775
+          ],
+          "median_ms": 20.95962775
+        },
+        "nasty": {
+          "series": 10,
+          "wins": 32,
+          "children": 100,
+          "refined_comparisons": 22,
+          "parent_calls": 22,
+          "child_calls": 0,
+          "loses": 68,
+          "strict_final_best": 10,
+          "refinements_per_child": {
+            "0": 78,
+            "1": 22
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            0.71727308
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            0.84063403
+          ],
+          "median_ms": 0.84063403
+        },
+        "small": {
+          "series": 8,
+          "wins": 59,
+          "children": 200,
+          "refined_comparisons": 25,
+          "parent_calls": 25,
+          "child_calls": 0,
+          "loses": 141,
+          "strict_final_best": 8,
+          "refinements_per_child": {
+            "0": 175,
+            "1": 25
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            2.00509768
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            2.07136175
+          ],
+          "median_ms": 2.07136175
+        }
+      }
+    },
+    "judge_fresh": {
+      "sha256": "d774d2efa3592b09800aa1d84d56cf9065a73c518bbcc11dc90ecfda4a42e215",
+      "results": {
+        "large": {
+          "series": 6,
+          "loses": 39,
+          "children": 60,
+          "refined_comparisons": 10,
+          "parent_calls": 10,
+          "child_calls": 0,
+          "wins": 21,
+          "strict_final_best": 6,
+          "refinements_per_child": {
+            "0": 50,
+            "1": 10
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            15.186050266666667
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            15.3384794
+          ],
+          "median_ms": 15.3384794
+        },
+        "nasty": {
+          "series": 10,
+          "wins": 32,
+          "children": 100,
+          "refined_comparisons": 19,
+          "parent_calls": 19,
+          "child_calls": 0,
+          "loses": 68,
+          "strict_final_best": 10,
+          "refinements_per_child": {
+            "0": 81,
+            "1": 19
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            0.80274611
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            0.87551343
+          ],
+          "median_ms": 0.87551343
+        },
+        "small": {
+          "series": 8,
+          "wins": 59,
+          "children": 200,
+          "refined_comparisons": 33,
+          "parent_calls": 33,
+          "child_calls": 0,
+          "loses": 141,
+          "strict_final_best": 8,
+          "refinements_per_child": {
+            "0": 167,
+            "1": 33
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            1.609563645
+          ],
+          "retry_child_ms_per_child": [
+            0.0
+          ],
+          "all_ms_per_child": [
+            1.674408515
+          ],
+          "median_ms": 1.674408515
+        }
+      }
+    },
+    "judge_h12": {
+      "sha256": "8fdc89441fcd8a156b5cf3aada978d44403cf341404949f9a8f1cec6a0d4ebe4",
+      "results": {
+        "h12": {
+          "series": 10000,
+          "loses": 5698,
+          "children": 10000,
+          "refined_comparisons": 2842,
+          "parent_calls": 2841,
+          "child_calls": 1,
+          "strict_final_best": 10000,
+          "wins": 4302,
+          "refinements_per_child": {
+            "0": 7158,
+            "1": 2842
+          },
+          "initial_ms_per_child": [
+            0.0
+          ],
+          "first_child_ms_per_child": [
+            0.0
+          ],
+          "retry_parent_ms_per_child": [
+            0.4033758848
+          ],
+          "retry_child_ms_per_child": [
+            0.0001251106
+          ],
+          "all_ms_per_child": [
+            0.5033877683
+          ],
+          "median_ms": 0.5033877683
+        }
+      }
+    }
+  },
+  "archive_sha256": "ee4223a41931d89c119dafa6b45cf7b568bcaa01c97310d7f586cdc627ef64ed"
+}

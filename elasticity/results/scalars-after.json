@@ -1,0 +1,39 @@
+{
+  "sources": {
+    "model": "98000dac3a0b50ec178a6d242c1c5724a90fea5c553f45c142e032335514d724",
+    "binary": "7dc4da777a436f3c5ff019bdb586746f22295441f9277f53c4afd7e7f14482cf",
+    "decision": "9adf94b3cafce3d894b221a37d73c68e3e2401d3ebc9abf5bcf4ec7f6ca458a6",
+    "verified": "ed07272ec2da6abbdd0aee76ba1bf46906709afc0dc8a4ad4c8007127e575c50"
+  },
+  "numpy": "2.3.5",
+  "moduli": [
+    {
+      "mu": 100,
+      "lam": -60,
+      "dtype": "int8",
+      "K00": "70/3",
+      "expected_K00": "70/3",
+      "mismatch": false
+    },
+    {
+      "mu": 1,
+      "lam": 0,
+      "dtype": "uint8",
+      "K00": "1/3",
+      "expected_K00": "1/3",
+      "mismatch": false
+    },
+    {
+      "mu": 30000,
+      "lam": -15000,
+      "dtype": "int16",
+      "K00": "7500",
+      "expected_K00": "7500",
+      "mismatch": false
+    }
+  ],
+  "width_200_policy": "resolve",
+  "expected_policy": "resolve",
+  "false_prune_of_2to53_vs_next_integer": false,
+  "warnings": []
+}

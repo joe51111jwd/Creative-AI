@@ -1,0 +1,18 @@
+{
+  "underflow_modes": [
+    "gradual_underflow",
+    "ftz",
+    "daz",
+    "ftz_daz"
+  ],
+  "rounding_modes": [
+    "nearest",
+    "down",
+    "up",
+    "toward_zero"
+  ],
+  "neighbor_pairs_each": 4101,
+  "input_or_endpoint_checks": 524928,
+  "expected_overflow_refusals": 64,
+  "status": "passed"
+}

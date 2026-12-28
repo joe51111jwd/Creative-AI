@@ -1,0 +1,261 @@
+{
+  "runs": [
+    {
+      "result": {
+        "verified_order": [
+          8889
+        ],
+        "stress": [
+          [
+            "147658888274573164308899179236997192463/170141183460469231731687303715884105728",
+            "18457370187128379596460070661137619605/21267647932558653966460912964485513216"
+          ]
+        ],
+        "strict_gap_lower": [
+          "6742041210475014703426001233259/21267647932558653966460912964485513216"
+        ],
+        "feasible": 9216,
+        "calls": 654,
+        "final_frontier": 654,
+        "rhs_queries": 5232,
+        "integer_residual_passes": 1962,
+        "stress_slots": 6027264,
+        "active_stresses": 6026610
+      },
+      "summary_sha256": "f85705d2d6f919e4d614f63bb9876e4d9f7ba767e726f390243e5d3e5c9788eb",
+      "proposal_sha256": "576f4a8292cbfe3eec56d19dd37a62d8a6b5e2eea662a71fa2cba6a7b2693641",
+      "timings": {
+        "ledger_setup": {
+          "cpu_ns": 500905349,
+          "wall_ns": 501510815
+        },
+        "scan": {
+          "cpu_ns": 6279937762,
+          "wall_ns": 6342691322
+        },
+        "band_and_templates": {
+          "cpu_ns": 335588795,
+          "wall_ns": 336105288
+        },
+        "refinement": {
+          "cpu_ns": 5845984145,
+          "wall_ns": 5936384200
+        },
+        "setup": {
+          "cpu_ns": 836494144,
+          "wall_ns": 837616103
+        },
+        "queries": {
+          "cpu_ns": 12125921907,
+          "wall_ns": 12279075522
+        },
+        "total": {
+          "cpu_ns": 12962416051,
+          "wall_ns": 13116691625
+        }
+      },
+      "peak_KiB": {
+        "initial": 60004,
+        "through_scan": 134048,
+        "through_setup": 134048,
+        "total": 150576
+      },
+      "band_bytes": 10450944,
+      "response_bytes_max": 9291264,
+      "rhs_setup": 1,
+      "uncertified": 0,
+      "affinity": [
+        4
+      ],
+      "nice": 8,
+      "blas_threads": [
+        1,
+        1
+      ]
+    },
+    {
+      "result": {
+        "verified_order": [
+          8889
+        ],
+        "stress": [
+          [
+            "147658888274573164308899179236997192463/170141183460469231731687303715884105728",
+            "18457370187128379596460070661137619605/21267647932558653966460912964485513216"
+          ]
+        ],
+        "strict_gap_lower": [
+          "6742041210475014703426001233259/21267647932558653966460912964485513216"
+        ],
+        "feasible": 9216,
+        "calls": 654,
+        "final_frontier": 654,
+        "rhs_queries": 5232,
+        "integer_residual_passes": 1962,
+        "stress_slots": 6027264,
+        "active_stresses": 6026610
+      },
+      "summary_sha256": "f85705d2d6f919e4d614f63bb9876e4d9f7ba767e726f390243e5d3e5c9788eb",
+      "proposal_sha256": "576f4a8292cbfe3eec56d19dd37a62d8a6b5e2eea662a71fa2cba6a7b2693641",
+      "timings": {
+        "ledger_setup": {
+          "cpu_ns": 617332682,
+          "wall_ns": 621304735
+        },
+        "scan": {
+          "cpu_ns": 4927382621,
+          "wall_ns": 4976483418
+        },
+        "band_and_templates": {
+          "cpu_ns": 434667586,
+          "wall_ns": 435681773
+        },
+        "refinement": {
+          "cpu_ns": 5757379608,
+          "wall_ns": 5767121686
+        },
+        "setup": {
+          "cpu_ns": 1052000268,
+          "wall_ns": 1056986508
+        },
+        "queries": {
+          "cpu_ns": 10684762229,
+          "wall_ns": 10743605104
+        },
+        "total": {
+          "cpu_ns": 11736762497,
+          "wall_ns": 11800591612
+        }
+      },
+      "peak_KiB": {
+        "initial": 60156,
+        "through_scan": 134036,
+        "through_setup": 134036,
+        "total": 149848
+      },
+      "band_bytes": 10450944,
+      "response_bytes_max": 9291264,
+      "rhs_setup": 1,
+      "uncertified": 0,
+      "affinity": [
+        4
+      ],
+      "nice": 8,
+      "blas_threads": [
+        1,
+        1
+      ]
+    },
+    {
+      "result": {
+        "verified_order": [
+          8889
+        ],
+        "stress": [
+          [
+            "147658888274573164308899179236997192463/170141183460469231731687303715884105728",
+            "18457370187128379596460070661137619605/21267647932558653966460912964485513216"
+          ]
+        ],
+        "strict_gap_lower": [
+          "6742041210475014703426001233259/21267647932558653966460912964485513216"
+        ],
+        "feasible": 9216,
+        "calls": 654,
+        "final_frontier": 654,
+        "rhs_queries": 5232,
+        "integer_residual_passes": 1962,
+        "stress_slots": 6027264,
+        "active_stresses": 6026610
+      },
+      "summary_sha256": "f85705d2d6f919e4d614f63bb9876e4d9f7ba767e726f390243e5d3e5c9788eb",
+      "proposal_sha256": "576f4a8292cbfe3eec56d19dd37a62d8a6b5e2eea662a71fa2cba6a7b2693641",
+      "timings": {
+        "ledger_setup": {
+          "cpu_ns": 662958605,
+          "wall_ns": 664084143
+        },
+        "scan": {
+          "cpu_ns": 4755716469,
+          "wall_ns": 4762270289
+        },
+        "band_and_templates": {
+          "cpu_ns": 558607391,
+          "wall_ns": 559956166
+        },
+        "refinement": {
+          "cpu_ns": 6554715497,
+          "wall_ns": 6567126824
+        },
+        "setup": {
+          "cpu_ns": 1221565996,
+          "wall_ns": 1224040309
+        },
+        "queries": {
+          "cpu_ns": 11310431966,
+          "wall_ns": 11329397113
+        },
+        "total": {
+          "cpu_ns": 12531997962,
+          "wall_ns": 12553437422
+        }
+      },
+      "peak_KiB": {
+        "initial": 60120,
+        "through_scan": 133992,
+        "through_setup": 133992,
+        "total": 149284
+      },
+      "band_bytes": 10450944,
+      "response_bytes_max": 9291264,
+      "rhs_setup": 1,
+      "uncertified": 0,
+      "affinity": [
+        4
+      ],
+      "nice": 8,
+      "blas_threads": [
+        1,
+        1
+      ]
+    }
+  ],
+  "summary": {
+    "median": {
+      "ledger_setup": {
+        "cpu_ns": 617332682,
+        "wall_ns": 621304735
+      },
+      "scan": {
+        "cpu_ns": 4927382621,
+        "wall_ns": 4976483418
+      },
+      "band_and_templates": {
+        "cpu_ns": 434667586,
+        "wall_ns": 435681773
+      },
+      "refinement": {
+        "cpu_ns": 5845984145,
+        "wall_ns": 5936384200
+      },
+      "setup": {
+        "cpu_ns": 1052000268,
+        "wall_ns": 1056986508
+      },
+      "queries": {
+        "cpu_ns": 11310431966,
+        "wall_ns": 11329397113
+      },
+      "total": {
+        "cpu_ns": 12531997962,
+        "wall_ns": 12553437422
+      }
+    },
+    "peak_KiB": 150576,
+    "sources": {
+      "cut_search_rank6.py": "654fb92fcb88f2360c97de1801c8a6a8c1f4d1cf031a838f7a80399e94db16f5",
+      "cut_search_hybrid.py": "13330359f193c053cf3d12b10d1e75087e3cf95a1b345546d37a74d95cfd7716",
+      "cut_search_all.py": "3d1fdce5046c97fcac4fa1e2e611cc8d60781264f9dd8f94c4afbf8131214201"
+    }
+  }
+}

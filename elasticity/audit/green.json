@@ -1,0 +1,24 @@
+{
+  "mixed_sites": {
+    "checked_outputs": 23014,
+    "detached_refusals": 2,
+    "distinct_input_cases": 256,
+    "enclosed_boxes": 458,
+    "full_star_moves": 2,
+    "rank_deficient_refusals": 312,
+    "singular_cases": 104,
+    "supported_cases": 152
+  },
+  "two_cubes": {
+    "checked_outputs": 120336,
+    "enclosed_boxes": 3420,
+    "invertible_or_empty": 1140,
+    "masks": 4096,
+    "rank_deficient_refusals": 2956,
+    "retired_fixed_load": 2048,
+    "retired_free_load": 2239,
+    "retired_observations": 937,
+    "singular_with_force": 2535,
+    "singular_zero_force": 421
+  }
+}

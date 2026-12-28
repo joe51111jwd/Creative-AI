@@ -1,0 +1,435 @@
+{
+  "version": "0.1.0",
+  "sandboxed": true,
+  "report": {
+    "resolve_dependencies": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    },
+    "kernel_reports": {
+      "nanoda": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "lean4lean": {
+        "output": {
+          "proc": {
+            "stdout": "[anonymous]:thmDecl _private.LocalEdit.CubeIdentity.0.LocalEdit.Cube.Data.action._proof_1_1: lean4lean took 1178\n[anonymous]:thmDecl _private.LocalEdit.CubeIdentity.0.LocalEdit.Cube.Data.retained._proof_1_1: lean4lean took 8456\n[anonymous]:thmDecl _private.LocalInt.0.BeamCert.IntCell.scatter_entries._proof_1_1: lean4lean took 1234\n[anonymous]:thmDecl _private.Prepared.0.BeamCert.Walk.Prepared.checked._proof_1_1: lean4lean took 25444\n[anonymous]:thmDecl _private.LocalEdit.CubeOrder.0.LocalEdit.Cube.loss_permutation._proof_1_1: lean4lean took 9508\n[anonymous]:thmDecl _private.LocalEdit.CubeIdentity.0.LocalEdit.Cube.Data.response._proof_1_1: lean4lean took 3925\n[anonymous]:thmDecl _private.LocalEdit.CubeOrder.0.LocalEdit.Cube.intact_permutation._proof_1_1: lean4lean took 19378\n[anonymous]:thmDecl _private.LocalInt.0.BeamCert.IntCell.forceRows_eq: lean4lean took 1046\nchecked 21748 declarations\n",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "con-ron": {
+        "output": {
+          "proc": {
+            "stdout": "con-ron: accepted 21751 declarations (--verified)\n",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "con-leche": {
+        "output": {
+          "proc": {
+            "stdout": "con-leche: accepted 21751 declarations (--verified)\n",
+            "stderr": "con-leche: stats: phases: parse 0.8s (index 0.0s), check 50.6s\ncon-leche: stats: check pool: 50.678s wall, 5 workers, 21751 records, busy 165.427s (65.2%); tail 28.581s after the last start, 5 busy then, 55.088s worker-time in it (38.5%)\ncon-leche: stats: slowest checks: 34.432s theorem _private.LocalEdit.CubeOrder.0.LocalEdit.Cube.intact_permutation._proof_1_1 (#15584); 30.575s theorem _private.Prepared.0.BeamCert.Walk.Prepared.checked._proof_1_1 (#21715); 23.922s theorem _private.LocalEdit.CubeOrder.0.LocalEdit.Cube.loss_permutation._proof_1_1 (#15586); 20.387s theorem _private.LocalEdit.CubeIdentity.0.LocalEdit.Cube.Data.retained._proof_1_1 (#15710)\ncon-leche: stats: peak RSS 3.43 GiB\n"
+          }
+        },
+        "judgement": "success"
+      },
+      "Lean paranoid": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "Lean default": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      }
+    },
+    "check_axioms": {
+      "output": {
+        "str": {
+          "string": "Uses axioms: propext, Classical.choice, Quot.sound"
+        }
+      },
+      "judgement": "success"
+    },
+    "build_report": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    }
+  },
+  "judgement": "accepted",
+  "inventory": {
+    "files": {
+      "geometry/Lower.lean": "fea692d71392d59466d9edcb184540bf02cd54c4be0bb95fb74b50a8fb96a16f",
+      "geometry/Forces.lean": "331cf6a2a2fff6afc2c2010d368f0f8f12459d0d1a5ee57899fe77fcb050af2a",
+      "geometry/Diagonal.lean": "1537ef3d96e1e0ba5d8091e343a0d9e6c9abeda3f4cf3edee430abb29262dc53",
+      "geometry/Sharp.lean": "4f89f221f74dfa37709363a0243a39616dfff295faa10f527b1a99c06172d642",
+      "geometry/Repair.lean": "34fbc14892131699f681e468872b28964276b2570515438aa5a597fb732ba232",
+      "geometry/Weights.lean": "b6393f22208aa2a95401ebe10b2037642415e739f480b09c173ff49c06b03644",
+      "geometry/Prepared.lean": "8aaf8ab2ae4d4847f46b1d282a31b50114a44f2048afe53e71950b1041e5be56",
+      "geometry/AllWeights.lean": "f7caad462a846eb91ce22b7160a3be45684b0dad8b022abe40dba53366ccae16"
+    },
+    "dependencies": {
+      "certificates/CubeNorm.lean": "f659fdbe3c6717856cc508139231e8bfd87a5eef546af095e0965e9763c85675",
+      "certificates/Rows.lean": "f21b7a51350e67dae8f1e8bd2eb96c2f4e0dcd7bb317bd1e807bdc5057f57e2b",
+      "certificates/BeamGrid.lean": "0ff8cd1c89421d551c0eabcd58607566c7b3ebea6e3f9091a6b2cb1cf58d0c95",
+      "certificates/Stability.lean": "e53b25f411db9c8b2f1395b3eb75ee239ed7013dc4967a355292026ca84d97c0",
+      "certificates/GridIndex.lean": "d0dfcc2f25bb6f68e66189bd76dbb2b006220863a7c9e0176f36507cd389eb16",
+      "certificates/LocalInt.lean": "7ae82b01e052df121f358758d87812f3e707d518e00d6024369299267df253da",
+      "certificates/GridAssembly.lean": "fe75b9d367aa5cebf832e7115319e580b808afa18f2dc8d2ff5f0975a5a9258c",
+      "certificates/GridEvidence.lean": "44d85fd9241ca5a1fe482b853f8f45a6a3ff65cf5e3af5a6ef2335b2c8cbab8b",
+      "certificates/Walk.lean": "0040edd09d499ceadc3b6ebd065a7cdd48756cabff3403ede47fd129e591e45c",
+      "search/Rule.lean": "1918d8c7f46514f81afb80b61c73f2d641b13f4a8c349621f76b534ece7e7576",
+      "search/Switch.lean": "4fc99e491e0e0ce6f5f840e9cad24989f1d786119fe702d763f8516b8a92a276"
+    },
+    "logs": {
+      "Lower": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Forces": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Diagonal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Sharp": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Repair": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Weights": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Prepared": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "AllWeights": "7a5ed860670ece5d542dd647ea90fb9104eb16c60155be5199415310ff88e5eb"
+    },
+    "seconds": {
+      "Lower": 4.960123952998401,
+      "Forces": 2.0669211320018803,
+      "Diagonal": 2.09102289799921,
+      "Sharp": 2.01095890200304,
+      "Repair": 1.7792671139977756,
+      "Weights": 1.622855764002452,
+      "Prepared": 22.902810226998554,
+      "AllWeights": 3.0327832809998654
+    },
+    "count": 62,
+    "axioms": {
+      "BeamCert.Grid.certify": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Grid.col_bounds": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Grid.column_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Grid.compare": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Grid.from_diagonal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Grid.sample18": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Grid.sparse": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.beam_energy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.cell_cost": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.cell_density": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.cell_energy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.cell_strain": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.coefficient_lower_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.read_bend": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.restriction": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.stability_lower_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.tip_lower_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.tip_value": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.actual_load": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.attained": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.columns": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.cubic": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.diag_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.diagonal_of_energy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.diagonal_of_residual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.dual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.energy_of_diagonal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.error": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.exact_norm": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.observable": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.of_columns": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.pairing": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.point": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.point_energy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.residual_of_diagonal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.sharp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.upper": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.weighted_nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.work": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Grid.checkCol.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Grid.column.eq_1": [
+        "propext"
+      ],
+      "BeamCert.Grid.energy.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Grid.samples.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.bend.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.firstX.eq_1": [
+        "propext"
+      ],
+      "BeamCert.Rect.profile.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.tip.congr_simp": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Rect.tip.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.Diagonal.controls": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.Diagonal.nn": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.Diagonal.pos": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Response.weighted.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Walk.Prepared.checked": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Walk.Prepared.checked_load": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Walk.Prepared.diagonal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Walk.Prepared.every_mask": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Walk.Prepared.intact": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Walk.Prepared.original_load": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Walk.Prepared.upward": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "BeamCert.Grid.Col.mk.inj": [],
+      "BeamCert.Grid.Col.mk.injEq": [
+        "propext"
+      ],
+      "BeamCert.Grid.Col.mk.sizeOf_spec": []
+    },
+    "export_bytes": 123042593,
+    "export_sha256": "08127f4b43b450f226dac903bf81bc2c68926696d034be09bfd70747983d4f00",
+    "lean": "Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)"
+  },
+  "seconds": 451.8283159909988
+}

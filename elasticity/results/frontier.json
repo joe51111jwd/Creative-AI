@@ -1,0 +1,33 @@
+{
+  "lean": "Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)",
+  "targets": [
+    "BeamCert.Walk.Run.exhaustion",
+    "BeamCert.Walk.Run.actual_positions",
+    "BeamCert.Walk.Run.three_winners"
+  ],
+  "expected": [
+    "'BeamCert.Walk.Run.exhaustion' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "'BeamCert.Walk.Run.actual_positions' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "'BeamCert.Walk.Run.three_winners' depends on axioms: [propext, Classical.choice, Quot.sound]"
+  ],
+  "logs": {
+    "Frontier": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Full": "9e959e9846dda8c8f24555ee3045503f3ce8d3183857de606776637418e1a5ef"
+  },
+  "oleans": {
+    "Frontier": "e88032b1ffd8987f0319b5f9a68436a282b5bd0f0bb6420cd98ada26a04961fa",
+    "Full": "8d46060a4ccf48ec5542863e4e8270080fde13d4970941dfd7f574730502f7d9"
+  },
+  "seconds": {
+    "Frontier": 2.4487762770004338,
+    "Full": 7.533929539997189
+  },
+  "files": {
+    "scripts/frontier_proofs.py": "fee0ebd024c9f73721709b3e41696b5f2d9c154c34547017d3b731a17881f78c",
+    "results/walk-choice.json": "8b54bf6f81df0519d0845c07c107a3ceaea2a98d83b2a8db1eafa3e0dc5f10d8",
+    "search/Frontier.lean": "e2b1706b0589d373edf9c7931a88b4c66b695b45ced209e3cf929f92222e6f40",
+    "search/Full.lean": "43f259770c773d3d255c39da12b5fb9b8f83d41da8c971d86532fce45d81f9b2"
+  },
+  "export_bytes": 154154753,
+  "export_sha256": "913c4776036592a94c9dd7c5dc2260b1100582ed390f768f976c38a558edf7f8"
+}

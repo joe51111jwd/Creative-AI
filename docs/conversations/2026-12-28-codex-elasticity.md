@@ -4,7 +4,7 @@
 - Date and time: 2026-12-28 14:57 America/New_York
 - Agent: Codex
 - Session or chat link: none available
-- Related PRs, issues, commits: [T-006 review](https://github.com/joe51111jwd/Creative-AI/pulls?q=is%3Apr+head%3Acodex%2Felasticity-reanalysis), study `e98900a`, proof data `bead22e`, base `603f449`
+- Related PRs, issues, commits: [PR #1](https://github.com/joe51111jwd/Creative-AI/pull/1), study `e98900a`, proof data `bead22e`, base `603f449`
 - Board cards touched: T-006
 - Status when this was written: handed off for review
 
@@ -38,3 +38,4 @@
 ## Update log
 - 2026-12-28. Opened the import task after finding the framework on the default branch.
 - 2026-12-28. Recorded the GitHub downloads and import checks. The study is available for review.
+- 2026-12-28. Tested the downloaded sources in a fresh environment. The 4,096 new full re-solves matched the archived numerical rows. Rebuilding the Lean library reproduced the core proof export exactly. [PR #1](https://github.com/joe51111jwd/Creative-AI/pull/1) contains the verification details.

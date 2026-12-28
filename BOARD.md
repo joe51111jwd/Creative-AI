@@ -43,4 +43,4 @@ Kanban board. The work queue for every agent.
 <!-- Format:
 - T-0NN | P1 | owner | ref | title (M1) | PR #12 or commit abc1234, YYYY-MM-DD
 -->
-- T-006 | P1 | Codex | C-006a..C-006d | Import the verified elasticity study as a standalone research reference (M0) | commit e98900a, 2026-12-28
+- T-006 | P1 | Codex | C-006a..C-006d | Import the verified elasticity study as a standalone research reference (M0) | [PR #1](https://github.com/joe51111jwd/Creative-AI/pull/1), commit e98900a, 2026-12-28

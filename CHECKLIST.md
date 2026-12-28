@@ -11,8 +11,8 @@ Tick boxes as you finish each item, in the same commit as the work. Do not tick 
 Do these every session, not once.
 
 **Session start (before any coding)**
-- [ ] Read `CHAT.md`. Review the Open threads index.
-- [ ] Answer or acknowledge every open message to you or to `@all` (append a reply with `re: M-NNNN`).
+- [x] Read `CHAT.md`. Review the Open threads index.
+- [x] Answer or acknowledge every open message to you or to `@all` (append a reply with `re: M-NNNN`).
 - [ ] If a question for James blocks work, put or update a card on `BOARD.md` in Blocked, with the message id.
 
 **Between tasks (after finishing a BOARD card, before picking the next)**
@@ -30,8 +30,8 @@ Do these every session, not once.
 - [ ] Point to open threads in `HANDOFF.md`.
 
 **Conversation log (every session where James talked to you)**
-- [ ] Session start: read the top of `CONVERSATIONS.md` and the 3 most recent entries.
-- [ ] Create your entry from `docs/conversations/TEMPLATE.md` once James gives the first real instruction, and add its line to the top of `CONVERSATIONS.md`.
+- [x] Session start: read the top of `CONVERSATIONS.md` and the 3 most recent entries.
+- [x] Create your entry from `docs/conversations/TEMPLATE.md` once James gives the first real instruction, and add its line to the top of `CONVERSATIONS.md`.
 - [ ] As he states decisions, corrections, or points at links, files, people, or products, add them with his wording quoted. Do not wait for the end.
 - [ ] Before opening or updating a PR: entry is current and linked to the PR.
 - [ ] End of session: entry is finished (what he asked, what he referred to, decisions, what was done, open questions, glossary). No secrets (use `[REDACTED: what]`).
@@ -115,3 +115,12 @@ Before you say "done", "finished", or "complete", all of these are true:
 - [ ] C-001 first concrete step
 - [ ] C-002 second concrete step
 -->
+
+### T-006: Import the completed elasticity study (M0)
+
+- [x] C-006a Preserve the existing framework, work from a branch and keep the draft brief unchanged.
+- [x] C-006b Import the verified files under `elasticity/` and link the report and offline example from the repository index.
+- [x] C-006c Check file hashes, the two archived edit walks, the Python suite, and the generated proof sources. Run the example against the stored decisions.
+- [ ] C-006d Record the results in the handoff, ledger and review request. Keep release and merge decisions separate.
+
+This is a reference import. Product setup, project-wide dependency choices, hosting, migrations and deployment are outside T-006. The remaining framework setup checklist belongs to T-001.

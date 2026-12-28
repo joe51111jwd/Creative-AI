@@ -30,6 +30,7 @@ Project plan. Derived only from the locked `PROJECT_BRIEF.md`. The board pulls i
 - Brief criteria covered: n/a (setup)
 - Scope:
   - Section 1 of `CHECKLIST.md` complete
+  - T-006 records the existing elasticity study as reference material during setup. Verify its manifest and two edit walks from the checkout. This import leaves product scope and dependencies open for the draft brief.
 - Exit criteria:
   - [ ] Project setup checklist fully ticked
   - [ ] CI green on `main`

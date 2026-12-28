@@ -1,0 +1,37 @@
+# Import the elasticity research
+
+## Header
+- Date and time: 2026-12-28 14:57 America/New_York
+- Agent: Codex
+- Session or chat link: none available
+- Related PRs, issues, commits: branch `codex/elasticity-reanalysis` from `603f449`
+- Board cards touched: T-006
+- Status when this was written: ongoing
+
+## What James asked
+1. The research question concerned guaranteed bounds after local material or boundary edits to a 3D finite-element model. The outputs were compliance, displacement readings and a smooth measure of peak stress.
+2. The requested evidence included proofs, Lean checks, at least 1,000 random edits compared with full solves, and measured timing and error data.
+3. The repository request was to put this completed work in the "Creative AI repo".
+
+## What James referred to
+- The study includes Python programs, Lean sources, the mathematical argument and archived comparisons. The entry point is [the research guide](../../elasticity/README.md).
+- The [decision example](../../elasticity/results/tiny.md) illustrates the effect of changing a tip displacement limit.
+- The destination is `joe51111jwd/Creative-AI`. The existing files there define the agent workflow.
+
+## Decisions and preferences stated
+- Keep the tests and their limitations available with the result.
+- The work distinguishes the discrete guarantee from conditional results about a continuous solid.
+
+## What was done
+- Prepared a self-contained copy of the study for review on a branch.
+- Preserved the checksum manifest so a reviewer can check the numerical files locally.
+- Kept the repository's draft product brief unchanged.
+
+## Open questions and next steps
+- [ ] Review the import. The wider product brief and integration plan remain separate decisions.
+
+## Glossary of James's shorthand
+- "This" means the completed local elasticity study, its implementation, evidence and proofs.
+
+## Update log
+- 2026-12-28. Opened the import task after finding the framework on the default branch.

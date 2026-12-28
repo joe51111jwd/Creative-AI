@@ -29,3 +29,13 @@ A decision may never contradict the locked `PROJECT_BRIEF.md`. If it needs to, r
 - Why: Docs in git survive any tool or session. Locking the brief prevents drift.
 - Alternatives rejected: relying on chat history or tool memory.
 - Consequences: every session must update the docs. CI enforces it.
+
+### D-002: Preserve the elasticity study as a standalone reference
+- Date: 2026-12-28
+- Status: Accepted
+- Decided by: Codex for T-006
+- Context: The study has its own Python dependencies, Lean pins and reproducible data.
+- Decision: Keep the distribution intact in `elasticity/`. Link it from the root and place the optional standalone example in `examples/`.
+- Why: The checks use relative paths and exact file hashes. Keeping the project together preserves those checks.
+- Alternatives rejected: Installing its tooling at the repository root would impose a stack on the draft project.
+- Consequences: Run study commands inside `elasticity/`. The repository needs no new service, secret or production dependency.

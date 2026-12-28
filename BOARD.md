@@ -32,6 +32,7 @@ Kanban board. The work queue for every agent.
 
 ## In Progress
 <!-- One card per agent. -->
+- T-006 | P1 | Codex | C-006a..C-006d | Import the verified elasticity study as a standalone research reference (M0)
 
 ## Blocked
 <!-- Format:

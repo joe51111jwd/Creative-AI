@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Talk CAD</title>
+<meta name="claude:search" content="A hands-free CAD tool. Hold a real part up to the camera, turn it around, lay a ruler on it and describe it out loud; an exact 3D model builds itself beside the camera as you talk. Sizes stay editable, guesses are marked, and the result saves as STEP or STL. Also known as voice CAD, camera to CAD, reverse engineering a part without a 3D scanner.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<claude-header class="bar">
+  <input id="part-name" aria-label="Part name" value="Shelf bracket" maxlength="80" spellcheck="false">
+  <span class="grow"></span>
+  <button id="undo" disabled>Undo</button>
+  <button id="redo" disabled>Redo</button>
+  <button id="new">New part</button>
+  <details id="save" class="menu">
+    <summary>Save</summary>
+    <div>
+      <p id="save-note" hidden></p>
+      <button data-save="step"><b>STEP</b> Fusion, SolidWorks, Onshape, FreeCAD</button>
+      <button data-save="stl"><b>STL</b> 3D printing</button>
+      <button data-save="json"><b>Project</b> open it here again later</button>
+      <label class="button">Open a project<input id="open" type="file" accept=".json,application/json" hidden></label>
+      <p id="save-result" role="status" hidden></p>
+    </div>
+  </details>
+</claude-header>
+
+<main>
+  <section id="stage" aria-label="Camera" data-mode="idle">
+    <video id="video" playsinline muted></video>
+    <img id="still" src="example/1.jpg" alt="">
+    <canvas id="measure-canvas"></canvas>
+
+    <div id="idle">
+      <h1>Hold it up, say what it is</h1>
+      <p>Turn the part around as you talk. Lay a ruler on it, or just say the numbers. The model builds as you go.</p>
+      <div class="row">
+        <button id="start" class="main">Start camera and mic</button>
+        <label class="button" id="photo-label">Use a photo<input id="photo" type="file" accept="image/*" multiple hidden></label>
+        <button id="example">Watch an example</button>
+      </div>
+      <p id="idle-note" role="status"></p>
+    </div>
+
+    <div id="ask" hidden><span id="ask-text"></span></div>
+    <div id="views" aria-label="Sides seen so far"></div>
+    <div id="under">
+      <div id="captions">
+        <p id="heard"></p>
+        <p id="said" role="status"></p>
+      </div>
+      <div id="corner"><button id="skip" hidden>Stop the example</button><button id="flip" hidden>Flip</button><button id="stop" hidden>Stop</button></div>
+    </div>
+    <div id="problem" role="alert" hidden><span></span><button id="retry">Try again</button></div>
+
+
+    <form id="measure" hidden>
+      <p><i class="white"></i> White marks <input id="known" value="10 mm" aria-label="Distance between the white marks"> apart on the ruler</p>
+      <p><i class="orange"></i> Orange marks across the part: <output id="reading"></output></p>
+      <div class="row">
+        <input id="measured-name" list="size-names" placeholder="What is this? e.g. slot width" aria-label="Name of this size" autocomplete="off">
+        <datalist id="size-names"></datalist>
+        <button class="main">Use it</button>
+        <button type="button" id="measure-close">Cancel</button>
+      </div>
+    </form>
+  </section>
+
+  <div id="tools" hidden>
+    <button id="mic" aria-pressed="false">Mic off</button>
+    <button id="look">Model this view</button>
+    <button id="freeze">Measure</button>
+    <label class="button">Photo<input id="more" type="file" accept="image/*" multiple hidden></label>
+    <button id="aloud" aria-pressed="false">Read aloud</button>
+  </div>
+
+  <form id="type">
+    <input id="words" placeholder="Or type it: “the hole is 8 mm, 12 from the edge”" aria-label="Describe the part" autocomplete="off" enterkeyhint="send">
+    <button>Send</button>
+  </form>
+
+  <section id="model" aria-label="3D model">
+    <canvas id="rule" aria-hidden="true"></canvas>
+    <div id="pane">
+      <canvas id="view" tabindex="0" aria-label="3D model of the part. Drag to turn it."></canvas>
+      <div id="dims" aria-hidden="true"></div>
+      <p id="engine" role="status">Loading the CAD engine</p>
+      <p id="sample-tag">Example part</p>
+    </div>
+    <div id="angles">
+      <button data-view="iso" aria-label="From the corner">3D</button><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="right">Side</button>
+      <button id="units" aria-label="Show sizes in inches">mm</button>
+      <button id="compare" hidden>Compare<span>&nbsp;with the part</span></button>
+    </div>
+  </section>
+
+  <aside>
+    <h2>Sizes <span id="guess-count"></span></h2>
+    <ul id="sizes"></ul>
+    <details id="steps-box"><summary>Steps</summary><ol id="steps"></ol></details>
+    <details id="notes-box"><summary>What Claude noticed</summary><ul id="notes"></ul></details>
+  </aside>
+</main>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

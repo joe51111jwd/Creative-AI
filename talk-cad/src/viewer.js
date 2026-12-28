@@ -1,0 +1,300 @@
+// The live 3D view, its overall sizes and the steel rule along its top edge.
+import * as T from '../vendor/three.js';
+import { inUnit } from './model.js';
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], back: [0, 1, 0] };
+
+export function createViewer({ canvas, ruler, labels }) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.toneMapping = T.NeutralToneMapping;
+  const scene = new T.Scene();
+  const env = new T.PMREMGenerator(renderer).fromScene(new T.RoomEnvironment(), 0.03).texture;
+  scene.environment = env;
+  scene.environmentIntensity = 0.75;
+  const key = new T.DirectionalLight('#ffffff', 1.6);
+  scene.add(key, key.target);
+  const camera = new T.OrthographicCamera(-50, 50, 50, -50, -5000, 5000);
+  camera.up.set(0, 0, 1);
+  const controls = new T.OrbitControls(camera, canvas);
+  controls.enableDamping = false;
+  controls.zoomToCursor = true;
+
+  const steel = new T.MeshStandardMaterial({ color: '#cfd6dc', metalness: 0.35, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const ink = new T.LineBasicMaterial({ color: '#0b1a45' });
+  const chalk = new T.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55 });
+  const body = new T.Mesh(new T.BufferGeometry(), steel);
+  const edges = new T.LineSegments(new T.BufferGeometry(), ink);
+  const frame = new T.LineSegments(new T.BufferGeometry(), chalk);
+  body.visible = edges.visible = frame.visible = false;
+  scene.add(body, edges, frame);
+
+  let box = null;
+  let units = 'mm';
+  let ghosts = [];
+  let glide = null;
+  let queued = false;
+  const tags = [0, 1, 2].map(() => {
+    const el = document.createElement('span');
+    el.className = 'dim';
+    labels.append(el);
+    return el;
+  });
+
+  const draw = () => {
+    if (!queued) {
+      queued = true;
+      requestAnimationFrame(tick);
+    }
+  };
+
+  function tick(now) {
+    queued = false;
+    if (glide) {
+      const k = Math.min(1, (now - glide.t0) / glide.ms);
+      const e = 1 - (1 - k) ** 3;
+      camera.position.lerpVectors(glide.from.pos, glide.to.pos, e);
+      controls.target.lerpVectors(glide.from.target, glide.to.target, e);
+      camera.zoom = glide.from.zoom + (glide.to.zoom - glide.from.zoom) * e;
+      camera.updateProjectionMatrix();
+      if (k === 1) glide = null;
+      controls.update();
+      draw();
+    }
+    for (const g of ghosts) {
+      const k = (now - g.t0) / g.ms;
+      g.material.opacity = calm.matches ? (k < 1 ? 0.4 : 0) : 0.6 * Math.max(0, 1 - k) ** 1.4;
+      if (k >= 1) {
+        scene.remove(g.group);
+        g.group.traverse((o) => o.geometry?.dispose());
+        g.material.dispose();
+        g.done = true;
+      }
+    }
+    if (ghosts.length) {
+      ghosts = ghosts.filter((g) => !g.done);
+      draw();
+    }
+    key.position.copy(camera.position).add(new T.Vector3(-0.35, 0.1, 0.6).applyQuaternion(camera.quaternion).multiplyScalar(300));
+    key.target.position.copy(controls.target);
+    renderer.render(scene, camera);
+    drawDims();
+    drawRuler();
+  }
+
+  function resize() {
+    const { clientWidth: w, clientHeight: h } = canvas.parentElement;
+    if (!w || !h) return;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(w, h, false);
+    const half = 50;
+    Object.assign(camera, w > h ? { left: (-half * w) / h, right: (half * w) / h, top: half, bottom: -half } : { left: -half, right: half, top: (half * h) / w, bottom: (-half * h) / w });
+    camera.updateProjectionMatrix();
+    ruler.width = Math.round(ruler.clientWidth * devicePixelRatio);
+    ruler.height = Math.round(ruler.clientHeight * devicePixelRatio);
+    if (box) look(null, true);
+    draw();
+  }
+  const watch = new ResizeObserver(resize);
+  watch.observe(canvas.parentElement);
+  controls.addEventListener('change', draw);
+  controls.addEventListener('start', () => {
+    glide = null;
+  });
+
+  const corners = (b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new T.Vector3(b[i & 1][0], b[(i >> 1) & 1][1], b[(i >> 2) & 1][2]));
+
+  // Turns to a named view (or keeps the current direction) with the part filling the pane.
+  function look(name, instant = false) {
+    if (!box) return;
+    const target = new T.Vector3().addVectors(new T.Vector3(...box[0]), new T.Vector3(...box[1])).multiplyScalar(0.5);
+    const dir = name ? new T.Vector3(...VIEWS[name]).normalize() : camera.position.clone().sub(controls.target).normalize();
+    if (!(dir.length() > 0.5)) dir.set(...VIEWS.iso).normalize();
+    const probe = camera.clone();
+    probe.position.copy(target).addScaledVector(dir, 1000);
+    probe.zoom = 1;
+    probe.lookAt(target);
+    probe.updateMatrixWorld();
+    const pts = corners(box).map((p) => p.applyMatrix4(probe.matrixWorldInverse));
+    const spanX = Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x));
+    const spanY = Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y));
+    const zoom = Math.min((camera.right - camera.left) / Math.max(spanX, 1e-3), (camera.top - camera.bottom) / Math.max(spanY, 1e-3)) * 0.7;
+    const to = { pos: probe.position, target, zoom };
+    if (instant || calm.matches) {
+      camera.position.copy(to.pos);
+      controls.target.copy(to.target);
+      camera.zoom = zoom;
+      camera.updateProjectionMatrix();
+      controls.update();
+    } else {
+      glide = { t0: performance.now(), ms: 450, from: { pos: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom }, to };
+    }
+    draw();
+  }
+
+  function geometry({ vertices, normals, triangles }) {
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(vertices, 3));
+    if (normals) g.setAttribute('normal', new T.BufferAttribute(normals, 3));
+    else g.computeVertexNormals();
+    g.setIndex(new T.BufferAttribute(triangles, 1));
+    return g;
+  }
+
+  function show(out) {
+    const had = box;
+    body.visible = edges.visible = frame.visible = !out.empty;
+    if (out.empty) {
+      box = null;
+      tags.forEach((t) => (t.textContent = ''));
+      draw();
+      return;
+    }
+    body.geometry.dispose();
+    edges.geometry.dispose();
+    body.geometry = geometry(out);
+    edges.geometry = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(out.lines, 3));
+    box = out.box;
+    layoutDims();
+    const diag = (b) => Math.hypot(...b[0].map((v, i) => b[1][i] - v));
+    // Re-frame only when the size really changed, so it does not fight the person's own view.
+    if (!had) look('iso', true);
+    else if (Math.abs(Math.log(diag(box) / diag(had))) > 0.12) look(null);
+    draw();
+  }
+
+  // Lights up the solid a step adds or removes, then lets it fade.
+  function flash(meshes, cut) {
+    const material = new T.MeshBasicMaterial({ color: cut ? '#ff5b1f' : '#ffffff', transparent: true, opacity: 0.6, depthTest: false, side: T.DoubleSide });
+    const group = new T.Group();
+    for (const m of meshes) group.add(new T.Mesh(geometry(m), material));
+    group.renderOrder = 5;
+    scene.add(group);
+    ghosts.push({ group, material, t0: performance.now(), ms: 1500 });
+    draw();
+  }
+
+  let dims = [];
+  function layoutDims() {
+    const [a, b] = box;
+    const off = Math.hypot(...a.map((v, i) => b[i] - v)) * 0.07;
+    const V = (x, y, z) => new T.Vector3(x, y, z);
+    dims = [
+      { p: V(a[0], a[1] - off, a[2]), q: V(b[0], a[1] - off, a[2]), size: b[0] - a[0], tick: V(0, off / 3, 0) },
+      { p: V(b[0] + off, a[1], a[2]), q: V(b[0] + off, b[1], a[2]), size: b[1] - a[1], tick: V(off / 3, 0, 0) },
+      { p: V(a[0] - off, a[1], a[2]), q: V(a[0] - off, a[1], b[2]), size: b[2] - a[2], tick: V(off / 3, 0, 0) },
+    ];
+    const pts = [];
+    for (const d of dims) {
+      pts.push(d.p, d.q);
+      for (const end of [d.p, d.q]) pts.push(end.clone().add(d.tick), end.clone().sub(d.tick));
+    }
+    frame.geometry.dispose();
+    frame.geometry = new T.BufferGeometry().setFromPoints(pts);
+  }
+
+  function drawDims() {
+    if (!box) return;
+    const { clientWidth: w, clientHeight: h } = canvas;
+    dims.forEach((d, i) => {
+      const s = (v) => {
+        const c = v.clone().project(camera);
+        return [((c.x + 1) / 2) * w, ((1 - c.y) / 2) * h];
+      };
+      const [p, q] = [s(d.p), s(d.q)];
+      const long = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      tags[i].hidden = long < 24;
+      tags[i].textContent = inUnit(d.size, units);
+      tags[i].style.transform = `translate(${(p[0] + q[0]) / 2}px, ${(p[1] + q[1]) / 2}px) translate(-50%, -50%)`;
+    });
+  }
+
+  function drawRuler() {
+    const g = ruler.getContext('2d');
+    const dpr = devicePixelRatio;
+    const w = ruler.width / dpr;
+    const h = ruler.height / dpr;
+    const style = getComputedStyle(ruler);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const perMm = (w * camera.zoom) / (camera.right - camera.left);
+    if (!(perMm > 0)) return;
+    // Zero sits on the left edge of the part as it is seen now.
+    let zero = w / 2;
+    if (box) zero = Math.min(...corners(box).map((c) => ((c.project(camera).x + 1) / 2) * w));
+    const inch = units === 'in';
+    const base = inch ? 25.4 : 1;
+    const ladder = inch ? [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 6, 12, 60, 120] : [0.1, 0.5, 1, 5, 10, 50, 100, 500, 1000, 5000];
+    const at = Math.max(0, ladder.findIndex((s) => s * base * perMm >= 5));
+    const minor = ladder[at];
+    const big = ladder.find((s) => s * base * perMm >= 46) ?? ladder.at(-1);
+    const step = minor * base * perMm;
+    g.fillStyle = style.color;
+    g.font = `600 13px ${style.fontFamily}`;
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    for (let i = Math.ceil(-zero / step); zero + i * step < w; i++) {
+      const v = i * minor;
+      const major = Math.abs(v / big - Math.round(v / big)) < 1e-6;
+      const mid = Math.abs((2 * v) / big - Math.round((2 * v) / big)) < 1e-6;
+      const x = zero + i * step;
+      g.globalAlpha = v < 0 ? 0.35 : 1;
+      g.fillRect(Math.round(x * dpr) / dpr, h, 1, -(major ? h * 0.62 : mid ? h * 0.42 : h * 0.26));
+      if (major) g.fillText(String(Math.abs(+v.toFixed(2))), x + 4, h * 0.5);
+    }
+    g.globalAlpha = 1;
+  }
+
+  // Four labelled views in one picture, so Claude can see its own model.
+  let studio = null;
+  async function sheet() {
+    if (!box) return null;
+    const [w, h] = [520, 390];
+    studio ??= new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    studio.setSize(w, h, false);
+    const set = new T.Scene();
+    set.background = new T.Color('#ffffff');
+    set.add(new T.HemisphereLight('#ffffff', '#8890a0', 2.4));
+    const sun = new T.DirectionalLight('#ffffff', 1.6);
+    set.add(sun);
+    set.add(new T.Mesh(body.geometry, new T.MeshLambertMaterial({ color: '#b9c2cb', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
+    set.add(new T.LineSegments(edges.geometry, new T.LineBasicMaterial({ color: '#000000' })));
+    const page = document.createElement('canvas');
+    page.width = w * 2;
+    page.height = h * 2;
+    const g = page.getContext('2d');
+    const centre = new T.Vector3().addVectors(new T.Vector3(...box[0]), new T.Vector3(...box[1])).multiplyScalar(0.5);
+    const names = { iso: 'MODEL from front right above', front: 'MODEL front (seen from -Y)', top: 'MODEL top (front edge at bottom)', right: 'MODEL right side (seen from +X)' };
+    Object.entries(names).forEach(([name, label], i) => {
+      const dir = new T.Vector3(...VIEWS[name]).normalize();
+      const cam = new T.OrthographicCamera(-1, 1, 1, -1, -5000, 5000);
+      cam.up.set(0, 0, 1);
+      cam.position.copy(centre).addScaledVector(dir, 100);
+      cam.lookAt(centre);
+      cam.updateMatrixWorld();
+      const pts = corners(box).map((p) => p.applyMatrix4(cam.matrixWorldInverse));
+      const r = Math.max(...pts.map((p) => Math.max(Math.abs(p.x) / w, Math.abs(p.y) / (h - 50)))) * 2.2;
+      Object.assign(cam, { left: (-r * w) / 2, right: (r * w) / 2, top: (r * h) / 2, bottom: (-r * h) / 2 });
+      cam.updateProjectionMatrix();
+      sun.position.copy(cam.position).add(new T.Vector3(-40, -30, 90));
+      sun.target.position.copy(centre);
+      studio.render(set, cam);
+      const [x, y] = [(i % 2) * w, Math.floor(i / 2) * h];
+      g.drawImage(studio.domElement, x, y);
+      g.fillStyle = '#000';
+      g.font = '600 17px sans-serif';
+      g.fillText(label, x + 12, y + 24);
+      g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    });
+    return new Promise((ok) => page.toBlob(ok, 'image/jpeg', 0.88));
+  }
+
+  return {
+    show, flash, look, sheet,
+    setUnits(u) {
+      units = u;
+      draw();
+    },
+    redraw: draw,
+  };
+}

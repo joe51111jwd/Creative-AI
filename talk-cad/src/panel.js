@@ -1,0 +1,95 @@
+// The lists beside the model: sizes, steps and what Claude noticed.
+import { MM, formatSize, paramsUsed, readSizes, toBase } from './model.js';
+
+const FROM = { guess: 'guess', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
+const $ = (id) => document.getElementById(id);
+
+const el = (tag, props = {}, ...kids) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+};
+
+export const stepName = (f) => f.label ?? f.id.replaceAll('_', ' ');
+export const guesses = (part) => Object.values(part.params).filter((p) => p.source === 'guess');
+
+// `unit()` is the unit the person picked, or null to show each size as it was given.
+export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemove }) {
+  let stale = null;
+
+  const shown = (p) => {
+    const want = unit();
+    if (!want || want === p.unit || !Object.hasOwn(MM, p.unit)) return { value: p.value, unit: p.unit };
+    return { value: +(toBase(p.value, p.unit) / MM[want]).toFixed(4), unit: want };
+  };
+  const text = (p) => {
+    const s = shown(p);
+    return formatSize(s.value, s.unit);
+  };
+
+  function sizeRow(name, p, asked) {
+    const input = el('input', { id: `size-${name}`, value: text(p), inputMode: 'text', autocomplete: 'off', spellcheck: false });
+    input.onfocus = () => {
+      input.select();
+      onFocus(name);
+    };
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter') input.blur();
+      if (e.key === 'Escape') {
+        input.value = text(p);
+        input.blur();
+      }
+    };
+    input.onchange = () => {
+      const read = readSizes(input.value).sizes[0];
+      const plain = Number(input.value);
+      const value = input.value.trim().startsWith('-') ? plain : read?.value;
+      if (Number.isFinite(value) && input.value.trim()) onSize(name, value, read?.unit ?? shown(p).unit);
+      else input.value = text(p);
+    };
+    const row = el('li', { className: `${p.source === 'guess' ? 'guess' : ''} ${asked ? 'asked' : ''}` },
+      el('label', { htmlFor: input.id, textContent: p.label }), input, el('span', { className: 'from', textContent: FROM[p.source] }));
+    if (p.conflict) {
+      const use = el('button', { textContent: 'Use that' });
+      use.onclick = () => onConflict(name);
+      row.append(el('span', { className: 'conflict' }, `The ruler looked like ${formatSize(p.conflict.value, p.conflict.unit)}. `, use));
+    }
+    return row;
+  }
+
+  function stepRow(f, problems) {
+    const hide = el('button', { textContent: f.off ? 'Show' : 'Hide' });
+    const remove = el('button', { textContent: 'Remove' });
+    hide.onclick = () => onHide(f.id);
+    remove.onclick = () => onRemove(f.id);
+    const row = el('li', { className: f.off ? 'off' : '' }, el('span', { textContent: stepName(f) }), hide, remove);
+    for (const p of problems.filter((x) => x.id === f.id)) row.append(el('em', { textContent: p.text }));
+    return row;
+  }
+
+  function draw({ part, problems = [], asked = [] }) {
+    const list = $('sizes');
+    // Leave the list alone while someone is typing in it.
+    if (list.contains(document.activeElement)) {
+      stale = { part, problems, asked };
+      return;
+    }
+    stale = null;
+    const rows = Object.entries(part.params).sort(([, a], [, b]) => (b.source === 'guess') - (a.source === 'guess'));
+    list.replaceChildren(...(rows.length
+      ? rows.map(([name, p]) => sizeRow(name, p, asked.includes(name)))
+      : [el('li', { className: 'empty', textContent: 'Every size shows up here as you say or measure it. You can type over any of them.' })]));
+    const n = guesses(part).length;
+    $('guess-count').textContent = n ? `${n} still ${n === 1 ? 'a guess' : 'guesses'}` : '';
+    $('steps').replaceChildren(...part.features.map((f) => stepRow(f, problems)));
+    $('steps-box').hidden = !part.features.length;
+    $('notes').replaceChildren(...part.notes.map((n) => el('li', { textContent: n })));
+    $('notes-box').hidden = !part.notes.length;
+    $('size-names').replaceChildren(...rows.map(([, p]) => el('option', { value: p.label })));
+  }
+  $('sizes').addEventListener('focusout', () => setTimeout(() => stale && draw(stale)));
+
+  return { draw };
+}
+
+export const stepsUsing = (part, name) => part.features.filter((f) => paramsUsed(f, part).has(name)).map((f) => f.id);

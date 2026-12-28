@@ -1,0 +1,19 @@
+{
+  "name": "talk-cad",
+  "private": true,
+  "type": "module",
+  "description": "Hold a part and a ruler up to the camera, describe it out loud, get a CAD model.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "test": "node --test test/*.test.js",
+    "serve": "node scripts/serve.mjs",
+    "eval": "node scripts/eval.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0",
+    "replicad": "1.2.2",
+    "replicad-opencascadejs": "1.2.1",
+    "three": "0.182.0"
+  }
+}

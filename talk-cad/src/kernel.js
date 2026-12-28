@@ -1,0 +1,565 @@
+// Turns the part data into a real B-rep solid with replicad / OpenCascade.
+// Runs in the worker (and in Node for the tests); `r` is the replicad module.
+
+import { evaluate, paramsUsed, scopeOf } from './model.js';
+
+const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
+// Sketch axes per normal: always X,Y / X,Z / Y,Z whichever way the step points.
+const SKETCH = {
+  X: { u: [0, 1, 0], n: [1, 0, 0], sign: 1 },
+  Y: { u: [1, 0, 0], n: [0, -1, 0], sign: -1 },
+  Z: { u: [1, 0, 0], n: [0, 0, 1], sign: 1 },
+};
+const TOL = 1e-3;
+
+const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const size = (a) => Math.hypot(...a);
+const unit = (a) => a.map((v) => v / size(a));
+const dist = (a, b) => size(add(a, b, -1));
+
+function axisOf(name, fallback = '+Z') {
+  const m = /^([+-]?)([XYZ])$/i.exec(String(name ?? fallback).trim());
+  if (!m) throw new Error(`unknown axis "${name}"`);
+  const letter = m[2].toUpperCase();
+  const sign = m[1] === '-' ? -1 : 1;
+  return { letter, sign, dir: AXES[letter].map((v) => v * sign) };
+}
+
+const reason = (err) => {
+  if (err instanceof Error && err.message) return err.message;
+  return 'the shape is not possible with these sizes';
+};
+
+export function createKernel(r) {
+  let cache = []; // [{ key, body, warnings }] after each step of the last build
+
+  // ---------- 2D profiles ----------
+
+  function drawShape(s, num) {
+    if (!s || typeof s !== 'object') throw new Error('has no "shape"');
+    const pos = (v, what) => {
+      const n = num(v);
+      if (!(n > 0)) throw new Error(`${what} must be more than 0`);
+      return n;
+    };
+    const c = (s.c ?? [0, 0]).map(num);
+    let d;
+    switch (s.kind) {
+      case 'rect': {
+        const w = pos(s.w, 'width');
+        const h = pos(s.h, 'height');
+        const rad = Math.min(s.r === undefined ? 0 : num(s.r), Math.min(w, h) / 2 - 1e-4);
+        d = r.drawRoundedRectangle(w, h, rad > 0 ? rad : 0);
+        break;
+      }
+      case 'circle':
+        d = r.drawCircle(pos(s.d, 'diameter') / 2);
+        break;
+      case 'ellipse': {
+        const w = pos(s.w, 'width');
+        const h = pos(s.h, 'height');
+        d = Math.abs(w - h) < 1e-6 ? r.drawCircle(w / 2) : w > h ? r.drawEllipse(w / 2, h / 2) : r.drawEllipse(h / 2, w / 2).rotate(90);
+        break;
+      }
+      case 'slot': {
+        const len = pos(s.len, 'slot length');
+        const w = pos(s.w, 'slot width');
+        if (len <= w + 1e-6) {
+          d = r.drawCircle(w / 2);
+          break;
+        }
+        const x = (len - w) / 2;
+        d = r.draw([-x, -w / 2]).lineTo([x, -w / 2]).threePointsArcTo([x, w / 2], [x + w / 2, 0])
+          .lineTo([-x, w / 2]).threePointsArcTo([-x, -w / 2], [-x - w / 2, 0]).close();
+        break;
+      }
+      case 'polygon': {
+        const sides = Math.round(num(s.sides ?? 6));
+        if (sides < 3) throw new Error('a polygon needs at least 3 sides');
+        const rad = s.af !== undefined ? pos(s.af, 'across flats') / 2 / Math.cos(Math.PI / sides) : pos(s.d, 'across corners') / 2;
+        d = r.drawPolysides(rad, sides);
+        break;
+      }
+      case 'path': {
+        const pts = s.to ?? s.points;
+        if (!Array.isArray(pts) || pts.length < 2) throw new Error('a path needs a start and at least 2 more points');
+        const list = s.start ? pts : pts.slice(1);
+        const start = (s.start ?? (Array.isArray(pts[0]) ? pts[0] : pts[0].line)).slice(0, 2).map(num);
+        const pen = r.draw(start);
+        let here = start;
+        const moved = (p) => Math.hypot(p[0] - here[0], p[1] - here[1]) > 1e-6;
+        list.forEach((seg, i) => {
+          const end = (Array.isArray(seg) ? seg : (seg.line ?? seg.arc)).slice(0, 2).map(num);
+          // The path closes itself, so a repeated first point is dropped.
+          if (i === list.length - 1 && !seg.arc && Math.hypot(end[0] - start[0], end[1] - start[1]) < 1e-6) return;
+          if (!moved(end)) return;
+          if (seg.arc) pen.threePointsArcTo(end, seg.via.map(num));
+          else pen.lineTo(end);
+          here = end;
+          const rad = Array.isArray(seg) ? seg[2] : seg.r;
+          if (rad !== undefined && num(rad) > 0 && i < list.length - 1) pen.customCorner(num(rad));
+        });
+        d = moved(start) ? pen.close() : pen.done();
+        if (s.r !== undefined && num(s.r) > 0) d = d.fillet(num(s.r));
+        break;
+      }
+      default:
+        throw new Error(`unknown shape kind "${s.kind}"`);
+    }
+    if (s.angle !== undefined) d = d.rotate(num(s.angle));
+    if (c[0] || c[1]) d = d.translate(c[0], c[1]);
+    for (const x of s.also ?? []) d = d.fuse(drawShape(x, num));
+    for (const x of s.holes ?? []) d = d.cut(drawShape(x, num));
+    return d;
+  }
+
+  // Solid of revolution from [radius, along] points, starting at `at`.
+  function spin(profile, at, dir, angle = 360) {
+    const letter = Math.abs(dir[0]) > 0.5 ? 'X' : 'O';
+    const u = letter === 'X' ? [0, 1, 0] : [1, 0, 0];
+    const plane = new r.Plane(at, u, cross(u, dir));
+    const solid = profile.sketchOnPlane(plane).revolve(dir, { origin: at, angle });
+    return solid;
+  }
+
+  function polyline(points) {
+    const pen = r.draw(points[0]);
+    for (const p of points.slice(1)) pen.lineTo(p);
+    return pen.close();
+  }
+
+  // ---------- solids for each step ----------
+
+  function points(at, num) {
+    const one = (p) => {
+      if (!Array.isArray(p) || p.length < 3) throw new Error('"at" must be [x, y, z]');
+      return p.slice(0, 3).map(num);
+    };
+    if (at === undefined) return [[0, 0, 0]];
+    return Array.isArray(at[0]) ? at.map(one) : [one(at)];
+  }
+
+  function holeTool(f, at, dir, num, reach) {
+    const rad = num(f.d) / 2;
+    if (!(rad > 0)) throw new Error('hole diameter must be more than 0');
+    const through = f.depth === undefined || f.depth === 'through';
+    const deep = through ? reach : num(f.depth);
+    if (!(deep > 0)) throw new Error('hole depth must be more than 0');
+    const stepped = f.cbore || f.csink;
+    // A plain through hole runs both ways, so it works from either face.
+    let s = through && !stepped ? -reach : -0.01;
+    const p = [[0, s]];
+    if (f.cbore) {
+      const br = num(f.cbore.d) / 2;
+      const bd = num(f.cbore.depth);
+      if (!(br > rad)) throw new Error('counterbore must be wider than its hole');
+      p.push([br, s], [br, bd], [rad, bd]);
+      s = bd;
+    } else if (f.csink) {
+      const cr = num(f.csink.d) / 2;
+      if (!(cr > rad)) throw new Error('countersink must be wider than its hole');
+      const slope = Math.tan((num(f.csink.angle ?? 90) * Math.PI) / 360);
+      p.push([cr, s], [cr, 0], [rad, (cr - rad) / slope]);
+    } else p.push([rad, s]);
+    p.push([rad, deep]);
+    p.push([0, f.tip && !through ? deep + rad / Math.tan((59 * Math.PI) / 180) : deep]);
+    return spin(polyline(p), at, dir);
+  }
+
+  function tubeSolid(f, num) {
+    const pts = (f.path ?? []).map((p) => p.map(num));
+    if (pts.length < 2) throw new Error('a tube needs at least 2 path points');
+    const bend = f.bend === undefined ? 0 : num(f.bend);
+    const edges = [];
+    let from = pts[0];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = unit(add(pts[i - 1], pts[i], -1));
+      const b = unit(add(pts[i + 1], pts[i], -1));
+      const half = Math.acos(Math.max(-1, Math.min(1, dot(a, b)))) / 2;
+      if (half > Math.PI / 2 - 1e-4) continue; // straight on
+      const rad = Math.max(bend, 0.01);
+      const back = rad / Math.tan(half);
+      const mid = unit(add(a, b));
+      const p1 = add(pts[i], a, back);
+      const p2 = add(pts[i], b, back);
+      const pm = add(pts[i], mid, rad / Math.sin(half) - rad);
+      if (dist(from, p1) > 1e-6) edges.push(r.makeLine(from, p1));
+      edges.push(r.makeThreePointArc(p1, pm, p2));
+      from = p2;
+    }
+    edges.push(r.makeLine(from, pts.at(-1)));
+    const spine = r.assembleWire(edges);
+    const start = unit(add(pts[1], pts[0], -1));
+    const sweep = (rad) => r.genericSweep(r.assembleWire([r.makeCircle(rad, pts[0], start)]), spine, { forceProfileSpineOthogonality: true });
+    const od = num(f.d) / 2;
+    let solid = sweep(od);
+    if (f.wall !== undefined) {
+      const id = od - num(f.wall);
+      if (!(id > 0)) throw new Error('tube wall is thicker than its radius');
+      solid = solid.cut(sweep(id));
+    }
+    return solid;
+  }
+
+  // One solid per position.
+  function tools(f, num, body) {
+    if (f.type === 'tube') return [tubeSolid(f, num)];
+    const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
+    const frame = SKETCH[ax.letter];
+    return points(f.at, num).map((at) => {
+      switch (f.type) {
+        case 'extrude': {
+          const depth = num(f.depth);
+          if (!(Math.abs(depth) > 1e-6)) throw new Error('depth must not be 0');
+          const o = f.both ? add(at, ax.dir, -depth / 2) : at;
+          const plane = new r.Plane(o, frame.u, frame.n);
+          return drawShape(f.shape, num).sketchOnPlane(plane).extrude(depth * ax.sign * frame.sign);
+        }
+        case 'loft': {
+          const secs = f.sections ?? [];
+          if (secs.length < 2) throw new Error('a loft needs at least 2 sections');
+          const [first, ...rest] = secs.map((s) => drawShape(s.shape, num).sketchOnPlane(new r.Plane(add(at, ax.dir, num(s.h)), frame.u, frame.n)));
+          return first.loftWith(rest, { ruled: f.ruled !== false });
+        }
+        case 'revolve': {
+          const shape = Array.isArray(f.profile) ? { kind: 'path', points: f.profile } : { kind: 'path', ...f.profile };
+          return spin(drawShape(shape, num), at, ax.dir, f.angle === undefined ? 360 : num(f.angle));
+        }
+        case 'cylinder': {
+          const a = num(f.d) / 2;
+          const h = num(f.h ?? f.depth);
+          if (!(a > 0) || !(h > 0)) throw new Error('diameter and height must be more than 0');
+          if (f.d2 === undefined) return r.makeCylinder(a, h, at, ax.dir);
+          const b = Math.max(num(f.d2) / 2, 0);
+          return spin(polyline(b > 1e-6 ? [[0, 0], [a, 0], [b, h], [0, h]] : [[0, 0], [a, 0], [0, h]]), at, ax.dir);
+        }
+        case 'sphere':
+          return r.makeSphere(num(f.d) / 2).translate(at);
+        case 'hole': {
+          const box = body.boundingBox.bounds;
+          const reach = dist(box[0], box[1]) + size(at) + 10;
+          return holeTool(f, at, ax.dir, num, reach);
+        }
+        default:
+          throw new Error(`unknown type "${f.type}"`);
+      }
+    });
+  }
+
+  function place(list, f, num) {
+    let out = list;
+    if (f.rot) {
+      const ax = axisOf(f.rot.axis);
+      const about = (f.rot.about ?? (Array.isArray(f.at?.[0]) ? f.at[0] : f.at) ?? [0, 0, 0]).map(num);
+      out = out.map((s) => s.clone().rotate(num(f.rot.deg), about, ax.dir));
+    }
+    for (const rep of [f.repeat ?? []].flat()) {
+      const next = [];
+      if (rep.linear) {
+        const n = Math.round(num(rep.linear.count));
+        const step = rep.linear.step.map(num);
+        const from = rep.linear.centered ? -(n - 1) / 2 : 0;
+        if (n > 200) throw new Error('too many copies');
+        for (const s of out) for (let i = 0; i < n; i++) next.push(s.clone().translate(step.map((v) => v * (from + i))));
+      } else if (rep.circle) {
+        const n = Math.round(num(rep.circle.count));
+        const ax = axisOf(rep.circle.axis);
+        const center = (rep.circle.center ?? [0, 0, 0]).map(num);
+        const sweep = num(rep.circle.angle ?? 360);
+        const step = Math.abs(sweep - 360) < 1e-6 ? sweep / n : sweep / Math.max(n - 1, 1);
+        if (n > 200) throw new Error('too many copies');
+        for (const s of out) for (let i = 0; i < n; i++) next.push(s.clone().rotate(step * i, center, ax.dir));
+      } else if (rep.mirror) {
+        const ax = axisOf(rep.mirror);
+        const o = AXES[ax.letter].map((v) => v * num(rep.at ?? 0));
+        const plane = { X: 'YZ', Y: 'XZ', Z: 'XY' }[ax.letter];
+        for (const s of out) next.push(s, s.clone().mirror(plane, o));
+      } else throw new Error('unknown repeat');
+      out = next;
+    }
+    // Mirroring something that sits on the mirror plane gives a twin: drop it.
+    const seen = new Set();
+    return out.filter((s) => {
+      const key = s.boundingBox.bounds.flat().map((v) => v.toFixed(3)).join();
+      if (seen.has(key) && f.repeat) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  function apart(list) {
+    const boxes = list.map((s) => s.boundingBox.bounds);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        if ([0, 1, 2].every((k) => boxes[i][0][k] < boxes[j][1][k] + TOL && boxes[j][0][k] < boxes[i][1][k] + TOL)) return false;
+      }
+    }
+    return true;
+  }
+
+  const combine = (body, list, how) => {
+    if (list.length > 3 && how === 'cut' && apart(list)) return body.cut(r.makeCompound(list));
+    return list.reduce((acc, t) => acc[how](t), body);
+  };
+
+  // ---------- edges ----------
+
+  function edgeInfo(body) {
+    const owners = [];
+    const byHash = new Map();
+    const find = (e) => (byHash.get(e.hashCode) ?? []).find((o) => o.edge.isSame(e));
+    for (const face of body.faces) {
+      for (const e of face.edges) {
+        let o = find(e);
+        if (!o) {
+          o = { edge: e, faces: [] };
+          owners.push(o);
+          if (!byHash.has(e.hashCode)) byHash.set(e.hashCode, []);
+          byHash.get(e.hashCode).push(o);
+        }
+        o.faces.push(face);
+      }
+    }
+    const out = [];
+    for (const o of owners) {
+      const pts = [0, 0.25, 0.5, 0.75, 1].map((t) => o.edge.pointAt(t).toTuple());
+      const mid = pts[2];
+      const two = o.faces.filter((f, i) => o.faces.findIndex((g) => g.isSame(f)) === i);
+      if (two.length < 2) continue; // seam of a round face
+      let smooth = false;
+      try {
+        const [a, b] = two.map((f) => f.normalAt(mid).toTuple());
+        smooth = Math.abs(dot(unit(a), unit(b))) > 0.9998 && dot(a, b) > 0;
+      } catch {
+        // keep the edge when the normals cannot be read
+      }
+      if (smooth) continue;
+      out.push({ edge: o.edge, pts, mid, type: o.edge.geomType });
+    }
+    return out;
+  }
+
+  function circleDiameter(e) {
+    if (e.type !== 'CIRCLE') return null;
+    const [a, b, c] = [e.pts[0], e.pts[1], e.pts[2]];
+    const [ab, bc, ca] = [dist(a, b), dist(b, c), dist(c, a)];
+    const area = size(cross(add(b, a, -1), add(c, a, -1))) / 2;
+    return area > 1e-9 ? (ab * bc * ca) / (2 * area) : null;
+  }
+
+  function pickEdges(body, sel, num) {
+    const all = edgeInfo(body);
+    if (sel === undefined || sel === 'all') return all;
+    const box = body.boundingBox.bounds;
+    const picked = new Set();
+    for (const s of [sel].flat()) {
+      if (s === 'all' || s.all) {
+        all.forEach((e) => picked.add(e));
+        continue;
+      }
+      let hits = all;
+      if (s.dir) {
+        const d = axisOf(s.dir).dir;
+        hits = hits.filter((e) => e.type === 'LINE' && Math.abs(dot(unit(add(e.pts[4], e.pts[0], -1)), d)) > 0.999);
+      }
+      if (s.face) {
+        const ax = axisOf(s.face);
+        const k = 'XYZ'.indexOf(ax.letter);
+        const level = box[ax.sign > 0 ? 1 : 0][k];
+        hits = hits.filter((e) => e.pts.every((p) => Math.abs(p[k] - level) < 0.01));
+      }
+      ['x', 'y', 'z'].forEach((name, k) => {
+        if (s[name] === undefined) return;
+        const level = num(s[name]);
+        hits = hits.filter((e) => e.pts.every((p) => Math.abs(p[k] - level) < 0.02));
+      });
+      if (s.kind) hits = hits.filter((e) => e.type === String(s.kind).toUpperCase());
+      if (s.d !== undefined) {
+        const d = num(s.d);
+        hits = hits.filter((e) => Math.abs((circleDiameter(e) ?? -1e9) - d) < 0.02);
+      }
+      if (s.near) {
+        const p = s.near.map(num);
+        const away = (e) => Math.min(...e.pts.map((q) => dist(p, q)));
+        hits = [...hits].sort((a, b) => dist(a.mid, p) - dist(b.mid, p) || away(a) - away(b)).slice(0, 1);
+      }
+      hits.forEach((e) => picked.add(e));
+    }
+    return [...picked];
+  }
+
+  function blend(body, f, num, warn) {
+    const rad = num(f.r ?? f.d ?? f.size);
+    if (!(rad > 0)) throw new Error('radius must be more than 0');
+    const how = f.type;
+    const edges = pickEdges(body, f.edges, num);
+    if (!edges.length) throw new Error('no edge matches its "edges" selection');
+    const volume = r.measureVolume(body);
+    const ok = (s) => {
+      const v = r.measureVolume(s);
+      return v > 0 && Math.abs(v - volume) < volume * 0.9 && s.faces.length > 0;
+    };
+    try {
+      const out = body[how]((e) => (edges.some((x) => x.edge.isSame(e)) ? rad : null));
+      if (ok(out)) return out;
+    } catch {
+      // fall through and take the edges one at a time
+    }
+    let done = 0;
+    let out = body;
+    for (const e of edges) {
+      try {
+        const now = edgeInfo(out).filter((x) => x.type === e.type).sort((a, b) => dist(a.mid, e.mid) - dist(b.mid, e.mid))[0];
+        if (!now || dist(now.mid, e.mid) > rad * 2) continue;
+        const next = out[how]((x) => (now.edge.isSame(x) ? rad : null));
+        if (ok(next)) {
+          out = next;
+          done++;
+        }
+      } catch {
+        // this edge cannot take the radius
+      }
+    }
+    if (!done) throw new Error(`${how} of ${+rad.toFixed(2)} mm does not fit on those edges`);
+    warn(`only ${done} of ${edges.length} edges could take the ${how}`);
+    return out;
+  }
+
+  function hollow(body, f, num) {
+    const t = num(f.t);
+    if (!(t > 0)) throw new Error('wall must be more than 0');
+    const box = body.boundingBox.bounds;
+    const open = [f.open ?? '+Z'].flat().map((o) => axisOf(o));
+    const isOpen = (face) => open.some((ax) => {
+      const k = 'XYZ'.indexOf(ax.letter);
+      if (face.geomType !== 'PLANE') return false;
+      return Math.abs(face.center.toTuple()[k] - box[ax.sign > 0 ? 1 : 0][k]) < 0.01 && Math.abs(dot(unit(face.normalAt().toTuple()), AXES[ax.letter])) > 0.999;
+    });
+    if (!body.faces.some(isOpen)) throw new Error('no flat face to open on that side');
+    return body.shell(t, (ff) => ff.when(({ element }) => isOpen(element)));
+  }
+
+  // ---------- one step ----------
+
+  function step(body, f, num, warn, keepTool) {
+    if (f.type === 'fillet' || f.type === 'chamfer') {
+      if (!body) throw new Error('there is no solid yet');
+      return blend(body, f, num, warn);
+    }
+    if (f.type === 'shell') {
+      if (!body) throw new Error('there is no solid yet');
+      return hollow(body, f, num);
+    }
+    const op = f.type === 'hole' ? 'cut' : (f.op ?? 'add');
+    if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
+    let list = place(tools(f, num, body), f, num);
+    keepTool(list);
+    if (op === 'add') {
+      if (!body) return list.length === 1 ? list[0] : list.slice(1).reduce((a, t) => a.fuse(t), list[0]);
+      return combine(body, list, 'fuse');
+    }
+    if (op === 'intersect') return list.reduce((a, t) => a.intersect(t), body);
+    if (op !== 'cut') throw new Error(`unknown op "${op}"`);
+    const before = r.measureVolume(body);
+    let out = combine(body, list, 'cut');
+    if (Math.abs(before - r.measureVolume(out)) < Math.max(before * 1e-7, 1e-6)) {
+      if (f.type === 'hole') {
+        // Drilled from a point off the part: start it on the outer face instead.
+        const ax = axisOf(f.axis, '-Z');
+        const k = 'XYZ'.indexOf(ax.letter);
+        const level = body.boundingBox.bounds[ax.sign > 0 ? 0 : 1][k];
+        const at = points(f.at, num).map((p) => p.map((v, i) => (i === k ? level : v)));
+        list = place(tools({ ...f, at }, num, body), { ...f, at }, num);
+        keepTool(list);
+        out = combine(body, list, 'cut');
+        if (Math.abs(before - r.measureVolume(out)) > 1e-6) {
+          warn(`its start point missed the part, so it was moved to ${ax.letter.toLowerCase()} = ${+level.toFixed(2)}`);
+          return out;
+        }
+      }
+      throw new Error('it removes nothing: it does not touch the solid');
+    }
+    if (r.measureVolume(out) < 1e-6) throw new Error('it removes the whole part');
+    return out;
+  }
+
+  // ---------- public ----------
+
+  // Rebuilds from the first step that changed. A step that fails is skipped
+  // and reported, so one bad fillet never blanks the whole part.
+  function build(part, { ghosts = [], fine = false } = {}) {
+    const scope = scopeOf(part);
+    const num = (v) => evaluate(v, scope);
+    const chain = [];
+    const problems = [];
+    const toolShapes = {};
+    let body = null;
+    let fresh = false;
+    part.features.forEach((f, i) => {
+      if (f.off) return;
+      const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
+      const key = JSON.stringify([f, uses]);
+      const hit = !fresh && cache[chain.length]?.key === key ? cache[chain.length] : null;
+      if (hit && !ghosts.includes(f.id)) {
+        body = hit.body;
+        problems.push(...hit.problems);
+        chain.push(hit);
+        return;
+      }
+      if (!hit) fresh = true;
+      const mine = [];
+      try {
+        const next = step(body, f, num, (text) => mine.push({ id: f.id, level: 'warning', text }), (list) => {
+          toolShapes[f.id] = list;
+        });
+        body = next;
+      } catch (err) {
+        mine.push({ id: f.id, level: 'error', text: reason(err) });
+      }
+      problems.push(...mine);
+      chain.push({ key, body, problems: mine });
+      if (i > 400) throw new Error('too many steps');
+    });
+    cache = chain;
+    if (!body) return { empty: true, problems, ghosts: {} };
+
+    const box = body.boundingBox.bounds;
+    const diag = dist(box[0], box[1]);
+    const tolerance = fine ? Math.min(0.02, diag / 4000) : Math.max(diag / 1500, 0.01);
+    const mesh = body.mesh({ tolerance, angularTolerance: fine ? 0.1 : 0.25 });
+    const edges = body.meshEdges({ tolerance, angularTolerance: fine ? 0.1 : 0.2 });
+    const pieces = body.solids.length;
+    if (pieces > 1) problems.push({ id: null, level: 'warning', text: `the part is in ${pieces} separate pieces that do not touch` });
+    const ghostMeshes = {};
+    for (const id of ghosts) {
+      if (!toolShapes[id]) continue;
+      ghostMeshes[id] = toolShapes[id].slice(0, 60).map((s) => {
+        const m = s.mesh({ tolerance: tolerance * 3, angularTolerance: 0.5 });
+        return { vertices: new Float32Array(m.vertices), triangles: new Uint32Array(m.triangles) };
+      });
+    }
+    return {
+      empty: false,
+      vertices: new Float32Array(mesh.vertices),
+      normals: new Float32Array(mesh.normals),
+      triangles: new Uint32Array(mesh.triangles),
+      lines: new Float32Array(edges.lines),
+      box,
+      volume: r.measureVolume(body),
+      pieces,
+      problems,
+      ghosts: ghostMeshes,
+    };
+  }
+
+  const last = () => cache.at(-1)?.body ?? null;
+
+  return {
+    build,
+    step: (name) => r.exportSTEP([{ shape: last(), name }], { unit: 'MM', modelUnit: 'MM' }),
+    stl: () => last().blobSTL({ tolerance: 0.02, angularTolerance: 0.1, binary: true }),
+    body: last,
+  };
+}

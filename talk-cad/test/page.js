@@ -1,0 +1,93 @@
+// The whole page in a real browser: a fake camera showing the example bracket,
+// a stand-in microphone, and scripted answers in place of Claude.
+// Call openPage() once per test file; files run side by side.
+import nodeTest, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { serve } from '../scripts/serve.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+export const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// Each step builds on the one before, so nothing after a failure is worth running.
+let broken = false;
+export const test = (name, run) => nodeTest(name, async (t) => {
+  if (broken) return t.skip('an earlier step failed');
+  broken = true;
+  await run();
+  broken = false;
+});
+
+export const bench = {
+  page: null,
+  asked: [], // every request the page made
+  answers: [], // what "Claude" says next to words, a check or a repair
+  looks: [], // what it says to pictures shown without words
+  errors: [],
+};
+
+export function openPage() {
+  let server;
+  let browser;
+  before(async () => {
+    server = await serve(0, async ({ prompt, images, onText, signal }) => {
+      bench.asked.push({ prompt, images: images.length });
+      const next = (/No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
+      if (next instanceof Error) throw next;
+      let text = '';
+      for (const line of next) {
+        if (signal.aborted) return;
+        text += `${JSON.stringify(line)}\n`;
+        onText(text);
+        await wait(40);
+      }
+    });
+    // A motion-JPEG "camera": the four pictures, each held for a while.
+    const clip = path.join(mkdtempSync(path.join(tmpdir(), 'talk-cad-')), 'camera.mjpeg');
+    writeFileSync(clip, Buffer.concat([1, 2, 3, 4].flatMap((i) => Array(90).fill(readFileSync(`example/${i}.jpg`)))));
+    browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${clip}`] });
+    const context = await browser.newContext({ viewport: { width: 1360, height: 850 } });
+    const page = (bench.page = await context.newPage());
+    page.setDefaultTimeout(9000);
+    page.on('pageerror', (e) => bench.errors.push(String(e)));
+    page.on('console', (m) => m.type() === 'error' && bench.errors.push(m.text()));
+    await page.addInitScript(() => {
+      window.SpeechRecognition = window.webkitSpeechRecognition = class {
+        start() {
+          window.mic = this;
+          setTimeout(() => this.onstart?.());
+        }
+        stop() {
+          setTimeout(() => this.onend?.());
+        }
+      };
+      window.speakIn = async (text) => {
+        const send = (t, isFinal) => window.mic.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: t }], { isFinal })] });
+        send(text.slice(0, 12), false);
+        await new Promise((ok) => setTimeout(ok, 120));
+        send(text, true);
+      };
+    });
+    await page.goto(`http://localhost:${server.address().port}/`);
+  });
+  after(async () => {
+    await browser?.close();
+    server?.close();
+  });
+  }
+  export const steps = () => bench.page.locator('#steps li').count();
+  // Speaks a phrase into the stand-in microphone.
+  export const speak = (words) => bench.page.evaluate((t) => window.speakIn(t), words);
+  export const idle = () => until(() => !document.querySelector('#said').classList.contains('busy'));
+
+  export const text = (sel) => bench.page.locator(sel).innerText();
+  export const until = (fn, arg) => bench.page.waitForFunction(fn, arg, { timeout: 9000 });
+  export const dims = () => bench.page.locator('.dim').allInnerTexts();
+  export const size = (label) => bench.page.getByLabel(label, { exact: true });
+  export async function dimsAre(...want) {
+    await until((w) => JSON.stringify([...document.querySelectorAll('.dim')].map((d) => d.textContent)) === JSON.stringify(w), want).catch(async () => assert.deepEqual(await dims(), want));
+}
+

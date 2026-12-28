@@ -1,0 +1,776 @@
+// Runs the session: what is heard and seen goes to Claude, what comes back
+// changes the part, and every change is rebuilt and shown at once.
+import { MM, applyLine, clone, emptyPart, formatSize, lineReader, quickEdit, readSizes, toBase } from './model.js';
+import { buildPrompt } from './prompt.js';
+import { connectClaude, errorCopy } from './claude.js';
+import { createCamera } from './camera.js';
+import { createEngine } from './engine.js';
+import { createMeasure } from './measure.js';
+import { createPanel, guesses, stepsUsing } from './panel.js';
+import { createViewer } from './viewer.js';
+import { createVoice } from './voice.js';
+import { EXAMPLE } from './example.js';
+
+const $ = (id) => document.getElementById(id);
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const stage = $('stage');
+const STORE = 'talk-cad';
+const QUIET = 800; // pause after a phrase before Claude is asked
+const AUTO_LOOKS = 8; // sides modelled without a word, per part
+
+const store = {
+  get: (k) => {
+    try {
+      return JSON.parse(localStorage.getItem(k));
+    } catch {
+      return null;
+    }
+  },
+  set: (k, v) => {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch {
+      /* private window: the session simply is not kept */
+    }
+  },
+};
+
+const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, units: null, example: false });
+let s = fresh(); // everything worth keeping over a reload
+let past = [];
+let future = [];
+let report = null;
+let claude = null;
+let turn = null; // the request in flight
+let timer = 0;
+let waitingSince = 0;
+let failedTask = null;
+let phrase = null; // pictures for the words being spoken now
+let shots = []; // pictures for words not yet sent
+let auto = { count: 0, last: 0, timer: 0 };
+let playing = 0;
+let shelved = null; // the person's own part while the example plays
+let spoken = { words: new Set(), until: 0 };
+
+// ---------- pieces ----------
+
+const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims') });
+
+const engine = createEngine({
+  onBuilt(out, part) {
+    viewer.show(out);
+    for (const [id, meshes] of Object.entries(out.ghosts ?? {})) {
+      const f = part.features.find((x) => x.id === id);
+      viewer.flash(meshes, ['hole', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut');
+    }
+    report = { empty: out.empty, box: out.box, volume: out.volume, pieces: out.pieces, problems: out.problems };
+    $('engine').textContent = out.empty && !part.features.length ? 'The model appears here.' : '';
+    draw();
+  },
+  onStatus(m) {
+    if (m.type === 'progress') $('engine').textContent = `Loading the CAD engine, ${Math.round((m.loaded / m.total) * 100)}%`;
+    if (m.type === 'failed') $('engine').textContent = `The CAD engine did not load (${m.text}). Reload the page to try again.`;
+    if (m.type === 'broken') problem(`The CAD engine stopped on that step: ${m.text}. Undo brings the last good model back.`);
+  },
+});
+
+const camera = createCamera($('video'), { onViews: drawViews });
+const measure = createMeasure({ canvas: $('measure-canvas'), onChange: drawReading });
+
+const voice = createVoice({
+  onStart() {
+    phrase = { start: camera.live ? camera.grab() : null, at: Date.now() };
+  },
+  onPartial(text) {
+    if (phrase) phrase.at = Date.now();
+    if (!text || echo(text)) return;
+    caption(text, true);
+  },
+  onFinal(text) {
+    if (echo(text)) phrase = null;
+    else heard(text);
+  },
+  onState(state, reason) {
+    $('mic').setAttribute('aria-pressed', String(state === 'on'));
+    $('mic').textContent = state === 'on' ? 'Mic on' : state === 'starting' ? 'Mic starting' : 'Mic off';
+    if (state === 'off' && reason && !['stopped', 'user', 'aborted'].includes(reason)) say(micCopy(reason));
+  },
+});
+
+const midPhrase = () => Boolean(phrase) && Date.now() - phrase.at < 4000;
+
+const micCopy = (reason) => {
+  if (/not.?allowed|not_granted|denied|service/.test(reason)) return 'The mic is not allowed yet. Press Mic to allow it, or type below.';
+  if (reason === 'unavailable') return 'This browser cannot listen. Type below instead, or open the page in Chrome or Safari.';
+  if (/limit|max|duration/.test(reason)) return 'The mic reached its time limit. Press Mic to go on.';
+  return 'The mic stopped. Press Mic to go on, or type below.';
+};
+
+const panel = createPanel({
+  unit: () => s.units,
+  onSize(name, value, unit) {
+    edit(() => applyLine(s.part, { param: name, value, unit, source: 'typed' }), stepsUsing(s.part, name));
+    settleAsk(name);
+  },
+  onConflict(name) {
+    const p = s.part.params[name];
+    edit(() => applyLine(s.part, { param: name, value: p.conflict.value, unit: p.conflict.unit, source: 'typed' }), stepsUsing(s.part, name));
+  },
+  onFocus: (name) => engine.build(s.part, stepsUsing(s.part, name)),
+  onHide: (id) => edit(() => {
+    const f = s.part.features.find((x) => x.id === id);
+    if (f.off) delete f.off;
+    else f.off = true;
+  }),
+  onRemove: (id) => edit(() => applyLine(s.part, { remove: id })),
+});
+
+// ---------- the part ----------
+
+function remember(before) {
+  past.push(before);
+  if (past.length > 80) past.shift();
+  future = [];
+}
+
+function edit(change, ghosts = []) {
+  remember(clone(s.part));
+  change();
+  engine.build(s.part, ghosts);
+  draw();
+}
+
+function step(from, to) {
+  if (!from.length) return false;
+  stopTurn();
+  to.push(clone(s.part));
+  s.part = from.pop();
+  setAsk('');
+  engine.build(s.part);
+  draw();
+  return true;
+}
+const undo = () => say(step(past, future) ? 'Took that back.' : 'Nothing to undo.');
+const redo = () => say(step(future, past) ? 'Put it back.' : 'Nothing to redo.');
+
+function newPart() {
+  stopTurn();
+  const units = s.units;
+  if (s.part.features.length || Object.keys(s.part.params).length) remember(clone(s.part));
+  s = { ...fresh(), units };
+  shots = [];
+  auto = { count: 0, last: 0, timer: 0 };
+  camera.forget();
+  $('still').hidden = true;
+  setAsk('');
+  caption('');
+  say('');
+  problem('');
+  engine.build(s.part);
+  draw();
+}
+
+// The example is a demonstration: the first real thing someone does replaces it.
+function leaveExample() {
+  playing++;
+  if (!s.example) return;
+  if (shelved) return unshelve();
+  newPart();
+  past = [];
+  draw();
+}
+
+function unshelve() {
+  ({ s, past, future } = shelved);
+  shelved = null;
+  setAsk(s.ask.text, s.ask.params);
+  engine.build(s.part);
+  draw();
+}
+
+// ---------- hearing ----------
+
+const COMMANDS = [
+  [/^(undo|undo (that|it)|go back|scratch that|take that back|never ?mind that)$/, undo],
+  [/^(redo|redo (that|it)|put (that|it) back)$/, redo],
+  [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
+  [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
+  [/^(stop listening|mic off|microphone off)$/, () => voice.stop()],
+  [/^(use|switch to|change to) (inches|inch)$/, () => setUnits('in')],
+  [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, () => setUnits('mm')],
+  [/^show me the (front|top|back)( view)?( of the model)?$/, (m) => viewer.look(m[1])],
+  [/^show me the (right )?side( view)?( of the model)?$/, () => viewer.look('right')],
+];
+
+function heard(text, picture = null) {
+  leaveExample();
+  problem('');
+  caption(text);
+  const plain = text.toLowerCase().replace(/[.,!?]/g, '').replace(/^(okay|ok|um|uh|now|please|so) /, '').trim();
+  const pictures = phrase;
+  phrase = null;
+  for (const [pattern, run] of COMMANDS) {
+    const m = pattern.exec(plain);
+    if (m) return run(m);
+  }
+  // A plain change to one known size happens on the spot, without waiting for Claude.
+  const line = turn ? null : quickEdit(text, s.part, bareUnit(), s.ask.params);
+  if (line) {
+    edit(() => applyLine(s.part, line), stepsUsing(s.part, line.param));
+    s.talk.push({ who: 'person', text });
+    say(`${line.label} is ${formatSize(line.value, line.unit)}.`);
+    settleAsk(line.param);
+    return save();
+  }
+  s.talk.push({ who: 'person', text, fresh: true });
+  if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.' });
+  else {
+    if (pictures?.start) shots.push({ shot: pictures.start, text: `The camera as they began saying "${text.slice(0, 60)}".` });
+    if (camera.live) shots.push({ shot: camera.grab(), text: `The camera as they finished saying "${text.slice(0, 60)}".`, main: true });
+  }
+  save();
+  schedule();
+}
+
+// Until they choose, follow the unit most of their own sizes were given in.
+function bareUnit() {
+  if (s.units) return s.units;
+  const given = Object.values(s.part.params).filter((p) => p.source !== 'guess' && Object.hasOwn(MM, p.unit));
+  return given.filter((p) => p.unit === 'in').length * 2 > given.length ? 'in' : 'mm';
+}
+
+function schedule() {
+  waitingSince ||= Date.now();
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    // Let a sentence finish, but do not wait for ever on a fast talker.
+    if (midPhrase() && Date.now() - waitingSince < 7000) return schedule();
+    ask('talk');
+  }, QUIET);
+}
+
+// ---------- seeing ----------
+
+// Showing a new side is enough: after a quiet moment Claude models it unprompted.
+function sawSomething() {
+  clearTimeout(auto.timer);
+  if (failedTask || !camera.live || auto.count >= AUTO_LOOKS || !camera.views.some((v) => !v.sent)) return;
+  auto.timer = setTimeout(() => {
+    if (turn || midPhrase() || s.talk.some((t) => t.fresh) || Date.now() - auto.last < 9000) return sawSomething();
+    auto.count++;
+    auto.last = Date.now();
+    ask('look');
+  }, 2600);
+}
+
+async function pictures(task) {
+  const out = [];
+  const room = claude.maxImages;
+  const add = (shot, text) => {
+    if (shot && !out.some((o) => o.shot && camera.same(o.shot, shot))) out.push({ shot, blob: shot.blob, text });
+  };
+  const taken = await Promise.all(shots.map(async (p) => ({ ...p, shot: await p.shot })));
+  let main = taken.findLast((p) => p.main && p.shot) ?? taken.at(-1);
+  if (!main && camera.live) main = { shot: await camera.grab(), text: 'The camera right now.' };
+  if (main?.shot) {
+    add(main.shot, main.text);
+    if (main.shot.close) out.push({ blob: main.shot.close, text: 'The middle of that same picture, closer, for reading the ruler.' });
+  }
+  await engine.settled();
+  const model = s.part.features.length ? await viewer.sheet() : null;
+  if (model) out.push({ blob: model, text: 'MODEL: the current CAD model from four sides. Not a photo.' });
+  for (const p of taken.toReversed()) add(p.shot, p.text);
+  // Without a live camera the photos are all there is, so they go every time.
+  for (const v of camera.views.toReversed()) {
+    if (task === 'check' || !v.sent || !camera.live) add(v, 'Another side of the part, seen a little earlier.');
+  }
+  return out.slice(0, room);
+}
+
+// ---------- asking Claude ----------
+
+async function ask(task) {
+  clearTimeout(timer);
+  if (!claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
+  if (turn) return; // whatever was said meanwhile goes in the next one
+  leaveExample();
+  problem('');
+  waitingSince = 0;
+  failedTask = null;
+  const mine = (turn = { stop: new AbortController(), before: null, touched: new Set(), errors: [], ask: null });
+  busy(true);
+  const said = s.talk.filter((t) => t.fresh);
+  if (task === 'talk' && !said.length) task = 'look';
+  const pics = await pictures(task).catch(() => []);
+  const sentShots = shots.length;
+  const lineIn = lineReader((line) => mine === turn && take(line, mine));
+  let ok = false;
+  try {
+    const prompt = buildPrompt({ part: s.part, talk: s.talk, pictures: pics.map((p) => p.text), report, task, lastAsk: s.ask.text, units: bareUnit() });
+    const full = await claude.ask({ prompt, images: pics.map((p) => p.blob), effort: task === 'check' ? 'medium' : 'low', signal: mine.stop.signal, onText: (t) => lineIn.push(t) });
+    if (mine !== turn) return;
+    lineIn.push(full, true);
+    ok = true;
+  } catch (e) {
+    if (mine !== turn) return;
+    failedTask = task;
+    problem(errorCopy(e), true);
+  }
+  if (ok) {
+    said.forEach((t) => delete t.fresh);
+    shots.splice(0, sentShots);
+    for (const v of camera.views) if (pics.some((p) => p.shot && camera.same(p.shot, v))) v.sent = true;
+    await engine.settled();
+    if (mine !== turn) return;
+    await repair(mine);
+    if (mine !== turn) return;
+    if (!mine.stopped) setAsk(mine.ask?.text ?? '', mine.ask?.params ?? []);
+  }
+  turn = null;
+  busy(false);
+  save();
+  draw();
+  if (ok && (s.talk.some((t) => t.fresh) || shots.length)) schedule();
+  else sawSomething();
+}
+
+// One go at fixing steps the CAD kernel refused. No loops: what is still wrong
+// afterwards shows in the steps list.
+async function repair(mine) {
+  const bad = report?.problems?.filter((p) => p.id === null || mine.touched.has(p.id)) ?? [];
+  if (!mine.touched.size || (!bad.length && !mine.errors.length)) return;
+  const problems = [...bad, ...mine.errors.map((text) => ({ id: null, level: 'error', text }))];
+  mine.errors = [];
+  const lineIn = lineReader((line) => mine === turn && take(line, mine));
+  try {
+    const prompt = buildPrompt({ part: s.part, talk: s.talk, report: { ...report, problems }, task: 'repair', units: bareUnit() });
+    lineIn.push(await claude.ask({ prompt, images: [], effort: 'medium', signal: mine.stop.signal, onText: (t) => lineIn.push(t) }), true);
+    await engine.settled();
+  } catch {
+    /* the part stays as it is, with the problem shown beside the step */
+  }
+}
+
+function take(line, mine) {
+  const before = mine.before ?? clone(s.part);
+  const res = applyLine(s.part, line);
+  if (res.changed && !mine.before) remember((mine.before = before));
+  if (res.kind === 'error') mine.errors.push(res.text);
+  if (res.kind === 'say') {
+    say(res.text);
+    s.talk.push({ who: 'claude', text: res.text });
+  }
+  if (res.kind === 'ask') mine.ask = res;
+  if (res.kind === 'stop') {
+    if (mine.before) s.part = mine.before;
+    past = past.filter((p) => p !== mine.before);
+    mine.stopped = true;
+    setAsk('');
+    say(res.text);
+    s.talk.push({ who: 'claude', text: res.text });
+    engine.build(s.part);
+  }
+  if (!res.changed) return;
+  if (res.kind === 'feature') mine.touched.add(res.id);
+  const ghosts = res.kind === 'feature' ? [res.id] : res.kind === 'param' && !res.isNew ? stepsUsing(s.part, res.name) : [];
+  if (['param', 'feature', 'remove'].includes(res.kind)) engine.build(s.part, ghosts);
+  draw();
+}
+
+function stopTurn() {
+  clearTimeout(timer);
+  clearTimeout(auto.timer);
+  turn?.stop.abort();
+  turn = null;
+  s.talk.forEach((t) => delete t.fresh);
+  shots = [];
+  busy(false);
+}
+
+// Keep the conversation going without a round trip: once the asked size is
+// known, ask for the next guess.
+function settleAsk(name) {
+  if (!s.ask.params.includes(name)) return;
+  const next = Object.entries(s.part.params).find(([, p]) => p.source === 'guess');
+  if (next) setAsk(`Next, measure this: ${next[1].label.toLowerCase()}.`, [next[0]]);
+  else setAsk('Every size is known. Turn it to show a side I have not seen.');
+}
+
+// ---------- showing ----------
+
+function draw() {
+  $('part-name').value = s.part.name;
+  $('undo').disabled = !past.length;
+  $('redo').disabled = !future.length;
+  $('sample-tag').hidden = !s.example;
+  $('compare').hidden = !claude || !s.part.features.length || !(camera.live || camera.views.length);
+  $('units').textContent = bareUnit();
+  $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
+  viewer.setUnits(bareUnit());
+  panel.draw({ part: s.part, problems: report?.problems, asked: s.ask.params });
+  const open = guesses(s.part);
+  $('save-note').hidden = !open.length;
+  if (open.length) $('save-note').textContent = `Still guesses: ${open.map((p) => p.label.toLowerCase()).join(', ')}.`;
+}
+
+function caption(text, partial = false) {
+  $('heard').textContent = text;
+  $('heard').className = partial ? 'partial' : '';
+}
+const say = (text) => ($('said').textContent = text);
+
+function busy(on) {
+  $('said').classList.toggle('busy', on);
+  if (on) say(s.part.features.length ? 'Looking' : 'Working out the shape');
+  else if (/^(Looking|Working out the shape)$/.test($('said').textContent)) say('');
+  $('look').disabled = $('compare').disabled = on;
+}
+
+function problem(text, retry = false) {
+  $('problem').hidden = !text;
+  $('problem').firstElementChild.textContent = text;
+  $('retry').hidden = !retry;
+}
+
+function setAsk(text, params = []) {
+  s.ask = { text, params };
+  $('ask').hidden = !text;
+  $('ask-text').textContent = text;
+  if (text && !s.example) speak(text);
+}
+
+function setUnits(unit) {
+  s.units = unit;
+  draw();
+  save();
+}
+
+function drawViews(views) {
+  $('views').replaceChildren(...views.map((v, i) => {
+    const b = document.createElement('button');
+    b.setAttribute('aria-label', `Measure on picture ${i + 1}`);
+    const img = document.createElement('img');
+    img.src = v.url;
+    img.alt = '';
+    b.append(img);
+    b.onclick = () => openMeasure(v);
+    return b;
+  }));
+  sawSomething();
+}
+
+// ---------- speaking ----------
+
+const wordsOf = (t) => t.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+function speak(text) {
+  if ($('aloud').getAttribute('aria-pressed') !== 'true' || !globalThis.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  spoken = { words: new Set(wordsOf(text)), until: Infinity };
+  u.onend = u.onerror = () => (spoken.until = Date.now() + 1500);
+  speechSynthesis.speak(u);
+}
+// The mic hears the page's own voice; drop phrases made of what it just said.
+function echo(text) {
+  if (Date.now() > spoken.until) return false;
+  const w = wordsOf(text);
+  return w.length > 1 && w.filter((x) => spoken.words.has(x)).length / w.length > 0.7;
+}
+
+// ---------- camera, photos, measuring ----------
+
+let mode = 'idle';
+function setMode(m) {
+  if (m !== 'measure') mode = m;
+  stage.dataset.mode = m;
+  $('tools').hidden = m === 'idle' || m === 'playing' || m === 'measure';
+  $('flip').hidden = m !== 'live';
+  $('stop').hidden = m !== 'live' && m !== 'photo';
+  $('measure').hidden = m !== 'measure';
+  $('skip').hidden = m !== 'playing';
+}
+
+// Allowing the camera reloads the page once.
+const justAsked = () => Date.now() - (store.get(`${STORE}-camera`) ?? 0) < 60000;
+
+async function startCamera() {
+  leaveExample();
+  if (store.get(`${STORE}-camera-ok`) || justAsked()) voice.start(); // has to run inside the click
+  store.set(`${STORE}-camera`, Date.now());
+  $('idle-note').textContent = 'Allow the camera, then the microphone.';
+  try {
+    await camera.start();
+  } catch (e) {
+    voice.stop();
+    $('idle-note').textContent = e.name === 'NotFoundError' ? 'No camera was found on this device. Use a photo instead.'
+      : e.name === 'NotAllowedError' ? 'The camera is not allowed yet. Allow it and press Start again. In the Claude phone app, open this page in your browser instead, or use a photo.'
+        : 'The camera could not start. Another app may be using it.';
+    return;
+  }
+  store.set(`${STORE}-camera-ok`, true);
+  $('still').hidden = true;
+  $('idle-note').textContent = '';
+  setMode('live');
+  voice.start();
+  if (!s.part.features.length) setAsk('Hold the part up and tell me what it is.');
+  draw();
+  navigator.wakeLock?.request('screen').catch(() => {});
+}
+
+async function usePhotos(files) {
+  leaveExample();
+  for (const file of files) {
+    try {
+      const shot = await camera.addPhoto(file);
+      if (!camera.live) {
+        $('still').src = shot.url;
+        $('still').hidden = false;
+        setMode('photo');
+      }
+      shots.push({ shot, text: 'A photo they just added.', main: true });
+    } catch {
+      return problem('That picture could not be opened. Try a JPEG or PNG.');
+    }
+  }
+  if (!s.part.features.length && !s.ask.text) setAsk('Tell me what it is and any size you know.');
+  ask('look');
+}
+
+function stopCamera() {
+  voice.stop();
+  camera.stop();
+  $('still').src = 'example/1.jpg';
+  $('still').hidden = false;
+  setMode('idle');
+  draw();
+}
+
+let frozen = null;
+async function openMeasure(shot) {
+  frozen = shot;
+  setMode('measure');
+  await measure.open(shot.blob);
+  readKnown();
+  const next = Object.values(s.part.params).find((p) => p.source === 'guess');
+  $('measured-name').value = s.ask.params.map((n) => s.part.params[n]?.label).find(Boolean) ?? next?.label ?? '';
+}
+function closeMeasure() {
+  measure.close();
+  setMode(mode);
+}
+
+let reading = null; // { value, unit }
+let ruler = { value: 10, unit: 'mm' };
+function readKnown() {
+  const r = readSizes($('known').value).sizes[0];
+  if (r?.value > 0) ruler = { value: r.value, unit: r.unit ?? 'mm' };
+  measure.setKnown(toBase(ruler.value, ruler.unit));
+}
+function drawReading(mm) {
+  reading = mm === null ? null : ruler.unit === 'in' ? { value: +(mm / 25.4).toFixed(2), unit: 'in' } : { value: +mm.toFixed(1), unit: 'mm' };
+  $('reading').textContent = reading ? `${reading.value} ${reading.unit}` : '';
+}
+function useReading() {
+  const name = $('measured-name').value.trim();
+  if (!reading?.value) return;
+  if (!name) return $('measured-name').focus();
+  const hit = Object.entries(s.part.params).find(([, p]) => p.label.toLowerCase() === name.toLowerCase());
+  closeMeasure();
+  if (!hit) return heard(`I measured the ${name}: ${reading.value} ${reading.unit}.`, frozen);
+  // They measured it on purpose, so it replaces whatever was there.
+  edit(() => {
+    s.part.params[hit[0]] = { label: hit[1].label, value: reading.value, unit: reading.unit, source: 'tap' };
+  }, stepsUsing(s.part, hit[0]));
+  s.talk.push({ who: 'person', text: `${hit[1].label} measures ${reading.value} ${reading.unit}.` });
+  say(`${hit[1].label} is ${reading.value} ${reading.unit}.`);
+  settleAsk(hit[0]);
+  save();
+}
+
+// ---------- the example ----------
+
+function showExample() {
+  s = { ...fresh(), example: true };
+  for (const beat of EXAMPLE) for (const line of beat.lines) applyLine(s.part, line);
+  engine.build(s.part);
+  draw();
+}
+
+async function playExample() {
+  stopTurn();
+  if (!s.example && s.part.features.length) shelved = { s, past, future };
+  s = { ...fresh(), example: true };
+  engine.build(s.part);
+  draw();
+  past = [];
+  const me = ++playing;
+  const on = () => me === playing;
+  setMode('playing');
+  $('still').hidden = false;
+  await engine.settled();
+  for (const [i, beat] of EXAMPLE.entries()) {
+    if (!on()) return;
+    $('still').src = `example/${i + 1}.jpg`;
+    await wait(500);
+    const w = beat.said.split(' ');
+    for (let k = 1; k <= w.length && on(); k++) {
+      caption(w.slice(0, k).join(' '), k < w.length);
+      await wait(150);
+    }
+    $('said').classList.add('busy');
+    await wait(500);
+    for (const line of beat.lines) {
+      if (!on()) break;
+      const res = applyLine(s.part, line);
+      if (res.kind === 'say') say(res.text);
+      if (res.kind === 'ask') setAsk(res.text, res.params);
+      if (res.changed && s.part.features.length) engine.build(s.part, res.kind === 'feature' ? [res.id] : stepsUsing(s.part, res.name ?? ''));
+      draw();
+      await wait(res.kind === 'feature' ? 700 : 220);
+    }
+    $('said').classList.remove('busy');
+    await wait(1700);
+  }
+  if (on()) endExample();
+}
+function endExample() {
+  playing++;
+  $('said').classList.remove('busy');
+  caption('');
+  say('');
+  setAsk('');
+  $('still').src = 'example/1.jpg';
+  setMode('idle');
+  if (shelved) unshelve();
+  else showExample();
+}
+
+// ---------- keeping and saving ----------
+
+const snapshot = () => ({ ...s, talk: s.talk.slice(-40).map(({ who, text }) => ({ who, text })) });
+function save() {
+  if (!s.example) store.set(STORE, snapshot());
+}
+globalThis.claude?.hot?.snapshot?.(snapshot);
+
+const slug = () => s.part.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'part';
+
+async function saveFile(format) {
+  const note = $('save-result');
+  note.hidden = false;
+  note.textContent = 'Preparing the file';
+  try {
+    const data = format === 'json' ? new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' }) : await engine.export(s.part, format);
+    const filename = `${slug()}.${format}`;
+    if (globalThis.claude?.use) await (await globalThis.claude.use('downloads')).save({ filename, data });
+    else {
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(data), download: filename });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }
+    note.textContent = `Saved ${filename}.`;
+  } catch (e) {
+    note.textContent = e.code === 'declined' ? 'Not saved.' : `Could not save: ${e.message || e.code}.`;
+  }
+}
+async function openFile(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    if (!Array.isArray(data.part?.features) || !data.part.params) throw new Error();
+    leaveExample();
+    newPart();
+    s = { ...fresh(), ...data, part: { ...emptyPart(), ...data.part }, example: false };
+    setAsk(s.ask.text, s.ask.params);
+    engine.build(s.part);
+    draw();
+    save();
+    $('save').open = false;
+  } catch {
+    $('save-result').hidden = false;
+    $('save-result').textContent = 'That file is not a Talk CAD project.';
+  }
+}
+
+// ---------- wiring ----------
+
+$('start').onclick = startCamera;
+$('stop').onclick = stopCamera;
+$('photo').onchange = $('more').onchange = (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (files.length) usePhotos(files);
+};
+$('example').onclick = playExample;
+$('skip').onclick = endExample;
+$('mic').onclick = () => (voice.on ? voice.stop() : voice.start());
+$('look').onclick = () => ask('look');
+$('compare').onclick = () => ask('check');
+$('freeze').onclick = async () => {
+  const shot = (await camera.grab()) ?? camera.views.at(-1);
+  if (shot) openMeasure(shot);
+};
+$('flip').onclick = () => camera.flip().catch(() => say('There is no other camera to switch to.'));
+$('aloud').onclick = (e) => {
+  const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+  e.currentTarget.setAttribute('aria-pressed', String(on));
+  if (on) speak(s.ask.text || 'I will read out what to measure next.');
+  else globalThis.speechSynthesis?.cancel();
+};
+$('retry').onclick = () => ask(failedTask ?? 'talk');
+$('known').oninput = readKnown;
+$('measure').onsubmit = (e) => {
+  e.preventDefault();
+  useReading();
+};
+$('measure-close').onclick = closeMeasure;
+$('type').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('words').value.trim();
+  if (!text) return;
+  $('words').value = '';
+  if (mode === 'playing') endExample();
+  heard(text);
+};
+$('undo').onclick = undo;
+$('redo').onclick = redo;
+$('new').onclick = newPart;
+$('part-name').onchange = (e) => {
+  const name = e.target.value.trim();
+  if (name) edit(() => applyLine(s.part, { rename: name }));
+  save();
+};
+$('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
+for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.look(b.dataset.view);
+for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);
+$('open').onchange = (e) => {
+  const [file] = e.target.files;
+  e.target.value = '';
+  if (file) openFile(file);
+};
+document.addEventListener('pointerdown', (e) => {
+  if (!$('save').contains(e.target)) $('save').open = false;
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    $('save').open = false;
+    if (stage.dataset.mode === 'measure') closeMeasure();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.matches('input')) {
+    e.preventDefault();
+    (e.shiftKey ? redo : undo)();
+  }
+});
+
+const kept = globalThis.claude?.hot?.data ?? store.get(STORE);
+if (kept?.part?.features?.length && !kept.example) {
+  s = { ...fresh(), ...kept };
+  setAsk(s.ask.text, s.ask.params);
+  engine.build(s.part);
+  draw();
+} else showExample();
+setMode('idle');
+if (justAsked() && !store.get(`${STORE}-camera-ok`)) $('idle-note').textContent = 'Press Start again. The page reloads once after you allow the camera or mic.';
+
+claude = await connectClaude();
+draw();

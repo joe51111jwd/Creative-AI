@@ -1,0 +1,392 @@
+// The part as data: named sizes plus an ordered list of CAD steps.
+// Everything here is plain logic with no DOM and no CAD kernel, so the page,
+// the worker and the tests share it.
+
+export const MM = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+export const UNITS = ['mm', 'cm', 'in', 'deg', ''];
+
+// Where a size came from. A weaker source never overwrites a stronger one.
+//   guess: Claude judged it by eye    ruler: Claude read a ruler in the picture
+//   tap:   measured on a frozen photo said:  spoken    typed: typed in the list
+export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
+
+export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'loft', 'fillet', 'chamfer', 'shell'];
+
+export function emptyPart() {
+  return { name: 'Untitled part', params: {}, features: [], notes: [] };
+}
+
+export const clone = (v) => JSON.parse(JSON.stringify(v));
+
+// ---------- expressions ----------
+// Sizes in a step may be numbers (mm) or strings such as "width/2 - wall".
+
+const FN = {
+  min: Math.min, max: Math.max, abs: Math.abs, sqrt: Math.sqrt,
+  sin: (d) => Math.sin((d * Math.PI) / 180),
+  cos: (d) => Math.cos((d * Math.PI) / 180),
+  tan: (d) => Math.tan((d * Math.PI) / 180),
+};
+const CONST = { pi: Math.PI, mm: 1, cm: 10, in: 25.4 };
+
+export function evaluate(expr, scope = {}) {
+  if (typeof expr === 'number') {
+    if (!Number.isFinite(expr)) throw new Error('not a finite number');
+    return expr;
+  }
+  if (typeof expr !== 'string') throw new Error(`expected a size, got ${JSON.stringify(expr)}`);
+  const tokens = expr.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[A-Za-z_]\w*|[-+*/(),]|\S/g) || [];
+  let i = 0;
+  const peek = () => tokens[i];
+  const eat = (t) => {
+    if (tokens[i] !== t) throw new Error(`"${expr}": expected ${t}`);
+    i++;
+  };
+  function atom() {
+    const t = tokens[i++];
+    if (t === undefined) throw new Error(`"${expr}" ends early`);
+    if (t === '-') return -atom();
+    if (t === '+') return atom();
+    if (t === '(') {
+      const v = sum();
+      eat(')');
+      return v;
+    }
+    if (/^[\d.]/.test(t)) return parseFloat(t);
+    if (/^[A-Za-z_]/.test(t)) {
+      if (peek() === '(' && Object.hasOwn(FN, t)) {
+        i++;
+        const args = [sum()];
+        while (peek() === ',') {
+          i++;
+          args.push(sum());
+        }
+        eat(')');
+        return FN[t](...args);
+      }
+      if (Object.hasOwn(scope, t)) return scope[t];
+      if (Object.hasOwn(CONST, t)) return CONST[t];
+      throw new Error(`"${expr}" uses an unknown size "${t}"`);
+    }
+    throw new Error(`"${expr}": unexpected ${t}`);
+  }
+  function product() {
+    let v = atom();
+    while (peek() === '*' || peek() === '/') v = tokens[i++] === '*' ? v * atom() : v / atom();
+    return v;
+  }
+  function sum() {
+    let v = product();
+    while (peek() === '+' || peek() === '-') v = tokens[i++] === '+' ? v + product() : v - product();
+    return v;
+  }
+  const v = sum();
+  if (i < tokens.length) throw new Error(`"${expr}": unexpected ${tokens[i]}`);
+  if (!Number.isFinite(v)) throw new Error(`"${expr}" is not a finite number`);
+  return v;
+}
+
+export const toBase = (value, unit) => value * (MM[unit] ?? 1);
+
+export function scopeOf(part) {
+  const scope = {};
+  for (const [name, p] of Object.entries(part.params)) scope[name] = toBase(p.value, p.unit);
+  return scope;
+}
+
+// Names of the sizes a step depends on.
+export function paramsUsed(feature, part) {
+  const used = new Set();
+  const walk = (v) => {
+    if (typeof v === 'string') {
+      for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
+    } else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (k !== 'id' && k !== 'label') walk(x);
+  };
+  walk(feature);
+  return used;
+}
+
+// ---------- patches ----------
+// Claude answers with one JSON object per line. Each line is applied the
+// moment it arrives, so the model grows while the answer is still streaming.
+
+const NAME = /^[a-z][a-z0-9_]{0,39}$/i;
+
+export function applyLine(part, line) {
+  if (!line || typeof line !== 'object' || Array.isArray(line)) return { kind: 'ignored' };
+  if (typeof line.param === 'string') return applyParam(part, line);
+  if (line.feature && typeof line.feature === 'object') return applyFeature(part, line);
+  if (typeof line.remove === 'string') return applyRemove(part, line.remove);
+  if (typeof line.rename === 'string') {
+    part.name = line.rename.slice(0, 80);
+    return { kind: 'rename', changed: true };
+  }
+  if (typeof line.note === 'string') {
+    const text = line.note.slice(0, 300);
+    if (!part.notes.includes(text)) part.notes.push(text);
+    if (part.notes.length > 24) part.notes.splice(0, part.notes.length - 24);
+    return { kind: 'note', changed: true };
+  }
+  if (typeof line.ask === 'string') {
+    return { kind: 'ask', text: line.ask.slice(0, 240), params: Array.isArray(line.params) ? line.params.map(String) : [] };
+  }
+  if (typeof line.say === 'string') return { kind: 'say', text: line.say.slice(0, 400) };
+  if (typeof line.stop === 'string') return { kind: 'stop', text: line.stop.slice(0, 400) };
+  return { kind: 'ignored' };
+}
+
+function applyParam(part, line) {
+  const name = line.param;
+  if (!NAME.test(name) || Object.hasOwn(CONST, name) || Object.hasOwn(FN, name)) {
+    return { kind: 'error', text: `"${name}" cannot be used as a size name` };
+  }
+  const old = Object.hasOwn(part.params, name) ? part.params[name] : null;
+  const value = Number(line.value ?? old?.value);
+  if (!Number.isFinite(value)) return { kind: 'error', text: `size "${name}" has no number` };
+  const unit = UNITS.includes(line.unit) ? line.unit : (old?.unit ?? 'mm');
+  const source = Object.hasOwn(RANK, line.source) ? line.source : 'guess';
+  const label = String(line.label ?? old?.label ?? name.replaceAll('_', ' ')).slice(0, 60);
+  if (old) {
+    const before = toBase(old.value, old.unit);
+    const after = toBase(value, unit);
+    const same = Math.abs(before - after) < 1e-6;
+    if (RANK[source] < RANK[old.source] && !same) {
+      // Keep the better measurement, but let the person see the disagreement
+      // when the ruler in the picture says something different.
+      old.label = label;
+      if (source !== 'guess') old.conflict = { value, unit, source };
+      return { kind: 'param', name, kept: true, changed: source !== 'guess' };
+    }
+    if (same && RANK[source] <= RANK[old.source]) {
+      const changed = old.label !== label;
+      old.label = label;
+      return { kind: 'param', name, changed };
+    }
+  }
+  part.params[name] = { label, value, unit, source };
+  return { kind: 'param', name, changed: true, isNew: !old };
+}
+
+function applyFeature(part, line) {
+  const f = line.feature;
+  if (typeof f.id !== 'string' || !NAME.test(f.id)) return { kind: 'error', text: 'a step has no usable id' };
+  if (!TYPES.includes(f.type)) return { kind: 'error', text: `step "${f.id}" has unknown type "${f.type}"` };
+  const at = part.features.findIndex((x) => x.id === f.id);
+  if (at >= 0) {
+    if (JSON.stringify(part.features[at]) === JSON.stringify(f)) return { kind: 'feature', id: f.id, changed: false };
+    part.features[at] = f;
+    return { kind: 'feature', id: f.id, changed: true };
+  }
+  const anchor = typeof line.before === 'string' ? part.features.findIndex((x) => x.id === line.before) : -1;
+  if (anchor >= 0) part.features.splice(anchor, 0, f);
+  else part.features.push(f);
+  return { kind: 'feature', id: f.id, changed: true, isNew: true };
+}
+
+function applyRemove(part, id) {
+  const at = part.features.findIndex((x) => x.id === id);
+  if (at >= 0) {
+    part.features.splice(at, 1);
+    return { kind: 'remove', id, changed: true };
+  }
+  if (Object.hasOwn(part.params, id)) {
+    if (part.features.some((f) => paramsUsed(f, part).has(id))) {
+      return { kind: 'error', text: `size "${id}" is still used, so it was kept` };
+    }
+    delete part.params[id];
+    return { kind: 'remove', id, changed: true };
+  }
+  return { kind: 'ignored' };
+}
+
+// Splits a growing answer into complete JSON lines. Tolerates code fences and
+// an object that was pretty-printed over several lines.
+export function lineReader(onObject) {
+  let seen = 0;
+  let buf = '';
+  const tryParse = (s) => {
+    const t = s.trim();
+    if (!t || t.startsWith('```')) return true;
+    if (!t.startsWith('{')) return true;
+    try {
+      onObject(JSON.parse(t.replace(/,\s*$/, '')));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return {
+    // `text` is the whole answer so far.
+    push(text, done = false) {
+      const fresh = text.slice(seen);
+      seen = text.length;
+      const parts = fresh.split('\n');
+      for (let i = 0; i < parts.length; i++) {
+        buf += parts[i];
+        const complete = i < parts.length - 1 || done;
+        if (!complete) break;
+        if (tryParse(buf)) buf = '';
+        else if (buf.length > 20000) buf = '';
+        else buf += '\n';
+      }
+    },
+  };
+}
+
+// ---------- numbers out of speech ----------
+
+const ONES = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const DENOM = { half: 2, halves: 2, third: 3, thirds: 3, quarter: 4, quarters: 4, fourth: 4, fourths: 4, eighth: 8, eighths: 8, sixteenth: 16, sixteenths: 16, 'thirty-second': 32, 'thirty-seconds': 32 };
+const UNIT_WORDS = { mm: 'mm', millimeter: 'mm', millimeters: 'mm', millimetre: 'mm', millimetres: 'mm', mil: 'mm', mils: 'mm', cm: 'cm', centimeter: 'cm', centimeters: 'cm', centimetre: 'cm', centimetres: 'cm', in: 'in', inch: 'in', inches: 'in', '"': 'in', deg: 'deg', degree: 'deg', degrees: 'deg', '°': 'deg' };
+
+function words(text) {
+  return text
+    .toLowerCase()
+    .replace(/[½¼¾⅛⅜⅝⅞]/g, (c) => ` ${{ '½': '1/2', '¼': '1/4', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8' }[c]} `)
+    .replace(/thirty[ -]seconds?\b/g, (m) => m.replace(' ', '-'))
+    .replace(/(\d)\s*(mm|cm|in|deg|"|°)(?=$|[\s,.])/g, '$1 $2')
+    .replace(/(\d)-(\d+\/\d+)/g, '$1 $2')
+    .replace(/(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(?=one|two|three|four|five|six|seven|eight|nine)/g, '$1 ')
+    .replace(/[,;:!?]|\.(?!\d)/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+// Reads one number starting at w[i]. Returns { value, next } or null.
+function readNumber(w, i) {
+  const start = i;
+  let value = null;
+  const frac = (t) => {
+    const m = /^(\d+)\/(\d+)$/.exec(t ?? '');
+    return m && Number(m[2]) ? Number(m[1]) / Number(m[2]) : null;
+  };
+  if (/^\d*\.?\d+$/.test(w[i] ?? '')) value = parseFloat(w[i++]);
+  else if (frac(w[i]) !== null) return { value: frac(w[i]), next: i + 1 };
+  else {
+    let n = null;
+    if (Object.hasOwn(TENS, w[i] ?? '')) {
+      n = TENS[w[i++]];
+      if (Object.hasOwn(ONES, w[i] ?? '') && ONES[w[i]] < 10 && ONES[w[i]] > 0) n += ONES[w[i++]];
+    } else if (Object.hasOwn(ONES, w[i] ?? '')) n = ONES[w[i++]];
+    if (n !== null && w[i] === 'hundred') {
+      n *= 100;
+      i++;
+      if (w[i] === 'and') i++;
+      const rest = readNumber(w, i);
+      if (rest && rest.value < 100) return { value: n + rest.value, next: rest.next };
+    }
+    if (n !== null && w[i] === 'point') {
+      let digits = '';
+      let j = i + 1;
+      while (Object.hasOwn(ONES, w[j] ?? '') && ONES[w[j]] < 10) digits += ONES[w[j++]];
+      if (digits) {
+        n = parseFloat(`${n}.${digits}`);
+        i = j;
+      }
+    }
+    value = n;
+  }
+  if (value === null) {
+    if (w[start] === 'half') return { value: 0.5, next: w[start + 1] === 'an' || w[start + 1] === 'a' ? start + 2 : start + 1 };
+    if ((w[start] === 'a' || w[start] === 'an') && Object.hasOwn(DENOM, w[start + 1] ?? '')) return { value: 1 / DENOM[w[start + 1]], next: start + 2 };
+    if ((w[start] === 'an' || w[start] === 'a') && w[start + 1] === 'inch') return { value: 1, next: start + 1 };
+    return null;
+  }
+  // "three eighths", then "two and three quarters", "2 1/2"
+  if (Object.hasOwn(DENOM, w[i] ?? '')) return { value: value / DENOM[w[i]], next: i + 1 };
+  if (frac(w[i]) !== null) return { value: value + frac(w[i]), next: i + 1 };
+  if (w[i] === 'and') {
+    const more = w[i + 1] === 'a' || w[i + 1] === 'an' || w[i + 1] === 'half' || frac(w[i + 1]) !== null || Object.hasOwn(DENOM, w[i + 2] ?? '') ? readNumber(w, i + 1) : null;
+    if (more && more.value < 1) return { value: value + more.value, next: more.next };
+  }
+  return { value, next: i };
+}
+
+// Every number in a phrase, with its unit when one was spoken.
+export function readSizes(text) {
+  const w = words(text);
+  const out = [];
+  for (let i = 0; i < w.length; ) {
+    const n = readNumber(w, i);
+    if (!n) {
+      i++;
+      continue;
+    }
+    let { value, next } = n;
+    let unit = null;
+    if (Object.hasOwn(UNIT_WORDS, w[next] ?? '')) {
+      unit = UNIT_WORDS[w[next++]];
+      // "an inch and a half", "2 inches and 3 eighths"
+      if (unit === 'in' && w[next] === 'and') {
+        const more = readNumber(w, next + 1);
+        if (more && more.value < 1) {
+          value += more.value;
+          next = more.next;
+          if (UNIT_WORDS[w[next]] === 'in') next++;
+        }
+      }
+    }
+    out.push({ value, unit, from: i, to: next });
+    i = next;
+  }
+  return { words: w, sizes: out };
+}
+
+const FILLER = new Set('the a an is are its it it\'s this that make set change to at be should now so ok okay um uh and of actually about exactly equals equal measures measure measured measuring reads just please let\'s'.split(' '));
+
+// "make the wall thickness 4 mm" can be applied on the spot when it names
+// exactly one known size and says nothing else. So can a bare "8 millimeters"
+// when Claude has just asked for one size. Anything richer goes to Claude.
+export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
+  const { words: w, sizes } = readSizes(text);
+  if (sizes.length !== 1) return null;
+  const { value, unit, from, to } = sizes[0];
+  if (!(value > 0)) return null;
+  const rest = w.filter((t, i) => (i < from || i >= to) && !FILLER.has(t));
+  if (!rest.length) return asked.length === 1 ? answer(asked[0], value, unit, part, fallbackUnit) : null;
+  const hits = Object.entries(part.params).filter(([, p]) => {
+    const label = words(p.label).filter((t) => !FILLER.has(t));
+    return label.length === rest.length && label.every((t) => rest.includes(t));
+  });
+  if (hits.length !== 1) return null;
+  const [name, p] = hits[0];
+  const lengthUnit = Object.hasOwn(MM, p.unit);
+  if (unit && Object.hasOwn(MM, unit) !== lengthUnit) return null;
+  return { param: name, value, unit: unit ?? (lengthUnit ? fallbackUnit : p.unit), source: 'said', label: p.label };
+}
+
+function answer(name, value, unit, part, fallbackUnit) {
+  const p = Object.hasOwn(part.params, name) ? part.params[name] : null;
+  if (!p) return null;
+  const lengthUnit = Object.hasOwn(MM, p.unit);
+  if (unit && Object.hasOwn(MM, unit) !== lengthUnit) return null;
+  const line = { param: name, value, unit: unit ?? (lengthUnit ? fallbackUnit : p.unit), source: 'said', label: p.label };
+  // Far from the estimate, they may be talking about something else.
+  const ratio = toBase(value, line.unit) / toBase(p.value, p.unit);
+  return ratio > 0.4 && ratio < 2.5 ? line : null;
+}
+
+// ---------- display ----------
+
+export function formatSize(value, unit) {
+  if (unit === 'in') {
+    const n = Math.round(value * 64);
+    if (Math.abs(value * 64 - n) < 1e-4 && n % 64) {
+      let num = n % 64;
+      let den = 64;
+      while (num % 2 === 0) {
+        num /= 2;
+        den /= 2;
+      }
+      const whole = Math.trunc(n / 64);
+      return `${whole ? `${whole} ` : ''}${num}/${den} in`;
+    }
+    return `${+value.toFixed(3)} in`;
+  }
+  if (unit === 'deg') return `${+value.toFixed(1)}°`;
+  return `${+value.toFixed(2)}${unit ? ` ${unit}` : ''}`;
+}
+
+export const inUnit = (mm, unit) => (unit === 'in' ? formatSize(Math.round((mm / 25.4) * 1000) / 1000, 'in') : `${+mm.toFixed(1)} mm`);

@@ -1,0 +1,175 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadKernel } from './load-kernel.js';
+
+const kernel = await loadKernel();
+const PI = Math.PI;
+const part = (features, params = {}) => ({ name: 't', params, features, notes: [] });
+const near = (got, want, tol = 1e-4) => assert.ok(Math.abs(got - want) <= Math.abs(want) * tol + 1e-6, `got ${got}, wanted ${want}`);
+const clean = (out) => assert.deepEqual(out.problems, []);
+const block = (w, d, h, more = {}) => ({ id: 'base', type: 'extrude', op: 'add', axis: '+Z', depth: h, shape: { kind: 'rect', w, h: d }, ...more });
+const boxIs = (out, want) => out.box.flat().forEach((v, i) => assert.ok(Math.abs(v - want.flat()[i]) < 1e-3, `box ${JSON.stringify(out.box)}`));
+
+test('plate driven by named sizes', () => {
+  const p = part([block('w', 'w/2', 't')], { w: { value: 2, unit: 'in' }, t: { value: 5, unit: 'mm' } });
+  const out = kernel.build(p);
+  clean(out);
+  near(out.volume, 50.8 * 25.4 * 5);
+  boxIs(out, [[-25.4, -12.7, 0], [25.4, 12.7, 5]]);
+});
+
+test('extrudes point the way their axis says, on every axis', () => {
+  const s = { kind: 'rect', w: 10, h: 4, c: [5, 2] };
+  const want = {
+    '+Z': [[0, 0, 0], [10, 4, 3]], '-Z': [[0, 0, -3], [10, 4, 0]],
+    '+Y': [[0, 0, 0], [10, 3, 4]], '-Y': [[0, -3, 0], [10, 0, 4]],
+    '+X': [[0, 0, 0], [3, 10, 4]], '-X': [[-3, 0, 0], [0, 10, 4]],
+  };
+  for (const [axis, box] of Object.entries(want)) {
+    const out = kernel.build(part([{ id: 'a', type: 'extrude', axis, depth: 3, shape: s }]));
+    clean(out);
+    boxIs(out, box);
+  }
+  boxIs(kernel.build(part([{ id: 'a', type: 'extrude', axis: '+Y', both: true, depth: 6, shape: s }])), [[0, -3, 0], [10, 3, 4]]);
+});
+
+test('holes: through, blind, counterbore, countersink', () => {
+  const solid = 40 * 40 * 10;
+  const drill = (h) => kernel.build(part([block(40, 40, 10), { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], ...h }]));
+  let out = drill({ d: 6, depth: 'through' });
+  clean(out);
+  near(solid - out.volume, PI * 9 * 10);
+  out = drill({ d: 6, depth: 4 });
+  near(solid - out.volume, PI * 9 * 4);
+  out = drill({ d: 6, depth: 'through', cbore: { d: 12, depth: 3 } });
+  near(solid - out.volume, PI * 36 * 3 + PI * 9 * 7);
+  out = drill({ d: 6, depth: 'through', csink: { d: 12, angle: 90 } });
+  near(solid - out.volume, (PI * 3 / 3) * (36 + 18 + 9) + PI * 9 * 7);
+});
+
+test('a hole started off the part is moved onto it and reported', () => {
+  const out = kernel.build(part([block(40, 40, 10), { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, -20], d: 6, depth: 4 }]));
+  near(16000 - out.volume, PI * 9 * 4);
+  assert.equal(out.problems[0].level, 'warning');
+});
+
+test('hole patterns: mirror, circle, grid, list of points', () => {
+  const hole = (h) => kernel.build(part([block(100, 100, 5), { id: 'h', type: 'hole', axis: '-Z', d: 4, depth: 'through', ...h }]));
+  const one = PI * 4 * 5;
+  const count = (out) => Math.round(((50000 - out.volume) / one) * 1000) / 1000;
+  assert.equal(count(hole({ at: [30, 30, 5], repeat: [{ mirror: 'X' }, { mirror: 'Y' }] })), 4);
+  assert.equal(count(hole({ at: [0, 30, 5], repeat: { mirror: 'X' } })), 1);
+  assert.equal(count(hole({ at: [30, 0, 5], repeat: { circle: { count: 6, axis: 'Z' } } })), 6);
+  assert.equal(count(hole({ at: [0, 0, 5], repeat: [{ linear: { count: 3, step: [20, 0, 0], centered: true } }, { linear: { count: 2, step: [0, 20, 0] } }] })), 6);
+  assert.equal(count(hole({ at: [[-10, 0, 5], [10, 0, 5]] })), 2);
+});
+
+test('profiles: slot, hexagon, ring, path with arc and corner radius', () => {
+  const vol = (shape) => {
+    const out = kernel.build(part([{ id: 'a', type: 'extrude', depth: 1, shape }]));
+    clean(out);
+    return out.volume;
+  };
+  near(vol({ kind: 'slot', len: 20, w: 6 }), 14 * 6 + PI * 9);
+  near(vol({ kind: 'polygon', sides: 6, af: 10 }), (Math.sqrt(3) / 2) * 100);
+  near(vol({ kind: 'circle', d: 20, holes: [{ kind: 'circle', d: 10 }] }), PI * 75);
+  near(vol({ kind: 'path', start: [0, 0], to: [[30, 0], [30, 3], [3, 3], [3, 20], [0, 20], [0, 0]] }), 30 * 3 + 17 * 3);
+  near(vol({ kind: 'path', start: [-5, 0], to: [[5, 0], { arc: [-5, 0], via: [0, 5] }] }), (PI * 25) / 2);
+  near(vol({ kind: 'path', points: [[0, 0], [10, 0], [10, 10, 2], [0, 10]] }), 100 - (4 - PI));
+  near(vol({ kind: 'rect', w: 10, h: 10, r: 50 }), PI * 25, 1e-2);
+});
+
+test('revolve, cylinder, cone and sphere on every axis', () => {
+  for (const axis of ['X', 'Y', 'Z', '-X', '-Y', '-Z']) {
+    let out = kernel.build(part([{ id: 'a', type: 'revolve', axis, at: [1, 2, 3], profile: [[5, 0], [10, 0], [10, 4], [5, 4]] }]));
+    clean(out);
+    near(out.volume, PI * 75 * 4);
+    const k = 'XYZ'.indexOf(axis.at(-1));
+    const base = [1, 2, 3][k];
+    near(out.box[axis[0] === '-' ? 0 : 1][k], axis[0] === '-' ? base - 4 : base + 4);
+    out = kernel.build(part([{ id: 'a', type: 'cylinder', axis, d: 10, d2: 4, h: 6 }]));
+    clean(out);
+    near(out.volume, ((PI * 6) / 3) * (25 + 10 + 4));
+  }
+  near(kernel.build(part([{ id: 'a', type: 'sphere', d: 10 }])).volume, (4 / 3) * PI * 125);
+  near(kernel.build(part([{ id: 'a', type: 'revolve', angle: 90, profile: [[0, 0], [10, 0], [10, 4], [0, 4]] }])).volume, PI * 100);
+});
+
+test('fillet and chamfer choose the edges asked for', () => {
+  let out = kernel.build(part([block(40, 30, 10), { id: 'f', type: 'fillet', r: 4, edges: { dir: 'Z' } }]));
+  clean(out);
+  near(out.volume, 12000 - 4 * (16 - PI * 4) * 10);
+  out = kernel.build(part([block(40, 30, 10), { id: 'c', type: 'chamfer', r: 1, edges: { face: '+Z' } }]));
+  clean(out);
+  assert.ok(out.volume < 12000 && out.volume > 12000 - 71);
+  out = kernel.build(part([block(40, 30, 10), { id: 'c', type: 'chamfer', r: 1, edges: { near: [20, 0, 10] } }]));
+  clean(out);
+  near(out.volume, 12000 - 15);
+});
+
+test('filleting everything skips seams and already smooth edges', () => {
+  const out = kernel.build(part([
+    block(40, 30, 10), { id: 'h', type: 'hole', at: [0, 0, 10], d: 8 },
+    { id: 'v', type: 'fillet', r: 5, edges: { dir: 'Z' } }, { id: 'a', type: 'fillet', r: 1, edges: 'all' },
+  ]));
+  clean(out);
+});
+
+test('an impossible fillet is reported and the rest of the part survives', () => {
+  const out = kernel.build(part([block(40, 30, 10), { id: 'f', type: 'fillet', r: 80, edges: { dir: 'Z' } }, { id: 'h', type: 'hole', at: [0, 0, 10], d: 8 }]));
+  assert.equal(out.problems.length, 1);
+  assert.equal(out.problems[0].id, 'f');
+  near(out.volume, 12000 - PI * 16 * 10);
+});
+
+test('shell leaves walls inside the outer size', () => {
+  const out = kernel.build(part([block(40, 30, 20), { id: 's', type: 'shell', t: 2, open: ['+Z'] }]));
+  clean(out);
+  boxIs(out, [[-20, -15, 0], [20, 15, 20]]);
+  near(out.volume, 24000 - 36 * 26 * 18);
+});
+
+test('bent tube follows its path', () => {
+  const out = kernel.build(part([{ id: 't', type: 'tube', d: 10, wall: 1, bend: 20, path: [[0, 0, 0], [0, 0, 60], [80, 0, 60]] }]));
+  clean(out);
+  near(out.volume, PI * (25 - 16) * (40 + 60 + (PI / 2) * 20), 2e-3);
+});
+
+test('loft and rotated steps', () => {
+  let out = kernel.build(part([{ id: 'l', type: 'loft', sections: [{ h: 0, shape: { kind: 'rect', w: 20, h: 20 } }, { h: 10, shape: { kind: 'rect', w: 10, h: 10 } }] }]));
+  clean(out);
+  near(out.volume, (10 / 3) * (400 + 200 + 100));
+  out = kernel.build(part([block(20, 10, 5, { rot: { axis: 'Z', deg: 90 } })]));
+  boxIs(out, [[-5, -10, 0], [5, 10, 5]]);
+});
+
+test('separate pieces and no-op cuts are called out', () => {
+  let out = kernel.build(part([block(10, 10, 5), { id: 'b', type: 'cylinder', at: [50, 0, 0], d: 5, h: 5 }]));
+  assert.equal(out.pieces, 2);
+  assert.match(out.problems[0].text, /2 separate pieces/);
+  out = kernel.build(part([block(10, 10, 5), { id: 'b', type: 'cylinder', op: 'cut', at: [50, 0, 0], d: 5, h: 5 }]));
+  assert.match(out.problems[0].text, /removes nothing/);
+});
+
+test('changing one size rebuilds correctly from the cache', () => {
+  const p = part([block('w', 30, 10), { id: 'h', type: 'hole', at: [0, 0, 10], d: 'd' }], { w: { value: 40, unit: 'mm' }, d: { value: 8, unit: 'mm' } });
+  near(kernel.build(p).volume, 12000 - PI * 160);
+  p.params.d.value = 10;
+  near(kernel.build(p).volume, 12000 - PI * 250);
+  p.params.w.value = 50;
+  near(kernel.build(p).volume, 15000 - PI * 250);
+  p.features.pop();
+  near(kernel.build(p).volume, 15000);
+  const out = kernel.build(p, { ghosts: ['base'] });
+  assert.equal(out.ghosts.base.length, 1);
+});
+
+test('exports are real files in millimetres', async () => {
+  kernel.build(part([block(40, 30, 10)]));
+  const step = await kernel.step('plate').text();
+  assert.match(step, /^ISO-10303-21/);
+  assert.match(step, /MANIFOLD_SOLID_BREP/);
+  assert.match(step, /SI_UNIT\(\.MILLI\.,\.METRE\.\)/);
+  const stl = await kernel.stl().arrayBuffer();
+  assert.equal(stl.byteLength, 84 + 50 * new DataView(stl).getUint32(80, true));
+});

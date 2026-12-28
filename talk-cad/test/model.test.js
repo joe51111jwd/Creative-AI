@@ -1,0 +1,143 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applyLine, emptyPart, evaluate, formatSize, lineReader, paramsUsed, quickEdit, readSizes } from '../src/model.js';
+
+const withParams = (params) => ({ ...emptyPart(), params });
+
+test('expressions', () => {
+  assert.equal(evaluate('w/2 - 3*(t+1)', { w: 40, t: 1 }), 14);
+  assert.equal(evaluate('-w + 2', { w: 5 }), -3);
+  assert.ok(Math.abs(evaluate('3/8*in') - 9.525) < 1e-9);
+  assert.equal(evaluate('max(2, 7, 3)'), 7);
+  assert.ok(Math.abs(evaluate('10*sin(30)') - 5) < 1e-9);
+  assert.throws(() => evaluate('w + nope', { w: 1 }), /nope/);
+  assert.throws(() => evaluate('1/0'), /finite/);
+  assert.throws(() => evaluate('alert(1)'), /unknown size "alert"/);
+  assert.throws(() => evaluate('constructor'), /unknown size/);
+  assert.throws(() => evaluate('2 3'), /unexpected/);
+});
+
+test('a weaker source never overwrites a measured size', () => {
+  const p = emptyPart();
+  applyLine(p, { param: 'w', value: 38, source: 'guess' });
+  applyLine(p, { param: 'w', value: 40, source: 'said' });
+  assert.equal(p.params.w.value, 40);
+  let r = applyLine(p, { param: 'w', value: 39, source: 'guess' });
+  assert.equal(p.params.w.value, 40);
+  assert.equal(r.kept, true);
+  assert.equal(p.params.w.conflict, undefined);
+  r = applyLine(p, { param: 'w', value: 42, source: 'ruler' });
+  assert.equal(p.params.w.value, 40);
+  assert.equal(p.params.w.conflict.value, 42);
+  applyLine(p, { param: 'w', value: 41, source: 'said' });
+  assert.equal(p.params.w.value, 41);
+  assert.equal(p.params.w.conflict, undefined);
+});
+
+test('an unlabelled source is treated as a guess', () => {
+  const p = emptyPart();
+  applyLine(p, { param: 'w', value: 38, source: 'measured precisely' });
+  assert.equal(p.params.w.source, 'guess');
+});
+
+test('bad lines are refused without damage', () => {
+  const p = emptyPart();
+  for (const line of [null, 5, [], {}, { param: 'pi', value: 3 }, { param: 'a b', value: 1 }, { param: 'w', value: 'wide' }, { feature: { id: 'x', type: 'laser' } }, { feature: { type: 'hole' } }, { remove: 'ghost' }, { param: '__proto__', value: 1 }]) {
+    assert.ok(['ignored', 'error'].includes(applyLine(p, line).kind));
+  }
+  assert.deepEqual(p, emptyPart());
+});
+
+test('steps are replaced by id, inserted, removed; used sizes are kept', () => {
+  const p = emptyPart();
+  applyLine(p, { param: 'r', value: 2 });
+  applyLine(p, { feature: { id: 'base', type: 'extrude', depth: 3 } });
+  applyLine(p, { feature: { id: 'round', type: 'fillet', r: 'r' } });
+  applyLine(p, { feature: { id: 'hole', type: 'hole', d: 4 }, before: 'round' });
+  assert.deepEqual(p.features.map((f) => f.id), ['base', 'hole', 'round']);
+  applyLine(p, { feature: { id: 'hole', type: 'hole', d: 5 } });
+  assert.equal(p.features[1].d, 5);
+  assert.equal(applyLine(p, { remove: 'r' }).kind, 'error');
+  applyLine(p, { remove: 'round' });
+  assert.equal(applyLine(p, { remove: 'r' }).changed, true);
+});
+
+test('paramsUsed finds names inside nested expressions', () => {
+  const p = withParams({ w: {}, t: {}, base: {} });
+  assert.deepEqual([...paramsUsed({ id: 'base', type: 'extrude', depth: 't*2', shape: { kind: 'rect', w: 'w/2', h: 4 } }, p)].sort(), ['t', 'w']);
+});
+
+test('lines are delivered as they complete, whatever the chunking', () => {
+  const text = '```json\n{"say":"hi"}\n{"feature":{"id":"a",\n "type":"hole"}}\nnot json\n{"ask":"x"}\n```';
+  for (const chunk of [1, 3, 7, 1000]) {
+    const got = [];
+    const reader = lineReader((o) => got.push(o));
+    for (let i = chunk; i < text.length + chunk; i += chunk) reader.push(text.slice(0, i));
+    reader.push(text, true);
+    assert.deepEqual(got, [{ say: 'hi' }, { feature: { id: 'a', type: 'hole' } }, { ask: 'x' }]);
+  }
+  const got = [];
+  const reader = lineReader((o) => got.push(o));
+  reader.push('{"say":"a"}\n{"say":"b"');
+  assert.equal(got.length, 1);
+  reader.push('{"say":"a"}\n{"say":"b"}', true);
+  assert.equal(got.length, 2);
+});
+
+test('spoken sizes', () => {
+  const one = (t) => {
+    const { sizes } = readSizes(t);
+    assert.equal(sizes.length, 1, `${t}: ${JSON.stringify(sizes)}`);
+    return [Math.round(sizes[0].value * 1e6) / 1e6, sizes[0].unit];
+  };
+  assert.deepEqual(one("it's 40 millimeters wide"), [40, 'mm']);
+  assert.deepEqual(one('12.5mm.'), [12.5, 'mm']);
+  assert.deepEqual(one('three eighths of depth'), [0.375, null]);
+  assert.deepEqual(one('two and a half inches'), [2.5, 'in']);
+  assert.deepEqual(one('an inch and a quarter'), [1.25, 'in']);
+  assert.deepEqual(one('1 1/2"'), [1.5, 'in']);
+  assert.deepEqual(one('1-1/2 inch'), [1.5, 'in']);
+  assert.deepEqual(one('forty-two mm'), [42, 'mm']);
+  assert.deepEqual(one('one hundred and twenty mm'), [120, 'mm']);
+  assert.deepEqual(one('six point three five'), [6.35, null]);
+  assert.deepEqual(one('half an inch'), [0.5, 'in']);
+  assert.deepEqual(one('5/16 inch'), [0.3125, 'in']);
+  assert.equal(readSizes('60 by 40 by 5').sizes.length, 3);
+  assert.equal(readSizes('there is a hole here').sizes.length, 0);
+});
+
+test('instant edits only fire on an exact, unambiguous size name', () => {
+  const p = withParams({
+    t: { label: 'Wall thickness', value: 3, unit: 'mm', source: 'guess' },
+    d: { label: 'Hole diameter', value: 5, unit: 'mm', source: 'guess' },
+    a: { label: 'Tilt angle', value: 30, unit: 'deg', source: 'guess' },
+  });
+  assert.deepEqual(quickEdit('make the wall thickness four millimeters', p), { param: 't', value: 4, unit: 'mm', source: 'said', label: 'Wall thickness' });
+  assert.equal(quickEdit('the hole diameter is 1/4 inch', p).unit, 'in');
+  assert.equal(quickEdit('tilt angle is 45', p).unit, 'deg');
+  assert.equal(quickEdit('wall thickness 2', p, 'in').unit, 'in');
+  assert.equal(quickEdit('tilt angle is 45 mm', p), null);
+  assert.equal(quickEdit('the hole is 5 from the edge', p), null);
+  assert.equal(quickEdit('the second hole diameter is 6', p), null);
+  assert.equal(quickEdit('40', p), null);
+  assert.equal(quickEdit('wall thickness is 4 by 6', p), null);
+});
+
+test('display', () => {
+  assert.equal(formatSize(0.375, 'in'), '3/8 in');
+  assert.equal(formatSize(1.5, 'in'), '1 1/2 in');
+  assert.equal(formatSize(2, 'in'), '2 in');
+  assert.equal(formatSize(0.123, 'in'), '0.123 in');
+  assert.equal(formatSize(12.5, 'mm'), '12.5 mm');
+});
+
+test('a bare number answers the size Claude just asked for', () => {
+  const part = emptyPart();
+  applyLine(part, { param: 'hole_d', value: 7, unit: 'mm', source: 'guess', label: 'Hole diameter' });
+  assert.equal(quickEdit('eight millimeters', part, 'mm', ['hole_d']).value, 8);
+  assert.equal(quickEdit("it's 5/16 of an inch", part, 'mm', ['hole_d']), null, 'extra words go to Claude');
+  assert.deepEqual([quickEdit('5/16 inch', part, 'mm', ['hole_d'])].map((l) => [l.value, l.unit])[0], [0.3125, 'in']);
+  assert.equal(quickEdit('60 mm', part, 'mm', ['hole_d']), null, 'too far from the estimate to be this hole');
+  assert.equal(quickEdit('8 mm', part, 'mm', ['hole_d', 'width']), null);
+  assert.equal(quickEdit('8 mm', part), null);
+});

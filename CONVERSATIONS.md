@@ -29,3 +29,4 @@ Rule of thumb: if James said it or pointed at it, it goes in a conversation entr
 ## Entries (newest first)
 
 <!-- Add new lines directly below this comment. -->
+- 2026-12-28 | Codex | Import the verified elasticity study | [entry](docs/conversations/2026-12-28-codex-elasticity.md)

@@ -1,0 +1,91 @@
+{
+  "green": {
+    "nonzero_loads": 10752,
+    "nonzero_stiffness_entries": 9084344,
+    "equations": 382410,
+    "elements": 368576,
+    "nonzero_stress_entries": 10046650,
+    "negative_signed_readings": 2174,
+    "fields": 2048,
+    "boxes": 10240,
+    "batches": 256
+  },
+  "quick": {
+    "nonzero_loads": 12288,
+    "nonzero_stiffness_entries": 9215230,
+    "equations": 387390,
+    "elements": 376938,
+    "nonzero_stress_entries": 10306740,
+    "negative_signed_readings": 2048,
+    "fields": 2048,
+    "boxes": 4096,
+    "batches": 256
+  },
+  "ledger": {
+    "nonzero_loads": 6144,
+    "nonzero_stiffness_entries": 8718444,
+    "equations": 368640,
+    "elements": 352256,
+    "nonzero_stress_entries": 9512600,
+    "negative_signed_readings": 2813,
+    "fields": 2048,
+    "boxes": 4096,
+    "batches": 256
+  },
+  "interaction": {
+    "nonzero_loads": 6144,
+    "nonzero_stiffness_entries": 8718444,
+    "equations": 368640,
+    "elements": 352256,
+    "nonzero_stress_entries": 9512600,
+    "negative_signed_readings": 2813,
+    "fields": 2048,
+    "boxes": 6144,
+    "batches": 171
+  },
+  "fast": {
+    "nonzero_loads": 12288,
+    "nonzero_stiffness_entries": 9215230,
+    "equations": 387390,
+    "elements": 376938,
+    "nonzero_stress_entries": 10306740,
+    "negative_signed_readings": 2048,
+    "fields": 2048,
+    "boxes": 2048,
+    "batches": 171
+  },
+  "quartic": {
+    "nonzero_loads": 5376,
+    "nonzero_stiffness_entries": 4499776,
+    "equations": 188496,
+    "elements": 182924,
+    "nonzero_stress_entries": 5017060,
+    "negative_signed_readings": 1091,
+    "fields": 1024,
+    "boxes": 3072,
+    "batches": 86
+  },
+  "mapped": {
+    "nonzero_loads": 7518,
+    "nonzero_stiffness_entries": 247424,
+    "equations": 17652,
+    "elements": 10228,
+    "nonzero_stress_entries": 306683,
+    "probe_terms": 10343,
+    "negative_signed_readings": 1169,
+    "fields": 1024,
+    "boxes": 1024,
+    "batches": 43
+  },
+  "portcap": {
+    "nonzero_loads": 6144,
+    "nonzero_stiffness_entries": 1231008,
+    "equations": 64998,
+    "elements": 53410,
+    "nonzero_stress_entries": 1288040,
+    "negative_signed_readings": 1024,
+    "fields": 1024,
+    "boxes": 1024,
+    "batches": 64
+  }
+}

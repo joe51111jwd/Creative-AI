@@ -1,0 +1,297 @@
+{
+  "sources": {
+    "audit/grid_trials.py": "92f9bb046910e8a6df5efc4a16ce3261558ee3634b589b5828a6e46379521773",
+    "audit/grid_trials.cpp": "afe73ff0f729a00220cea99323cb04b6e9197da73ea66409798f5c2cea1de048",
+    "editbounds/refine.py": "aa86bfeab2e455cd5c2ceffbe136f591d0d2b0c88247da127aa050f7d9512a86",
+    "editbounds/model.py": "98000dac3a0b50ec178a6d242c1c5724a90fea5c553f45c142e032335514d724",
+    "editbounds/reference.py": "a2c5eea0ec99138a1d4aa11747655f39c441e53fea92b8563c49494e3b3c4920",
+    "scripts/one_hole.py": "c66addd3b1acd8f47621855378a9053a75e23678decbef096742a68c446b1d8e",
+    "certificates/CutResult.lean": "93feeed76c5bb1bb6e9f148d4d7a498f3a615d40a3dddc412d23c2968cd78ca3",
+    "certificates/LargeBeam.lean": "b62eabc444ee73922a9f2af8e4254488064b2d488603de0b366b80a63631667c",
+    "certificates/BeamGrid.lean": "0ff8cd1c89421d551c0eabcd58607566c7b3ebea6e3f9091a6b2cb1cf58d0c95",
+    "certificates/BeamRecords.lean": "f19f9152f66dc1b094538f13af95bcb10bd9454e131fb32fb31d0165aac5adad",
+    "LocalEdit/CubeIdentity.lean": "3144019457652382e3ded41cce2e5490746e5c20f83aa07b392a3b6c7746e108",
+    "LocalEdit/CubeData.lean": "d5eb88848ee132463d85970e1fcb34a9ec8066d04291dc265b0c286fc8ef464f",
+    "LocalEdit/Stress.lean": "d19352d4f30aa67caf0adadc9097b94468ffabf3103566c3db3b64c9096653ad",
+    "LocalEdit/ResidualField.lean": "13138cb6cd2060768fa7f7fd93195b4461a5aa6584e6476802d2d123bcf9ccdf",
+    "results/one-hole-full.json": "0a2b87e9d1b0dd3ee572c6e00637314a5cb5f56711f89fcea68c9dcea47905dd",
+    "results/one-hole-full.jsonl.gz": "3fedba1943ea1f1d9be566ae4431702ca56a07bd448fb4e3bfcfe8fe44eac22f",
+    "results/patch-margins.json": "8775f17e756272876a5360074eeab69ee60264af0c4ebfb6f3d0738f67947b18"
+  },
+  "bits": 288,
+  "free_coordinates": 6048,
+  "bytes_per_integer": 40,
+  "denominators": [
+    "29839394184587198529322934888809250406027369047840863046427838613589569820752002531983360",
+    "9946464728195732843107644962936416802009123015946954348809279537863189940250667510661120",
+    "497323236409786642155382248146820840100456150797347717440463976893159497012533375533056",
+    "497323236409786642155382248146820840100456150797347717440463976893159497012533375533056",
+    "244689309971388277888129574876822907236543254973763196200781590283678791184367833287147455752631887169263378027494036186177836033420144602601334467560842502744257891885922488212439132788063817598448211248567311688352471112299334794356192528625200091379599367879499055486499210414062607992452182834279708949850184932675338173058712473637668188585984000000000000"
+  ],
+  "log_sha256": "d6dfbdca69f76d45984af7a5458e2aa25b85de055ba342a36fdecbffe12000fa",
+  "audit": {
+    "rows": 9216,
+    "identities": 46080,
+    "matches": {
+      "residual": 9216,
+      "work": 9216,
+      "tip": 9216,
+      "mid": 9216,
+      "moment": 9216
+    },
+    "field_chain_sha256": "d5e300ce7edd4ae2fd907c51cd3d150617fbcb3f578831785ca294e2e87ef205",
+    "distinct_fields": 9168,
+    "duplicated_groups": [
+      [
+        3,
+        5
+      ],
+      [
+        9,
+        11
+      ],
+      [
+        15,
+        17
+      ],
+      [
+        21,
+        23
+      ],
+      [
+        27,
+        29
+      ],
+      [
+        33,
+        35
+      ],
+      [
+        39,
+        41
+      ],
+      [
+        45,
+        47
+      ],
+      [
+        51,
+        53
+      ],
+      [
+        57,
+        59
+      ],
+      [
+        63,
+        65
+      ],
+      [
+        69,
+        71
+      ],
+      [
+        75,
+        77
+      ],
+      [
+        81,
+        83
+      ],
+      [
+        87,
+        89
+      ],
+      [
+        93,
+        95
+      ],
+      [
+        99,
+        101
+      ],
+      [
+        105,
+        107
+      ],
+      [
+        111,
+        113
+      ],
+      [
+        117,
+        119
+      ],
+      [
+        123,
+        125
+      ],
+      [
+        129,
+        131
+      ],
+      [
+        135,
+        137
+      ],
+      [
+        141,
+        143
+      ],
+      [
+        147,
+        149
+      ],
+      [
+        153,
+        155
+      ],
+      [
+        159,
+        161
+      ],
+      [
+        165,
+        167
+      ],
+      [
+        171,
+        173
+      ],
+      [
+        177,
+        179
+      ],
+      [
+        183,
+        185
+      ],
+      [
+        189,
+        191
+      ],
+      [
+        195,
+        197
+      ],
+      [
+        201,
+        203
+      ],
+      [
+        207,
+        209
+      ],
+      [
+        213,
+        215
+      ],
+      [
+        219,
+        221
+      ],
+      [
+        225,
+        227
+      ],
+      [
+        231,
+        233
+      ],
+      [
+        237,
+        239
+      ],
+      [
+        243,
+        245
+      ],
+      [
+        249,
+        251
+      ],
+      [
+        255,
+        257
+      ],
+      [
+        261,
+        263
+      ],
+      [
+        267,
+        269
+      ],
+      [
+        273,
+        275
+      ],
+      [
+        279,
+        281
+      ],
+      [
+        285,
+        287
+      ]
+    ],
+    "step_counts": {
+      "8": 9109,
+      "7": 107
+    }
+  },
+  "lean_source_rows_compared": 9216,
+  "run": {
+    "wall_ns": 518660113497,
+    "workers": [
+      {
+        "cpu": 0,
+        "cases": 4608,
+        "generation_cpu_ns": 353176087911,
+        "gmp_cpu_ns": 63656331277,
+        "threads": [
+          {
+            "internal_api": "openblas",
+            "num_threads": 1,
+            "version": "0.3.30",
+            "architecture": "SkylakeX"
+          },
+          {
+            "internal_api": "openblas",
+            "num_threads": 1,
+            "version": "0.3.30",
+            "architecture": "SkylakeX"
+          }
+        ]
+      },
+      {
+        "cpu": 1,
+        "cases": 4608,
+        "generation_cpu_ns": 353727599948,
+        "gmp_cpu_ns": 67430038073,
+        "threads": [
+          {
+            "internal_api": "openblas",
+            "num_threads": 1,
+            "version": "0.3.30",
+            "architecture": "SkylakeX"
+          },
+          {
+            "internal_api": "openblas",
+            "num_threads": 1,
+            "version": "0.3.30",
+            "architecture": "SkylakeX"
+          }
+        ]
+      }
+    ]
+  },
+  "python": "3.12.14",
+  "packages": {
+    "numpy": "2.3.5",
+    "scipy": "1.17.0",
+    "python-flint": "0.9.0",
+    "threadpoolctl": "3.6.0"
+  },
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0"
+}

@@ -1,0 +1,123 @@
+{
+  "version": "0.1.0",
+  "sandboxed": true,
+  "report": {
+    "resolve_dependencies": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    },
+    "kernel_reports": {
+      "nanoda": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "lean4lean": {
+        "output": {
+          "proc": {
+            "stdout": "checked 12709 declarations\n",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "con-ron": {
+        "output": {
+          "proc": {
+            "stdout": "con-ron: accepted 12712 declarations (--verified)\n",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "con-leche": {
+        "output": {
+          "proc": {
+            "stdout": "con-leche: accepted 12712 declarations (--verified)\n",
+            "stderr": "con-leche: stats: phases: parse 0.5s (index 0.0s), check 6.6s\ncon-leche: stats: check pool: 6.692s wall, 5 workers, 12713 records, busy 33.032s (98.7%); tail 0.106s after the last start, 5 busy then, 0.315s worker-time in it (59.3%)\ncon-leche: stats: peak RSS 0.14 GiB\n"
+          }
+        },
+        "judgement": "success"
+      },
+      "Lean paranoid": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "Lean default": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      }
+    },
+    "check_axioms": {
+      "output": {
+        "str": {
+          "string": "Uses axioms: propext, Classical.choice, Quot.sound"
+        }
+      },
+      "judgement": "success"
+    },
+    "build_report": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    }
+  },
+  "judgement": "accepted",
+  "inventory": {
+    "seconds": 22.192437192999932,
+    "targets": [
+      "ElasticTransfer.Form.nn",
+      "ElasticTransfer.Form.cs",
+      "ElasticTransfer.Form.gap",
+      "ElasticTransfer.Form.work",
+      "ElasticTransfer.Form.circle",
+      "ElasticTransfer.Form.reading",
+      "ElasticTransfer.Form.stress",
+      "ElasticTransfer.Form.glue",
+      "ElasticTransfer.Form.lift"
+    ],
+    "expected": [
+      "'ElasticTransfer.Form.nn' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'ElasticTransfer.Form.cs' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'ElasticTransfer.Form.gap' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'ElasticTransfer.Form.work' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'ElasticTransfer.Form.circle' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'ElasticTransfer.Form.reading' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'ElasticTransfer.Form.stress' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'ElasticTransfer.Form.glue' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'ElasticTransfer.Form.lift' depends on axioms: [propext, Classical.choice, Quot.sound]"
+    ],
+    "files": {
+      "continuum/Transfer.lean": "8044aae5262e1b3f7d50354923ada7e6be1673f0fc9faf8b22108ddee2187693",
+      "LocalEdit/StressError.lean": "8ea70f856f83d2936b1132387290cd1849fa7e66035a2803d0444b4b8b4e3eb8",
+      "scripts/transfer_proofs.py": "7ac0eb8ef38d5fcf54f53d550d8e56b1595d94526108f54e35bc53225b0b0e5f"
+    },
+    "export_sha256": "ff6fc79477bdedca3901cf2f7443a9c542aa2d9aa859c121358af014dcf5e968",
+    "export_bytes": 58405531,
+    "olean": "63e7a0b4851eccd2a697e790dd525ad9bcef942f82878e22d3b04f84b5b7acef",
+    "log": "24599feaab26d145624e257620e0326b2885f63c8f91b9f49021b57fbd6fac0c",
+    "lean": "Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)"
+  },
+  "seconds": 83.16644691300098
+}

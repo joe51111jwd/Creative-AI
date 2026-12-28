@@ -1,0 +1,10 @@
+{
+  "setup": "quick_anchor",
+  "local_scalar_comparisons": 432,
+  "all_single_and_pair_cases": 1056,
+  "all_cubes_punctured_replacements": 4096,
+  "rebuild_interval": 16,
+  "direct_validations": 1321,
+  "distinct_direct_designs": 1318,
+  "exact_final_reset": true
+}

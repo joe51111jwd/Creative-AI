@@ -1,0 +1,272 @@
+{
+  "three_tets": [
+    {
+      "exponent": 2,
+      "post_compliance": "8",
+      "post_Ay": "6",
+      "attempts": {
+        "160": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        },
+        "176": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 8,
+      "post_compliance": "260",
+      "post_Ay": "258",
+      "attempts": {
+        "160": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        },
+        "224": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 24,
+      "post_compliance": "16777220",
+      "post_Ay": "16777218",
+      "attempts": {
+        "160": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        },
+        "352": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 48,
+      "post_compliance": "281474976710660",
+      "post_Ay": "281474976710658",
+      "attempts": {
+        "160": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        },
+        "544": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 80,
+      "post_compliance": "1208925819614629174706180",
+      "post_Ay": "1208925819614629174706178",
+      "attempts": {
+        "160": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        },
+        "800": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 128,
+      "post_compliance": "340282366920938463463374607431768211460",
+      "post_Ay": "340282366920938463463374607431768211458",
+      "attempts": {
+        "160": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        },
+        "1184": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 240,
+      "post_compliance": "1766847064778384329583297500742918515827483896875618958121606201292619780",
+      "post_Ay": "1766847064778384329583297500742918515827483896875618958121606201292619778",
+      "attempts": {
+        "160": {
+          "exterior": "enclosed",
+          "green": "refused",
+          "projected": "refused",
+          "direct": "refused"
+        },
+        "2080": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    }
+  ],
+  "split_tet": [
+    {
+      "exponent": 2,
+      "post_compliance": "44/7",
+      "post_Ay": "30/7",
+      "attempts": {
+        "160": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        },
+        "176": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 8,
+      "post_compliance": "67580/511",
+      "post_Ay": "66558/511",
+      "attempts": {
+        "160": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        },
+        "224": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 24,
+      "post_compliance": "281475110928380/33554431",
+      "post_Ay": "281475043819518/33554431",
+      "attempts": {
+        "160": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        },
+        "352": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 48,
+      "post_compliance": "79228162514266589393357635580/562949953421311",
+      "post_Ay": "79228162514265463493450792958/562949953421311",
+      "attempts": {
+        "160": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        },
+        "544": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 80,
+      "post_compliance": "1461501637330902918203694504122839936689330192380/2417851639229258349412351",
+      "post_Ay": "1461501637330902918203689668419561478172631367678/2417851639229258349412351",
+      "attempts": {
+        "160": {
+          "exterior": "refused",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        },
+        "800": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 128,
+      "post_compliance": "115792089237316195423570985008687907855992243601008071747164580867367275331580/680564733841876926926749214863536422911",
+      "post_Ay": "115792089237316195423570985008687907854631114133324317893311082437640202485758/680564733841876926926749214863536422911",
+      "attempts": {
+        "160": {
+          "exterior": "refused",
+          "green": "refused",
+          "projected": "refused",
+          "direct": "refused"
+        },
+        "1184": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    },
+    {
+      "exponent": 240,
+      "post_compliance": "3121748550315992231381597229793166305748598142664971150859156959625371752954542138347380739729871977103175057741277797900399640652137895647248380/3533694129556768659166595001485837031654967793751237916243212402585239551",
+      "post_Ay": "3121748550315992231381597229793166305748598142664971150859156959625371745887153879233843421396681974131500994431342210397923808165713090476769278/3533694129556768659166595001485837031654967793751237916243212402585239551",
+      "attempts": {
+        "160": {
+          "exterior": "refused",
+          "green": "refused",
+          "projected": "refused",
+          "direct": "refused"
+        },
+        "2080": {
+          "exterior": "enclosed",
+          "green": "enclosed",
+          "projected": "enclosed",
+          "direct": "enclosed"
+        }
+      }
+    }
+  ]
+}

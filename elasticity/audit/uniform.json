@@ -1,0 +1,405 @@
+{
+  "exponents": [
+    2,
+    12,
+    80
+  ],
+  "two_coordinates": [
+    {
+      "layers": 1,
+      "graph_distance": 1,
+      "tetrahedra_before": 9,
+      "free_dofs": 5,
+      "visible_data_sha256": "c139dfc87ee69f2fa968835470311588e096815b26a26ebaceb7577cad15f351",
+      "old_reactions_identical": false,
+      "pairs_tested": {
+        "face": 24,
+        "edge": 27,
+        "node": 39,
+        "empty": 18
+      },
+      "post_compliance": [
+        "304/37",
+        "151708/37",
+        "44730255325741279464128668/37"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 2,
+      "graph_distance": 2,
+      "tetrahedra_before": 12,
+      "free_dofs": 7,
+      "visible_data_sha256": "d45c81206bf2abc930acb4ba81ce948382052687b709fd43fd850ea9b01bd7a0",
+      "old_reactions_identical": false,
+      "pairs_tested": {
+        "node": 42,
+        "empty": 27,
+        "face": 33,
+        "edge": 36,
+        "disjoint_ranges": 60
+      },
+      "post_compliance": [
+        "7639/909",
+        "3727267/909",
+        "1098913570029697919807917987/909"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 4,
+      "graph_distance": 4,
+      "tetrahedra_before": 18,
+      "free_dofs": 11,
+      "visible_data_sha256": "f376744831c7c3322dfe799b35fb2746b68e827952df7b0fdf3f6847a12cab28",
+      "old_reactions_identical": false,
+      "pairs_tested": {
+        "disjoint_ranges": 249,
+        "node": 60,
+        "empty": 45,
+        "face": 51,
+        "edge": 54
+      },
+      "post_compliance": [
+        "4719189/538781",
+        "2209411041/538781",
+        "651346262017789521377370775521/538781"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 9,
+      "graph_distance": 9,
+      "tetrahedra_before": 33,
+      "free_dofs": 21,
+      "visible_data_sha256": "159392e542a12e8448d4e164cc91c6c10b381c29557ada8aeef4be0f32425bb4",
+      "old_reactions_identical": false,
+      "pairs_tested": {
+        "disjoint_ranges": 1194,
+        "node": 105,
+        "empty": 90,
+        "face": 96,
+        "edge": 99
+      },
+      "post_compliance": [
+        "44401666337048/4605298731557",
+        "18889284075868292/4605298731557",
+        "5567464543617758328835304061445406852/4605298731557"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 16,
+      "graph_distance": 16,
+      "tetrahedra_before": 54,
+      "free_dofs": 35,
+      "visible_data_sha256": "3e06d8d25c04bbd04c003af44346a9c4cb32699ffaf2ea567b5382fdc3c6e537",
+      "old_reactions_identical": false,
+      "pairs_tested": {
+        "disjoint_ranges": 3651,
+        "node": 168,
+        "empty": 153,
+        "face": 159,
+        "edge": 162
+      },
+      "post_compliance": [
+        "253711156413743711716617/23326062928802765441021",
+        "95703960661074659896374549/23326062928802765441021",
+        "28199479744585300707325739374844403167382398229/23326062928802765441021"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 32,
+      "graph_distance": 32,
+      "tetrahedra_before": 102,
+      "free_dofs": 67,
+      "visible_data_sha256": "5eee766f79215afc19ce3b70df9098fb39c1b2417242b9b12af7f0d5d214b997",
+      "old_reactions_identical": false,
+      "pairs_tested": {
+        "disjoint_ranges": 14235,
+        "node": 312,
+        "empty": 297,
+        "face": 303,
+        "edge": 306
+      },
+      "post_compliance": [
+        "4858201324256377359636228395560232928612896761/354606667313422220131326972793727313302434941",
+        "1455908683970780102137026201067492398962176675333/354606667313422220131326972793727313302434941",
+        "428693155922691090441222404085389431520883913959044043497904434052613/354606667313422220131326972793727313302434941"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    }
+  ],
+  "single_coordinate": [
+    {
+      "layers": 1,
+      "graph_distance": 1,
+      "tetrahedra_before": 9,
+      "free_dofs": 6,
+      "visible_data_sha256": "12e3ccb7e5c558ad0c5c672db4b636115665dffe98bb03ded36ae7dadf087adc",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "face": 24,
+        "edge": 27,
+        "node": 48,
+        "empty": 9
+      },
+      "post_compliance": [
+        "1668/185",
+        "621699228/151589",
+        "54075560581243407973536616863440983091979686510748/44730255325741279464128549"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 2,
+      "graph_distance": 2,
+      "tetrahedra_before": 12,
+      "free_dofs": 8,
+      "visible_data_sha256": "f82e3708a61179ab139c01e82064892c82f522b4ad29dec2f7f14b2c8f34d5ea",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "node": 48,
+        "empty": 33,
+        "face": 33,
+        "edge": 36,
+        "disjoint_ranges": 48
+      },
+      "post_compliance": [
+        "41831/4545",
+        "15274336163/3724173",
+        "1328504988333790752647156550096297241623668646219683/1098913570029697919807914893"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 4,
+      "graph_distance": 4,
+      "tetrahedra_before": 18,
+      "free_dofs": 12,
+      "visible_data_sha256": "e5b7ad7a88cb966a42f0b7f134e383c831e8d3ef78a19060b5b13c71182078f9",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "disjoint_ranges": 240,
+        "node": 66,
+        "empty": 48,
+        "face": 51,
+        "edge": 54
+      },
+      "post_compliance": [
+        "25751069/2693905",
+        "532597875409/129846221",
+        "787429313662781205172703920312617387376440589167304673/651346262017789521377368750237"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 9,
+      "graph_distance": 9,
+      "tetrahedra_before": 33,
+      "free_dofs": 22,
+      "visible_data_sha256": "ce41c5db08aac32b8e044e9c8fd83a20659d1451d94b22fd34aa6b642e122e87",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "disjoint_ranges": 1185,
+        "node": 111,
+        "empty": 93,
+        "face": 96,
+        "edge": 99
+      },
+      "post_compliance": [
+        "240429526611468/23026493657785",
+        "77408260162436849796/18867908903189029",
+        "6730651636568485848280982028463479460807604799016114296520836/5567464543617758328835282686272727589"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 16,
+      "graph_distance": 16,
+      "tetrahedra_before": 54,
+      "free_dofs": 36,
+      "visible_data_sha256": "e4c908c83f5ab08f18bb22c7abfdb1887300db8efe541efeb0748b587ae42fa4",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "disjoint_ranges": 3642,
+        "node": 174,
+        "empty": 156,
+        "face": 159,
+        "edge": 162
+      },
+      "post_compliance": [
+        "1361860033783929620347169/116630314644013827205105",
+        "392194670382179257722692949269/95566879819304930011863037",
+        "34091079162928918435523095326871311520491727742557665751866567412606229/28199479744585300707325602294002633437497886717"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 32,
+      "graph_distance": 32,
+      "tetrahedra_before": 102,
+      "free_dofs": 68,
+      "visible_data_sha256": "c4ad37c98f75685e0cdc2e2fd1a8fa7f99a0685b267211f20f9ccf797d8222cc",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "disjoint_ranges": 14226,
+        "node": 318,
+        "empty": 300,
+        "face": 303,
+        "edge": 306
+      },
+      "post_compliance": [
+        "25709433290535575678706449868976073896274223569/1773033336567111100656634863968636566512174705",
+        "5966310347137601855869054261054079465623324612357637/1452823515983090835878046607535900802600075953277",
+        "518258224887021347822608374458300335074227687919645659846862125118182617192619834486664986117/428693155922691090441219318917401742254624934365512451901542333330557"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    }
+  ],
+  "free_apex": [
+    {
+      "layers": 1,
+      "graph_distance": 1,
+      "tetrahedra_before": 8,
+      "free_dofs": 9,
+      "visible_data_sha256": "3b58aba4aee52e6ca11421a874188b684dbe8add96685a3fcccb124fe7fe4451",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "face": 21,
+        "edge": 21,
+        "node": 42
+      },
+      "post_compliance": [
+        "4779/530",
+        "1583182741563/386027534",
+        "40637482489902839580416071972844186815790287606880414844040120379285438523/33614537658610767118684795882729835193365912616974"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 2,
+      "graph_distance": 2,
+      "tetrahedra_before": 11,
+      "free_dofs": 11,
+      "visible_data_sha256": "1d1b334c024a859d0783315c449e6f443896c913dea22ad068d7511f24868796",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "node": 42,
+        "empty": 27,
+        "face": 30,
+        "edge": 30,
+        "disjoint_ranges": 36
+      },
+      "post_compliance": [
+        "121241/13170",
+        "164237050253/40044078",
+        "1015937062247570989510401935240756942168728583114785647448516476155266598333/840363441465269177967119877725432766000081020125518"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 4,
+      "graph_distance": 4,
+      "tetrahedra_before": 17,
+      "free_dofs": 15,
+      "visible_data_sha256": "714b3de43d69a0a37eacd6e07c145cb21ce12146c81f6b185bcfb208489cef59",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "disjoint_ranges": 210,
+        "node": 60,
+        "empty": 42,
+        "face": 48,
+        "edge": 48
+      },
+      "post_compliance": [
+        "74661269/7808530",
+        "23473641759057953/5722818270382",
+        "602450677912809596779668524559310118006443191725864226578442402976697951344673/498335520788904622534502087181696620416702976209650862"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 9,
+      "graph_distance": 9,
+      "tetrahedra_before": 32,
+      "free_dofs": 25,
+      "visible_data_sha256": "c5f4414d323fc503d51750920681cfd1f7459f513f34ec9b612c20853c85fb49",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "disjoint_ranges": 1110,
+        "node": 105,
+        "empty": 87,
+        "face": 93,
+        "edge": 93
+      },
+      "post_compliance": [
+        "697074056907579/66744412783330",
+        "200687156589209920560171/48916529810361886174",
+        "5149525139012531587946312673196015768312196734713280567578564925119303173648631815211/4259587358845600868906707293071251841608943401012627614914014"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 16,
+      "graph_distance": 16,
+      "tetrahedra_before": 53,
+      "free_dofs": 39,
+      "visible_data_sha256": "f1971cbab8c9e3b9f51b238a5dd395a5620e15a21ca09c6f7e0981aba86bb3a2",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "disjoint_ranges": 3504,
+        "node": 168,
+        "empty": 150,
+        "face": 156,
+        "edge": 156
+      },
+      "post_compliance": [
+        "3948322247749640934985469/338063709539985301131730",
+        "59811547578480620152706295588457/14574388931556492650525724686",
+        "26082596254390671251231154716485464955054429487383039323620539904321375477412922175355923348729/21575017946680180693859437969439125804236574095451940266408440485167342"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    },
+    {
+      "layers": 32,
+      "graph_distance": 32,
+      "tetrahedra_before": 101,
+      "free_dofs": 71,
+      "visible_data_sha256": "4449e2bcb4135d024b5567e34eeead017cb790a769a2d6f1e5cc863da153d484",
+      "old_reactions_identical": true,
+      "pairs_tested": {
+        "disjoint_ranges": 13944,
+        "node": 312,
+        "empty": 294,
+        "face": 300,
+        "edge": 300
+      },
+      "post_compliance": [
+        "74534013890888759796206208926767504638868712669/5139300435975455775043389200978944078679877330",
+        "15468140677530812518962989226158317013718310163656602137/3766558615129327850588649424221161657319444275665902",
+        "396511942923311965627440612596434333989212213463079230877881889389198662899983090909009338011530879987209478108078617/327986991831896338648250316158693718218126980751974604547333243615916127897260689040988851182"
+      ],
+      "full_solves": 6,
+      "enclosed_boxes": 15
+    }
+  ]
+}

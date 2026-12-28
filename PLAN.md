@@ -25,12 +25,14 @@ Project plan. Derived only from the locked `PROJECT_BRIEF.md`. The board pulls i
 ```
 
 ## M0: Foundation
-- Status: Not started
+- Status: Active
 - Goal: <!-- FILL: repo, tooling, CI, and skeleton are ready so feature work can start -->
 - Brief criteria covered: n/a (setup)
 - Scope:
   - Section 1 of `CHECKLIST.md` complete
+  - T-006 records the existing elasticity study as reference material during setup. Verify its manifest and two edit walks from the checkout. This import leaves product scope and dependencies open for the draft brief.
 - Exit criteria:
+  - [x] T-006 source manifest, edit records and optional proof downloads checked against the original distribution
   - [ ] Project setup checklist fully ticked
   - [ ] CI green on `main`
   - [ ] Hello-world path runs end to end

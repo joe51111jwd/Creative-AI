@@ -1,0 +1,107 @@
+{
+  "denominator": 434434109848581832704000,
+  "optimal_choices": [
+    [
+      3,
+      0,
+      4,
+      2
+    ],
+    [
+      5,
+      0,
+      4,
+      2
+    ]
+  ],
+  "alternatives": 1294,
+  "coefficient_unit": "1/11323979747995779991727383696036766637096960000000",
+  "width_grid": 1000000,
+  "unchanged": {
+    "tip_halfwidth": "3/2000",
+    "middle_halfwidth": "3/1000",
+    "uniform_gap": "47675174374893367803766909889917/17492627756873723282282092953600000000",
+    "approximate_gap": 2.7254438291102043e-06,
+    "limiting_choice": [
+      4,
+      0,
+      4,
+      2
+    ],
+    "limiting_trial": 0,
+    "trial_counts": {
+      "0": 430,
+      "1": 864
+    }
+  },
+  "shifted": {
+    "tip_halfwidth": "7/2000",
+    "middle_halfwidth": "7/2000",
+    "uniform_gap": "5706004269170464279776729316003/1457718979739476940190174412800000000",
+    "approximate_gap": 3.914337638788403e-06,
+    "limiting_choice": [
+      4,
+      0,
+      4,
+      2
+    ],
+    "limiting_trial": 0,
+    "trial_counts": {
+      "0": 430,
+      "1": 864
+    }
+  },
+  "enriched": {
+    "tip_halfwidth": "3/400",
+    "middle_halfwidth": "3/400",
+    "uniform_gap": "35393556664502966971149183779/15902388869885202983892811776000000",
+    "approximate_gap": 2.2256754600894417e-06,
+    "limiting_choice": [
+      4,
+      0,
+      4,
+      2
+    ],
+    "limiting_trial": 2,
+    "trial_counts": {
+      "0": 386,
+      "1": 864,
+      "2": 44
+    }
+  },
+  "enriched_separable": {
+    "tip_halfwidth": "399/50000",
+    "middle_halfwidth": "399/50000",
+    "uniform_gap": "83366823297774081407520643261153/10932892348046077051426308096000000000000",
+    "approximate_gap": 7.625321885902715e-09,
+    "limiting_choice": [
+      4,
+      0,
+      4,
+      2
+    ],
+    "limiting_trial": 2,
+    "trial_counts": {
+      "0": 386,
+      "1": 864,
+      "2": 44
+    }
+  },
+  "all_except_first_three": {
+    "tip_halfwidth": "1/40",
+    "middle_halfwidth": "1/40",
+    "uniform_gap": "33877230415618712146517011/159023888698852029838928117760000",
+    "approximate_gap": 2.130323355365367e-07,
+    "limiting_choice": [
+      4,
+      2,
+      4,
+      2
+    ],
+    "limiting_trial": 0,
+    "trial_counts": {
+      "0": 429,
+      "1": 864
+    }
+  }
+}

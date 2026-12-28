@@ -1,0 +1,163 @@
+{
+  "fixed": {
+    "frozen_files": 75,
+    "solver_files": 16,
+    "calls": 2304,
+    "numerical_reference_1_enclosed": 2304,
+    "numerical_reference_2_enclosed": 2304,
+    "repeated_endpoints_identical": true,
+    "groups": {
+      "small": {
+        "baseline": {
+          "inclusive_ms": 216.631267275,
+          "child_ms": 206.946683155,
+          "wins": 63,
+          "loses": 66,
+          "overlap": 71,
+          "series": 8,
+          "isolated_last_best": 3
+        },
+        "judge": {
+          "inclusive_ms": 4.55445646,
+          "child_ms": 4.27812381,
+          "wins": 63,
+          "loses": 61,
+          "overlap": 76,
+          "series": 8,
+          "isolated_last_best": 2
+        }
+      },
+      "large": {
+        "baseline": {
+          "inclusive_ms": 1953.38920305,
+          "child_ms": 1737.7399794666667,
+          "wins": 18,
+          "loses": 19,
+          "overlap": 23,
+          "series": 6,
+          "isolated_last_best": 2
+        },
+        "judge": {
+          "inclusive_ms": 32.5444496,
+          "child_ms": 28.02685251666667,
+          "wins": 18,
+          "loses": 17,
+          "overlap": 25,
+          "series": 6,
+          "isolated_last_best": 3
+        }
+      },
+      "nasty": {
+        "baseline": {
+          "inclusive_ms": 63.76349884,
+          "child_ms": 55.14141559,
+          "wins": 32,
+          "loses": 44,
+          "overlap": 24,
+          "series": 10,
+          "isolated_last_best": 5
+        },
+        "judge": {
+          "inclusive_ms": 2.07584983,
+          "child_ms": 1.68977223,
+          "wins": 32,
+          "loses": 45,
+          "overlap": 23,
+          "series": 10,
+          "isolated_last_best": 6
+        }
+      }
+    }
+  },
+  "fresh": {
+    "frozen_files": 75,
+    "solver_files": 16,
+    "calls": 2304,
+    "numerical_reference_1_enclosed": 2304,
+    "numerical_reference_2_enclosed": 2304,
+    "repeated_endpoints_identical": true,
+    "groups": {
+      "small": {
+        "baseline": {
+          "inclusive_ms": 203.730500595,
+          "child_ms": 195.84716639,
+          "wins": 59,
+          "loses": 80,
+          "overlap": 61,
+          "series": 8,
+          "isolated_last_best": 4
+        },
+        "judge": {
+          "inclusive_ms": 3.724811375,
+          "child_ms": 3.487532425,
+          "wins": 59,
+          "loses": 68,
+          "overlap": 73,
+          "series": 8,
+          "isolated_last_best": 4
+        }
+      },
+      "large": {
+        "baseline": {
+          "inclusive_ms": 2344.729313616667,
+          "child_ms": 2048.3709748833335,
+          "wins": 21,
+          "loses": 13,
+          "overlap": 26,
+          "series": 6,
+          "isolated_last_best": 4
+        },
+        "judge": {
+          "inclusive_ms": 38.265915183333334,
+          "child_ms": 32.59413741666667,
+          "wins": 21,
+          "loses": 23,
+          "overlap": 16,
+          "series": 6,
+          "isolated_last_best": 4
+        }
+      },
+      "nasty": {
+        "baseline": {
+          "inclusive_ms": 61.72297462,
+          "child_ms": 54.48980447,
+          "wins": 32,
+          "loses": 25,
+          "overlap": 43,
+          "series": 10,
+          "isolated_last_best": 4
+        },
+        "judge": {
+          "inclusive_ms": 1.95163837,
+          "child_ms": 1.64243571,
+          "wins": 32,
+          "loses": 37,
+          "overlap": 31,
+          "series": 10,
+          "isolated_last_best": 3
+        }
+      }
+    }
+  },
+  "h12": {
+    "frozen_files": 227,
+    "solver_files": 16,
+    "calls": 60000,
+    "numerical_reference_1_enclosed": 60000,
+    "numerical_reference_2_enclosed": 60000,
+    "repeated_endpoints_identical": true,
+    "groups": {
+      "h12": {
+        "judge": {
+          "inclusive_ms": 1.5899392225,
+          "child_ms": 0.625357577,
+          "wins": 4301,
+          "loses": 2857,
+          "overlap": 2842,
+          "series": 10000,
+          "isolated_last_best": 7158
+        }
+      }
+    }
+  }
+}

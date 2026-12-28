@@ -1,0 +1,133 @@
+{
+  "affinity": [
+    4
+  ],
+  "cases": {
+    "accepted": 1351233,
+    "outside_support_class_refused": 212925
+  },
+  "certificate_manifest_sha256": "12022300bfe8d4a8b55a2c7e78ec1a33b770134a42947053874110b188072ba2",
+  "checks": {
+    "binary64_exact": 1029734,
+    "binary64_upper_infinite": 4603413,
+    "completed_boxes": 10178463,
+    "nontrivial_work_rounding": 3491059,
+    "unexpected_refusals": 0,
+    "zero_budget": 1320907,
+    "zero_force_proposals": 562356,
+    "zero_trial_energy": 2674829
+  },
+  "completed_cases": 1564158,
+  "compliance_denominator_bits": {
+    "up_to_1": 436353,
+    "up_to_1024": 61781,
+    "up_to_1074": 8201,
+    "up_to_2048": 141658,
+    "up_to_256": 283756,
+    "up_to_4096": 281920,
+    "up_to_512": 25016,
+    "up_to_52": 112548
+  },
+  "cpu_seconds": 7941.314419217,
+  "elapsed_seconds": 14400.005563646999,
+  "extrema": {
+    "largest_F_bits": 109,
+    "largest_Q_bits": 112,
+    "largest_T_bits": 99,
+    "largest_cube_count": 632,
+    "largest_free_dofs": 6132,
+    "max_compliance_denominator_bits": 2375,
+    "max_error_over_residual_budget": 0.0612574513724779,
+    "max_force_denominator_exponent": 1074,
+    "maximum_k": 30,
+    "maximum_s": 1125,
+    "minimum_s": -972
+  },
+  "first_index": 0,
+  "flint": "0.9.0",
+  "force_denominator_exponent": {
+    "up_to_0": 533376,
+    "up_to_1": 206,
+    "up_to_1024": 152841,
+    "up_to_1074": 277946,
+    "up_to_256": 91619,
+    "up_to_512": 62110,
+    "up_to_52": 233135
+  },
+  "grid_families": {
+    "bridge": 78131,
+    "cavity": 78131,
+    "comb": 78131,
+    "corner": 78131,
+    "edge": 31112,
+    "exhaustive": 1530,
+    "filament": 78131,
+    "islands": 78131,
+    "isolated": 31511,
+    "labyrinth": 78131,
+    "perforated": 78131,
+    "point": 31347,
+    "slab": 78131,
+    "small": 703187,
+    "three_pins": 31087,
+    "unanchored": 31205
+  },
+  "last_update_utc": "2026-12-28T12:43:55+00:00",
+  "loads": {
+    "affine": 116765,
+    "alternating": 117413,
+    "binary": 64655,
+    "boundary": 64740,
+    "dyadic": 64935,
+    "fraction": 64547,
+    "maxfinite": 65202,
+    "mixed": 65184,
+    "near_max": 117367,
+    "paired": 65120,
+    "point": 181702,
+    "random": 117544,
+    "rotation": 116865,
+    "subnormal": 64771,
+    "zero": 64423
+  },
+  "methods": {
+    "manufactured": 703179,
+    "rational": 570457,
+    "zero": 77597
+  },
+  "native_library_sha256": "b286f34240fab39993a86aa4ff9cb1c0f8032d6c30a29b45f9afefbbd90d9dc2",
+  "next_index": 1564158,
+  "niceness": 19,
+  "numpy": "2.3.5",
+  "preflight": {
+    "coercivity_gap_rank": 16,
+    "element_rank": 18,
+    "malformed_inputs_refused": 25,
+    "max_integer_row_norm": 472,
+    "rigid_rank": 6
+  },
+  "proposals": {
+    "impulse": 1336628,
+    "max_alternating": 1336628,
+    "near_half": 668130,
+    "nearest": 1351233,
+    "random_words": 763647,
+    "reversed": 1351233,
+    "subnormal": 668498,
+    "toward_zero": 1351233,
+    "zero": 1351233
+  },
+  "python": "3.12.14",
+  "requested_cases": null,
+  "requested_seconds": 14400.0,
+  "search_sources_sha256": "15e676c00d2a76d6211f4ac704e6a6b6e39e743155d74d280e588ebb1839941d",
+  "seed": 20261228,
+  "sequence_sha256": "18550db0b4046c3e41edc471b2bb2f277280c485bdbbe69794f5c6cce64eb1cd",
+  "start_utc": "2026-12-28T08:43:55+00:00",
+  "status": "passed",
+  "upper_status": {
+    "bound_too_large": 1542512,
+    "finite": 5575050,
+    "truth_too_large": 3060901
+  }
+}

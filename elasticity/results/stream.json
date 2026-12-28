@@ -1,0 +1,313 @@
+{
+  "absolute": [
+    "1/1000000",
+    "1/1000000",
+    "1/1000000",
+    "1/100"
+  ],
+  "archive_sha256": "ba674581ed913eadc5244c15cdb0ca78731f787d036a9de3c999c70d103ef7ef",
+  "bins": 4,
+  "bits": 160,
+  "budget": 8,
+  "combined": {
+    "cpu_ns": 89852750040,
+    "wall_ns": 951323716755
+  },
+  "count": 1024,
+  "cpu": [
+    1
+  ],
+  "errors": [],
+  "extra_verification_calls": 0,
+  "initial": {
+    "stress": 1.0083485667836272,
+    "work": 0.6744530549932601
+  },
+  "initial_holes": [
+    3,
+    56,
+    76,
+    91,
+    99,
+    109,
+    128,
+    132
+  ],
+  "limit": "101/100",
+  "mesh": {
+    "nx": 5,
+    "ny": 3,
+    "nz": 2
+  },
+  "nice": 16,
+  "runner_sha256": "f63f124d20711c3dcf63990117ccd8f2cc25f28fc21f80f21e956bb7272d3285",
+  "seed": 391704637,
+  "startup_calls": 27,
+  "stats": {
+    "full": {
+      "accepted": [
+        3,
+        5,
+        7,
+        23,
+        25,
+        27,
+        29,
+        34,
+        40,
+        60,
+        62,
+        65,
+        74,
+        95,
+        156,
+        185,
+        192,
+        204,
+        284,
+        290,
+        304,
+        343,
+        456,
+        602,
+        640,
+        651,
+        663,
+        871,
+        973
+      ],
+      "better_but_infeasible": 0,
+      "calls": {
+        "exact": 1024
+      },
+      "distinct_candidates": 1019,
+      "exact_calls_total": 1051,
+      "false_prunes": 0,
+      "false_updates": 0,
+      "final": {
+        "stress": 0.9960411071838939,
+        "work": 0.6634969675799524
+      },
+      "final_holes": [
+        20,
+        30,
+        66,
+        102,
+        115,
+        126,
+        145,
+        151
+      ],
+      "improvement_pct": 1.6244403271947787,
+      "infeasible": 117,
+      "stage_cpu_ns": {},
+      "stage_decisions": {},
+      "stage_wall_ns": {},
+      "ties": 0,
+      "undecided": 0,
+      "undecided_ties": 0,
+      "updates": 29
+    },
+    "ledger": {
+      "accepted": [
+        3,
+        5,
+        7,
+        23,
+        25,
+        27,
+        29,
+        34,
+        40,
+        60,
+        62,
+        65,
+        74,
+        95,
+        156,
+        185,
+        192,
+        204,
+        284,
+        290,
+        304,
+        343,
+        456,
+        602,
+        640,
+        651,
+        663,
+        871,
+        973
+      ],
+      "better_but_infeasible": 0,
+      "box_checks": 1024,
+      "calls": {
+        "exact": 141,
+        "ledger": 1024
+      },
+      "distinct_candidates": 1019,
+      "exact_calls_total": 168,
+      "false_prunes": 0,
+      "false_updates": 0,
+      "final": {
+        "stress": 0.9960411071838939,
+        "work": 0.6634969675799524
+      },
+      "final_holes": [
+        20,
+        30,
+        66,
+        102,
+        115,
+        126,
+        145,
+        151
+      ],
+      "improvement_pct": 1.6244403271947787,
+      "infeasible": 117,
+      "local_discards": 883,
+      "stage_cpu_ns": {
+        "exact": 8787995384,
+        "ledger": 759008928
+      },
+      "stage_decisions": {
+        "exact_improvement": 29,
+        "exact_worse": 112,
+        "ledger_worse": 883
+      },
+      "stage_wall_ns": {
+        "exact": 136339272188,
+        "ledger": 11935488691
+      },
+      "strict_local_exclusions": 883,
+      "ties": 0,
+      "undecided": 0,
+      "undecided_ties": 0,
+      "updates": 29
+    },
+    "projected": {
+      "accepted": [
+        3,
+        5,
+        7,
+        23,
+        25,
+        27,
+        29,
+        34,
+        40,
+        60,
+        62,
+        65,
+        74,
+        95,
+        156,
+        185,
+        192,
+        204,
+        284,
+        290,
+        304,
+        343,
+        456,
+        602,
+        640,
+        651,
+        663,
+        871,
+        973
+      ],
+      "better_but_infeasible": 0,
+      "box_checks": 1165,
+      "calls": {
+        "green": 141,
+        "ledger": 1024
+      },
+      "distinct_candidates": 1019,
+      "exact_calls_total": 27,
+      "false_prunes": 0,
+      "false_updates": 0,
+      "final": {
+        "stress": 0.9960411071838939,
+        "work": 0.6634969675799524
+      },
+      "final_holes": [
+        20,
+        30,
+        66,
+        102,
+        115,
+        126,
+        145,
+        151
+      ],
+      "improvement_pct": 1.6244403271947787,
+      "infeasible": 117,
+      "local_discards": 995,
+      "stage_cpu_ns": {
+        "green": 10899243605,
+        "ledger": 641574616
+      },
+      "stage_decisions": {
+        "green_improvement": 29,
+        "green_worse": 112,
+        "ledger_worse": 883
+      },
+      "stage_wall_ns": {
+        "green": 172763351926,
+        "ledger": 9693871789
+      },
+      "strict_local_exclusions": 995,
+      "ties": 0,
+      "undecided": 0,
+      "undecided_ties": 0,
+      "updates": 29
+    }
+  },
+  "stream_sha256": "3912940ae84d9f3c81958904f810ad0341b81d339cd08d627089bf283942f9f9",
+  "timings": {
+    "full": {
+      "setup": {
+        "cpu_ns": 1593755174,
+        "wall_ns": 24352551548
+      },
+      "steps": {
+        "cpu_ns": 60335189813,
+        "wall_ns": 501895008118
+      },
+      "total": {
+        "cpu_ns": 61928951668,
+        "wall_ns": 526247564473
+      }
+    },
+    "ledger": {
+      "setup": {
+        "cpu_ns": 1831137441,
+        "wall_ns": 27346638568
+      },
+      "steps": {
+        "cpu_ns": 9744655553,
+        "wall_ns": 150317778592
+      },
+      "total": {
+        "cpu_ns": 11575827354,
+        "wall_ns": 177664428968
+      }
+    },
+    "projected": {
+      "setup": {
+        "cpu_ns": 3745352308,
+        "wall_ns": 60765773556
+      },
+      "steps": {
+        "cpu_ns": 11703093402,
+        "wall_ns": 184307413311
+      },
+      "total": {
+        "cpu_ns": 15448451308,
+        "wall_ns": 245073190383
+      }
+    }
+  }
+}

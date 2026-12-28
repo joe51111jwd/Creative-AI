@@ -1,0 +1,38 @@
+{
+  "exact": {
+    "steps": 2048,
+    "distinct": 1719,
+    "operations": {
+      "add": 691,
+      "remove": 691,
+      "move": 666
+    },
+    "raw_scalar_checks": 8192,
+    "misses": [],
+    "wrong_discards": [],
+    "decisions": {
+      "infeasible": 1391,
+      "incumbent": 7,
+      "no_improvement": 649,
+      "retain": 1
+    },
+    "identical_intact_visits": 0,
+    "sha256_without_clocks": "2e08c6e8e34c3eb2042daeba11d0b1e02dec43ebb4d1e30afaf6d7362b77e866",
+    "different_rows": []
+  },
+  "dispersed": {
+    "steps": 2048,
+    "distinct": 1940,
+    "operations": {
+      "remove": 1024,
+      "restore": 1024
+    },
+    "raw_scalar_checks": 8192,
+    "misses": [],
+    "wrong_discards": [],
+    "decisions": {},
+    "identical_intact_visits": 64,
+    "sha256_without_clocks": "a0710397b1e5001355343ee27042c149b19abf20799f17a97e1aed7051e00def",
+    "different_rows": []
+  }
+}

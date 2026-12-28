@@ -1,0 +1,63 @@
+{
+  "exact": {
+    "exact": {
+      "rows": 2048,
+      "distinct": 1719,
+      "operations": {
+        "add": 691,
+        "remove": 691,
+        "move": 666
+      },
+      "rational_input_hashes_matched": 8,
+      "decisions": {
+        "infeasible": 1391,
+        "incumbent": 7,
+        "no_improvement": 649,
+        "retain": 1
+      },
+      "best_id": 607
+    },
+    "dispersed": {
+      "rows": 2048,
+      "distinct": 1940,
+      "operations": {
+        "remove": 1024,
+        "restore": 1024
+      },
+      "rational_input_hashes_matched": 8,
+      "resets": 64
+    }
+  },
+  "timing": {
+    "cap-180.jsonl.gz": {
+      "rows": 2048,
+      "outside_binary64": 2048
+    },
+    "dispersed-180.jsonl.gz": {
+      "rows": 2048,
+      "outside_binary64": 64,
+      "resets": 64,
+      "outside_away_from_resets": 0
+    },
+    "cap-1440.jsonl.gz": {
+      "rows": 2048,
+      "outside_binary64": 2048
+    },
+    "dispersed-1440.jsonl.gz": {
+      "rows": 2048,
+      "outside_binary64": 64,
+      "resets": 64,
+      "outside_away_from_resets": 0
+    },
+    "cap-6048.jsonl.gz": {
+      "rows": 2048,
+      "outside_binary64": 2048
+    },
+    "dispersed-6048.jsonl.gz": {
+      "rows": 2048,
+      "outside_binary64": 64,
+      "resets": 64,
+      "outside_away_from_resets": 0
+    }
+  }
+}

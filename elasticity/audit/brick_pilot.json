@@ -1,0 +1,106 @@
+{
+  "affinity": [
+    3
+  ],
+  "cases": {
+    "accepted": 1486,
+    "outside_support_class_refused": 562
+  },
+  "certificate_manifest_sha256": "12022300bfe8d4a8b55a2c7e78ec1a33b770134a42947053874110b188072ba2",
+  "checks": {
+    "binary64_exact": 1250,
+    "binary64_upper_infinite": 5876,
+    "completed_boxes": 11689,
+    "nontrivial_work_rounding": 5414,
+    "zero_budget": 432,
+    "zero_force_proposals": 1096,
+    "zero_trial_energy": 2955
+  },
+  "completed_cases": 2048,
+  "cpu_seconds": 6.435720686,
+  "elapsed_seconds": 22.959207751000122,
+  "extrema": {
+    "largest_F_bits": 105,
+    "largest_Q_bits": 112,
+    "largest_T_bits": 98,
+    "largest_cube_count": 511,
+    "largest_free_dofs": 6132,
+    "max_error_over_residual_budget": 0.038407835776246964,
+    "maximum_k": 30,
+    "maximum_s": 1124,
+    "minimum_s": -972
+  },
+  "first_index": 0,
+  "flint": "0.9.0",
+  "grid_families": {
+    "bridge": 26,
+    "cavity": 26,
+    "comb": 26,
+    "corner": 26,
+    "edge": 9,
+    "exhaustive": 1530,
+    "filament": 26,
+    "islands": 26,
+    "isolated": 9,
+    "labyrinth": 26,
+    "perforated": 26,
+    "point": 13,
+    "slab": 26,
+    "small": 234,
+    "three_pins": 10,
+    "unanchored": 9
+  },
+  "last_update_utc": "2026-12-28T08:43:16+00:00",
+  "loads": {
+    "affine": 32,
+    "alternating": 39,
+    "binary": 115,
+    "boundary": 111,
+    "dyadic": 129,
+    "fraction": 126,
+    "maxfinite": 138,
+    "mixed": 131,
+    "near_max": 49,
+    "paired": 123,
+    "point": 149,
+    "random": 41,
+    "rotation": 38,
+    "subnormal": 129,
+    "zero": 136
+  },
+  "methods": {
+    "manufactured": 234,
+    "rational": 1114,
+    "zero": 138
+  },
+  "native_library_sha256": "b286f34240fab39993a86aa4ff9cb1c0f8032d6c30a29b45f9afefbbd90d9dc2",
+  "next_index": 2048,
+  "niceness": 19,
+  "numpy": "2.3.5",
+  "preflight": {
+    "coercivity_gap_rank": 16,
+    "element_rank": 18,
+    "malformed_inputs_refused": 25,
+    "max_integer_row_norm": 472,
+    "rigid_rank": 6
+  },
+  "proposals": {
+    "impulse": 1484,
+    "max_alternating": 1484,
+    "near_half": 759,
+    "nearest": 1486,
+    "random_words": 1293,
+    "reversed": 1486,
+    "subnormal": 725,
+    "toward_zero": 1486,
+    "zero": 1486
+  },
+  "python": "3.12.14",
+  "requested_cases": 2048,
+  "requested_seconds": null,
+  "search_sources_sha256": "7e8c673f7754bc34f5fe90353ffdaa7317ddc18802431440d04931ce6d00d577",
+  "seed": 20261228,
+  "sequence_sha256": "93a9bec3e930c9ca92e6c325c801569ef8225fc3816f012ed1804924dec5d262",
+  "start_utc": "2026-12-28T08:42:53+00:00",
+  "status": "passed"
+}

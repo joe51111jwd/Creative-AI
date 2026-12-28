@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "checkpoints": 241,
+  "cpu": 4,
+  "max_clock_discrepancy_seconds": 1.032,
+  "duration_seconds": 14400.006,
+  "cpu_seconds": 7941.314,
+  "grids": 1564158,
+  "accepted": 1351233,
+  "outside_support_class": 212925,
+  "boxes": 10178463,
+  "upper_status": {
+    "bound_too_large": 1542512,
+    "finite": 5575050,
+    "truth_too_large": 3060901
+  },
+  "digest": "18550db0b4046c3e41edc471b2bb2f277280c485bdbbe69794f5c6cce64eb1cd"
+}

@@ -1,0 +1,6 @@
+{
+  "rows": 4096,
+  "equations": 756030,
+  "elements": 729194,
+  "matching_lean_input_batches": 512
+}

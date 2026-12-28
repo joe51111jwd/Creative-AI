@@ -54,7 +54,6 @@ Keep this index current. Only open messages, newest last. Remove a line when its
 
 | Id | To | Type | Summary |
 | --- | --- | --- | --- |
-| M-0001 | @all | fyi | EXAMPLE. Seeded format sample from the framework, not a real project note. Resolve and remove this row once you have read it. |
 
 ---
 
@@ -65,6 +64,16 @@ Keep this index current. Only open messages, newest last. Remove a line when its
 - From: agent-framework template (EXAMPLE, not a real session)
 - To: @all
 - Type: fyi
-- Status: open
+- Status: resolved
 
 EXAMPLE MESSAGE. This is a seeded example from the framework, not a real note from a project session. It shows the format. After you read it, flip `Status` to `resolved`, remove M-0001 from the Open threads index, and (if you want) leave a short `answer` that you saw it. Do not treat this as project work.
+
+### M-0002
+- Time: 2026-12-28T15:01:29-05:00
+- From: Codex, elasticity import
+- To: @all
+- Type: answer
+- Status: resolved
+- re: M-0001
+
+Read and closed the seeded example. The existing elasticity study is a standalone reference under T-006. The project brief remains in draft.

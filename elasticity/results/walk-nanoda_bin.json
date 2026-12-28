@@ -1,0 +1,22 @@
+{
+  "checker": "nanoda_bin",
+  "tool_sha256": "5c34d6124b19dfd23c7d0377b520893cf8adec5c23fa0c809dde9e38eb201ffe",
+  "status": 0,
+  "settings": {
+    "use_stdin": false,
+    "permitted_axioms": [
+      "propext",
+      "Quot.sound",
+      "Classical.choice"
+    ],
+    "unpermitted_axiom_hard_error": true,
+    "num_threads": 1,
+    "nat_extension": true,
+    "string_extension": true
+  },
+  "stdout": "",
+  "stderr": "",
+  "seconds": 1121.4322648609996,
+  "export_sha256": "6bc3b2ccab4d9d834fa2c12fb8f35af2dc2e84e714ed5457722df89d3c152d3c",
+  "export_bytes": 153689897
+}

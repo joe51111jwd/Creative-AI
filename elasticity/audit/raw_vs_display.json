@@ -1,0 +1,217 @@
+{
+  "additional_csv_sha256": "cf9b3e677615b880fb55323573fcab2458e505103f8f9b39bf0076621c46987a",
+  "base_solve_rows": 12288,
+  "boxes": "Each box contains four comparisons. Boxes with a raw-only case can also have a displayed miss on another output.",
+  "by_output": {
+    "compliance": {
+      "comparisons": 30720,
+      "display_outside": 7943,
+      "raw_only": 19,
+      "raw_outside": 7962
+    },
+    "mid_y": {
+      "comparisons": 30720,
+      "display_outside": 6528,
+      "raw_only": 0,
+      "raw_outside": 6528
+    },
+    "stress4": {
+      "comparisons": 30720,
+      "display_outside": 6469,
+      "raw_only": 59,
+      "raw_outside": 6528
+    },
+    "tip_z": {
+      "comparisons": 30720,
+      "display_outside": 6703,
+      "raw_only": 9,
+      "raw_outside": 6712
+    }
+  },
+  "by_series": {
+    "cap-1440": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 8192,
+      "display_outside_boxes": 2048,
+      "raw_only": 0,
+      "raw_outside": 8192,
+      "raw_outside_boxes": 2048
+    },
+    "cap-180": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 85,
+      "comparisons": 8192,
+      "display_outside": 8105,
+      "display_outside_boxes": 2048,
+      "raw_only": 87,
+      "raw_outside": 8192,
+      "raw_outside_boxes": 2048
+    },
+    "cap-6048": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 8192,
+      "display_outside_boxes": 2048,
+      "raw_only": 0,
+      "raw_outside": 8192,
+      "raw_outside_boxes": 2048
+    },
+    "dispersed-1440": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 256,
+      "display_outside_boxes": 64,
+      "raw_only": 0,
+      "raw_outside": 256,
+      "raw_outside_boxes": 64
+    },
+    "dispersed-180": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 256,
+      "display_outside_boxes": 64,
+      "raw_only": 0,
+      "raw_outside": 256,
+      "raw_outside_boxes": 64
+    },
+    "dispersed-6048": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 256,
+      "display_outside_boxes": 64,
+      "raw_only": 0,
+      "raw_outside": 256,
+      "raw_outside_boxes": 64
+    },
+    "fast-1440": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 0,
+      "display_outside_boxes": 0,
+      "raw_only": 0,
+      "raw_outside": 0,
+      "raw_outside_boxes": 0
+    },
+    "fast-180": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 0,
+      "display_outside_boxes": 0,
+      "raw_only": 0,
+      "raw_outside": 0,
+      "raw_outside_boxes": 0
+    },
+    "fast-6048": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 809,
+      "display_outside_boxes": 717,
+      "raw_only": 0,
+      "raw_outside": 809,
+      "raw_outside_boxes": 717
+    },
+    "ledger-1440": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 256,
+      "display_outside_boxes": 64,
+      "raw_only": 0,
+      "raw_outside": 256,
+      "raw_outside_boxes": 64
+    },
+    "ledger-180": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 256,
+      "display_outside_boxes": 64,
+      "raw_only": 0,
+      "raw_outside": 256,
+      "raw_outside_boxes": 64
+    },
+    "ledger-6048": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 256,
+      "display_outside_boxes": 64,
+      "raw_only": 0,
+      "raw_outside": 256,
+      "raw_outside_boxes": 64
+    },
+    "quick-1440": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 0,
+      "display_outside_boxes": 0,
+      "raw_only": 0,
+      "raw_outside": 0,
+      "raw_outside_boxes": 0
+    },
+    "quick-180": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 0,
+      "display_outside_boxes": 0,
+      "raw_only": 0,
+      "raw_outside": 0,
+      "raw_outside_boxes": 0
+    },
+    "quick-6048": {
+      "boxes": 2048,
+      "boxes_with_raw_only": 0,
+      "comparisons": 8192,
+      "display_outside": 809,
+      "display_outside_boxes": 717,
+      "raw_only": 0,
+      "raw_outside": 809,
+      "raw_outside_boxes": 717
+    }
+  },
+  "display_only": 0,
+  "inputs_in_results_sha256": {
+    "cap-1440.jsonl.gz": "c5c13d453802121b90f54c66fba6b595bbffcfa740ffa9941230d74879ea6096",
+    "cap-180.jsonl.gz": "78f185bd2b4ef09edf50c90e09ccfd0e5cc0e0376724c011664a5c3ec12a1cd5",
+    "cap-6048.jsonl.gz": "c9fc08b0106087c5ab2ea521aec1d578312c7a9261c9dd4ad4ed1230f7e26b3a",
+    "dispersed-1440.jsonl.gz": "a00785ad366807fda432dfa110814e6830e17f6f58dcc373d5465d3854bdf470",
+    "dispersed-180.jsonl.gz": "8f10a78344f91312a4066e017da9ee4b11cb4befc0badd371431efe4f122730f",
+    "dispersed-6048.jsonl.gz": "33238d9473a0570992cffd44786492b3e228ab94fb2452e9c796e3c666ff8749",
+    "double-outside.csv.gz": "8998c4e70d0b37f9342a4b6190ae958b92e75b539d29f368a6771bd23ac8a07a",
+    "fast-1440.jsonl.gz": "c981eb0baca48983ddea933d88a80df8cc16a6d6c6d4c47df78089f9fbee2b5e",
+    "fast-180.jsonl.gz": "2f2c2e3a0e505560763683766c63bdccca44fa2afe2a5622bce64477948bc4a5",
+    "fast-6048.jsonl.gz": "505e055d397809d843ce6653d9c01e079c1598536ff879cb29c72f4754438c26",
+    "ledger-1440.jsonl.gz": "05905f49dc5dcad20403cfb1e3ada2e0f20e73fb2f1d20e58e25a2fa20dd8b8f",
+    "ledger-180.jsonl.gz": "87a488b8b680839cb36a956b09decb850ebf21b5ddc9e8159a5d476ac7345e26",
+    "ledger-6048.jsonl.gz": "7cedb5579b8e6d6531fecb8936d709ba4e4cdc93d18c3db7f55c0789435f7fba",
+    "quick-1440.jsonl.gz": "6db4d44874b02b6f610fd89d62d6b72d1b64bd452a864e6eae552b7a7735c3e6",
+    "quick-180.jsonl.gz": "0bf4248ac8c2687e9f2efddb50691de3ca72b50f475eb9de771bea4b7bb94c9e",
+    "quick-6048.jsonl.gz": "cf91ec45dbe121d1b9fa62b89d6bf2a4a0fb13a8676d499738549332c2bd21c0"
+  },
+  "interpretation": "These are differences from an unverified floating solve. The audit checks the recorded values and flags, without a new truth solve.",
+  "metric": "Outside means strictly below or above a closed interval. Raw uses rational endpoints. Display uses the nearest outward binary64 endpoints.",
+  "scope": "One comparison per method, base_free, row and output. Methods reuse each base DPBSV solve. stress4 is the regularized fourth root.",
+  "script_sha256": "c0d81f6b7aab43303bcd73a6cd41f6c959cb0211fe26d4170eff360054462fe6",
+  "total": {
+    "boxes": 30720,
+    "boxes_with_raw_only": 85,
+    "comparisons": 122880,
+    "display_outside": 27643,
+    "display_outside_boxes": 7962,
+    "raw_only": 87,
+    "raw_outside": 27730,
+    "raw_outside_boxes": 7962
+  },
+  "union": "All raw misses are disjointly listed in results/double-outside.csv.gz (also displayed misses) and audit/raw_vs_display.csv (raw only)."
+}

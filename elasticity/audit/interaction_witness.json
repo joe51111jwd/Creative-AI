@@ -1,0 +1,8 @@
+{
+  "dataset": "interaction",
+  "fields": 2048,
+  "matching_batches": 171,
+  "equations": 368640,
+  "elements": 352256,
+  "boxes": 6144
+}

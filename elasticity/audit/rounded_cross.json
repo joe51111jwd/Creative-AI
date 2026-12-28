@@ -1,0 +1,17 @@
+{
+  "primary_sha256": "252e6234839983ced84b8558676e4c3ec4585ec94e705e3a61cf2f5f5b7506fd",
+  "three_load_sha256": "00f03b21e3f59e98ca2857d4c173e4849b9e892bd0be34d47fb7b1ea984b1c41",
+  "models": 2,
+  "whole_system_solves": 6,
+  "exact_force_equations": 1080,
+  "gram_principal_minors": 28,
+  "exact_midpoint_gram_entries": 18,
+  "midpoint_vm4_terms": 352,
+  "equilibrium_checks": "zero residual, signed-normal assembly",
+  "display": [
+    0.676709040779506,
+    -1.1596111896769017,
+    0.004369035628690073,
+    1.031922820742541
+  ]
+}

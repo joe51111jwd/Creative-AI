@@ -1,0 +1,27 @@
+{
+  "fixtures": 22,
+  "signed_models": {
+    "stationary": 6,
+    "finite": 84,
+    "unbounded": 42
+  },
+  "threshold_pairs_per_model": 91,
+  "outcomes": {
+    "impossible": 5568,
+    "discard_work": 1716,
+    "discard_point": 2880,
+    "realized": 6444,
+    "discard_joint": 354
+  },
+  "impossible_retained_by_screen": {
+    "finite": 252,
+    "unbounded": 366
+  },
+  "mixed_probe_pair_outcomes": {
+    "work": 260,
+    "point": 264,
+    "joint": 136,
+    "tangent": 48,
+    "retain": 1112
+  }
+}

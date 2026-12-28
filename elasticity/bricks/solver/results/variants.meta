@@ -1,0 +1,93 @@
+{
+  "benchmark": "58e0a00f203abb9b39eb172edb6145d1e7e7977ba5f74cc5ae6312198f4abdf6",
+  "clock": "clock_gettime(CLOCK_PROCESS_CPUTIME_ID)",
+  "cpu": 2,
+  "options": {
+    "default": {
+      "max_steps": 240,
+      "off": 36.0,
+      "omega": 0.38,
+      "reuse": true,
+      "screen_steps": 2,
+      "second": 4.0,
+      "split": true,
+      "stride": 0
+    },
+    "no-limit": {
+      "max_steps": 240,
+      "off": 36.0,
+      "omega": 0.38,
+      "reuse": false,
+      "screen_steps": 2,
+      "second": 4.0,
+      "split": true,
+      "stride": 0
+    },
+    "no-parent": {
+      "max_steps": 240,
+      "off": 36.0,
+      "omega": 0.38,
+      "reuse": false,
+      "screen_steps": 2,
+      "second": 4.0,
+      "split": true,
+      "stride": 0
+    },
+    "no-split": {
+      "max_steps": 240,
+      "off": 36.0,
+      "omega": 0.38,
+      "reuse": true,
+      "screen_steps": 2,
+      "second": 4.0,
+      "split": false,
+      "stride": 0
+    }
+  },
+  "orders": [
+    [
+      "default",
+      "no-parent",
+      "no-split",
+      "no-limit"
+    ],
+    [
+      "no-parent",
+      "no-split",
+      "no-limit",
+      "default"
+    ],
+    [
+      "no-split",
+      "no-limit",
+      "default",
+      "no-parent"
+    ]
+  ],
+  "predictions": "9a88886ab479ded9736aa0f0bef37fd3dfe80e0776503482f2b869a887c58389",
+  "processor": "AMD EPYC 9V74 80-Core Processor",
+  "repeats": 3,
+  "sources": {
+    "__init__.py": "2676c62bbc154e4f9cbc7c8fa548c0bc4f9b5ccb36f129c4ad5b5f3b81513bdc",
+    "ablate.py": "6fdf1a43dfb3c3cdad7a321935ea4e8c8a2fd3abbee7db181540ed1c7823895c",
+    "bridge.cpp": "a81272fd106f53ba419c911aea4688848dd197d98c79a72f3db4801b5a0aa0f9",
+    "certificate.hpp": "f54905910232b2067694a410bad7f380247f81154362b24698ebc20c856e45d7",
+    "certificate.py": "ba587ef5d3b0125930a06076754e8feea12d8348dd05f43c3a45c5462170ae06",
+    "checked.py": "25e6e16841f05641ca9b9fbf0323867b2444c7627fc45cc759836cf1ac8f0064",
+    "element.json": "6a73a032e2e118c258cea848a3f4305c13e395bbe9c876205b5fb51880b91319",
+    "element.py": "8a72a228831c76ae82e19602a47d201a13159cf3949e72a101d2893eab2124e0",
+    "judge.py": "906b0903279ab3f95a167de467f13d63752fb16e160cf93bda08096e94cf676b",
+    "mesh.hpp": "5aeda312a75bee32b1f1f85e3c6fbcc498bc8c762a71d0864814d16488b1c65c",
+    "native.py": "790259537a949c34175fac974bb73ea7f82d2a55c1d1beca958f88cfe54574da",
+    "native_checks.cpp": "a3d518fc7cd542d901f204f8ae8d77244b761fe6b7ae878d62b1b4526e1a0f53",
+    "proposal.cpp": "a95af12f2e1b00c607ea7bf47ddec52fb768f8e3485e4a23250bccbd548f7f27",
+    "support.hpp": "e64751136c6c7df9146ca3662a8cc9298fbcbedc93671cb959843379795fe357",
+    "test_solver.py": "3a435a94ffe0332c587b26e878d11bc2fe4ed77f73a52623406178fdb20750e4",
+    "twogrid.hpp": "dcfdd435c882fca0e65c6bf6a66714fbb2fa0dcf807837e903cce5eafa215e83"
+  },
+  "summary": "cb0734008955fc6515144828b99b06c55a31be7b3715612d17720b164e57ac5b",
+  "thread_counts": [
+    1,
+    1
+  ]
+}

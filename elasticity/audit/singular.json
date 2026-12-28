@@ -1,0 +1,45 @@
+{
+  "face": {
+    "systems": 32768,
+    "singular": 17277,
+    "maximum_nullity": 6,
+    "maximum_private_nullity": 0,
+    "unbounded_points": 76716,
+    "finite_points": 480340,
+    "condensed_witnesses": 17277,
+    "full_rank": 15491
+  },
+  "hinge": {
+    "systems": 312,
+    "singular": 196,
+    "maximum_nullity": 7,
+    "maximum_private_nullity": 1,
+    "unbounded_points": 956,
+    "finite_points": 5284,
+    "condensed_witnesses": 278,
+    "exterior_witnesses": 196,
+    "full_rank": 116
+  },
+  "point": {
+    "systems": 312,
+    "singular": 266,
+    "maximum_nullity": 9,
+    "maximum_private_nullity": 3,
+    "unbounded_points": 1349,
+    "finite_points": 5827,
+    "condensed_witnesses": 304,
+    "exterior_witnesses": 536,
+    "full_rank": 46
+  },
+  "separate": {
+    "systems": 312,
+    "singular": 268,
+    "maximum_nullity": 12,
+    "maximum_private_nullity": 6,
+    "unbounded_points": 2048,
+    "finite_points": 6064,
+    "exterior_witnesses": 958,
+    "condensed_witnesses": 159,
+    "full_rank": 44
+  }
+}

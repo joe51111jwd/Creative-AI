@@ -1,0 +1,65 @@
+[
+  {
+    "mesh": {
+      "nx": 5,
+      "ny": 3,
+      "nz": 2
+    },
+    "mode": "dispersed",
+    "path": "audit-dispersed-180.jsonl.gz",
+    "count": 2048,
+    "failures": [],
+    "retries": [],
+    "max_residual": 5.949852698139022e-85,
+    "max_error": [
+      7.12334384031103e-70,
+      1.2951534255110964e-69,
+      1.2951534255110964e-69,
+      6.939908187109356e-76
+    ],
+    "max_steps": 7,
+    "elapsed_s": 4.816644085999997
+  },
+  {
+    "mesh": {
+      "nx": 16,
+      "ny": 5,
+      "nz": 4
+    },
+    "mode": "dispersed",
+    "path": "audit-dispersed-1440.jsonl.gz",
+    "count": 2048,
+    "failures": [],
+    "retries": [],
+    "max_residual": 5.721362804616933e-84,
+    "max_error": [
+      8.867313779921898e-65,
+      1.6122388690767087e-64,
+      1.6122388690767087e-64,
+      7.59284346345835e-73
+    ],
+    "max_steps": 8,
+    "elapsed_s": 29.232043243999897
+  },
+  {
+    "mesh": {
+      "nx": 32,
+      "ny": 8,
+      "nz": 6
+    },
+    "mode": "dispersed",
+    "path": "audit-dispersed-6048.jsonl.gz",
+    "count": 2048,
+    "failures": [],
+    "retries": [],
+    "max_residual": 2.6714282303081807e-83,
+    "max_error": [
+      2.1978651818696495e-61,
+      3.996118512490272e-61,
+      3.996118512490272e-61,
+      8.168286159716908e-71
+    ],
+    "max_steps": 8,
+    "elapsed_s": 184.2474422319999
+  }
+]

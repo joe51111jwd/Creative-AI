@@ -1,0 +1,13 @@
+{
+  "command": [
+    "bricks/bench/final_exam.sh",
+    "20261230"
+  ],
+  "started_utc": "2026-12-28T09:32:02.110270+00:00",
+  "wall_seconds": 2497.299202868,
+  "user_cpu_seconds": 1933.263382,
+  "system_cpu_seconds": 77.452725,
+  "peak_rss_KiB": 2184520,
+  "cpu": 2,
+  "exit_status": 0
+}

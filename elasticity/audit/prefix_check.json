@@ -1,0 +1,52 @@
+{
+  "analytic_example": {
+    "loads": 3,
+    "checked_stages": 9
+  },
+  "singles": {
+    "unbalanced_refusals": 144,
+    "systems": 495,
+    "singular": 144,
+    "sequences": 990,
+    "maximum_dimension": 4,
+    "terminated": 990,
+    "checked_lifts": 3023,
+    "strict_scalar_gains": 2033,
+    "orthogonality_checks": 3293,
+    "independent_stopping_gram_checks": 4753,
+    "simultaneous_scalar_gains": 967,
+    "indefinite_gram_gains": 65,
+    "stable": 351
+  },
+  "cubes": {
+    "unbalanced_refusals": 8,
+    "systems": 16,
+    "singular": 8,
+    "sequences": 32,
+    "maximum_dimension": 9,
+    "terminated": 32,
+    "checked_lifts": 227,
+    "strict_scalar_gains": 195,
+    "orthogonality_checks": 801,
+    "independent_stopping_gram_checks": 914,
+    "simultaneous_scalar_gains": 97,
+    "stable": 8,
+    "indefinite_gram_gains": 2
+  },
+  "center_split": {
+    "unbalanced_refusals": 12,
+    "systems": 18,
+    "singular": 12,
+    "sequences": 36,
+    "maximum_dimension": 9,
+    "terminated": 12,
+    "checked_lifts": 170,
+    "strict_scalar_gains": 134,
+    "orthogonality_checks": 432,
+    "independent_stopping_gram_checks": 517,
+    "simultaneous_scalar_gains": 67,
+    "stable": 6,
+    "budget_exhausted": 24,
+    "indefinite_gram_gains": 3
+  }
+}

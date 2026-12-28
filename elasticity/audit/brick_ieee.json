@@ -1,0 +1,285 @@
+{
+  "unprotected_frozen_core": {
+    "observations": {
+      "gradual_underflow": {
+        "nearest": {
+          "contains": 110
+        },
+        "down": {
+          "contains": 110
+        },
+        "up": {
+          "contains": 110
+        },
+        "toward_zero": {
+          "contains": 110
+        }
+      },
+      "ftz": {
+        "nearest": {
+          "contains": 77,
+          "refused": 33
+        },
+        "down": {
+          "contains": 77,
+          "refused": 33
+        },
+        "up": {
+          "contains": 77,
+          "refused": 33
+        },
+        "toward_zero": {
+          "contains": 77,
+          "refused": 33
+        }
+      },
+      "daz": {
+        "nearest": {
+          "refused": 63,
+          "contains": 46,
+          "missed": 1
+        },
+        "down": {
+          "refused": 63,
+          "contains": 46,
+          "missed": 1
+        },
+        "up": {
+          "refused": 63,
+          "contains": 46,
+          "missed": 1
+        },
+        "toward_zero": {
+          "refused": 63,
+          "contains": 46,
+          "missed": 1
+        }
+      },
+      "ftz_daz": {
+        "nearest": {
+          "refused": 63,
+          "contains": 47
+        },
+        "down": {
+          "refused": 63,
+          "contains": 47
+        },
+        "up": {
+          "refused": 63,
+          "contains": 47
+        },
+        "toward_zero": {
+          "refused": 63,
+          "contains": 47
+        }
+      }
+    },
+    "first_examples": {
+      "daz_refused": {
+        "forcing_exponent": -1074,
+        "trial": "zero",
+        "rounding": "nearest",
+        "result": "outward rounding failed"
+      },
+      "ftz_daz_refused": {
+        "forcing_exponent": -1074,
+        "trial": "zero",
+        "rounding": "nearest",
+        "result": "outward rounding failed"
+      },
+      "ftz_refused": {
+        "forcing_exponent": -540,
+        "trial": "zero",
+        "rounding": "nearest",
+        "result": "outward rounding failed"
+      },
+      "daz_missed": {
+        "forcing_exponent": -515,
+        "trial": "reversed",
+        "rounding": "nearest",
+        "result": [
+          "0x0.07fded787120bp-1022",
+          "0x1.e7364efe89a14p-1021"
+        ]
+      }
+    },
+    "misses": [
+      {
+        "mode": "daz",
+        "forcing_exponent": -515,
+        "trial": "reversed",
+        "rounding": "nearest",
+        "endpoints": [
+          "0x0.07fded787120bp-1022",
+          "0x1.e7364efe89a14p-1021"
+        ]
+      },
+      {
+        "mode": "daz",
+        "forcing_exponent": -515,
+        "trial": "reversed",
+        "rounding": "down",
+        "endpoints": [
+          "0x0.07fded787120bp-1022",
+          "0x1.e7364efe89826p-1021"
+        ]
+      },
+      {
+        "mode": "daz",
+        "forcing_exponent": -515,
+        "trial": "reversed",
+        "rounding": "up",
+        "endpoints": [
+          "0x0.07fded787120bp-1022",
+          "0x1.e7364efe8972dp-1021"
+        ]
+      },
+      {
+        "mode": "daz",
+        "forcing_exponent": -515,
+        "trial": "reversed",
+        "rounding": "toward_zero",
+        "endpoints": [
+          "0x0.07fded787120bp-1022",
+          "0x1.e7364efe8982cp-1021"
+        ]
+      }
+    ]
+  },
+  "replay": {
+    "grid": [
+      1,
+      1,
+      1
+    ],
+    "held": "all four x = 0 nodes",
+    "work": "5446394886049375150930407124059120559/7840691390074392449418214526997804339549878470533793823572408135921103843493231962631372941292220505606889249538230529647422114108006342551617467985195453731734337966315265277803377973250335952098712823821889565209048299191720627870910710298353884764055765877486389412256597013390067699953454344970510693278280462015048372854969729532457018982400",
+    "force_free_hex": [
+      "0x0.0p+0",
+      "0x0.0p+0",
+      "0x0.0p+0",
+      "0x0.0p+0",
+      "0x0.0p+0",
+      "0x0.0p+0",
+      "0x0.0p+0",
+      "0x0.0p+0",
+      "-0x1.fffffffffffffp-516",
+      "0x0.0p+0",
+      "0x0.0p+0",
+      "0x1.0000000000000p-515"
+    ],
+    "trial_free_hex": [
+      "-0x1.00bb3ee721a56p-516",
+      "-0x1.4d97a64731400p-515",
+      "-0x1.5a453ded78712p-515",
+      "-0x1.00bb3ee721a53p-516",
+      "-0x1.4d97a647313fcp-515",
+      "0x1.5a453ded78712p-515",
+      "0x1.480bb3ee721a4p-515",
+      "-0x1.eb46b46b46b4cp-517",
+      "0x1.ff7b5e1c482acp-514",
+      "0x1.480bb3ee721a6p-515",
+      "-0x1.eb46b46b46b40p-517",
+      "-0x1.ff7b5e1c482b0p-514"
+    ],
+    "raw_lower_rational": "7614850679805777663774035082654094355523572777417316358665/10962424761889372063324438029811718012071514059334845457239773130050401846582608502888122240455464983365743147824605076546512673779070760862640465856412101514430649246515892368537216400617303674805883663838630119329858675697980306684995647961093410983726819691287536700362977830644491170961356184843026399652889123883844407066358138487517305477078341976306236960800768",
+    "gradual_bounds_hex": [
+      "0x0.07fded787120ap-1022",
+      "0x1.e7364efe89a14p-1021"
+    ],
+    "daz_lower_hex": "0x0.07fded787120bp-1022",
+    "daz_read_as": [
+      0,
+      1
+    ],
+    "identical_integer_sums": true,
+    "difference_in_min_subnormals": "1",
+    "excess_over_truth_in_min_subnormals": "11156208910531135708241/38738162554790058393600"
+  },
+  "public_wrapper": {
+    "observations": {
+      "gradual_underflow": {
+        "nearest": {
+          "contains": 110
+        },
+        "down": {
+          "contains": 110
+        },
+        "up": {
+          "contains": 110
+        },
+        "toward_zero": {
+          "contains": 110
+        }
+      },
+      "ftz": {
+        "nearest": {
+          "refused": 110
+        },
+        "down": {
+          "refused": 110
+        },
+        "up": {
+          "refused": 110
+        },
+        "toward_zero": {
+          "refused": 110
+        }
+      },
+      "daz": {
+        "nearest": {
+          "refused": 110
+        },
+        "down": {
+          "refused": 110
+        },
+        "up": {
+          "refused": 110
+        },
+        "toward_zero": {
+          "refused": 110
+        }
+      },
+      "ftz_daz": {
+        "nearest": {
+          "refused": 110
+        },
+        "down": {
+          "refused": 110
+        },
+        "up": {
+          "refused": 110
+        },
+        "toward_zero": {
+          "refused": 110
+        }
+      }
+    },
+    "first_examples": {
+      "ftz_refused": {
+        "forcing_exponent": -1074,
+        "trial": "zero",
+        "rounding": "nearest",
+        "result": "compliance endpoints require gradual underflow"
+      },
+      "daz_refused": {
+        "forcing_exponent": -1074,
+        "trial": "zero",
+        "rounding": "nearest",
+        "result": "compliance endpoints require gradual underflow"
+      },
+      "ftz_daz_refused": {
+        "forcing_exponent": -1074,
+        "trial": "zero",
+        "rounding": "nearest",
+        "result": "compliance endpoints require gradual underflow"
+      }
+    },
+    "misses": []
+  },
+  "guard_sha256": "25e6e16841f05641ca9b9fbf0323867b2444c7627fc45cc759836cf1ac8f0064",
+  "guard": {
+    "constructor_refusals": 12,
+    "judge_safe_refusals": 12
+  }
+}

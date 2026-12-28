@@ -1,0 +1,33 @@
+{
+  "archived": {
+    "counts": {
+      "fixed": 2048
+    },
+    "maximum_work_width": 3.4724223496596096e-10,
+    "minimum_work_width": 3.695888040056161e-11
+  },
+  "boundary": {
+    "extreme_inside": {
+      "fixed": 840,
+      "fixed-point range": 56
+    },
+    "mixed_inside": {
+      "fixed": 384
+    },
+    "outside": {
+      "unsupported cap parameters": 38,
+      "unsupported geometry": 27
+    }
+  },
+  "scalar_operations": {
+    "empty": 5468,
+    "enclosed": 57320,
+    "pivot": 25242,
+    "range": 43754
+  },
+  "tested_versions_sha256": {
+    "audit/fast_operations.cpp": "0db8be2f82a298c0fdac5b2362130768f6cc236877cfdbc7aeb8d86bdb814e41",
+    "editbounds/fast.cpp": "345d37b63fc63a56d7d588e8dcd0517290141d163f1370bc95c8a0a5d8c38883",
+    "editbounds/fast.py": "4413d190ecba3a5f6cdf9facb887a7751efc614967c947a94783e916ffe89c81"
+  }
+}

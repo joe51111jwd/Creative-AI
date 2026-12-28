@@ -1,0 +1,28 @@
+{
+  "counts": {
+    "large": [
+      6,
+      10
+    ],
+    "nasty": [
+      10,
+      10
+    ],
+    "small": [
+      8,
+      25
+    ]
+  },
+  "longdouble_fraction_bits": 63,
+  "margin": 0.0001,
+  "packages": {
+    "numba": "0.68.1",
+    "numpy": "2.3.5",
+    "pyamg": "5.4.1",
+    "scipy": "1.17.0",
+    "threadpoolctl": "3.6.0"
+  },
+  "python": "3.12.14",
+  "seed": 20261228,
+  "version": 1
+}

@@ -1,0 +1,158 @@
+{
+  "dataset": "cap-1440",
+  "rows": 2048,
+  "optimal_intervals": 8192,
+  "boxes": 6144,
+  "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "batches": [
+    {
+      "offset": 0,
+      "count": 128,
+      "sha256": "84852969811ef2fbdd321a6c752efe5771b5ef387316dd9b51f7626dc31224c2",
+      "seconds": 58.90428188400256,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 128,
+      "count": 128,
+      "sha256": "bb2a2a45e24bab28134209a0d1aaa0a8b1adcac7c62135f88690f85e7206d7c9",
+      "seconds": 26.03188744200088,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 256,
+      "count": 128,
+      "sha256": "e9d1be7e64c139d08c43354ab1e4e28d779da0a09ba32dc116bd039a7c2bf1f7",
+      "seconds": 19.776329115000408,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 384,
+      "count": 128,
+      "sha256": "723ec8a74864c24a5f313ea27613d093598ce3007b007ffd431d627926f730c8",
+      "seconds": 17.477145363998716,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 512,
+      "count": 128,
+      "sha256": "3289b9f5c15c545e205cfcdac7873c917e5ea4cd6e5213b7fc9baa544346ab34",
+      "seconds": 18.888874821997888,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 640,
+      "count": 128,
+      "sha256": "7d04cb263493f641ac66f8022b7f209e48a74a3e49f44f3f6f86e2c664cabad9",
+      "seconds": 27.150572357000783,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 768,
+      "count": 128,
+      "sha256": "0f5332fc16ea8a5a1d824763b867af1ed37bc9add0b4049500369ca83e2e68c5",
+      "seconds": 47.87255681100214,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 896,
+      "count": 128,
+      "sha256": "69906e2fe4e781bffd1fe96de5bf4c9bd461cbd725c972e68b3e020da7c7e0c7",
+      "seconds": 23.78268737899998,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 1024,
+      "count": 128,
+      "sha256": "0eb9e34ee00df5b8c8bfa411d952cc580eff27e1c86c4870f812ff25cf6e5e47",
+      "seconds": 20.27556888699837,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 1152,
+      "count": 128,
+      "sha256": "a97af3c10058218e83e090ab0f0d6e8f9bf26ac1adca6ea5ca3ce13e4f989e1c",
+      "seconds": 25.400218769002095,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 1280,
+      "count": 128,
+      "sha256": "68d061d89e6231a1e8935f251bf3911344358801788e3c6f49e00d84a3e9ca80",
+      "seconds": 27.040418042000965,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 1408,
+      "count": 128,
+      "sha256": "26541f7aacd3044ef9f8c6e2245af606e7c83822a2e189dd221ed45337c9fc9a",
+      "seconds": 21.094728557000053,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 1536,
+      "count": 128,
+      "sha256": "8e93202b21fbf86e9bf828fe127cc225cd920a5f82a2df2cf1d4b21a10e7c974",
+      "seconds": 21.74496754500069,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 1664,
+      "count": 128,
+      "sha256": "d98e1f654e38de4ad42faf9e17e734c69a9ccde2dd2017b4f32a446f78754a7b",
+      "seconds": 23.071652124999673,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 1792,
+      "count": 128,
+      "sha256": "4f99c1e46d9296c87e63435bf9b349f71caf46d32610b220f39667c9e515cf47",
+      "seconds": 27.446770013000787,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    },
+    {
+      "offset": 1920,
+      "count": 128,
+      "sha256": "11e0cad35ba5740e88c3045068d9948808b76b84d8f75255992fa187bd4990a9",
+      "seconds": 21.441631475001486,
+      "equations": 0,
+      "elements": 0,
+      "checks": 16
+    }
+  ],
+  "checks": 256
+}

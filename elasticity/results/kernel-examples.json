@@ -1,0 +1,635 @@
+{
+  "version": "0.1.0",
+  "sandboxed": true,
+  "report": {
+    "resolve_dependencies": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    },
+    "kernel_reports": {
+      "nanoda": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "lean4lean": {
+        "output": {
+          "proc": {
+            "stdout": "checked 15095 declarations\n",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "con-ron": {
+        "output": {
+          "proc": {
+            "stdout": "con-ron: accepted 15098 declarations (--verified)\n",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "con-leche": {
+        "output": {
+          "proc": {
+            "stdout": "con-leche: accepted 15098 declarations (--verified)\n",
+            "stderr": "con-leche: stats: phases: parse 1.5s (index 0.0s), check 13.6s\ncon-leche: stats: check pool: 13.670s wall, 5 workers, 15099 records, busy 67.705s (99.0%); tail 0.159s after the last start, 5 busy then, 0.449s worker-time in it (56.2%)\ncon-leche: stats: peak RSS 0.17 GiB\n"
+          }
+        },
+        "judgement": "success"
+      },
+      "Lean paranoid": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "Lean default": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      }
+    },
+    "check_axioms": {
+      "output": {
+        "str": {
+          "string": "Uses axioms: propext, Classical.choice, Quot.sound"
+        }
+      },
+      "judgement": "success"
+    },
+    "build_report": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    }
+  },
+  "judgement": "accepted",
+  "inventory": {
+    "files": {
+      "examples/Patch.lean": "eee7b698c20c942be56361007c7ddf73d2ca2ace4b7729525d5e924c587a1d28",
+      "examples/CutMargins.lean": "00e6c23f6e60f2f5b3b8832c8db41b8f1b3d4b8201fe10bf75f5bfedeb03dca5",
+      "examples/SingleCut.lean": "dcd80dd730e03f47731f9f111ac4aa519c654519f196ee7ac58dc6831db829ed",
+      "examples/LocalCuts.lean": "498923e45e999b858683384648e4437ad709d54794b81148f15a17a1bd60f4a9",
+      "examples/AllExamples.lean": "bbd9036b04d56c3e2fb8445da65f8acbc1db61aa7fa3b45dafde226bfc6fddda"
+    },
+    "logs": {
+      "Patch": "3c19c4850284214ee3a4fc50a59e5c4f2b821db3d9bf09baecf21c9e24146999",
+      "CutMargins": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "SingleCut": "d444020c1b1877dd083c44ad7b5e5f90c0b1cc59e934781caf33595c2dfec144",
+      "LocalCuts": "f8403befc083089a9d98d6049b98387d11c058be618b8f80a2875b56ac5c8722",
+      "AllExamples": "e80668572e7ae47c84c612160ba1a40093ff4e8978749d7ff9633f9402bee857"
+    },
+    "seconds": {
+      "Patch": 56.80708298299942,
+      "CutMargins": 16.41126812499715,
+      "SingleCut": 96.52229585700115,
+      "LocalCuts": 45.55996673300251,
+      "AllExamples": 6.207752181002434
+    },
+    "count": 261,
+    "axioms": {
+      "CutMargins.conclude": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.join": [
+        "propext",
+        "Quot.sound"
+      ],
+      "CutMargins.negValue": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.row": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.value": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalCuts.ok0": [],
+      "LocalCuts.ok1056": [],
+      "LocalCuts.ok1152": [],
+      "LocalCuts.ok1248": [],
+      "LocalCuts.ok1344": [],
+      "LocalCuts.ok1440": [],
+      "LocalCuts.ok1536": [],
+      "LocalCuts.ok1632": [],
+      "LocalCuts.ok1728": [],
+      "LocalCuts.ok1824": [],
+      "LocalCuts.ok192": [],
+      "LocalCuts.ok1920": [],
+      "LocalCuts.ok2016": [],
+      "LocalCuts.ok2112": [],
+      "LocalCuts.ok2208": [],
+      "LocalCuts.ok2304": [],
+      "LocalCuts.ok2400": [],
+      "LocalCuts.ok2496": [],
+      "LocalCuts.ok2592": [],
+      "LocalCuts.ok2688": [],
+      "LocalCuts.ok2784": [],
+      "LocalCuts.ok288": [],
+      "LocalCuts.ok2880": [],
+      "LocalCuts.ok2976": [],
+      "LocalCuts.ok3072": [],
+      "LocalCuts.ok3168": [],
+      "LocalCuts.ok3264": [],
+      "LocalCuts.ok3360": [],
+      "LocalCuts.ok3456": [],
+      "LocalCuts.ok3552": [],
+      "LocalCuts.ok3648": [],
+      "LocalCuts.ok3744": [],
+      "LocalCuts.ok384": [],
+      "LocalCuts.ok3840": [],
+      "LocalCuts.ok3936": [],
+      "LocalCuts.ok4032": [],
+      "LocalCuts.ok4128": [],
+      "LocalCuts.ok4224": [],
+      "LocalCuts.ok4320": [],
+      "LocalCuts.ok4416": [],
+      "LocalCuts.ok4512": [],
+      "LocalCuts.ok4608": [],
+      "LocalCuts.ok4704": [],
+      "LocalCuts.ok480": [],
+      "LocalCuts.ok4800": [],
+      "LocalCuts.ok4896": [],
+      "LocalCuts.ok4992": [],
+      "LocalCuts.ok5088": [],
+      "LocalCuts.ok5184": [],
+      "LocalCuts.ok5280": [],
+      "LocalCuts.ok5376": [],
+      "LocalCuts.ok5472": [],
+      "LocalCuts.ok5568": [],
+      "LocalCuts.ok5664": [],
+      "LocalCuts.ok576": [],
+      "LocalCuts.ok5760": [],
+      "LocalCuts.ok5856": [],
+      "LocalCuts.ok5952": [],
+      "LocalCuts.ok6048": [],
+      "LocalCuts.ok6144": [],
+      "LocalCuts.ok6240": [],
+      "LocalCuts.ok6336": [],
+      "LocalCuts.ok6432": [],
+      "LocalCuts.ok6528": [],
+      "LocalCuts.ok6624": [],
+      "LocalCuts.ok672": [],
+      "LocalCuts.ok6720": [],
+      "LocalCuts.ok6816": [],
+      "LocalCuts.ok6912": [],
+      "LocalCuts.ok7008": [],
+      "LocalCuts.ok7104": [],
+      "LocalCuts.ok7200": [],
+      "LocalCuts.ok7296": [],
+      "LocalCuts.ok7392": [],
+      "LocalCuts.ok7488": [],
+      "LocalCuts.ok7584": [],
+      "LocalCuts.ok768": [],
+      "LocalCuts.ok7680": [],
+      "LocalCuts.ok7776": [],
+      "LocalCuts.ok7872": [],
+      "LocalCuts.ok7968": [],
+      "LocalCuts.ok8064": [],
+      "LocalCuts.ok8160": [],
+      "LocalCuts.ok8256": [],
+      "LocalCuts.ok8352": [],
+      "LocalCuts.ok8448": [],
+      "LocalCuts.ok8544": [],
+      "LocalCuts.ok864": [],
+      "LocalCuts.ok8640": [],
+      "LocalCuts.ok8736": [],
+      "LocalCuts.ok8832": [],
+      "LocalCuts.ok8928": [],
+      "LocalCuts.ok9024": [],
+      "LocalCuts.ok9120": [],
+      "LocalCuts.ok96": [],
+      "LocalCuts.ok960": [],
+      "LocalCuts.optimal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalCuts.verified": [
+        "propext",
+        "Quot.sound"
+      ],
+      "SingleCut.optimal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "SingleCut.pass0": [],
+      "SingleCut.pass1056": [],
+      "SingleCut.pass1152": [],
+      "SingleCut.pass1248": [],
+      "SingleCut.pass1344": [],
+      "SingleCut.pass1440": [],
+      "SingleCut.pass1536": [],
+      "SingleCut.pass1632": [],
+      "SingleCut.pass1728": [],
+      "SingleCut.pass1824": [],
+      "SingleCut.pass192": [],
+      "SingleCut.pass1920": [],
+      "SingleCut.pass2016": [],
+      "SingleCut.pass2112": [],
+      "SingleCut.pass2208": [],
+      "SingleCut.pass2304": [],
+      "SingleCut.pass2400": [],
+      "SingleCut.pass2496": [],
+      "SingleCut.pass2592": [],
+      "SingleCut.pass2688": [],
+      "SingleCut.pass2784": [],
+      "SingleCut.pass288": [],
+      "SingleCut.pass2880": [],
+      "SingleCut.pass2976": [],
+      "SingleCut.pass3072": [],
+      "SingleCut.pass3168": [],
+      "SingleCut.pass3264": [],
+      "SingleCut.pass3360": [],
+      "SingleCut.pass3456": [],
+      "SingleCut.pass3552": [],
+      "SingleCut.pass3648": [],
+      "SingleCut.pass3744": [],
+      "SingleCut.pass384": [],
+      "SingleCut.pass3840": [],
+      "SingleCut.pass3936": [],
+      "SingleCut.pass4032": [],
+      "SingleCut.pass4128": [],
+      "SingleCut.pass4224": [],
+      "SingleCut.pass4320": [],
+      "SingleCut.pass4416": [],
+      "SingleCut.pass4512": [],
+      "SingleCut.pass4608": [],
+      "SingleCut.pass4704": [],
+      "SingleCut.pass480": [],
+      "SingleCut.pass4800": [],
+      "SingleCut.pass4896": [],
+      "SingleCut.pass4992": [],
+      "SingleCut.pass5088": [],
+      "SingleCut.pass5184": [],
+      "SingleCut.pass5280": [],
+      "SingleCut.pass5376": [],
+      "SingleCut.pass5472": [],
+      "SingleCut.pass5568": [],
+      "SingleCut.pass5664": [],
+      "SingleCut.pass576": [],
+      "SingleCut.pass5760": [],
+      "SingleCut.pass5856": [],
+      "SingleCut.pass5952": [],
+      "SingleCut.pass6048": [],
+      "SingleCut.pass6144": [],
+      "SingleCut.pass6240": [],
+      "SingleCut.pass6336": [],
+      "SingleCut.pass6432": [],
+      "SingleCut.pass6528": [],
+      "SingleCut.pass6624": [],
+      "SingleCut.pass672": [],
+      "SingleCut.pass6720": [],
+      "SingleCut.pass6816": [],
+      "SingleCut.pass6912": [],
+      "SingleCut.pass7008": [],
+      "SingleCut.pass7104": [],
+      "SingleCut.pass7200": [],
+      "SingleCut.pass7296": [],
+      "SingleCut.pass7392": [],
+      "SingleCut.pass7488": [],
+      "SingleCut.pass7584": [],
+      "SingleCut.pass768": [],
+      "SingleCut.pass7680": [],
+      "SingleCut.pass7776": [],
+      "SingleCut.pass7872": [],
+      "SingleCut.pass7968": [],
+      "SingleCut.pass8064": [],
+      "SingleCut.pass8160": [],
+      "SingleCut.pass8256": [],
+      "SingleCut.pass8352": [],
+      "SingleCut.pass8448": [],
+      "SingleCut.pass8544": [],
+      "SingleCut.pass864": [],
+      "SingleCut.pass8640": [],
+      "SingleCut.pass8736": [],
+      "SingleCut.pass8832": [],
+      "SingleCut.pass8928": [],
+      "SingleCut.pass9024": [],
+      "SingleCut.pass9120": [],
+      "SingleCut.pass96": [],
+      "SingleCut.pass960": [],
+      "SingleCut.verified": [
+        "propext",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.outputs": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.agrees.eq_1": [
+        "propext"
+      ],
+      "CutMargins.fraction.eq_1": [],
+      "LocalEdit.Patch.adjoint_of_edit": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.apply_assembly": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.center_error": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.center_scaling": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.compliance": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.dual_scaling": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.en_nonneg": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.en_sq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.energy_approx": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.energy_defect": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.energy_identity": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.fourth_remainder": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.gap_scaling": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.guaranteed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.perturbed": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.primal_of_edit": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.residual_of_gauge": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.residual_of_lift": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.residual_of_solution": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.rooted": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.single_loss": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.single_loss_approx": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.slope_eq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.supported_iff": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.unit_tet": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.variation_approx": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.variation_defect": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.variation_identity": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.variation_sq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.Matches.load": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.Matches.psd": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.Matches.residual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.Matches.solves": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.Matches.stable": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.Matches.stressEstimate": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.Matches.trialMid": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.Matches.trialMoment": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.Matches.trialTip": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.Matches.trialWork": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.mk.inj": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.mk.injEq": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Instance.mk.sizeOf_spec": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "CutMargins.Sample.mk.inj": [],
+      "CutMargins.Sample.mk.injEq": [
+        "propext"
+      ],
+      "CutMargins.Sample.mk.sizeOf_spec": [],
+      "LocalEdit.Patch.Residual.bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.Residual.compatible": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.Residual.nonneg": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.assembly.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.center.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.en.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.mid.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.mixed.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.quarter.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.samples.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.scaledCenter.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "LocalEdit.Patch.target.eq_1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    "export_bytes": 80665672,
+    "export_sha256": "ad5614f0d6e28b8491a968954ea0d2f2568b608be153b0e071201d977eeebcb4",
+    "lean": "Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)"
+  },
+  "seconds": 193.16339721699842
+}

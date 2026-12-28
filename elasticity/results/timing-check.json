@@ -1,0 +1,29 @@
+{
+  "timing_sha256": "35923b49ea7c52f2d54273867226b78df836a56a5c89bd7ca11f130084aed727",
+  "files": {
+    "timing-cap-180-0.jsonl.gz": "b91007be22e8bd5ff8ab1dfe5ffac776a89570151f7f3b8bc4bdd8d826098614",
+    "timing-cap-180-1.jsonl.gz": "f8189f35f1b83a689e2a4911749131ba578a648c85114fe7421d2aac6fe2cd91",
+    "timing-cap-180-2.jsonl.gz": "8083125839a1868cad4786980db8ccb831f6cb43ee67fc69f0f4572d8fe59a0c",
+    "timing-dispersed-180-0.jsonl.gz": "e4e27f4715b62226d2449695ba7037e928f34bb67cb3c903ffa2efc24da7e9c5",
+    "timing-dispersed-180-1.jsonl.gz": "803e0d56a99513f4db539deb1381f2af6afcb3b060a1f3e8d8cf5bef401991ee",
+    "timing-dispersed-180-2.jsonl.gz": "520b47fe0480d4be9bf2fac8f88c47761c4e896218dec8560c7c4cc7ca398bba",
+    "timing-cap-1440-0.jsonl.gz": "fe34d4cd5c103bf7ebd03212be642b35f05ee8fcffdbe1f2bd9a1c836b6b99bc",
+    "timing-cap-1440-1.jsonl.gz": "44642dbc7e521f0e475bce7692bf9e142c616a7eec697464612ec620c1750f04",
+    "timing-cap-1440-2.jsonl.gz": "d9ad10f9669398b62e002304eda1580008053fa8d065c11048833e122550c407",
+    "timing-dispersed-1440-0.jsonl.gz": "aecc9ae5458eb4b93e89d13cd0e4991954308d37b7cbcf8de46c4ef7c417e756",
+    "timing-dispersed-1440-1.jsonl.gz": "f39958548cac97c0971cc7a31644a338d015756b16ca2d66c5b86e3154829a52",
+    "timing-dispersed-1440-2.jsonl.gz": "2867b9610246827e4990dbc03c90c80d38984368a2e9f0e302c3140e9d25810c",
+    "timing-cap-6048-0.jsonl.gz": "17e6e725d40d06375d735ed6357acd860d2d6dbb64dc60db505c6ce61826dfcc",
+    "timing-cap-6048-1.jsonl.gz": "00fb2b7a8aa9e968f8118e2b7d4eac11b7a8aabf870107e9a586df0d2e7f27e7",
+    "timing-cap-6048-2.jsonl.gz": "5d7c20a8795beb22ed74f1b8d277771e13fce7f348d7ad20f323345a6fbf4714",
+    "timing-dispersed-6048-0.jsonl.gz": "1770c0fa73e2c722dc9b96fa3396cb80eab3028852ad5ea388ba62179009943c",
+    "timing-dispersed-6048-1.jsonl.gz": "44c5d6b483b3fb1cfdb5b03729d7ccdd6455e59e264609555dfd190c70a4713a",
+    "timing-dispersed-6048-2.jsonl.gz": "3c243a95034c99e11f06d43146c1686de05a3909edfcfe734bfc045213d5817e"
+  },
+  "rows": 36864,
+  "queries": 110592,
+  "comparisons": 294912,
+  "outside": 80502,
+  "changed_dpbsv": [],
+  "certificate_changes": []
+}

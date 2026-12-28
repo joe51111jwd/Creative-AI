@@ -1,0 +1,96 @@
+{
+  "tested_versions_sha256": {
+    "fast.py": "4413d190ecba3a5f6cdf9facb887a7751efc614967c947a94783e916ffe89c81",
+    "fast.cpp": "345d37b63fc63a56d7d588e8dcd0517290141d163f1370bc95c8a0a5d8c38883",
+    "quick.py": "851cc46c41acbab423239bba3f35d5dd0fcc38ef734a474e7a204497695e362d",
+    "fast_setup.cpp": "dce4ad687096fb0c4698b27586d630fc42244f6ba77b11442fa151151d52cb7d",
+    "model.py": "210b4c61b89aebfb49d27a13e23074dd734db4966d6a07744eccbd7b97376a9f"
+  },
+  "count_input_dtype": {
+    "int": {
+      "steps": 4,
+      "exponent": 128,
+      "err": 6840717579116347392000
+    },
+    "int64": {
+      "steps": 4,
+      "exponent": 128,
+      "err": 6840717579116347392000
+    },
+    "int32": {
+      "steps": 4,
+      "exponent": 128,
+      "err": 6840717579116347392000
+    }
+  },
+  "solves": [
+    {
+      "shape": [
+        2,
+        2,
+        2
+      ],
+      "prefix_intervals": 183,
+      "quartic_intervals": 1820,
+      "response_entries": 546,
+      "exponent": 128,
+      "max_integer_residual": 300,
+      "steps": 4,
+      "exact_response_denominator_bits": 130,
+      "evaluations": {
+        "extreme_inside": 840,
+        "fixed-point range": 56,
+        "mixed_inside": 384,
+        "unsupported geometry": 27,
+        "unsupported cap parameters": 38
+      }
+    },
+    {
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "prefix_intervals": 183,
+      "quartic_intervals": 1820,
+      "response_entries": 1404,
+      "exponent": 128,
+      "max_integer_residual": 420,
+      "steps": 4,
+      "exact_response_denominator_bits": 396,
+      "evaluations": {}
+    },
+    {
+      "shape": [
+        6,
+        2,
+        2
+      ],
+      "prefix_intervals": 183,
+      "quartic_intervals": 1820,
+      "response_entries": 1950,
+      "exponent": 128,
+      "max_integer_residual": 380,
+      "steps": 4,
+      "exact_response_denominator_bits": 498,
+      "evaluations": {}
+    },
+    {
+      "shape": [
+        5,
+        3,
+        2
+      ],
+      "prefix_intervals": 183,
+      "quartic_intervals": 1820,
+      "response_entries": 2184,
+      "exponent": 128,
+      "max_integer_residual": 560,
+      "steps": 4,
+      "exact_response_denominator_bits": 615,
+      "evaluations": {
+        "archive": 2048
+      }
+    }
+  ]
+}

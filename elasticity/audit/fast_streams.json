@@ -1,0 +1,149 @@
+[
+  {
+    "name": "quick",
+    "free_dofs": 180,
+    "nested_boxes": 2048,
+    "dpbsv_outside": {
+      "compliance": 0,
+      "tip_z": 0,
+      "mid_y": 0,
+      "stress4": 0
+    },
+    "exact_boxes": 2048,
+    "matched_residual_records": 0,
+    "original_gate_decisions": {
+      "stress": 1391,
+      "update": 7,
+      "objective": 649,
+      "retain": 1
+    },
+    "original_gate_best_id": 607,
+    "reported_gate_decisions": {
+      "stress": 1391,
+      "update": 7,
+      "objective": 649,
+      "retain": 1
+    },
+    "different_decision_ids": [],
+    "limit_increment": 6.594039684542946e-10
+  },
+  {
+    "name": "quick",
+    "free_dofs": 1440,
+    "nested_boxes": 2048,
+    "dpbsv_outside": {
+      "compliance": 0,
+      "tip_z": 0,
+      "mid_y": 0,
+      "stress4": 0
+    },
+    "exact_boxes": 0,
+    "matched_residual_records": 2048
+  },
+  {
+    "name": "quick",
+    "free_dofs": 6048,
+    "nested_boxes": 2048,
+    "dpbsv_outside": {
+      "compliance": 717,
+      "tip_z": 92,
+      "mid_y": 0,
+      "stress4": 0
+    },
+    "exact_boxes": 0,
+    "matched_residual_records": 2048
+  },
+  {
+    "name": "ledger",
+    "free_dofs": 180,
+    "nested_boxes": 2048,
+    "dpbsv_outside": {
+      "compliance": 64,
+      "tip_z": 64,
+      "mid_y": 64,
+      "stress4": 64
+    },
+    "exact_boxes": 2048,
+    "matched_residual_records": 0
+  },
+  {
+    "name": "ledger",
+    "free_dofs": 1440,
+    "nested_boxes": 2048,
+    "dpbsv_outside": {
+      "compliance": 64,
+      "tip_z": 64,
+      "mid_y": 64,
+      "stress4": 64
+    },
+    "exact_boxes": 0,
+    "matched_residual_records": 2048
+  },
+  {
+    "name": "ledger",
+    "free_dofs": 6048,
+    "nested_boxes": 2048,
+    "dpbsv_outside": {
+      "compliance": 64,
+      "tip_z": 64,
+      "mid_y": 64,
+      "stress4": 64
+    },
+    "exact_boxes": 0,
+    "matched_residual_records": 2048
+  },
+  {
+    "name": "fast",
+    "free_dofs": 180,
+    "nested_boxes": 2048,
+    "dpbsv_outside": {
+      "compliance": 0,
+      "tip_z": 0,
+      "mid_y": 0,
+      "stress4": 0
+    },
+    "exact_boxes": 2048,
+    "matched_residual_records": 0,
+    "original_gate_decisions": {
+      "stress": 1391,
+      "update": 7,
+      "objective": 649,
+      "retain": 1
+    },
+    "original_gate_best_id": 607,
+    "reported_gate_decisions": {
+      "stress": 1391,
+      "update": 7,
+      "objective": 649,
+      "retain": 1
+    },
+    "different_decision_ids": [],
+    "limit_increment": 6.586860232934666e-10
+  },
+  {
+    "name": "fast",
+    "free_dofs": 1440,
+    "nested_boxes": 2048,
+    "dpbsv_outside": {
+      "compliance": 0,
+      "tip_z": 0,
+      "mid_y": 0,
+      "stress4": 0
+    },
+    "exact_boxes": 0,
+    "matched_residual_records": 0
+  },
+  {
+    "name": "fast",
+    "free_dofs": 6048,
+    "nested_boxes": 2048,
+    "dpbsv_outside": {
+      "compliance": 717,
+      "tip_z": 92,
+      "mid_y": 0,
+      "stress4": 0
+    },
+    "exact_boxes": 0,
+    "matched_residual_records": 0
+  }
+]

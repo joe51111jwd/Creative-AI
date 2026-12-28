@@ -11,31 +11,31 @@ Tick boxes as you finish each item, in the same commit as the work. Do not tick 
 Do these every session, not once.
 
 **Session start (before any coding)**
-- [ ] Read `CHAT.md`. Review the Open threads index.
-- [ ] Answer or acknowledge every open message to you or to `@all` (append a reply with `re: M-NNNN`).
-- [ ] If a question for James blocks work, put or update a card on `BOARD.md` in Blocked, with the message id.
+- [x] Read `CHAT.md`. Review the Open threads index.
+- [x] Answer or acknowledge every open message to you or to `@all` (append a reply with `re: M-NNNN`).
+- [ ] If a question for James blocks work, put or update a card on `BOARD.md` in Blocked, with the message id. (T-006 had no blocker.)
 
 **Between tasks (after finishing a BOARD card, before picking the next)**
-- [ ] Re-read `CHAT.md` for new messages.
-- [ ] Answer or acknowledge anything new to you or `@all`.
-- [ ] Update the Open threads index if status changed.
+- [x] Re-read `CHAT.md` for new messages.
+- [x] Answer or acknowledge anything new to you or `@all`.
+- [x] Update the Open threads index if status changed.
 
 **Before opening a PR**
-- [ ] Re-read `CHAT.md` and answer or acknowledge open messages to you or `@all`.
+- [x] Re-read `CHAT.md` and answer or acknowledge open messages to you or `@all`.
 
 **End of session**
-- [ ] Re-read `CHAT.md`. Answer remaining open messages to you or `@all`.
-- [ ] Update the Open threads index.
-- [ ] Archive resolved threads if `CHAT.md` is over about 300 lines (`docs/chat-archive/YYYY-MM.md`).
-- [ ] Point to open threads in `HANDOFF.md`.
+- [x] Re-read `CHAT.md`. Answer remaining open messages to you or `@all`.
+- [x] Update the Open threads index.
+- [ ] Archive resolved threads if `CHAT.md` is over about 300 lines (`docs/chat-archive/YYYY-MM.md`). (T-006 checked 79 lines.)
+- [x] Point to open threads in `HANDOFF.md`.
 
 **Conversation log (every session where James talked to you)**
-- [ ] Session start: read the top of `CONVERSATIONS.md` and the 3 most recent entries.
-- [ ] Create your entry from `docs/conversations/TEMPLATE.md` once James gives the first real instruction, and add its line to the top of `CONVERSATIONS.md`.
-- [ ] As he states decisions, corrections, or points at links, files, people, or products, add them with his wording quoted. Do not wait for the end.
-- [ ] Before opening or updating a PR: entry is current and linked to the PR.
-- [ ] End of session: entry is finished (what he asked, what he referred to, decisions, what was done, open questions, glossary). No secrets (use `[REDACTED: what]`).
-- [ ] `HANDOFF.md` lists the entry under "Recent conversations".
+- [x] Session start: read the top of `CONVERSATIONS.md` and the 3 most recent entries.
+- [x] Create your entry from `docs/conversations/TEMPLATE.md` once James gives the first real instruction, and add its line to the top of `CONVERSATIONS.md`.
+- [x] As he states decisions, corrections, or points at links, files, people, or products, add them with his wording quoted. Do not wait for the end.
+- [x] Before opening or updating a PR: entry is current and linked to the PR.
+- [x] End of session: entry is finished (what he asked, what he referred to, decisions, what was done, open questions, glossary). No secrets (use `[REDACTED: what]`).
+- [x] `HANDOFF.md` lists the entry under "Recent conversations".
 
 ## 1. Project setup
 Done once, early. Fill what applies.
@@ -115,3 +115,17 @@ Before you say "done", "finished", or "complete", all of these are true:
 - [ ] C-001 first concrete step
 - [ ] C-002 second concrete step
 -->
+
+### T-006: Import the completed elasticity study (M0)
+
+- [x] C-006a Preserve the existing framework, work from a branch and keep the draft brief unchanged.
+- [x] C-006b Import the verified files under `elasticity/` and link the report and offline example from the repository index.
+- [x] C-006c Check file hashes, the two archived edit walks, the Python suite, and the generated proof sources. Run the example against the stored decisions.
+- [x] C-006d Record the results in the handoff, ledger and review request. Keep release and merge decisions separate.
+- [x] C-006e Reproduce the false missing-document result on the large import. Verify required and missing files against the same shell step.
+
+T-006 uses this task checklist in place of the generic per-task template. All study tests and the correctness lint checks passed. The optional style scan found 148 existing issues, retained to preserve the checksum manifest. See [ledger entry 002](LEDGER.md#entry-002). The reference import introduces no product build or type-check configuration. See [PR #1](https://github.com/joe51111jwd/Creative-AI/pull/1) for the checks run from the GitHub downloads.
+
+All three checks passed on the initial PR. The follow-up at `00d6a32` exposed an intermittent failure of the required-document check on the large diff. With the pipe removed from the filename checks, the real branch and ten local fixtures gave the expected results. A clean install from the study ZIP passed all 231 Python tests. Fresh full solves matched 4,096 rows. The rebuilt core Lean export matched the original byte for byte.
+
+This is a reference import. Product setup, project-wide dependency choices, hosting, migrations and deployment are outside T-006. The remaining framework setup checklist belongs to T-001.

@@ -1,0 +1,26 @@
+{
+  "targets": [
+    "BeamCert.Walk.Run.verified_minimum",
+    "BeamCert.Walk.Run.positions",
+    "BeamCert.Walk.Run.limit_change",
+    "BeamCert.Walk.Run.decisions"
+  ],
+  "expected": [
+    "'BeamCert.Walk.Run.decisions' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "'BeamCert.Walk.Run.positions' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "'BeamCert.Walk.Run.limit_change' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "'BeamCert.Walk.Run.verified_minimum' depends on axioms: [propext, Classical.choice, Quot.sound]"
+  ],
+  "files": {
+    "scripts/walk_choice.py": "5a1fad65aa9cefdb4a452351106ee812456b8d765ef5d8584e28d87030ba33a2",
+    "search/Verdict.lean": "83e45e6c9e8e8c2d06cce90354e273d79efd1a61c06077607ea3da640ff14adb",
+    "results/walk-replay.json": "9bf31dec5a37db8bae0c421545cc428ac8311d3066a47d1fc79a29aa4973ca29",
+    "results/tiny.jsonl.gz": "949e3f092396bf4d4f4decf501e14aae8ab422a8918d0980ee36cffc11d5e9cf"
+  },
+  "seconds": 13.956301279999025,
+  "lean": "Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)",
+  "olean": "199790182f1746afc47c326cebfb3d47e198a0f44d4c7def78fe52667deddb15",
+  "log": "3ed3683ab5f696c915fe193d761965c903a7676832c487abb27a39ca7c5dc946",
+  "export_bytes": 153689897,
+  "export_sha256": "6bc3b2ccab4d9d834fa2c12fb8f35af2dc2e84e714ed5457722df89d3c152d3c"
+}

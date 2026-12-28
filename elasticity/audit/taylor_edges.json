@@ -1,0 +1,40 @@
+{
+  "tests": {
+    "adjoint_entries": 162,
+    "enclosed_local_scalars": 1584,
+    "maximum_increments": 144,
+    "variation_positive": 864,
+    "exact_designs": 1185,
+    "variation_negative": 320,
+    "variation_zero": 1
+  },
+  "by_bits": {
+    "16": {
+      "checked_boxes": 1185,
+      "improved_lower": 1184,
+      "improved_upper": 1184,
+      "improved_box": 1184,
+      "updates": 2144
+    },
+    "64": {
+      "checked_boxes": 1185,
+      "improved_lower": 1184,
+      "improved_upper": 1184,
+      "improved_box": 1184,
+      "updates": 2144
+    },
+    "160": {
+      "checked_boxes": 1185,
+      "improved_lower": 1184,
+      "improved_upper": 1184,
+      "improved_box": 1184,
+      "updates": 2144
+    }
+  },
+  "versions_sha256": {
+    "taylor.py": "668dc8080cd195b18a3e4ab3368419e381c362d86629cadfe50d776c2c3aaa73",
+    "gradient.py": "2821c7e031c4f22363724ae3388ae7470627805011f00f4fbabf091150e328e2",
+    "patch.py": "11a48f2d60bdc2e3fe4465fd98aebab725d45e3a02e81ce87ecdee3dbaea8662",
+    "verified.py": "ed07272ec2da6abbdd0aee76ba1bf46906709afc0dc8a4ad4c8007127e575c50"
+  }
+}

@@ -1,0 +1,181 @@
+{
+  "version": "0.1.0",
+  "sandboxed": true,
+  "report": {
+    "resolve_dependencies": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    },
+    "kernel_reports": {
+      "nanoda": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "lean4lean": {
+        "output": {
+          "proc": {
+            "stdout": "[anonymous]:thmDecl _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.rigid._proof_1_1: lean4lean took 5750\n[anonymous]:thmDecl _private.LocalEdit.BrickFormula.0.LocalEdit.Brick.Data.modes_correct._proof_1_1: lean4lean took 1238\n[anonymous]:thmDecl _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.sos._proof_1_1: lean4lean took 26976\n[anonymous]:thmDecl _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.symmetric._proof_1_1: lean4lean took 9665\n[anonymous]:thmDecl _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.projection._proof_1_1: lean4lean took 14485\n[anonymous]:thmDecl _private.LocalEdit.BrickFormula.0.LocalEdit.Brick.Data.formula_correct._proof_1_1: lean4lean took 14275\nchecked 20856 declarations\n",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "con-ron": {
+        "output": {
+          "proc": {
+            "stdout": "con-ron: accepted 20859 declarations (--verified)\n",
+            "stderr": "con-ron: 2 declarations hoisted ahead of the pinned Nat operations they ground: Nat.mul._f, Nat.mul\n"
+          }
+        },
+        "judgement": "success"
+      },
+      "con-leche": {
+        "output": {
+          "proc": {
+            "stdout": "con-leche: accepted 20859 declarations (--verified)\n",
+            "stderr": "con-leche: 2 declarations hoisted ahead of the pinned Nat operations they ground: Nat.mul._f, Nat.mul\ncon-leche: stats: phases: parse 1.7s (index 0.0s), check 52.0s\ncon-leche: stats: check pool: 52.088s wall, 5 workers, 20859 records, busy 179.944s (69.0%); tail 22.789s after the last start, 5 busy then, 33.652s worker-time in it (29.5%)\ncon-leche: stats: slowest checks: 38.325s theorem _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.sos._proof_1_1 (#20814); 19.150s theorem _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.projection._proof_1_1 (#20837); 19.124s theorem _private.LocalEdit.BrickFormula.0.LocalEdit.Brick.Data.formula_correct._proof_1_1 (#20761); 16.573s theorem _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.rigid._proof_1_1 (#20842); 14.739s theorem _private.LocalEdit.BrickIdentity.0.LocalEdit.Brick.Data.symmetric._proof_1_1 (#20771)\ncon-leche: stats: peak RSS 1.48 GiB\n"
+          }
+        },
+        "judgement": "success"
+      },
+      "Lean paranoid": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      },
+      "Lean default": {
+        "output": {
+          "proc": {
+            "stdout": "",
+            "stderr": ""
+          }
+        },
+        "judgement": "success"
+      }
+    },
+    "export_solution": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    },
+    "export_challenge": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    },
+    "config": {
+      "theorem_names": [
+        "VerifiedEdit.condensation",
+        "VerifiedEdit.update",
+        "VerifiedEdit.patch",
+        "VerifiedEdit.packed",
+        "VerifiedEdit.stressTail",
+        "VerifiedEdit.stressEnergy",
+        "VerifiedEdit.screening",
+        "VerifiedEdit.impossibility",
+        "VerifiedEdit.brick"
+      ],
+      "solution_module": "LocalEdit.Main",
+      "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+      ],
+      "definition_names": [],
+      "challenge_module": "Challenge"
+    },
+    "compare_statements": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "success"
+    },
+    "check_axioms": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "success"
+    },
+    "build_solution": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    },
+    "build_challenge": {
+      "output": {
+        "str": {
+          "string": ""
+        }
+      },
+      "judgement": "skipped"
+    }
+  },
+  "judgement": "accepted",
+  "extra_empty_run_mount": true,
+  "exports": {
+    "lean": "Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)",
+    "axioms": [
+      "propext",
+      "Quot.sound",
+      "Classical.choice"
+    ],
+    "targets": [
+      "VerifiedEdit.condensation",
+      "VerifiedEdit.update",
+      "VerifiedEdit.patch",
+      "VerifiedEdit.packed",
+      "VerifiedEdit.stressTail",
+      "VerifiedEdit.stressEnergy",
+      "VerifiedEdit.screening",
+      "VerifiedEdit.impossibility",
+      "VerifiedEdit.brick"
+    ],
+    "files": {
+      "solution": {
+        "bytes": 107751923,
+        "sha256": "d37134e1dde3e7393c08aa0aefd92558a9565b595e812112d86119d9fc3d1e86",
+        "seconds": 34.71479321000015
+      },
+      "challenge": {
+        "bytes": 59188709,
+        "sha256": "e2d7ac8e47ee5dbec99b4abf17b5beafeb9070eb07268872a4215bb2a2472949",
+        "seconds": 20.393928159000097
+      },
+      "Goals.lean": {
+        "sha256": "7065626495a59603a5fce8675f6c602d10ec8e617ccb4ff99e37523f86ff1ed1"
+      },
+      "Main.lean": {
+        "sha256": "25b9e2596b936c66c510a6562507c90f6f25563ba9c7531b89f8e0b438e40b41"
+      },
+      "Challenge.lean": {
+        "sha256": "5b6f7189979e1b96d82a7e31eea908ff35dc88723963c433f2c2a73da224e531"
+      }
+    }
+  }
+}

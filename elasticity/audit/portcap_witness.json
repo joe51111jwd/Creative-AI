@@ -1,0 +1,22 @@
+{
+  "dataset": "portcap",
+  "fields": 1024,
+  "matching_batches": 64,
+  "equations": 64998,
+  "elements": 53410,
+  "boxes": 1024,
+  "port_sources_sha256": {
+    "results/port.jsonl.gz": "6f820450cbb0be5c28f38fedc443cd75a83022bdb79dbbb7fa4ceb51c8404e57",
+    "scripts/port_test.py": "b7701756fef0b077199c8aa91846ae9f5dd6b73f042ff32fb539d681b9f03deb",
+    "results/snapshot/input-v1/port.py.txt": "c50d100ec114aecc054cabec5e3bd22f9859a29dd4269a47e8626f0a5da2709f"
+  },
+  "checked_trial_coordinates": 21990,
+  "affine_centers": 3072,
+  "affine_radii_strictly_tighter": 0,
+  "checked_trial_matrices": 1024,
+  "fin_count_1": 214,
+  "fin_count_2": 200,
+  "fin_count_4": 225,
+  "fin_count_0": 153,
+  "fin_count_3": 232
+}

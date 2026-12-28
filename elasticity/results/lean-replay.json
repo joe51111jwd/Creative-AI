@@ -1,0 +1,178 @@
+[
+  {
+    "dataset": "exact",
+    "start": 0,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 6.693104883999922,
+    "sha256": "dae669ec58b4197c2ad54ce3c103df8b2e505934fc2b01e4287a306087472fb0",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "exact",
+    "start": 256,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 6.114876999999979,
+    "sha256": "14d7f87bf3803417190c3e88197f7b617524b8ed5ec08c6df97ad87871242c0e",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "exact",
+    "start": 512,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 5.793367629999921,
+    "sha256": "43ae11cff45505e7ac14af9f0fa492305c4ab7cf71c75f3acc93a501d4fb6883",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "exact",
+    "start": 768,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 6.120613626000022,
+    "sha256": "5746f1252713a09ee947d5e325a5e41567b642be0d309c0f9d31ae3ec611d8a5",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "exact",
+    "start": 1024,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 5.941850355999804,
+    "sha256": "25775cdb259d56326ffba846c54a1c6822d500e77a22524e2be1b66381267856",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "exact",
+    "start": 1280,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 6.121617983000078,
+    "sha256": "ee3db73d9d68e4aa8191f4d82cce4eb8f322ecea885c5530fb6cbe9c95966165",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "exact",
+    "start": 1536,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 5.645549308,
+    "sha256": "9fbd55add0070b238182fbcd9421cf62aeea24482d2be5a4099616a7ba998704",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "exact",
+    "start": 1792,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 6.047845286999973,
+    "sha256": "a57b0dfc0e2bb69b0828db6e9476052faf904573cdac8e4d71aa58dd6773673e",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "dispersed",
+    "start": 0,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 5.7507858200001465,
+    "sha256": "7b2e14678d35325be46dbd57d6ba0c7b8af8055ea8c71246f650f6f864364c49",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "dispersed",
+    "start": 256,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 5.140933529999984,
+    "sha256": "a0ac3bfcf324f9e636ed8448f8e230d554a754d065a55fdf41b9916c572c7f9e",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "dispersed",
+    "start": 512,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 5.210202491000018,
+    "sha256": "7e47996d4042073639369826146a74352945791fb07c4333827e42ef9cb14541",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "dispersed",
+    "start": 768,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 5.066088577000073,
+    "sha256": "02f7397536ef9abcfd2cacd3135195cb6364fb8338d26bd0ec1fafe5798da23f",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "dispersed",
+    "start": 1024,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 5.187413029000027,
+    "sha256": "d6049576e855569daa25e63628ed7e46b1923f52dde73ed53d6c43c20995c9c2",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "dispersed",
+    "start": 1280,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 4.882251688999986,
+    "sha256": "b2a98cb89d0dcc063d98bfd55eb5569d673156f2242fff69d21603f5ecfe12cf",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "dispersed",
+    "start": 1536,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 5.436829966999994,
+    "sha256": "55c1b4bb36b138f1dce78f55db532f6be9dcb2556af111b8c42fb8f57b47bba8",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  },
+  {
+    "dataset": "dispersed",
+    "start": 1792,
+    "rows": 256,
+    "theorems": 16,
+    "seconds": 4.88098478500001,
+    "sha256": "3685069d867299900cd2df365fa9d74c8dbc5a2ad241477b0731ac445b0e136d",
+    "axioms": [
+      "[propext, Classical.choice, Quot.sound]"
+    ]
+  }
+]

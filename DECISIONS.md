@@ -29,3 +29,23 @@ A decision may never contradict the locked `PROJECT_BRIEF.md`. If it needs to, r
 - Why: Docs in git survive any tool or session. Locking the brief prevents drift.
 - Alternatives rejected: relying on chat history or tool memory.
 - Consequences: every session must update the docs. CI enforces it.
+
+### D-002: Preserve the elasticity study as a standalone reference
+- Date: 2026-12-28
+- Status: Accepted
+- Decided by: Codex for T-006
+- Context: The study has its own Python dependencies, Lean pins and reproducible data.
+- Decision: Keep the distribution intact in `elasticity/`. Link it from the root and place the optional standalone example in `examples/`.
+- Why: The checks use relative paths and exact file hashes. Keeping the project together preserves those checks.
+- Alternatives rejected: Installing its tooling at the repository root would impose a stack on the draft project.
+- Consequences: Run study commands inside `elasticity/`. The repository needs no new service, secret or production dependency.
+
+### D-003: Keep proof exports on a dedicated Git branch
+- Date: 2026-12-28
+- Status: Accepted
+- Decided by: Codex for T-006
+- Context: The optional archive is 163,676,188 bytes. A single file would exceed GitHub's regular Git file limit. The release upload host returned HTTP 403.
+- Decision: Store four consecutive parts, their hashes and the Lean ZIP on `codex/elasticity-proof-data`. Pin the download links to [the data commit](https://github.com/joe51111jwd/Creative-AI/tree/bead22e1d49c1fb5922e82e8af0df7729f6b8c8e).
+- Why: Readers can reconstruct the original file with standard tools. Source review and single-branch study checkouts can omit the exports.
+- Alternatives rejected: A third-party file host would add an external dependency and a separate access policy.
+- Consequences: Retain this branch separately. A regular clone of all branches will download the data as well. The snapshot README explains how to reassemble, check and replay the proof terms.

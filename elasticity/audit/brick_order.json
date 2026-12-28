@@ -1,0 +1,13 @@
+{
+  "synthetic_pairs": 7,
+  "rounded_score_product": 3.0,
+  "exact_score_product": "27021597764222975/9007199254740992",
+  "exact_limit": "3/5",
+  "strict_verdict": "wins",
+  "exact_tie_verdict": "loses",
+  "retries_before_undecided": {
+    "no_box": 0,
+    "no_progress": 3,
+    "at_limit": 12
+  }
+}

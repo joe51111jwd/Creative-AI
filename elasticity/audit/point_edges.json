@@ -1,0 +1,18 @@
+{
+  "points_sha256": "e9e2f057b0eee27251b2169957eeda1e906068afb88f26ad955f75741e8a26f2",
+  "geometry": {
+    "affine_component_values": 4608,
+    "inside_or_boundary": 1536,
+    "outside_refusals": 1152,
+    "ordered_cells": 96,
+    "common_face_points": 153,
+    "subnormal_face_sides": 2,
+    "invalid_geometry_or_hint": 4
+  },
+  "norms": {
+    "cartesian_candidates": 15808,
+    "sharp_grid_bounds": 7203,
+    "boxes": 1029,
+    "invalid_start_or_precision": 3
+  }
+}

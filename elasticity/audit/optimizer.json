@@ -1,0 +1,75 @@
+{
+  "rankdata_sha256": "0a96933bdce943885ce9d4d847d0899cd8a81ea84f48b6d1be78c52dfbc7d1e5",
+  "shortdata_sha256": "5c44603065079f214be657e0c9bac4732c2f8c7964c36d47b6280e88026dac7a",
+  "dual_blocks": 5,
+  "dual_denominator_digits": 206,
+  "dual_equations_each_winner": 180,
+  "dual_elements_each_winner": 176,
+  "incumbent_lower": 0.676708999814521,
+  "incumbent_upper": 0.6767093531338857,
+  "survivors_under_dual_upper": [
+    [
+      3,
+      0,
+      4,
+      2
+    ],
+    [
+      5,
+      0,
+      4,
+      2
+    ]
+  ],
+  "designs": 1296,
+  "exact_stored_fields": 3,
+  "field_length": 180,
+  "trial_fields": 2,
+  "integer_energy_checks": 2592,
+  "profiles_entries": 50,
+  "coverage_by_matching_trials": {
+    "(0,)": 202,
+    "(1,)": 215,
+    "(0, 1)": 876
+  },
+  "covered": 1293,
+  "uncovered": [
+    [
+      3,
+      0,
+      4,
+      2
+    ],
+    [
+      4,
+      0,
+      4,
+      2
+    ],
+    [
+      5,
+      0,
+      4,
+      2
+    ]
+  ],
+  "lowest_covering_floor": "22328608330693/32985348833280",
+  "smallest_exact_loser_value": 0.6770797020164576,
+  "gap_to_third": 7.442888560781251e-05,
+  "mean_pair": [
+    [
+      3,
+      0,
+      4,
+      1
+    ],
+    [
+      3,
+      1,
+      4,
+      2
+    ]
+  ],
+  "mean_work": 0.6756753118943506,
+  "strict_margin_to_best": 0.0010337288851553384
+}

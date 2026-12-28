@@ -1,0 +1,63 @@
+{
+  "singles": {
+    "systems": 4096,
+    "unstable": 1753,
+    "tree": 4096,
+    "max_reduced_size": 4,
+    "incompatible_load_refusals": 3506,
+    "tree_minimum_strict_gain": 28,
+    "completion_strict_gain": 1793,
+    "exact_work_checks": 4230,
+    "independent_lift_checks": 804,
+    "two_load_psd_checks": 268,
+    "stable": 2343,
+    "mode_limit_refusals": 48,
+    "enclosed_boxes": 180
+  },
+  "cycles": {
+    "connected_masks": 31,
+    "systems": 186,
+    "unstable": 93,
+    "tree": 180,
+    "max_reduced_size": 17,
+    "incompatible_load_refusals": 186,
+    "tree_minimum_strict_gain": 317,
+    "completion_strict_gain": 173,
+    "exact_work_checks": 372,
+    "independent_lift_checks": 1116,
+    "two_load_psd_checks": 372,
+    "mode_limit_refusals": 90,
+    "stable": 93,
+    "enclosed_boxes": 279,
+    "disconnected_refusals": 32,
+    "cycles": 6
+  },
+  "center_split": {
+    "systems": 48,
+    "unstable": 24,
+    "cycles": 48,
+    "max_reduced_size": 10,
+    "mode_limit_refusals": 48,
+    "incompatible_load_refusals": 48,
+    "tree_minimum_strict_gain": 96,
+    "completion_strict_gain": 96,
+    "exact_work_checks": 96,
+    "independent_lift_checks": 288,
+    "two_load_psd_checks": 96,
+    "stable": 24,
+    "enclosed_boxes": 72
+  },
+  "ligament": {
+    "systems": 6,
+    "stable": 6,
+    "tree": 6,
+    "max_reduced_size": 36,
+    "mode_limit_refusals": 6,
+    "tree_minimum_strict_gain": 12,
+    "completion_strict_gain": 12,
+    "exact_work_checks": 12,
+    "independent_lift_checks": 36,
+    "two_load_psd_checks": 12,
+    "enclosed_boxes": 18
+  }
+}

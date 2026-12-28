@@ -1,0 +1,8 @@
+{
+  "dataset": "ledger",
+  "fields": 2048,
+  "matching_batches": 256,
+  "boxes": 4096,
+  "equations": 368640,
+  "elements": 352256
+}

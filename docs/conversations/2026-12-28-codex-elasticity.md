@@ -6,7 +6,7 @@
 - Session or chat link: none available
 - Related PRs, issues, commits: branch `codex/elasticity-reanalysis` from `603f449`
 - Board cards touched: T-006
-- Status when this was written: ongoing
+- Status when this was written: handed off
 
 ## What James asked
 1. The research question concerned guaranteed bounds after local material or boundary edits to a 3D finite-element model. The outputs were compliance, displacement readings and a smooth measure of peak stress.
@@ -14,8 +14,8 @@
 3. The repository request was to put this completed work in the "Creative AI repo".
 
 ## What James referred to
-- The study includes Python programs, Lean sources, the mathematical argument and archived comparisons. The entry point is [the research guide](../../elasticity/README.md).
-- The [decision example](../../elasticity/results/tiny.md) illustrates the effect of changing a tip displacement limit.
+- The study includes Python programs, Lean sources, the mathematical argument and archived comparisons. The entry point is [the research guide](https://github.com/joe51111jwd/Creative-AI/blob/e98900a8c17c3fbca6110f9594ae245cb9bc9180/elasticity/README.md).
+- The [decision example](https://github.com/joe51111jwd/Creative-AI/blob/e98900a8c17c3fbca6110f9594ae245cb9bc9180/elasticity/results/tiny.md) illustrates the effect of changing a tip displacement limit.
 - The destination is `joe51111jwd/Creative-AI`. The existing files there define the agent workflow.
 
 ## Decisions and preferences stated
@@ -35,3 +35,4 @@
 
 ## Update log
 - 2026-12-28. Opened the import task after finding the framework on the default branch.
+- 2026-12-28. Archived the optional proof exports separately from the review branch. The source and review documentation are on `codex/elasticity-reanalysis`.

@@ -1,0 +1,3 @@
+61519d7f1a29bf4e96afd373662de0b0e7f1f2df9269cbe4e7f7e1d73c47a8a9  elasticity-bounds.zip
+0ebc7557cef4218cdc40c7d0d8b5d130c01cc8beb2fb0a5667710d8dab0cb19f  elasticity-lean.zip
+33a91a374fe7631879fcf83d0d4c3b90e9c6374b590f0756e941496cd1f0bcae  elasticity-proofs.tar.xz

@@ -39,3 +39,17 @@ Append-only session log. This is the project's memory.
   - none
 - Brief conflicts or change requests: none
 - Next step: run the first-run bootstrap in AGENTS.md and lock the brief with the user.
+
+### Entry 002
+- Date: 2026-12-28 15:05 America/New_York
+- Agent: Codex
+- Goal: Preserve the optional replay data for T-006.
+- What changed:
+  - `artifacts/` holds the Lean source ZIP, the proof archive in four parts, and checksums.
+  - The root README explains how to reassemble and check the archive.
+- Decisions (and why):
+  - Keep the large proof data separate from the source review. The full project is at e98900a.
+- Problems:
+  - The release upload endpoint refused the request. Native Git allowed storing the archive in parts. Concatenation matched the original in a byte comparison.
+- Brief conflicts or change requests: none
+- Next step: Review the source branch. Keep this snapshot available for proof replay.

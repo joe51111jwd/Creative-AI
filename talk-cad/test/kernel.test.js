@@ -6293,3 +6293,78 @@ test('a part with a hole, a fillet, a hinge, a slide and a repeat doubles in eac
   assert.deepEqual([p.params.n, p.params.tilt], [was.params.n, was.params.tilt]);
   assert.deepEqual(p.joints, [{ ...was.joints[0], at: [0, 70, 0] }, { ...was.joints[1], max: 40, now: 10 }]);
 });
+
+// A part built as it is, and again with every sector refused, so that all copies are cut from the whole body.
+async function ringBothWays(features) {
+  let sectors = 0;
+  const fast = (await loadKernel((r) => ({ makePolygon: (p) => (sectors++, r.makePolygon(p)) }))).build(part(features), { ghosts: ['g'] });
+  const plain = (await loadKernel(() => ({ makePolygon: () => { throw new Error('no'); } }))).build(part(features), { ghosts: ['g'] });
+  near(fast.volume, plain.volume, 1e-5);
+  boxIs(fast, plain.box);
+  assert.deepEqual([fast.problems, fast.pieces], [plain.problems, plain.pieces]);
+  return { sectors, fast };
+}
+const knob = (more = {}) => ({ id: 'k', type: 'cylinder', d: 40, h: 15, round: 1, ...more });
+const teeth = (count, more = {}) => ({ id: 'g', type: 'extrude', op: 'cut', at: [20, 0, -1], depth: 20, shape: { kind: 'polygon', sides: 3, af: 2 }, repeat: { circle: { count, axis: 'Z', center: [0, 0, 0], angle: 360 } }, ...more });
+
+test('a ring of grooves in a rounded knob is cut in one sector, and gives the same solid', async () => {
+  const { sectors, fast } = await ringBothWays([knob(), teeth(30)]);
+  assert.equal(sectors, 1);
+  clean(fast);
+  assert.equal(fast.pieces, 1);
+});
+
+test('a ring of grips on another axis, off the middle and with a shaft hole after it, is cut in one sector too', async () => {
+  const { sectors, fast } = await ringBothWays([
+    knob({ axis: '+X', at: [3, 10, 5] }),
+    { id: 'g', type: 'cylinder', op: 'cut', axis: '+X', at: [2, 30, 5], d: 8, h: 20, repeat: { circle: { count: 12, axis: 'X', center: [0, 10, 5] } } },
+    { id: 'o', type: 'hole', axis: '-X', at: [18, 10, 5], d: 6, depth: 'through' },
+  ]);
+  assert.equal(sectors, 1);
+  clean(fast);
+});
+
+test('a ring of grooves in a body that is not the same all round is cut from the whole of it', async () => {
+  const hole = { id: 'o', type: 'hole', axis: '-Z', at: [8, 3, 15], d: 5, depth: 'through' };
+  const rib = { id: 'o', type: 'extrude', at: [5, 0, 14], depth: 4, shape: { kind: 'rect', w: 12, h: 3 } };
+  const aside = { circle: { count: 8, axis: 'Z', center: [1, 0, 0] } };
+  let sectors = 0;
+  const watched = await loadKernel((r) => ({ makePolygon: (p) => (sectors++, r.makePolygon(p)) }));
+  const [holed] = [[knob(), hole, teeth(8)], [knob(), rib, teeth(8)], [knob(), teeth(8, { repeat: aside })]].map((steps) => {
+    const out = watched.build(part(steps));
+    clean(out);
+    return out;
+  });
+  assert.equal(sectors, 0);
+  const whole = watched.build(part([knob(), teeth(8)]));
+  assert.equal(sectors, 1);
+  near(whole.volume - holed.volume, PI * 2.5 ** 2 * 15);
+  boxIs(holed, whole.box);
+});
+
+test('grooves over -360 degrees, where the last one lies on the first, stay as far apart as they were', async () => {
+  const over = (count, angle) => teeth(count, { repeat: { circle: { count, axis: 'Z', center: [0, 0, 0], angle } } });
+  const { sectors, fast } = await ringBothWays([knob(), over(13, -360)]);
+  assert.equal(sectors, 0);
+  const twelve = await ringBothWays([knob(), over(12, 360)]);
+  assert.equal(twelve.sectors, 1);
+  near(fast.volume, twelve.fast.volume, 1e-5);
+});
+
+test('the box around a rounded body is exact where a piece of its rounding reaches furthest, and where only its edge does', () => {
+  const slab = { id: 's', type: 'extrude', op: 'cut', at: [0, 0, -20], depth: 40, shape: { kind: 'rect', w: 30, h: 60, c: [27, 0] } };
+  const ring = knob({ h: 6, round: 2.9 });
+  for (const steps of [
+    [knob(), slab],
+    [knob(), teeth(9)],
+    [knob({ axis: '+X', round: 3 }), slab],
+    [knob({ round: 3 }), { ...slab, rot: { axis: 'Z', deg: 35 } }],
+    [ring, slab],
+    [ring, { ...slab, rot: { axis: 'Y', deg: 25, about: [0, 0, 0] } }],
+    [{ ...ring, rot: { axis: 'X', deg: 40 } }, slab],
+  ]) {
+    const out = kernel.build(part(steps));
+    clean(out);
+    boxIs(out, kernel.body().boundingBox.bounds);
+  }
+});

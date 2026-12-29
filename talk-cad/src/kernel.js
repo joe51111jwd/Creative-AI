@@ -32,6 +32,7 @@ const NOTHING = 'it removes nothing: it does not touch the solid';
 const DOME = [16.6, 33.2, 49.8, 66.4, 83]; // where along the quarter turn of a dome its sections lie, in degrees; uneven steps make it bulge
 const HIDDEN = 'it adds nothing: it lies wholly inside the body, so remove it or move it to where it shows';
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
+const RING = 8; // from so many copies all the way round, a cut in a round body is made in one sector and repeated
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
 const EARLY = 0.01; // a hole's tool starts this far before its point, to cut the face cleanly
 const PAST = 6; // so many sections a closed sweep runs on past its start, to be smooth there
@@ -1706,6 +1707,9 @@ export function createKernel(r) {
     return s.clone().mirror({ X: 'YZ', Y: 'XZ', Z: 'XY' }[letter], AXES[letter].map((v) => v * at));
   }
 
+  // Whether copies over this angle are spread all the way round. Over any other, -360 too, the last one lies at its end.
+  const fullCircle = (sweep) => Math.abs(sweep - 360) < 1e-6;
+
   function copies(list, f, num) {
     let out = list;
     if (f.rot) {
@@ -1727,7 +1731,7 @@ export function createKernel(r) {
         const ax = axisOf(rep.circle.axis);
         const center = (rep.circle.center ?? [0, 0, 0]).map(num);
         const sweep = num(rep.circle.angle ?? 360);
-        const step = Math.abs(sweep - 360) < 1e-6 ? sweep / n : sweep / Math.max(n - 1, 1);
+        const step = fullCircle(sweep) ? sweep / n : sweep / Math.max(n - 1, 1);
         if (n > 200) throw new Error('too many copies');
         for (const s of out) for (let i = 0; i < n; i++) next.push(s.clone().rotate(step * i, center, ax.dir));
       } else if (rep.mirror) {
@@ -1764,10 +1768,13 @@ export function createKernel(r) {
     return boxes.every((a, i) => boxes.slice(i + 1).every((b) => !overlap(a, b)));
   }
 
+  const allTouch = new WeakSet(); // the lists of copies that each cut the same out of a round body, see cutRing()
+
   // Says how many copies of a cut do not touch the body. Boxes are compared first;
   // only a short row is also measured, as that takes longer. `box` gives the exact box
   // of the body, which is slow to find when its edges are rounded. Gives null when all touch.
   function findMisses(body, box, list, f) {
+    if (allTouch.has(list)) return null;
     const loose = looseBox(body);
     const solids = once(() => body.solids);
     const misses = list.filter((s) => {
@@ -1792,8 +1799,105 @@ export function createKernel(r) {
     return `${misses.length} of ${list.length} copies do not touch the part, the first one with its centre at [${center.join(', ')}]`;
   }
 
+  // Around what the solids of a step are spread evenly, all the way round, or null: then what they
+  // cover looks the same after each turn of 360 / n degrees.
+  function ringOf(f, num) {
+    const rep = [f.repeat ?? []].flat().at(-1)?.circle;
+    if (!rep || !fullCircle(num(rep.angle ?? 360))) return null;
+    const n = Math.round(num(rep.count));
+    return n >= RING ? { n, dir: axisOf(rep.axis).dir, center: (rep.center ?? [0, 0, 0]).map(num) } : null;
+  }
+
+  // Whether a body is the same all round an axis: nowhere does a face look sideways, seen from there.
+  // A few points tell for these kinds of face, taken unevenly so that they don't all lie on a mirror plane.
+  // The kinds that are slow to cut are asked for too, as a cut through flat and straight ones is quick anyway.
+  function slowAndRound(body, { dir, center }) {
+    if (body.solids.length !== 1) return false;
+    const kinds = body.faces.map((face) => face.geomType);
+    const quick = ['PLANE', 'CYLINDRE'];
+    if (kinds.every((kind) => quick.includes(kind))) return false;
+    if (!kinds.every((kind) => [...quick, 'CONE', 'SPHERE', 'TORUS', 'REVOLUTION_SURFACE'].includes(kind))) return false;
+    try {
+      return body.faces.every((face) => [[0.13, 0.21], [0.38, 0.83], [0.59, 0.47], [0.91, 0.66]].every(([u, v]) => {
+        const on = face.pointOnSurface(u, v);
+        const aside = cross(dir, add(on.toTuple(), center, -1));
+        return Math.abs(dot(unit(face.normalAt(on).toTuple()), aside)) < 1e-5 * Math.max(1, size(aside));
+      }));
+    } catch {
+      return false; // it cannot be read, and the usual way needs none of this
+    }
+  }
+
+  // Cuts a ring of copies out of a round body: one sector is cut, and its skin repeated all the way round.
+  // Each cut face is slow to find on a rounded one, so this is far quicker. Null when it does not give one good solid.
+  function cutRing(body, list, ring) {
+    if (!slowAndRound(body, ring)) return null;
+    const { n, dir, center } = ring;
+    const before = volumeOf(body);
+    const off = (a, b) => Math.abs(a - b) > before * 1e-5;
+    const [low, high] = looseBox(body);
+    const reach = dist(low, high) + dist(between(low, high), center) + 1;
+    const [low1, high1] = list[0].boundingBox.bounds;
+    const out = add(between(low1, high1), center, -1);
+    const flat = add(out, dir, -dot(out, dir));
+    const u = size(flat) > TOL ? unit(flat) : unit(cross(dir, Math.abs(dir[0]) < 0.9 ? AXES.X : AXES.Y));
+    const w = cross(dir, u);
+    const half = Math.PI / n;
+    // Between two copies first. Where copies run into each other that is a corner, so elsewhere next.
+    const sector = (shift) => () => {
+      const ends = [shift - half, shift + half].map((a) => add(u.map((x) => x * Math.cos(a)), w, Math.sin(a)));
+      const base = add(center, dir, -reach);
+      const corners = [base, ...ends.map((way) => add(base, way, reach / Math.cos(half)))];
+      const wedge = r.basicFaceExtrusion(r.makePolygon(corners), new r.Vector(dir.map((x) => x * reach * 2)));
+      const part = body.intersect(wedge);
+      if (off(volumeOf(part) * n, before)) return null;
+      const box = looseBox(part);
+      const near = list.filter((s) => overlap(box, looseBox(s)));
+      const { out: cut } = allAtOnce(part, near, 'cut');
+      if (cut.solids.length !== 1 || volumeOf(part) - volumeOf(cut) < before * 1e-7 || !cutsWell(part, near, cut)) return null;
+      const sides = ends.map((way) => cross(dir, way));
+      const isSide = (face) => face.geomType === 'PLANE' && sides.some((side) => face.edges.every((e) => (
+        [0, 0.5, 1].every((t) => Math.abs(dot(add(e.pointAt(t).toTuple(), center, -1), side)) < 1e-5))));
+      const skin = cut.faces.filter((face) => !isSide(face));
+      const turned = (shapes, count, by) => Array.from({ length: count }, (_, i) => shapes.map((s) => s.clone().rotate(by * i, center, dir))).flat();
+      // A few sectors are joined first and those pieces then, as far fewer edges have to be matched that way.
+      const some = Array.from({ length: Math.floor(Math.sqrt(n)) }, (_, i) => i + 1).findLast((k) => n % k === 0);
+      const piece = some > 1 ? [sew(turned(skin, some, 360 / n)).simplify()] : skin;
+      const whole = solidFrom(sew(turned(piece, n / some, (360 / n) * some))).simplify();
+      return whole.solids.length === 1 && !off(volumeOf(whole), volumeOf(cut) * n) ? whole : null;
+    };
+    const whole = firstGood([sector(0), sector(half * 0.6)], (out) => out && staysWithin(body, out) && sound(out));
+    if (whole && list.length === n) allTouch.add(list); // one of them cut, so each did
+    return whole;
+  }
+
+  // Joins faces and shells whose edges match from end to end, so that no edge has to be split first as replicad does.
+  function sew(shapes) {
+    const oc = r.getOC();
+    const sewing = new oc.BRepBuilderAPI_Sewing(1e-6, true, true, false, false);
+    try {
+      for (const s of shapes) sewing.Add(s.wrapped);
+      sewing.Perform();
+      return r.cast(sewing.SewedShape());
+    } finally {
+      sewing.delete();
+    }
+  }
+
+  function solidFrom(shell) {
+    const fixer = new (r.getOC().ShapeFix_Solid)();
+    try {
+      return r.cast(fixer.SolidFromShell(shell.wrapped));
+    } finally {
+      fixer.delete();
+    }
+  }
+
   // Cuts or fuses copies. Each time works through the whole body, so copies that lie apart go in at once.
-  const combine = (body, list, how) => {
+  // `ring` tells that the copies are spread all the way round, see ringOf().
+  const combine = (body, list, how, ring = null) => {
+    const round = how === 'cut' && ring && cutRing(body, list, ring);
+    if (round) return round;
     const lieApart = list.length > 1 && apart(list);
     const oneByOne = () => list.reduce((acc, t) => acc[how](t), body);
     // makeCompound deletes the solids it is given, and the highlight still needs them.
@@ -4731,7 +4835,8 @@ export function createKernel(r) {
     // The bit by which a hole starts early does not count, see pointsAway().
     if (wait) return wait(list, f.type === 'hole' ? () => place(tools(f, num, box, () => {}, 0), f, num) : undefined);
     const before = volumeOf(body);
-    let out = combine(body, list, 'cut');
+    const ring = ringOf(f, num);
+    let out = combine(body, list, 'cut', ring);
     const removed = Math.abs(before - volumeOf(out));
     if (removed < Math.max(before * 1e-7, 1e-6)) {
       if (f.type === 'hole') {
@@ -4742,7 +4847,7 @@ export function createKernel(r) {
         const at = points(f.at, num).map((p) => p.map((v, i) => (i === k ? level : v)));
         list = place(tools({ ...f, at }, num, box), { ...f, at }, num);
         keepTool(list, { solids: () => list });
-        out = combine(body, list, 'cut');
+        out = combine(body, list, 'cut', ring);
         if (Math.abs(before - volumeOf(out)) > 1e-6) {
           warn(`its start point missed the part, so it was moved to ${ax.letter.toLowerCase()} = ${+level.toFixed(2)}`);
           keepCopies(body, box, list);
@@ -4755,7 +4860,7 @@ export function createKernel(r) {
       const ax = axisOf(f.axis, '-Z');
       const turned = { ...f, axis: `${ax.sign > 0 ? '-' : '+'}${ax.letter}` };
       list = place(tools(turned, num, box), turned, num);
-      out = combine(body, list, 'cut');
+      out = combine(body, list, 'cut', ring);
       if (before - volumeOf(out) < removed * 2) throw new Error(NOTHING);
       keepTool(list, { solids: () => list });
       warn('it pointed away from the part, so it was turned round');
@@ -4910,23 +5015,49 @@ export function createKernel(r) {
     return faceGroups.length === mesh.faces.length && found.length >= outer.size ? found : [solid];
   }
 
-  // The box around the whole ring that a rounded corner is a piece of, worked out from four
-  // points on it. Along a flat side it ends where the side is, and the quick box goes past.
-  function ringBox(face) {
-    const surface = new face.oc.BRepAdaptor_Surface(face.wrapped, false);
+  // The whole ring that a rounded corner is a piece of, worked out from points on it. `x`, `y` and `z`
+  // are its own axes, and `spans` how far round it the corner goes, along the ring and around the tube.
+  function ringAround(face) {
+    const surface = new face.oc.BRepAdaptor_Surface(face.wrapped, true);
     const at = (u, v) => {
       const p = surface.Value(u, v);
       const out = [p.X(), p.Y(), p.Z()];
       p.delete();
       return out;
     };
-    const [outer, across, side, inner] = [at(0, 0), at(Math.PI, 0), at(Math.PI / 2, 0), at(0, Math.PI)];
+    const [outer, across, side, inner, top] = [at(0, 0), at(Math.PI, 0), at(Math.PI / 2, 0), at(0, Math.PI), at(0, Math.PI / 2)];
+    const spans = [[surface.FirstUParameter(), surface.LastUParameter()], [surface.FirstVParameter(), surface.LastVParameter()]];
     surface.delete();
     const center = between(outer, across);
-    const axis = unit(cross(add(outer, center, -1), add(side, center, -1)));
-    const [ring, tube] = [dist(between(outer, inner), center), dist(outer, inner) / 2];
-    const reach = axis.map((v) => ring * Math.sqrt(Math.max(0, 1 - v * v)) + tube);
+    const [x, y, z] = [add(outer, center, -1), add(side, center, -1), add(top, between(outer, inner), -1)].map(unit);
+    return { center, x, y, z, ring: dist(between(outer, inner), center), tube: dist(outer, inner) / 2, spans };
+  }
+
+  // The box around that whole ring. Along a flat side it ends where the side is, and the quick box goes past.
+  function ringBox(face) {
+    const { center, z, ring, tube } = ringAround(face);
+    const reach = z.map((v) => ring * Math.sqrt(Math.max(0, 1 - v * v)) + tube);
     return [add(center, reach, -1), add(center, reach)];
+  }
+
+  // Whether a rounded corner reaches furthest along these axes at its edges. A ring bulges out only
+  // where it is furthest as a whole, so it does unless one of those places lies on the corner.
+  function endsAtEdges(face, along) {
+    const { x, y, z, ring, tube, spans } = ringAround(face);
+    if (ring < tube + TOL) return false;
+    const within = (angle, [from, to]) => (angle - from + 1e-6) - Math.floor((angle - from + 1e-6) / (2 * Math.PI)) * 2 * Math.PI < to - from + 2e-6;
+    return !along.some((k) => [1, -1].some((sign) => {
+      const [a, b, c] = [x[k], y[k], z[k]].map((v) => v * sign);
+      const out = Math.hypot(a, b);
+      // Straight along its axis it is a whole circle that is furthest, which cannot lie on a piece without meeting an edge.
+      return out > 1e-6 && within(Math.atan2(b, a), spans[0]) && within(Math.atan2(c, out), spans[1]);
+    }));
+  }
+
+  // The exact box of a face, along the axes `along`. That of a rounded one is slow to find, and that of its edges is not.
+  function faceBox(face, along) {
+    if (face.geomType !== 'TORUS' || !endsAtEdges(face, along)) return face.boundingBox.bounds;
+    return face.edges.map((edge) => edge.boundingBox.bounds).reduce(join);
   }
 
   // The box around a free surface with a few long rows of poles, such as the rounding along a curved
@@ -4978,7 +5109,7 @@ export function createKernel(r) {
     return [...faces].sort((a, b) => simple(b) - simple(a)).reduce((box, face) => {
       const there = move(face);
       const inside = (quick) => along.every((k) => box[0][k] < quick[0][k] + 1e-6 && quick[1][k] - 1e-6 < box[1][k]);
-      return inside(looseBox(there)) || inside(quickBox(there)) ? box : join(box, there.boundingBox.bounds);
+      return inside(looseBox(there)) || inside(quickBox(there)) ? box : join(box, faceBox(there, along));
     }, NONE);
   }
 
@@ -5217,19 +5348,19 @@ export function createKernel(r) {
     // way over each face, so no point has to be searched for. Reading a face goes over all its
     // edges, so each is read once.
     const surfaces = new Map();
+    // Gives a reader of one such place, at the part `t` of the edge.
     const along = (edge, face) => {
       const path = new oc.BRepAdaptor_Curve2d(edge, face.wrapped);
       if (!surfaces.has(face)) surfaces.set(face, new oc.BRepGProp_Face(face.wrapped, false));
       const surface = surfaces.get(face);
       const [from, to] = [path.FirstParameter(), path.LastParameter()];
-      const found = [0.02, 0.25, 0.5, 0.75, 0.98].map((t) => {
+      const read = (t) => {
         const uv = path.Value(from + (to - from) * t);
         surface.Normal(uv.X(), uv.Y(), point, normal);
         uv.delete();
         return { at: [point.X(), point.Y(), point.Z()], out: unit([normal.X(), normal.Y(), normal.Z()]) };
-      });
-      path.delete();
-      return found;
+      };
+      return { read, path };
     };
     const uses = new Map(); // edge id -> each time a face has it; the seam of a round face is there twice
     for (const face of faces) {
@@ -5246,14 +5377,20 @@ export function createKernel(r) {
     }
     const smooth = new Set();
     for (const [id, sides] of uses) {
+      const readers = [];
       try {
         if (oc.BRep_Tool.Degenerated(sides[0].edge)) smooth.add(id); // the pole of a ball: a point, not a line
         if (sides.length !== 2) continue; // an open border
-        const [a, b] = sides.map(({ edge, face }) => along(edge, face));
-        if (a.every(({ at, out }, i) => dist(at, b[i].at) < 0.01 && dot(out, b[i].out) > SMOOTH)) smooth.add(id);
+        for (const { edge, face } of sides) readers.push(along(edge, face));
+        // The middle first, as most edges are a crease and it shows there.
+        if ([0.5, 0.02, 0.25, 0.75, 0.98].every((t) => {
+          const [a, b] = readers.map(({ read }) => read(t));
+          return dist(a.at, b.at) < 0.01 && dot(a.out, b.out) > SMOOTH;
+        })) smooth.add(id);
       } catch {
         // an edge that cannot be read keeps its line
       } finally {
+        for (const { path } of readers) path.delete();
         for (const { edge } of sides) edge.delete();
       }
     }
@@ -5989,12 +6126,22 @@ export function createKernel(r) {
         changed = true;
         if (part.features.indexOf(f) > 400) throw new Error('too many steps');
         const how = howJoined(f);
+        // A ring of cuts in a round body is quicker by itself than in a row, see cutRing().
+        const alone = (shape) => {
+          try {
+            const ring = how === 'cut' && shape ? ringOf(f, num) : null;
+            return Boolean(ring) && slowAndRound(shape, ring);
+          } catch {
+            return false; // making the step tells what is wrong with it
+          }
+        };
+        if (alone(groups.get(group).held.row?.from.body)) settle(group);
         const isSpring = f.type === 'spring' && (f.op ?? 'add') === 'add';
         if (!isSpring && groups.get(group).held.row?.how !== how) settle(group);
         const { body, row } = groups.get(group).held;
         // Every step after a changed one is joined again too, so the next one tells whether there is a row.
         const next = order.slice(i + 1).find((x) => groupOf(x) === group && x.type !== 'spring');
-        const waits = how && (row || (body && next && howJoined(next) === how));
+        const waits = how && (row || (body && next && howJoined(next) === how && !alone(body)));
         onStep?.(f.id);
         entry = make(f, key, source, waits ? how : null);
       }

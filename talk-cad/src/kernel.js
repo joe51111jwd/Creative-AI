@@ -21,7 +21,7 @@ import { loadProblems } from './load.js';
 import { rangeProblems } from './servo-range.js';
 import { evaluate, isBought, isFixed, isPlural, isSpring, jointAxis, limitFault, onlyBought, paramsUsed, scopeOf } from './model.js';
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
-import { patchesOf, sheetNet } from './organic.js';
+import { boxAround as boxOfForms, fieldOf, inside, patchesOf, sheetNet, skinOf } from './organic.js';
 import { findPivots } from './pivot.js';
 import { inRows, PIECE_GAP } from './rows.js';
 import { findShortScrews } from './screw-reach.js';
@@ -2541,6 +2541,64 @@ export function createKernel(r) {
     return shell;
   }
 
+  // The forms of a "flow" step as plain numbers. A size that is missing throws in num(), and fields.js names it.
+  function formsOf(f, num) {
+    const above0 = (v, name, kind) => {
+      const got = num(v);
+      if (!(got > 0)) throw new Error(`"${name}" of ${kind === 'egg' ? 'an' : 'a'} ${kind} in "forms" must be more than 0`);
+      return got;
+    };
+    const three = (v, name, kind, read = num) => {
+      if (isGiven(v) && !(Array.isArray(v) && v.length === 3)) throw new Error(`"${name}" of ${kind === 'egg' ? 'an' : 'a'} ${kind} in "forms" must be [x, y, z]`);
+      return isGiven(v) ? v.map((x) => read(x, name, kind)) : num(v);
+    };
+    return f.forms.map(({ kind, op, mirror, blend, at, r: edge, path, size: widths, d, h, axis }) => {
+      if (!['limb', 'egg', 'block', 'drum'].includes(kind)) throw new Error(`${isGiven(kind) ? `"${kind}" is not a kind of form` : 'a form in "forms" has no "kind"'}: use "limb", "egg", "block" or "drum"`);
+      const mirrors = [mirror ?? []].flat();
+      if (mirrors.some((name) => !Object.hasOwn(AXES, name))) throw new Error('"mirror" of a form must be "X", "Y" or "Z", or a list of them');
+      const more = { kind, cut: op === 'cut', mirror: mirrors, ...(isGiven(blend) && { blend: num(blend) }) };
+      if (kind === 'limb') {
+        const line = path.map((p) => three(p, 'path', kind));
+        if (line.length < 2 || line.some((p, i) => i && dist(p, line[i - 1]) < TOL)) throw new Error('the "path" of a limb needs at least 2 points, each in another place than the one before');
+        const across = [d].flat().map((one) => (Array.isArray(one) ? one : [one, one]).map((v) => above0(v, 'd', kind)));
+        if (!across.length || across.some((pair) => pair.length !== 2)) throw new Error('"d" of a limb must have a diameter or [width, height] for each point');
+        return { ...more, path: line, widths: across };
+      }
+      const middle = three(at ?? [0, 0, 0], 'at', kind);
+      const rounded = (least) => (isGiven(edge) ? Math.min(Math.max(num(edge), 0), least) : least / 2);
+      if (kind === 'drum') {
+        const [rad, high] = [above0(d, 'd', kind) / 2, above0(h, 'h', kind)];
+        return { ...more, at: middle, along: axisOf(axis).dir, rad, high, r: rounded(Math.min(rad, high / 2)) };
+      }
+      const half = three(widths, 'size', kind, above0).map((v) => v / 2);
+      return { ...more, at: middle, half, ...(kind === 'block' && { r: rounded(Math.min(...half)) }) };
+    });
+  }
+
+  // One soft skin over forms that melt into each other, with "wall" hollow and closed all round.
+  function flowSolid(f, num) {
+    const forms = formsOf(f, num);
+    if (forms.every(({ cut }) => cut)) throw new Error('a flow needs at least one form that is not a cut');
+    const melted = num(f.melt ?? 0);
+    if ([melted, ...forms.map(({ blend }) => blend ?? 0)].some((v) => v < 0)) throw new Error('"melt" and "blend" must not be less than 0');
+    const t = isGiven(f.wall) ? num(f.wall) : null;
+    if (t !== null && !(t > 0)) throw new Error('"wall" must be more than 0');
+    const field = fieldOf(forms, melted);
+    const box = boxOfForms(forms, Math.max(melted, ...forms.map(({ blend }) => blend ?? 0)));
+    const across = dist(...box);
+    const cell = Math.max(isGiven(f.cell) ? num(f.cell) : across / 32, across / 70); // smaller ones make thousands of faces, and each later cut looks at all of them
+    const solidsOf = (net) => [...r.iterTopo(skinShell(net).wrapped, 'shell')].map((shell) => solidFrom(r.cast(shell)));
+    const skin = skinOf(field, box, cell);
+    if (!skin) throw new Error('the forms do not make one closed skin: make the thin ones thicker or let them overlap more');
+    const [outer, ...others] = solidsOf(skin);
+    if (others.length) throw new Error('the forms do not make one body: let each one overlap the others well');
+    if (t === null) return outer;
+    const [near, exact] = inside(field, t);
+    const space = skinOf(near, box, cell * 0.9, exact);
+    if (!space) throw tooThick(t);
+    return around(outer, ...solidsOf(space));
+  }
+
   // A thin shell of thickness "t" through rows of points.
   function sheetSolid(f, num) {
     const rows = f.rows.map((row) => row.map((p) => p.map(num)));
@@ -2727,6 +2785,10 @@ export function createKernel(r) {
     if (f.type === 'sweep') {
       const layout = sweepLayout(f, num, warnOnce);
       const solid = f[HALF_ON] ? sweptHalf(layout) : sweepSolid(layout);
+      return points(f.at, num).map((at) => solid.clone().translate(at));
+    }
+    if (f.type === 'flow') {
+      const solid = flowSolid(f, num);
       return points(f.at, num).map((at) => solid.clone().translate(at));
     }
     if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
@@ -7016,12 +7078,14 @@ export function createKernel(r) {
     return r.makeSolid([...outside, ...inside, ...rims]);
   }
 
-  // A solid with a closed space in it that is as large as another one.
-  function around(solid, space) {
-    const [outer, inner] = [solid, space].map((s) => r.cast([...r.iterTopo(s.wrapped, 'shell')][0]).wrapped);
-    inner.Reverse();
+  // A solid with closed spaces in it, each as large as another solid.
+  function around(solid, ...spaces) {
+    const [outer, ...inner] = [solid, ...spaces].map((s) => r.cast([...r.iterTopo(s.wrapped, 'shell')][0]).wrapped);
     const maker = new (r.getOC().BRepBuilderAPI_MakeSolid)(outer);
-    maker.Add(inner);
+    for (const shell of inner) {
+      shell.Reverse();
+      maker.Add(shell);
+    }
     const out = r.cast(maker.Solid());
     maker.delete();
     return out;

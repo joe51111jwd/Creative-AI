@@ -2,6 +2,7 @@ import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { applyLine, clone, emptyPart, scaleGuesses, scaleWhole, scopeOf, spanOf } from '../src/model.js';
 import { boxAround, fieldOf, inside, patchesOf, pointOf, sheetNet, skinOf } from '../src/organic.js';
+import { GUIDE } from '../src/prompt.js';
 import { refusedAfter, refusedField } from '../src/sculpted.js';
 import { loadKernel } from './load-kernel.js';
 
@@ -14,6 +15,11 @@ const curved = { id: 'cover', type: 'sheet', t: 't', corners: 0.5, rows: [
   [[-40, 30, 0], [0, 30, 'rise'], [40, 30, 0]],
 ] };
 
+const flow = (more) => ({ id: 'body', type: 'flow', melt: 12, cell: 6, forms: [
+  { kind: 'drum', axis: '+Y', at: [-50, 0, 0], d: 40, h: 36, r: 6 },
+  { kind: 'drum', axis: '+Y', at: [50, 0, 0], d: 32, h: 30, r: 6 },
+  { kind: 'limb', path: [[-50, 0, 0], [0, 0, 14], [50, 0, 0]], d: [24, 18, 20] },
+], ...more });
 const BODIES = {
   link: { melt: 12, cell: 6, wall: 2, forms: [
     { kind: 'drum', at: [-50, 0, 0], along: [0, 1, 0], rad: 20, high: 36, r: 6 },
@@ -135,6 +141,65 @@ test('a curved sheet follows the sizes it names, and a hole goes through it', as
   near(build({ rise: 12 }).box[1][2], 25, 0.3, 'top of the deeper one');
   const holed = build({}, { id: 'bore', type: 'hole', axis: '-Z', at: [0, 0, 30], d: 10, depth: 'through' });
   near(thin.volume - holed.volume, Math.PI * 25 * 2, 8, 'what the hole takes away');
+});
+
+test('a flow is one solid that later steps can cut, and "wall" makes it hollow', async () => {
+  const kernel = await loadKernel();
+  const build = (t, ...features) => {
+    const part = partOf(...features);
+    part.params.t.value = t;
+    const out = kernel.build(part);
+    assert.deepEqual(out.problems, []);
+    assert.equal(out.pieces, 1);
+    return out;
+  };
+  const solid = build(2, flow());
+  const hollow = build(2, flow({ wall: 't' }));
+  assert.ok(hollow.volume > solid.volume * 0.15 && hollow.volume < solid.volume * 0.5, `${hollow.volume} of ${solid.volume}`);
+  near(build(3, flow({ wall: 't' })).volume / hollow.volume, 1.45, 0.1, 'a thicker wall');
+  const bored = build(2, flow({ wall: 't' }), { id: 'bore', type: 'hole', axis: '+Y', at: [-50, -30, 0], d: 10 });
+  near(hollow.volume - bored.volume, 2 * Math.PI * 25 * 2, 30, 'what the bore takes out of both walls');
+});
+
+test('a wall that fills a thin neck leaves a space on each side of it', async () => {
+  const kernel = await loadKernel();
+  const ends = { kind: 'egg', at: [30, 0, 0], size: [36, 36, 36], mirror: 'X' };
+  const neck = { kind: 'limb', path: [[-30, 0, 0], [30, 0, 0]], d: 9 };
+  const build = (wall) => kernel.build(partOf({ id: 'bell', type: 'flow', melt: 3, cell: 3, wall, forms: [ends, neck] }));
+  const [solid, hollow] = [build(undefined), build(5)];
+  assert.deepEqual([...solid.problems, ...hollow.problems], []);
+  near(solid.volume - hollow.volume, 2 * (4 / 3) * Math.PI * 13 ** 3, 900, 'the two spaces');
+});
+
+test('a flow that cannot be made says why', async () => {
+  const kernel = await loadKernel();
+  const told = (more) => kernel.build(partOf(flow(more))).problems.map((p) => p.text);
+  const egg = { kind: 'egg', size: [20, 20, 20] };
+  const cases = [
+    [{ forms: [] }, 'a flow needs at least one form that is not a cut'],
+    [{ forms: [{ kind: 'ball', d: 9 }] }, '"ball" is not a kind of form: use "limb", "egg", "block" or "drum"'],
+    [{ forms: [{ size: [9, 9, 9] }] }, 'a form in "forms" has no "kind": use "limb", "egg", "block" or "drum"'],
+    [{ forms: [{ kind: 'egg', size: 9 }] }, '"size" of an egg in "forms" must be [x, y, z]'],
+    [{ forms: [{ kind: 'drum', d: 0, h: 5 }] }, '"d" of a drum in "forms" must be more than 0'],
+    [{ forms: [{ kind: 'limb', path: [[0, 0, 0]], d: 5 }] }, 'the "path" of a limb needs at least 2 points, each in another place than the one before'],
+    [{ forms: [{ ...egg, mirror: '+X' }] }, '"mirror" of a form must be "X", "Y" or "Z", or a list of them'],
+    [{ forms: [egg, { ...egg, at: [90, 0, 0] }] }, 'the forms do not make one body: let each one overlap the others well'],
+    [{ wall: 0 }, '"wall" must be more than 0'],
+    [{ wall: 30 }, 'a wall of 30 mm does not fit'],
+  ];
+  for (const [more, want] of cases) assert.deepEqual(told(more), [want], JSON.stringify(more));
+});
+
+test('the example of a flow in the guide builds as one body', async () => {
+  const kernel = await loadKernel();
+  const lines = GUIDE.split('\n');
+  const from = lines.findIndex((l) => l.startsWith('{"feature":{"id":"hook","type":"flow"'));
+  const features = lines.slice(from, from + 2).map((l) => JSON.parse(l).feature);
+  const sizes = { melt: 10, base_d: 44, reach: 45, tip_h: 12, arm_d: 16 };
+  const out = kernel.build({ ...partOf(...features), params: Object.fromEntries(Object.entries(sizes).map(([name, value]) => [name, { value, unit: 'mm' }])) });
+  assert.deepEqual(out.problems, []);
+  assert.equal(out.pieces, 1);
+  near(out.box[1][1], 0, 0.01, 'its flat back');
 });
 
 test('a sheet that cannot be made says why', async () => {

@@ -62,6 +62,12 @@ function dimensions(f, num) {
       return [long + thin, side + thin, flat + wide];
     }
     case 'sheet': return [0, 1, 2].map((k) => extent(f.rows.flat().map((p) => num(p[k]))) + num(f.t));
+    case 'flow': return [0, 1, 2].map((k) => extent(f.forms.filter((form) => form.op !== 'cut').flatMap((form) => {
+      const along = 'XYZ'[k];
+      const half = (form.size ? num(form.size[k]) : form.kind === 'drum' && (form.axis ?? '+Z').endsWith(along) ? num(form.h) : Math.max(...[form.d].flat(2).map(num))) / 2;
+      const ends = (form.path ?? [form.at ?? [0, 0, 0]]).flatMap((p) => [num(p[k]) - half, num(p[k]) + half]);
+      return [form.mirror].flat().includes(along) ? [...ends, ...ends.map((v) => -v)] : ends;
+    })));
     case 'sphere': return (f.size ?? [f.d, f.d, f.d]).map(num);
     case 'gear': return [gearAcross(f), gearAcross(f), f.h].map(num);
     case 'rack': return [rackLong(f), rackHigh(f), f.w].map(num);

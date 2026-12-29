@@ -25,6 +25,7 @@ const STEPS = table({
   sweep: 'path! sections!',
   sphere: 'd/size!',
   sheet: 'rows! t! corners',
+  flow: 'forms! melt wall cell',
   copy: 'of! mirror move shift',
   pocket: 'for! gap!',
   shell: 't! open',
@@ -48,6 +49,16 @@ const SHAPES = table({
   rack: 'teeth! module! h! pressure play',
   path: 'start to/points! r',
   text: 'text! h! case',
+});
+
+const ANY_FORM = 'kind at op mirror blend'.split(' ');
+
+// The forms that a "flow" melts together.
+const FORMS = table({
+  limb: 'path! d!',
+  egg: 'size!',
+  block: 'size! r',
+  drum: 'd! h! axis r',
 });
 
 // The fields that hold a SHAPE, or a list of them.
@@ -88,6 +99,7 @@ function fieldsIn(name, value, type, count) {
     const kind = kindOf(name, value);
     return Object.hasOwn(SHAPES, kind) ? { known: [...ANY_SHAPE, ...SHAPES[kind].known], needed: SHAPES[kind].needed } : null; // the kernel refuses any other kind
   }
+  if (name === 'forms') return Object.hasOwn(FORMS, value.kind) ? { known: [...ANY_FORM, ...FORMS[value.kind].known], needed: FORMS[value.kind].needed } : null;
   const { known, needed } = INSIDE[name];
   // A single section of a sweep runs along all of it.
   const place = name !== 'sections' ? [] : type === 'loft' ? [['h']] : count > 1 ? [['t']] : [];
@@ -97,7 +109,7 @@ function fieldsIn(name, value, type, count) {
 // The objects with fields of their own that a field holds, as { value, fields }.
 function objectsIn(name, inner, type) {
   if (name === 'profile' && Array.isArray(inner)) return []; // the points and curves of a path, not shapes
-  if (!HOLD_SHAPES.includes(name) && !Object.hasOwn(INSIDE, name)) return [];
+  if (!HOLD_SHAPES.includes(name) && name !== 'forms' && !Object.hasOwn(INSIDE, name)) return [];
   return [inner].flat().flatMap((one, _, all) => {
     if (!one || (name === 'round' && !isObject(one))) return []; // "round" may be just its radius
     const value = isObject(one) ? one : {};
@@ -130,9 +142,9 @@ function missingIn(value, { known, needed }, type, spots, holder = null) {
   const quoted = (names) => names.map((name) => `"${name}"`);
   const lacks = quoted(needed.filter((names) => !names.some((name) => isGiven(value[name]))).map(([first]) => first));
   const strange = quoted(Object.keys(value).filter((key) => !known.includes(key)));
-  const owner = !holder ? ` on ${an(type)}` : HOLD_SHAPES.includes(holder) ? ` on ${an(kindOf(holder, value))}` : ` in "${holder}"`;
+  const owner = !holder ? ` on ${an(type)}` : HOLD_SHAPES.includes(holder) || holder === 'forms' ? ` on ${an(kindOf(holder, value))}` : ` in "${holder}"`;
   const own = !lacks.length ? [] : [
-    `${listed(lacks)}${holder ? ` in "${holder}"` : ''} ${are(lacks)} missing${strange.length ? `; ${listed(strange)} ${are(strange)} not known${owner}` : ''}`,
+    `${listed(lacks)}${holder === 'forms' ? ` of ${an(value.kind)}` : ''}${holder ? ` in "${holder}"` : ''} ${are(lacks)} missing${strange.length ? `; ${listed(strange)} ${are(strange)} not known${owner}` : ''}`,
   ];
   return [...own, ...spots(value, known).flatMap(([key, inner]) => objectsIn(key, inner, type)
     .flatMap((one) => missingIn(one.value, one.fields, type, knownSpots, key)))];

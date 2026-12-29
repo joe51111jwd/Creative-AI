@@ -62,6 +62,11 @@ test('a step without a size it needs names that field, and those that are not kn
     [{ type: 'cylinder', r: 5 }, 'error: "d" and "h" are missing; "r" is not known on a cylinder'],
     [{ type: 'sphere' }, 'error: "d" is missing'],
     [{ type: 'sheet', wall: 2 }, 'error: "rows" and "t" are missing; "wall" is not known on a sheet'],
+    [{ type: 'flow', smooth: 2 }, 'error: "forms" is missing; "smooth" is not known on a flow'],
+    [{ type: 'flow', forms: [{ kind: 'egg', size: [9, 9, 9] }, { kind: 'drum', d: 20, height: 5 }] }, 'error: "h" of a drum in "forms" is missing; "height" is not known on a drum'],
+    [{ type: 'flow', forms: [{ kind: 'limb', d: 5 }] }, 'error: "path" of a limb in "forms" is missing'],
+    [{ type: 'flow', forms: [{ kind: 'egg' }] }, 'error: "size" of an egg in "forms" is missing'],
+    [{ type: 'flow', forms: [{ kind: 'egg', size: [9, null, 9] }] }, 'error: "size" in "forms" is not a size: null'],
     [{ type: 'fillet' }, 'error: "r" is missing'],
     [{ type: 'hole', d: 2, cbore: { d: 4 } }, 'error: "depth" in "cbore" is missing'],
     [{ type: 'loft', sections: [{ h: 0, shape: rect }, { t: 1, shape: rect }] }, 'error: "h" in "sections" is missing'],
@@ -109,6 +114,7 @@ test('unknown fields inside other fields are found', () => {
   assert.equal(found({ cbore: { d: 9, h: 2 }, csink: { d: 9, deg: 90 } }, 'hole'), '"h" in "cbore" and "deg" in "csink" are');
   assert.equal(found({ shape: { ...rect, holes: [{ kind: 'circle', d: 2, r: 1 }], also: [{ ...rect, len: 3 }], band: { w: 1, t: 2 } } }), '"r" in "holes", "len" in "also" and "t" in "band" are');
   assert.equal(found({ sections: [{ h: 0, shape: { ...rect, d: 1 } }, { h: 5, shape: { ...rect, d: 1 } }] }, 'loft'), '"d" in "shape" is');
+  assert.equal(found({ forms: [{ kind: 'egg', size: [5, 5, 5], d: 5 }] }, 'flow'), '"d" in "forms" is');
   assert.equal(found({ profile: { points: [[0, 0], [5, 0], [0, 5]], bulge: 1 } }, 'revolve'), '"bulge" in "profile" is');
 });
 
@@ -126,6 +132,7 @@ test('other spellings, and fields that are on their way, are known', () => {
   known({ id: 'a', type: 'chamfer', size: 2 });
   known({ id: 'a', type: 'sphere', size: [1, 2, 3] });
   known({ id: 'a', type: 'sheet', rows: [], t: 2, corners: 0.5 });
+  known({ id: 'a', type: 'flow', melt: 5, wall: 2, cell: 3, forms: [{ kind: 'limb', path: [], d: [5], mirror: 'X' }, { kind: 'block', at: [0, 0, 0], size: [5, 5, 5], r: 1, op: 'cut', blend: 2 }] });
   known({ id: 'a', type: 'loft', sections: [], ruled: false, dome: 2 });
   known({ id: 'a', type: 'sweep', path: [[0, 0, 0], [0, 0, 9]], sections: [{ t: 0, shape: rect }] });
   known({ id: 'a', type: 'copy', of: 'b', mirror: 'X', move: [1, 0, 0], rot: { axis: 'Z', deg: 90 } });
@@ -141,6 +148,7 @@ test('every field the kernel looks for on a step is known', async () => {
     cylinder: { d: 5, h: 5 },
     sphere: { d: 5 },
     sheet: { t: 2, rows: [[[-20, -20, 0], [20, -20, 0]], [[-20, 20, 0], [20, 20, 5]]] },
+    flow: { melt: 4, forms: [{ kind: 'egg', size: [30, 30, 20] }] },
     hole: { d: 2 },
     tube: { d: 2, path: [[0, 0, 0], [0, 0, 9]] },
     spring: { d: 10, wire: 1, h: 20, turns: 5 },
@@ -205,8 +213,11 @@ test('no step in the guide has a field that is reported', () => {
   steps.forEach(known);
 
   const shapes = examples(GUIDE, /\{(?="kind":"(?!circle"\}))/g);
-  assert.ok(shapes.length >= 6);
-  for (const shape of shapes) known({ id: 'a', type: 'extrude', shape });
+  const isForm = ({ kind }) => ['limb', 'egg', 'block', 'drum'].includes(kind);
+  assert.deepEqual([...new Set(shapes.filter(isForm).map(({ kind }) => kind))].sort(), ['block', 'drum', 'egg', 'limb']);
+  known({ id: 'a', type: 'flow', forms: shapes.filter(isForm) });
+  assert.ok(shapes.filter((shape) => !isForm(shape)).length >= 6);
+  for (const shape of shapes.filter((one) => !isForm(one))) known({ id: 'a', type: 'extrude', shape });
   for (const name of ['band', 'holes', 'also']) {
     const found = examples(GUIDE, new RegExp(`"${name}":[{[]`, 'g'));
     assert.ok(found.length, name);

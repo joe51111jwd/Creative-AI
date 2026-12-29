@@ -1,6 +1,7 @@
 // How common mechanisms are usually built, so the inside of one can be
 // worked out from what it is. Fractions are of the longest outside length.
-// `yields` names the entries that say more about the same thing: any of them wins when it is mentioned too.
+// `yields` names the entries that say more about the same thing: any of them wins when it is mentioned too,
+// unless the words match `apart`: a robot arm with a turntable is an arm, one on a turntable is two things.
 
 import { emptyPart } from './model.js';
 
@@ -421,13 +422,14 @@ Moves: each joint is "on" the group before it, and carries all beyond it. In ord
   {
     name: 'Pan and tilt mount or turntable',
     words: [
-      'pan tilt', 'pan and tilt', 'tilt and pan', 'pan tilt mount', 'pan and tilt mount', 'pan tilt head', 'pan and tilt head', 'tilt mount', 'tilting mount', 'swivel mount', 'gimbal',
+      'pan tilt', 'pan and tilt', 'tilt and pan', 'pan tilt mount', 'pan and tilt mount', 'pan tilt head', 'pan and tilt head', 'tilt mount', 'tilting mount', 'swivel mount', 'camera gimbal', 'gimbal',
       'turntable', 'turn table', 'lazy susan', 'rotary table', ...['rotating', 'revolving', 'spinning'].flatMap((turning) => ['stand', 'base', 'platform', 'display stand', 'tray'].map((kind) => `${turning} ${kind}`)),
     ],
     yields: ['Robot arm'],
+    apart: / on(?:to)? (?:an?|the|my) (?:turntable|turn table|lazy susan|rotary table) /,
     about: `Bodies: a fixed base, a bearing and a turning plate; that is a whole turntable or lazy susan. A pan and tilt mount also has a yoke on the plate and a cradle that tilts in it, and often two servos or two knobs. Make only the half they ask for.
 Base: a round or square foot, for a turntable 0.6 to 0.9 across and 0.05 to 0.1 high. For a mount it is 0.7 to 0.9 across, so that it does not tip, and hollow and 0.25 to 0.35 high when it houses a servo.
-Bearing: a wide flat ring on top of the base, centred on the upright axis, 0.6 to 0.9 of the plate across and 1 to 4 mm high, with balls or a slippery face. The plate rests on it, so a load near the edge does not tip it, and not on a servo's shaft.
+Bearing: a wide flat ring on top of the base, centred on the upright axis, 0.6 to 0.9 of the plate across and 1 to 4 mm high, with balls or a slippery face. The plate rests on it, so a load near the edge does not tip it, and not on a servo's shaft. A bought ball bearing does it too, its outer ring in a seat of the base and its inner ring round the hub.
 Plate: a disc about 0.9 of the base across on a mount, up to 1.5 times the base on a lazy susan, and 0.04 to 0.06 thick. Leave 0.3 mm between it and the ring, and let nothing else of the base reach up to it.
 Kept from lifting off: a round hub under the middle of the plate goes down through a hole in the top of the base, 0.2 mm wider all round. A collar, washer or nut on its lower end, at least 3 mm wider all round than the hole, sits 0.3 mm below that top. Hub and collar turn with the plate. Under a flat base the collar lies in a recess, clear of the ground.
 Yoke: two upright cheeks, 0.04 to 0.06 thick, that stand on the plate left and right of the cradle and are one body with it. Each has a bore for a pivot, both on one level axis that crosses the upright axis. One cheek alone would bend.
@@ -437,6 +439,7 @@ Room: R is the distance, seen along the tilt axis, from that axis to the furthes
 With servos: the pan servo is fixed inside the base, upright under the middle, its shaft in the hub from below. The tilt servo is fixed to the outside of one cheek, on the tilt axis, and is carried round by the plate; its shaft goes through that cheek into the cradle and is the pivot on that side. A plain pin is the other. A usual servo goes 90 degrees each way, and the cable needs a slack loop.
 By hand: no servos and a low base. The tilt pivot on one side is a screw fixed in the cradle, and a knob on its end outside the cheek squeezes the cheek against the ear. A second knob on a screw goes level through the side of the base and presses on the hub. Each knob is 0.12 to 0.2 across, clear of the plate, with room for fingers. Loosened, the piece turns freely; tightened, friction holds it.
 Joints: hub, plate and yoke are one group with a hinge about "+Z" through the middle, on the fixed base: 90 each way with a servo, 170 with a cable, -360 to 360 when free. The cradle with its pins is a group with a hinge on the tilt axis, "on" the plate's group, about 45 down to 90 up; with the front at -Y and the axis along X it is "-X", so that positive looks up. A locking knob is a group with a hinge about its screw and a "rise" of the pitch, half a turn from tight, the tilt knob "on" the cradle.
+Gimbal with three axes: add a roll ring. The ring takes the cradle's place in the yoke, held on both sides on the tilt axis, and is the group that tilts. The cradle is round and turns inside it about the line of sight, front to back, in a wide bearing that leaves the view free. The roll motor sits on a bridge behind the ring, with its shaft in the back of the cradle. The roll is a hinge "on" the tilt group, 45 degrees each way, and its motor is fixed "on" the tilt group. All three axes meet in the middle of the load, and the ring with bridge and motor is what needs room in the yoke.
 Ties: none. Pan and tilt move independently, and a knob only locks. A motor beside the plate drives it by a gear or belt with a tie.
 Moves: the plate turns on the ring and takes yoke, cradle and tilt servo along. The cradle tips between the cheeks, and its axis goes round with the plate. A plain turntable has only the first joint.`,
   },
@@ -451,22 +454,6 @@ Fingers: 0.4 to 0.5 long and 0.08 to 0.15 thick, facing each other across the mi
 Parallel kind: each finger stands on a block that slides in a T-shaped slot or on two rods across the front. Inside, a small gear on the middle line meshes with two racks, one on each block, on opposite sides of it; or one screw has a left-hand and a right-hand thread.
 Turning kind: each finger turns on its own pin in the housing, the pins parallel, square to the plane of the fingers and 0.15 to 0.3 apart. Their inner ends are parts of two equal gears that mesh halfway between the pins; one is driven. With a second, equally long link beside each lever, the finger tips stay parallel.
 Moves: each finger is a group with its own joint, "on" the housing's group when that moves too. Parallel: two slides in opposite directions, each 0.05 to 0.2, until the pads just meet. Turning: two hinges, each 30 to 60 degrees. One tie between the two joints closes both together: ratio 1 when their axes point in opposite directions, -1 when they are the same. A gear or screw that drives them gets a joint and a tie to one finger.`,
-  },
-  {
-    name: 'Pan and tilt mount or turntable',
-    words: ['pan and tilt', 'pan tilt', 'tilt and pan', 'camera gimbal', 'gimbal', 'turntable', 'lazy susan', 'rotating platform', 'revolving platform', 'rotary table'],
-    about: `Bodies: a fixed base, a turning platform with a U-shaped yoke, a cradle, and a motor for each axis that is driven.
-Plain turntable: base, bearing and platform only. Leave out the yoke, the cradle and the tilt. The platform is a disc 0.9 to 1 across, and one turned by hand has no motor.
-Base: a round or square housing, 0.5 to 1 across and 0.3 to 0.4 high, wide enough not to tip over, with screw holes in its foot. The pan motor stands upright inside, under a top plate that its ears or front face are screwed to, with its shaft on the upright axis.
-Bearing: it carries the weight, never the motor's shaft alone. Either a flat ring on top of the base, 0.7 to 0.9 of the platform across, on which the platform runs with 0.3 mm of room, and a collar under the platform that reaches down inside the ring with 0.3 mm of room and keeps it centred. Or a bought ball bearing, its outer ring in a seat of the base and its inner ring round a hub under the platform.
-Platform: a disc 0.05 to 0.08 thick. A hub in its middle reaches down to the motor and has the hole for the shaft, which only turns it.
-Yoke: two equal upright arms, 0.06 to 0.1 thick, one at each side of the cradle, one piece with the platform. They end just above the tilt axis.
-Cradle: a tray or open box that holds the load between the arms, open to the front. The tilt axis is level, goes from arm to arm and runs through the middle of the load, so that it stays balanced and the motor only has to turn it. It is held on both sides on that one axis: by the motor's shaft in one side wall, and by a stub pin on the other, 0.05 to 0.07 across, in a bore of the other arm that is 0.3 mm wider all round.
-Tilt motor: on the outside of one arm, its shaft pointing inward through the arm into a hole in the cradle's side wall. Its ears or front face lie flat against the arm, which is wide enough for all its screws. It turns with the yoke, so nothing fixed stands in the circle that it sweeps.
-Room: 1 to 3 mm between the cradle and each arm, and more than the motor's boss stands out of the arm. Seen along the tilt axis, the cradle with its load sweeps a circle through its farthest corner: for a box of height H and depth D with the axis in its middle, the radius is sqrt(H^2 + D^2) / 2. The axis is at least that plus 1 mm above the platform, and any bridge between the arms is as far away.
-Joints: platform and yoke are one group with a hinge about the upright axis, "+Z", 90 degrees each way with a servo, 180 with a stepper, wider for a turntable that goes round and round. The cradle is a group with a hinge about the tilt axis, "on" the pan group; with the front at -Y its axis is "-X", so that more looks up, from -45 to 90. The pan motor belongs to the base, the tilt motor is fixed "on" the pan group.
-Gimbal with three axes: add a roll ring. The ring takes the cradle's place in the yoke, held on both sides on the tilt axis, and is the group that tilts. The cradle is round and turns inside it about the line of sight, front to back, in a wide bearing that leaves the view free. The roll motor sits on a bridge behind the ring, with its shaft in the back of the cradle. The roll is a hinge "on" the tilt group, 45 degrees each way, and its motor is fixed "on" the tilt group. All three axes meet in the middle of the load, and the ring with bridge and motor is what needs room in the yoke.
-Moves: the platform turns and takes yoke, tilt motor and cradle along; the cradle tips between the arms.`,
   },
   {
     name: 'Steering and suspension',
@@ -586,6 +573,32 @@ Ties: none, as the foot is free until it drops into a notch. Send a {"motion"} i
 Moves: the rest swings up and carries the strut, the strut swings out behind it, and its foot stands in a notch. Folded flat, rest and strut lie within the thickness of the base and nothing may run through anything else.`,
   },
   {
+    name: 'Tripod or stand with adjustable height',
+    words: [
+      'telescoping', 'telescopic', 'that telescopes', 'telescope tube', 'telescope pole', 'tubes that slide into each other',
+      ...['extendable', 'extendible', 'extending', 'extensible'].flatMap((kind) => ['stand', 'stick'].map((thing) => `${kind} ${thing}`)),
+      'adjustable height', 'height adjustable', 'adjustable in height', 'tripod', 'monopod', 'selfie stick', 'trekking pole', 'mic stand', 'microphone stand', 'music stand',
+    ],
+    yields: ['Telescoping pole or nested slide', 'Scissor lift', 'Scissor jack', 'Desk lamp with parallel arms'],
+    about: `Bodies: two or more tubes, each inside the next larger one, a collar at the open end of every tube but the smallest, and a lock in each collar. A stand also has a foot and something on top, a tripod a hub and three such legs.
+Sizes: V is the overlap that stays at full length, at least 1.5 times the outside of the smaller tube of the two, H the height of a collar, 8 to 15 mm, G the gap all round, 0.2 to 0.4 mm, and E the reach of the stop, 1 to 1.5 mm.
+Tubes: the largest is 0.15 to 0.35 of the pole's shortest length across, walls 2 to 3 mm. Each smaller one is 2 * (E + 2 * G) less across than the bore around it. All share one axis. Square tubes, or a flat along round ones, keep them from turning.
+Hollow: the bore of each larger tube is really cut out, from its open end down to where the smaller one ends when it is pushed in, with G to spare. A solid tube, or a bore that is too short, blocks the slide.
+Collar: the last H of the larger tube, one piece with it, 4 to 6 mm thicker outside. Inside it narrows to a lip, G wider all round than the smaller tube. It is the upper guide, and in a real one it is screwed or glued on after the smaller tube is in.
+Foot: the lower end of the smaller tube, V - H - 0.5 mm long, is thicker: G smaller all round than the bore it runs in. It is the lower guide and the stop: at full length it comes up under the lip, so the tubes cannot come apart.
+Pushed in: each smaller tube stands out by its own collar, 0.5 mm above the collar below it. The smallest has a cap or top plate there instead.
+Lock, one for each pair of tubes, in the collar of the larger one, as the foot never gets there:
+- Clamp screw: a screw of 4 to 6 mm through the side of the collar, square to the tubes, with a knob outside, 10 to 25 mm across, its tip 1 mm off the smaller tube when loose. A knob wider than H stands further out than the collar of the next larger tube, or it cuts into that. Knobs of neighbouring collars point to opposite sides.
+- Spring button: a round button of 5 to 8 mm on a bent leaf spring in the foot of the smaller tube, that snaps into a row of holes along the larger one, G wider all round and 15 to 30 mm apart, all below the collar. The travel is a whole number of these steps, and the tubes must not turn. Model the button pressed in, inside the bore, or it runs into the wall between the holes.
+- Split collar: a slot of 1 to 2 mm through one side of the collar and its lip, with an ear on each side of it, and a screw with a knob or a lever across the ears that squeezes the collar onto the smaller tube.
+Held: the largest tube stands in the base or hangs in the hub. Each smaller one is held by the one around it, by its foot and by the lip. Foot, collar and cap are in the group of their tube.
+Joints: model it pushed in, all joints at 0. Each smaller tube is a group with one slide along the axis, out of the open end, "on" the group of the next larger tube; for the first that is the fixed body. From 0 to an expression of the sizes, never a number worked out by hand: "max" is length of the larger tube with its collar - V - distance between the closed-side ends of the two tubes when pushed in. A clamp screw is a group with a hinge about its own axis and "rise" its pitch, "on" the tube whose collar it is in.
+Ties: none, as each tube is pulled out and locked by itself.
+Stand: the largest tube below, upright on a base 0.4 to 0.6 of the full height across, the top plate on the smallest.
+Tripod: a hub with three pairs of ears, 120 degrees apart. The largest tube of each leg is above, on a pin in its ears, with its open end down, and the smallest ends in a rubber foot. Model the legs hanging straight down side by side, with room between their collars and knobs. Each leg has a hinge about its pin, from 0 to between 20 and 30 degrees outward, and its tubes slide along "-Z", the first "on" that leg. A stop on the hub holds the leg there. A centre column is one more tube that slides in the hub, with its own lock.
+Moves: each tube slides straight out of the one around it and takes all smaller ones along, until its foot meets the lip. The full length is the shortest one plus the travel of every slide.`,
+  },
+  {
     name: 'Box with a hinged lid',
     words: ['hinged lid', 'hinged box', 'lid with a hinge', 'pill box', 'jewelry box', 'jewellery box'],
     about: `Bodies: a hollow box, a hollow lid and a hinge pin.
@@ -625,10 +638,13 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // Car steering is not a car steering wheel, and a Land Rover is only the name of a car.
 // A robot with differential drive has a motor for each wheel and no such gears.
 // A toy car that steers is a car that steers.
+// A head for a tripod is no tripod, nor is a tripod mount. A telescopic sight is an optic.
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
+const TRIPOD = '(?<! (?:(?:for|on|onto|to) (?:an?|the|any)(?: \\w+)?|my|your) )tripod(?! (?:head|mount|adapter|plate|screw|thread|socket))';
 const ONLY = {
   robot: '(?<=^ )robot(?=s? $)', gimbal: 'gimbal(?! joint)', gantry: 'gantry(?! cranes? )', rover: '(?<! (?:land|range) )rover', 'toy car': `toy car${STEERS}`, 'model car': `model car${STEERS}`,
   differential: 'differential(?! (?:drives?|equations?|pressures?) )',
+  tripod: TRIPOD, telescopic: 'telescopic(?! (?:sight|lens))',
 };
 const pattern = (word) => ONLY[word] ?? word.replace(/steering$/, '$&(?! wheel)');
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
@@ -647,12 +663,12 @@ function mentions(text) {
 }
 
 // The most often named first, without those that give way to another one here or in `known`.
-function mostNamed(counts, known = []) {
+function mostNamed(counts, known = [], text = '') {
   const all = [...known, ...counts.keys()];
   const named = all.map((mechanism) => mechanism.name);
   const exact = known.length > 0 || [...counts.values()].some((count) => count > 0);
   return [...counts]
-    .filter(([mechanism, count]) => !known.includes(mechanism) && (count > 0 || !exact) && !mechanism.yields?.some((name) => named.includes(name)))
+    .filter(([mechanism, count]) => !known.includes(mechanism) && (count > 0 || !exact) && (mechanism.apart?.test(text) || !mechanism.yields?.some((name) => named.includes(name))))
     .sort((a, b) => b[1] - a[1])
     .map(([mechanism]) => mechanism);
 }
@@ -695,7 +711,7 @@ const MOST = 3;
 // showing a drill may well point out its latch. Until then it is whatever they mentioned, most often first.
 export function findMechanisms(name = '', said = '') {
   const counts = mentions(plain(said));
-  if (!name || name === emptyPart().name) return mostNamed(counts).slice(0, MOST);
+  if (!name || name === emptyPart().name) return mostNamed(counts, [], plain(said)).slice(0, MOST);
   const own = mostNamed(mentions(plain(name)));
   const asked = askedFor(said);
   return [...own, ...mostNamed(new Map([...counts].filter(([mechanism]) => asked.has(mechanism))), own)].slice(0, MOST);

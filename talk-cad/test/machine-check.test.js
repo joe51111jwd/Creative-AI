@@ -61,6 +61,31 @@ test.slow('machine_xy_table_built_as_told_goes_its_whole_travel_both_ways', asyn
   assert.deepEqual(part.joints.filter((j) => j.on === 'cross_carriage').map((j) => j.group), ['upper_screw', 'table']);
 });
 
+test.slow('machine_telescope_built_as_told_extends_by_its_travel_and_keeps_its_overlap', async () => {
+  const part = said('telescope');
+  const slides = () => part.joints.filter((j) => j.type === 'slide');
+  const goes = (...far) => slides().forEach((j, i) => assert.ok(Math.abs(j.max - far[i]) < 1e-6, `${j.id} goes ${j.max}`));
+  // The larger tube's length, less 1.5 times the smaller one's width and the 5.5 mm that it starts above the bottom.
+  goes(120 - 1.5 * 30.4 - 5.5, 132.5 - 1.5 * 20.8 - 5.5);
+  assert.deepEqual(failed(await machineCheck(part)), []);
+  const tip = (at) => pointAt(mechanismOf(part).joints, Object.fromEntries(part.joints.map((j) => [j.id, j[at]])), 'inner', [0, 0, 139])[2];
+  assert.ok(Math.abs(tip('max') - tip('min') - 68.9 - 95.8) < 1e-6);
+
+  const { value: _, ...length } = part.params.tube_l;
+  applyLine(part, { param: 'tube_l', ...length, value: 150 });
+  goes(98.9, 125.8);
+  assert.deepEqual(failed(await machineCheck(part)), []);
+
+  const pulled = structuredClone(part);
+  const slide = pulled.joints.find((j) => j.id === 'inner_slide');
+  slide.ends.max += ' + 5';
+  slide.max += 5;
+  assert.ok(failed(await machineCheck(pulled)).includes('inner_slide hits nothing on its way'), 'the stop holds the tube');
+  part.features.find((f) => f.id === 'outer_bore').at[2] += ' + 20';
+  part.features.find((f) => f.id === 'outer_bore').h += ' - 20';
+  assert.ok(failed(await machineCheck(part)).includes('no groups run through each other'), 'a bore that is too short');
+});
+
 test.slow('machine_pan_tilt_mount_built_as_told_turns_and_tips_over_its_plate', async () => {
   const part = said('pan-tilt');
   assert.deepEqual(failed(await machineCheck(part, [{ joints: 2 }])), []);

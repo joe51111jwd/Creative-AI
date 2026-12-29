@@ -54,6 +54,7 @@ test('things with linked pieces are found by the names people say', () => {
     'Pan and tilt mount or turntable': [
       'a pan tilt mount for a camera', 'a pan-tilt head', 'a pan and tilt mount', 'a tilt mount', 'a camera gimbal', 'a swivel mount for a camera', 'a turntable', 'two turntables', 'a turn table for a cake',
       'a lazy susan', 'a Lazy Susan with a worm gear', 'a rotating stand', 'a rotating display stand', 'a revolving platform',
+      'a pan and tilt mount for two servos', 'a pan-tilt head', 'a pan/tilt bracket', 'a camera gimbal', 'a three axis gimbal', 'a turntable on a bearing', 'a lazy Susan', 'a rotating platform',
     ],
     Gripper: ['a gripper with two fingers that close together', 'a robot claw', 'a robotic arm gripper', 'a gripper for a robot arm'],
     'Steering and suspension': [
@@ -64,11 +65,12 @@ test('things with linked pieces are found by the names people say', () => {
       'a telescoping pole', 'a telescopic tube', 'a telescoping arm', 'a telescopic slide', 'an extending arm', 'two drawer runners', 'a pole that extends', 'arms that extend', 'a tripod with telescoping legs', 'nested tubes',
     ],
     'Two-axis table or gantry': ['an XY table', 'an X-Y stage', 'a two-axis table', 'a gantry', 'two gantries', 'a pen plotter', 'an XY table out of two linear stages, each linear stage with a lead screw'],
-    'Pan and tilt mount or turntable': [
-      'a pan and tilt mount for two servos', 'a pan-tilt head', 'a pan/tilt bracket', 'a camera gimbal', 'a three axis gimbal', 'a turntable on a bearing', 'a lazy Susan', 'a rotating platform',
-    ],
     'Wheels on axles': ['a toy car with four wheels', 'a small cart', 'two carts', 'a wheel on an axle, like a toy car', 'a toy truck', 'a model car', 'a wagon', 'a trolley', 'wheels on an axle', 'a wheel and axle', 'wheels and axles', 'a toy car', 'a toy car with a steering wheel'],
     'Stand that folds flat': ['A phone stand that folds flat', 'a folding laptop stand', 'an easel', 'a stand that folds', 'two book stands'],
+    'Tripod or stand with adjustable height': [
+      'a telescope tube that telescopes', 'a tripod', 'two tripods', 'a camera tripod', 'I want to make a small tripod', 'a telescoping stand', 'an extendable stand',
+      'a stand with adjustable height', 'a height-adjustable stand', 'a table that is adjustable in height', 'a monopod', 'a selfie stick', 'a mic stand', 'tubes that slide into each other',
+    ],
     'Box with a hinged lid': ['a pill box with a hinged lid', 'a hinged box', 'a lid with a hinge', 'two jewelry boxes', 'a jewellery box', 'a pill box\nthe hinge goes here\nmake the hinge stronger'],
     'Box with a snap-on lid': ['a small box with a snap on lid', 'a snap-on lid', 'a snap-fit lid', 'a press fit lid', 'a box with a lid that snaps shut'],
     Hinge: ['two door hinges', 'a door hinge'],
@@ -92,6 +94,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
     'a car phone holder', 'a steering wheel', 'a cartridge', 'a wheel', 'a car',
+    'a folding head for a camera tripod', 'a phone holder that goes on a tripod', 'a tripod mount', 'a plate for my tripod', 'a telescopic sight', 'adjust the height of the box',
     'turn the table', 'tilt it up', 'pan to the left', 'a frying pan', 'a camera mount', 'a gimbal joint',
     'a pole', 'a tube', 'a telescope', 'an extension cord', 'extend the arm',
     'a lamp stand', "I can't stand it", 'stand it up', 'fold it flat',
@@ -508,6 +511,12 @@ test('a lid on the stated axis opens to 110 degrees without running into the box
   }
 });
 
+test('telescoping tubes get an overlap, a stop, a lock and slides on each other', () => {
+  says('Tripod or stand with adjustable height', 'at least 1.5 times the outside of the smaller tube', 'Hollow: ', 'so the tubes cannot come apart', 'Clamp screw: ', 'Spring button: ', 'Split collar: ', '"on" the group of the next larger tube', 'an expression of the sizes');
+  assert.deepEqual(findAll('', 'a scissor lift with adjustable height'), ['Scissor lift']);
+  assert.deepEqual(findAll('', 'a phone stand with adjustable height'), ['Stand that folds flat', 'Tripod or stand with adjustable height']);
+});
+
 test('a snap-on lid comes straight off', () => {
   says('Box with a snap-on lid', '0.1 to 0.3 mm of room', 'one slide along "+Z"', 'No hinge', 'Notch: ');
 });
@@ -520,6 +529,12 @@ test('a lead screw alone gives way to the thing it is a piece of', () => {
   assert.equal(find('', 'a lead screw, this lead screw\nthe lead screw of a bench vise'), 'Bench vise');
   assert.equal(find('', 'a lead screw for a scissor lift'), 'Scissor lift');
   assert.equal(find('', 'a robot arm on a linear rail'), 'Robot arm');
+});
+
+test('no two mechanisms share a name or a word', () => {
+  const twice = (all) => all.filter((one, i) => all.indexOf(one) !== i);
+  assert.deepEqual(twice(MECHANISMS.map((m) => m.name)), []);
+  assert.deepEqual(twice(MECHANISMS.flatMap((m) => m.words)), []);
 });
 
 test('a robot arm with a turntable is still a robot arm', () => {

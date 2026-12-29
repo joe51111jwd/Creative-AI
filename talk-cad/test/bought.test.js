@@ -401,3 +401,24 @@ test('a piece is bought when all it adds is, also as a copy', () => {
   const round = [{ ...copy, of: 'b', group: 'a' }, { ...copy, of: 'a', group: 'b' }];
   assert.ok(!onlyBought(round, partOf(...round)));
 });
+
+test('bought parts that share a group are not said to be loose, and drawn pieces beside them are', () => {
+  const plate = { id: 'plate', type: 'extrude', at: [0, 0, -10], depth: 10, shape: { kind: 'rect', w: 80, h: 80 } };
+  const screw = { type: 'bought', part: 'screw M3', len: 8, axis: '+Z' };
+  const at = [[-30, -30, 0], [30, -30, 0], [-30, 30, 0], [30, 30, 0]];
+  const screws = { ...screw, id: 'screws', group: 'screws', at };
+  const holes = { ...screw, id: 'holes', op: 'cut', gap: 0.2, at };
+  const cube = (id, x, group) => ({ id, type: 'extrude', group, at: [x, 0, 0], depth: 10, shape: { kind: 'rect', w: 10, h: 10 } });
+  const loose = (...features) => build(...features).problems.filter((p) => p.kind === 'loose').map((p) => p.loose);
+
+  assert.deepEqual(loose(plate, holes, screws), []);
+  assert.equal(kernel.bodies().find(({ group }) => group === 'screws').body.solids.length, 4);
+  assert.deepEqual(loose(plate, holes, ...at.map((one, i) => ({ ...screws, id: `screw${i}`, at: one }))), []);
+  assert.deepEqual(loose(plate, holes, screws, { id: 'more', type: 'copy', group: 'more', of: 'screws', move: [0, 0, 40] }), []);
+  assert.deepEqual(loose({ ...screws, group: undefined }), []);
+
+  const [left, right] = [cube('left', -20, 'blocks'), cube('right', 20, 'blocks')];
+  assert.deepEqual(loose(plate, left, right), [{ group: 'blocks', pieces: 2 }]);
+  assert.deepEqual(loose(plate, left, right, { ...screws, group: 'blocks', at: at[0] }), [{ group: 'blocks', pieces: 3 }]);
+  assert.deepEqual(loose(plate, left, right, { id: 'more', type: 'copy', group: 'more', of: 'blocks', move: [0, 0, 40] }).map((l) => l.group), ['blocks', 'more']);
+});

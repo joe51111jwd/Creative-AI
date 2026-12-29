@@ -14,7 +14,7 @@ import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
-import { evaluate, isBought, isFixed, jointAxis, limitFault, paramsUsed, scopeOf } from './model.js';
+import { evaluate, isBought, isFixed, jointAxis, limitFault, onlyBought, paramsUsed, scopeOf } from './model.js';
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { findPivots } from './pivot.js';
 import { shadesOf } from './shades.js';
@@ -10560,12 +10560,14 @@ export function createKernel(r) {
 
   // Finds the groups that are in several pieces. The page tells this from other warnings by its `kind`. Pauses after each group it had to count.
   // The text is for Claude. The panel makes its own sentence from `loose`, and from `overlap` in findRunThrough().
-  function* findLoose(groups) {
+  // Several screws may share a group, so one with nothing but bought parts is left out.
+  function* findLoose(groups, part) {
     const found = [];
     for (const [group, made] of groups) {
       const fresh = made.pieces === undefined;
       made.pieces ??= countPieces(made);
-      if (made.pieces > 1) found.push({ id: null, level: 'warning', kind: 'loose', groups: [group], loose: { group, pieces: made.pieces }, text: `${group ? `group "${group}"` : 'the part'} is in ${made.pieces} separate pieces that do not touch` });
+      const bought = () => onlyBought(part.features.filter((f) => (f.group ?? '') === group && !f.off), part);
+      if (made.pieces > 1 && !bought()) found.push({ id: null, level: 'warning', kind: 'loose', groups: [group], loose: { group, pieces: made.pieces }, text: `${group ? `group "${group}"` : 'the part'} is in ${made.pieces} separate pieces that do not touch` });
       if (fresh) yield;
     }
     return found;
@@ -12006,7 +12008,7 @@ export function createKernel(r) {
           ...yield* findRunThrough(groups, chains, told, num),
           ...yield* findSunkSprings(chains, groups, stepSolids, filled),
           ...yield* findHidden(chains, stepSolids, filled),
-          ...yield* findLoose(groups),
+          ...yield* findLoose(groups, part),
           ...yield* findLooseLetters(chains, groups),
           ...yield* findFloating(groups, part),
           ...yield* findAstray(groups, part),

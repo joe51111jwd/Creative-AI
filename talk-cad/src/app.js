@@ -1069,7 +1069,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => (/^(front|back|top|bottom|left|side|3[- ]?d)$/.test(words) ? viewAsked(`${words} view`) : null) }, viewOnly(turnView), meansView],
   [/^(the )?inside$/, viewOnly(() => showInside(true)), meansView],
   [ASKS_SAYINGS, () => showSayings(true)],
-  [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
+  [/^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/, () => ask('check')],
   // "Make a new part for the lid" and "start a new one" may mean a piece of the model, so those go to Claude.
   [/^((new|next) part|start (over|again|from scratch)|(start|start on|begin|make|do) a new part|start the next part)$/, newPart],
   [/^(freeze( (it|that|this|the picture))?|(let me )?measure (it|that|this)|measure on the picture)$/, freezePicture, pictureOn],

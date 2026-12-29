@@ -189,6 +189,14 @@ test('asking for the list is a command of its own', () => {
   for (const words of ['What can I say?', 'okay, what can you do', 'show me the commands please']) assert.ok(runs(words), words);
 });
 
+test('the model is compared with the part or the pictures only by the whole sentence', () => {
+  const { runs } = appWith(STATES[0]);
+  const seen = ['part', 'picture', 'pictures', 'photo', 'photos', 'camera', 'cameras'];
+  const asks = seen.flatMap((it) => [`compare it with the ${it}`, `compare it to the ${it}`, `check it against the ${it}`, `does it match the ${it}`, `does the model match the ${it}`]);
+  for (const words of [...asks, 'Check it.', 'check the model', 'compare', 'compare with the photos', 'Okay, compare the model with the pictures please.', 'does it match?', 'is it right']) assert.equal(runs(words), 'ask', words);
+  for (const words of ['check the hole', 'compare the two sides', 'check the hole against the pictures', 'does the lid match the part', 'does it match the lid', 'compare it with the pictures and add a hole']) assert.equal(runs(words), false, words);
+});
+
 const STOPS = ['stop and save', 'Stop the recording and save.', 'stop recording and save it', 'stop and save it', 'okay, save the recording', 'save and stop the recording', 'end this recording'];
 const MARKS = ['mark that', 'mark a problem', 'Mark the problem.', 'mark this problem', 'mark that problem', 'mark this as wrong'];
 

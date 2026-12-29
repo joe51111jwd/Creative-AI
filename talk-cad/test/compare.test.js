@@ -115,6 +115,16 @@ test('"check it" said twice during an answer gives one check after it', async ()
   assert.equal(checks(from), 1);
 });
 
+test('"compare it with the pictures" asks for the same check as "check it"', async () => {
+  for (const words of ['Check it', 'Compare it with the pictures']) {
+    const from = bench.asked.length;
+    await speak(words);
+    await soon(() => bench.asked.length > from, `"${words}" is sent`);
+    await idle();
+    assert.deepEqual(bench.asked.slice(from).map(kind), ['check'], words);
+  }
+});
+
 test('a check asked for with the button outlasts a failed request, and goes after its words', async () => {
   const from = bench.asked.length;
   bench.answers = [[{ wait: 1500 }, new Error('It broke.')]];

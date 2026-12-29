@@ -20,6 +20,11 @@ const GLANCE = FACES.map((id) => [id, id[0].toUpperCase() + id.slice(1)]);
 const GUIDE = 'Turn it slowly all the way round, then bring holes and small details up close.';
 const time = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const bytes = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
+const notMade = (files) => {
+  const kinds = files.map((f) => f.split('.').at(-1).toUpperCase()).join(' and ');
+  const [noun, them] = files.length > 1 ? ['files', 'them'] : ['file', 'it'];
+  return `The ${kinds} ${noun} could not be made. The model itself is kept: open it and save ${them} again.`;
+};
 const el = (tag, props = {}, ...kids) => {
   const n = Object.assign(document.createElement(tag), props);
   n.append(...kids);
@@ -256,6 +261,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     const { form, save, follow } = about;
     box.replaceChildren(el('div', { className: 'pad' },
       el('h2', {}, done.safe ? `Saved: ${time(done.seconds)}, ${bytes(done.bytes)}` : 'The end of this recording did not reach the disk'),
+      ...(done.safe && done.missing.length ? [el('p', { className: 'where' }, notMade(done.missing))] : []),
       more, form,
       el('div', { className: 'row' }, el('a', { className: 'button', href: `review.html?id=${done.id}`, onclick: (e) => follow(e, e.currentTarget) }, 'Watch it back'),
         el('button', { onclick: () => recorder.reveal(done.id) }, 'Show the files'), el('button', { onclick: all }, 'All recordings')),

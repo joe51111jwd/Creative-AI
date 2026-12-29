@@ -29,10 +29,11 @@ async function recordHeld() {
     Worker.prototype.postMessage = function (msg, ...rest) {
       if (msg.type !== 'export') return send.call(this, msg, ...rest);
       window.exported.push(msg.format);
-      held.push((broken) => send.call(this, msg.format === broken ? { ...msg, part: { ...msg.part, features: [] } } : msg, ...rest));
+      held.push((broken) => send.call(this, broken?.includes(msg.format) ? { ...msg, part: { ...msg.part, features: [] } } : msg, ...rest));
     };
   });
 }
+const page = () => bench.page.locator('#record').textContent();
 const pressStop = () => bench.page.evaluate(() => document.querySelector('#stop-recording')?.click());
 const exported = () => bench.page.evaluate(() => window.exported.toSorted());
 
@@ -69,6 +70,7 @@ test('pressing Stop again while the files are made saves once, and says so', asy
   assert.deepEqual(await exported(), ['step', 'stl']);
   assert.match(saved('model.step'), /ISO-10303/);
   assert.ok(saved('model.stl').length > 0);
+  assert.doesNotMatch(await page(), /could not be made/);
   assert.equal(JSON.parse(saved('session.json')).finished, true);
   assert.ok(await bench.page.locator('#start').isEnabled());
   assert.equal(await bench.page.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true }))), true);
@@ -79,12 +81,23 @@ test('a file that cannot be made does not stop the recording from being saved', 
   await recordHeld();
   await bench.page.click('#stop-recording');
   for (let i = 0; i < 200 && (await exported()).length < 2; i++) await wait(100);
-  await bench.page.evaluate(() => window.letGo('step'));
+  await bench.page.evaluate(() => window.letGo(['step']));
   await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
   assert.equal(JSON.parse(saved('session.json')).finished, true);
   assert.throws(() => saved('model.step'), /ENOENT/);
   assert.ok(saved('model.stl').length > 0);
   assert.ok(events().some((e) => e.type === 'error' && e.where === 'model.step'));
+  assert.match(await page(), /The STEP file could not be made\. The model itself is kept: open it and save it again\./);
+});
+
+test('when neither file can be made, both are named', async () => {
+  await bench.page.getByRole('button', { name: 'All recordings' }).click();
+  await recordHeld();
+  await bench.page.click('#stop-recording');
+  for (let i = 0; i < 200 && (await exported()).length < 2; i++) await wait(100);
+  await bench.page.evaluate(() => window.letGo(['step', 'stl']));
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  assert.match(await page(), /The STEP and STL files could not be made\./);
 });
 
 const NOTES = 'What should the model get right?';

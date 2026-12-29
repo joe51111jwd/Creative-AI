@@ -450,7 +450,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     // How loud the microphone is at this moment, or null when it is not recorded.
     loudness: () => now?.loudness?.() ?? null,
     // Ends the films and saves the files in `ready` at once. Those in `slow` are promises, and follow
-    // when they are made; one that fails is left out. Resolves once everything is on disk (or the
+    // when they are made; one that fails is left out and named in `missing`. Resolves once everything is on disk (or the
     // disk has not been reached for 15 seconds).
     async stop(ready = {}, slow = {}) {
       const s = now;
@@ -467,9 +467,11 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       const seconds = s.t() / 1000;
       const onDisk = () => Promise.race([Promise.all([...s.pending]).then(() => true), wait(15000).then(() => false)]);
       await onDisk();
+      const missing = [];
       for (const [name, made] of making) {
         const blob = await made;
         if (blob) s.write(name, blob);
+        else missing.push(name);
       }
       s.flush();
       const safe = await onDisk();
@@ -477,7 +479,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       stopWatchingPage();
       now = null;
       recordTo(null);
-      return { id: s.id, folder: s.folder, seconds, bytes: s.bytes, safe, summary };
+      return { id: s.id, folder: s.folder, seconds, bytes: s.bytes, safe, summary, missing };
     },
     reveal: (id) => post(`/rec/${id}/reveal`),
     list: () => fetch('/rec/list').then((r) => r.json()),

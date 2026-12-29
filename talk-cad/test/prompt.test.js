@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyLine, emptyPart } from '../src/model.js';
-import { buildPrompt, talkToKeep, tookBackText } from '../src/prompt.js';
+import { buildPrompt, GUIDE, talkToKeep, tookBackText } from '../src/prompt.js';
 import { loadKernel } from './load-kernel.js';
 
 test('Claude is told how and when to round a step', () => {
@@ -314,4 +314,47 @@ test('Claude is told never to ask which side is being shown', () => {
   const ask = buildPrompt({ part: emptyPart() }).split('\n').find((l) => l.startsWith('{"ask"'));
   assert.match(ask, /Never ask them to say or press which side they are showing/);
   assert.match(ask, /may still ask them to turn the part over or to open it/);
+});
+
+const twoPieces = () => {
+  const part = emptyPart();
+  applyLine(part, { param: 'inner_w', value: 30, unit: 'mm', source: 'guess' });
+  const box = (id, more) => applyLine(part, { feature: { id, type: 'extrude', at: [0, 0, 0], depth: 20, shape: { kind: 'rect', w: 'inner_w', h: 40 }, ...more } });
+  box('tray');
+  box('tray_pocket', { op: 'cut', depth: 15 });
+  box('cover', { group: 'cover' });
+  box('cover_pocket', { group: 'cover', op: 'cut', depth: 15 });
+  return part;
+};
+const cover = { name: 'top cover', steps: ['cover', 'cover_pocket'], shared: ['inner_w', 'pivot_z'] };
+
+test('one piece is redone by itself, with the sizes it shares', () => {
+  const prompt = buildPrompt({ part: twoPieces(), task: 'piece', piece: cover });
+  assert.ok(prompt.startsWith(GUIDE));
+  const now = prompt.split('---- NOW ----')[1];
+  assert.match(now, /\nThe piece to work on: top cover\nIts steps now: cover, cover_pocket\nShared sizes, .*: inner_w, pivot_z\. Use them by name .* do not change or remove them/);
+  assert.match(now, /Leave every other piece alone/);
+  assert.match(now, /send it back whole/);
+  assert.match(now, /as if you were starting afresh: the outline from each side, .* every hole, rib and slot, which edges are soft, .* smooth curve/);
+  assert.match(now, /whether it is a shell, bent sheet or solid/);
+  assert.match(now, /own step again first, with the same id, .* and "hollow"/);
+  assert.match(now, /id of a step again where that step still fits, and \{"remove"\} those of its steps that were only patches/);
+  assert.match(now, /send no \{"ask"\} and no \{"rename"\}/);
+  assert.doesNotMatch(now, /stapl/i);
+  assert.match(prompt, /\nSteps, in order:\n\{"id":"tray",/, 'the others stay in the list');
+  assert.match(prompt, /\nStill solid, [^:]*: cover\. /, 'only its own bodies are questioned');
+});
+
+test('a new piece that shares nothing has no line about shared sizes', () => {
+  const now = buildPrompt({ part: twoPieces(), task: 'piece', piece: { name: 'spring', steps: [], shared: [] } }).split('---- NOW ----')[1];
+  assert.match(now, /\nThe piece to work on: spring\nIts steps now: none yet\n/);
+  assert.doesNotMatch(now, /Shared sizes/);
+});
+
+test('the other requests say nothing about a single piece', () => {
+  for (const task of ['rough', 'words', 'talk', 'fill', 'look', 'check', 'repair']) {
+    const prompt = buildPrompt({ part: twoPieces(), task });
+    assert.equal(buildPrompt({ part: twoPieces(), task, piece: cover }), prompt, task);
+    assert.doesNotMatch(prompt, /The piece to work on|Leave every other piece alone/, task);
+  }
 });

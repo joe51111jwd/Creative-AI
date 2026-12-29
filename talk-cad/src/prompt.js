@@ -90,6 +90,7 @@ const TASKS = {
   fill: 'No new words: they are showing you the part. The current model is only a sketch, made in a second from their first words, and its outline, sizes and steps are probably wrong. Work the part out from the pictures and all they have said, as if you were starting afresh: outline from each side, proportions, every hole, slot, rib, boss and step, how the pieces meet, which of them move and the angle they are held at. Decide for every body whether it is a shell, bent sheet or solid, and send it that way at once (see SHAPE FIRST). Then send whatever turns the sketch into that, replacing or removing its steps and guessed sizes freely and adding a {"joint"} line for each piece that moves. Keep only the sizes they said. With no picture of a part, go by their words alone. With neither, send just {"say"}, {"empty"} and {"ask"}. If the part cannot be seen in some of the photos, list their numbers in an {"empty"} line. For every photo that shows the part, say which side it shows in a {"seen"} line right after {"say"}.',
   look: 'No new words: they are showing you the part. Model what the pictures show, or bring the current model closer to them: add what this side reveals, and correct any proportion that is off. ' + OPENED + ' If a moving piece is held at another angle than its joint, send the {"joint"} line with the new "now"; that alone is reason enough to answer. If no part is in view, or nothing new is to be learned, send just {"say"} and {"ask"}, with any {"seen"} and {"empty"} lines between them. If the part cannot be seen in some of the photos, list their numbers in an {"empty"} line. For every photo that shows the part, say which side it shows in a {"seen"} line right after {"say"}.',
   check: 'They asked whether the model matches the real part. If a moving piece is held at another angle than its joint, send the {"joint"} line with the new "now", and do not count the angle as a difference in shape. Compare the pictures with the MODEL picture, side by side, one feature at a time: outline, holes and their positions, steps, edges. Then take the pictures that show the part most squarely and compare at least five lengths as fractions of the longest one, photo against model, including the thinnest walls. They turn the part between pictures, so do not turn a pattern of holes only because one picture shows it from another side. Fix every difference you are sure of. ' + OPENED + ' Steps pile up during a session, so also remove every step that is not on the real part, and where several small patches sit on a body of the wrong shape, send a better body under the same id and remove the patches it makes needless. Keep every size that is "said", "ruler", "tap" or "typed" with its value, and use it in the better body too. Leave what the person hid or removed by hand as it is. In {"say"} name the biggest thing you changed, or say it matches. If the part cannot be seen in some of the photos, list their numbers in an {"empty"} line. For every photo that shows the part, say which side it shows in a {"seen"} line right after {"say"}.',
+  piece: 'Work on one piece of the part only, the one named below, and send it back whole. Its steps so far may be wrong, so work it out from its pictures and all they have said, as if you were starting afresh: the outline from each side, proportions, every hole, rib and slot, which edges are soft, and which edges bend gradually and need a smooth curve. Decide for each of its bodies whether it is a shell, bent sheet or solid, and send it that way at once (see SHAPE FIRST). ' + OPENED + ' Use the id of a step again where that step still fits, and {"remove"} those of its steps that were only patches or are not on the real piece. Give new steps the "group" this piece has, if any, and ids and size names that nothing else uses. Keep every size that is "said", "ruler", "tap" or "typed" with its value. Leave every other piece alone: do not send, move or remove its steps, change its sizes or send a {"joint"} line. The other pieces are in the list of steps only so that you can see what this one has to fit. When a picture shows this piece turned or slid, still model it in its closed position. Ask the person nothing and do not name the part: send no {"ask"} and no {"rename"}.',
   repair: 'The CAD kernel could not build some of what you just sent. Fix those steps, changing as little as possible, and keep every measured size. Send {"say"} only if the person needs to know.',
 };
 
@@ -108,16 +109,26 @@ function stepsList(part) {
   return part.features.map((f) => JSON.stringify(f)).join('\n');
 }
 
+// The one piece to redo: `steps` are the ids it is made of now, `shared` the names of the sizes where it meets others.
+function pieceText({ name, steps, shared }) {
+  return [
+    `The piece to work on: ${name}`,
+    `Its steps now: ${steps.join(', ') || 'none yet'}`,
+    shared.length ? `Shared sizes, where it meets other pieces: ${shared.join(', ')}. Use them by name in its steps wherever it meets another piece, never as plain numbers, and do not change or remove them. If one looks wrong in the pictures, say so in a {"note"}.` : '',
+  ].filter(Boolean).join('\n');
+}
+
 // Bodies that later steps cut into while they are still solid: pockets may be
 // standing in for an inside that "hollow" would make.
-function solidText(part, task) {
+function solidText(part, task, piece) {
   if (task === 'rough' || task === 'repair') return '';
   const cuts = (f) => f.type === 'hole' || f.op === 'cut';
   const steps = part.features.filter((f) => !f.off);
   const solid = steps.filter((f, i) => ['extrude', 'cylinder', 'revolve', 'loft'].includes(f.type)
     && (f.op ?? 'add') === 'add' && !f.hollow
     && steps.slice(i + 1).some((x) => cuts(x) && x.group === f.group)
-    && !steps.some((x) => x.type === 'shell' && x.group === f.group));
+    && !steps.some((x) => x.type === 'shell' && x.group === f.group)
+    && (task !== 'piece' || piece.steps.includes(f.id)));
   if (!solid.length) return '';
   return `Still solid, in a piece that other steps cut into: ${solid.map((f) => f.id).join(', ')}. That is fine for a body that really is solid; one whose inside is open in a picture or in your notes needs "hollow" on its own step instead of cuts.`;
 }
@@ -213,7 +224,7 @@ export function talkToKeep(talk) {
   return talk.slice(Math.max(0, (theirs.at(-SENTENCES) ?? 0) - 1));
 }
 
-export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm' }) {
+export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null }) {
   const old = earlierText(talk);
   const fresh = talk.filter((t) => t.fresh);
   return [
@@ -223,7 +234,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     `Sizes:\n${sizesTable(part, report)}`,
     part.features.some((f) => f.off) ? 'The person hid the steps marked "off":true. They must stay hidden. Only if the person asks to see one again, send it with "off":false.' : '',
     `Steps, in order:\n${stepsList(part)}`,
-    solidText(part, task),
+    solidText(part, task, piece),
     jointsList(part),
     `Your notes:\n${part.notes.length ? part.notes.map((n) => `- ${n}`).join('\n') : 'none yet'}`,
     `Kernel report${rebuilding ? ' (from before the latest changes, which are still being built)' : ''}: ${reportText(report)}`,
@@ -238,6 +249,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     pictures.length ? pictures.map((p, i) => `${i + 1}. ${p}`).join('\n') : 'No pictures this time. Go by the words.',
     '---- NOW ----',
     TASKS[task],
+    task === 'piece' ? pieceText(piece) : '',
     'Reply with JSON lines only.',
   ].filter(Boolean).join('\n\n');
 }

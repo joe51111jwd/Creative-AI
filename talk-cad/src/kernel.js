@@ -223,6 +223,8 @@ export function createKernel(r) {
   }
 
   const springMeshes = new WeakMap(); // spring -> { mesh, tolerance, fine } as it was last meshed
+  const sleeveOf = new WeakMap(); // spring -> gives the sleeve around it, where the spring is
+  const touching = new WeakMap(); // spring -> body or other spring -> whether it touches each solid of that, as far as asked
 
   // ---------- 2D profiles ----------
 
@@ -1002,8 +1004,12 @@ export function createKernel(r) {
 
   function place(list, f, num) {
     const all = copies(list, f, num);
+    if (f.type !== 'spring') return distinct(all, f);
     // Two coils are slow to compare, and no two fit in one sleeve.
-    return distinct(all, f, f.type === 'spring' ? once(() => copies(sleeves(f, num), f, num)) : () => all);
+    const around = once(() => copies(sleeves(f, num), f, num));
+    // As a solid: to a compound, a face enclosed in it seems to be away from it.
+    all.forEach((s, i) => sleeveOf.set(s, once(() => around()[i].solids[0])));
+    return distinct(all, f, around);
   }
 
   // A twin across the plane where the axis of that name is `at`.
@@ -2246,7 +2252,11 @@ export function createKernel(r) {
       return by ? out.translate(by.map(num)) : out;
     };
     const solids = source.made.body?.solids.length ? [put(source.made.body)] : [];
-    const springs = source.made.springs.map(put);
+    const springs = source.made.springs.map((s) => {
+      const copy = put(s);
+      sleeveOf.set(copy, once(() => put(sleeveOf.get(s)())));
+      return copy;
+    });
     keepTool([...solids, ...springs], { op: 'add', solids: () => solids });
     keepSprings(springs);
     return body && solids.length ? combine(body, solids, 'fuse') : solids[0] ?? body;
@@ -2570,22 +2580,48 @@ export function createKernel(r) {
 
   // ---------- springs ----------
 
+  // How far a coil may reach out of its sleeve, as its surface is only close to the true one.
+  const SLACK = 0.01;
+
+  // Whether a spring touches a solid. A coil is slow to measure, so its sleeve rules out what is not near it.
+  function touches(spring, { box, faces, solid, sleeve }) {
+    if (!overlap(box, spring.box)) return false;
+    const near = (shape) => r.measureDistanceBetween(shape, spring.sleeve()) < TOL + SLACK;
+    if (sleeve && !near(sleeve())) return false;
+    // One point in the material is enough, and quick to find.
+    const inside = (p) => overlap(box, [p, p]) && r.measureDistanceBetween(solid, r.makeVertex(p)) < TOL;
+    const [first, ...others] = spring.points();
+    if (inside(first)) return true;
+    // Measured to the whole solid, a spring takes seconds: only the faces near it matter.
+    const close = faces().filter((f) => overlap(f.box, spring.box) && near(f.face));
+    // Clear of every face, all of the spring is outside, as its first point is.
+    if (!close.length) return false;
+    if (others.some(inside)) return true;
+    // Turn by turn, as a face is mostly near a few of them.
+    if (close.some((f) => spring.faces().some((turn) => overlap(f.box, turn.box) && r.measureDistanceBetween(f.face, turn.face) < TOL))) return true;
+    // What is clear of the coil's surface may still be so small that it lies in the wire.
+    return holds(spring.box, box) && r.measureDistanceBetween(r.makeVertex(solid.edges[0].startPoint.toTuple()), spring.solid) < TOL;
+  }
+
   // How many pieces a group is in. Springs join whatever they touch.
   function countPieces({ body, springs }) {
-    const withBoxes = (s) => ({ box: looseBox(s), faces: once(() => s.faces.map((face) => ({ face, box: looseBox(face) }))), solid: s });
-    let pieces = (body?.solids ?? []).map((s) => [withBoxes(s)]);
+    // `of` is the shape that stays the same object while it is unchanged, and `i` the place of the solid in it.
+    const withBoxes = (solid, of, i) => ({ of, i, solid, box: looseBox(solid), faces: once(() => solid.faces.map((face) => ({ face, box: looseBox(face) }))) });
+    let pieces = (body?.solids ?? []).map((s, i) => [withBoxes(s, body, i)]);
     for (const spring of springs) {
-      const mine = withBoxes(spring);
-      // One point on each turn, without the ones its edges share.
-      const points = once(() => [...new Map(spring.edges.map((e) => e.startPoint.toTuple()).map((p) => [p.map((v) => v.toFixed(3)).join(), p])).values()]);
-      const touches = ({ box, faces, solid }) => {
-        if (!overlap(box, mine.box)) return false;
-        // One point in the material is enough, and quick to find. Without any, a spring clear of every face is all outside.
-        if (points().some((p) => overlap(box, [p, p]) && r.measureDistanceBetween(solid, r.makeVertex(p)) < TOL)) return true;
-        // Measured to the whole solid, a spring takes seconds: only the faces near it matter.
-        return faces().some((f) => overlap(f.box, mine.box) && r.measureDistanceBetween(f.face, spring) < TOL);
+      const mine = {
+        ...withBoxes(spring, spring, 0),
+        sleeve: sleeveOf.get(spring),
+        // One point on each turn, without the ones its edges share.
+        points: once(() => [...new Map(spring.edges.map((e) => e.startPoint.toTuple()).map((p) => [p.map((v) => v.toFixed(3)).join(), p])).values()]),
       };
-      const held = pieces.filter((piece) => piece.some(touches));
+      if (!touching.has(spring)) touching.set(spring, new WeakMap());
+      const known = touching.get(spring);
+      const meets = (other) => {
+        if (!known.has(other.of)) known.set(other.of, []);
+        return known.get(other.of)[other.i] ??= touches(mine, other);
+      };
+      const held = pieces.filter((piece) => piece.some(meets));
       pieces = [...pieces.filter((piece) => !held.includes(piece)), [...held.flat(), mine]];
     }
     return pieces.length;

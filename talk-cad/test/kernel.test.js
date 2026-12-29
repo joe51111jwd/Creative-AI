@@ -2362,6 +2362,49 @@ test('a spring counts as held where it touches a face or lies in the material, a
   assert.equal(pieces(hollow, [0, 0, 6]), 2); // free in the space inside
 });
 
+test('springs in a hollow count as they stand, and only a coil near a face is measured', async () => {
+  let coils = 0; // how often a face is measured against a real coil, whose turns are no simple surface
+  let all = 0;
+  const watched = await loadKernel((r) => ({ measureDistanceBetween: (a, b) => {
+    all++;
+    if (b.faces.some((f) => !['PLANE', 'CYLINDRE'].includes(f.geomType))) coils++;
+    return r.measureDistanceBetween(a, b);
+  } }));
+  const tray = (w) => block(w, 30, 20, { hollow: { t: 2, open: '+Z' } });
+  const short = { ...coil, h: 8, turns: 2 };
+  const count = (...steps) => {
+    [coils, all] = [0, 0];
+    return watched.build(part(steps), { later: true }).pieces;
+  };
+  const floor = { ...short, id: 'floor', at: [-20, 0, 1.95] };
+  const free = { ...short, id: 'free', at: [0, 0, 6] };
+  const side = { ...short, id: 'side', at: [23.05, 0, 6] }; // the wall is at x = 28
+  assert.equal(count(tray(60), floor), 1);
+  assert.equal(count(tray(60), side), 1);
+  assert.equal(count(tray(60), { ...side, at: [22.95, 0, 6] }), 2);
+  assert.equal(count(tray(60), free), 2);
+  assert.equal(coils, 0);
+  // The wire slants past the end of a tilted spring's box, and a pin stands in its space.
+  const pin = { id: 'pin', type: 'cylinder', at: [0, 0, 1], d: 4, h: 16 };
+  assert.equal(count(tray(60), pin, { ...free, rot: { axis: 'X', deg: 10 } }), 2);
+  assert.equal(coils, 0);
+
+  // A bead that lies wholly in the wire touches no face of it.
+  const wire = { ...short, wire: 2 }; // after half a turn its middle is at [-4, 0, 2.5]
+  assert.equal(count({ id: 'bead', type: 'extrude', at: [-4, 0, 2.4], depth: 0.2, shape: { kind: 'rect', w: 0.2, h: 0.2 } }, wire), 1);
+
+  assert.equal(count(tray(60), floor, free, side), 2);
+  // Only what is new is measured.
+  count(tray(60), floor, free, { ...side, d: 9 });
+  const one = all;
+  count(tray(62), floor, free, { ...side, d: 9 });
+  assert.ok(one < all, `measured ${one} times for one spring and ${all} times for three`);
+  // A copy of a group brings the sleeves of its springs along.
+  const twin = { id: 'twin', type: 'copy', of: 'left', group: 'right', mirror: 'X', move: [80, 0, 0] };
+  const left = [tray(60), free, side].map((f) => ({ ...f, group: 'left' }));
+  assert.equal(count(...left, twin), 4);
+});
+
 test('a body with many faces far from a spring is not measured whole to count the pieces', async () => {
   const measured = [];
   const watched = await loadKernel((r) => ({ measureDistanceBetween: (a, b) => (measured.push([a, b]), r.measureDistanceBetween(a, b)) }));

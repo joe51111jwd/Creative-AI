@@ -847,3 +847,29 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: pictures, answers, models, `tried.patch` and `table.mjs` are in `/tmp/t009g`, which macOS clears after a while. `node --test test/prompt.test.js`: 76 of 76 passed
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: try the turn in the words of the photo itself instead of the movement picture, such as "taken after the whole thing was turned over", worked out by the app from the frames, and measure it on `turned-over-plate`
+
+### Entry 029
+- Date: 2026-12-29 02:35 PST
+- Agent: Claude Code
+- Goal: the quick answer puts a stand-in for anything named that is missing, and does not announce a removal it may have misheard, T-042b (C-042b, card #1103)
+- What changed:
+  - talk-cad/src/prompt.js: rule 3 of `QUICK_GUIDE` also covers things named in passing and things that words seem to take away but that are not in the model. New rule 4: words that seem to take away something in the model change nothing, and the answer says it is looking at it. "Anything else" is now rule 5. The guide went from 3,342 to 3,685 letters. `quickPrompt()` needed no change
+  - talk-cad/test/prompt.test.js: a test for these rules
+- Evidence: real quick requests, Sonnet at low effort, three runs of each sentence, old text at commit cde8ff3d. Four things that are not test objects: a desk lamp, a bird feeder, a caster and a radio. No request went unanswered
+
+| Kind of sentence | Sentences | Stand-in added, before | after | Removal announced, before | after |
+|---|---|---|---|---|---|
+| names something new | 24 | 72 of 72 | 72 of 72 | 0 | 0 |
+| remark about the app, or praise | 4 | 0 of 12 | 0 of 12 | 0 | 0 |
+| seems to remove something that is not in the model | 4 | 3 of 12 | **12 of 12** | 5 of 12 | **0 of 12** |
+| seems to remove something that is in the model | 4 | 0 of 12 | 0 of 12 | 12 of 12 | **0 of 12** |
+
+- Decisions (and why):
+  - the new text is kept: named things with a stand-in went from 75 to 84 of 84, all of the gain from the sentences that seem to remove something, and no remark got one
+  - a real wish to remove something is also answered with "looking at it". The full answer still carries it out
+- Problems:
+  - **the session's plain misses did not come back.** The old text already added a stand-in for every sentence that names something, also in passing ("I guess you can see the bearing in there") and with talk of light or camera in it. So this does not explain why only 6 of 19 did in the session, which ran on the same guide. The replayed session is not on disk, so its requests could not be looked at. Not tried: a large model with many steps, and things that may already be in the model under another name
+  - the two sentences with "vents" were asked again with "notches" on both texts, as "vents" now stands in the guide. The table has the "notches" runs
+  - the time per answer was not compared: the old and new runs had different loads
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: in the next played session (C-042d), keep the quick requests of sentences that got no stand-in, and see what they have in common

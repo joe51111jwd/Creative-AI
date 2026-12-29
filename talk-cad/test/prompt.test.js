@@ -966,6 +966,13 @@ test('a quick request leaves remarks about the app, chat and broken-off words al
   assert.match(none, /about the app, the camera, the screen, the recording or the light .*chat, praise or cut off .*Send one \{"say"\} line and nothing else/);
 });
 
+test('a quick request adds what is named and missing, and never announces that something is removed', () => {
+  const rule = (n) => QUICK_GUIDE.split('\n').find((l) => l.startsWith(`${n}. `));
+  assert.match(rule(3), /not in the model yet, also in passing .*or in words that seem to take it away .*misheard.*Add a stand-in/);
+  assert.match(rule(4), /take away something that is in the model\. .*misheard.*change nothing and never say that it is or will be removed\. .*looking at it/);
+  assert.doesNotMatch(rule(5), /tak(e|ing)|remov/);
+});
+
 test('the steps shown to a quick request can be built', async () => {
   const part = emptyPart();
   const steps = QUICK_GUIDE.split('\n').filter((l) => l.startsWith('{"id","type"')).map((l) => l.split('  ')[0]);

@@ -24,6 +24,8 @@ const LATELY = 12; // looks, about 3 seconds
 const BETTER = 1.2; // times as sharp, to take the place of a picture that is as good as chosen
 const SHARP_W = 320;
 const FEW = 12; // cells of the 300 in the window; when fewer moved, they do not tell where the part is
+const STANDS = 0.25; // of the cells a new box leaves out; when fewer changed, the thing still stands there
+const GONE = 0.5; // of those cells; when more changed, it was moved away
 const DARK = 20; // of 255; a black stapler's inside stayed under this for seconds on end, and never once a lamp was held to it
 const AROUND = 0.15; // of a piece's size, left on each side of it in its own picture
 const PIECE_MOST = 1600; // px, the longest side of that picture
@@ -206,6 +208,34 @@ export function partBox(change, at) {
   const outside = patches.reduce((sum, p) => sum + p.sum, 0) - inside;
   const gathered = inside >= GATHERED * (inside + outside) && inside / size > 2 * (outside / (1 - size)); // spread evenly, both are as dense
   return size <= FILLS && gathered ? box : null;
+}
+
+// The box around everything that is there, when only a piece of it may have moved: `box` is what
+// moved in the picture with signature `sig`, and `stood` is { box, sig } of the last time all of it
+// was seen at rest. What the new box leaves out of that one still stands there when it looks as it
+// did, so the box goes around both. When it changed, the thing was moved away and the new box counts
+// alone. Null when that can't be told, or the two fill the frame, so that the whole picture is sent.
+export function wholeBox(box, sig, stood) {
+  if (!box || !stood) return box;
+  const edges = ([x, y, w, h]) => [x * SIG_W, y * SIG_H, (x + w) * SIG_W, (y + h) * SIG_H].map(Math.round);
+  const [now, old] = [edges(box), edges(stood.box)];
+  const within = ([left, top, right, bottom], x, y) => x >= left && x < right && y >= top && y < bottom;
+  const leftOut = [];
+  const room = [];
+  sig.forEach((v, i) => {
+    const [x, y] = [i % SIG_W, Math.floor(i / SIG_W)];
+    if (!within(now, x, y)) (within(old, x, y) ? leftOut : room).push(v - stood.sig[i]);
+  });
+  if (!leftOut.length) return box;
+  if (!room.length) return null;
+  const light = room.sort((a, b) => a - b)[room.length >> 1]; // what the room changed by is not the part
+  const changed = leftOut.filter((d) => Math.abs(d - light) > MOVED).length / leftOut.length;
+  if (changed > GONE) return box;
+  if (changed > STANDS) return null;
+  const [left, top] = [0, 1].map((k) => Math.min(now[k], old[k]));
+  const [right, bottom] = [2, 3].map((k) => Math.max(now[k], old[k]));
+  const both = [left / SIG_W, top / SIG_H, (right - left) / SIG_W, (bottom - top) / SIG_H];
+  return both[2] * both[3] <= FILLS ? both : null;
 }
 
 // Whether more than a stray cell looks different.
@@ -394,6 +424,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
   const change = new Float32Array(SIG_W * SIG_H); // how much each cell changed lately
   let box = null; // where the whole part was when something last moved
   let boxed = null; // what the picture looked like then
+  let stood = null; // the last box that held everything, once at rest, and its picture: { box, sig }
   let still = 0;
   let rest = null; // what the picture looked like when it last came to a stop
   let held = null; // the sharpest picture of the moving scene in view, not kept yet
@@ -556,13 +587,18 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
 
   const lately = () => frames.filter((f) => Date.now() - f.at <= REMEMBER);
 
+  function forgetBox() {
+    box = null;
+    boxed = null;
+    stood = null;
+  }
+
   function forgetMovement() {
     previous = null;
     frames = [];
     ended = null;
     using = false;
-    box = null;
-    boxed = null;
+    forgetBox();
     still = 0;
     rest = null;
     held = null;
@@ -602,9 +638,9 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     const at = partWindow(change, cut);
     // The movement fades once the part is still, so its box stays as it was until the picture changes.
     if (!boxed || cellsDiffer(now, boxed)) {
-      box = partBox(change, at);
+      box = wholeBox(partBox(change, at), now, stood);
       boxed = now;
-    }
+    } else if (box) stood = { box, sig: boxed }; // only at rest: while it moves, a box also holds where it just was
     dark = at && partLight(grey, change, at) < DARK ? dark + 1 : 0;
     if (dark >= LATELY) onDark();
     if (held && (differ(held.sig, now) > OTHER || Date.now() - held.since >= HOLD)) settle();
@@ -749,6 +785,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       frames = [];
       ended = null;
       held = null;
+      forgetBox();
       coming.clear();
       views.forEach((v) => URL.revokeObjectURL(v.url));
       views = [];

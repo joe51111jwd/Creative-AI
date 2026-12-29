@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boxToCut, cameraProblem, closeWindow, createCamera, current, cutAround, cutPiece, inWhole, leastNeeded, otherSide, partBox, partCells, partLight, partMask, partScale, partWindow, sharpness } from '../src/camera.js';
+import { boxToCut, cameraProblem, closeWindow, createCamera, current, cutAround, cutPiece, inWhole, leastNeeded, otherSide, partBox, partCells, partLight, partMask, partScale, partWindow, sharpness, wholeBox } from '../src/camera.js';
 import { recordTo } from '../src/trace.js';
 
 const COLS = 40;
@@ -223,6 +223,34 @@ test('the part is where the camera saw it, or around all its pieces when each ha
   near(boxToCut({ seen: { pieces: ['base', 'Top arm'], boxes } }), [0.2, 0.1, 0.6, 0.6]);
   assert.deepEqual(boxToCut({ box: [0.1, 0.1, 0.2, 0.2], seen: { pieces: ['base'], boxes } }), [0.1, 0.1, 0.2, 0.2]);
   for (const shot of [{}, { seen: { pieces: ['base'] } }, { seen: { pieces: [], boxes } }, { seen: { pieces: ['base', 'spring'], boxes } }]) assert.equal(boxToCut(shot), null);
+});
+
+// A thing of 10 by 12 cells with a lid of 10 by 3 on it, the lid `up` cells higher and all of it `along` cells to the right.
+const standing = ({ up = 0, along = 0, light = 0 } = {}) => plus(flat(100 + light), moving(8 + along, 15, 10, 9, 70), moving(8 + along, 12 - up, 10, 3, -60));
+const stood = { box: boxed(8, 12, 10, 12), sig: standing() };
+
+test('a lid lifted off a thing that stands still does not lose the thing', () => {
+  near(wholeBox(boxed(8, 4, 14, 11), standing({ up: 8 }), stood), boxed(8, 4, 14, 20));
+  near(wholeBox(boxed(24, 2, 10, 3), plus(standing(), moving(24, 2, 10, 3)), stood), boxed(8, 2, 26, 22));
+});
+
+test('nor when the light changes meanwhile', () => {
+  for (const light of [-30, 30]) near(wholeBox(boxed(8, 4, 14, 11), standing({ up: 8, light }), stood), boxed(8, 4, 14, 20));
+});
+
+test('a thing carried to another place is only there', () => {
+  for (const light of [0, 30]) assert.deepEqual(wholeBox(boxed(24, 12, 10, 12), standing({ along: 16, light }), stood), boxed(24, 12, 10, 12));
+});
+
+test('what moved counts alone when nothing is remembered yet, or when it holds all that is', () => {
+  assert.deepEqual(wholeBox(boxed(8, 4, 14, 11), standing({ up: 8 }), null), boxed(8, 4, 14, 11));
+  assert.deepEqual(wholeBox(boxed(6, 10, 14, 16), standing(), stood), boxed(6, 10, 14, 16));
+});
+
+test('there is no box when it can not be told whether the thing still stands there', () => {
+  assert.equal(wholeBox(null, standing(), stood), null, 'nor where the movement was');
+  assert.equal(wholeBox(boxed(24, 2, 10, 3), plus(standing(), moving(8, 12, 10, 4)), stood), null, 'a third of it changed');
+  assert.equal(wholeBox(boxed(0, 0, 40, 12), standing(), { ...stood, box: boxed(8, 12, 10, 18) }), null, 'both fill the frame');
 });
 
 test('a cut of the part is about 1500 px long, and a small part is not enlarged into a blur', () => {
@@ -631,6 +659,56 @@ test('an opened lid is a side of its own, and does not take the place of the clo
   await look(20);
   assert.deepEqual((await camera.grab()).box, boxed(16, 9, 10, 9), 'and long after');
   assert.ok(camera.same(camera.views[1], camera.views[1]) && !camera.same(closed, camera.views[1]));
+  camera.stop();
+});
+
+test('a thing put down stays in the box while its lid is lifted, until the camera forgets it', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  let shown = flat(100);
+  const canvas = () => ({
+    getContext: () => ({
+      drawImage() {},
+      getImageData: (x, y, w, h) => ({ data: Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => shown[(i >> 2) % shown.length]) }),
+    }),
+    toBlob: (ok) => ok(new Blob(['x'])),
+  });
+  const track = { readyState: 'live', muted: false, stop() {} };
+  const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+  const before = ['document', 'navigator'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { hidden: false, createElement: canvas } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia: async () => stream } } });
+  const camera = createCamera({ readyState: 4, videoWidth: 1600, videoHeight: 1200, play: async () => {} });
+  const boxAfter = async (picture) => {
+    shown = picture;
+    t.mock.timers.tick(260 * 16); // long enough for the movement to fade
+    return (await camera.grab()).box;
+  };
+  const lifted = standing({ up: 8 });
+  const lidOnly = boxed(8, 4, 10, 11);
+
+  await camera.start();
+  await boxAfter(flat(100));
+  near(await boxAfter(standing()), boxed(8, 12, 10, 12));
+  near(await boxAfter(lifted), boxed(8, 4, 10, 20));
+
+  for (let along = 1; along < 22; along++) {
+    shown = standing({ along });
+    t.mock.timers.tick(260);
+  }
+  const [x, y, w, h] = await boxAfter(standing({ along: 22 }));
+  assert.ok(x > 10 / COLS, `${x}: where it was carried from is left out`);
+  near([x + w, y, h], [40 / COLS, 12 / ROWS, 12 / ROWS]);
+  near(await boxAfter(standing({ up: 8, along: 22 })), [x, 4 / ROWS, w, 20 / ROWS]);
+  await boxAfter(standing({ along: 22 }));
+
+  camera.forget();
+  assert.equal((await camera.grab()).box, null);
+  near(await boxAfter(standing({ up: 8, along: 22 })), boxed(30, 4, 10, 11));
+
+  await camera.start();
+  await boxAfter(standing());
+  near(await boxAfter(lifted), lidOnly);
   camera.stop();
 });
 

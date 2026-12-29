@@ -5730,7 +5730,7 @@ test('a spring is meshed again only when it changes or the part gets much larger
   assert.deepEqual(meshed(), { body: 1, spring: 1 });
 
   steps[0] = { ...steps[0], d: 9 };
-  assert.deepEqual(meshed(), { body: 1, spring: 1 });
+  assert.deepEqual(meshed(), { body: 0, spring: 1 });
   assert.deepEqual(meshed({ fine: true }), { body: 1, spring: 1 });
   resize(50);
   assert.deepEqual(meshed({ fine: true }), { body: 1, spring: 1 });
@@ -7286,6 +7286,85 @@ test('a spring is kept when an earlier cut of its group changes', async (t) => {
   assert.deepEqual([wound, meshed], [0, 1], 'only the copy, whose source changed, is meshed');
   near(first.out.volume - out.volume, 2 * 2 * 10 * 4);
   await same(out);
+});
+
+test.slow('a change to a spring makes no body again, wherever the spring stands among the steps', async (t) => {
+  const winding = (id, more) => ({ id, type: 'spring', axis: '+Z', at: [0, 0, 1.5], d: 6, wire: 0.8, h: 12, turns: 5, ...more });
+  const p = part([
+    block(40, 30, 10, { hollow: { t: 2, open: ['+Z'] } }),
+    winding('low', { at: [-10, 0, 1.5], h: 6, turns: 3 }),
+    { id: 'post', type: 'cylinder', at: [10, 0, 1], d: 4, h: 6 },
+    winding('between', { to: 'lid' }),
+    { id: 'rib', type: 'extrude', depth: 5, at: [15, 0, 1], shape: { kind: 'rect', w: 1, h: 27 } },
+    { id: 'soft', type: 'fillet', r: 1, edges: { dir: 'Z', at: { x: -20 } } },
+    { id: 'plate', type: 'extrude', group: 'lid', at: [0, 0, 14], depth: 3, shape: { kind: 'rect', w: 40, h: 30 } },
+    winding('high', { group: 'lid', at: [10, 8, 17] }),
+    { id: 'bore', type: 'hole', group: 'lid', at: [-10, 0, 17], axis: '-Z', d: 4 },
+    { id: 'case', type: 'extrude', group: 'case', at: [0, 0, 11], depth: 9, shape: { kind: 'rect', w: 60, h: 50 } },
+    { id: 'room', type: 'pocket', group: 'case', for: 'lid', gap: 0.3 },
+  ]);
+  p.joints = [{ group: 'lid', type: 'slide', axis: '+Z', min: 0, max: 10, now: 4 }];
+  let proto = Solid.prototype;
+  while (!Object.hasOwn(proto, 'meshEdges')) proto = Object.getPrototypeOf(proto);
+  const { mock } = t.mock.method(proto, 'meshEdges'); // only what goes on screen gets lines
+  const own = await loadKernel();
+  const build = (k = own) => {
+    const ids = [];
+    mock.resetCalls();
+    const out = k.build(p, { later: true, onStep: (id) => ids.push(id) });
+    const again = ids.filter((id) => p.features.find((f) => f.id === id).type !== 'spring');
+    const bodies = mock.calls.filter((c) => c.this.faces.some((f) => f.geomType === 'PLANE' && f.edges.length > 1)).length;
+    return { again, bodies, out: { volume: out.volume, box: out.box, problems: out.problems, said: finish(k.check()) } };
+  };
+  const first = build();
+  assert.equal(first.bodies, 3);
+  assert.deepEqual(first.out.problems, []);
+  const changes = [
+    ['low', (f) => { f.turns = 4; }],
+    ['between', (f) => { f.turns = 7; }],
+    ['high', (f) => { f.d = 8; }],
+    ['low', (f) => { f.off = true; }],
+    ['low', (f) => { delete f.off; f.wire = 1; }],
+  ];
+  for (const [id, change] of changes) {
+    change(p.features.find((f) => f.id === id));
+    const { again, bodies, out } = build();
+    assert.deepEqual([again, bodies], [[], 0], id);
+    const { out: scratch } = build(await loadKernel());
+    near(out.volume, scratch.volume, 1e-9);
+    boxIs(out, scratch.box);
+    assert.deepEqual([out.problems, out.said], [scratch.problems, scratch.said], id);
+  }
+});
+
+test.slow('a shell is the same whether a spring before it is hidden, removed or added, as in a build from scratch', async () => {
+  const spring = { id: 'sp', type: 'spring', axis: '+Z', at: [25, 0, 31], d: 6, wire: 0.8, h: 12, turns: 5 };
+  const base = block(80, 50, 30, { shape: { kind: 'rect', w: 80, h: 50, r: 6 }, round: 5 });
+  const boss = { id: 'boss', type: 'cylinder', d: 20, h: 20, at: [0, 0, 28] };
+  const shell = { id: 's', type: 'shell', t: 2, open: ['-Z'] };
+  const wire = kernel.build(part([spring])).volume;
+  // The second is one rounded step, which a shell makes again: that too goes by the number of steps before it.
+  for (const [before, after] of [[[base], [boss, shell]], [[base], [shell]]]) {
+    const plain = [...before, ...after];
+    const withSpring = [...before, spring, ...after];
+    const hidden = [...before, { ...spring, off: true }, ...after];
+    const alone = (await loadKernel()).build(part(plain));
+    clean(alone);
+    assert.ok(alone.volume < 30000, `hollow: ${alone.volume}`);
+    const fresh = new Map();
+    for (const features of [withSpring, hidden, plain]) fresh.set(features, (await loadKernel()).build(part(features), { later: true }));
+    for (const order of [[withSpring, hidden, withSpring, plain], [plain, withSpring]]) {
+      const own = await loadKernel();
+      for (const features of order) {
+        const out = own.build(part(features), { later: true });
+        const scratch = fresh.get(features);
+        near(out.volume, scratch.volume, 1e-9);
+        near(out.volume, alone.volume + (features === withSpring ? wire : 0), 1e-6);
+        boxIs(out, scratch.box);
+        assert.deepEqual([out.problems, scratch.problems], [[], []]);
+      }
+    }
+  }
 });
 
 test('solids that were kept stay whole after the same change twice and an undo', async (t) => {

@@ -317,7 +317,8 @@ function remember(builds, now) {
 export function createKernel(r) {
   // group -> { chains, idle }: its last few different chains, the newest first, and how many builds
   // made something new since the group last had a step. A chain is [{ key, f, made, problems, tools, solid, misses, letters }]
-  // after each step. Chains that start with the same steps share those entries.
+  // after each step. Chains that start with the same steps share those entries, and `origin` is the same in those that
+  // differ only in their springs, see besideOthers().
   // `made` is the group's body, see held(), and springs with what was measured of them, `tools` the step's own shapes to light up,
   // `solid` what the step itself is, to find parts that stick out and springs without room,
   // `misses` looks for copies of a cut that do not touch the part, and keeps what it found, and `letters` the same for letters of a text.
@@ -3410,6 +3411,26 @@ export function createKernel(r) {
   // body for the cut to count, and `sure` whether each of them is known to, once looked at.
   const held = (body, row = null) => ({ body, row });
   const madeOf = (place, springs) => ({ held: place, springs, get body() { return place.body; } });
+
+  // A spring is kept beside the body of its group and never changes it.
+  const isBeside = (f) => f.type === 'spring' && (f.op ?? 'add') === 'add';
+
+  // The steps that make the body. What works on a body may only look at these, as it is kept when the springs change.
+  const bodySteps = (chain) => chain.filter((e) => !isBeside(e.f));
+
+  // The entry of a step that was made on this very body when the group had other springs, or null. Only the springs
+  // are put right, and `origin` still tells that it is the same step on the same body.
+  function besideOthers(key, chain, kept) {
+    const before = bodySteps(chain);
+    for (const old of kept) {
+      const steps = bodySteps(old);
+      const entry = steps[before.length];
+      if (entry?.key !== key || before.at(-1)?.origin !== steps[before.length - 1]?.origin) continue;
+      const had = old[old.indexOf(entry) - 1]?.made.springs.length ?? 0;
+      return { ...entry, made: madeOf(entry.made.held, [...(chain.at(-1)?.made.springs ?? []), ...entry.made.springs.slice(had)]) };
+    }
+    return null;
+  }
 
   // A held body that only a check still asks for. Its steps are known to be good by then.
   function bodyOf(place) {
@@ -7772,10 +7793,11 @@ export function createKernel(r) {
     return sum(faces.filter(({ away }) => away < t * 1.5)) > sum(faces) / 2;
   }
 
-  // `earlier` has the steps of the group so far. A rounded rim cannot be opened, so
+  // `before` has the steps of the group so far. A rounded rim cannot be opened, so
   // a body that is one rounded step is made again with "hollow", which spares the rim. So is a curved
   // revolve, as nothing can be joined to what OpenCascade's shell makes of it.
-  function shell(body, f, num, warn, earlier) {
+  function shell(body, f, num, warn, before) {
+    const earlier = bodySteps(before);
     const make = () => shellOnce(body, f, num, warn, earlier);
     return withoutSlopes(loftLetters(earlier.map((e) => e.f)), () => openSlopes([body], f, warn, make));
   }
@@ -8238,7 +8260,7 @@ export function createKernel(r) {
     return spaces.length ? { steps: out, spaces, opened: cuts.size > 0, unopened: chain.filter((entry) => !cuts.has(entry)) } : null;
   }
 
-  const spacesIn = (chain) => filledChain(chain)?.spaces ?? [];
+  const spacesIn = (chain) => filledChain(bodySteps(chain))?.spaces ?? [];
 
   // The body that these steps make. Without `edges` its later fillets and chamfers are left out, and
   // `spare` gives for each of those which edges it leaves sharp. `spaces` is for blendInto().
@@ -8305,7 +8327,8 @@ export function createKernel(r) {
 
   // A finished body and its steps without the text raised on it or cut into it, as { body, chain }. The same body
   // when it has none, or when what is left is not sound, as with a piece that is only letters.
-  function withoutText(body, chain, num) {
+  function withoutText(body, steps, num) {
+    const chain = bodySteps(steps);
     if (!plainOf.has(body)) plainOf.set(body, madeWithout(chain, num, (...step) => stepWithoutText(...step, num)) ?? { body, chain });
     return plainOf.get(body);
   }
@@ -8833,10 +8856,11 @@ export function createKernel(r) {
   // That hangs on its steps alone, and never on what was built before, so a part opened from a file gets the same pocket.
   function roomOf(source, gap, num) {
     let room = null;
-    source.chain.forEach((entry, i) => {
-      if (!rooms.has(entry)) rooms.set(entry, new Map());
-      const known = rooms.get(entry);
-      if (!known.has(gap)) known.set(gap, roomAfter(room, source.chain, i, gap, num));
+    const chain = bodySteps(source.chain); // a pocket has no room for springs, so it does not hang on them
+    chain.forEach(({ origin }, i) => {
+      if (!rooms.has(origin)) rooms.set(origin, new Map());
+      const known = rooms.get(origin);
+      if (!known.has(gap)) known.set(gap, roomAfter(room, chain, i, gap, num));
       room = known.get(gap);
     });
     return room ? { made: { get body() { return room.body(); } }, chain: room.steps } : source;
@@ -8850,7 +8874,7 @@ export function createKernel(r) {
     const roomFor = (steps, body, box = once(() => looseBox(body()))) => ({ steps, body, box, skin: once(() => r.makeCompound(body().faces)) });
     const all = (box) => roomFor(chain.slice(0, i + 1), once(() => (made.held.body || made.held.row ? bodyOf(made.held) : null)), box);
     if (!room) return all();
-    if (made.held === chain[i - 1].made.held) return room; // it failed, or is a spring
+    if (made.held === chain[i - 1].made.held) return room; // it failed
     // The room is made without text. Only a piece of nothing but letters gets one for those, see withoutText().
     const isText = (e) => e.f.type === 'extrude' && e.solid?.op !== 'intersect' && shapeWithoutText(e.f.shape) === null;
     // Raised lettering stays in, as it may need a block: it is taken off as a mark later, see splitMarks().
@@ -9870,7 +9894,7 @@ export function createKernel(r) {
   // What the box around a group is made from, before its joint moves it. Needs the mesh.
   function restBoxes(made, margin) {
     return made.rest ??= {
-      solid: made.solid && boxOfFaces(outerFaces(made.solid, made.mesh, Object.values(AXES), margin), [0, 1, 2]),
+      solid: made.solid && (made.held.rest ??= boxOfFaces(outerFaces(made.solid, made.mesh, Object.values(AXES), margin), [0, 1, 2])),
       springs: made.springs.map((s) => ({ loose: looseBox(s), exact: () => boxOf(s) })),
     };
   }
@@ -9880,9 +9904,11 @@ export function createKernel(r) {
     const rest = restBoxes(made, margin);
     if (!turn) return rest;
     if (made.moved?.stand !== turn.stand) {
+      const { held: place } = made;
+      if (made.solid && place.moved?.stand !== turn.stand) place.moved = { stand: turn.stand, box: movedBox(made, turn, margin) };
       made.moved = {
         stand: turn.stand,
-        solid: made.solid && movedBox(made, turn, margin),
+        solid: made.solid && place.moved.box,
         springs: made.springs.map((s) => {
           const there = once(() => turn.move(s));
           return { loose: looseBox(there()), exact: once(() => there().boundingBox.bounds) };
@@ -9909,8 +9935,9 @@ export function createKernel(r) {
   // The faces of a body that may be the outermost along one of these directions, or the
   // whole body when its mesh does not show them all.
   function outerFaces(solid, mesh, directions, margin) {
-    const [{ vertices, triangles, faceGroups }] = mesh.body;
-    const spans = mesh.spans ??= faceGroups.map(({ start, count }) => {
+    const [shown] = mesh.body;
+    const { vertices, triangles, faceGroups } = shown;
+    const spans = shown.spans ??= faceGroups.map(({ start, count }) => {
       const corners = triangles.slice(start, start + count);
       return corners.reduce(([lo, hi], i) => [Math.min(lo, i), Math.max(hi, i)], [Infinity, -Infinity]);
     });
@@ -10470,10 +10497,11 @@ export function createKernel(r) {
     return smooth;
   }
 
-  // The mesh and edge lines of a group's body and of its springs, unturned. A spring is slow
-  // to mesh, so on screen it keeps its mesh while the tolerance is within a quarter of the one it was made with.
+  // The mesh and edge lines of a group's body and of its springs, unturned. Both are slow to mesh, so on screen each
+  // keeps its mesh while the tolerance is within a quarter of the one it was made with: a longer spring changes that a little.
   function meshGroup(made, tolerance, fine) {
-    const { solid, springs } = made;
+    const { solid, springs, held: place } = made;
+    const isGood = (old) => old?.fine === fine && (old.tolerance === tolerance || (!fine && Math.abs(tolerance - old.tolerance) < old.tolerance / 4));
     const meshOf = (shape, tol, angle, edgeAngle = angle, smooth = null) => {
       const mesh = shape.mesh({ tolerance: tol, angularTolerance: angle });
       const { lines, edgeGroups } = shape.meshEdges({ tolerance: tol, angularTolerance: edgeAngle });
@@ -10482,16 +10510,17 @@ export function createKernel(r) {
     };
     const springMesh = (s) => {
       const old = springMeshes.get(s);
-      if (old?.fine === fine && (old.tolerance === tolerance || (!fine && Math.abs(tolerance - old.tolerance) < old.tolerance / 4))) return old.mesh;
+      if (isGood(old)) return old.mesh;
       const mesh = meshOf(s, tolerance * 2, fine ? 0.25 : 0.8);
       springMeshes.set(s, { mesh, tolerance, fine });
       return mesh;
     };
     // The same at every tolerance, and listing the faces of a large body is slow.
-    if (solid) made.smooth ??= smoothEdges(made.faces ??= eachOf(solid, 'face'));
+    if (solid) place.smooth ??= smoothEdges(place.faces ??= eachOf(solid, 'face'));
+    if (solid && !isGood(place.mesh)) place.mesh = { mesh: meshOf(solid, tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2, place.smooth), tolerance, fine };
     return {
-      faces: made.faces,
-      body: solid ? [meshOf(solid, tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2, made.smooth)] : [],
+      faces: place.faces,
+      body: solid ? [place.mesh.mesh] : [],
       springs: springs.map(springMesh),
     };
   }
@@ -11027,9 +11056,9 @@ export function createKernel(r) {
     const { joints, ties } = mechanismOf(withPlacedJoints(part, placed));
     const order = orderOf(part.motion);
     const key = JSON.stringify([joints.map(({ now, ...j }) => j), ties, order, solid.map(([group]) => group)]);
-    if (lastTouch?.key !== key || solid.some(([, made], i) => made !== lastTouch.bodies[i])) {
+    if (lastTouch?.key !== key || solid.some(([, made], i) => made.solid !== lastTouch.bodies[i])) {
       const meshes = solid.map(([name, { mesh }]) => ({ name, vertices: mesh.body[0].vertices, triangles: mesh.body[0].triangles }));
-      lastTouch = { key, bodies: solid.map(([, made]) => made), steps: findTouches(meshes, { joints, ties }, off, order), found: null };
+      lastTouch = { key, bodies: solid.map(([, made]) => made.solid), steps: findTouches(meshes, { joints, ties }, off, order), found: null };
     }
     return lastTouch;
   }
@@ -11513,6 +11542,7 @@ export function createKernel(r) {
       const { row } = last.held;
       const from = row ? row.from : last.held;
       const entry = { key, f, made: last, problems: [], tools: null, solid: null, misses: null, letters: null };
+      entry.origin = entry;
       let { springs } = last;
       let next = last.held;
       const wait = how && ((list, probes = () => list) => {
@@ -11615,6 +11645,9 @@ export function createKernel(r) {
       let entry = cache.get(group)?.chains.find((old) => old[at]?.key === key && (at === 0 || chain[at - 1] === old[at - 1]))?.[at];
       if (!entry) {
         changed = true;
+        if (!isBeside(f)) entry = besideOthers(key, chain, cache.get(group)?.chains ?? []);
+      }
+      if (!entry) {
         if (part.features.indexOf(f) > 400) throw new Error('too many steps');
         const how = singly ? null : howJoined(f);
         // A ring of cuts in a round body is quicker by itself than in a row, see cutRing() and cutTurned().
@@ -11628,8 +11661,7 @@ export function createKernel(r) {
           }
         };
         if (alone(groups.get(group).held.row?.from.body)) settle(group);
-        const isSpring = f.type === 'spring' && (f.op ?? 'add') === 'add';
-        if (!isSpring && groups.get(group).held.row?.how !== how) settle(group);
+        if (!isBeside(f) && groups.get(group).held.row?.how !== how) settle(group);
         const { body, row } = groups.get(group).held;
         // Every step after a changed one is joined again too, so the next one tells whether there is a row.
         const next = order.slice(i + 1).find((x) => groupOf(x) === group && x.type !== 'spring');

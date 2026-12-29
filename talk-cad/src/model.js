@@ -1255,6 +1255,8 @@ const TOO_LITTLE = { short: SHRINKS.shorter, narrow: SHRINKS.narrower, low: SHRI
 const TOO_MUCH = { long: GROWS.longer, wide: GROWS.wider, high: GROWS.higher, tall: GROWS.taller, thick: GROWS.thicker, deep: GROWS.deeper, big: [], large: [] };
 const INCREASE = { increase: [], extend: [], raise: GROWS.higher, lengthen: GROWS.longer };
 const REDUCE = { reduce: [], decrease: [], cut: [], shave: [], lower: SHRINKS.lower, shorten: SHRINKS.shorter };
+// With these the general words of a label may be left out: "increase the wall by 1 mm". "Extend the wall" or "cut the wall" may be about another size.
+const PLAIN_CHANGES = new Set(['increase', 'reduce', 'decrease']);
 const MOVES = new Set(['raise', 'lower']); // "lower the shelf by 5 mm" may move it, so the height must be named
 
 // The sentences that change a size by an amount, or to a new size in that direction, which is the # in them.
@@ -1262,18 +1264,21 @@ const BY_AMOUNT = [
   [/^(?:make )?(?<piece>.+?)(?: should be)? # (?<word>\w+)$/, GROWS, SHRINKS], // "make the length 10 mm longer"
   [/^(?:make )?(?<piece>.+?)(?: should be)? (?<word>\w+) by #$/, GROWS, SHRINKS], // "make the wall thicker by 1 mm"
   [/^(?<piece>.+)(?: is| are|'s) # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH], // "it's 10 mm too long"
-  [/^add # to (?<piece>.+)$/, { undefined: [] }, {}],
+  [/^(?<adds>add) # to (?<piece>.+)$/, { undefined: [] }, {}],
   [/^(?:take|(?<cuts>remove|cut|shave)) # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
   [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, REDUCE], // "reduce the width by 5 mm", "reduce the width to 40 mm"
+  [/^(?<brings>bring) (?<piece>.+?) (?<word>up|down) (?<how>by|to) #$/, { up: [] }, { down: [] }], // "bring the length down to 150 mm"
+  [/^(?<brings>bring) (?<word>up|down) (?<piece>.+?) (?<how>by|to) #$/, { up: [] }, { down: [] }],
 ];
 
 // The polite and the corrective ways to say it: "can you make the wall 3 mm", "no, the wall needs to be 3 mm".
 // "Can you" and "no" count only before a sentence that gives a size, as "no wall" denies one.
-const VERB = `(?:make|set|change|add|take|remove|scale|enlarge|shrink|double|triple|halve|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
+const VERB = `(?:make|set|change|bring|add|take|remove|scale|enlarge|shrink|double|triple|halve|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
 const LEAD = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/;
-const REQUEST = new RegExp(`^(?:(?:can|could|would) you (?:(?:just|please|now) )*(?=${VERB}|space )|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space )|(?!to |you )))`);
+const REQUEST = new RegExp(`^(?:(?:(?:can|could|would) you|(?:can|could) we) (?:(?:just|please|now) )*(?=${VERB}|space )|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space )|(?!to |you )))`);
 const STATEMENT = new RegExp(`^(?:${VERB}|space the |it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
 const SHOULD_BE = /(?<=^| )(?:(?:(?:needs?|has|have) )?to|must) be(?= |$)/g;
+const SUPPOSED = /(?: is| are|'s|'re) supposed to be(?= |$)/g;
 // "The hole has a radius of 4 mm" is "the hole radius is 4 mm". "Make a knob that has a radius of 4 mm" asks for a new one.
 const HAS_KIND = new RegExp(`^((?:(?:okay|ok|so|um|uh|and|now|actually|no) )*(?:the|it|this|that)(?: .+)?) has an? (${[...KINDS].join('|')}) of `);
 
@@ -1285,7 +1290,7 @@ function sizeFirst(said) {
 
 // The sentence without the words of a request or a correction, or as it was when it may mean something else.
 function asStatement(text) {
-  const heard = words(text).join(' ').replace(SHOULD_BE, 'should be');
+  const heard = words(text).join(' ').replace(SUPPOSED, ' should be').replace(SHOULD_BE, 'should be');
   const said = text.includes('?') ? heard : heard.replace(HAS_KIND, '$1 $2 is ');
   const start = said.replace(LEAD, '');
   const yes = start.replace(/^(?:no )+/, '').replace(LEAD, '');
@@ -1540,7 +1545,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
   const sentence = bareSentence([...w.slice(0, from), '#', ...w.slice(percent ? to + 1 : to)]);
   const said = percent && sentence.startsWith('#') ? `it ${sentence}` : sentence; // "10 percent longer"
   for (const [pattern, up, down] of BY_AMOUNT) {
-    const { piece, word, verb, how, cuts } = pattern.exec(said)?.groups ?? {};
+    const { piece, word, verb, how, cuts, adds, brings } = pattern.exec(said)?.groups ?? {};
     const kinds = piece && (Object.hasOwn(up, word) ? up[word] : Object.hasOwn(down, word) ? down[word] : null);
     if (!kinds) continue;
     // "10 percent too short" may be of the present size or of the right one, and "to 80 percent" is no size.
@@ -1552,8 +1557,12 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
     const byName = percent
       ? sizeToMultiply(all, named, word, kinds)
       : sizeMeant(unit ? all.filter(([, p]) => p.unit) : all, named, word, kinds, !unit && !kinds.length);
-    const meant = byName ?? (WHOLE_PART.has(piece) ? overallMeant(all, kinds, asked) : null);
+    // "Bring the shelf down by 5 mm" may move it.
+    const mayLack = !percent && (adds || PLAIN_CHANGES.has(verb) || (brings && how === 'to'));
+    const near = !byName && mayLack ? sizesNamed(unit ? all.filter(([, p]) => p.unit) : all, named, (t) => GENERAL.has(t), !unit) : [];
+    const meant = byName ?? (WHOLE_PART.has(piece) ? overallMeant(all, kinds, asked) : near.length === 1 ? near[0] : null);
     if (!meant) return null;
+    const clear = (line) => (line && near.length && !isNear(line, meant[1]) ? null : line);
     const [name, p] = meant;
     if (cuts && p.unit && !unit && !percent) return null; // "cut 3 from the wall" may be about three holes
     const grows = Object.hasOwn(up, word);
@@ -1561,7 +1570,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
       const line = saidLine(name, size, w, part, fallbackUnit);
       if (!line || !(p.value > 0)) return null;
       const [now, next] = [toBase(p.value, p.unit), toBase(line.value, line.unit)];
-      return (grows ? next > now : next < now) ? line : null;
+      return (grows ? next > now : next < now) ? clear(line) : null;
     }
     if (percent) return changedLine(meant, p.value * (1 + (grows ? value : -value) / 100));
     const isLength = Object.hasOwn(MM, p.unit);
@@ -1569,7 +1578,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
     // The present size does not tell whether "3/8 longer" is in inches, as it does for a whole size.
     if (isLength && !unit && fallbackUnit === 'mm' && workshopFraction(w.slice(from, to))) return null;
     const amount = isLength ? toBase(value, unit ?? fallbackUnit) / MM[p.unit] : value;
-    return changedLine(meant, p.value + (grows ? amount : -amount));
+    return clear(changedLine(meant, p.value + (grows ? amount : -amount)));
   }
   return null;
 }
@@ -1663,7 +1672,7 @@ function editAsNamed(spoken, part, fallbackUnit, asked) {
 }
 
 const COMMA = /(?<!\d),|,(?!\d)|\.(?=\s+[A-Z])/; // or the end of a sentence, but not the comma in "1,200"
-const CHANGES = new Set(['add', 'take', 'remove', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
+const CHANGES = new Set(['add', 'take', 'remove', 'bring', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
 const STARTS = new Set(['make', 'set', 'change', ...CHANGES]);
 const firstVerb = (w) => w.find((t) => STARTS.has(t) || !FILLER.has(t));
 
@@ -1891,10 +1900,13 @@ function saidLine(name, { value, unit: given, from, to }, w, part, fallbackUnit)
 function answer(name, size, w, part, fallbackUnit) {
   const p = Object.hasOwn(part.params, name) ? part.params[name] : null;
   const line = p && saidLine(name, size, w, part, fallbackUnit);
-  if (!line) return null;
-  // Far from the estimate, they may be talking about something else.
+  return line && isNear(line, p) ? line : null;
+}
+
+// Far from the present size, they may be talking about something else.
+function isNear(line, p) {
   const ratio = toBase(line.value, line.unit) / toBase(p.value, p.unit);
-  return ratio > 0.4 && ratio < 2.5 ? line : null;
+  return ratio > 0.4 && ratio < 2.5;
 }
 
 // ---------- talk that says nothing ----------

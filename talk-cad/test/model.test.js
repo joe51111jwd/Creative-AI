@@ -1132,6 +1132,46 @@ test('a size is changed at once by a verb such as increase or reduce', () => {
   assert.equal(quickEdit('cut depth by 5 mm', cut), null);
 });
 
+test('a size is changed at once in other everyday words for it', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = withParams({ t: size('Wall thickness', 2), l: size('Overall length', 160), d: size('Hole diameter', 6), s: size('Shelf thickness', 18), n: size('Rib count', 4, '') });
+  const edit = (said, part = p) => quickEdits(said, part)?.map((l) => [l.param, l.value]) ?? null;
+  const cases = [
+    ['increase the wall to 3 mm', ['t', 3]],
+    ['increase the wall by 1 mm', ['t', 3]],
+    ['reduce the wall to 1 mm', ['t', 1]],
+    ['decrease the walls by 0.5 mm', ['t', 1.5]],
+    ['add 2 mm to the wall', ['t', 4]],
+    ['increase the hole by 2 mm', ['d', 8]],
+    ['Bring the length down to 150 mm.', ['l', 150]],
+    ['bring the length down to 150', ['l', 150]],
+    ['bring down the length to 150', ['l', 150]],
+    ['bring the length up by 10 mm', ['l', 170]],
+    ['can you bring the wall up to 3 mm', ['t', 3]],
+    ['bring the wall up to 3 mm and the length down to 150 mm', ['t', 3], ['l', 150]],
+    ['the wall is supposed to be 3 mm', ['t', 3]],
+    ["No, the wall's supposed to be 3 mm thick.", ['t', 3]],
+    ['the walls are supposed to be 3 mm', ['t', 3]],
+    ["it's supposed to be 170 mm long", ['l', 170]],
+    ['the length is supposed to be 10 mm longer', ['l', 170]],
+    ['can we make the wall 3 mm', ['t', 3]],
+    ['Could we please make the wall 3 mm?', ['t', 3]],
+    ['can we reduce the length to 150 mm', ['l', 150]],
+  ];
+  for (const [said, ...want] of cases) assert.deepEqual(edit(said), want, said);
+
+  const toClaude = [
+    'is the wall supposed to be 3 mm', 'is the wall 3 mm', 'the wall is not supposed to be 3 mm', "the wall isn't supposed to be 3 mm", 'the wall was supposed to be 3 mm',
+    'increase the wall to 1 mm', 'reduce the wall to 3 mm', 'bring the wall up to 1 mm', 'bring the length down to 170 mm', // not in that direction
+    'increase the wall to 40 mm', 'add 10 mm to the wall', 'reduce the wall by 2 mm', // may be its height, or nothing left
+    'extend the wall by 1 mm', 'cut the wall by 1 mm', 'bring the shelf down by 5 mm', 'bring the wall to the front by 3 mm', // another size, or a move
+    'bring it down to 150 mm', 'increase the wall to 3 mm at the base', "don't increase the wall to 3 mm", 'can we see the wall 3 mm', 'can we make a 5 mm hole', 'increase the ribs by 1 mm',
+  ];
+  for (const said of toClaude) assert.equal(edit(said), null, said);
+  const two = withParams({ a: size('Wall thickness', 2), b: size('Total wall thickness', 2) });
+  for (const said of ['increase the wall to 3 mm', 'add 1 mm to the wall', 'bring the wall up to 3 mm']) assert.equal(edit(said, two), null, 'two sizes fit');
+});
+
 test('a polite or corrective sentence changes a size at once', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
   const p = withParams({ t: size('Wall thickness', 2), l: size('Overall length', 160), d: size('Hole diameter', 9.525), s: size('Shelf depth', 24, 'in'), a: size('Tilt angle', 30, 'deg') });

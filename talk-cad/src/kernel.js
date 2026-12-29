@@ -182,6 +182,17 @@ function checkCrossing(sides) {
 // The direction v after the shortest turn that takes the direction a to b.
 const turnAlong = (v, a, b) => add(add(v, add(a, b), -dot(add(a, b), v) / (1 + dot(a, b))), b, 2 * dot(a, v));
 
+// Whether a curve in a plane ends where it starts without a corner there: it turns no more
+// sharply at that point than at another one, which it goes through smoothly.
+function closesSmoothly(points) {
+  const m = points.length - 1;
+  if (m < 3 || points[0].length !== 2 || Math.hypot(...points[m].map((v, k) => v - points[0][k])) > 1e-6) return false;
+  const way = (i) => points[i + 1].map((v, k) => v - points[i][k]);
+  const turn = (a, b) => Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]));
+  const others = Array.from({ length: m - 1 }, (_, i) => turn(way(i), way(i + 1)));
+  return turn(way(m - 1), way(0)) < Math.max(...others) * 1.1;
+}
+
 // The shape part of the way, k from 0 to 1, from one to the other, with its sizes worked out.
 // Where the two are not alike, it is the nearer one.
 function shapeBetween(a, b, k, num) {
@@ -273,7 +284,8 @@ export function createKernel(r) {
   // starts straight too unless it has to leave in the direction `way`. Its
   // knots are spaced by the root of the distance, because replicad's own
   // drawPointsInterpolation bulges far out between points at uneven distances.
-  // The points are in the plane or in space, and so is the curve.
+  // The points are in the plane or in space, and so is the curve. One that closes
+  // without a corner runs on smoothly there too.
   function smoothCurve(points, way) {
     const m = points.length - 1;
     const flat = points[0].length === 2;
@@ -281,19 +293,29 @@ export function createKernel(r) {
     const t = [0];
     for (let i = 1; i <= m; i++) t.push(t[i - 1] + Math.sqrt(chord(i - 1)));
     const step = (i) => t[i + 1] - t[i];
+    const loop = !way && closesSmoothly(points);
     const bend = points[0].map((_, k) => { // the second derivative at each point
       const slope = (i) => (points[i + 1][k] - points[i][k]) / step(i);
       const speed = way && (way[k] / Math.hypot(...way)) * chord(0) / step(0);
-      const up = [way ? 0.5 : 0];
-      const rest = [way ? (3 * (slope(0) - speed)) / step(0) : 0];
-      for (let i = 1; i < m; i++) {
-        const pivot = 2 * (step(i - 1) + step(i)) - step(i - 1) * up[i - 1];
-        up[i] = step(i) / pivot;
-        rest[i] = (6 * (slope(i) - slope(i - 1)) - step(i - 1) * rest[i - 1]) / pivot;
-      }
-      const out = Array(m + 1).fill(0);
-      for (let i = m - 1; i >= 0; i--) out[i] = rest[i] - up[i] * out[i + 1];
-      return out;
+      const solve = (end) => { // `end` is what it is at an end without a direction
+        const up = [way ? 0.5 : 0];
+        const rest = [way ? (3 * (slope(0) - speed)) / step(0) : end];
+        for (let i = 1; i < m; i++) {
+          const pivot = 2 * (step(i - 1) + step(i)) - step(i - 1) * up[i - 1];
+          up[i] = step(i) / pivot;
+          rest[i] = (6 * (slope(i) - slope(i - 1)) - step(i - 1) * rest[i - 1]) / pivot;
+        }
+        const out = Array(m + 1).fill(end);
+        for (let i = m - 1; i >= 0; i--) out[i] = rest[i] - up[i] * out[i + 1];
+        return out;
+      };
+      if (!loop) return solve(0);
+      // How far the slopes at the two ends differ goes evenly with the bend there.
+      const kink = (end) => {
+        const out = solve(end);
+        return slope(0) - slope(m - 1) - (step(0) * (2 * end + out[1]) + step(m - 1) * (out[m - 1] + 2 * end)) / 6;
+      };
+      return solve(kink(0) / (kink(0) - kink(1)));
     });
     const within = (i, top) => Math.min(Math.max(i, 0), top);
     // Each pole is the blossom of the cubic next to it, at three knots in a row.
@@ -494,7 +516,9 @@ export function createKernel(r) {
             // Added as one curve, so that it becomes one face.
             const curve = smoothCurve(through, way);
             sides.push({ n: i + 1, pts: alongCurve(curve, through.length - 1) });
-            pen.saveCurve(curve);
+            // OpenCascade cannot cut through a face that closes on itself smoothly, so that becomes two.
+            const halves = !way && closesSmoothly(through) ? curve.splitAt([(curve.firstParameter + curve.lastParameter) / 2]) : [curve];
+            halves.forEach((half) => pen.saveCurve(half));
             pen.pointer = here = through.at(-1);
             if (!moved(start)) first ||= round;
             else if (round > 0) pen.customCorner(corner(round));
@@ -1488,26 +1512,103 @@ export function createKernel(r) {
     };
   }
 
+  // The points where a body thins out to nothing: two edges of a face leave a corner the same way,
+  // and the faces past them close in on it. No rounding fits there. For each, the way out of that
+  // face and how deep a cut square to it has to be to leave room for a radius of 1.
+  function tips(body) {
+    const found = [];
+    const sharp = edgeInfo(body);
+    const ends = sharp.flatMap((e) => [
+      { e, p: e.edge.startPoint.toTuple(), way: unit(e.edge.tangentAt(0).toTuple()) },
+      { e, p: e.edge.endPoint.toTuple(), way: unit(e.edge.tangentAt(1).toTuple()).map((v) => -v) },
+    ]);
+    ends.forEach((a, i) => ends.slice(i + 1).forEach((b) => {
+      if (a.e === b.e || dist(a.p, b.p) > TOL || dot(a.way, b.way) < 0.9998 || found.some(({ at }) => dist(at, a.p) < TOL)) return;
+      const face = a.e.faces.find((x) => b.e.faces.some((y) => y.isSame(x)));
+      if (!face) return;
+      const out = unit(face.normalAt(a.p).toTuple());
+      const [s, t] = [a, b].map(({ e }) => Math.acos(dot(unit(e.faces.find((x) => !x.isSame(face)).normalAt(a.p).toTuple()), out)));
+      const narrows = 1 / Math.tan(s) + 1 / Math.tan(t);
+      if (narrows > 0.05) found.push({ at: a.p, out, along: a.way, deep: (Math.tan(s / 2) + Math.tan(t / 2)) / narrows });
+    }));
+    return found;
+  }
+
+  // Cuts the tips off a body, square and `times` as deep as a rounding of `rad` needs on flat faces.
+  // Gives null when more than a tip would go.
+  function blunted(body, list, rad, times) {
+    const size = dist(...looseBox(body)) + 1;
+    const beyond = ({ at, out }, by) => r.drawRectangle(4 * size, 4 * size).sketchOnPlane(new r.Plane(add(at, out, by), null, out)).extrude(size);
+    if (list.some((tip) => r.measureDistanceBetween(body, beyond(tip, 1)) < 1 - TOL)) return null; // the body goes on past it
+    const deep = (tip) => rad * tip.deep * times;
+    const cut = list.reduce((left, tip) => left.cut(beyond(tip, -deep(tip))), body);
+    if (!(volumeOf(cut) > volumeOf(body) * 0.9) || cut.solids.length !== 1) return null;
+    // A cut meets the face it goes through at a slight corner, which stops the rounding along it.
+    const corners = edgeInfo(cut).filter(({ pts }) => list.some((tip) => (
+      pts.every((p) => Math.abs(dot(add(p, tip.at, -1), tip.out) + deep(tip)) < TOL) && Math.abs(dot(unit(add(pts[4], pts[0], -1)), tip.along)) < 0.5
+    )));
+    try {
+      const soft = cut.fillet((e) => (corners.some((x) => x.edge.isSame(e)) ? rad * 3 : null));
+      if (sound(soft) && volumeOf(soft) > volumeOf(body) * 0.9) return soft;
+    } catch {
+      // they stay as they are
+    }
+    return cut;
+  }
+
   // Fillets with the radius asked for, or else a half, a quarter or an eighth of it.
   // Gives the radius used, and in `less` what to report when it is a smaller one.
+  // `skip` tells for a solid which of its edges to leave. With `tipsOf`, which gives the tips that
+  // may go, a body that thins out to nothing is cut off there first, and `from` is what was filleted.
   // Radii above `most` are known not to fit.
-  function filletToFit(body, asked, { edges, skip, most = asked }, num, warn) {
+  function filletToFit(body, asked, { edges, skip, tipsOf = () => [], most = asked }, num, warn) {
     let first = null;
+    const list = once(() => tipsOf(body));
     for (const used of [asked, asked / 2, asked / 4, asked / 8].filter((v) => !(v > most))) {
-      try {
-        const solid = blend(body, { type: 'fillet', r: used, edges, skip }, num, warn, true);
-        const less = used < asked ? `rounded by ${+used.toFixed(3)} mm, because ${+asked.toFixed(3)} mm does not fit` : null;
-        return { solid, used, less };
-      } catch (err) {
-        first ??= err;
+      const less = used < asked ? `rounded by ${+used.toFixed(3)} mm, because ${+asked.toFixed(3)} mm does not fit` : null;
+      for (const times of [0, 1.5, 2.5, 4.5, 7]) {
+        try {
+          if (times && !list().length) break;
+          const from = times ? blunted(body, list(), used, times) : body;
+          if (!from) break;
+          const solid = blend(from, { type: 'fillet', r: used, edges, skip: skip(from) }, num, warn, true);
+          return { solid, used, less, from };
+        } catch (err) {
+          first ??= err;
+        }
       }
     }
     throw first;
   }
 
+  // Fillets the edges that take it on their own, all at once, by the largest of the same radii
+  // for which those are at least half of the edges. Gives null when there is none.
+  function filletSome(body, asked, { edges, skip }, num) {
+    const spared = skip(body);
+    const all = pickEdges(body, edgeInfo(body), edges, num).filter((e) => !spared(e.edge));
+    for (const used of [asked, asked / 2, asked / 4, asked / 8]) {
+      const only = (list) => blend(body, { type: 'fillet', r: used, skip: (e) => !list.some((x) => x.edge.isSame(e)) }, num, () => {}, true);
+      const takers = all.filter((e) => {
+        try {
+          return only([e]);
+        } catch {
+          return false;
+        }
+      });
+      if (!takers.length || takers.length * 2 < all.length) continue;
+      try {
+        return { solid: only(takers), used, from: body, some: true, less: `only ${takers.length} of ${all.length} edges could be rounded, by ${+used.toFixed(3)} mm` };
+      } catch {
+        // they do not go together
+      }
+    }
+    return null;
+  }
+
   // Rounds a step's own solids before they are placed and joined, while their
   // edges are still simple. One that cannot take the radius gets a half, a quarter
-  // or an eighth of it, or else stays sharp. Gives each solid with the radius used.
+  // or an eighth of it, or only on some edges, or else stays sharp. Gives each solid
+  // with the radius used, and as `from` the sharp one it was made of.
   function soften(list, f, num, warn) {
     if (!takes(f, 'round', warn)) return list.map((solid) => ({ solid, used: 0 }));
     const { r: rad, edges } = typeof f.round === 'object' ? f.round : { r: f.round };
@@ -1518,16 +1619,27 @@ export function createKernel(r) {
         const asked = num(rad);
         if (asked === 0) return { solid: s, used: 0 };
         // A rounded rim cannot be opened, so rounding every edge spares it.
-        let open = () => false;
-        if ((edges ?? 'all') === 'all') {
-          if (f.op === 'cut') open = mouth(f, points(f.at, num)[i], num);
-          else if (f.hollow) open = opening(s, f.hollow.open);
+        const isOpen = (solid) => {
+          if ((edges ?? 'all') !== 'all') return () => false;
+          if (f.op === 'cut') return mouth(f, points(f.at, num)[i], num);
+          return f.hollow ? opening(solid, f.hollow.open) : () => false;
+        };
+        const skip = (solid) => {
+          const rim = solid.faces.filter(isOpen(solid)).flatMap((face) => face.edges);
+          return (e) => rim.some((x) => x.isSame(e));
+        };
+        // Cutting off a tip on an open side would change which face is opened.
+        const sides = f.hollow ? [f.hollow.open ?? '+Z'].flat().map((o) => axisOf(o).dir) : [];
+        const tipsOf = (solid) => (f.op === 'cut' ? [] : tips(solid).filter(({ out }) => sides.every((dir) => dot(dir, out) < 0.6)));
+        let made;
+        try {
+          made = filletToFit(s, asked, { edges, skip, tipsOf }, num, warn);
+        } catch (err) {
+          made = filletSome(s, asked, { edges, skip }, num);
+          if (!made) throw err;
         }
-        const rim = s.faces.filter(open).flatMap((face) => face.edges);
-        const skip = (e) => rim.some((x) => x.isSame(e));
-        const made = filletToFit(s, asked, { edges, skip }, num, warn);
         less = made.less ?? less;
-        return { solid: made.solid, used: made.used };
+        return made;
       } catch (err) {
         failed = `its edges were left sharp: ${reason(err)}`;
         return { solid: s, used: 0 };
@@ -2518,7 +2630,15 @@ export function createKernel(r) {
     let less = null;
     const out = soft.map((one, i) => {
       try {
-        const made = thinOne(one, sharp[i], points(f.at, num)[i], f, num);
+        const make = (solid) => thinOne(solid, one.from ?? sharp[i], points(f.at, num)[i], f, num);
+        let made;
+        try {
+          made = make(one);
+        } catch (err) {
+          if (!one.some) throw err;
+          made = make({ solid: one.from, used: 0 }); // rounded on some edges only, it is worth more hollow
+          made.less = `its edges were left sharp: ${reason(err)}`;
+        }
         less ??= made.less;
         return made;
       } catch (err) {
@@ -2642,7 +2762,7 @@ export function createKernel(r) {
     const [soft] = soften(sharp, again, num, (text) => {
       if (!first.problems.some((p) => p.text === text)) warn(text);
     });
-    const { made, less } = thinOne(soft, sharp[0], points(again.at, num)[0], again, num);
+    const { made, less } = thinOne(soft, soft.from ?? sharp[0], points(again.at, num)[0], again, num);
     if (less) warn(less);
     return place([made], again, num)[0];
   }
@@ -2918,7 +3038,7 @@ export function createKernel(r) {
   // Once one is done the others are tried together with its radius, so that copies look alike.
   function blendApart(joined, shared, asked, num, warn) {
     const lines = linesOf(shared);
-    const fit = (body, some, most) => filletToFit(body, asked, { skip: (e) => !some.some((x) => x.edge.isSame(e)), most }, num, warn);
+    const fit = (body, some, most) => filletToFit(body, asked, { skip: () => (e) => !some.some((x) => x.edge.isSame(e)), most }, num, warn);
     let solid = joined;
     let most = lines.length > 1 ? asked : asked / 2;
     let less = null;

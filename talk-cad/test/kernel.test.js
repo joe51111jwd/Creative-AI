@@ -576,6 +576,16 @@ test.slow('a round that does not fit is made smaller, with one warning', () => {
   }
 });
 
+test('a round that only some edges can take leaves the others sharp, and says so', () => {
+  // The step in its side is too low for any rounding.
+  const shape = { kind: 'path', start: [0, 0], to: [[40, 0], [40, 20], [20, 20], [20, 20.1], [0, 20.1]] };
+  const body = (more) => kernel.build(part([{ id: 'a', type: 'extrude', axis: '+Z', depth: 10, shape, ...more }]));
+  const out = body({ round: 2 });
+  assert.equal(out.problems.length, 1);
+  assert.match(out.problems[0].text, /^only \d+ of 18 edges could be rounded, by [\d.]+ mm$/);
+  assert.ok(out.volume < body().volume - 1, `${out.volume}`);
+});
+
 test('a round that fits at no size leaves the solid sharp, with one warning', () => {
   for (const r of [80, -1, 'nope']) {
     const out = kernel.build(part([block(40, 30, 10, { round: r, at: [[0, 0, 0], [40, 0, 0]] })]));
@@ -1739,6 +1749,55 @@ test('"within" works along every axis, can be moved, and goes before round, rot 
   const out = kernel.build(part([block(40, 20, 6, { within, round, rot: { axis: '+Z', deg: 90 }, repeat: { linear: { count: 2, step: [50, 0, 0] } } })]));
   near(out.volume, 2 * 6 * (30 * 12 - (4 - PI) * 4));
   boxIs(out, [[-6, -15, 0], [56, 15, 6]]);
+});
+
+// A body whose two outlines end in the same point, where it thins out to nothing.
+const ring = (...points) => ({ kind: 'path', start: points[0], to: [{ curve: [...points.slice(1), points[0]] }] });
+const spots = [[0, -29], [35, -21], [50, 0], [35, 21], [0, 29], [-35, 21], [-50, 0], [-35, -21]];
+const shellOf = (shape, more = {}) => kernel.build(part([{
+  id: 'base', type: 'extrude', axis: '+Y', both: true, depth: 60, within: { axis: '+Z', shape }, ...more,
+  shape: { kind: 'path', start: [-50, 0], to: [[50, 0], { curve: [[40, 25], [0, 36], [-50, 12]] }] },
+}]));
+const fromTop = {
+  'an ellipse': { kind: 'ellipse', w: 100, h: 58 },
+  'a closed curve': ring(...spots),
+  'a closed curve that starts at the thin end': ring(...spots.slice(2), ...spots.slice(0, 2)),
+};
+for (const [name, shape] of Object.entries(fromTop)) {
+  test.slow(`a body with ${name} as "within" is rounded, also when it is hollow`, () => {
+    const sharp = shellOf(shape);
+    clean(sharp);
+    for (const round of [1, 3]) {
+      const out = shellOf(shape, { round });
+      clean(out);
+      assert.equal(out.pieces, 1);
+      assert.ok(out.volume < sharp.volume - 50 && out.volume > sharp.volume * 0.98, `${out.volume} of ${sharp.volume}`);
+      // Only the thin end gets shorter.
+      out.box.flat().forEach((v, i) => assert.ok(Math.abs(v - sharp.box.flat()[i]) < (i === 3 ? round : 0.01), `box ${JSON.stringify(out.box)}`));
+    }
+    const thin = shellOf(shape, { round: 3, hollow: { t: 2, open: ['-Z'] } });
+    clean(thin);
+    assert.ok(thin.volume > 0 && thin.volume < sharp.volume * 0.2, `${thin.volume}`);
+  });
+}
+
+test('one closed curve runs on smoothly where it closes, unless it has a corner there', () => {
+  const area = (shape) => kernel.build(part([{ id: 'a', type: 'extrude', axis: '+Z', depth: 1, shape }])).volume;
+  const around = Array.from({ length: 8 }, (_, i) => [20 * Math.cos(i * PI / 4), 20 * Math.sin(i * PI / 4)]);
+  near(area(ring(...around)), PI * 400, 0.002);
+  const oval = ring([0, -29], [35, -21], [50, 0], [35, 21], [0, 29], [-35, 21], [-50, 0], [-35, -21]);
+  const block = { id: 'a', type: 'extrude', axis: '+Z', depth: 10, shape: oval };
+  const whole = kernel.build(part([block]));
+  // It can be cut anywhere across.
+  for (const x of [-30, 0, 30]) {
+    const half = (side) => kernel.build(part([block, { id: 'c', type: 'extrude', op: 'cut', axis: '+Z', at: [x + side * 100, 0, -1], depth: 20, shape: { kind: 'rect', w: 200, h: 200 } }]));
+    const sides = [half(1), half(-1)];
+    sides.forEach(clean);
+    near(sides[0].volume + sides[1].volume, whole.volume);
+  }
+  const soft = kernel.build(part([{ ...block, round: 2 }]));
+  clean(soft);
+  assert.ok(soft.volume < whole.volume - 100);
 });
 
 test('a "within" that misses, cannot be drawn or is on another step is reported', () => {

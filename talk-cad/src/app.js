@@ -488,7 +488,7 @@ async function ask(task, unprompted = false) {
   if (building && task === 'talk') task = 'words';
   const quick = task === 'rough' || task === 'words';
   const mine = (turn = {
-    task, unprompted, stop: new AbortController(), before: null, touched: new Set(), errors: [], ask: null, said,
+    task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), errors: [], ask: null, said,
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
   });
   const gone = () => mine !== turn && mine !== aside;
@@ -592,7 +592,7 @@ function tryAgain() {
 // on the side. Once it is changing the part, it is let finish.
 // A repair that has changed nothing yet is dropped: the next request is told
 // about the refused step anyway.
-const canOvertake = () => turn.repairing || (turn.unprompted && !turn.before);
+const canOvertake = () => turn.repairing || (turn.unprompted && !turn.before && !turn.notes);
 function overtake() {
   if (!canOvertake()) return false;
   trace('overtaken', { task: turn.repairing ? 'repair' : turn.task }, turn.event);
@@ -692,12 +692,16 @@ async function repair(mine) {
   }
 }
 
+// A note does not show, so it is no undo point of its own: `mine.notes` keeps the notes from before
+// the answer's first one, and undoing a later change of the same answer takes its notes back too.
 function take(line, mine) {
-  const before = mine.before ?? clone(s.part);
+  const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   const res = applyLine(s.part, line);
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
-  if (res.changed && !mine.before) remember((mine.before = before));
-  if (res.changed || res.kind === 'stop') loose = [];
+  const visible = res.changed && res.kind !== 'note';
+  if (visible && !mine.before) remember((mine.before = before));
+  else if (res.changed) mine.notes ??= before.notes;
+  if (visible || res.kind === 'stop') loose = [];
   if (res.changed) mine.repairing = false; // never cut off half applied
   if (res.kind === 'error') mine.errors.push(res.text);
   if (res.kind === 'say') {
@@ -711,6 +715,7 @@ function take(line, mine) {
     // The rough shape was of the same thing, so it goes as well.
     const back = owed ?? mine.before;
     if (back) s.part = back;
+    else if (mine.notes) s.part.notes = mine.notes;
     past = past.includes(back) ? past.slice(0, past.indexOf(back)) : past;
     owed = null;
     mine.stopped = true;

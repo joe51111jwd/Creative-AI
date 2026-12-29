@@ -127,7 +127,8 @@ export function applyLine(part, line) {
   }
   if (typeof line.note === 'string') {
     const text = line.note.slice(0, 300);
-    if (!part.notes.includes(text)) part.notes.push(text);
+    if (part.notes.includes(text)) return { kind: 'note', changed: false };
+    part.notes.push(text);
     if (part.notes.length > 24) part.notes.splice(0, part.notes.length - 24);
     return { kind: 'note', changed: true };
   }

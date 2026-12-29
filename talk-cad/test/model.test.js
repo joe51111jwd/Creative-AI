@@ -118,6 +118,13 @@ test('a part saved before joints existed still takes one', () => {
   assert.equal(p.joints[0].now, 30);
 });
 
+test('a note that is already there changes nothing', () => {
+  const p = emptyPart();
+  assert.equal(applyLine(p, { note: 'It is a stapler.' }).changed, true);
+  assert.equal(applyLine(p, { note: 'It is a stapler.' }).changed, false);
+  assert.deepEqual(p.notes, ['It is a stapler.']);
+});
+
 test('paramsUsed finds names inside nested expressions', () => {
   const p = withParams({ w: {}, t: {}, base: {} });
   assert.deepEqual([...paramsUsed({ id: 'x', type: 'sphere', group: 'base', d: 't' }, p)], ['t'], 'a group name is not a size');

@@ -54,6 +54,50 @@ test('spoken undo and redo', async () => {
   await until(() => document.querySelectorAll('#steps li').length === 4);
 });
 
+const lump = (id, x) => ({ feature: { id, type: 'sphere', at: [x, 0, 60], d: 9 } });
+const stepsAre = (n) => until((want) => document.querySelectorAll('#steps li').length === want, n);
+const notes = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part.notes);
+
+test('undo passes over an answer that only left a note', async () => {
+  await idle();
+  bench.answers = [[{ say: 'Added a ball.' }, lump('ball', 0)], [{ say: 'I will remember.' }, { note: 'It holds a shelf.' }]];
+  await answered('there is a ball on top', 'Added a ball.');
+  await stepsAre(5);
+  await answered('it holds up a shelf', 'I will remember.');
+  assert.ok((await notes()).includes('It holds a shelf.'));
+  await speak('Undo that.');
+  await stepsAre(4);
+});
+
+test('an answer that only leaves a note keeps Redo', async () => {
+  bench.answers = [[{ say: 'Good to know.' }, { note: 'It is painted.' }]];
+  await answered('it is painted by the way', 'Good to know.');
+  assert.ok((await notes()).includes('It is painted.'));
+  assert.equal(await bench.page.locator('#redo').isDisabled(), false);
+  await bench.page.click('#redo');
+  await stepsAre(5);
+  await bench.page.click('#undo');
+  await stepsAre(4);
+});
+
+test('a note and a step in one answer are taken back together', async () => {
+  const before = await notes();
+  bench.answers = [[{ note: 'It has a knob.' }, lump('knob', 20), { say: 'Added a knob.' }]];
+  await answered('there is a knob beside it', 'Added a knob.');
+  await stepsAre(5);
+  assert.ok((await notes()).includes('It has a knob.'));
+  await speak('Undo that.');
+  await stepsAre(4);
+  assert.deepEqual(await notes(), before);
+});
+
+test('a refusal takes back the note before it', async () => {
+  const before = await notes();
+  bench.answers = [[{ note: 'It is odd.' }, { stop: 'Not that one.' }]];
+  await answered('something else it must not model', 'Not that one.');
+  assert.deepEqual(await notes(), before);
+});
+
 test('a step the kernel cannot build is sent back once', async () => {
   const from = bench.asked.length;
   bench.answers = [
@@ -287,7 +331,7 @@ test('a sentence cut in two is read as one', async () => {
   await idle();
   await wait(5200); // clear of what was said before
   const from = bench.asked.length;
-  bench.answers = [[{ say: 'Which ones?' }, { ask: 'Which circles do you mean?' }], [{ say: 'The staple part?' }]];
+  bench.answers = [[{ say: 'Which ones?' }, { note: 'It has circles.' }, { ask: 'Which circles do you mean?' }], [{ say: 'The staple part?' }]];
   assert.equal(together(await answered('the circles on the', 'Which ones?')), null);
   const second = await answered('staple part', 'The staple part?');
   assert.equal(together(second), 'the circles on the');

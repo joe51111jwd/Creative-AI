@@ -29,6 +29,16 @@ export function filmTypes({ width = 1920, height = 1080, frameRate = 30 }, types
   });
 }
 
+// What to say when less than ten minutes of recording still fit in `free` bytes, or nothing. `bytes` is what the
+// last `seconds` of recording took; the first few say too little about the rest.
+export function spaceWarning(free, bytes, seconds) {
+  if (!(bytes > 0 && seconds >= 5)) return '';
+  const minutes = Math.max(0, Math.floor((free * seconds) / bytes / 60));
+  if (!(minutes < 10)) return '';
+  const fit = minutes > 1 ? `about ${minutes} minutes of recording still fit` : `${minutes ? 'about 1' : 'less than a'} minute of recording still fits`;
+  return `The disk is almost full: ${fit}. Stop and save, or free some space.`;
+}
+
 export async function connectRecorder(on) {
   if (globalThis.claude?.use || !['localhost', '127.0.0.1'].includes(location.hostname)) return null;
   const info = await fetch('/rec/info').then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -44,6 +54,8 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     return r.headers.get('content-type')?.includes('json') ? r.json() : null;
   };
 
+  const readFree = () => fetch('/rec/info').then((r) => r.json()).then((i) => i.free).catch(() => null);
+
   // Several things can be wrong at once, and each is said until it is put right.
   function tell(s, what, text) {
     if (!text && !s.wrong[what]) return;
@@ -58,10 +70,11 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       stillsPerSecond: STILLS_PER_SECOND,
     }));
     const s = {
-      id, folder, free, zero: performance.now(), serial: 0, lines: [], frames: ['frame,t_ms,capture_ms,presented,width,height'],
+      id, folder, free, freeAt: 0, zero: performance.now(), serial: 0, lines: [], frames: ['frame,t_ms,capture_ms,presented,width,height'],
       ends: {}, chains: {}, pending: new Set(), bytes: 0, films: {}, parts: {}, counts: {}, totals: {}, timers: [], stills: 0, over: false, tracks: [], wrong: {},
     };
     const t = () => +(performance.now() - s.zero).toFixed(1);
+    s.room = () => s.free - (s.bytes - s.freeAt); // `freeAt`: the bytes written when `free` was read
 
     // Each file is written in order, at a known place, so a retry never doubles anything.
     s.write = (file, blob) => {
@@ -75,6 +88,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
             tell(s, 'disk', '');
             return;
           } catch (e) {
+            s.wrong.space = ''; // one sentence about the disk at a time
             tell(s, 'disk', e.status === 507 ? 'This computer is out of disk space. The recording is not being saved.' : 'The recording is not reaching the disk. Is the Talk CAD window in Terminal still open? It will catch up when it is.');
             await wait(pause);
           }
@@ -294,7 +308,27 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     return () => (now.loud = Math.max(now.loud, now.loudness()));
   }
 
+  // Other programs use the disk too.
+  async function checkFree(s) {
+    const free = await readFree();
+    if (Number.isFinite(free)) Object.assign(s, { free, freeAt: s.bytes });
+  }
+
+  // Counts what was recorded, not what was written: after a pause in writing, a lot is written at once.
+  function watchSpace(s) {
+    const marks = [];
+    return ({ written, waiting }) => {
+      const made = written + waiting;
+      const at = performance.now() / 1000;
+      marks.push({ at, made });
+      while (at - marks[0].at > 30.5) marks.shift();
+      const text = s.wrong.disk ? '' : spaceWarning(s.room() - waiting, made - marks[0].made, at - marks[0].at);
+      if (text !== (s.wrong.space ?? '')) tell(s, 'space', text);
+    };
+  }
+
   function everySecond(s) {
+    const checkSpace = watchSpace(s);
     let last = performance.now();
     let paints = 0;
     let slow = 0;
@@ -327,7 +361,8 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       paints = slow = 0;
       if (s.loud !== undefined) s.loud = 0;
       s.event('stats', stats);
-      onStats({ ...stats, mic_name: s.mic?.getAudioTracks()[0]?.label, seconds: s.t() / 1000, stills: s.stills, totals: s.totals, free: s.free - s.bytes });
+      onStats({ ...stats, mic_name: s.mic?.getAudioTracks()[0]?.label, seconds: s.t() / 1000, stills: s.stills, totals: s.totals, free: s.room() });
+      checkSpace(stats);
     };
   }
 
@@ -394,7 +429,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
         if (s.over || replaced) return;
         replaced = true;
         filmModel(model, redraw, text);
-        onTrouble(trouble);
+        tell(s, 'screen', trouble);
       };
       track.addEventListener('ended', () => filmModelInstead('screen sharing was stopped; the 3D view is filmed instead', 'Screen sharing was stopped. The 3D view is being filmed instead.'));
       // Asked again here in case the browser ignored the limit when sharing began.
@@ -419,6 +454,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     }
     every(100, () => s.listen?.());
     every(1000, everySecond(s));
+    every(60000, () => checkFree(s));
     every(500, s.flush);
     for (const [k, f] of Object.entries(watchers)) addEventListener(k, f);
     document.addEventListener('click', press, true);
@@ -491,8 +527,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       throw new Error(error ?? 'It could not be moved to the Trash. Is the Talk CAD window in Terminal still open?');
     },
     async free() {
-      const now = await fetch('/rec/info').then((r) => r.json()).catch(() => info);
-      return (info.free = now.free);
+      return (info.free = (await readFree()) ?? info.free);
     },
   };
 }

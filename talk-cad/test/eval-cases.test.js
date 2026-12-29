@@ -1,7 +1,27 @@
-// The accuracy check knows which side of the part each of its shots looks at.
+// The cases of the accuracy check: what they model, and which side of the part each shot looks at.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sideOf } from '../scripts/eval-cases.mjs';
+import { CASES, sideOf } from '../scripts/eval-cases.mjs';
+import { shapeScore } from '../scripts/shape-score.mjs';
+import { clone } from '../src/model.js';
+import { piecesOf } from '../src/pieces.js';
+import { loadKernel } from './load-kernel.js';
+
+test('the box with a hinged lid has two moving pieces, and the score tells a changed lid', async () => {
+  const { truth } = CASES.find((c) => c.name === 'shape-hinged-box');
+  assert.deepEqual(piecesOf(truth).map((p) => p.id), ['box', 'lid']);
+  const kernel = await loadKernel();
+  const built = (part) => {
+    const report = kernel.build(part, { fine: true });
+    assert.deepEqual(report.problems, []);
+    return { ...report, body: kernel.body().clone() };
+  };
+  const real = built(truth);
+  assert.ok(shapeScore(real, built(clone(truth))).shape > 0.99);
+  const closed = clone(truth);
+  closed.joints[0].now = 0;
+  assert.ok(shapeScore(real, built(closed)).shape < 0.8);
+});
 
 test('the side comes from where the camera stands and looks', () => {
   assert.equal(sideOf({ eye: [0, -230, 14], look: [0, 0, 13] }), 'front');

@@ -4,7 +4,10 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { replay } from '../scripts/replay.mjs';
+import { makePieces, replay } from '../scripts/replay.mjs';
+import { emptyPart } from '../src/model.js';
+import { buildPrompt } from '../src/prompt.js';
+import { loadKernel } from './load-kernel.js';
 
 const example = fileURLToPath(new URL('../example/', import.meta.url));
 const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-replay-'));
@@ -202,4 +205,28 @@ test('pictures that cannot be cut close are sent whole, and the output says so',
   const { text } = await replay({ folder, runs: 1, out: path.join(dir, 'whole'), ask, openSheet, pieces: true });
   assert.deepEqual(asked.find((a) => a.piece === 'lid').images, [picture(2), 'SHEET']);
   assert.match(text, /6 pieces asked for on their own, with 1 pictures sent whole that could not be cut close/);
+});
+
+test('a part with fewer than two pieces is not made piece by piece, and a picture nobody named goes as a side', async () => {
+  const { ask, asked } = standIn({ piece: (name) => [peg(name)] });
+  const run = async (...names) => {
+    let part = { ...emptyPart(), features: names.map((name, i) => box(name, i * 5, groupOf(name)).feature) };
+    const kernel = await loadKernel();
+    let report = kernel.build(part);
+    const own = await makePieces({
+      shots: () => [{ data: 'PHOTO' }],
+      now: () => ({ part, report }),
+      land: (made) => ({ part, report } = made),
+      ask,
+      promptFor: (task, pics, piece) => buildPrompt({ part, task, piece, report, pictures: pics.map((p) => p.text) }),
+      sheet: await openSheet(),
+      kernel,
+    });
+    return { own, steps: part.features.map((f) => f.id).sort() };
+  };
+  assert.deepEqual(await run('base'), { own: null, steps: ['base'] });
+  assert.equal(asked.length, 0);
+  assert.deepEqual(await run('base', 'lid'), { own: { all: 2, asked: 2, whole: 0, unchanged: [] }, steps: ['base', 'base_peg', 'lid', 'lid_peg'] });
+  assert.deepEqual(asked[0].images, ['PHOTO', 'SHEET']);
+  assert.match(asked[0].prompt, /1\. A side of the part\.\n2\. MODEL: /);
 });

@@ -2,11 +2,14 @@
 // Claude model them from talk and pictures, then compares the two. Costs a few
 // Claude calls per case. Every case runs in its own process, eight at a time.
 //   npm run eval -- [case ...] [--runs 2] [--effort low] [--check medium]
-//                   [--model sonnet] [--prompt path/to/prompt.js] [--out .eval] [--shots] [--silent]
+//                   [--model sonnet] [--prompt path/to/prompt.js] [--out .eval] [--shots] [--silent] [--pieces]
 // --check adds a closing "does it match?" turn at that effort, scored apart.
 // --shots only renders the pictures, without asking Claude anything.
 // --silent leaves out every word, as when nobody speaks: the first pictures go out as
 // "fill", the later ones as "look". Its files are named <case>-silent-<run>.
+// --pieces makes each piece again from its own pictures after the first full pass, as byPiece in
+// src/app.js does, and adds the seconds until all are made and the shape score before and after.
+// The cases then go one by one, so that four calls stay the most at once.
 // "sides right" counts the photos whose side Claude named as the camera saw it, of those
 // it was asked to name. Slanted photos that show two sides about equally are left out.
 import { spawn } from 'node:child_process';
@@ -17,10 +20,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ask } from './ask.mjs';
 import { serve } from './serve.mjs';
-import { drawSheet, plainMesh } from './sheet.mjs';
+import { makePieces, sheetsOn } from './replay.mjs';
+import { plainMesh } from './sheet.mjs';
 import { shapeScore, throughHoles } from './shape-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
-import { applyLine, emptyPart, hasInside, lineReader, modelText } from '../src/model.js';
+import { applyLine, emptyPart, lineReader, modelText } from '../src/model.js';
 import { CASES, sideOf } from './eval-cases.mjs';
 
 const { values: opt, positionals: only } = parseArgs({
@@ -33,6 +37,7 @@ const { values: opt, positionals: only } = parseArgs({
     prompt: { type: 'string', default: fileURLToPath(new URL('../src/prompt.js', import.meta.url)) },
     out: { type: 'string', default: '.eval' },
     shots: { type: 'boolean', default: false },
+    pieces: { type: 'boolean', default: false },
     silent: { type: 'boolean', default: false },
     child: { type: 'string', default: '' },
   },
@@ -51,7 +56,8 @@ async function runAll() {
       const file = `${baseOf(job.name, job.run)}.row.json`;
       rmSync(file, { force: true });
       const args = [fileURLToPath(import.meta.url), job.name, '--child', job.run, '--effort', opt.effort, '--model', opt.model, '--check', opt.check, '--prompt', opt.prompt, '--out', opt.out];
-      const child = spawn(process.execPath, [...args, ...(opt.shots ? ['--shots'] : []), ...(opt.silent ? ['--silent'] : [])], { timeout: 300000 });
+      for (const flag of ['shots', 'silent', 'pieces']) if (opt[flag]) args.push(`--${flag}`);
+      const child = spawn(process.execPath, args, { timeout: opt.pieces ? 600000 : 300000 });
       let log = '';
       child.stdout.on('data', (d) => (log += d));
       child.stderr.on('data', (d) => (log += d));
@@ -61,7 +67,7 @@ async function runAll() {
       else if (!opt.shots) rows.push({ case: job.name, run: job.run, failed: log.trim().split('\n').at(-1) });
     }
   };
-  await Promise.all(Array.from({ length: 8 }, next));
+  await Promise.all(Array.from({ length: opt.pieces ? 1 : 8 }, next));
   rows.sort((a, b) => CASES.findIndex((c) => c.name === a.case) - CASES.findIndex((c) => c.name === b.case) || a.run - b.run);
   writeFileSync(join(opt.out, 'rows.json'), JSON.stringify(rows, null, 1));
   if (rows.length) console.table(rows);
@@ -92,20 +98,24 @@ async function runCase(c, run) {
     if (opt.shots) return;
 
     // The same picture of the model that the app sends.
-    const sheet = () => drawSheet(page, report, hasInside(part));
+    const draw = sheetsOn(page);
+    const sheet = () => draw(report, part);
 
-    const part = emptyPart();
+    let part = emptyPart();
     const talk = [];
     const times = [];
     let lastAsk = '';
     const asks = [];
     let report = null;
     let sends = 0;
+    const began = Date.now();
+    let aside = 0; // milliseconds that only this check spends, not the app
     const send = async (task, pictures, photos, effort) => {
       let images = photos.map((p) => p.data);
       if (['fill', 'look', 'check'].includes(task)) photos.forEach((p) => (p.asked = true)); // the tasks that ask for the sides
-      ask.warm({ model: opt.model, effort }); // the app has one waiting, too
+      ask.warm({ model: opt.model, effort, ...(opt.pieces && task === 'fill' && { ready: 5 }) }); // the app has some waiting, too
       await new Promise((ok) => setTimeout(ok, 3000));
+      aside += 3000;
       if (task !== 'repair' && report && !report.empty) {
         images = [...images, await sheet()];
         pictures = [...pictures, modelText(part)];
@@ -114,18 +124,20 @@ async function runCase(c, run) {
       const prompt = buildPrompt({ part, talk, pictures, report, task, lastAsk, asks: asks.slice(-8), units: c.units });
       const t0 = Date.now();
       let first = 0;
-      let seen = 0; // when there was first something to see
+      let shapeAt = 0; // when there was first something to see
       const errors = [];
       const reader = lineReader((line) => {
         const res = applyLine(part, line);
         if (res.kind === 'error') errors.push(res.text);
-        if (res.kind === 'feature') seen ||= Date.now() - t0;
+        if (res.kind === 'feature') shapeAt ||= Date.now() - t0;
         if (res.kind === 'ask') asks.push((lastAsk = res.text));
         if (res.kind === 'say') talk.push({ who: 'claude', text: res.text });
+        if (res.kind === 'empty') for (const n of res.numbers) if (photos[n - 1]) photos[n - 1].named = null; // it does not show the part
         if (res.kind === 'seen') {
-          for (const { picture, side, sure } of res.pictures) {
+          for (const { picture, ...shows } of res.pictures) {
             const photo = photos[picture - 1]; // the MODEL picture has none
-            if (photo && (sure || !photo.named?.sure)) photo.named = { side, sure }; // as in the app, a doubt does not undo what was sure
+            if (!photo || (photo.named?.sure && !shows.sure)) continue; // as in the app, a doubt does not undo what was sure
+            photo.named = { ...(photo.named?.boxes && { boxes: photo.named.boxes }), ...shows }; // the boxes may be left out the second time
           }
         }
         if (res.kind === 'stop') console.log('   STOP', res.text);
@@ -139,17 +151,41 @@ async function runCase(c, run) {
       });
       reader.push(raw, true);
       const took = (Date.now() - t0) / 1000;
-      times.push(`${task} ${(first / 1000).toFixed(0)}/${(seen / 1000).toFixed(0)}/${took.toFixed(0)}s`);
+      times.push(`${task} ${(first / 1000).toFixed(0)}/${(shapeAt / 1000).toFixed(0)}/${took.toFixed(0)}s`);
       talk.forEach((t) => delete t.fresh);
       writeFileSync(`${base}-reply-${sends++}-${task}.txt`, `${raw}\n`);
       report = kernel.build(part, { fine: true });
       report.problems.push(...errors.map((text) => ({ id: null, level: 'error', text })));
-      console.log(`${c.name} ${run} ${task}: first words ${(first / 1000).toFixed(1)}s, first shape ${(seen / 1000).toFixed(1)}s, all ${took.toFixed(1)}s, ${part.features.length} steps, asks "${lastAsk}"${report.problems.length ? ` PROBLEMS ${JSON.stringify(report.problems)}` : ''}`);
+      console.log(`${c.name} ${run} ${task}: first words ${(first / 1000).toFixed(1)}s, first shape ${(shapeAt / 1000).toFixed(1)}s, all ${took.toFixed(1)}s, ${part.features.length} steps, asks "${lastAsk}"${report.problems.length ? ` PROBLEMS ${JSON.stringify(report.problems)}` : ''}`);
       if (task !== 'repair' && report.problems.some((p) => p.level === 'error')) await send('repair', [], [], effort);
     };
     const pct = (x) => +(x * 100).toFixed(1);
     const shape = () => (report.empty ? { size: 0, shape: 0, form: 0 } : shapeScore(truthOut, { ...report, body: kernel.body() }));
 
+    // Gives the columns that --pieces adds.
+    const byPiece = async (photos) => {
+      const t0 = Date.now();
+      const before = pct(shape().shape);
+      aside += Date.now() - t0;
+      const own = await makePieces({
+        shots: () => photos.toReversed().filter((p) => p.named !== null).map((p) => ({ data: p.data, seen: p.named })), // the newest comes first in a turn
+        now: () => ({ part, report }),
+        land: (made) => ({ part, report } = made),
+        ask: (request) => ask({ ...request, model: opt.model }),
+        promptFor: (task, pics, piece) => buildPrompt({ part, talk, pictures: pics.map((p) => p.text), report, task, asks: asks.slice(-8), units: c.units, piece }),
+        sheet: draw,
+        kernel,
+        effort: opt.effort,
+        keepReply: (task, id, { raw }) => writeFileSync(`${base}-reply-${sends++}-${task}-${id}.txt`, `${raw}\n`),
+      });
+      if (!own) return { pieces: 'fewer than two', 'pieces made (s)': '-', 'shape before pieces': '-', 'shape after pieces': '-' };
+      const seconds = +((Date.now() - began - aside) / 1000).toFixed(1);
+      report = kernel.build(part, { fine: true }); // the last one built may be a version that was not kept
+      console.log(`${c.name} ${run} pieces: all done after ${seconds}s${own.unchanged.map((text) => `\n   kept as it was, ${text}`).join('')}`);
+      return { pieces: `${own.all - own.unchanged.length} of ${own.all} made`, 'pieces made (s)': seconds, 'shape before pieces': before, 'shape after pieces': pct(shape().shape) };
+    };
+
+    let pieceColumns = {};
     for (const turn of turns) {
       if (turn.say) talk.push({ who: 'person', text: turn.say, fresh: true });
       const names = turn.photos.map((_, k) => (k ? 'Another view from the last few seconds.' : turn.say ? 'The camera as they spoke.' : 'The camera now.'));
@@ -157,11 +193,12 @@ async function runCase(c, run) {
       // the pictures show is worked in straight after.
       if (turn.say) await send(part.features.length ? 'words' : 'rough', names.slice(0, 1), turn.photos.slice(0, 1), opt.effort);
       if (!turn.say || turn.photos.length > 1 || turn === turns[0]) await send(turn === turns[0] ? 'fill' : 'look', names, turn.photos, opt.effort);
+      if (opt.pieces && turn === turns[0]) pieceColumns = await byPiece(turn.photos);
       turn.shape = pct(shape().shape);
     }
     const before = shape();
     let after = before;
-    const row = { case: c.name, run, 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: pct(before.shape), form: pct(before.form) };
+    const row = { case: c.name, run, 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: pct(before.shape), form: pct(before.form), ...pieceColumns };
     if (opt.check) {
       const views = turns.flatMap((t) => t.photos).slice(-5);
       await send('check', views.map((_, k) => (k ? 'Another side of the part, seen earlier.' : 'The camera now.')), views, opt.check);

@@ -122,6 +122,71 @@ function boxOf(piece, seen) {
   return [piece.id, piece.name, piece.group].filter(Boolean).map((name) => boxes.find(([of]) => same(of, name))?.[1]).find(Boolean);
 }
 
+// The pictures of one piece, cut close where its place in them is known, and the model as it is by now.
+async function piecePictures(piece, { part, report }, sheet) {
+  let whole = 0;
+  const photos = await Promise.all(piece.pictures.map(async (shot) => {
+    const data = shot.data ?? readFileSync(shot.file, 'base64');
+    const box = boxOf(piece, shot.seen);
+    const cut = box && (await sheet.cut?.(data, box).catch(() => null));
+    if (box && !cut) whole++;
+    return { data: cut || data, text: `${cut ? 'This piece, cut from a picture of the part' : 'A side of the part'}${shot.seen ? `, ${seenAs(shot.seen)}` : ''}.` };
+  }));
+  return { whole, pics: report.empty ? photos : [...photos, { data: await sheet(report, part), text: modelText(part) }] };
+}
+
+// Makes each piece again from its own pictures, four at a time, and puts each whole answer in or
+// nothing of it, as makePieces and landPiece in src/app.js do.
+//   shots() gives the kept pictures from old to new, each with its `file` or `data` and what was `seen` in it
+//   now() gives { part, report }, and land() takes the new ones; the part is never changed in place
+// Gives how many pieces there are in `all` and how many were `asked` for, the pictures sent `whole` though they have a box, and why
+// pieces stayed `unchanged`. Null when there are fewer than two pieces.
+export async function makePieces({ shots, now, land, ask, promptFor, sheet, kernel, effort = 'low', keepReply = () => {} }) {
+  const ids = findPieces(now().part, shots()).map((p) => p.id);
+  if (ids.length < 2) return null;
+  const own = { all: ids.length, asked: 0, whole: 0, unchanged: [] };
+
+  // Gives why the piece stays as it was.
+  async function makePiece(id) {
+    const found = findPieces(now().part, shots()).find((p) => p.id === id); // as it is by now
+    if (!found?.pictures.length) return 'no picture shows it';
+    const { pictures: _, ...piece } = found;
+    const { pics, whole } = await piecePictures(found, now(), sheet);
+    own.whole += whole;
+    own.asked++;
+    const was = now().part;
+    const held = [];
+    const errors = [];
+    const answer = await askLines({ ask, prompt: promptFor('piece', pics, piece), images: pics.map((p) => p.data), effort, onLine: (line) => held.push(line), onBad: (text) => errors.push(`not readable as JSON: ${text.slice(0, 200)}`) });
+    keepReply('piece', id, answer);
+    if (answer.failed !== null) return answer.failed;
+    const { part } = now();
+    const draft = clone(part);
+    const names = {};
+    const touched = new Set();
+    for (const given of held) {
+      if (given.say || given.ask || given.seen || given.empty) continue;
+      if (given.stop) return 'the answer stopped';
+      const { line } = lineForPiece(given, piece, draft, names);
+      if (!line || !stillWanted([line], was, part).length) continue;
+      const res = applyLine(draft, line);
+      if (res.kind === 'error' && !line.remove) errors.push(res.text);
+      if (res.changed && ['feature', 'joint'].includes(res.kind)) touched.add(res.id);
+    }
+    if (errors.length) return errors.join('; ');
+    const report = kernel.build(draft, { fine: true });
+    if (report.problems.some((p) => p.level === 'error' && touched.has(p.id))) return 'the new version could not be built, so the earlier one was kept';
+    land({ part: draft, report });
+    return null;
+  }
+
+  await fourAtATime(ids.length, async (i) => {
+    const reason = await makePiece(ids[i]);
+    if (reason) own.unchanged.push(`${ids[i]}: ${reason}`);
+  });
+  return own;
+}
+
 // One session without words. `sheet` draws the model as it was last built, and `sheet.cut`,
 // where there is one, cuts a box out of a picture.
 async function replayOnce({ views: all, ask, sheet, kernel, byPiece }) {
@@ -129,12 +194,12 @@ async function replayOnce({ views: all, ask, sheet, kernel, byPiece }) {
   let shown = views; // those without the part are dropped, as in the app
   let part = emptyPart();
   let report = null;
-  const [talk, asks, named, replies, failed, unchanged] = [[], [], {}, [], [], []];
+  const [talk, asks, named, replies, failed] = [[], [], {}, [], []];
   const began = performance.now();
   const seconds = { first: null, pieces: null, all: null };
   const time = () => (performance.now() - began) / 1000;
   const known = new Set();
-  const own = { asked: 0, whole: 0 }; // requests for one piece, and the pictures in them that were not cut though they have a box
+  let own = null;
 
   const promptFor = (task, pics, piece) => buildPrompt({ part, talk, pictures: pics.map((p) => p.text), report, task, lastAsk: piece ? '' : asks.at(-1), asks: asks.slice(-ASKS), piece });
   const keepReply = (task, about, { raw, failed }) => failed === null && replies.push(`---- ${task} ${about}\n${raw}\n`);
@@ -176,64 +241,6 @@ async function replayOnce({ views: all, ask, sheet, kernel, byPiece }) {
   // Of the sides sent so far, without those that do not show the part.
   const shots = () => views.filter((v) => named[v.name] && named[v.name] !== NONE);
 
-  async function piecePictures(piece) {
-    const photos = await Promise.all(piece.pictures.map(async (shot) => {
-      const data = readFileSync(shot.file, 'base64');
-      const box = boxOf(piece, shot.seen);
-      const cut = box && (await sheet.cut?.(data, box).catch(() => null));
-      if (box && !cut) own.whole++;
-      return { data: cut || data, text: `${cut ? 'This piece, cut from a picture of the part' : 'A side of the part'}, ${seenAs(shot.seen)}.` };
-    }));
-    const [model, now] = [report, part];
-    return model.empty ? photos : [...photos, { data: await sheet(model, now), text: modelText(now) }];
-  }
-
-  // Asks for one piece and puts the whole answer in, or nothing of it. Gives why it stays as it was.
-  async function makePiece(id) {
-    const found = findPieces(part, shots()).find((p) => p.id === id); // as it is by now
-    if (!found?.pictures.length) return 'no picture shows it';
-    const { pictures: _, ...piece } = found;
-    const pics = await piecePictures(found);
-    const was = part; // never changed in place while pieces are made
-    const held = [];
-    const errors = [];
-    own.asked++;
-    const answer = await askLines({ ask, prompt: promptFor('piece', pics, piece), images: pics.map((p) => p.data), effort: 'low', onLine: (line) => held.push(line), onBad: (text) => errors.push(`not readable as JSON: ${text.slice(0, 200)}`) });
-    keepReply('piece', id, answer);
-    if (answer.failed !== null) return answer.failed;
-    const draft = clone(part);
-    const names = {};
-    const touched = new Set();
-    for (const given of held) {
-      if (given.say || given.ask || given.seen || given.empty) continue;
-      if (given.stop) return 'the answer stopped';
-      const { line } = lineForPiece(given, piece, draft, names);
-      if (!line || !stillWanted([line], was, part).length) continue;
-      const res = applyLine(draft, line);
-      if (res.kind === 'error' && !line.remove) errors.push(res.text);
-      if (res.changed && ['feature', 'joint'].includes(res.kind)) touched.add(res.id);
-    }
-    if (errors.length) return errors.join('; ');
-    const built = kernel.build(draft, { fine: true });
-    if (built.problems.some((p) => p.level === 'error' && touched.has(p.id))) return 'the new version could not be built, so the earlier one was kept';
-    part = draft;
-    report = built;
-    return null;
-  }
-
-  async function makePieces() {
-    const queue = findPieces(part, shots()).map((p) => p.id);
-    if (queue.length < 2) return;
-    await Promise.all(Array.from({ length: Math.min(AT_ONCE, queue.length) }, async () => {
-      while (queue.length) {
-        const id = queue.shift();
-        const reason = await makePiece(id);
-        if (reason) unchanged.push(`${id}: ${reason}`);
-      }
-    }));
-    seconds.pieces = time();
-  }
-
   // Without requests of their own, the pieces are all made once the last new one is in.
   function notePieces() {
     const fresh = findPieces(part).filter((p) => !known.has(p.id));
@@ -252,13 +259,14 @@ async function replayOnce({ views: all, ask, sheet, kernel, byPiece }) {
     if (!i && whole) seconds.first = time();
     notePieces();
     if (!i && whole && byPiece) {
-      await makePieces();
+      own = await makePieces({ shots, now: () => ({ part, report }), land: (made) => ({ part, report } = made), ask, promptFor, sheet, kernel, keepReply });
+      if (own) seconds.pieces = time();
       findPieces(part).forEach((p) => known.add(p.id));
     }
   }
   seconds.all = time();
   const picture = report.empty ? null : await sheet(report, part);
-  return { named, pieces: piecesOf(part), failed, unchanged, own: byPiece ? own : null, seconds, steps: part.features.length, problems: report.problems, part, replies, picture };
+  return { named, pieces: piecesOf(part), failed, unchanged: own?.unchanged ?? [], own: byPiece ? (own ?? { asked: 0, whole: 0 }) : null, seconds, steps: part.features.length, problems: report.problems, part, replies, picture };
 }
 
 const percent = (right, all) => `${all ? Math.round((right / all) * 100) : 0}% (${right} of ${all})`;
@@ -320,6 +328,13 @@ export async function replay({ folder, runs = 3, truth = null, out = OUT, ask = 
   return { text, runs: done };
 }
 
+// Draws models on an open page, one at a time, because pieces made side by side share it.
+export function sheetsOn(page) {
+  let last = Promise.resolve();
+  const sheet = (report, part) => (last = last.then(() => drawSheet(page, report, hasInside(part))));
+  return Object.assign(sheet, { cut: (data, box) => cutPicture(page, data, box) });
+}
+
 // Opens a browser to draw models in, for as long as `work` takes.
 export async function withSheets(work) {
   const { chromium } = createRequire(import.meta.url)('playwright');
@@ -328,10 +343,7 @@ export async function withSheets(work) {
   const openSheet = async () => {
     const page = await browser.newPage();
     await page.goto(`http://localhost:${server.address().port}/scripts/photo.html`);
-    let last = Promise.resolve();
-    // One at a time, because pieces made side by side share the page.
-    const sheet = (report, part) => (last = last.then(() => drawSheet(page, report, hasInside(part))));
-    return Object.assign(sheet, { cut: (data, box) => cutPicture(page, data, box) });
+    return sheetsOn(page);
   };
   try {
     return await work(openSheet);

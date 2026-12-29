@@ -147,4 +147,22 @@ export const CASES = [
       { shots: [{ eye: [-110, -150, 100], look: [0, 0, 8] }, { eye: [0, -30, 240], look: [5, 0, 8], fov: 28 }, { rot: [180, 0, 0], eye: [-40, -60, 210], look: [2, 0, 10], fov: 28 }] },
     ],
   },
+  {
+    // Two pieces that move: a hollow box and its lid, which stands open in every picture.
+    name: 'shape-hinged-box',
+    truth: {
+      ...P([
+        { id: 'box', type: 'extrude', depth: 25, shape: { kind: 'rect', w: 60, h: 40 }, hollow: { t: 2.5, open: ['+Z'] } },
+        { id: 'barrel', type: 'cylinder', axis: '+X', at: [-15, 22, 25], d: 5, h: 30 },
+        { id: 'notch', type: 'extrude', op: 'cut', axis: '+Y', at: [0, -21, 0], depth: 5, shape: { kind: 'rect', w: 16, h: 12, c: [0, 25] } },
+        { id: 'lid', type: 'extrude', group: 'lid', at: [0, -0.5, 25], depth: 8, shape: { kind: 'rect', w: 60, h: 39 }, hollow: { t: 2, open: ['-Z'] } },
+        { id: 'tab', type: 'extrude', group: 'lid', at: [0, -22.5, 27], depth: 4, shape: { kind: 'rect', w: 12, h: 6 } },
+      ]),
+      joints: [{ id: 'lid_hinge', group: 'lid', axis: '-X', at: [0, 22, 25], min: 0, max: 110, now: 75 }],
+    },
+    turns: [
+      { say: "here's a small box with a hinged lid, go ahead and model this", shots: [{ eye: [120, -190, 130], look: [0, 5, 28] }, { eye: [0, -110, 230], look: [0, 5, 20] }] },
+      { shots: [{ eye: [240, -20, 60], look: [0, 10, 30], fov: 28 }, { eye: [-120, 190, 110], look: [0, 10, 28] }] },
+    ],
+  },
 ];

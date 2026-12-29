@@ -159,6 +159,11 @@ test('touch_tied_gears_are_left_out', () => {
   const joints = [hinge('small', { max: 360 }), hinge('large', { at: [16, 0, 0], min: -360, max: 360 })];
   assert.equal(find(wheels, joints, [{ id: 'teeth', joints: ['small_turn', 'large_turn'], ratio: -0.5 }]), null);
   assert.ok(find(wheels, joints));
+  // Of three joints the last one is tied to both others, which are not tied to each other.
+  const three = [...joints, hinge('third', { at: [90, 0, 0], min: -360, max: 360 })];
+  const sum = (...names) => [{ id: 'both', joints: names.map((name) => `${name}_turn`), ratios: [-0.5, 0.5] }];
+  assert.equal(find(wheels, three, sum('small', 'third', 'large')), null);
+  assert.ok(find(wheels, three, sum('small', 'large', 'third')));
 });
 
 // A drawer 20 above the floor that slides onto rails which are `over` too high.

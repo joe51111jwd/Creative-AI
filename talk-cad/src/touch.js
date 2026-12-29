@@ -5,6 +5,7 @@
 // the other. So a sheet thinner than twice DEEP is only found by what goes into the other piece.
 
 import { drive, pointAt } from './linkage.js';
+import { leadersOf, movedBy } from './model.js';
 
 // Bodies that only touch may still share a sliver: less deep than this in mm, or smaller in mm3.
 export const SLIVER = { deep: 0.05, volume: 1 };
@@ -594,10 +595,11 @@ function thickness(deep) {
 
 const same = (p, q) => p.r.every((v, i) => Math.abs(v - q.r[i]) < EPS) && p.t.every((v, i) => Math.abs(v - q.t[i]) < 1e-6);
 
-// Whether a tie joins two groups: a pin in its hole, or two gears.
+// Whether a tie joins two groups: a pin in its hole, or two gears. Two joints that both move a third one are not joined to each other.
 const tied = ({ joints, ties }, a, b) => ties.some((tie) => {
-  const groups = tie.groups ?? tie.joints.map((id) => joints.find((j) => j.id === id).group);
-  return [a, b].every((name) => groups.some((g) => (g || '') === (name || '')));
+  const groupOf = (id) => joints.find((j) => j.id === id).group;
+  const pairs = tie.groups ? [tie.groups] : leadersOf(tie).map((id) => [groupOf(id), groupOf(movedBy(tie))]);
+  return pairs.some((groups) => [a, b].every((name) => groups.some((g) => (g || '') === (name || ''))));
 });
 
 // Moves the joint `id` over its way, from where the pieces were modelled to both of its ends,

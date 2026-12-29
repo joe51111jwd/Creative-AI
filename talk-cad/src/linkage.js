@@ -9,9 +9,10 @@
 //   { id, groups: [a, b], at, along }  a pin that holds a point of both groups together. With
 //                                      `along`, a unit vector, it may slide that way in a slot of group a.
 //   { id, joints: [a, b], ratio }      b moves `ratio` times as far as a, such as two gears.
+//   { id, joints: [a, b, c], ratios }  c moves ratios[0] times as far as a plus ratios[1] times as far as b, as in a differential.
 //   { id, joints: [a, b], follows }    b stands where a table [[place of a, place of b], ...] says, as on a cam. See followed().
 
-import { applyLine, evaluate, fastenedTo, formatSize, isFixed, jointAxis, movedByTie, paramsUsed, scopeOf, tableOf } from './model.js';
+import { applyLine, evaluate, fastenedTo, formatSize, isFixed, jointAxis, leadersOf, movedBy, movedByTie, paramsUsed, scopeOf, tableOf } from './model.js';
 
 const RAD = Math.PI / 180;
 const NEAR = 1e-6; // of the size of the mechanism: closer than this counts as together
@@ -39,9 +40,13 @@ export function mechanismOf(part) {
       throw Object.assign(err, { of });
     }
   });
+  const way = (t) => {
+    if (t.follows) return { follows: tableOf(t.follows, scope) };
+    return t.ratios ? { ratios: t.ratios.map((v) => evaluate(v, scope)) } : { ratio: evaluate(t.ratio, scope) };
+  };
   return {
     joints: each(part.joints, (j) => (isFixed(j) ? j : { ...j, dir: jointAxis(j.axis, scope), at: point(j.at), ...(j.rise !== undefined && { rise: evaluate(j.rise, scope) }) })),
-    ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: jointAxis(t.along, scope) }), ...(t.joints && (t.follows ? { follows: tableOf(t.follows, scope) } : { ratio: evaluate(t.ratio, scope) })) })),
+    ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: jointAxis(t.along, scope) }), ...(t.joints && way(t)) })),
   };
 }
 
@@ -152,10 +157,11 @@ function upToFlat(table, from, to) {
 function gaps({ joints, ties }, values, size) {
   return ties.flatMap((tie) => {
     if (tie.joints) {
-      const [a, b] = tie.joints;
-      const unit = joints.find((j) => j.id === b).type === 'slide' ? 1 : size * RAD;
-      const { value, slope } = tie.follows ? followed(tie.follows, values[a]) : { value: values[a] * tie.ratio, slope: tie.ratio };
-      return [{ gap: (values[b] - value) * unit, pulls: new Map([[b, unit], [a, -slope * unit]]) }];
+      const [moved, leaders] = [movedBy(tie), leadersOf(tie)];
+      const unit = joints.find((j) => j.id === moved).type === 'slide' ? 1 : size * RAD;
+      const ways = tie.follows ? [followed(tie.follows, values[leaders[0]])] : (tie.ratios ?? [tie.ratio]).map((ratio, i) => ({ value: values[leaders[i]] * ratio, slope: ratio }));
+      const gap = ways.reduce((left, { value }) => left - value, values[moved]) * unit;
+      return [{ gap, pulls: new Map([[moved, unit], ...ways.map(({ slope }, i) => [leaders[i], -slope * unit])]) }];
     }
     const [a, b] = tie.groups.map((g) => pointAndPull(joints, values, g, tie.at));
     const slot = tie.along && chainOf(joints, tie.groups[0]).reduce((v, j) => moveDir(j, values[j.id], v), tie.along);
@@ -214,6 +220,45 @@ function settle(mechanism, values, held, size) {
   return null;
 }
 
+// The ids of the joints that a tie makes depend on each other.
+export function idsOf(tie, joints) {
+  if (tie.joints) return tie.joints;
+  // What carries both groups takes the pin along and has no part in it.
+  const [a, b] = tie.groups.map((g) => chainOf(joints, g).map((j) => j.id));
+  return [...a.filter((id) => !b.includes(id)), ...b.filter((id) => !a.includes(id))];
+}
+
+// The joints that stay when `id` is moved: where a joint follows two others, moving one of those moves the joint and not the
+// other one. The two only give way when what moves the joint comes from another side, such as a hand on the joint itself.
+function stayingWith({ joints, ties }, id) {
+  const sums = ties.filter((t) => t.ratios);
+  if (!sums.length) return [];
+  const others = ties.filter((t) => !t.ratios).map((t) => idsOf(t, joints));
+  const met = new Set([id]);
+  const by = new Map(); // the sum that each joint was first moved by
+  const spread = () => {
+    const more = others.find((ids) => ids.some((x) => met.has(x)) && !ids.every((x) => met.has(x)));
+    if (more) {
+      more.forEach((x) => met.add(x));
+      return true;
+    }
+    return sums.some((tie) => {
+      const [moved, leaders] = [movedBy(tie), leadersOf(tie)];
+      if (met.has(moved)) {
+        if (by.get(moved) === tie || leaders.every((x) => met.has(x))) return false;
+        leaders.forEach((x) => met.add(x));
+        return true;
+      }
+      if (!leaders.some((x) => met.has(x))) return false;
+      met.add(moved);
+      by.set(moved, tie);
+      return true;
+    });
+  };
+  while (spread());
+  return sums.flatMap(leadersOf).filter((x) => !met.has(x));
+}
+
 const inside = (j, value) => value >= j.min - 1e-6 && value <= j.max + 1e-6;
 
 // Moves one joint to `to` and everything tied to it along, in small steps from where the
@@ -224,13 +269,14 @@ export function drive(mechanism, values, id, to, held = []) {
   const { joints } = mechanism;
   const mover = joints.find((j) => j.id === id);
   const size = sizeOf(mechanism);
+  const still = [id, ...held, ...stayingWith(mechanism, id)];
   const goal = Math.min(Math.max(to, mover.min), mover.max);
   const stride = (mover.max - mover.min) / STEPS || 1;
   let now = { ...values };
   let step = Math.sign(goal - now[id]) * stride;
   while (Math.abs(goal - now[id]) > 1e-9) {
     const next = Math.abs(goal - now[id]) <= Math.abs(step) ? goal : now[id] + step;
-    const settled = settle(mechanism, { ...now, [id]: next }, [id, ...held], size);
+    const settled = settle(mechanism, { ...now, [id]: next }, still, size);
     const past = settled && joints.find((j) => j.id !== id && !inside(j, settled[j.id]) && inside(j, now[j.id]));
     if (settled && !past) {
       now = settled;

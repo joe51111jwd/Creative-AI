@@ -1,7 +1,7 @@
 // One full round of how a part works, to play: in the order that was set, or else with what to
 // move worked out from its joints and ties alone. Plain logic with no DOM and no kernel, like linkage.js.
-import { chainOf, drive, mechanismOf } from './linkage.js';
-import { fastenedTo } from './model.js';
+import { chainOf, drive, idsOf, mechanismOf } from './linkage.js';
+import { fastenedTo, movedBy } from './model.js';
 
 const RATE = 30; // moments a second
 const TURN = 3; // seconds for once around
@@ -64,21 +64,13 @@ function fullTurn(mechanism, values, j) {
   return back.stuck ? null : { from: back.end, to: first };
 }
 
-// The ids of the joints that a tie makes depend on each other.
-function idsOf(tie, joints) {
-  if (tie.joints) return tie.joints;
-  // What carries both groups takes the pin along and has no part in it.
-  const [a, b] = tie.groups.map((g) => chainOf(joints, g).map((j) => j.id));
-  return [...a.filter((id) => !b.includes(id)), ...b.filter((id) => !a.includes(id))];
-}
-
 // The ids of the joints that a tie moves, and the sets of joints that ties connect.
 function tiedSets({ joints, ties }) {
   const moved = new Set();
   let sets = joints.map((j) => new Set([j.id]));
   for (const tie of ties) {
     const ids = idsOf(tie, joints);
-    if (tie.joints) moved.add(ids[1]);
+    if (tie.joints) moved.add(movedBy(tie));
     else for (const j of joints) if (tie.groups.some((g) => fastenedTo(joints, g) === j.group)) moved.add(j.id);
     const met = sets.filter((set) => ids.some((id) => set.has(id)));
     sets = [...sets.filter((set) => !met.includes(set)), new Set(met.flatMap((set) => [...set]))];

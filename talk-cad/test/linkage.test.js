@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applySent, closeSent, drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent, wayBetween } from '../src/linkage.js';
-import { applyLine, emptyPart } from '../src/model.js';
+import { applyLine, clone, emptyPart, scaleWhole, withoutChange } from '../src/model.js';
 
 const hinge = (group, at, more) => ({ id: group, group, type: 'hinge', dir: [0, -1, 0], at, min: -720, max: 720, ...more });
 const slide = (group, dir, more) => ({ id: group, group, type: 'slide', dir, min: -500, max: 500, ...more });
@@ -141,6 +141,74 @@ test('drive_a_gear_takes_a_cam_past_the_places_where_it_rests', () => {
   assert.equal(stuck, null);
   near(values.cam, 540);
   near(values.follower, 12);
+});
+
+const sum = (ratios, c = hinge('c', [60, 0, 0])) => ({
+  joints: [hinge('a', [0, 0, 0]), hinge('b', [30, 0, 0]), c],
+  ties: [{ id: 'both', joints: ['a', 'b', 'c'], ratios }],
+});
+
+test('drive_a_joint_that_follows_two_others_moves_by_their_sum', () => {
+  const model = sum([0.5, 0.5]);
+  const first = drive(model, still(model), 'a', 40).values;
+  near(first.c, 20);
+  assert.equal(first.b, 0, 'the other one stays');
+  const { values, stuck } = drive(model, first, 'b', 20);
+  assert.equal(stuck, null);
+  assert.equal(values.a, 40);
+  near(values.c, 30);
+  const pushed = drive(model, values, 'c', 50).values;
+  near((pushed.a + pushed.b) / 2, 50);
+});
+
+test('drive_two_hinges_move_a_slide_until_it_reaches_its_end', () => {
+  const model = sum([0.1, -0.2], slide('c', [1, 0, 0], { max: 6 }));
+  const first = drive(model, still(model), 'a', 40).values;
+  near(first.c, 4);
+  near(drive(model, first, 'b', 10).values.c, 2);
+  const { values, stuck } = drive(model, first, 'b', -90);
+  assert.equal(stuck, 'c');
+  near(values.c, 6, 0.05);
+  near(values.b, -10, 0.5);
+  assert.equal(values.a, 40);
+});
+
+test('drive_a_motor_on_one_side_of_a_sum_leaves_the_other_side', () => {
+  const model = sum([0.5, 0.5]);
+  model.joints.push(hinge('motor', [90, 0, 0]), hinge('out', [120, 0, 0]));
+  model.ties.push({ id: 'in', joints: ['motor', 'a'], ratio: 2 }, { id: 'on', joints: ['c', 'out'], ratio: -1 });
+  const { values } = drive(model, still(model), 'motor', 20);
+  near(values.a, 40);
+  near(values.b, 0);
+  near(values.out, -20);
+  const { values: back, stuck } = drive(model, values, 'out', -30);
+  assert.equal(stuck, null);
+  near((back.a + back.b) / 2, 30);
+  near(back.motor * 2, back.a);
+});
+
+test('drive_a_wrist_with_two_motors_tilts_and_turns', () => {
+  const wrist = sum([0.5, 0.5]);
+  wrist.joints.push(hinge('d', [60, 0, 0]));
+  wrist.ties.push({ id: 'turn', joints: ['a', 'b', 'd'], ratios: [0.5, -0.5] });
+  const one = drive(wrist, still(wrist), 'a', 40).values;
+  near(one.c, 20);
+  near(one.d, 20);
+  const both = drive(wrist, one, 'b', 40).values;
+  near(both.c, 40);
+  near(both.d, 0);
+  const tilted = drive(wrist, both, 'c', 10).values;
+  near(tilted.a, 10);
+  near(tilted.b, 10);
+  near(tilted.d, 0);
+});
+
+test('drive_when_one_side_also_turns_the_sum_the_other_side_gives_way', () => {
+  const model = sum([0.5, 0.5]);
+  model.ties.push({ id: 'locked', joints: ['a', 'c'], ratio: 1 });
+  const { values, stuck } = drive(model, still(model), 'a', 40);
+  assert.equal(stuck, null);
+  near(values.b, 40);
 });
 
 test('drive_pin_in_a_slot_slides_along_it', () => {
@@ -738,5 +806,57 @@ test('a_pin_on_a_piece_that_a_screw_carries_still_meets', () => {
     const back = drive(made, values, 'block', 0);
     assert.equal(back.stuck, null);
     near(apart(...['link', 'block'].map((g) => pointAt(made.joints, back.values, g, [40, 0, 0]))), 0);
+  }
+});
+
+// A slide that two hinges move, as a part.
+const differential = () => {
+  const turn = (id) => ({ joint: { id, group: id, axis: 'Z', at: [10, 0, 0], min: -360, max: 360 } });
+  const lines = [{ param: 'pitch', value: 36, unit: 'mm', source: 'said' }, turn('a'), turn('b'), { joint: { id: 'c', type: 'slide', group: 'c', axis: 'X', min: -50, max: 50 } },
+    { tie: { id: 'both', joints: ['a', 'b', 'c'], ratios: [0.1, 'pitch/360'] } }];
+  const part = emptyPart();
+  for (const line of lines) assert.equal(applyLine(part, line).changed, true);
+  return part;
+};
+const standAt = (part, [id, to]) => {
+  const { values } = moveTied(part, id, to);
+  for (const j of part.joints) j.now = values[j.id];
+};
+
+test('a_part_moves_a_slide_by_two_hinges_and_names_what_stops_it', () => {
+  const part = differential();
+  assert.deepEqual(linkageProblems(part), []);
+  standAt(part, ['a', 40]);
+  standAt(part, ['b', 20]);
+  near(nows(part).c, 6);
+  assert.deepEqual(poseOf(part), nows(part));
+  part.ties[0].ratios = [0.2, 0.1];
+  near(poseOf(part).c, 10);
+  const short = limited(differential(), 'c', -50, 5);
+  const { stuck, locked } = moveTied(short, 'a', 90);
+  assert.deepEqual([stuck, locked], ['c', false]);
+  assert.match(linkageProblems(short)[0].text, /joint "a" .*because "c" reaches its end/);
+});
+
+test('a_part_twice_as_big_moves_its_slide_twice_as_far_for_two_hinges', () => {
+  const part = differential();
+  standAt(part, ['a', 40]);
+  scaleWhole(part, 2);
+  assert.deepEqual(part.ties[0].ratios, [0.2, 'pitch/360']);
+  const { a, b, c } = moveTied(part, 'b', 20).values;
+  assert.deepEqual([a, b], [40, 20]);
+  near(c, 12);
+});
+
+test('undo_and_removing_a_joint_keep_a_sum_of_two_right', () => {
+  const before = differential();
+  const after = clone(before);
+  applyLine(after, { tie: { id: 'both', joints: ['a', 'b', 'c'], ratios: [0.3, 0.3] } });
+  assert.deepEqual(withoutChange(clone(after), before, after).ties, before.ties);
+  for (const id of ['a', 'b', 'c']) {
+    const part = differential();
+    applyLine(part, { remove: id });
+    assert.equal(part.ties, undefined);
+    assert.deepEqual(withoutChange(clone(part), before, part), before);
   }
 });

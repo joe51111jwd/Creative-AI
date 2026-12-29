@@ -95,9 +95,10 @@ function faultsOf(tie, part, scope) {
   return found.map((text) => ({ id: tie.joints[0], level: 'warning', text }));
 }
 
-// What to say in the build report about tied gears whose sizes or places do not fit each other.
+// What to say in the build report about tied gears whose sizes or places do not fit each other. A joint that
+// follows two others does so by way of gears between them, so there the teeth of a pair tell nothing.
 export function meshingProblems(part) {
-  const ties = part.ties?.filter((t) => t.joints) ?? [];
+  const ties = part.ties?.filter((t) => t.joints?.length === 2) ?? [];
   if (!ties.length) return [];
   const scope = scopeOf(part);
   return ties.flatMap((tie) => {

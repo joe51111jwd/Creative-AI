@@ -586,7 +586,7 @@ function turnRound({ name, turns }) {
         if (tie) r.flipped.add(tie);
         if (line.tie) r.turned.add(id);
       }
-      byHand(`I turned round the way the joint "${id}" moves by hand: ${line.tie ? `the ${line.tie.follows ? 'table' : 'ratio'} of the tie "${tie}" is now ${line.tie.follows ? JSON.stringify(line.tie.follows) : line.tie.ratio}` : `its axis is now ${JSON.stringify(line.joint.axis)}`}. Keep it that way unless I ask.`);
+      byHand(`I turned round the way the joint "${id}" moves by hand: ${line.tie ? `${line.tie.follows ? 'the table' : line.tie.ratios ? 'both ratios' : 'the ratio'} of the tie "${tie}" is now ${line.tie.ratio ?? JSON.stringify(line.tie.follows ?? line.tie.ratios)}` : `its axis is now ${JSON.stringify(line.joint.axis)}`}. Keep it that way unless I ask.`);
     }
   });
   const names = severalNamed(name, s.part) ?? [name];
@@ -3572,7 +3572,7 @@ function asItStands(mine) {
   }
   for (const [i, tie] of (part.ties ?? []).entries()) {
     const was = mine.flipped.has(tie.id) && mine.part.ties?.find((t) => t.id === tie.id);
-    if (was) part.ties[i] = tiedAs(tie, was);
+    if (was && was.joints?.length === tie.joints?.length) part.ties[i] = tiedAs(tie, was);
   }
   return part;
 }

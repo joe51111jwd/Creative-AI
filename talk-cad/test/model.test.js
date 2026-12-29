@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -517,6 +517,31 @@ test('a size that only a tie uses is kept, and the names in a tie are not sizes'
   applyLine(p, { tie: { id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: '-1/teeth' } });
   assert.equal(applyLine(p, { remove: 'teeth' }).kind, 'error');
   assert.deepEqual(dropGuesses(p, ['teeth', 'big_turn']), ['big_turn']);
+});
+
+test('a tie of three joints is checked, and its last joint is the one that is moved', () => {
+  const p = sent({
+    params: { teeth: { value: 20, source: 'said' } },
+    features: ['a', 'b', 'c'].map((id) => ({ id: `${id}_body`, group: id, type: 'cylinder', d: 6, h: 6, at: [0, 0, 0], axis: 'Z' })),
+    joints: ['a', 'b', 'c'].map((id) => ({ id, group: id, axis: 'Z', at: [0, 0, 0], min: -90, max: 90 })),
+    ties: [{ id: 'both', joints: ['a', 'b', 'c'], ratios: [0.5, '10/teeth'] }],
+  });
+  const tie = { ...p.ties[0] };
+  assert.deepEqual(tie, { id: 'both', joints: ['a', 'b', 'c'], ratios: [0.5, '10/teeth'] });
+  assert.equal(applyLine(p, { tie }).changed, false);
+  assert.deepEqual(p.joints.map((j) => movedByTie(j, p)), [false, false, true]);
+  assert.deepEqual(jointsNamed('everything', p).map((j) => j.id), ['a', 'b']);
+  assert.match(applyLine(p, { remove: 'teeth' }).text, /still used/);
+  assert.deepEqual(lineForPiece({ tie }, { steps: [], shared: [], group: 'b' }, p, { sizes: new Map([['teeth', 'teeth_2']]) }).line.tie.ratios, [0.5, '10/teeth_2']);
+  for (const [bad, text] of [
+    [{ ...tie, joints: ['a', 'b', 'a'] }, /joint "a" twice/], [{ ...tie, joints: ['a', 'b', 'x'] }, /names joint "x"/],
+    [{ ...tie, ratios: undefined }, /needs "ratios"/], [{ ...tie, ratios: [1] }, /needs "ratios"/], [{ ...tie, ratios: [1, 'nope'] }, /"ratios".*unknown size "nope"/],
+    [{ ...tie, ratio: 1 }, /three joints/], [{ ...tie, joints: ['a', 'c'] }, /"ratios", which is for three/],
+  ]) assert.match(applyLine(p, { tie: bad }).text, text);
+  assert.deepEqual(p.ties, [tie]);
+  const [turned] = turnedRound('the c turns the wrong way', p).turns;
+  assert.deepEqual(turned.line.tie.ratios, [-0.5, '-(10/teeth)']);
+  assert.equal(turnedRound('the b turns the wrong way', p), null);
 });
 
 test('the first real length scales a pin, and a ratio only between a turn and a slide', () => {

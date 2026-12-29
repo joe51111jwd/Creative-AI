@@ -5,6 +5,7 @@ import { pivotOf, rotationAt, still } from './glb.js';
 import { pointAt } from './linkage.js';
 import { inUnit, jointStop } from './model.js';
 import { SHADES } from './shades.js';
+import { restBox, sweptBox } from './sweep.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], bottom: [0, 0.0001, -1] };
@@ -73,6 +74,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
 
   const shadeOf = new Map(); // group -> its place in SHADES, also while the group is gone
   let box = null;
+  let room = null; // the box the view was fitted around for a movement, until it is fitted anew
   let apart = false;
   let spread = 0; // how far the pieces are on their way: 0 is together, 1 is apart
   let parting = null; // the glide between the two
@@ -165,7 +167,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     camera.updateProjectionMatrix();
     ruler.width = Math.round(ruler.clientWidth * devicePixelRatio);
     ruler.height = Math.round(ruler.clientHeight * devicePixelRatio);
-    if (box) look(null, true);
+    if (box) fitTo(room ?? seen(), null, true);
     draw();
   }
   const watch = new ResizeObserver(resize);
@@ -354,9 +356,8 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
   // Where the view is, or where it is gliding to.
   const heading = () => glide?.to ?? { pos: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom };
 
-  // The view with the part filling the pane, from a named side or else from the direction it has or is turning to.
-  function framed(name) {
-    const whole = seen();
+  // The view with a box filling the pane, from a named side or else from the direction it has or is turning to.
+  function framed(whole, name) {
     const target = new T.Vector3().addVectors(new T.Vector3(...whole[0]), new T.Vector3(...whole[1])).multiplyScalar(0.5);
     const held = heading();
     const dir = name ? new T.Vector3(...VIEWS[name]).normalize() : held.pos.clone().sub(held.target).normalize();
@@ -375,8 +376,27 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
 
   function look(name, instant = false) {
     if (!box) return;
+    room = null;
+    fitTo(seen(), name, instant);
+  }
+
+  // Fits the view once around every place the pieces reach in a movement, from where the person looks now,
+  // so that it can stay still while they move. Takes the mechanism and the moments that writeGLB() takes.
+  function lookAtMoves(moments, mechanism, instant = false) {
+    if (!box) return;
+    const { attributes: { position }, index } = body.geometry;
+    const mesh = { vertices: position.array, triangles: index.array };
+    // How the model on show was built, as the engine keeps each joint between its ends.
+    const built = Object.fromEntries(mechanism.joints.map(({ id, min, max }) => [id, Math.min(Math.max(joints.find((j) => j.id === id)?.now ?? 0, min), max)]));
+    const all = groups.length ? groups : [{ name: '', triangles: [0, mesh.triangles.length / 3] }];
+    const rest = all.filter(({ triangles: [, count] }) => count).map(({ name, triangles }) => ({ name, box: restBox(mechanism, built, name, mesh, triangles) }));
+    room = sweptBox(rest, mechanism, moments);
+    fitTo(room, null, instant);
+  }
+
+  function fitTo(whole, name, instant) {
     unframed = null;
-    glideTo(framed(name), instant);
+    glideTo(framed(whole, name), instant);
   }
 
   // Makes the part larger or smaller around the middle of the view. Past an end, where only
@@ -384,7 +404,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
   function zoomBy(factor) {
     if (!box) return;
     const from = heading();
-    const [least, most] = ZOOM_ENDS.map((end) => end * framed().zoom);
+    const [least, most] = ZOOM_ENDS.map((end) => end * framed(room ?? seen()).zoom);
     const zoom = factor > 1 ? Math.max(from.zoom, Math.min(from.zoom * factor, most)) : Math.min(from.zoom, Math.max(from.zoom * factor, least));
     glideTo({ ...from, zoom });
     hold();
@@ -542,7 +562,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
       spread = 0;
     }
     if (built.empty) {
-      box = unframed = null;
+      box = room = unframed = null;
       arrange();
       heldUntil = 0;
       shadeOf.clear();
@@ -568,6 +588,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     const was = unframed ?? had;
     if (!had) look('iso', true);
     else if (!still) {
+      room = null;
       const grew = Math.abs(Math.log(diag(seen()) / diag(was))) > 0.12;
       unframed = grew && held() ? was : null;
       if (grew && !unframed) look(null);
@@ -834,7 +855,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
   }
 
   return {
-    show, flash, look, zoomBy, sheet, movie, setInside, setApart, putBack,
+    show, flash, look, lookAtMoves, zoomBy, sheet, movie, setInside, setApart, putBack,
     get apart() {
       return apart;
     },

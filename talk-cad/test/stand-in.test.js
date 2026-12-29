@@ -244,125 +244,175 @@ test('every sentence during a long answer gets its stand-in, and one answer then
 });
 
 const news = (prompt) => prompt.split(/^NEW words.*$/m)[1];
-const LATE = 150; // a stopped request may be seen to end only after the next one came in
-const oneAtATime = (from) => bench.quick.slice(from).forEach((q, i, all) => assert.ok(!i || (all[i - 1].ended && all[i - 1].ended <= q.at + LATE), `quick request ${i + 1} began before the one ahead of it was over`));
+const beside = (one, next) => assert.ok(!one.ended || next.at < one.ended, 'the next quick request began only after the one before it was over');
+const speakBoth = (...both) => bench.page.evaluate(async (all) => {
+  for (const words of all) await window.speakIn(words);
+}, both);
 
-test('sentences right after each other share one quick question, and the next full answer leaves none of their stand-ins', async () => {
+test('two separate sentences right after each other get a quick question each, side by side', async () => {
   await idle();
   const [asked, full] = [bench.quick.length, bench.asked.length];
-  const never = gate();
+  const [first, one, two] = [gate(), gate(), gate()];
+  bench.quicks = [
+    [{ say: 'It comes.' }],
+    (prompt) => [{ wait: one.opened }, at(-25, boss(idIn(prompt), 5))],
+    (prompt) => [{ wait: two.opened }, at(25, boss(idIn(prompt), 5))],
+  ];
+  bench.answers = [[{ wait: first.opened }, { say: 'A hole.' }], [{ wait: 500 }, { say: 'Noted as a wish.' }]];
+  await speak('There is a hole near the edge of it.');
+  await requested(asked + 1);
+  await fullAsked(full + 1);
+  await speakBoth('There is a tall post at the left end.', 'There is a round knob at the right end.');
+  await requested(asked + 3);
+  const [post, knob] = bench.quick.slice(-2);
+  beside(post, knob);
+  assert.match(news(post.prompt), /tall post/);
+  assert.doesNotMatch(news(post.prompt), /round knob/);
+  assert.match(news(knob.prompt), /round knob/);
+  assert.doesNotMatch(news(knob.prompt), /tall post/);
+  two.open();
+  await count(2);
+  assert.equal(post.ended, null, 'the later one shows first');
+  one.open();
+  await count(3);
+  assert.notEqual(idIn(post.prompt), idIn(knob.prompt));
+  assert.equal(bench.asked.length, full + 1, 'the first answer is still on its way');
+  first.open();
+  await until(() => document.querySelector('#said').textContent === 'Noted as a wish.');
+  await idle();
+  assert.deepEqual(await ids(), ['body']);
+});
+
+test('of two sentences about one size, the later one decides', async () => {
+  await idle();
+  const asked = bench.quick.length;
+  const [first, one, two] = [gate(), gate(), gate()];
+  const wide = (value) => ({ param: 'w', value, source: 'said' });
+  bench.quicks = [[{ say: 'It comes.' }], [{ wait: one.opened }, wide(80)], [{ wait: two.opened }, wide(85)]];
+  bench.answers = [[{ wait: first.opened }, { say: 'A remark.' }], [{ wait: 500 }, { say: 'That wide.' }, wide(85)]];
+  await speak('It looks about right to me so far.');
+  await requested(asked + 1);
+  await speak('Stretch the block out to where my thumb is.');
+  await requested(asked + 2);
+  await speak('Now stretch the block out to where my finger is.');
+  await requested(asked + 3);
+  one.open();
+  await dimsAre('80 mm', '20 mm', '10 mm');
+  two.open();
+  await dimsAre('85 mm', '20 mm', '10 mm');
+  first.open();
+  await until(() => document.querySelector('#said').textContent === 'That wide.');
+  await idle();
+  await undo();
+  await dimsAre('90 mm', '20 mm', '10 mm');
+});
+
+test('the next full answer leaves none of the stand-ins of the sentences it is for', async () => {
+  await idle();
+  const [asked, full] = [bench.quick.length, bench.asked.length];
+  const first = gate();
   let sent = [];
   bench.quicks = [
     [{ say: 'It comes.' }],
-    [{ wait: never.opened }],
-    (prompt) => [at(-25, boss(idIn(prompt), 5)), at(25, boss(`${idIn(prompt)}_2`, 4))],
+    (prompt) => [at(-25, boss(idIn(prompt), 5))],
+    (prompt) => [at(25, boss(idIn(prompt), 5))],
     (prompt) => [at(-10, boss(idIn(prompt), 3))],
   ];
   bench.answers = [
-    [{ wait: 8000 }, { say: 'A hole.' }, { feature: { ...hole('side_hole').feature, at: [10, 0, 10] } }],
+    [{ wait: first.opened }, { say: 'A hole.' }, { feature: { ...hole('side_hole').feature, at: [10, 0, 10] } }],
     (prompt) => {
-      sent = [...new Set(news(prompt).match(/\bnew_\d+(?=")/g))];
+      sent = idsIn(prompt);
       return [{ wait: 500 }, { say: 'All are in.' }, at(-25, boss(sent[0], 12)), at(25, boss('knob', 14))];
     },
   ];
   await speak('There is a hole near the edge of it.');
-  await until(() => document.querySelector('#said').classList.contains('busy'));
-  await wait(500);
+  await requested(asked + 1);
   await speak('There is a tall post at the left end.');
-  await wait(1000);
   await speak('There is a round knob at the right end.');
   await count(3);
-  await wait(3000);
   await speak('There is a small pin beside the post.');
   await count(4);
   assert.equal(bench.asked.length, full + 1, 'the first answer is still on its way');
-  assert.equal(bench.asked.at(-1).ended, null);
-  const quick = bench.quick.slice(asked);
-  assert.equal(quick.length, 4);
-  oneAtATime(asked);
-  never.open();
-  assert.match(news(quick[2].prompt), /tall post[^]*round knob/);
-  assert.match(news(quick[3].prompt), /small pin/);
-  assert.doesNotMatch(news(quick[3].prompt), /tall post|round knob/);
-  const [shared, own] = [idIn(quick[2].prompt), idIn(quick[3].prompt)];
-  assert.notEqual(shared, own);
+  const stands = bench.quick.slice(asked + 1).map((q) => idIn(q.prompt));
+  assert.equal(new Set(stands).size, 3);
 
+  first.open();
   await until(() => document.querySelector('#said').textContent === 'All are in.');
   await idle();
-  assert.deepEqual(sent, [shared, own]);
+  assert.deepEqual(sent, stands);
   assert.equal(bench.quick.length, asked + 4);
-  assert.deepEqual(await ids(), ['body', 'side_hole', shared, 'knob']);
+  assert.deepEqual(await ids(), ['body', 'side_hole', stands[0], 'knob']);
   await undo();
   await count(2);
+  assert.deepEqual(await ids(), ['body', 'side_hole']);
   await undo();
   await count(1);
 });
 
-test('a quick answer that has begun to show, or is for words already being answered, is let finish first', async () => {
+test('a quick answer that is still coming, or has begun to show, holds up no other', async () => {
   await idle();
   const asked = bench.quick.length;
   const [first, own, half] = [gate(), gate(), gate()];
   bench.quicks = [
-    [{ wait: own.opened }, { say: 'It comes.' }],
+    (prompt) => [{ wait: own.opened }, boss(idIn(prompt), 3)],
     (prompt) => [at(-25, boss(idIn(prompt), 5)), { wait: half.opened }, at(-10, boss(`${idIn(prompt)}_2`, 4))],
     (prompt) => [at(25, boss(idIn(prompt), 5))],
   ];
-  bench.answers = [[{ wait: first.opened }, { say: 'A hole.' }], [{ wait: 500 }, { say: 'Noted as a wish.' }]];
-  await speak('There is a hole near the edge of it.');
-  await until(() => document.querySelector('#said').classList.contains('busy'));
-  await wait(500);
+  bench.answers = [(prompt) => [{ wait: first.opened }, { say: 'A boss.' }, boss(idIn(prompt), 12)], [{ wait: 500 }, { say: 'Noted as a wish.' }]];
+  await speak('There is a round boss in the middle of it.');
+  await requested(asked + 1);
   await speak('There is a tall post at the left end.');
-  await wait(600);
-  assert.equal(bench.quick.length, asked + 1);
-  own.open();
   await count(2);
   await speak('There is a round knob at the right end.');
-  await wait(600);
-  assert.equal(bench.quick.length, asked + 2);
-  half.open();
+  await count(3);
+  const quick = bench.quick.slice(asked);
+  assert.deepEqual(quick.map((q) => Boolean(q.ended)).slice(0, 2), [false, false]);
+  assert.doesNotMatch(news(quick[2].prompt), /tall post/);
+  own.open(); // the stand-in of the earlier sentence goes beneath those of the later ones
   await count(4);
-  oneAtATime(asked);
-  assert.doesNotMatch(news(bench.quick.at(-1).prompt), /tall post/);
+  half.open();
+  await count(5);
   first.open();
   await until(() => document.querySelector('#said').textContent === 'Noted as a wish.');
-  await count(1);
+  await count(2);
   await idle();
+  assert.deepEqual(await ids(), ['body', idIn(quick[0].prompt)]);
+  await undo();
+  await count(1);
   assert.deepEqual(await ids(), ['body']);
 });
 
 const idsIn = (prompt) => [...new Set(news(prompt).match(/\bnew_\d+(?=")/g))];
 
-test('the full request names the stand-in of a sentence whose quick question still has to wait', async () => {
+test('the full request names the stand-in of a sentence whose quick answer is still coming', async () => {
   await idle();
   const [asked, full] = [bench.quick.length, bench.asked.length];
-  const [first, half, second] = [gate(), gate(), gate()];
+  const [first, late, second] = [gate(), gate(), gate()];
   bench.quicks = [
     [{ say: 'It comes.' }],
-    (prompt) => [at(-25, boss(idIn(prompt), 5)), { wait: half.opened }],
-    (prompt) => [at(25, boss(idIn(prompt), 5))],
+    left,
+    (prompt) => [{ wait: late.opened }, at(25, boss(idIn(prompt), 5))],
   ];
   bench.answers = [
     [{ wait: first.opened }, { say: 'A hole.' }],
     (prompt) => [{ wait: second.opened }, { say: 'Both are in.' }, at(-25, boss(idsIn(prompt)[0], 12)), at(25, boss('knob', 14))],
   ];
   await speak('There is a hole near the edge of it.');
-  await until(() => document.querySelector('#said').classList.contains('busy'));
-  await wait(500);
+  await requested(asked + 1);
   await speak('There is a tall post at the left end.');
   await count(2);
   await speak('There is a round knob at the right end.');
-  await wait(400);
+  await requested(asked + 3);
   first.open();
   await fullAsked(full + 2);
-  assert.equal(bench.quick.length, asked + 2, 'the third quick question still waits');
-  half.open();
-  await count(3);
-  oneAtATime(asked);
   const stands = bench.quick.slice(-2).map((q) => idIn(q.prompt));
   assert.deepEqual(idsIn(bench.asked.at(-1).prompt), stands);
+  late.open();
+  await count(3);
   second.open();
   await until(() => document.querySelector('#said').textContent === 'Both are in.');
   await idle();
+  assert.equal(bench.quick.length, asked + 3);
   assert.deepEqual(await ids(), ['body', stands[0], 'knob']);
   await undo();
   await count(1);
@@ -454,7 +504,7 @@ test('a sentence said while the one before it is answered shows at once, and eac
   await dimsAre('90 mm', '20 mm', '10 mm');
 });
 
-test('sentences right after each other share a quick request', async () => {
+test('sentences that belong together share a quick request', async () => {
   await idle();
   const asked = bench.quick.length;
   const first = gate();
@@ -476,16 +526,12 @@ test('sentences right after each other share a quick request', async () => {
 
 const FOUR = [['tall post', -25], ['round knob', 25], ['small pin', -10], ['short peg', 10]];
 
-test('someone who keeps talking sees the first quick answer, and every sentence is answered in just one', async () => {
+test('someone who keeps talking sees every sentence soon, each with a quick answer of its own', async () => {
   await idle();
   const [asked, full] = [bench.quick.length, bench.asked.length];
   const first = gate();
-  const answered = [];
-  const slow = (prompt) => [{ wait: 2000 }, ...FOUR.filter(([name]) => news(prompt).includes(name)).map(([, x], i) => at(x, boss(`${idIn(prompt)}${i ? `_${i + 1}` : ''}`, 5))), { get say() {
-    answered.push(news(prompt)); // only read once all the lines before it are sent
-    return 'There.';
-  } }];
-  bench.quicks = [[{ say: 'It comes.' }], ...Array(6).fill(slow)];
+  const slow = (prompt) => [{ wait: 2000 }, at(FOUR.find(([name]) => news(prompt).includes(name))[1], boss(idIn(prompt), 5))];
+  bench.quicks = [[{ say: 'It comes.' }], ...Array(4).fill(slow)];
   let sent = [];
   bench.answers = [[{ wait: first.opened }, { say: 'A remark.' }], (prompt) => {
     sent = idsIn(prompt);
@@ -493,73 +539,62 @@ test('someone who keeps talking sees the first quick answer, and every sentence 
   }];
   await speak('It looks about right to me so far.');
   await requested(asked + 1);
-  await wait(500);
-  const began = Date.now();
   for (const [i, [name]] of FOUR.entries()) {
-    await wait(began + i * 1500 - Date.now());
-    if (i === 3) assert.ok(await steps() > 1, 'something shows before the last sentence');
     await speak(`There is a ${name} on top of it.`);
+    await requested(asked + 2 + i);
   }
+  const quick = bench.quick.slice(asked + 1);
   await count(5);
-  await wait(200);
   assert.equal(bench.asked.length, full + 1, 'the first answer is still on its way');
-  oneAtATime(asked);
-  assert.ok(bench.quick.length - asked - 1 - answered.length <= 1, 'at most one was stopped');
-  for (const [name] of FOUR) assert.equal(answered.filter((words) => words.includes(name)).length, 1, name);
-  const stands = [...new Set(bench.quick.slice(asked + 1).map((q) => idIn(q.prompt)))];
-  assert.equal(stands.length, answered.length);
+  quick.slice(1).forEach((q, i) => beside(quick[i], q));
+  assert.deepEqual(quick.map((q) => FOUR.map(([name]) => name).filter((name) => news(q.prompt).includes(name))), FOUR.map(([name]) => [name]));
+  const stands = quick.map((q) => idIn(q.prompt));
 
   first.open();
   await until(() => document.querySelector('#said').textContent === 'All are in.');
   await idle();
+  assert.equal(bench.quick.length, asked + 5);
   assert.deepEqual(sent, stands);
   assert.deepEqual(await ids(), ['body', ...stands]);
   await undo();
   await count(1);
 });
 
-test('a quick question is stopped once at most, also when the full answer for its words begins meanwhile', async () => {
+test('no quick question is stopped for later words, also when the full answer for its own words begins meanwhile', async () => {
   await idle();
   const [asked, full] = [bench.quick.length, bench.asked.length];
-  const [first, shared, second] = [gate(), gate(), gate()];
-  const one = (x) => (prompt) => [at(x, boss(idIn(prompt), 5))];
-  bench.quicks = [[{ say: 'It comes.' }], [{ wait: shared.opened }], (prompt) => [{ wait: shared.opened }, ...one(-25)(prompt)], one(-10), one(10)];
+  const [first, held, second] = [gate(), gate(), gate()];
+  const one = ([, x]) => (prompt) => [{ wait: held.opened }, at(x, boss(idIn(prompt), 5))];
+  bench.quicks = [[{ say: 'It comes.' }], ...FOUR.map(one)];
   bench.answers = [
     [{ wait: first.opened }, { say: 'A remark.' }],
-    (prompt) => [{ wait: second.opened }, ...idsIn(prompt).map((id, i) => at([-25, -10][i], boss(id, 12)))],
+    (prompt) => [{ wait: second.opened }, ...idsIn(prompt).map((id, i) => at(FOUR[i][1], boss(id, 12)))],
     (prompt) => [at(10, boss(idIn(prompt), 14))],
   ];
   await speak('It looks about right to me so far.');
   await requested(asked + 1);
-  await wait(500);
-  await speak('There is a tall post on top of it.');
-  await requested(asked + 2);
-  await speak('There is a round knob on top of it.');
-  await requested(asked + 3);
-  await speak('There is a small pin on top of it.');
-  await wait(400);
+  for (const [i, [name]] of FOUR.slice(0, 3).entries()) {
+    await speak(`There is a ${name} on top of it.`);
+    await requested(asked + 2 + i);
+  }
   first.open();
   await fullAsked(full + 2);
   await speak('There is a short peg on top of it.');
-  await wait(400);
-  assert.equal(bench.quick.length, asked + 3, 'the shared one is left to finish');
-  shared.open();
-  await count(4);
-  oneAtATime(asked);
-  const quick = bench.quick.slice(asked + 2);
-  assert.equal(quick.length, 3);
-  const names = quick.map((q) => FOUR.map(([name]) => name).filter((name) => news(q.prompt).includes(name)));
-  assert.deepEqual(names, [['tall post', 'round knob'], ['small pin'], ['short peg']]);
+  await requested(asked + 5);
+  const quick = bench.quick.slice(asked + 1);
+  assert.ok(quick.every((q) => !q.ended), 'all four are still being answered');
+  held.open();
+  await count(5);
   const stands = quick.map((q) => idIn(q.prompt));
-  assert.deepEqual(idsIn(bench.asked[full + 1].prompt), stands.slice(0, 2));
+  assert.deepEqual(idsIn(bench.asked[full + 1].prompt), stands.slice(0, 3));
 
   second.open();
   await dimsAre('90 mm', '20 mm', '24 mm');
   await idle();
   assert.deepEqual(await ids(), ['body', ...stands]);
   await undo();
-  await count(3);
-  assert.deepEqual(await ids(), ['body', ...stands.slice(0, 2)]);
+  await count(4);
+  assert.deepEqual(await ids(), ['body', ...stands.slice(0, 3)]);
   await undo();
   await count(1);
 });

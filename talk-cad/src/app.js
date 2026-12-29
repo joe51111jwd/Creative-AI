@@ -15,6 +15,7 @@ import { picturesFromText, picturesToText } from './project-pictures.js';
 import { hollowGuesses, hollowQuestion } from './hollow.js';
 import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
+import { questionsFrom } from './questions.js';
 import { createPanel, stepName, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
 import { createVoice } from './voice.js';
@@ -39,7 +40,6 @@ const STORE = 'talk-cad';
 const UNDO_STORE = `${STORE}-undo`;
 const KEPT_UNDOS = 20; // newest undo steps that outlast a reload
 const QUIET = 100; // pause after a phrase before Claude is asked: only finished phrases get here
-const JOINABLE = 1300; // how long after it went out a quick question may still be stopped to take more words along
 const PATIENCE = 2500; // longest wait for someone who keeps talking
 const IDLE_LOOKS = 4; // looks in a row that change nothing before waiting for the person
 const MOST_LOOKS = 60; // sides modelled without a word, per part
@@ -155,8 +155,7 @@ let latest = null; // the newest picture Claude was given
 let aside = []; // a look and a comparison that go on beside something else: overtaken by it, or begun during it
 let crew = []; // the pieces being worked out side by side, each with a request of its own
 let quicks = []; // the quick requests for words in flight or waiting, whose answers stand in until the full ones begin
-let quickWaits = []; // what asks a quick question as soon as the one in flight is over, as only one runs at a time
-let ahead = null; // the words that wait for the answer in flight to end, with the stand-ins they have already: one for each time some were due
+let ahead = null; // the words that wait for the answer in flight to end, with the stand-ins they have already: one for each group of sentences
 let builds = null; // the builds asked for while beneath() has the stand-in off, each as the steps to show
 let standing = null; // the stand-in of words that failed, for when they are tried again
 let standIns = 0;
@@ -2388,18 +2387,18 @@ const takeOutStandIns = (stand, sent = new Set()) => standInsOf(stand).flatMap((
 
 // Goes out beside the words of `mine`, so that something shows while those are worked out. It is not
 // the turn, so nothing waits for it, and what it changes belongs to the undo step of the words.
-async function askQuick(mine, { stand, said, part, talk, joined = false } = mine) {
-  const { touched } = mine;
+async function askQuick(mine, { stand, said, part, talk } = mine) {
   stand.of = said;
   const quick = {
     words: mine, // the request it belongs to
-    landed: false, // whether a line of it went into the model
-    joined, began: performance.now(), // whether it took the place of one that was stopped for more words
-    task: 'quick', stop: new AbortController(), stand, said, part, touched, errors: [], sent: new Map(),
+    task: 'quick', stop: new AbortController(), stand, said, part, touched: new Set(), errors: [], sent: new Map(),
     expected: clone(part), // `part` with its own lines in it, which are no change that someone made meanwhile
     sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(),
     get before() { return this.words.before; },
-    set before(was) { this.words.before = this.words.stand.before = was; },
+    set before(was) {
+      this.words.before = was;
+      if (this.words.stand) this.words.stand.before = was; // words that still wait have no stand-in of their own request yet
+    },
     get notes() { return this.words.notes; },
     set notes(were) { this.words.notes = were; },
   };
@@ -2412,24 +2411,20 @@ async function askQuick(mine, { stand, said, part, talk, joined = false } = mine
     if (going(quick)) trace('error', { where: 'Quick stand-in', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, quick.event);
   } finally {
     quicks = quicks.filter((other) => other !== quick);
-    while (!quicks.length && quickWaits.length) quickWaits.shift()();
   }
 }
 
-// Whether the quick question in flight has to end before `mine` can ask one: it is for other words, or has begun to show.
-// Also once it was stopped for more words or has been out for a while, or someone who keeps talking would never see anything.
-const quickBusy = (mine) => quicks.some((quick) => quick.words !== mine || quick.landed || quick.joined || performance.now() - quick.began > JOINABLE);
-
-// Asks one for more words of `mine`. One still in flight, as quickBusy() lets it, is stopped, and its words go along in the new one.
-// `covered` are the words that have an answer on its way, and `kept` is the stand-in set aside for `more`, if any.
-function askMore(mine, more, covered, kept) {
-  const [running] = quicks;
-  if (running) endQuick(running.stand);
-  const said = [...(running?.said ?? []), ...more];
-  const stand = running?.stand ?? kept ?? newStandIn();
-  if (!mine.stand) mine.stand = stand;
-  else if (!standInsOf(mine.stand).includes(stand)) mine.stand.older.push(stand);
-  askQuick(mine, { stand, said, part: clone(s.part), talk: talkAbout(said, covered.filter((t) => !said.includes(t))), joined: Boolean(running) });
+// Asks a quick question for each group of sentences in `waiting`, side by side, and adds the stand-in of each to `stands`.
+// `covered` are the words that have an answer on its way. Returns the words that are asked about: only "okay" makes no question.
+function askEach(mine, waiting, covered, stands) {
+  const asked = [];
+  for (const said of questionsFrom(waiting, s.ask.text)) {
+    const stand = newStandIn();
+    stands.push(stand);
+    askQuick(mine, { stand, said, part: clone(s.part), talk: talkAbout(said, [...covered, ...asked]) });
+    asked.push(...said);
+  }
+  return asked;
 }
 
 // Those of this stand-in and the others with it, or all of them.
@@ -2442,29 +2437,31 @@ function endQuick(stand = null) {
 // The conversation for a quick question about `said`. The words in `covered` have an answer on its way, so they are not new to it.
 const talkAbout = (said, covered) => s.talk.filter((t) => !t.fresh || said.includes(t) || covered.includes(t)).map((t) => (t.fresh && covered.includes(t) ? { ...t, fresh: false } : t));
 
-// Words that have to wait for the answer in flight get their stand-in now, each time some are due.
-// Those that come right after each other share one, and so do those that wait for the same one to end.
+// Words that have to wait for the answer in flight get their stand-ins now, each time some are due.
 // A first sketch is quick enough by itself.
 function askAhead() {
   if (!turn || !building || blocked || finishing || turn.task === 'rough' || !s.part.features.length) return;
   const covered = [...turn.said, ...(ahead?.said ?? [])];
-  const said = s.talk.filter((t) => t.fresh && !covered.includes(t));
-  if (!said.length) return;
-  if (quickBusy(ahead)) return void quickWaits.push(askAhead);
+  const waiting = s.talk.filter((t) => t.fresh && !covered.includes(t));
+  if (!questionsFrom(waiting, s.ask.text).length) return; // a remark goes with the next sentence, or with the full question
   // `lines` is what its quick answers have put in, and `from` and `to` are the part without and with that.
-  ahead ??= { said: [], stand: null, quicks: [], lines: [], touched: new Set(), before: null, notes: null, from: null, to: null };
-  ahead.said.push(...said);
-  askMore(ahead, said, covered);
+  ahead ??= { said: [], stands: [], quicks: [], lines: [], before: null, notes: null, from: null, to: null };
+  ahead.said.push(...askEach(ahead, waiting, covered, ahead.stands));
 }
 const isAhead = (quick) => Boolean(ahead?.quicks.includes(quick));
 
 // The full request `mine` for those words starts, so the stand-ins are its own from here on.
 // `left` is that of words before them that failed and go along: one undo step for all.
 function takeAhead(mine, left) {
-  const { stand, touched, before } = ahead;
-  for (const quick of ahead.quicks) quick.words = mine;
+  const { stands: [stand, ...others], quicks: asked, before } = ahead;
+  for (const quick of asked) {
+    quick.words = mine;
+    quick.touched.forEach((id) => mine.touched.add(id));
+  }
   ahead = null;
-  Object.assign(mine, { stand, touched });
+  stand.older.push(...others);
+  stand.before = before;
+  mine.stand = stand;
   if (before && past.at(-1) === before) mine.before = before;
   if (!left) return;
   stand.older.push(...standInsOf(left));
@@ -2474,12 +2471,13 @@ function takeAhead(mine, left) {
 }
 
 function dropAhead() {
-  quickWaits = [];
   if (!ahead) return;
-  const { stand } = ahead;
+  const { stands } = ahead;
   ahead = null;
-  endQuick(stand);
-  takeOutStandIns(stand);
+  for (const stand of stands) {
+    endQuick(stand);
+    takeOutStandIns(stand);
+  }
 }
 
 // The part without what the quick answers for the words that wait have put in, or null when nothing of that is on top.
@@ -2512,7 +2510,7 @@ function beneath(change) {
 }
 
 function putOnTop(early) {
-  early.before = early.stand.before = s.part;
+  early.before = s.part;
   past.push(s.part);
   s.part = clone(s.part);
   const known = new Map(early.quicks.map((quick) => [quick, clone(quick.part)]));
@@ -2545,7 +2543,6 @@ function takeReach(line, quick) {
   const { min, max, now } = kept.joint;
   const { id, group } = reach.joint;
   if (isAhead(quick)) ahead.lines.push({ line: { joint: { id, group, min, max, now } }, quick });
-  quick.landed = true;
   take(reach, quick);
   if (!isAhead(quick)) return beneath(() => settleJoints(quick));
   const was = clone(s.part);
@@ -2560,7 +2557,6 @@ function takeFirstJoint(line, quick) {
   if (!first || !asTheyLeftIt(first, quick)) return;
   stand.joints.add(first.joint.id);
   if (isAhead(quick)) ahead.lines.push({ line: { joint: { ...first.joint, now: undefined } }, quick });
-  quick.landed = true;
   take(first, quick);
 }
 
@@ -2568,7 +2564,7 @@ function takeFirstJoint(line, quick) {
 // replaces it and what they set by hand stays. Returns whether the id changed.
 function giveWay({ joint }, mine) {
   const own = joint && s.part.joints?.find((j) => j.group === joint.group);
-  const stand = own && [turn, ahead, mine].flatMap((r) => standInsOf(r?.stand)).find(({ joints }) => joints.has(own.id));
+  const stand = own && [...standInsOf(turn?.stand), ...(ahead?.stands ?? []), ...standInsOf(mine.stand)].find(({ joints }) => joints.has(own.id));
   if (!stand) return false;
   const others = s.part.joints.filter((j) => j !== own);
   if (applyLine({ ...clone(s.part), joints: clone(others) }, { joint }).kind !== 'joint') return false; // it stays until a line that makes sense
@@ -2590,8 +2586,11 @@ function takeQuick(line, quick) {
   if (!stillWanted([line], expected, s.part).length) return;
   if (size && !Object.hasOwn(part.params, line.param)) stand.sizes.add(line.param);
   applyLine(expected, clone(line));
+  // Those for later words run beside this one, and they decide on a size that was there already.
+  for (const later of size ? quicks.slice(quicks.indexOf(quick) + 1) : []) {
+    if (Object.hasOwn(later.part.params, line.param)) applyLine(later.expected, clone(line));
+  }
   if (isAhead(quick)) ahead.lines.push({ line, quick });
-  quick.landed = true;
   take(line, quick);
 }
 
@@ -2599,7 +2598,6 @@ function takeQuick(line, quick) {
 function beginFull(line, mine) {
   const { stand } = mine;
   if (!['param', 'feature', 'joint', 'tie', 'motion', 'remove', 'stop'].some((kind) => line[kind] !== undefined)) return;
-  mine.answering = true;
   stand.begun = true;
   if (line.feature) stand.sent.add(line.feature.id);
   endQuick(stand);
@@ -2675,7 +2673,6 @@ async function ask(task, unprompted = false, beside = false) {
     task, unprompted, asked: !unprompted && wanted !== 'talk', // what follows their words by itself, with pictures left over, they did not ask for
     stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
     uncompared: task === 'check' && { steps, changed, together, mend },
-    answering: false, // whether a line of its answer has changed the model, unlike `stand.begun`, which a failed answer before it may have set
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(), // joints moved, joints given an end, joints and ties turned round, steps removed and groups removed whole by hand since it was sent
@@ -2683,7 +2680,7 @@ async function ask(task, unprompted = false, beside = false) {
     sketch: null, redone: new Set(), // the rough sketch made since, if it was given an empty part, and the steps that answers to words have redone since
   };
   if (beside) {
-    const stands = [turn?.stand, ahead?.stand].flatMap(standInsOf);
+    const stands = [...standInsOf(turn?.stand), ...(ahead?.stands ?? [])];
     const idsOf = (some) => [...mine.part.features.map((f) => f.id).filter((id) => some.some((stand) => isStandIn(stand.id, id))), ...some.flatMap(({ joints }) => [...joints])];
     mine.stoodIn = new Set(idsOf(stands));
     // Every sentence without its answer yet: those of the turn, those that wait for it, and those about to be sent.
@@ -2705,16 +2702,7 @@ async function ask(task, unprompted = false, beside = false) {
       askQuick(mine);
     }
     const others = said.filter((t) => !covered.includes(t)); // said just before this one began
-    if (covered.length && others.length && !finishing) {
-      if (quickBusy(mine)) {
-        const stand = newStandIn(); // already now, as the prompt of this request has to name it
-        stand.of = others;
-        mine.stand.older.push(stand);
-        quickWaits.unshift(() => { // before words said after these
-          if (mine === turn && mine.stand && !mine.answering) askMore(mine, others, covered, stand);
-        });
-      } else askMore(mine, others, covered);
-    }
+    if (covered.length && !finishing) askEach(mine, others, covered, mine.stand.older); // before this request goes out, as its prompt names them
   }
   if (!beside) { // the words may be about to bring back a step they have just removed
     for (const id of good.keys()) if (!s.part.features.some((f) => f.id === id)) good.delete(id); // removed since: the same id is now a new step
@@ -3615,7 +3603,10 @@ function takeOn(given, mine) {
     if (isStep || res.kind === 'param') auto.changed = true;
   }
   if (['param', 'feature', 'joint', 'tie', 'motion', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
-  if (['feature', 'joint', 'tie'].includes(res.kind)) mine.touched.add(res.id);
+  if (['feature', 'joint', 'tie'].includes(res.kind)) {
+    mine.touched.add(res.id);
+    mine.words?.touched?.add(res.id); // a quick answer's also count for the full request of its words
+  }
   const resized = res.kind === 'param' && !res.isNew && mine.task !== 'piece' ? [res.name, ...scaleGuesses(s.part, res.name, old, scaleSide(), mine.sized, new Set([...mine.touched, ...mine.slid]))] : [];
   if (resized.length) noteScale([res.name], { [res.name]: old }, mine);
   const ghosts = res.kind === 'feature' ? [res.id] : [...new Set(resized.flatMap((name) => stepsUsing(s.part, name)))];
@@ -3664,7 +3655,6 @@ function stopTurn() {
   clearTimeout(auto.timer);
   toSave = toSave.filter(({ words }) => !words.fresh && !turn?.said.includes(words));
   endQuick();
-  quickWaits = [];
   ahead = null;
   standing = null;
   turn?.stop.abort();

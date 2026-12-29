@@ -112,6 +112,7 @@ let inStore = null; // the part in the browser's storage as this tab last read o
 let otherPart = null; // that other one, from when its tab saved it until this tab saves
 let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
+let picked = null; // the sizes of the step last clicked on in the model, what was said of it, and the steps and sizes that it is true for
 let stopped = null; // what stopped the pieces where they stand, and the joints and sizes that it is true for
 let refused = null; // the step their own change broke, and the sentence that says so
 let claude = null;
@@ -189,7 +190,7 @@ let grabbed = null; // the undo step from a grab that stopped the playing, which
 let player = null; // while the round plays: where the joints stand on screen, and how far along it is. The part stays as it is.
 let pace = 1; // how fast it plays, kept until the page is loaded again
 
-const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onGrab: takeOver, onTurn: turnJoint, onRest: () => engine.hurry(), onLift: () => drawLooks() });
+const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onGrab: takeOver, onTurn: turnJoint, onRest: () => engine.hurry(), onLift: () => drawLooks(), onPick: pickStep });
 
 const engine = createEngine({
   limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one
@@ -312,6 +313,31 @@ const panel = createPanel({
 });
 
 // ---------- the part ----------
+
+const stepsAndSizes = () => JSON.stringify([s.part.features, s.part.params]);
+
+// Says which step made the spot clicked on, with its sizes, and marks those until the next click or change.
+async function pickStep(spot) {
+  const cause = why;
+  if (picked?.text && $('said').textContent === picked.text) say('');
+  const mine = (picked = { sizes: [], text: '', by: stepsAndSizes() });
+  draw();
+  if (!spot) return;
+  const stood = JSON.stringify(built.joints);
+  const id = await engine.pick(spot.group, spot.point);
+  const f = s.part.features.find((x) => x.id === id);
+  if (!f || mine !== picked || mine.by !== stepsAndSizes() || stood !== JSON.stringify(built.joints)) return;
+  mine.sizes = [...paramsUsed(f, s.part)];
+  const sizes = mine.sizes.map((name) => {
+    const { value, unit } = shownSize(s.part.params[name], s.units);
+    return `${s.part.params[name].label.toLowerCase()} ${formatSize(value, unit)}`;
+  });
+  const name = stepName(f);
+  mine.text = `${name[0].toUpperCase()}${name.slice(1)}${sizes.length ? `: ${sizes.join(', ')}` : ''}`;
+  say(mine.text);
+  draw();
+  rebuild([id], cause, false, null);
+}
 
 // A joint moved by hand, with its slider or by the piece itself. `first` begins a new undo step.
 function turnJoint(id, angle, first) {
@@ -2982,7 +3008,7 @@ function draw() {
   $('units').textContent = bareUnit();
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
   viewer.setUnits(bareUnit());
-  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: s.ask.params, designed: s.invented });
+  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: s.ask.params, picked: picked?.sizes.length && picked.by === stepsAndSizes() ? picked.sizes : [], designed: s.invented });
   if (player) panel.pose(playedValues());
   const open = s.invented ? [] : openGuesses(s.part);
   $('save-note').hidden = !open.length;

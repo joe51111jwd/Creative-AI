@@ -89,6 +89,8 @@ onmessage = async ({ data }) => {
       postMessage({ type: 'reply', id, out }, move);
     } else if (type === 'check' || type === 'touch') {
       await look(kernel, id, type);
+    } else if (type === 'pick') {
+      postMessage({ type: 'reply', id, out: kernel.pick(data.group, data.point) });
     } else if (type === 'export') {
       kernel.build(data.part, { forFile: true });
       if (!kernel.body()) throw new Error('there is nothing to export yet');

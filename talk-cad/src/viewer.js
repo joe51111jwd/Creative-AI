@@ -46,7 +46,7 @@ function rimOf(color) {
   return { material, fit };
 }
 
-export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = () => {}, onRest = () => {} }) {
+export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = () => {}, onRest = () => {}, onPick = () => {} }) {
   const rule = createRule(ruler);
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.toneMapping = T.NeutralToneMapping;
@@ -217,9 +217,9 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   const ray = new T.Raycaster();
   const mmPerPixel = () => (camera.right - camera.left) / (canvas.clientWidth * camera.zoom);
 
-  // The piece under the pointer that can be moved: its group, the point on it and, when it goes along one, its joint.
-  function pieceAt(e) {
-    if (!box || (!placed.length && groups.length < 2)) return null;
+  // What the pointer is on: the group, as show() got it, and the point.
+  function hitAt(e) {
+    if (!box) return null;
     const { left, top, width, height } = canvas.getBoundingClientRect();
     camera.updateMatrixWorld();
     ray.setFromCamera(new T.Vector2(((e.clientX - left) / width) * 2 - 1, 1 - ((e.clientY - top) / height) * 2), camera);
@@ -227,10 +227,17 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     const shown = loose() && pieces ? pieces.flatMap(({ object: { children } }) => (inside ? [children[0], children[3]] : [children[0]])) : inside ? [body, lining] : [body];
     const hit = ray.intersectObjects(shown).find(({ point }) => !inside || half.distanceToPoint(point) >= 0);
     const group = hit && groups.find(({ triangles: [start, count] }) => hit.faceIndex >= start && hit.faceIndex < start + count);
-    if (!group) return null;
+    return group ? { group, point: hit.point } : null;
+  }
+
+  // The piece under the pointer that can be moved: its group, the point on it and, when it goes along one, its joint.
+  function pieceAt(e) {
+    const hit = placed.length || groups.length > 1 ? hitAt(e) : null;
+    if (!hit) return null;
+    const { group, point } = hit;
     const joint = !out.has(group.name) && placed.find((j) => j.group === group.name && j.max > j.min);
     if (!joint && group === fixedOf(groups, joints)) return null;
-    return { group: group.name, joint, point: hit.point.sub(shiftOf(group.name)) }; // the joint is where the piece belongs
+    return { group: group.name, joint, point: point.sub(shiftOf(group.name)) }; // the joint is where the piece belongs
   }
 
   // Gives how far the joint goes, in mm or degrees, when the pointer has moved x to the right
@@ -271,6 +278,24 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     const reach = Math.max(arm.length(), 40 * mmPerPixel()); // taken close to the hinge it would spin
     return (x, y) => ((sign < 0 ? -1 : 1) * (x * square.x + y * square.y) * deg) / reach;
   }
+
+  // A press that is let go where it began is a click: onPick gets the group and the point on it, as the
+  // engine built it, or null beside the model. These hear of it before the piece in hand is let go.
+  let press = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    press = e.isPrimary && e.button === 0 && !e.ctrlKey && !e.metaKey ? { pointer: e.pointerId, x: e.clientX, y: e.clientY } : null;
+  }, { capture: true });
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerId === press?.pointer && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= SHAKE) press = null;
+  }, { capture: true });
+  canvas.addEventListener('pointercancel', () => (press = null), { capture: true });
+  canvas.addEventListener('pointerup', (e) => {
+    const clicked = e.pointerId === press?.pointer && !pull?.begun;
+    press = null;
+    if (!clicked) return;
+    const hit = hitAt(e);
+    onPick(hit && { group: hit.group.name, point: hit.point.sub(shiftOf(hit.group.name)).applyMatrix4(standOf(hit.group.name).invert()).toArray() });
+  }, { capture: true });
 
   // Before OrbitControls hears of the press. A second finger beside the first is for zooming.
   canvas.addEventListener('pointerdown', (e) => {

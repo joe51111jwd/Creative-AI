@@ -302,6 +302,7 @@ export function createKernel(r) {
   let check = nothing; // looks the last built part over, see build()
   let touch = nothing; // looks for pieces of it that run into each other on their way
   let lastTouch = null; // the last such look, see touchLook()
+  let pick = () => null; // tells which step made a spot of it, see stepAt()
 
   // The volume of a body, measured once: slow, and each step asks for what the one before it left.
   // Only for shapes that are never changed in place.
@@ -6446,6 +6447,30 @@ export function createKernel(r) {
     for (const key of owns.keys()) if (!used.has(key)) owns.delete(key);
   }
 
+  // The id of the step that made the spot at `point` on a group, or null. The latest step with its own shape there counts, as a
+  // hole is cut out of what was there before. Roundings, shells and blends have no shape of their own: theirs is the
+  // spot that the body has since that step. `reach` is how far the spot may be off, as it was seen on the mesh.
+  function stepAt(point, chain, { turn, stretch, reach }) {
+    const off = turn && add(point, turn.shift, -1);
+    const home = turn ? [0, 1, 2].map((k) => dot(turn.rows.map((row) => row[k]), off)) : point; // before its joint moved it
+    const near = (box, p) => overlap(box, [p.map((v) => v - reach), p.map((v) => v + reach)]);
+    // A point within a solid is at no distance from it, so its faces are measured.
+    const touchesFace = (shape, p) => near(looseBox(shape), p) && shape.faces.some((face) => near(looseBox(face), p) && r.measureDistanceBetween(r.makeVertex(p), face) < reach);
+    const isOn = (s) => {
+      const drawn = stretch.get(s);
+      return drawn ? near(drawn.box(), point) && touchesFace(drawn.solid(), point) : touchesFace(s, home);
+    };
+    const own = chain.findLast((e) => e.solid && e.tools?.some(isOn));
+    if (own) return own.f.id;
+    let since = null;
+    for (const { f, made } of chain.toReversed()) {
+      if (!made.held.body) continue; // went in together with the steps after it
+      if (!touchesFace(made.held.body, home)) break;
+      since = f.id;
+    }
+    return since;
+  }
+
   // Rebuilds each group from the first step that none of its kept chains has. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
   // id of each step just before it is built. With `later`, copies that miss the part, parts
@@ -6459,6 +6484,7 @@ export function createKernel(r) {
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
     check = touch = nothing;
+    pick = () => null;
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const chains = new Map(); // the steps of each group in this build
@@ -6663,6 +6689,7 @@ export function createKernel(r) {
         // a tie cannot be worked out, and the part itself is fine
       }
     }
+    pick = (group, point) => stepAt(point, chains.get(group) ?? [], { turn: turn.get(group), stretch, reach: tolerance * 2 + TOL });
     const ghostMeshes = {};
     for (const id of ghosts) {
       if (!toolShapes[id]) continue;
@@ -6704,6 +6731,7 @@ export function createKernel(r) {
     build,
     check: () => check(),
     touch: () => touch(),
+    pick: (group, point) => pick(group, point),
     step: (name) => r.exportSTEP(named(name), { unit: 'MM', modelUnit: 'MM' }),
     stl,
     stlApart,

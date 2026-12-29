@@ -248,6 +248,7 @@ aside h2 { font: 600 24px/1.1 var(--head); display: flex; justify-content: space
 #sizes .right { grid-area: right; justify-self: start; min-height: 44px; margin-top: 4px; padding: 0 10px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--ink) 8%, transparent); font-size: 14px; font-weight: 600 } #sizes .right:hover { background: color-mix(in srgb, var(--ink) 16%, transparent) }
 #sizes .guess .from { align-self: center } #sizes input[aria-invalid=true] ~ .right { visibility: hidden } /* the box does not show the size it would confirm */
 #sizes .asked { margin: 0 -8px; padding-inline: 8px; border-radius: 8px; background: color-mix(in srgb, var(--guess) 16%, transparent) }
+#sizes .picked { margin: 0 -8px; padding-inline: 8px; border-radius: 8px; background: color-mix(in srgb, var(--dye-light) 24%, transparent) }
 #sizes .conflict, #sizes .problem { grid-column: 1 / -1; font-size: 14px; color: var(--guess-ink) }
 #sizes .conflict button { border: 0; background: none; text-decoration: underline; padding: 8px 4px; font-weight: 600 }
 #sizes .empty { display: block; padding: 12px 0; color: var(--soft) }

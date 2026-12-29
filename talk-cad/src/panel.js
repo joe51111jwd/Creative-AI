@@ -36,7 +36,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
   };
 
   // Rows are kept by size, so what is half typed in one outlasts a change to the part.
-  function drawSizes(params, order, asked) {
+  function drawSizes(params, order, asked, picked) {
     const list = $('sizes');
     const focus = document.activeElement;
     const names = [...order];
@@ -44,7 +44,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     const typing = [...sizeRows].find(([, { input }]) => input === focus)?.[0];
     if (typing && !names.includes(typing)) names.splice([...list.children].indexOf(sizeRows.get(typing).row), 0, typing);
     sizeRows = new Map(names.map((name) => [name, sizeRows.get(name) ?? sizeRow(name, params[name])]));
-    for (const [name, { update }] of sizeRows) if (Object.hasOwn(params, name)) update(params[name], asked.includes(name));
+    for (const [name, { update }] of sizeRows) if (Object.hasOwn(params, name)) update(params[name], asked.includes(name), picked.includes(name));
 
     const rows = names.length
       ? [...sizeRows.values()].map(({ row }) => row)
@@ -120,10 +120,10 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
       }
     }
 
-    const update = (now, asked) => {
+    const update = (now, asked, picked) => {
       p = now;
       const guessed = p.source === 'guess' && !last.designed;
-      row.className = `${guessed ? 'guess' : ''} ${asked ? 'asked' : ''}`;
+      row.className = `${guessed ? 'guess' : ''} ${asked ? 'asked' : ''} ${picked ? 'picked' : ''}`;
       label.textContent = p.label;
       if (input !== document.activeElement && !isUnread()) input.value = text(p);
       input.title = guessed || p.conflict ? 'Press Enter if this is right' : '';
@@ -279,9 +279,10 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
 
   // `units` is the unit the page is using, also while the person has not picked one. `designed` is for a
   // part made from words alone: there is nothing real to guess at, so Claude has chosen those sizes.
+  // `picked` are the sizes of the step that was clicked on in the model.
   function draw(what) {
     last = what;
-    const { part, units, asked = [], designed = false } = what;
+    const { part, units, asked = [], picked = [], designed = false } = what;
     const all = what.problems ?? [];
     const problems = all.filter((p) => !p.meets); // pieces that meet are told beside the joint only
     const shades = shadesShown(part);
@@ -293,7 +294,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     const [first, then] = designed ? [1, -1] : [-1, 1]; // what still needs a look comes first
     const place = (name) => (part.params[name].source === 'guess' ? first : then);
     const order = Object.keys(part.params).sort((a, b) => place(a) - place(b));
-    drawSizes(part.params, order, asked);
+    drawSizes(part.params, order, asked, picked);
     const n = guesses(part).length;
     $('guess-count').textContent = n && !designed ? `${n} still ${n === 1 ? 'a guess' : 'guesses'}` : '';
     drawNotes(part.notes);

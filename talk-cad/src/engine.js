@@ -258,6 +258,11 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
       if (job) job.done.push(ok);
       else ok();
     }),
+    // The id of the step that made a spot on the part that shows, or null. Any build goes first.
+    async pick(group, point) {
+      while (running) await running;
+      return builder.call({ type: 'pick', group, point }, limit).catch(() => null);
+    },
     // What onBuilt() gets, for a part that is not to be shown.
     unseen: (part) => makeFile({ type: 'build', part: clone(without(part).part), ghosts: [] }),
     export: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format }),

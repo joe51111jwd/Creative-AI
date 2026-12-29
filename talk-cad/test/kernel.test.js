@@ -6721,3 +6721,30 @@ test('the box around a rounded body is exact where a piece of its rounding reach
     boxIs(out, kernel.body().boundingBox.bounds);
   }
 });
+
+test('a spot on the model tells which step made it', () => {
+  const steps = [
+    { ...block(80, 40, 10), id: 'plate' },
+    { id: 'small', type: 'hole', axis: '-Z', at: [-20, 0, 10], d: 6 },
+    { id: 'large', type: 'hole', axis: '-Z', at: [20, 0, 10], d: 12 },
+    { id: 'rib', type: 'extrude', at: [0, 0, 10], depth: 8, shape: { kind: 'rect', w: 4, h: 20 } },
+    { id: 'soft', type: 'fillet', r: 4, edges: { dir: 'Z', x: 40 } },
+    { id: 'lid', type: 'extrude', group: 'lid', at: [0, 0, 30], depth: 5, shape: { kind: 'rect', w: 20, h: 20 } },
+    { id: 'eye', type: 'hole', group: 'lid', axis: '-Z', at: [0, 0, 35], d: 6 },
+  ];
+  const p = part(steps);
+  p.joints = [{ id: 'j', group: 'lid', type: 'hinge', axis: '+Y', at: [0, 0, 30], min: 0, max: 90, now: 90 }];
+  clean(kernel.build(p));
+  const corner = 4 * Math.SQRT1_2;
+  for (const [id, group, ...spot] of [
+    ['small', '', -23, 0, 5], ['small', '', -20, 2.98, 9], ['large', '', 26, 0, 5], ['large', '', 20, -5.98, 2],
+    ['rib', '', 2, 3, 14], ['rib', '', 0, 0, 18], ['plate', '', 10, 15, 10], ['plate', '', -40, 0, 5],
+    ['soft', '', 36 + corner, 16 + corner, 5],
+    // Turned a quarter about Y, what was up is towards +X.
+    ['eye', 'lid', 2, 3, 30], ['lid', 'lid', 5, 8, 30],
+  ]) assert.equal(kernel.pick(group, spot), id, `at ${spot}`);
+  assert.equal(kernel.pick('', [0, 0, 60]), null);
+  assert.equal(kernel.pick('nowhere', [10, 15, 10]), null);
+  kernel.build(part([]));
+  assert.equal(kernel.pick('', [10, 15, 10]), null);
+});

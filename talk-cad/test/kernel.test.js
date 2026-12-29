@@ -4351,6 +4351,21 @@ test('a smooth tube is one curve through all its points', () => {
   near(pipe.volume, out.volume * 0.75, 2e-3);
 });
 
+// Joining these leaves faces on trimmed surfaces, which do not give their knots themselves.
+for (const [name, path, at] of [
+  ['share their foot', [[0, 0, 0], [0, 0, 40], [-30, 0, 80]], [0, 0, 0]],
+  ['part halfway up', [[0, 0, 40], [-10, 0, 60], [-35, 0, 85]], [0, 0, 0]],
+  ['stand at different heights', [[0, 0, 0], [0, 0, 40], [-30, 0, 80]], [0, 0, 10]],
+]) {
+  test(`two smooth pipes that ${name} do not stop the build`, () => {
+    const pipe = (id, more) => ({ id, type: 'tube', d: 20, wall: 2, smooth: true, ...more });
+    const out = kernel.build(part([pipe('a', { at: [0, 0, 0], path: [[0, 0, 0], [0, 0, 40], [30, 0, 80]] }), pipe('b', { at, path })]));
+    assert.ok(!out.empty);
+    assert.deepEqual(out.problems.filter((p) => p.level === 'error'), []);
+    assert.ok(out.box.flat().every(Number.isFinite), `box ${JSON.stringify(out.box)}`);
+  });
+}
+
 test('a smooth hook keeps its shank straight between the points', () => {
   const out = wire([[0, 0, 0], [0, 0, 40], [10, 0, 55], [25, 0, 50], [25, 0, 38]]);
   clean(out);

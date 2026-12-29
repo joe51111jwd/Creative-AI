@@ -349,11 +349,25 @@ export function createKernel(r) {
     return boxes.get(shape);
   }
 
+  // The free surface under a face, with its knots. Joining bodies can leave a face on a trimmed surface, and
+  // BRep_Tool gives that one without them; the adaptor looks through to what was trimmed. Null for any other face.
+  function splineOf(face) {
+    if (face.geomType !== 'BSPLINE_SURFACE') return null;
+    const adaptor = new (r.getOC().BRepAdaptor_Surface)(face.wrapped, false);
+    try {
+      return adaptor.BSpline();
+    } catch {
+      return null;
+    } finally {
+      adaptor.delete();
+    }
+  }
+
   // The box with the furthest points of a free surface in it. OpenCascade's search for them can stop a hair too soon,
   // by a few thousandths on a large egg. The tips of an egg lie at knots, so those are looked at too.
   function reachKnots(box, face) {
-    if (face.geomType !== 'BSPLINE_SURFACE') return box;
-    const surface = r.getOC().BRep_Tool.Surface(face.wrapped);
+    const surface = splineOf(face);
+    if (!surface) return box;
     const { uMin, uMax, vMin, vMax } = face.UVBounds;
     const within = (count, knot, low, high) => Array.from({ length: count }, (_, i) => knot(i + 1)).filter((v) => v > low && v < high);
     const vs = within(surface.NbVKnots(), (i) => surface.VKnot(i), vMin, vMax);
@@ -6596,9 +6610,8 @@ export function createKernel(r) {
   function smoothFaces(list) {
     const oc = r.getOC();
     return list.flatMap((face) => {
-      if (face.geomType !== 'BSPLINE_SURFACE') return [face];
-      const surface = oc.BRep_Tool.Surface(face.wrapped);
-      if (surface.IsCNu(1) && surface.IsCNv(1)) return [face];
+      const surface = splineOf(face);
+      if (!surface || (surface.IsCNu(1) && surface.IsCNv(1))) return [face];
       const { uMin, uMax, vMin, vMax } = face.UVBounds;
       const spans = (count, knot, low, high) => Array.from({ length: count - 1 }, (_, i) => i + 1)
         .filter((i) => Math.min(knot(i + 1), high) - Math.max(knot(i), low) > 1e-6);

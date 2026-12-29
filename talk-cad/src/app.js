@@ -1390,6 +1390,8 @@ function drawSayings() {
     playable: Boolean(round) && !player,
     playing: Boolean(player),
     one: Boolean(round) && !player && jointsNamed('everything', s.part).length > 1 && firstOf('one', playAsked),
+    angle: firstOf('angle', (words) => turnedTo(words, s.part)?.joints.length === 1),
+    opens: workingJoints(s.part).some((j) => j.min >= 0 || j.max <= 0), // for a joint that goes both ways halfway means little
     pieces: viewer.pieces > 1,
     out: viewer.out.length > 0,
     cut: viewer.inside,

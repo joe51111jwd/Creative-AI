@@ -82,6 +82,7 @@ const STATES = [
   { part: partWith([body, { ...body, id: 'tray', group: 'drawer' }, { ...lid, group: 'top_lid' }], [{ ...joint, group: 'top_lid', type: 'hinge' }, { ...joint, id: 'drawer_joint', type: 'slide', group: 'drawer' }]), pieces: 3 },
   { part: { ...partWith([{ ...body, depth: 'wall' }]), params: { wall: { value: 2, unit: 'mm', label: 'Wall thickness', source: 'guess' } } }, pieces: 1 },
   { part: { ...partWith([body]), params: { ...partWith([]).params, length: { value: 120, unit: 'mm', label: 'Overall length', source: 'said' } } }, pieces: 1 },
+  { part: partWith([body, { ...lid, group: 'shoulder' }], [{ ...joint, id: 'shoulder_joint', group: 'shoulder', type: 'hinge', min: -45, max: 60 }]), pieces: 2 },
 ];
 
 // "make the wall 3 mm" needs a wall, and is there to show how to say it.
@@ -161,11 +162,11 @@ test('the light, the units, a sliding piece and "never mind" are listed only whe
   assert.deepEqual(having('light on'), [1, 4]);
   assert.deepEqual(having('light off'), [3]);
   assert.deepEqual(having('stop listening'), [3]);
-  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
   assert.deepEqual(having('use millimetres'), [2]);
   assert.deepEqual(having('pull it out 10 mm'), [4, 12]);
   assert.deepEqual(having('never mind'), [4]);
-  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 });
 
 test('several pieces are moved by one command, and that is listed only when two can move', () => {
@@ -181,6 +182,30 @@ test('several pieces are moved by one command, and that is listed only when two 
   assert.deepEqual(splits('Open the lid and make the wall 3 mm'), ['open the lid', 'make the wall 3 mm']);
 });
 
+test('turning by an angle is listed for a hinge that goes both ways, and halfway only when a joint does not', () => {
+  const hinge = (group, more) => ({ ...joint, id: `${group}_joint`, group, type: 'hinge', ...more });
+  const armOf = (...joints) => ({ part: partWith([body, ...joints.map(({ group }) => ({ ...lid, id: `${group}_body`, group }))], joints), pieces: joints.length + 1 });
+  const moving = (state) => listedIn(state).filter((words) => /^turn the |halfway$|^close it$/.test(words));
+  const shoulder = (more) => hinge('shoulder', { min: -45, max: 60, ...more });
+
+  const arm = armOf(shoulder());
+  assert.deepEqual(moving(arm), ['turn the shoulder 30 degrees', 'close it']);
+  assert.equal(appWith(arm).runs('turn the shoulder 30 degrees'), 'stopPlay,swingPartly');
+  const { joints, places } = model.turnedTo('turn the shoulder 30 degrees', arm.part);
+  assert.deepEqual([joints[0].id, ...places], ['shoulder_joint', 30]);
+
+  assert.deepEqual(moving(armOf(shoulder({ max: 25 }))), ['turn the shoulder 20 degrees', 'close it']);
+  assert.deepEqual(moving(armOf(shoulder({ now: 45 }))), ['turn the shoulder 10 degrees', 'close it'], 'from where it stands');
+  assert.deepEqual(moving(armOf(shoulder({ now: 60 }))), ['turn the shoulder back 30 degrees', 'close it'], 'it is at its end');
+  assert.deepEqual(moving(armOf(hinge('lid', { max: 110 }))), ['open it halfway', 'close it']);
+  assert.deepEqual(moving(armOf(hinge('lid', { max: 110 }), hinge('upper_arm', { min: -90 }))), ['turn the upper arm 30 degrees', 'open it halfway', 'close it']);
+  assert.deepEqual(moving(armOf({ ...hinge('slider', { min: -20 }), type: 'slide' })), ['close it'], 'a slide does not turn');
+
+  const twice = armOf(shoulder());
+  twice.part.joints.push(shoulder({ id: 'shoulder_twist', axis: '+Z' }));
+  assert.equal(moving(twice)[0], 'turn the shoulder joint 30 degrees', 'the name of the piece means both joints');
+});
+
 test('how far a piece can go is set only by the whole sentence, and moving it stays what it was', () => {
   const { runs, splits } = appWith(STATES[12]);
   for (const words of ['The lid only opens 80 degrees.', 'The lid only opens about 80 degrees.', 'the lid opens to like 80 degrees at most', 'the lid only opens to 80', 'No, the lid opens to 120 degrees at most', 'Can you limit the lid to 80 degrees?', 'the drawer slides out 60 mm at most', 'the lid should be able to open to 180 degrees', 'Make the lid open to 180 degrees.', 'let the drawer slide out 300 mm']) assert.equal(runs(words), 'limitJoint', words);
@@ -194,7 +219,7 @@ test('how far a piece can go is set only by the whole sentence, and moving it st
 
 test('closing the cut, putting back and playing are listed only when they do something', () => {
   for (const words of ['slower', 'stop']) assert.deepEqual(having(words), [8], words);
-  assert.deepEqual(having('show me how it works'), [3, 4, 12]);
+  assert.deepEqual(having('show me how it works'), [3, 4, 12, 15]);
   assert.deepEqual(having('close the cut'), [9]);
   assert.deepEqual(having('put it back'), [10]);
   assert.equal(commandsWith(STATES[10])('put it back'), 'putPiecesBack');

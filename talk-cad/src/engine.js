@@ -1,42 +1,100 @@
 // The page's side of the CAD workers. Rebuilds are coalesced: while one is
 // running only the newest part waits, so a fast talker never builds a backlog.
-import { clone } from './model.js';
+// A step that never finishes, or takes the worker down, costs the worker: a new
+// one is started and that step is left out until it or one of its sizes changes.
+import { clone, paramsUsed, scopeOf } from './model.js';
 import { trace } from './trace.js';
 
 const FILES_IDLE = 10000; // ms the file worker is kept after its last file: it holds a whole CAD engine in memory
 
-// One CAD worker. `onStatus` hears of its loading, and of its failure.
-function startWorker(onStatus) {
+// The newer job's part, with what both were to show.
+const join = (old, job) => ({
+  part: job.part,
+  ghosts: [...new Set([...old.ghosts, ...job.ghosts])],
+  causes: [...old.causes, ...job.causes],
+  still: old.still && job.still,
+  theirs: old.theirs === false ? false : job.theirs ?? old.theirs,
+});
+
+// A step together with the sizes it uses.
+function keyOf(f, part) {
+  const scope = scopeOf(part);
+  return JSON.stringify([f, [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]])]);
+}
+
+// One CAD worker. `onStatus` hears of its loading, and of its failure to load. Once
+// loaded, a call that takes too long or crashes it ends it, and `onDown` is told.
+function startWorker(onStatus, onDown) {
   const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-  const waiting = new Map();
+  const waiting = new Map(); // the worker takes these in order, so only the first is being worked on
+  let up = false;
+  let over = false;
+  let clock = 0;
   let serial = 0;
 
+  const first = () => waiting.values().next().value;
+
+  // Loading the engine, or waiting behind another call, does not count.
+  function time() {
+    clearTimeout(clock);
+    if (up && waiting.size) clock = setTimeout(() => down('it took too long', 'took too long to build, so it was left out'), first().limit);
+  }
+
+  function end(reason, more = {}) {
+    over = true;
+    clearTimeout(clock);
+    worker.terminate();
+    for (const { no, step } of waiting.values()) no(Object.assign(new Error(reason), { step, ...more }));
+    waiting.clear();
+  }
+
+  function down(reason, verdict) {
+    end(reason, { restarted: true, verdict });
+    onDown();
+  }
+
   worker.onmessage = ({ data }) => {
-    if (data.type !== 'reply') return onStatus(data);
+    if (over) return;
+    if (data.type === 'step') {
+      first().step = data.id;
+      return;
+    }
+    if (data.type !== 'reply') {
+      if (data.type === 'ready') {
+        up = true;
+        time();
+      }
+      return onStatus(data);
+    }
     const job = waiting.get(data.id);
     waiting.delete(data.id);
+    time();
     if (data.error) job.no(new Error(data.error));
     else job.ok(data.out);
   };
-  worker.onerror = (e) => onStatus({ type: 'failed', text: e.message || 'the CAD engine could not start' });
+  worker.onerror = (e) => {
+    if (over) return;
+    if (up) down(e.message || 'it crashed', 'stopped the CAD engine, so it was left out');
+    else onStatus({ type: 'failed', text: e.message || 'the CAD engine could not start' });
+  };
   return {
-    call: (msg) => new Promise((ok, no) => {
-      waiting.set(++serial, { ok, no });
+    call: (msg, limit) => new Promise((ok, no) => {
+      waiting.set(++serial, { ok, no, limit });
       worker.postMessage({ ...msg, id: serial });
+      if (waiting.size === 1) time();
     }),
     busy: () => waiting.size > 0,
-    end(reason) {
-      worker.terminate();
-      for (const job of waiting.values()) job.no(new Error(reason));
-      waiting.clear();
-    },
+    end,
   };
 }
 
-export function createEngine({ onBuilt, onStatus }) {
-  const { call } = startWorker(onStatus);
+export function createEngine({ onBuilt, onStatus, limit = 30000, exportLimit = 120000 }) {
+  const stuck = new Map(); // keyOf a step that cost a worker -> what to say about it
+  let builder;
   let next = null;
   let running = null;
+
+  const start = () => (builder = startWorker(onStatus, start));
 
   // Files are made in a worker of their own, so the model keeps moving meanwhile.
   let files = null;
@@ -48,41 +106,68 @@ export function createEngine({ onBuilt, onStatus }) {
   }
   async function makeFile(msg) {
     clearTimeout(idle);
-    const mine = (files ??= startWorker((m) => m.type === 'failed' && endFiles(m.text)));
+    const mine = (files ??= startWorker((m) => m.type === 'failed' && endFiles(m.text), () => (files = null)));
     try {
-      return await mine.call(msg);
+      return await mine.call(msg, exportLimit);
     } finally {
       if (files === mine && !mine.busy()) idle = setTimeout(endFiles, FILES_IDLE);
     }
   }
 
+  // The part as the worker gets it, and what to say about the steps left out of it.
+  function without(part) {
+    const problems = [];
+    const features = part.features.map((f) => {
+      const text = stuck.size && stuck.get(keyOf(f, part));
+      if (!text) return f;
+      problems.push({ id: f.id, level: 'error', text });
+      return { ...f, off: true };
+    });
+    return { part: { ...part, features }, problems };
+  }
+
   async function run() {
+    let again = false;
     while (next) {
       const job = next;
       next = null;
       try {
         const began = performance.now();
-        const out = await call({ type: 'build', part: job.part, ghosts: job.ghosts });
+        const { part, problems } = without(job.part);
+        const out = await builder.call({ type: 'build', part, ghosts: job.ghosts }, limit);
+        again = false;
+        out.problems.push(...problems);
         trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, pieces: out.pieces, problems: out.problems, part: job.part }, job.causes.at(-1));
         onBuilt(out, job.part, job.still, job.theirs);
       } catch (e) {
-        trace('error', { where: 'CAD engine', text: e.message, part: job.part }, job.causes.at(-1));
-        onStatus({ type: 'broken', text: e.message });
+        trace('error', { where: 'CAD engine', text: e.message, step: e.step, part: job.part }, job.causes.at(-1));
+        const bad = job.part.features.find((f) => f.id === e.step);
+        if (bad) stuck.set(keyOf(bad, job.part), e.verdict);
+        // With no step to blame, one more go: a new worker builds, and names, them all.
+        if (e.restarted && (bad || !again)) {
+          again = !bad;
+          next = next ? join(job, next) : job;
+        } else {
+          again = false;
+          onStatus({ type: 'broken', text: e.message });
+        }
       }
     }
     running = null;
   }
 
+  start();
   return {
     // `ghosts` are the steps to light up. `still` is for changes that must not move
     // the person's view. `theirs` says in words what the person changed; it is null when
     // nothing changed and false for any other change, which a merged build then counts as.
     // Resolves once nothing is left to build.
     build(part, ghosts = [], cause = null, still = false, theirs = false) {
-      next = { part: clone(part), ghosts: [...new Set([...(next?.ghosts ?? []), ...ghosts])], causes: [...(next?.causes ?? []), ...(cause ? [cause] : [])], still: still && (next?.still ?? true), theirs: next?.theirs === false ? false : theirs ?? next?.theirs ?? null };
+      const job = { part: clone(part), ghosts: [...new Set(ghosts)], causes: cause ? [cause] : [], still, theirs };
+      next = next ? join(next, job) : job;
       return (running ??= run());
     },
     settled: () => running ?? Promise.resolve(),
-    export: (part, format) => makeFile({ type: 'export', part: clone(part), format }),
+    export: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format }),
   };
 }

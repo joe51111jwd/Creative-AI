@@ -1122,8 +1122,9 @@ export function createKernel(r) {
   // ---------- public ----------
 
   // Rebuilds each group from its first step that changed. A step that fails is skipped
-  // and reported, so one bad fillet never blanks the whole part.
-  function build(part, { ghosts = [], fine = false } = {}) {
+  // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
+  // id of each step just before it is built.
+  function build(part, { ghosts = [], fine = false, onStep } = {}) {
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const chains = new Map(); // the new cache
@@ -1145,6 +1146,7 @@ export function createKernel(r) {
       if (!entry) {
         if (i > 400) throw new Error('too many steps');
         entry = { key, made: groups.get(group) ?? { body: null, springs: [] }, problems: [], tools: null, solid: null };
+        onStep?.(f.id);
         try {
           let { springs } = entry.made;
           const body = step(entry.made.body, f, num, (text) => entry.problems.push({ id: f.id, level: 'warning', text }), (list, more) => {

@@ -565,7 +565,7 @@ test('changing the wall a hollow uses rebuilds the step', () => {
 });
 
 // A hollow arm, open underneath, with its inside from z = 28 to z = 50.
-const arm = { id: 'arm', type: 'extrude', axis: '+Y', both: true, depth: 36, shape: { kind: 'path', start: [-85, 28], to: [[-83, 52], [83, 52], [83, 28]] }, hollow: { t: 2, open: ['-Z'] } };
+const openArm = { id: 'arm', type: 'extrude', axis: '+Y', both: true, depth: 36, shape: { kind: 'path', start: [-85, 28], to: [[-83, 52], [83, 52], [83, 28]] }, hollow: { t: 2, open: ['-Z'] } };
 const blade = (top, more = {}, low = 30) => ({ id: 'blade', type: 'extrude', axis: '+Y', both: true, depth: 3, shape: { kind: 'path', start: [-70, low], to: [[-70, top], [70, top], [70, low]] }, ...more });
 const pin = (d, more = {}) => ({ id: 'pin', type: 'cylinder', axis: '+Y', at: [0, -25, 40], d, h: 50, ...more });
 const pokesOut = (steps, id = 'blade', body = 'arm') => {
@@ -575,34 +575,34 @@ const pokesOut = (steps, id = 'blade', body = 'arm') => {
 const staysIn = (steps) => assert.deepEqual(kernel.build(part(steps)).problems.filter((p) => p.id), []);
 
 test('a part inside that comes out through the wall around it is reported', () => {
-  pokesOut([arm, blade(58)]);
-  pokesOut([blade(58), arm]);
-  pokesOut([arm, blade(58, { group: 'magazine' })]);
-  pokesOut([{ ...arm, group: 'lid' }, blade(58)]);
-  pokesOut([arm, blade(58, {}, 20)]); // also hangs out of the open side
-  pokesOut([arm, pin(4)], 'pin');
-  pokesOut([arm, { id: 'coil', type: 'spring', at: [0, 0, 30], d: 10, wire: 1, h: 30, turns: 8 }], 'coil');
-  pokesOut([{ ...arm, round: 3 }, blade(58)]);
+  pokesOut([openArm, blade(58)]);
+  pokesOut([blade(58), openArm]);
+  pokesOut([openArm, blade(58, { group: 'magazine' })]);
+  pokesOut([{ ...openArm, group: 'lid' }, blade(58)]);
+  pokesOut([openArm, blade(58, {}, 20)]); // also hangs out of the open side
+  pokesOut([openArm, pin(4)], 'pin');
+  pokesOut([openArm, { id: 'coil', type: 'spring', at: [0, 0, 30], d: 10, wire: 1, h: 30, turns: 8 }], 'coil');
+  pokesOut([{ ...openArm, round: 3 }, blade(58)]);
 });
 
 test('a part that fits, or leaves where it is meant to, is not reported', () => {
-  staysIn([arm, blade(48)]);
-  staysIn([arm, blade(48, { group: 'magazine' }, 10)]); // through the open side
-  staysIn([arm, blade(50)]); // touches the top
-  staysIn([arm, blade(51, {}, 10)]); // sinks into the top
-  staysIn([arm, blade(48, { depth: 34 }, 10)]); // sinks into both sides and leaves through the open one
-  staysIn([arm, block(200, 60, 29)]); // the arm's rim is sunk into its base
-  staysIn([arm, { ...block(20, 20, 10), at: [0, 0, 50] }]); // only from the outside
+  staysIn([openArm, blade(48)]);
+  staysIn([openArm, blade(48, { group: 'magazine' }, 10)]); // through the open side
+  staysIn([openArm, blade(50)]); // touches the top
+  staysIn([openArm, blade(51, {}, 10)]); // sinks into the top
+  staysIn([openArm, blade(48, { depth: 34 }, 10)]); // sinks into both sides and leaves through the open one
+  staysIn([openArm, block(200, 60, 29)]); // the arm's rim is sunk into its base
+  staysIn([openArm, { ...block(20, 20, 10), at: [0, 0, 50] }]); // only from the outside
 });
 
 test('a part that goes through an opening made for it is not reported', () => {
   const drill = { id: 'h', type: 'hole', axis: '+Y', at: [0, -18, 40], d: 4 };
-  staysIn([arm, drill, pin(4)]);
-  staysIn([arm, drill, pin(3.6, { group: 'pin' })]);
-  staysIn([arm, blade(58), { id: 'trim', type: 'extrude', op: 'cut', at: [0, 0, 52], depth: 20, shape: { kind: 'rect', w: 200, h: 60 } }]);
+  staysIn([openArm, drill, pin(4)]);
+  staysIn([openArm, drill, pin(3.6, { group: 'pin' })]);
+  staysIn([openArm, blade(58), { id: 'trim', type: 'extrude', op: 'cut', at: [0, 0, 52], depth: 20, shape: { kind: 'rect', w: 200, h: 60 } }]);
   const slot = { id: 'slot', type: 'extrude', op: 'cut', at: [0, 0, 45], depth: 20, shape: { kind: 'rect', w: 142, h: 4 } };
-  staysIn([arm, slot, blade(58)]);
-  pokesOut([arm, { ...slot, shape: { kind: 'rect', w: 100, h: 4 } }, blade(58)]);
+  staysIn([openArm, slot, blade(58)]);
+  pokesOut([openArm, { ...slot, shape: { kind: 'rect', w: 100, h: 4 } }, blade(58)]);
 });
 
 test('copies and turned bodies are compared where they end up', () => {
@@ -621,9 +621,9 @@ test('copies and turned bodies are compared where they end up', () => {
 test('looking for parts that poke out costs nothing without a hollow step or a change', async () => {
   let looks = 0;
   const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
-  watched.build(part([{ ...arm, hollow: undefined }, blade(58)]));
+  watched.build(part([{ ...openArm, hollow: undefined }, blade(58)]));
   assert.equal(looks, 0);
-  const p = { ...part([arm, blade(58, { group: 'magazine' })]), joints: [{ id: 'j', group: 'magazine', axis: '-Y', at: [-80, 0, 30], min: 0, max: 90, now: 0 }] };
+  const p = { ...part([openArm, blade(58, { group: 'magazine' })]), joints: [{ id: 'j', group: 'magazine', axis: '-Y', at: [-80, 0, 30], min: 0, max: 90, now: 0 }] };
   watched.build(p);
   assert.ok(looks > 0);
   looks = 0;
@@ -1095,6 +1095,19 @@ test('exports are real files in millimetres', async () => {
   assert.match(step, /SI_UNIT\(\.MILLI\.,\.METRE\.\)/);
   const stl = await kernel.stl().arrayBuffer();
   assert.equal(stl.byteLength, 84 + 50 * new DataView(stl).getUint32(80, true));
+});
+
+test('each step is named just before it is built, and only when it is', () => {
+  const p = part([block(20, 20, 5), { id: 'hidden', type: 'hole', d: 2, at: [5, 5, 5], off: true }, { id: 'bore', type: 'hole', d: 'd', at: [0, 0, 5] }], { d: { value: 4, unit: 'mm' } });
+  const built = () => {
+    const ids = [];
+    clean(kernel.build(p, { onStep: (id) => ids.push(id) }));
+    return ids;
+  };
+  assert.deepEqual(built(), ['base', 'bore']);
+  assert.deepEqual(built(), []);
+  p.params.d.value = 6;
+  assert.deepEqual(built(), ['bore']);
 });
 
 // An arm 160 mm long along X whose top is a shallow arch through five points.

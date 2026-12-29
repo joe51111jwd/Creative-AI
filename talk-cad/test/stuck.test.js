@@ -1,0 +1,105 @@
+// A step the CAD engine never finishes, or that takes it down: the worker is
+// real, but from that step on nothing more is heard from it.
+import assert from 'node:assert/strict';
+import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until } from './page.js';
+
+openPage(() => {
+  localStorage.setItem('talk-cad-build-limit', 3000);
+  window.workers = 0;
+  const hard = (id, peg) => id === 'crash' || (id === 'endless' && [6, 8].includes(peg)); // 7 is no trouble
+  window.Worker = class extends Worker {
+    constructor(...args) {
+      super(...args);
+      window.workers++;
+      let gone = false;
+      this.addEventListener('message', (e) => {
+        if (gone) return e.stopImmediatePropagation();
+        if (e.data.type !== 'step' || !hard(e.data.id, this.peg)) return;
+        gone = true;
+        if (e.data.id === 'crash') setTimeout(() => this.dispatchEvent(new ErrorEvent('error', { message: 'out of memory' })));
+      });
+    }
+    postMessage(msg, ...rest) {
+      this.peg = msg.part.params.peg?.value;
+      super.postMessage(msg, ...rest);
+    }
+  };
+});
+
+const peg = (id, d, x) => ({ feature: { id, type: 'cylinder', d, h: 12, at: [x, 0, 0] } });
+const says = (id) => bench.page.locator('#steps li', { hasText: id }).locator('em').allTextContents();
+const workers = () => bench.page.evaluate(() => window.workers);
+const repairs = () => bench.asked.filter((a) => /could not build/.test(a.prompt));
+const LATE = 'took too long to build, so it was left out';
+
+test('the rest of the part shows, and the step says why it is missing', async () => {
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  await bench.page.click('#start');
+  await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  bench.answers = [[
+    { say: 'A plate with pegs.' }, { param: 'peg', value: 6, source: 'guess', label: 'Peg width' },
+    { feature: { id: 'plate', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 50, h: 20 } } },
+    peg('endless', 'peg', 0), peg('after', 8, 21),
+  ]];
+  await speak('It is a plate with two pegs.');
+  await until((t) => [...document.querySelectorAll('#steps em')].some((e) => e.textContent === t), LATE);
+  await dimsAre('50 mm', '20 mm', '12 mm'); // 12 is the peg that comes after
+  assert.deepEqual([await steps(), await says('endless'), await says('after')], [3, [LATE], []]);
+  assert.equal(await workers(), 2);
+  assert.equal(await text('#engine'), '');
+});
+
+test('the next sentence reaches Claude, and the step is not tried again', async () => {
+  await idle();
+  bench.answers = [[{ say: 'Longer.' }, { feature: { id: 'plate', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 70, h: 20 } } }]];
+  await speak('the plate is a good bit longer than that');
+  await dimsAre('70 mm', '20 mm', '12 mm');
+  await idle();
+  assert.match(bench.asked.map((a) => a.prompt).join(), /NEW words:\nthe plate is a good bit longer/);
+  assert.deepEqual(await says('endless'), [LATE]);
+  assert.equal(await workers(), 2);
+});
+
+test('undo works, and so does saving', async () => {
+  await speak('Undo that.');
+  await dimsAre('50 mm', '20 mm', '12 mm');
+  await bench.page.locator('#save').evaluate((d) => (d.open = true));
+  await bench.page.click('[data-save=stl]');
+  await until(() => /^Saved/.test(document.querySelector('#save-result').textContent));
+  await bench.page.keyboard.press('Escape');
+  assert.equal(await workers(), 3); // one more, for the file
+});
+
+test('it is tried again once one of its sizes changes', async () => {
+  await size('Peg width').fill('7');
+  await size('Peg width').press('Enter');
+  await until(() => !document.querySelector('#steps em'));
+  assert.equal(await workers(), 3);
+});
+
+test('a size of their own that a step never finishes with is said, and Undo takes it back', async () => {
+  await idle();
+  await size('Peg width').fill('8');
+  await size('Peg width').press('Enter');
+  await until(() => /^The endless cannot be built with that size\. Undo takes it back\.$/.test(document.querySelector('#said').textContent));
+  assert.deepEqual(await says('endless'), [LATE]);
+  await bench.page.click('#undo');
+  await until(() => !document.querySelector('#steps em'));
+  assert.equal(await workers(), 4);
+});
+
+test('a step that crashes the engine is left out too, and Claude is told', async () => {
+  await idle();
+  const from = repairs().length;
+  bench.answers = [[{ say: 'One more peg.' }, peg('crash', 5, -21)], [{ remove: 'crash' }]];
+  await speak('there is another peg on the other end');
+  await until(() => /One more peg/.test(document.querySelector('#said').textContent));
+  await idle();
+  assert.equal(repairs().length, from + 1);
+  assert.match(repairs().at(-1).prompt, /error in "crash": stopped the CAD engine, so it was left out/);
+  assert.equal(await steps(), 3);
+  assert.equal(await workers(), 5);
+  await dimsAre('50 mm', '20 mm', '12 mm');
+});
+
+test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

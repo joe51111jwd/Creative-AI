@@ -91,6 +91,7 @@ let spoken = []; // what was read aloud lately: its words, and until when the mi
 const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims') });
 
 const engine = createEngine({
+  limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one
   onBuilt(out, part, still, theirs) {
     viewer.show(out, still || Boolean(document.querySelector('#joints input:active')));
     for (const [id, meshes] of Object.entries(out.ghosts ?? {})) {
@@ -107,6 +108,7 @@ const engine = createEngine({
   },
   onStatus(m) {
     if (m.type === 'progress') $('engine').textContent = `Loading the CAD engine, ${Math.round((m.loaded / m.total) * 100)}%`;
+    if (m.type === 'ready') $('engine').textContent = '';
     if (m.type === 'failed') $('engine').textContent = `The CAD engine did not load (${m.text}). Reload the page to try again.`;
     if (m.type === 'broken') problem(`The CAD engine stopped on that step: ${m.text}. Undo brings the last good model back.`);
   },

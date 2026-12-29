@@ -830,7 +830,7 @@ test('"in diameter" after the number names the kind of size, and its "in" is not
 
   const toClaude = [
     '8 in diameter', 'make the hole 8 in diameter', 'the shaft is 1 in diameter', "it's 58 in width", 'the whole thing is 58 in width', // inches or not
-    'the hole is 4 mm in radius', 'the hole is 8 mm in depth', '8 mm in diameter', // no such size, or more than one
+    'the hole is 8 mm in depth', '8 mm in diameter', // no such size, or more than one
     'is the hole 8 mm in diameter', 'the hole is 40 mm in diameter', 'the hole is 8 mm in diameter at the top', 'add a hole 8 mm in diameter', 'the hole is 8 mm in from the edge',
   ];
   for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
@@ -838,6 +838,47 @@ test('"in diameter" after the number names the kind of size, and its "in" is not
   assert.equal(quickEdit("it's 58 mm in width", p, 'mm', ['l']), null, 'it may be what Claude asked about');
   const two = withParams({ a: size('Hole diameter', 6), b: size('Hole diameter', 7) });
   assert.equal(quickEdit('the hole is 8 mm in diameter', two), null, 'two holes fit');
+});
+
+test('a radius said for a diameter is worked out, and a diameter said for a radius', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = withParams({ d: size('Hole diameter', 6), k: size('Knob radius', 12), c: size('Corner radius', 2), s: size('Shaft diameter', 0.5, 'in'), t: size('Wall thickness', 3) });
+  const line = (param, value, unit = 'mm') => ({ param, value, unit, source: 'said', label: p.params[param].label });
+  const cases = [
+    ['The radius of the hole is 4 mm.', line('d', 8)],
+    ['the hole has a radius of 4 mm', line('d', 8)],
+    ['no, the hole has a radius of 4 mm', line('d', 8)],
+    ['the wall has a thickness of 4 mm', line('t', 4)],
+    ['make the hole 4 mm in radius', line('d', 8)],
+    ['the holes are 4 mm in radius', line('d', 8)],
+    ['the shaft radius is 3/8 inch', line('s', 0.75, 'in')],
+    ['the hole radius is 1/4 inch', line('d', 0.5, 'in')],
+    ['the diameter of the knob is 30 mm', line('k', 15)],
+    ['the knob is 30 mm in diameter', line('k', 15)],
+    ['the corner radius is 5 mm', line('c', 5)],
+    ['make the hole radius 1 mm bigger', line('d', 8)],
+    ['take 1 mm off the radius of the hole', line('d', 4)],
+    ['make the knob diameter 1 mm smaller', line('k', 11.5)],
+    ['reduce the hole radius to 2 mm', line('d', 4)],
+    ['increase the hole radius by 10 percent', line('d', 6.6)],
+    ['double the radius of the hole', line('d', 12)],
+    ['change the hole radius from 3 mm to 4 mm', line('d', 8)],
+    ['the hole radius is 4 mm, not 3', line('d', 8)],
+  ];
+  for (const [said, wanted] of cases) assert.deepEqual(quickEdits(said, p), [wanted], said);
+  assert.deepEqual(quickEdits('the hole radius is 4 mm and the knob diameter is 30 mm', p), [line('d', 8), line('k', 15)]);
+  assert.deepEqual(quickEdits('make the radius 1 mm bigger', withParams({ d: size('Diameter', 6) }))?.map((l) => l.value), [8]);
+  for (const said of ['the radius is 4 mm', 'make a hole that has a radius of 4 mm', 'the hole has a radius of 4 mm?', 'the wall radius is 4 mm', 'is the hole radius 4 mm', 'the hole radius is 4 degrees', 'the hole radius is 4 mm at the top', 'the hole is 40 mm in radius', 'the hole radius is not the diameter 4 mm', 'change the hole radius from 6 mm to 8 mm']) {
+    assert.equal(quickEdits(said, p), null, said);
+  }
+
+  const both = withParams({ d: size('Hole diameter', 6), r: size('Hole radius', 3) });
+  for (const [said, param, value] of [['the radius of the hole is 4 mm', 'r', 4], ['the hole diameter is 8 mm', 'd', 8], ['make the hole radius 1 mm bigger', 'r', 4]]) {
+    const [{ param: changed, value: now }] = quickEdits(said, both);
+    assert.deepEqual([changed, now], [param, value], said);
+  }
+  const two = withParams({ a: size('Left hole diameter', 6), b: size('Right hole diameter', 7) });
+  for (const said of ['the radius is 4 mm', 'the radius of the hole is 4 mm', 'make the hole radius 1 mm bigger']) assert.equal(quickEdits(said, two), null, said);
 });
 
 test('a size is changed at once by an amount', () => {

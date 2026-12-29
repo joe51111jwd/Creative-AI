@@ -71,11 +71,11 @@ async function sentBy(request) {
 }
 
 // On a busy computer a process can take seconds to start, which is no silence of a running one.
-async function startedAhead() {
+async function startedAhead(ready = 1) {
   ask.close();
   writeFileSync(starts, '');
-  ask.warm({ ready: 1 });
-  for (let i = 0; i < 300 && !readFileSync(starts, 'utf8'); i++) await new Promise((ok) => setTimeout(ok, 50));
+  ask.warm({ ready });
+  for (let i = 0; i < 300 && readFileSync(starts, 'utf8').length < ready; i++) await new Promise((ok) => setTimeout(ok, 50));
 }
 
 const prompt = buildPrompt({ part: emptyPart(), talk: [{ who: 'you', text: 'a 40 mm “cube” é', fresh: true }] });
@@ -100,11 +100,8 @@ test('a prompt with another guide arrives whole, without ours beside it', async 
 });
 
 test('after a sign-in failure the next try uses the new sign-in', async () => {
-  ask.close();
   writeFileSync(signIn, 'out');
-  writeFileSync(starts, '');
-  ask.warm();
-  for (let i = 0; i < 100 && readFileSync(starts, 'utf8').length < 2; i++) await new Promise((ok) => setTimeout(ok, 50));
+  await startedAhead(2);
   await assert.rejects(ask({ prompt }), { code: 'signed_out' });
   writeFileSync(signIn, 'in');
   await sentBy({ prompt });

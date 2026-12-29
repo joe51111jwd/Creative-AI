@@ -1274,6 +1274,8 @@ const LEAD = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/;
 const REQUEST = new RegExp(`^(?:(?:can|could|would) you (?:(?:just|please|now) )*(?=${VERB}|space )|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space )|(?!to |you )))`);
 const STATEMENT = new RegExp(`^(?:${VERB}|space the |it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
 const SHOULD_BE = /(?<=^| )(?:(?:(?:needs?|has|have) )?to|must) be(?= |$)/g;
+// "The hole has a radius of 4 mm" is "the hole radius is 4 mm". "Make a knob that has a radius of 4 mm" asks for a new one.
+const HAS_KIND = new RegExp(`^((?:(?:okay|ok|so|um|uh|and|now|actually|no) )*(?:the|it|this|that)(?: .+)?) has an? (${[...KINDS].join('|')}) of `);
 
 // "Make a 5 mm hole" or "the 5 mm hole": the size comes before the name, so it may be about another hole.
 function sizeFirst(said) {
@@ -1283,7 +1285,8 @@ function sizeFirst(said) {
 
 // The sentence without the words of a request or a correction, or as it was when it may mean something else.
 function asStatement(text) {
-  const said = words(text).join(' ').replace(SHOULD_BE, 'should be');
+  const heard = words(text).join(' ').replace(SHOULD_BE, 'should be');
+  const said = text.includes('?') ? heard : heard.replace(HAS_KIND, '$1 $2 is ');
   const start = said.replace(LEAD, '');
   const yes = start.replace(/^(?:no )+/, '').replace(LEAD, '');
   const bare = yes.replace(REQUEST, '');
@@ -1310,7 +1313,7 @@ function inPlaceOf(w, [old, next], [before, after], part, pageUnits, asked) {
   const withUnit = (size) => [...w.slice(size.from, size.to), ...(unit && !size.unit ? [unit] : [])];
   const [was, wanted] = [old, next].map((size) => readSizes(withUnit(size).join(' ')));
   for (const [i, pageUnit] of pageUnits.entries()) {
-    const line = quickEdit([before, ...wanted.words, after].join(' '), part, pageUnit, asked);
+    const line = editAsNamed([before, ...wanted.words, after].join(' '), part, pageUnit, asked);
     if (line?.value !== wanted.sizes[0].value) continue; // "from 160 to 10 mm longer"
     const now = part.params[line.param];
     if (i > 0 && now.unit !== pageUnit) continue;
@@ -1583,8 +1586,37 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
 // have a few more words around it, see readOff(). The words of a request or a
 // correction are taken off first, see asStatement(). Of two numbers, one must be the
-// present size, see changedFrom() and corrected().
+// present size, see changedFrom() and corrected(). A radius said for a size kept as a diameter is
+// worked out too, and the other way round, see inOtherWord().
 export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
+  const line = editAsNamed(spoken, part, fallbackUnit, asked);
+  if (line) return line;
+  const said = words(spoken);
+  const [word, ...more] = Object.keys(ROUND).filter((t) => said.includes(t));
+  if (!word || more.length) return null;
+  const { params, times } = inOtherWord(part, word);
+  const other = editAsNamed(spoken, { ...part, params }, fallbackUnit, asked);
+  if (!other || params[other.param] === part.params[other.param]) return null;
+  return { ...other, value: +(other.value * times).toFixed(6), label: part.params[other.param].label };
+}
+
+// How a round size is said, each with the other word for it and how many times the number that one is.
+const ROUND = { radius: { other: 'diameter', times: 2 }, diameter: { other: 'radius', times: 0.5 } };
+
+// The sizes as they are when every round one is given by its `word`: a "Hole diameter" of 6 mm is a "Hole radius" of 3 mm.
+// Those that had the word already are still there, so a sentence that fits one of each is not clear.
+function inOtherWord(part, word) {
+  const { other, times } = ROUND[word];
+  const params = Object.fromEntries(Object.entries(part.params).map(([name, p]) => {
+    const label = words(p.label);
+    if (!Object.hasOwn(MM, p.unit) || !label.includes(other) || label.includes(word)) return [name, p];
+    return [name, { ...p, value: p.value / times, label: label.map((t) => (t === other ? word : t)).join(' ') }];
+  }));
+  return { params, times };
+}
+
+// The line for a sentence that says the kind of size as its label does, or null.
+function editAsNamed(spoken, part, fallbackUnit, asked) {
   const text = asStatement(spoken);
   const multiplied = changedByFactor(spoken, part, asked);
   if (multiplied) return multiplied;

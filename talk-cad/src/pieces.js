@@ -2,7 +2,7 @@
 // pictures that show each one best. Plain logic with no DOM, like model.js.
 import { beltBox } from './belt.js';
 import { boughtPart, boxAround } from './bought.js';
-import { gearAcross } from './gear.js';
+import { gearAcross, rackHigh, rackLong } from './gear.js';
 import { rackSize } from './gear-tooth.js';
 import { layOut } from './letters.js';
 import { evaluate, paramsUsed, scopeOf } from './model.js';
@@ -63,6 +63,7 @@ function dimensions(f, num) {
     }
     case 'sphere': return (f.size ?? [f.d, f.d, f.d]).map(num);
     case 'gear': return [gearAcross(f), gearAcross(f), f.h].map(num);
+    case 'rack': return [rackLong(f), rackHigh(f), f.w].map(num);
     case 'bought': {
       const [low, high] = boxAround(boughtPart(f.part, num(f.len ?? 0)));
       return high.map((v, k) => v - low[k]);

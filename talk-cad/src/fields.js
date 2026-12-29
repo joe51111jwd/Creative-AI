@@ -18,6 +18,7 @@ const STEPS = table({
   spring: 'd! wire! h! turns! legs angle to',
   thread: 'd! pitch! h! depth! gap',
   gear: 'teeth! module! h! bore! play turn inside',
+  rack: 'face! teeth! module! w! back! play',
   bought: 'part! gap len',
   loft: 'sections! ruled dome',
   sweep: 'path! sections!',

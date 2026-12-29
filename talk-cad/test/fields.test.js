@@ -141,6 +141,7 @@ test('every field the kernel looks for on a step is known', async () => {
     spring: { d: 10, wire: 1, h: 20, turns: 5 },
     thread: { d: 10, pitch: 2, h: 5, depth: 1 },
     gear: { teeth: 12, module: 2, h: 8, bore: 6 },
+    rack: { axis: '+X', face: '+Y', teeth: 6, module: 2, w: 8, back: 6 },
     bought: { part: 'servo micro' },
     loft: { sections: [{ h: 0, shape: rect }, { h: 5, shape: rect }] },
     sweep: { path: [[0, 0, 0], [0, 0, 9]], sections: [{ t: 0, shape: rect }] },

@@ -4,7 +4,7 @@
 // the worker and the tests share it.
 
 import { beltBox } from './belt.js';
-import { gearAcross } from './gear.js';
+import { gearAcross, rackLong } from './gear.js';
 import { rackAside, rackSize } from './gear-tooth.js';
 import { shadesOf } from './shades.js';
 
@@ -16,7 +16,7 @@ export const UNITS = ['mm', 'cm', 'in', 'deg', ''];
 //   tap:   measured on a frozen photo said:  spoken    typed: typed in the list
 export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
 
-export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'thread', 'gear', 'bought', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
+export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'thread', 'gear', 'rack', 'bought', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
 
 // What a picture can show, in the frame of the model.
 const SEEN_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'inside'];
@@ -139,6 +139,7 @@ const OWN_LABELS = {
   spring: { h: 'length' },
   thread: { h: 'length', depth: 'ridge height' },
   gear: { teeth: 'number of teeth', module: 'module', od: 'outer diameter', bore: 'bore', play: 'play' },
+  rack: { teeth: 'number of teeth', module: 'module', w: 'width', back: 'back height', play: 'play' },
   fillet: { d: 'radius' },
   chamfer: { r: 'width', d: 'width' },
 };
@@ -152,13 +153,15 @@ const shapeLabel = (f, key) => {
   return /[XY]/.test(f.axis) && !f.shape.angle && !f.rot ? 'height' : 'length';
 };
 
+const TOOTHED = { gear: ['teeth', 'module', 'od', 'h', 'bore', 'play'], rack: ['teeth', 'module', 'w', 'back', 'play'] };
+
 // The main dimensions of a step that are plain numbers, not named sizes or sums, the most telling first: [{ path, label, value, unit }].
 // They are in mm, and only a count has a `unit`, which is ''.
 export function plainSizes(feature) {
   const { shape, hollow, type } = feature;
   const ofShape = (key) => [['shape', key], shape && shapeLabel(feature, key), shape?.[key]];
   const ofStep = (key) => [[key], OWN_LABELS[type]?.[key] ?? STEP_LABELS[key], feature[key]];
-  return [...['len', 'w', 'h', 'd', 'module'].map(ofShape), ...(type === 'gear' ? ['teeth', 'module', 'od', 'h', 'bore', 'play'] : ['d', 'h', 'depth', 't', 'r']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r'), ...(shape?.kind === 'belt' ? [ofShape('t')] : [])]
+  return [...['len', 'w', 'h', 'd', 'module'].map(ofShape), ...(TOOTHED[type] ?? ['d', 'h', 'depth', 't', 'r']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r'), ...(shape?.kind === 'belt' ? [ofShape('t')] : [])]
     .filter(([, , value]) => Number.isFinite(value) && value > 0)
     .map(([path, label, value]) => ({ path, label, value, ...(path[0] === 'teeth' ? { unit: '' } : {}) }));
 }
@@ -1150,8 +1153,8 @@ function sizesAcross(f, scope) {
       return undefined; // not given, or "through"
     }
   };
-  const across = [f.type === 'gear' ? gearAcross(f) : f.d, f.shape?.kind === 'gear' ? gearAcross(f.shape) : f.shape?.kind === 'rack' ? rackSize(f.shape)[0] : undefined, f.d2, f.shape?.d, f.shape?.w, f.shape?.h, f.shape?.af, f.size].flat().map(read);
-  return { across, long: read(f.type === 'extrude' || f.type === 'hole' ? f.depth : f.h) };
+  const across = [f.type === 'gear' ? gearAcross(f) : f.d, f.shape?.kind === 'gear' ? gearAcross(f.shape) : f.shape?.kind === 'rack' ? rackSize(f.shape)[0] : undefined, f.d2, f.shape?.d, f.shape?.w, f.shape?.h, f.shape?.af, f.size, f.w].flat().map(read);
+  return { across, long: read(f.type === 'rack' ? rackLong(f) : f.type === 'extrude' || f.type === 'hole' ? f.depth : f.h) };
 }
 
 const ALIKE = 2 / 3; // sizes nearer to each other than this are taken for two guesses at the same one

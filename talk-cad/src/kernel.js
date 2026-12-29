@@ -7,7 +7,7 @@ import { boughtPart, hasLength, openingFor } from './bought.js';
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
-import { gearOutline, PLAY as GEAR_PLAY } from './gear.js';
+import { gearOutline, PLAY as GEAR_PLAY, rackOutline as barOutline } from './gear.js';
 import { gearTooth, rackOutline } from './gear-tooth.js';
 import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
@@ -1695,6 +1695,20 @@ export function createKernel(r) {
     return r.basicFaceExtrusion(face, new r.Vector(ax.dir.map((x) => x * h)));
   }
 
+  // The bar runs along its axis with the teeth to its face, and "at" is its middle on the pitch line.
+  function rackSolid(f, at, ax, num) {
+    if (!isGiven(f.face)) throw new TypeError('"face" is missing');
+    const face = axisOf(f.face);
+    if (face.letter === ax.letter) throw new Error(`the teeth of a rack cannot point along the bar: its "face" ${f.face} has to be square to its "axis" ${f.axis ?? '+Z'}`);
+    const [teeth, module, w, back, play] = [f.teeth, f.module, f.w, f.back, f.play ?? GEAR_PLAY].map(num);
+    if (!(w > 0)) throw new Error('rack width must be more than 0');
+    const across = cross(ax.dir, face.dir);
+    const from = add(at, across, -w / 2);
+    const corners = barOutline({ teeth, module, back, play }).map(([x, y]) => add(add(from, ax.dir, x), face.dir, y));
+    const edges = corners.map((p, i) => r.makeLine(p, corners[(i + 1) % corners.length]));
+    return r.basicFaceExtrusion(r.makeFace(r.assembleWire(edges)), new r.Vector(across.map((x) => x * w)));
+  }
+
   // A bought part, or with "op":"cut" the opening for it: larger by the gap, with a rod for each of its screws.
   function boughtSolid(f, at, ax, num) {
     const part = boughtPart(f.part, num(f.len ?? 0));
@@ -2462,6 +2476,8 @@ export function createKernel(r) {
           return threadSolid(f, at, ax.dir, num);
         case 'gear':
           return gearSolid(f, at, ax, num);
+        case 'rack':
+          return rackSolid(f, at, ax, num);
         case 'bought':
           return boughtSolid(f, at, ax, num);
         case 'sphere':
@@ -11272,7 +11288,8 @@ export function createKernel(r) {
     const room = looseBox(lines);
     const [from, tools, splitter] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape(), new oc.BRepAlgoAPI_Splitter()];
     try {
-      const near = body.solids.flatMap((s) => s.faces).filter((face) => overlap(looseBox(face), room));
+      const faces = body.solids.flatMap((s) => s.faces);
+      const near = faces.filter((face) => overlap(looseBox(face), room));
       for (const { wrapped } of near) tools.Append(wrapped);
       let split = lines;
       if (near.length) {
@@ -11284,7 +11301,8 @@ export function createKernel(r) {
         const long = r.measureLength(lines);
         if (!(Math.abs(r.measureLength(split) - long) < long * 1e-5)) return lines.intersect(body, { simplify: false });
       }
-      const inside = (p) => holdsPoint(meshOf(body), p) ?? body.solids.some((s) => r.measureDistanceBetween(r.makeVertex(p), s) < TOL);
+      const isSimple = faces.length <= FEW_FACES && faces.every((face) => face.geomType === 'PLANE');
+      const inside = (p) => (isSimple ? null : holdsPoint(meshOf(body), p)) ?? body.solids.some((s) => r.measureDistanceBetween(r.makeVertex(p), s) < TOL);
       return r.makeCompound(split.edges.filter((edge) => inside(edge.pointAt(0.5).toTuple())).map((edge) => edge.clone()));
     } finally {
       [splitter, from, tools].forEach((x) => x.delete());

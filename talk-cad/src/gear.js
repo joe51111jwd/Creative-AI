@@ -1,11 +1,12 @@
-// The outline of a spur gear with involute teeth, or of the teeth inside a ring, as plain points: no CAD kernel and no DOM.
+// The outlines of a spur gear with involute teeth, of the teeth inside a ring and of the toothed bar that a gear pushes,
+// as plain points: no CAD kernel and no DOM.
 // Angles are in radians, counted from the first sketch direction: X, or Y for a gear on an X axis.
 // With turn 0 the middle of a tooth lies exactly on that direction.
 
 const PRESSURE = Math.PI / 9; // 20 degrees
 const TIP = 1; // modules that a tooth goes out past the pitch circle
 const ROOT = 1.25; // and the space beside it goes in
-const FEWEST = 6;
+const FEWEST = 6; // on a gear; a bar may have any number
 const FEWER = 8; // a gear inside a ring needs at least so many teeth fewer than the ring, or their tips collide
 const WALL = 1; // modules of a ring that have to be left outside its roots
 const MOST = 300; // each tooth has several faces, so more would take the engine too long
@@ -19,14 +20,23 @@ const involute = (angle) => Math.tan(angle) - angle;
 // The outside diameter of a step, as an expression of its sizes.
 export const gearAcross = ({ teeth, module, inside, od }) => (inside ? od : `(${module})*((${teeth})+${2 * TIP})`);
 
-function check({ teeth, module, bore, play, inside, od }) {
-  const [name, fewest] = inside ? ['a ring with teeth inside', FEWEST + FEWER] : ['a gear', FEWEST];
+// The length of a rack, and its height from the back to the tips, as expressions of its sizes.
+export const rackLong = ({ teeth, module }) => `(${teeth})*(${module})*${Math.PI}`;
+export const rackHigh = ({ module, back }) => `(${back})+(${module})*${ROOT + TIP}`;
+
+function checkTeeth(name, { teeth, module, play }, fewest) {
   if (!(module > 0)) throw new Error('module must be more than 0');
   if (Math.abs(teeth - Math.round(teeth)) > 1e-6) throw new Error(`${name} needs a whole number of teeth, not ${+teeth.toFixed(3)}`);
-  if (Math.round(teeth) < fewest) throw new Error(`${name} needs at least ${fewest} teeth, not ${Math.round(teeth)}`);
+  if (Math.round(teeth) < fewest) throw new Error(`${name} needs at least ${fewest} ${fewest > 1 ? 'teeth' : 'tooth'}, not ${Math.round(teeth)}`);
   if (Math.round(teeth) > MOST) throw new Error(`${name} can have at most ${MOST} teeth, not ${Math.round(teeth)}`);
-  if (bore < 0) throw new Error('bore must not be less than 0');
   if (play < 0) throw new Error('play must not be less than 0');
+}
+
+const tooMuchPlay = (play) => new Error(`a play of ${+play.toFixed(2)} mm leaves too little of the teeth: use less play or a larger module`);
+
+function check({ teeth, module, bore, play, inside, od }) {
+  checkTeeth(inside ? 'a ring with teeth inside' : 'a gear', { teeth, module, play }, inside ? FEWEST + FEWER : FEWEST);
+  if (bore < 0) throw new Error('bore must not be less than 0');
   if (inside) {
     const roots = module * (Math.round(teeth) + 2 * ROOT);
     const least = roots + 2 * WALL * module;
@@ -126,7 +136,7 @@ export function gearOutline({ teeth, module, bore = 0, play = PLAY, turn = 0, in
   const step = (2 * Math.PI) / count;
   const side = flank((inside ? gapOf : toothOf)({ teeth: count, module, play }), module);
   const isThin = ([radius, half]) => radius * half < THINNEST || (inside && radius * (step / 2 - half) < THINNEST);
-  if (side.flat().some(isThin)) throw new Error(`a play of ${+play.toFixed(2)} mm leaves too little of the teeth: use less play or a larger module`);
+  if (side.flat().some(isThin)) throw tooMuchPlay(play);
   const [root, atRoot] = side[0][0];
   const [tip] = side.at(-1).at(-1);
   const spot = (radius, angle) => [radius * Math.cos(angle), radius * Math.sin(angle)];
@@ -141,4 +151,25 @@ export function gearOutline({ teeth, module, bore = 0, play = PLAY, turn = 0, in
       { arc: [down[0][0], spot(root, middle + step / 2), spot(root, middle + step - atRoot)] },
     ];
   }).flat();
+}
+
+/**
+ * The corners of a toothed bar, counterclockwise. It runs along the first direction with its middle at 0, and its teeth
+ * point the second way, with the pitch line at 0. Each end is in the middle of a gap, so with an even number of teeth
+ * there is a gap at [0, 0] and with an odd one a tooth. Sizes are in mm. Throws a plain message for a bar that can't be made.
+ */
+export function rackOutline({ teeth, module, back, play = PLAY }) {
+  checkTeeth('a rack', { teeth, module, play }, 1);
+  if (!(back > 0)) throw new Error('back must be more than 0');
+  const count = Math.round(teeth);
+  const step = Math.PI * module;
+  const [root, tip] = [-ROOT * module, TIP * module];
+  const half = (height) => step / 4 - play / 4 - height * Math.tan(PRESSURE);
+  if (half(tip) < THINNEST) throw tooMuchPlay(play);
+  const end = (count * step) / 2;
+  const tops = Array.from({ length: count }, (_, i) => {
+    const middle = end - (i + 0.5) * step;
+    return [[middle + half(root), root], [middle + half(tip), tip], [middle - half(tip), tip], [middle - half(root), root]];
+  });
+  return [[-end, root - back], [end, root - back], [end, root], ...tops.flat(), [-end, root]];
 }

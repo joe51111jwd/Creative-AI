@@ -338,6 +338,7 @@ Opus also gave the base its slanted sides, the bevel around the top and the seam
 - [ ] C-034c It is taken back when it makes the match with the pictures worse (T-020)
 - [ ] C-034d Which model does it is one setting, and it falls back to the usual one when the stronger one is not there
 - [ ] C-034e The scorer in T-033 also compares the outline from the front and from above, so slanted sides and bevels count
-- [ ] C-034f On the busy Mac these finished models took 74 to 122 s to build from nothing. Find out why with the profiler and add it to T-028
+- [ ] C-034f A single change on a finished, detailed model shows in under a second of the computer's own work (belongs to T-028). Measured at 9e37010 with `later: true`: a 27-step model with a hollow arm, ribs and springs needed 5.7 s of processor time after its arm got wider. Of the 10.3 s it took on the busy Mac, about half went to fusing each later step into the body again (`combine`), 2.9 s to the wall check (`thinOne`, cards #563 and #570) and 0.9 s to `countPieces`. The simpler model from his second test needed 1.0 s, nearly half of it `countPieces`
+- [ ] C-034g Speed is always given as processor time beside the clock time. With the factory running, the same change took 2 to 6 times longer on the clock than on the processor, so clock time alone says little
 
 Tried and dropped, so do not repeat it: numbered lines drawn over the pictures to measure by. It scored 82 and 87, against 89 and 92 for the same pictures without them.

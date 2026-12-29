@@ -25,6 +25,8 @@ async function save(format) {
   await bench.page.locator('#save').evaluate((d) => (d.open = true));
   await bench.page.click(`[data-save=${format}]`);
 }
+const saidSaved = (want) => until((t) => document.querySelector('#save-result').textContent === t, want)
+  .catch(async () => assert.equal(await text('#save-result'), want));
 
 test('loading the page starts one CAD worker', async () => {
   // Every export takes 3 seconds longer, as that of a big part does.
@@ -77,4 +79,26 @@ test('the next try starts afresh', async () => {
   const saved = bench.page.waitForEvent('download');
   await save('step');
   assert.match(readFileSync(await (await saved).path(), 'utf8'), /^ISO-10303-21/);
+  await saidSaved('Saved box.step.');
+});
+
+const fillet = (id, more) => ({ id, type: 'fillet', r: 500, ...more });
+async function openWith(...steps) {
+  const project = { part: { ...part, features: [...part.features, ...steps] } };
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+  await until((n) => document.querySelectorAll('#steps em').length === n, steps.filter((f) => !f.off).length);
+}
+
+test('a step that could not be built is named when a STEP file is saved, but not for the project', async () => {
+  await openWith(fillet('rim', { label: 'The rounded rim' }), fillet('hidden', { off: true }));
+  await save('step');
+  await saidSaved('Saved box.step without the rounded rim, which could not be built.');
+  await save('json');
+  await saidSaved('Saved box.json.');
+});
+
+test('at most three missing steps are named', async () => {
+  await openWith(...['one', 'two', 'three', 'four', 'five'].map((id) => fillet(id)));
+  await save('stl');
+  await saidSaved('Saved box.stl without the one, the two, the three and 2 more, which could not be built.');
 });

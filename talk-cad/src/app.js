@@ -2085,8 +2085,19 @@ function loadSteps(part) {
 }
 globalThis.claude?.hot?.snapshot?.(snapshot);
 
+// What a STEP or STL file made now will lack, as the end of the sentence that says it is saved.
+function lacking() {
+  const failed = s.part.features.filter((f) => !f.off && report?.problems.some((p) => isError(p) && p.id === f.id));
+  if (!failed.length) return '';
+  const names = failed.slice(0, 3).map((f) => `the ${nameInside(f)}`);
+  if (failed.length > 3) names.push(`${failed.length - 3} more`);
+  const last = names.pop();
+  return ` without ${names.length ? `${names.join(', ')} and ` : ''}${last}, which could not be built`;
+}
+
 async function saveFile(format) {
   const note = $('save-result');
+  const without = format === 'json' ? '' : lacking(); // now, as the part may change while the file is made
   note.hidden = false;
   note.textContent = 'Preparing the file';
   try {
@@ -2101,7 +2112,7 @@ async function saveFile(format) {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
-    note.textContent = `Saved ${filename}.`;
+    note.textContent = `Saved ${filename}${without}.`;
   } catch (e) {
     note.textContent = e.code === 'declined' ? 'Not saved.' : `Could not save: ${e.message || e.code}.`;
   }

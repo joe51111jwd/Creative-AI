@@ -1392,6 +1392,61 @@ test('a shell after one rounded step makes it hollow and spares the rim', () => 
   }
 });
 
+const can = (more) => ({ id: 'base', type: 'cylinder', d: 50, h: 40, ...more });
+const allSoft = (type, r, edges = 'all') => ({ id: 'soft', type, r, edges });
+
+for (const [name, body, size] of [
+  ['a box', (more) => block(80, 60, 30, more), [[-40, -30, 0], [40, 30, 30]]],
+  ['a box with rounded corners', softBox, [[-40, -25, 0], [40, 25, 30]]],
+  ['a cylinder', can, [[-25, -25, 0], [25, 25, 40]]],
+]) {
+  test(`a shell after a fillet on all edges makes ${name} hollow and rounds its rim`, () => {
+    for (const r of [1, 2, 3]) {
+      const out = kernel.build(part([body(), allSoft('fillet', r), lid]));
+      const want = r < 2 ? [] : [{ id: 's', level: 'warning', text: `the rim of the open side was rounded by 1.8 mm, because ${r} mm does not fit with a wall of 2 mm` }];
+      assert.deepEqual(out.problems, want);
+      boxIs(out, size);
+      // In one step the rim stays sharp.
+      const sharp = kernel.build(part([body({ round: r, hollow: { t: 2, open: ['+Z'] } })])).volume;
+      near(out.volume, sharp, 0.01);
+      assert.ok(out.volume < sharp - 1, `radius ${r}: the rim is rounded`);
+    }
+  });
+}
+
+test('a shell after a chamfer on all edges makes a box hollow and keeps its wall', () => {
+  for (const [r, used] of [[1, 1], [3, 1.8]]) {
+    const out = kernel.build(part([block(80, 60, 30), allSoft('chamfer', r), lid]));
+    assert.deepEqual(out.problems.map((p) => p.level), used < r ? ['warning'] : []);
+    boxIs(out, [[-40, -30, 0], [40, 30, 30]]);
+    near(out.volume, 80 * 60 * 30 - 76 * 56 * 28, 0.07);
+  }
+});
+
+test('a shell opens a softened side of any body, also with more steps', () => {
+  const hexagon = { id: 'base', type: 'extrude', depth: 30, shape: { kind: 'path', start: [30, 0], to: [[15, 26], [-15, 26], [-30, 0], [-15, -26], [15, -26]] } };
+  const drill = { id: 'drill', type: 'hole', at: [20, 0, 30], d: 6 };
+  const boss = { id: 'boss', type: 'cylinder', at: [0, 0, 30], d: 20, h: 10 };
+  const box = block(80, 60, 30);
+  for (const [name, before, soft, after = []] of [
+    ['six sides', [hexagon], allSoft('chamfer', 1)],
+    ['only the rim', [box], allSoft('fillet', 1, { face: '+Z' })],
+    ['a hole', [box], allSoft('fillet', 1), [drill]],
+    ['a boss on top', [box], allSoft('fillet', 1), [boss]],
+  ]) {
+    const out = kernel.build(part([...before, soft, ...after, lid]));
+    assert.deepEqual(out.problems, [], name);
+    near(out.volume, kernel.build(part([...before, ...after, lid])).volume, 0.02);
+  }
+});
+
+test('a shell with a wall that fits nowhere leaves a rounded body solid', () => {
+  const steps = [block(80, 60, 30), allSoft('fillet', 1)];
+  const out = kernel.build(part([...steps, { ...lid, t: 31 }]));
+  assert.deepEqual(out.problems, [{ id: 's', level: 'error', text: 'a wall of 31 mm does not fit' }]);
+  near(out.volume, kernel.build(part(steps)).volume);
+});
+
 test('a shell opens the side it names on a rounded step that is turned', () => {
   const f = block(40, 30, 20, { round: 1 });
   const want = kernel.build(part([{ ...f, hollow: { t: 2, open: ['-X'] } }])).volume;

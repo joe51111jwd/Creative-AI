@@ -6079,6 +6079,101 @@ export function createKernel(r) {
     return place([made], again, num)[0];
   }
 
+  const softens = ({ f }) => f.type === 'fillet' || f.type === 'chamfer';
+
+  // Hollows a body with fillets and chamfers that OpenCascade's shell fails on. It cannot open a side with softened
+  // edges around it: the body is made again with those sharp, and they are softened once it is hollow.
+  // Null when that does not work either.
+  function hollowSoftened(body, f, num, warn, earlier) {
+    const t = num(f.t);
+    if (!(t > 0) || !earlier.some(softens) || earlier.some((e) => e.f.type === 'shell')) return null;
+    const sharp = madeAgain(earlier, false, num);
+    const open = sharp.faces.filter(opening(sharp, f.open));
+    const touches = (e, shapes) => [0.25, 0.5, 0.75].some((k) => {
+      const spot = r.makeVertex(e.pointAt(k).toTuple());
+      return shapes.some((x) => r.measureDistanceBetween(spot, x) < TOL);
+    });
+    const rims = new Map(); // fillet or chamfer -> the edges of the rim that it took
+    const whole = madeAgain(earlier, true, num, (step) => {
+      rims.set(step, []);
+      return (e) => touches(e, open) && rims.get(step).push(e) > 0;
+    });
+    // A step can take other edges when the rim is sharp, and then it is not the same body.
+    if (volumeOf(body.cut(whole)) > volumeOf(body) * 1e-5) return null;
+    const out = carveSoftened(whole, sharp, f, earlier.filter(softens).map((e) => e.f), num);
+    if (!out) return null;
+    const isOpen = opening(whole, f.open);
+    const around = whole.faces.filter(isOpen).flatMap((face) => face.edges);
+    const old = open.flatMap((face) => face.edges);
+    const ends = (e) => [0, 1].map((k) => e.pointAt(k).toTuple());
+    return [...rims].reduce((all, [step, edges]) => {
+      const taken = around.filter((e) => touches(e, edges));
+      // Softening the upright edges put a short edge across each corner of the rim, which goes along with the ones beside it.
+      const corners = around.filter((e) => !touches(e, old) && ends(e).every((p) => taken.some((x) => ends(x).some((q) => dist(p, q) < TOL))));
+      const rim = [...taken, ...corners];
+      return rim.length ? softenRim(all, step, (e) => touches(e, rim), t, num, warn) : all;
+    }, out);
+  }
+
+  // Hollows a body with softened edges, but none around the open side. `sharp` is the same body without
+  // these `steps`. Null when no wall fits.
+  function carveSoftened(whole, sharp, f, steps, num) {
+    const t = num(f.t);
+    try {
+      // A shell that fails can damage the solid it is given, so it gets a copy.
+      return carveShell(whole.clone().translate([0, 0, 0]), f, t, num).out;
+    } catch {
+      // the space inside the sharp body is used instead
+    }
+    let space;
+    try {
+      space = carveShell(sharp, f, t, num).space();
+    } catch {
+      return null;
+    }
+    const isOpen = opening(whole, f.open);
+    const openings = whole.faces.filter(isOpen);
+    const amount = (step) => num(step.r ?? step.d ?? step.size);
+    // A fillet of no more than the wall always leaves it thick enough, so that needs no measuring.
+    const small = steps.every((step) => step.type === 'fillet' && amount(step) <= t);
+    const hollowBy = (inner) => {
+      const made = whole.cut(inner);
+      return sound(made) && (small || keepsWall(whole, made, insideOf(whole, made, openings), () => inner, isOpen, t)) ? made : null;
+    };
+    // Where the wall gets too thin at softened edges, the space is softened along with them: a fillet by what is left of it
+    // past the wall, and a chamfer by what keeps its slanted wall as thick as the others at a square edge. `full` is for others.
+    const softened = (full, own) => steps.reduce((all, step) => {
+      const by = amount(step) - (full ? 0 : t * (step.type === 'fillet' ? 1 : 2 - Math.SQRT2));
+      return by > TOL ? blend(all, { type: step.type, r: by, edges: own ? step.edges : 'all', skip: onRim(all, f.open) }, num, () => {}, true) : all;
+    }, space);
+    for (const inner of [() => space, ...[false, true].flatMap((full) => [true, false].map((own) => () => softened(full, own)))]) {
+      try {
+        const made = hollowBy(inner());
+        if (made) return made;
+      } catch {
+        // the next one may fit
+      }
+    }
+    return null;
+  }
+
+  // Does a fillet or chamfer on the outer rim of a hollow body, by less than its wall.
+  function softenRim(body, step, isRim, t, num, warn) {
+    const asked = num(step.r ?? step.d ?? step.size);
+    const how = step.type === 'fillet' ? 'rounded' : 'chamfered';
+    for (const used of new Set([asked, t * 0.9, t / 2, t / 4].filter((v) => v <= asked && v < t))) {
+      try {
+        const out = blend(body, { type: step.type, r: used, skip: (e) => !isRim(e) }, num, () => {}, true);
+        if (used < asked) warn(`the rim of the open side was ${lessRound(used, asked, t).replace('rounded', how)}`);
+        return out;
+      } catch {
+        // a smaller one may fit
+      }
+    }
+    warn(`the rim of the open side was left sharp: it cannot be ${how} with a wall of ${mm(t)}`);
+    return body;
+  }
+
   // `earlier` has the steps of the group so far. A rounded rim cannot be opened, so
   // a body that is one rounded step is made again with "hollow", which spares the rim. So is a curved
   // revolve, as nothing can be joined to what OpenCascade's shell makes of it.
@@ -6094,6 +6189,12 @@ export function createKernel(r) {
       const plain = earlier.length === 1 && first.f.type === 'extrude' && !first.f.hollow;
       const again = plain && num(f.t) > 0 && madeHollow(first, f, num, warn);
       if (again) return again;
+      try {
+        const softened = hollowSoftened(body, f, num, warn, earlier);
+        if (softened) return softened;
+      } catch {
+        // what was wrong first is reported
+      }
       const rounded = earlier.some((e) => onlyRounded(e.f, num));
       if (!rounded || !(num(f.t) > 0) || !body.faces.some(opening(body, f.open))) throw err;
       throw new Error('a shell does not work on this body with its rounded edges: put "hollow" on the step that makes the body instead of a shell');
@@ -6392,12 +6493,13 @@ export function createKernel(r) {
     return spaces.length ? { steps: out, spaces, opened } : null;
   }
 
-  // The body that these steps make. Without `edges` its later fillets and chamfers are left out.
-  function madeAgain(chain, edges, num) {
+  // The body that these steps make. Without `edges` its later fillets and chamfers are left out, and
+  // `spare` gives for each of those which edges it leaves sharp.
+  function madeAgain(chain, edges, num, spare = () => undefined) {
     return chain.reduce((body, { f, tools: list, solid: made }) => {
       if (f.type === 'fillet' || f.type === 'chamfer') {
         try {
-          return edges ? blend(body, f, num, () => {}) : body;
+          return edges ? blend(body, { ...f, skip: spare(f) }, num, () => {}) : body;
         } catch {
           return body; // it was on an edge of the space inside
         }

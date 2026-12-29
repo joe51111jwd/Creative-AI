@@ -1,6 +1,7 @@
 // The model of an earlier recording can be saved, and worked on again, from that recording's page.
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
 import { bench, dimsAre, idle, openPage, size, speak, steadyCamera, steps, test, text, until } from './page.js';
 
 openPage(steadyCamera);
@@ -97,6 +98,40 @@ test('once the part is saved, Start begins a new one', async () => {
   await record('Third block', 70);
   await bench.page.getByRole('button', { name: 'All recordings' }).click();
   assert.equal(await text('#start-note'), 'Start begins a new part. The last one is saved.');
+});
+
+test('a part finished before “next part” is saved too, and opens from the recording’s page', async () => {
+  const inside = (id, ...file) => path.join(process.env.TALK_CAD_RECORDINGS, id, ...file);
+  assert.deepEqual(readdirSync(inside(recordings()[0], 'parts')), [], 'nothing extra for a recording of one part');
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  bench.answers = [block('First block', 45)];
+  await speak('A small block with a hole.');
+  await dimsAre('45 mm', '20 mm', '10 mm');
+  await idle();
+  await speak('next part');
+  await until(() => !document.querySelector('#steps li'));
+  bench.answers = [block('Second block', 65)];
+  await speak('Another block with a hole.');
+  await dimsAre('65 mm', '20 mm', '10 mm');
+  await idle();
+  await bench.page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+
+  const id = recordings().at(-1);
+  const name = (...file) => JSON.parse(readFileSync(inside(id, ...file), 'utf8')).part.name;
+  assert.equal(name('parts', '1.json'), 'First block');
+  assert.equal(name('project.json'), 'Second block');
+  assert.equal(existsSync(inside(id, 'parts', '2.json')), false);
+  const event = readFileSync(inside(id, 'events.ndjson'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((e) => e.type === 'part');
+  assert.deepEqual([event.file, event.name], ['parts/1.json', 'First block']);
+
+  await goTo(`review.html?id=${id}`);
+  await bench.page.getByRole('link', { name: 'Open this model' }).waitFor();
+  await bench.page.getByRole('link', { name: 'Open First block' }).click();
+  await dimsAre('45 mm', '20 mm', '10 mm');
+  assert.equal(await bench.page.locator('#part-name').inputValue(), 'First block');
+  assert.equal(new URL(bench.page.url()).search, '');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_|status of 404/.test(e)), []));

@@ -98,6 +98,7 @@ let why = null; // the event behind whatever happens next
 let readUntil = 0; // when the sentence on screen has had its time
 let readTimer = 0;
 let requests = 0;
+let partsKept = 0; // how many finished parts this recording has put aside for a next one
 let edits = 0; // changes the person made themselves
 let turn = null; // the request in flight
 let timer = 0;
@@ -413,8 +414,16 @@ function clearAgain(part, ask) {
   forgetSides();
 }
 
+// Stop saves only the part on screen, so one finished earlier in the same recording gets a file of its own.
+function keepPart() {
+  if (!recorder?.on || saving || !building || s.example || !s.part.features.length) return;
+  const file = keepFile(`parts/${++partsKept}.json`, new Blob([JSON.stringify(snapshot(), null, 2)]));
+  trace('part', { file, name: s.part.name }, why);
+}
+
 function newPart() {
   stopTurn();
+  keepPart();
   const units = s.units;
   // Undo must not bring the example back as if it were their own part.
   if (s.example) [past, future, cleared] = [[], [], null];
@@ -1894,6 +1903,7 @@ async function startRecording(carryOn) {
     }
     if (building) claude?.check?.().then((code) => block({ code }));
     requests = 0;
+    partsKept = 0;
     why = null;
     await recorder.start({
       video: $('video'), stream: camera.stream, mic, screen, model: $('view'), redraw: viewer.redraw,
@@ -2230,15 +2240,17 @@ async function openFile(file) {
     $('save-result').textContent = 'That file is not a Talk CAD project.';
   }
 }
-async function openRecording(id) {
+async function openRecording(id, part) {
+  const file = /^\d+$/.test(part ?? '') ? `parts/${part}.json` : 'project.json';
   try {
-    openProject(await fetch(`/rec/${encodeURIComponent(id)}/file/project.json`).then((r) => r.json()));
+    openProject(await fetch(`/rec/${encodeURIComponent(id)}/file/${file}`).then((r) => r.json()));
     if (!building) $('idle-note').textContent = `${s.part.name} is open. Untick “Only record, do not build” to see it.`;
   } catch {
     $('idle-note').textContent = 'No model was found for that recording.';
   }
   const url = new URL(location.href);
   url.searchParams.delete('open');
+  url.searchParams.delete('part');
   history.replaceState(null, '', url); // or a reload would load it again, over any changes
 }
 
@@ -2340,5 +2352,5 @@ else {
 }
 setMode('idle');
 if (justAsked() && !store.get(`${STORE}-camera-ok`)) $('idle-note').textContent = 'Press Start again. The page reloads once after you allow the camera or mic.';
-const wanted = new URLSearchParams(location.search).get('open');
-if (wanted) await openRecording(wanted);
+const asked = new URLSearchParams(location.search);
+if (asked.get('open')) await openRecording(asked.get('open'), asked.get('part'));

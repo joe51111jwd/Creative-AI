@@ -89,7 +89,7 @@ export async function record(req, res, url) {
         }
       }
       const dir = path.join(HOME, name);
-      for (const sub of ['stills', 'views', 'requests', 'models']) await mkdir(path.join(dir, sub));
+      for (const sub of ['stills', 'views', 'requests', 'models', 'parts']) await mkdir(path.join(dir, sub));
       await patch(dir, { id: name, started: d.toISOString(), finished: false, app: version, ...about });
       return send(200, { id: name, folder: dir, free: await free() });
     }

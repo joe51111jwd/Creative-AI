@@ -13,6 +13,7 @@ Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`
 | `requests/001.json` | everything Claude was sent, or would have been: `prompt` word for word, plus the part, talk and pictures it was made from |
 | `requests/001-1.jpg` | the pictures that went with that request, in order |
 | `models/001.jpg`, `.json` | the model after the request with the same number, from six sides (and cut open, when it has a hollow body or a spring), and as data (only when building live). A repair is included in the request it repairs, so it has no model of its own |
+| `parts/1.json` | a part that was finished before “next part” or New part in the same recording, numbered in order. Only when building live, and only if there was one. `review.html` opens each of them |
 | `frames.csv` | one line per camera frame the page drew: time, capture time, running count, size |
 | `events.ndjson` | everything that happened, one JSON object per line |
 | `project.json`, `model.step`, `model.stl` | the part as it stood when recording stopped. `review.html` saves the last two, and opens the first to go on working on it |
@@ -47,6 +48,7 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 | `build` | the CAD engine rebuilt the part: time, volume, size, problems, and the whole part as data |
 | `check` | the look for parts that stick out and springs without room, after the build it follows: time and warnings. Missing when a newer build came first |
 | `model` | the model as it stood after a request |
+| `part` | a finished part was put aside because the person began another: its `file` in `parts/` and its `name` |
 | `kept` | a check left the model worse, so the one from before it was put back. `before` and `after` each have the number of `errors` and of `warnings` about loose pieces, parts through a wall, cuts that miss the part, hollow bodies left solid and springs inside the solid of a body. The `cause` is the request |
 | `shown` | words the page put on screen |
 | `stats` | once a second: how many of everything, sound level, dropped frames, how busy the page was |

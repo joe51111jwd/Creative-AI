@@ -69,6 +69,9 @@ $('facts').textContent = `Camera ${summary.camera.size?.join(' × ') ?? ''} at $
 const project = summary.files['project.json'] && await fetch(file('project.json')).then((r) => r.json()).catch(() => null);
 $('open-model').href = `./?open=${id}`;
 $('open-model').hidden = !project?.part?.features?.length;
+$('open-model').after(...events.filter((e) => e.type === 'part').map((e) => Object.assign(document.createElement('a'), {
+  className: 'button', href: `./?open=${id}&part=${/\d+/.exec(e.file)[0]}`, textContent: `Open ${e.name}`,
+})));
 for (const format of ['step', 'stl']) {
   const a = $(`save-${format}`);
   a.href = file(`model.${format}`);

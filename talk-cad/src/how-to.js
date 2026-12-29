@@ -1,7 +1,7 @@
 // Answers questions about using the page, such as "how do I save this" or "where is the undo button", with where to press and what to say.
 
 import { jointsByHand } from './linkage.js';
-import { FILE_KINDS, fileAsked, jointsNamed, movedName, piecesListed, plainWords, printAsked, removalNamed, stepsMoved, stepsNamed, stepsToUndo, turnedTo, workingJoints } from './model.js';
+import { FILE_KINDS, fileAsked, jointsNamed, movedName, piecesListed, plainWords, printAsked, removalNamed, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, workingJoints } from './model.js';
 import { insideAsked } from './sides.js';
 import { TO_TRY, pieceNames, stepNames } from './sayings.js';
 
@@ -20,6 +20,10 @@ const ASKS_WHERE = new RegExp(`^where(?:'s| is| are| (?:do|can) ${WHO} find) (?:
 const whole = (...ways) => new RegExp(`^(?:${ways.join('|')})$`);
 const IT = '(?:it|this|that|(?:the|this|my) (?:(?:whole|3[- ]?d) )?(?:model|part|thing|design))';
 const MIC = '(?:(?:the|my) )?(?:mic|mike|microphone)';
+const CAMERA = '(?:(?:the|my|a) )?(?:camera|webcam)';
+const LIGHT = '(?:the )?lights?';
+const VOICE = '(?:the )?(?:read(?:ing)?[ -](?:aloud|out loud)|voice|sound)';
+const ALOUD = '(?:aloud|out loud)';
 const ON_COMPUTER = '(?: (?:to|on) (?:my|the|this) (?:computer|laptop|desktop|mac|pc|phone))?';
 const EARLIER = '(?:saved|earlier|old|older|previous|last|other)';
 
@@ -40,6 +44,14 @@ const ASKS_FILE = whole(...[
   `${WHERE}(?:'s| is| are| was| were| did| does) ${SAVED} (?:being )?(?:saved?|download(?:ed)?|exported)`,
   `(?:where|how) (?:do|can) ${WHO} find ${FILE}`,
 ].map((way) => `${way}(?: (?:to|in))?${ON_COMPUTER}`));
+
+// The buttons for the camera and photos are in a box on the start screen, and under the picture once there is one.
+// While the example plays or a size is measured neither is on screen, so the way there comes first.
+const VIDEO_BOX = 'in the box “Model from video”';
+const toStart = ({ mode, back }) => (mode === 'idle' ? 'press' : `press “${mode === 'playing' ? 'Stop the example' : back}”, then`);
+const underPicture = ({ mode }, button) => (mode === 'measure' ? `press Cancel, then ${button} under the picture` : `press ${button} under the picture`);
+const hasPicture = ({ mode }) => ['live', 'photo', 'measure'].includes(mode);
+const sentence = (words) => `${words[0].toUpperCase()}${words.slice(1)}.`;
 
 // A piece or step in general, as in "how do I hide a piece" or "how do I delete something".
 const KIND = '(?:piece|part|step|component|feature|bit|thing|object)s?';
@@ -86,9 +98,11 @@ function pieceMoved(name, part) {
 }
 
 // `asks` tells whether plain words, without "how do I", are about the topic. `button` is what its button may be called.
-// `answer` gets what was asked and how the page is now: whether it is `empty`, on its start screen (`idle`), has an `earlier` part to open, and the name of the file `saved` last.
+// `answer` gets what was asked and how the page is now: whether it is `empty`, has an `earlier` part to open, and the name of the file `saved` last.
 // Those marked `pieces` are about working with the model. Their answers also get the `part`, whether it is their `own` or the example, how many `pieces` are drawn, whether they are spread
 // `apart` or some are lifted `out`, whether the model is cut open (`inside`), and whether it has a movement that `plays` or is `playing` now.
+// `mode` is what stands beside the model: 'idle' for the start screen, 'playing' for the example, 'talk' for the mic alone, 'live' for the camera, 'photo', or 'measure' while measuring.
+// `back` is the button that leads from there to the start screen, `live` whether the camera is on, also while measuring, and `unit` the one that sizes are shown in.
 const TOPICS = {
   file: {
     asks: () => false, // ASKS_FILE finds it, in the whole sentence
@@ -123,7 +137,7 @@ const TOPICS = {
       `(?:open|load|find|see|get|get back|get back to|go back to|bring back|return to|continue) (?:(?:an?|the|my|one of my) )?(?:${EARLIER} )+(?:part|model|project|design|file)s?`,
     ),
     button: whole('open', 'open(?: an?)? (?:project|file)', 'earlier parts?'),
-    answer: (_, { idle, earlier }) => `${idle ? 'Press “Open a project”, below the two ways to start' : 'Press Save, then “Open a project”'}${earlier ? ', or say "open my last part"' : ''}.`,
+    answer: (_, { mode, earlier }) => `${mode === 'idle' ? 'Press “Open a project”, below the two ways to start' : 'Press Save, then “Open a project”'}${earlier ? ', or say "open my last part"' : ''}.`,
   },
   size: {
     asks: whole(`(?:change|edit|adjust|set|correct|fix|modify) (?:(?:an?|the|its|my|one of the) )?(?:size|dimension|measurement)s?(?: of ${IT})?`, `resize ${IT}`),
@@ -141,6 +155,78 @@ const TOPICS = {
     asks: whole(`(?:turn|switch) (?:on|off) ${MIC}`, `(?:turn|switch) ${MIC} (?:back )?(?:on|off)`, `(?:mute|unmute|start|stop|enable|disable|use) ${MIC}`, '(?:un)?mute(?: (?:it|you|myself))?', 'stop (?:it|you) (?:from )?listening'),
     button: whole('mic', 'mike', 'microphone', 'mute'),
     answer: () => 'Press Mic beside the box for typing to turn it on or off, or say "mute" to turn it off.',
+  },
+  measure: {
+    asks: whole(`measure(?: (?:${IT}|something|(?:a|the) (?:size|distance|length)))?(?: (?:on|in|from) (?:the|a|my) (?:picture|photo|image))?`, 'take (?:a )?measurements?'),
+    button: whole('measur(?:e|ing)'),
+    answer: (_, now) => {
+      if (now.mode === 'measure') return 'Drag the marks on the picture, then press “Use it” under it.';
+      if (hasPicture(now)) return 'Press Measure under the picture, or say "measure it".';
+      const first = now.mode === 'talk' ? 'press Photo beside “Read aloud”' : `${toStart(now)} “Start camera” or “Use a photo” ${VIDEO_BOX}`;
+      return `Measuring needs a picture: ${first}, and then Measure under the picture.`;
+    },
+  },
+  camera: {
+    asks: whole(`(?:turn|switch) on ${CAMERA}`, `(?:turn|switch) ${CAMERA} (?:back )?on`, `(?:start|use|open|enable) ${CAMERA}`, 'start (?:filming|the video)'),
+    button: whole('(?:start )?(?:camera|webcam)'),
+    answer: (_, now) => (now.live ? 'The camera is on already.' : sentence(`${toStart(now)} “Start camera” ${VIDEO_BOX}`)),
+  },
+  photo: {
+    asks: whole(`(?:add|use|upload|load|open|send|send you|give you|show you|attach|import) (?:(?:an?|the|my|another|more|some) )?(?:photo|picture|image)s?(?: of ${IT})?(?: from (?:my|the|this) (?:computer|laptop|phone))?`),
+    button: whole('(?:(?:add|use)(?: a)? )?(?:photo|picture|image)s?'),
+    answer: (_, now) => {
+      if (now.mode === 'talk') return 'Press Photo beside “Read aloud”.';
+      return sentence(hasPicture(now) ? underPicture(now, 'Photo') : `${toStart(now)} “Use a photo” ${VIDEO_BOX}`);
+    },
+  },
+  units: {
+    asks: (words) => unitsAsked(words) !== null || whole(`(?:change|switch|set|choose|pick) (?:(?:the|my) )?units?(?: of ${IT})?`, 'switch between (?:mm|millimet(?:er|re)s) and inches', 'switch between inches and (?:mm|millimet(?:er|re)s)').test(words),
+    button: whole('units?', 'mm', 'inch(?:es)?'),
+    answer: (words, { unit }) => {
+      const already = unitsAsked(words) === unit ? `Sizes are in ${unit === 'in' ? 'inches' : 'millimetres'} already: to change that, press` : 'Press';
+      return `${already} the ${unit} button above the model, or say "show it in ${unit === 'in' ? 'millimetres' : 'inches'}".`;
+    },
+  },
+  name: {
+    asks: whole(
+      `(?:re)?name ${IT}`,
+      `(?:change|edit|set) (?:the|its|my) (?:(?:part|model|project|design)(?:'s)? )?(?:name|title)(?: of ${IT})?`,
+      `give ${IT} (?:a|another) (?:(?:new|different|better) )?name`,
+      `call ${IT} something else`,
+    ),
+    answer: () => 'Type over the name at the top, or say "rename it to phone stand".',
+  },
+  redo: {
+    asks: (words) => /^redo\b/.test(words) && stepsToRedo(words) !== null, // "put it back" may be about a piece
+    button: whole('redo'),
+    answer: () => 'After an Undo, press Redo at the top, or say "redo that".',
+  },
+  zoom: {
+    asks: whole(`zoom(?: (?:in|out|in and out|in or out))?(?: (?:on|of) (?:${IT}|the view))?`, `(?:see|look at|view) ${IT} (?:closer|closer up|up close)`),
+    answer: (words) => `Scroll or pinch on the model, or say "zoom ${/\bout$/.test(words) ? 'out' : 'in'}".`,
+  },
+  aloud: {
+    asks: whole(
+      `(?:turn|switch) (?:on|off) ${VOICE}`,
+      `(?:turn|switch) ${VOICE} (?:back )?(?:on|off)`,
+      `(?:(?:make|let|have) you |get you to )?(?:read|talk|speak)(?: (?:it|to me|the answers))? ${ALOUD}`,
+      `(?:hear|listen to) (?:the|your) answers?(?: ${ALOUD})?`,
+      `(?:stop you|stop you from|stop) reading(?: ${ALOUD})?`,
+    ),
+    button: whole(`read(?:ing)? ${ALOUD}`),
+    answer: (words, { mode }) => {
+      const say = `say "${/\b(?:off|stop)\b/.test(words) ? 'stop reading aloud' : 'read aloud'}"`;
+      if (mode === 'talk') return `Press “Read aloud” beside Photo, or ${say}.`;
+      return mode === 'live' || mode === 'photo' ? `Press “Read aloud” under the picture, or ${say}.` : sentence(say);
+    },
+  },
+  light: {
+    asks: whole(`(?:turn|switch) (?:on|off) ${LIGHT}`, `(?:turn|switch) ${LIGHT} (?:back )?(?:on|off)`, `(?:use|start|enable) ${LIGHT}`),
+    button: whole('lights?'),
+    answer: (words, now) => {
+      if (now.live) return sentence(`${underPicture(now, 'Light')}, or say "light ${/\boff\b/.test(words) ? 'off' : 'on'}"`);
+      return `The light only works with the camera on: ${toStart(now)} “Start camera” ${VIDEO_BOX}, and then Light under the picture.`;
+    },
   },
   hide: {
     pieces: true,
@@ -243,7 +329,7 @@ const TOPICS = {
   },
 };
 
-const NOUNS = /\b(?:model|part|thing|design|project|file|view|size|dimension|measurement|mic|mike|microphone)(?=s?\b)/g;
+const NOUNS = /\b(?:model|part|thing|design|project|file|view|size|dimension|measurement|mic|mike|microphone|camera|webcam|photo|picture|image|unit|name|title|read aloud|voice|sound|light)(?=s?\b)/g;
 const FILE_NOUNS = new RegExp(`\\b(?:model|part|thing|design|file|download|piece|work|${KINDS})(?=s?\\b)`, 'g');
 const sameName = (name, said) => (name ?? '').toLowerCase().replace(/[-_\s]+/g, ' ').trim() === said;
 const isOnPart = (name, part) => stepsNamed(name, part).length > 0 || Object.entries(part.params).some(([id, { label }]) => sameName(id, name) || sameName(label, name));
@@ -252,7 +338,7 @@ const isOnPart = (name, part) => stepsNamed(name, part).length > 0 || Object.ent
 // Null for anything else, also when `part` has a step, piece or size of its own with that name.
 // `onScreen` says whether "turn it" can only mean the view.
 export function howToAsked(plain, part, onScreen = true) {
-  const named = (words, nouns) => (words.match(nouns) ?? []).some((noun) => isOnPart(noun, part));
+  const named = (words, nouns) => (words.match(nouns) ?? []).some((noun) => isOnPart(noun, part) || isOnPart(`${noun}s`, part));
   if (ASKS_FILE.test(plain)) return named(plain, FILE_NOUNS) ? null : { topic: 'file', words: plain };
   const [, how] = ASKS_HOW.exec(plain) ?? [];
   const [, where] = ASKS_WHERE.exec(plain) ?? [];
@@ -269,6 +355,8 @@ export function howToAsked(plain, part, onScreen = true) {
   if (!topic || (button ? isOnPart(where, part) : !TOPICS[topic].pieces && named(words, NOUNS))) return null;
   // "Turn it" may mean the crank, or the real part in front of the camera.
   if (topic === 'turn' && !/\b(?:model|view)\b/.test(words) && (!onScreen || workingJoints(part).length)) return null;
+  if (topic === 'units' && unitsAsked(plain) !== null) return null; // "can I see it in inches" asks to do it
+  if (topic === 'measure' && how && /^where /.test(plain)) return null; // it asks for the place on the part
   return { topic, words };
 }
 

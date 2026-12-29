@@ -2067,7 +2067,8 @@ const meansEarlier = (words) => building && !(asksLastAlone(words) && claudeAsks
 // "How do I turn it" may answer Claude, or be about a step they clicked on.
 const howTo = (words) => howToAsked(words, s.part, meansView() && clickedStep() === null);
 const sayHowTo = (asked) => sayAloud(howToSaid(asked, {
-  empty: !hasSteps(s.part), idle: mode === 'idle', earlier: partsToOpen().length > 0, saved: lastSaved,
+  empty: !hasSteps(s.part), earlier: partsToOpen().length > 0, saved: lastSaved, unit: bareUnit(),
+  mode: stage.dataset.mode, live: mode === 'live', get back() { return taping() ? 'Stop and save' : $('stop').textContent; },
   part: s.part, own: ownModel(), pieces: viewer.pieces, apart: viewer.apart, out: viewer.out.length > 0, inside: viewer.inside, plays: Boolean(round), playing: Boolean(player),
 }));
 

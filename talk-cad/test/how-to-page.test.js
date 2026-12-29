@@ -30,6 +30,9 @@ const ANSWERS = {
   'Say how far and which way': ['how do I move a piece'],
   'Nothing on this model moves': ['how do I play it'],
   'Press Mic beside the box': ['how do I turn the mic on', 'can I turn the mic off', 'where is the mic button'],
+  'Press “Use a photo” in the box “Model from video”': ['how do I add a photo'],
+  'Measuring needs a picture': ['how do I measure it'],
+  'Press the mm button above the model': ['how do I change the units'],
 };
 
 test('each question gets its answer on the page, without Claude and with the example still there', async () => {

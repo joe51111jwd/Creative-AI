@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asksLast } from '../src/earlier-parts.js';
 import { howToAsked, howToSaid } from '../src/how-to.js';
-import { emptyPart, fileAsked, plainWords, printAsked, quickEdits, stepsMoved, stepsToUndo, workingJoints } from '../src/model.js';
+import { emptyPart, fileAsked, nameGiven, plainWords, printAsked, quickEdits, stepsMoved, stepsToRedo, stepsToUndo, unitsAsked, workingJoints } from '../src/model.js';
 import { viewAsked } from '../src/sides.js';
 import { appWith } from './commands.js';
 
@@ -26,6 +26,15 @@ const ASKED = {
     'where is the saved file', 'where is my step file', 'where did you save the animation', 'where did my download go', 'which folder did you save it in', 'where can I find the file', 'where did it get saved', 'where was the model saved', 'where is my file on my computer',
   ],
   mic: ['how do I turn the mic on', 'can I turn off the microphone', 'where is the mic button', 'how do I mute it'],
+  measure: ['how do I measure it', 'how do I measure', 'can I measure the part', 'how do I measure on the picture', 'where is the measure button', 'how can I take a measurement'],
+  camera: ['how do I start the camera', 'how do I turn on the camera', 'can I use my webcam', 'where is the camera button', 'how do I turn the camera on'],
+  photo: ['how do I add a photo', 'can I use a picture', 'how do I upload photos', 'where is the photo button', 'how do I show you a picture of it', 'where do I add another photo'],
+  units: ['how do I change the units', 'how do I switch to inches', 'can I change the units', 'how do I show it in millimetres', 'where is the units button', 'how do I see the sizes in inches'],
+  name: ['how do I rename it', 'can I rename the part', 'how do I change the name', "where do I change the part's name", 'how do I give it a new name'],
+  redo: ['how do I redo', 'can I redo that', 'where is the redo button', 'how do I redo the last two changes'],
+  zoom: ['how do I zoom in', 'how do I zoom', 'can I zoom out', 'how do I zoom in on the model', 'how can I see it up close'],
+  aloud: ['how do I turn on read aloud', 'how do I turn read aloud off', 'can I turn off the voice', 'how do I get you to read the answers out loud', 'where is the read aloud button', 'how do I hear the answers'],
+  light: ['how do I turn on the light', 'can I turn the light off', 'where is the light button', 'how do I use the light'],
 };
 
 test('each topic is found in every form of the question', () => {
@@ -38,6 +47,8 @@ test('what is about the part, asks for more or is no question goes on as before'
     'can I turn it on', 'how do I save weight', 'can I save the lid', 'where is the hole', 'where is the button', 'how do I start', 'save it', 'undo', 'can we undo that', 'how do I print it in PETG', 'can I save it as a 3MF',
     'how do I turn the crank', 'can I add a new part', 'can I open it', 'where is the lid',
     'where did it go', 'where is it', 'where is my step', 'where is the film', 'where did you put the hole', 'where did you save weight', 'where is the file holder',
+    'where do I measure it', 'how do I measure the hole', 'how do I add a picture frame', 'how do I add a photo to the lid', 'how do I rename the lid', 'how do I redo the lid', 'how do I put it back', 'how do I zoom in on the lid',
+    'how do I add a light', 'how do I make it lighter', 'can I use a camera mount', 'how do I change the name on the lid', 'can I make it 5 inches', 'can I use inches', 'can I see it in inches',
   ]) assert.equal(topic(words), null, words);
 });
 
@@ -51,6 +62,13 @@ test('a step, piece or size of that name comes first', () => {
   assert.equal(topic('where is the file', named('file')), null);
   assert.equal(topic('where is my file', partWith([body], { file: { value: 2, unit: 'mm', label: 'File', source: 'said' } })), null);
   assert.equal(topic('where did you save it', named('file')), 'file');
+  for (const [name, words] of [
+    ['Light', 'how do I turn on the light'], ['Lights', 'how do I turn the lights on'], ['light_button', 'where is the light button'], ['camera', 'how do I start the camera'], ['photo', 'how do I add a photo'],
+    ['unit', 'how do I change the units'], ['name', 'how do I change the name'], ['part', 'how do I measure the part'], ['part', 'how do I rename the part'], ['model', 'how do I zoom in on the model'], ['read_aloud', 'how do I turn on read aloud'],
+  ]) {
+    assert.notEqual(topic(words), null, words);
+    assert.equal(topic(words, named(name)), null, `${words}, with ${name}`);
+  }
 });
 
 test('"turn it" is about the view only when nothing else can be meant', () => {
@@ -62,17 +80,20 @@ test('"turn it" is about the view only when nothing else can be meant', () => {
 
 test('every answer is one sentence with buttons that are on the page and words that work', () => {
   const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  const works = (words) => fileAsked(words) || printAsked(words) || stepsToUndo(words) || asksLast(words, block) || viewAsked(words) || quickEdits(words, block) || ['new part', 'mute'].includes(words);
-  const ready = { empty: false, idle: false, earlier: true };
+  const works = (words) => fileAsked(words) || printAsked(words) || stepsToUndo(words) || asksLast(words, block) || viewAsked(words) || quickEdits(words, block) || stepsToRedo(words) || unitsAsked(words) || nameGiven(words) || [true, false].some((lit) => appWith({ part: block, mode: 'live', lit }).runs(words));
+  const ready = { empty: false, earlier: true, mode: 'photo', live: false, back: 'Stop', unit: 'mm' };
+  const pages = [ready, ...['idle', 'playing', 'talk', 'measure'].map((mode) => ({ ...ready, mode })), ...['live', 'measure'].map((mode) => ({ ...ready, mode, live: true, unit: 'in' }))];
   for (const [name, asked] of Object.entries(ASKED)) {
     for (const words of asked) {
-      for (const now of [ready, { ...ready, idle: true }]) {
+      for (const now of pages) {
         const said = howToSaid(howToAsked(plainWords(words), block), now);
         assert.match(said, /^[^.]+\.$/, said);
         const says = [...said.matchAll(/"(.+?)"/g)].map(([, quoted]) => quoted);
-        assert.ok(says.length, said);
+        assert.ok(says.length || ['measure', 'camera', 'photo', 'light'].includes(name), said);
         for (const quoted of says) assert.ok(works(plainWords(quoted)), `${name}: "${quoted}"`);
-        for (const button of said.replace(/"[^"]*"/g, '').match(/\b(?:Save|STL|Undo|New part|Open a project|Sizes|Front|Top|Side|Mic)\b/g)) assert.match(page, new RegExp(`>${button}\\b`), button);
+        const plain = said.replace(/"[^"]*"/g, '');
+        for (const [, button] of plain.matchAll(/“(.+?)”/g)) assert.ok(page.includes(`>${button}<`), button);
+        for (const button of plain.match(/\b(?:Save|STL|Undo|Redo|New part|Open a project|Sizes|Front|Top|Side|Mic|Measure|Photo|Cancel|Light)\b/g) ?? []) assert.match(page, new RegExp(`>${button}\\b`), button);
       }
     }
   }
@@ -87,6 +108,47 @@ test('every answer is one sentence with buttons that are on the page and words t
   assert.equal(said('where is my file', { empty: true }), 'No file has been saved yet, and there is nothing to save.');
 });
 
+test('where the camera, photo, measure and light buttons are depends on what stands beside the model', () => {
+  const said = (words, now) => howToSaid(howToAsked(words, block), { empty: false, earlier: false, mode: 'idle', live: false, back: 'Stop', unit: 'mm', ...now });
+  const live = { mode: 'live', live: true };
+  const measuring = { mode: 'measure' };
+
+  assert.equal(said('how do i add a photo'), 'Press “Use a photo” in the box “Model from video”.');
+  assert.equal(said('how do i add a photo', { mode: 'photo' }), 'Press Photo under the picture.');
+  assert.equal(said('how do i add a photo', live), 'Press Photo under the picture.');
+  assert.equal(said('how do i add a photo', { mode: 'talk' }), 'Press Photo beside “Read aloud”.');
+  assert.equal(said('how do i add a photo', measuring), 'Press Cancel, then Photo under the picture.');
+  assert.equal(said('how do i add a photo', { mode: 'playing' }), 'Press “Stop the example”, then “Use a photo” in the box “Model from video”.');
+
+  assert.equal(said('how do i start the camera'), 'Press “Start camera” in the box “Model from video”.');
+  assert.equal(said('how do i start the camera', { mode: 'photo', back: 'Back to start' }), 'Press “Back to start”, then “Start camera” in the box “Model from video”.');
+  assert.equal(said('how do i start the camera', live), 'The camera is on already.');
+
+  assert.equal(said('how do i measure it'), 'Measuring needs a picture: press “Start camera” or “Use a photo” in the box “Model from video”, and then Measure under the picture.');
+  assert.equal(said('how do i measure it', { mode: 'talk' }), 'Measuring needs a picture: press Photo beside “Read aloud”, and then Measure under the picture.');
+  assert.equal(said('how do i measure it', { mode: 'photo' }), 'Press Measure under the picture, or say "measure it".');
+  assert.equal(said('how do i measure it', measuring), 'Drag the marks on the picture, then press “Use it” under it.');
+
+  assert.equal(said('how do i turn on the light'), 'The light only works with the camera on: press “Start camera” in the box “Model from video”, and then Light under the picture.');
+  assert.equal(said('how do i turn on the light', live), 'Press Light under the picture, or say "light on".');
+  assert.equal(said('how do i turn the light off', live), 'Press Light under the picture, or say "light off".');
+
+  assert.equal(said('how do i turn on read aloud'), 'Say "read aloud".');
+  assert.equal(said('how do i turn on read aloud', live), 'Press “Read aloud” under the picture, or say "read aloud".');
+  assert.equal(said('how do i turn read aloud off', live), 'Press “Read aloud” under the picture, or say "stop reading aloud".');
+});
+
+test('the units button is named as it is now', () => {
+  const said = (words, unit) => howToSaid(howToAsked(words, block), { unit });
+  assert.equal(said('how do i change the units', 'mm'), 'Press the mm button above the model, or say "show it in inches".');
+  assert.equal(said('how do i change the units', 'in'), 'Press the in button above the model, or say "show it in millimetres".');
+  assert.equal(said('how do i switch to inches', 'in'), 'Sizes are in inches already: to change that, press the in button above the model, or say "show it in millimetres".');
+});
+
+test('the page takes each question for one about itself', () => {
+  for (const words of Object.values(ASKED).flat()) assert.match(String(appWith({ part: block }).runs(words)), /sayAloud$/, words);
+});
+
 // ---------- working with pieces ----------
 
 const hinge = { id: 'lid_hinge', group: 'lid', type: 'hinge', at: [0, 0, 10], axis: '+X', min: 0, max: 90, now: 0 };
@@ -94,7 +156,7 @@ const hole = { id: 'vent', label: 'Vent hole', type: 'hole', axis: '-Z', at: [5,
 const box = { ...partWith([body, hole, { ...body, id: 'cover', group: 'lid' }], {}, [hinge]), name: 'Box' };
 const arm = { ...partWith([{ ...body, id: 'base', group: 'stand' }, { ...body, id: 'upper', group: 'swing_arm' }, { ...body, id: 'peg', label: 'Peg' }], {}, [{ ...hinge, id: 'shoulder', group: 'swing_arm', min: -90 }]), name: 'Desk lamp' };
 const fixedBox = { ...box, joints: [] };
-const stateOf = (part, now) => ({ empty: !part.features.length, idle: false, earlier: false, part, own: true, pieces: new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? '')).size, apart: false, out: false, inside: false, plays: workingJoints(part).length > 0, playing: false, ...now });
+const stateOf = (part, now) => ({ empty: !part.features.length, mode: 'photo', earlier: false, part, own: true, pieces: new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? '')).size, apart: false, out: false, inside: false, plays: workingJoints(part).length > 0, playing: false, ...now });
 const answer = (words, part, now) => {
   const asked = howToAsked(plainWords(words), part);
   return asked && howToSaid(asked, stateOf(part, now));

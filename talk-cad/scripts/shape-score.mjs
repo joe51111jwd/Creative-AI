@@ -69,6 +69,14 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const minus = (a, b) => a.map((x, i) => x - b[i]);
 
+/** A mesh turned by the `turn` that shapeScore() gives, so that it stands as the truth does. */
+export function turnMesh({ vertices: v, triangles }, turn) {
+  const m = matrix(turn);
+  const vertices = new Float32Array(v.length);
+  for (let i = 0; i < v.length; i += 3) vertices.set(apply(m, [v[i], v[i + 1], v[i + 2]]), i);
+  return { vertices, triangles };
+}
+
 // The model turned, scaled about its box centre and moved onto the truth.
 function lay(solid, box, { turn, k, shift }, onto) {
   const m = matrix(turn);
@@ -95,6 +103,7 @@ function exact(a, b) {
 // shape: after one uniform scale and a nudge, so only proportions and features count.
 // form:  with each side stretched to fit too, so mostly the features count. Read
 //        off the mesh, so a few points low on thin walls.
+// turn:  how the model is turned for `shape`, for turnMesh().
 // poses: finds how the model lies best on the truth, for pieceScore(). More than one when
 //        the whole looks about the same from several sides, such as a box with its lid closed.
 export function shapeScore(truth, model) {
@@ -179,7 +188,7 @@ export function shapeScore(truth, model) {
     const most = Math.max(...all.map((p) => p.score));
     return all.filter((p) => p.score > most - ALIKE).map(({ turn, k, shift }) => ({ turn, k, shift, from: B.box, onto: A.box }));
   };
-  return { size, shape, form: Math.min(1, Math.max(shape, search(false).score)), poses };
+  return { size, shape, form: Math.min(1, Math.max(shape, search(false).score)), turn: best.turn, poses };
 }
 
 // How alike two joints are, as the share of what is right: the type, the axis, for a

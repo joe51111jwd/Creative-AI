@@ -14,6 +14,8 @@
 // --pieces makes each piece again from its own pictures after the first full pass, as byPiece in
 // src/app.js does, and adds the seconds until all are made and the shape score before and after.
 // The cases then go one by one, so that four calls stay the most at once.
+// "outline side", "outline front" and "outline above" compare only the filled outlines from there,
+// so slanted sides and bevels show in them. They are of the last model, after --check if given.
 // "sides right" counts the photos whose side Claude named as the camera saw it, of those
 // it was asked to name. Slanted photos that show two sides about equally are left out.
 // "answers (clock)" gives, for each of Claude's answers, the seconds on the clock until its first
@@ -33,7 +35,8 @@ import { serve } from './serve.mjs';
 import { makePieces, sheetsOn } from './replay.mjs';
 import { minus, now, plus } from './stopwatch.mjs';
 import { plainMesh } from './sheet.mjs';
-import { pieceScore, shapeScore, throughHoles } from './shape-score.mjs';
+import { outlineScores } from './outline-overlap.mjs';
+import { pieceScore, shapeScore, throughHoles, turnMesh } from './shape-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { applyLine, emptyPart, lineReader, modelText } from '../src/model.js';
 import { CASES, sideOf, standing } from './eval-cases.mjs';
@@ -256,6 +259,8 @@ async function runCase(c, run) {
       after = shape();
       Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'shape checked': pct(after.shape), 'form checked': pct(after.form) });
     }
+    const outlines = report.empty ? { side: 0, front: 0, above: 0 } : outlineScores(truthOut, turnMesh(report, after.turn));
+    for (const [from, score] of Object.entries(outlines)) row[`outline ${from}`] = pct(score);
     const clear = turns.flatMap((t) => t.photos).filter((p) => p.asked && p.side);
     const dims = (b) => [0, 1, 2].map((k) => +(b[1][k] - b[0][k]).toFixed(1)).sort((x, y) => x - y).join(' x ');
     if (c.truth.features.some((f) => f.group)) {

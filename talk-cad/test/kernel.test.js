@@ -1,7 +1,7 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import * as r from 'replicad';
-import { _3DShape, importSTEP, makeBox, makeVertex, measureArea, measureDistanceBetween, measureVolume, Solid } from 'replicad';
+import { _3DShape, importSTEP, makeBox, makeCompound, makeVertex, measureArea, measureDistanceBetween, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 import { finish, groupOrder } from '../src/kernel.js';
 import { mechanismOf } from '../src/linkage.js';
@@ -1161,6 +1161,34 @@ test.slow('a smooth body with a dome can be hollow', () => {
   const out = domed({ ruled: false, dome, hollow: { t: 2, open: ['-Z'] } });
   clean(out);
   assert.ok(out.volume < solid * 0.3, `${out.volume} of ${solid}`);
+});
+
+// A rounded case that is widest in the middle, with a dome.
+const roundedCase = (t) => domed({ ruled: false, dome: { end: 6 }, hollow: { t, open: ['-Z'] } }, [[0, soft(50, 40, 15)], [10, soft(60, 48, 20)], [24, soft(52, 42, 18)]]);
+
+test.slow('a smooth case with a dome is hollow without looking at every wall in full each time', (t) => {
+  const { mock } = t.mock.method(r.getOC().GeomAPI_ProjectPointOnSurf.prototype, 'Perform');
+  const out = roundedCase(1.5);
+  clean(out);
+  near(out.volume, 11701.69);
+  assert.ok(mock.callCount() > 0 && mock.callCount() < 9000, `${mock.callCount()} points`); // it was 19000
+  // Faces outside look away from the middle of the case, and those inside look towards it.
+  const outward = (face) => {
+    const [n, c] = [face.normalAt().toTuple(), face.center.toTuple()];
+    return n[0] * c[0] + n[1] * c[1] + n[2] * (c[2] - 12) > 0;
+  };
+  const curved = kernel.body().faces.filter((face) => face.geomType !== 'PLANE');
+  const [outside, inside] = [true, false].map((way) => curved.filter((face) => outward(face) === way)).map((faces) => makeCompound(faces));
+  const wall = measureDistanceBetween(outside, inside);
+  assert.ok(wall > 1.498 && wall < 1.51, `${wall}`);
+});
+
+test('a wall too thick for a smooth case with a dome is refused', () => {
+  for (const t of [5, 12]) {
+    const out = roundedCase(t);
+    assert.deepEqual(out.problems.map((p) => p.text), [`it was left solid: a wall of ${t} mm does not fit`]);
+    near(out.volume, 63286.683);
+  }
 });
 
 test.slow('rounding a hollow body with a dome takes no more cuts, and keeps its rounding and its wall', (t) => {

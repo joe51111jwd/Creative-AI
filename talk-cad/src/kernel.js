@@ -1698,36 +1698,54 @@ export function createKernel(r) {
     return { foot, done };
   }
 
-  // The least distance between two lists of faces, or `enough` when it is no less than that.
-  // Points on both tell which two faces may be closer, and only those are measured exactly.
-  // A point well clear of the mesh of a face needs no look at the face itself.
-  function gapBetween(ones, others, enough) {
+  // A face made ready for gapBetween, with points along its edges and, with `inside`, all over it.
+  // `few` are some of them that are quick to get. A point `clear` of its mesh needs no look at the face itself.
+  function gauged(face, enough, inside) {
     const off = MESH * enough;
-    const [as, bs] = [ones, others].map((faces) => faces.map((face) => {
-      const { foot, done } = footOn(face);
-      const triangles = trianglesOf(face, off);
-      const corners = triangles.flat();
-      const box = corners.length
-        ? [Math.min, Math.max].map((end) => [0, 1, 2].map((k) => corners.reduce((v, p) => end(v, p[k]), corners[0][k])))
-        : face.boundingBox.bounds;
-      const step = Math.max(enough, dist(...box) / 8);
-      const pts = alongEdges(face, step);
-      if (faces === others) pts.push(...across(triangles, foot, step));
-      return { face, foot, done, pts, clear: triangles.length ? clearOf(triangles, box, enough + 2 * off) : () => false };
-    }));
-    const least = (a, b) => a.pts.reduce((min, p) => {
+    const { foot, done } = footOn(face);
+    const triangles = trianglesOf(face, off);
+    const corners = triangles.flat();
+    const box = corners.length
+      ? [Math.min, Math.max].map((end) => [0, 1, 2].map((k) => corners.reduce((v, p) => end(v, p[k]), corners[0][k])))
+      : face.boundingBox.bounds;
+    const step = Math.max(enough, dist(...box) / 8);
+    const edges = alongEdges(face, step);
+    const few = [...edges, ...(inside ? triangles.map(([p]) => p) : [])].filter((_, i) => i % 16 === 0);
+    const all = once(() => (inside ? [...edges, ...across(triangles, foot, step)] : edges));
+    const clear = triangles.length ? clearOf(triangles, box, enough + 2 * off) : () => false;
+    return { face, foot, done, few: () => few, all, clear };
+  }
+
+  // The least distance between two lists of gauged faces, or `enough` when it is no less than that.
+  // Points on both tell which two faces may be closer, and only those are measured exactly.
+  function gapBetween(as, bs, enough, which = 'all') {
+    const least = (a, b) => a[which]().reduce((min, p) => {
       if (b.clear(p)) return min;
-      return Math.min(min, b.foot(p)?.away ?? b.pts.reduce((v, q) => Math.min(v, dist(p, q)), Infinity));
+      return Math.min(min, b.foot(p)?.away ?? b[which]().reduce((v, q) => Math.min(v, dist(p, q)), Infinity));
     }, Infinity);
     const close = as.flatMap((a) => bs.map((b) => ({ a, b, away: Math.min(least(a, b), least(b, a)) })))
       .filter(({ away }) => away < enough).sort((x, y) => x.away - y.away);
-    [...as, ...bs].forEach(({ done }) => done());
     let gap = enough;
     for (const { a, b, away } of close) {
       if (away > gap - TOL) break;
       gap = Math.min(gap, r.measureDistanceBetween(a.face, b.face));
     }
     return gap;
+  }
+
+  // Measures the wall between the faces outside and one space inside after another, up to `enough`.
+  // With `quick`, a few points come first: a wall they find too thin needs no closer look.
+  function wallGauge(outside, enough) {
+    const outer = outside.map((face) => gauged(face, enough, false));
+    const free = (list) => list.forEach(({ done }) => done());
+    const gap = (inside, quick) => {
+      const inner = inside.map((face) => gauged(face, enough, true));
+      const first = quick ? gapBetween(outer, inner, enough, 'few') : enough;
+      const least = first < enough ? first : gapBetween(outer, inner, enough);
+      free(inner);
+      return least;
+    };
+    return { gap, done: () => free(outer) };
   }
 
   // The faces around the space inside. The rest of a hollow body is its outside and its `rims`,
@@ -1779,6 +1797,25 @@ export function createKernel(r) {
     }, volumeOf(solid) - parts.volume)) ?? solid.cut(plain.space());
   }
 
+  // Cuts the space inside out of a body. Its walls run close to each other all over, so the boxes
+  // along the axes of most faces meet. Boxes that lie along the faces rule out far more pairs.
+  function takeOut(body, space, simplify = true) {
+    const oc = r.getOC();
+    const [from, tools, cutter] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape(), new oc.BRepAlgoAPI_Cut()];
+    try {
+      from.Append(body.wrapped);
+      tools.Append(space.wrapped);
+      cutter.SetArguments(from);
+      cutter.SetTools(tools);
+      cutter.SetUseOBB(true);
+      cutter.Build();
+      if (simplify) cutter.SimplifyResult(true, true, 1e-3);
+      return r.cast(cutter.Shape());
+    } finally {
+      [cutter, from, tools].forEach((x) => x.delete());
+    }
+  }
+
   // Whether two lists of shapes stay at least `limit` apart. Two points at just that distance,
   // far beyond `size` from the origin, go along: OpenCascade then skips every face and edge
   // whose quick boxes are not nearer than that, instead of measuring all of them exactly.
@@ -1790,12 +1827,18 @@ export function createKernel(r) {
   }
 
   // Whether the space inside keeps its distance from every closed face. `parts` comes from insideOf.
-  // Points on the faces tell it quickly; where they don't, the space itself is measured.
-  function keepsWall(body, out, parts, space, isOpen, t) {
+  // Points on the faces tell it quickly; where they don't, the space itself is measured. `gap` is what
+  // a wallGauge up to t - TOL found between just these faces, if that was done already.
+  function keepsWall(body, out, parts, space, isOpen, t, gap) {
     const closed = body.faces.filter((face) => !isOpen(face));
     const taken = volumeOf(body) - volumeOf(out);
-    if (parts.inner.length && parts.within && volumeOf(out) > 0 && taken > 1e-6
-      && gapBetween(closed, parts.inner, t - TOL) >= t - TOL) return true;
+    const measured = () => {
+      const gauge = wallGauge(closed, t - TOL);
+      const found = gauge.gap(parts.inner);
+      gauge.done();
+      return found;
+    };
+    if (parts.inner.length && parts.within && volumeOf(out) > 0 && taken > 1e-6 && (gap ?? measured()) >= t - TOL) return true;
     if (!(volumeOf(space()) > 1e-6)) return false;
     const size = Math.max(...boxOf(body).flat().map(Math.abs));
     return staysClear(closed, [space().clone()], t - TOL, size);
@@ -1854,7 +1897,7 @@ export function createKernel(r) {
     const spots = runs.flatMap((run) => run.spots.map((p) => r.makeVertex(p)));
     const opened = body.faces.filter((face) => (isCap(face) ? isOpenEnd(face) : spots.some((p) => r.measureDistanceBetween(p, face) < TOL)));
     const isOpen = (face) => opened.some((x) => x.isSame(face));
-    const [low, high] = body.boundingBox.bounds;
+    const [low, high] = looseBox(body);
     const { u, n, sign } = SKETCH[ax.letter];
     const lids = ends.filter(({ cap, domed }) => !domed && !isOpen(cap)).map(({ h, way }) => {
       const middle = add(between(low, high), ax.dir, dot(add(at, between(low, high), -1), ax.dir) + h);
@@ -1868,13 +1911,13 @@ export function createKernel(r) {
       if (within.some((height) => height < 0)) return null;
       return lids.reduce((space, lid) => space.cut(lid), loftThrough(inner, step, at, within));
     };
-    const result = (space) => {
-      const out = space && body.cut(space);
+    const result = (space, gap) => {
+      const out = space && takeOut(body, space, step.ruled !== false); // merging faces is slow, and a smooth side is one face already
       if (!out || !sound(out)) return null;
       const parts = insideOf(body, space, body.faces.filter(isOpen));
       // A space that comes out through a wall takes away less than its volume.
       parts.within &&= Math.abs(volumeOf(body) - volumeOf(out) - volumeOf(space)) < volumeOf(space) * 1e-5;
-      return keepsWall(body, out, parts, () => space, isOpen, t) ? { out, space: () => space } : null;
+      return keepsWall(body, out, parts, () => space, isOpen, t, gap) ? { out, space: () => space } : null;
     };
     if (coaxial(step)) return result(spaceFor(coneMoves(secs.map(({ h, shape }) => ({ h, rad: num(shape.d) / 2 })), t)));
     const level = (by) => spaceFor(secs.map(() => ({ by, up: 0 })));
@@ -1890,15 +1933,18 @@ export function createKernel(r) {
       }
     }
     // Moved level, a slanted wall gets thinner than asked: move them further to make up for it.
-    const walls = body.faces.filter((face) => !isCap(face) && !isOpen(face));
+    const gauge = wallGauge(body.faces.filter((face) => !isOpen(face)), t - TOL);
     let by = t;
+    let gap;
     for (let i = 0; i < 4 && space && r.measureVolume(space) > 1e-6; i++) {
-      const gap = gapBetween(walls, insideOf(body, space, opened).inner, t);
-      if (!(gap > TOL) || gap > t - TOL) break;
+      gap = gauge.gap(insideOf(body, space, opened).inner, true);
+      if (!(gap > TOL) || gap >= t - TOL) break;
       by *= t / gap;
       space = level(by);
+      gap = undefined;
     }
-    return result(space);
+    gauge.done();
+    return result(space, gap);
   }
 
   // The outline of the space inside a turned body: its profile moved inwards by the
@@ -1993,22 +2039,26 @@ export function createKernel(r) {
     const closed = body.faces.filter((face) => !isOpen(face));
     const open = body.faces.filter(isOpen);
     // Where the body widens, its walls slant and come out thinner than asked: move the sections further.
+    const gauge = wallGauge(closed, t - TOL);
     let by = t;
     for (let i = 0; i < 5; i++) {
       const space = lids.reduce((acc, lid) => acc.cut(lid), sweepSolid(step, num, by).translate(at));
       const parts = insideOf(body, space, open);
-      const gap = gapBetween(closed, parts.inner, t);
-      if (!(gap > TOL)) return null;
+      const gap = gauge.gap(parts.inner, true);
+      if (!(gap > TOL)) break;
       if (gap < t - TOL) {
         by *= t / gap;
         continue;
       }
-      const out = body.cut(space);
-      if (!sound(out)) return null;
+      const out = takeOut(body, space);
+      if (!sound(out)) break;
       // A space that comes out through a wall takes away less than its volume.
       parts.within &&= Math.abs(volumeOf(body) - volumeOf(out) - volumeOf(space)) < volumeOf(space) * 1e-5;
-      return keepsWall(body, out, parts, () => space, isOpen, t) ? { out, space: () => space } : null;
+      if (!keepsWall(body, out, parts, () => space, isOpen, t, gap)) break;
+      gauge.done();
+      return { out, space: () => space };
     }
+    gauge.done();
     return null;
   }
 

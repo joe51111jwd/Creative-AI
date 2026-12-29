@@ -207,6 +207,62 @@ test('bent tube follows its path', () => {
   near(out.volume, PI * (25 - 16) * (40 + 60 + (PI / 2) * 20), 2e-3);
 });
 
+const coil = { id: 's', type: 'spring', d: 10, wire: 1, h: 20, turns: 6 };
+const coilVolume = ({ d, wire, h, turns }) => (PI / 4) * wire ** 2 * Math.hypot(PI * (d - wire) * turns, h - wire);
+
+test('spring has the volume of its wire and fills d by h on every axis', () => {
+  for (const axis of ['X', 'Y', 'Z', '-X', '-Y', '-Z']) {
+    const out = kernel.build(part([{ ...coil, axis, at: [1, 2, 3] }]));
+    clean(out);
+    near(out.volume, coilVolume(coil), 0.03);
+    const k = 'XYZ'.indexOf(axis.at(-1));
+    [1, 2, 3].forEach((c, i) => {
+      const [lo, hi] = i !== k ? [c - 5, c + 5] : axis[0] === '-' ? [c - 20, c] : [c, c + 20];
+      assert.ok(Math.abs(out.box[0][i] - lo) < 0.05 && Math.abs(out.box[1][i] - hi) < 0.05, `${axis}: box ${JSON.stringify(out.box)}`);
+    });
+  }
+});
+
+test('a spring of 60 turns is still a true coil', () => {
+  const long = { ...coil, h: 100, turns: 60 };
+  const out = kernel.build(part([long]));
+  clean(out);
+  near(out.volume, coilVolume(long), 0.03);
+});
+
+test('springs take part turns, rot and repeat', () => {
+  const half = { ...coil, turns: 5.5 };
+  near(kernel.build(part([half])).volume, coilVolume(half), 0.03);
+  const turned = kernel.build(part([{ ...coil, rot: { axis: 'X', deg: 90 } }]));
+  clean(turned);
+  near(turned.volume, coilVolume(coil), 0.03);
+  near(turned.box[0][1], -20, 0.01);
+  const three = kernel.build(part([{ ...coil, repeat: { linear: { count: 3, step: [20, 0, 0] } } }]));
+  assert.equal(three.pieces, 3);
+  near(three.volume, 3 * coilVolume(coil), 0.03);
+});
+
+test('a spring that cannot be wound says why', () => {
+  const says = (more, text) => {
+    const [problem] = kernel.build(part([{ ...coil, ...more }])).problems;
+    assert.equal(problem.level, 'error');
+    assert.match(problem.text, text);
+  };
+  says({ wire: 4 }, /wire of 4 mm is thicker than the coil radius of 3 mm/);
+  says({ turns: 30 }, /wire of 1 mm is thicker than the pitch of 0.63 mm/);
+  says({ turns: 61, h: 200 }, /at most 60 turns/);
+  says({ d: 0 }, /must be more than 0/);
+});
+
+test('a part with a spring exports to STEP', async () => {
+  const out = kernel.build(part([block(20, 20, 2), { ...coil, at: [0, 0, 1.5] }]));
+  clean(out);
+  assert.equal(out.pieces, 1);
+  const step = await kernel.step('sprung plate').text();
+  assert.match(step, /^ISO-10303-21/);
+  assert.match(step, /MANIFOLD_SOLID_BREP/);
+});
+
 test('loft and rotated steps', () => {
   let out = kernel.build(part([{ id: 'l', type: 'loft', sections: [{ h: 0, shape: { kind: 'rect', w: 20, h: 20 } }, { h: 10, shape: { kind: 'rect', w: 10, h: 10 } }] }]));
   clean(out);

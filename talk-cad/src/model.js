@@ -11,7 +11,7 @@ export const UNITS = ['mm', 'cm', 'in', 'deg', ''];
 //   tap:   measured on a frozen photo said:  spoken    typed: typed in the list
 export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
 
-export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'loft', 'fillet', 'chamfer', 'shell'];
+export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'loft', 'fillet', 'chamfer', 'shell'];
 
 export function emptyPart() {
   return { name: 'Untitled part', params: {}, features: [], joints: [], notes: [] };

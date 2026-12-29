@@ -210,6 +210,29 @@ export function createKernel(r) {
     return solid;
   }
 
+  // "d" and "h" are outside sizes, so the wire's centre line is one wire smaller.
+  function springSolid(f, at, dir, num) {
+    const [d, wire, h, turns] = [f.d, f.wire, f.h, f.turns].map(num);
+    if (!(d > 0) || !(wire > 0) || !(h > 0) || !(turns > 0)) throw new Error('spring diameter, wire, length and turns must be more than 0');
+    if (turns > 60) throw new Error('a spring can have at most 60 turns');
+    const coil = (d - wire) / 2;
+    if (wire > coil) throw new Error(`spring wire of ${+wire.toFixed(2)} mm is thicker than the coil radius of ${+Math.max(coil, 0).toFixed(2)} mm`);
+    const pitch = (h - wire) / turns;
+    if (wire > pitch) throw new Error(`spring wire of ${+wire.toFixed(2)} mm is thicker than the pitch of ${+Math.max(pitch, 0).toFixed(2)} mm: use fewer turns, thinner wire or a longer spring`);
+    // One edge per turn: swept along a single long edge, OpenCascade quietly gives
+    // a wrong solid from about 35 turns, and is far slower before that.
+    const start = add(at, dir, wire / 2);
+    const count = Math.ceil(turns);
+    const part = turns / count;
+    const edges = [];
+    for (let i = 0; i < count; i++) {
+      edges.push(...r.makeHelix(pitch, pitch * part, coil, add(start, dir, pitch * part * i), dir).rotate(360 * part * i, at, dir).edges);
+    }
+    const helix = r.assembleWire(edges);
+    const profile = r.assembleWire([r.makeCircle(wire / 2, helix.startPoint, helix.tangentAt(0))]);
+    return r.genericSweep(profile, helix, { frenet: true });
+  }
+
   // One solid per position.
   function tools(f, num, body) {
     if (f.type === 'tube') return [tubeSolid(f, num)];
@@ -242,6 +265,8 @@ export function createKernel(r) {
           const b = Math.max(num(f.d2) / 2, 0);
           return spin(polyline(b > 1e-6 ? [[0, 0], [a, 0], [b, h], [0, h]] : [[0, 0], [a, 0], [0, h]]), at, ax.dir);
         }
+        case 'spring':
+          return springSolid(f, at, ax.dir, num);
         case 'sphere':
           return r.makeSphere(num(f.d) / 2).translate(at);
         case 'hole': {

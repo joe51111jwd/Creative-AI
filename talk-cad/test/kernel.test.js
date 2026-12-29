@@ -2362,6 +2362,62 @@ test.slow('rounding a sleeve that is open at both ends changes nothing and is no
   }
 });
 
+// Lofts that are open at both ends, so that only the edges along their sides are left to round.
+const square = { kind: 'rect', w: 60, h: 60, r: 8 };
+const duct = (from, to, more = {}) => ({ id: 'l', type: 'loft', sections: [{ h: 0, shape: from }, { h: 80, shape: to }], hollow: { t: 2, open: ['+Z', '-Z'] }, ...more });
+
+test('a loft from a square to a circle, open at both ends, has no edge left to round and is no problem', () => {
+  const sharp = kernel.build(part([duct(square, { kind: 'circle', d: 30 })]));
+  clean(sharp);
+  const f = duct(square, { kind: 'circle', d: 30 }, { round: 2 });
+  const out = kernel.build(part([f]));
+  clean(out);
+  near(out.volume, sharp.volume);
+  boxIs(out, [[-30, -30, 0], [30, 30, 80]]);
+  // Rods through two walls each, straight and across the corners. A wall leans, so a level rod meets a little more of it.
+  // A much thinner rod along the seams is measured wrong.
+  for (const z of [10, 40, 70]) {
+    for (const deg of [0, 45, 90]) {
+      const at = [-50 * Math.cos((deg * PI) / 180), -50 * Math.sin((deg * PI) / 180), z]; // it turns about its own start
+      const rod = { id: 'rod', type: 'cylinder', op: 'intersect', axis: '+X', at, d: 0.5, h: 100, rot: { axis: 'Z', deg } };
+      const met = kernel.build(part([f, rod])).volume / (PI * 0.25 ** 2);
+      assert.ok(met > 2 * 2 * 0.99 && met < 2 * 2 * 1.12, `${deg} degrees at ${z}: ${met}`);
+    }
+  }
+});
+
+test.slow('a loft from a circle to a square or from a soft rectangle to an ellipse, open at both ends, is no problem', () => {
+  for (const [from, to, round] of [[{ kind: 'circle', d: 30 }, square, 0.5], [{ kind: 'rect', w: 60, h: 40, r: 8 }, { kind: 'ellipse', w: 40, h: 30 }, 2]]) {
+    const out = kernel.build(part([duct(from, to, { round })]));
+    clean(out);
+    near(out.volume, kernel.build(part([duct(from, to)])).volume);
+  }
+});
+
+test('a loft between rectangles, open at both ends, is rounded along its corners only', () => {
+  const [from, to] = [{ kind: 'rect', w: 60, h: 40 }, { kind: 'rect', w: 40, h: 30 }];
+  const sharp = kernel.build(part([duct(from, to)]));
+  const out = kernel.build(part([duct(from, to, { round: 2 })]));
+  clean(out);
+  assert.ok(out.volume < sharp.volume * 0.995 && out.volume > sharp.volume * 0.97, `${out.volume} of ${sharp.volume}`);
+  boxIs(out, [[-30, -20, 0], [30, 20, 80]]); // the rims are still sharp
+  const soft = [{ ...from, r: 8 }, { ...to, r: 5 }];
+  const smooth = kernel.build(part([duct(...soft, { round: 2 })]));
+  clean(smooth);
+  near(smooth.volume, kernel.build(part([duct(...soft)])).volume);
+});
+
+test.slow('faint creases do not keep the sharp corners of a loft from being rounded', () => {
+  // Two corners are rounded already, the other two are sharp.
+  const half = { kind: 'path', start: [-30, -30], to: [[30, -30], [30, 22], { arc: [22, 30], via: [27.657, 27.657] }, [-22, 30], { arc: [-30, 22], via: [-27.657, 27.657] }] };
+  const make = (more) => kernel.build(part([duct(half, { kind: 'circle', d: 30 }, more)]));
+  const sharp = make();
+  clean(sharp);
+  const out = make({ round: 2 });
+  clean(out);
+  assert.ok(out.volume < sharp.volume - 20 && out.volume > sharp.volume * 0.98, `${out.volume} of ${sharp.volume}`);
+});
+
 test.slow('a wall is measured against the radius that was really used', () => {
   // 16 mm does not fit and becomes 8 mm, 40 mm becomes 10 mm.
   for (const [round, used] of [[16, 8], [40, 10]]) {

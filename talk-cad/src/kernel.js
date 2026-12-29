@@ -50,6 +50,7 @@ const EARLY = 0.01; // a hole's tool starts this far before its point, to cut th
 const PAST = 6; // so many sections a closed sweep runs on past its start, to be smooth there
 const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
 const SMOOTH = Math.cos(Math.PI / 60); // faces that look the same way within 3 degrees meet without a crease
+const FAINT = Math.cos(Math.PI / 30); // a crease of less than 6 degrees: 2 mm of rounding takes under 0.003 mm off it, and often fails
 // The ridge of a thread, across: how far its foot goes into the body, as a part of its height; how much each side leans
 // out for each mm of height; and as a part of the pitch, how wide its top is at least and at most, and its foot at most.
 const RIDGE = { sunk: 0.15, slant: Math.tan(Math.PI / 6), top: [0.125, 0.25], widest: 0.95 };
@@ -2617,6 +2618,18 @@ export function createKernel(r) {
     throw first;
   }
 
+  // Tells which edges are creases too faint to see, as where a rounded corner goes over into a circle.
+  function faint(body) {
+    const list = edgeInfo(body).filter(({ faces: [a, b], pts }) => {
+      try {
+        return pts.slice(1, -1).every((p) => dot(unit(a.normalAt(p).toTuple()), unit(b.normalAt(p).toTuple())) > FAINT);
+      } catch {
+        return false; // it counts as sharp when the normals cannot be read
+      }
+    });
+    return (e) => list.some((x) => x.edge.isSame(e));
+  }
+
   // Fillets the edges that take it on their own, all at once, by the largest of the same radii
   // for which those are at least half of the edges. Gives null when there is none.
   function filletSome(body, asked, { edges, skip }, num) {
@@ -2669,11 +2682,28 @@ export function createKernel(r) {
         // Cutting off a tip on an open side would change which face is opened.
         const sides = f.hollow ? [f.hollow.open ?? '+Z'].flat().map((o) => axisOf(o).dir) : [];
         const tipsOf = (solid) => (f.op === 'cut' ? [] : tips(solid).filter(({ out }) => sides.every((dir) => dot(dir, out) < 0.6)));
+        const fit = (skip) => filletToFit(s, asked, { edges, skip, tipsOf }, num, warn);
+        // Faint creases may not keep the other edges from being rounded, unless they were picked.
+        const withoutFaint = () => {
+          if ((edges ?? 'all') !== 'all' || !s.edges.some(faint(s))) return null;
+          try {
+            return fit((solid) => {
+              const [spared, unseen] = [skip(solid), faint(solid)];
+              return (e) => spared(e) || unseen(e);
+            });
+          } catch {
+            return null;
+          }
+        };
         let made;
         try {
-          made = filletToFit(s, asked, { edges, skip, tipsOf }, num, warn);
+          made = fit(skip);
+          if (made.less) {
+            const other = withoutFaint();
+            if (other && other.used > made.used) made = other;
+          }
         } catch (err) {
-          made = filletSome(s, asked, { edges, skip }, num);
+          made = withoutFaint() ?? filletSome(s, asked, { edges, skip }, num);
           if (!made) throw err;
         }
         less = made.less ?? less;

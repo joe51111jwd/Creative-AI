@@ -87,6 +87,11 @@ test('Claude is told to make one body hollow, and to model an inside it was show
   assert.match(steps, /shown the inside of something, model it.*\n?.*A note about it is not enough/);
 });
 
+test('Claude is told which picture goes with which sentence', () => {
+  const prompt = buildPrompt({ part: emptyPart(), task: 'words' });
+  assert.match(prompt, /several sentences, each picture says which one it goes with, and "here" or "this" means what that picture shows/);
+});
+
 test('Claude is told to decide first whether a body is a shell, bent sheet or solid', () => {
   const prompt = buildPrompt({ part: emptyPart(), task: 'fill' });
   const shape = prompt.slice(prompt.indexOf('\nSHAPE FIRST'), prompt.indexOf('\nSIZES'));
@@ -174,7 +179,7 @@ test('Claude is told to model a detail the person points out, and to leave chat 
   assert.match(now, /already has it, .* send its step again with the number, shape and place the picture shows, and leave it only where the picture does not clearly differ/);
   assert.match(now, /simplest likely form and \{"ask"\} for a closer look/);
   assert.match(now, /only chat, praise or are cut off mid-sentence, send just \{"say"\}/);
-  assert.match(now, /moving piece the picture shows at another angle: send its \{"joint"\} line/);
+  assert.match(now, /moving piece the newest picture shows at another angle: send its \{"joint"\} line/);
 });
 
 test('a phrase that changed nothing is read together with the new words', () => {

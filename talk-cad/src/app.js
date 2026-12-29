@@ -454,6 +454,11 @@ async function pictures(task, said) {
     add(main.shot, main.text);
     if (cut) out.push(cut);
   }
+  if (task === 'words' && said.length > 1) {
+    // Each sentence may point at something else, so it keeps its own picture.
+    const most = Math.min(room, out.length + 2);
+    for (const p of taken.toReversed()) if (p.main && out.length < most) add(p.shot, p.text);
+  }
   // Words go at once, also when the camera has dropped out and there is no picture.
   const enough = (task === 'rough' && out.length) || (task === 'words' && (out.length || camera.stream));
   let reminders = 0;
@@ -522,8 +527,9 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   if (!gone()) lineIn.push(full, true);
 }
 
-// Words are acted on at once, with one picture. Working in everything the
-// pictures show takes far longer, so that is asked for apart from them.
+// Words are acted on at once, with just the picture each sentence ended on.
+// Working in everything the pictures show takes far longer, so that is asked
+// for apart from them.
 async function ask(task, unprompted = false) {
   clearTimeout(timer);
   if (building && !claude) await connecting;
@@ -552,9 +558,9 @@ async function ask(task, unprompted = false) {
   });
   const gone = () => mine !== turn && mine !== aside;
   if (building) busy(true);
+  const sent = unprompted ? [] : [...shots]; // before waiting: what is said meanwhile goes in the next one
   const pics = await pictures(task, said).catch(() => []);
   if (gone()) return;
-  const sent = unprompted ? [] : [...shots];
   let ok = false;
   try {
     const causes = [...said.map((t) => t.event), ...pics.map((p) => p.shot?.event)].filter(Boolean);

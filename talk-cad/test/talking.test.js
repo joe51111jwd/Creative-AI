@@ -46,6 +46,62 @@ test('what is said during an answer is sent in the next one', async () => {
   assert.equal(await bench.page.locator('#steps em').count(), 0, 'every step built');
 });
 
+// The numbered captions of the pictures that went with a request.
+const captions = ({ prompt }) => prompt.split('---- PICTURES ----')[1].split('---- NOW ----')[0].trim().split('\n');
+const nextSpoken = async (from) => {
+  for (let i = 0; i < 160 && spoken(from).length === 0; i++) await wait(50);
+  return spoken(from)[0];
+};
+// Holds one of the example pictures in front of the camera.
+const show = (n) => bench.page.evaluate(async (src) => {
+  const picture = Object.assign(new Image(), { src });
+  await picture.decode();
+  const proto = CanvasRenderingContext2D.prototype;
+  const draw = (window.drawForReal ??= proto.drawImage);
+  proto.drawImage = function (from, ...at) {
+    return draw.call(this, from instanceof HTMLVideoElement ? picture : from, ...at);
+  };
+}, `example/${n}.jpg`);
+const showCamera = () => bench.page.evaluate(() => {
+  CanvasRenderingContext2D.prototype.drawImage = window.drawForReal;
+});
+
+test('a single sentence goes with only the picture taken as it ended', async () => {
+  await idle();
+  const from = bench.asked.length;
+  bench.answers = [[{ say: 'One heard.' }]];
+  await speak('I would like it a bit smoother.');
+  const one = await nextSpoken(from);
+  const [main, ...rest] = captions(one);
+  assert.equal(main, '1. The camera as they finished saying "I would like it a bit smoother.".');
+  assert.ok(rest.every((c) => /A closer cut of that same picture/.test(c)) && rest.length <= 1, rest.join());
+  assert.equal(one.images, 1 + rest.length);
+  await until(() => document.querySelector('#said').textContent === 'One heard.');
+});
+
+test('sentences that waited together each bring their own picture', async () => {
+  await idle();
+  const from = bench.asked.length;
+  bench.answers = [[{ wait: 2500 }, { say: 'Done waiting.' }], [{ say: 'Both heard.' }]];
+  await speak('Give me a moment with this.');
+  assert.ok(await nextSpoken(from));
+  const next = bench.asked.length;
+  await show(1);
+  await speak('I would see through right here.');
+  await wait(300);
+  await show(2);
+  await speak('And there is a spring in there.');
+  const both = await nextSpoken(next);
+  assert.match(both.prompt, /NEW words:\nI would see through right here\.\nAnd there is a spring in there\.\n/);
+  const texts = captions(both);
+  assert.match(texts[0], /finished saying "And there is a spring in there\."/, 'the last sentence comes first');
+  assert.match(texts.at(-1), /finished saying "I would see through right here\."/);
+  assert.equal(texts.filter((t) => /finished saying/.test(t)).length, 2);
+  assert.equal(both.images, texts.length);
+  await until(() => document.querySelector('#said').textContent === 'Both heard.');
+  await showCamera();
+});
+
 test('spoken undo and redo', async () => {
   await idle();
   await speak('Undo that.');

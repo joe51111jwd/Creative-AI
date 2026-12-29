@@ -1,60 +1,68 @@
 /* Recording: only used when the page is served from this computer. */
 #record { display: none }
-[data-record] #record { grid-area: record; display: flex; flex-direction: column; background: var(--dye); color: #fff; overflow-y: auto }
+[data-record] #record { display: flex; flex-direction: column; color: #fff }
 [data-record] :is(#stage:not([data-mode=photo]) #stop, #corner #flip) { display: none }
-[data-record=only] main { grid-template: "stage record" minmax(0, 1fr) "type record" auto / minmax(0, 1fr) minmax(360px, 430px) }
-[data-record=only] :is(#model, #tools, aside, #photo-label, #example, #undo, #redo, #new, #save, #part-name) { display: none }
-[data-record] #stage[data-mode=idle] :is(#views, #ask) { display: none }
+[data-record=only] main { grid-template: "stage record" minmax(0, 1fr) "bar record" auto / minmax(0, 1fr) minmax(360px, 430px) }
+[data-record=only] #side { display: contents }
+[data-record=only] #stage { grid-area: stage; color: #fff; max-height: none !important; aspect-ratio: auto !important }
+[data-record=only] #record { grid-area: record; overflow-y: auto }
+[data-record=only] :is(#model, #tools, #log, #hints, aside, #from-words, #photo-label, #example, #undo, #redo, #new, #save, #part-name, #rule) { display: none }
 [data-record=only] main:not(:has(#stage[data-mode=live])) #type { visibility: hidden }
-[data-record=only] .bar::before { content: 'Talk CAD'; padding-left: 8px; font: 600 18px/1 var(--head) }
-[data-record=live] main { grid-template: "record record" auto "stage model" minmax(220px, 56fr) "tools model" auto "type model" auto "side model" 44fr / minmax(330px, 41fr) 59fr }
-[data-record=live] #record { max-height: 38dvh }
+[data-record=only] #type { padding-top: 12px }
+[data-record=only] .bar::before { content: 'Talk CAD'; padding-left: 4px; font: 600 25px/1 var(--head) }
+/* Kept sessions wait under the start; the notes on the last one, and the clock while recording, come first. */
+[data-record=live] #record:not(:has(.bar-rec, form)) { order: 2 }
 [data-record=live] #record:has(.bar-rec) .pad { display: none }
 
-#record .pad { padding: 18px 20px 24px; display: grid; gap: 12px; align-content: start }
-#record h2 { font: 600 21px/1.2 var(--head) } #record * + h2 { margin-top: 10px }
-#record :is(button, .button) { min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px; background: #0b1a4580; color: #fff; font-weight: 500; text-decoration: none; display: inline-grid; place-items: center }
+#record .pad { padding: 8px 2px 12px; display: grid; gap: 10px; align-content: start }
+[data-record=live] #record .pad:has(form) { padding: 18px; border-radius: 14px; background: #0b1a4580 }
+#record h2 { font: 600 24px/1.1 var(--head) } #record * + h2 { margin-top: 10px }
+#record :is(button, .button) { min-height: 44px; padding: 0 14px; border: 0; border-radius: 9px; background: #0b1a4580; color: #fff; font-weight: 500; text-decoration: none; display: inline-grid; place-items: center; transition: background .15s }
 #record :is(button, .button):hover { background: #0b1a45c0 }
-#record button.main { background: #fff; color: #0b1a45; font-weight: 600 }
-#record .where { font-size: 14px; color: #ced8f5; overflow-wrap: anywhere } #record .where:empty { display: none }
+#record button.main { background: #fff; color: var(--deep); font-weight: 600 }
+#record .where { font-size: 14px; color: var(--pale); overflow-wrap: anywhere } #record .where:empty { display: none }
 .switch { display: flex; gap: 12px; align-items: flex-start; cursor: pointer }
-.switch input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--guess); flex: none }
-.switch b { display: block; font-weight: 600 } .switch small { font-size: 14px; color: #ced8f5 }
-.sessions li { display: flex; align-items: center; gap: 12px; border-top: 1px solid #ffffff38 }
-.sessions a { flex: 1; display: flex; justify-content: space-between; gap: 12px; min-height: 44px; align-items: center; color: #fff; text-decoration: none } .sessions a:hover b { text-decoration: underline }
+.switch input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--deep); flex: none }
+.switch b { display: block; font-weight: 600 } .switch small { font-size: 14px; color: var(--pale) }
+.sessions li { display: flex; align-items: center; gap: 12px; border-top: 1px solid #ffffff30 }
+.sessions a { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 12px; min-height: 44px; align-items: center; color: #fff; text-decoration: none } .sessions a:hover b { text-decoration: underline }
 #record .sessions .delete { flex: none; min-height: 36px; margin: 4px 0; font-size: 15px } #record .sessions .delete[aria-label^=Move] { background: var(--guess); color: #190600 } .sessions .delete:disabled { opacity: .6; cursor: default }
-.sessions b { font-weight: 500 } .sessions .what { min-width: 0; padding: 6px 0; overflow-wrap: anywhere } .sessions small { display: block; font-size: 14px; color: #ced8f5 } .none { padding: 12px 0; color: #ced8f5 }
+.sessions b { font-weight: 500 } .sessions .what { min-width: 0; padding: 6px 0; overflow-wrap: anywhere } .sessions small { display: block; font-size: 14px; color: var(--pale) } .none { padding: 10px 0; color: var(--pale) }
 
-.bar-rec { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 10px 20px; background: linear-gradient(#0000 60%, #0001), var(--steel); color: #14171a }
-.bar-rec:has(#reconnect:not([hidden])) { flex-wrap: wrap }
-.dot { width: 14px; height: 14px; border-radius: 50%; background: #c8190a; flex: none }
-.clock { font: 600 30px/1 var(--head); font-variant-numeric: tabular-nums }
-#record .bar-rec button { background: #14171a; color: #fff; white-space: nowrap } #record .bar-rec #mark { background: #fff; color: #14171a } #record .bar-rec button:disabled { opacity: .6; cursor: default }
-.brief { font: 600 17px var(--head); margin-left: 14px; font-variant-numeric: tabular-nums } [data-record=only] :is(.brief, .unheard, .deaf, .voice-kept, #listen-again) { display: none }
-[data-record=live] .bar-rec { flex-wrap: wrap }
-.bar-rec select { flex: 1 1 110px; min-width: 0; max-width: 220px; text-overflow: ellipsis }
-:is(.unheard, .deaf, .voice-kept):not(:empty) { padding: 4px 10px; border-radius: 6px; background: var(--guess); color: #190600; font: 600 17px var(--head) }
+.bar-rec { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #fff }
+[data-record=only] .bar-rec { background: var(--dye); padding-bottom: 8px }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: #ff3b2b; flex: none; animation: wait 1s ease-in-out infinite alternate }
+.clock { font: 600 32px/1 var(--head); font-variant-numeric: tabular-nums }
+#record .bar-rec button { white-space: nowrap } .bar-rec:has(#stop-recording:disabled, #stop-recording[data-finishing]) #mark { display: none } #record .bar-rec #stop-recording { background: #fff; color: var(--deep); font-weight: 600 } #record .bar-rec button:disabled { opacity: .6; cursor: default }
+.brief { order: 9; flex: 1 1 200px; font-size: 14px; color: var(--pale); font-variant-numeric: tabular-nums } [data-record=only] :is(.brief, .unheard, .deaf, .voice-kept, #listen-again) { display: none }
+#record .bar-rec select { order: 10; flex: 0 1 170px; min-width: 110px; text-overflow: ellipsis } /* under the buttons, beside the numbers */
+:is(.unheard, .deaf, .voice-kept):not(:empty) { order: 8; flex: 1 1 100%; padding: 6px 12px; border-radius: 8px; background: var(--guess); color: #190600; font: 600 17px var(--head) }
+.bar-rec .voice-kept:not(:empty) { background: #0b1a4580; color: #fff; font-weight: 500 } /* good to know, nothing is wrong */
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
-.sides li { position: relative; padding: 6px 0 6px 28px; color: #ced8f5 }
+.sides li { position: relative; padding: 6px 0 6px 28px; color: var(--pale) }
 .sides li::before { content: ''; position: absolute; left: 0; top: 9px; width: 18px; height: 18px; border: 2px solid #ffffff80; border-radius: 50% }
 .sides .seen { color: #fff; font-weight: 600 }
-.sides .seen::before { content: '✓' / ''; border-color: #fff; background: #fff; color: #0b1a45; font: 700 14px/18px var(--head); text-align: center }
-.glance { flex: none; display: flex; gap: 18px; padding: 5px 20px; overflow-x: auto; white-space: nowrap; font-size: 15px; line-height: 20px; color: #ced8f5 } [data-record=only] .glance { display: none }
-.glance li { position: relative }
-.glance li::before { content: '○' / ''; display: inline-block; width: 18px }
-.glance .seen { color: #fff; font-weight: 600 } .glance .seen::before { content: '✓' / '' }
+.sides .seen::before { content: '✓' / ''; border-color: #fff; background: #fff; color: var(--deep); font: 700 14px/18px var(--head); text-align: center }
+.glance { flex: none; display: flex; justify-content: space-between; gap: 4px; padding-top: 10px; font-size: 14px; line-height: 20px; color: var(--pale) } [data-record=only] .glance { display: none }
+.glance li { position: relative; flex: 1; padding-top: 7px; border-top: 3px solid #ffffff40; white-space: nowrap; transition: border-color .4s }
+.glance .seen { color: #fff; font-weight: 600; border-color: #fff }
 .aloud-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
-#record dl { margin: 0; display: grid } #record dt { font-size: 14px; color: #ced8f5; padding-top: 8px; border-top: 1px solid #ffffff38 } #record dd { margin: 0 0 8px; font: 600 18px/1.25 var(--head); font-variant-numeric: tabular-nums }
-.level { display: inline-block; vertical-align: middle; width: 160px; height: 8px; margin-right: 10px; border-radius: 4px; background: #0b1a45; overflow: hidden } .level i { display: block; height: 100%; width: 0; background: #fff; transition: width .3s }
+#record dl { margin: 0; display: grid } #record dt { font-size: 14px; color: var(--pale); padding-top: 8px; border-top: 1px solid #ffffff30 } #record dd { margin: 0 0 8px; font: 600 18px/1.25 var(--head); font-variant-numeric: tabular-nums }
+.level { display: inline-block; vertical-align: middle; width: 160px; height: 8px; margin-right: 10px; border-radius: 4px; background: var(--deep); overflow: hidden } .level i { display: block; height: 100%; width: 0; background: #fff; transition: width .3s }
 #record :is(input:not([type=checkbox]), textarea, select) { font: inherit; width: 100%; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 8px; background: #fff; color: #14171a }
-#record form { display: grid; gap: 8px } #record > form { padding: 10px 20px } #record dd select { font: 16px Barlow, system-ui, sans-serif; margin-top: 6px } #record dd p { margin-top: 6px; font: 14px/1.4 Barlow, system-ui, sans-serif }
-@media (max-width: 760px) { [data-record=only] main { display: flex } [data-record=only] #stage { height: 56dvh } #record { order: 0 } }
+#record form { display: grid; gap: 8px } #record > form { padding: 10px 0 } #record dd select { font: 16px Barlow, system-ui, sans-serif; margin-top: 6px } #record dd p { margin-top: 6px; font: 14px/1.4 Barlow, system-ui, sans-serif }
+@media (max-width: 760px) {
+  [data-record=only] main { display: flex } [data-record=only] #stage { height: 56dvh }
+  #record .bar-rec button { padding: 0 11px }
+  #record { order: 0 } [data-record=live] #record:not(:has(.bar-rec, form)) { order: 3 }
+}
 
 /* watching it back */
 .review { height: 100dvh }
 .review header { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 8px 14px; flex: none } .review header h1 { margin: 0; font: 600 21px/1.2 var(--head); overflow-wrap: anywhere } .review h1 small { font-size: 15px; font-weight: 500 } .review header select { max-width: 100% } .review header a { color: inherit } .review header .button { display: inline-grid; place-items: center; white-space: nowrap; text-decoration: none } .review select, .review button, .review .button { font: inherit; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink) }
 #missing { padding: 24px 14px; font-size: 18px } #missing a { color: inherit }
 .films { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; background: #14171a; flex: 0 1 44dvh; min-height: 160px }
+.films:has(#camera[hidden]) { grid-template-columns: 1fr }
 .films video { width: 100%; height: 100%; object-fit: contain; background: #14171a; min-height: 0 }
 .transport { display: flex; gap: 8px; align-items: center; padding: 8px 14px; flex: none } .transport output { font: 600 22px var(--head); font-variant-numeric: tabular-nums; min-width: 128px }
 #track { width: 100%; height: 178px; display: block; flex: none; cursor: pointer; background: var(--dye) }

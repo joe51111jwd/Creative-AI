@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <title>Talk CAD</title>
-<meta name="claude:search" content="A hands-free CAD tool. Hold a real part up to the camera, turn it around, lay a ruler on it and describe it out loud; an exact 3D model builds itself beside the camera as you talk. Sizes stay editable, guesses are marked, and the result saves as STEP or STL. Also known as voice CAD, camera to CAD, reverse engineering a part without a 3D scanner.">
+<meta name="claude:search" content="A hands-free CAD tool. Say what you want made, or hold a real part up to the camera, turn it around and describe it; an exact 3D model builds itself as you talk. Sizes stay editable, guesses are marked, and the result saves as STEP or STL. Also known as voice CAD, camera to CAD, reverse engineering a part without a 3D scanner.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="src/style.css">
 <link rel="stylesheet" href="src/record.css">
 </head>
@@ -36,73 +36,84 @@
 </claude-header>
 
 <main>
-  <section id="stage" aria-label="Camera" data-mode="idle">
-    <video id="video" playsinline muted></video>
-    <img id="still" src="example/1.jpg" alt="">
-    <canvas id="measure-canvas"></canvas>
+  <div id="side">
+    <section id="record" aria-label="Recording"></section>
 
-    <div id="idle">
-      <h1>Hold it up, say what it is</h1>
-      <p>Turn the part around as you talk. Lay a ruler on it, or just say the numbers. The model builds as you go.</p>
-      <div class="row">
-        <button id="start" class="main">Start camera and mic</button>
-        <button id="carry-on-start" hidden>Carry on with this part</button>
-        <label class="button" id="photo-label">Use a photo<input id="photo" type="file" accept="image/*" multiple hidden></label>
-        <button id="example">Watch an example</button>
-      </div>
-      <p id="start-note" hidden></p>
-      <p id="idle-note" role="status"></p>
-    </div>
+    <section id="stage" aria-label="Camera" data-mode="idle">
+      <video id="video" playsinline muted></video>
+      <img id="still" src="example/1.jpg" alt="">
+      <canvas id="measure-canvas"></canvas>
 
-    <div id="ask" hidden><span id="ask-text"></span></div>
-    <div id="views" aria-label="Sides seen so far"></div>
-    <div id="under">
-      <div id="captions">
-        <p id="heard"></p>
-        <p id="said" role="status"></p>
-        <button id="bring-back" hidden>Bring it back</button>
+      <div id="idle">
+        <h1>What are we making?</h1>
+        <p id="idle-note" role="status"></p>
+        <article id="from-words">
+          <h2>Talk to CAD</h2>
+          <p>Say what you want made, or type it. You need no part and no camera.</p>
+          <div class="voice" aria-hidden="true"></div>
+          <button id="talk" class="main">Start talking</button>
+        </article>
+        <article id="from-video">
+          <img src="example/1.jpg" alt="">
+          <h2>Model from video</h2>
+          <p id="video-note">Turn a real part in front of the camera and say what it is.</p>
+          <div class="row">
+            <button id="start" class="main">Start camera</button>
+            <button id="carry-on-start" hidden>Carry on with this part</button>
+            <label class="button" id="photo-label">Use a photo<input id="photo" type="file" accept="image/*" multiple hidden></label>
+            <button id="example">Watch an example</button>
+          </div>
+          <p id="start-note" hidden></p>
+        </article>
       </div>
+
+      <div id="views" aria-label="Sides seen so far"></div>
       <div id="corner"><button id="skip" hidden>Stop the example</button><button id="flip" hidden>Flip</button><button id="stop" hidden>Stop</button></div>
+
+      <form id="measure" hidden>
+        <p><i class="white"></i> White marks <input id="known" value="10 mm" aria-label="Distance between the white marks" aria-describedby="known-problem"> apart on the ruler</p>
+        <p id="known-problem" role="alert" hidden>Type the distance between the white marks, such as 10 mm</p>
+        <p id="orange-line"><span id="marks-todo" role="status"></span><span id="across"><i class="orange"></i> Orange marks across the part: <output id="reading"></output></span></p>
+        <div class="row">
+          <input id="measured-name" list="size-names" placeholder="What is this? e.g. slot width" aria-label="Name of this size" aria-describedby="name-problem" autocomplete="off">
+          <datalist id="size-names"></datalist>
+          <button class="main" id="use-reading" disabled>Use it</button>
+          <button type="button" id="measure-close">Cancel</button>
+          <button type="button" id="remove-picture" hidden>Remove this picture</button>
+        </div>
+        <p id="name-problem" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <div id="tools" hidden>
+      <button id="look">Model this view</button>
+      <button id="freeze">Measure</button>
+      <label class="button">Photo<input id="more" type="file" accept="image/*" multiple hidden></label>
+      <button id="aloud" aria-pressed="false">Read aloud</button>
+      <button id="light" aria-pressed="false" hidden>Light</button>
     </div>
-    <div id="problem" role="alert" hidden><span></span><button id="retry">Try again</button></div>
 
-
-    <form id="measure" hidden>
-      <p><i class="white"></i> White marks <input id="known" value="10 mm" aria-label="Distance between the white marks" aria-describedby="known-problem"> apart on the ruler</p>
-      <p id="known-problem" role="alert" hidden>Type the distance between the white marks, such as 10 mm</p>
-      <p id="orange-line"><span id="marks-todo" role="status"></span><span id="across"><i class="orange"></i> Orange marks across the part: <output id="reading"></output></span></p>
-      <div class="row">
-        <input id="measured-name" list="size-names" placeholder="What is this? e.g. slot width" aria-label="Name of this size" aria-describedby="name-problem" autocomplete="off">
-        <datalist id="size-names"></datalist>
-        <button class="main" id="use-reading" disabled>Use it</button>
-        <button type="button" id="measure-close">Cancel</button>
-        <button type="button" id="remove-picture" hidden>Remove this picture</button>
-      </div>
-      <p id="name-problem" role="alert" hidden></p>
-    </form>
-  </section>
-
-  <div id="tools" hidden>
-    <button id="mic" aria-pressed="false">Mic off</button>
-    <button id="look">Model this view</button>
-    <button id="freeze">Measure</button>
-    <label class="button">Photo<input id="more" type="file" accept="image/*" multiple hidden></label>
-    <button id="aloud" aria-pressed="false">Read aloud</button>
-    <button id="light" aria-pressed="false" hidden>Light</button>
+    <ol id="log" aria-label="What was said"></ol>
+    <div id="hints">
+      <h2>Things you can say</h2>
+      <button>A box, 80 by 50 by 30 mm, with a lid that slides on</button>
+      <button>A hook for a 25 mm rail that holds two kilos</button>
+      <button>A phone stand that folds flat</button>
+      <button>A gripper with two fingers that close together</button>
+    </div>
   </div>
 
   <section id="sayings" aria-label="What you can say" hidden><ul></ul></section>
 
-  <form id="type">
-    <input id="words" placeholder="Or type it: “the hole is 8 mm, 12 from the edge”" aria-label="Describe the part" autocomplete="off" enterkeyhint="send">
-    <button>Send</button>
-    <button type="button" id="what-to-say" aria-expanded="false" aria-controls="sayings">What can I say?</button>
-  </form>
-
-  <section id="record" aria-label="Recording"></section>
-
   <section id="model" aria-label="3D model">
-    <canvas id="rule" aria-hidden="true"></canvas>
+    <div id="angles">
+      <button data-view="iso" aria-label="From the corner">3D</button><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="right">Side</button><button data-view="back">Back</button><button data-view="left">Left</button><button data-view="bottom">Bottom</button>
+      <button id="inside" aria-pressed="false">Inside</button>
+      <button id="apart" aria-pressed="false" hidden>Take apart</button>
+      <button id="play" hidden>Play</button>
+      <button id="units" aria-label="Show sizes in inches">mm</button>
+      <button id="compare" hidden>Compare<span>&nbsp;with the part</span></button>
+    </div>
     <div id="pane">
       <canvas id="view" tabindex="0" aria-label="3D model of the part. Drag to turn it."></canvas>
       <div id="dims" aria-hidden="true"></div>
@@ -113,14 +124,26 @@
       <p id="stopped" role="status"></p>
     </div>
     <ul id="joints" aria-label="Open and close" hidden></ul>
-    <div id="angles">
-      <button data-view="iso" aria-label="From the corner">3D</button><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="right">Side</button><button data-view="back">Back</button><button data-view="left">Left</button><button data-view="bottom">Bottom</button>
-      <button id="inside" aria-pressed="false">Inside</button>
-      <button id="apart" aria-pressed="false" hidden>Take apart</button>
-      <button id="play" hidden>Play</button>
-      <button id="units" aria-label="Show sizes in inches">mm</button>
-      <button id="compare" hidden>Compare<span>&nbsp;with the part</span></button>
+  </section>
+
+  <section id="bar" aria-label="Talk or type">
+    <canvas id="rule" aria-hidden="true"></canvas>
+    <div id="problem" role="alert" hidden><span></span><button id="retry">Try again</button></div>
+    <div id="answer">
+      <p id="said" role="status"></p>
+      <div id="ask" hidden><span id="ask-text"></span></div>
+      <button id="bring-back" hidden>Bring it back</button>
+      <p id="invite">Say what you want, or type it</p>
     </div>
+    <form id="type">
+      <button type="button" id="mic" aria-pressed="false">Mic off</button>
+      <div id="field">
+        <input id="words" placeholder="For example: the hole is 8 mm, 12 from the edge" aria-label="Describe the part" autocomplete="off" enterkeyhint="send">
+        <p id="heard"></p>
+      </div>
+      <button type="submit">Send</button>
+      <button type="button" id="what-to-say" aria-expanded="false" aria-controls="sayings">What can I say?</button>
+    </form>
   </section>
 
   <aside>

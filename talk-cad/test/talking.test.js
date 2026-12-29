@@ -341,7 +341,7 @@ test('a refusal leaves the part untouched', async () => {
   await idle();
   bench.answers = [[{ feature: { id: 'oops', type: 'sphere', at: [0, 0, 60], d: 9 } }, { stop: 'I will not model that.' }]];
   await bench.page.fill('#words', 'something it must not model');
-  await bench.page.click('#type button');
+  await bench.page.click('#type [type=submit]');
   await until(() => document.querySelector('#said').textContent === 'I will not model that.');
   assert.equal(await steps(), 4);
 });
@@ -356,7 +356,7 @@ test('filler is shown but not sent, unless it is typed', async () => {
   await wait(2000);
   assert.equal(spoken(from).length, 0);
   await bench.page.fill('#words', 'okay');
-  await bench.page.click('#type button');
+  await bench.page.click('#type [type=submit]');
   for (let i = 0; i < 40 && !spoken(from).length; i++) await wait(100);
   assert.equal(spoken(from).length, 1);
   assert.match(spoken(from)[0].prompt, /NEW words:\nokay/);
@@ -446,7 +446,7 @@ test('a finished sentence is sent at once, spoken or typed', async () => {
   await idle();
   await bench.page.fill('#words', 'the scratch is a long one');
   const typed = await bench.page.evaluate(() => {
-    document.querySelector('#type button').click();
+    document.querySelector('#type [type=submit]').click();
     return Date.now();
   });
   const typedTook = (await sent(2)) - typed;

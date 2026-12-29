@@ -48,7 +48,7 @@ test('eight photos are all in the row, with the newest in view and no wider page
   const { wide, row, under } = await page.evaluate(() => ({
     wide: document.documentElement.scrollWidth,
     row: document.querySelector('#views').getBoundingClientRect().bottom,
-    under: document.querySelector('#under').getBoundingClientRect().top,
+    under: document.querySelector('#corner').getBoundingClientRect().top,
   }));
   assert.ok(wide <= 400, `the page is ${wide} px wide`);
   assert.ok(row <= under, 'the captions and buttons stay free');

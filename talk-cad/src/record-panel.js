@@ -133,7 +133,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     return listCameras();
   }
   async function listCameras() {
-    if (!live) return;
+    if (!live?.filmed) return;
     const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
     if (!live) return;
     live.select.replaceChildren(...cameras.map((c) => el('option', { value: c.deviceId }, c.label || 'Camera')));
@@ -148,6 +148,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     again.disabled = select.disabled; // saving may have begun meanwhile
   }
 
+  // Without a stream the part is made from words alone, and only the clock and the buttons are shown.
   async function started(stream) {
     const fact = (name) => {
       const value = el('dd', {}, '…');
@@ -155,7 +156,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
       return value;
     };
     const facts = el('dl');
-    live = { marks: [], clock: el('output', { className: 'clock' }, '0:00'), camera: el('span'), picture: fact('Camera'), stills: fact('Stills'), checks: fact('Looking for new sides') };
+    live = { filmed: Boolean(stream), marks: [], clock: el('output', { className: 'clock' }, '0:00'), camera: el('span'), picture: fact('Camera'), stills: fact('Stills'), checks: fact('Looking for new sides') };
     live.level = el('i');
     live.sound = fact('Sound');
     live.sound.replaceChildren(el('span', { className: 'level' }, live.level), (live.soundText = el('span')));
@@ -168,7 +169,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.select = el('select', { ariaLabel: 'Camera', hidden: building(), onchange: () => onDevice(live.select.value) });
     live.picture.replaceChildren(live.camera, live.select, (live.tip = el('p', { className: 'where' })));
     live.list = el('ul', { className: 'sides' });
-    live.glance = el('ul', { className: 'glance', ariaLabel: 'Sides seen so far' });
+    live.glance = el('ul', { className: 'glance', ariaLabel: 'Sides seen so far', hidden: !stream });
     noneSeen();
     // While the model builds only the bar is shown, so the choice of camera moves there.
     box.replaceChildren(
@@ -178,6 +179,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
         el('h2', {}, 'Being recorded'), facts));
     const typed = about;
     typed?.save().then((kept) => kept || box.append(typed.form)); // still there to save again
+    if (!stream) return;
     const [track] = stream.getVideoTracks();
     limits(track);
     await camera(track);
@@ -195,6 +197,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.deaf.remove(); // listening ends here anyway
     live.kept.remove();
     live.listen.remove();
+    live.stop.dataset.finishing = ''; // it takes the place of the button beside it
     live.stop.textContent = `Finishing${building() ? ' the model' : ''}. Press to stop now`;
   }
 
@@ -217,7 +220,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     const per = (k) => m.per_second[k] ?? 0;
     live.clock.textContent = time(m.seconds);
     live.camera.textContent = `${m.size ? m.size.join(' × ') : 'No picture'}, ${Math.round(m.camera_fps)} frames a second`;
-    live.brief.textContent = `${live.camera.textContent}, ${bytes(m.written)} saved`;
+    live.brief.textContent = `${live.filmed ? `${live.camera.textContent}, ` : ''}${bytes(m.written)} saved`;
     live.stills.textContent = `${per('stills')} a second, ${m.stills} so far`;
     live.checks.textContent = `${per('looks for a new side')} times a second, ${m.totals.view ?? 0} kept`;
     const loud = m.mic ?? 0;

@@ -1,6 +1,11 @@
 # Talk CAD
 
-Hold a real part up to the camera, turn it around, put a ruler on it and say what it is. An exact, editable CAD model builds itself beside the camera while you talk. No 3D scan.
+Say what you want, and an exact, editable CAD model builds itself while you talk. There are two ways to start:
+
+- **Talk to CAD:** press **Start talking** and describe something that does not exist yet: "a hook for a 25 millimetre rail that holds two kilos". You need no part and no camera. Claude chooses the sizes you do not give, marks them as chosen, and asks for the one that matters most. Typing a sentence into the box does the same.
+- **Model from video:** press **Start camera**, hold a real part up, turn it around, put a ruler on it and say what it is. No 3D scan.
+
+What works in both, and what the camera adds:
 
 - **See what you can say:** press **What can I say?** under the box for typing, or say "what can I say", "what can you do" or "show me the commands". The list has only what works at that moment, and goes away with the next thing you say.
 - **Watch it build:** a rough shape is up a few seconds after your first words. Each thing you say changes it at once, and the details from the pictures are worked in while you go on talking.
@@ -75,6 +80,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/kept-pictures.js` | keeps the pictures of the part in this browser, so that they outlast a reload |
 | `src/project-pictures.js` | puts those pictures into a project file as text, and gets them out again |
 | `src/awake.js` | keeps the screen on while the camera is live |
+| `src/rule.js` | the steel rule under the model, which measures it and shows that you are heard |
 | `src/camera.js`, `voice.js`, `measure.js`, `viewer.js`, `panel.js` | the parts of the screen |
 
 ## Running it on your computer
@@ -87,13 +93,14 @@ npm run vendor     # bundles the CAD kernel and three.js into vendor/
 npm run serve      # http://localhost:4747, in Chrome
 ```
 
-Press Start and it **builds as you talk and records at the same time**.
+Press Start camera or Start talking and it **builds as you talk and records at the same time**. A session made by talking alone has no camera film: it keeps the 3D view with your voice.
 
 - **Building** uses the Claude Code CLI signed in on this computer, and counts toward that plan's usage. Your words and some of the pictures are sent to Claude. The page says so if Claude Code is missing or signed out.
 - **Recording** keeps the camera at up to 60 frames a second, your voice, the screen, stills, and every event with what caused it, in `recordings/`. The recording itself is not uploaded. [RECORDINGS.md](RECORDINGS.md) explains the files, and `review.html` plays one back.
 - **Stop and save** first lets the model finish what you said last and study the last sides you showed. Press it again to stop at once. **Carry on with this part**, shown once it is saved and on the start screen after that, starts another recording with the same model and talk. Start begins a new part. The name and notes you type after a recording save themselves.
 - Tick "Only record, do not build" to send nothing to Claude. **Build the model from this**, on the page of a recording that has pictures but no model, does it afterwards from what was shown and said.
 - **Delete** beside a recording, pressed twice, moves its folder to the Mac's Trash. Nothing is deleted for good until you empty the Trash.
+- **Stop and save** first lets the model finish what you said last and study the last sides you showed. Press it again to stop at once. **Carry on with this part**, shown once it is saved and on the start screen after that, starts another recording with the same model and talk, and so does the mic button when no recording is running. Start camera and Start talking begin a new part. The name and notes you type after a recording save themselves.
 - Tick "Only record, do not build" to send nothing to Claude.
 
 The top of the page shows the version it runs and when that update landed, and says so when a newer one is out.
@@ -123,7 +130,7 @@ Two parts test other surfaces than the usual grey metal: `shape-white-cover` in 
 
 Two parts have tied pieces: `shape-rack-knob`, a knob that pushes out a toothed bar, and `shape-lift-shelf`, a shelf on two arms on each side. They are blind: only scored, never tuned on, so name them after `--blind`.
 
-To see for yourself that a bad request cannot end the server, start Talk CAD and press Start. In a second tab open `http://localhost:4747/%`, which says "bad address", and `http://localhost:4747/rec/%`, which shows `{}`. Go back to the first tab: it is still recording, and Stop and save works.
+To see for yourself that a bad request cannot end the server, start Talk CAD and press Start camera. In a second tab open `http://localhost:4747/%`, which says "bad address", and `http://localhost:4747/rec/%`, which shows `{}`. Go back to the first tab: it is still recording, and Stop and save works.
 
 ## Limits
 

@@ -2,7 +2,7 @@
 import { MM, formatSize, inUnit, isLength, jointStep, paramsUsed, toBase, typedSize, workingJoints } from './model.js';
 import { shadesOf } from './shades.js';
 
-const FROM = { guess: 'guess', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
+const FROM = { guess: 'guess', chosen: 'chosen for you', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
 const MOVES = /^(Arrow|Page|Home$|End$)/; // the keys that move a slider
 const $ = (id) => document.getElementById(id);
 
@@ -126,12 +126,13 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
 
     const update = (now, asked) => {
       p = now;
-      row.className = `${p.source === 'guess' ? 'guess' : ''} ${asked ? 'asked' : ''}`;
+      const guessed = p.source === 'guess' && !last.designed;
+      row.className = `${guessed ? 'guess' : ''} ${asked ? 'asked' : ''}`;
       label.textContent = p.label;
       if (input !== document.activeElement && !isUnread()) input.value = text(p);
-      input.title = p.source === 'guess' || p.conflict ? 'Press Enter if this is right' : '';
-      from.textContent = FROM[p.source];
-      right.hidden = p.source !== 'guess';
+      input.title = guessed || p.conflict ? 'Press Enter if this is right' : '';
+      from.textContent = FROM[p.source === 'guess' && last.designed ? 'chosen' : p.source];
+      right.hidden = !guessed;
       right.setAttribute('aria-label', `That's right: ${p.label}`);
       if (p.conflict) ruler.textContent = `The ruler looked like ${formatSize(p.conflict.value, p.conflict.unit)}. `;
       if (!p.conflict) conflict.remove();
@@ -280,10 +281,11 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     return new Map([...shadesOf(part)].map(([group, own]) => [group, shade(group) ?? own]));
   }
 
-  // `units` is the unit the page is using, also while the person has not picked one.
+  // `units` is the unit the page is using, also while the person has not picked one. `designed` is for a
+  // part made from words alone: there is nothing real to guess at, so Claude has chosen those sizes.
   function draw(what) {
     last = what;
-    const { part, units, asked = [] } = what;
+    const { part, units, asked = [], designed = false } = what;
     const all = what.problems ?? [];
     const problems = all.filter((p) => !p.meets); // pieces that meet are told beside the joint only
     const shades = shadesShown(part);
@@ -292,10 +294,12 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
     drawSteps(part.features, problems, shades);
     $('steps-box').hidden = !part.features.length;
-    const order = Object.keys(part.params).sort((a, b) => (part.params[b].source === 'guess') - (part.params[a].source === 'guess'));
+    const [first, then] = designed ? [1, -1] : [-1, 1]; // what still needs a look comes first
+    const place = (name) => (part.params[name].source === 'guess' ? first : then);
+    const order = Object.keys(part.params).sort((a, b) => place(a) - place(b));
     drawSizes(part.params, order, asked);
     const n = guesses(part).length;
-    $('guess-count').textContent = n ? `${n} still ${n === 1 ? 'a guess' : 'guesses'}` : '';
+    $('guess-count').textContent = n && !designed ? `${n} still ${n === 1 ? 'a guess' : 'guesses'}` : '';
     drawNotes(part.notes);
     $('notes-box').hidden = !part.notes.length;
     $('size-names').replaceChildren(...order.filter((name) => isLength(part.params[name])).map((name) => el('option', { value: part.params[name].label })));

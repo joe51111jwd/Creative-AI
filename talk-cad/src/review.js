@@ -104,7 +104,12 @@ function entitle() {
   document.title = `${title(session)} · Talk CAD`;
 }
 entitle();
-$('facts').textContent = `Camera ${summary.camera.size?.join(' × ') ?? ''} at ${summary.camera.fps} frames a second · ${summary.per_second.stills ?? 0} stills a second · ${summary.events.view ?? 0} sides kept · ${summary.events.request ?? 0} requests${session.finished ? '' : ' · cut off early'}`;
+const filmed = events.some((e) => e.type === 'film-start' && e.film === 'camera');
+$('facts').textContent = [
+  ...(filmed ? [`Camera ${summary.camera.size?.join(' × ') ?? ''} at ${summary.camera.fps} frames a second`, `${summary.per_second.stills ?? 0} stills a second`, `${summary.events.view ?? 0} sides kept`] : ['No camera']),
+  `${summary.events.request ?? 0} requests`,
+  ...(session.finished ? [] : ['cut off early']),
+].join(' · ');
 
 // A recording that ended without a shape has a project.json too, with no steps in it.
 const project = summary.files['project.json'] && await fetch(file('project.json')).then((r) => r.json()).catch(() => null);
@@ -126,6 +131,9 @@ for (const format of ['step', 'stl']) {
 
 const films = (name) => events.filter((e) => e.type === 'film-start' && e.film === name);
 const players = [[$('camera'), films('camera')], [$('screen'), [...films('screen'), ...films('model')]]];
+// Made from words alone: the sound is with the 3D view then.
+$('camera').hidden = !filmed;
+$('screen').muted = filmed;
 let now = 0;
 let playing = false;
 let picked = null;

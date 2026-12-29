@@ -107,6 +107,7 @@ export async function summarize(dir) {
   const ends = Object.fromEntries(of('film-end').map((e) => [e.file, e.t]));
   // When the page drew each camera frame, to hold against what reached the disk.
   const drawn = (await readFile(path.join(dir, 'frames.csv'), 'utf8').catch(() => '')).split('\n').slice(1).filter(Boolean).map((l) => Number(l.split(',')[1]));
+  const filmed = !of('film-start').length || of('film-start').some((e) => e.film === 'camera');
   const films = await Promise.all(of('film-start').map(async (e) => {
     const frames = await countFrames(path.join(dir, e.file));
     const end = ends[e.file] ?? seconds * 1000;
@@ -187,7 +188,7 @@ export async function summarize(dir) {
   await writeFile(path.join(dir, 'SUMMARY.md'), `# ${out.name || 'Recording'} ${out.id}
 
 ${session.finished ? '' : 'This recording was cut off; everything up to the last second is here.\n\n'}${session.notes ? `**What the person said afterwards:** ${session.notes}\n\n` : ''}- Length: ${out.seconds} s
-- Camera: ${out.camera.size?.join(' × ') ?? 'unknown'} at ${out.camera.fps} frames a second (slowest second ${out.camera.slowest_second})
+- Camera: ${filmed ? `${out.camera.size?.join(' × ') ?? 'unknown'} at ${out.camera.fps} frames a second (slowest second ${out.camera.slowest_second})` : 'none was filmed'}
 ${films.map((f) => `- ${f.file}: ${f.size.join(' × ')}, ${f.seconds} s${f.frames ? `, ${f.frames} frames on disk, ${f.fps} a second` : ''}${f.frames !== null && f.frames < f.shown * 2 / 3 ? `\n  - **PROBLEM: this film is jerky.** It holds only ${f.frames} of the ${f.shown} camera frames the page showed, so quick movements are missing` : ''}`).join('\n')}
 - Each second: ${Object.entries(out.per_second).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing counted'}
 - Seconds with no sound at all: ${out.silent_seconds}
@@ -201,7 +202,7 @@ ${list(sides.seen.map((e) => `${e.side}: ${e.sure ? 'first seen for sure' : 'nev
 
 Kept pictures it named no side for:
 ${list(sides.unnamed.map((e) => `\`${clock(e.t)}\` ${e.file}${e.replaced_by ? `, replaced by ${e.replaced_by}` : ''}`))}
-${seen.length ? '' : '\nThis recording notes no side at all. Recordings from before the app noted them look the same.\n'}
+${seen.length || !filmed ? '' : '\nThis recording notes no side at all. Recordings from before the app noted them look the same.\n'}
 ## Errors
 ${list(of('error').map((e) => `\`${clock(e.t)}\` ${e.where}: ${short(e.text)}`))}
 

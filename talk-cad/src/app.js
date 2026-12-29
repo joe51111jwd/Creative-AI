@@ -51,6 +51,7 @@ const JUDGED_SIDES = 3; // most photos, each of another side, that two models ar
 const SIDE_PICTURES = 3; // kept of each side, of those they named and of those Claude did, as the newest may turn out not to show the part
 const AGAIN = [3000, 10000, 30000]; // until a request that failed is tried again: the first time, the second, and from then on
 const MOVEMENTS = 2; // most movements that go with one request
+const SHOWN_LINES = 60; // of the conversation, on screen
 const REMINDERS = 2; // most pictures of sides and pieces shown earlier that go with one request
 const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.';
 const PAUSED = 'The last sides changed nothing, so I have stopped looking. Say what is missing, or press Model this view.';
@@ -86,8 +87,8 @@ const store = {
 let trouble = ''; // what is wrong with the recording: it stays on screen until that changes
 const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem((trouble = text)), onCamera: (track) => rec.camera(track) });
 
-const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, asks: [], units: null, example: false });
-let s = fresh(); // everything worth keeping over a reload; `filed` is the part as the last recording saved it
+const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, asks: [], units: null, example: false, invented: false });
+let s = fresh(); // everything worth keeping over a reload; `filed` is the part as the last recording saved it, `invented` whether it is made from words alone
 let past = [];
 let future = [];
 let stored = []; // the undo and redo steps as last written to the browser's storage
@@ -218,6 +219,7 @@ const voice = createVoice({
   },
   onPartial(text) {
     if (phrase) phrase.at = Date.now();
+    if (text) stir = 0.7;
     if (!text || echo(text)) return;
     caption(text, true);
   },
@@ -227,6 +229,7 @@ const voice = createVoice({
     else heard(text, { cause: said });
   },
   onState(state, reason) {
+    viewer.listen(state === 'on' ? loudness : null);
     $('mic').setAttribute('aria-pressed', String(state === 'on'));
     $('mic').textContent = state === 'on' ? 'Mic on' : state === 'starting' || state === 'pack' ? 'Mic starting' : 'Mic off';
     trace('mic', { state, reason });
@@ -235,6 +238,13 @@ const voice = createVoice({
     if (broke && building) say(micCopy(reason));
   },
 });
+
+// How loud it is for the rule to show, from 0 to 1. Only a recording measures it; without one, words coming in stir the rule.
+let stir = 0;
+function loudness() {
+  stir *= 0.9;
+  return Math.max(stir * Math.random(), Math.sqrt(recorder?.loudness() ?? 0) * 2.2);
+}
 
 const midPhrase = () => Boolean(phrase) && Date.now() - phrase.at < 4000;
 
@@ -531,6 +541,10 @@ function edit(change, ghosts = [], theirs = 'after that change') {
   save();
 }
 
+// The longest side, by which the first real size sets the scale of the guesses. Pictures show how big things are
+// beside each other, so that holds for a real part. In a design one size says nothing about the rest: 0 scales nothing.
+const scaleSide = () => (s.invented ? 0 : longestSide(report));
+
 // Sets sizes the person gave, as one edit. `change` returns the names of the guesses that were scaled along.
 // Returns what to add to the sentence shown when there were any.
 function setSizes(names, change) {
@@ -546,7 +560,7 @@ function setSizes(names, change) {
 // After sizes were set, by hand or by the answer `by`. `old` has the sizes from before.
 function noteScale(names, old, by = null) {
   const guessed = names.filter((name) => old[name]?.source === 'guess');
-  if (guessed.some((name) => guessRatio(s.part, name, old[name], longestSide(report), new Set(guessed)))) outOfScale(by);
+  if (guessed.some((name) => guessRatio(s.part, name, old[name], scaleSide(), new Set(guessed)))) outOfScale(by);
 }
 
 // The part has another scale now, so what a comparison changed before that can't be taken back: it would
@@ -565,7 +579,7 @@ function setSize(name, change) {
   const old = s.part.params[name];
   return setSizes([name], () => {
     change();
-    return scaleGuesses(s.part, name, old, longestSide(report));
+    return scaleGuesses(s.part, name, old, scaleSide());
   });
 }
 
@@ -797,6 +811,7 @@ function startPart(opened = false) {
   picturesOf = newMark();
   camera.forget();
   $('still').hidden = true;
+  $('log').replaceChildren();
   setAsk('');
   caption('');
   say('');
@@ -1054,6 +1069,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   if (!filler) problem(''); // an "um" must not take the Try again button away
   if (!filler && !asksSayings) showSayings(false); // with both hands on the part, going on talking puts it away
   caption(text);
+  if (!filler) tell('you', text);
   const plain = plainWords(text);
   const pictures = phrase;
   phrase = null;
@@ -1100,7 +1116,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     makeWay();
     for (const line of lines) why = trace('edit', { line }, why);
     const names = lines.map((l) => l.param);
-    const scaled = setSizes(names, () => applySizes(s.part, lines, longestSide(report)));
+    const scaled = setSizes(names, () => applySizes(s.part, lines, scaleSide()));
     s.talk.push({ who: 'person', text, event: why, size: names });
     say(`${sizesSaid(lines)}${scaled}`);
     const answered = lines.find((l) => l.source !== 'guess' && s.ask.params.includes(l.param)); // a guess made longer is still to be measured
@@ -1453,7 +1469,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   const partIn = ({ blob, shot }) => (blob === shot?.blob ? (shot.box ?? boxOf(shot.seen?.boxes)) : null);
   const blobs = await Promise.all(pics.map((p) => (p.model ? p.blob : brighten(p.blob, partIn(p)))));
   if (!going(mine)) return;
-  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece };
+  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece, real: !s.invented };
   const prompt = buildPrompt(input);
   const model = task === 'check' ? CHECK_MODEL : USUAL;
   if (recording()) {
@@ -1533,6 +1549,7 @@ async function ask(task, unprompted = false, beside = false) {
   const said = unprompted ? [] : s.talk.filter((t) => t.fresh);
   const unfinished = loose.filter((t) => said[0]?.at - t.at <= JOIN); // only speech has a time, so nothing typed is joined
   const blank = !s.part.features.length;
+  if (blank) s.invented = !camera.stream && !camera.views.length && mode !== 'photo';
   if (task === 'talk' && !said.length) task = 'look';
   if (task === 'look' && owed) task = 'fill';
   if (building && blank && (task === 'talk' || (task === 'look' && !auto.begun))) task = 'rough';
@@ -1593,7 +1610,7 @@ async function ask(task, unprompted = false, beside = false) {
       // Showing a side or saying it once is enough, as both hands may be on the part.
       const words = wanted === 'talk' && said.length > 0;
       const again = finishing ? words && !triedLast : words || unprompted;
-      if (mine === turn && again && !blocked && mode === 'live' && passes(e)) {
+      if (mine === turn && again && !blocked && ['live', 'talk'].includes(mode) && passes(e)) {
         triedLast = finishing;
         tryAgainSoon();
       } else problem(errorCopy(e), true);
@@ -2266,7 +2283,7 @@ function take(given, mine) {
   }
   if (['param', 'feature', 'joint', 'tie', 'motion', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
   if (['feature', 'joint', 'tie'].includes(res.kind)) mine.touched.add(res.id);
-  const resized = res.kind === 'param' && !res.isNew && mine.task !== 'piece' ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized, new Set([...mine.touched, ...mine.slid]))] : [];
+  const resized = res.kind === 'param' && !res.isNew && mine.task !== 'piece' ? [res.name, ...scaleGuesses(s.part, res.name, old, scaleSide(), mine.sized, new Set([...mine.touched, ...mine.slid]))] : [];
   if (resized.length) noteScale([res.name], { [res.name]: old }, mine);
   const ghosts = res.kind === 'feature' ? [res.id] : [...new Set(resized.flatMap((name) => stepsUsing(s.part, name)))];
   if (['param', 'feature', 'joint', 'tie', 'remove'].includes(res.kind)) {
@@ -2320,6 +2337,7 @@ function stopTurn() {
 // known, ask for the next guess.
 function settleAsk(name) {
   if (!s.ask.params.includes(name)) return;
+  if (s.invented) return setAsk('');
   const [next] = openGuesses(s.part);
   if (next) setAsk(`Next, measure this: ${next[1].label.toLowerCase()}.`, [next[0]]);
   else setAsk('Every size is known. Turn it to show a side I have not seen.');
@@ -2366,9 +2384,9 @@ function draw() {
   $('units').textContent = bareUnit();
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
   viewer.setUnits(bareUnit());
-  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: s.ask.params });
+  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: s.ask.params, designed: s.invented });
   if (player) panel.pose(playedValues());
-  const open = openGuesses(s.part);
+  const open = s.invented ? [] : openGuesses(s.part);
   $('save-note').hidden = !open.length;
   document.querySelector('[data-save=pieces]').hidden = !(report?.bodies > 1);
   document.querySelector('[data-save=film]').hidden = !placedJoints(s.part).some((j) => j.max > j.min);
@@ -2379,8 +2397,16 @@ function caption(text, partial = false) {
   $('heard').textContent = text;
   $('heard').className = partial ? 'partial' : '';
 }
+function tell(who, text) {
+  const list = $('log');
+  if (s.example || (who === 'cad' && list.lastChild?.textContent === text)) return;
+  list.append(Object.assign(document.createElement('li'), { className: who, textContent: text }));
+  if (list.children.length > SHOWN_LINES) list.firstChild.remove();
+  list.scrollTop = list.scrollHeight;
+}
 function say(text) {
   if (text) trace('shown', { where: 'said', text }, why);
+  if (text) tell('cad', text);
   clearTimeout(readTimer);
   readUntil = text ? Date.now() + Math.min(READ_MOST, Math.max(READ_LEAST, text.length * READ)) : 0;
   $('said').textContent = text;
@@ -2534,7 +2560,7 @@ function setMode(m) {
   $('flip').hidden = m !== 'live';
   $('light').hidden = m !== 'live';
   if (mode !== 'live') setLight(false);
-  $('stop').hidden = m !== 'live' && m !== 'photo';
+  $('stop').hidden = !['live', 'talk', 'photo'].includes(m);
   $('stop').textContent = recorder && m === 'photo' ? 'Back to start' : 'Stop';
   $('measure').hidden = m !== 'measure';
   $('skip').hidden = m !== 'playing';
@@ -2553,6 +2579,53 @@ function askLight(on) {
   setLight(on);
 }
 
+// With the mic alone: what they want is made from their words. `carryOn` goes on with the part on screen.
+const starting = (on) => ($('start').disabled = $('talk').disabled = on);
+
+async function startTalk({ carryOn = false } = {}) {
+  if ($('start').disabled) return;
+  leaveExample();
+  if (!recorder) voice.start(); // has to run inside the click
+  starting(true);
+  let mic;
+  try {
+    if (!carryOn && s.filed) newPart();
+    if (recorder && building) {
+      mic = await recorder.askMic();
+      resetRecording();
+      await recorder.start({ mic, model: $('view'), redraw: viewer.redraw, onPress: pressed });
+      trace('build live', { on: building });
+      s.filed = false;
+      rec.started();
+    }
+  } catch (e) {
+    mic?.getTracks().forEach((t) => t.stop());
+    $('idle-note').textContent = `Recording could not start: ${e.message}`;
+    return;
+  } finally {
+    starting(false);
+  }
+  awake.hold();
+  $('idle-note').textContent = '';
+  setMode('talk');
+  if (recorder) voice.start();
+  if (!s.part.features.length) setAsk('What should we make?');
+  draw();
+}
+
+const pressed = (id, label) => (why = trace('press', { control: id, label }));
+
+function resetRecording() {
+  if (blocked) {
+    unblock();
+    failedTask = null;
+  }
+  if (building) claude?.check?.().then((code) => block({ code }));
+  requests = 0;
+  partsKept = 0;
+  why = null;
+}
+
 // Allowing the camera reloads the page once.
 const justAsked = () => Date.now() - (store.get(`${STORE}-camera`) ?? 0) < 60000;
 
@@ -2567,10 +2640,11 @@ async function startCamera({ carryOn = false } = {}) {
   } catch (e) {
     voice.stop();
     $('idle-note').textContent = e.name === 'NotFoundError' ? 'No camera was found on this device. Use a photo instead.'
-      : e.name === 'NotAllowedError' ? 'The camera is not allowed yet. Allow it and press Start again. In the Claude phone app, open this page in your browser instead, or use a photo.'
+      : e.name === 'NotAllowedError' ? 'The camera is not allowed yet. Allow it and press Start camera again. In the Claude phone app, open this page in your browser instead, or use a photo.'
         : 'The camera could not start. Another app may be using it.';
     return;
   }
+  s.invented = false;
   awake.hold();
   store.set(`${STORE}-camera-ok`, true);
   $('still').hidden = true;
@@ -2584,6 +2658,7 @@ async function startCamera({ carryOn = false } = {}) {
 async function usePhotos(files, fromStart) {
   leaveExample();
   if (fromStart && s.filed) newPart(); // as Start does
+  s.invented = false;
   const unread = [];
   adding++;
   for (const file of files) {
@@ -2646,10 +2721,10 @@ const rec = recorder && createRecordPanel({
 function layOut() {
   if (!recorder) return;
   document.body.dataset.record = building ? 'live' : 'only';
-  $('words').placeholder = building ? 'Or type it: “the hole is 8 mm, 12 from the edge”' : 'Or type a note';
-  $('start').textContent = building ? 'Start' : 'Start recording';
-  $('idle').querySelector('p').textContent = building
-    ? 'Turn the part around and say what it is. The model builds as you talk, and the whole session is recorded.'
+  $('words').placeholder = building ? 'For example: the hole is 8 mm, 12 from the edge' : 'Or type a note';
+  $('start').textContent = building ? 'Start camera' : 'Start recording';
+  $('video-note').textContent = building
+    ? 'Turn a real part in front of the camera and say what it is. The session is recorded.'
     : 'Turn the part around as you talk. The whole session is recorded on this computer, so the model can be worked out and fixed afterwards.';
 }
 
@@ -2683,7 +2758,7 @@ function goOn() {
 }
 
 async function startRecording(carryOn) {
-  $('start').disabled = true;
+  starting(true);
   $('idle-note').textContent = 'Allow this tab to be shared, then the camera and microphone.';
   let screen;
   let mic;
@@ -2701,18 +2776,8 @@ async function startRecording(carryOn) {
       clearTimeout(auto.timer);
       auto.checked = false;
     }
-    if (blocked) {
-      unblock();
-      failedTask = null;
-    }
-    if (building) claude?.check?.().then((code) => block({ code }));
-    requests = 0;
-    partsKept = 0;
-    why = null;
-    await recorder.start({
-      video: $('video'), stream: camera.stream, mic, screen, model: $('view'), redraw: viewer.redraw,
-      onPress: (id, label) => (why = trace('press', { control: id, label })),
-    });
+    resetRecording();
+    await recorder.start({ video: $('video'), stream: camera.stream, mic, screen, model: $('view'), redraw: viewer.redraw, onPress: pressed });
     if (s.part.features.length) keepSides();
     else {
       keepOut();
@@ -2720,7 +2785,7 @@ async function startRecording(carryOn) {
       forgetSides();
     }
     trace('build live', { on: building });
-    s.filed = false;
+    s.filed = s.invented = false;
     save();
   } catch (e) {
     auto.rest = null;
@@ -2728,11 +2793,11 @@ async function startRecording(carryOn) {
     awake.release();
     for (const shared of [screen, mic]) shared?.getTracks().forEach((t) => t.stop());
     $('idle-note').textContent = e.name === 'NotFoundError' ? 'No camera was found on this computer.'
-      : e.name === 'NotAllowedError' ? `The camera is not allowed. Click the camera icon in the address bar, allow it, then press ${carryOn ? '“Carry on with this part”' : 'Start'} again. On a Mac, also check System Settings, Privacy & Security, Camera.`
+      : e.name === 'NotAllowedError' ? `The camera is not allowed. Click the camera icon in the address bar, allow it, then press “${$(carryOn ? 'carry-on-start' : 'start').textContent}” again. On a Mac, also check System Settings, Privacy & Security, Camera.`
         : `Recording could not start: ${e.message}`;
     return;
   } finally {
-    $('start').disabled = false;
+    starting(false);
   }
   $('still').hidden = true;
   $('idle-note').textContent = '';
@@ -2747,7 +2812,7 @@ async function startRecording(carryOn) {
 let saving = false; // from the last press of Stop until everything is on disk
 async function finishRecording() {
   saving = true;
-  $('start').disabled = true;
+  starting(true);
   stopTurn();
   rec.saving();
   const project = new Blob([JSON.stringify(snapshot(), null, 2)]);
@@ -2756,7 +2821,7 @@ async function finishRecording() {
   save();
   const done = await recorder.stop({ 'project.json': project }, files);
   saving = false;
-  $('start').disabled = false;
+  starting(false);
   if (trouble) problem((trouble = ''));
   setAsk('');
   rec.stopped(done);
@@ -3236,6 +3301,7 @@ async function buildRecording(id) {
 // ---------- wiring ----------
 
 $('start').onclick = () => startCamera();
+$('talk').onclick = () => startTalk();
 $('carry-on-start').onclick = goOn;
 $('stop').onclick = () => (recorder && mode === 'photo' ? leavePhoto() : stopCamera());
 layOut();
@@ -3246,7 +3312,11 @@ $('photo').onchange = $('more').onchange = (e) => {
 };
 $('example').onclick = playExample;
 $('skip').onclick = endExample;
-$('mic').onclick = () => (voice.on ? voice.stop() : voice.start());
+$('mic').onclick = () => {
+  if (mode === 'idle' || mode === 'playing') startTalk({ carryOn: true });
+  else if (voice.on) voice.stop();
+  else voice.start();
+};
 $('look').onclick = () => ask('look');
 $('compare').onclick = () => ask('check');
 $('freeze').onclick = freezePicture;
@@ -3272,6 +3342,7 @@ $('type').onsubmit = (e) => {
   heard(text, { via: 'typed' });
 };
 $('what-to-say').onclick = () => showSayings($('sayings').hidden);
+for (const b of document.querySelectorAll('#hints button')) b.onclick = () => heard(b.textContent, { via: 'typed' });
 $('undo').onclick = () => undo();
 $('redo').onclick = redo;
 $('new').onclick = () => {
@@ -3363,7 +3434,7 @@ else {
   draw();
 }
 setMode('idle');
-if (justAsked() && !store.get(`${STORE}-camera-ok`)) $('idle-note').textContent = 'Press Start again. The page reloads once after you allow the camera or mic.';
+if (justAsked() && !store.get(`${STORE}-camera-ok`)) $('idle-note').textContent = 'Press Start camera again. The page reloads once after you allow the camera or mic.';
 const asked = new URLSearchParams(location.search);
 if (asked.get('build')) await buildRecording(asked.get('build'));
 else if (asked.get('open')) await openRecording(asked.get('open'), asked.get('part'));

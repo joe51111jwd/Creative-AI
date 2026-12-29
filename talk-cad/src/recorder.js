@@ -156,11 +156,23 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     };
   }
 
-  // A still view gives no pictures until it is drawn again.
-  function filmModel(model, redraw, text) {
+  // A copy of the 3D view that is drawn all the time and keeps one size. A film of the view itself would
+  // end when the window changes size, and nothing of it, nor the sound with it, is written while the view is still.
+  function filmModel(model, redraw, text, mic) {
+    const copy = Object.assign(document.createElement('canvas'), { width: 1280, height: 960 });
+    const g = copy.getContext('2d');
+    const draw = () => {
+      redraw(); // what was drawn before is gone by now
+      const k = Math.min(copy.width / model.width, copy.height / model.height);
+      const [w, h] = [model.width * k, model.height * k];
+      g.fillStyle = '#2247ad';
+      g.fillRect(0, 0, copy.width, copy.height);
+      if (w && h) g.drawImage(model, (copy.width - w) / 2, (copy.height - h) / 2, w, h);
+    };
     now.event('no-screen', { text });
-    film('model', model.captureStream(30), 6e6);
-    redraw();
+    draw();
+    every(100, draw);
+    film('model', new MediaStream([...copy.captureStream(10).getVideoTracks(), ...(mic?.getAudioTracks() ?? [])]), 6e6);
   }
 
   // About 0.16 bits a pixel keeps small edges and ruler ticks readable.
@@ -275,10 +287,11 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     ctx.createMediaStreamSource(mic).connect(meter);
     const wave = new Float32Array(meter.fftSize);
     now.loud = 0;
-    return () => {
+    now.loudness = () => {
       meter.getFloatTimeDomainData(wave);
-      now.loud = Math.max(now.loud, Math.sqrt(wave.reduce((a, v) => a + v * v, 0) / wave.length));
+      return Math.sqrt(wave.reduce((a, v) => a + v * v, 0) / wave.length);
     };
+    return () => (now.loud = Math.max(now.loud, now.loudness()));
   }
 
   function everySecond(s) {
@@ -347,7 +360,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
 
   function closeMeter(s) {
     s.meter?.close();
-    s.meter = s.listen = null;
+    s.meter = s.listen = s.loudness = null;
     s.loud = undefined;
   }
 
@@ -372,7 +385,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     s.pressed = onPress;
     if (mic) useMic(s, mic);
     else s.event('error', { where: 'mic', text: 'no microphone: this recording has no sound' });
-    await filmCamera(stream);
+    if (stream) await filmCamera(stream);
     if (screen) {
       s.tracks.push(...screen.getTracks());
       const [track] = screen.getVideoTracks();
@@ -395,12 +408,16 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
           },
         });
       }
-    } else {
+    } else if (stream) {
       filmModel(model, redraw, 'screen sharing was declined; the 3D view is filmed instead');
+    } else {
+      filmModel(model, redraw, 'made from words alone; the 3D view is filmed, with the sound', mic);
     }
-    clockFrames(video);
+    if (stream) {
+      clockFrames(video);
+      every(1000 / STILLS_PER_SECOND, takeStills(video));
+    }
     every(100, () => s.listen?.());
-    every(1000 / STILLS_PER_SECOND, takeStills(video));
     every(1000, everySecond(s));
     every(500, s.flush);
     for (const [k, f] of Object.entries(watchers)) addEventListener(k, f);
@@ -430,6 +447,8 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       return s.id;
     },
     camera: (stream) => now && filmCamera(stream),
+    // How loud the microphone is at this moment, or null when it is not recorded.
+    loudness: () => now?.loudness?.() ?? null,
     // Ends the films and saves the files in `ready` at once. Those in `slow` are promises, and follow
     // when they are made; one that fails is left out. Resolves once everything is on disk (or the
     // disk has not been reached for 15 seconds).

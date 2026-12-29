@@ -129,6 +129,23 @@ export const TASKS = {
   judge: 'The photos show a real part. The last two pictures show a CAD model of it from several sides, BEFORE and AFTER a change. Which of the two looks more like the part in the photos? Judge the outline first, then the features, such as holes, slots, ribs and steps, and then the proportions. Leave out colour, light, background, hands, and the angle at which a moving piece is held. Answer with one line of JSON and nothing else: {"better":"before"}, {"better":"after"}, or {"better":"same"} when neither is clearly closer.',
 };
 
+// When there is no real part: they make something new by talking, and Claude designs it with them.
+const DESIGN = `There is no real part, no camera and no ruler this time. The person is making something new by talking, and you design it with them. What is said above about pictures, photos, sides, and showing, turning or measuring a part does not apply: send no {"seen"} and no {"empty"}, and never ask them to show, turn or measure anything.
+Sizes: keep every size they give exactly, with source "said". Choose all the others yourself, as someone who makes such things for a living would, with source "guess". Never wait for a size before you model.
+Make it work: think of what it is for, what it holds, what it fastens to and how it is made, and give it what that needs, such as thickness where it is loaded, a rib or a round where it would break, holes a screw really fits through, and a way to put it together. Unless they say how it is made, take it to be printed in plastic: walls of 2 to 4 mm, and 0.2 to 0.4 mm of room between pieces that slide, turn or fit into each other. For a thing that has a standard size, such as a screw, a bearing, a rail, a phone or a motor, use that size and name it in the label.
+Make what they asked for and what it needs to work, and add nothing for looks that they did not ask for.
+Pieces that move against each other are groups with a {"joint"}, so that they can be seen moving.
+{"ask"} is one question in at most 18 words, the one whose answer would change the design most: what it has to carry, fit or reach, or a size that you had to guess. Ask nothing that they have answered or that you can choose well yourself. When nothing is open, say in one sentence what they could change next.`;
+
+const DESIGN_FILL = 'No new words. The current model is only a sketch, made in a second from their first words, and its shape, sizes and steps are probably wrong. Now design the thing properly from all they have said, as if you were starting afresh. Decide for every body whether it is a shell, bent sheet or solid, and send it that way at once (see SHAPE FIRST). Then send whatever turns the sketch into that, replacing or removing its steps and guessed sizes freely and adding a {"joint"} line for each piece that moves. Keep every size they said.';
+
+const DESIGN_TASKS = {
+  rough: 'They have just begun and are watching an empty screen. Answer at once, without working anything out: a stand-in made of one to three plain blocks or cylinders, with every size they gave and up to four guessed ones. It is replaced in a moment, so do not plan. ' + ABOUT_APP + ' Lines: {"say"}, {"rename"}, the params, the steps, nothing else. If they have not said yet what they want, send only {"say"} and {"ask"}.',
+  fill: DESIGN_FILL,
+  look: DESIGN_FILL,
+  words: 'Do exactly what the NEW words ask, and answer at once, without working anything else out. Change what they name and what has to change with it so that the thing still works, and leave the rest alone. The MODEL picture, when there is one, is what they see: use it to understand "that", "there" and "the other side". ' + ABOUT_APP + ' ' + MISFIT + ' Remove a step only when the words clearly ask for it; then do it at once. When they ask for something new, choose its sizes and place yourself. When they ask what you think or what would be better, change the model to the best answer and say in {"say"} what you did. When they only say that something is wrong, change what was changed last, and if you cannot tell what they mean, {"ask"}. Send every size they give with source "said", even when the model already has that number. {"ask"} is optional here. If they only chat, praise or are cut off mid-sentence, send just {"say"}.',
+};
+
 function sizesTable(part, report) {
   const rows = Object.entries(part.params);
   if (!rows.length) return 'none yet';
@@ -290,13 +307,14 @@ export function talkToKeep(talk) {
   return talk.slice(Math.max(0, (theirs.at(-SENTENCES) ?? 0) - 1));
 }
 
-export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null }) {
+export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true }) {
   const pictureList = pictures.map((p, i) => `${i + 1}. ${p}`).join('\n');
   if (task === 'judge') return [TASKS.judge, `The part: ${part.name}`, `The pictures:\n${pictureList}`].join('\n\n'); // nothing is modelled, so no guide
   const old = earlierText(talk);
   const fresh = talk.filter((t) => t.fresh);
   return [
     GUIDE,
+    real ? '' : `---- MADE FROM WORDS ALONE ----\n${DESIGN}`,
     '---- THE PART SO FAR ----',
     `Name: ${part.name}`,
     `Sizes:\n${sizesTable(part, report)}`,
@@ -315,9 +333,9 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     `If they say a bare number without a unit, they mean ${units === 'in' ? 'inches' : 'millimetres'} unless the ruler or the size of the part says otherwise.`,
     mechanismText(part, talk, task),
     '---- PICTURES ----',
-    pictureList || 'No pictures this time. Go by the words.',
+    pictureList || (real ? 'No pictures this time. Go by the words.' : 'None.'),
     '---- NOW ----',
-    TASKS[task],
+    (!real && DESIGN_TASKS[task]) || TASKS[task],
     pictures.some((p) => p.startsWith('A MOVEMENT picture')) ? LINKED : '',
     task === 'piece' ? pieceText(piece) : '',
     'Reply with JSON lines only.',

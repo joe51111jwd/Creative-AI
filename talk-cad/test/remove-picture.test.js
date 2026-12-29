@@ -58,7 +58,7 @@ test('neither the next sentence nor "Model this view" sends it', async () => {
   const { page } = bench;
   await sendsOnlyTheRightOne(async () => {
     await page.fill('#words', 'there is a groove around it');
-    await page.click('#type button');
+    await page.click('#type [type=submit]');
   });
   await sendsOnlyTheRightOne(() => page.click('#look'));
 });

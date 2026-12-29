@@ -220,7 +220,7 @@ test('Claude hears of a step removed or hidden by hand, but only with the next w
   await wait(1200);
   assert.equal(bench.asked.length, from, 'the buttons ask for nothing');
   await page.fill('#words', 'there is a mark on the bottom');
-  await page.click('#type button');
+  await page.click('#type [type=submit]');
   for (let i = 0; i < 60 && bench.asked.length === from; i++) await wait(100);
   const { prompt } = bench.asked[from];
   assert.ok(prompt.includes(`Person: I hid the step "${removed}" by hand.`));

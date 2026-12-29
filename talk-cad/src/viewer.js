@@ -1,10 +1,11 @@
-// The live 3D view, its overall sizes and the steel rule along its top edge.
+// The live 3D view, its overall sizes and the steel rule under it.
 import * as T from '../vendor/three.js';
 import { boxAround, fixedOf, shiftBox, spreadOut } from './apart.js';
 import { stretchCoil, timesRows, turnedCoil } from './coil.js';
 import { pivotOf, rotationAt, still } from './glb.js';
 import { pointAt, wayBetween } from './linkage.js';
 import { inUnit, jointStop } from './model.js';
+import { createRule } from './rule.js';
 import { SHADES } from './shades.js';
 import { VIEWS, nearestView } from './sides.js';
 import { restBox, sweptBox } from './sweep.js';
@@ -44,6 +45,7 @@ function rimOf(color) {
 }
 
 export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = () => {}, onRest = () => {} }) {
+  const rule = createRule(ruler);
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.toneMapping = T.NeutralToneMapping;
   const scene = new T.Scene();
@@ -156,7 +158,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     key.target.position.copy(controls.target);
     renderer.render(scene, camera);
     drawDims();
-    drawRuler();
+    measureWith();
   }
 
   function resize() {
@@ -168,8 +170,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     const half = 50;
     Object.assign(camera, w > h ? { left: (-half * w) / h, right: (half * w) / h, top: half, bottom: -half } : { left: -half, right: half, top: (half * h) / w, bottom: (-half * h) / w });
     camera.updateProjectionMatrix();
-    ruler.width = Math.round(ruler.clientWidth * devicePixelRatio);
-    ruler.height = Math.round(ruler.clientHeight * devicePixelRatio);
+    rule.resize();
     if (box) fitTo(room ?? seen(), null, true);
     draw();
   }
@@ -670,40 +671,11 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     });
   }
 
-  function drawRuler() {
-    const g = ruler.getContext('2d');
-    const dpr = devicePixelRatio;
-    const w = ruler.width / dpr;
-    const h = ruler.height / dpr;
-    const style = getComputedStyle(ruler);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
-    const perMm = (w * camera.zoom) / (camera.right - camera.left);
-    if (!(perMm > 0)) return;
-    // Zero sits on the left edge of the part as it is seen now.
-    let zero = w / 2;
-    if (box) zero = Math.min(...corners(seen()).map((c) => ((c.project(camera).x + 1) / 2) * w));
-    const inch = units === 'in';
-    const base = inch ? 25.4 : 1;
-    const ladder = inch ? [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 6, 12, 60, 120] : [0.1, 0.5, 1, 5, 10, 50, 100, 500, 1000, 5000];
-    const at = Math.max(0, ladder.findIndex((s) => s * base * perMm >= 5));
-    const minor = ladder[at];
-    const big = ladder.find((s) => s * base * perMm >= 46) ?? ladder.at(-1);
-    const step = minor * base * perMm;
-    g.fillStyle = style.color;
-    g.font = `600 13px ${style.fontFamily}`;
-    g.textAlign = 'left';
-    g.textBaseline = 'alphabetic';
-    for (let i = Math.ceil(-zero / step); zero + i * step < w; i++) {
-      const v = i * minor;
-      const major = Math.abs(v / big - Math.round(v / big)) < 1e-6;
-      const mid = Math.abs((2 * v) / big - Math.round((2 * v) / big)) < 1e-6;
-      const x = zero + i * step;
-      g.globalAlpha = v < 0 ? 0.35 : 1;
-      g.fillRect(Math.round(x * dpr) / dpr, h, 1, -(major ? h * 0.62 : mid ? h * 0.42 : h * 0.26));
-      if (major) g.fillText(String(Math.abs(+v.toFixed(2))), x + 4, h * 0.5);
-    }
-    g.globalAlpha = 1;
+  // Zero sits on the left edge of the part as it is seen now.
+  function measureWith() {
+    const w = canvas.clientWidth;
+    const zero = box ? Math.min(...corners(seen()).map((c) => ((c.project(camera).x + 1) / 2) * w)) : w / 2;
+    rule.measure({ zero, perMm: (w * camera.zoom) / (camera.right - camera.left), inch: units === 'in' });
   }
 
   // Six labelled views in one picture, so Claude can see its own model from all round.
@@ -970,5 +942,6 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
       draw();
     },
     redraw: draw,
+    listen: rule.listen,
   };
 }

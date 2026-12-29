@@ -275,3 +275,19 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
   - `exact()` in talk-cad/scripts/shape-score.mjs can give about 0 for two solids that overlap by 75 to 90 %, on thin walls, springs and bent tubes. Until that is mended, shape and piece scores of such things can't be compared from run to run
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: have `exact()` notice when it is far below the overlap read off the mesh, and use the mesh reading then
+
+### Entry 012
+- Date: 2026-12-28 23:45 PST
+- Agent: Claude Code
+- Goal: a much better screen for Talk CAD, and a way to make something new by talking alone. Asked for by James, no card
+- What changed:
+  - talk-cad/index.html, src/style.css, src/record.css: new layout. Left: the two ways to start, then the recording, the camera and what was said. Middle: the model, with the rule, the question and the box for words under it. Right: the sizes. The ids stayed, except `#under` and `#captions`, which are gone; `#mic` is now in the form `#type`, before Send
+  - src/rule.js: new. The rule under the model, whose marks stand up while it hears someone
+  - src/app.js: `startTalk`, with the microphone alone. `s.invented` is true for a part made from words alone. The sizes Claude picks then are "chosen for you" and not guesses, and it is told to design and not to ask for the camera (`DESIGN` in src/prompt.js). In such a part the first real size does not scale the others (`scaleSide`): "20 mm longer" made a whole hook a third bigger
+  - src/recorder.js: records without a camera. The 3D view is filmed from a copy that keeps one size and is drawn ten times a second; the view itself stopped being filmed when the window changed size, and wrote nothing while it stood still
+- Decisions (and why): D-008
+- Problems:
+  - this Mac had a load of 250 to 430 during the tests, so page tests ran into their time limits with and without this change. What failed was run on both versions at the same time
+- Evidence: talk-cad/test/talk.test.js. With Claude itself, from one spoken sentence each: a folding phone stand, a hook for a rail, a box with a sliding lid and a gripper, with a first shape after 1.8 to 2.8 s and the finished one after 23 to 61 s
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: James tries the talk mode

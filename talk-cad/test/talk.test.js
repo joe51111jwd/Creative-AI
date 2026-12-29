@@ -1,0 +1,174 @@
+// Talking to CAD: something new is made from words alone, with no camera and no part.
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { bench, dimsAre, idle, openPage, speak, steadyCamera, steps, test, text, until, wait } from './page.js';
+
+openPage(steadyCamera);
+
+const box = [{ say: 'A plain box.' }, { rename: 'Small box' }, { param: 'w', value: 80, unit: 'mm', source: 'said', label: 'Width' }, { param: 'wall', value: 3, unit: 'mm', source: 'guess', label: 'Wall' },
+  { feature: { id: 'body', type: 'extrude', depth: 30, shape: { kind: 'rect', w: 'w', h: 50 } } }];
+const hole = [{ say: 'Putting a hole in it.' }, { feature: { id: 'hole', type: 'hole', axis: '-Z', at: [0, 0, 30], d: 'wall*2' } }];
+const mode = () => bench.page.evaluate(() => document.querySelector('#stage').dataset.mode);
+const session = () => {
+  const home = process.env.TALK_CAD_RECORDINGS;
+  return path.join(home, readdirSync(home).filter((name) => /^\d/.test(name)).sort().at(-1));
+};
+// How many marks stand up above the edge of the rule.
+const raised = () => bench.page.evaluate(() => {
+  const rule = document.querySelector('#rule');
+  const { data } = rule.getContext('2d').getImageData(0, Math.round(36 * devicePixelRatio), rule.width, 1);
+  return data.filter((v, i) => i % 4 === 3 && v > 0).length;
+});
+
+test('one press listens, and no camera is asked for', async () => {
+  const { page } = bench;
+  await page.evaluate(() => {
+    window.asked = [];
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (want) => (window.asked.push(Object.keys(want).join()), real(want));
+    navigator.mediaDevices.getDisplayMedia = () => (window.asked.push('screen'), Promise.reject(new Error('no')));
+  });
+  await page.click('#talk');
+  await until(() => document.querySelector('#mic').getAttribute('aria-pressed') === 'true');
+  assert.equal(await mode(), 'talk');
+  assert.equal(await text('#ask-text'), 'What should we make?');
+  assert.deepEqual(await page.evaluate(() => window.asked), ['audio']);
+  for (const hidden of ['#look', '#freeze', '#light', '.glance', '#start']) assert.equal(await page.locator(hidden).isVisible(), false, hidden);
+});
+
+test('the marks of the rule stand up while someone talks', async () => {
+  await bench.page.evaluate(() => window.mic.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'a box' }], { isFinal: false })] }));
+  for (let i = 0; i < 50 && !(await raised()); i++) await wait(20);
+  assert.ok(await raised());
+});
+
+test('the first words make a sketch, and it is then designed properly', async () => {
+  bench.answers = [box];
+  bench.looks = [];
+  const before = bench.asked.length;
+  await speak('Make me a box that is 80 wide.');
+  await dimsAre('80 mm', '50 mm', '30 mm');
+  await idle();
+  await until(() => document.querySelector('#rough-tag').hidden);
+  const asked = bench.asked.slice(before);
+  assert.equal(asked.length, 2);
+  for (const { prompt, images } of asked) {
+    assert.match(prompt, /---- MADE FROM WORDS ALONE ----/);
+    assert.equal(asked[0].images, 0, `${images} pictures`);
+  }
+  assert.match(asked[1].prompt, /Now design the thing properly/);
+});
+
+test('a size Claude picked is a choice and not a guess', async () => {
+  const from = (name) => bench.page.evaluate((id) => document.querySelector(`#size-${id}`).parentNode.querySelector('.from').textContent, name);
+  assert.deepEqual([await from('w'), await from('wall')], ['you said', 'chosen for you']);
+  assert.equal(await text('#guess-count'), '');
+  assert.equal(await bench.page.locator('#sizes .guess').count(), 0);
+});
+
+test('what was said stays on screen as a conversation', async () => {
+  bench.answers = [hole];
+  await speak('Put a hole in the middle.');
+  await until(() => document.querySelectorAll('#steps li').length === 2);
+  await idle();
+  assert.deepEqual(await bench.page.evaluate(() => [...document.querySelectorAll('#log li')].map((li) => [li.className, li.textContent])), [
+    ['you', 'Make me a box that is 80 wide.'], ['cad', 'A plain box.'], ['cad', 'Nothing new.'], ['you', 'Put a hole in the middle.'], ['cad', 'Putting a hole in it.'],
+  ]);
+});
+
+test('it is filmed all the time, also while nothing moves and when the window changes size', async () => {
+  const films = () => readdirSync(session()).filter((f) => /^model-/.test(f));
+  const size = () => films().reduce((sum, f) => sum + statSync(path.join(session(), f)).size, 0);
+  const grows = async (from) => {
+    for (let i = 0; i < 180 && size() <= from; i++) await wait(50);
+    assert.ok(size() > from);
+  };
+  await grows(0);
+  await bench.page.setViewportSize({ width: 1500, height: 900 });
+  await grows(size());
+  await grows(size() + 1000);
+  assert.equal(films().length, 1);
+});
+
+test('stopping saves the session with its sound', async () => {
+  await bench.page.click('#stop-recording');
+  await until(() => /Press to stop now|Watch it back/.test(document.querySelector('#record').textContent));
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  assert.equal(await mode(), 'idle');
+  const files = readdirSync(session());
+  assert.ok(files.some((f) => /^model-1\.(mp4|webm)$/.test(f)), files.join());
+  assert.ok(!files.some((f) => /^(camera|screen)-/.test(f)), files.join());
+  assert.ok(files.includes('SUMMARY.md') && files.includes('model.step'));
+  assert.match(readFileSync(path.join(session(), 'SUMMARY.md'), 'utf8'), /- Camera: none was filmed/);
+  assert.match(readFileSync(path.join(session(), 'events.ndjson'), 'utf8'), /"text":"Put a hole in the middle\."/);
+});
+
+test('it can be played back with its sound, without an empty camera picture', async () => {
+  const { page } = bench;
+  await page.getByRole('link', { name: 'Watch it back' }).click();
+  await until(() => document.querySelector('#screen')?.readyState >= 1);
+  assert.equal(await page.locator('#camera').isVisible(), false);
+  assert.equal(await page.evaluate(() => document.querySelector('#screen').muted), false);
+  assert.match(await text('#facts'), /^No camera · \d+ requests$/);
+  await page.goBack();
+  await until(() => document.querySelectorAll('#steps li').length === 2);
+});
+
+test('the mic goes on with the part on screen, and Start talking begins a new one', async () => {
+  const { page } = bench;
+  await page.click('#mic');
+  await until(() => document.querySelector('#stage').dataset.mode === 'talk');
+  assert.equal(await steps(), 2);
+  await page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  await page.click('#talk');
+  await until(() => document.querySelector('#stage').dataset.mode === 'talk');
+  assert.equal(await steps(), 0);
+  assert.equal(await page.locator('#log li').count(), 0);
+});
+
+test('changing one size leaves the ones Claude chose as they are', async () => {
+  const { page } = bench;
+  bench.answers = [[{ say: 'A hook.' }, { param: 'reach', value: 60, unit: 'mm', source: 'guess', label: 'Reach' }, { param: 'plate', value: 40, unit: 'mm', source: 'guess', label: 'Plate' },
+    { feature: { id: 'arm', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'reach', h: 'plate' } } }]];
+  await speak('Make me a hook for the wall.');
+  await dimsAre('60 mm', '40 mm', '10 mm');
+  await idle();
+  await until(() => document.querySelector('#rough-tag').hidden);
+  const ways = {
+    'Claude is asked': async () => {
+      bench.answers = [[{ say: 'Longer.' }, { param: 'reach', value: 80, unit: 'mm', source: 'said' }]];
+      await speak('Make the hook a bit longer.');
+    },
+    'the size is said': () => speak('The reach is 80 mm.'),
+    'the size is typed': async () => {
+      await page.fill('#size-reach', '80 mm');
+      await page.press('#size-reach', 'Enter');
+    },
+  };
+  for (const [way, change] of Object.entries(ways)) {
+    await change();
+    await until(() => document.querySelector('#size-reach').value === '80 mm');
+    await idle();
+    assert.equal(await page.inputValue('#size-plate'), '40 mm', way);
+    await dimsAre('80 mm', '40 mm', '10 mm');
+    await page.click('#undo');
+    await dimsAre('60 mm', '40 mm', '10 mm');
+  }
+});
+
+test('with the camera on, Claude is told about a real part again', async () => {
+  const { page } = bench;
+  await page.click('#stop-recording');
+  await until(() => document.querySelector('#stage').dataset.mode === 'idle' && !document.querySelector('#start').disabled);
+  await page.click('#start');
+  await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  bench.answers = [box];
+  const before = bench.asked.length;
+  await speak('It is a box.');
+  await dimsAre('80 mm', '50 mm', '30 mm');
+  assert.doesNotMatch(bench.asked[before].prompt, /MADE FROM WORDS ALONE/);
+  assert.equal(await text('#guess-count'), '1 still a guess');
+  assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []);
+});

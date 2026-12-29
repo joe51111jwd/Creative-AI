@@ -19,7 +19,7 @@ async function answered(words) {
 }
 async function type(words) {
   await bench.page.fill('#words', words);
-  await bench.page.click('#type button');
+  await bench.page.click('#type [type=submit]');
 }
 
 test('with the server gone, a typed sentence brings up how to start it again', async () => {

@@ -51,7 +51,7 @@ test('choosing the other camera films that one, and the recording goes on', asyn
   await until((was) => document.querySelector('.clock').textContent !== was, clock);
 });
 
-test('a long camera name leaves the bar on one line, beside a warning too', async () => {
+test('a long camera name leaves everything in the bar its own place, beside a warning too', async () => {
   const { bar, parts, width } = await bench.page.evaluate(() => {
     const bar = document.querySelector('.bar-rec');
     document.querySelector('.brief').textContent = '1920 × 1080, 60 frames a second, 120 MB saved';
@@ -60,11 +60,13 @@ test('a long camera name leaves the bar on one line, beside a warning too', asyn
     return { bar: rect(bar), parts: [...bar.querySelectorAll('.clock, .brief, select, .unheard, button:not([hidden])')].map(rect), width: innerWidth };
   });
   assert.equal(width, 1360);
-  const middle = (r) => (r.top + r.bottom) / 2;
+  const over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
   for (const [i, part] of parts.entries()) {
-    assert.ok(Math.abs(middle(part) - middle(bar)) < 3, `part ${i} is on the one line`);
-    assert.ok(part.left >= (parts[i - 1]?.right ?? bar.left) && part.right <= bar.right, `part ${i} has its own place`);
+    assert.ok(part.left >= bar.left && part.right <= bar.right && part.bottom <= bar.bottom, `part ${i} is in the bar`);
+    assert.ok(!parts.some((other) => other !== part && over(part, other)), `part ${i} has its own place`);
   }
+  const buttons = parts.slice(4);
+  assert.ok(buttons.every((b) => b.top === buttons[0].top), 'the buttons are on one line');
   assert.ok(parts[2].width >= 110 && parts[2].width <= 220, `the menu is ${parts[2].width} wide`);
 });
 

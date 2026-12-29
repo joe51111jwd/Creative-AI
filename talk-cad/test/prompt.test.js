@@ -666,3 +666,15 @@ test('Claude judges two models by outline, features and proportions, without the
   for (const answer of ['before', 'after', 'same']) assert.ok(prompt.includes(`{"better":"${answer}"}`));
   assert.match(prompt, /1\. A photo\.\n2\. BEFORE\.\n3\. AFTER\.$/);
 });
+
+test('something made from words alone is designed, and nothing is asked of a camera', () => {
+  const made = (task) => buildPrompt({ part: emptyPart(), talk: [{ who: 'person', text: 'a hook for a rail', fresh: true }], task, real: false });
+  for (const task of ['rough', 'words', 'fill', 'look']) {
+    const [guide, now] = [made(task), made(task).split('---- NOW ----')[1]];
+    assert.ok(guide.startsWith(GUIDE), 'the guide stays the same, so that it is only read once');
+    assert.match(guide, /There is no real part, no camera and no ruler/);
+    assert.match(guide, /never ask them to show, turn or measure anything/);
+    assert.doesNotMatch(now, /photo|camera is|\{"seen"\}|\{"empty"\}|showing/, task);
+  }
+  assert.doesNotMatch(buildPrompt({ part: emptyPart(), task: 'words' }), /MADE FROM WORDS ALONE/);
+});

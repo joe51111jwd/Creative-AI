@@ -70,3 +70,13 @@ A decision may never contradict the locked `PROJECT_BRIEF.md`. If it needs to, r
 - Why: he said "the main point is that we're trying to be able to have it create stuff from just words and vision. Then we can work on more stuff later", and that there is something in "input to output really, really quickly".
 - How: every new card has to make the model better, make it faster, or need less from the person. A fault that stops or spoils a session also counts. Order: T-027, T-021 and T-026 (understands what it is shown), T-017 and T-018 (the right shapes), T-019 (each piece at the same time), T-020 (does not get worse).
 - Consequences: other ideas go in the backlog as P3 and are not built yet. Cards already in work are finished.
+
+### D-008: Two ways to start, from words alone or from a real part
+- Date: 2026-12-28
+- Status: Accepted. Adds to D-007
+- Decided by: James
+- Context: Talk CAD could only be started with a camera, and everything Claude was told assumed a real part to copy.
+- Decision: the start screen has "Talk to CAD", which needs no part and no camera, and "Model from video".
+- Why: he said "there should be a mode where it should just be like talk in CAD, talk to CAD, where I don't have to show a part and it models it. I can make CAD from scratch, just by talking."
+- How: the same page, tools and prompt for both. With words alone Claude designs the thing, picks sensible sizes itself, says which it picked, and asks only what changes the design.
+- Consequences: a new feature has to work, or stay out of sight, in both. Nothing may ask for the camera when a part is made from words alone.

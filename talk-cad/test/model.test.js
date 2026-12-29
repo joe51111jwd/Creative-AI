@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3336,6 +3336,58 @@ test('a name to remove means one whole group or one step, and nothing that stays
   const spring = { id: 'coil', type: 'spring', group: 'spring', to: 'top_lid' };
   assert.equal(found(['lid', 'spring'], [...base, spring]), 'cover,knob,coil,all of top_lid,all of spring');
   assert.equal(found(['lid', 'spring'], [...base, spring, { id: 'twin', type: 'copy', group: 'twin', of: 'spring' }]), null, 'the copy stays');
+});
+
+test('"move the holes 5 mm to the left" changes where the step is, and nothing else', () => {
+  const body = { id: 'body', type: 'extrude', at: [0, 0, 0] };
+  const holes = { id: 'holes', type: 'hole', at: [10, 0, 30] };
+  const ribs = [{ id: 'rib_1', type: 'extrude', group: 'ribs', at: [0, 5, 2] }, { id: 'rib_2', type: 'extrude', group: 'ribs' }];
+  const partOf = (features, joints = []) => ({ ...emptyPart(), features, joints });
+  const at = (said, part = partOf([body, holes, ...ribs]), unit) => stepsMoved(said, part, unit)?.steps.map((f) => f.at) ?? null;
+  const before = partOf([body, holes, ...ribs]);
+  const kept = clone(before);
+  assert.deepEqual(stepsMoved('Move the holes 5 mm to the left.', before), { name: 'holes', steps: [{ ...holes, at: [5, 0, 30] }], value: 5, unit: 'mm', way: 'to the left' });
+  assert.deepEqual(before, kept);
+  assert.deepEqual(at('move the ribs up by 3 mm'), [[0, 5, 5], [0, 0, 3]]);
+  for (const [said, spot] of Object.entries({
+    'Okay, can you slide the holes to the right by 5 mm, please?': [15, 0, 30],
+    'shift the holes down 2': [10, 0, 28],
+    'move the holes by five millimetres forward': [10, -5, 30],
+    'move the holes 1 cm to the front': [10, -10, 30],
+    'no, move the holes 5 mm back': [10, 5, 30],
+    'move the holes backwards 5 mm': [10, 5, 30],
+    'move the holes half an inch up': [10, 0, 42.7],
+    'move the holes 2 inches to the right': [60.8, 0, 30],
+  })) assert.deepEqual(at(said), [spot], said);
+  assert.deepEqual(at('move the holes up 1', undefined, 'in'), [[10, 0, 55.4]], 'the unit of the page');
+
+  const placed = (more) => partOf([body, { ...holes, ...more }]);
+  const byName = at('move the holes 5 mm to the left', placed({ at: ['w/2 - 4', 0, 'h'] }));
+  assert.deepEqual(byName, [['w/2 - 4 - 5', 0, 'h']]);
+  assert.equal(evaluate(byName[0][0], { w: 40 }), 11);
+  assert.deepEqual(at('move the holes 5 mm up', placed({ at: ['w/2', 0, 'h'] })), [['w/2', 0, 'h + 5']]);
+  assert.deepEqual(at('move the holes 5 mm to the left', placed({ at: [[10, 0, 0], ['-w/2', 4, 0]] })), [[[5, 0, 0], ['-w/2 - 5', 4, 0]]]);
+
+  for (const more of [{ repeat: { mirror: 'X' } }, { repeat: [{ linear: { count: 2, step: [0, 9, 0] } }, { mirror: '+X' }] }, { repeat: { circle: { count: 4 } } }, { rot: { axis: 'Y', deg: 30, about: [0, 0, 0] } },
+    { within: { axis: 'Z' } }, { round: { r: 1, edges: { near: [1, 2, 3] } } }]) assert.equal(at('move the holes 5 mm to the left', placed(more)), null, JSON.stringify(more));
+  for (const more of [{ repeat: { mirror: 'Y' } }, { repeat: { linear: { count: 2, step: [9, 0, 0] } } }, { repeat: { circle: { count: 4, axis: 'X' } } }, { rot: { axis: 'Y', deg: 30 } }]) {
+    assert.deepEqual(at('move the holes 5 mm to the left', placed(more)), [[5, 0, 30]], JSON.stringify(more));
+  }
+  assert.equal(at('move the holes 5 mm to the left', partOf([body, holes, { id: 'soft', type: 'fillet', edges: { x: 10 } }])), null, 'the edges are found by their place');
+});
+
+test('a move that is not clear, or takes more than the step itself, is left to Claude', () => {
+  const step = (id, group, more) => ({ id, type: 'extrude', at: [0, 0, 0], ...(group && { group }), ...more });
+  const features = [step('body'), step('holes', '', { type: 'hole' }), step('cover', 'lid'), step('knob', 'lid'), step('seat', 'seat'), step('pad', 'seat_back')];
+  const hinge = { id: 'lid_hinge', group: 'lid', axis: '+X', at: [0, 0, 0], min: 0, max: 90, now: 0 };
+  const moved = (said, more = [], joints = [hinge]) => stepsMoved(said, { ...emptyPart(), features: [...features, ...more], joints });
+  for (const said of ['move the lid up', 'move the lid up 5 mm', 'move the knob up 5 mm', 'move the holes a bit', 'move the holes a bit to the left', 'move it closer to the edge', 'move it 5 mm to the left',
+    'move the holes 5 mm', 'move the holes to the left', 'move the holes 5 degrees to the left', 'move the holes 0 mm up', 'move the holes 3/8 up', 'move the holes 5 mm to the left and 3 mm up', 'move the holes 5 mm to the left of the slot',
+    'move the holes 5 mm closer to the left', "don't move the holes 5 mm up", 'move the handle 5 mm up', 'move the body 5 mm up', 'slide the seat back 5 mm']) assert.equal(moved(said), null, said);
+  assert.ok(moved('move the lid up 5 mm', [], []), 'on no joint');
+  assert.equal(moved('move the cover up 5 mm', [], []), null, 'the knob is built on it');
+  assert.equal(moved('move the holes 5 mm up', [step('more', '', { label: 'Holes' })]), null, 'two steps');
+  for (const more of [{ type: 'copy', of: 'seat' }, { type: 'pocket', for: 'seat' }]) assert.equal(moved('move the seat 5 mm up', [step('more', 'other', more)]), null, more.type);
 });
 
 test('a sentence names one piece or a list of them, and every one has to be found', () => {

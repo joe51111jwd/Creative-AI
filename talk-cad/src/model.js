@@ -2800,8 +2800,8 @@ export function mayStartWithName(rest) {
   return ONE_NAME.test(plainWords(first)) && !onlyFiller(first);
 }
 
-// The steps that one name to remove means, or null unless it is one whole group or one step.
-function stepsToRemove(name, part) {
+// The steps that one name to remove or move means, or null unless it is one whole group or one step.
+function stepsMeant(name, part) {
   const said = plain(name);
   const steps = stepsNamed(name, part);
   const [first] = steps;
@@ -2814,19 +2814,23 @@ function stepsToRemove(name, part) {
   return others.some((f) => isCalled(f, said)) ? null : steps;
 }
 
+// Whether these steps hold the first body of a piece without all the rest of it, which is built on that body.
+function leavesRest(steps, part) {
+  const inGroup = (group) => part.features.filter((f) => (f.group ?? '') === group);
+  return [...new Set(steps.map((f) => f.group ?? ''))].map(inGroup).some((all) => steps.includes(all.find(isBody)) && !all.every((f) => steps.includes(f)));
+}
+
 // What "remove the lid and the spring" takes out: { steps: their ids, groups: those left empty, whose joints go too }.
 // Null unless each name means one whole group or one step, and nothing that stays needs any of them.
 export function removalNamed(names, part) {
-  const found = names.map((name) => stepsToRemove(name, part));
+  const found = names.map((name) => stepsMeant(name, part));
   if (found.includes(null)) return null;
   const steps = part.features.filter((f) => found.flat().includes(f));
   const stay = part.features.filter((f) => !steps.includes(f));
   const groupOf = (v) => v.group ?? '';
   const touched = [...new Set(steps.map(groupOf))];
   const emptied = touched.filter((group) => !stay.some((f) => groupOf(f) === group));
-  // The rest of a piece is built on its first body.
-  const firstBody = (group) => part.features.find((f) => groupOf(f) === group && isBody(f));
-  if (touched.some((group) => !emptied.includes(group) && steps.includes(firstBody(group)))) return null;
+  if (leavesRest(steps, part)) return null;
   const joints = (part.joints ?? []).filter((j) => !emptied.includes(groupOf(j)));
   if ([...stay, ...joints].some((v) => groupsIn(v).some((group) => emptied.includes(group)))) return null;
   return { steps: steps.map((f) => f.id), groups: emptied.filter(Boolean) };
@@ -2846,6 +2850,53 @@ export function takeOut(part, ids, groups = []) {
   }
   const left = new Set(all());
   return new Set(before.filter((v) => !left.has(v)).flatMap((v) => [...paramsUsed(v, part)]));
+}
+
+const WAY = '(?:to the )?(?:left|right)|up|down|forwards?|back(?:wards?)?|to the (?:front|back)';
+const MOVE = new RegExp(`^(?:move|shift|slide) the (?<name>.+?) (?:(?:by )?# (?<after>${WAY})|(?<before>${WAY}) (?:by )?#)$`);
+const WAYS = { left: [0, -1], right: [0, 1], forward: [1, -1], front: [1, -1], back: [1, 1], up: [2, 1], down: [2, -1] }; // the axis, and which way along it
+
+// Whether all copies of a step go the same way when its "at" moves along axis `k`. Those turned about a fixed point or mirrored along that axis do not.
+function movesStraight(f, k) {
+  const along = (axis) => Boolean(axisVector(axis)[k]);
+  if (f.rot?.about && !along(f.rot.axis ?? '+Z')) return false;
+  return [f.repeat ?? []].flat().every(({ circle, mirror }) => (circle ? along(circle.axis ?? '+Z') : !mirror || !along(mirror)));
+}
+
+// Whether edges are picked by where they are along axis `k`, so that they are others after a move.
+const picksByPlace = (edges, k) => [edges ?? []].flat().some((e) => e?.near || e?.['xyz'[k]] !== undefined);
+
+function movedAt(at, k, by) {
+  if (Array.isArray(at[0])) return at.map((spot) => movedAt(spot, k, by));
+  const sum = (v) => (typeof v === 'number' ? +(v + by).toFixed(6) : `${v} ${by < 0 ? '-' : '+'} ${Math.abs(by)}`);
+  return at.map((v, i) => (i === k ? sum(v) : v));
+}
+
+// What "move the holes 5 mm to the left" or "shift the ribs up by 3 mm" does: { name, steps: as they are after it, value, unit, way }.
+// Null for anything else, and when the name is not clear, the piece is on a joint, or more would have to change than where the steps are.
+export function stepsMoved(spoken, part, fallbackUnit = 'mm') {
+  const { words: w, sizes } = readSizes(withoutStart(plainWords(spoken)));
+  if (sizes.length !== 1) return null;
+  const [{ value, unit: given, from, to }] = sizes;
+  const said = w.slice(from, to);
+  const unit = given ?? fallbackUnit;
+  if (!(value > 0) || !Object.hasOwn(MM, unit) || (!given && (workshopFraction(said) || (saysHundreds(said, 0) && !HUNDREDS_IN.has(unit))))) return null;
+  const { name, before, after } = MOVE.exec([...w.slice(0, from), '#', ...w.slice(to)].join(' '))?.groups ?? {};
+  // In "slide the seat back 5 mm" the piece may be called "seat back", and then no direction is given.
+  if (!name || (before && stepsNamed(`${name} ${before}`, part).length)) return null;
+  const steps = stepsMeant(name, part);
+  if (!steps || leavesRest(steps, part)) return null;
+
+  const [side] = (before ?? after).split(' ').slice(-1);
+  const [k, sign] = WAYS[side.replace(/(?<=back)wards?$|s$/, '')];
+  const groups = new Set(steps.map((f) => f.group).filter(Boolean));
+  const needs = [...part.features.flatMap((f) => groupsIn(f).filter((group) => group !== f.group)), ...[...(part.joints ?? []), ...(part.ties ?? [])].flatMap(groupsIn)];
+  if (needs.some((group) => groups.has(group))) return null;
+  const hasPlace = (f) => !['copy', 'pocket', 'shell', 'fillet', 'chamfer'].includes(f.type) && !f.within && groupsIn(f).every((group) => group === f.group);
+  if (!steps.every((f) => hasPlace(f) && movesStraight(f, k) && !picksByPlace(f.round?.edges, k))) return null;
+  if (part.features.some((f) => (f.group ?? '') === (steps[0].group ?? '') && picksByPlace(f.edges, k))) return null;
+  const by = +(sign * toBase(value, unit)).toFixed(6);
+  return { name, steps: steps.map((f) => ({ ...f, at: movedAt(f.at ?? [0, 0, 0], k, by) })), value, unit, way: before ?? after };
 }
 
 // Whether the step `id` is one of those that a quick answer may add under the id `standIn`.

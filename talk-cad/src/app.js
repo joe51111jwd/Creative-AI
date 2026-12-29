@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1284,11 +1284,11 @@ function keepsExample(text) {
   return Boolean(command?.viewOnly || (command?.onScreen && mode === 'idle')) && (rest === null || keepsExample(rest));
 }
 
-// Whether all of a sentence changes known sizes of the example on screen, which needs no part of their own.
+// Whether all of a sentence changes known sizes of the example on screen or moves a step of it, which needs no part of their own.
 // Not while it plays, or once a camera, photo or talk session has begun: words are about their own part then.
 function resizesExample(text) {
   if (!s.example || shelved || mode !== 'idle' || splitCommand(text).command) return false;
-  return Boolean(wholeFactor(text, s.part) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params));
+  return Boolean(wholeFactor(text, s.part) || stepsMoved(text, s.part, bareUnit()) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params));
 }
 
 // The line for "no, 4 mm" right after `last` was changed, or null, also when anything else has changed the model since.
@@ -1397,6 +1397,11 @@ function changeNow(text, last) {
     save();
     return true;
   }
+  const move = stepsMoved(text, s.part, bareUnit());
+  if (move) {
+    moveSteps(text, move);
+    return true;
+  }
   const corrected = correction(text, last);
   const sized = corrected ? [corrected] : quickEdits(text, s.part, bareUnit(), s.ask.params);
   const lines = sized ?? guessesConfirmed(text, s.part);
@@ -1412,15 +1417,32 @@ function changeNow(text, last) {
   say(`${sizesSaid(lines)}${scaled}`);
   const answered = lines.find((l) => l.source !== 'guess' && s.ask.params.includes(l.param)); // a guess made longer is still to be measured
   if (answered) settleAsk(answered.param);
-  if (dropped) {
-    // No request follows to pick up what was waiting for the repair to end.
-    sawSomething();
-    freeAside();
-  }
+  if (dropped) afterRepair();
   if (next) resized = { ...next, at: Date.now(), step: past.at(-1), model: modelNow() };
   checkIfWanted();
   save();
   return true;
+}
+
+// Puts steps where stepsMoved() says, as one edit.
+function moveSteps(text, { name, steps, value, unit, way }) {
+  const dropped = turn?.repairing;
+  makeWay();
+  why = trace('edit', { line: { move: name, value, unit, way } }, why);
+  edit(() => {
+    s.part.features = s.part.features.map((f) => steps.find((moved) => moved.id === f.id) ?? f);
+  }, steps.map((f) => f.id));
+  s.talk.push({ who: 'person', text, event: why, changed: true });
+  say(`The ${name} moved ${formatSize(value, unit)} ${way}.`);
+  if (dropped) afterRepair();
+  checkIfWanted();
+  save();
+}
+
+// No request follows a change made on the spot, to pick up what was waiting for the repair that it ended.
+function afterRepair() {
+  sawSomething();
+  freeAside();
 }
 
 // Clears the way for a change made on the spot. One that is all in stays, to mend its own steps, as no request follows.

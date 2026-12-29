@@ -39,3 +39,21 @@ Append-only session log. This is the project's memory.
   - none
 - Brief conflicts or change requests: none
 - Next step: run the first-run bootstrap in AGENTS.md and lock the brief with the user.
+
+### Entry 003
+- Date: 2026-12-28 19:45 America/New_York
+- Agent: Claude Code
+- Goal: move Talk CAD here from the private `TEMP` repo, T-007. Number 002 is used on `codex/elasticity-reanalysis`.
+- What changed:
+  - talk-cad/: the whole app, with its 4 commits
+  - docs/conversations/2026-12-28-claude-code-talk-cad.md: what James asked for and why
+  - BOARD, CHECKLIST, DECISIONS, HANDOFF, CONVERSATIONS, README: updated to match
+- Decisions (and why):
+  - D-004 and D-005, both from James
+  - other `TEMP` projects were not copied, because this repo is public and some hold private business notes
+- Problems:
+  - never run on a Mac or with a real camera, voice or part
+  - `HANDOFF.md`, `BOARD.md` and other logs also change in PR #1, so whichever merges second needs a small text merge
+- Evidence: from a clean clone, `./start.command` was ready in 2 s and `npm test` passed 58 of 58
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: T-008, once James has made recordings

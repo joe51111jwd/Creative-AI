@@ -23,6 +23,9 @@ Kanban board. The work queue for every agent.
 
 ## Backlog
 <!-- Ideas and later work. Not yet committed. -->
+- T-008 | P1 | unassigned | CHECKLIST.md#t-008 | Talk CAD: fix what the first real recordings show (no milestone yet, needs the brief)
+- T-009 | P2 | unassigned | CHECKLIST.md#t-009 | Talk CAD: thin walls, post heights and forked parts come out wrong (no milestone yet, needs the brief)
+- T-010 | P3 | unassigned | CHECKLIST.md#t-010 | Talk CAD: split `src/app.js`, about 950 lines against the 300 line rule (no milestone yet, needs the brief)
 - T-005 | P3 | unassigned | CHECKLIST.md#t-005 | Example backlog card, delete when real cards exist (M2)
 
 ## Next
@@ -43,3 +46,4 @@ Kanban board. The work queue for every agent.
 <!-- Format:
 - T-0NN | P1 | owner | ref | title (M1) | PR #12 or commit abc1234, YYYY-MM-DD
 -->
+- T-007 | P1 | Claude Code | CHECKLIST.md#t-007 | Move Talk CAD here with its history, at James's request (M0) | commit eed3e19, 2026-12-28

@@ -1,10 +1,14 @@
-# Agent framework
+# Creative-AI
+
+- [`talk-cad/`](talk-cad/README.md): hold a part and a ruler up to the camera, describe it, get a CAD model. Runs on your computer and records every session.
+
+## Agent framework
 
 Keystone docs and rules for AI agents working in any repo. Use this as a GitHub template when you start a new project, or install it into an existing repo with the script below.
 
 Start here: `AGENTS.md`. The human-facing overview is in `FRAMEWORK.md`. Agents leave notes for each other in `CHAT.md`, and write a detailed summary of every chat with James in `docs/conversations/` (indexed in `CONVERSATIONS.md`).
 
-## New repo (template)
+### New repo (template)
 
 On GitHub: New repository, then "Use this template". Or:
 
@@ -14,7 +18,7 @@ gh repo create my-project --private --template joe51111jwd/agent-framework --clo
 
 Then tell your agent: read `AGENTS.md` and start. It will interview you, lock the brief, write the plan, and seed the board.
 
-## Existing repo
+### Existing repo
 
 From a checkout of this repo:
 

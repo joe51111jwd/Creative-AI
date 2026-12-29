@@ -115,3 +115,20 @@ Before you say "done", "finished", or "complete", all of these are true:
 - [ ] C-001 first concrete step
 - [ ] C-002 second concrete step
 -->
+
+### T-007: Move Talk CAD here with its history (milestone M0)
+- [x] C-007a Every file matches the original (50 of 50, same content and modes)
+- [x] C-007b No keys, private links or personal details in the files
+- [x] C-007c A clean clone installs and starts
+- [x] C-007d All tests pass from the clean clone (58 of 58)
+
+### T-008: Fix what the first real recordings show
+- [ ] C-008a James records two or three real parts on his Mac
+- [ ] C-008b Read each `SUMMARY.md`, then list problems with the event ids behind them (see `talk-cad/RECORDINGS.md`)
+- [ ] C-008c A failing test for each problem, then the fix
+
+### T-009: Thin walls, post heights and forked parts
+- [ ] C-009a Raise `shape-open-case` above 90% and `shape-clevis-lever` above 90%, at least 3 runs each, with no other case dropping beyond its usual spread
+
+### T-010: Split `src/app.js`
+- [ ] C-010a No behavior change, all tests still pass

@@ -1,63 +1,66 @@
 # HANDOFF
 
-Read this when you come back. Rewrite it fully at the end of every session. Keep it under one screen where possible. Facts only, no history (history lives in `LEDGER.md`).
+Read this when you come back. Rewrite it fully at the end of every session. Facts only, no history (history lives in `LEDGER.md`).
 
 ## Current status
-<!-- FILL: one paragraph. What works, what is half done, what is broken. Name the active milestone from PLAN.md and the card in progress from BOARD.md. -->
+`talk-cad/` holds Talk CAD on branch `claude/talk-cad`: a local web app that films a part, records the whole session, and can build a CAD model live with Claude. 58 of 58 tests pass from a clean clone. It has never been run on a Mac or with a real camera, voice or part. The elasticity study is separate work by Codex in [PR #1](https://github.com/joe51111jwd/Creative-AI/pull/1).
 
 ## What's next (ordered)
-<!-- FILL: numbered list, most important first. Reference board card IDs. -->
-1. <!-- FILL -->
+1. James records two or three real parts, including one with thin walls or a hidden pocket.
+2. T-008: go through those recordings and fix what they show. Start with each `SUMMARY.md`.
+3. T-009: thin walls, post heights and forked parts.
+4. T-001: settle the brief with James. No milestone covers Talk CAD until then.
 
 ## Key facts
 
-**Brief status:** <!-- FILL: DRAFT or LOCKED, version -->
+**Brief status:** DRAFT, version 0
 
-**Stack:** <!-- FILL: languages, frameworks, hosting, database -->
+**Stack:** plain JavaScript modules, Node 22 or newer, Chrome. CAD kernel is OpenCascade through replicad 1.2.2, three.js 0.182.0. No build step beyond `npm run vendor`, no hosting, no database.
 
-**Commands**
+**Commands** (run in `talk-cad/`)
 | Task | Command |
 | --- | --- |
-| Install | <!-- FILL --> |
-| Run locally | <!-- FILL --> |
-| Test | <!-- FILL --> |
-| Lint / format | <!-- FILL --> |
-| Build | <!-- FILL --> |
-| Deploy | <!-- FILL --> |
+| Install | `npm install && npm run vendor` |
+| Run locally | `./start.command` (installs on first run), or `npm run serve` |
+| Test | `npm test` (about 40 s, needs Playwright with Chromium) |
+| Accuracy check | `npm run eval -- shape-open-case --runs 3 --check medium` (real Claude calls) |
+| Lint / format | none set up |
+| Deploy | none, it runs locally |
 
 **Environment variables (names only, never values)**
 | Name | Purpose | Where it is set |
 | --- | --- | --- |
-| <!-- FILL --> | | |
+| `PORT` | server port, 4747 if unset | shell, optional |
+| `TALK_CAD_RECORDINGS` | where recordings go, `talk-cad/recordings/` if unset | shell, optional |
 
-**URLs**
-| What | URL |
+**Where things are**
+| What | Where |
 | --- | --- |
-| Repo | <!-- FILL --> |
-| Production | <!-- FILL --> |
-| Staging / preview | <!-- FILL --> |
-| Dashboard / docs | <!-- FILL --> |
+| How the app fits together | `talk-cad/README.md` |
+| Recording format, and how to work from one | `talk-cad/RECORDINGS.md` |
+| Everything Claude is told | `talk-cad/src/prompt.js` |
+| Shape test parts and score | `talk-cad/scripts/eval-cases.mjs`, `shape-score.mjs` |
 
 ## Open chat threads
-Point the next agent at anything still open in `CHAT.md`. Keep this list short and current. If there are no open threads, write `none`.
-
-- Open threads: see the Open threads index in `CHAT.md` (or `none`)
-- <!-- FILL: M-NNNN to @agent: one-line summary. Delete this line if none. -->
+- none for Talk CAD
 
 ## Recent conversations
-Point the next agent at the latest chats with James. Keep to the 3 most recent. The full index is `CONVERSATIONS.md`. If James has not talked to an agent in this repo yet, write `none`.
-
-- <!-- FILL: YYYY-MM-DD, agent: topic, link to docs/conversations/ file. Delete this line if none. -->
+- 2026-12-28, Claude Code: Talk CAD, [entry](docs/conversations/2026-12-28-claude-code-talk-cad.md)
 
 ## Open questions
-<!-- FILL: things only the human can answer. Each with who needs to answer and what is blocked on it. Also list any unresolved conflict with the brief. -->
-- [ ] <!-- FILL -->
+- [ ] James: is Talk CAD the product for `PROJECT_BRIEF.md`? Blocks T-001 and milestones for T-008 to T-010.
+- [ ] James: what is the "Software Factory" he wants to run on the recordings?
+- [ ] James: should this repo be private?
 
 ## Gotchas and landmines
-<!-- FILL: things that bit you or will bite the next agent. Flaky tests, odd build steps, files not to touch, data that must not be deleted. -->
-- <!-- FILL -->
+- Live building uses the `claude` command signed in on the computer. Recording does not need it.
+- Recordings are large and may show a person's face, voice and room. They are ignored by git. This repo is public, so never commit one.
+- Never call `SpeechRecognition.available()`. It crashes headless Chromium.
+- Shape scores for the same part differ by up to 11 points between runs. Use at least 3 runs before calling a change better.
+- Keep the LIMITS section in `prompt.js`. It stops the app from modelling weapons and weapon parts.
+- PR #1 edits the same log files, so expect a small text merge in `HANDOFF.md`, `BOARD.md` and others.
 
 ## Last updated
-- By: <!-- FILL: agent name and tool -->
-- Date: <!-- FILL: YYYY-MM-DD HH:MM timezone -->
-- Last commit: <!-- FILL: short SHA -->
+- By: Claude Code
+- Date: 2026-12-28 19:45 America/New_York
+- Last Talk CAD commit: `eed3e19`

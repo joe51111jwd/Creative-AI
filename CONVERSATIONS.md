@@ -29,3 +29,4 @@ Rule of thumb: if James said it or pointed at it, it goes in a conversation entr
 ## Entries (newest first)
 
 <!-- Add new lines directly below this comment. -->
+- 2026-12-28 | Claude Code | Talk CAD: record on his Mac, shape first, moved here | [entry](docs/conversations/2026-12-28-claude-code-talk-cad.md)

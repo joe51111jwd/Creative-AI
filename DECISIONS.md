@@ -29,3 +29,23 @@ A decision may never contradict the locked `PROJECT_BRIEF.md`. If it needs to, r
 - Why: Docs in git survive any tool or session. Locking the brief prevents drift.
 - Alternatives rejected: relying on chat history or tool memory.
 - Consequences: every session must update the docs. CI enforces it.
+
+### D-004: Talk CAD records locally and sends nothing unless asked
+- Date: 2026-12-28
+- Status: Accepted
+- Decided by: James
+- Context: problems with the app could not be traced back to what caused them.
+- Decision: every session is recorded to a folder on his computer. Building live with Claude is a switch, off by default.
+- Why: he said "it doesn't need to be sent to Claude. Just have it record all of it".
+- Alternatives rejected: recording inside the Claude artifact, which cannot write files or keep long video.
+- Consequences: recordings can be large, about 150 MB a minute at 1080p60 (estimate). They are ignored by git and must not be committed.
+
+### D-005: Shape before length
+- Date: 2026-12-28
+- Status: Accepted
+- Decided by: James
+- Context: the first version asked for measurements early.
+- Decision: the prompt settles outline and features first, asks for unseen sides, and measures last.
+- Why: he said "focus on the actual shape rather than the length". With the right shape, one measurement sets the scale.
+- Alternatives rejected: a long feature checklist in the prompt. It was slower with no clear gain.
+- Consequences: judge changes with the scale-free shape score in `talk-cad/scripts/shape-score.mjs`, over several runs, since runs differ by up to 11 points.

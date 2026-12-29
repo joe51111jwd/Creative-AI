@@ -92,25 +92,6 @@ test('the open inside goes before the top and the second end', () => {
   assert.deepEqual(ids(sidesTogether([...five, view(8, 'top', { open: true, sharp: 50 })])), [1, 2, 3, 4, 8, 5], 'a side seen open shows it too');
 });
 
-test('free places go to more pictures of the open inside, the sharpest first', () => {
-  const four = five.slice(0, 4);
-  const inside = (id, options) => view(id, 'inside', { open: true, ...options });
-  const three = [inside(7, { sharp: 30 }), inside(8, { sharp: 10 }), inside(9, { sharp: 20 })];
-  assert.deepEqual(ids(sidesTogether([...four, ...three])), [1, 2, 3, 4, 7, 9]);
-  assert.deepEqual(ids(sidesTogether([...five, ...three])), [1, 2, 3, 4, 7, 5], 'the top keeps its place');
-  assert.deepEqual(ids(sidesTogether([...five, view(6, 'right'), ...three])), [1, 2, 6, 4, 7, 5], 'six sides are known');
-  assert.deepEqual(ids(sidesTogether([...four, view(5, 'top', { sure: false }), ...three])), [1, 2, 3, 4, 7, 5], 'nor does a doubtful top lose it');
-  assert.deepEqual(ids(sidesTogether([...four, three[1], view(6, 'left', { open: true, sharp: 40 })])), [1, 2, 3, 4, 8, 6], 'a side seen open counts');
-});
-
-test('a doubtful picture of the inside fills a free place only when no sure one is there', () => {
-  const four = five.slice(0, 4);
-  const inside = (id, options) => view(id, 'inside', { open: true, ...options });
-  const doubtful = [inside(8, { sure: false, sharp: 90 }), inside(9, { sure: false, sharp: 80 })];
-  assert.deepEqual(ids(sidesTogether([...four, inside(7), ...doubtful])), [1, 2, 3, 4, 7]);
-  assert.deepEqual(ids(sidesTogether([...four, ...doubtful])), [1, 2, 3, 4, 8, 9]);
-});
-
 test('of two pictures of one side the sharpest goes', () => {
   assert.deepEqual(ids(sidesTogether([...five, view(6, 'front', { sharp: 20 }), view(7, 'bottom', { sharp: 5 })])), [6, 2, 3, 4, 5]);
 });

@@ -50,8 +50,7 @@ const TOGETHER = 6;
 
 // The best pictures of up to six different sides, for one comparison with all of them together, or null while
 // too few are known: it takes four sure ones, with the bottom and two opposite ones among them. `box` is that
-// of the model, [lowest, highest] corner, and tells its long sides from its ends. Places that stay free go to more
-// pictures of the open inside, as each shows springs, ribs and channels that another hides.
+// of the model, [lowest, highest] corner, and tells its long sides from its ends.
 export function sidesTogether(views, box) {
   const sure = new Set(views.filter((v) => v.seen?.sure).map((v) => sideOf(v.seen)));
   const whole = (pair) => pair.every((side) => sure.has(side));
@@ -67,9 +66,5 @@ export function sidesTogether(views, box) {
   const inside = insides.find((v) => v.seen.open && v.seen.sure) ?? insides[0] ?? best.find((v) => v.seen.open && v.seen.sure);
   const [end, otherEnd] = best.filter((v) => ends.includes(v.seen.side) && v === of(v.seen.side));
   const chosen = new Set([...long.map(of), end, of('bottom'), inside, of('top'), otherEnd].filter(Boolean));
-  const sureFirst = (a, b) => !!b.seen.sure - !!a.seen.sure;
-  const sides = [...chosen].sort(sureFirst).slice(0, TOGETHER);
-  const open = best.filter((v) => v.seen.side === 'inside' || v.seen.open);
-  const more = open.filter((v) => !chosen.has(v) && !sureFirst(open[0], v)).sort((a, b) => sharpness(b) - sharpness(a));
-  return [...sides, ...more].slice(0, TOGETHER).sort(sureFirst);
+  return [...chosen].sort((a, b) => !!b.seen.sure - !!a.seen.sure).slice(0, TOGETHER);
 }

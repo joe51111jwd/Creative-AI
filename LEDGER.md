@@ -873,3 +873,39 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
   - the time per answer was not compared: the old and new runs had different loads
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: in the next played session (C-042d), keep the quick requests of sentences that got no stand-in, and see what they have in common
+
+### Entry 030
+- Date: 2026-12-29 02:45 PST
+- Agent: Claude Code
+- Goal: measure whether more pictures of the open inside in the big comparison help, left open by Entry 013. T-032h (C-033b)
+- Answer: they do not, so the change is **taken out**. The mean went from 83.6 to 81.7, and to be kept it had to go up by more than the runs differ
+- What changed:
+  - talk-cad/src/choose.js: `sidesTogether()` leaves free places empty again, as before T-032g
+  - talk-cad/test/choose.test.js: the two tests of the filling are gone
+  - talk-cad/TRIED.md: a line, so that nobody tries it again
+- How it was measured: two private copies of the stapler set, the same but for `check`: front, back, side, under, inside in one, and those and apart_side in the other. `practice.mjs --runs 3` on each, one after the other, on e0dba585. One full round each
+- Results:
+
+  | | Run 1 | Run 2 | Run 3 | Mean | Spread |
+  |---|---|---|---|---|---|
+  | Five pictures, `practice.mjs` | 84.3 | 85.7 | 80.9 | 83.6 | 4.8 |
+  | Six pictures, `practice.mjs` | 80.0 | 82.8 | 82.2 | 81.7 | 2.8 |
+  | Five pictures, the set's `score.mjs` | 89 | 88 | 86 | 87.7 | 3 |
+  | Six pictures, the set's `score.mjs` | 86 | 88 | 87 | 87.0 | 2 |
+  | Five pictures, parts found | 88 | 75 | 88 | 84 | 13 |
+  | Six pictures, parts found | 88 | 88 | 88 | 88 | 0 |
+  | Five pictures, `check` in seconds | 38.2 | 61.1 | 51.0 | 50.1 | 22.9 |
+  | Six pictures, `check` in seconds | 53.0 | 65.8 | 53.9 | 57.6 | 12.8 |
+  | Five pictures, whole run in seconds | 363.2 | 382.7 | 388.2 | 378.0 | 25.0 |
+  | Six pictures, whole run in seconds | 355.5 | 383.7 | 363.8 | 367.7 | 28.2 |
+
+- Decisions (and why):
+  - no second round: the first was already lower, and C-033b asks for a clear gain in the mean of three
+  - the parts found lean the other way, by one part in one run (the hollow magazine). That is within the spread of 13. No run made the pusher slide
+- Problems:
+  - this shows no gain, and does not prove a loss: one object, three runs, and a gap of 1.9 that is smaller than either spread
+  - an earlier session of this card did the round with five pictures and was stopped during the one with six. Its two finished models score 89 and 83 with `score.mjs`, with 88 and 75 of the parts found. They are not in the table, as the whole round was run again
+  - the rounds were about an hour apart, with a load of 81 to 207, so the seconds say little. Answers were cut off or incomplete in run 1 with five, and in runs 1 and 2 with six
+- Evidence: the scores above; `node --test test/choose.test.js`, 13 of 13 passed
+- Brief conflicts or change requests: none
+- Next step: none for this change. For more inner parts, work on which picture of the inside is picked, not on how many go

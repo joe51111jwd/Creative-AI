@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asOpenOrClose, fileAsked, filesAsked, movesTogether, nameToSave, openedPartly, pieceFileAsked, plainWords, resetAsked, slidTo, turnedPartly, turnedTo, turnedUpOrDown, withThe } from '../src/model.js';
+import { aimAsked } from '../src/aim.js';
 import { centerAsked, closerAsked, fitAsked, insideAsked, overAsked, sideShown, turnAsked, viewAsked } from '../src/sides.js';
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
@@ -47,7 +48,8 @@ test('what the README says you can say to the 3D view, about reading aloud, and 
   const turns = ['crank', 'elbow', 'wrist', 'arm'];
   const turning = { ...part, features: turns.map((group) => ({ id: group, group })), joints: turns.map((group) => ({ ...part.joints[0], id: `${group}_hinge`, group })) };
   const upright = { ...part, features: [{ id: 'base', group: 'base' }], joints: [{ ...part.joints[0], id: 'base_turn', group: 'base', axis: '+Z' }] };
-  const known = (words) => fileAsked(words) || filesAsked(words) || nameToSave(words) || pieceFileAsked(words, part) || viewAsked(words) || turnAsked(words) || overAsked(words) || fitAsked(words) || closerAsked(words, words, part) || centerAsked(words) || insideAsked(words) || sideShown(words) || openedPartly(words, part) || slidTo(words, sliding) || turnedTo(words, turning) || movesTogether(words, (said) => turnedTo(said, turning)) || turnedTo(words, upright) || turnedPartly(words, turning) || turnedUpOrDown(words, turning, () => [[10, 0, 0], [30, 5, 5]]) || resetAsked(words, part) || patterns.some((p) => p.test(asOpenOrClose(withThe(words, words, part) ?? words, part)));
+  const gripping = { ...turning, features: ['arm', 'gripper'].map((group) => ({ id: group, group, type: 'extrude' })), joints: [turning.joints[3], { ...turning.joints[0], id: 'gripper_tilt', group: 'gripper', on: 'arm' }] };
+  const known = (words) => fileAsked(words) || filesAsked(words) || nameToSave(words) || pieceFileAsked(words, part) || viewAsked(words) || turnAsked(words) || overAsked(words) || fitAsked(words) || closerAsked(words, words, part) || centerAsked(words) || insideAsked(words) || sideShown(words) || openedPartly(words, part) || slidTo(words, sliding) || turnedTo(words, turning) || movesTogether(words, (said) => turnedTo(said, turning)) || turnedTo(words, upright) || turnedPartly(words, turning) || turnedUpOrDown(words, turning, () => [[10, 0, 0], [30, 5, 5]]) || aimAsked(words, gripping) || resetAsked(words, part) || patterns.some((p) => p.test(asOpenOrClose(withThe(words, words, part) ?? words, part)));
   assert.ok(!known('open sesame'));
   for (const name of ['Turn it', 'Look closer', 'Open it', 'Look inside', 'Take it apart', 'Hear it', 'Mute it', 'Save it']) {
     const said = [...entries.find((e) => e.name === name).text.matchAll(/"([^"]+)"/g)].map(([, words]) => words);

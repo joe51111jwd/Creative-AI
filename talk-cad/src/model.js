@@ -5259,8 +5259,8 @@ const FURTHER_ON = new RegExp(` (?:further|farther)(?= (?:${WAY})(?: (?:by )?#)?
 // "The slot is 5 mm too high" or "too far left by 5 mm": it is to go the opposite way.
 const MISPLACED = new RegExp(`^the (?<name>.+?)(?: is| are|'s) (?:# )?too (?<wrong>high|low|far (?:${WAY}))(?: by #)?$`);
 const OPPOSITE = { high: 'lower', low: 'higher', up: 'down', down: 'up', left: 'to the right', right: 'to the left', forward: 'back', front: 'back', back: 'forward' };
-const sideOf = (way) => way.split(' ').at(-1).replace(/(?<=back)wards?$|s$/, '');
-const WAYS = { left: [0, -1], right: [0, 1], forward: [1, -1], front: [1, -1], back: [1, 1], up: [2, 1], higher: [2, 1], down: [2, -1], lower: [2, -1] }; // the axis, and which way along it
+export const sideOf = (way) => way.split(' ').at(-1).replace(/(?<=back)wards?$|s$/, '');
+export const WAYS = { left: [0, -1], right: [0, 1], forward: [1, -1], front: [1, -1], back: [1, 1], up: [2, 1], higher: [2, 1], down: [2, -1], lower: [2, -1] }; // the axis, and which way along it
 
 // Whether all copies of a step go the same way when its "at" moves along axis `k`. Those turned about a fixed point or mirrored along that axis do not.
 function movesStraight(f, k) {
@@ -5302,7 +5302,7 @@ function moveWished(sentence, asks) {
 // The move that a sentence asks for, or null: { value, unit, name, and the way as `before` or `after` the distance, `before` when there is none }.
 // `loose` is whether it only says where the thing should go or be, which up or down may be about its height or depth.
 // `mayResize` has the words, without "about" and the like, when they can also be about a size, and `numbered` is the name with a bare number that may belong to it, as in "raise the rib 2".
-function moveAsked(spoken, fallbackUnit, longest, question) {
+export function moveAsked(spoken, fallbackUnit, longest, question) {
   const { words: w, sizes } = readSizes(withoutStart(plainWords(spoken), question));
   const asks = /\?\s*$/.test(spoken);
   if (!sizes.length) {
@@ -5872,7 +5872,7 @@ function withoutTakenAlong(joints, { ties = [] }) {
 
 // The words that people use for each other for the end of an arm. "Finger" also stands in labels such as "Finger notch", so there it has to be the noun.
 const GRIPPER = /^(?:gripper|grabber|claw|jaw|finger|pincer|tong)s?$/;
-const isGripper = (name) => plain(name).split(' ').some((w) => GRIPPER.test(w));
+export const isGripper = (name) => plain(name).split(' ').some((w) => GRIPPER.test(w));
 const labelsGripper = (f) => !f.off && !cutsAway(f) && GRIPPER.test(plain(f.label ?? '').split(' ').findLast((w) => !ONLY_SIDE.test(w) && !/^\d+$/.test(w)) ?? '');
 
 // The joints that open the gripper of a part, whichever of those words it is called by. None when the name is that of something else on the part,

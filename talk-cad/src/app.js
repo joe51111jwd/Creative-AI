@@ -33,9 +33,10 @@ import { movementText } from './movement.js';
 import { wayOf } from './stroke.js';
 import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, closerAsked, fitAsked, insideAsked, movementWords, overAsked, sideAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
-import { applySent, arrived, closeSent, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
+import { applySent, arrived, chainOf, closeSent, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { liftAsked, liftSaid } from './load.js';
 import { reachAsked, reachSaid } from './reach.js';
+import { aimAsked, aimed } from './aim.js';
 import { ALL_RIGHT, STARTS, TO_TRY, sayingsFor } from './sayings.js';
 import { hasSteps, keptViews, madeFromWords, modelAfterStop, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
@@ -1796,6 +1797,16 @@ function bringTo(joints, places) {
   return ends;
 }
 
+// Brings a piece at the end of several joints to where aimAsked() says, as one step to undo.
+function aimPiece(asked) {
+  stopPlay(); // the distance is from where the piece is on screen
+  const box = viewer.boxOf([asked.group], Object.fromEntries(s.part.joints.map((j) => [j.id, j.now])));
+  if (!box) return say(`The ${asked.name} is not on show, so it could not be moved.`);
+  const { values, said } = aimed(asked, s.part, box);
+  if (values) edit(() => standAt({ values, stuck: null }, chainOf(s.part.joints, asked.group).map((j) => j.id)));
+  say(said);
+}
+
 const turnView = (asked) => viewer.turn(viewFrom(asked, viewer.view));
 
 function zoomView(words) {
@@ -2226,6 +2237,7 @@ const COMMANDS = [
     stopPlay(); // as above
     swingPartly(found);
   }],
+  [{ exec: (words) => aimAsked(words, s.part, bareUnit()) }, aimPiece], // after all that moves a single joint
   [{ exec: turnAsked }, movesView(({ around, down }) => viewer.turnBy(around, down)), meansView], // after "turn it to the left", which is a side, and after the joints
   [{ exec: overAsked }, movesView(turnView), meansView],
   [/^(show (me )?(how it (works|moves)|it moving|the animation)|how does it (work|move)|play (it|the (animation|movement))|start the (animation|movement)|animate (it|the model)|make it move|let it run)$/, () => (player && !player.groups) || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0]))],

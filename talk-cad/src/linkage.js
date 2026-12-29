@@ -191,7 +191,7 @@ function gaps({ joints, ties }, values, size) {
 }
 
 // Solves the square system m * x = v.
-function solve(m, v) {
+export function solve(m, v) {
   const n = v.length;
   const rows = m.map((row, i) => [...row, v[i]]);
   for (let c = 0; c < n; c++) {

@@ -16,7 +16,7 @@ const TOL = 1e-3;
 const MESH = 0.1; // how far the mesh that walls are checked with may be off the faces
 const OWN = ['extrude', 'cylinder', 'revolve', 'loft']; // steps that take "round" and "hollow"
 
-const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend"
+const BLENDS = [...OWN, 'sphere', 'tube', 'sweep']; // steps that take "blend"
 const NOTHING = 'it removes nothing: it does not touch the solid';
 const DOME = [16.6, 33.2, 49.8, 66.4, 83]; // where along the quarter turn of a dome its sections lie, in degrees; uneven steps make it bulge
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';

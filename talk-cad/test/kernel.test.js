@@ -674,6 +674,21 @@ test.slow('every kind of step that adds a solid can blend, also tilted', () => {
   }
 });
 
+test('a sweep that starts inside a ball or a block blends softly into it', () => {
+  const ellipse = (w, h) => ({ kind: 'ellipse', w, h });
+  const handle = { id: 'handle', type: 'sweep', path: [[0, 0, 0], [0, 0, 20], [8, 0, 38]], sections: [{ t: 0, shape: ellipse(10, 6) }, { t: 1, shape: ellipse(6, 4) }] };
+  for (const body of [{ ...ball, d: 24 }, block(40, 30, 10, { at: [0, 0, -5] })]) {
+    const [sharp, soft, less] = [undefined, 3, 50].map((blend) => kernel.build(part([body, { ...handle, blend }])));
+    clean(soft);
+    assert.equal(soft.pieces, 1, body.type);
+    assert.ok(soft.volume > sharp.volume + 1 && soft.volume < sharp.volume * 1.1, `${body.type}: ${soft.volume} after ${sharp.volume}`);
+    assert.equal(less.pieces, 1, body.type);
+    assert.ok(less.volume > soft.volume, `${body.type}: ${less.volume} after ${soft.volume}`);
+    assert.equal(stepProblems(less).length, 1);
+    assert.match(stepProblems(less)[0][2], /^rounded by [\d.]+ mm, because 50 mm does not fit$/);
+  }
+});
+
 test('a blend softens only the line where the two meet, at every copy', () => {
   const posts = { id: 'post', type: 'cylinder', at: [[-10, 0, 5], [10, 0, 5]], d: 6, h: 15 };
   const out = kernel.build(part([block(40, 30, 10), { ...posts, blend: 1 }]));

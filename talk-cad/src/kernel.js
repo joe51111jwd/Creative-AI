@@ -2742,6 +2742,85 @@ export function createKernel(r) {
     }
   }
 
+  // Which of these edges of a body have no room for a blend of a given size: on a flat face, the strip that
+  // it takes up beside the edge runs into the strip of another edge, which it does not meet. `never` tells that
+  // two of those are on different rims, so it can't go on all of them. On one rim it still may: past a corner with
+  // a small radius the strips of the two sides cross, and the blend just closes over the corner.
+  function crowding(edges, how) {
+    const rimOf = new Map(linesOf(edges).flatMap((rim) => rim.map((e) => [e, rim])));
+    const flats = [];
+    for (const e of edges) {
+      for (const face of e.faces) {
+        if (face.geomType !== 'PLANE') continue;
+        const known = flats.find((x) => x.face.isSame(face));
+        if (known) known.on.push(e);
+        else flats.push({ face, on: [e] });
+      }
+    }
+    const rims = flats.filter(({ on }) => on.length > 1).map(({ face, on }) => {
+      const up = unit(face.normalAt().toTuple());
+      const u = unit(cross(up, Math.abs(up[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+      const v = cross(up, u);
+      const flat = (p) => [dot(p, u), dot(p, v)];
+      const own = face.edges;
+      const list = on.map((e) => {
+        // The face lies to the left of its edges, each in the direction that it has in this face.
+        const edge = own.find((x) => x.isSame(e.edge));
+        const side = edge.orientation === 'forward' ? 1 : -1;
+        const spots = e.type === 'LINE' ? [0, 1] : Array.from({ length: 25 }, (_, i) => i / 24);
+        const turn = Math.acos(Math.max(-1, Math.min(1, dot(...e.faces.map((x) => unit(x.normalAt(e.mid).toTuple()))))));
+        return {
+          e,
+          pts: spots.map((t) => flat(edge.pointAt(t).toTuple())),
+          ways: spots.map((t) => flat(cross(up, unit(edge.tangentAt(t).toTuple())).map((x) => x * side))),
+          reach: how === 'fillet' ? Math.tan(turn / 2) : 1,
+        };
+      });
+      const apart = ([a, b], [c, d]) => Math.hypot(a - c, b - d);
+      const ends = list.map(({ pts, ways }) => [0, pts.length - 1].map((i) => ({ p: pts[i], way: ways[i] })));
+      const meets = list.map((_, i) => list.map((__, j) => ends[i].some((a) => ends[j].some((b) => apart(a.p, b.p) < 0.01))));
+      // Where two edges meet, their strips end on the line halfway between them.
+      list.forEach((x, i) => {
+        x.ways = x.ways.map((way, k) => {
+          const end = k === 0 || k === x.ways.length - 1;
+          const next = end && ends.flatMap((two, j) => (j === i ? [] : two)).find((o) => apart(o.p, x.pts[k]) < 0.01)?.way;
+          const share = next ? 1 + way[0] * next[0] + way[1] * next[1] : 0;
+          return share > 0.05 ? [(way[0] + next[0]) / share, (way[1] + next[1]) / share] : way;
+        });
+      });
+      return { list, meets };
+    });
+    const overlaps = (one, two) => [one, two].every((q) => q.every(([x, y], i) => {
+      const [x2, y2] = q[(i + 1) % q.length];
+      const long = Math.hypot(x2 - x, y2 - y);
+      if (long < 1e-9) return true;
+      const [a, b] = [one, two].map((c) => c.map((p) => ((p[1] - y) * (x2 - x) - (p[0] - x) * (y2 - y)) / long));
+      return Math.max(...a) > Math.min(...b) + TOL && Math.max(...b) > Math.min(...a) + TOL;
+    }));
+    return (rad) => {
+      const tight = new Set();
+      let never = false;
+      for (const { list, meets } of rims) {
+        const strips = list.map(({ pts, ways, reach }) => {
+          const far = pts.map((p, i) => p.map((x, k) => x + ways[i][k] * reach * rad));
+          const quads = pts.slice(1).map((p, i) => [pts[i], p, far[i + 1], far[i]]);
+          const all = [...pts, ...far];
+          return { quads, low: [0, 1].map((k) => Math.min(...all.map((p) => p[k]))), high: [0, 1].map((k) => Math.max(...all.map((p) => p[k]))) };
+        });
+        strips.forEach((a, i) => strips.slice(0, i).forEach((b, j) => {
+          const [one, two] = [list[i].e, list[j].e];
+          const parted = rimOf.get(one) !== rimOf.get(two);
+          if (meets[i][j] || (tight.has(one) && tight.has(two) && (never || !parted))) return;
+          if ([0, 1].some((k) => a.low[k] > b.high[k] || b.low[k] > a.high[k])) return;
+          if (!a.quads.some((q) => b.quads.some((o) => overlaps(q, o)))) return;
+          tight.add(one).add(two);
+          never ||= parted;
+        }));
+      }
+      return { tight, never };
+    };
+  }
+
   // `whole` takes every edge or none, instead of as many as will go. OpenCascade
   // can return a lump outside the part, which taking off edges never makes.
   function blend(body, f, num, warn, whole = false) {
@@ -2803,7 +2882,7 @@ export function createKernel(r) {
     // OpenCascade can also lose a piece of the part without a word. The most that goes at an edge, or is
     // added there, is this much even where its faces meet at only 12 degrees.
     const wasSound = once(() => sound(body));
-    const keeps = (made, long) => Math.abs(volumeOf(made) - volumeOf(out)) < 10 * rad * rad * long
+    const keeps = (made, long, by = rad) => Math.abs(volumeOf(made) - volumeOf(out)) < 10 * by * by * long
       && made.solids.length === out.solids.length;
     const failedOn = new Map(); // edge -> the body on which its line did not go by itself
     // Does these edges in one go. When that fails, those that OpenCascade names as wrong go apart from the rest,
@@ -2841,7 +2920,25 @@ export function createKernel(r) {
       }
       next.forEach((some) => take(some));
     };
+    // A size that would leave many rims patchy goes on smaller, but all round. Rule: more than a third of the picked
+    // edges have no room beside other edges. Edges that meet no other don't count, as each is whole by itself.
+    const fitted = () => {
+      const crowded = crowding(edges, how);
+      const { tight } = crowded(rad * 1.01); // strips that only just touch do not go on either
+      const onRims = linesOf(edges).filter((rim) => rim.length > 1 || dist(rim[0].pts[0], rim[0].pts[4]) < 0.01).flat();
+      if (onRims.filter((e) => tight.has(e)).length * 3 <= edges.length) return null;
+      for (const used of [rad, rad / 2, rad / 4, rad / 8]) {
+        if (crowded(used).never) continue;
+        const { made, long } = blendOnce(body, how, used, edges.map(({ edge }) => edge));
+        if (!made || !ok(made) || !keeps(made, long, used) || !(sound(made) || !wasSound())) continue;
+        if (used < rad) warn(`${how === 'fillet' ? 'rounded' : 'chamfered'} by ${+used.toFixed(3)} mm, because ${+rad.toFixed(3)} mm does not fit`);
+        return made;
+      }
+      return null;
+    };
     if (!whole) {
+      const all = fitted();
+      if (all) return all;
       take(edges);
       // Some fit only once the ones next to them are done.
       for (let was = null; was !== out && out !== body;) {

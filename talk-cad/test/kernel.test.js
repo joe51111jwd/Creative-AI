@@ -723,6 +723,76 @@ test('a chamfer that takes only some edges does not suggest "round"', () => {
   assert.deepEqual(out.problems.map((p) => p.text), ['only 6 of 8 edges could take the chamfer']);
 });
 
+const sound = (body) => {
+  const check = new (r.getOC().BRepCheck_Analyzer)(body.wrapped, true);
+  const is = check.IsValid();
+  check.delete();
+  return is;
+};
+
+// A plate with a grid of through holes, `gap` mm from middle to middle, and a step on the edges of its top.
+const vent = (nx, ny, gap, shape, type) => part([
+  { id: 'plate', type: 'extrude', depth: 4, shape: { kind: 'rect', w: 100, h: 60, r: 8 } },
+  { id: 'holes', type: 'extrude', op: 'cut', depth: 4, shape, at: Array.from({ length: nx * ny }, (_, i) => [((i % nx) - (nx - 1) / 2) * gap, (Math.floor(i / nx) - (ny - 1) / 2) * gap, 0]) },
+  ...(type ? [{ id: 'soft', type, r: 0.5, edges: { face: '+Z' } }] : []),
+]);
+const hexagon = { kind: 'polygon', sides: 6, af: 6 };
+for (const [what, nx, ny, gap, shape, type, less] of [
+  ['4 x 3 close hexagons', 4, 3, 8, hexagon, 'chamfer', 'chamfered by 0.25 mm, because 0.5 mm does not fit'],
+  ['6 x 5 close hexagons', 6, 5, 8, hexagon, 'fillet', 'rounded by 0.25 mm, because 0.5 mm does not fit'],
+  ['round holes', 4, 3, 6.8, { kind: 'circle', d: 6 }, 'fillet', 'rounded by 0.25 mm, because 0.5 mm does not fit'],
+  ['square holes that only just touch', 4, 3, 7, { kind: 'rect', w: 6, h: 6 }, 'chamfer', 'chamfered by 0.25 mm, because 0.5 mm does not fit'],
+  ['hexagons with room', 4, 3, 12, hexagon, 'fillet', null],
+  ['hexagons with room', 4, 3, 12, hexagon, 'chamfer', null],
+]) {
+  test(`a ${type} on a plate with ${what} takes one size on every edge`, (t) => {
+    clean(kernel.build(vent(nx, ny, gap, shape)));
+    const sharp = kernel.body().edges.map((e) => e.pointAt(0.5).toTuple()).filter((p) => Math.abs(p[2] - 4) < 1e-6);
+    const from = now();
+    const out = kernel.build(vent(nx, ny, gap, shape, type));
+    const took = minus(now(), from).processor / 1000;
+    t.diagnostic(`${took.toFixed(2)} s of processor time`);
+    assert.deepEqual(out.problems.map((p) => p.text), less ? [less] : []);
+    assert.ok(took < 4, `took ${took} s`);
+    assert.ok(sound(kernel.body()), 'the body is sound');
+    const { edges } = kernel.body();
+    assert.ok(sharp.every((p) => edges.every((e) => measureDistanceBetween(makeVertex(p), e) > 0.05)), 'no edge is still sharp');
+  });
+}
+
+test('where only a few of the rims are too close, the others keep the full size', () => {
+  const p = vent(1, 1, 0, { kind: 'rect', w: 6, h: 6 }, 'chamfer');
+  p.features[1].at = [[-30, -15, 0], [-30, 15, 0], [0, 15, 0], [30, -15, 0], [30, 15, 0], [0, -15, 0], [6.8, -15, 0]];
+  const out = kernel.build(p);
+  assert.equal(out.problems.length, 1);
+  assert.match(out.problems[0].text, /^only \d+ of 36 edges could take the chamfer$/);
+});
+
+test('a fillet larger than the corner radius of its outline keeps its full size when that goes', () => {
+  const soft = (c, rad, edges) => kernel.build(part([block(60, 40, 10, { shape: { kind: 'rect', w: 60, h: 40, r: c } }), { id: 'f', type: 'fillet', r: rad, edges }]));
+  for (const [c, rad, edges, volume] of [[1, 2, { face: '+Z' }, 23823.1], [0.3, 1, { face: '+Z' }, 23956.7], [3, 4, { face: '+Z' }, 23269], [1, 2, 'all', 23654.9]]) {
+    const out = soft(c, rad, edges);
+    clean(out);
+    near(out.volume, volume, 1e-5);
+  }
+});
+
+test('a chamfer that would come out damaged at the corners of its outline goes on smaller', () => {
+  const out = kernel.build(part([block(60, 40, 10, { shape: { kind: 'rect', w: 60, h: 40, r: 1 } }), { id: 'c', type: 'chamfer', r: 2, edges: { face: '+Z' } }]));
+  assert.deepEqual(out.problems.map((p) => p.text), ['chamfered by 1 mm, because 2 mm does not fit']);
+  assert.ok(sound(kernel.body()), 'the body is sound');
+});
+
+test('one narrow notch does not make the blend on the rest of the body smaller', () => {
+  const notch = { id: 'notch', type: 'extrude', op: 'cut', at: [0, 18, 0], depth: 10, shape: { kind: 'rect', w: 1.5, h: 10 } };
+  for (const [type, done, volume] of [['fillet', 23, 23793.9], ['chamfer', 22, 23658.7]]) {
+    const out = kernel.build(part([block(60, 40, 10), notch, { id: 'f', type, r: 1, edges: 'all' }]));
+    assert.equal(out.problems.length, 1);
+    assert.match(out.problems[0].text, new RegExp(`^only ${done} of 24 edges could take the ${type}`));
+    near(out.volume, volume, 1e-5);
+  }
+});
+
 // Two ribs with room for a radius of 2 mm, and a post of 3 mm thick that has it on only one side of each end.
 const ribbed = (h) => part([
   block(80, 60, 'h'),

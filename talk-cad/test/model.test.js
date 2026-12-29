@@ -2538,7 +2538,7 @@ test('the word "angle" may be left out for a size in degrees, or be all that is 
     for (const said of [`the ${name} is 45 degrees`, `make the ${name} 45 degrees`, `Set the ${name} to 45 degrees.`, `can you make the ${name} 45°`, `no, the ${name} should be 45 degrees`, `change the ${name} from 10 to 45 degrees`,
       `the ${name} angle is 45 degrees`, 'the angle is 45 degrees', 'make the angle 45', 'set the angle to 45 degrees']) assert.deepEqual(quickEdits(said, p), line('a', label), said);
     assert.deepEqual(quickEdits(`the ${name} is 45 degrees and the wall is 4 mm`, p)?.map((l) => [l.param, l.value]), [['a', 45], ['t', 4]]);
-    for (const said of [`the ${name} is 45 mm`, `the ${name} is 45`, 'the angle is 45 mm', `is the ${name} 45 degrees`, `the ${name} is 45 degrees?`, `the ${name} is not 45 degrees`, `${name} it 45 degrees`, `let's ${name} it 45 degrees`, `${name} 45 degrees`, `make a 45 degree ${name}`,
+    for (const said of [`the ${name} is 45 mm`, 'the angle is 45 mm', `is the ${name} 45 degrees`, `the ${name} is 45 degrees?`, `the ${name} is not 45 degrees`, `${name} it 45 degrees`, `let's ${name} it 45 degrees`, `${name} 45 degrees`, `make a 45 degree ${name}`,
       `the ${name} is 45 degrees at the back`, 'the wall is 45 degrees', 'it is 45 degrees']) assert.equal(quickEdits(said, p), null, said);
   }
 
@@ -2555,6 +2555,37 @@ test('the word "angle" may be left out for a size in degrees, or be all that is 
   const lid = (label, features) => ({ ...withParams({ a: size(label, 90) }), features: [{ id: 'cover', group: 'lid' }, ...features], joints: [hinge] });
   for (const said of ['the opening is 45 degrees', 'the angle is 45 degrees']) assert.equal(quickEdits(said, lid('Opening angle', [])), null, `${said}: the end of a joint`);
   assert.equal(quickEdits('the lid is 45 degrees', lid('Lid angle', [{ id: 'wedge', turn: 'a' }])), null, 'it may be how far the lid is open');
+});
+
+test('a bare number sets the angle that is named, and "10 degrees more" or "steeper" adds to it', () => {
+  const size = (label, value, unit = 'deg') => ({ label, value, unit, source: 'guess' });
+  const read = (said, p) => quickEdits(said, p)?.map((l) => [l.param, l.value, l.unit]) ?? null;
+  for (const [name, label] of [['tilt', 'Tilt angle'], ['bevel', 'Bevel angle'], ['back rest', 'Angle of the back rest'], ['lean', 'Lean']]) {
+    const p = withParams({ a: size(label, 30), t: size('Wall thickness', 3, 'mm'), n: size('Rib count', 4, '') });
+    for (const [said, value] of [
+      [`set the ${name} to 45`, 45], [`make the ${name} 45`, 45], [`the ${name} is 45`, 45], [`can you set the ${name} to forty five`, 45], [`change the ${name} from 30 to 45`, 45],
+      [`make the ${name} 10 degrees more`, 40], [`make the ${name} 10 degrees less`, 20], [`make the ${name} more by 10 degrees`, 40], [`make the ${name} less by 10°`, 20],
+      [`make the ${name} 10 degrees steeper`, 40], [`the ${name} should be steeper by 10 degrees`, 40], [`increase the ${name} by 10 degrees`, 40], [`take 10 degrees off the ${name}`, 20],
+    ]) {
+      assert.deepEqual(read(said, p), [['a', value, 'deg']], said);
+      if (name !== 'lean' && !said.includes(' from ')) assert.equal(read(`${said}?`, p), null, `${said}?`);
+      for (const unit of ['mm', 'inches']) if (/degrees|°/.test(said)) assert.equal(read(said.replace(/ degrees|°/, ` ${unit}`), p), null, `${said} in ${unit}`);
+    }
+    for (const said of [`set the ${name} to 45 mm`, `set the ${name} to 2 inches`, `make the ${name} 40 degrees less`, `${name} it 10 degrees more`, `make the ${name} 10 degrees longer`, `make the ${name} 10 degrees steeper instead`,
+      `set the ${name} to 45 at the back`, 'make the wall 10 degrees more', 'make the wall thickness 10 steeper', 'make the wall thickness 1 mm steeper', 'make the wall thickness 10 percent steeper', 'make it 10 degrees steeper']) assert.equal(read(said, p), null, said);
+    assert.deepEqual(read(`set the ${name} to 45 and the wall is 4 mm`, p), [['a', 45, 'deg'], ['t', 4, 'mm']]);
+  }
+
+  const sides = withParams({ a: size('Left tilt angle', 30), b: size('Right tilt angle', 30) });
+  const twice = withParams({ a: size('Tilt angle', 30), b: size('Angle of tilt', 30) });
+  for (const p of [sides, twice]) for (const said of ['set the tilt to 45', 'make the tilt 10 degrees more']) assert.equal(read(said, p), null, said);
+  const handle = withParams({ a: size('Handle angle', 30), l: size('Handle length', 80, 'mm') });
+  assert.equal(read('the handle is 45', handle), null, 'it may be the length');
+  assert.deepEqual(read('make the handle 10 degrees more', handle), [['a', 40, 'deg']], 'a length is not in degrees');
+  assert.equal(read('use 2 for the lid', withParams({ a: size('Lid angle', 30) })), null, 'it may be about two screws');
+
+  const lid = { ...withParams({ a: size('Lid angle', 90) }), features: [{ id: 'cover', group: 'lid' }, { id: 'wedge', turn: 'a' }], joints: [{ id: 'lid_hinge', group: 'lid', min: 0, max: 'a', now: 0 }] };
+  for (const said of ['set the lid to 45', 'make the lid 10 degrees more']) assert.equal(read(said, lid), null, `${said}: it may be how far the lid is open`);
 });
 
 test('sizes in one sentence are told apart without a comma too, and "it" is what was named before', () => {

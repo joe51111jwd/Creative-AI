@@ -1473,9 +1473,10 @@ const PLAIN_CHANGES = new Set(['increase', 'reduce', 'decrease']);
 const MOVES = new Set(['raise', 'lower']); // "lower the shelf by 5 mm" may move it, so the height must be named
 
 // The sentences that change a size by an amount, or to a new size in that direction, which is the # in them.
+const GROWS_BY = { ...GROWS, steeper: [] }; // only by degrees, see changedBy()
 const BY_AMOUNT = [
-  [/^(?:make )?(?<piece>.+?)(?: should be)? # (?<word>(?:less )?\w+)$/, GROWS, SHRINKS], // "make the length 10 mm longer", "5 mm less wide"
-  [/^(?:make )?(?<piece>.+?)(?: should be)? (?<word>(?:less )?\w+) by #$/, GROWS, SHRINKS], // "make the wall thicker by 1 mm"
+  [/^(?:make )?(?<piece>.+?)(?: should be)? # (?<word>(?:less )?\w+)$/, GROWS_BY, SHRINKS], // "make the length 10 mm longer", "5 mm less wide"
+  [/^(?:make )?(?<piece>.+?)(?: should be)? (?<word>(?:less )?\w+) by #$/, GROWS_BY, SHRINKS], // "make the wall thicker by 1 mm"
   [/^(?<piece>.+)(?: is| are|'s) # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH], // "it's 10 mm too long"
   [/^(?<piece>.+)(?: is| are|'s) too (?<word>\w+) by #$/, TOO_LITTLE, TOO_MUCH], // "it's too long by 10 mm"
   [/^(?<adds>add) # to (?<piece>.+)$/, { undefined: [] }, {}],
@@ -1623,7 +1624,7 @@ function editAsGiven(spoken, part, fallbackUnit, asked) {
 }
 
 // "Make it 10 mm longer instead" may count from the size before the last change, which is not known here.
-const BY_SOME = new Set(['by', 'add', 'take', 'remove', 'cut', 'shave', 'too', 'as', 'percent', 'times', 'twice', 'fewer', 'double', 'triple', 'halve', 'further', 'farther', 'together', ...Object.keys(GROWS), ...Object.keys(SHRINKS)]);
+const BY_SOME = new Set(['by', 'add', 'take', 'remove', 'cut', 'shave', 'too', 'as', 'percent', 'times', 'twice', 'fewer', 'double', 'triple', 'halve', 'further', 'farther', 'together', ...Object.keys(GROWS_BY), ...Object.keys(SHRINKS)]);
 const BY_VERB = new Set(['bring', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
 function changesInstead(text) {
   const w = words(text);
@@ -1763,22 +1764,29 @@ const WISHES = "(?:no )*(?:(?:(?:(?:can|could|would) you|let's) )?(?:(?:just|ple
 const HOW_MANY = new RegExp(`^(?:(?:there are|there should be|it has|make it|make that|i count|${WISHES}) )?# (?<thing>.+)$`);
 const COUNT_WORDS = new Set(['number', 'count', 'how', 'many', 'of', 'the']);
 
-// The name of the size that "the tilt is 45 degrees" means when it is called "Tilt angle", or that "the angle is 45" means
-// when the part uses only one size in degrees, or null. `rest` is what is said besides the number and the filler.
-// "Tilt it 45 degrees" may turn something, "the handle is 45" may be its length, and a hinge has commands of its own.
+// The one size in degrees that "the tilt" means when it is called "Tilt angle", or that "the angle" means when the part
+// uses only one, or null. A hinge has commands of its own. After a `bare` number "the handle" may also be about its length.
+function angleNamed(labels, said, part, bare) {
+  const byKind = said.length === 1 && said[0] === 'angle';
+  const [angles, others] = [true, false].map((turns) => labels.filter(([, p]) => (p.unit === 'deg') === turns));
+  if (bare && !byKind && others.some(([, , label]) => said.every((t) => label.some((other) => sameButPlural(other, t))))) return null;
+  const fits = byKind ? angles.filter(([name]) => isUsed(part, name)) : sizesNamed(angles, said, (t) => t === 'angle', bare);
+  if (fits.length !== 1 || jointsNamed(said.join(' '), { ...part, name: '' }).length) return null;
+  const [name] = fits[0];
+  const onlyInJoints = isUsed(part, name) && !isUsed({ ...part, joints: [] }, name);
+  return onlyInJoints ? null : fits[0];
+}
+
+// The name of the size that "the tilt is 45 degrees" or "set the tilt to 45" gives, or null.
+// `rest` is what is said besides the number and the filler.
+// "Tilt it 45 degrees" may turn something, and a number with a unit of length is never an angle.
 function angleMeant(labels, w, { unit, from, to }, rest, part) {
-  const byKind = rest.length === 1 && rest[0] === 'angle';
-  if (unit ? unit !== 'deg' : !byKind) return null;
+  if (unit && unit !== 'deg') return null;
   const before = w.slice(0, from);
   const start = before.findIndex((t) => !FILLER.has(t));
   const isName = before.slice(0, start).some((t) => NAME_NEXT.has(t)) || before.slice(start).some((t) => IS_NEXT.has(t));
   if (start < 0 || !isName || !w.slice(to).every((t) => FILLER.has(t))) return null;
-  const angles = labels.filter(([, p]) => p.unit === 'deg');
-  const fits = byKind ? angles.filter(([name]) => isUsed(part, name)) : sizesNamed(angles, rest, (t) => t === 'angle', false);
-  if (fits.length !== 1 || jointsNamed(rest.join(' '), { ...part, name: '' }).length) return null;
-  const [name] = fits[0];
-  const onlyInJoints = isUsed(part, name) && !isUsed({ ...part, joints: [] }, name);
-  return onlyInJoints ? null : name;
+  return angleNamed(labels, rest, part, !unit)?.[0] ?? null;
 }
 const NAME_NEXT = new Set(['the', 'its', 'this', 'that', 'make', 'set', 'change']);
 const IS_NEXT = new Set(['is', 'are', 'be', 'equals', 'measures']);
@@ -1984,13 +1992,16 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
     if (!kinds) continue;
     // "10 percent too short" may be of the present size or of the right one, and "to 80 percent" is no size.
     if (percent && (how === 'to' || up === TOO_LITTLE)) return null;
+    if (word === 'steeper' && unit !== 'deg') return null;
     const named = pieceWords(piece);
     if (!named.length || (MOVES.has(verb) && !kinds.some((k) => named.includes(k)))) return null;
     const all = labelled(part);
     if (verb && verbInLabel(all, verb)) return null;
+    const fitting = unit === 'deg' ? all.filter(([, p]) => p.unit === 'deg') : unit ? all.filter(([, p]) => p.unit) : all;
+    const mayBeAngle = unit === 'deg' && !kinds.length && (!verb || PLAIN_CHANGES.has(verb)); // "drop the shelf by 5 degrees" may turn it
     const byName = percent
       ? sizeToMultiply(all, named, word, kinds)
-      : sizeMeant(unit ? all.filter(([, p]) => p.unit) : all, named, word, kinds, !unit && !kinds.length);
+      : sizeMeant(fitting, named, word, kinds, !unit && !kinds.length) ?? (mayBeAngle ? angleNamed(all, named, part, false) : null);
     // "Bring the shelf down by 5 mm" may move it.
     const mayLack = PLAIN_CHANGES.has(verb) || (!percent && (adds || (brings && how === 'to')));
     const near = !byName && mayLack ? sizesNamed(unit || percent ? all.filter(([, p]) => p.unit) : all, named, (t) => GENERAL.has(t), !unit) : [];
@@ -2228,7 +2239,7 @@ function holeSizeNamed(named, part) {
 // correction are taken off first, see asStatement(), and so is "instead", see asPlainSize(). Of two numbers, one must be the
 // present size, see changedFrom() and corrected(). A radius said for a size kept as a diameter is
 // worked out too, and the other way round, see inOtherWord().
-// "The tilt is 45 degrees" is about the "Tilt angle", see angleMeant().
+// "The tilt is 45 degrees" and "set the tilt to 45" are about the "Tilt angle", see angleMeant().
 // "The total length" and "the length of the part" are about the overall length, see editOfWhole().
 // "Give it 2 mm walls" is read as "2 mm walls", see editAsGiven().
 // "Make the holes M5" gives the hole a screw of that size goes through, see screwHole().
@@ -2303,7 +2314,7 @@ function editAsNamed(spoken, part, fallbackUnit, asked) {
   if (!line || !plain.bareChoice) return line;
   // "Use two for the lid" may be about two screws, so a bare number needs the kind of size.
   const said = words(plain.text);
-  return words(part.params[line.param].label).some((t) => SIZE_KINDS.has(t) && !said.includes(t)) ? null : line;
+  return words(part.params[line.param].label).some((t) => (SIZE_KINDS.has(t) || t === 'angle') && !said.includes(t)) ? null : line;
 }
 
 // The same for the sentence `spoken` with its plain statement `text`.

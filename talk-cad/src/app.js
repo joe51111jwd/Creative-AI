@@ -2160,7 +2160,7 @@ const WHOLE_COMMANDS = [
   [sizeQuestion(pivotsApartAsked), viewOnly(sayPivotsApart)], // after a size with these words in its name
   [{ exec: (words) => movingAsked(words, s.part) }, viewOnly(sayMoving), () => hasSteps(s.part)], // with no model yet Claude answers
   [{ exec: (words) => gearingAsked(words, s.part) }, viewOnly(sayGearing)],
-  [{ exec: buyAsked }, viewOnly(sayToBuy), () => hasSteps(s.part)], // with no model yet Claude answers
+  [{ exec: (words) => buyAsked(words, s.part) }, viewOnly(sayToBuy), () => hasSteps(s.part)], // with no model yet Claude answers
   [sizeQuestion(wholeSizeAsked), viewOnly(sayWholeSize)],
   [{ exec: (words) => weightAsked(words, s.part) }, viewOnly(sayWeight)],
   [sizeQuestion(volumeAsked), viewOnly(sayVolume)],

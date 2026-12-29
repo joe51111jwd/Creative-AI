@@ -826,6 +826,40 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.deepEqual(kernel.toBuy(part), kernel.buildToPrint(part));
 });
 
+test('a question about what is in the model is answered as what to buy, unless only something else has that name', () => {
+  const screws = servo('screw M3', { id: 'screws', len: 12, at: [[0, 0, 0], [20, 0, 0]] });
+  const machine = partOf(bracket, screws, servo('stepper nema17', { id: 'drive', at: [0, 0, 40] }));
+  const asked = {
+    screws: ['how many screws are there', 'how many screws are there in it', 'how many screws does it have', 'how many screws does it use', 'how many screws does the machine need', 'what screws are in the model'],
+    motors: ['what motors does it use', 'which motors does it have', 'what motors does it need', 'what kind of motor is in it', 'what motors has it got'],
+    bearings: ['which bearings are in it', 'what bearings are in it'],
+    'screws and motors': ['what screws and motors are in it'],
+  };
+  for (const [named, ways] of Object.entries(asked)) {
+    const want = buyAsked(`what ${named} do i need`);
+    assert.ok(want.kinds.length);
+    for (const words of ways) assert.deepEqual(buyAsked(words, machine), want, words);
+  }
+  assert.equal(buySaid(kernel.toBuy(machine), buyAsked('how many screws are there', machine)), 'To buy: 2 M3 screws 12 long.');
+  for (const words of ['how many screws are there in the lid', 'what motors does it use to move', 'how many screws should it have', 'what is in it']) assert.equal(buyAsked(words, machine), null, words);
+
+  const hole = { id: 'cuts', type: 'hole', d: 3, depth: 'through', at: [0, 0, 5] };
+  const isNull = (words, part) => assert.equal(buyAsked(words, part), null, words);
+  const holes = partOf(bracket, { ...hole, id: 'screws' });
+  for (const words of [...asked.screws, 'how many bolts are there', 'what motors and screws are in it']) isNull(words, holes);
+  assert.deepEqual(buyAsked('what screws do i need', holes), { kinds: ['screw'], named: 'screws' });
+  assert.deepEqual(buyAsked('what motors does it use', holes), buyAsked('what motors do i need'));
+  isNull('how many screws are there', partOf(bracket, { ...hole, label: 'Lid screws' }));
+  isNull('how many screws are there', { ...partOf(bracket, hole), params: { n: { label: 'Screw count', value: 4, unit: '' } } });
+  isNull('what motors does it use', partOf({ ...bracket, id: 'knob', group: 'motor' }));
+  isNull('how many screws are there', partOf(bracket, { ...screws, off: true }));
+  assert.ok(buyAsked('how many screws are there', partOf(bracket, { ...hole, id: 'screw_holes' }, screws)));
+
+  const belt = { id: 'belt', type: 'extrude', depth: 6, shape: { kind: 'belt', around: [{ c: [0, 0], d: 20 }, { c: [60, 0], d: 20 }], t: 2 } };
+  assert.deepEqual(buyAsked('what belt does it use', partOf(belt)), { kinds: ['belt'], named: 'belts' });
+  isNull('what belt does it use', partOf({ ...bracket, id: 'belt' }));
+});
+
 test('every bought part is found by the word the shopping list has for it', () => {
   for (const part of BOUGHT) {
     const list = [{ part, count: 2 }];

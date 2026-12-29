@@ -1354,6 +1354,9 @@ test('a question about what to buy is answered on the page, and listed only when
       'what size screws do I need', 'which nuts and bolts do I need to order', 'Which belt do I need?', 'what belt do I need', 'which belt do I need to buy', 'tell me what I need to buy', 'what else do I need to buy for this', 'what stepper motors should I get', "what's on the shopping list", 'what has to be bought',
     ]) assert.equal(commandsWith(now)(words), 'sayToBuy', words);
   }
+  for (const words of ['What motors does it use?', 'which bearings are in it', 'how many bolts does it have']) assert.equal(commandsWith(BUYS)(words), 'sayToBuy', words);
+  const holes = { ...STATES[0], part: partWith([body, { id: 'screws', type: 'hole', d: 3, depth: 'through', at: [0, 0, 5] }]) };
+  assert.equal(commandsWith(holes)('What screws does it use?'), false);
   for (const words of [
     'add the screws I need to buy', 'what do I need to buy and add the screws', 'give me the shopping list and make the wall 3 mm', 'which screws do I need for the lid', 'I need screws', 'use the screws I have to buy',
     'what do I need', 'what parts do I need to print', 'what screws do I need to move', 'what do I need to change', 'make a shopping list holder',

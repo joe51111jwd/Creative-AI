@@ -7231,6 +7231,7 @@ const WHICH = '(?:what|which|how many)(?: (?:sizes?|kinds?|types?|sorts?)(?: of)
 const I_NEED = '(?:i|we) (?:(?:still|also) )?(?:need|have)';
 const BUYING = '(?:buy|order|purchase|get)';
 const FOR_ALL = '(?: (?:in total|altogether|for (?:it|this|that|(?:the|this|my) (?:whole )?(?:model|design|project|machine))))?';
+const HAS_PIECES = '(?:it|the (?:model|part|design|machine))';
 const ASKS_TO_BUY = [
   `${WHICH}(?: (?:else|parts?|things?|components?|hardware|${SOME_TO_BUY}))? do ${I_NEED} to ${BUYING}`,
   `${WHICH}(?: (?:else|parts?|things?|components?|hardware|${SOME_TO_BUY}))? (?:should|must) (?:i|we) ${BUYING}`,
@@ -7240,16 +7241,28 @@ const ASKS_TO_BUY = [
   `${WHICH} (?:parts|components|hardware) do (?:i|we) (?:(?:still|also) )?need(?: to (?:build|make) (?:it|this|that))?`,
   '(?:(?:give|tell|show|read|make|write)(?: me)?|(?:i|we) (?:want|need)) (?:a|the) (?:parts list|list of (?:all )?(?:the )?parts|bill of materials)',
   "(?:(?:(?:give|tell|show|read|make|write) (?:me )?|what(?:'s| is) (?:on )?)(?:the|a|my) )?shopping list",
+  `${WHICH} ${SOME_TO_BUY} (?<inside>(?:are|is) (?:there(?: in ${HAS_PIECES})?|in ${HAS_PIECES})|does ${HAS_PIECES} (?:have|use|need)|has ${HAS_PIECES} got)`,
 ].map((asked) => new RegExp(`^${asked}${FOR_ALL}$`));
 
 // What a whole sentence in plain words such as "what do I need to buy" or "what screws do I need" asks for: the `kinds` of bought parts,
 // null for all of them, and what the answer calls them when there are none. Null for anything else.
-export function buyAsked(plain) {
+// "How many screws are there" asks the same, but is null too when only something else in the part, such as holes, is called that.
+export function buyAsked(plain, part) {
   const said = ASKS_TO_BUY.map((pattern) => pattern.exec(plain)).find(Boolean);
   if (!said) return null;
   if (!said.groups?.named) return { kinds: null, named: 'motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts or magnets' };
   const names = said.groups.named.split(/ (?:and|or) /).map((name) => (name.endsWith('s') ? name : `${name}s`));
+  if (said.groups.inside && names.some((name) => onlyCalledSo(TO_BUY[name], part))) return null;
   return { kinds: names.flatMap((name) => TO_BUY[name]), named: names.join(' or ') };
+}
+
+// Whether a part has nothing to buy of these kinds, but a step, piece or size with a name that people use for them.
+function onlyCalledSo(kinds, part) {
+  const kindIn = (f) => (isBought(f) ? kindOf(String(f.part)) : isBody(f) && onlyBelts(f.shape) ? 'belt' : null);
+  if (part.features.some((f) => !f.off && kinds.includes(kindIn(f)))) return false;
+  const called = Object.keys(TO_BUY).filter((name) => TO_BUY[name].some((kind) => kinds.includes(kind))).map(wordsInName);
+  const names = [...part.features.flatMap((f) => [f.id, f.label, f.group]), ...Object.entries(part.params).flatMap(([name, { label }]) => [name, label])];
+  return names.filter(Boolean).map(wordsInName).some((has) => called.some((name) => name.every((t) => has.some((other) => sameButPlural(other, t)))));
 }
 
 const SIZES = '(?:sizes?|measurements?|dimensions?|ones?|numbers?)';
@@ -7305,7 +7318,6 @@ export function guessesSaid(part, unit, invented = false) {
   return `Still ${all.length > 1 ? 'guesses' : 'a guess'}: ${list}. Say the right size, or that it is right.`;
 }
 
-const HAS_PIECES = '(?:it|the (?:model|part|design|machine))';
 const ASKS_PIECES = [
   /^(?:what|which)(?:'s|'re| is| are) (?:all )?(?:the|its) (?:different |separate )?pieces(?: called)?$/,
   /^what(?:'s|'re| is| are) the names of (?:all )?(?:the|its) pieces$/,

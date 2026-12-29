@@ -1268,6 +1268,16 @@ test('a question about the weight is answered on the page, unless it is about a 
   assert.equal(commandsWith(BUYS)('how much plastic does the motor need'), false);
 });
 
+test('a question about the volume is answered on the page, unless it is about the room inside', () => {
+  const state = STATES[3];
+  for (const now of [state, { ...state, example: true }, { ...state, part: model.emptyPart() }]) {
+    for (const words of ['What is the volume?', 'Okay, what is its volume?']) assert.equal(commandsWith(now)(words), 'sayVolume', words);
+  }
+  assert.equal(commandsWith(state)('what is the volume of the lid'), 'sayVolume');
+  for (const words of ['how much fits in it', 'how much space is inside', 'what is the volume of the handle']) assert.equal(commandsWith(state)(words), false, words);
+  assert.equal(commandsWith(BUYS)('what is the volume of the motor'), false);
+});
+
 test('a question about how far a piece goes is answered on the page, also on the example', () => {
   const state = STATES[12];
   for (const now of [state, { ...state, example: true }, { ...state, asks: 'How far should it open?' }]) {

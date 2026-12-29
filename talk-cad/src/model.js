@@ -7506,15 +7506,32 @@ export function weightAsked(plain, part) {
   const find = (patterns) => patterns.map((pattern) => pattern.exec(withoutAfter(plain))?.groups).find(Boolean);
   const heavy = find(HOW_HEAVY);
   const said = heavy ?? find(HOW_MUCH_FILAMENT);
-  if (!said) return null;
-  const about = heavy ? {} : { filament: true };
-  const piece = said.piece ?? said.other ?? 'it';
+  if (!said || (!heavy && isInNames(NAMES_AMOUNT, part))) return null;
+  const meant = printedMeant(said.piece ?? said.other ?? 'it', part);
+  return meant && { ...meant, ...(heavy ? {} : { filament: true }) };
+}
+
+// What the words for a piece in such a question mean: { name, group } as weightAsked() gives them, or null.
+function printedMeant(piece, part) {
   if (['this', 'everything', 'its size'].includes(piece)) return null;
-  if (piece === 'its' || isWhole(piece, part) || isShortName(piece, part)) return { name: null, group: null, ...about };
+  if (piece === 'its' || isWhole(piece, part) || isShortName(piece, part)) return { name: null, group: null };
   const name = piece.replace(new RegExp(`^${THE}`), '');
   const group = name === piece ? null : groupMeant(name, part);
   if (group === null || onlyBought(part.features.filter((f) => (f.group ?? '') === group && !f.off), part)) return null;
-  return { name, group, ...about };
+  return { name, group };
+}
+
+const ASKS_VOLUME = /^(?:what(?:'?s| is)|tell me) (?:the|its) volume(?: of (?<piece>.+))?$/;
+// The names of sizes and steps that such a question may be about instead.
+const NAMES_VOLUME = /\bvolume\b/;
+const NAMES_AMOUNT = /\b(?:filament|plastic|material) (?:volume|length|weight|amount|needed)\b/;
+const isInNames = (pattern, part) => [...Object.values(part.params).map((p) => p.label), ...part.features.flatMap((f) => [f.id, f.label, f.group])].some((name) => name && pattern.test(plain(name)));
+
+// What a whole sentence in plain words asks the volume of, as weightAsked() gives it. Null for anything else, such as the room inside,
+// and when a size or step has such a name, such as "Tank volume".
+export function volumeAsked(plainSaid, part) {
+  const said = ASKS_VOLUME.exec(withoutAfter(plainSaid));
+  return said && !isInNames(NAMES_VOLUME, part) ? printedMeant(said.groups.piece ?? 'it', part) : null;
 }
 
 export const PLA = 1.24 / 1000; // g per mm3
@@ -7533,23 +7550,41 @@ function boughtNames(steps, part) {
   return new Intl.ListFormat('en-GB').format(names);
 }
 
-// The answer to weightAsked(), from the `masses` that the kernel gives: "About 180 g, printed solid in PLA. The motors and screws come on top."
-// About filament: "About 180 g of PLA, or 60 m of 1.75 mm filament, printed solid. With less infill it takes less."
-// In ounces and feet when the page shows inches. Null when that piece could not be measured.
-export function weightSaid({ name, group, filament }, part, masses, unit) {
+// What is printed of the whole part or of one piece, from the `masses` that the kernel gives: its `volume` in mm3, null when that
+// could not be measured, what the `bought` parts in it are called, and whether there is `nothing` to print.
+function printedIn({ name, group }, part, masses) {
   const printed = name === null ? Object.values(masses) : [masses[group]].filter(Boolean);
   const steps = part.features.filter((f) => !f.off && (name === null || (f.group ?? '') === group));
   const bought = boughtNames(steps, part);
-  if (!printed.length) return name === null && bought ? `Nothing in it is printed, so ${filament ? 'it takes no filament' : 'there is no weight to work out'}.` : null;
-  const volume = printed.reduce((sum, mass) => sum + mass.volume, 0);
+  return { volume: printed.length ? printed.reduce((sum, mass) => sum + mass.volume, 0) : null, bought, nothing: !printed.length && name === null && bought !== '' };
+}
+
+const shortAmount = (v) => (v < 0.1 ? 'less than 0.1' : `${+v.toFixed(v < 9.95 ? 1 : 0)}`);
+const aboutSo = (v) => (v < 0.1 ? shortAmount(v) : `about ${shortAmount(v)}`);
+const asStart = (text) => text[0].toUpperCase() + text.slice(1);
+
+// The answer to weightAsked(), from the `masses` that the kernel gives: "About 180 g, printed solid in PLA. The motors and screws come on top."
+// About filament: "About 180 g of PLA, or 60 m of 1.75 mm filament, printed solid. With less infill it takes less."
+// In ounces and feet when the page shows inches. Null when that piece could not be measured.
+export function weightSaid(asked, part, masses, unit) {
+  const { name, filament } = asked;
+  const { volume, bought, nothing } = printedIn(asked, part, masses);
+  if (volume === null) return nothing ? `Nothing in it is printed, so ${filament ? 'it takes no filament' : 'there is no weight to work out'}.` : null;
   const grams = volume * PLA;
   const metres = volume / FILAMENT_AREA / 1000;
   const [amount, shown, long, far] = unit === 'in' ? [grams / GRAMS_PER_OUNCE, 'oz', metres / 0.3048, 'ft'] : [grams, 'g', metres, 'm'];
-  const number = (v) => (v < 0.1 ? 'less than 0.1' : `${+v.toFixed(v < 9.95 ? 1 : 0)}`);
-  const about = amount < 0.1 ? number(amount) : `about ${number(amount)}`;
-  const start = name === null ? about[0].toUpperCase() + about.slice(1) : `The ${name} ${filament ? 'takes' : 'is'} ${about}`;
-  if (filament) return `${start} ${shown} of PLA, or ${number(long)} ${far} of 1.75 mm filament, printed solid. With less infill it takes less.${bought ? ` The ${bought} are not counted.` : ''}`;
+  const start = name === null ? asStart(aboutSo(amount)) : `The ${name} ${filament ? 'takes' : 'is'} ${aboutSo(amount)}`;
+  if (filament) return `${start} ${shown} of PLA, or ${shortAmount(long)} ${far} of 1.75 mm filament, printed solid. With less infill it takes less.${bought ? ` The ${bought} are not counted.` : ''}`;
   return `${start} ${shown}, printed solid in PLA.${bought ? ` The ${bought} come on top.` : ''}`;
+}
+
+// The answer to volumeAsked(), from the same `masses`: "About 10 cubic centimetres of material."
+// In cubic inches when `unit` is 'in'. Null when that piece could not be measured.
+export function volumeSaid(asked, part, masses, unit) {
+  const { volume, bought, nothing } = printedIn(asked, part, masses);
+  if (volume === null) return nothing ? 'Nothing in it is printed, so there is no volume to work out.' : null;
+  const about = unit === 'in' ? `${aboutSo(volume / MM.in ** 3)} cubic inches` : `${aboutSo(volume / MM.cm ** 3)} cubic centimetres`;
+  return `${asked.name === null ? asStart(about) : `The ${asked.name} is ${about}`} of material.${bought ? ` The ${bought} are not counted.` : ''}`;
 }
 
 // Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".

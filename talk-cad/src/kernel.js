@@ -840,7 +840,7 @@ export function createKernel(r) {
         // keep the edge when the normals cannot be read
       }
       if (smooth) continue;
-      out.push({ edge: o.edge, pts, mid, type: o.edge.geomType });
+      out.push({ edge: o.edge, faces: two, pts, mid, type: o.edge.geomType });
     }
     return out;
   }
@@ -851,6 +851,29 @@ export function createKernel(r) {
     const [ab, bc, ca] = [dist(a, b), dist(b, c), dist(c, a)];
     const area = size(cross(add(b, a, -1), add(c, a, -1))) / 2;
     return area > 1e-9 ? (ab * bc * ca) / (2 * area) : null;
+  }
+
+  // How much a face looks along `dir`, from 1 to -1, on average over the whole of it.
+  function facing(face, dir) {
+    const steps = [0.125, 0.375, 0.625, 0.875];
+    const all = steps.flatMap((u) => steps.map((v) => dot(unit(face.normalAt(face.pointOnSurface(u, v)).toTuple()), dir)));
+    return all.reduce((sum, v) => sum + v, 0) / all.length;
+  }
+
+  // The edges around the faces that reach `level` and mostly face that way. For a
+  // side with a curved top, where no edge lies at the level itself.
+  function aroundCurved(all, ax, k, level) {
+    const seen = [];
+    const top = (face) => {
+      let known = seen.find((o) => o.face.isSame(face));
+      if (!known) {
+        const reach = face.boundingBox.bounds[ax.sign > 0 ? 1 : 0][k];
+        known = { face, is: Math.abs(reach - level) < 0.01 && facing(face, ax.dir) > 0.5 };
+        seen.push(known);
+      }
+      return known.is;
+    };
+    return all.filter((e) => e.faces.some(top));
   }
 
   function pickEdges(body, all, sel, num) {
@@ -871,7 +894,9 @@ export function createKernel(r) {
         const ax = axisOf(s.face);
         const k = 'XYZ'.indexOf(ax.letter);
         const level = box[ax.sign > 0 ? 1 : 0][k];
-        hits = hits.filter((e) => e.pts.every((p) => Math.abs(p[k] - level) < 0.01));
+        const flat = all.filter((e) => e.pts.every((p) => Math.abs(p[k] - level) < 0.01));
+        const around = flat.length ? flat : aroundCurved(all, ax, k, level);
+        hits = hits.filter((e) => around.includes(e));
       }
       ['x', 'y', 'z'].forEach((name, k) => {
         if (s[name] === undefined) return;

@@ -338,6 +338,40 @@ test('fillet and chamfer choose the edges asked for', () => {
   near(out.volume, 12000 - 15);
 });
 
+// A stapler's arm, seen from the side: flat below, with one smooth curve as its top.
+const archedTop = { id: 'arm', type: 'extrude', axis: '+Y', both: true, depth: 40, shape: { kind: 'path', start: [-80, 0], to: [[80, 0], [80, 12], { curve: [[40, 24], [-20, 30], [-80, 26]] }] } };
+
+test('the edges of a side are those around its curved face when none lies at the outermost level', () => {
+  const sharp = kernel.build(part([archedTop])).volume;
+  // Each long edge is a bit over 160 mm, and its corner is close to square.
+  const long = 2 * 160 * (4 - PI);
+  const step = (type, more) => kernel.build(part([archedTop, { id: 'e', type, r: 2, ...more }]));
+  const filleted = step('fillet', { edges: { face: '+Z' } });
+  clean(filleted);
+  assert.ok(sharp - filleted.volume > long && sharp - filleted.volume < long * 1.5, `took off ${sharp - filleted.volume}`);
+  const chamfered = step('chamfer', { edges: { face: '+Z' } });
+  clean(chamfered);
+  assert.ok(chamfered.volume < filleted.volume - long);
+  const rounded = kernel.build(part([{ ...archedTop, round: { r: 2, edges: { face: '+Z' } } }]));
+  clean(rounded);
+  near(rounded.volume, filleted.volume);
+  // The other sides are flat, and the top's edges leave them as they are.
+  const below = step('fillet', { edges: { face: '-Z' } });
+  clean(below);
+  near(sharp - below.volume, (4 - PI) * (2 * 160 + 2 * 40), 0.03);
+});
+
+test('a half round top counts as a curved side, a whole cylinder on its side does not', () => {
+  const half = { id: 'a', type: 'extrude', axis: '+Y', depth: 40, shape: { kind: 'path', start: [-10, 0], to: [[10, 0], { arc: [-10, 0], via: [0, 10] }] } };
+  const step = { id: 'e', type: 'fillet', r: 1, edges: { face: '+Z' } };
+  const sharp = kernel.build(part([half])).volume;
+  const out = kernel.build(part([half, step]));
+  clean(out);
+  assert.ok(out.volume < sharp - 1);
+  const lying = kernel.build(part([{ id: 'a', type: 'cylinder', axis: '+Y', d: 20, h: 40 }, step]));
+  assert.deepEqual(lying.problems.map((p) => p.text), ['no edge matches its "edges" selection']);
+});
+
 test('filleting everything skips seams and already smooth edges', () => {
   const out = kernel.build(part([
     block(40, 30, 10), { id: 'h', type: 'hole', at: [0, 0, 10], d: 8 },

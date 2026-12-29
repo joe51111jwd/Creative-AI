@@ -1571,6 +1571,7 @@ function setMode(m) {
   $('light').hidden = m !== 'live';
   if (mode !== 'live') setLight(false);
   $('stop').hidden = m !== 'live' && m !== 'photo';
+  $('stop').textContent = recorder && m === 'photo' ? 'Back to start' : 'Stop';
   $('measure').hidden = m !== 'measure';
   $('skip').hidden = m !== 'playing';
 }
@@ -1801,10 +1802,21 @@ async function stopCamera() {
   if (recorder?.on) finishRecording();
   camera.stop();
   awake.release();
+  showStart();
+}
+
+function showStart() {
   $('still').src = 'example/1.jpg';
   $('still').hidden = false;
   setMode('idle');
   draw();
+}
+
+// On this computer, where Stop belongs to the recording. A recording being saved is left to finish.
+function leavePhoto() {
+  if (stage.dataset.mode === 'measure') measure.close();
+  voice.stop();
+  showStart();
 }
 
 let frozen = null;
@@ -2009,7 +2021,7 @@ async function openRecording(id) {
 // ---------- wiring ----------
 
 $('start').onclick = () => startCamera();
-$('stop').onclick = stopCamera;
+$('stop').onclick = () => (recorder && mode === 'photo' ? leavePhoto() : stopCamera());
 layOut();
 $('photo').onchange = $('more').onchange = (e) => {
   const files = [...e.target.files];
@@ -2053,6 +2065,7 @@ $('redo').onclick = redo;
 $('new').onclick = () => {
   if (mode === 'playing') endExample();
   newPart();
+  if (recorder && mode === 'photo') leavePhoto();
 };
 $('part-name').onchange = (e) => {
   const name = e.target.value.trim();

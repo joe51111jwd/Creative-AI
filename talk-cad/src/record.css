@@ -1,7 +1,7 @@
 /* Recording: only used when the page is served from this computer. */
 #record { display: none }
 [data-record] #record { grid-area: record; display: flex; flex-direction: column; background: var(--dye); color: #fff; overflow-y: auto }
-[data-record] :is(#corner #stop, #corner #flip) { display: none }
+[data-record] :is(#stage:not([data-mode=photo]) #stop, #corner #flip) { display: none }
 [data-record=only] main { grid-template: "stage record" minmax(0, 1fr) "type record" auto / minmax(0, 1fr) minmax(360px, 430px) }
 [data-record=only] :is(#model, #tools, aside, #photo-label, #example, #undo, #redo, #new, #save, #part-name) { display: none }
 [data-record] #stage[data-mode=idle] :is(#views, #ask) { display: none }

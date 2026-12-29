@@ -280,7 +280,12 @@ function loudness() {
 const midPhrase = () => Boolean(phrase) && Date.now() - phrase.at < 4000;
 
 const micCopy = (reason) => {
-  if (/not.?allowed|not_granted|denied|service/.test(reason)) return 'The mic is not allowed yet. Press Mic to allow it, or type below.';
+  if (/not.?allowed|not_granted|denied|service/.test(reason)) {
+    // In Claude's viewer Mic asks again. A browser that has the mic blocked does not.
+    if (globalThis.claude?.use) return 'The mic is not allowed yet. Press Mic to allow it, or type below.';
+    return 'The microphone is not allowed. Click the icon in the address bar, allow the microphone, then press Mic. On a Mac, also check System Settings, Privacy & Security, Microphone. Or type below.';
+  }
+  if (reason === 'audio-capture') return 'No microphone was found, or it could not be used. Connect or choose one, then press Mic, or type below.';
   if (reason === 'unavailable') return 'This browser cannot listen. Type below instead, or open the page in Chrome or Safari.';
   if (/limit|max|duration/.test(reason)) return 'The mic reached its time limit. Press Mic to go on.';
   return 'The mic stopped. Press Mic to go on, or type below.';

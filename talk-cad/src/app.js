@@ -968,6 +968,7 @@ function drawSayings() {
 
 const hinged = () => workingJoints(s.part).length > 0;
 const pictureOn = () => ['live', 'photo'].includes(stage.dataset.mode); // not while it is already being measured on
+const measuring = () => stage.dataset.mode === 'measure';
 const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
 const hiddenNamed = (name) => stepsNamed(name, s.part).filter((f) => f.off);
 const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
@@ -982,6 +983,7 @@ const isPlaying = (m, alone) => Boolean(player) && (alone || !ONLY_ALONE.test(m[
 // What is said, what it does, and when it counts, if not always. `alone` is false at the start of a longer sentence.
 // These also count at the start of a longer sentence.
 const COMMANDS = [
+  [/^(cancel( (it|that|measuring))?|never ?mind|go back|back to the camera|stop measuring|unfreeze)$/, viewOnly(closeMeasure), (_, alone) => alone && measuring()], // else some of these are undo
   [{ exec: stepsToUndo }, (steps) => undo(steps)],
   [/^(never ?mind|(forget|ignore) (about )?(it|that))$/, cancelUnanswered, (_, alone) => !alone || unanswered().length > 0 || !claudeAsks()], // else it is an answer
   [/^put (it|that|them( all)?|everything|(all )?the pieces?) back( in( its| their)? place)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // else it is redo

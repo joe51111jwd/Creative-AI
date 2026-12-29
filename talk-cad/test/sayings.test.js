@@ -164,3 +164,17 @@ test('the picture is frozen by a whole sentence, while there is one on screen th
   }
   for (const words of ['the slot measures 8 mm', 'measure the slot', 'measure this 8 mm slot', 'freeze the lid']) assert.ok(!inMode('live')(words), words);
 });
+
+test('measuring is left by a whole sentence, and outside measuring the same words keep their meaning', () => {
+  const inMode = (mode, more) => commandsWith({ ...STATES[0], mode, waiting: [{}], ...more });
+  const meanings = {
+    'Cancel that.': 'undo', 'no, cancel it': 'undo', 'go back': 'undo', 'never mind': 'cancel', 'okay, nevermind': 'cancel',
+    cancel: false, 'back to the camera': false, 'stop measuring': false, 'cancel measuring please': false, unfreeze: false,
+  };
+  for (const [words, meaning] of Object.entries(meanings)) {
+    assert.equal(inMode('measure')(words), 'closeMeasure', words);
+    assert.equal(inMode('measure', { alone: false })(words), meaning, `${words}, at the start of a longer sentence`);
+    for (const mode of ['live', 'photo', 'idle']) assert.equal(inMode(mode)(words), meaning, `${mode}: ${words}`);
+  }
+  for (const words of ['undo that', 'go back two steps', 'take that back']) assert.equal(inMode('measure')(words), 'undo', words);
+});

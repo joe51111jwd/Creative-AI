@@ -154,4 +154,23 @@ test('"freeze the picture" opens the measuring view and asks Claude nothing', as
   assert.equal(await mode(), 'live');
 });
 
+test('"cancel that" leaves measuring and keeps the model, and undoes again after that', async () => {
+  const { page } = bench;
+  const mode = () => page.getAttribute('#stage', 'data-mode');
+  const undos = () => page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad-undo')).past.length);
+  const [before, steps] = [await params(), await undos()];
+  assert.ok(steps > 0);
+  await speak('freeze the picture');
+  await page.waitForSelector('#measure', { state: 'visible' });
+  await speak('cancel that');
+  await page.waitForSelector('#measure', { state: 'hidden' });
+  assert.equal(await mode(), 'live');
+  assert.deepEqual(await params(), before);
+  assert.equal(await undos(), steps);
+
+  await speak('cancel that');
+  await until((n) => JSON.parse(localStorage.getItem('talk-cad-undo')).past.length === n, steps - 1);
+  assert.notDeepEqual(await params(), before);
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

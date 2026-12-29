@@ -591,7 +591,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onRest = (
       pickShades(built.groups);
       for (const { name, triangles: [start, count] } of built.groups) body.geometry.addGroup(start * 3, count * 3, shadeOf.get(name));
     }
-    edges.geometry = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(built.lines, 3));
+    edges.geometry = linesOf(built);
     box = built.box;
     arrange();
     layoutDims();
@@ -708,8 +708,13 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onRest = (
   // The right side has no view of its own: it is the one the first view shows too.
   // With `inside`, two more show the model cut open. The picture stays as large:
   // a larger one is shrunk on its way to Claude.
+  // It is of the model on show, or of `other`, one that was built without being shown.
   let studio = null;
-  async function sheet(inside = false) {
+  const linesOf = (built) => new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(built.lines, 3));
+  const onShow = () => ({ box, groups, solid: body.geometry, lines: edges.geometry });
+  const drawn = (built) => (built.empty ? {} : { box: built.box, groups: built.groups ?? [], solid: geometry(built), lines: linesOf(built) });
+  async function sheet(inside = false, other = null) {
+    const { box, groups, solid: shape, lines } = other ? drawn(other) : onShow();
     if (!box) return null;
     const [columns, w, h] = inside ? [4, 390, 390] : [3, 520, 390];
     studio ??= new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -725,7 +730,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onRest = (
     const skins = groups.length ? groups.map(({ shade }) => skin(shade.color)) : [skin('#b9c2cb')];
     // One geometry for all that is drawn of the solid here: disposing it also frees the points on the
     // graphics card, so no other geometry of this renderer may share them.
-    const whole = slice(body.geometry, [0, Infinity]);
+    const whole = slice(shape, [0, Infinity]);
     groups.forEach(({ triangles: [start, count] }, i) => whole.addGroup(start * 3, count * 3, i));
     const line = new T.LineBasicMaterial({ color: '#000000' });
     // Where the cut goes through solid material, the back of its far side is what shows.
@@ -735,7 +740,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onRest = (
     const { material: dark, fit } = rimOf('#000000');
     fit(w, h, 1);
     const around = new T.Mesh(whole, dark);
-    set.add(new T.Mesh(whole, groups.length ? skins : skins[0]), new T.LineSegments(edges.geometry, line), filling, around);
+    set.add(new T.Mesh(whole, groups.length ? skins : skins[0]), new T.LineSegments(lines, line), filling, around);
     const page = document.createElement('canvas');
     page.width = w * columns;
     page.height = h * 2;
@@ -779,7 +784,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onRest = (
       g.fillText(label, x + 12, y + 24, w - 24);
       g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
     });
-    for (const used of [whole, dark, ...skins]) used.dispose();
+    for (const used of [whole, dark, ...skins, ...(other ? [shape, lines] : [])]) used.dispose();
     return new Promise((ok) => page.toBlob(ok, 'image/jpeg', 0.88));
   }
 

@@ -249,6 +249,8 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
       if (job) job.done.push(ok);
       else ok();
     }),
+    // What onBuilt() gets, for a part that is not to be shown.
+    unseen: (part) => makeFile({ type: 'build', part: clone(without(part).part), ghosts: [] }),
     export: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format }),
   };
 }

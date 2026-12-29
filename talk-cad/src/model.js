@@ -237,6 +237,16 @@ function applyParam(part, line) {
 // The longest outside length of what was built, in mm: 0 while there is nothing.
 export const longestSide = (report) => (report?.box ? Math.max(...report.box[1].map((v, k) => v - report.box[0][k])) : 0);
 
+// How many times as big scaleGuesses() makes what is still guessed, or null when it leaves all as it is.
+export function guessRatio(part, name, old, longest, together = new Set()) {
+  const given = part.params[name];
+  if (old?.source !== 'guess' || !given || given.source === 'guess' || !isLength(old) || !isLength(given)) return null;
+  const before = toBase(old.value, old.unit);
+  const ratio = toBase(given.value, given.unit) / before;
+  if (!(longest > 0 && before >= 0.4 * longest && ratio > 0) || Math.abs(ratio - 1) < 1e-6) return null;
+  return Object.entries(part.params).some(([n, p]) => n !== name && isLength(p) && p.source !== 'guess' && !together.has(n)) ? null : ratio;
+}
+
 // The first real length sets the scale: the lengths that are still guesses keep
 // their proportion to it. `old` is what that size was before, `longest` is in mm.
 // Only a guess that was a good part of the longest side counts, never a thin wall.
@@ -251,13 +261,9 @@ export function scaleGuesses(part, ...how) {
 }
 
 function scaleByFirst(part, name, old, longest, keep = new Set(), keepSteps = new Set(), together = new Set()) {
-  const given = part.params[name];
-  if (old?.source !== 'guess' || !given || given.source === 'guess' || !isLength(old) || !isLength(given)) return [];
-  const before = toBase(old.value, old.unit);
-  const ratio = toBase(given.value, given.unit) / before;
-  if (!(longest > 0 && before >= 0.4 * longest && ratio > 0) || Math.abs(ratio - 1) < 1e-6) return [];
+  const ratio = guessRatio(part, name, old, longest, together);
+  if (!ratio) return [];
   const others = Object.entries(part.params).filter(([n, p]) => n !== name && isLength(p));
-  if (others.some(([n, p]) => p.source !== 'guess' && !together.has(n))) return [];
   const scaled = others.filter(([n]) => !keep.has(n));
   const scale = (v) => +(v * ratio).toFixed(3);
   for (const [, p] of scaled) p.value = scale(p.value);
@@ -838,6 +844,68 @@ export function stillWanted(lines, was, now) {
     if (typeof line.remove === 'string') return !changed(line.remove, step, joint, tie, motion, size);
     return typeof line.rename !== 'string' || was.name === now.name;
   });
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// The part as it is `now` without what one answer changed, given the part from just `before` and just
+// `after` that answer. Only what still is as the answer left it goes back. Null when that cannot be done
+// cleanly: something would lose a size, joint or group it uses, or a joint they have turned would go.
+export function withoutChange(now, before, after) {
+  const part = clone(now);
+  for (const name of new Set([...Object.keys(before.params), ...Object.keys(after.params)])) {
+    const [was, made] = [before.params[name], after.params[name]];
+    if (same(was, made) || !same(now.params[name], made)) continue;
+    if (was) part.params[name] = clone(was);
+    else delete part.params[name];
+  }
+  const still = ({ now: _, ...joint }) => asWritten(joint); // how far it is turned is not part of what it is, nor where ends that follow a size are
+  let turned = false;
+  for (const key of ['features', 'joints', 'ties']) {
+    const find = (from, id) => from[key]?.find((v) => v.id === id);
+    const list = part[key] ?? [];
+    const ids = new Set([...(before[key] ?? []), ...(after[key] ?? [])].map((v) => v.id)); // those from before in their order, so each finds its place
+    for (const id of ids) {
+      const [was, made, is] = [find(before, id), find(after, id), find(now, id)];
+      if (same(was, made)) continue;
+      const moved = key === 'joints' && made && is && is.now !== made.now;
+      if (!same(is, made) && !(key === 'joints' && made && is && same(still(is), still(made)))) continue;
+      if (moved && !was) turned = true;
+      const back = was && clone(was);
+      if (moved && back) back.now = Math.min(Math.max(is.now, back.min), back.max);
+      const at = list.findIndex((v) => v.id === id);
+      if (at >= 0) list.splice(at, 1, ...(back ? [back] : []));
+      else if (back) {
+        const earlier = before[key].slice(0, before[key].findIndex((v) => v.id === id)).map((v) => v.id);
+        list.splice(list.findLastIndex((v) => earlier.includes(v.id)) + 1, 0, back);
+      }
+    }
+    if (list.length || part[key]) part[key] = list;
+  }
+  if (!part.ties?.length) delete part.ties;
+  if (!same(before.motion, after.motion) && same(now.motion, after.motion)) {
+    if (before.motion) part.motion = clone(before.motion);
+    else delete part.motion;
+  }
+  part.notes = part.notes.filter((n) => before.notes.includes(n) || !after.notes.includes(n));
+  if (before.name !== after.name && now.name === after.name && !now.named) part.name = before.name;
+  if (turned || !holdsTogether(part, now, { ...before.params, ...after.params, ...now.params })) return null;
+  fitLimits(part);
+  fitMotion(part);
+  return part;
+}
+
+// Whether all that is named in the part is there. `params` has every size there was, and `now` is the part it was made from.
+function holdsTogether(part, now, params) {
+  const joints = part.joints ?? [];
+  const isJoint = (id) => joints.some((j) => j.id === id);
+  const hasGroup = (from, group) => from.features.some((f) => f.group === group);
+  const moves = part.motion?.moves.flatMap((m) => m.together ?? [m]) ?? [];
+  return [...part.features, ...joints, ...(part.ties ?? [])].every((v) => [...paramsUsed(v, { params })].every((name) => Object.hasOwn(part.params, name))) &&
+    part.features.every((f) => f.type !== 'copy' || hasGroup(part, f.of) || !hasGroup(now, f.of)) &&
+    new Set(joints.map((j) => j.group)).size === joints.length &&
+    (part.ties ?? []).every((t) => (t.joints ? t.joints.every(isJoint) : t.groups.some((g) => hasJoint(joints, g)))) &&
+    moves.every((m) => isJoint(m.joint));
 }
 
 // The names of what was added, removed or changed between two versions of a part, with

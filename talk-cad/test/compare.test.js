@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { bench, idle, openPage, speak, steps, test, until, wait } from './page.js';
+import { bench, gate, idle, openPage, size, speak, steps, test, until, wait } from './page.js';
 
 openPage(() => {
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -180,6 +180,77 @@ test('a check still holds the only picture of the front after many of the top', 
   assert.match(given, /Another side of the part, seen as the front, closed\./);
   assert.match(given, /Another side of the part, seen as the top, closed\./);
   assert.equal(images, 6);
+  await idle();
+  await bench.page.click('#stop-recording');
+  await saved();
+});
+
+test('a comparison that made the model worse is taken back, and a size typed during it stays', async () => {
+  await record();
+  bench.answers = [[{ say: 'Noted.' }, { param: 'tall', label: 'Thickness', value: 10, source: 'guess' }, { feature: { ...block[1].feature, depth: 'tall' } }]];
+  await speak('I will tell you how thick it is later');
+  await size('Thickness').waitFor();
+  await idle();
+  const { opened, open } = gate();
+  const judged = bench.judged.length;
+  bench.answers = [[{ say: 'Two holes.' }, hole(3), { wait: opened }, hole(4)]];
+  bench.verdicts = [[{ better: 'before' }]];
+  await bench.page.click('#compare');
+  await until(() => document.querySelectorAll('#steps li').length === 2);
+  await size('Thickness').fill('12');
+  await size('Thickness').press('Enter');
+  open();
+  await until(() => document.querySelectorAll('#steps li').length === 3);
+  await speak('and the outside of it is painted blue');
+  await soon(() => bench.judged.length > judged, 'the two models are judged');
+  await until(() => document.querySelector('#said').textContent === 'I kept the earlier model, it matched the pictures better.');
+  assert.equal(await steps(), 1);
+  assert.equal(await size('Thickness').inputValue(), '12 mm');
+  await idle();
+  await bench.page.click('#undo');
+  await soon(async () => (await size('Thickness').inputValue()) === '10 mm', 'the typed size is undone');
+  assert.equal(await steps(), 1, 'the undo step before it has none of the comparison either');
+  await bench.page.click('#stop-recording');
+  await saved();
+});
+
+test('a comparison is not taken back once the part has another scale', async () => {
+  await record();
+  bench.answers = [[{ say: 'Noted.' }, { param: 'long', label: 'Length', value: 77, source: 'guess' }, { feature: { ...block[1].feature, shape: { kind: 'rect', w: 'long', h: 20 } } }, hole(3), hole(4)]];
+  await speak('I will tell you how long it is later');
+  await size('Length').waitFor();
+  const length = (want) => soon(async () => (await size('Length').inputValue()) === want, `the length is ${want}`);
+  // A comparison that removes a hole, with words during it, so that its judging goes on beside what they do.
+  async function judging(id) {
+    await idle();
+    const [compared, verdict] = [gate(), gate()];
+    const judged = bench.judged.length;
+    bench.answers = [[{ say: 'That hole is not there.' }, { remove: id }, { wait: compared.opened }]];
+    bench.verdicts = [[{ wait: verdict.opened }, { better: 'before' }]];
+    const had = await steps();
+    await bench.page.click('#compare');
+    await until((n) => document.querySelectorAll('#steps li').length === n, had - 1);
+    await speak('and the outside of it is painted blue');
+    compared.open();
+    await soon(() => bench.judged.length > judged, 'the two models are judged');
+    await idle();
+    return verdict.open;
+  }
+  const stays = async (n) => {
+    await wait(1200);
+    assert.equal(await steps(), n);
+  };
+  const said = await judging('h3');
+  await speak('Make it twice as big');
+  await length('154 mm');
+  said();
+  await stays(2);
+  const typed = await judging('h4');
+  await size('Length').fill('200');
+  await size('Length').press('Enter');
+  await length('200 mm');
+  typed();
+  await stays(1);
   await idle();
   await bench.page.click('#stop-recording');
   await saved();

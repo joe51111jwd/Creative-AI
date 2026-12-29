@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fitLimits, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -1741,6 +1741,76 @@ test('"yeah" answers a yes or no question, "um" does not', () => {
   assert.equal(answersYesNo('Yeah', 'Is it round or square?'), false);
   assert.equal(answersYesNo('Yeah', 'How deep is the hole?'), false);
   assert.equal(answersYesNo('Yeah', ''), false);
+});
+
+test('what one answer changed is taken back, and what has changed since stays', () => {
+  const step = (id, depth, w = 'w') => ({ feature: { id, type: 'extrude', group: id, depth, shape: { kind: 'rect', w, h: 20 } } });
+  const joint = (id, max) => ({ joint: { id, group: id, axis: 'Y', at: [0, 0, 0], min: 0, max, now: 0 } });
+  const changed = (part, ...lines) => {
+    const next = clone(part);
+    for (const line of lines) assert.notEqual(applyLine(next, line).kind, 'error');
+    return next;
+  };
+  const before = changed(emptyPart(), { param: 'w', value: 40 }, { param: 'h', value: 9 }, step('base', 5), step('top', 5), step('rib', 5), step('lid', 2), joint('lid', 90));
+  const after = changed(before, { param: 'h', value: 12 }, { param: 'd', value: 3 }, step('base', 8), { remove: 'top' }, step('peg', 4, 'd'), joint('lid', 45), { note: 'It is steel.' }, { rename: 'Clamp' });
+  assert.deepEqual(withoutChange(after, before, after), before);
+
+  const now = changed(after, { param: 'w', value: 50, source: 'typed' }, { remove: 'rib' }, step('knob', 6), { note: 'It is blue.' });
+  Object.assign(now, { name: 'My box', named: true });
+  now.joints[0].now = 30;
+  const kept = clone(now);
+  const back = withoutChange(now, before, after);
+  assert.deepEqual(now, kept, 'the part itself is left alone');
+  assert.deepEqual(back.features.map((f) => [f.id, f.depth]), [['base', 5], ['top', 5], ['lid', 2], ['knob', 6]]);
+  assert.deepEqual([back.params.w.value, back.params.w.source, back.params.h.value, back.params.d], [50, 'typed', 9, undefined]);
+  assert.deepEqual([back.joints[0].max, back.joints[0].now], [90, 30]);
+  assert.deepEqual([back.name, back.notes], ['My box', ['It is blue.']]);
+
+  // A size or step of the answer that they changed is theirs now.
+  const theirs = withoutChange(changed(after, { param: 'd', value: 7, source: 'typed' }, step('base', 11), { remove: 'peg' }), before, after);
+  assert.equal(theirs.params.d.value, 7);
+  assert.deepEqual(theirs.features.map((f) => [f.id, f.depth]), [['base', 11], ['top', 5], ['rib', 5], ['lid', 2]]);
+});
+
+test('a new scale is told apart from a size that only changes itself', () => {
+  const part = emptyPart();
+  for (const line of [{ param: 'w', value: 40 }, { param: 't', value: 4 }, { feature: { id: 'base', type: 'extrude', depth: 't', shape: { kind: 'rect', w: 'w', h: 20 } } }]) applyLine(part, line);
+  const typed = (name, value, from = part) => {
+    const next = clone(from);
+    applyLine(next, { param: name, value, source: 'typed' });
+    return [next, name, from.params[name], 40];
+  };
+  assert.equal(guessRatio(...typed('w', 80)), 2);
+  assert.equal(guessRatio(...typed('t', 8)), null, 'a thin wall');
+  assert.equal(guessRatio(...typed('w', 80, typed('t', 8)[0])), null, 'another size is known');
+  delete part.params.t;
+  part.features[0].depth = 4;
+  const only = typed('w', 80);
+  assert.equal(guessRatio(...only), 2);
+  assert.deepEqual(scaleGuesses(...only), [], 'also when only plain lengths go along');
+  assert.equal(only[0].features[0].depth, 8);
+});
+
+test('nothing is taken back when something would lose what it uses', () => {
+  const step = (id, w) => ({ feature: { id, type: 'extrude', group: id, depth: 5, shape: { kind: 'rect', w, h: 20 } } });
+  const joint = (id) => ({ joint: { id, group: id, axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 0 } });
+  const before = emptyPart();
+  for (const line of [step('base', 30), step('arm', 10), joint('base')]) applyLine(before, line);
+  const after = clone(before);
+  for (const line of [{ param: 'd', value: 3 }, step('peg', 'd'), joint('arm')]) applyLine(after, line);
+  const since = (line) => {
+    const now = clone(after);
+    assert.notEqual(applyLine(now, line).kind, 'error');
+    return withoutChange(now, before, after);
+  };
+  assert.ok(since(step('knob', 6)));
+  assert.equal(since(step('knob', 'd*2')), null, 'a size');
+  assert.equal(since({ feature: { id: 'twin', type: 'copy', of: 'peg', at: [9, 0, 0] } }), null, 'a group');
+  assert.equal(since({ tie: { id: 'mesh', joints: ['base', 'arm'], ratio: 2 } }), null, 'a joint in a tie');
+  assert.equal(since({ motion: { id: 'open', moves: [{ joint: 'arm', to: 40 }] } }), null, 'a joint in the motion');
+  const turned = clone(after);
+  turned.joints[1].now = 20;
+  assert.equal(withoutChange(turned, before, after), null, 'a new joint they have turned');
 });
 
 test('a slower answer leaves alone what has changed since it was asked for', () => {

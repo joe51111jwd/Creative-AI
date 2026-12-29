@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, fitLimits, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -382,10 +382,30 @@ function edit(change, ghosts = [], theirs = 'after that change') {
 // Returns what to add to the sentence shown when there were any.
 function setSizes(names, change) {
   let scaled = [];
+  const old = { ...s.part.params };
   edit(() => {
     scaled = change();
   }, [...new Set(names.flatMap((name) => stepsUsing(s.part, name)))], SIZED);
+  noteScale(names, old);
   return scaled.length ? ' The other guesses were scaled to match.' : '';
+}
+
+// After sizes were set, by hand or by the answer `by`. `old` has the sizes from before.
+function noteScale(names, old, by = null) {
+  const guessed = names.filter((name) => old[name]?.source === 'guess');
+  if (guessed.some((name) => guessRatio(s.part, name, old[name], longestSide(report), new Set(guessed)))) outOfScale(by);
+}
+
+// The part has another scale now, so what a comparison changed before that can't be taken back: it would
+// come back in the old scale. Not for `by`, the answer that changed the scale itself.
+function outOfScale(by = null) {
+  for (const mine of inFlight()) if (mine !== by && mine.to) mine.from = null;
+  if (!judging) return;
+  dropJudge();
+  setTimeout(() => { // looks and checks have waited for it
+    sawSomething();
+    checkIfWanted();
+  });
 }
 
 function setSize(name, change) {
@@ -815,7 +835,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     return heard(rest, { picture, via, cause });
   }
   if (recorder?.on && WRONG.test(plain)) rec.mark(why);
-  if (!filler) dropJudge();
+  if (!filler) passJudge();
   const side = sideShown(text);
   const now = side && camera.live ? camera.grab() : null;
   if (now) nameSide(side, now);
@@ -830,6 +850,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     edit(() => (names = scaleWhole(s.part, factor)), [], SIZED);
     const dropped = mending || aside.length || crew.length;
     // What is still being answered, and the versions kept to fall back on, have the old scale.
+    outOfScale();
     dropAside();
     dropPieces();
     good.clear();
@@ -993,7 +1014,7 @@ function sawSomething() {
     const inTheWay = fresh && !owed ? aside.some((mine) => !isCheck(mine)) : aside.length > 0;
     const talking = turn && !over ? turn.task === 'words' : !owed && s.talk.some((t) => t.fresh);
     const beside = talking && (fresh || due) && !owed && building && claude && !blocked && s.part.features.length > 0;
-    if (inTheWay || judging || crew.length || (((turn && !over) || talking) && !beside) || (adding && !camera.stream) || (!owed && since < (fresh || due ? BETWEEN : 9000))) return sawSomething();
+    if (inTheWay || (judging && !(judging.late && fresh)) || crew.length || (((turn && !over) || talking) && !beside) || (adding && !camera.stream) || (!owed && since < (fresh || due ? BETWEEN : 9000))) return sawSomething();
     if (!fresh && !due && midPhrase()) return sawSomething();
     if (!fresh && !camera.stream && !photosDone()) return; // they went back to the start meanwhile
     auto.last = Date.now();
@@ -1246,7 +1267,7 @@ async function ask(task, unprompted = false, beside = false) {
   if (building && blocked && Date.now() < nextTry && !(serverGone && task === 'talk')) return tryLater(task);
   if (!unprompted) auto.idle = 0;
   if (task !== 'talk') dropAside(task === 'look' && !owed ? aside.filter((mine) => !isCheck(mine)) : aside);
-  dropJudge();
+  passJudge();
   leaveExample();
   if (!beside) {
     problem('');
@@ -1473,8 +1494,10 @@ function overtake(by) {
     auto.count--;
     auto.idle--;
   } else aside.push(turn);
+  const was = turn;
   turn = null;
   busy(false);
+  if (was.ended) judge(was);
   return true;
 }
 
@@ -1602,6 +1625,7 @@ function inItsGroup(step, group, part) {
 // the undo points since then get it too, or Undo would bring the broken step back.
 function keepGood(mine) {
   const kept = [];
+  const now = clone(s.part);
   const params = { ...mine.since?.params, ...mine.before?.params };
   const from = past.indexOf(mine.since ?? mine.before);
   const parts = [...(from < 0 ? [] : past.slice(from + 1)), s.part];
@@ -1619,6 +1643,7 @@ function keepGood(mine) {
     kept.push(nameInside(was));
   }
   if (!kept.length) return;
+  noteChange(mine, now);
   stored = []; // the undo points were changed in place
   const text = `I kept the earlier ${kept.join(' and ')}, because the new version could not be built.`;
   say(text);
@@ -1780,7 +1805,7 @@ function turnTo(side, named = false) {
 function keepEarlier(mine) {
   if (!onlyChecked(mine) || !gotWorse(mine.report, report)) return false;
   why = trace('kept', { before: faults(mine.report), after: faults(report) }, mine.first) ?? why;
-  takeBack(mine.before, 'I kept the earlier model, the new one did not hold together.');
+  takeBack(mine.before, mine, 'I kept the earlier model, the new one did not hold together.');
   return true;
 }
 
@@ -1789,9 +1814,20 @@ function onlyChecked({ task, stopped, before, said, edits: had, part }) {
   return task === 'check' && !stopped && before?.features.length > 0 && !said.length && had === edits && JSON.stringify(before) === JSON.stringify(part);
 }
 
-function takeBack(before, text) {
-  s.part = before;
+// Keeps `from` and `to`, the part without and with what this comparison has changed so far. What
+// others changed between two of its lines is in both, so it never counts as the comparison's.
+function noteChange(mine, was) {
+  if (!isCheck(mine)) return;
+  mine.from = !mine.to ? was : JSON.stringify(was) === JSON.stringify(mine.to) ? mine.from : mine.from && withoutChange(was, mine.from, mine.to);
+  mine.to = clone(s.part);
+}
+
+// `mixed`: others changed the part too, so the undo points since then lose what the check did as well.
+function takeBack(part, { before, from, to }, text, mixed = false) {
+  const at = past.indexOf(before);
+  s.part = part;
   good.clear();
+  if (mixed) past = past.map((p, i) => (i > at && withoutChange(p, from, to)) || p);
   past = past.filter((p) => p !== before);
   say(text);
   s.talk.push({ who: 'claude', text });
@@ -1800,26 +1836,35 @@ function takeBack(before, text) {
 }
 
 // A model can build well and still look less like the part. So Claude is asked once which of the two
-// matches the photos better, and the check is taken back when that is the earlier one.
+// matches the photos better, and the check is taken back when that is the earlier one. When others changed
+// the part too, both models are built apart from the one on show, and only what the check did is taken back.
 async function judge(check) {
-  const { before, given } = check;
-  if (!onlyChecked(check) || aside.length || crew.length) return;
-  if (s.talk.some((t) => t.who === 'person' && !check.talk.includes(t))) return;
-  const { steps, sizes } = changedNames(before, s.part);
-  const old = given.find((p) => p.model);
+  const { before, given, from, to } = check;
+  if (!isCheck(check) || check.stopped || check.said.length || !from?.features.length) return;
+  const late = !onlyChecked(check) || aside.length > 0 || crew.length > 0 || s.talk.some((t) => t.who === 'person' && !check.talk.includes(t));
+  const now = JSON.stringify(s.part);
+  const undone = () => {
+    const part = withoutChange(s.part, from, to);
+    return part && JSON.stringify(part) !== JSON.stringify(s.part) ? part : null;
+  };
+  if (late && !undone()) return;
+  const [old, made] = late ? [from, to] : [before, s.part];
+  const { steps, sizes } = changedNames(old, made);
+  const sent = given.find((p) => p.model);
   const photos = photosToJudge(given);
-  if (!old || !photos.length || !(steps.length || sizes.length)) return;
-  const after = JSON.stringify(s.part);
-  const mine = (judging = { task: 'judge', stop: new AbortController(), held: [], errors: [], turned: new Set(), removed: new Set(), sent: new Map() });
+  if (!(late || sent) || !photos.length || !(steps.length || sizes.length)) return;
+  const mine = (judging = { task: 'judge', late, stop: new AbortController(), held: [], errors: [], turned: new Set(), removed: new Set(), sent: new Map() });
   try {
-    const sheet = await viewer.sheet(hasInside(s.part));
+    const picture = async (part) => viewer.sheet(hasInside(part), await engine.unseen(part));
+    const earlier = late ? await picture(old) : sent.blob;
+    const sheet = late ? await picture(made) : await viewer.sheet(hasInside(made));
     const real = await cutToPart(photos.map((shot) => ({ shot, blob: shot.blob, text: `A photo of the real part${shot.seen ? `, ${seenAs(shot.seen)}` : ''}.` })));
     if (mine !== judging) return;
-    if (sheet) {
+    if (earlier && sheet) {
       const pics = [
         ...real,
-        { blob: old.blob, text: `BEFORE. ${modelText(before)}`, model: true },
-        { blob: sheet, text: `AFTER. ${modelText(s.part)}`, model: true },
+        { blob: earlier, text: `BEFORE. ${modelText(old)}`, model: true },
+        { blob: sheet, text: `AFTER. ${modelText(made)}`, model: true },
       ];
       await send({ task: 'judge', pics, effort: 'low', mine, causes: [check.first].filter(Boolean) });
     }
@@ -1828,13 +1873,15 @@ async function judge(check) {
     trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
     mine.held = [];
   }
-  if (mine !== judging) return;
   const better = mine.held.find((l) => ['before', 'after', 'same'].includes(l.better))?.better;
-  const back = better === 'before' && !midPhrase() && onlyChecked(check) && JSON.stringify(s.part) === after;
-  if (better) why = trace('judged', { better, kept: back }, mine.event) ?? why;
+  while (better === 'before' && mine === judging && turn) await wait(RETRY); // never in the middle of another answer
+  if (mine !== judging) return;
+  const mixed = late || !onlyChecked(check) || JSON.stringify(s.part) !== now;
+  const back = better !== 'before' ? null : mixed ? undone() : midPhrase() ? null : before;
+  if (better) why = trace('judged', { better, kept: Boolean(back) }, mine.event) ?? why;
   if (back) {
-    takeBack(before, 'I kept the earlier model, it matched the pictures better.');
-    setAsk(''); // it was about the model that is gone
+    takeBack(back, check, 'I kept the earlier model, it matched the pictures better.', mixed);
+    if (!mixed || s.ask.params.some((name) => !s.part.params[name])) setAsk(''); // it was about the model that is gone
     save();
     await engine.settled();
     if (mine !== judging) return;
@@ -1851,6 +1898,11 @@ function photosToJudge(given) {
   const { others } = picturesToCheck(views);
   const sides = others.filter((v, i) => !v.seen || others.findIndex((o) => o.seen?.side === v.seen.side) === i);
   return sides.slice(0, Math.max(0, Math.min(JUDGED_SIDES, (claude.maxImages ?? MOST_PICTURES) - 2)));
+}
+
+// Makes room for something new. A late one goes on, as it leaves alone what is changed meanwhile.
+function passJudge() {
+  if (!judging?.late) dropJudge();
 }
 
 function dropJudge() {
@@ -1875,6 +1927,7 @@ function take(given, mine) {
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   const had = s.part.features.length;
   const old = s.part.params[line.param];
+  const was = isCheck(mine) && clone(s.part);
   const res = applySent(s.part, line, mine.sent);
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed || res.moves), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
   const visible = res.changed && res.kind !== 'note';
@@ -1952,11 +2005,13 @@ function take(given, mine) {
   if (['param', 'feature', 'joint', 'tie', 'motion', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
   if (['feature', 'joint', 'tie'].includes(res.kind)) mine.touched.add(res.id);
   const resized = res.kind === 'param' && !res.isNew && mine.task !== 'piece' ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized, new Set([...mine.touched, ...mine.slid]))] : [];
+  if (resized.length) noteScale([res.name], { [res.name]: old }, mine);
   const ghosts = res.kind === 'feature' ? [res.id] : [...new Set(resized.flatMap((name) => stepsUsing(s.part, name)))];
   if (['param', 'feature', 'joint', 'tie', 'remove'].includes(res.kind)) {
     auto.idle = 0;
     if (mine.task !== 'piece') rebuild(ghosts); // a piece is shown whole, by landPiece()
   }
+  noteChange(mine, was);
   draw();
 }
 

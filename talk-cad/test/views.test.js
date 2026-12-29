@@ -137,6 +137,57 @@ test('zooming with the mouse holds the view too', async () => {
   assert.equal(await seen(), LABELS.left);
 });
 
+test('"zoom in" and "zoom out" change the size of the view and nothing else, without a request to Claude', async () => {
+  await press('Front');
+  await turnsTo('front', 'Front');
+  await bench.page.waitForTimeout(700);
+  const whole = await reach();
+  const from = bench.asked.length;
+  const shows = async (times, how) => {
+    await bench.page.waitForTimeout(700); // longer than a glide takes
+    const now = (await reach()) / whole;
+    assert.ok(Math.abs(now / times - 1) < 0.03, `${how}: ${now} times as large, not ${times}`);
+    assert.equal(await seen(), LABELS.front, how);
+  };
+  for (const [words, times] of [['Zoom in.', 1.5], ['Zoom out.', 1], ['Zoom in a bit.', 1.2], ['Zoom out a bit.', 1], ['Closer.', 1.5], ['Zoom in more.', 2.25]]) {
+    await speak(words);
+    await shows(times, words);
+  }
+  await speak('Zoom out.');
+  await speak('Zoom out.');
+  await shows(1, 'two in quick succession');
+  for (let i = 0; i < 12; i++) await speak('Zoom out.');
+  await shows(1 / 4, 'the far end');
+  for (let i = 0; i < 12; i++) await speak('Zoom in.');
+  await shows(16, 'the near end');
+  await speak('Show me the front.');
+  await shows(1, 'the whole front');
+
+  await speak('Reset the view.');
+  await bench.page.waitForTimeout(700);
+  const corner = await reach();
+  await speak('Zoom in.');
+  await bench.page.waitForTimeout(700);
+  assert.ok((await reach()) > corner * 1.4);
+  await speak('Reset the view.');
+  await bench.page.waitForTimeout(1500); // longer than it waits before asking about words
+  assert.ok(Math.abs((await reach()) / corner - 1) < 0.03, 'the whole part again');
+  await idle();
+  assert.equal(bench.asked.length, from);
+});
+
+test('a spoken zoom holds the view like one by hand', async () => {
+  await press('Left');
+  await turnsTo('left', 'Left');
+  await bench.page.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 20000;
+  });
+  await speak('Zoom in.');
+  await answered('that corner is a bit softer', sees('back'));
+  assert.equal(await seen(), LABELS.left);
+});
+
 test('saying which side is shown turns the model to it, and Claude still hears it', async () => {
   await bench.page.locator('#angles').getByRole('button', { name: 'Front', exact: true }).click();
   await turnsTo('front', 'Front');

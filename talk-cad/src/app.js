@@ -642,6 +642,11 @@ function moveJoints(joints, places, it, where) {
   say(`${it} is ${ends.every((end, i) => arrived(end, places[i])) ? where : placesText(joints, ends)}.`);
 }
 
+function zoomView(words) {
+  const step = /\ba (?:bit|little)\b/.test(words) ? 1.2 : 1.5;
+  viewer.zoomBy(/\bout\b/.test(words) ? 1 / step : step);
+}
+
 function showInside(on) {
   if (on) {
     viewer.putBack();
@@ -685,6 +690,7 @@ const COMMANDS = [
   [/^put (?:the (.+?) back(?: (?:on|in|in place|in its place))?|back the (.+))$/, (m) => putPiecesBack(outNamed(m[1] ?? m[2], s.part, viewer.out)), (m) => outNamed(m[1] ?? m[2], s.part, viewer.out).length > 0],
   [/^(redo|redo (it|that( change)?|the last one)|put (it|that( change)?) back)$/, redo],
   [{ exec: (words) => viewAsked(words, s.part.name) }, (view) => viewer.turn(view)],
+  [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, (m) => zoomView(m[0])],
   [{ exec: (words) => insideAsked(words, s.part.name) }, () => showInside(true)],
   [/^close the cut$/, () => showInside(false), () => viewer.inside],
   [/^((take|pull) it apart|show me the pieces)$/, () => showApart(true), () => viewer.pieces > 1],

@@ -9,6 +9,7 @@ import { SHADES } from './shades.js';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], bottom: [0, 0.0001, -1] };
 const GLIDE = 450;
+const ZOOM_ENDS = [1 / 4, 16]; // how far a spoken zoom goes, against the zoom that shows the whole part
 const HOLD = 20000; // how long the view stays the way the person turned it
 const PAST = 30; // how many pixels past its end a slide comes free
 const TURN = Math.PI / 36; // how far a piece turns at most between two looks at how much room a film needs
@@ -350,13 +351,14 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     return shiftBox(boxAround(points.map((c) => [c, c])), apart ? p.shift : [0, 0, 0]);
   })) : box);
 
-  // Turns to a named view (or keeps the current direction, or the one it is turning to) with the part filling the pane.
-  function look(name, instant = false) {
-    if (!box) return;
-    unframed = null;
+  // Where the view is, or where it is gliding to.
+  const heading = () => glide?.to ?? { pos: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom };
+
+  // The view with the part filling the pane, from a named side or else from the direction it has or is turning to.
+  function framed(name) {
     const whole = seen();
     const target = new T.Vector3().addVectors(new T.Vector3(...whole[0]), new T.Vector3(...whole[1])).multiplyScalar(0.5);
-    const held = glide?.to ?? { pos: camera.position, target: controls.target };
+    const held = heading();
     const dir = name ? new T.Vector3(...VIEWS[name]).normalize() : held.pos.clone().sub(held.target).normalize();
     if (!(dir.length() > 0.5)) dir.set(...VIEWS.iso).normalize();
     const probe = camera.clone();
@@ -368,11 +370,31 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     const spanX = Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x));
     const spanY = Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y));
     const zoom = Math.min((camera.right - camera.left) / Math.max(spanX, 1e-3), (camera.top - camera.bottom) / Math.max(spanY, 1e-3)) * 0.7;
-    const to = { pos: probe.position, target, zoom };
+    return { pos: probe.position, target, zoom };
+  }
+
+  function look(name, instant = false) {
+    if (!box) return;
+    unframed = null;
+    glideTo(framed(name), instant);
+  }
+
+  // Makes the part larger or smaller around the middle of the view. Past an end, where only
+  // a zoom by hand gets, it stays as it is and does not jump back.
+  function zoomBy(factor) {
+    if (!box) return;
+    const from = heading();
+    const [least, most] = ZOOM_ENDS.map((end) => end * framed().zoom);
+    const zoom = factor > 1 ? Math.max(from.zoom, Math.min(from.zoom * factor, most)) : Math.min(from.zoom, Math.max(from.zoom * factor, least));
+    glideTo({ ...from, zoom });
+    hold();
+  }
+
+  function glideTo(to, instant = false) {
     if (instant || calm.matches) {
       camera.position.copy(to.pos);
       controls.target.copy(to.target);
-      camera.zoom = zoom;
+      camera.zoom = to.zoom;
       camera.updateProjectionMatrix();
       controls.update();
       faceCut();
@@ -812,7 +834,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
   }
 
   return {
-    show, flash, look, sheet, movie, setInside, setApart, putBack,
+    show, flash, look, zoomBy, sheet, movie, setInside, setApart, putBack,
     get apart() {
       return apart;
     },

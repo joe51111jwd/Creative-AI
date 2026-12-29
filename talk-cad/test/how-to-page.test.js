@@ -51,6 +51,16 @@ test('each question gets its answer on the page, without Claude and with the exa
   assert.equal(await bench.page.locator('#sample-tag').isVisible(), true);
 });
 
+test('"turn on the camera" and "add a photo" tell where to press, without Claude', async () => {
+  for (const [words, start] of [['turn on the camera', 'Press “Start camera” in the box “Model from video”'], ['turn off the camera', 'The camera is off already.'], ['add a photo', 'Press “Use a photo” in the box “Model from video”']]) {
+    await type(words);
+    await says(start);
+  }
+  await bench.page.waitForTimeout(300); // a request would go out after 100 ms
+  assert.equal(bench.asked.length + bench.quick.length, 0);
+  assert.equal(await bench.page.locator('#stage').getAttribute('data-mode'), 'idle');
+});
+
 test('asking where the file is names the last one saved, without Claude', async () => {
   await type('where is my file');
   await says('No file has been saved yet');

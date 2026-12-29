@@ -17,7 +17,7 @@ import { createKeptMesh, shapeOf } from './kept-mesh.js';
 import { createKeptPictures } from './kept-pictures.js';
 import { picturesFromText, picturesToText } from './project-pictures.js';
 import { hollowGuesses, hollowQuestion } from './hollow.js';
-import { howToAsked, howToSaid, otherFileSaid } from './how-to.js';
+import { howToAsked, howToSaid, otherFileSaid, pressNeeded } from './how-to.js';
 import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
 import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder, sortSteps } from './order.js';
@@ -2465,6 +2465,7 @@ const WHOLE_COMMANDS = [
   [/^(the )?inside$/, viewOnly(() => showInside(true)), meansView],
   SAYINGS_COMMAND,
   [{ exec: howTo }, viewOnly(sayHowTo), ({ topic }) => (topic === 'recordings' ? Boolean(recorder) : building || topic === 'mic')], // when only recording, the other buttons are of no use
+  [{ exec: (words) => pressNeeded(words, s.part) }, viewOnly(sayHowTo), () => building && !claudeAsks()], // else it may be an answer
   [ASKS_CHECK, () => ask('check'), ownModel],
   [ASKS_CHECK, viewOnly(() => say('There is no model to check yet. Say what you want made, or show a part.'))],
   [{ exec: (words, text) => (ASKS_FIX.test(words) ? text : null) }, checkAfter, meansFix],

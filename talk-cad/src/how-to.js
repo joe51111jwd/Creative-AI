@@ -100,6 +100,10 @@ export function otherFileSaid(name) {
 // What they may hold up to the camera.
 const REAL = `(?:${IT}|something|(?:(?:a|an|the|my|this|that|another) )?(?:(?:real|actual|physical) )?(?:part|thing|object))`;
 
+const STARTS_CAMERA = [`(?:turn|switch) on ${CAMERA}`, `(?:turn|switch) ${CAMERA} (?:back )?on`, `(?:start|open|enable) ${CAMERA}`];
+const ENDS_CAMERA = whole(`(?:turn|switch) off ${CAMERA}`, `(?:turn|switch) ${CAMERA} (?:back )?off`, `(?:stop|end|disable) ${CAMERA}`);
+const FLIPS_CAMERA = whole(`(?:flip|switch) (?:${CAMERA}|(?:the |my )?cameras)`, '(?:use|switch to) (?:the|my) (?:other|front|back|rear) camera');
+
 // All of the model, as "zoom to fit" shows it. "The screen" may be one on the part.
 const ALL_OF_IT = whole(`(?:see|view|look at|get back to|go back to) (?:all of ${IT}|${IT} all|(?:the|my) whole (?:model|part|thing|design)|everything)`);
 const seesAll = (words) => ALL_OF_IT.test(words) || (fitAsked(words) && !words.includes('screen'));
@@ -296,10 +300,15 @@ const TOPICS = {
     },
   },
   camera: {
-    asks: whole(`(?:turn|switch) on ${CAMERA}`, `(?:turn|switch) ${CAMERA} (?:back )?on`, `(?:start|use|open|enable|get to|go to|switch to) ${CAMERA}`, 'start (?:filming|the video)', `show you ${REAL}`, `show ${REAL} to (?:you|${CAMERA})`),
-    button: whole('(?:start )?(?:camera|webcam)'),
-    answer: (_, now) => {
-      if (now.live) return `The camera is on: ${now.mode === 'measure' ? 'press Cancel, then ' : ''}hold the part up, turn it slowly, and press “Model this view” or say "model this view".`;
+    asks: whole(...STARTS_CAMERA, ENDS_CAMERA.source, FLIPS_CAMERA.source, `(?:use|get to|go to|switch to) ${CAMERA}`, 'start (?:filming|the video)', `show you ${REAL}`, `show ${REAL} to (?:you|${CAMERA})`),
+    button: whole('(?:(?:start|stop|flip) )?(?:camera|webcam)', 'flip'),
+    answer: (words, now) => {
+      const first = now.mode === 'measure' ? 'press Cancel, then ' : '';
+      if (ENDS_CAMERA.test(words) || /^stop /.test(words)) return now.live ? sentence(`${first}press “${now.back}” to turn the camera off`) : 'The camera is off already.';
+      if (FLIPS_CAMERA.test(words) || /^flip\b/.test(words)) {
+        return now.live ? sentence(`${first}press Flip on the picture`) : `The camera is off: ${toStart(now)} “Start camera” ${VIDEO_BOX}, and then Flip on the picture.`;
+      }
+      if (now.live) return `The camera is on: ${first}hold the part up, turn it slowly, and press “Model this view” or say "model this view".`;
       return sentence(`${toStart(now)} “Start camera” ${VIDEO_BOX}, then turn the part slowly and say what it is`);
     },
   },
@@ -488,5 +497,10 @@ export function howToAsked(plain, part, onScreen = true, playing = false) {
   if (topic === 'measure' && how && /^where /.test(plain)) return null; // it asks for the place on the part
   return { topic, words };
 }
+
+// "Turn on the camera" and "add a photo" need a press on the page, so they get the answer to "how do I turn on the camera".
+// "Use the photo" may be about one that Claude has, and with something on the part called so, any of them may mean that.
+const NEEDS_PRESS = whole(...STARTS_CAMERA, ENDS_CAMERA.source, FLIPS_CAMERA.source, '(?:add|use|upload|attach|import) (?:(?:an?|another|some|more) )?(?:photo|picture|image)s?');
+export const pressNeeded = (plain, part) => (NEEDS_PRESS.test(plain) && !['camera', 'webcam', 'photo', 'picture', 'image'].some((name) => isOnPart(name, part)) ? howToAsked(`how do i ${plain}`, part) : null);
 
 export const howToSaid = ({ topic, words }, now) => TOPICS[topic].answer(words, now);

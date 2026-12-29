@@ -13,6 +13,10 @@ const partWith = (features, params = {}, joints = []) => ({ ...emptyPart(), feat
 const block = partWith([body], { wall: { value: 2, unit: 'mm', label: 'Wall thickness', source: 'said' } });
 const topic = (words, part = block, onScreen = true) => howToAsked(plainWords(words), part, onScreen)?.topic ?? null;
 
+const CAMERA_ON = ['how do I start the camera', 'how do I turn on the camera', 'can I use my webcam', 'where is the camera button', 'how do I turn the camera on', 'how do I use the camera', 'how do I show you a part', 'how do I show it to you', 'how do I show you something', 'how do I get to the camera'];
+const CAMERA_OFF = ['how do I turn off the camera', 'how do I stop the camera', 'can I turn the camera off', 'how do I switch my webcam off', 'where is the stop camera button'];
+const CAMERA_FLIP = ['how do I flip the camera', 'how do I switch cameras', 'can I use the other camera', 'how do I switch to the front camera', 'where is the flip button'];
+
 const ASKED = {
   save: ['How do I save this?', 'can I download it', 'where do I export the model', 'where is the save button', 'how can I save it as a STEP', 'how to save my work', 'okay, how do I save it to my computer', 'is there a way to save the animation', 'what do I press to save'],
   print: ['how do I print it', 'can I 3D print this', 'how can I print the part on my 3D printer', 'how do I print', 'where is the print button', 'how do I get it ready for printing'],
@@ -34,7 +38,7 @@ const ASKED = {
   ],
   mic: ['how do I turn the mic on', 'can I turn off the microphone', 'where is the mic button', 'how do I mute it'],
   measure: ['how do I measure it', 'how do I measure', 'can I measure the part', 'how do I measure on the picture', 'where is the measure button', 'how can I take a measurement'],
-  camera: ['how do I start the camera', 'how do I turn on the camera', 'can I use my webcam', 'where is the camera button', 'how do I turn the camera on', 'how do I use the camera', 'how do I show you a part', 'how do I show it to you', 'how do I show you something', 'how do I get to the camera'],
+  camera: [...CAMERA_ON, ...CAMERA_OFF, ...CAMERA_FLIP],
   photo: ['how do I add a photo', 'can I use a picture', 'how do I upload photos', 'where is the photo button', 'how do I show you a picture of it', 'where do I add another photo'],
   units: ['how do I change the units', 'how do I switch to inches', 'can I change the units', 'how do I show it in millimetres', 'where is the units button', 'how do I see the sizes in inches'],
   zoom: ['how do I zoom in', 'how do I zoom', 'can I zoom out', 'how do I zoom in on the model', 'how can I see it up close', 'how do I zoom out', 'how do I get closer', 'how do I see all of it again', 'how do I see the whole model', 'how do I reset the zoom'],
@@ -103,7 +107,7 @@ test('every answer is one sentence with buttons that are on the page and words t
         for (const quoted of says) assert.ok(works(plainWords(quoted)), `${name}: "${quoted}"`);
         const plain = said.replace(/"[^"]*"/g, '');
         for (const [, button] of plain.matchAll(/“(.+?)”/g)) assert.ok(page.includes(`>${button}<`), button);
-        for (const button of plain.match(/\b(?:Save|STL|Undo|Redo|Take apart|New part|Open a project|Sizes|Front|Top|Side|Mic|Measure|Photo|Cancel|Light)\b/g) ?? []) assert.match(page, new RegExp(`>${button}\\b`), button);
+        for (const button of plain.match(/\b(?:Save|STL|Undo|Redo|Take apart|New part|Open a project|Sizes|Front|Top|Side|Mic|Measure|Photo|Cancel|Light|Flip)\b/g) ?? []) assert.match(page, new RegExp(`>${button}\\b`), button);
       }
     }
   }
@@ -205,7 +209,7 @@ test('where the camera, photo, measure and light buttons are depends on what sta
   assert.equal(said('how do i add a photo', { mode: 'playing' }), 'Press “Stop the example”, then “Use a photo” in the box “Model from video”.');
 
   assert.equal(said('how do i start the camera'), `Press ${START}`);
-  for (const words of ASKED.camera.map(plainWords)) {
+  for (const words of CAMERA_ON.map(plainWords)) {
     assert.equal(said(words), `Press ${START}`, words);
     assert.equal(said(words, { mode: 'talk' }), `Press “Stop”, then ${START}`, words);
     assert.equal(said(words, { mode: 'talk', back: 'Stop and save' }), `Press “Stop and save”, then ${START}`, words);
@@ -228,6 +232,57 @@ test('where the camera, photo, measure and light buttons are depends on what sta
   assert.equal(said('how do i turn on read aloud'), 'Say "read aloud".');
   assert.equal(said('how do i turn on read aloud', live), 'Press “Read aloud” under the picture, or say "read aloud".');
   assert.equal(said('how do i turn read aloud off', live), 'Press “Read aloud” under the picture, or say "stop reading aloud".');
+});
+
+// The plain commands, with the question that gets the same answer.
+const PRESSES = {
+  'turn on the camera': 'how do I turn on the camera', 'start the camera': 'how do I start the camera', 'please turn the camera on': 'how do I turn the camera on',
+  'turn off the camera': 'how do I turn off the camera', 'stop the camera': 'how do I stop the camera', 'can you turn my webcam off': 'how do I turn off the camera',
+  'flip the camera': 'how do I flip the camera', 'switch to the back camera': 'how do I flip the camera',
+  'add a photo': 'how do I add a photo', 'use a photo': 'how do I use a photo', 'upload some pictures': 'how do I add a photo',
+};
+
+test('turning the camera off and flipping it are told by whether it is on', () => {
+  const said = (words, now) => howToSaid(howToAsked(plainWords(words), block), { mode: 'idle', live: false, back: 'Stop', ...now });
+  const START = '“Start camera” in the box “Model from video”, and then Flip on the picture.';
+  for (const words of CAMERA_OFF) {
+    for (const mode of ['idle', 'talk', 'photo', 'playing', 'measure']) assert.equal(said(words, { mode }), 'The camera is off already.', words);
+    assert.equal(said(words, { mode: 'live', live: true }), 'Press “Stop” to turn the camera off.', words);
+    assert.equal(said(words, { mode: 'live', live: true, back: 'Stop and save' }), 'Press “Stop and save” to turn the camera off.', words);
+    assert.equal(said(words, { mode: 'measure', live: true }), 'Press Cancel, then press “Stop” to turn the camera off.', words);
+  }
+  for (const words of CAMERA_FLIP) {
+    assert.equal(said(words), `The camera is off: press ${START}`, words);
+    assert.equal(said(words, { mode: 'talk' }), `The camera is off: press “Stop”, then ${START}`, words);
+    assert.equal(said(words, { mode: 'photo', back: 'Back to start' }), `The camera is off: press “Back to start”, then ${START}`, words);
+    assert.equal(said(words, { mode: 'live', live: true }), 'Press Flip on the picture.', words);
+    assert.equal(said(words, { mode: 'measure', live: true }), 'Press Cancel, then press Flip on the picture.', words);
+  }
+});
+
+test('the plain commands for the camera and photos get the same answers, and start or stop nothing', () => {
+  for (const mode of ['idle', 'talk', 'live', 'photo']) {
+    for (const part of [block, emptyPart()]) {
+      const app = appWith({ part, mode, live: mode === 'live', recording: mode === 'live' });
+      for (const [words, question] of Object.entries(PRESSES)) {
+        assert.match(String(app.runs(words)), /^howToSaid,(?:taping,)?sayAloud$/, `${words}, ${mode}`); // taping() only tells what the Stop button is called
+        assert.ok(app.answers(words), words);
+        assert.equal(app.answers(words), app.answers(question), `${words}, ${mode}`);
+      }
+    }
+  }
+});
+
+test('those commands go to Claude when they may be about the part or answer a question', () => {
+  for (const words of Object.keys(PRESSES)) {
+    assert.equal(appWith({ part: block, asks: 'What should the button do?' }).runs(words), false, words);
+    for (const name of ['camera', 'photo']) {
+      for (const part of [partWith([body, { ...body, id: 'other', group: name }]), partWith([body, { ...body, id: 'other', label: name }]), partWith([body], { [name]: { value: 2, unit: 'mm', label: name, source: 'said' } })]) {
+        assert.equal(appWith({ part }).answers(words), null, `${words}, with ${name}`);
+      }
+    }
+  }
+  for (const words of ['add a camera', 'add a camera mount', 'use the photo', 'add a photo frame', 'add a photo to the lid', 'show you a part', 'turn on the camera and make it wider', 'flip the camera mount', 'stop']) assert.equal(appWith({ part: block }).answers(words), null, words);
 });
 
 test('with a piece or step called camera, every camera question goes to Claude', () => {

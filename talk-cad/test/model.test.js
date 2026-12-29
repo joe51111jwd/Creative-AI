@@ -5594,10 +5594,30 @@ test('a piece on a hinge turns by an angle from where it stands, or to one, held
   for (const [said, want] of Object.entries(cases)) assert.deepEqual(turned(said), want, said);
   for (const said of [
     'Turn it 90 degrees', 'Turn 90 degrees', 'Turn it around', 'Turn the crank', 'Turn the crank around', 'Turn the model to the left', 'Turn the winch 90 degrees', 'Turn the model 90 degrees',
-    'Turn the crank 90', 'Turn the crank 10 mm', 'Turn the tray 10 degrees', 'Turn the tray 10 mm', 'Turn the door 90 degrees', 'Turn the crank to minus 45 degrees', 'Turn the crank 90 degrees and make it red', 'The crank turns 90 degrees',
+    'Turn the crank 90', 'Turn the crank 10 mm', 'Turn the tray 10 degrees', 'Turn the tray 10 mm', 'Turn the door 90 degrees', 'Turn the crank back minus 45 degrees', 'Turn the crank back by -45 degrees', 'Turn the crank 90 degrees and make it red', 'The crank turns 90 degrees',
   ]) assert.equal(turned(said), null, said);
   p.name = 'Crank';
   assert.deepEqual(turned('Turn the crank 90 degrees'), ['crank', 'crank', 190], 'a piece with the same name as the part');
+});
+
+test('a piece on a hinge turns to an angle below 0, or takes one away, with the sign spoken or written', () => {
+  const turned = (said, min, max, now) => {
+    const joint = { id: 'shoulder_hinge', group: 'shoulder', min, max, now };
+    return turnedTo(plainWords(said), { ...emptyPart(), name: 'Arm', features: [{ id: 'shoulder_body', group: 'shoulder' }], joints: [joint] })?.places[0];
+  };
+  for (const angle of ['minus 30 degrees', 'negative 30 degrees', 'minus thirty degrees', '-30 degrees', '- 30 degrees', '−30 degrees', '–30 degrees', '-30°']) {
+    for (const [said, from0, from20] of [
+      [`Turn the shoulder to ${angle}.`, -30, -30], [`Rotate the shoulder back to ${angle}`, -30, -30],
+      [`Turn the shoulder ${angle}`, -30, -10], [`Spin the shoulder by ${angle}, please`, -30, -10],
+    ]) {
+      assert.equal(turned(said, -45, 60, 0), from0, said);
+      assert.equal(turned(said, -45, 60, 20), from20, `${said}, from 20`);
+      assert.equal(turned(said, 0, 110, 0), 0, `${said}, on a joint that cannot go below 0`);
+    }
+  }
+  assert.equal(turned('Turn the shoulder to -22.5 degrees', -45, 60, 0), -22.5);
+  assert.equal(turned('Turn the shoulder to minus 80 degrees', -45, 60, 0), -45);
+  assert.equal(turned('Turn the shoulder -80 degrees', -45, 60, 20), -45);
 });
 
 test('a sentence about how far a piece can go gives its joint and the new open end', () => {

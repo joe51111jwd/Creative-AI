@@ -4937,19 +4937,20 @@ export function slidTo(plain, part) {
 }
 
 // "Turn the crank 90 degrees", "rotate the knob to 45 degrees" or "spin the wheel back 90 degrees": the same as openedPartly() gives, for hinges only.
-// Without "to" the angle is added to where the joint stands, or taken away after "back". Null for anything else, also for a slide or
+// Without "to" the angle is added to where the joint stands, or taken away after "back" or "minus". Null for anything else, also for a slide or
 // the name of the whole part: turning all of it is no matter of its hinges.
 export function turnedTo(plain, part) {
-  const { words: w, sizes } = readSizes(plain);
+  const { words: w, sizes } = readSizes(plain.replace(/ [-−–] ?(?=\.?\d)/g, ' minus ')); // "-30 degrees"
   const size = sizes.at(-1);
   if (size?.unit !== 'deg' || size.to < w.length) return null;
-  const said = /^(?:turn|rotate|spin) the (?<name>.+?)(?<back> back)?(?: (?<way>to|by))?$/.exec(w.slice(0, size.from).join(' '));
+  const said = /^(?:turn|rotate|spin) the (?<name>.+?)(?<back> back)?(?: (?<way>to|by))?(?<minus> minus| negative)?$/.exec(w.slice(0, size.from).join(' '));
   if (!said) return null;
-  const { name, back, way } = said.groups;
+  const { name, back, way, minus } = said.groups;
+  if (back && minus && way !== 'to') return null; // "back minus 30 degrees" may mean either way
   const joints = jointsNamed(name, { ...part, name: '' });
   if (!joints.length || joints.some((j) => j.type === 'slide')) return null;
-  if (way === 'to') return { name, joints, places: joints.map((j) => held(j, size)) };
-  return { name, joints, places: joints.map((j) => within(j, j.now + (back ? -size.value : size.value))) };
+  const angle = minus ? 0 - size.value : size.value;
+  return { name, joints, places: joints.map((j) => within(j, way === 'to' ? angle : j.now + (back ? -angle : angle))) };
 }
 
 const EITHER_WAY = 'open(?:s|ing)?|clos(?:es?|ing)|shut(?:s|ting)?|mov(?:es?|ing)|lift(?:s|ing)?';

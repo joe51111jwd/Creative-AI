@@ -36,6 +36,7 @@ const outside = { // from the data sheets and the standards; the screws, rods, p
   'stepper nema14': [35.2, 35.2, 57],
   'stepper nema17': [42.3, 42.3, 62],
   'stepper nema23': [56.4, 56.4, 61.6],
+  'stepper 28BYJ-48': [31, 42, 29],
   'gearmotor N20': [12, 10, 35.2],
   'gearmotor TT': [69.2, 22.5, 37.6],
   'bearing 623': [10, 10, 4],
@@ -600,6 +601,7 @@ for (const [part, holes] of [['horn standard', 4], ['horn micro', 6]]) {
 }
 
 const gearmotors = { // the screw holes from the data sheets, and the flats on the shaft: how thick it is there, and along which direction
+  'stepper 28BYJ-48': { d: 4.2, clear: 4.5, at: [[-8, -17.5], [-8, 17.5]], shaft: 5, thick: 3, along: 0 },
   'gearmotor N20': { d: 1.6, clear: 1.8, at: [[-4.5, 0], [4.5, 0]], shaft: 3, thick: 2.5, along: 1 },
   'gearmotor TT': { d: 3, clear: 3.4, at: [[-20.6, -8.75], [-20.6, 8.75]], shaft: 5.4, thick: 3.6, along: 0 },
 };
@@ -620,6 +622,35 @@ for (const [part, { d, clear, at, shaft, thick, along }] of Object.entries(gearm
     near(high[1 - along] - low[1 - along], shaft);
   });
 }
+
+test('a 28BYJ-48 has its shaft 8 beside the middle of its body, and sits in an opening from either side of its ears', () => {
+  const part = 'stepper 28BYJ-48';
+  const { screws: { at: [one, other] } } = boughtPart(part);
+  near(Math.hypot(one[0] - other[0], one[1] - other[1]), 35);
+  const solid = made(servo(part));
+  const slice = (z) => solid.intersect(made({ ...block, at: [0, 0, z], depth: 1 })).boundingBox.bounds;
+  const [low, high] = slice(-18); // behind the cable box there is only the round body
+  [-22, -14].forEach((v, k) => near(low[k], v));
+  [6, 14].forEach((v, k) => near(high[k], v));
+  const [from, to] = slice(8);
+  [0, 1].forEach((k) => near(from[k] + to[k], 0, 0.01, 'the shaft is at "at"'));
+
+  const gap = 0.3;
+  const pocket = made({ ...block, at: [0, 0, -30], depth: 30 }, servo(part, { op: 'cut', gap }));
+  const moved = (by) => measureVolume(pocket.intersect(solid.clone().translate(by)));
+  for (const way of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]]) {
+    assert.ok(moved(way.map((v) => v * (gap - 0.01))) < 1e-6, `room towards ${way}`);
+    assert.ok(moved(way.map((v) => v * (gap + 0.05))) > 0.1, `no more than the gap towards ${way}`);
+  }
+  assert.ok(moved([0, 0, -0.05]) > 0.1, 'it lies on the bottom of its pocket');
+
+  const behind = made({ ...block, at: [0, 0, -4.85], depth: 4 }, servo(part, { op: 'cut', gap }));
+  assert.ok(measureVolume(behind.intersect(solid)) < 1e-6);
+  for (const [x, y] of [one, other]) {
+    const pin = made({ id: 'pin', type: 'cylinder', at: [x, y, -4.85], d: 4, h: 4 });
+    assert.ok(measureVolume(behind.intersect(pin)) < 1e-6, 'a screw goes through the plate under the ears');
+  }
+});
 
 const TT = 'gearmotor TT';
 const pinAt = (x, y, d) => made({ id: 'pin', type: 'cylinder', at: [x, y, -27], d, h: 36 });
@@ -799,11 +830,13 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('what screws do i need'), 'To buy: 4 M3 screws 12 long.');
   assert.equal(answer('which motors do i need'), 'To buy: 2 standard servos.');
   assert.equal(answer('which motors do i need', partOf(servo('gearmotor TT', { at: [[0, 0, 0], [80, 0, 0]] }))), 'To buy: 2 TT gearmotors.');
+  const small = partOf(servo('stepper 28BYJ-48', { at: [[0, 0, 0], [80, 0, 0]] }));
+  for (const words of ['what do i need to buy', 'which motors do i need', 'what stepper motors do i need']) assert.equal(answer(words, small), 'To buy: 2 28BYJ-48 steppers.');
   const driven = partOf(servo(TT, { at: [[0, 0, 0], [0, 80, 0]] }), servo('servo micro', { id: 'steering', at: [0, 0, 90] }));
   assert.equal(answer('what motors do i need', driven), 'To buy: 2 TT gearmotors, 1 micro servo.');
   assert.equal(answer('what gear motors do i need', driven), 'To buy: 2 TT gearmotors.');
   const withHorn = partOf(servo('servo standard'), servo('horn standard', { id: 'horn' }));
-  assert.equal(answer('what servo horns do i need', withHorn), 'To buy: 1 round horn for a standard servo.');
+  assert.equal(answer('what servo horns do i need', withHorn), 'To buy: 1 round horn for a standard or strong servo.');
   assert.equal(answer('what servos do i need', withHorn), 'To buy: 1 standard servo.');
   assert.equal(answer('how many bearings do i need'), 'The model has no bearings to buy.');
   const slide = partOf(servo('linear rail MGN9', { len: 195 }), servo('carriage MGN9H', { id: 'carriage', group: 'carriage' }));

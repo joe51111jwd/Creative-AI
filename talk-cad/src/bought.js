@@ -309,6 +309,28 @@ const PARTS = {
     wide: 56.4, long: 41, flange: 5, notch: 10, boss: { d: 38.1, h: 1.6 }, shaft: { d: 6.35, h: 20.6 }, screws: { d: 5, apart: 47.1, deep: 5 },
     weight: 450, holds: 4,
   }),
+  // 28BYJ-48, the small stepper with a gearbox. "at" is the middle of the shaft in the face it is mounted by, as for the gear motors
+  // below, and the middle of the round body is 8 from there towards -X, with an ear on either side and the box for the cable at the
+  // far end. Kiatronics: https://components101.com/sites/default/files/component_datasheet/28byj48-step-motor-datasheet.pdf
+  // These have no number there and are read off the drawing: how deep the cable box is (15.9), and the width (18.4) and place of its
+  // shoulders. The ears are not drawn from the side: their 0.85 is from
+  // https://github.com/nophead/NopSCADlib/blob/master/vitamins/geared_steppers.scad. The cable is left out. The data sheet has no weight:
+  // 37 g is that of the same size of motor on https://www.adafruit.com/product/858.
+  'stepper 28BYJ-48': {
+    solids: [
+      { d: 28, at: [-8, 0], from: -19, to: 0, seat: true },
+      { box: [[-11.5, -17.5, -0.85], [-4.5, 17.5, 0]], seat: true }, // the ears, and their round ends
+      ...[-17.5, 17.5].map((y) => ({ d: 7, at: [-8, y], from: -0.85, to: 0, seat: true })),
+      { box: [[-25, -7.3, -15.9], [-16, 7.3, 0]], seat: true }, // the cable box, and its shoulders
+      { box: [[-22, -9.2, -15.9], [-18.9, 9.2, 0]], seat: true },
+      { d: 9, at: [0, 0], from: 0, to: 1.5 },
+      { d: 5, at: [0, 0], from: 1.5, to: 10 },
+    ],
+    hollows: [[-3, -1.5], [1.5, 3]].map(([a, b]) => ({ box: [[a, -3, 4], [b, 3, 10]] })),
+    screws: { d: 4.2, clear: CLEAR[4], at: [[-8, -17.5], [-8, 17.5]], from: -19, to: 10 },
+    shaft: 5,
+    weight: 37,
+  },
   // DC gear motors. "at" is the middle of the shaft in the face the motor is mounted by.
   // N20 micro metal gear motor, all ratios but 1000:1, which is 3.5 longer. The size without an encoder, page 8 of
   // https://www.pololu.com/file/0J1487/pololu-micro-metal-gearmotors_rev-6-2.pdf. The depth of the screw holes, which is the front plate,

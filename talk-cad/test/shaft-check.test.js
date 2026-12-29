@@ -22,6 +22,7 @@ test('a bore that is too wide or too narrow tells the one to send', () => {
   one(partOf(motor(), gear(3)), /bore of 3 mm .* 5 mm across, so it does not go on: send "bore":5\.2$/);
   one(partOf(motor(), gear('b')), /bore of 8 mm/);
   one(partOf(motor({ part: 'stepper nema23' }), gear(5)), /6\.35 mm across.*"bore":6\.55$/);
+  one(partOf(motor({ part: 'stepper 28BYJ-48' }), gear(8, { at: [0, 0, 2] })), /5 mm across, so it spins loose: send "bore":5\.2$/);
 });
 
 test('a bore that fits gives nothing', () => {

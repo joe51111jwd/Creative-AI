@@ -287,20 +287,24 @@ export function createKernel(r) {
     return Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-6 ? [...kept, p] : kept;
   }, [from]);
 
+  function knotsOf(points) {
+    const t = [0];
+    for (let i = 1; i < points.length; i++) t.push(t[i - 1] + Math.sqrt(Math.hypot(...points[i].map((v, k) => v - points[i - 1][k]))));
+    return t;
+  }
+
   // One smooth curve through all points: a cubic spline that ends straight, and
   // starts straight too unless it has to leave in the direction `way`. Its
   // knots are spaced by the root of the distance, because replicad's own
   // drawPointsInterpolation bulges far out between points at uneven distances.
   // The points are in the plane or in space, and so is the curve. One that closes
-  // without a corner runs on smoothly there too.
-  function smoothCurve(points, way) {
+  // without a corner runs on smoothly there too, and so does every `loop`.
+  function smoothCurve(points, way, loop = !way && closesSmoothly(points)) {
     const m = points.length - 1;
     const flat = points[0].length === 2;
     const chord = (i) => Math.hypot(...points[i + 1].map((v, k) => v - points[i][k]));
-    const t = [0];
-    for (let i = 1; i <= m; i++) t.push(t[i - 1] + Math.sqrt(chord(i - 1)));
+    const t = knotsOf(points);
     const step = (i) => t[i + 1] - t[i];
-    const loop = !way && closesSmoothly(points);
     const bend = points[0].map((_, k) => { // the second derivative at each point
       const slope = (i) => (points[i + 1][k] - points[i][k]) / step(i);
       const speed = way && (way[k] / Math.hypot(...way)) * chord(0) / step(0);
@@ -352,8 +356,8 @@ export function createKernel(r) {
     return curve;
   }
 
-  function edgeAlong(curve) {
-    const maker = new (r.getOC().BRepBuilderAPI_MakeEdge)(curve);
+  function edgeAlong(curve, ...range) {
+    const maker = new (r.getOC().BRepBuilderAPI_MakeEdge)(curve, ...range);
     const edge = new r.Edge(maker.Edge());
     maker.delete();
     curve.delete();
@@ -720,12 +724,19 @@ export function createKernel(r) {
 
   // One smooth curve through all points. A bad curve is refused before the inside
   // is cut out, because OpenCascade can hang on a pipe that folds or meets itself.
+  // A path that ends where it starts makes a closed ring, without end faces.
   function smoothTube(pts, od, id) {
-    const curve = smoothCurve(pts);
-    if (meetsItself(curve, od)) throw new Error('the tube runs into itself: move the points of its path apart or make it thinner');
-    const spine = r.assembleWire([curve]);
-    const sweep = (rad) => r.genericSweep(r.assembleWire([r.makeCircle(rad, pts[0], curve.tangentAt(0))]), spine, { forceProfileSpineOthogonality: true });
+    const ring = pts.length > 3 && dist(pts[0], pts.at(-1)) < 1e-6;
+    const curve = smoothCurve(pts, undefined, ring);
+    if (meetsItself(curve, od, ring)) throw new Error('the tube runs into itself: move the points of its path apart or make it thinner');
+    // Swept in one go, a ring that leaves its plane does not close.
+    const stretches = ring ? halvesOf(curve, pts) : [curve];
+    const sweep = (rad) => stretches
+      .map((edge) => r.genericSweep(r.assembleWire([r.makeCircle(rad, edge.startPoint, edge.tangentAt(0))]), r.assembleWire([edge]), { forceProfileSpineOthogonality: true }))
+      .reduce((a, b) => a.fuse(b));
     const tooTight = () => new Error('the tube bends too tightly for its thickness: move the points of its path apart or make it thinner');
+    // Joining two halves that fold over takes OpenCascade very long, so that is refused first.
+    if (ring && foldsOver(curve, od)) throw tooTight();
     const outer = sweep(od);
     const reach = 2 * (od + curve.length);
     if (!outer.boundingBox.bounds.every((p) => p.every((v, k) => Math.abs(v - pts[0][k]) < reach))) {
@@ -740,8 +751,26 @@ export function createKernel(r) {
     return pipe;
   }
 
+  // A closed curve through these points as two edges. They meet halfway between two
+  // points, because OpenCascade cannot sweep along a curve that is cut off at one.
+  function halvesOf(edge, pts) {
+    const knots = knotsOf(pts);
+    const n = Math.floor(pts.length / 2);
+    const middle = (knots[n - 1] + knots[n]) / 2;
+    return [[0, middle], [middle, knots.at(-1)]].map((range) => edgeAlong(r.getOC().BRep_Tool.Curve(edge.wrapped, 0, 0).returnValue, ...range));
+  }
+
+  // Whether the curve bends somewhere tighter than a tube of this radius can.
+  function foldsOver(curve, rad) {
+    const count = 400;
+    const ways = Array.from({ length: count + 1 }, (_, i) => unit(curve.tangentAt(i / count).toTuple()));
+    const spots = ways.map((_, i) => curve.pointAt(i / count).toTuple());
+    return ways.some((way, i) => i > 0 && dist(way, ways[i - 1]) * rad >= dist(spots[i], spots[i - 1]));
+  }
+
   // Whether a tube of this radius along the curve overlaps a later stretch of itself.
-  function meetsItself(curve, rad) {
+  // The two ends of a `ring` lie next to each other.
+  function meetsItself(curve, rad, ring = false) {
     const count = Math.min(600, Math.max(100, Math.ceil((4 * curve.length) / rad)));
     const spots = [];
     let along = 0;
@@ -750,10 +779,11 @@ export function createKernel(r) {
       if (i) along += dist(at, spots[i - 1].at);
       spots.push({ at, along, way: unit(curve.tangentAt(i / count).toTuple()) });
     }
+    const apart = (a, b) => (ring ? Math.min(b.along - a.along, along - b.along + a.along) : b.along - a.along);
     const turnsBack = (i) => !(dot(spots[i].way, spots[i - 1].way) > 0);
     return spots.some((a, i) => (i && turnsBack(i)) || spots.slice(i + 1).some((b) => {
       const gap = dist(a.at, b.at);
-      if (gap >= 2 * rad || b.along - a.along < Math.PI * rad) return false;
+      if (gap >= 2 * rad || apart(a, b) < Math.PI * rad) return false;
       if (gap < 1e-6 || (gap < rad && dot(a.way, b.way) < 0)) return true;
       // Side by side they touch within two radii, an end against a side within one.
       // Two ends that face each other, as in an open ring, do not touch.

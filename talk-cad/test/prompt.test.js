@@ -45,6 +45,7 @@ test('Claude is told to draw a gradual bend as one curve', () => {
 test('Claude is told to draw a gradually bent tube as one curve', () => {
   const tube = stepsText().split('\n').find((l) => l.startsWith('tube '));
   assert.match(tube, /"smooth":true .* one smooth curve through all points: use it for wire, cable, hooks and handles that bend gradually, with three to eight points/);
+  assert.match(tube, /[Rr]epeat the first point as the last .* closed ring: .* rings, chain links, rims and closed handles/);
 });
 
 test('Claude is told to loft a gradual taper as one smooth surface', () => {

@@ -2766,6 +2766,56 @@ test('a smooth tube that cannot be made is refused in plain words', () => {
   assert.match(text([[0, 0, 0], [0, 0, 40], [10, 0, 40], [10, 0, 0]], { d: 30, wall: 1 }), /^error: the tube (bends too tightly|runs into itself)/);
 });
 
+// Points round an oval, the first one once more at the end.
+const looped = (w, h, count = 8, z = () => 0) => Array.from({ length: count + 1 }, (_, i) => {
+  const turn = (2 * PI * (i % count)) / count;
+  return [(w / 2) * Math.cos(turn), (h / 2) * Math.sin(turn), z(turn)];
+});
+const isRing = (out) => {
+  clean(out);
+  assert.equal(out.pieces, 1);
+  assert.ok(kernel.body().faces.every((face) => face.geomType !== 'PLANE'), 'it has a flat face');
+};
+
+test('a smooth tube that ends where it starts is a closed ring', () => {
+  const out = wire(looped(80, 50), { d: 5 });
+  isRing(out);
+  const [a, b] = [40, 25];
+  const around = PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
+  near(out.volume, PI * 2.5 ** 2 * around, 0.01);
+  // Without a kink where it closes, that end is as round as the one across from it.
+  near(out.box[1][0], 42.5, 1e-3);
+  near(out.box[0][0], -42.5, 1e-3);
+  const pipe = wire(looped(80, 50), { d: 5, wall: 1 });
+  isRing(pipe);
+  near(pipe.volume, out.volume * (1 - 0.6 ** 2), 2e-3);
+});
+
+test('a closed ring may leave its plane, have few points and be cut', () => {
+  const wavy = wire(looped(80, 80, 8, (turn) => 8 * Math.sin(2 * turn) + 5 * Math.cos(3 * turn)), { wall: 1 });
+  isRing(wavy);
+  isRing(wire([[0, 0, 0], [40, 0, 0], [20, 30, 0], [0, 0, 0]]));
+  const ring = { id: 't', type: 'tube', d: 5, smooth: true, path: looped(80, 50) };
+  const whole = kernel.build(part([ring])).volume;
+  const half = kernel.build(part([ring, { ...block(100, 100, 20), id: 'half', op: 'cut', at: [50, 0, -10] }]));
+  clean(half);
+  near(half.volume, whole / 2, 1e-3);
+});
+
+test('a closed ring that runs into itself is refused, and one left open still builds', () => {
+  const eight = Array.from({ length: 13 }, (_, i) => (2 * PI * (i % 12)) / 12 + 0.2).map((turn) => [40 * Math.sin(turn), 20 * Math.sin(2 * turn), 0]);
+  const said = (out) => {
+    assert.equal(out.empty, true);
+    return out.problems.map((p) => p.text).join();
+  };
+  assert.match(said(wire(eight)), /^the tube runs into itself/);
+  assert.match(said(wire(looped(80, 6), { d: 8 })), /^the tube (runs into itself|bends too tightly)/);
+  for (const more of [{}, { wall: 1 }]) assert.match(said(wire(looped(20, 20), { d: 24, ...more })), /^the tube (runs into itself|bends too tightly)/);
+  const open = wire(looped(80, 50).slice(0, -1), { d: 5 });
+  clean(open);
+  assert.equal(kernel.body().faces.filter((face) => face.geomType === 'PLANE').length, 2);
+});
+
 const swept = (path, shapes, more = {}) => {
   const sections = shapes.map((shape, i) => ({ t: shapes.length > 1 ? i / (shapes.length - 1) : 0, shape }));
   return kernel.build(part([{ id: 's', type: 'sweep', path, sections, ...more }]));

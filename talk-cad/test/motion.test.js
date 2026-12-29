@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { mechanismOf } from '../src/linkage.js';
-import { driversOf, orderOf, poseBefore, roundOf, valuesAt } from '../src/motion.js';
+import { workingJoints } from '../src/model.js';
+import { driversOf, orderOf, poseBefore, roundOf, slidersOf, valuesAt } from '../src/motion.js';
 
 const near = (a, b, off = 0.01) => assert.ok(Math.abs(a - b) < off, `${a} is not ${b}`);
 const said = (name) => JSON.parse(readFileSync(new URL(`./linkages/${name}.json`, import.meta.url), 'utf8'));
@@ -305,4 +306,38 @@ test('motion_a_screw_goes_all_its_turns_and_comes_back', () => {
 test('motion_a_crank_that_turns_a_screw_takes_it_back', () => {
   const { of } = round(partOf([hinge('crank', { max: 360 }), hinge('screw', { rise: 4, min: -2000, max: 2000 })], [{ id: 'gears', joints: ['crank', 'screw'], ratio: 1 }]));
   assert.deepEqual([of('crank').at(-1), of('screw').at(-1)].map((v) => Math.round(v)), [0, 0]);
+});
+
+const sliders = (part) => slidersOf(part).map(({ joint, piece }) => [joint.id, piece]);
+const without = (part, ...groups) => ({ ...part, features: part.features.filter((f) => !groups.includes(f.group)) });
+const mount = () => without(partOf([hinge('turn', { axis: '+Z' }), hinge('tilt', { on: 'turn' }), hinge('plate', { axis: '+X', on: 'tilt' })]), 'turn', 'tilt');
+
+test('sliders_a_ball_joint_has_one_for_each_way_it_turns', () => {
+  const ball = mount();
+  assert.deepEqual(sliders(ball), [['turn', 'plate'], ['tilt', 'plate'], ['plate', 'plate']]);
+  assert.deepEqual(sliders(ball).map(([id]) => id), names(ball));
+  const carrying = { ...ball, joints: [hinge('clamp', { on: 'plate' }), ...ball.joints], features: [{ id: 'clamp_body', type: 'extrude', group: 'clamp' }, ...ball.features] };
+  assert.deepEqual(sliders(carrying), [['clamp', 'clamp'], ['turn', 'plate'], ['tilt', 'plate'], ['plate', 'plate']], 'the shade is that of the nearest piece');
+  const fastened = { ...ball, joints: ball.joints.map((j) => (j.id === 'plate' ? { id: 'plate', type: 'fixed', group: 'plate', on: 'tilt', min: 0, max: 0, now: 0 } : j)) };
+  assert.deepEqual(sliders(fastened), [['turn', 'plate'], ['tilt', 'plate']]);
+});
+
+test('sliders_leave_out_a_helper_that_carries_nothing_to_see_or_that_a_tie_moves', () => {
+  const ball = mount();
+  assert.deepEqual(sliders({ ...ball, features: ball.features.map((f) => ({ ...f, off: true })) }), []);
+  assert.deepEqual(sliders({ ...ball, joints: ball.joints.slice(0, 2) }), []);
+  const rod = without(partOf(
+    [hinge('handle', { axis: '+Z' }), hinge('rod_ball', { axis: '+Z', on: 'handle' }), hinge('rod', { on: 'rod_ball' }), hinge('mirror')],
+    [{ id: 'rod_end', groups: ['rod', 'mirror'], at: [60, 0, 0] }],
+  ), 'rod_ball');
+  assert.deepEqual(sliders(rod), ['handle', 'rod', 'mirror'].map((id) => [id, id]));
+});
+
+test('sliders_of_pieces_with_steps_stay_as_they_were', () => {
+  const engine = said('engine');
+  assert.deepEqual(slidersOf(engine).map(({ joint }) => joint), workingJoints(engine));
+  const arm = partOf([hinge('upper'), hinge('lower', { on: 'upper' })]);
+  arm.features[0].off = true;
+  assert.deepEqual(sliders(arm), [['lower', 'lower']], 'a hidden piece is no helper');
+  assert.deepEqual(slidersOf({ features: [] }), []);
 });

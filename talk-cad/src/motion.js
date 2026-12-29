@@ -1,7 +1,7 @@
 // One full round of how a part works, to play: in the order that was set, or else with what to
 // move worked out from its joints and ties alone. Plain logic with no DOM and no kernel, like linkage.js.
 import { chainOf, drive, idsOf, mechanismOf } from './linkage.js';
-import { groupsAtPin, movedBy } from './model.js';
+import { groupsAtPin, isFixed, movedBy, movedByTie, workingJoints } from './model.js';
 
 const RATE = 30; // moments a second
 const TURN = 3; // seconds for once around
@@ -113,6 +113,19 @@ export const driversIn = (mechanism, names) => pickDrivers(mechanism, names, res
 const shownGroups = (part) => (part.joints ?? []).map((j) => j.group).filter((group) => part.features.some((f) => f.group === group && !f.off));
 
 export const driversOf = (part) => driversIn(mechanismOf(part), shownGroups(part));
+
+// The joints that get a slider, in the order of the part, each with the group whose piece it moves: the working ones, and those on
+// a helper without steps, as in a ball joint, when it carries a piece to be seen and no tie moves it. Of several pieces it is the
+// nearest. No size is worked out, so that it is fast enough for every frame and a size that makes no sense takes no slider away.
+export function slidersOf(part) {
+  const joints = part.joints ?? [];
+  const working = new Set(workingJoints(part));
+  const isHelper = (j) => !isFixed(j) && j.max > j.min && !part.features.some((f) => f.group === j.group) && !movedByTie(j, part);
+  const carried = (j) => shownGroups(part).map((group) => ({ group, chain: chainOf(joints, group) }))
+    .filter(({ chain }) => chain.includes(j)).toSorted((a, b) => a.chain.length - b.chain.length)[0]?.group;
+  return joints.map((joint) => ({ joint, piece: working.has(joint) ? joint.group : isHelper(joint) ? carried(joint) : undefined }))
+    .filter(({ piece }) => piece !== undefined);
+}
 
 // One way of one or more joints in moments that lie close enough together, also for a small gear that a large one drives.
 function way(mechanism, from, goals, seconds, pace) {

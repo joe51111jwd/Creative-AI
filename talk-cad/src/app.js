@@ -46,7 +46,6 @@ const AGAIN = [3000, 10000, 30000]; // until a request that failed is tried agai
 const REMINDERS = 2; // most pictures of sides and pieces shown earlier that go with one request
 const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.';
 const PAUSED = 'The last sides changed nothing, so I have stopped looking. Say what is missing, or press Model this view.';
-const STRIP = 6; // newest kept pictures shown under the camera
 const MOST_PICTURES = 6; // in one request; more would only make the answer slower
 const CUT_TO_PART = ['look', 'fill', 'check']; // with words the whole picture goes, as a ruler may lie beside the part
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
@@ -1881,20 +1880,34 @@ function stripButton(v) {
   return b;
 }
 
+let scrolledTo = null; // where the person left the row, or null while it follows the newest picture
+let rowWidth = 0; // as last placed: 0 while the row is hidden
+function placeRow() {
+  const row = $('views');
+  rowWidth = row.clientWidth;
+  if (!strip.size || (rowWidth && row.scrollWidth <= rowWidth)) scrolledTo = null;
+  row.scrollLeft = scrolledTo ?? row.scrollWidth;
+}
+$('views').addEventListener('scroll', ({ target: row }) => {
+  if (!rowWidth || row.clientWidth !== rowWidth) return; // moved by a new width, not by the person
+  scrolledTo = row.scrollLeft + rowWidth < row.scrollWidth - 2 ? row.scrollLeft : null;
+});
+new ResizeObserver(placeRow).observe($('views')); // also when it is shown again, as hiding it can lose its place
+
 // Pictures that stay keep their element, so they are not decoded again.
 function drawViews(views, back = false) {
-  const newest = views.slice(-STRIP);
   for (const [v, b] of strip) {
-    if (newest.includes(v)) continue;
+    if (views.includes(v)) continue;
     b.remove();
     strip.delete(v);
   }
-  newest.forEach((v, i) => {
+  views.forEach((v, i) => {
     const b = strip.get(v) ?? stripButton(v);
     b.setAttribute('aria-label', `Measure on picture ${i + 1}`);
     const there = $('views').children[i];
     if (there !== b) $('views').insertBefore(b, there ?? null);
   });
+  placeRow();
   offerRemove();
   keptPictures.changed();
   if (!back) sawSomething(); // a reload is no reason to ask Claude

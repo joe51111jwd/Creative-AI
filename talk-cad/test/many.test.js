@@ -1,4 +1,4 @@
-// A long session with 45 different sides: most stay, while the strip, the requests and Stop stay small.
+// A long session with 45 different sides: most stay and are in the strip, while the requests and Stop stay small.
 import assert from 'node:assert/strict';
 import { bench, idle, openPage, speak, test, until, wait } from './page.js';
 
@@ -36,7 +36,7 @@ const SIDES = 45;
 const block = [{ say: 'A rough block.' }, { param: 'w', value: 77, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
 const strip = () => bench.page.locator('#views img').evaluateAll((all) => all.map((img) => img.src));
 
-test('45 sides are shown: at least 40 stay, and the strip shows the newest six', async () => {
+test('45 sides are shown: at least 40 stay, and the strip shows them all', async () => {
   bench.answers = [block];
   await bench.page.click('#start');
   await until(() => document.querySelector('#stage').dataset.mode === 'live');
@@ -52,8 +52,8 @@ test('45 sides are shown: at least 40 stay, and the strip shows the newest six',
   const left = made.filter((url) => !freed.includes(url));
   assert.equal(left.length, 40);
   assert.equal(new Set(freed).size, made.length - 40);
-  assert.deepEqual(await strip(), left.slice(-6));
-  assert.equal(await bench.page.locator('#views img').evaluateAll((all) => all.filter((img) => img.marked).length), 5, 'the five that stay are not made again');
+  assert.deepEqual(await strip(), left);
+  assert.equal(await bench.page.locator('#views img').evaluateAll((all) => all.filter((img) => img.marked).length), 39, 'those that stay are not made again');
 });
 
 test('Stop gives the waiting sides one look, and no request carries more than six pictures', async () => {

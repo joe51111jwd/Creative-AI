@@ -70,8 +70,9 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 #idle-note:empty { display: none }
 #stage:not([data-mode=idle]) #idle { display: none }
 #ask { position: relative; z-index: 2; margin: 12px 12px 0; padding: 10px 14px; border-radius: 8px; background: #f3f5f6; color: #14171a; font: 600 clamp(19px, 1.9vw, 25px)/1.18 var(--head); align-self: flex-start; max-width: calc(100% - 24px) }
-#views { position: relative; z-index: 2; display: flex; gap: 6px; padding: 10px 12px 0 }
-#stage #views button { padding: 0; min-height: 0; width: 60px; height: 44px; border-radius: 5px; overflow: hidden; border: 2px solid #ffffffb0 }
+#views { position: relative; z-index: 2; flex: none; display: flex; gap: 6px; padding: 10px 12px 0; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: #ffffffb0 #0000 }
+#stage #views button { flex: none; padding: 0; min-height: 0; width: 60px; height: 44px; border-radius: 5px; overflow: hidden; border: 2px solid #ffffffb0 }
+#views button:focus-visible { outline-offset: -3px } /* outside it the row would cut it off */
 #views img { width: 100%; height: 100%; object-fit: cover; display: block }
 #under { position: relative; z-index: 2; margin-top: auto; padding: 12px; display: flex; align-items: flex-end; gap: 8px }
 #captions { flex: 1; display: grid; gap: 4px; justify-items: start; pointer-events: none }
@@ -88,6 +89,7 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 #stage[data-mode=live][data-light] { background: #fff }
 #stage[data-mode=live][data-light] #video { inset: 18%; width: 64%; height: 64% }
 #stage[data-light] #ask { background: #14171a; color: #fff }
+#stage[data-light] #views { scrollbar-color: #14171a #0000 }
 #stage[data-light] #views button { border-color: #14171a }
 #problem { position: relative; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #5c1c03 }
 #problem span { flex: 1 }

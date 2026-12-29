@@ -29,9 +29,8 @@ let kept = 0;
 async function showSide(side) {
   await bench.page.evaluate((n) => Object.assign(window, { side: n, uncovered: true }), side);
   kept++;
-  // The row shows the newest six.
-  await until((n) => document.querySelectorAll('#views button').length === n, Math.min(kept, 6))
-    .catch(async () => assert.equal(await bench.page.locator('#views button').count(), Math.min(kept, 6), `sides kept after showing ${side}`));
+  await until((n) => document.querySelectorAll('#views button').length === n, kept)
+    .catch(async () => assert.equal(await bench.page.locator('#views button').count(), kept, `sides kept after showing ${side}`));
   await wait(1500);
 }
 const block = [{ say: 'A rough block.' }, { param: 'w', value: 77, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];

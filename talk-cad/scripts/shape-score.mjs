@@ -260,22 +260,27 @@ export function shapeScore(truth, model) {
 // How alike two joints are, as the share of what is right: the type, the axis, for a
 // hinge its line, and the way it opens. Another type gets nothing, for a slide and a
 // hinge along one axis do not move alike. `body` is the true piece, `long` the
-// longest length of the whole.
+// longest length of the whole. Beside the `score` stand the numbers it comes from: `off`, the
+// degrees between the axes, whichever way they point, and for a hinge `line`, how far its line
+// is from the true one as a share of `long`. For another type there is only `wrong`, which names it.
 function moveScore(truth, model, body, long) {
-  if (truth.type !== model?.type) return 0;
+  if (!model) return { score: 0 };
+  if (truth.type !== model.type) return { score: 0, wrong: `${model.type}, not ${truth.type}` };
   const along = dot(truth.dir, model.dir);
   const axis = Math.abs(along) >= Math.cos((15 * Math.PI) / 180);
-  if (truth.type === 'slide') return (1 + axis + (along > 0.5)) / 3;
+  const off = (Math.acos(Math.min(1, Math.abs(along))) * 180) / Math.PI;
+  if (truth.type === 'slide') return { score: (1 + axis + (along > 0.5)) / 3, off };
   const { center } = body.clone().rotate(-truth.now, truth.at, truth.dir).boundingBox; // as it is when closed
   // The true hinge line is taken where it passes the piece.
   const reach = dot(minus(center, truth.at), truth.dir);
   const pin = truth.at.map((x, i) => x + truth.dir[i] * reach);
-  const line = Math.hypot(...cross(minus(pin, model.at), model.dir)) <= long / 10;
+  const away = Math.hypot(...cross(minus(pin, model.at), model.dir));
+  const line = away <= long / 10;
   // Which way the middle of the piece sets off. A knob turns on the spot, so there the axis tells.
   const [a, b] = [truth, model].map(({ dir, at }) => cross(dir, minus(center, at)));
   const [p, q] = [a, b].map((v) => Math.hypot(...v));
   const way = Math.min(p, q) > long / 100 ? dot(a, b) / (p * q) : along;
-  return (1 + axis + line + (way > 0.5)) / 4;
+  return { score: (1 + axis + line + (way > 0.5)) / 4, off, line: away / long };
 }
 
 function piecesAt(truth, model, pose) {
@@ -301,8 +306,8 @@ function piecesAt(truth, model, pose) {
   }
   const long = Math.max(...onto.size);
   return {
+    moves: truth.bodies.filter((t) => t.joint).map((t) => ({ group: t.group, ...moveScore(t.joint, match.get(t)?.l.joint, t.body, long), as: match.get(t)?.l.group })),
     pieces: truth.bodies.map((t) => ({ group: t.group, score: match.get(t)?.score ?? 0, fromMesh: match.get(t)?.fromMesh ?? false })),
-    moves: truth.bodies.filter((t) => t.joint).map((t) => ({ group: t.group, score: moveScore(t.joint, match.get(t)?.l.joint, t.body, long), as: match.get(t)?.l.group })),
     bodies: truth.bodies,
     pairs: [...match].map(([t, { l }]) => ({ truth: t, model: { group: l.group, body: l.own, joint: l.joint } })),
     pose,
@@ -313,8 +318,8 @@ function piecesAt(truth, model, pose) {
 // that one moves. Both parts also have `bodies` from the kernel. The whole model is laid
 // on the truth once, as for `shape`, and no piece is moved on its own. Where the whole
 // looks the same from several sides, the pieces tell which it is, and then the joints.
-// `as` is the group of the model that was taken for a moving piece. `fromMesh` says that the
-// score of a piece was read off the meshes, for the solids could not be compared.
+// `as` is the group of the model that was taken for a moving piece. Beside it stand the numbers of moveScore().
+// `fromMesh` says that the score of a piece was read off the meshes, for the solids could not be compared.
 // For tieScore() it also hands out the `bodies` of the truth, the `pairs` that belong together,
 // and the `pose` that lays the model on the truth. In a pair the model's body is as it was built,
 // and its joint is laid on the truth.
@@ -335,6 +340,16 @@ export function limitsText(truth, part, moves) {
   const limits = (joint) => (joint ? `${joint.type ?? 'hinge'} ${joint.min} to ${joint.max}` : 'none');
   const of = ({ joints = [] }, group) => limits(joints.find((j) => j.group === group));
   return moves.map(({ group, as }) => `${group}: ${of(truth, group)}, Claude ${of(part, as)}`).join('; ') || '-';
+}
+
+// How far the axis of each joint is from the true one, once the model is laid on the truth.
+// `moves` are those of pieceScore().
+export function axisText(moves) {
+  const text = ({ off, line, wrong }) => {
+    if (off === undefined) return wrong ?? 'none';
+    return `${+off.toFixed(1)}° off${line === undefined ? '' : `, line ${+(line * 100).toFixed(1)}% off`}`;
+  };
+  return moves.map((move) => `${move.group}: ${text(move)}`).join('; ') || '-';
 }
 
 // Openings that go right through, from the mesh alone (its genus).

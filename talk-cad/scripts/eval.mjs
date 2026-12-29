@@ -1,9 +1,12 @@
 // Accuracy check: renders parts of known size, has the real prompt and the real
 // Claude model them from talk and pictures, then compares the two. Costs a few
-// Claude calls per case. Every case runs in its own process, eight at a time.
+// Claude calls per case. Every case runs in its own process, eight at a time
+// unless --at-once says otherwise.
 //   npm run eval -- [case ...] [--runs 2] [--effort low] [--check medium]
 //                   [--model sonnet] [--prompt path/to/prompt.js] [--out .eval] [--shots] [--silent] [--pieces]
-//                   [--whole] [--no-pictures] [--check-model opus]
+//                   [--whole] [--no-pictures] [--check-model opus] [--at-once 1]
+// --at-once sets how many cases run side by side. A run is stopped after 5 minutes, or after 10 when
+// they go one by one or with --check-model. With --pieces they always go one by one.
 // --check adds a closing "does it match?" turn at that effort, scored apart: "shape" is the score
 // before it, "shape checked" the one after it and any repair it needed. As in the app, the earlier
 // model comes back when the new one has more faults, or when Claude, asked once more, says that the
@@ -19,7 +22,10 @@
 // Its files have "whole" in their names, and its results are in rows-whole.json.
 // A movement goes out as the app sends it, too: six frames in one picture, <case>-<run>-<turn>-movement.jpg, with
 // the words said with it, or after a rough sketch with the request that follows. "limits" gives how far each
-// joint goes, the true one first and then Claude's.
+// joint goes, the true one first and then Claude's. "axis" gives how many degrees the axis of each joint is
+// off the true one, whichever way it points, once the model is laid on the truth, and for a hinge also how
+// far its line is from the true one, in % of the longest length of the part. It says "none" for a joint that
+// is missing, and for one of the wrong kind which kind it is.
 // --shots only renders the pictures, and those a look would send, without asking Claude anything.
 // --silent leaves out every word, as when nobody speaks: the first pictures go out as
 // "fill", the later ones as "look". Its files are named <case>-silent-<run>.
@@ -54,7 +60,7 @@ import { KEPT, afterCheck } from './take-back.mjs';
 import { minus, now, plus } from './stopwatch.mjs';
 import { findPart, movementPicture, plainMesh, readyPicture } from './sheet.mjs';
 import { outlineScores } from './outline-overlap.mjs';
-import { limitsText, pieceScore, shapeScore, throughHoles, turnMesh } from './shape-score.mjs';
+import { axisText, limitsText, pieceScore, shapeScore, throughHoles, turnMesh } from './shape-score.mjs';
 import { tieScore } from './tie-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { inWhole } from '../src/camera.js';
@@ -78,9 +84,15 @@ const { values: opt, positionals: only } = parseArgs({
     pieces: { type: 'boolean', default: false },
     whole: { type: 'boolean', default: false },
     silent: { type: 'boolean', default: false },
+    'at-once': { type: 'string', default: '8' },
     child: { type: 'string', default: '' },
   },
 });
+if (!/^0*[1-9]\d*$/.test(opt['at-once'])) {
+  console.error(`--at-once takes a whole number from 1 up, not "${opt['at-once']}".`);
+  process.exit(1);
+}
+const atOnce = opt.pieces ? 1 : +opt['at-once'];
 const wordsOnly = opt['no-pictures'];
 const asDrawn = opt.whole && !wordsOnly;
 const kind = wordsOnly ? '-words' : asDrawn ? '-whole' : '';
@@ -101,7 +113,7 @@ async function runAll() {
       rmSync(file, { force: true });
       const args = [fileURLToPath(import.meta.url), job.name, '--child', job.run, '--effort', opt.effort, '--model', opt.model, '--check', opt.check, '--check-model', opt['check-model'], '--prompt', opt.prompt, '--out', opt.out];
       for (const flag of ['shots', 'silent', 'pieces', 'whole', 'no-pictures']) if (opt[flag]) args.push(`--${flag}`);
-      const child = spawn(process.execPath, args, { timeout: opt.pieces || opt['check-model'] ? 600000 : 300000 });
+      const child = spawn(process.execPath, args, { timeout: atOnce === 1 || opt['check-model'] ? 600000 : 300000 });
       let log = '';
       child.stdout.on('data', (d) => (log += d));
       child.stderr.on('data', (d) => (log += d));
@@ -111,7 +123,7 @@ async function runAll() {
       else if (!opt.shots) rows.push({ case: job.name, run: job.run, ...given, failed: log.trim().split('\n').at(-1) });
     }
   };
-  await Promise.all(Array.from({ length: opt.pieces ? 1 : 8 }, next));
+  await Promise.all(Array.from({ length: Math.min(atOnce, jobs.length) }, next));
   rows.sort((a, b) => CASES.findIndex((c) => c.name === a.case) - CASES.findIndex((c) => c.name === b.case) || a.run - b.run);
   writeFileSync(join(opt.out, `rows${kind}.json`), JSON.stringify(rows, null, 1));
   if (rows.length) console.table(rows);
@@ -367,7 +379,7 @@ async function runCase(c, run) {
     if (c.truth.features.some((f) => f.group)) {
       const found = pieceScore(truthOut, { ...report, bodies: report.empty ? [] : kernel.bodies() }, after.poses?.());
       const list = (scores) => scores.map((s) => `${s.group || 'fixed'} ${pct(s.score)}`).join(', ') || '-';
-      Object.assign(row, { pieces: list(found.pieces), moves: list(found.moves), limits: limitsText(c.truth, part, found.moves) });
+      Object.assign(row, { pieces: list(found.pieces), moves: list(found.moves), limits: limitsText(c.truth, part, found.moves), axis: axisText(found.moves) });
       for (const p of found.pieces) if (p.fromMesh) meshed.add(`piece ${p.group || 'fixed'}`);
       const ties = tieScore(c.truth, part, found);
       if (ties !== null) row.ties = pct(ties);

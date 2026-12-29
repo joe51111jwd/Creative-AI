@@ -1,7 +1,7 @@
 // The score of each piece and of the way it moves, on parts built here instead of by Claude.
 import { test } from './part.js';
 import assert from 'node:assert/strict';
-import { limitsText, pieceScore, shapeScore } from '../scripts/shape-score.mjs';
+import { axisText, limitsText, pieceScore, shapeScore } from '../scripts/shape-score.mjs';
 import { applyLine, emptyPart } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 
@@ -76,6 +76,24 @@ test('a joint loses a share for each thing that is wrong, and the shapes keep th
   assert.equal(moves({ axis: '+X', min: -110, max: 0 }), 100, 'the same movement written the other way round');
   assert.equal(moves({ axis: '-Y', at: [-30, 0, 20] }), 50, 'a side edge');
   assert.equal(moves({ type: 'slide', axis: '-X', max: 50 }), 0, 'a slide');
+});
+
+test('the axis of a joint is given in degrees and its line as a share of the longest length', () => {
+  const poses = shapeScore(truth, truth).poses(); // only the joint differs
+  const axis = (joint, t = truth) => axisText(pieceScore(t, boxWithLid(joint), poses).moves);
+  // A joint written down points along X, Y or Z, but one on a piece that was turned can point anywhere.
+  const dir = [-Math.cos(Math.PI / 9), 0, Math.sin(Math.PI / 9)];
+  const tilted = { ...truth, bodies: truth.bodies.map((b) => (b.joint ? { ...b, joint: { ...b.joint, dir } } : b)) };
+  assert.equal(axis({}), 'lid: 0° off, line 0% off');
+  assert.equal(axis({ axis: '+X', min: -110, max: 0 }), 'lid: 0° off, line 0% off', 'the same movement written the other way round');
+  assert.equal(axisText(pieceScore(truth, tilted, poses).moves), 'lid: 20° off, line 0% off');
+  assert.equal(axis({ at: [0, 14, 20] }), 'lid: 0° off, line 10% off', '6 of 60 mm');
+  assert.equal(axis({ type: 'slide', max: 50 }), 'lid: slide, not hinge');
+  assert.equal(axisText(pieceScore(truth, built([...box, lid, lip]), poses).moves), 'lid: none', 'a lid without a joint');
+  assert.equal(axisText(pieceScore(truth, { bodies: [] }).moves), 'lid: none', 'an empty model');
+  const slid = boxWithLid({ type: 'slide', axis: '+X', max: 50 });
+  assert.equal(axis({ type: 'slide', axis: '+Y', max: 50 }, slid), 'lid: 90° off', 'a slide has no line');
+  assert.equal(axisText([]), '-');
 });
 
 test('a slide is scored without a line', () => {

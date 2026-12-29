@@ -106,6 +106,23 @@ test('with --no-pictures all the words go in order, with no picture but the mode
   }
 });
 
+test('with --at-once 1 a case starts when the one before it is done', async () => {
+  const names = ['shape-stepped-pulley', 'shape-spoon'];
+  const { requests } = await run(names[0], names[1], '--no-pictures', '--at-once', '1');
+  const words = CASES.filter((c) => names.includes(c.name)).flatMap((c) => c.told ?? c.turns.map((t) => t.say));
+  assert.deepEqual(requests.map((r) => r.words).filter(Boolean), words);
+});
+
+test('a bad --at-once stops with a clear message', async () => {
+  for (const bad of ['0', 'two', '1.5', '']) {
+    await assert.rejects(promisify(execFile)(process.execPath, [script, 'shape-spoon', '--out', out, `--at-once=${bad}`]), (err) => {
+      assert.equal(err.code, 1);
+      assert.equal(err.stderr.trim(), `--at-once takes a whole number from 1 up, not "${bad}".`);
+      return true;
+    });
+  }
+});
+
 test('with pictures the photos go along, and the results of both are kept', async () => {
   const name = 'shape-stepped-pulley';
   const { requests } = await run(name);
@@ -150,6 +167,7 @@ test('a movement goes along once, with the words said with it, in the words of t
   assert.deepEqual(requests.map((r) => has(r)), requests.map((r) => (r.words === 'it goes like this' ? 1 : -1)));
   assert.ok(requests.every((r) => r.images === r.pictures.length));
   assert.equal(row('rows.json').limits, 'cap: slide 0 to 40, Claude none');
+  assert.equal(row('rows.json').axis, 'cap: none');
 });
 
 test('with --shots a movement is one picture of six frames, each a step further than the last', async () => {

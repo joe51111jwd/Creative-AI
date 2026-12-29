@@ -3,7 +3,7 @@
 
 import { jointsNamed, plainWords, stepsNamed } from './model.js';
 
-const MOST = 10;
+export const MOST = 10;
 
 const ASKS_LAST = /^(?:open (?:my|the) (?:last|previous|earlier)|go back to (?:my|the) (?:last|previous)) part$/;
 const ASKS_NAMED = /^(?:open|go back to) the (.+?)(?: again)?$/;

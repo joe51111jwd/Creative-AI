@@ -6,7 +6,7 @@ import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applyS
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
-import { asksLast, createEarlierParts, earlierAsked } from './earlier-parts.js';
+import { asksLast, createEarlierParts, earlierAsked, MOST as MOST_EARLIER } from './earlier-parts.js';
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { createKeptPictures } from './kept-pictures.js';
@@ -4332,6 +4332,7 @@ function openEarlier({ name, time, ...project }) {
   openProject(clone(project));
   $('save').open = false;
 }
+$('earlier-note').textContent = `The last ${MOST_EARLIER} parts, kept in this browser without their pictures. Save a project to keep one for good.`;
 let takenOff = null; // the earlier part taken off the list last, which can come back until the menu is closed
 function drawEarlier() {
   const parts = earlierParts.list();

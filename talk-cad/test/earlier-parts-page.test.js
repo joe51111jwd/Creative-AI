@@ -33,6 +33,12 @@ async function openList() {
   if (!(await bench.page.locator('#earlier').evaluate((list) => list.open))) await bench.page.click('#earlier > summary');
 }
 
+const NOTE = 'The last 10 parts, kept in this browser without their pictures. Save a project to keep one for good.';
+async function noteShown() {
+  assert.equal(await bench.page.locator('#earlier-note').isVisible(), true);
+  assert.equal(await text('#earlier-note'), NOTE);
+}
+
 test('the example is never listed', async () => {
   await until(() => document.querySelector('#steps li'));
   await bench.page.click('#save > summary');
@@ -51,6 +57,9 @@ test('a part left 25 changes ago is listed after a reload, and opens with its si
   await dimsAre('105 mm', '20 mm', '10 mm');
   await openList();
   assert.deepEqual(await names(), ['Shelf block']);
+  await noteShown();
+  assert.equal(await bench.page.locator('#save > div').evaluate((menu) => menu.scrollWidth <= menu.clientWidth), true);
+  if (process.env.SHOTS) await bench.page.screenshot({ path: `${process.env.SHOTS}/earlier-parts.png` });
   await bench.page.click('#earlier-list button');
   await dimsAre('55 mm', '20 mm', '10 mm');
   assert.equal(await steps(), 2);
@@ -110,6 +119,7 @@ test('a removed part comes back to its place with all it held, also after a relo
     await remove(name);
     assert.deepEqual(await rows(), after);
     assert.equal(await focused(), 'Bring it back');
+    await noteShown();
     await bench.page.keyboard.press('Enter');
     assert.deepEqual(await rows(), ['Door stop', 'Shelf block']);
     assert.match(await focused(), new RegExp(`^${name}`));

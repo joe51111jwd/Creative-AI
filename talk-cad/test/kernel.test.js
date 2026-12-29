@@ -746,6 +746,46 @@ test('bent tube follows its path', () => {
   near(out.volume, PI * (25 - 16) * (40 + 60 + (PI / 2) * 20), 2e-3);
 });
 
+const rod = (bend, path = [[0, 0, 0], [0, 0, 40], [30, 0, 40], [30, 0, 0]]) => kernel.build(part([{ id: 't', type: 'tube', d: 6, bend, path }]));
+
+test('bends that fit their legs are made as asked', () => {
+  for (const [bend, volume] of [[14.9, 2749], [15, 2746]]) {
+    const out = rod(bend);
+    clean(out);
+    near(out.volume, volume, 5e-4);
+  }
+  // The point halfway the first leg is no corner, so the bend may run past it.
+  const out = rod(15, [[0, 0, 0], [0, 0, 30], [0, 0, 40], [30, 0, 40], [30, 0, 0]]);
+  clean(out);
+  near(out.volume, 2746, 5e-4);
+});
+
+test('bends that are too large for their legs are made to fit and reported', () => {
+  const want = rod(15);
+  for (const bend of [15.5, 40]) {
+    const out = rod(bend);
+    assert.equal(out.pieces, 1);
+    boxIs(out, want.box);
+    near(out.volume, want.volume);
+    assert.deepEqual(out.problems.map((p) => [p.level, p.text]), [['warning', `its bends were made 15 mm instead of ${bend} mm, because the legs are too short`]]);
+  }
+});
+
+test('only the bends on a short leg get smaller', () => {
+  const quarter = (rad) => (PI / 2 - 2) * rad;
+  const out = rod(15, [[0, 0, 0], [0, 0, 60], [20, 0, 60], [20, 0, 0], [80, 0, 0]]);
+  assert.equal(out.pieces, 1);
+  near(out.volume, PI * 9 * (200 + 2 * quarter(10) + quarter(15)), 1e-3);
+  assert.deepEqual(out.problems.map((p) => p.text), ['2 of its 3 bends were made 10 mm instead of 15 mm, because the legs are too short']);
+});
+
+test('a bend can use up the whole last leg', () => {
+  const out = rod(35, [[0, 0, 0], [0, 0, 40], [30, 0, 40]]);
+  assert.equal(out.pieces, 1);
+  near(out.volume, PI * 9 * (10 + (PI / 2) * 30), 1e-3);
+  assert.deepEqual(out.problems.map((p) => p.text), ['its bend was made 30 mm instead of 35 mm, because the legs are too short']);
+});
+
 const coil = { id: 's', type: 'spring', d: 10, wire: 1, h: 20, turns: 6 };
 const coilVolume = ({ d, wire, h, turns }) => (PI / 4) * wire ** 2 * Math.hypot(PI * (d - wire) * turns, h - wire);
 

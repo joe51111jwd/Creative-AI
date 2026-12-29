@@ -426,28 +426,65 @@ export function createKernel(r) {
     return spin(polyline(p), at, dir);
   }
 
-  function tubeSolid(f, num) {
+  // Gives each corner its bend radius. `takes` tells how much of both its legs a
+  // corner uses per mm of radius, and legs[i] and legs[i + 1] are the legs of corner i.
+  // The tightest leg goes first: what its bends leave over is for the bends next to them.
+  function fitBends(legs, takes, asked) {
+    const fitted = takes.map(() => null);
+    for (;;) {
+      let tight = { limit: asked - 1e-6 };
+      legs.forEach((length, i) => {
+        const ends = [i - 1, i].filter((c) => c in takes);
+        const open = ends.filter((c) => fitted[c] === null);
+        if (!open.length) return;
+        const left = ends.reduce((sum, c) => sum - (fitted[c] ?? 0) * takes[c], length);
+        const limit = left / open.reduce((sum, c) => sum + takes[c], 0);
+        if (limit < tight.limit) tight = { limit, open };
+      });
+      if (!tight.open) return fitted.map((rad) => rad ?? asked);
+      for (const c of tight.open) fitted[c] = tight.limit;
+    }
+  }
+
+  function reportBends(used, asked, warn) {
+    const mm = (v) => `${+v.toFixed(3)}`;
+    const less = used.filter((rad) => mm(rad) !== mm(asked));
+    if (!less.length) return;
+    const which = less.length === used.length ? 'its bends were' : `${less.length} of its ${used.length} bends ${less.length === 1 ? 'was' : 'were'}`;
+    const sizes = [...new Set(less.map(mm))].join(' and ');
+    warn(`${used.length === 1 ? 'its bend was' : which} made ${sizes} mm instead of ${mm(asked)} mm, because the legs are too short`);
+  }
+
+  function tubeSolid(f, num, warn) {
     const pts = (f.path ?? []).map((p) => p.map(num));
     if (pts.length < 2) throw new Error('a tube needs at least 2 path points');
     const bend = f.bend === undefined ? 0 : num(f.bend);
-    const edges = [];
-    let from = pts[0];
+    const corners = [];
     for (let i = 1; i < pts.length - 1; i++) {
       const a = unit(add(pts[i - 1], pts[i], -1));
       const b = unit(add(pts[i + 1], pts[i], -1));
       const half = Math.acos(Math.max(-1, Math.min(1, dot(a, b)))) / 2;
       if (half > Math.PI / 2 - 1e-4) continue; // straight on
-      const rad = Math.max(bend, 0.01);
+      corners.push({ at: pts[i], a, b, half });
+    }
+    const asked = Math.max(bend, 0.01);
+    const stops = [pts[0], ...corners.map((c) => c.at), pts.at(-1)];
+    const legs = stops.slice(1).map((p, i) => dist(stops[i], p));
+    const radii = fitBends(legs, corners.map((c) => 1 / Math.tan(c.half)), asked);
+    const edges = [];
+    let from = pts[0];
+    corners.forEach(({ at, a, b, half }, i) => {
+      const rad = radii[i];
       const back = rad / Math.tan(half);
       const mid = unit(add(a, b));
-      const p1 = add(pts[i], a, back);
-      const p2 = add(pts[i], b, back);
-      const pm = add(pts[i], mid, rad / Math.sin(half) - rad);
+      const p1 = add(at, a, back);
+      const p2 = add(at, b, back);
+      const pm = add(at, mid, rad / Math.sin(half) - rad);
       if (dist(from, p1) > 1e-6) edges.push(r.makeLine(from, p1));
       edges.push(r.makeThreePointArc(p1, pm, p2));
       from = p2;
-    }
-    edges.push(r.makeLine(from, pts.at(-1)));
+    });
+    if (dist(from, pts.at(-1)) > 1e-6) edges.push(r.makeLine(from, pts.at(-1)));
     const spine = r.assembleWire(edges);
     const start = unit(add(pts[1], pts[0], -1));
     const sweep = (rad) => r.genericSweep(r.assembleWire([r.makeCircle(rad, pts[0], start)]), spine, { forceProfileSpineOthogonality: true });
@@ -458,6 +495,7 @@ export function createKernel(r) {
       if (!(id > 0)) throw new Error('tube wall is thicker than its radius');
       solid = solid.cut(sweep(id));
     }
+    reportBends(radii, asked, warn);
     return solid;
   }
 
@@ -485,8 +523,8 @@ export function createKernel(r) {
   }
 
   // One solid per position. `box` gives the outer box of the body so far.
-  function tools(f, num, box, early = EARLY) {
-    if (f.type === 'tube') return [tubeSolid(f, num)];
+  function tools(f, num, box, warn, early = EARLY) {
+    if (f.type === 'tube') return [tubeSolid(f, num, warn)];
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const frame = SKETCH[ax.letter];
     return points(f.at, num).map((at) => {
@@ -927,7 +965,7 @@ export function createKernel(r) {
     if (removed > Math.PI * rad * rad * EARLY * count * 1.001) return false;
     // A shallow or grazing hole can take as little, but also cuts beyond its point.
     const before = r.measureVolume(body);
-    const beyond = combine(body, place(tools(f, num, box, 0), f, num), 'cut');
+    const beyond = combine(body, place(tools(f, num, box, () => {}, 0), f, num), 'cut');
     return before - r.measureVolume(beyond) < Math.max(before * 1e-7, 1e-6);
   }
 
@@ -945,7 +983,7 @@ export function createKernel(r) {
     const op = f.type === 'hole' ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
     const box = once(() => body.boundingBox.bounds); // slow, and few steps need it
-    const sharp = tools(f, num, box);
+    const sharp = tools(f, num, box, warn);
     const soft = soften(sharp, f, num, warn);
     const thinned = thin(soft, sharp, f, num, warn);
     let list = place(thinned, f, num);

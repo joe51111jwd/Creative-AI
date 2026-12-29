@@ -168,11 +168,11 @@ const fillet = (id, more) => ({ id, type: 'fillet', r: 500, ...more });
 async function openWith(...steps) {
   const project = { part: { ...part, features: [...part.features, ...steps] } };
   await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
-  await until((n) => document.querySelectorAll('#steps em').length === n, steps.filter((f) => !f.off).length);
+  await until((n) => document.querySelectorAll('#steps em').length === n, steps.filter((f) => f.type === 'fillet' && !f.off).length);
 }
 
 test('a step that could not be built is named when a STEP file is saved, but not for the project', async () => {
-  await openWith(fillet('rim', { label: 'The rounded rim' }), fillet('hidden', { off: true }));
+  await openWith(fillet('rim', { label: 'The rounded rim' }));
   await save('step');
   await saidSaved('Saved box.step without the rounded rim, which could not be built.');
   await save('pieces');
@@ -185,6 +185,64 @@ test('at most three missing steps are named', async () => {
   await openWith(...['one', 'two', 'three', 'four', 'five'].map((id) => fillet(id)));
   await save('stl');
   await saidSaved('Saved box.stl without the one, the two, the three and 2 more, which could not be built.');
+});
+
+const block = (id, more) => ({ id, type: 'extrude', depth: 3, shape: { kind: 'rect', w: 8, h: 8 }, at: [0, 0, 9], ...more });
+async function hide(id) {
+  await bench.page.locator('#save').evaluate((d) => (d.open = false)); // it may cover the steps
+  await bench.page.locator('#steps-box').evaluate((d) => (d.open = true));
+  await bench.page.locator(`#steps li[data-step=${id}]`).getByRole('button', { name: 'Hide', exact: true }).click();
+  await until((step) => document.querySelector(`#steps li[data-step=${step}]`).classList.contains('off'), id);
+}
+
+test('a step hidden with its button is named, and a group that is all hidden is named once', async () => {
+  await openWith(block('lid', { label: 'The lid' }), block('knob', { group: 'arm' }));
+  await hide('lid');
+  await save('stl');
+  await saidSaved('Saved box.stl without the lid, which is hidden.');
+  await hide('top');
+  await save('step');
+  await saidSaved('Saved box.step without the top and the lid, which are hidden.');
+  await hide('knob');
+  await save('glb');
+  await saidSaved('Saved box.glb without the arm and the lid, which are hidden.');
+  await save('json');
+  await saidSaved('Saved box.json.');
+});
+
+test('failed and hidden steps are both named, at most three of each', async () => {
+  await openWith(fillet('rim'), block('lid', { off: true }));
+  await save('stl');
+  await saidSaved('Saved box.stl without the rim, which could not be built, and the lid, which is hidden.');
+  await openWith(...['one', 'two', 'three', 'four', 'five'].map((id) => block(id, { off: true })));
+  await save('stl');
+  await saidSaved('Saved box.stl without the one, the two, the three and 2 more, which are hidden.');
+});
+
+test('with everything hidden no file is made, from the menu or by voice', async () => {
+  const ALL_HIDDEN = 'Everything is hidden, so there is nothing to save. Say "show everything" first.';
+  await openWith();
+  await until(() => document.querySelectorAll('#steps li').length === 2);
+  await hide('base');
+  await hide('top');
+  const files = [];
+  const keep = (file) => files.push(file.suggestedFilename());
+  bench.page.on('download', keep);
+  await save('stl');
+  await saidSaved(ALL_HIDDEN);
+  for (const words of ['save it as STL', 'save the animation']) {
+    await bench.page.evaluate(() => (document.querySelector('#said').textContent = ''));
+    await bench.page.fill('#words', words);
+    await bench.page.press('#words', 'Enter');
+    await until((want) => document.querySelector('#said').textContent === want, ALL_HIDDEN);
+  }
+  await bench.page.locator('#save').evaluate((d) => (d.open = true));
+  const saved = bench.page.waitForEvent('download');
+  await save('json');
+  await saved;
+  await saidSaved('Saved box.json.');
+  assert.deepEqual(files, ['box.json']);
+  bench.page.off('download', keep);
 });
 
 test('a part of one piece cannot be saved with its pieces apart', async () => {

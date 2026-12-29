@@ -3200,15 +3200,33 @@ async function loadPictures(part) {
 }
 globalThis.claude?.hot?.snapshot?.(forReload);
 
+// Names at most three things: "the lid, the rim, the arm and 2 more".
+function namesOf(things) {
+  const names = things.slice(0, 3).map((name) => `the ${name}`);
+  if (things.length > 3) names.push(`${things.length - 3} more`);
+  const last = names.pop();
+  return names.length ? `${names.join(', ')} and ${last}` : last;
+}
+
+// What is hidden, by name: a group of which every step is hidden counts as one thing.
+function hiddenThings() {
+  const { features } = s.part;
+  const whole = (f) => f.group && features.every((x) => x.group !== f.group || x.off);
+  return [...new Set(features.filter((f) => f.off).map((f) => (whole(f) ? f.group.replaceAll('_', ' ') : nameInside(f))))];
+}
+
 // What a STEP, STL or GLB file or a film made now will lack, as the end of the sentence that says it is saved.
 function lacking() {
   const failed = s.part.features.filter((f) => !f.off && report?.problems.some((p) => isError(p) && p.id === f.id));
-  if (!failed.length) return '';
-  const names = failed.slice(0, 3).map((f) => `the ${nameInside(f)}`);
-  if (failed.length > 3) names.push(`${failed.length - 3} more`);
-  const last = names.pop();
-  return ` without ${names.length ? `${names.join(', ')} and ` : ''}${last}, which could not be built`;
+  const hidden = hiddenThings();
+  const reasons = [];
+  if (failed.length) reasons.push(`${namesOf(failed.map(nameInside))}, which could not be built`);
+  if (hidden.length) reasons.push(`${namesOf(hidden)}, which ${hidden.length > 1 ? 'are' : 'is'} hidden`);
+  return reasons.length ? ` without ${reasons.join(', and ')}` : '';
 }
+
+const ALL_HIDDEN = 'Everything is hidden, so there is nothing to save. Say "show everything" first.';
+const allHidden = (format) => format !== 'json' && hasSteps(s.part) && s.part.features.every((f) => f.off); // a project keeps what is hidden
 
 const filmButton = () => document.querySelector('[data-save=film]');
 const canFilm = () => placedJoints(s.part).some((j) => j.max > j.min);
@@ -3233,6 +3251,7 @@ async function saveAloud(format) {
     whichFile = Date.now() + WHICH_FILE;
     return say('Say which: STEP, STL, GLB or project.');
   }
+  if (allHidden(format)) return say(ALL_HIDDEN);
   if (format === 'pieces' && !(report?.bodies > 1)) return say('It is one piece, so save it as an STL.');
   if (format === 'film' && !canFilm()) return say('No piece of it can move, so there is no film to save.');
   if (format === 'film' && filmButton().disabled) return say('The film is already being made.');
@@ -3246,6 +3265,11 @@ let filesInMaking = 0;
 async function saveFile(format, aloud = false) {
   whichFile = 0; // the menu answers it too
   const note = $('save-result');
+  if (allHidden(format)) {
+    note.hidden = false;
+    note.textContent = ALL_HIDDEN;
+    return;
+  }
   const without = format === 'json' ? '' : lacking(); // now, as the part may change while the file is made
   const part = clone(s.part);
   const button = document.querySelector(`[data-save=${format}]`);

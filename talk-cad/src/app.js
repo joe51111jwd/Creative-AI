@@ -1011,6 +1011,7 @@ function drawSayings() {
     disagrees: inConflict(s.part).length > 0,
     waiting: unanswered().length > 0,
     steps: hasSteps(s.part),
+    model: ownModel(),
     started: s.example || hasSteps(s.part) || Object.keys(s.part.params).length > 0 || s.talk.length > 0,
   };
   $('sayings').firstElementChild.replaceChildren(...sayingsFor(now).map(({ group, examples }) => {
@@ -1025,6 +1026,7 @@ function drawSayings() {
 // ---------- hearing ----------
 
 const hinged = () => workingJoints(s.part).length > 0;
+const ownModel = () => !s.example && hasSteps(s.part);
 const pictureOn = () => ['live', 'photo'].includes(stage.dataset.mode); // not while it is already being measured on
 const measuring = () => stage.dataset.mode === 'measure';
 const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
@@ -1034,7 +1036,7 @@ const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); //
 // A single word such as "top" may answer Claude's question, and in front of the camera it names the side being shown.
 const meansView = () => !claudeAsks() && !camera.live;
 
-// Marks a command that only changes how the part is shown, so the example stays on screen for it.
+// Marks a command that at most changes how the part is shown, so the example stays on screen for it.
 const viewOnly = (run) => Object.assign((m, via) => run(m, via), { viewOnly: true });
 // Marks a command that takes back, puts back, hides or shows what is on screen, so it works on the example too.
 const onScreen = (run) => Object.assign((m, via) => run(m, via), { onScreen: true });
@@ -1092,6 +1094,7 @@ const SAVE_COMMANDS = [
 ];
 
 const ASKS_SAYINGS = /^(what can i say|what can you do|show me the commands)$/;
+const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/;
 
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
@@ -1103,7 +1106,8 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => (/^(front|back|top|bottom|left|side|3[- ]?d)$/.test(words) ? viewAsked(`${words} view`) : null) }, viewOnly(turnView), meansView],
   [/^(the )?inside$/, viewOnly(() => showInside(true)), meansView],
   [ASKS_SAYINGS, () => showSayings(true)],
-  [/^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/, () => ask('check')],
+  [ASKS_CHECK, () => ask('check'), ownModel],
+  [ASKS_CHECK, viewOnly(() => say('There is no model to check yet. Say what you want made, or show a part.'))],
   // "Make a new part for the lid" and "start a new one" may mean a piece of the model, so those go to Claude.
   [/^((new|next) part|start (over|again|from scratch)|(start|start on|begin|make|do) a new part|start the next part)$/, nextPart],
   [/^(freeze( (it|that|this|the picture))?|(let me )?measure (it|that|this)|measure on the picture)$/, freezePicture, pictureOn],

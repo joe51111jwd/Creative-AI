@@ -84,6 +84,41 @@ test('looking at the example leaves it on screen, and describing a part replaces
   bench.asked.length = 0;
 });
 
+test('"check it" asks Claude only about a model of their own, and leaves the example alone', async () => {
+  const { page } = bench;
+  const nothing = async () => {
+    await until(() => document.querySelector('#said').textContent === 'There is no model to check yet. Say what you want made, or show a part.');
+    await page.waitForTimeout(500); // a request would go out after 100 ms
+    assert.equal(bench.asked.length, 0);
+  };
+  await type('check it');
+  await nothing();
+  assert.equal(await page.locator('#sample-tag').isVisible(), true);
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  await type('new part');
+  await page.locator('#sample-tag').waitFor({ state: 'hidden' });
+  await until(() => !document.querySelector('#said').textContent.startsWith('There is no model'));
+  await type('check it');
+  await nothing();
+
+  bench.answers = [CASE.slice(0, 2)];
+  await type('it is a box 60 mm wide');
+  await until(() => document.querySelectorAll('#steps li').length === 1);
+  await idle();
+  const checks = () => bench.asked.filter((a) => /They asked whether the model/.test(a.prompt)).length;
+  assert.equal(checks(), 0);
+  await type('check it');
+  for (let i = 0; i < 100 && !checks(); i++) await page.waitForTimeout(50);
+  await idle();
+  await page.waitForTimeout(500);
+  assert.equal(checks(), 1);
+
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  bench.asked.length = 0;
+});
+
 test('undo, redo, hide and show work on the example and leave it on screen', async () => {
   const { page } = bench;
   const does = async (words, said) => {

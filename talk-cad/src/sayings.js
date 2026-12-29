@@ -12,7 +12,7 @@ export const SAYINGS = [
   { group: 'Hiding', examples: [{ words: ({ piece }) => `hide the ${piece}`, when: 'piece' }, { words: 'show everything', when: 'hidden' }] },
   { group: 'Showing a movement', examples: ['it goes like this'], when: 'watching' },
   { group: 'Measuring', examples: ['freeze the picture'], when: 'picture' },
-  { group: 'Checking', examples: ['check it'] },
+  { group: 'Checking', examples: ['check it'], when: 'model' },
   { group: 'Reading aloud', examples: ['read aloud', 'stop reading'] },
   { group: 'Light', examples: [{ words: 'light on', when: 'dark' }, { words: 'light off', when: 'lit' }] },
   { group: 'Saving', examples: ['save it as an STL', 'save the project'], when: 'steps' },

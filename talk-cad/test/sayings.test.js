@@ -96,7 +96,7 @@ test('a group is listed only when it has something to say', () => {
   assert.deepEqual(groups(1), ['Sizes', 'Units', 'Undo', 'View', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Saving', 'Start again', 'Recording']);
   assert.deepEqual(groups(2), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Checking', 'Reading aloud', 'Saving', 'Start again']);
   assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Hiding', 'Playing'].includes(group)));
-  assert.deepEqual(groups(5), ['Sizes', 'Units', 'Undo', 'View', 'Checking', 'Reading aloud']);
+  assert.deepEqual(groups(5), ['Sizes', 'Units', 'Undo', 'View', 'Reading aloud']);
   assert.deepEqual(groups(7), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Checking', 'Reading aloud', 'Saving', 'Start again']);
 });
 
@@ -127,6 +127,16 @@ test('saving is listed once the part has steps, and saves', () => {
   for (const words of ['save it as an STL', 'save the project']) {
     for (const state of STATES) assert.equal(listedIn(state).includes(words), state.part.features.length > 0, words);
     assert.equal(commandsWith(STATES[0])(words), 'saveAloud', words);
+  }
+});
+
+test('checking is listed, and asks Claude, only with a model of their own', () => {
+  const example = { ...STATES[0], example: true };
+  for (const state of [...STATES, example]) {
+    const own = !state.example && state.part.features.length > 0;
+    const { runs, listed } = appWith(state);
+    assert.equal(listed.some(({ group }) => group === 'Checking'), own);
+    for (const words of ['check it', 'Check the model.', 'compare it', 'does it match']) assert.equal(runs(words), own ? 'ask' : 'say', words);
   }
 });
 

@@ -33,6 +33,7 @@ export function createViewer({ canvas, ruler, labels }) {
   let units = 'mm';
   let ghosts = [];
   let glide = null;
+  let dragging = false;
   let queued = false;
   const tags = [0, 1, 2].map(() => {
     const el = document.createElement('span');
@@ -100,6 +101,10 @@ export function createViewer({ canvas, ruler, labels }) {
   controls.addEventListener('change', draw);
   controls.addEventListener('start', () => {
     glide = null;
+    dragging = true;
+  });
+  controls.addEventListener('end', () => {
+    dragging = false;
   });
 
   const corners = (b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new T.Vector3(b[i & 1][0], b[(i >> 1) & 1][1], b[(i >> 2) & 1][2]));
@@ -299,6 +304,9 @@ export function createViewer({ canvas, ruler, labels }) {
 
   return {
     show, flash, look, sheet,
+    get dragging() {
+      return dragging;
+    },
     setUnits(u) {
       units = u;
       draw();

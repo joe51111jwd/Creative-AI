@@ -42,7 +42,7 @@ const el = (tag, props = {}, ...kids) => {
   return n;
 };
 
-export function createRecordPanel({ recorder, building, onBuild, onDevice, onGuide, onStop }) {
+export function createRecordPanel({ recorder, building, onBuild, onDevice, onGuide, onSide, onStop }) {
   const box = document.getElementById('record');
   let live = null; // the parts that change while recording
   let seen = new Set();
@@ -81,6 +81,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     seen.add(id);
     trace('side', { side: id, by }, cause);
     if (!building()) guide();
+    if (by !== 'said next') onSide(id); // "next" names no side
   }
   function mark(cause) {
     const id = trace('mark', {}, cause);

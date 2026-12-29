@@ -953,6 +953,10 @@ const rec = recorder && createRecordPanel({
     }
   },
   onGuide: (text) => setAsk(text),
+  // The model is held the way they hold the part, unless they are turning it themselves.
+  onSide(id) {
+    if (building && !viewer.dragging && !['edge', 'details'].includes(id)) viewer.look(id);
+  },
   onStop: () => stopCamera(),
 });
 

@@ -1,4 +1,4 @@
-// Turning the model to a side by button or by voice, without asking Claude.
+// Turning the model to a side by button, by voice, or by saying which side of the part is shown.
 import assert from 'node:assert/strict';
 import { bench, dimsAre, idle, openPage, speak, steadyCamera, test, until } from './page.js';
 
@@ -60,6 +60,44 @@ test('each phrase turns it too, and none goes to Claude', async () => {
   await bench.page.waitForTimeout(1500); // longer than it waits before asking about words
   await idle();
   assert.deepEqual(bench.asked.filter((a) => /show me the/i.test(a.prompt.split('NEW words:\n')[1] ?? '')), []);
+});
+
+const sent = (words) => bench.asked.some((a) => a.prompt.split('NEW words:\n')[1]?.includes(words));
+async function reaches(words) {
+  const end = Date.now() + 9000;
+  while (!sent(words) && Date.now() < end) await bench.page.waitForTimeout(50);
+  assert.ok(sent(words), `${words} went to Claude`);
+  await idle();
+}
+
+test('saying which side is shown turns the model to it, and Claude still hears it', async () => {
+  await bench.page.locator('#angles').getByRole('button', { name: 'Front', exact: true }).click();
+  await turnsTo('front', 'Front');
+  for (const [words, side] of [["Oh also let's check out the bottom", 'bottom'], ["That's more the back", 'back'], ['This is the left side', 'left'], ['This is the right side', 'right'], ["Let's look at the top", 'top'], ['Here is the front', 'front']]) {
+    await speak(words);
+    await turnsTo(side, words);
+    await reaches(words);
+  }
+});
+
+test('words that show no side leave the view alone', async () => {
+  for (const words of ['Right', 'the back hinge is loose', "That's the side profile", 'holes', 'next']) {
+    await speak(words);
+    await bench.page.waitForTimeout(700); // longer than a turn takes
+    assert.equal(await seen(), LABELS.front, words);
+  }
+  await reaches('the back hinge is loose');
+});
+
+test('a side they name while dragging the model does not pull it away', async () => {
+  await bench.page.hover('#view');
+  await bench.page.mouse.down();
+  await speak("Let's check out the bottom");
+  await bench.page.waitForTimeout(700);
+  assert.equal(await seen(), LABELS.front);
+  await bench.page.mouse.up();
+  await speak("Let's check out the bottom");
+  await turnsTo('bottom', 'after letting go');
 });
 
 test('the buttons fit beside the camera and on a phone', async () => {

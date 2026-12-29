@@ -326,6 +326,30 @@ test('revolve, cylinder, cone and sphere on every axis', () => {
   near(kernel.build(part([{ id: 'a', type: 'revolve', angle: 90, profile: [[0, 0], [10, 0], [10, 4], [0, 4]] }])).volume, PI * 100);
 });
 
+test('a sphere with a width for each direction is an egg shape', () => {
+  const egg = (more) => ({ id: 'egg', type: 'sphere', size: [20, 14, 24], ...more });
+  const volume = (PI / 6) * 20 * 14 * 24;
+  let out = kernel.build(part([egg({ at: [1, 2, 3] })]));
+  clean(out);
+  near(out.volume, volume, 1e-3);
+  boxIs(out, [[-9, -5, -9], [11, 9, 15]]);
+  out = kernel.build(part([egg({ size: ['w', 'w*0.7', 24], rot: { axis: 'Z', deg: 90 } })], { w: { value: 2, unit: 'cm' } }));
+  clean(out);
+  near(out.volume, volume, 1e-3);
+  boxIs(out, [[-7, -10, -12], [7, 10, 12]]);
+  out = kernel.build(part([block(80, 40, 20), egg({ op: 'cut', at: [20, 0, 20], repeat: { mirror: 'X' } })]));
+  clean(out);
+  near(out.volume, 64000 - volume, 1e-3);
+  out = kernel.build(part([block(80, 40, 20), egg({ op: 'intersect', at: [0, 0, 20] })]));
+  clean(out);
+  near(out.volume, volume / 2, 1e-3);
+  out = kernel.build(part([block(80, 40, 20), egg({ group: 'bud', at: [0, 0, 50], repeat: { linear: { count: 2, step: [15, 0, 0] } } })]));
+  clean(out);
+  boxIs(out, [[-40, -20, 0], [40, 20, 62]]);
+  for (const size of [[20, 14], [20, null, 24], 20]) assert.match(kernel.build(part([egg({ size })])).problems[0].text, /"size" must be \[x, y, z\]/);
+  for (const size of [[20, 0, 24], [20, 14, -24]]) assert.match(kernel.build(part([egg({ size })])).problems[0].text, /every entry of "size" must be more than 0/);
+});
+
 test('fillet and chamfer choose the edges asked for', () => {
   let out = kernel.build(part([block(40, 30, 10), { id: 'f', type: 'fillet', r: 4, edges: { dir: 'Z' } }]));
   clean(out);

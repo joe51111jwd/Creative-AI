@@ -631,6 +631,15 @@ test('in an expression only numbers that are lengths are scaled', () => {
   assert.deepEqual(at, Object.values(want));
 });
 
+test('the first real length scales the widths of an egg shape', () => {
+  const p = withParams({ length: { label: 'x', value: 20, unit: 'mm', source: 'guess' } });
+  applyLine(p, { feature: { id: 'egg', type: 'sphere', size: ['length', 14, 'length+4'] } });
+  const old = p.params.length;
+  applyLine(p, { param: 'length', value: 40, unit: 'mm', source: 'said' });
+  scaleGuesses(p, 'length', old, 24);
+  assert.deepEqual(p.features[0].size, ['length', 28, 'length+8']);
+});
+
 test('slides are scaled along with the guesses, hinges are not', () => {
   const guess = (value) => ({ label: 'x', value, unit: 'mm', source: 'guess' });
   const slide = { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '+X', min: -5, max: 30, now: 10 };

@@ -445,6 +445,13 @@ export function createKernel(r) {
     return Array.isArray(at[0]) ? at.map(one) : [one(at)];
   }
 
+  function halfWidths(widths, num) {
+    if (!Array.isArray(widths) || widths.length !== 3 || widths.some((v) => v == null)) throw new Error('"size" must be [x, y, z]');
+    const all = widths.map(num);
+    if (!all.every((v) => v > 0)) throw new Error('every entry of "size" must be more than 0');
+    return all.map((v) => v / 2);
+  }
+
   function holeTool(f, at, dir, num, reach, early) {
     const rad = num(f.d) / 2;
     if (!(rad > 0)) throw new Error('hole diameter must be more than 0');
@@ -714,7 +721,7 @@ export function createKernel(r) {
         case 'spring':
           return springSolid(f, at, ax.dir, num);
         case 'sphere':
-          return r.makeSphere(num(f.d) / 2).translate(at);
+          return (f.size === undefined ? r.makeSphere(num(f.d) / 2) : r.makeEllipsoid(...halfWidths(f.size, num))).translate(at);
         case 'hole':
           return holeTool(f, at, ax.dir, num, () => dist(...box()) + size(at) + 10, early);
         default:

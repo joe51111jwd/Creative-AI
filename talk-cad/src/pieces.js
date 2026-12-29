@@ -45,7 +45,7 @@ function dimensions(f, num) {
       return [across, across, extent(points.map((p) => num(p[1])))];
     }
     case 'tube': return [0, 1, 2].map((k) => extent(f.path.map((p) => num(p[k]))) + num(f.d));
-    case 'sphere': return [num(f.d), num(f.d), num(f.d)];
+    case 'sphere': return (f.size ?? [f.d, f.d, f.d]).map(num);
     default: { // cylinder and spring
       const across = Math.max(num(f.d), num(f.d2 ?? 0));
       return [across, across, num(f.h ?? f.depth)];

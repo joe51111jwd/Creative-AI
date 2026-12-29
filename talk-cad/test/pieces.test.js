@@ -88,8 +88,9 @@ test('every kind of body is measured', () => {
     { id: 'handle', type: 'tube', d: 8, path: [[0, 0, 0], [0, 0, 60], [60, 0, 60]] },
     { id: 'cone', type: 'loft', sections: [{ h: 0, shape: rect(50, 50) }, { h: 30, shape: { kind: 'circle', d: 10 } }] },
     { id: 'ball', type: 'sphere', d: 50 },
+    { id: 'pebble', type: 'sphere', size: [50, 40, 20] },
   ];
-  assert.deepEqual(piecesOf(build({}, [plate, ...large])).map((p) => p.id), ['plate', 'knob', 'handle', 'cone', 'ball']);
+  assert.deepEqual(piecesOf(build({}, [plate, ...large])).map((p) => p.id), ['plate', 'knob', 'handle', 'cone', 'ball', 'pebble']);
 });
 
 test('each piece gets the pictures that name it by group, step or name', () => {

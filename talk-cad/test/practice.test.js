@@ -81,6 +81,26 @@ test('both sets are found, run three times and scored, and nothing is written in
   assert.ok(asked.every((a) => !a.prompt.includes('NEW words:')));
 });
 
+test('other pictures take the places of a set\'s own in the same requests, and are only read', async () => {
+  const pictures = path.join(dir, 'others');
+  const add = (set, names) => {
+    mkdirSync(path.join(pictures, set), { recursive: true });
+    for (const n of names) writeFileSync(path.join(pictures, set, `${n}.jpg`), `other ${n}`);
+  };
+  add('lidded', ['10', '2', '30']);
+  const { ask, asked } = standIn();
+  const rows = await practice({ label: 'other pictures', folder, pictures, runs: 1, out: path.join(dir, 'swapped'), ask, openSheet, say() {} });
+  assert.deepEqual(rows.map((r) => r.case), ['lidded'], 'only the set with other pictures runs');
+  assert.ok(rows[0].score > 20 && rows[0].score < 65, `${rows[0].score}`); // scored as with its own pictures
+  assert.deepEqual(asked.map((a) => [a.task, a.images]), [['fill', ['other 2']], ['check', ['SHEET', 'other 10', 'other 2']]]);
+
+  await assert.rejects(practice({ label: 'other pictures', folder, pictures, out: path.join(pictures, 'out'), ask, openSheet }), /only read/);
+  add('plain', ['1', '2']);
+  assert.throws(() => findSets(folder, pictures), /plain .*need 8 pictures and --pictures has 2/);
+  assert.throws(() => findSets(folder, path.join(folder, 'plain')), /with the name of the set/);
+  assert.throws(() => findSets(folder, path.join(dir, 'nowhere')), /There is no folder/);
+});
+
 test('what could not be built gets one repair', async () => {
   const { ask, asked } = standIn([step('box', 30), step('bad', 'no_such_size')]);
   await practice({ label: 'repair', folder, runs: 1, out: path.join(dir, 'repair'), ask, openSheet, say() {} });

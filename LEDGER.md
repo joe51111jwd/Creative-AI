@@ -162,3 +162,32 @@ Append-only session log. This is the project's memory.
   - earlier attempts were cut off when the session restarted. They gave no scores and none are used here
 - Brief conflicts or change requests: none
 - Next step: find out with more runs of the bottle and the spoon which new instruction costs shape. Before that, `eval.mjs` needs a limit that does not count scoring, and `shape-score.mjs` needs to notice when the exact intersection fails. Neither is on the board yet
+
+### Entry 009
+- Date: 2026-12-28 23:05 PST
+- Agent: Claude Code
+- Goal: settle whether better pictures or sending more at once helps more. T-033, C-033h
+- What changed:
+  - talk-cad/scripts/practice.mjs: `--pictures <folder>` runs a practice set with other pictures in the same requests, scored the same way
+  - talk-cad/test/practice.test.js, talk-cad/README.md: a test on an invented set without Claude, and the option
+- Answer: it is mostly the pictures. The sides the app kept itself, sent in requests of 6, 4 and 6, scored 83, 76 and 82, mean 80.3, close to what they scored one or two at a time, while the picked sides in the same requests stay around 86
+
+  | Whole pictures, scored as in the table in T-032 | Scores | Mean |
+  |---|---|---|
+  | kept by the app, one or two at a time (from T-032) | 74, 76, 80, 84 | 78.5 |
+  | kept by the app, in requests of 6, 4 and 6 (new) | 83, 76, 82 | 80.3 |
+  | picked, in requests of 6, 4 and 6 (from T-032) | 86, 86 | 86 |
+  | picked, in requests of 6, 4 and 6, on today's code (new) | 87, 83, 89 | 86.3 |
+
+- Decisions (and why):
+  - the picked sides ran again as a control, because the app has changed since T-032
+  - 29 of the 36 kept pictures show the part. Ten of them were sent, as many as were picked: evenly spread over both recordings in the order they were taken, so nobody chose them by eye. They took the places of the picked ones in order
+  - the scores are from the set's own `score.mjs`, which made the table. `practice.mjs` gives 83.9, 73.0 and 81.7 (mean 79.5) for the kept sides and 81.5, 80.4 and 83.9 (mean 81.9) for the picked ones. Its gap is smaller because the set's answer has no `parts`, so it counts the shape only
+  - the outline of the side came out equally well from both (85 to 90 against 84 to 89). The picked sides win on the parts found: 75 to 88 against 50 to 63, mostly springs and the hollow magazine. So the pictures to look for are those that show the inside
+- Problems:
+  - it is a lean and not proof: one object, three runs, and the gap of 6 is smaller than the 7 between the kept runs
+  - this Mac was overloaded, and answers were cut off after 30 silent seconds in kept runs 1 and 3 and picked runs 1 and 2. The two whole runs scored 76 (kept) and 89 (picked). Not run again, as C-033f allows two rounds
+  - the one or two at a time row is from older code and has two replays with words, so the small gain from sending more together is the least certain number here
+- Evidence: the scores above; `node --test test/practice.test.js`, 6 of 6 passed
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: work on choosing pictures first (C-032a, C-032e), above all of the open inside

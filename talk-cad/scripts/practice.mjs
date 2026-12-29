@@ -1,11 +1,14 @@
 // Has Claude model every practice set a few times from its pictures alone, without a word, and scores each model.
-//   node scripts/practice.mjs --label "what is being tried" [--again] [--folder recordings] [--runs 3] [--out .eval/practice]
+//   node scripts/practice.mjs --label "what is being tried" [--again] [--folder recordings] [--runs 3] [--out .eval/practice] [--pictures <folder>]
 // A practice set is a folder with an answer.json and JPEG pictures of a real thing in cut/, or else in whole/. As in
 // the app, the pictures cut to the part are the ones to send. The format of the answer is at the top of
 // outline-score.mjs. Its optional "requests" says which pictures go together, by their names without .jpg:
 //   "requests": [{ "task": "fill", "pictures": ["front", "side"] }, { "task": "look", "pictures": ["back"] }]
 // Without it there are three, in the order of the names: "fill" with the first six, "look" with the rest, if any, and
 // "check" with the first six again. Each gets one repair when something could not be built.
+// --pictures tries other pictures in the same requests, scored the same way. The folder has the JPEG pictures for a set in
+// a folder with the name of that set, and only those sets run. In the order of their names they take the places of the
+// set's own pictures, in the order "requests" first names those. A picture without a place is not sent.
 // The sets are only read. The models and rows.json, which verdict.mjs compares, go to --out. Costs three to six Claude
 // calls per run, four runs at a time. The models are scored after the last answer, as that work would slow the others.
 // Only one practice at a time, and two finished rounds for one label unless --again is given: see practice-rounds.mjs.
@@ -46,25 +49,45 @@ function planOf(requests, names) {
   return requests;
 }
 
-/** Every practice set in the folder, checked before Claude is asked anything: [{ name, dir, answer, requests }]. */
-export function findSets(folder) {
+// The pictures in a folder by their names without .jpg, in the order of those names.
+function picturesIn(dir) {
+  const jpegs = existsSync(dir) ? readdirSync(dir).filter((f) => /^[^.].*\.jpe?g$/i.test(f)) : [];
+  return new Map(jpegs.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).map((f) => [path.parse(f).name, path.join(dir, f)]));
+}
+
+// The same requests with other pictures: each place in them gets the next one.
+function swapPictures(requests, own, others) {
+  const places = [...new Set(requests.flatMap((r) => r.pictures))];
+  if (others.size < places.length) throw new Error(`its requests need ${places.length} pictures and --pictures has ${others.size}`);
+  const files = [...others.values()];
+  return new Map([...own.keys()].map((name) => [name, files[places.indexOf(name)]]));
+}
+
+/**
+ * Every practice set in the folder, checked before Claude is asked anything: [{ name, dir, answer, requests }].
+ * With `pictures`, only the sets that have other pictures there, and with those.
+ */
+export function findSets(folder, pictures) {
+  if (pictures !== undefined && !existsSync(pictures)) throw new Error(`There is no folder ${pictures}`);
   const sets = [];
   for (const name of existsSync(folder) ? readdirSync(folder).sort() : []) {
     const dir = path.join(folder, name);
     if (!existsSync(path.join(dir, 'answer.json'))) continue;
-    const jpegs = (kind) => (existsSync(path.join(dir, kind)) ? readdirSync(path.join(dir, kind)).filter((f) => /^[^.].*\.jpe?g$/i.test(f)) : []);
-    const kind = ['cut', 'whole'].find((k) => jpegs(k).length);
-    if (!kind) continue;
-    const files = new Map(jpegs(kind).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).map((f) => [path.parse(f).name, path.join(dir, kind, f)]));
+    const own = ['cut', 'whole'].map((kind) => picturesIn(path.join(dir, kind))).find((found) => found.size);
+    const others = pictures === undefined ? null : picturesIn(path.join(pictures, name));
+    if (!own || others?.size === 0) continue;
     try {
       const answer = JSON.parse(readFileSync(path.join(dir, 'answer.json'), 'utf8'));
       readAnswer(answer);
-      const requests = planOf(answer.requests, [...files.keys()]).map(({ task, pictures }) => ({ task, files: pictures.map((p) => files.get(p)) }));
+      const plan = planOf(answer.requests, [...own.keys()]);
+      const files = others ? swapPictures(plan, own, others) : own;
+      const requests = plan.map(({ task, pictures }) => ({ task, files: pictures.map((p) => files.get(p)) }));
       sets.push({ name, dir, answer, requests });
     } catch (err) {
-      throw new Error(`The answer.json of ${name} can't be used: ${err.message}`);
+      throw new Error(`The ${others ? 'set' : 'answer.json of'} ${name} can't be used: ${err.message}`);
     }
   }
+  if (!sets.length && pictures !== undefined) throw new Error(`No practice set in ${folder} has pictures in ${pictures}: they go in a folder with the name of the set`);
   if (!sets.length) throw new Error(`No practice set in ${folder}: a folder with an answer.json and pictures in cut/ or whole/`);
   return sets;
 }
@@ -118,11 +141,11 @@ function describe({ name, run, times, built, failed, score }) {
 }
 
 /** Runs every set and gives the rows. `label` names the change being tried, `openSheet` opens a way to draw models, and `say` prints a line. */
-export async function practice({ label, again = false, folder = FOLDER, runs = 3, out = OUT, ask = askClaude, openSheet, say = console.log }) {
+export async function practice({ label, again = false, folder = FOLDER, runs = 3, out = OUT, pictures, ask = askClaude, openSheet, say = console.log }) {
   if (!Number.isInteger(runs) || runs < 1) throw new Error('--runs needs a whole number from 1 up');
   checkLabel(label);
-  const sets = findSets(folder);
-  for (const dir of [folder, ...sets.map((set) => set.dir)]) refuseInside(dir, out);
+  const sets = findSets(folder, pictures);
+  for (const dir of [folder, ...(pictures === undefined ? [] : [pictures]), ...sets.map((set) => set.dir)]) refuseInside(dir, out);
   mkdirSync(out, { recursive: true });
   const unlock = lock(folder);
   try {
@@ -172,10 +195,10 @@ export async function practice({ label, again = false, folder = FOLDER, runs = 3
 
 async function main() {
   const { values: opt } = parseArgs({
-    options: { label: { type: 'string' }, again: { type: 'boolean', default: false }, folder: { type: 'string', default: FOLDER }, runs: { type: 'string', default: '3' }, out: { type: 'string', default: OUT } },
+    options: { label: { type: 'string' }, again: { type: 'boolean', default: false }, folder: { type: 'string', default: FOLDER }, runs: { type: 'string', default: '3' }, out: { type: 'string', default: OUT }, pictures: { type: 'string' } },
   });
   checkLabel(opt.label); // before a browser is opened
-  await withSheets((openSheet) => practice({ label: opt.label, again: opt.again, folder: opt.folder, runs: +opt.runs, out: opt.out, openSheet }));
+  await withSheets((openSheet) => practice({ label: opt.label, again: opt.again, folder: opt.folder, runs: +opt.runs, out: opt.out, pictures: opt.pictures, openSheet }));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

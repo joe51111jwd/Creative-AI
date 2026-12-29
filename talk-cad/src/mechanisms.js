@@ -290,14 +290,14 @@ Motor in each joint: such a robot leg has no crank or ties but three hinges, eac
     words: ['cam and follower', 'cam follower', 'camshaft', 'cam shaft'],
     about: `Bodies: a frame, a camshaft with one or more cams, a follower for each cam and often a return spring.
 Frame: a round bearing at each end of the shaft, and above each cam a straight guide, a hole or sleeve that the follower's stem fits closely.
-Cam: a thick disc fixed to the shaft, so both are one group. Its outline is a round base circle about the shaft's axis with a smooth nose on one side, or a plain round disc set off its centre.
-Follower: a straight stem with a flat foot, a rounded end or a small roller that rests on the cam's edge. Its line crosses the shaft's axis at a right angle.
+Cam: a thick disc fixed to the shaft, so both are one group. Make it with a "cam" step that names the tie below: its outline is worked out from the table of that tie, so never draw it yourself, also not as a round disc set off its centre.
+Follower: a straight stem with a small roller at its end that rests on the cam's edge, in one group. Its line crosses the shaft's axis at a right angle. Only the roller meets the cam: the stem is narrower than the roller, or holds it in a fork that is wider than the cam is thick.
 Spring: a coil around the stem, between the guide and a collar, pressing the follower onto the cam.
-Sizes: the lift is the cam's largest distance from the shaft's axis minus its smallest, twice the offset for a disc set off its centre. The guide is at least twice as long as the stem is wide, or the stem jams. The base circle is wider than the shaft. The space around the shaft clears the nose all the way round, and the foot stays clear of the guide at full lift.
-Model it with the nose pointing away from the follower and the follower resting on the base circle.
-Joints: the cam turns about the shaft's axis, 0 to 360. The follower has its own slide along its stem, from 0 to the lift.
-Ties: none between cam and follower. A tie cannot follow a cam's outline: a pin holds one point and a ratio is the same all the way, while the follower goes up and down again in one turn. Send a {"motion"} instead.
-Motion: a list of moves that each take the cam on by 30 to 45 degrees "together" with the follower, to the height that the outline has below it at that angle, back at 0 after 360. Where the base circle passes, only the cam moves. For a flat foot on a round disc set off its centre, the height is the offset times (1 - cos(angle)): with an offset of 10 and steps of 45 degrees 2.9, 10, 17.1, 20, 17.1, 10, 2.9 and 0.
+Sizes: the lift is the largest height in the table minus the smallest. "d" of the cam is its smallest diameter, wider than the shaft, and "roller" is the diameter of the follower's roller. The cam reaches d/2 + lift from the shaft's axis, and the space around the shaft clears that all the way round. The guide is at least twice as long as the stem is wide, or the stem jams, and the roller stays clear of the guide at full lift.
+Model it with the cam at 0 and the follower at its lowest place, on the side of the shaft that its slide points to: the middle of the roller is d/2 + roller/2 from the shaft's axis.
+Joints: the cam turns about the shaft's axis, 0 to 360. The follower has its own slide along its stem, pointing away from the shaft, from 0 to the lift.
+Ties: one for each follower, with "follows", from the cam's hinge to the follower's slide: [[0,0],[120,lift],[180,lift],[300,0],[360,0]] rises, rests at the top, comes down and rests at the bottom. The first number is the cam's angle and the second the follower's height there. The table goes on for a full turn and ends at the height it starts from. Spread a high lift over more degrees, or the cam gets larger.
+Motion: none to send. Turning the cam takes the follower along by the tie.
 Moves: the cam turns with its shaft, and the follower slides up as the nose comes round and down again after it, without turning.`,
   },
   {

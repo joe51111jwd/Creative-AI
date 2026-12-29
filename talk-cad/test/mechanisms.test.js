@@ -347,6 +347,18 @@ test('the load on a ratchet presses the pawl in, and the pawl clicks once for ea
   }
 });
 
+test('a cam takes its follower along by the stated tie and comes back to where it started', () => {
+  const name = 'Cam and follower';
+  says(name, '"cam" step that names the tie', 'd/2 + roller/2 from the shaft\'s axis', 'ends at the height it starts from', 'Motion: none to send');
+  const { about } = MECHANISMS.find((m) => m.name === name);
+  assert.doesNotMatch(about, /cannot follow|none between|\{"motion"\}/);
+  const lift = 12;
+  const follows = JSON.parse(about.match(/"follows".*?(\[\[.*?\]\])/)[1].replaceAll('lift', lift));
+  const joints = [turns('cam', [0, 1, 0], [0, 0, 0], { min: 0, max: 360 }), { id: 'follower', group: 'follower', type: 'slide', dir: [0, 0, 1], min: 0, max: lift }];
+  const ties = [{ id: 'lift', joints: ['cam', 'follower'], follows }];
+  for (const [to, height] of [[60, lift / 2], [150, lift], [330, 0], [360, 0]]) near(ride(joints, ties, 'cam', to).follower, height);
+});
+
 test('the stated ties of a slide move the nut as the thread does and the belt as its pulley does', () => {
   const slide = 'Linear slide with a screw or belt';
   says(slide, 'ratio pitch / 360 in mm per degree', "pointing against the slide's for a right-handed thread", 'travel * 360 / pitch', 'pi * pulley diameter / 360');

@@ -60,6 +60,33 @@ test.slow('machine_xy_table_built_as_told_goes_its_whole_travel_both_ways', asyn
   assert.deepEqual(part.joints.filter((j) => j.on === 'cross_carriage').map((j) => j.group), ['upper_screw', 'table']);
 });
 
+test('machine_cam_built_as_told_lifts_its_follower_and_hits_nothing', async () => {
+  const [lift, d, roller, axle] = [12, 30, 10, 40];
+  const box = (id, y, z, deep, depth) => ({ id, type: 'extrude', at: [0, y, z], depth, shape: { kind: 'rect', w: 30, h: deep } });
+  const round = (id, group, axis, at, across, h) => ({ id, type: 'cylinder', group, axis, at, d: across, h });
+  const camMachine = (middle) => made({
+    features: [
+      box('base', 0, 0, 52, 8), box('front', -23, 0, 6, 94), box('back', 23, 0, 6, 94), box('guide', 0, 80, 52, 14),
+      { id: 'bearings', type: 'hole', axis: '+Y', at: [0, -26, axle], d: 8.4, depth: 'through' },
+      { id: 'guide_hole', type: 'hole', axis: '-Z', at: [0, 0, 94], d: 6.4, depth: 14 },
+      round('shaft', 'cam', '+Y', [0, -30, axle], 8, 60),
+      { id: 'disc', type: 'cam', tie: 'lift', group: 'cam', axis: '+Y', at: [0, -4, axle], d, h: 8, roller },
+      round('roller', 'follower', '+Y', [0, -5, middle], roller, 10),
+      round('stem', 'follower', '+Z', [0, 0, middle], 6, 50),
+    ],
+    joints: [
+      { id: 'cam_turn', group: 'cam', axis: '+Y', at: [0, 0, axle], min: 0, max: 360 },
+      { id: 'follower_slide', group: 'follower', type: 'slide', axis: '+Z', min: 0, max: lift },
+    ],
+    ties: [{ id: 'lift', joints: ['cam_turn', 'follower_slide'], follows: [[0, 0], [120, lift], [180, lift], [300, 0], [360, 0]] }],
+  });
+  const lowest = axle + d / 2 + roller / 2;
+  const result = await machineCheck(camMachine(lowest), [{ stroke: lift }]);
+  assert.deepEqual(failed(result), [], describe(result));
+  assert.match(result.lines.at(-1).reason, /follower_slide goes 12 mm with cam_turn/);
+  assert.notDeepEqual(failed(await machineCheck(camMachine(lowest - 2))), [], 'a follower that starts too low runs into the cam');
+});
+
 // Its hinge is at [0, 0, 9], with R = 100, T = 6 and G = 0.5.
 function foldingStand() {
   const box = (id, group, op, [x1, x2], [y1, y2], [z1, z2]) => ({ id, type: 'extrude', op, ...(group && { group }), at: [(x1 + x2) / 2, (y1 + y2) / 2, z1], depth: z2 - z1, shape: { kind: 'rect', w: x2 - x1, h: y2 - y1 } });

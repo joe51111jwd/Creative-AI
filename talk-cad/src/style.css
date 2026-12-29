@@ -101,7 +101,7 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 #measure i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 4px } .white { background: #fff } .orange { background: var(--guess) }
 #measure input { height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: #fff; color: #14171a }
 #known { width: 86px; height: 36px !important; text-align: center }
-#known[aria-invalid=true] { box-shadow: 0 0 0 3px var(--guess) }
+#known[aria-invalid=true], #sizes input[aria-invalid=true] { box-shadow: 0 0 0 3px var(--guess) }
 #known-problem, #name-problem { color: #ffb698 }
 #measured-name { flex: 1 1 200px }
 #reading { white-space: nowrap; font: 600 24px var(--head); color: #ffb698 }
@@ -144,7 +144,7 @@ aside h2 { font: 600 20px/1.2 var(--head); display: flex; justify-content: space
 #sizes .from { font-size: 14px; color: var(--soft) }
 #sizes .guess input { border: 2px dashed var(--guess) } #sizes .guess .from { color: var(--guess-ink); font-weight: 600 }
 #sizes .asked { background: color-mix(in srgb, var(--guess) 14%, transparent) }
-#sizes .conflict { grid-column: 1 / -1; font-size: 14px; color: var(--guess-ink) }
+#sizes .conflict, #sizes .problem { grid-column: 1 / -1; font-size: 14px; color: var(--guess-ink) }
 #sizes .conflict button { border: 0; background: none; text-decoration: underline; padding: 8px 4px; font-weight: 600 }
 #sizes .empty { display: block; padding: 10px 0; color: var(--soft) }
 aside details { border-top: 1px solid var(--line) } aside summary { padding: 11px 0; font-weight: 600 }

@@ -22,22 +22,19 @@ test('typing over a size rebuilds the example', async () => {
   await bench.page.click('#undo');
 });
 
-test('a size box reads thousands, metres and feet, and puts back what it cannot read', async () => {
+test('a size box reads thousands, metres, feet and a decimal comma', async () => {
   const { page } = bench;
   const type = async (typed) => {
     await size('Overall width').fill(typed);
     await size('Overall width').press('Enter');
   };
-  for (const [typed, shown, long] of [['1,200', '1200 mm', '1200 mm'], ['3 m', '300 cm', '3000 mm'], ['6 ft', '72 in', '1828.8 mm']]) {
+  for (const [typed, shown, long] of [['1,200', '1200 mm', '1200 mm'], ['3 m', '300 cm', '3000 mm'], ['6 ft', '72 in', '1828.8 mm'], ['4,5', '4.5 mm', '4.5 mm']]) {
     await type(typed);
     await dimsAre(long, '40 mm', '35 mm');
     assert.equal(await size('Overall width').inputValue(), shown);
     await page.click('#undo');
     await dimsAre('60 mm', '40 mm', '35 mm');
   }
-  await type('abc 5 xyz');
-  assert.equal(await size('Overall width').inputValue(), '60 mm');
-  await dimsAre('60 mm', '40 mm', '35 mm');
 });
 
 test('saves STEP, STL and a project that opens again', async () => {
@@ -379,6 +376,63 @@ test('the sizes stay up to date around the one that is being typed', async () =>
   await page.getByRole('button', { name: 'Use that' }).click();
   await until(() => !document.querySelector('#sizes .conflict'));
   await sizesAre('Wall 3 mm', 'Width 42 mm', 'Depth 25 mm', 'Height 12 mm');
+});
+
+test('what a size box cannot read stays there with a line about it, until they type on', async () => {
+  const { page } = bench;
+  const width = size('Width');
+  const line = page.locator('#sizes .problem');
+  const refused = async (typed) => {
+    assert.equal(await width.inputValue(), typed);
+    assert.equal(await width.getAttribute('aria-invalid'), 'true');
+    assert.equal(await line.innerText(), 'Type a number, such as 12 mm or 1/2 in.');
+    assert.equal(await width.getAttribute('aria-describedby'), await line.getAttribute('id'));
+  };
+  const modelIs = (...want) => until((w) => {
+    const { width, height } = JSON.parse(localStorage.getItem('talk-cad')).part.params;
+    return `${width.value} ${height.value}` === w;
+  }, want.join(' '));
+  const fine = async () => {
+    assert.equal(await line.count(), 0);
+    assert.equal(await width.getAttribute('aria-invalid'), null);
+    assert.equal(await width.getAttribute('aria-describedby'), null);
+  };
+  await width.fill('about 60');
+  await width.press('Enter');
+  await refused('about 60');
+  await modelIs(42, 12);
+
+  bench.answers = [[{ param: 'height', value: 30, unit: 'mm', source: 'said' }, { say: 'Taller.' }]];
+  await page.fill('#words', 'It is a bit taller than that.');
+  await page.press('#words', 'Enter');
+  await until(() => document.querySelector('#said').textContent === 'Taller.');
+  assert.equal(await size('Height').inputValue(), '30 mm');
+  await modelIs(42, 30);
+  await refused('about 60');
+
+  // Typed on and back to the same words, which the browser does not call a change.
+  await width.click();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type('x');
+  await fine();
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await wait(100); // the row is drawn again after the box is left
+  await refused('about 60');
+
+  await width.press('Escape');
+  await until(() => !document.querySelector('#sizes .problem'));
+  assert.equal(await width.inputValue(), '42 mm');
+  await fine();
+
+  await width.fill('12 mm deep');
+  await width.press('Enter');
+  await refused('12 mm deep');
+  await width.fill('70');
+  await fine();
+  await width.press('Enter');
+  await modelIs(70, 30);
+  assert.equal(await width.inputValue(), '70 mm');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

@@ -51,10 +51,11 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
   }
 
   function sizeRow(name, p) {
-    let before; // what the box said, and the size it stood for, when they went into it
+    let before; // the size when they went into the box, and how it is written
+    let unread = null; // what they typed that is no size: it stays in the box until they type on
     const input = el('input', { id: `size-${name}`, inputMode: 'text', autocomplete: 'off', spellcheck: false });
     input.onfocus = () => {
-      before = { text: input.value, p: { ...p } };
+      before = { text: text(p), p: { ...p } };
       input.select();
       onFocus(name);
     };
@@ -67,13 +68,15 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
       }
       if (e.key === 'Escape') {
         input.value = before.text;
+        markUnread(null);
         input.blur();
       }
     };
+    input.oninput = () => showProblem();
     input.onchange = () => {
-      const read = typedSize(input.value, { size: before.p, shownIn: shown(before.p).unit });
-      if (read) onSize(name, read.value, read.unit);
-      else input.value = text(p);
+      const read = typedSize(input.value, { decimalComma: true, size: before.p, shownIn: shown(before.p).unit });
+      markUnread(read ? null : input.value);
+      if (read && input.value !== before.text) onSize(name, read.value, read.unit);
     };
     const label = el('label', { htmlFor: input.id });
     const from = el('span', { className: 'from' });
@@ -82,12 +85,31 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     const use = el('button', { textContent: 'Use that' });
     use.onclick = () => onConflict(name);
     const conflict = el('span', { className: 'conflict' }, ruler, use);
+    const problem = el('span', { id: `${input.id}-problem`, className: 'problem', role: 'alert', textContent: 'Type a number, such as 12 mm or 1/2 in.' });
+
+    const isUnread = () => input.value === unread;
+    function markUnread(typed) {
+      unread = typed;
+      showProblem();
+    }
+    function showProblem() {
+      if (isUnread() === row.contains(problem)) return;
+      if (isUnread()) {
+        from.after(problem);
+        input.setAttribute('aria-invalid', 'true');
+        input.setAttribute('aria-describedby', problem.id);
+      } else {
+        problem.remove();
+        input.removeAttribute('aria-invalid');
+        input.removeAttribute('aria-describedby');
+      }
+    }
 
     const update = (now, asked) => {
       p = now;
       row.className = `${p.source === 'guess' ? 'guess' : ''} ${asked ? 'asked' : ''}`;
       label.textContent = p.label;
-      if (input !== document.activeElement) input.value = text(p);
+      if (input !== document.activeElement && !isUnread()) input.value = text(p);
       input.title = p.source === 'guess' ? 'Press Enter if this is right' : '';
       from.textContent = FROM[p.source];
       if (p.conflict) ruler.textContent = `The ruler looked like ${formatSize(p.conflict.value, p.conflict.unit)}. `;

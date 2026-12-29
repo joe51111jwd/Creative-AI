@@ -19,6 +19,7 @@ import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether } from './choose.js';
 import { REMEMBERED, SIDE_NAMES, insideAsked, movementShown, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
+import { arrived, moveInTurn, moveTied } from './linkage.js';
 import { hasSteps, newestModel, readEvents, recordingFile } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
@@ -89,6 +90,7 @@ const newMark = () => `${Date.now()}-${Math.random()}`;
 let picturesOf = newMark(); // written with the kept pictures and with the part they belong to, and new for each part
 let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
+let stopped = null; // what stopped the pieces where they stand, and the joints and sizes that it is true for
 let refused = null; // the step their own change broke, and the sentence that says so
 let claude = null;
 let blocked = ''; // why Claude cannot be asked at all: it stays on screen until a request succeeds
@@ -274,11 +276,29 @@ function turnJoint(id, angle, first) {
   if (!joint) return; // an answer took it away during the drag
   edits++;
   if (first) remember(clone(s.part));
-  joint.now = Math.min(Math.max(angle, joint.min), joint.max);
-  inFlight().forEach((r) => r.turned.add(id));
+  standAt(moveTied(s.part, id, angle), [id]);
   rebuild([], why, true, null);
   draw();
   save();
+}
+
+// Puts the joints where moveTied() found that they go. An answer that is still to come leaves those that moved, and `asked`, as they are.
+function standAt({ values, stuck, locked }, asked) {
+  const moved = s.part.joints.filter((j) => values[j.id] !== j.now);
+  for (const j of moved) j.now = values[j.id];
+  for (const r of inFlight()) for (const id of [...asked, ...moved.map((j) => j.id)]) r.turned.add(id);
+  const text = !stuck ? '' : locked ? 'The pieces lock here.' : `The ${s.part.joints.find((j) => j.id === stuck).group.replaceAll('_', ' ')} is at its end.`;
+  if (text && text !== $('stopped').textContent) trace('shown', { where: 'stopped', text }, why);
+  stopped = text ? { text, by: movable() } : null;
+}
+
+// All that decides how far the pieces can go from where they stand.
+const movable = () => JSON.stringify([s.part.joints, s.part.ties, s.part.params]);
+
+// The line goes once anything has moved the pieces on, also an undo or an answer.
+function drawStopped() {
+  const text = stopped?.by === movable() ? stopped.text : '';
+  if ($('stopped').textContent !== text) $('stopped').textContent = text;
 }
 
 const rebuild = (ghosts = [], cause = why, still = false, theirs = false) => engine.build(s.part, ghosts, cause, still, theirs);
@@ -601,15 +621,25 @@ function swing(end, name) {
 
 // Moves joints to a place, as openedPartly() or slidTo() read it, and says where they stand.
 function swingPartly({ name, joints, places, where }) {
+  moveJoints(joints, places, name ? `The ${name}` : 'It', where ?? placesText(joints, places));
+}
+
+function placesText(joints, places) {
   const stands = joints.map((j, i) => (j.type === 'slide' ? inUnit(places[i], bareUnit()) : formatSize(places[i], 'deg')));
-  moveJoints(joints, places, name ? `The ${name}` : 'It', where ?? `at ${[...new Set(stands)].join(' and ')}`);
+  return `at ${[...new Set(stands)].join(' and ')}`;
 }
 
 function moveJoints(joints, places, it, where) {
-  if (joints.every((j, i) => j.now === places[i])) return say(`${it} is already ${where}.`);
-  edit(() => joints.forEach((j, i) => (j.now = places[i])));
-  for (const r of inFlight()) joints.forEach((j) => r.turned.add(j.id));
-  say(`${it} is ${where}.`);
+  if (joints.every((j, i) => arrived(j.now, places[i]))) return say(`${it} is already ${where}.`);
+  const ids = joints.map((j) => j.id);
+  const move = moveInTurn(s.part, ids.map((id, i) => [id, places[i]]));
+  const ends = ids.map((id) => move.values[id]);
+  if (s.part.joints.some((j) => move.values[j.id] !== j.now)) edit(() => standAt(move, ids));
+  else { // stuck where they are, which is no change to undo
+    standAt(move, ids);
+    draw();
+  }
+  say(`${it} is ${ends.every((end, i) => arrived(end, places[i])) ? where : placesText(joints, ends)}.`);
 }
 
 function showInside(on) {
@@ -1880,6 +1910,7 @@ function draw() {
   drawUndo();
   $('redo').disabled = !future.length;
   drawLooks();
+  drawStopped();
   $('sample-tag').hidden = !s.example;
   $('rough-tag').hidden = !owed || !s.part.features.length;
   drawStartNote();

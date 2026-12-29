@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { drive, linkageProblems, mechanismOf, pointAt } from '../src/linkage.js';
+import { drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt } from '../src/linkage.js';
 
 const hinge = (group, at, more) => ({ id: group, group, type: 'hinge', dir: [0, -1, 0], at, min: -720, max: 720, ...more });
 const slide = (group, dir, more) => ({ id: group, group, type: 'slide', dir, min: -500, max: 500, ...more });
@@ -148,6 +148,58 @@ test('drive_said_lamp_keeps_its_head_level', () => {
 test('drive_said_gears_turn_against_each_other', () => {
   const gears = said('gears');
   near(drive(gears, still(gears), 'small_turn', 360).values.big_turn, -180);
+});
+
+test('move_tied_turns_the_crank_and_the_rest_follows', () => {
+  const part = partSaid('engine');
+  const { values, stuck } = moveTied(part, 'crank_turn', 90);
+  assert.equal(stuck, null);
+  assert.equal(values.crank_turn, 90);
+  near(values.piston_slide, -12.34);
+  near(values.rod_swing, -76.5, 0.05);
+  assert.ok(part.joints.every((j) => j.now === 0), 'the part itself is left alone');
+});
+
+test('move_tied_pushes_the_piston_and_the_crank_turns', () => {
+  const { values, stuck } = moveTied(partSaid('engine'), 'piston_slide', -8);
+  assert.equal(stuck, null);
+  assert.equal(values.piston_slide, -8);
+  near(moveTied(partSaid('engine'), 'crank_turn', values.crank_turn).values.piston_slide, -8);
+  assert.ok(Math.abs(values.crank_turn) > 10);
+});
+
+test('move_tied_tells_a_piece_at_its_end_from_pieces_that_lock', () => {
+  const short = partSaid('engine');
+  short.joints.find((j) => j.id === 'piston_slide').min = -5;
+  const end = moveTied(short, 'crank_turn', 90);
+  assert.deepEqual([end.stuck, end.locked], ['piston_slide', false]);
+  near(end.values.piston_slide, -5, 0.1);
+  const lock = moveTied(partSaid('engine'), 'piston_slide', 20);
+  assert.deepEqual([lock.stuck, lock.locked], ['piston_slide', true]);
+});
+
+test('move_tied_moves_only_the_one_joint_when_there_are_no_ties_or_they_cannot_be_worked_out', () => {
+  const alone = { values: { crank_turn: 360, rod_swing: 0, piston_slide: 0 }, stuck: null, locked: false };
+  const [untied, sizeless, jointless] = [partSaid('engine'), partSaid('engine'), partSaid('engine')];
+  delete untied.ties;
+  delete sizeless.params.rod_len;
+  jointless.ties.push({ id: 'gone', joints: ['cam_turn', 'crank_turn'], ratio: 1 });
+  for (const part of [untied, sizeless, jointless]) assert.deepEqual(moveTied(part, 'crank_turn', 500), alone);
+});
+
+test('move_in_turn_leaves_a_joint_that_an_earlier_one_brought_to_its_place', () => {
+  const gears = partSaid('gears');
+  const { values, stuck } = moveInTurn(gears, [['small_turn', 90], ['big_turn', -45]]);
+  assert.equal(stuck, null);
+  assert.equal(values.small_turn, 90);
+  near(values.big_turn, -45);
+});
+
+test('move_in_turn_forgets_a_stop_that_a_later_joint_moved_away_from', () => {
+  const short = partSaid('engine');
+  short.joints.find((j) => j.id === 'piston_slide').min = -5;
+  assert.equal(moveInTurn(short, [['crank_turn', 90]]).stuck, 'piston_slide');
+  assert.equal(moveInTurn(short, [['crank_turn', 90], ['piston_slide', -2]]).stuck, null);
 });
 
 // The same part with other limits for one joint.

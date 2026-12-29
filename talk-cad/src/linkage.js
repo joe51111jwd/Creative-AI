@@ -152,6 +152,47 @@ export function drive(mechanism, values, id, to) {
   return { values: now, stuck: null };
 }
 
+const standing = (part) => Object.fromEntries((part.joints ?? []).map((j) => [j.id, j.now]));
+
+// Whether a joint stands where it was to go, as near as anyone can tell.
+export const arrived = (now, to) => Math.abs(now - to) < 0.01;
+
+// Moves one joint of a part from where its joints stand, or from `values`, with everything tied to it.
+// Returns what drive() does, and `locked`: whether it is the pieces that lock, not one that is at its end.
+// Where the ties cannot be worked out, only the joint itself moves.
+export function moveTied(part, id, to, values = standing(part)) {
+  if (part.ties?.length) {
+    try {
+      const mechanism = mechanismOf(part);
+      const known = (joint) => mechanism.joints.some((j) => j.id === joint);
+      if (mechanism.ties.every((t) => (t.joints ?? []).every(known))) {
+        const moved = drive(mechanism, values, id, to);
+        return { ...moved, locked: moved.stuck === id };
+      }
+    } catch {
+      // Such as a size that is missing.
+    }
+  }
+  const joint = part.joints.find((j) => j.id === id);
+  return { values: { ...values, [id]: Math.min(Math.max(to, joint.min), joint.max) }, stuck: null, locked: false };
+}
+
+// The same for several joints, one after the other: `moves` holds [id, to] of each.
+// One that an earlier one has brought to its place is left alone.
+export function moveInTurn(part, moves) {
+  let values = standing(part);
+  let stop = null;
+  for (const [id, to] of moves) {
+    if (arrived(values[id], to)) continue;
+    const moved = moveTied(part, id, to, values);
+    values = moved.values;
+    if (moved.stuck) stop = { id, at: values[id], stuck: moved.stuck, locked: moved.locked };
+  }
+  // A later one may have moved the pieces on from where they stopped.
+  const { stuck, locked } = stop && values[stop.id] === stop.at ? stop : { stuck: null, locked: false };
+  return { values, stuck, locked };
+}
+
 // ---------- what cannot move ----------
 
 const SLACK = 0.05; // mm or degrees past its end that a tied joint may go here, as limits are often rounded

@@ -4626,6 +4626,34 @@ export function createKernel(r) {
     return turn > 1e-3 && turn < 0.3;
   });
 
+  // Whether a profile has a side that is neither straight nor an arc.
+  const isFree = ({ geomType }) => geomType !== 'LINE' && geomType !== 'CIRCLE';
+  const isCurved = ({ innerShape }) => (innerShape?.curves ?? []).some(isFree);
+
+  // replicad's offset gives a smooth curve in many short stretches, and each would become a face of its own when it
+  // is turned. This draws such curves of the space inside a `profile` anew, each in one go, along with the straight
+  // bit that carries one on to an open end: no side of the profile runs that way.
+  function inOneGo(space, profile) {
+    const { curves } = space.innerShape;
+    const wayOf = (line) => unit(line.tangentAt(0));
+    const ways = profile.innerShape.curves.filter(({ geomType }) => geomType === 'LINE').map(wayOf);
+    const goesOn = (line, side, next) => line.geomType === 'LINE' && turnAt(side, next) < 1e-3
+      && ways.every(([x, y]) => Math.abs(x * wayOf(line)[1] - y * wayOf(line)[0]) > 1e-6);
+    const next = (list, i) => list[(i + 1) % list.length];
+    const before = curves.map((curve, i) => isFree(curve) && goesOn(curves.at(i - 1), curves.at(i - 1), curve));
+    const after = curves.map((curve, i) => isFree(curve) && goesOn(next(curves, i), curve, next(curves, i)));
+    return new r.Drawing(new r.Blueprint(curves.flatMap((curve, i) => {
+      if (next(before, i) || after.at(i - 1)) return [];
+      if (!isFree(curve)) return [curve];
+      const points = [
+        ...(before[i] ? [curves.at(i - 1).firstPoint] : []),
+        curve.firstPoint, ...alongCurve(curve, 4).slice(1, -1), curve.lastPoint,
+        ...(after[i] ? [next(curves, i).lastPoint] : []),
+      ];
+      return r.drawPointsInterpolation(points, { tolerance: 1e-4 }).innerShape.curves;
+    })));
+  }
+
   // Whether a step makes a body that is turned all the way round its axis.
   const fullTurn = (step, num) => step.type === 'cylinder' || (step.type === 'revolve' && (step.angle === undefined || Math.abs(num(step.angle)) === 360));
 
@@ -4642,7 +4670,7 @@ export function createKernel(r) {
     try {
       const inside = insideProfile(turnedProfile(step, num), levels, t);
       if (!inside) return null;
-      const space = spin(inside, at, dir);
+      const space = spin(inOneGo(inside, turnedProfile(step, num)), at, dir);
       const out = body.cut(space);
       if (!sound(out)) return null;
       const parts = insideOf(body, out, body.faces.filter(isOpen));
@@ -5085,9 +5113,13 @@ export function createKernel(r) {
       return made;
     }
     if (step.type === 'revolve') {
-      // The shell is known to go wrong at a slight corner, so don't wait for it there.
-      const slight = slightCorner(drawProfile(step, num));
+      // The shell is known to go wrong at a slight corner, so don't wait for it there. A smooth curve it leaves on
+      // a surface that OpenCascade cannot cut or join later, such as with a spout.
+      const profile = drawProfile(step, num);
+      const curved = isCurved(profile);
+      const slight = curved || slightCorner(profile);
       const made = slight && carveTurned(body, step, at, t, num);
+      if (made && curved) return { ...made, moved: true };
       if (made) return made;
       try {
         return carveShell(body, f, t, num);
@@ -5882,10 +5914,12 @@ export function createKernel(r) {
   }
 
   // `earlier` has the steps of the group so far. A rounded rim cannot be opened, so
-  // a body that is one rounded step is made again with "hollow", which spares the rim.
+  // a body that is one rounded step is made again with "hollow", which spares the rim. So is a curved
+  // revolve, as nothing can be joined to what OpenCascade's shell makes of it.
   function shell(body, f, num, warn, earlier) {
     const [first] = earlier;
-    const made = earlier.length === 1 && onlyRounded(first.f, num) && madeHollow(first, f, num, warn);
+    const curved = first?.f.type === 'revolve' && !first.f.hollow && isCurved(drawProfile(first.f, num));
+    const made = earlier.length === 1 && (curved || onlyRounded(first.f, num)) && madeHollow(first, f, num, warn);
     if (made) return made;
     try {
       return hollowed(body, f, num).out;

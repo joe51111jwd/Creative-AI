@@ -69,6 +69,44 @@ for (const [name, b, h] of [['the handle of a mug', mug, mugHandle], ['the handl
   });
 }
 
+// A teapot whose side is one smooth curve, and a jug with a belly and a neck.
+const teapot = { id: 'b', type: 'revolve', axis: 'Z', profile: [[0, 0], [60, 0], { curve: [[70, 40], [50, 100], [30, 130]] }, [0, 130]], hollow: { t: 2, open: ['+Z'] } };
+const jug = { ...teapot, profile: [[0, 0], [45, 0], { curve: [[62, 30], [55, 70], [40, 95], [48, 120]] }, [0, 120]] };
+const pouring = (x, more = {}) => ({
+  id: 'h', type: 'sweep', at: [x, 0, 50], path: [[0, 0, 0], [30, 0, 30], [45, 0, 70]],
+  sections: [{ t: 0, shape: { kind: 'circle', d: 28 } }, { t: 1, shape: { kind: 'circle', d: 16 } }], ...more,
+});
+const pipe = { hollow: { t: 2, open: ['+Z', '-X'] } };
+// Keeps only what lies up to `x` from the axis, which is well inside the walls at the height of a spout.
+const middleOf = (x) => ({ id: 'm', type: 'cylinder', op: 'intersect', at: [0, 0, 10], d: 2 * x, h: 100 });
+
+for (const [name, b, x, clear] of [['a teapot', teapot, 60, 54], ['a rounded teapot', { ...teapot, round: 3 }, 60, 54], ['a jug', jug, 55, 48]]) {
+  test.slow(`a spout joins ${name} with a curved side, and ends at its wall with "outside"`, () => {
+    const reach = x + 52;
+    const alone = volume(b);
+    for (const more of [pipe, { ...pipe, outside: 'b' }, { outside: 'b' }]) {
+      const out = build(b, pouring(x, more));
+      assert.deepEqual(texts(out), more.outside ? [] : [STICKS]);
+      assert.equal(out.pieces, 1);
+      assert.ok(isSound(kernel.body()));
+      assert.ok(out.box[1][0] >= reach, JSON.stringify(out.box));
+      assert.ok(out.volume > alone + 5000, `${out.volume} is not more than ${alone}`);
+    }
+    const [ended, plain] = [{ outside: 'b' }, {}].map((more) => volume(b, pouring(x, more), middleOf(clear)));
+    const walls = volume(b, middleOf(clear));
+    assert.ok(plain > walls + 1, 'without it the spout sticks into the inside');
+    assert.ok(Math.abs(ended - walls) < 1, `${ended - walls} mm3 in the space`);
+  });
+}
+
+test.slow('a spout joins a curved body that a shell step made hollow', () => {
+  const { hollow, ...solid } = teapot;
+  const out = build(solid, { id: 's', type: 'shell', ...hollow }, pouring(60, pipe));
+  assert.ok(!out.problems.some((p) => p.level === 'error'), JSON.stringify(texts(out)));
+  assert.ok(out.box[1][0] >= 112, JSON.stringify(out.box));
+  assert.ok(isSound(kernel.body()));
+});
+
 test('"outside" goes with "repeat", and what comes out past the space is taken away', () => {
   const ring = { repeat: { circle: { count: 3, axis: 'Z' } } };
   const one = volume(mug, { ...mugHandle, outside: 'b' }) - volume(mug);

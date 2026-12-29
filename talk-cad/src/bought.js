@@ -30,7 +30,7 @@ function servo({ body: [len, wide, high], end, ears, screws, boss, shaft }) {
 }
 
 // The hole a screw goes through freely: ISO 273, medium.
-const CLEAR = { 2: 2.4, 2.5: 2.9, 3: 3.4, 4: 4.5, 5: 5.5, 6: 6.6, 8: 9 };
+const CLEAR = { 1.6: 1.8, 2: 2.4, 2.5: 2.9, 3: 3.4, 4: 4.5, 5: 5.5, 6: 6.6, 8: 9 };
 
 // A stepper motor with its shaft along Z. "at" is the middle of its front face, where the boss and the shaft come out.
 //   flange: how thick the front is where nuts fit behind its corners, which are `notch` wide. Without it the body is a plain block.
@@ -142,6 +142,48 @@ const PARTS = {
   'stepper nema23': stepper({
     wide: 56.4, long: 41, flange: 5, notch: 10, boss: { d: 38.1, h: 1.6 }, shaft: { d: 6.35, h: 20.6 }, screws: { d: 5, apart: 47.1, deep: 5 },
   }),
+  // DC gear motors. "at" is the middle of the shaft in the face the motor is mounted by.
+  // N20 micro metal gear motor, all ratios but 1000:1, which is 3.5 longer. The size without an encoder, page 8 of
+  // https://www.pololu.com/file/0J1487/pololu-micro-metal-gearmotors_rev-6-2.pdf. The depth of the screw holes, which is the front plate,
+  // and the start of the flat on the shaft are read off the drawing. The gearbox is a full block here, the motor has square
+  // corners, and the two terminals, which reach 0.6 further back, are left out.
+  'gearmotor N20': {
+    solids: [
+      { box: [[-6, -5, -9], [6, 5, 0]], seat: true },
+      { box: [[-6, -5, -24], [6, 5, -9]] },
+      { d: 5, at: [0, 0], from: -25.2, to: -24 },
+      { d: 4, at: [0, 0], from: 0, to: 0.7 },
+      { d: 3, at: [0, 0], from: 0.7, to: 10 },
+    ],
+    hollows: [{ box: [[-2, 1, 1], [2, 2, 10]] }],
+    screws: { d: 1.6, clear: CLEAR[1.6], at: [[-4.5, 0], [4.5, 0]], from: -0.8, to: 10 },
+    shaft: 3,
+  },
+  // Yellow TT motor, 1:48, as SparkFun sells it: DG01D. https://cdn.sparkfun.com/datasheets/Robotics/DG01D.pdf
+  // "at" is on the face without the locating pin, and the motor lies towards -X. The clip that holds it stands out in front of that face.
+  // These have no number there and are read off the drawing: where the gearbox (36.9 long) and the narrower part behind it end, the
+  // width and thickness of the motor and of the tab, the pin, the ring round the rear shaft, and the clip but for its 22.5 over the hooks.
+  // Corners are square here, and the holes in the ends of the shaft are left out.
+  'gearmotor TT': {
+    solids: [
+      { box: [[-25.7, -11.25, -18.8], [11.2, 11.25, 0]], seat: true },
+      { box: [[11.2, -2.5, -10.9], [16.2, 2.5, -7.9]] }, // the tab
+      { box: [[-37.1, -11.25, -17.3], [-25.7, 11.25, 0]], seat: true },
+      { box: [[-51.3, -9.9, -16.2], [-37.1, 9.9, -1.1]] }, // the motor
+      { box: [[-39.3, -6, -18.1], [-28.8, 6, 0.8]] }, // the clip, and its hooks
+      { box: [[-53, -4, -18.1], [-39.3, 4, 0.8]] },
+      { box: [[-33.5, -2.7, -19.9], [-30.2, 2.7, 2.6]] },
+      { d: 4, at: [-11.2, 0], from: -20.8, to: -18.8 }, // the pin
+      { d: 7.2, at: [0, 0], from: -19.1, to: -18.8 },
+      { d: 5.4, at: [0, 0], from: -27.8, to: 9.8 },
+    ],
+    hollows: [
+      ...[[-27.8, -19.9], [1.9, 9.8]].flatMap(([from, to]) => [[-3, -1.8], [1.8, 3]].map(([a, b]) => ({ box: [[a, -3, from], [b, 3, to]] }))),
+      { d: 2.8, at: [13.8, 0], from: -10.9, to: -7.9 },
+    ],
+    screws: { d: 3, clear: CLEAR[3], at: [[-20.6, -8.75], [-20.6, 8.75]], from: -27.8, to: 9.8 },
+    shaft: 5.4,
+  },
   // Bore, outside and width from ISO 15, as in https://github.com/boltsparts/BOLTS/blob/master/data/bearings.blt
   'bearing 623': bearing(3, 10, 4),
   'bearing 625': bearing(5, 16, 5),

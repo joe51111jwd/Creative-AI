@@ -35,6 +35,8 @@ const outside = { // from the data sheets and the standards; the screws are 12 l
   'stepper nema14': [35.2, 35.2, 57],
   'stepper nema17': [42.3, 42.3, 62],
   'stepper nema23': [56.4, 56.4, 61.6],
+  'gearmotor N20': [12, 10, 35.2],
+  'gearmotor TT': [69.2, 22.5, 37.6],
   'bearing 623': [10, 10, 4],
   'bearing 625': [16, 16, 5],
   'bearing 626': [19, 19, 6],
@@ -218,6 +220,28 @@ for (const part of BOUGHT.filter((name) => name.startsWith('servo'))) {
   });
 }
 
+const gearmotors = { // the screw holes from the data sheets, and the flats on the shaft: how thick it is there, and along which direction
+  'gearmotor N20': { d: 1.6, clear: 1.8, at: [[-4.5, 0], [4.5, 0]], shaft: 3, thick: 2.5, along: 1 },
+  'gearmotor TT': { d: 3, clear: 3.4, at: [[-20.6, -8.75], [-20.6, 8.75]], shaft: 5.4, thick: 3.6, along: 0 },
+};
+for (const [part, { d, clear, at, shaft, thick, along }] of Object.entries(gearmotors)) {
+  test(`a ${part} has its screw holes and a flat shaft, and its bracket gets the same holes`, () => {
+    const pins = (across, from, h) => at.map(([x, y]) => made({ id: 'pin', type: 'cylinder', at: [x, y, from], d: across, h }));
+    const solid = made(servo(part));
+    for (const pin of pins(d - 0.02, -0.7, 5)) assert.ok(measureVolume(solid.intersect(pin)) < 1e-6);
+    for (const pin of pins(d + 0.2, -0.7, 0.7)) near(measureVolume(solid.intersect(pin)), (disc(d + 0.2) - disc(d)) * 0.7);
+
+    const bracket = made({ ...block, at: [0, 0, 0], depth: 4 }, servo(part, { op: 'cut', gap: 0.2 }));
+    for (const pin of pins(clear - 0.02, 0, 4)) assert.ok(measureVolume(bracket.intersect(pin)) < 1e-6);
+    for (const pin of pins(clear + 0.2, 0, 4)) near(measureVolume(bracket.intersect(pin)), (disc(clear + 0.2) - disc(clear)) * 4);
+
+    const tip = made({ id: 'tip', type: 'cylinder', at: [0, 0, 5], d: 10, h: 2 }).intersect(solid);
+    const [low, high] = tip.boundingBox.bounds;
+    near(high[along] - low[along], thick);
+    near(high[1 - along] - low[1 - along], shaft);
+  });
+}
+
 test('a name that is not known is reported with those that are', () => {
   const errors = (part) => build(servo(part)).problems.filter((p) => p.level === 'error');
   const known = `the known ones are ${BOUGHT.map((name) => `"${name}"`).join(', ')}`;
@@ -311,6 +335,8 @@ test('what to buy names every kind of part, and screws by their length', () => {
   const bought = kernel.buildToPrint(partOf(bracket, screws('short', 12, [[0, 0, 0], [20, 0, 0]]), screws('long', 20, [40, 0, 0])));
   assert.equal(toBuy(bought), '2 M3 screws 12 long, 1 M3 screw 20 long');
   assert.equal(toBuy([{ part: 'stepper nema17', count: 1 }, { part: 'bearing 608', count: 2 }]), '1 NEMA 17 stepper, 2 608 bearings');
+  assert.equal(toBuy([{ part: 'gearmotor N20', count: 1 }, { part: 'gearmotor TT', count: 1 }]), '1 N20 gearmotor, 1 TT gearmotor');
+  assert.equal(toBuy([{ part: 'gearmotor N20', count: 2 }, { part: 'gearmotor TT', count: 2 }]), '2 N20 gearmotors, 2 TT gearmotors');
   assert.equal(toBuy([{ part: 'lead screw nut T8', count: 1 }]), '1 T8 lead screw nut');
   assert.equal(toBuy([{ part: 'bearing LM8UU', count: 4 }, { part: 'bearing 625', count: 1 }, { part: 'bearing 6805', count: 2 }]), '4 LM8UU bearings, 1 625 bearing, 2 6805 bearings');
 });
@@ -335,6 +361,7 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('what do i need to buy'), 'To buy: 2 standard servos, 4 M3 screws 12 long.');
   assert.equal(answer('what screws do i need'), 'To buy: 4 M3 screws 12 long.');
   assert.equal(answer('which motors do i need'), 'To buy: 2 standard servos.');
+  assert.equal(answer('which motors do i need', partOf(servo('gearmotor TT', { at: [[0, 0, 0], [80, 0, 0]] }))), 'To buy: 2 TT gearmotors.');
   assert.equal(answer('how many bearings do i need'), 'The model has no bearings to buy.');
   assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, screws or nuts to buy.');
   assert.equal(buySaid([{ part: 'lead screw nut T8', count: 1 }], { kinds: ['nut'], named: 'nuts' }), 'To buy: 1 T8 lead screw nut.');

@@ -6397,7 +6397,7 @@ export function gearingSaid({ asks, pairs, rpm }, unit) {
 
 // What people call the parts that are bought, in the plural, with the first word of their names in bought.js.
 const TO_BUY = {
-  screws: ['screw'], bolts: ['screw'], nuts: ['nut'], bearings: ['bearing'], motors: ['servo', 'stepper'],
+  screws: ['screw'], bolts: ['screw'], nuts: ['nut'], bearings: ['bearing'], motors: ['servo', 'stepper', 'gearmotor'],
   servos: ['servo'], 'servo motors': ['servo'], steppers: ['stepper'], 'stepper motors': ['stepper'],
 };
 const ONE_TO_BUY = Object.keys(TO_BUY).map((name) => `${name}?`).join('|');

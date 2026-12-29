@@ -3672,6 +3672,70 @@ for (const [name, { f, r, corners }] of Object.entries(roundedArms)) {
   });
 }
 
+// Curved shells that open along their length. The first is the arm of a stapler, with two flat sides underneath.
+const longArm = outline([-77.52, 41.99], [19.04, 23.46], [73.95, 20.06, 3], [80.07, 26.52, 4], [74.97, 36.55], { curve: [[54.06, 43.52], [20.06, 51], [-14.96, 55.93], [-49.98, 58.14], [-74.97, 58.99, 4]] });
+const handleShell = outline([-50, -6], [30, -10], [62, -4, 5], [66, 12, 6], [50, 22], { curve: [[30, 27], [5, 24], [-20, 27], [-46, 20, 5]] });
+for (const [name, f, volume] of [
+  ['two flat sides', { axis: '+Y', both: true, depth: 34, shape: longArm, hollow: { t: 2, open: ['-Z'] }, round: 2.5 }, 24933.7],
+  ['the long side of a handle', { axis: '+Z', depth: 26, shape: handleShell, hollow: { t: 1.6, open: ['-Y'] }, round: 3 }, 16667.96],
+  ['the end of a handle', { axis: '+Z', depth: 26, shape: handleShell, hollow: { t: 1.6, open: ['-X'] }, round: 3 }, 19522.52],
+  ['a handle with a thick wall and sharp edges', { axis: '+X', depth: 26, shape: handleShell, hollow: { t: 4, open: ['-Z'] } }, 39377.1],
+]) {
+  test(`a curved shell is hollow without the shell of OpenCascade, open on ${name}`, () => {
+    let shells = 0;
+    const { shell } = Solid.prototype; // inherited, so taking ours off brings it back
+    Solid.prototype.shell = function (...args) { shells++; return shell.apply(this, args); };
+    try {
+      const out = kernel.build(part([{ id: 'arm', type: 'extrude', ...f }]));
+      clean(out);
+      assert.equal(out.pieces, 1);
+      near(out.volume, volume); // what that shell gives
+      assert.equal(shells, 0);
+    } finally {
+      delete Solid.prototype.shell;
+    }
+  });
+}
+
+test('a curved shell is open across the bend between two flat sides, with its whole wall on both sides of it', async () => {
+  // Cutting out all of the space is slow: only its ways out are, and the rest is sewn on.
+  let most = 0;
+  const watched = await loadKernel((all) => ({ getOC: () => new Proxy(all.getOC(), {
+    get: (oc, name) => (name !== 'BRepAlgoAPI_Cut' ? oc[name] : function cut() {
+      const cutter = new oc[name]();
+      const { SetTools } = cutter;
+      return Object.assign(cutter, { SetTools(list) {
+        most = Math.max(most, r.cast(list.First()).faces.length);
+        SetTools.call(cutter, list);
+      } });
+    }),
+  }) }));
+  const f = { id: 'arm', type: 'extrude', axis: '+Y', both: true, depth: 34, shape: longArm, hollow: { t: 2, open: ['-Z'] }, round: 2.5 };
+  clean(watched.build(part([f]), { later: true }));
+  assert.ok(most > 0 && most < 20, `a cut with a body of ${most} faces`);
+  for (const x of [10, 18.5, 19.5, 30]) {
+    const met = (axis, at) => kernel.build(part([f, { id: 'rod', type: 'cylinder', op: 'intersect', axis, at, d: 0.02, h: 100 }])).volume / (PI * 0.01 ** 2);
+    near(met('+Y', [x, -50, 35]), 4, 0.01); // both sides
+    const top = met('+Z', [x, 0, 0]);
+    assert.ok(top > 1.99 && top < 2.2, `${top} mm on top at ${x}, and nothing below`);
+  }
+});
+
+test('the wall of a curved shell is even, and gone only on its open side', () => {
+  const f = { id: 'arm', type: 'extrude', axis: '+Z', depth: 26, shape: handleShell, hollow: { t: 1.6, open: ['-Y'] }, round: 3 };
+  // Rods through both lids, and one that comes in at the open side.
+  for (const x of [-35, 0, 45]) {
+    const rod = { id: 'rod', type: 'cylinder', op: 'intersect', axis: '+Z', at: [x, 6, -5], d: 0.02, h: 100 };
+    near(kernel.build(part([f, rod])).volume, 3.2 * PI * 0.01 ** 2, 0.01);
+  }
+  const rod = { id: 'rod', type: 'cylinder', op: 'intersect', axis: '+Y', at: [5, -30, 13], d: 0.02, h: 100 };
+  const wall = kernel.build(part([f, rod])).volume / (PI * 0.01 ** 2);
+  assert.ok(wall > 1.6 - 0.01 && wall < 1.75, `${wall} mm across the curved side, and nothing on the open one`);
+  // The rounded rim along the second flat side is no bend between the two, so it is not opened and the lids keep their wall.
+  const lids = { id: 'rod', type: 'cylinder', op: 'intersect', axis: '+Z', at: [45, -5.69, -5], d: 0.02, h: 100 };
+  assert.ok(kernel.build(part([f, lids])).volume > 3.2 * PI * 0.01 ** 2);
+});
+
 test('a rounded corner on the open side does not let through a wall that is too thick', () => {
   const nearlyHalfRound = { kind: 'rect', w: 30, h: 60, r: 15 };
   for (const [shape, t] of [[mainArm, 18], [mainArm, 20], [mainArm, 40], [roundedArms['a rounded rectangle'].f.shape, 18], [nearlyHalfRound, 2]]) {

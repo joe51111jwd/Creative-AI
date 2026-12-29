@@ -5153,7 +5153,9 @@ export function createKernel(r) {
     const rest = flat.map(about).filter(({ face, out }) => dot(out, dir) > 0.7 && !isOpen(face));
     const from = open.map(about);
     if (!rest.length && from.every(({ out }) => dot(out, dir) > 0.999)) return [];
-    const bends = body.faces.filter((face) => face.geomType === 'CYLINDRE' && facing(face, dir) > 0.6).map((face) => ({ face, edges: face.edges }));
+    // A bend meets them along its straight sides. The rounding of a rim only ends at one, in an arc.
+    const bends = body.faces.filter((face) => face.geomType === 'CYLINDRE' && facing(face, dir) > 0.6)
+      .map((face) => ({ face, edges: face.edges.filter((e) => e.geomType === 'LINE') }));
     const meets = (a, b) => a.edges.some((e) => b.edges.some((x) => x.isSame(e)));
     const joins = (a, b) => meets(a, b) || bends.some((bend) => meets(a, bend) && meets(bend, b));
     const spread = (list, start) => {
@@ -5161,13 +5163,14 @@ export function createKernel(r) {
       for (const one of found) found.push(...list.filter((x) => !found.includes(x) && joins(one, x)));
       return found;
     };
-    const [low, high] = body.boundingBox.bounds;
+    const box = once(() => body.boundingBox.bounds); // slow on a rounded body
     const isWide = (one) => {
       const across = add(one.out, dir, -dot(one.out, dir));
       if (size(across) < 0.05) return true; // it lies square to the side, further in
       const lean = unit(across);
       const alike = rest.filter(({ out }) => dot(out, one.out) > 0.9 && Math.abs(dot(cross(out, one.out), dir)) < 1e-3);
       const reach = spread(alike, [one]).flatMap(({ edges }) => edges.flatMap((e) => [0, 0.25, 0.5, 0.75, 1].map((k) => dot(e.pointAt(k).toTuple(), lean))));
+      const [low, high] = box();
       const whole = lean.reduce((sum, v, k) => sum + Math.abs(v) * (high[k] - low[k]), 0);
       return Math.max(...reach) - Math.min(...reach) > SLOPE_SHARE * whole + TOL;
     };
@@ -5465,6 +5468,9 @@ export function createKernel(r) {
     }
   }
 
+  // Whether two faces lie in the same place, though each belongs to another body.
+  const isAlike = (a, b) => a.geomType === b.geomType && dist(a.center.toTuple(), b.center.toTuple()) < TOL;
+
   // The outlines of the openings in the rims of a hollow body.
   function mouths({ inner, rims }) {
     const edges = inner.flatMap((face) => face.edges);
@@ -5472,9 +5478,12 @@ export function createKernel(r) {
   }
 
   // Takes the space inside `plain` out of a solid with rounded edges. With `shut` no side is open.
-  // Where `plain` is `smooth`, no two of its faces run on in one another, and looking for such is slow.
+  // The `rims` of parts that come from the space itself, and not from walls, are its `lids`: these may go on from one
+  // open side to the next. Where `plain` is `smooth`, no two of its faces run on in one another, and looking for such is slow.
+  // `pieces` are what the space was made of, see roundedSpace(). Where its ways out cross more than the open faces,
+  // only those are cut out, and the rest of the space is sewn on: far quicker than cutting out all of it.
   function without(solid, plain, isOpen, shut = false) {
-    const { parts } = plain;
+    const { parts, pieces } = plain;
     // Sewing makes one shell only, and around a space closed all round there are two.
     if (shut || (parts && !solid.faces.some(isOpen))) {
       const space = plain.space();
@@ -5482,19 +5491,31 @@ export function createKernel(r) {
       if (made) return made;
     }
     return (parts && sewn(() => {
+      if (parts.lids && solid.faces.filter(isOpen).every((face) => face.geomType === 'PLANE')) {
+        const open = solid.faces.filter(isOpen);
+        const left = open.flatMap((face) => alongFaces('BRepAlgoAPI_Cut', face, parts.rims, false, false).faces);
+        const area = (faces) => faces.reduce((sum, face) => sum + r.measureArea(face), 0);
+        if (area(open) - area(parts.rims) - area(left) < -TOL) throw new Error('its opening goes on past the open faces');
+        return [...solid.faces.filter((face) => !isOpen(face)), ...left, ...parts.inner];
+      }
       const holes = mouths(parts);
       if (!holes.length) throw new Error('its opening goes on from one side to the next');
-      const rims = solid.faces.filter(isOpen).map((face) => {
+      const rims = solid.faces.filter(isOpen).flatMap((face) => {
         const [at, out] = [face.center.toTuple(), unit(face.normalAt().toTuple())];
         const own = holes.filter((w) => (face.geomType === 'PLANE' ? Math.abs(dot(add(w.startPoint.toTuple(), at, -1), out)) < TOL
           : r.measureDistanceBetween(r.makeVertex(w.startPoint.toTuple()), face) < TOL));
         if (!own.length) return face;
         const holed = r.addHolesInFace(face, own);
+        // A hole that reaches the edge of the face leaves pieces of it.
+        if (face.geomType === 'PLANE' && !sound(holed)) return own.reduce((left, w) => alongFaces('BRepAlgoAPI_Cut', left, r.makeFace(w), false, false), face).faces;
         // On a curved face a hole that runs the wrong way round adds to it.
         return r.measureArea(holed) < r.measureArea(face) ? holed : r.addHolesInFace(face, own.map((w) => r.cast(w.wrapped.Reversed())));
       });
       return [...solid.faces.filter((face) => !isOpen(face)), ...rims, ...parts.inner];
-    }, volumeOf(solid) - parts.volume, volumeOf(solid))) ?? takeOut(solid, plain.space(), !plain.smooth);
+    }, volumeOf(solid) - parts.volume, volumeOf(solid))) ?? (pieces && sewn(() => {
+      const left = takeOut(solid, pieces.mouths, false).faces.filter((face) => !pieces.floors.some((floor) => isAlike(face, floor)));
+      return [...left, ...pieces.core];
+    }, volumeOf(solid) - volumeOf(plain.space()), volumeOf(solid))) ?? takeOut(solid, plain.space(), !plain.smooth);
   }
 
   // Cuts the space inside, or a list of solids at once, out of a body, or one body out of another close to it. Hollow walls run close
@@ -6921,7 +6942,7 @@ export function createKernel(r) {
         return other;
       }
     }
-    const quick = step.type === 'extrude' && carveEnds(body, step, at, t, num);
+    const quick = step.type === 'extrude' && (carveEnds(body, step, at, t, num) ?? carveSides(body, step, at, t, num));
     if (quick) return quick;
     try {
       return carveShell(body, f, t, num);
@@ -7451,6 +7472,114 @@ export function createKernel(r) {
     }
   }
 
+  // The same for flat sides along the length: the outline moved inwards, run on to those sides. Next to a rounded
+  // corner that runs into such a side it goes straight out, as in carveShell(), so that the wall ends in a point there,
+  // but no nearer than `t` to where the side before that corner would go on.
+  function carveSides(body, step, at, t, num) {
+    const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
+    if (trimmedWithin(step) || sides.some(({ letter }) => letter === axisOf(step.axis).letter)) return null;
+    try {
+      const d = drawShape(step.shape, num);
+      const [outer, ...holes] = loops(d);
+      if (holes.length || !outer.curves.some(isFree)) return null;
+      const { ax, o, fill } = betweenLids(step, at, sides, t, num);
+      const isOpen = opening(body, step.hollow.open);
+      const open = body.faces.filter(isOpen);
+      const { u, n } = SKETCH[ax.letter];
+      const v = cross(n, u);
+      if (open.some((face) => face.geomType !== 'PLANE')) return null;
+      const planes = open.map((face) => ({ on: face.center.toTuple(), out: unit(face.normalAt().toTuple()) }));
+      const onOpen = outer.curves.map((curve) => curve.geomType === 'LINE' && planes.some(({ on, out }) => (
+        [curve.firstPoint, curve.lastPoint].every(([x, y]) => Math.abs(dot(add(add(add(o, u, x), v, y), on, -1), out)) < TOL))));
+      // Moving an outline whose corners the wall takes up is slow, and next to the open side it is of no use here.
+      const besideOpen = outer.curves.filter((_, i) => !onOpen[i] && (onOpen.at(i - 1) || onOpen[(i + 1) % onOpen.length]));
+      if (!besideOpen.length || !besideOpen.every((curve) => curve.geomType === 'LINE' || (curve.geomType === 'CIRCLE' && radiusOf(curve) > t + TOL))) return null;
+      const inner = inwards(d, t);
+      const outline = inner && loops(inner).length === 1 && runToSides(outer.curves, onOpen, loops(inner)[0].curves, t);
+      const space = outline && fill(outline);
+      if (!space || space.solids.length !== 1) return null;
+      const parts = { ...insideOf(body, space, open), volume: volumeOf(space), lids: true };
+      const out = without(body, { parts, space: () => space }, isOpen);
+      // inwards() has measured the wall. The way out is only nearer to it where it ends in a point.
+      return sound(out) && parts.within && open.reduce((sum, face) => sum + r.measureArea(face), 0) > t * t ? { out, space: () => space, parts, moved: true, inner } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function radiusOf(curve) {
+    const adaptor = curve.adaptor();
+    const circle = adaptor.Circle();
+    const out = circle.Radius();
+    for (const one of [circle, adaptor]) one.delete();
+    return out;
+  }
+
+  // The outline `inner`, which is `outer` moved inwards by `t`, run on to the open curves of `outer`. Null unless those
+  // are straight and follow each other, each with a side of `inner` beside it, and end at a straight side or a rounded corner.
+  function runToSides(outer, onOpen, inner, t) {
+    const flat = ([x, y]) => [x, y, 0];
+    const runOf = (open) => {
+      const first = open.findIndex((x, i) => x && !open.at(i - 1));
+      const count = open.filter(Boolean).length;
+      return first >= 0 && open.every((_, i) => open[(first + i) % open.length] === i < count) ? { first, count } : null;
+    };
+    const run = runOf(onOpen);
+    const lines = run ? Array.from({ length: run.count }, (_, i) => outer[(run.first + i) % outer.length]) : [];
+    if (!lines.length || lines.some(({ geomType }) => geomType !== 'LINE')) return null;
+    // How far a point is to the right of a straight line.
+    const level = (line, p) => dot(add(flat(p), flat(line.firstPoint), -1), cross(unit(flat(line.tangentAt(0))), [0, 0, 1]));
+    const lies = (line, p) => Math.abs(Math.abs(level(line, p)) - t) < TOL;
+    const beside = inner.map((curve) => (curve.geomType === 'LINE' && lines.find((line) => (
+      lies(line, curve.firstPoint) && lies(line, curve.lastPoint) && level(line, curve.firstPoint) * level(line, curve.lastPoint) > 0))) || null);
+    const own = runOf(beside.map(Boolean));
+    if (own?.count !== lines.length || new Set(beside.filter(Boolean)).size !== lines.length) return null;
+
+    // The way from an end of `inner` on to the open side, seen from the first or the last open line:
+    // `step` is the way round `outer` from there to the closed curves.
+    const wayOut = (line, step) => {
+      const end = flat(step > 0 ? line.lastPoint : line.firstPoint);
+      const moved = inner[beside.indexOf(line)];
+      const p = [moved.firstPoint, moved.lastPoint].map(flat).reduce((x, y) => (dist(y, end) < dist(x, end) ? y : x));
+      const along = unit(flat(line.tangentAt(0)));
+      const out = cross(along, [0, 0, 1]).map((v) => -v * Math.sign(level(line, p)));
+      const [next, past] = [1, 2].map((k) => outer.at((outer.indexOf(line) + step * k) % outer.length));
+      // The way a curve runs towards the open side, where it is nearest to it or furthest from it.
+      const towards = (curve, near) => unit(flat(curve.tangentAt((step > 0) === near ? 0 : 1))).map((v) => -v * step);
+      const way = towards(next, true);
+      let points;
+      if (Math.abs(dot(way, along)) < 0.9998) {
+        if (next.geomType !== 'LINE' || !lies(next, p) || dot(way, out) < 0.1) return null;
+        points = [add(p, way, t / dot(way, out))];
+      } else {
+        if (next.geomType !== 'CIRCLE' || dist(add(p, out, t), end) > TOL) return null;
+        const side = towards(next, false);
+        if (dot(side, towards(past, true)) < 0.9998) return null;
+        points = [end];
+        const far = flat(step > 0 ? next.lastPoint : next.firstPoint);
+        const rise = dot(side, out);
+        if (rise > 1e-3 && Math.abs(dot(side, along)) > 1e-3) { // the side would go on to where the opening is
+          const aside = cross(side, [0, 0, 1]);
+          const from = add(far, aside, t * Math.sign(dot(aside, add(p, far, -1))));
+          const meets = add(from, side, dot(add(p, from, -1), along) / dot(side, along));
+          const up = dot(add(meets, p, -1), out);
+          if (up < 0) return null;
+          if (up < t - TOL) points = [meets, add(meets, side, (t - up) / rise)];
+        }
+      }
+      const on = points.at(-1);
+      const [a, b] = [line.firstPoint, line.lastPoint].map(flat);
+      return Math.max(dist(on, a), dist(on, b)) < dist(a, b) + TOL ? [p, ...points] : null;
+    };
+    const [from, to] = [wayOut(lines[0], -1), wayOut(lines.at(-1), 1)];
+    if (!from || !to || (lines.length === 1 && dot(add(to.at(-1), from.at(-1), -1), flat(lines[0].tangentAt(0))) < TOL)) return null;
+    const path = [...from, ...lines.slice(1).map((line) => flat(line.firstPoint)), ...to.toReversed()];
+    if (dist(path[0], flat(inner[own.first].firstPoint)) > TOL) path.reverse();
+    const { pendingCurves } = path.slice(1).reduce((pen, [x, y]) => pen.lineTo([x, y]), r.draw(path[0].slice(0, 2)));
+    const kept = Array.from({ length: inner.length - own.count }, (_, i) => inner[(own.first + own.count + i) % inner.length]);
+    return new r.Drawing(new r.Blueprint([...kept, ...pendingCurves]));
+  }
+
   // Where an extrude is drawn, and `fill`, which extrudes the outline of the space inside from one
   // closed end to the other. It goes on to an open end, and gives null when there is no room.
   function betweenLids(step, at, sides, t, num) {
@@ -7535,8 +7664,9 @@ export function createKernel(r) {
 
   // The space inside an extrude whose rounding goes on around an open upright side, because rounded
   // corners run into it: the outline moved in by the wall, with its edges rounded by `rad`, and from
-  // there straight out through what is left flat of that side. Null where that does not work.
-  function roundedSpace(body, sharp, at, space, rad, f, num) {
+  // there straight out through what is left flat of that side. Its `pieces` are the faces of the `core`, the `mouths`
+  // that lead out, and the `floors` where those two meet. Null where that does not work.
+  function roundedSpace(body, sharp, at, plain, rad, f, num) {
     if (f.type !== 'extrude' || trimmedWithin(f)) return null;
     const t = num(f.hollow.t);
     const sides = [f.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
@@ -7544,7 +7674,7 @@ export function createKernel(r) {
     const upright = sides.filter(({ letter }) => letter !== ax.letter);
     // What is between two open sides next to each other has to go as well.
     if (!upright.length || upright.some(({ letter }) => letter !== upright[0].letter)) return null;
-    const inner = inwards(drawShape(f.shape, num), t);
+    const inner = plain.inner ?? inwards(drawShape(f.shape, num), t);
     const core = inner && fill(inner);
     if (!core) return null;
     // An edge around the opening stays sharp where it did so outside.
@@ -7559,11 +7689,23 @@ export function createKernel(r) {
       return soft.faces.filter(isOpen).map((face) => ({ face, dir: side.dir, bend: isOpen.slopes && face.geomType === 'CYLINDRE' }));
     });
     if (!ways.every(({ face, bend }) => bend || (face.geomType === 'PLANE' && r.measureArea(face) > t * t))) return null;
-    return ways.reduce((all, { face, dir, bend }) => {
+    const mouths = ways.map(({ face, dir, bend }) => {
+      const normal = unit(face.normalAt().toTuple());
       // Straight out, so that nothing stays between two faces that meet at a bend.
-      const out = dir.map((v) => (v * t) / (bend ? 0.7 : dot(unit(face.normalAt().toTuple()), dir)));
-      return all.fuse(r.basicFaceExtrusion(face.clone(), new r.Vector(out)).intersect(space));
-    }, soft);
+      const out = dir.map((v) => (v * t) / (bend ? 0.7 : dot(normal, dir)));
+      const solid = sharedPart(r.basicFaceExtrusion(face.clone(), new r.Vector(out)), plain.space());
+      const onFace = (x) => (bend ? isAlike(x, face)
+        : x.geomType === 'PLANE' && Math.abs(dot(add(x.center.toTuple(), face.center.toTuple(), -1), normal)) < TOL && Math.abs(dot(unit(x.normalAt().toTuple()), normal)) > 0.9999);
+      return { solid, faces: solid.faces.filter((x) => !onFace(x)) };
+    });
+    // Two ways out next to each other have a face in common, which is not on the outside of the space.
+    const isInside = (x, own) => mouths.some(({ faces }) => faces !== own && faces.some((other) => isAlike(x, other)));
+    const kept = soft.faces.filter((x) => !ways.some(({ face }) => face.isSame(x)));
+    const whole = sewn(
+      () => [...kept, ...mouths.flatMap(({ faces }) => faces.filter((x) => !isInside(x, faces)))],
+      mouths.reduce((sum, { solid }) => sum + volumeOf(solid), volumeOf(soft)),
+    ) ?? mouths.reduce((all, { solid }) => all.fuse(solid), soft);
+    return { space: whole, pieces: { core: kept, floors: ways.map(({ face }) => face), mouths: mouths.map(({ solid }) => solid) } };
   }
 
   // For a wall thinner than the rounding, where OpenCascade's shell fails: rounds
@@ -7575,12 +7717,12 @@ export function createKernel(r) {
     const sides = f.hollow.open;
     // Where a rounded corner runs into the open side the wall ends in a point, and
     // the rounding goes on around the opening: measure from one wall further in.
-    const lip = roundedCorners(sharp, opening(sharp, sides), t).length ? rim(sharp, f.hollow, num) : null;
-    const cutOut = (whole, inner) => {
+    const lip = roundedCorners(sharp, opening(sharp, sides), t).length ? once(() => rims(sharp, f.hollow, num)) : null;
+    const cutOut = (whole, inner, pieces) => {
       const isOpen = openingOf(whole, f, at, num);
       const openings = whole.faces.filter(isOpen);
       const parts = insideOf(whole, inner, openings);
-      const deep = once(() => (lip ? inner.cut(lip) : inner));
+      const deep = once(() => (lip ? takeOut(inner, lip(), false) : inner));
       const walls = lip ? insideOf(whole, deep(), openings) : parts;
       const closed = whole.faces.filter((face) => !isOpen(face));
       const misfit = () => new Error('the wall does not fit its rounded edges');
@@ -7591,7 +7733,7 @@ export function createKernel(r) {
       // Two points too close to each other settle it, before anything is cut or measured exactly.
       if (walls.inner.length && gap < t * 0.85 - TOL) throw misfit();
       const volume = volumeOf(inner);
-      const made = without(whole, { parts: parts.within ? { ...parts, volume } : null, space: () => inner }, isOpen, isClosed(f.hollow));
+      const made = without(whole, { parts: parts.within ? { ...parts, volume, lids: Boolean(lip) } : null, space: () => inner, pieces }, isOpen, isClosed(f.hollow));
       // Points don't tell inside from outside: a space that comes out through a wall takes away less than its volume.
       if (openings.every((face) => face.geomType === 'PLANE')) walls.within &&= Math.abs(volumeOf(whole) - volumeOf(made) - volume) < volume * 1e-4;
       else walls.within = leavesWhole(closed, made);
@@ -7601,8 +7743,8 @@ export function createKernel(r) {
     const round = (solid, rad, edges, skip) => blend(solid, { type: 'fillet', r: rad, edges, skip }, num, () => {}, true);
     if (lip) {
       try {
-        const inner = roundedSpace(body, sharp, at, space, used - t, f, num);
-        if (inner) return { ...cutOut(body, inner), used };
+        const made = roundedSpace(body, sharp, at, plain, used - t, f, num);
+        if (made) return { ...cutOut(body, made.space, made.pieces), used };
       } catch {
         // the space inside the unrounded solid is rounded instead
       }
@@ -7613,7 +7755,7 @@ export function createKernel(r) {
       const own = Math.abs(taken - volumeOf(space)) < taken * 1e-5 ? space : space.intersect(sharp);
       const open = onRim(own, sides);
       // Rounding the ends of the wall at such a corner would make them thinner.
-      const skip = (e) => open(e) || (lip && r.measureDistanceBetween(r.makeVertex(e.pointAt(0.5).toTuple()), lip) < TOL);
+      const skip = (e) => open(e) || (lip && r.measureDistanceBetween(r.makeVertex(e.pointAt(0.5).toTuple()), r.makeCompound(lip())) < TOL);
       return { ...cutOut(body, round(own, used - t, 'all', skip)), used };
     } catch {
       const edges = f.round.edges ?? 'all';
@@ -10975,12 +11117,15 @@ export function createKernel(r) {
 
   // The walls next to an open side, one wall thickness deep. A part that leaves
   // through that side may sink into them, and so may the base they stand on.
-  function rim(solid, f, num) {
+  const rim = (solid, f, num) => rims(solid, f, num).reduce((a, b) => a.fuse(b));
+
+  // The same as a list, with one for each open face.
+  function rims(solid, f, num) {
     const t = num(f.t);
     return solid.faces.filter(opening(solid, f.open)).map((face) => {
       const n = unit(face.normalAt().toTuple());
       return r.basicFaceExtrusion(face.clone().translate(n.map((v) => v * t)), new r.Vector(n.map((v) => v * -2 * t)));
-    }).reduce((a, b) => a.fuse(b));
+    });
   }
 
   // The space between a solid and the walls left of it. Its faces are those of the walls that lie off the

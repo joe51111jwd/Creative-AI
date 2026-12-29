@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as r from 'replicad';
 import { _3DShape, importSTEP, makeBox, makeCompound, makeVertex, measureArea, measureDistanceBetween, measureVolume, Shape, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
-import { finish, groupOrder } from '../src/kernel.js';
+import { finish, groupOrder, inRows } from '../src/kernel.js';
 import { layOut } from '../src/letters.js';
 import { hungCoil } from '../src/coil.js';
 import { jointsOf, mechanismOf, wayBetween } from '../src/linkage.js';
@@ -7236,7 +7236,7 @@ test('an STL without springs is meshed as finely as ever', async () => {
   }
 });
 
-test('the STL with the pieces apart has each one closed, standing on z = 0, in a row with 5 mm between', async () => {
+test('the STL with the pieces apart has each one closed, standing on z = 0, in rows with 5 mm between', async () => {
   const box = block(60, 40, 20, { hollow: { t: 2, open: '+Z' } });
   const lid = block(60, 40, 6, { id: 'lid', group: 'lid', at: [0, 0, 20], hollow: { t: 2, open: '-Z' } });
   const joints = [{ id: 'hinge', group: 'lid', axis: '-X', at: [0, 20, 20], min: 0, max: 110, now: 45 }];
@@ -7255,19 +7255,51 @@ test('the STL with the pieces apart has each one closed, standing on z = 0, in a
     head.writeUInt32LE(mine.length, 80);
     return readSTL(new Blob([head, ...mine]));
   };
-  const first = await only((t) => t.readFloatLE(12) < 62.5);
-  const second = await only((t) => t.readFloatLE(12) > 62.5);
-  boxesNear(first.box, [[0, -20, 0], [60, 20, 20]], 1e-3);
-  boxesNear(second.box, [[65, -20, 0], [125, 20, 6]], 1e-3);
+  const first = await only((t) => t.readFloatLE(16) < 42.5);
+  const second = await only((t) => t.readFloatLE(16) > 42.5);
+  boxesNear(first.box, [[0, 0, 0], [60, 40, 20]], 1e-3);
+  boxesNear(second.box, [[0, 45, 0], [60, 85, 6]], 1e-3);
   near(first.volume, kernel.build(part([box])).volume);
   near(second.volume, kernel.build(part([lid])).volume);
+});
+
+test('seven unlike pieces lie in rows in the STL with the pieces apart, less than half as long as a single row', async () => {
+  const sizes = [[120, 80, 10], [30, 90, 25], [140, 20, 8], [60, 60, 40], [15, 15, 50], [100, 45, 12], [70, 30, 5]];
+  const out = kernel.build(part(sizes.map(([w, d, h], i) => block(w, d, h, { id: `p${i}`, group: i ? `p${i}` : undefined, at: [0, 0, i * 60] }))));
+  clean(out);
+  assert.equal(out.bodies, 7);
+  const file = Buffer.from(await kernel.stlApart().arrayBuffer());
+  const whole = await readSTL(new Blob([file]));
+  near(whole.volume, out.volume);
+  // A block is 12 triangles, and the pieces are written in the order of the part.
+  assert.equal(whole.count, 12 * 7);
+  const boxes = sizes.map((_, i) => {
+    const corners = Array.from({ length: 36 }, (_, k) => [0, 4, 8].map((n) => file.readFloatLE(84 + (i * 12 + Math.floor(k / 3)) * 50 + 12 + (k % 3) * 12 + n)));
+    return [Math.min, Math.max].map((pick) => [0, 1, 2].map((k) => pick(...corners.map((c) => c[k]))));
+  });
+  boxes.forEach(([low, high], i) => {
+    boxesNear([[0, 0, low[2]], high.map((v, k) => v - (k < 2 ? low[k] : 0))], [[0, 0, 0], sizes[i]], 1e-3);
+    for (const [low2, high2] of boxes.slice(i + 1)) {
+      assert.ok([0, 1].some((k) => Math.max(low2[k] - high[k], low[k] - high2[k]) > 5 - 1e-3), `${i}: ${JSON.stringify(boxes)}`);
+    }
+  });
+  const single = sizes.reduce((sum, [w]) => sum + w, 0) + 6 * 5;
+  const [low, high] = whole.box;
+  assert.ok(Math.max(high[0] - low[0], high[1] - low[1]) < single / 2, JSON.stringify(whole.box));
+});
+
+test('pieces in rows: small ones share a row, a wide one has its own, and none are turned or lost', () => {
+  const rows = (...list) => inRows(list.map(([width, depth]) => ({ width, depth })), 5);
+  assert.deepEqual(rows(), []);
+  assert.deepEqual(rows([60, 40]), [[0, 0]]);
+  assert.deepEqual(rows([10, 10], [200, 30], [10, 20]), [[15, 35], [0, 0], [0, 35]]);
 });
 
 test('a spring stays with its piece in the STL with the pieces apart, and is no body of its own', async () => {
   const spring = { ...coil, h: 6, turns: 2, at: [0, 0, 5] };
   const out = kernel.build(part([block(20, 20, 5), spring, block(20, 20, 5, { id: 'top', group: 'top', at: [0, 0, 30] })]));
   assert.equal(out.bodies, 2);
-  boxesNear((await readSTL(kernel.stlApart())).box, [[0, -10, 0], [45, 10, 11]], 0.05);
+  boxesNear((await readSTL(kernel.stlApart())).box, [[0, 0, 0], [20, 45, 11]], 0.05);
   assert.equal(kernel.build(part([block(20, 20, 5), { ...spring, group: 'coil' }])).bodies, 1);
 });
 

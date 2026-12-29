@@ -132,6 +132,23 @@ const isGroove = (f) => f.type === 'thread' && f.op === 'cut';
 // The group that a step is made from.
 const sourceOf = (f) => (f.type === 'copy' ? f.of : f.type === 'pocket' ? f.for : undefined);
 
+// Where each { width, depth } goes when they are laid out in rows, as the [x, y] of its corner nearest [0, 0]: the deepest
+// first, in rows no wider than the side of a square with the area of them all, or than the widest, with `gap` between any two.
+export function inRows(sizes, gap) {
+  const area = sizes.reduce((sum, { width, depth }) => sum + (width + gap) * (depth + gap), 0);
+  const full = Math.max(Math.sqrt(area), ...sizes.map((s) => s.width));
+  const places = [];
+  let [x, y, next] = [0, 0, 0];
+  for (const i of sizes.map((_, k) => k).sort((a, b) => sizes[b].depth - sizes[a].depth)) {
+    const { width, depth } = sizes[i];
+    if (x + width > full) [x, y] = [0, next];
+    places[i] = [x, y];
+    x += width + gap;
+    next = Math.max(next, y + depth + gap);
+  }
+  return places;
+}
+
 // The groups in the order to build them: what a group is copied from, or has a pocket for, comes before it, wherever its steps stand.
 export function groupOrder(features) {
   const groups = Map.groupBy(features, (f) => f.group ?? '');
@@ -10821,15 +10838,15 @@ export function createKernel(r) {
 
   const stl = () => writeSTL(fileMeshes(shown()));
 
-  // Every piece as modelled, with its joint at 0: next to each other along X, each standing on z = 0.
+  // Every piece as modelled, with its joint at 0: next to each other in rows, each standing on z = 0.
   function stlApart() {
-    let x = 0;
-    return writeSTL(shown().rest.flatMap(({ group, made }) => {
-      const mesh = joinMeshes([{ name: group, list: fileMeshes(made).map((m) => [{ ...m, lines: [] }]) }]);
-      const [low, high] = mesh.groups[0].box;
-      const shift = [x - low[0], -(low[1] + high[1]) / 2, -low[2]];
-      x += high[0] - low[0] + PIECE_GAP;
-      return { ...mesh, vertices: mesh.vertices.map((v, i) => v + shift[i % 3]) };
+    const meshes = shown().rest.map(({ group, made }) => joinMeshes([{ name: group, list: fileMeshes(made).map((m) => [{ ...m, lines: [] }]) }]));
+    const boxes = meshes.map((m) => m.groups[0].box);
+    const places = inRows(boxes.map(([low, high]) => ({ width: high[0] - low[0], depth: high[1] - low[1] })), PIECE_GAP);
+    return writeSTL(meshes.map((mesh, i) => {
+      const [low] = boxes[i];
+      const shift = [places[i][0] - low[0], places[i][1] - low[1], -low[2]];
+      return { ...mesh, vertices: mesh.vertices.map((v, k) => v + shift[k % 3]) };
     }));
   }
 

@@ -203,6 +203,15 @@ test('Claude is told to model a detail the person points out, and to leave chat 
   assert.match(now, /moving piece the newest picture shows at another angle: send its \{"joint"\} line/);
 });
 
+test('Claude is told not to remove a feature because of one misheard word', () => {
+  const [guide, now] = buildPrompt({ part: emptyPart(), task: 'words' }).split('---- NOW ----');
+  const speech = guide.split('\n').find((l) => l.startsWith('Speech is transcribed by machine'));
+  assert.match(speech, /does not fit what they have just been saying is probably misheard too, and the sentences before it show what was meant/);
+  assert.match(speech, /"groups" or "gross" while they talk about grooves is grooves, and "can see" may arrive as "cancel"/);
+  assert.match(speech, /points at a feature is never a reason to remove it/);
+  assert.match(now, /only when the words clearly ask for it, such as "remove", "delete" or "take that off", and nothing around them says they are showing you that feature; then do it at once/);
+});
+
 test('a phrase that changed nothing is read together with the new words', () => {
   const talk = [{ who: 'person', text: 'staple part', fresh: true }];
   assert.match(conversation({ talk, unfinished: ['the circles on the'] }), /read them together:\nthe circles on the\n\nNEW words:\nstaple part\n/);

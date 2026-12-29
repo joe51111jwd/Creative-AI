@@ -6386,10 +6386,14 @@ const negative = (size) => (typeof size === 'number' ? -size : /^-\(([^()]*)\)$/
 const GOES = '(?:opens?|swings?(?: open)?|(?:slides?|pulls?|comes?)(?: out)?|turns?|rotates?|bends?|tilts?|twists?|swivels?)';
 const AT_MOST = 'at (?:the )?most|max(?:imum)?|and no (?:more|further)';
 const MAY = '(?:can|should|must|may|has to|needs to)';
+const PAST = '(?:past|beyond|(?:more|further|farther|wider) than)';
 // The ways to say how far a piece can go, with # for the size. It is `beyond` where the words may also say where to put the piece.
 const LIMITS = [
   new RegExp(`^the (?<name>.+?)(?: (?:can|should|must|may))?(?<only> only)? ${GOES}(?<just> only)?(?<to> (?:up )?to| by| no (?:more|further) than)? #(?<most> (?:${AT_MOST}))?$`),
-  new RegExp(`^the (?<name>.+?) (?:can't|cannot|can not|must not|mustn't|should not|shouldn't) ${GOES} (?:more|further|wider) than #$`),
+  new RegExp(`^the (?<name>.+?) (?:can't|cannot|can not|must not|mustn't|should not|shouldn't) (?:${GOES}|go|move) ${PAST} #$`),
+  new RegExp(`^(?:don't|do not|never) let the (?<name>.+?) (?:${GOES}|go|move) ${PAST} #$`),
+  /^the (?<name>.+?) (?:should|must|has to|needs to) stop at #$/,
+  /^stop the (?<name>.+?) at #$/,
   /^the (?<name>.+?) (?:opens|can open|slides out|can slide out)(?<to> to)? #$/,
   /^limit the (?<name>.+?)(?<to> to) #$/,
   new RegExp(`^(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})?(?: (?:be )?able to)? ${GOES} all the way(?<to> (?:up )?to) #$`),
@@ -6409,8 +6413,8 @@ const FULL_TURN = new RegExp(`^(?=let |the .+ ${MAY} |.+ able to )(?:(?:let|make
 const EACH_WAY = '(?:each|both) ways?|in (?:each|both) directions?';
 // The ways to say how much further a piece can go than it does now, or how much less far.
 const LIMIT_STEP = new RegExp(`^(?=let |make |the .+ ${MAY} )(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})?(?: (?:be )?able to)? (?<goes>${GOES}|go|move)(?: by)? # (?:more|further|farther|wider|(?<less>less(?: far)?))(?<each> (?:${EACH_WAY}))?$`);
-const SURE_LIMITS = 2; // the first ones can only mean a limit, so there a hinge needs no "degrees"
-const SETS_BOTH = new RegExp(`^limit | only | (?:more|further|wider) than #|# (?:${AT_MOST})$`);
+const SURE_LIMITS = 5; // the first ones can only mean a limit, so there a hinge needs no "degrees"
+const SETS_BOTH = new RegExp(`^limit | only | ${PAST} #|\\bstop (?:.+ )?at #$|# (?:${AT_MOST})$`);
 const MAY_SHAPE = /^(?:bend|tilt|twist)$/; // "the handle should twist 45 degrees" may be about its shape
 
 // The words with # for each of the last `count` sizes, a "minus" before one included, and those sizes. Null when there are fewer.
@@ -6492,7 +6496,7 @@ function limitStepped(plain, part) {
 }
 
 // "The lid only opens 90 degrees", "the lid opens to 120 degrees at most", "limit the lid to 90 degrees", "the drawer slides out 60 mm at most",
-// "the lid should be able to open to 180 degrees" or "let the drawer slide out 80 mm":
+// "don't let the lid open past 90 degrees", "the lid should stop at 90 degrees", "the lid should be able to open to 180 degrees" or "let the drawer slide out 80 mm":
 // the joint of the named piece and its new open end `at`, in degrees or mm. Null for anything else, also when the name means several joints,
 // when the unit does not fit the joint, and for "limit the drawer to 60 mm", which may be about its size.
 // "About 90 degrees" counts as 90 degrees, and so does the 90 of "the lid only opens to 90". A slide needs its unit.

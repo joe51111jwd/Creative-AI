@@ -6694,6 +6694,34 @@ test('a limit on a joint that goes both ways sets both ends, and never gives mor
   assert.equal(limitSaid('the elbow should twist 45 degrees', twisted), null, 'that is its size');
 });
 
+test('a sentence that says where a piece must stop, or what it must not go past, limits its joint', () => {
+  const joint = (group, more) => ({ id: `${group}_joint`, group, type: 'hinge', min: 0, max: 120, now: 0, ...more });
+  const joints = [joint('lid'), joint('drawer', { type: 'slide', max: 100 }), joint('elbow', { min: -60, max: 60 }), joint('carriage', { type: 'slide', min: -50, max: 50 }), joint('left_door'), joint('right_door'), joint('hatch', { min: -90, max: 0 })];
+  const p = { ...emptyPart(), name: 'Robot', features: [{ id: 'base' }, ...joints.map(({ group }) => ({ id: `${group}_body`, group }))], joints };
+  const ends = (said) => {
+    const to = limitSaid(plainWords(said), p);
+    return to && [to.joint.group, to.from, to.at];
+  };
+  const ways = (name, size) => [
+    ...['go past', 'open past', 'bend beyond', 'turn further than', 'move farther than', 'go more than'].flatMap((goes) => [`Don't let the ${name} ${goes} ${size}.`, `do not let the ${name} ${goes} about ${size}`, `the ${name} can’t ${goes} ${size}`]),
+    `the ${name} shouldn't go past ${size}`, `the ${name} must not go beyond ${size}`, `the ${name} cannot go past ${size}`, `never let the ${name} go past ${size}`,
+    `the ${name} should stop at ${size}`, `the ${name} must stop at ${size}`, `Stop the ${name} at ${size}, please`,
+  ];
+  for (const [name, size, want] of [
+    ['elbow', '45 degrees', [-45, 45]], ['elbow', '45', [-45, 45]], ['elbow', '80 degrees', [-60, 60]],
+    ['lid', '90 degrees', [undefined, 90]], ['lid', 'ninety', [undefined, 90]],
+    ['drawer', '60 mm', [undefined, 60]], ['drawer', '6 cm', [undefined, 60]], ['carriage', '40 mm', [-40, 40]],
+  ]) for (const said of ways(name, size)) assert.deepEqual(ends(said), [name, ...want], said);
+  for (const [name, size] of [
+    ['elbow', '45 mm'], ['elbow', '0 degrees'], ['elbow', 'minus 45 degrees'], ['elbow', '-45 degrees'], ['lid', '0 degrees'], ['drawer', '60'], ['drawer', '60 degrees'],
+    ['door', '90 degrees'], ['doors', '90 degrees'], ['window', '90 degrees'], ['hatch', '45 degrees'], ['lid', '90 degrees when it is empty'],
+  ]) for (const said of ways(name, size)) assert.equal(ends(said), null, said);
+  for (const said of [
+    "don't let the carriage slide out past 40 mm", 'let the elbow go past 45 degrees', 'the elbow should go past 45 degrees', 'the elbow goes past 45 degrees', 'the elbow should not stop at 45 degrees', "don't stop the elbow at 45 degrees",
+    'the elbow can stop at 45 degrees', 'does the elbow stop at 45 degrees', 'stop the elbow', "don't let the elbow go past the shoulder",
+  ]) assert.equal(ends(said), null, said);
+});
+
 test('a sentence that asks for a full turn gives a hinge the ends for it', () => {
   const on = (min, max, more, ties) => ({ ...emptyPart(), name: 'Robot', features: [{ id: 'base' }, { id: 'turret_body', group: 'turret' }, { id: 'gear_body', group: 'gear' }],
     joints: [{ id: 'base_turn', group: 'turret', axis: '+Z', at: [0, 0, 0], min, max, now: 0, ...more }, { id: 'gear_joint', group: 'gear', axis: '+Z', at: [50, 0, 0], min: -90, max: 90, now: 0 }], ties });

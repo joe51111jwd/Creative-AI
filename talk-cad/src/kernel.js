@@ -696,9 +696,10 @@ export function createKernel(r) {
     warn(`${misses.length} of ${list.length} copies do not touch the part, the first one with its centre at [${center.join(', ')}]`);
   }
 
+  // Cuts or fuses copies. Each time works through the whole body, so copies that lie apart go in at once.
   const combine = (body, list, how) => {
     // makeCompound deletes the solids it is given, and the highlight still needs them.
-    if (list.length > 3 && how === 'cut' && apart(list)) return body.cut(r.makeCompound(list.map((s) => s.clone())));
+    if (list.length > 1 && apart(list)) return body[how](r.makeCompound(list.map((s) => s.clone())));
     return list.reduce((acc, t) => acc[how](t), body);
   };
 

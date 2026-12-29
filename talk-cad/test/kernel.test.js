@@ -1,6 +1,6 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
-import { importSTEP, measureVolume, Solid } from 'replicad';
+import { _3DShape, importSTEP, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
@@ -110,6 +110,47 @@ test.slow('hole patterns: mirror, circle, grid, list of points', () => {
   assert.equal(count(hole({ at: [30, 0, 5], repeat: { circle: { count: 6, axis: 'Z' } } })), 6);
   assert.equal(count(hole({ at: [0, 0, 5], repeat: [{ linear: { count: 3, step: [20, 0, 0], centered: true } }, { linear: { count: 2, step: [0, 20, 0] } }] })), 6);
   assert.equal(count(hole({ at: [[-10, 0, 5], [10, 0, 5]] })), 2);
+});
+
+test('copies that lie apart are joined or cut in one go, with the same result as one by one', (t) => {
+  const calls = (how, build) => {
+    const spy = t.mock.method(_3DShape.prototype, how);
+    const out = build();
+    spy.mock.restore();
+    return [out, spy.mock.callCount()];
+  };
+  const base = block(100, 40, 5);
+  const rib = { type: 'extrude', at: [-40, 0, 4], depth: 11, shape: { kind: 'rect', w: 2, h: 30 } };
+  const row = (count, step) => ({ repeat: { linear: { count, step: [step, 0, 0] } } });
+  const same = (f, how, count, step) => {
+    const [once, n] = calls(how, () => kernel.build(part([base, { ...f, id: 'row', ...row(count, step) }])));
+    const alone = Array.from({ length: count }, (_, i) => ({ ...f, id: `r${i}`, at: [f.at[0] + i * step, ...f.at.slice(1)] }));
+    const [each, m] = calls(how, () => kernel.build(part([base, ...alone])));
+    near(once.volume, each.volume);
+    boxIs(once, each.box);
+    assert.equal(once.pieces, each.pieces);
+    assert.deepEqual(once.problems, each.problems);
+    assert.equal(m, count);
+    return [once, n];
+  };
+  let [out, n] = same(rib, 'fuse', 6, 16);
+  clean(out);
+  near(out.volume, 20000 + 6 * 2 * 30 * 10);
+  assert.deepEqual([out.pieces, n], [1, 1]);
+  [out, n] = same({ ...rib, op: 'cut' }, 'cut', 2, 16);
+  near(out.volume, 20000 - 2 * 2 * 30);
+  assert.equal(n, 1);
+  // Copies that overlap or touch are still joined one by one.
+  [out, n] = same(rib, 'fuse', 3, 1);
+  near(out.volume, 20000 + 4 * 30 * 10);
+  assert.deepEqual([out.pieces, n], [1, 3]);
+  [out, n] = same(rib, 'fuse', 3, 2);
+  near(out.volume, 20000 + 6 * 30 * 10);
+  assert.deepEqual([out.pieces, n], [1, 3]);
+  // The first of these touches the body, the other two stand clear of it.
+  [out, n] = same({ ...rib, at: [40, 0, 4] }, 'fuse', 3, 16);
+  near(out.volume, 20000 + 2 * 30 * 10 + 2 * 2 * 30 * 11);
+  assert.deepEqual([out.pieces, n], [3, 1]);
 });
 
 test.slow('repeat keeps copies that only share their outer box, and drops real twins', () => {

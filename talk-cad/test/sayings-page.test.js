@@ -143,7 +143,7 @@ test('"check it" asks Claude only about a model of their own, and leaves the exa
   await type('it is a box 60 mm wide');
   await until(() => document.querySelectorAll('#steps li').length === 1);
   await idle();
-  const checks = () => bench.asked.filter((a) => /They asked whether the model/.test(a.prompt)).length;
+  const checks = () => bench.asked.filter((a) => /They asked you to check the design/.test(a.prompt)).length;
   assert.equal(checks(), 0);
   await type('check it');
   for (let i = 0; i < 100 && !checks(); i++) await page.waitForTimeout(50);

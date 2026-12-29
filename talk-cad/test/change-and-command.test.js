@@ -1,7 +1,7 @@
 // A change of a size and a command in one sentence: both happen, and Claude is not asked.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bench, dimsAre, openPage, test, until, wait } from './page.js';
+import { bench, dimsAre, idle, openPage, test, until, wait } from './page.js';
 
 openPage();
 
@@ -19,6 +19,11 @@ async function type(words) {
 async function undone() {
   await type('undo');
   await wallIs(3);
+}
+// Until the answer is all in, "undo" cancels the words it is for instead of taking back the change before them.
+async function answered() {
+  await until(() => document.querySelector('#said').textContent === 'Nothing new.');
+  await idle();
 }
 const labels = () => bench.page.locator('.dim').evaluateAll((all) => all.map((el) => (el.hidden ? null : Math.round(el.getBoundingClientRect().left))));
 // Where the labels are once the view has stopped moving. They shift when it turns or zooms.
@@ -76,7 +81,7 @@ test('"no, 4 mm" corrects the size just changed, as one undo step', async () => 
   await type('no, 4 mm'); // after an undo it is about nothing known
   for (let i = 0; i < 90 && !bench.asked.length; i++) await wait(100);
   assert.match(bench.asked.at(-1)?.prompt ?? '', /NEW words:\nno, 4 mm\n/);
-  await until(() => document.querySelector('#said').textContent === 'Nothing new.');
+  await answered();
   await wallIs(5);
   await undone();
 });
@@ -89,7 +94,7 @@ test('with another sentence between the two, the correction goes to Claude', asy
   await type('no, 4 mm');
   for (let i = 0; i < 90 && bench.asked.length === asked; i++) await wait(100);
   assert.match(bench.asked.at(-1).prompt, /NEW words:\nthe edges look nice and sharp\nno, 4 mm\n/);
-  await until(() => document.querySelector('#said').textContent === 'Nothing new.');
+  await answered();
   await wallIs(5);
   await undone();
 });
@@ -100,7 +105,7 @@ test('a condition, a question or second thoughts after the size go to Claude who
     await type(words);
     for (let i = 0; i < 90 && bench.asked.length === asked; i++) await wait(100);
     assert.ok(bench.asked.at(-1)?.prompt.split('NEW words:\n')[1]?.split('\n').includes(words), words);
-    await until(() => document.querySelector('#said').textContent === 'Nothing new.');
+    await answered();
     await wallIs(3);
   }
   assert.deepEqual(bench.errors, []);

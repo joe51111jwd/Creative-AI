@@ -1193,7 +1193,8 @@ function onlyStandIn() {
 // Their own words that have changed nothing yet, but for a stand-in: still waiting, or in the request in flight.
 function unanswered() {
   const sent = turn?.said ?? [];
-  const waiting = s.talk.filter((t) => t.fresh && !sent.includes(t) && !isIn(t));
+  const begun = coming.filter((mine) => mine.before).flatMap(({ said }) => said);
+  const waiting = s.talk.filter((t) => t.fresh && !sent.includes(t) && !begun.includes(t) && !isIn(t));
   return turn?.before && !onlyStandIn() ? waiting : [...sent, ...waiting];
 }
 
@@ -2779,7 +2780,10 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   mine.sentAt = Date.now(); // until it says something, changes the model or ends
   const lineIn = lineReader((line) => {
     if (task === 'quick') return gone() ? undefined : takeQuick(line, mine);
-    if (coming.includes(mine) && !line.empty && !line.seen) return void mine.held.push(line);
+    if (coming.includes(mine) && !line.empty && !line.seen) {
+      mine.held.push(line);
+      return landWords(mine);
+    }
     if (mine.stand && !gone()) beginFull(line, mine);
     if (crew.includes(mine) || mine === judging) mine.held.push(line); // it counts as a whole, once it is all there
     else if (aside.includes(mine) && !line.stop && !line.empty && !line.seen) { // what a picture shows holds whatever was said since
@@ -2794,7 +2798,9 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   }, (text) => {
     if (gone()) return;
     trace('line', { line: text, result: 'error', error: 'not readable as JSON' }, mine.event);
-    mine.errors.push(`this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`);
+    const error = `this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`;
+    mine.errors.push(error);
+    if (coming.includes(mine)) mine.misread.push(error);
   });
   try {
     const full = await claude.ask({
@@ -2813,7 +2819,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     if (!gone()) lineIn.push(full, true);
   } finally {
     mine.sentAt = null;
-    if (task !== 'quick') inPlace(mine, () => settleJoints(mine)); // also what came before it broke off
+    if (task !== 'quick' && !coming.includes(mine)) inPlace(mine, () => settleJoints(mine)); // also what came before it broke off
   }
 }
 
@@ -2901,7 +2907,7 @@ const talkAbout = (said, covered) => s.talk.filter((t) => !t.fresh || said.inclu
 // A first sketch is quick enough by itself.
 function askAhead() {
   if (!turn || !building || blocked || turn.task === 'rough' || !s.part.features.length) return;
-  const covered = [...turn.said, ...(standing?.said ?? []), ...(ahead?.said ?? []), ...s.talk.filter(isIn)]; // words that kept their stand-in when they failed are tried again when no other request is running
+  const covered = [...turn.said, ...(standing?.said ?? []), ...(ahead?.said ?? []), ...coming.flatMap(({ said }) => said)]; // words that kept their stand-in when they failed are tried again when no other request is running
   const fresh = s.talk.filter((t) => isWaiting(t) && !covered.includes(t));
   const failed = fresh.findIndex((t) => tried.has(t)); // those are asked again as they were
   const { joined, after } = joinNewest(failed < 0 ? fresh : fresh.slice(0, failed), covered);
@@ -2969,17 +2975,17 @@ function askComing() {
 // Whether it still needs an answer. One that was given up after Stop does not, until the recording is saved.
 const isWaiting = (t) => Boolean(t.fresh) && !(finishing && givenUp.has(t));
 const onItsWay = (t) => [turn, ...coming].some((mine) => mine?.said.includes(t));
-// Whether its answer is in the model already, on top of the one in flight: see landWords().
-const isIn = (t) => coming.some((mine) => mine.landed && mine.said.includes(t));
+// Whether all of its answer is in the model already, on top of the one in flight: see landWords().
+const isIn = (t) => coming.some((mine) => mine.landed && mine.over && !mine.held.length && mine.said.includes(t));
 
-// The turn is over. The next sentence takes its place in the same step, with all that its answer has said so far.
+// The turn is over. The next sentence takes its place in the same step. What its answer has said so far is in already, or goes in now.
 function endTurn() {
   const landed = turn?.onTop ?? [];
   turn = coming.shift() ?? null;
   if (!turn) return busy(false);
   const mine = turn;
   mine.onTop = landed.filter((other) => other !== mine);
-  mine.joined = mine.onTop.length > 0;
+  mine.joined ||= mine.onTop.length > 0;
   if (!blocked) failedTask = null; // Stop waits for this one, also after one that failed
   if (mine.stand) takeAhead(mine);
   busy(true);
@@ -3016,34 +3022,65 @@ function takeOutLanded({ before, alone, said }) {
   said.forEach((t) => delete t.changed);
 }
 
-// The answer to a later sentence is all in: it goes into the model at once, in the place of its stand-in, as an undo step of its own.
-// The one in flight stays the turn: see beneathLanded(). One that refuses waits, as it would end the others with it.
-function landWords(mine) {
+// What has come of the answer to a later sentence goes into the model at once, as an undo step of its own. The one in flight stays
+// the turn: see beneathLanded(). The stand-in gives way to it line by line, and what is left of that goes once the answer has `ended`, or
+// at the first change when it can't be told apart. An answer that refuses waits from there on, as it would end the others with it.
+function landWords(mine, ended = false) {
   const { stand } = mine;
   const apart = Boolean(withoutAhead());
   if (mine.held.some((line) => line.stop)) return;
-  if (!apart && ahead.before && stand.joints.size) return; // they may have turned that joint, which giveWay() keeps
+  if (stand && !apart && ahead.before && stand.joints.size) return; // they may have turned that joint, which giveWay() keeps
   noteLanded(mine);
-  mine.misread = [...mine.errors];
   mine.beside = true;
   inOneBuild(() => inPlace(mine, () => {
-    endQuick(stand);
-    mine.stand = null;
-    leaveAhead([stand], apart);
-    takeOutStandIns(stand).forEach((id) => good.delete(id));
-    const from = clone(s.part);
+    if (stand && (ended || (!apart && mine.held.some(beginsFull)))) {
+      endQuick(stand);
+      mine.stand = null;
+      leaveAhead([stand], apart);
+      takeOutStandIns(stand, stand.sent).forEach((id) => good.delete(id));
+      rebuild();
+    }
+    const was = clone(s.part);
     for (const line of mine.held.splice(0)) {
+      beginFull(line, mine);
+      if (mine.stand) ahead.lines = ahead.lines.filter((own) => own.quick.stand !== stand || !sameThing(own.line, line));
       mine.lines.push(line);
       takeSaid(line, mine);
     }
-    settleJoints(mine);
-    mine.alone = { from, to: clone(s.part) };
+    if (ended) settleJoints(mine);
+    noteOwn(mine, was);
+    if (turn.onTop.includes(mine) || !(ended || mine.lines.some(beginsFull))) return; // one that only said something has no place yet
     turn.onTop.splice(placeOnTop(mine), 0, mine);
-    turn.joined = true;
+    turn.joined = mine.joined = true;
+  }));
+  mine.beside = false;
+  if (ended && mine.before) auto.changed = true;
+  draw();
+  save();
+}
+
+const sameThing = (a, b) => ['param', 'feature', 'joint'].some((kind) => a[kind] && b[kind] && (kind === 'param' ? a.param === b.param : a[kind].id === b[kind].id || (kind === 'joint' && a.joint.group === b.joint.group)));
+
+// The answer to a later sentence broke off: what it had put in goes at once, as its words are tried again. Its stand-in stays until its turn.
+function takeOutHalf(mine) {
+  if (!mine.landed) return;
+  const { stand, own } = mine;
+  mine.landed = false;
+  mine.beside = true;
+  inOneBuild(() => inPlace(mine, () => {
+    Object.assign(mine, { stand: null, from: own?.from ?? null, to: own?.to ?? null });
+    const out = takeOutAnswer(mine);
+    mine.stand = stand;
+    if (!out) return; // they changed it by hand since
+    turn.onTop = turn.onTop.filter((other) => other !== mine);
+    mine.lines = [];
+    if (stand) {
+      stand.begun = false;
+      stand.sent.clear();
+    }
     rebuild();
   }));
   mine.beside = false;
-  if (mine.before) auto.changed = true;
   draw();
   save();
 }
@@ -3060,7 +3097,7 @@ const isAhead = (quick) => Boolean(ahead?.quicks.includes(quick));
 // `left` is that of words before them that failed and go along: one undo step for all.
 function takeAhead(mine, left) {
   const own = ahead.stands.filter((stand) => stand === mine.stand || stand.of.some((t) => mine.said.includes(t)));
-  if (own.length < ahead.stands.length || mine.onTop.length) { // what has landed goes on top of its stand-in
+  if (own.length < ahead.stands.length || mine.onTop.length || mine.before) { // what has landed goes on top of its stand-in
     const apart = Boolean(withoutAhead());
     return beneath(() => {
       if (own.length) takeSome(mine, own, apart);
@@ -3105,6 +3142,16 @@ function takeSome(mine, stands, apart) {
   handQuicks(own.quicks, own.lines, mine);
   mine.stand = stand;
   stand.older.push(...others);
+  const half = mine.before; // the undo step of what is in of its answer already, which its stand-in joins
+  if (half) {
+    stand.before = half;
+    if (!apart || past.at(-1) !== half) return;
+    putOnTop(own);
+    if (!own.before) return;
+    past.pop();
+    mine.own = { ...mine.own, to: own.to };
+    return;
+  }
   if (apart) {
     putOnTop(own);
     mine.before = stand.before = own.before;
@@ -3243,7 +3290,7 @@ function putLanded(mine) {
   if (overtaken) notCompared(mine);
   s.part = clone(was);
   const sent = new Map();
-  const waiting = mine.ended ? [] : unusedSizes(wanted, was);
+  const waiting = words || mine.ended ? [] : unusedSizes(wanted, was); // words put a size in as it comes
   for (const given of wanted) {
     if (mine.sealed.has(given) || (waiting.includes(given) && !mine.done.has(given)) || !CHANGES.some((kind) => given[kind] !== undefined)) continue;
     const judged = words && judgeSaid(given, mine);
@@ -3422,10 +3469,12 @@ function takeQuick(line, quick) {
 
 const CHANGES = ['param', 'feature', 'joint', 'tie', 'motion', 'remove', 'note', 'rename'];
 
+const beginsFull = (line) => ['param', 'feature', 'joint', 'tie', 'motion', 'remove', 'stop'].some((kind) => line[kind] !== undefined);
+
 // From the first line of the full answer that changes the model, the quick one is over.
 function beginFull(line, mine) {
   const { stand } = mine;
-  if (!['param', 'feature', 'joint', 'tie', 'motion', 'remove', 'stop'].some((kind) => line[kind] !== undefined)) return;
+  if (!stand || !beginsFull(line)) return;
   stand.begun = true;
   if (line.feature) stand.sent.add(line.feature.id);
   endQuick(stand);
@@ -3458,7 +3507,7 @@ function settleStandIn(mine) {
 // Words that failed with others after them leave nothing in the model, so that the next try is an undo step of its own.
 function takeOutFailed(mine) {
   beneath(() => {
-    if (mine.stand.begun && takeOutAnswer(mine)) rebuild();
+    if ((!mine.stand || mine.stand.begun) && takeOutAnswer(mine)) rebuild();
     settleStandIn(mine);
   });
 }
@@ -3604,7 +3653,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
       lasted.add(task, Date.now() - began);
     }
     if (coming.includes(mine)) {
-      landWords(mine);
+      landWords(mine, true);
       await untilTurn(mine);
     }
     if (next && mine === turn) beneath(() => settleJoints(mine));
@@ -3618,11 +3667,12 @@ async function ask(task, unprompted = false, beside = false, next = null) {
     trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
     said.forEach((t) => tried.set(t, said));
     if (coming.includes(mine)) {
+      takeOutHalf(mine);
       await untilTurn(mine);
       if (mine !== turn) return;
       beneath(() => settleJoints(mine));
     }
-    if (mine.stand && coming.length) takeOutFailed(mine);
+    if ((mine.stand || mine.landed) && coming.length) takeOutFailed(mine);
     else if (mine.stand) {
       endQuick(mine.stand);
       if (mine.stand.before) standing = { ...mine.stand, said };
@@ -4140,7 +4190,7 @@ function landAllEnded() {
 
 // The answers that have changed the part and are still being written, the last one to begin first. What has come in of one about
 // a rough sketch is better than the sketch.
-const halfDone = () => (owed ? [] : [turn, ...aside].filter((mine) => mine && !mine.ended && !mine.free && !mine.stopped && (mine.own || mine.before)).sort((a, b) => b.askedAt - a.askedAt));
+const halfDone = () => (owed ? [] : [turn, ...coming.filter((mine) => !mine.over), ...aside].filter((mine) => mine && !mine.ended && !mine.free && !mine.stopped && (mine.own || mine.before)).sort((a, b) => b.askedAt - a.askedAt));
 
 // The part without what such an answer has changed so far, or null when that cannot be told from what others changed since, or is no model.
 function withoutHalf({ before, own }) {
@@ -5677,8 +5727,8 @@ async function finishRecording() {
   notSaved(); // Stop was pressed twice, or Claude cannot be asked
   settleTurn();
   const half = halfDone();
-  const words = half.find((mine) => mine.said.length);
-  const taken = half.filter((mine) => mine !== words && takeBackHalf(mine)); // nobody asked for these
+  const words = half.filter((mine) => mine.said.length);
+  const taken = half.filter((mine) => !mine.said.length && takeBackHalf(mine)); // nobody asked for these
   landAllEnded();
   stopTurn();
   if (taken.length) sayTakenBack();
@@ -5692,7 +5742,7 @@ async function finishRecording() {
     return files;
   };
   // The films end now, also when it is still to be found out which model is kept.
-  const made = words && takeBackIfWorse(words).then(makeFiles);
+  const made = words.length > 0 && words.reduce((before, mine) => before.then(() => takeBackIfWorse(mine)), Promise.resolve()).then(makeFiles);
   const { 'project.json': project, ...models } = made ? Object.fromEntries(['project.json', 'model.step', 'model.stl'].map((name) => [name, made.then((files) => files[name])])) : makeFiles();
   const done = await recorder.stop({ 'project.json': project }, models);
   saving = false;

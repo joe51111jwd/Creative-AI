@@ -1,4 +1,4 @@
-// Sentences said while another is being answered get their full request at once. Each answer goes in as soon as it is all in,
+// Sentences said while another is being answered get their full request at once. Each line of an answer goes in as it comes,
 // and the undo steps keep the order the sentences were said in.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -320,6 +320,107 @@ test('of two sentences about one size the later one decides, whichever ends firs
     await widthIs(50);
     await undoEach(1);
   }
+});
+
+// Holds each of the lines back until its gate opens.
+const lineByLine = (...lines) => {
+  const gates = lines.map(() => gate());
+  return { gates, answer: lines.flatMap((line, i) => [{ wait: gates[i].opened }, line]) };
+};
+const timesSaid = (text) => bench.page.evaluate((t) => JSON.parse(localStorage.getItem('talk-cad')).talk.filter((line) => line.text === t).length, text);
+
+// The steps on show: a line of the first answer is not saved before that has ended.
+const shows = (...want) => until((w) => JSON.stringify([...document.querySelectorAll('#steps li')].map((li) => li.dataset.step)) === JSON.stringify(w), want);
+
+test('the lines of two answers go in as they come, each into the undo step of its own sentence', async () => {
+  await idle();
+  const first = lineByLine(peg('groove', -28), width(50), peg('rib', -20));
+  const second = lineByLine({ say: 'Two posts.' }, width(60), peg('post', 0), peg('stud', 8), peg('boss', 16));
+  bench.answers = answersFor({ groove: first.answer, post: second.answer });
+  const from = bench.asked.length;
+  const requests = await say(['groove', 'post']);
+  second.gates[0].open();
+  second.gates[1].open();
+  second.gates[2].open();
+  await shows('body', 'post');
+  assert.ok(requests.every((r) => !r.ended), 'both are still being written');
+  first.gates[0].open();
+  await shows('body', 'groove', 'post');
+  await widthIs(60);
+  second.gates[3].open();
+  await shows('body', 'groove', 'post', 'stud');
+  first.gates[1].open();
+  first.gates[2].open();
+  await shows('body', 'groove', 'rib', 'post', 'stud');
+  await widthIs(60);
+  await over(requests[0]);
+  await wait(300);
+  assert.equal(requests[1].ended, null, 'the second goes on as the turn');
+  second.gates[4].open();
+  await shows('body', 'groove', 'rib', 'post', 'stud', 'boss');
+  await idle();
+  assert.equal(await timesSaid('Two posts.'), 1);
+  for (const name of ['groove', 'post']) assert.equal(timesAsked(name, from).length, 1);
+  assert.ok(!bench.asked.slice(from).some((a) => a.prompt.includes('could not build some of what you just sent')), 'nothing is left to repair'); // the page may ask about the camera by itself
+  await undo();
+  await shows('body', 'groove', 'rib');
+  await widthIs(50);
+  await undoEach(1);
+});
+
+test('a later answer that breaks off after its first line leaves nothing behind, and the others stay', async () => {
+  await idle();
+  const { gates, answers } = pegs(['groove', 'knob']);
+  const good = [peg('post', 0)];
+  const broken = lineByLine(peg('post', 0), new Error('gone'));
+  bench.answers = answersFor(Object.assign(answers, { post: broken.answer }));
+  const from = bench.asked.length;
+  const [first] = await say(['groove', 'post', 'knob']);
+  gates.knob.open();
+  await shows('body', 'knob');
+  broken.gates[0].open();
+  await shows('body', 'post', 'knob');
+  answers.post = good;
+  broken.gates[1].open();
+  await shows('body', 'knob');
+  assert.equal(first.ended, null);
+  gates.groove.open();
+  await shows('body', 'groove', 'knob', 'post');
+  await idle();
+  assert.equal(timesAsked('post', from).length, 2);
+  await undoEach(3, 2, 1);
+});
+
+test('a stand-in stays until the later answer has ended, also when that gets the turn half way, and leaves no undo step', async () => {
+  for (const turnFirst of [false, true]) {
+    await idle();
+    const { gates, answers } = pegs(['groove']);
+    const second = lineByLine(peg('post', 0), { say: 'That is all.' });
+    const idIn = (prompt) => /The id of a new step is "(\w+)"/.exec(prompt)[1];
+    bench.quicks = [[{ say: 'It comes.' }], (prompt) => [peg(idIn(prompt), 9)]];
+    bench.answers = answersFor({ ...answers, post: second.answer });
+    const [first] = await say(['groove', 'post']);
+    await count(2);
+    const standIn = await bench.page.locator('#steps li').nth(1).getAttribute('data-step');
+    second.gates[0].open();
+    await shows('body', 'post', standIn);
+    if (turnFirst) {
+      gates.groove.open();
+      await over(first);
+      await shows('body', 'groove', 'post', standIn);
+      second.gates[1].open();
+    } else {
+      second.gates[1].open();
+      await shows('body', 'post');
+      gates.groove.open();
+    }
+    await shows('body', 'groove', 'post');
+    await idle();
+    await undo();
+    await shows('body', 'groove');
+    await undoEach(1);
+  }
+  bench.quicks = [];
 });
 
 test('a later answer that uses what an earlier one adds is complete once that is in', async () => {

@@ -27,7 +27,7 @@ async function comes(what, ms = 9000) {
 // `anew`: the look replaces a sketch, so the second waits for it, and the first is asked anew beside that. Otherwise the second is sent at once.
 async function twoSentences({ look, name, first, second, anew = false }) {
   const words = gate();
-  bench.answers = [[{ wait: words.opened }, ...first.answer], second.answer];
+  bench.answers = [[{ wait: words.opened }, ...first.answer], [{ wait: words.opened }, ...second.answer]];
   await speak(first.text);
   await comes(() => sentWith(first.text).length);
   await speak(second.text);

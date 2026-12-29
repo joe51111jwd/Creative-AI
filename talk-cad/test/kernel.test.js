@@ -7217,6 +7217,37 @@ test('a pocket for an egg takes under a second and a half, and two with a mirror
   }
 });
 
+// A smooth piece to hold, such as a handle, through these sections and with rounded edges.
+const smoothGrip = (sections, more = {}) => ({ id: 'egg', type: 'loft', group: 'egg', axis: '+X', at: [-20, 0, 18], ruled: false, round: 1, sections: sections.map(([h, shape]) => ({ h, shape })), ...more });
+
+test('a pocket for a smooth grip with rounded edges leaves the gap all round it', () => {
+  gapAllRound([smoothGrip([[0, soft(12, 9, 2)], [20, soft(18, 11, 3)], [40, soft(10, 8, 2)]])], 0.4);
+});
+
+test.slow('a pocket for a smooth grip with a waist, or an oval one that is turned, leaves the gap all round it', () => {
+  gapAllRound([smoothGrip([[0, soft(20, 14, 4)], [20, soft(10, 8, 3)], [40, soft(20, 14, 4)]])], 0.4);
+  const oval = (w, h) => ({ kind: 'ellipse', w, h });
+  gapAllRound([smoothGrip([[0, oval(14, 10)], [20, oval(20, 13)], [40, oval(12, 9)]], { rot: { axis: 'Z', deg: 15 } })], 0.6);
+});
+
+test('a pocket for a smooth grip with rounded edges takes less than three seconds of processor time', async (t) => {
+  const own = await loadKernel();
+  const took = [44, 44.4, 43.6].map((w) => {
+    const p = part([
+      block(150, 70, 30, { shape: soft(150, 70, 8) }),
+      smoothGrip([[0, soft(30, 18, 4)], [50, soft(w, 24, 6)], [100, soft(24, 16, 4)]], { at: [-50, 0, 28], round: 2 }),
+      pocketFor('egg', { gap: 0.4 }),
+    ]);
+    const from = process.cpuUsage();
+    const out = own.build(p, { later: true });
+    const { user, system } = process.cpuUsage(from);
+    clean(out);
+    return (user + system) / 1e6;
+  });
+  t.diagnostic(`${took.map((s) => s.toFixed(2)).join(', ')} s`);
+  assert.ok(Math.min(...took) < 3, `${took} s`);
+});
+
 test('a piece that is too large for the pocket of an egg is still reported', () => {
   const steps = [wideBlock(), ...leftEgg([30, 20, 18])];
   clean(kernel.build(part(steps)));

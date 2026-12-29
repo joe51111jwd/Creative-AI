@@ -1,6 +1,7 @@
 // Turns the part data into a real B-rep solid with replicad / OpenCascade.
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
+import { keepsAway } from './clear.js';
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
@@ -2671,9 +2672,10 @@ export function createKernel(r) {
     if (how !== 'cut' && list.length === 1 && list[0].solids.length > 1) return firstGood([atOnce], isReal) ?? plain();
     if (how !== 'cut' && (list.length < 2 || lieApart)) return plain();
     if (how !== 'cut') return firstGood([atOnce], (out) => fusesWell(body, list, out)) ?? plain();
-    // Working a cut out twice takes seconds on a freely curved face.
-    const curved = body.faces.some((face) => !PLAIN.has(face.geomType));
-    if (list.length < 2) return (curved && firstGood([atOnce], (out) => staysWithin(body, out))) || plain();
+    // replicad's own cut works everything out twice, which takes seconds on a freely curved face.
+    const isCurved = (shape) => shape.faces.some((face) => !PLAIN.has(face.geomType));
+    const curved = isCurved(body);
+    if (list.length < 2) return ((curved || isCurved(list[0])) && firstGood([atOnce], (out) => staysWithin(body, out))) || plain();
     if (lieApart) return firstGood(curved ? [atOnce, plain, oneByOne] : [plain, atOnce, oneByOne], (out) => staysWithin(body, out)) ?? plain();
     // One after another, copies that run into each other can leave a stray piece or take
     // too much, without a word from OpenCascade. At once it goes well far more often, and is quicker.
@@ -2715,7 +2717,7 @@ export function createKernel(r) {
   // and of the pieces it gained only the middles of some edges are measured: a stray one has edges off the body.
   function staysWithin(body, out) {
     const inBox = (a, b) => [0, 1, 2].every((k) => a[0][k] > b[0][k] - TOL && a[1][k] < b[1][k] + TOL);
-    if (!inBox(looseBox(out), looseBox(body)) && !inBox(boxOf(out), boxOf(body))) return false;
+    if (!inBox(looseBox(out), looseBox(body)) && !inBox(boxOfFaces(out.faces, [0, 1, 2]), boxOf(body))) return false;
     const [was, now] = [body.solids, out.solids];
     if (now.length <= was.length) return true;
     return now.every((piece) => piece.edges.slice(0, LOOKS).every((edge) => {
@@ -6602,9 +6604,19 @@ export function createKernel(r) {
         .filter((i) => Math.min(knot(i + 1), high) - Math.max(knot(i), low) > 1e-6);
       const us = spans(surface.NbUKnots(), (i) => surface.UKnot(i), uMin, uMax);
       const vs = spans(surface.NbVKnots(), (i) => surface.VKnot(i), vMin, vMax);
+      // The rounding along an edge covers all of its surface, and then so do the stretches: cutting them to it is slow.
+      const all = new oc.BRepBuilderAPI_MakeFace(surface, 1e-6);
+      const area = r.measureArea(face);
+      const whole = Math.abs(r.measureArea(r.cast(all.Face())) - area) < area * 1e-7;
+      all.delete();
       return us.flatMap((u) => vs.flatMap((v) => {
         const stretch = oc.GeomConvert.SplitBSplineSurface(surface, u, u + 1, v, v + 1, true, true);
         const maker = new oc.BRepBuilderAPI_MakeFace(stretch, 1e-6);
+        if (whole) {
+          const part = r.cast(maker.Face());
+          [stretch, maker].forEach((x) => x.delete());
+          return [part];
+        }
         const range = new oc.Message_ProgressRange();
         const shared = new oc.BRepAlgoAPI_Common(maker.Face(), face.wrapped, range);
         const { faces } = r.cast(shared.Shape());
@@ -6614,20 +6626,22 @@ export function createKernel(r) {
     });
   }
 
-  // The same shell on smooth surfaces.
-  function smoothShell(shell) {
+  // The same shell on smooth surfaces. `volume` is what it holds.
+  function smoothShell(shell, volume) {
     const { faces } = shell;
     const smooth = smoothFaces(faces);
     if (smooth.every((face) => faces.includes(face))) throw new Error('its surface is smooth already');
     const solid = r.makeSolid(smooth);
-    const want = volumeOf(closed(shell));
+    const want = volume();
     if (Math.abs(volumeOf(solid) - want) > want * 1e-5) throw new Error('its surface could not be made smooth');
     return r.cast([...r.iterTopo(solid.wrapped, 'shell')][0]);
   }
 
+  const shellsOf = (solid) => [...r.iterTopo(solid.wrapped, 'shell')].map((s) => r.cast(s));
+
   // The shell around a solid, without those of closed spaces inside it.
   function outerShell(solid) {
-    const shells = [...r.iterTopo(solid.wrapped, 'shell')].map((s) => r.cast(s));
+    const shells = shellsOf(solid);
     const across = new Map(shells.map((s) => [s, dist(...looseBox(s))]));
     return shells.reduce((a, b) => (across.get(b) > across.get(a) ? b : a));
   }
@@ -6651,7 +6665,8 @@ export function createKernel(r) {
   // `thorough` takes seconds more where the quick ways fail.
   function offsetSolid(solid, gap, thorough = false) {
     const outside = once(() => outerShell(solid));
-    const ways = [outside, () => smoothShell(outside())].map((shell) => () => r.makeOffset(shell(), gap));
+    const holds = () => volumeOf(shellsOf(solid).length > 1 ? closed(outside()) : solid);
+    const ways = [outside, () => smoothShell(outside(), holds)].map((shell) => () => r.makeOffset(shell(), gap));
     if (thorough) ways.push(() => offsetThoroughly(outside(), gap));
     for (const way of ways) {
       try {
@@ -6884,6 +6899,18 @@ export function createKernel(r) {
     }
   }
 
+  // Whether the meshes of a skin and a piece with free surfaces settle that it stays the gap away. Those take OpenCascade
+  // seconds to measure, as all along such a skin its faces are equally near.
+  function seemsClear(skin, piece, gap) {
+    if (!piece.faces.some((face) => face.geomType === 'BSPLINE_SURFACE') || !skin.faces.length) return false;
+    const [around, inside] = [skin, piece].map((shape) => {
+      const mesh = shape.mesh({ tolerance: gap / 4, angularTolerance: 0.5 });
+      r.getOC().BRepTools.Clean(shape.wrapped, false); // as in trianglesOf()
+      return mesh;
+    });
+    return keepsAway(around, inside, gap);
+  }
+
   // Whether the meshes of a freely curved piece and its skin already tell that they stay the gap apart. Between such
   // faces OpenCascade measures for seconds. False leaves it open: it may only look too near on a mesh.
   function curvesClear(skin, piece, gap) {
@@ -6904,7 +6931,7 @@ export function createKernel(r) {
   // Whether a skin stays about the gap away from a piece. OpenCascade cannot measure between some round faces
   // on one axis, such as those along a rounded corner, and then the points of the mesh of each tell.
   function keepsClear(skin, piece, gap) {
-    if (curvesClear(skin, piece, gap)) return true;
+    if (seemsClear(skin, piece, gap) || curvesClear(skin, piece, gap)) return true;
     try {
       return r.measureDistanceBetween(skin, piece) > gap * 0.95;
     } catch {
@@ -8058,6 +8085,19 @@ export function createKernel(r) {
     return geomType === 'BSPLINE_SURFACE' ? meet(loose, rowsBox(s) ?? loose) : loose;
   }
 
+  // The loose box of a wall of a pocket, drawn closer along each axis that no part of it lies square to: there it is
+  // furthest at its edges. Its own box follows the whole piece, past where the pocket opens.
+  function wallBox(face) {
+    const loose = looseBox(face);
+    if (face.geomType !== 'OFFSET_SURFACE') return loose;
+    const { normals } = face.mesh({ tolerance: dist(...loose) / 50, angularTolerance: 0.3 });
+    r.getOC().BRepTools.Clean(face.wrapped, false); // as in trianglesOf()
+    const upright = [0, 1, 2].map((k) => normals.length > 0 && normals.every((v, i) => i % 3 !== k || Math.abs(v) < 0.7));
+    if (!upright.some(Boolean)) return loose;
+    const edges = face.edges.map((edge) => edge.boundingBox.bounds).reduce(join);
+    return loose.map((p, side) => p.map((v, k) => (upright[k] ? edges[side][k] : v)));
+  }
+
   // The exact box around faces, along the axes `along`. Simple faces go first: they take no
   // time, and a slow rounded one often only touches the plane that one of them lies in.
   function boxOfFaces(faces, along, move = (s) => s) {
@@ -8065,7 +8105,7 @@ export function createKernel(r) {
     return [...faces].sort((a, b) => simple(b) - simple(a)).reduce((box, face) => {
       const there = move(face);
       const inside = (quick) => along.every((k) => box[0][k] < quick[0][k] + 1e-6 && quick[1][k] - 1e-6 < box[1][k]);
-      return inside(looseBox(there)) || inside(quickBox(there)) ? box : join(box, faceBox(there, along));
+      return inside(looseBox(there)) || inside(quickBox(there)) || inside(wallBox(there)) ? box : join(box, faceBox(there, along));
     }, NONE);
   }
 

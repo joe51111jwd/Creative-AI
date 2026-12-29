@@ -1312,6 +1312,51 @@ test('a size is changed at once when the wrong number is said along with the rig
   assert.equal(quickEdits('the arm length is 55, not 50', two), null, 'two sizes fit');
 });
 
+test('a size is changed at once with "instead", an equals sign, or the size before its name', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ l: size('Overall length', 160), w: size('Overall width', 45), t: size('Wall thickness', 2.5), d: size('Hole diameter', 6), k: size('Lid thickness', 2), s: size('Screw diameter', 3), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });
+  const cases = [
+    ['make the length 165 instead', 'l', 165],
+    ['the length should be 165 instead', 'l', 165],
+    ['No, make the length 16 cm instead, please.', 'l', 16, 'cm'],
+    ['make it 165 long instead', 'l', 165],
+    ['make the wall 3 mm thick instead', 't', 3],
+    ['reduce the length to 150 instead', 'l', 150],
+    ['length = 160 mm', 'l', 160],
+    ['length=160', 'l', 160],
+    ['Wall thickness=3mm', 't', 3],
+    ['tilt angle = 45', 'a', 45, 'deg'],
+    ["let's go with 165 for the length", 'l', 165],
+    ['Okay, let’s go with 165 for the length.', 'l', 165],
+    ['go with 3 mm for the wall', 't', 3],
+    ['use 3 mm for the wall', 't', 3],
+    ['no, use 3 mm for the wall instead', 't', 3],
+    ['use 1/8 inch for the wall', 't', 0.125, 'in'],
+    ['use 4 mm for the hole radius', 'd', 8],
+    ['go with 5 for the rib count', 'n', 5, ''],
+  ];
+  for (const [said, param, value, unit = 'mm'] of cases) {
+    assert.deepEqual(quickEdits(said, p), [{ param, value, unit, source: 'said', label: p.params[param].label }], said);
+  }
+  assert.equal(quickEdits('length = 6', p, 'in')[0].unit, 'in', 'the unit of the page');
+  assert.equal(quickEdits('165 instead', p, 'mm', ['l'])[0].value, 165);
+  for (const said of ['length=165, width=40', 'go with 165 for the length and 40 for the width', 'make the length 165 and the width 40 instead']) {
+    assert.deepEqual(quickEdits(said, p)?.map((l) => [l.param, l.value]), [['l', 165], ['w', 40]], said);
+  }
+
+  const toClaude = [
+    'Use a 3 mm screw for the lid', 'use 3 mm screws for the lid', 'instead of the hole make a slot', 'instead of the hole make a 5 mm slot',
+    'make a 5 mm hole instead', 'make 5 mm holes instead', "let's make a 5 mm hole instead", 'make it 165 instead', // another hole, or no known size
+    'make the length 10 mm longer instead', 'reduce the length by 80 instead', 'double the length instead', 'make the length 10 mm longer and the wall 3 mm instead', // longer than what?
+    'use two for the lid', 'use 3 for the wall', 'use 3 mm for a wall', 'use 3 mm for the wall on the left', 'use 3 mm for the wall and add a slot',
+    'maybe go with 165 for the length', 'go with maybe 165 for the length', "don't use 3 mm for the wall", 'we could go with 165 for the length',
+    'use 30 mm for the wall', 'use 3 degrees for the wall', 'go with 165 or 170 for the length', // does not fit
+    'length != 160', 'length = -5', 'length = width', 'length = 160 + 5',
+    'can you use 3 mm for the wall?', 'length = 160?', 'make the length 165 instead?',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+});
+
 test('a size is changed at once by a factor', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'said'), t: size('Wall thickness', 3), d: size('Hole diameter', 6), n: size('Holes', 3, ''), s: size('Slot width', 0.5, 'in'), a: size('Tilt angle', 30, 'deg') });

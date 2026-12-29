@@ -1302,6 +1302,37 @@ function asStatement(text) {
   return (understood && !sizeFirst(bare) ? bare : said) + (text.includes('?') ? ' ?' : '');
 }
 
+// "Length = 160 mm" and "length=160" as "length equals 160". Not "length != 160" or "length = -5".
+const EQUALS_SIGN = /(?<=\p{L}\s*)=(?!\s*[=-])/gu;
+const equalsAsWord = (text) => (text.includes('?') ? text : text.replace(EQUALS_SIGN, ' equals '));
+
+// The clear ways to choose a size, which is the # in them, before its name: "let's go with 165 for the length".
+// "For a wall" may be about a new one.
+const CHOICE = /^(?:no )*(?:(?:let's|i'll|we'll|(?:can|could|would) you) )?(?:(?:just|please|now|actually) )*(?:go with|use) (?<about>(?:about|exactly) )?# for (?!an? )(?<name>.+)$/;
+
+// "Go with 165 for the length instead" as "the length is 165". `bareChoice` tells that a number without a unit was
+// chosen. Null when more than a kind of size comes before "instead": "make a 5 mm hole instead" is about another hole.
+function asPlainSize(text) {
+  if (text.includes('?')) return { text, bareChoice: false };
+  const start = text.replace(/ instead(?: (?:please|now))*$/, '');
+  const { words: w, sizes } = readSizes(start);
+  const [size] = sizes;
+  const chosen = sizes.length === 1 && CHOICE.exec(bareSentence([...w.slice(0, size.from), '#', ...w.slice(size.to)]))?.groups;
+  if (chosen) return { text: `${chosen.name} is ${chosen.about ?? ''}${w.slice(size.from, size.to).join(' ')}`, bareChoice: !size.unit };
+  if (start !== text) {
+    const { to } = sizes.at(-1) ?? { to: 0 };
+    if (!kindSaid(w, to) && !w.slice(to).every((t) => FILLER.has(t))) return null;
+  }
+  return { text: start, bareChoice: false };
+}
+
+// "Make it 10 mm longer instead" may count from the size before the last change, which is not known here.
+const BY_SOME = new Set(['by', 'add', 'take', 'remove', 'cut', 'shave', 'too', 'as', 'percent', 'times', 'twice', 'fewer', 'double', 'triple', 'halve', ...Object.keys(GROWS), ...Object.keys(SHRINKS)]);
+function changesInstead(text) {
+  const w = words(text);
+  return w.includes('instead') && w.some((t) => BY_SOME.has(t));
+}
+
 // "Change the wall from 2 mm to 3 mm" as "change the wall 3 mm", or null when the wall is not 2 mm now.
 function changedFrom(w, [old, next], part, fallbackUnit, asked) {
   if (w[old.from - 1] !== 'from' || w[old.to] !== 'to' || next.from !== old.to + 1) return null;
@@ -1633,7 +1664,7 @@ function hasOthers(name, part) {
 // a "half" without a unit, which may mean half of the present size, and a
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
 // have a few more words around it, see readOff(). The words of a request or a
-// correction are taken off first, see asStatement(). Of two numbers, one must be the
+// correction are taken off first, see asStatement(), and so is "instead", see asPlainSize(). Of two numbers, one must be the
 // present size, see changedFrom() and corrected(). A radius said for a size kept as a diameter is
 // worked out too, and the other way round, see inOtherWord().
 // "The tilt is 45 degrees" is about the "Tilt angle", see angleMeant().
@@ -1672,7 +1703,17 @@ function inOtherWord(part, word) {
 
 // The line for a sentence that says the kind of size as its label does, or null.
 function editAsNamed(spoken, part, fallbackUnit, asked) {
-  const text = asStatement(spoken);
+  const plain = asPlainSize(asStatement(spoken));
+  if (!plain) return null;
+  const line = editAsStated(spoken, plain.text, part, fallbackUnit, asked);
+  if (!line || !plain.bareChoice) return line;
+  // "Use two for the lid" may be about two screws, so a bare number needs the kind of size.
+  const said = words(plain.text);
+  return words(part.params[line.param].label).some((t) => SIZE_KINDS.has(t) && !said.includes(t)) ? null : line;
+}
+
+// The same for the sentence `spoken` with its plain statement `text`.
+function editAsStated(spoken, text, part, fallbackUnit, asked) {
   const multiplied = changedByFactor(spoken, part, asked);
   if (multiplied) return multiplied;
   const { words: w, sizes } = readSizes(text);
@@ -1819,7 +1860,8 @@ function overallSizes(spoken, part, fallbackUnit, asked) {
 // "160 by 40 by 30" is read by overallSizes().
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
 export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
-  const text = uncounted(spoken);
+  const text = equalsAsWord(uncounted(spoken));
+  if (changesInstead(text)) return null;
   const one = quickEdit(text, part, fallbackUnit, asked);
   if (one) return [one];
   const overall = overallSizes(text, part, fallbackUnit, asked);

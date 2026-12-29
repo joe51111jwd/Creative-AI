@@ -1,6 +1,6 @@
 // The list of what you can say: by button, typed and spoken, for each kind of part, and at phone width.
 import assert from 'node:assert/strict';
-import { bench, dimsAre, idle, openPage, speak, test, text, until } from './page.js';
+import { bench, dimsAre, idle, openPage, size, speak, test, text, until } from './page.js';
 
 openPage();
 
@@ -78,6 +78,44 @@ test('looking at the example leaves it on screen, and describing a part replaces
   await dimsAre('60 mm', '40 mm', '35 mm');
   await type('show me the back and it is a box 40 mm wide');
   await page.locator('#sample-tag').waitFor({ state: 'hidden' });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  bench.asked.length = 0;
+});
+
+test('undo, redo, hide and show work on the example and leave it on screen', async () => {
+  const { page } = bench;
+  const does = async (words, said) => {
+    await type(words);
+    await until((w) => document.querySelector('#said').textContent.startsWith(w), said);
+    assert.equal(await page.locator('#sample-tag').isVisible(), true, words);
+  };
+  const widen = async () => {
+    await size('Overall width').fill('80');
+    await size('Overall width').press('Enter');
+    await dimsAre('80 mm', '40 mm', '35 mm');
+  };
+  await does('undo', 'Nothing to undo.');
+  await widen();
+  await does('undo', 'Took that back.');
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  await does('redo', 'Put it back.');
+  await dimsAre('80 mm', '40 mm', '35 mm');
+  await does('hide the back hole', 'The back hole is hidden.');
+  await does('show everything', 'Everything is back.');
+  await does('hide the back hole and zoom in', 'The back hole is hidden.');
+  await does('undo everything', 'Took back the last 4 changes.');
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  await does('never mind', '');
+  await page.waitForTimeout(300); // a request would go out after 100 ms
+  assert.equal(await page.locator('#sample-tag').isVisible(), true);
+  assert.equal(bench.asked.length, 0);
+
+  bench.answers = [[{ say: 'A box.' }]];
+  await type('undo and it is a box 40 mm wide');
+  await page.locator('#sample-tag').waitFor({ state: 'hidden' });
+  await until(() => document.querySelectorAll('#steps li').length === 0);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await dimsAre('60 mm', '40 mm', '35 mm');

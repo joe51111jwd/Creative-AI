@@ -1029,6 +1029,8 @@ const meansView = () => !claudeAsks() && !camera.live;
 
 // Marks a command that only changes how the part is shown, so the example stays on screen for it.
 const viewOnly = (run) => Object.assign((m, via) => run(m, via), { viewOnly: true });
+// Marks a command that takes back, puts back, hides or shows what is on screen, so it works on the example too.
+const onScreen = (run) => Object.assign((m, via) => run(m, via), { onScreen: true });
 
 // Also the start of many a description, such as "stop and pin are one piece", so in a longer sentence these are no command.
 const ONLY_ALONE = /^(stop|pause|slower|faster|make it move|let it run)$/;
@@ -1038,14 +1040,14 @@ const isPlaying = (m, alone) => Boolean(player) && (alone || !ONLY_ALONE.test(m[
 // These also count at the start of a longer sentence.
 const COMMANDS = [
   [/^(cancel( (it|that|measuring))?|never ?mind|go back|back to the camera|stop measuring|unfreeze)$/, viewOnly(closeMeasure), (_, alone) => alone && measuring()], // else some of these are undo
-  [{ exec: stepsToUndo }, (steps) => undo(steps)],
-  [/^(never ?mind|(forget|ignore) (about )?(it|that))$/, cancelUnanswered, (_, alone) => !alone || unanswered().length > 0 || !claudeAsks()], // else it is an answer
+  [{ exec: stepsToUndo }, onScreen((steps) => undo(steps))],
+  [/^(never ?mind|(forget|ignore) (about )?(it|that))$/, onScreen(cancelUnanswered), (_, alone) => !alone || unanswered().length > 0 || !claudeAsks()], // else it is an answer
   [/^put (it|that|them( all)?|everything|(all )?the pieces?) back( in( its| their)? place)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // else it is redo
   [/^put (?:the (.+?) back(?: (?:on|in|in place|in its place))?|back the (.+))$/, (m) => putPiecesBack(outNamed(m[1] ?? m[2], s.part, viewer.out)), (m) => outNamed(m[1] ?? m[2], s.part, viewer.out).length > 0],
-  [{ exec: stepsToRedo }, (steps) => redo(steps)],
-  [/^hide the (.+)$/, (m) => hideSteps(stepsNamed(m[1], s.part), true, m[1]), (m) => stepsNamed(m[1], s.part).length > 0],
-  [/^(?:show|unhide) everything$/, () => hideSteps(s.part.features, false), () => s.part.features.some((f) => f.off)],
-  [/^(?:show|unhide) the (.+)$/, (m) => hideSteps(hiddenNamed(m[1]), false, m[1]), (m) => hiddenNamed(m[1]).length > 0], // else "show the back" turns the view
+  [{ exec: stepsToRedo }, onScreen((steps) => redo(steps))],
+  [/^hide the (.+)$/, onScreen((m) => hideSteps(stepsNamed(m[1], s.part), true, m[1])), (m) => stepsNamed(m[1], s.part).length > 0],
+  [/^(?:show|unhide) everything$/, onScreen(() => hideSteps(s.part.features, false)), () => s.part.features.some((f) => f.off)],
+  [/^(?:show|unhide) the (.+)$/, onScreen((m) => hideSteps(hiddenNamed(m[1]), false, m[1])), (m) => hiddenNamed(m[1]).length > 0], // else "show the back" turns the view
   [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, viewOnly(turnView)],
   [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, viewOnly((m) => zoomView(m[0]))],
   [{ exec: (words) => insideAsked(words, s.part.name) }, viewOnly(() => showInside(true))],
@@ -1119,7 +1121,7 @@ function commandIn(text, commands, alone = true) {
     const said = asOpenOrClose(words, s.part);
     for (const [pattern, run, when] of commands) {
       const m = pattern.exec(said);
-      if (m && (!when || when(m, alone))) return { words, viewOnly: Boolean(run?.viewOnly), run: (via) => run(m, via) };
+      if (m && (!when || when(m, alone))) return { words, viewOnly: Boolean(run?.viewOnly), onScreen: Boolean(run?.onScreen), run: (via) => run(m, via) };
     }
   }
   return null;
@@ -1133,18 +1135,19 @@ function splitCommand(text) {
   return { command: first ? commandIn(first, COMMANDS, false) : null, rest };
 }
 
-// Whether all of a sentence only changes the view, as in "show me the back and zoom in".
-function onlyViews(text) {
+// Whether all of a sentence is about the example on screen, as in "show me the back and zoom in" or "undo".
+// While it still plays, only the view can be changed.
+function keepsExample(text) {
   const { command, rest } = splitCommand(text);
-  return Boolean(command?.viewOnly) && (rest === null || onlyViews(rest));
+  return Boolean(command?.viewOnly || (command?.onScreen && mode === 'idle')) && (rest === null || keepsExample(rest));
 }
 
 function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   why = trace('heard', { text, via }, cause);
   const asksSayings = commandIn(text, [[ASKS_SAYINGS]]);
-  // Asking what there is to say, or looking at the example, is no start on a part of their own, and the example can be saved, as from the menu.
-  // One that plays over their own part makes way for a view command, and the view of that part changes.
-  if (!asksSayings && !commandIn(text, SAVE_COMMANDS) && (shelved || !onlyViews(text))) leaveExample();
+  // Asking what there is to say, or looking at the example and trying things out on it, is no start on a part of their own, and the example can be saved, as from the menu.
+  // One that plays over their own part makes way for such a command, which then works on that part.
+  if (!asksSayings && !commandIn(text, SAVE_COMMANDS) && (shelved || !keepsExample(text))) leaveExample();
   const filler = via === 'voice' && onlyFiller(text) && !answersYesNo(text, s.ask.text);
   const before = via === 'voice' && cutOff && Date.now() - cutOff.at <= JOIN ? cutOff.text : '';
   if (!filler) cutOff = null; // an "um" does not come between two halves of a sentence

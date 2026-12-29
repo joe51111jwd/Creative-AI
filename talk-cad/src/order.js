@@ -1,0 +1,83 @@
+// Which lines of an answer still count when the answers to several sentences come back in any order: of two
+// that change the same thing, the one for the later sentence. sortLate() compares the part a question was sent
+// with to the part as it is now; this knows which sentence each change came from.
+import { groupsIn, paramsUsed } from './model.js';
+
+const KINDS = ['step', 'joint', 'tie', 'motion', 'size']; // what {"remove"} can name
+const ONLY_MOTION = 'motion:'; // there is only one, whatever its id
+
+/** For each thing the sentence that last changed it, and whether it was removed: key -> { sentence, gone }. */
+export const newOrder = () => new Map();
+
+const objectIn = (line) => [line.feature, line.joint, line.tie, line.motion].find((v) => v && typeof v === 'object');
+
+// The keys of what a line sets or removes. A group has one joint, so another joint for it is the same thing.
+function keysOf(line) {
+  if (typeof line.param === 'string') return [`size:${line.param}`];
+  const it = objectIn(line);
+  if (it && it === line.feature) return [`step:${it.id}`];
+  if (it && it === line.joint) return [`joint:${it.id}`, `jointOf:${it.group}`];
+  if (it && it === line.tie) return [`tie:${it.id}`];
+  if (it) return [ONLY_MOTION];
+  if (typeof line.remove === 'string') return KINDS.map((kind) => `${kind}:${line.remove}`);
+  return typeof line.rename === 'string' ? ['name'] : [];
+}
+
+// The keys of what has to be there for a line to make sense, without its sizes.
+function needsOf(it) {
+  const moves = [it.moves ?? []].flat().flatMap((m) => m?.together ?? [m]).map((m) => m?.joint);
+  const joints = [it.joints ?? [], moves].flat();
+  return [...groupsIn(it).map((g) => `group:${g}`), ...joints.map((id) => `joint:${id}`), `step:${it.outside}`];
+}
+
+// All that a line changes on the part, as [key, gone].
+function changesOf(line, part, replaces) {
+  const joint = (id) => part.joints?.find((j) => j.id === id);
+  const set = keysOf(line).map((key) => [key, false]);
+  const it = typeof line.param === 'string' ? undefined : objectIn(line);
+  if (it && it === line.feature) return it.group ? [...set, [`group:${it.group}`, false]] : set;
+  if (it && it === line.joint) {
+    const left = joint(it.id)?.group;
+    return [...set, ...(left && left !== it.group ? [[`jointOf:${left}`, true]] : []), ...(replaces ? [[`joint:${replaces}`, true]] : [])];
+  }
+  if (it && it === line.motion) return [...set, [`motion:${it.id}`, false]];
+  if (it || typeof line.remove !== 'string') return set;
+
+  // In the order in which applyLine() looks for it. What is not there yet may still come with an older answer, as any kind.
+  const id = line.remove;
+  const step = part.features.find((f) => f.id === id);
+  if (step) {
+    const last = step.group && !part.features.some((f) => f !== step && f.group === step.group);
+    return [[`step:${id}`, true], ...(last ? [[`group:${step.group}`, true]] : [])];
+  }
+  if (joint(id)) return [[`joint:${id}`, true], [`jointOf:${joint(id).group}`, true]];
+  if (part.ties?.some((t) => t.id === id)) return [[`tie:${id}`, true]];
+  if (part.motion?.id === id) return [[`motion:${id}`, true], [ONLY_MOTION, true]];
+  if (Object.hasOwn(part.params, id)) return [[`size:${id}`, true]];
+  return set.map(([key]) => [key, true]);
+}
+
+/**
+ * Whether a line of the answer to this sentence, a rising number, goes onto the part as it is now.
+ * `replaces` is the id of the joint that has to be removed first, as the line has another one for its group.
+ * Hand `changes` to noteOrder() once the line is on the part: one that turned out to be no good changes nothing.
+ */
+export function judgeOrder(order, line, sentence, part) {
+  const later = (key) => order.get(key)?.sentence > sentence;
+  const goneLater = (key) => later(key) && order.get(key).gone;
+  const it = typeof line.param === 'string' ? undefined : objectIn(line);
+  const usesGone = () => {
+    if (it === line.motion) return false; // it has plain numbers only
+    const params = Object.fromEntries([...order.keys()].filter((key) => key.startsWith('size:') && goneLater(key)).map((key) => [key.slice(5), true]));
+    return paramsUsed(it, { params }).size > 0;
+  };
+  if (keysOf(line).some(later) || (it && (needsOf(it).some(goneLater) || usesGone()))) return { goesIn: false, replaces: null, changes: [] };
+  const other = it && it === line.joint ? part.joints?.find((j) => j.group === it.group && j.id !== it.id) : null;
+  const replaces = other?.id ?? null;
+  return { goesIn: true, replaces, changes: changesOf(line, part, replaces) };
+}
+
+/** Keeps that this sentence made these changes, as judgeOrder() gave them. */
+export function noteOrder(order, changes, sentence) {
+  for (const [key, gone] of changes) if (!(order.get(key)?.sentence > sentence)) order.set(key, { sentence, gone });
+}

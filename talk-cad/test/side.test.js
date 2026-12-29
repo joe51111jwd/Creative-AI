@@ -106,3 +106,28 @@ test('our, my, its and your count like the', () => {
     ["it's back again"],
   ]) assert.deepEqual(sidesMentioned(sentence), sides, sentence);
 });
+
+test('the inside counts as a side, but not as a place', () => {
+  check([
+    ['this is the inside', 'inside'],
+    ['Here is the inside.', 'inside'],
+    ['This is what the inside looks like', 'inside'],
+    ["Here's the inside of the stapler", 'inside'],
+    ['the inside', 'inside'],
+    ['This is the inside edge', null],
+    ['the inside edge', null],
+    ['Inside you got the spring', null],
+    ['There is a spring inside', null],
+    ["That's inside", null],
+    ['Inside', null],
+    ['the inside is not right', null],
+  ]);
+  for (const [sentence, ...sides] of [
+    ['the inside is not right', 'inside'],
+    ['The inside has ribs', 'inside'],
+    ['the inside and back are wrong', 'inside', 'back'],
+    ['the inside edge is sharp'],
+    ['inside you got the spring'],
+    ['there is a spring inside'],
+  ]) assert.deepEqual(sidesMentioned(sentence), sides, sentence);
+});

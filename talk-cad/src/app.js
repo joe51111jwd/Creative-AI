@@ -15,7 +15,7 @@ import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck } from './choose.js';
 import { pictureNamed, piecesNamed, piecesOf } from './pieces.js';
-import { FACES, SIDE_NAMES, sideShown, sidesMentioned } from './sides.js';
+import { REMEMBERED, SIDE_NAMES, sideShown, sidesMentioned } from './sides.js';
 import { keepFile, recording, trace } from './trace.js';
 
 const $ = (id) => document.getElementById(id);
@@ -599,7 +599,7 @@ async function nameSide(side, picture) {
   const sides = shown; // a new part starts with none
   const shot = await picture.catch(() => null);
   if (!shot || sides !== shown || !camera.shows(shot)) return;
-  if (FACES.includes(side)) {
+  if (REMEMBERED.includes(side)) {
     named.push({ sig: shot.sig, at: shot.at, side });
     for (const v of new Set([shot, ...camera.views.filter((o) => samePicture(shot, o))])) v.seen = { pieces: [], ...v.seen, side, sure: true, said: true };
     for (const [other, old] of shown) if (other !== side) shown.set(other, old.filter((o) => o.said || !samePicture(o.shot, shot)));
@@ -1356,7 +1356,7 @@ function take(given, mine) {
         const theirs = v.seen?.said ? v.seen.side : said;
         v.seen = theirs ? { ...known, side: theirs, sure: true, said: true } : known;
       }
-      if (seen.sure && !said && FACES.includes(seen.side)) rememberSide(seen.side, shot, false);
+      if (seen.sure && !said && REMEMBERED.includes(seen.side)) rememberSide(seen.side, shot, false);
       // The camera's own picture is often not kept itself, so the event names the kept side it stands for.
       trace('seen', { picture, view: (kept.includes(shot) ? shot : kept[0])?.id ?? null, ...seen }, mine.event);
       if (!seen.sure) continue;

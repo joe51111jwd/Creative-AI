@@ -19,6 +19,18 @@ async function turnTo(side) {
   await wait(600); // until the video shows it
 }
 
+// How far two sent pictures differ, per colour value.
+const apart = (a, b) => bench.page.evaluate(async (two) => {
+  const [x, y] = await Promise.all(two.map(async (data) => {
+    const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${data}` });
+    await image.decode();
+    const g = Object.assign(document.createElement('canvas'), { width: 40, height: 30 }).getContext('2d');
+    g.drawImage(image, 0, 0, 40, 30);
+    return g.getImageData(0, 0, 40, 30).data;
+  }));
+  return x.reduce((sum, v, i) => sum + Math.abs(v - y[i]), 0) / x.length;
+}, [a, b]);
+
 const seen = (side) => ({ seen: [{ picture: 1, side, open: false, pieces: ['body'], sure: true }] });
 const earlier = (side) => `${side}, as they showed it earlier.`;
 
@@ -37,16 +49,6 @@ test('its picture goes along when they talk about it from another side', async (
   const { prompt, pictures } = await sentWith('the front should be rounder');
   const at = Number(new RegExp(`(\\d+)\\. ${LABEL}`).exec(prompt)?.[1]);
   assert.ok(at > 1, 'after the picture of now');
-  const apart = (a, b) => bench.page.evaluate(async (two) => {
-    const [x, y] = await Promise.all(two.map(async (data) => {
-      const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${data}` });
-      await image.decode();
-      const g = Object.assign(document.createElement('canvas'), { width: 40, height: 30 }).getContext('2d');
-      g.drawImage(image, 0, 0, 40, 30);
-      return g.getImageData(0, 0, 40, 30).data;
-    }));
-    return x.reduce((sum, v, i) => sum + Math.abs(v - y[i]), 0) / x.length;
-  }, [a, b]);
   assert.ok(await apart(pictures[at - 1], front.pictures[0]) < 3, 'it is the picture of the front');
   assert.ok(await apart(pictures[0], front.pictures[0]) > 3, 'the camera shows another side');
 });
@@ -111,6 +113,26 @@ test('undo to an empty part forgets it', async () => {
   await speak('undo');
   await until(() => !document.querySelectorAll('#steps li').length);
   assert.ok(!(await sentWith('the back should be thinner')).prompt.includes(earlier('The back')));
+});
+
+test('a picture of the inside goes along once the part is closed, and a name they say wins there too', async () => {
+  await bench.page.click('#new');
+  await turnTo(1);
+  bench.answers = [[...block, { seen: [{ ...seen('inside').seen[0], open: true }] }]];
+  const open = await sentWith('It is a hollow box');
+  await turnTo(2);
+  const { prompt, pictures } = await sentWith('the inside is not right');
+  const at = Number(new RegExp(`(\\d+)\\. ${earlier('The inside')}`).exec(prompt)?.[1]);
+  assert.ok(at > 1, 'after the picture of now');
+  assert.ok(await apart(pictures[at - 1], open.pictures[0]) < 3, 'it is the picture of the inside');
+  assert.ok(!prompt.includes('They said this is'), 'they never named it');
+
+  await turnTo(1);
+  bench.answers = [[{ say: 'Noted.' }, seen('front')]];
+  await sentWith('This is the inside');
+  await turnTo(2);
+  assert.ok(!(await sentWith('the front should be softer')).prompt.includes(LABEL));
+  assert.ok((await sentWith('the inside has ribs')).prompt.includes(`${earlier('The inside')} They said this is the inside.`));
 });
 
 test('a piece they name goes along as a close cut of the picture that shows it', async () => {

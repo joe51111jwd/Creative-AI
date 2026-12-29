@@ -8,14 +8,17 @@ const WORDS = {
   top: /top/,
   bottom: /bottom|underneath|underside/,
   edge: /edge|edge on|profile|side profile/,
+  inside: /inside/,
   details: /holes?|slots?|steps?|details?/,
 };
 // How a remembered picture is labelled. Holes and slots are not a side: there are many of them.
 export const SIDE_NAMES = {
-  front: 'The front', back: 'The back', left: 'The left side', right: 'The right side', top: 'The top', bottom: 'The bottom', edge: 'The side profile',
+  front: 'The front', back: 'The back', left: 'The left side', right: 'The right side', top: 'The top', bottom: 'The bottom', edge: 'The side profile', inside: 'The inside',
 };
 // The sides the model has too. A side profile can be any of them.
 export const FACES = ['front', 'back', 'left', 'right', 'top', 'bottom'];
+// The sides whose pictures are remembered by name. The inside is no side to turn the model to.
+export const REMEMBERED = [...FACES, 'inside'];
 
 const tidy = (sentence) => sentence.toLowerCase().replace(/’/g, "'").replace(/[-\s]+/g, ' ').trim();
 const THE = '(?:the|our|my|its|your)';
@@ -45,6 +48,7 @@ export function sideShown(sentence) {
     const introduced = lead && the;
     if (more && !introduced) return null;
     if (id === 'right' && !introduced && (!kind || kind === ' up')) return null;
+    if (id === 'inside' && !the && !kind) return null; // "that's inside" says where something is
     return id;
   }
   return null;
@@ -63,7 +67,7 @@ const MENTIONED = Object.keys(SIDE_NAMES).map((id) => [id, new RegExp(`\\b${THE}
 // The sides a sentence talks about by name, in the order they come.
 export function sidesMentioned(sentence) {
   const plain = tidy(sentence)
-    .replace(new RegExp(`\\b(${THE}) (front|back|rear|top|bottom|left|right) (and|or) (?=(?:front|back|rear|top|bottom|left)\\b)`, 'g'), '$1 $2 $3 the ')
+    .replace(new RegExp(`\\b(${THE}) (front|back|rear|top|bottom|left|right|inside) (and|or) (?=(?:front|back|rear|top|bottom|left)\\b)`, 'g'), '$1 $2 $3 the ')
     .replace(new RegExp(`\\b(${THE}) left (and|or) (?=right\\b)`, 'g'), '$1 left $2 the ');
   return MENTIONED.map(([id, pattern]) => [id, plain.search(pattern)]).filter(([, at]) => at >= 0).sort((a, b) => a[1] - b[1]).map(([id]) => id);
 }

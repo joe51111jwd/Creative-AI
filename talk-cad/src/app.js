@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, splitSentence, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
@@ -618,17 +618,12 @@ const hinged = () => workingJoints(s.part).length > 0;
 const moves = (m) => jointsNamed(m[1], s.part).length > 0;
 
 // What is said, what it does, and when it counts, if not always.
+// These also count at the start of a longer sentence.
 const COMMANDS = [
   [{ exec: stepsToUndo }, (steps) => undo(steps)],
   [/^put (it|that|them( all)?|everything|(all )?the pieces?) back( in( its| their)? place)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // else it is redo
   [/^put (?:the (.+?) back(?: (?:on|in|in place|in its place))?|back the (.+))$/, (m) => putPiecesBack(outNamed(m[1] ?? m[2], s.part, viewer.out)), (m) => outNamed(m[1] ?? m[2], s.part, viewer.out).length > 0],
   [/^(redo|redo (it|that( change)?|the last one)|put (it|that( change)?) back)$/, redo],
-  [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
-  [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
-  [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],
-  [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
-  [/^(use|switch to|change to) (inches|inch)$/, () => setUnits('in')],
-  [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, () => setUnits('mm')],
   [{ exec: (words) => viewAsked(words, s.part.name) }, (view) => viewer.turn(view)],
   [{ exec: (words) => insideAsked(words, s.part.name) }, () => showInside(true)],
   [/^close the cut$/, () => showInside(false), () => viewer.inside],
@@ -642,12 +637,34 @@ const COMMANDS = [
   [/^open (it|the) .+$/, (m) => swingPartly(openedPartly(m[0], s.part)), (m) => openedPartly(m[0], s.part)],
 ];
 
+// These count only as the whole sentence.
+const WHOLE_COMMANDS = [
+  [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
+  [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
+  [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],
+  [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
+  [/^(use|switch to|change to) (inches|inch)$/, () => setUnits('in')],
+  [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, () => setUnits('mm')],
+];
+
 const REC_COMMANDS = [
   [/^(mark (it|that|this)|mark a problem)$/, () => rec.mark(why)],
   [/^(stop and save|save and stop|(stop|end|finish) ((the|this) )?recording)$/, (m, via) => (finishing && via === 'voice') || stopCamera()], // said just before pressing Stop, it is not a second press
 ];
 // Marks the problem like "mark that", but it is also a correction, so it goes on to Claude.
 const WRONG = /^((no|hey) )*(that'?s|that is|this is) (wrong|not right)$/;
+
+// The command that all of the words are, or null.
+function commandIn(text, commands) {
+  const plain = plainWords(text);
+  for (const words of new Set([plain, withoutStart(plain)])) {
+    for (const [pattern, run, when] of commands) {
+      const m = pattern.exec(words);
+      if (m && (!when || when(m))) return { words, run: (via) => run(m, via) };
+    }
+  }
+  return null;
+}
 
 function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   why = trace('heard', { text, via }, cause);
@@ -659,14 +676,15 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   const pictures = phrase;
   phrase = null;
   if (recorder?.on) rec.heard(plain, why);
-  for (const words of new Set([plain, withoutStart(plain)])) {
-    for (const [pattern, run, when] of [...COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]) {
-      const m = pattern.exec(words);
-      if (m && (!when || when(m))) {
-        why = trace('command', { text: words }, why);
-        return run(m, via);
-      }
-    }
+  const whole = commandIn(text, [...COMMANDS, ...WHOLE_COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]);
+  const [first, rest] = (!whole && splitSentence(text)) || [];
+  const command = whole ?? (first && commandIn(first, COMMANDS));
+  if (command) {
+    why = trace('command', { text: command.words }, why);
+    command.run(via);
+    if (whole) return;
+    phrase = pictures;
+    return heard(rest, { picture, via, cause });
   }
   if (recorder?.on && WRONG.test(plain)) rec.mark(why);
   if (!filler) dropJudge();

@@ -311,6 +311,52 @@ test('several changes are undone at once, and Redo brings them back one by one',
   await undone('Undo twice', 2, 'Took back the last 2 changes.'); // the words without an answer are the first
 });
 
+test('a command at the start of a longer sentence is carried out, and the rest is a sentence of its own', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  await count(0);
+  await told('there is a plate with a wall', [
+    { say: 'A plate.' }, { param: 'wall', value: 2, unit: 'mm', source: 'said', label: 'Wall' },
+    { feature: { id: 'plate', type: 'extrude', depth: 'wall', shape: { kind: 'rect', w: 40, h: 20 } } },
+  ]);
+  const wall = (mm) => dimsAre('40 mm', '20 mm', `${mm} mm`);
+  await wall(2);
+  const asked = spoken().length;
+  await speak('Make the wall 5 mm');
+  await wall(5);
+  await speak('Undo that and make the wall 3 mm');
+  await wall(3);
+  await saidIs('Wall is 3 mm.');
+  await page.click('#undo');
+  await wall(2);
+  await page.click('#undo');
+  await count(0);
+  await page.click('#redo');
+  await wall(2);
+  await page.click('#redo');
+  await wall(3);
+  assert.equal(await page.locator('#redo').isDisabled(), true);
+  await wait(2000);
+  assert.equal(spoken().length, asked);
+
+  await told('there is a lid on it', [
+    { say: 'A lid.' }, { feature: { id: 'top', type: 'extrude', depth: 4, shape: { kind: 'rect', w: 30, h: 10 }, group: 'lid', at: [-5, 0, 5] } },
+    { joint: { id: 'lid_hinge', group: 'lid', axis: '-Y', at: [-20, 0, 5], min: 0, max: 90, now: 0 } },
+  ]);
+  await count(2);
+  await speak('Open the lid and show me the inside');
+  await until(() => document.querySelector('#joint-lid_hinge').valueAsNumber === 90 && document.querySelector('#inside').getAttribute('aria-pressed') === 'true');
+  await wait(2000);
+  assert.equal(spoken().length, asked + 1);
+
+  const whole = 'Undo the two holes and the slot';
+  await told(whole, [{ say: `Heard: ${whole}.` }]);
+  assert.ok(spoken().at(-1).prompt.includes(`NEW words:\n${whole}\n`));
+  await told('Undo that and add a slot', [{ say: 'A slot.' }]);
+  assert.ok(spoken().at(-1).prompt.includes('NEW words:\nadd a slot\n'));
+  await until(() => document.querySelector('#joint-lid_hinge').valueAsNumber === 0);
+});
+
 test('"undo everything" stops at the start of this part, also in an opened project', async () => {
   const { page } = bench;
   const twoChanges = async (have) => {

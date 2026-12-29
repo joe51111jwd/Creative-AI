@@ -1286,10 +1286,35 @@ export function plainWords(text) {
     .replace(/(?: (?:please|now|for me)|(?<!^start) again)+$/, '');
 }
 
+const START = /^(?:(?:no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so)[\s,.!]+)+/i;
+
 // What is left of plain words after a start such as "no, wait": "no undo that" is "undo that".
 // Only for finding a command, because in "no holes on this side" the "no" matters.
 export function withoutStart(plain) {
-  return plainWords(plain.replace(/^(?:(?:no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so) )+/, ''));
+  return plainWords(plain.replace(START, ''));
+}
+
+const BREAK = /\s*[,.;!?]+(?!\d)\s*|\s+(?:and|then)\b[\s,]*/gi;
+const PIECE = "(?:(?:the|a|an|both|its|my|these|those) [\\w'-]+(?: [\\w'-]+)?|(?:the )?(?:front|back|left|right|top|bottom|underside|side|inside)(?: side)?(?: of .+)?)";
+// What can't stand alone: "the drawer" in "open the lid and the drawer", "but keep the hole" in "undo that, but keep the hole".
+const NO_SENTENCE = new RegExp(`^(?:${PIECE}(?: (?:and )?${PIECE})*|(?:but|except|apart from|only|not|unless|until|if|or|without)\\b.*)$`);
+
+// A longer sentence as its first half and the rest: "undo that and make the wall 3 mm" is ["undo that", "make the wall 3 mm"].
+// Null when there is no rest, or when the two halves only make sense together. Whether the first half is a command is not looked at.
+export function splitSentence(text) {
+  const said = text.trim().replace(START, '');
+  const numbers = (part) => readSizes(part).sizes.length;
+  for (const gap of said.matchAll(BREAK)) {
+    const first = said.slice(0, gap.index);
+    const rest = said.slice(gap.index + gap[0].length).replace(/^(?:(?:and|then)\b[\s,]*)+/i, '');
+    if (!first || !rest) continue;
+    if (numbers(first) + numbers(rest) > numbers(said)) continue; // inside "an inch and a half"
+    const [plain, after] = [plainWords(first), plainWords(rest)];
+    if (plain === 'go back' || NO_SENTENCE.test(after)) return null; // "go back" may mean the back of the real part
+    if (/^(?:open|close) the /.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
+    return [first, rest];
+  }
+  return null;
 }
 
 const UNDO_ONE = /^(undo( once)?|(undo|revert) (it|(that|this)( change)?)|(undo|revert) the last (one|change|thing|step)|undo what you just did|go back( one( step)?)?|(go back|revert) to the (previous|last) version|revert|scratch that|take (that|it) back|never ?mind that|cancel (that|it))$/;

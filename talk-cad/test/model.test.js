@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, splitSentence, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -1314,6 +1314,31 @@ test('how many steps a sentence asks to undo is read from the whole of it', () =
   };
   for (const [said, steps] of Object.entries(cases)) assert.equal(stepsToUndo(plainWords(said)), steps, said);
   for (const said of ['Undo the two holes on the left', 'Undo the last two holes', 'Undo the two steps on the left', 'Undo step 2', 'Undo the last two changes and make it wider', 'Undo everything on the left', 'Undo the last zero changes', 'Undo one and a half steps', 'Go back 5 mm', 'Go back to the front', 'Go back to the two holes', 'Two changes']) assert.equal(stepsToUndo(plainWords(said)), null, said);
+});
+
+test('a longer sentence is split where its first half ends', () => {
+  const cases = {
+    'Undo that and make the wall 3 mm': ['Undo that', 'make the wall 3 mm'],
+    'Undo that and then make the wall 3.5 mm.': ['Undo that', 'make the wall 3.5 mm.'],
+    'Undo that, then make it wider': ['Undo that', 'make it wider'],
+    'Undo that. The wall should be 3 mm.': ['Undo that', 'The wall should be 3 mm.'],
+    'No, wait, undo that, and make the wall 3 mm': ['undo that', 'make the wall 3 mm'],
+    'Undo the last two changes and make it wider': ['Undo the last two changes', 'make it wider'],
+    'Open the lid and show me the inside': ['Open the lid', 'show me the inside'],
+    'Open the lid, show me the inside and make the wall 3 mm': ['Open the lid', 'show me the inside and make the wall 3 mm'],
+    'Open the drawer an inch and a half and show me the inside': ['Open the drawer an inch and a half', 'show me the inside'],
+    'Go back one step and make it wider': ['Go back one step', 'make it wider'],
+  };
+  for (const [said, halves] of Object.entries(cases)) assert.deepEqual(splitSentence(said), halves, said);
+});
+
+test('a sentence whose halves belong together is not split', () => {
+  for (const said of [
+    'Undo that.', 'Undo that and', 'Make the wall 3.5 mm', 'Undo one and a half steps', 'Open the drawer an inch and a half', 'Undo the two holes and the slot',
+    'Go back and make it wider', 'No, go back, and make it wider', 'Open the lid and the drawer', 'Open the lid, the drawer and the box',
+    'Show me the front and back of the model', 'Show me the front and then the back', 'Undo that and the hole on the left',
+    'Undo that, but keep the hole', 'Open the lid and make it 5 mm thick',
+  ]) assert.equal(splitSentence(said), null, said);
 });
 
 test('a moving piece is found by its joint, its group or the name of the whole part', () => {

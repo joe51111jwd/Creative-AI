@@ -23,7 +23,7 @@ import { createMeasure } from './measure.js';
 import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder, sortSteps } from './order.js';
 import { questionsFrom } from './questions.js';
 import { createPanel, faultText, pieceName, stepName, stepsOfPieces, stepsUsing } from './panel.js';
-import { createViewer } from './viewer.js';
+import { No3D, createViewer } from './viewer.js';
 import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
@@ -186,6 +186,7 @@ let serverGone = false; // whether that is because the server on this computer h
 let nextTry = 0; // when it may be asked again while blocked
 let pause = 0; // from one try to the next while blocked
 let tryTimer = 0;
+const viewer = startViewer(); // before Claude is connected, whose answer would draw a page that has stopped here
 const connecting = connectClaude().then((c) => {
   claude = c;
   draw();
@@ -264,6 +265,19 @@ let spoken = []; // what was read aloud lately: its words, and until when the mi
 
 // ---------- pieces ----------
 
+function startViewer() {
+  try {
+    return createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onGrab: takeOver, onTurn: turnJoint, onRest: settleTurn, onLift: () => drawLooks(), onPick: pickStep });
+  } catch (error) {
+    if (error instanceof No3D) {
+      $('engine').textContent = 'This browser cannot show 3D. Turn on graphics acceleration in the browser settings, then reload this page.';
+      document.body.classList.add('no-3d');
+      for (const control of document.querySelectorAll('button, input')) control.disabled = true;
+    }
+    throw error; // nothing below works without the view
+  }
+}
+
 let built = null; // the part as the view last got it from the engine
 let builtMesh = null; // and the mesh of it
 let engineFailed = false; // it did not load, so nothing will be built
@@ -276,8 +290,6 @@ let grabbed = null; // the undo step from a grab that stopped the playing, which
 let moving = null; // while a joint is moved by hand: its `id`, what caused it, the `angle` that does not show yet or null, the frame that will show it, and the clock that runs out when the hand rests
 let player = null; // while a round plays: that round, the groups it is of when not everything plays, where the joints stand on screen, and how far along it is. The part stays as it is.
 let pace = 1; // how fast it plays, kept until the page is loaded again
-
-const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onGrab: takeOver, onTurn: turnJoint, onRest: settleTurn, onLift: () => drawLooks(), onPick: pickStep });
 
 const engine = createEngine({
   limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one

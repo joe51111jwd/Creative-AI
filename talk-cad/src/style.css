@@ -26,6 +26,8 @@ h1, h2, p, ul, ol { margin: 0; padding: 0 }
 ul, ol { list-style: none }
 button, .button, summary, input { font: inherit; color: inherit }
 button, .button, summary { cursor: pointer }
+.no-3d :is(button, .button, summary) { opacity: .5; pointer-events: none }
+.no-3d :is(#sample-tag, #invite) { display: none }
 :focus-visible { outline: 3px solid #fff; outline-offset: 2px }
 :is(#bar, aside, #from-words, .review) :focus-visible { outline-color: light-dark(#2f62e8, #9db8ff) }
 .row { display: flex; flex-wrap: wrap; gap: 8px }

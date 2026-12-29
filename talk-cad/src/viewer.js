@@ -46,9 +46,21 @@ function rimOf(color) {
   return { material, fit };
 }
 
+/** The browser gives no canvas a 3D context, as when its graphics acceleration is off. */
+export class No3D extends Error {}
+
+function rendererOn(canvas) {
+  try {
+    return new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  } catch (error) {
+    // A canvas that has its context gives the same one again, so then something else went wrong.
+    throw canvas.getContext('webgl2') ? error : new No3D('The browser cannot show 3D', { cause: error });
+  }
+}
+
 export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = () => {}, onRest = () => {}, onPick = () => {} }) {
   const rule = createRule(ruler);
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  const renderer = rendererOn(canvas);
   renderer.toneMapping = T.NeutralToneMapping;
   const scene = new T.Scene();
   const env = new T.PMREMGenerator(renderer).fromScene(new T.RoomEnvironment(), 0.03).texture;

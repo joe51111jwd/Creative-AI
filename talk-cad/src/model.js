@@ -1211,6 +1211,11 @@ const isMetric = (t) => Object.hasOwn(UNIT_WORDS, t ?? '') && (UNIT_WORDS[t] ===
 const DIGITS = Object.keys(ONES).filter((t) => ONES[t] > 0 && ONES[t] < 10);
 const DIGIT_ALONE = new RegExp(`\\b(?:${DIGITS.join('|')})(?=\\s*[,;:.!?]+\\s*(?:${Object.keys(TENS).join('|')})\\b)`, 'g');
 
+// "120 point 5", as a browser often writes a decimal: a whole number in digits, "point", and what comes after it in digits or words.
+// Only spaces may stand between them, as "the length is 120, point 5 is wrong" has no decimal.
+const DECIMAL_DIGIT = `(?:\\d|oh?|zero|${DIGITS.join('|')})`;
+const POINT_SAID = new RegExp(`(?<![\\w.,/-])(\\d+)\\s+point\\s+(${DECIMAL_DIGIT}(?:\\s+${DECIMAL_DIGIT})*|\\d+)(?![\\w/]|[.,]\\d)`, 'g');
+
 function words(text) {
   return text
     .toLowerCase()
@@ -1224,6 +1229,7 @@ function words(text) {
     .replace(/(\d)\s*(mm|cm|m|in|ft|thou|deg|"|°)(?=$|[\s,.])/g, '$1 $2')
     .replace(/(\d)-(\d+\/\d+)/g, '$1 $2')
     .replace(/(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(?=one|two|three|four|five|six|seven|eight|nine)/g, '$1 ')
+    .replace(POINT_SAID, (_, whole, digits) => `${whole}.${digits.split(/\s+/).map((t) => digitOf(t) ?? t).join('')}`)
     .replace(DIGIT_ALONE, (digit) => ONES[digit])
     .replace(/[,;:!?]|\.(?!\d)/g, ' ')
     .split(/\s+/)

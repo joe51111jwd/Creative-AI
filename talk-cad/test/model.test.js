@@ -751,6 +751,44 @@ test('sizes as people say them are read and applied at once', () => {
   assert.deepEqual(readSizes('one and three sixteenths of an inch').sizes.map((x) => x.value), [1.1875]);
 });
 
+test('a number in digits takes "point" and the digits after it', () => {
+  const read = (said) => readSizes(said).sizes.map((x) => [x.value, x.unit]);
+  for (const [said, ...sizes] of [
+    ['the length is 120 point 5', [120.5, null]],
+    ['2 point five', [2.5, null]],
+    ['0 point 75', [0.75, null]],
+    ['2 point 2 5', [2.25, null]],
+    ['2 point two five mm', [2.25, 'mm']],
+    ['2 point oh 5 inches', [2.05, 'in']],
+    ['0 Point 5mm.', [0.5, 'mm']],
+    ['1,200 point 5 mm', [1200.5, 'mm']],
+    ['60 point 5 by 40 point 25 by 3', [60.5, null], [40.25, null], [3, null]],
+    ['2 point five, sixty', [2.5, null], [60, null]],
+    ['2.5 point 3', [2.5, null], [3, null]],
+    ['2 point 3.5', [2, null], [3.5, null]],
+    ['1/2 point 5', [0.5, null], [5, null]],
+    ['at that point 5 holes', [5, null]],
+    ['point 5 is wrong', [5, null]],
+    ['the length is 120, point 5 is wrong', [120, null], [5, null]],
+    ['the length is 120. Point 5 is wrong', [120, null], [5, null]],
+    ['the wall is 2 mm at that point 5 holes', [2, 'mm'], [5, null]],
+  ]) assert.deepEqual(read(said), sizes, said);
+
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const p = withParams({ l: size('Overall length', 150), t: size('Wall thickness', 3) });
+  const edits = (said) => quickEdits(said, p)?.map((x) => [x.param, x.value, x.unit]) ?? null;
+  for (const [said, ...lines] of [
+    ['the length is 120 point 5', ['l', 120.5, 'mm']],
+    ['the wall is 2 point 5 mm', ['t', 2.5, 'mm']],
+    ['the wall is 2 point five mm', ['t', 2.5, 'mm']],
+    ['the wall is two point five', ['t', 2.5, 'mm']],
+    ['make the wall 0 point 5 mm thicker', ['t', 3.5, 'mm']],
+    ['the length is 120 point 5 and the wall is 2 point 5', ['l', 120.5, 'mm'], ['t', 2.5, 'mm']],
+  ]) assert.deepEqual(edits(said), lines, said);
+  for (const said of ['the wall is 2.5 point 3', 'at that point 5 holes', 'point 5 is wrong', 'the length is 120, point 5 is wrong']) assert.equal(edits(said), null, said);
+  assert.deepEqual(typedSize('2 point 5 mm'), { value: 2.5, unit: 'mm' });
+});
+
 test('a fraction said after millimetres or centimetres belongs to the size', () => {
   const read = (said) => readSizes(said).sizes.map((x) => [x.value, x.unit]);
   const spellings = { mm: ['mm', 'millimeter', 'millimeters', 'millimetre', 'millimetres', 'mil', 'mils'], cm: ['cm', 'centimeter', 'centimeters', 'centimetre', 'centimetres'] };

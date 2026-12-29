@@ -1,7 +1,7 @@
 // How common mechanisms are usually built, so the inside of one can be
 // worked out from what it is. Fractions are of the longest outside length.
 // `yields` names the entries that say more about the same thing: any of them wins when it is mentioned too,
-// unless the words match `apart`: a robot arm with a turntable is an arm, one on a turntable is two things.
+// unless the words fit `apart`: a robot arm with a turntable turns on its own base, but one on a turntable stands on another thing.
 
 import { emptyPart } from './model.js';
 
@@ -426,7 +426,7 @@ Moves: each joint is "on" the group before it, and carries all beyond it. In ord
       'turntable', 'turn table', 'lazy susan', 'rotary table', ...['rotating', 'revolving', 'spinning'].flatMap((turning) => ['stand', 'base', 'platform', 'display stand', 'tray'].map((kind) => `${turning} ${kind}`)),
     ],
     yields: ['Robot arm'],
-    apart: / on(?:to)? (?:an?|the|my) (?:turntable|turn table|lazy susan|rotary table) /,
+    apart: / on(?:to)? (?:an?|the|my) (?:\w+ )?(?:turntable|turn table|lazy susan|rotary table) /,
     about: `Bodies: a fixed base, a bearing and a turning plate; that is a whole turntable or lazy susan. A pan and tilt mount also has a yoke on the plate and a cradle that tilts in it, and often two servos or two knobs. Make only the half they ask for.
 Base: a round or square foot, for a turntable 0.6 to 0.9 across and 0.05 to 0.1 high. For a mount it is 0.7 to 0.9 across, so that it does not tip, and hollow and 0.25 to 0.35 high when it houses a servo.
 Bearing: a wide flat ring on top of the base, centred on the upright axis, 0.6 to 0.9 of the plate across and 1 to 4 mm high, with balls or a slippery face. The plate rests on it, so a load near the edge does not tip it, and not on a servo's shaft. A bought ball bearing does it too, its outer ring in a seat of the base and its inner ring round the hub.
@@ -438,8 +438,8 @@ Balance: the tilt axis goes through the middle of the weight of cradle and load 
 Room: R is the distance, seen along the tilt axis, from that axis to the furthest corner of cradle and load. The axis is at least R + 2 mm above the plate, and above anything on the plate between the cheeks. Then the cradle passes over the plate at every angle.
 With servos: the pan servo is fixed inside the base, upright under the middle, its shaft in the hub from below. The tilt servo is fixed to the outside of one cheek, on the tilt axis, and is carried round by the plate; its shaft goes through that cheek into the cradle and is the pivot on that side. A plain pin is the other. A usual servo goes 90 degrees each way, and the cable needs a slack loop.
 By hand: no servos and a low base. The tilt pivot on one side is a screw fixed in the cradle, and a knob on its end outside the cheek squeezes the cheek against the ear. A second knob on a screw goes level through the side of the base and presses on the hub. Each knob is 0.12 to 0.2 across, clear of the plate, with room for fingers. Loosened, the piece turns freely; tightened, friction holds it.
-Joints: hub, plate and yoke are one group with a hinge about "+Z" through the middle, on the fixed base: 90 each way with a servo, 170 with a cable, -360 to 360 when free. The cradle with its pins is a group with a hinge on the tilt axis, "on" the plate's group, about 45 down to 90 up; with the front at -Y and the axis along X it is "-X", so that positive looks up. A locking knob is a group with a hinge about its screw and a "rise" of the pitch, half a turn from tight, the tilt knob "on" the cradle.
-Gimbal with three axes: add a roll ring. The ring takes the cradle's place in the yoke, held on both sides on the tilt axis, and is the group that tilts. The cradle is round and turns inside it about the line of sight, front to back, in a wide bearing that leaves the view free. The roll motor sits on a bridge behind the ring, with its shaft in the back of the cradle. The roll is a hinge "on" the tilt group, 45 degrees each way, and its motor is fixed "on" the tilt group. All three axes meet in the middle of the load, and the ring with bridge and motor is what needs room in the yoke.
+Joints: hub, plate and yoke are one group with a hinge about "+Z" through the middle, on the fixed base: 90 each way with a servo, 180 with a stepper, 170 with a cable, -360 to 360 when free. The cradle with its pins is a group with a hinge on the tilt axis, "on" the plate's group, about 45 down to 90 up; with the front at -Y and the axis along X it is "-X", so that positive looks up. A locking knob is a group with a hinge about its screw and a "rise" of the pitch, half a turn from tight, the tilt knob "on" the cradle.
+Gimbal with three axes: add a roll ring. It takes the cradle's place in the yoke, held on both sides on the tilt axis, and is the group that tilts. The cradle is round and turns inside it about the line of sight, front to back, in a wide bearing that leaves the view free. The roll motor sits on a bridge behind the ring, with its shaft in the back of the cradle. The roll is a hinge "on" the tilt group, 45 degrees each way, and its motor is fixed "on" the tilt group. All three axes meet in the middle of the load, and R is that of the ring with bridge and motor.
 Ties: none. Pan and tilt move independently, and a knob only locks. A motor beside the plate drives it by a gear or belt with a tie.
 Moves: the plate turns on the ring and takes yoke, cradle and tilt servo along. The cradle tips between the cheeks, and its axis goes round with the plate. A plain turntable has only the first joint.`,
   },
@@ -663,7 +663,7 @@ function mentions(text) {
 }
 
 // The most often named first, without those that give way to another one here or in `known`.
-function mostNamed(counts, known = [], text = '') {
+function mostNamed(counts, text, known = []) {
   const all = [...known, ...counts.keys()];
   const named = all.map((mechanism) => mechanism.name);
   const exact = known.length > 0 || [...counts.values()].some((count) => count > 0);
@@ -710,11 +710,12 @@ const MOST = 3;
 // Once the part has a name, the name comes first and the words add only what they ask for: someone
 // showing a drill may well point out its latch. Until then it is whatever they mentioned, most often first.
 export function findMechanisms(name = '', said = '') {
-  const counts = mentions(plain(said));
-  if (!name || name === emptyPart().name) return mostNamed(counts, [], plain(said)).slice(0, MOST);
-  const own = mostNamed(mentions(plain(name)));
+  const text = plain(said);
+  const counts = mentions(text);
+  if (!name || name === emptyPart().name) return mostNamed(counts, text).slice(0, MOST);
+  const own = mostNamed(mentions(plain(name)), plain(name));
   const asked = askedFor(said);
-  return [...own, ...mostNamed(new Map([...counts].filter(([mechanism]) => asked.has(mechanism))), own)].slice(0, MOST);
+  return [...own, ...mostNamed(new Map([...counts].filter(([mechanism]) => asked.has(mechanism))), text, own)].slice(0, MOST);
 }
 
 export const findMechanism = (name, said) => findMechanisms(name, said)[0] ?? null;

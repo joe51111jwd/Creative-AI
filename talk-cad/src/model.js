@@ -3048,7 +3048,12 @@ function withPieceSize(spoken, part) {
   });
   if (found.size !== 1) return null;
   const [{ name, steps, rest }] = found.values();
-  const fits = kindsIn(rest).flatMap((kind) => sizesDrawing(kind, steps, part).map((param) => ({ kind, param })));
+  return withDrawnSize(name, steps, kindsIn(rest), part);
+}
+
+// The part with the one size that gives these steps a size of one of these kinds called by the `name` of the piece, or null.
+function withDrawnSize(name, steps, kinds, part) {
+  const fits = kinds.flatMap((kind) => sizesDrawing(kind, steps, part).map((param) => ({ kind, param })));
   if (new Set(fits.map((fit) => fit.param)).size !== 1) return null;
   const [{ kind, param }] = fits;
   const p = part.params[param];
@@ -3568,6 +3573,14 @@ function swappedSizes(text, part) {
   return [line(first.meant, second.meant), line(second.meant, first.meant)];
 }
 
+// The same part with the size of these kinds that "the forearm" is drawn with called "forearm length", or as it is without exactly one.
+function withSizeOfPiece(piece, kinds, part) {
+  const name = piece.startsWith('the ') ? pieceWords(piece) : [];
+  const steps = name.length ? stepsOfPiece(name, part) : [];
+  const drawn = DRAWN_KINDS.filter((kind) => kinds.includes(kind));
+  return (steps.length && withDrawnSize(name, steps, drawn, part)) || part;
+}
+
 // "Make the width half the length" as the line for the width, worked out once from the length as it is now, or null when
 // either name does not fit exactly one size or they are not of the same kind.
 function sizeByOther(text, part, asked) {
@@ -3579,17 +3592,23 @@ function sizeByOther(text, part, asked) {
   if (!found || (size && !found.times && !found.percent && size.value >= 1)) return null; // "10 the length"
   const kinds = found.word || found.kind ? kindsCompared(found) : null;
   if (kinds && (size || !kinds.length)) return null; // "twice as thick as the base"
-  const labels = labelled(part);
+  const piece = found.made ?? found.told ?? found.equal;
   // "As wide as the length" says itself which size of the other thing it is.
-  const [first, second] = overallCompared(labels, found, asked) ?? [
-    sizeCalled(labels, found.made ?? found.told ?? found.equal, kinds),
-    sizeCalled(labels, found.other, found.other.split(' ').some((t) => SIZE_KINDS.has(t)) ? null : kinds),
-  ];
+  const otherKinds = found.other.split(' ').some((t) => SIZE_KINDS.has(t)) ? null : kinds;
+  let labels = labelled(part);
+  let [first, second] = overallCompared(labels, found, asked) ?? [sizeCalled(labels, piece, kinds), sizeCalled(labels, found.other, otherKinds)];
+  if (kinds && !(first && second)) {
+    // "The forearm" may have its length under another name, such as "Elbow to wrist".
+    const named = first ? part : withSizeOfPiece(piece, kinds, part);
+    labels = labelled(second || !otherKinds ? named : withSizeOfPiece(found.other, otherKinds, named));
+    [first, second] = [sizeCalled(labels, piece, kinds), sizeCalled(labels, found.other, otherKinds)];
+  }
   if (!first || !second || first.meant === second.meant) return null;
   const [[, p], [, other]] = [first.meant, second.meant];
   if (!sameKind(p, other) || mayShareThing(labels, first, second)) return null;
   const factor = size ? size.value / (found.percent ? 100 : 1) : 1;
-  const line = changedLine(first.meant, (toBase(other.value, other.unit) * factor) / toBase(1, p.unit));
+  const changed = changedLine(first.meant, (toBase(other.value, other.unit) * factor) / toBase(1, p.unit));
+  const line = changed && { ...changed, label: withoutScrew(part.params[changed.param].label) };
   // Worked out from a guess it is no measurement, and as one it would scale the other guesses, also the one it came from.
   return line && other.source !== 'guess' ? { ...line, source: 'said' } : line;
 }

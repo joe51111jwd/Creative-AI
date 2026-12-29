@@ -565,6 +565,10 @@ test('linkage alone gives way to any more exact name', () => {
   assert.equal(find('', 'a four bar linkage beside a hinge'), 'Four-bar linkage');
 });
 
+test('no two entries have the same name or share a word', () => {
+  for (const all of [MECHANISMS.map((m) => m.name), MECHANISMS.flatMap((m) => m.words)]) assert.deepEqual(all.filter((t, i) => all.indexOf(t) < i), []);
+});
+
 test('every entry says what moves', () => {
   for (const m of MECHANISMS) for (const line of [/^Bodies: /, /\nMoves: /]) assert.match(m.about, line, m.name);
 });

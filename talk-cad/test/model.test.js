@@ -7988,12 +7988,49 @@ test('a size of an arm changes at once by the name of its piece when its label s
   assert.deepEqual(edit('make the forearm 120 mm long'), [['fore_len', 120]]);
   assert.deepEqual(edit('make the upper arm 150 mm long and the forearm 120 mm long'), [['upper_len', 150], ['fore_len', 120]]);
   assert.equal(quickEdits('make the upper arm longer', arm)[0].label, 'Shoulder to elbow');
+  for (const said of ['make the forearm as long as the upper arm', 'make the forearm the same length as the upper arm', 'Okay, the forearm should be just as long as the upper arm please.']) {
+    assert.deepEqual(quickEdits(said, arm), [{ param: 'fore_len', value: 120, unit: 'mm', source: 'guess', label: 'Elbow to wrist pivot' }], said);
+  }
+  assert.deepEqual(edit('make the upper arm as long as the forearm'), [['upper_len', 100]]);
+  for (const said of ['make the forearm as long as the base', 'make the forearm as wide as the upper arm', 'make the forearm as long as the forearm', 'make the forearm as long as the upper arm?', 'make the forearm twice as long as the upper arm', 'make a forearm as long as the upper arm', 'make the forearm as big as the upper arm']) assert.equal(edit(said), null, said);
   for (const said of ['make the arm longer', 'make the upper arm bigger', 'make the upper arm wider', 'make the upper arm bracket longer', 'make the upper horn longer', 'is the upper arm 150 mm long?', 'make the upper arm 10 mm higher']) assert.equal(edit(said), null, said);
 
   const follows = { ...arm, features: [...arm.features, block('cover', [0, 80, 0], 20, 5, 'upper_len')] };
   assert.equal(editsOf(follows)('make the upper arm longer'), null, 'the cover would get longer too');
+  assert.equal(editsOf(follows)('make the forearm as long as the upper arm'), null, 'that size is not only its own');
   const twoSizes = { ...arm, params: { ...arm.params, end: guess('Elbow margin', 36) }, features: arm.features.map((f) => (f.group === 'upper' ? { ...f, shape: { ...f.shape, len: 'upper_len+end' } } : f)) };
   assert.equal(editsOf(twoSizes)('make the upper arm longer'), null, 'either size makes it longer');
+  assert.equal(editsOf(twoSizes)('make the forearm as long as the upper arm'), null, 'which size is its length?');
+});
+
+test('a piece gets a size of another piece at once when their labels say something else', () => {
+  const rack = {
+    ...emptyPart(),
+    name: 'Rack',
+    params: { a: guess('Left to right below', 800), b: guess('Left to right above', 600), s: { ...guess('Lower board', 25), source: 'said' }, t: guess('Upper board', 18), f: guess('Floor to front', 700), r: guess('Floor to rear', 650), w: guess('Post width', 45) },
+    features: [
+      block('lower_shelf', [0, 0, 100], 'a', 200, 's'),
+      block('upper_shelf', [0, 0, 400], 'b', 200, 't'),
+      block('front_leg', [0, -300, 0], 30, 40, 'f'),
+      block('rear_leg', [0, 300, 0], 30, 40, 'r'),
+      block('post', [500, 0, 0], 'w', 50, 900),
+    ],
+  };
+  const edit = editsOf(rack);
+  for (const [said, line] of [
+    ['make the lower shelf as thick as the upper shelf', ['s', 18]],
+    ['make the upper shelf the same thickness as the lower shelf', ['t', 25]],
+    ['make the front leg as tall as the rear leg', ['f', 650]],
+    ['make the rear leg as high as the front leg', ['r', 700]],
+    ['make the rear leg as long as the front leg', ['r', 700]],
+    ['make the front leg the same height as the rear leg', ['f', 650]],
+    ['make the front leg as long as the post width', ['f', 45]],
+  ]) assert.deepEqual(edit(said), [line], said);
+  assert.equal(quickEdits('make the upper shelf as thick as the lower shelf', rack)[0].source, 'said');
+  for (const said of ['make the front leg as wide as the rear leg', 'make the front leg as tall as the post', 'make the front leg as deep as the rear leg', 'make the front leg as tall as the leg', 'make the shelf as thick as the upper shelf', 'the front leg is not as tall as the rear leg']) assert.equal(edit(said), null, said);
+
+  const wide = { ...rack, params: { d: guess('Front to back below', 200), e: guess('Front to back above', 150) }, features: [block('lower_shelf', [0, 0, 100], 800, 'd', 20), block('upper_shelf', [0, 0, 400], 800, 'e', 20)] };
+  assert.deepEqual(editsOf(wide)('make the lower shelf as wide as the upper shelf'), [['d', 150]]);
 });
 
 test('a remark in brackets at the end of a label is not needed to name the size, and stays on screen', () => {

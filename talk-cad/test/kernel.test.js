@@ -1264,6 +1264,34 @@ for (const [name, [f, most]] of Object.entries(softBodies)) {
   });
 }
 
+// Smooth bodies through several sections, with the volume they had when every wall was measured exactly.
+const softSections = [[0, 60, 40, 8], [15, 68, 45, 10], [30, 68, 44, 10], [45, 54, 36, 8]];
+const softLoft = (list, open) => ({ id: 'body', type: 'loft', ruled: false, round: 4, hollow: { t: 1.5, open }, sections: list.map(([h, w, d, r]) => ({ h, shape: { kind: 'rect', w, h: d, r } })) });
+for (const [name, list, open, volume] of [
+  ['four sections', softSections, '+Z', 16568.8],
+  ['four sections, open below', softSections, '-Z', 16034.1],
+  ['three sections', [[0, 60, 40, 8], [20, 68, 45, 10], [40, 54, 36, 8]], '+Z', 14951.8],
+]) {
+  test.slow(`a smooth rounded body is hollow without measuring its whole space: ${name}`, async () => {
+    let looks = 0;
+    const watched = await loadKernel((r) => ({ measureDistanceBetween: (a, b) => {
+      if (a.faces.length > 1) looks++;
+      return r.measureDistanceBetween(a, b);
+    } }));
+    const f = softLoft(list, open);
+    const out = watched.build(part([f]));
+    clean(out);
+    near(out.volume, volume, 0.005);
+    assert.equal(looks, 0);
+    // Rods through both side walls, also near the rounded corners, and through the floor.
+    const floor = open === '+Z' ? 0 : 40;
+    for (const [axis, at, walls] of [['X', [-50, 0, 20], 2], ['X', [-50, 14, 20], 2], ['Y', [22, -50, 10], 2], ['Z', [0, 0, floor], 1], ['Z', [20, 10, floor], 1]]) {
+      const met = watched.build(part([f, { id: 'rod', type: 'cylinder', op: 'intersect', axis: `+${axis}`, at, d: 0.02, h: axis === 'Z' ? 10 : 100 }])).volume / (PI * 1e-4);
+      assert.ok(met > walls * 1.5 * 0.85 && met < walls * 1.5 * 1.5, `${axis} ${at}: ${met}`);
+    }
+  });
+}
+
 test.slow('rounding a sleeve that is open at both ends changes nothing and is no problem', () => {
   const sleeve = (more) => kernel.build(part([{ id: 's', type: 'extrude', depth: 60, shape: { kind: 'ellipse', w: 40, h: 25 }, hollow: { t: 2, open: ['+Z', '-Z'] }, ...more }]));
   const sharp = sleeve();

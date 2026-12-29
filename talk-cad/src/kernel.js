@@ -17,8 +17,8 @@ const SKETCH = {
   Z: { u: [1, 0, 0], n: [0, 0, 1], sign: 1 },
 };
 const TOL = 1e-3;
+const MESH = 0.02; // how far the mesh that walls are checked with may be off the faces, as a part of the wall
 const MANY = 20; // of more copies than this only the boxes are compared with the body
-const MESH = 0.1; // how far the mesh that walls are checked with may be off the faces
 const OWN = ['extrude', 'cylinder', 'revolve', 'loft', 'sweep']; // steps that take "round"
 const HOLLOWS = [...OWN, 'sphere']; // steps that take "hollow"
 const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend"
@@ -36,6 +36,20 @@ const size = (a) => Math.hypot(...a);
 const unit = (a) => a.map((v) => v / size(a));
 const dist = (a, b) => size(add(a, b, -1));
 const between = (a, b) => a.map((v, k) => (v + b[k]) / 2);
+
+// How far a point is from a straight line between two others.
+function toLine(p, a, b) {
+  const [ab, ap] = [add(b, a, -1), add(p, a, -1)];
+  const k = Math.min(1, Math.max(0, dot(ap, ab) / (dot(ab, ab) || 1)));
+  return size(add(ap, ab, -k));
+}
+
+// How far a point is from a triangle.
+function toTriangle(p, [a, b, c]) {
+  const n = cross(add(b, a, -1), add(c, a, -1));
+  const over = size(n) > 0 && [[a, b], [b, c], [c, a]].every(([from, to]) => dot(cross(add(to, from, -1), add(p, from, -1)), n) >= 0);
+  return over ? Math.abs(dot(add(p, a, -1), n)) / size(n) : Math.min(toLine(p, a, b), toLine(p, b, c), toLine(p, c, a));
+}
 
 function axisOf(name, fallback = '+Z') {
   const m = /^([+-]?)([XYZ])$/i.exec(String(name ?? fallback).trim());
@@ -226,6 +240,13 @@ export function createKernel(r) {
   function volumeOf(shape) {
     if (!volumes.has(shape)) volumes.set(shape, r.measureVolume(shape));
     return volumes.get(shape);
+  }
+
+  // The exact box around a body, measured once for the same reason.
+  const boxes = new WeakMap();
+  function boxOf(shape) {
+    if (!boxes.has(shape)) boxes.set(shape, shape.boundingBox.bounds);
+    return boxes.get(shape);
   }
 
   const springMeshes = new WeakMap(); // spring -> { mesh, tolerance, fine } as it was last meshed
@@ -1394,10 +1415,10 @@ export function createKernel(r) {
     // that it reaches far enough.
     const within = ([a, b], [low, high]) => [0, 1, 2].every((k) => a[k] > low[k] - 0.01 && b[k] < high[k] + 0.01);
     const known = listed.flatMap((e) => e.pts).reduce((all, p) => join(all, [p, p]), NONE);
-    const box = once(() => body.boundingBox.bounds);
+    const box = () => boxOf(body);
     const inside = (pieces) => pieces.every((piece) => {
       const loose = looseBox(piece);
-      return within(loose, known) || within(loose, box()) || within(piece.boundingBox.bounds, box());
+      return within(loose, known) || within(loose, box()) || within(boxOf(piece), box());
     });
     const ok = (s) => {
       const v = volumeOf(s);
@@ -1509,17 +1530,31 @@ export function createKernel(r) {
     return out;
   }
 
+  const openings = new WeakMap(); // body -> sides -> what opening() gave, as looking for them is slow
+
   // Tells which faces to open for the named sides: the flat ones at the very
   // outside, or on a side without one its slanted flat faces, or else the curved
   // ones that mostly face that way and reach furthest.
   function opening(body, sides) {
-    const box = body.boundingBox.bounds;
+    const known = openings.get(body) ?? openings.set(body, new Map()).get(body);
+    const key = [sides ?? '+Z'].flat().join();
+    if (!known.has(key)) known.set(key, findOpening(body, sides));
+    return known.get(key);
+  }
+
+  function findOpening(body, sides) {
+    const loose = looseBox(body);
     const flat = body.faces.filter((face) => face.geomType === 'PLANE');
     const open = [sides ?? '+Z'].flat().map((o) => axisOf(o)).flatMap((ax) => {
       const k = 'XYZ'.indexOf(ax.letter);
       const end = ax.sign > 0 ? 1 : 0;
       const slope = (face) => dot(unit(face.normalAt().toTuple()), ax.dir);
-      const square = flat.filter((face) => Math.abs(face.center.toTuple()[k] - box[end][k]) < 0.01 && Math.abs(slope(face)) > 0.999);
+      const level = (face) => face.center.toTuple()[k];
+      const upright = flat.filter((face) => Math.abs(slope(face)) > 0.999);
+      const top = ax.sign * Math.max(...upright.map((face) => level(face) * ax.sign));
+      // The exact box is slow, and only needed where something may reach past the flat faces.
+      const last = !upright.length || Math.abs(loose[end][k] - top) < 0.01 ? top : boxOf(body)[end][k];
+      const square = upright.filter((face) => Math.abs(level(face) - last) < 0.01);
       if (square.length) return square;
       const slanted = flat.filter((face) => slope(face) > 0.7);
       if (slanted.length) return slanted;
@@ -1590,10 +1625,26 @@ export function createKernel(r) {
     return Array.from({ length: n + 1 }, (_, i) => e.pointAt(i / n).toTuple());
   });
 
-  // Points spread over a face, one for each cube of `step`: from its mesh and between the far corners of that.
-  function across(face, foot, step) {
-    const { vertices, triangles } = face.mesh({ tolerance: MESH, angularTolerance: 0.5 });
+  // The triangles of a face, each as its three corners, at most `off` from it.
+  function trianglesOf(face, off) {
+    const { vertices, triangles } = face.mesh({ tolerance: off, angularTolerance: 0.5 });
     r.getOC().BRepTools.Clean(face.wrapped, false); // a coarse mesh would make the boxes of the body inexact
+    const corners = Array.from({ length: vertices.length / 3 }, (_, i) => vertices.slice(i * 3, i * 3 + 3));
+    return Array.from({ length: triangles.length / 3 }, (_, i) => [0, 1, 2].map((k) => corners[triangles[i * 3 + k]]));
+  }
+
+  // Tells whether a point is at least `away` from all of these triangles, which lie within `box`.
+  function clearOf(triangles, [low, high], away) {
+    const boxes = triangles.map((abc) => [0, 1, 2].map((k) => {
+      const [a, b, c] = [abc[0][k], abc[1][k], abc[2][k]];
+      return [Math.min(a, b, c) - away, Math.max(a, b, c) + away];
+    }));
+    return (p) => p.some((v, k) => v < low[k] - away || v > high[k] + away) || boxes.every(([x, y, z], i) => p[0] < x[0] || p[0] > x[1] || p[1] < y[0] || p[1] > y[1] || p[2] < z[0] || p[2] > z[1]
+      || toTriangle(p, triangles[i]) >= away);
+  }
+
+  // Points spread over a face, one for each cube of `step`: from its triangles and between the far corners of those.
+  function across(triangles, foot, step) {
     const found = new Map();
     const keep = (p, exact) => {
       const cube = p.map((v) => Math.floor(v / step)).join();
@@ -1607,20 +1658,25 @@ export function createKernel(r) {
       split(p, mid, o);
       split(mid, q, o);
     };
-    const corners = Array.from({ length: vertices.length / 3 }, (_, i) => vertices.slice(i * 3, i * 3 + 3));
-    corners.forEach((p) => keep(p, true));
-    for (let i = 0; i < triangles.length; i += 3) split(...[0, 1, 2].map((k) => corners[triangles[i + k]]));
+    triangles.flat().forEach((p) => keep(p, true));
+    triangles.forEach((abc) => split(...abc));
     return [...found.values()];
   }
 
   // Finds the nearest point on the surface of a face, or null where that lies past its ends.
   function footOn(face) {
     const oc = r.getOC();
-    const surface = oc.BRep_Tool.Surface(face.wrapped);
-    const { UMin, UMax, VMin, VMax } = oc.BRepTools.UVBounds(face.wrapped, 0, 0, 0, 0);
-    const tool = new oc.GeomAPI_ProjectPointOnSurf();
-    tool.Init(surface, UMin, UMax, VMin, VMax, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
+    const used = [];
+    const ready = once(() => { // slow, and not every face needs it
+      const surface = oc.BRep_Tool.Surface(face.wrapped);
+      const { UMin, UMax, VMin, VMax } = oc.BRepTools.UVBounds(face.wrapped, 0, 0, 0, 0);
+      const tool = new oc.GeomAPI_ProjectPointOnSurf();
+      used.push(tool, surface);
+      tool.Init(surface, UMin, UMax, VMin, VMax, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
+      return tool;
+    });
     const foot = (p) => {
+      const tool = ready();
       const from = new oc.gp_Pnt(...p);
       try {
         tool.Perform(from);
@@ -1633,24 +1689,29 @@ export function createKernel(r) {
         from.delete();
       }
     };
-    const done = () => [tool, surface].forEach((x) => x.delete());
+    const done = () => used.forEach((x) => x.delete());
     return { foot, done };
   }
 
   // The least distance between two lists of faces, or `enough` when it is no less than that.
   // Points on both tell which two faces may be closer, and only those are measured exactly.
+  // A point well clear of the mesh of a face needs no look at the face itself.
   function gapBetween(ones, others, enough) {
+    const off = MESH * enough;
     const [as, bs] = [ones, others].map((faces) => faces.map((face) => {
       const { foot, done } = footOn(face);
-      const box = face.boundingBox.bounds;
+      const triangles = trianglesOf(face, off);
+      const corners = triangles.flat();
+      const box = corners.length
+        ? [Math.min, Math.max].map((end) => [0, 1, 2].map((k) => corners.reduce((v, p) => end(v, p[k]), corners[0][k])))
+        : face.boundingBox.bounds;
       const step = Math.max(enough, dist(...box) / 8);
       const pts = alongEdges(face, step);
-      if (faces === others) pts.push(...across(face, foot, step));
-      return { face, foot, done, pts, box };
+      if (faces === others) pts.push(...across(triangles, foot, step));
+      return { face, foot, done, pts, clear: triangles.length ? clearOf(triangles, box, enough + 2 * off) : () => false };
     }));
-    const near = (p, { box: [a, b] }) => p.every((v, k) => v > a[k] - enough && v < b[k] + enough);
     const least = (a, b) => a.pts.reduce((min, p) => {
-      if (!near(p, b)) return min;
+      if (b.clear(p)) return min;
       return Math.min(min, b.foot(p)?.away ?? b.pts.reduce((v, q) => Math.min(v, dist(p, q)), Infinity));
     }, Infinity);
     const close = as.flatMap((a) => bs.map((b) => ({ a, b, away: Math.min(least(a, b), least(b, a)) })))
@@ -1732,7 +1793,7 @@ export function createKernel(r) {
     if (parts.inner.length && parts.within && volumeOf(out) > 0 && taken > 1e-6
       && gapBetween(closed, parts.inner, t - TOL) >= t - TOL) return true;
     if (!(volumeOf(space()) > 1e-6)) return false;
-    const size = Math.max(...body.boundingBox.bounds.flat().map(Math.abs));
+    const size = Math.max(...boxOf(body).flat().map(Math.abs));
     return staysClear(closed, [space().clone()], t - TOL, size);
   }
 
@@ -2329,25 +2390,34 @@ export function createKernel(r) {
   // For a wall thinner than the rounding, where OpenCascade's shell fails: rounds
   // the space inside the unrounded solid along with it, or else rounds the solid
   // by no more than its wall.
-  function thinRounded(body, sharp, space, used, f, num) {
+  function thinRounded(body, sharp, plain, used, f, num) {
     const t = num(f.hollow.t);
+    const space = plain.space();
     const sides = f.hollow.open;
     // Where a rounded corner runs into the open side the wall ends in a point, and
     // the rounding goes on around the opening: measure from one wall further in.
     const lip = roundedCorners(sharp, opening(sharp, sides), t).length ? rim(sharp, f.hollow, num) : null;
     const cutOut = (whole, inner) => {
-      const made = whole.cut(inner);
-      const deep = lip ? inner.cut(lip) : inner;
       const isOpen = opening(whole, sides);
-      const closed = whole.faces.filter((face) => !isOpen(face)).map((face) => face.clone());
+      const closed = whole.faces.filter((face) => !isOpen(face));
+      const parts = lip ? null : insideOf(whole, inner, whole.faces.filter(isOpen));
+      const made = parts?.within
+        ? without(whole, { parts: { ...parts, volume: volumeOf(inner) }, space: () => inner }, sides)
+        : whole.cut(inner);
+      const deep = lip ? inner.cut(lip) : inner;
+      // Points on the faces tell it quickly, and what comes near the limit is measured exactly.
       // Curved faces are slow to measure: all at once is far quicker than one by one.
-      const thick = () => r.measureDistanceBetween(r.makeCompound(closed), deep) > t * 0.85;
-      if (!sound(made) || !(r.measureVolume(deep) > 1e-6) || !thick()) throw new Error('the wall does not fit its rounded edges');
+      const thick = () => (parts?.within
+        ? gapBetween(closed, parts.inner, t * 0.95)
+        : r.measureDistanceBetween(r.makeCompound(closed.map((face) => face.clone())), deep)) > t * 0.85;
+      if (!sound(made) || !(volumeOf(deep) > 1e-6) || !thick()) throw new Error('the wall does not fit its rounded edges');
       return { whole, made };
     };
     const round = (solid, rad, edges, skip) => blend(solid, { type: 'fillet', r: rad, edges, skip }, num, () => {}, true);
     try {
-      const own = space.intersect(sharp); // the space can stick out at such a corner
+      // The space can stick out, as at such a corner. Then it takes away less than its volume.
+      const inside = !lip && Math.abs(volumeOf(sharp) - volumeOf(plain.out) - volumeOf(space)) < volumeOf(space) * 1e-5;
+      const own = inside ? space : space.intersect(sharp);
       const open = onRim(own, sides);
       // Rounding the ends of the wall at such a corner would make them thinner.
       const skip = (e) => open(e) || (lip && r.measureDistanceBetween(r.makeVertex(e.pointAt(0.5).toTuple()), lip) < TOL);
@@ -2380,7 +2450,7 @@ export function createKernel(r) {
     } catch {
       // the space inside is rounded instead
     }
-    const rounded = thinRounded(s, sharp, plain.space(), used, f, num);
+    const rounded = thinRounded(s, sharp, plain, used, f, num);
     if (rounded.used === used) return rounded;
     return { ...rounded, less: `rounded by ${+rounded.used.toFixed(3)} mm, because ${+used.toFixed(3)} mm does not fit with a wall of ${+t.toFixed(3)} mm` };
   }

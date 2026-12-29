@@ -39,6 +39,7 @@ const ARM = { part: partWith([body, { ...lid, group: 'upper_arm' }, { ...body, i
 
 const BUYS = { part: partWith([body, { id: 'servo', type: 'bought', group: 'motor', part: 'servo micro', at: [0, 0, 0] }]), pieces: 2 };
 const LIFTS = { part: partWith([body, { ...body, id: 'link', group: 'arm' }, { id: 'servo', type: 'bought', group: 'motor', part: 'servo micro', axis: '-Y', at: [0, 14, 0] }], [{ ...joint, id: 'arm_turn', group: 'arm', type: 'hinge', axis: '-Y' }]), pieces: 3 };
+const ASKING = { part: model.emptyPart(), pieces: 0, asks: 'How wide is it?' };
 const UNDONE = { part: partWith([body]), pieces: 1, future: [partWith([body, lid])] };
 
 const slot = { ...body, id: 'cable_slot', op: 'cut', shape: { kind: 'rect', w: 4, h: 4 }, at: [5, 0, 0] };
@@ -48,7 +49,7 @@ const LETTERS = ['put JAMES 24 on the front in raised letters', 'give it a screw
 
 test('every listed example is a command or a change of size', () => {
   const seen = new Set();
-  for (const state of [...STATES, ARM, GEARED, BUYS, LIFTS, UNDONE, SLOTTED]) {
+  for (const state of [...STATES, ARM, GEARED, BUYS, LIFTS, UNDONE, SLOTTED, ASKING]) {
     const { runs, listed, now } = appWith(state);
     for (const example of SAYINGS.flatMap(({ examples }) => examples)) {
       const words = example.words ?? example;
@@ -114,7 +115,7 @@ test('a group is listed only when it has something to say', () => {
   assert.deepEqual(groups(0), ['Sizes', 'All of it', 'Units', 'View', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
   assert.deepEqual(groups(1), ['Sizes', 'All of it', 'Units', 'View', 'Steps', 'Letters and threads', 'Showing a movement', 'Looking', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
   assert.deepEqual(groups(2), ['Sizes', 'All of it', 'Units', 'View', 'Pieces', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
-  assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Start with', 'Hiding', 'Playing', 'Buying'].includes(group)));
+  assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Start with', 'Hiding', 'Playing', 'Buying', 'Question'].includes(group)));
   assert.deepEqual(groups(5), ['Start with', 'Units', 'Reading aloud', 'Opening']);
   assert.deepEqual(groups(7), ['Sizes', 'All of it', 'Units', 'View', 'Pieces', 'Hiding', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
 });

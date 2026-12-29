@@ -115,6 +115,20 @@ test('typing "read aloud" switches it on without asking Claude', async () => {
   assert.equal(sent().length, from);
 });
 
+test('an open question is read out and shown again without asking Claude, and stays open', async () => {
+  const from = sent().length;
+  for (const words of ['what was the question', 'say that again']) {
+    const before = await bench.page.evaluate(() => window.voiced.length);
+    await type(words);
+    await until((n) => window.voiced.length === n, before + 1);
+    await reads(FIRST);
+    assert.deepEqual(await bench.page.evaluate(() => ['#said', '#ask-text'].map((id) => document.querySelector(id).textContent)), [FIRST, FIRST]);
+  }
+  await wait(500);
+  assert.equal(sent().length, from);
+  assert.ok(await bench.page.isVisible('#ask'));
+});
+
 test('it is still on after a reload, which reads nothing out by itself', async () => {
   await reload();
   await pressed(true);

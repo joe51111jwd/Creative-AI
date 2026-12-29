@@ -240,6 +240,7 @@ let whichPiece = null; // the piece or list of pieces that question is about, or
 let toSave = []; // the files asked for along with a change that Claude makes: the kind, the piece or pieces as in whichPiece, the words of that change, and the request that answered them
 let lastNamed = { name: null, of: null }; // the piece they named last, and the `s` it is in
 let justSaid = null; // the last sentence, with the part from when it was said, the `s` that is in, and whether it resized the `whole` part on the spot or was `unclear` about that
+let lastSaid = null; // the last answer on the page, the page's own or Claude's, and how it is read aloud
 let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
 const CORRECTING = 20000; // ms in which "no, 4 mm" or "a bit more" is about the size changed last
 let resized = null; // the one size the last sentence changed on the spot, which way and by how much, and the model and undo step from then
@@ -2141,6 +2142,7 @@ function drawSayings() {
     undone: future.length > 0,
     films: !whyNoFile('film'),
     waiting: canCancel(),
+    asked: Boolean(openQuestion()),
     changed: past.length > 0 && !past.at(-1).partEnds,
     undos: undosLeft(),
     steps: hasSteps(s.part),
@@ -2421,6 +2423,24 @@ function lookAloud() {
 // Plain words have lost the "again" at their end, and "try that" alone means something else.
 const retryAsked = (words, text) => words === 'retry' || (/^try( that)?$/.test(words) && /\bagain\b/i.test(text));
 
+// Both hands on the part and the eyes off the screen: what was asked or said last, once more. "Say that" and "ask me" alone mean something else.
+const ASKS_QUESTION = /^(?:what(?:'s| is| was) (?:the|your)(?: last)? question|what did you(?: just)? ask(?: me)?|(?:repeat|say|ask)(?: me)? (?:the|your)(?: last)? question)$/;
+const ASKS_REPEAT = /^(?:repeat that|what did you(?: just)? say)$/;
+function repeatAsked(words, text) {
+  const again = /\bagain\b/i.test(text);
+  if (ASKS_QUESTION.test(words) || (again && words === 'ask me')) return 'question';
+  return ASKS_REPEAT.test(words) || (again && words === 'say that') ? 'answer' : null;
+}
+const openQuestion = () => (askHidden() ? '' : s.ask.text);
+function sayAgain(what) {
+  const question = openQuestion();
+  if (question) return sayAloud(question);
+  const last = lastSaid ?? s.talk.filter((t) => t.who === 'claude').map(({ text }) => ({ text, spoken: text })).at(-1); // the talk is still there after a reload
+  if (what === 'answer' && last) return sayAloud(last.text, last.spoken);
+  sayAloud(s.asks.length ? 'No question is open now.' : 'I have not asked anything yet.');
+}
+const REPEAT_COMMAND = [{ exec: repeatAsked }, viewOnly(sayAgain)];
+
 const sayUnitsShown = () => sayAloud('I can show sizes in millimetres or inches. You can say sizes in centimetres too.');
 // "In inches", "I want inches" and "inches please" may answer Claude or belong to a size just said, and "use feet" may answer "feet or a flat base?".
 const UNITS_OR_ANSWER = /^(?:in |i want (?!to )|\w+$|(?:i want to )?(?:use|(?:switch|change|go) to) feet$)/;
@@ -2501,6 +2521,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => centerAsked(words) && words }, movesView(fitView), centersView],
   [/^(the )?inside$/, viewOnly(() => showInside(true)), meansView],
   SAYINGS_COMMAND,
+  REPEAT_COMMAND,
   [{ exec: howTo }, viewOnly(sayHowTo), ({ topic }) => (topic === 'recordings' ? Boolean(recorder) : building || topic === 'mic')], // when only recording, the other buttons are of no use
   // After "should the picture on the lid go?" it is an answer.
   [{ exec: (words) => pictureToRemove(words, s.part) }, viewOnly(sayHowTo), () => building && !(claudeAsks() && /\b(?:photo|picture|image)s?\b/i.test(s.ask.text))],
@@ -2584,8 +2605,8 @@ function beforeNewPart(text) {
   return begins(text) ? '' : splitBefore(text, begins)?.[0] ?? null;
 }
 
-// After a change these may take it back, or "go back" may mean the back of the real part, so Claude gets the whole sentence.
-const UNCLEAR_AFTER = /^(never ?mind|bring (it|that|them) back|(forget|ignore) (about )?(it|that)|cancel( it)?|go back)$/;
+// After a change these may take it back, "repeat that" may mean the change, or "go back" may mean the back of the real part, so Claude gets the whole sentence.
+const UNCLEAR_AFTER = /^(never ?mind|repeat that|bring (it|that|them) back|(forget|ignore) (about )?(it|that)|cancel( it)?|go back)$/;
 
 // "Move the hole 5 mm and rotate it 90 degrees" is all about the hole, and so is "and flip it over".
 const mayTurnPiece = (words) => Boolean(turnAsked(words) || overAsked(words)) && !/\bthe (?:model|view|part)\b/.test(words);
@@ -2635,10 +2656,11 @@ function heard(text, { picture = null, via = 'voice', cause = why, others = [], 
   const filler = via === 'voice' && onlyFiller(text) && !answersYesNo(text, s.ask.text);
   const before = via === 'voice' && cutOff && Date.now() - cutOff.at <= JOIN ? cutOff.text : '';
   const last = resized;
-  if (!filler) resized = null;
-  if (!filler) justSaid = { text, part: clone(s.part), of: s };
-  if (!filler) cutOff = null; // an "um" does not come between two halves of a sentence
-  if (!filler) problem(''); // an "um" must not take the Try again button away
+  const aside = filler || commandIn(text, [REPEAT_COMMAND]) !== null; // what the page waits for, it still waits for after these
+  if (!aside) resized = null;
+  if (!aside) justSaid = { text, part: clone(s.part), of: s };
+  if (!aside) cutOff = null; // an "um" does not come between two halves of a sentence
+  if (!aside) problem(''); // an "um" must not take the Try again button away
   if (!filler && !asksSayings) showSayings(false); // with both hands on the part, going on talking puts it away
   caption(text);
   if (!filler) tell('you', text);
@@ -2647,8 +2669,8 @@ function heard(text, { picture = null, via = 'voice', cause = why, others = [], 
   phrase = null;
   if (recorder?.on) rec.heard(plain, why);
   const { command, rest } = splitCommand(text);
-  if (!filler) viewMoved = command?.movesView ? Date.now() : 0;
-  if (!filler) whichFile = 0; // answered, or they went on to something else
+  if (!aside) viewMoved = command?.movesView ? Date.now() : 0;
+  if (!aside) whichFile = 0; // answered, or they went on to something else
   if (command) {
     why = trace('command', { text: command.words }, why);
     command.run(via);
@@ -5692,6 +5714,7 @@ function showTalk() {
 function say(text) {
   if (text) trace('shown', { where: 'said', text }, why);
   if (text) tell('cad', text);
+  if (text && text !== s.ask.text && !Object.values(WORKING).includes(text)) lastSaid = { text, spoken: text };
   clearTimeout(readTimer);
   readUntil = text ? Date.now() + Math.min(READ_MOST, Math.max(READ_LEAST, text.length * READ)) : 0;
   $('said').textContent = text;
@@ -5701,6 +5724,7 @@ function say(text) {
 // For what they asked, or what the page asks them: with Read aloud on, they may not be looking.
 function sayAloud(text, spoken = text) {
   say(text);
+  if (lastSaid?.text === text) lastSaid.spoken = spoken;
   speak(spoken);
 }
 
@@ -5828,6 +5852,7 @@ function setAsk(text, params = [], fromClaude = false) {
   if (held) keepForLater(text, params);
   else if (text && !asksLater()) s.later = null; // this one is newer
   if (!held || !hollowShown()) s.ask = { text, params };
+  drawSayings();
   if (fromClaude && text) {
     s.asks = [...s.asks, text].slice(-ASKS);
     resized = null; // a number may be the answer now

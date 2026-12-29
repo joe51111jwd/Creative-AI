@@ -25,12 +25,14 @@ assert.ok(filming.every(Boolean));
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-export function appWith({ part, pieces, inFlight = [], recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], past = [], future = [], invented = false, filmInMaking = false, records = true, listed = !recording, lastNamed = null }) {
+export function appWith({ part, pieces, inFlight = [], recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], past = [], future = [], invented = false, filmInMaking = false, records = true, listed = !recording, lastNamed = null, lastSaid = null, askHidden = false }) {
   const called = [];
   let answer = '';
   const known = {
     ...model, ...sides, groupsPlayed, aimAsked, liftAsked, reachAsked, asksLast, asksLastAlone, asksList, earlierAsked, howToAsked, pressNeeded, pictureToRemove, howToSaid: (...asked) => called.push('howToSaid') && howToSaid(...asked), colourAsked, NO_COLOURS, earlierParts: { besides: () => earlier, list: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), filmStop: filmInMaking, allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
     standAsked,
+    lastSaid,
+    askHidden: () => askHidden,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example, invented, units },
     camera: { live, views },
     inFlight: () => inFlight,

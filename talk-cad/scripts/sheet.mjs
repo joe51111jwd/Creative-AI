@@ -2,7 +2,7 @@
 // by a page of the local server that is open in a browser.
 
 // A built part as plain lists, which is all that can be handed to a page.
-export const plainMesh = (m) => ({ vertices: [...m.vertices], normals: [...m.normals], triangles: [...m.triangles], lines: [...m.lines], box: m.box });
+export const plainMesh = (m) => ({ vertices: [...m.vertices], normals: [...m.normals], triangles: [...m.triangles], lines: [...m.lines], box: m.box, groups: m.groups });
 
 // Gives the JPEG in base64. `inside` adds the views of the model cut open.
 export const drawSheet = (page, report, inside) => page.evaluate(async ([m, inside]) => {

@@ -533,13 +533,19 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
     set.add(new T.HemisphereLight('#ffffff', '#8890a0', 2.4));
     const sun = new T.DirectionalLight('#ffffff', 1.6);
     set.add(sun);
-    const skin = new T.MeshLambertMaterial({ color: '#b9c2cb', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    const skin = (color) => new T.MeshLambertMaterial({ color, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    // In the shades of the build report, which modelText() names, and not those the live view has kept.
+    const skins = groups.length ? groups.map(({ shade }) => skin(shade.color)) : [skin('#b9c2cb')];
+    // One geometry for all that is drawn of the solid here: disposing it also frees the points on the
+    // graphics card, so no other geometry of this renderer may share them.
+    const whole = slice(body.geometry, [0, Infinity]);
+    groups.forEach(({ triangles: [start, count] }, i) => whole.addGroup(start * 3, count * 3, i));
     const line = new T.LineBasicMaterial({ color: '#000000' });
     // Where the cut goes through solid material, the back of its far side is what shows.
     // It is drawn in front of the edges that lie on it, so that it stays one flat colour.
     const solid = new T.MeshBasicMaterial({ color: '#ff7a1a', side: T.BackSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 });
-    const filling = new T.Mesh(body.geometry, solid);
-    set.add(new T.Mesh(body.geometry, skin), new T.LineSegments(edges.geometry, line), filling);
+    const filling = new T.Mesh(whole, solid);
+    set.add(new T.Mesh(whole, groups.length ? skins : skins[0]), new T.LineSegments(edges.geometry, line), filling);
     const page = document.createElement('canvas');
     page.width = w * columns;
     page.height = h * 2;
@@ -561,7 +567,7 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
       const dir = new T.Vector3(...VIEWS[name]).normalize();
       // The half nearest the eye is taken away.
       const planes = cut ? [new T.Plane().setFromNormalAndCoplanarPoint(dir.clone().negate(), centre)] : null;
-      for (const material of [skin, line, solid]) material.clippingPlanes = planes;
+      for (const material of [...skins, line, solid]) material.clippingPlanes = planes;
       filling.visible = cut;
       const cam = new T.OrthographicCamera(-1, 1, 1, -1, -5000, 5000);
       cam.up.set(0, 0, 1);
@@ -582,6 +588,7 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
       g.fillText(label, x + 12, y + 24, w - 24);
       g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
     });
+    for (const used of [whole, ...skins]) used.dispose();
     return new Promise((ok) => page.toBlob(ok, 'image/jpeg', 0.88));
   }
 

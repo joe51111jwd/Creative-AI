@@ -1132,6 +1132,18 @@ test('a part with a hollow body or a spring has an inside to show, and a hidden 
   }
 });
 
+test('the text of the MODEL picture says which colour is which piece, from two pieces on', () => {
+  const step = (id, group, more) => ({ id, type: 'extrude', depth: 5, ...(group && { group }), ...more });
+  const text = (...features) => modelText({ ...emptyPart(), features });
+  const plain = 'MODEL: the current CAD model from six sides. Not a photo.';
+  assert.equal(text(step('box'), step('rim')), plain);
+  assert.equal(text(step('lid', 'lid')), plain);
+  assert.equal(text(step('lid', 'top_lid'), step('box')), `${plain} Colours: grey is the fixed body, blue is top lid.`);
+  assert.equal(text(step('box'), step('lid', 'lid', { off: true })), plain);
+  assert.equal(text(step('box'), step('lid', 'lid', { off: true }), step('pin', 'pin')), `${plain} Colours: grey is the fixed body, green is pin.`, 'a hidden piece keeps its colour');
+  assert.equal(text(step('lid', 'lid'), step('tray', 'tray')), `${plain} Colours: blue is lid, green is tray.`);
+});
+
 test('a joint is placed in mm, and moves along with what carries it', () => {
   const part = withParams({ deep: { label: 'Depth', value: 4, unit: 'cm', source: 'said' } });
   const add = (group, joint) => {

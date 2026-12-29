@@ -3,6 +3,8 @@
 // Everything here is plain logic with no DOM and no CAD kernel, so the page,
 // the worker and the tests share it.
 
+import { shadesOf } from './shades.js';
+
 export const MM = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 export const UNITS = ['mm', 'cm', 'in', 'deg', ''];
 
@@ -491,7 +493,11 @@ export function lineForPiece(line, piece, part, names) {
 export const hasInside = (part) => part.features.some((f) => !f.off && (f.hollow || ['shell', 'spring'].includes(f.type)));
 
 // What Claude is told about the picture of its own model.
-export const modelText = (part) => `MODEL: the current CAD model from six sides${hasInside(part) ? ', and twice cut open through the middle' : ''}. Not a photo.`;
+export function modelText(part) {
+  const shown = new Set(part.features.filter((f) => !f.off).map((f) => f.group || ''));
+  const colours = [...shadesOf(part)].filter(([group]) => shown.has(group)).map(([group, { name }]) => `${name} is ${group.replaceAll('_', ' ') || 'the fixed body'}`);
+  return `MODEL: the current CAD model from six sides${hasInside(part) ? ', and twice cut open through the middle' : ''}. Not a photo.${colours.length > 1 ? ` Colours: ${colours.join(', ')}.` : ''}`;
+}
 
 // The joints that have something to turn: a step in their group that is not hidden.
 export const workingJoints = (part) => (part.joints ?? []).filter((j) => part.features.some((f) => f.group === j.group && !f.off));

@@ -301,6 +301,11 @@ test('Claude is told to stop repeating itself, and that words need no question',
   assert.match(prompt.slice(prompt.indexOf('---- NOW')), /\{"ask"\} is optional/);
 });
 
+test('Claude is told that the colours of the MODEL picture only tell the pieces apart', () => {
+  assert.match(GUIDE, /orange is solid material, and what lies behind the cut has the colour of its piece\./);
+  assert.match(GUIDE, /The colours in the MODEL picture only tell the pieces apart and are not the colours of the real part\./);
+});
+
 test('Claude is told what to do when they only say that something is wrong', () => {
   const prompt = buildPrompt({ part: emptyPart(), task: 'words' });
   assert.match(prompt.slice(prompt.indexOf('---- NOW')), /only say that something is wrong, compare what was changed last, .* correct the clearest difference, and if none can be seen \{"ask"\} which piece they mean/);

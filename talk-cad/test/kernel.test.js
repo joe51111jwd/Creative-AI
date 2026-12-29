@@ -2351,7 +2351,7 @@ test('the report tells which triangles and lines are whose, without gaps, and in
 });
 
 test('each group is told apart in the mesh, with its own box where the joint puts it', () => {
-  const out = kernel.build(hinged(90, [{ id: 'wire', type: 'cylinder', at: [0, 0, 5], d: 2, depth: 3 }]));
+  const out = kernel.build(hinged(90, [{ id: 'wire', type: 'cylinder', at: [15, 0, 5], d: 2, depth: 3 }]));
   clean(out);
   assert.deepEqual(out.groups.map((g) => g.name), ['', 'arm']);
   boxIs(out.groups[0], [[-20, -10, 0], [20, 10, 8]]);

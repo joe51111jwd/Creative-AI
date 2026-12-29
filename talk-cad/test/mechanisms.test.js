@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { beltOutline } from '../src/belt.js';
 import { drive, linkageProblems, mechanismOf, pointAt } from '../src/linkage.js';
 import { MECHANISMS, findMechanism, findMechanisms } from '../src/mechanisms.js';
-import { emptyPart } from '../src/model.js';
+import { emptyPart, tableOf } from '../src/model.js';
 import { buildPrompt } from '../src/prompt.js';
 
 const HEADING = /HOW SUCH THINGS ARE USUALLY MADE/;
@@ -45,6 +45,7 @@ test('things with linked pieces are found by the names people say', () => {
     'Scissor lift': ['a scissor lift', 'a scissors lift', 'a lift table', 'a small scissor table'],
     'Universal joint': ['a universal joint', 'a U-joint', 'two u joints', 'a cardan joint', 'the cardan shaft'],
     Ratchet: ['a ratchet', 'the pawl', 'a ratchet wheel', 'a ratchet and pawl', 'a pawl and a ratchet wheel'],
+    'Geneva drive': ['make a geneva drive with six slots', 'a Geneva wheel', 'the Geneva mechanism', 'a Maltese cross', 'two Maltese crosses', 'an indexing table', 'an indexing wheel', 'an intermittent drive'],
     'Scissors or pliers': ['scissors'],
     'Robot arm': ['can we make a robotic arm', 'a robot manipulator', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
     Gripper: ['a gripper with two fingers that close together', 'a robot claw', 'a robotic arm gripper', 'a gripper for a robot arm'],
@@ -76,6 +77,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'snap a picture', 'it snaps',
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a key fob for my Land Rover', 'a suspension bridge',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross',
+    'a trip to Geneva', 'a Maltese dog', 'my index finger',
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'a gantry crane', 'gantry cranes',
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
@@ -348,6 +350,35 @@ test('the load on a ratchet presses the pawl in, and the pawl clicks once for ea
       near(values.pawl, up);
     }
     near(ride(joints, ties, 'wheel', -90).wheel, 0);
+  }
+});
+
+test('the pin of a Geneva drive stays in its slot by the stated tables', () => {
+  says('Geneva drive', 'crank radius, from the shaft to the middle of the pin, is C * sin(180/n)', "wheel's radius is C * cos(180/n)", 'pointing straight away from the wheel', 'slots are 180/n to each side',
+    'at least 0.003 * C', '"+Z" for the crank and "-Z" for the wheel', 'When both axes point the same way, put a minus');
+  const { about } = MECHANISMS.find((m) => m.name === 'Geneva drive');
+  const C = 100;
+  for (const n of [4, 5, 6, 7, 8]) {
+    const half = Math.PI / n;
+    const [radius, rim] = [C * Math.sin(half), C * Math.cos(half)];
+    const table = tableOf(JSON.parse(about.match(new RegExp(`\\nn = ${n}: (.*)`))[1]), {});
+    const crank = turns('crank', [0, 0, 1], [0, 0, 0], { min: 0, max: 360 * n });
+    const ways = [[[0, 0, -1], table], [[0, 0, 1], table.map(([a, b]) => [a, -b])]];
+    for (const [dir, follows] of ways) {
+      const joints = [crank, turns('wheel', dir, [C, 0, 0])];
+      const at = (to) => ride(joints, [{ id: 'step', joints: ['crank', 'wheel'], follows }], 'crank', to);
+      // The slot that the pin meets first, from the wheel's axis to the rim.
+      const mouth = [C - rim * Math.cos(half), -rim * Math.sin(half), 0];
+      const off = (to) => {
+        const values = at(to);
+        const [p, q] = [pointAt(joints, values, 'crank', [-radius, 0, 0]), pointAt(joints, values, 'wheel', mouth)];
+        return Math.abs((p[0] - C) * q[1] - p[1] * (q[0] - C)) / rim;
+      };
+      const [enters, leaves] = [90 + 180 / n, 270 - 180 / n];
+      for (const [to] of table.slice(1, -1)) assert.ok(off(to) < 0.002 * C, `${n} slots, pair at ${to}: ${off(to)}`);
+      for (let to = enters; to <= leaves; to += 1) assert.ok(off(to) < 0.003 * C, `${n} slots at ${to}: ${off(to)}`);
+      for (const [to, steps] of [[enters - 1, 0], [360, 1], [360 + enters - 1, 1], [360 * n, n]]) near(Math.abs(at(to).wheel), (steps * 360) / n);
+    }
   }
 });
 

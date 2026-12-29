@@ -328,6 +328,28 @@ Ties: one from wheel to pawl with "follows", one tooth long, which then repeats:
 Moves: the wheel turns the free way, and the pawl rises and drops once for each tooth.`,
   },
   {
+    name: 'Geneva drive',
+    words: ['geneva drive', 'geneva wheel', 'geneva mechanism', 'maltese cross', 'indexing table', 'indexing wheel', 'intermittent drive'],
+    // Each table is the formula under "Ties", in quarters of the way that the pin is in its slot.
+    about: `Bodies: a base, a crank with a pin and a round locking disc, and a wheel with n slots, 4 to 8, that moves on by one slot for each turn of the crank and rests in between. For an indexing table the table top is fixed on the wheel.
+Sizes: C is the distance between the two parallel shafts. Work out all else from it and never draw the slots by eye. The crank radius, from the shaft to the middle of the pin, is C * sin(180/n). The wheel's radius is C * cos(180/n). The pin is 0.08 to 0.12 of C across.
+Slots: n, evenly round the wheel, each with its middle line through the wheel's axis. They are open at the rim, as wide as the pin plus 0.2 to 0.3 mm on each side, at least 0.003 * C, and reach in to C - crank radius - pin/2 from the wheel's axis or a little further.
+Locking disc: fixed on the crank, round its shaft and in the plane of the wheel, with a radius of L = crank radius - 1.5 * pin. Where the pin is it has a cut-out that lets the wheel's points through: a circle of radius wheel radius * L / crank radius, its middle C * L / crank radius from the crank's axis toward the pin.
+Hollow arcs: n in the wheel's rim, one halfway between each two slots, each a circle of radius L plus 0.2 to 0.3 mm with its middle C from the wheel's axis. The disc lies in one of them and holds the wheel while the pin is out.
+Layers: a flat crank plate lies below the wheel and the disc and joins the shaft, the disc and the pin, which stands up from it through the whole thickness of the wheel. The plate passes under the wheel with a small gap.
+Held: both shafts stand in one base, a plate with a round boss for each, C apart. Each turns in a bore at least 1.5 times as deep as the shaft is wide, with a collar or head at both ends of it. The boss and shaft under the wheel are narrower than C - crank radius - pin/2 from their axis, so that the crank plate and pin clear them. A knob or motor for the crank sits where the wheel does not pass, such as below the base.
+Model it at rest, with the pin on the far side of its shaft, pointing straight away from the wheel, and a hollow arc of the wheel facing the crank, so that the nearest two slots are 180/n to each side of the line between the shafts. In this pose, with every joint at 0, the pin is clear of the wheel. Never model the pin at the rim or in a slot: the table below would then run it into the wheel.
+Joints: a hinge for each shaft, about its own axis. The crank, with its plate, pin and disc, goes from 0 to 360 * n, one full turn of the wheel. The wheel is not "on" the crank and gets wide limits.
+Ties: one from crank to wheel with "follows", for one turn, which then repeats. The wheel rests until the crank is at 90 + 180/n, moves by 360/n while the crank turns through 180 - 360/n, and rests again from 270 - 180/n to 360. In between, with the crank at 180 + a, the wheel is at 180/n + atan(crank radius * sin(a) / (C - crank radius * cos(a))). Expressions have no atan, so copy the table for n, which holds for any C:
+n = 4: [[0,0],[135,0],[146.3,1.4],[157.5,7],[168.8,20.8],[180,45],[191.3,69.2],[202.5,83],[213.8,88.6],[225,90],[360,90]]
+n = 5: [[0,0],[126,0],[139.5,1.4],[153,6.7],[166.5,18.2],[180,36],[193.5,53.8],[207,65.3],[220.5,70.6],[234,72],[360,72]]
+n = 6: [[0,0],[120,0],[135,1.3],[150,6.2],[165,15.9],[180,30],[195,44.1],[210,53.8],[225,58.7],[240,60],[360,60]]
+n = 7: [[0,0],[115.7,0],[131.8,1.2],[147.9,5.7],[163.9,14.1],[180,25.7],[196.1,37.4],[212.1,45.8],[228.2,50.2],[244.3,"360/7"],[360,"360/7"]]
+n = 8: [[0,0],[112.5,0],[129.4,1.2],[146.3,5.2],[163.1,12.6],[180,22.5],[196.9,32.4],[213.8,39.8],[230.6,43.8],[247.5,45],[360,45]]
+Sign: crank and wheel turn in opposite directions. The tables are for axes that point in opposite directions, such as "+Z" for the crank and "-Z" for the wheel. When both axes point the same way, put a minus before every second number.
+Moves: the crank goes round evenly. Once in each turn the pin enters a slot along its middle line, takes the wheel on by one slot, slowly at first, fastest halfway and slowly at the end, and leaves; then the disc holds the wheel until the pin comes round again.`,
+  },
+  {
     name: 'Scissor lift',
     words: ['scissor lift', 'scissors lift', 'scissor lift table', 'scissor table', 'lift table', 'lifting table'],
     about: `Bodies: a base, a table, two crossed bars on each side, a sliding foot, and pins. A screw or a cylinder often pushes the foot.

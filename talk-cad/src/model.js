@@ -5595,6 +5595,7 @@ const BEFORE_PLACE = new RegExp(`(?: (?:to|${ROUGH}))+$`); // "to", "about", "to
 // "Half open the lid" is "open the lid halfway", "a crack" is a tenth of the way from closed, and "open it less" goes a bit back.
 // The 90 of "open the lid to 90" is in degrees on a hinge and in the unit `shownIn` on a slide. It counts only for one joint that can stand there,
 // and not at all when `shownIn` is null.
+// `asked` has the places as they were said, before they are held between the ends, when there are any, and `opens` tells that the verb was about opening.
 export function openedPartly(plain, part, shownIn = 'mm') {
   const said = plain.replace(HOW_FAR_FIRST, (_, far, verb, piece) => `${verb} ${piece} ${far.startsWith('half') ? 'halfway' : far.slice(0, -1)}`).replace(/^swing (it|the .+?) (open|closed|shut)\b/, (_, piece, way) => `${way === 'open' ? 'open' : 'close'} ${piece}`).replace(/^shut\b/, 'close').replace(/-(?=(?:third|quarter|fourth)s?\b)/, ' ');
   const far = HOW_FAR.exec(said);
@@ -5619,7 +5620,7 @@ export function openedPartly(plain, part, shownIn = 'mm') {
   }
   if (!joints.length || (!far && !isShare && joints.some((j) => (j.type === 'slide') !== Object.hasOwn(MM, size.unit)))) return null;
   if (isShare) return { name, joints, places: joints.map((j) => partWay(j, size.value)) };
-  if (!far) return { name, joints, places: joints.map((j) => held(j, size)) };
+  if (!far) return { name, joints, ...heldAt(joints, () => toBase(size.value, size.unit)), opens: true };
   return { name, joints, ...movedFar(joints, far[2], w[0] === 'open', ['open', 'closed']) };
 }
 
@@ -5736,7 +5737,11 @@ export function asOpenOrClose(plain, part, shownIn = 'mm') {
 
 const partWay = (j, share) => closedPlace(j) + (j.max - closedPlace(j)) * share;
 const within = (j, place) => Math.min(Math.max(place, j.min), j.max);
-const held = (j, size) => within(j, toBase(size.value, size.unit));
+// Where joints stand that are to go to the places that `to` gives, and those places themselves.
+function heldAt(joints, to) {
+  const asked = joints.map(to);
+  return { places: joints.map((j, i) => within(j, asked[i])), asked };
+}
 
 // The ways to say that a piece slides, with # for a length at the end.
 const slideWays = (name) => [
@@ -5761,7 +5766,7 @@ export function slidTo(plain, part) {
     if (!joints.length) continue;
     if (joints.some((j) => j.type !== 'slide') || (before && after)) return null;
     if (!after?.endsWith('#')) return { name, joints, ...movedFar(joints, before ?? after ?? 'all the way', way === 'out', ['out', 'in']) };
-    return way === 'out' ? { name, joints, places: joints.map((j) => held(j, size)) } : null;
+    return way === 'out' ? { name, joints, ...heldAt(joints, () => toBase(size.value, size.unit)) } : null;
   }
   return null;
 }
@@ -5796,7 +5801,7 @@ function turnedBy(plain, part) {
   }
   if (!joints.length || (maySize && isAngleSize(name, part, verb))) return null;
   const angle = minus ? 0 - size.value : size.value;
-  return { name, joints, places: joints.map((j) => within(j, toPlace ? angle : j.now + (back ? -angle : angle))) };
+  return { name, joints, ...heldAt(joints, (j) => (toPlace ? angle : j.now + (back ? -angle : angle))) };
 }
 
 const TURN_ASIDE = /^(?<verb>turn|rotate|spin|swing) the (?<name>.+?)(?: (?:by )?#)? (?:to the )?(?<side>left|right)(?: (?:by )?#)?$/; // with # for an angle
@@ -5816,7 +5821,7 @@ function turnedAside(plain, part) {
   const ups = joints.map((j) => placed.find(({ id }) => id === j.id)?.axis[2] ?? 0);
   if (ups.some((up) => Math.abs(up) < 1 - 1e-6)) return null;
   const angle = (size?.value ?? ASIDE) * (side === 'right' ? 1 : -1); // about +Z the front goes to the right
-  return { name, joints, places: joints.map((j, i) => within(j, j.now + angle * Math.sign(ups[i]))) };
+  return { name, joints, ...heldAt(joints, (j, i) => j.now + angle * Math.sign(ups[i])) };
 }
 
 const TURN_FAR = new RegExp(`^(?<verb>turn|rotate|twist|roll|bend|tilt|pitch|swing) the (?<name>.+?)(?: just)? (?<far>${FAR})$`);
@@ -5854,11 +5859,11 @@ export function turnedUpOrDown(plain, part, boxOf) {
   const joints = name ? jointsTurned('tilt', name, part) : []; // what goes up or down tilts, whatever the verb
   if (!joints.length || isAngleSize(name, part)) return null;
   const placed = placedJoints(part);
-  const places = joints.map((j) => {
+  const asked = joints.map((j) => {
     const hinge = placed.find((p) => p.id === j.id);
     return hinge ? placeHigher(hinge, down ? -size.value : size.value, part, boxOf) : null;
   });
-  return places.includes(null) ? null : { name, joints, places };
+  return asked.includes(null) ? null : { name, joints, ...heldAt(joints, (_, i) => asked[i]) };
 }
 
 const WHICH_WAY = '(?: (?:back|out|in|up|down|open|(?:to the )?(?:left|right)))*';
@@ -5926,7 +5931,7 @@ function firstClause(said, from = 0) {
   return [said, ''];
 }
 
-// Where a hinge from placedJoints() stands once its piece went up by an angle, or down by one below 0. Null when that is not clear.
+// Where a hinge from placedJoints() is to go for its piece to go up by an angle, or down by one below 0, also past its end. Null when that is not clear.
 // An upright arm goes neither up nor down itself, so then what it carries tells.
 function placeHigher(hinge, angle, part, boxOf) {
   for (const groups of [[hinge.group], carriedBy(hinge.group, part)]) {
@@ -5937,8 +5942,9 @@ function placeHigher(hinge, angle, part, boxOf) {
     const rises = ((height(1) - height(-1)) * 90) / Math.PI;
     const half = Math.hypot(...box[0].map((v, k) => box[1][k] - v)) / 2;
     if (Math.abs(rises) < HARDLY * Math.max(half, Math.hypot(...arm))) continue;
-    const place = within(hinge, hinge.now + Math.sign(rises) * angle);
-    return place === hinge.now || (height(place - hinge.now) - height(0)) * angle > 0 ? place : null;
+    const asked = hinge.now + Math.sign(rises) * angle;
+    const place = within(hinge, asked);
+    return place === hinge.now || (height(place - hinge.now) - height(0)) * angle > 0 ? asked : null;
   }
   return null;
 }
@@ -6147,6 +6153,40 @@ export function limitSaid(plain, part) {
     return at > (m.beyond ? joint.max : joint.min) ? { joint, at } : null;
   }
   return null;
+}
+
+const SAME_END = 0.01; // as near as anyone can tell, in degrees or mm
+const SAME_PLACE = 0.1; // degrees or mm that a place may be off once it is rounded to say it
+
+// The sentence that lets a joint go as far as `to`, past one of its ends, or null when limitSaid() would not take one for it.
+// `name` is what the piece was just called, if anything.
+function sayToRaise(joint, to, { name, opens }, part, unit) {
+  const slides = joint.type === 'slide';
+  const [low, high] = [Math.min(joint.min, to), Math.max(joint.max, to)];
+  const size = (at) => (slides ? inUnit(at, unit) : `${+at.toFixed(1)} degrees`);
+  const further = slides ? (it) => `let the ${it} slide out ${size(high)}` : (it) => `the ${it} should be able to ${opens ? 'open' : 'turn'} to ${size(high)}`;
+  const bothEnds = (it) => `the ${it} should go from ${slides ? size(low) : +low.toFixed(1)} to ${size(high)}`;
+  const same = (a, b) => Math.abs(a - b) < SAME_PLACE;
+  const names = [...(name ? [name] : []), movedName(joint, part), joint.id.replaceAll('_', ' ')];
+  return [further, bothEnds].flatMap((way) => names.map(way)).find((words) => {
+    const found = limitSaid(plainWords(words), part);
+    return found?.joint.id === joint.id && same(found.at, high) && same(found.from ?? joint.min, low);
+  }) ?? null;
+}
+
+// What to add to where joints ended, `ends`, when an end of their own kept them from the places that were asked for, and how to let them go further.
+// `move` is what openedPartly(), slidTo(), turnedTo() or turnedUpOrDown() gave. '' when nothing did, or when something else stopped them before their end.
+// `canFollow` tells whether a joint would really go on to a place if its own end allowed it, as what is tied to it may hold it too.
+export function stoppedShort(move, ends, part, unit, canFollow = () => true) {
+  const { joints, asked } = move;
+  if (!asked) return '';
+  return joints.map((joint, i) => {
+    const [to, at] = [asked[i], ends[i]];
+    const atEnd = (to > joint.max + SAME_END && at > joint.max - SAME_END) || (to < joint.min - SAME_END && at < joint.min + SAME_END);
+    if (!atEnd) return '';
+    const words = canFollow(joint, to) ? sayToRaise(joint, to, move, part, unit) : null;
+    return ` That is as far as ${joints.length > 1 ? `the ${movedName(joint, part)}` : 'it'} goes.${words ? ` Say "${words}" to let it go further.` : ''}`;
+  }).join('');
 }
 
 const FOR_SIZE = '(?: (?:for|about|on) (?<name>.+))?';

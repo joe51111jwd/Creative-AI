@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { buySaid, toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
@@ -1479,8 +1479,18 @@ function resetJoints({ name, joints }) {
 }
 
 // Moves joints to a place, as openedPartly(), slidTo(), turnedTo(), turnedPartly() or turnedUpOrDown() read it, and says where they stand.
-function swingPartly({ name, joints, places, where }) {
-  moveJoints(joints, places, name, where ?? placesText(joints, places));
+function swingPartly(move) {
+  const { name, joints, places, where } = move;
+  moveJoints(joints, places, name, where ?? placesText(joints, places), move);
+}
+
+// What to add when pieces stop at an end of their own before the place that was asked for.
+const shortOf = (move, ends) => stoppedShort(move, ends, s.part, bareUnit(), canFollow);
+
+// Whether a joint would go on towards a place from where it stands if its own end allowed it.
+function canFollow({ id }, to) {
+  const joints = s.part.joints.map((j) => (j.id === id ? { ...j, min: Math.min(j.min, to), max: Math.max(j.max, to) } : j));
+  return !arrived(moveTied({ ...s.part, joints }, id, to).values[id], s.part.joints.find((j) => j.id === id).now);
 }
 
 function placesText(joints, places) {
@@ -1506,14 +1516,16 @@ function swingTogether(sentences) {
   const ends = bringTo(joints, places);
   const at = new Map(joints.map((j, i) => [j.id, (ends ?? places)[i]]));
   const stand = moves.map((m) => `${movedIs(m.name)} ${ends ? '' : 'already '}${placesText(m.joints, m.joints.map((j) => at.get(j.id)))}`);
-  say(`${stand.map((it, i) => (i ? it[0].toLowerCase() + it.slice(1) : it)).join(', ').replace(/, (?=[^,]*$)/, ' and ')}.`);
+  const short = shortOf({ joints, asked: moves.flatMap((m) => m.asked ?? m.places), opens: moves.every((m) => m.opens) }, joints.map((j) => at.get(j.id)));
+  say(`${stand.map((it, i) => (i ? it[0].toLowerCase() + it.slice(1) : it)).join(', ').replace(/, (?=[^,]*$)/, ' and ')}.${short}`);
 }
 
-function moveJoints(joints, places, name, where) {
+function moveJoints(joints, places, name, where, move = {}) {
   const ends = bringTo(joints, places);
   const itIs = movedIs(name);
-  if (!ends) return say(`${itIs} already ${where}.`);
-  say(`${itIs} ${ends.every((end, i) => arrived(end, places[i])) ? where : placesText(joints, ends)}.`);
+  const short = shortOf(move, ends ?? places);
+  if (!ends) return say(`${itIs} already ${where}.${short}`);
+  say(`${itIs} ${ends.every((end, i) => arrived(end, places[i])) ? where : placesText(joints, ends)}.${short}`);
 }
 
 // Moves joints as near to these places as they can go, and gives where they end, or null when they all stand there already.

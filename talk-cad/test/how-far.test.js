@@ -51,6 +51,35 @@ test('each sentence sets the end at once, brings the piece back inside, and is o
   assert.equal(bench.asked.length, asked);
 });
 
+test('a piece that stops at its end before the place asked for says so, and the sentence it offers lets it go there', async () => {
+  for (const [words, stands, answer, raised] of [
+    ['open the lid 200 degrees', [[110, 110], [100, 30]], 'The lid is at 110°. That is as far as it goes. Say "the lid should be able to open to 200 degrees" to let it go further.', [[200, 110], [100, 30]]],
+    ['slide the drawer out 200 mm', [[110, 100], [100, 100]], 'The drawer is at 100 mm. That is as far as it goes. Say "let the drawer slide out 200 mm" to let it go further.', [[110, 100], [200, 100]]],
+  ]) {
+    await tell(words);
+    await slidersAre(...stands);
+    assert.equal(await text('#said'), answer);
+    await tell(words);
+    assert.equal(await text('#said'), answer.replace(' is at', ' is already at'));
+    await tell(/"(.+)"/.exec(answer)[1]);
+    await slidersAre(...raised);
+    await bench.page.click('#undo');
+    await bench.page.click('#undo');
+    await slidersAre(...START);
+  }
+  await tell('open the lid to 200 degrees and the drawer to 50 mm');
+  await slidersAre([110, 110], [100, 50]);
+  assert.equal(await text('#said'), 'The lid is at 110° and the drawer is at 50 mm. That is as far as the lid goes. Say "the lid should be able to open to 200 degrees" to let it go further.');
+  await bench.page.click('#undo');
+  await tell('open the lid to 45 degrees');
+  assert.equal(await text('#said'), 'The lid is at 45°.');
+  await bench.page.click('#undo');
+  await tell('open the lid all the way');
+  assert.equal(await text('#said'), 'The lid is open.');
+  await bench.page.click('#undo');
+  await slidersAre(...START);
+});
+
 test('a piece that goes both ways gets both ends, in one undo step', async () => {
   const elbow = { id: 'elbow_hinge', group: 'elbow', axis: '+Z', at: [0, 0, 0], min: -60, max: 60, now: -50 };
   const arm = { name: 'Arm', params: {}, notes: [], joints: [elbow], features: [block('base'), block('forearm', { group: 'elbow', at: [0, 0, 20] })] };

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -6403,6 +6403,40 @@ test('a limit on a joint that goes both ways sets both ends, and never gives mor
   assert.deepEqual(ends('the elbow should bend 120 degrees', 0, 90), [undefined, 120]);
   const twisted = { ...armWith(0, 20), params: { twist: { label: 'Elbow twist', value: 30, unit: 'deg', source: 'said' } } };
   assert.equal(limitSaid('the elbow should twist 45 degrees', twisted), null, 'that is its size');
+});
+
+test('a piece that its own end stops short of the place asked for says so, with a sentence that limitSaid() takes to let it go further', () => {
+  const joint = (group, more) => ({ id: `${group}_joint`, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: 0, max: 110, now: 0, ...more });
+  const part = (...joints) => ({ ...emptyPart(), name: 'Case', features: joints.map(({ group }) => ({ id: `${group}_body`, group })), joints });
+  const p = part(joint('lid'), joint('elbow', { min: -60, max: 60 }), joint('drawer', { type: 'slide', max: 60 }), joint('tray', { type: 'slide', min: 10, max: 60, now: 10 }), joint('left_door', { max: 90 }), joint('right_door'));
+  const read = (said, on) => openedPartly(plainWords(said), on) ?? slidTo(plainWords(said), on) ?? turnedTo(plainWords(said), on);
+  const short = (said, { on = p, ends, unit = 'mm', canFollow } = {}) => {
+    const move = read(said, on);
+    return stoppedShort(move, ends ?? move.places, on, unit, canFollow);
+  };
+  for (const [said, id, words, from, at, unit] of [
+    ['Open the lid 200 degrees', 'lid_joint', 'the lid should be able to open to 200 degrees', undefined, 200],
+    ['Turn the lid 200 degrees', 'lid_joint', 'the lid should be able to turn to 200 degrees', undefined, 200],
+    ['Turn the lid to -20 degrees', 'lid_joint', 'the lid should go from -20 to 110 degrees', -20, 110],
+    ['Turn the elbow to 200 degrees', 'elbow_joint', 'the elbow should go from -60 to 200 degrees', -60, 200],
+    ['Turn the elbow back 200 degrees', 'elbow_joint', 'the elbow should go from -200 to 60 degrees', -200, 60],
+    ['Slide the drawer out 80 mm', 'drawer_joint', 'let the drawer slide out 80 mm', undefined, 80],
+    ['Open the drawer 80 mm', 'drawer_joint', 'let the drawer slide out 80 mm', undefined, 80],
+    ['Slide the drawer out 3 1/2 inches', 'drawer_joint', 'let the drawer slide out 3 1/2 in', undefined, 88.9, 'in'],
+    ['Slide the tray out 80 mm', 'tray_joint', 'the tray should go from 10 mm to 80 mm', 10, 80],
+  ]) {
+    assert.equal(short(said, { unit }), ` That is as far as it goes. Say "${words}" to let it go further.`, said);
+    const found = limitSaid(plainWords(words), p);
+    assert.deepEqual([found.joint.id, found.from, found.at], [id, from, at], words);
+  }
+  assert.match(short('Open it 200 degrees', { on: part(joint('lid')) }), /Say "the lid should be able to open to 200 degrees"/, 'by its own name');
+  assert.equal(short('Open both doors to 100 degrees'), ' That is as far as the left door goes. Say "the left door should be able to open to 100 degrees" to let it go further.');
+
+  for (const said of ['Open the lid 45 degrees', 'Open the lid to 110 degrees', 'Open the lid all the way', 'Slide the drawer out', 'Slide the drawer out 60 mm']) assert.equal(short(said), '', said);
+  assert.equal(short('Open the lid 200 degrees', { ends: [80] }), '', 'something else stops it');
+  assert.equal(short('Open the lid 200 degrees', { canFollow: () => false }), ' That is as far as it goes.', 'what is tied to it holds it too');
+  const geared = { ...p, ties: [{ id: 'mesh', type: 'gear', joints: ['lid_joint', 'elbow_joint'], ratio: 1 }] };
+  assert.equal(short('Turn the elbow to 200 degrees', { on: geared }), ' That is as far as it goes.', 'no sentence sets both ends of a piece that is moved along');
 });
 
 test('a sentence that names both ends of a joint gives them both', () => {

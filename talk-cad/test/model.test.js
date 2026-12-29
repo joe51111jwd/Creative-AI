@@ -315,6 +315,23 @@ test('instant edits only fire on an exact, unambiguous size name', () => {
   assert.equal(quickEdit('wall thickness is 4 by 6', p), null);
 });
 
+test('a size is changed at once when only general words of its label are left out', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ t: size('Wall thickness', 2), w: size('Overall width', 50), h: size('Base height', 50), d: size('Hole diameter', 5) });
+  assert.deepEqual(quickEdit('make the wall three millimetres', p), { param: 't', value: 3, unit: 'mm', source: 'said', label: 'Wall thickness' });
+  assert.deepEqual(quickEdit('the width is 60', p), { param: 'w', value: 60, unit: 'mm', source: 'said', label: 'Overall width' });
+  assert.equal(quickEdit('the base is 60 mm', p), null, 'height is not a general word');
+  assert.equal(quickEdit('the hole is 5 from the edge', p), null);
+  assert.equal(quickEdit('the thickness is 3', p), null, 'which thickness was not said');
+  assert.equal(quickEdit('make the wall 3 degrees', p), null);
+  for (const far of ['0.8', '5']) assert.equal(quickEdit(`make the wall ${far}`, p), null, 'too far from the present size');
+
+  const two = withParams({ a: size('Hole diameter', 5), b: size('Hole diameter', 6) });
+  assert.equal(quickEdit('the hole is 5.5', two), null, 'two holes fit');
+  const full = withParams({ a: size('Width', 10), b: size('Overall width', 50) });
+  assert.equal(quickEdit('the width is 60', full).param, 'a', 'a label that matches in full wins');
+});
+
 // Gives one size of a guessed plate, 170 mm long, and returns the part and the sizes that were scaled along.
 function give(name, value, unit = 'mm', change = {}) {
   const guess = (value, unit = 'mm') => ({ label: 'x', value, unit, source: 'guess' });

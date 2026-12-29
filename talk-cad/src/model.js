@@ -615,9 +615,13 @@ export function typedSize(text) {
 
 const FILLER = new Set('the a an is are its it it\'s this that make set change to at be should now so ok okay um uh and of actually about exactly equals equal measures measure measured measuring reads just please let\'s'.split(' '));
 
+// Label words that people leave out when they speak.
+const GENERAL = new Set(['overall', 'total', 'thickness', 'diameter']);
+
 // "make the wall thickness 4 mm" can be applied on the spot when it names
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
-// when Claude has just asked for one size. Anything richer goes to Claude.
+// when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
+// that is near the present size. Anything richer goes to Claude.
 export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const { words: w, sizes } = readSizes(text);
   if (sizes.length !== 1) return null;
@@ -625,11 +629,13 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   if (!(value > 0)) return null;
   const rest = w.filter((t, i) => (i < from || i >= to) && !FILLER.has(t));
   if (!rest.length) return asked.length === 1 ? answer(asked[0], value, unit, part, fallbackUnit) : null;
-  const hits = Object.entries(part.params).filter(([, p]) => {
-    const label = words(p.label).filter((t) => !FILLER.has(t));
-    return label.length === rest.length && label.every((t) => rest.includes(t));
-  });
-  if (hits.length !== 1) return null;
+  const labels = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
+  const hits = labels.filter(([, , label]) => label.length === rest.length && label.every((t) => rest.includes(t)));
+  if (!hits.length) {
+    const near = labels.filter(([, , label]) => rest.every((t) => label.includes(t)) && label.every((t) => rest.includes(t) || GENERAL.has(t)));
+    return near.length === 1 ? answer(near[0][0], value, unit, part, fallbackUnit) : null;
+  }
+  if (hits.length > 1) return null;
   const [name, p] = hits[0];
   const lengthUnit = Object.hasOwn(MM, p.unit);
   if (unit && Object.hasOwn(MM, unit) !== lengthUnit) return null;

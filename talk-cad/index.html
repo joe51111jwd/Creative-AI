@@ -89,9 +89,12 @@
     <button id="light" aria-pressed="false" hidden>Light</button>
   </div>
 
+  <section id="sayings" aria-label="What you can say" hidden><ul></ul></section>
+
   <form id="type">
     <input id="words" placeholder="Or type it: “the hole is 8 mm, 12 from the edge”" aria-label="Describe the part" autocomplete="off" enterkeyhint="send">
     <button>Send</button>
+    <button type="button" id="what-to-say" aria-expanded="false" aria-controls="sayings">What can I say?</button>
   </form>
 
   <section id="record" aria-label="Recording"></section>

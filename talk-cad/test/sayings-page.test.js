@@ -1,0 +1,78 @@
+// The list of what you can say: by button, typed and spoken, for each kind of part, and at phone width.
+import assert from 'node:assert/strict';
+import { bench, dimsAre, idle, openPage, speak, test, text, until } from './page.js';
+
+openPage();
+
+const CASE = [
+  { say: 'A box with a lid.' },
+  { feature: { id: 'body', type: 'extrude', depth: 30, shape: { kind: 'rect', w: 60, h: 40 } } },
+  { feature: { id: 'cover', type: 'extrude', group: 'lid', at: [0, 0, 30], depth: 4, shape: { kind: 'rect', w: 60, h: 40 } } },
+  { joint: { id: 'lid_hinge', group: 'lid', type: 'hinge', axis: '-X', at: [0, 20, 30], min: 0, max: 100, now: 0 } },
+];
+const list = () => bench.page.locator('#sayings ul'); // at phone width the section around it has no height
+const opens = () => list().waitFor({ state: 'visible' });
+const closes = () => list().waitFor({ state: 'hidden' });
+const type = async (words) => {
+  await bench.page.fill('#words', words);
+  await bench.page.press('#words', 'Enter');
+};
+
+test('the button opens the list, and Escape, a press outside and a second press close it', async () => {
+  const { page } = bench;
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  for (const close of [() => page.keyboard.press('Escape'), () => page.click('#part-name'), () => page.click('#what-to-say')]) {
+    await page.click('#what-to-say');
+    await opens();
+    assert.match(await text('#sayings'), /make the wall 3 mm[\s\S]*undo the last two changes[\s\S]*show me the back/);
+    assert.doesNotMatch(await text('#sayings'), /open it|take it apart|mark that/);
+    assert.equal(await page.getAttribute('#what-to-say', 'aria-expanded'), 'true');
+    await close();
+    await closes();
+  }
+});
+
+test('typing the question opens it, asks Claude nothing and leaves the example alone', async () => {
+  await type('What can I say?');
+  await opens();
+  await bench.page.waitForTimeout(500); // a request would go out after 100 ms
+  assert.equal(bench.asked.length, 0);
+  assert.equal(await bench.page.locator('#sample-tag').isVisible(), true);
+});
+
+test('a part with a hinge has the line on opening, and a recording has its own', async () => {
+  const { page } = bench;
+  bench.answers = [CASE];
+  await page.click('#start');
+  await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  await speak('It is a box with a hinged lid.');
+  await until(() => !document.querySelector('#joints').hidden && !document.querySelector('#apart').hidden);
+  await idle();
+  await speak('what can you do');
+  await opens();
+  assert.match(await text('#sayings'), /open it halfway[\s\S]*take it apart[\s\S]*mark that/);
+  assert.ok(!bench.asked.some((a) => /what can (you do|i say)/i.test(a.prompt)));
+});
+
+test('it leaves the camera and the model in sight, and the next sentence closes it', async () => {
+  const boxes = () => bench.page.evaluate(() => Object.fromEntries(['#sayings ul', '#stage', '#model'].map((q) => {
+    const { left, right, top, bottom } = document.querySelector(q).getBoundingClientRect();
+    return [q, { left, right, top, bottom }];
+  })));
+  const apart = (a, b) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+  const wide = await boxes();
+  assert.ok(apart(wide['#sayings ul'], wide['#stage']) && apart(wide['#sayings ul'], wide['#model']), JSON.stringify(wide));
+  await speak('zoom in');
+  await closes();
+  await bench.page.setViewportSize({ width: 390, height: 844 });
+  await speak('show me the commands');
+  await opens();
+  const phone = await boxes();
+  const box = phone['#sayings ul'];
+  assert.ok(box.left >= 0 && box.right <= 390 && box.top >= 0 && box.bottom <= 844 && box.bottom - box.top > 100, JSON.stringify(box));
+  assert.ok(apart(box, phone['#stage']), JSON.stringify(phone));
+  await speak('zoom out');
+  await closes();
+});
+
+test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

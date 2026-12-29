@@ -22,6 +22,7 @@ import { movementText } from './movement.js';
 import { REMEMBERED, SIDE_NAMES, insideAsked, movementShown, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
+import { sayingsFor } from './sayings.js';
 import { hasSteps, keptViews, newestModel, readEvents, recordingFile } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
@@ -706,6 +707,26 @@ function drawLooks() {
   $('apart').textContent = viewer.apart ? 'Put together' : 'Take apart';
   $('apart').hidden = viewer.pieces < 2;
   $('put-back').hidden = !viewer.out.length;
+  drawSayings();
+}
+
+function showSayings(on) {
+  $('sayings').hidden = !on;
+  $('what-to-say').setAttribute('aria-expanded', String(on));
+  drawSayings();
+  if (on) $('type').scrollIntoView({ block: 'nearest' }); // on a phone the list stands on top of it
+}
+
+function drawSayings() {
+  if ($('sayings').hidden) return;
+  const now = { joints: hinged(), pieces: viewer.pieces > 1, recording: Boolean(recorder?.on) };
+  $('sayings').firstElementChild.replaceChildren(...sayingsFor(now).map(({ group, examples }) => {
+    const line = document.createElement('li');
+    const name = document.createElement('b');
+    name.textContent = group;
+    line.append(name, examples.map((words) => `“${words}”`).join(', '));
+    return line;
+  }));
 }
 
 // ---------- hearing ----------
@@ -738,8 +759,11 @@ const COMMANDS = [
   [{ exec: (words) => turnedTo(words, s.part) }, swingPartly],
 ];
 
+const ASKS_SAYINGS = /^(what can i say|what can you do|show me the commands)$/;
+
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
+  [ASKS_SAYINGS, () => showSayings(true)],
   [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
   [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
   [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],
@@ -769,9 +793,11 @@ function commandIn(text, commands, alone = true) {
 
 function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   why = trace('heard', { text, via }, cause);
-  leaveExample();
+  const asksSayings = commandIn(text, [[ASKS_SAYINGS]]);
+  if (!asksSayings) leaveExample(); // asking what there is to say is no start on a part of their own
   const filler = via === 'voice' && onlyFiller(text) && !answersYesNo(text, s.ask.text);
   if (!filler) problem(''); // an "um" must not take the Try again button away
+  if (!filler && !asksSayings) showSayings(false); // with both hands on the part, going on talking puts it away
   caption(text);
   const plain = plainWords(text);
   const pictures = phrase;
@@ -2813,6 +2839,7 @@ $('type').onsubmit = (e) => {
   if (mode === 'playing') endExample();
   heard(text, { via: 'typed' });
 };
+$('what-to-say').onclick = () => showSayings($('sayings').hidden);
 $('undo').onclick = () => undo();
 $('redo').onclick = redo;
 $('new').onclick = () => {
@@ -2872,10 +2899,12 @@ function dropFiles(files) {
 }
 document.addEventListener('pointerdown', (e) => {
   if (!$('save').contains(e.target)) $('save').open = false;
+  if (!$('sayings').contains(e.target) && e.target !== $('what-to-say')) showSayings(false);
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     $('save').open = false;
+    showSayings(false);
     if (stage.dataset.mode === 'measure') closeMeasure();
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.matches('input:not([type=range])')) {

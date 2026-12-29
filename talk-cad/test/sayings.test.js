@@ -1,0 +1,74 @@
+// Every example in the list of what you can say does something, whenever it is listed.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import * as model from '../src/model.js';
+import { SAYINGS, sayingsFor } from '../src/sayings.js';
+import * as sides from '../src/sides.js';
+
+const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+const from = app.indexOf('const hinged =');
+const to = app.indexOf('function heard(');
+assert.ok(from > 0 && to > from);
+
+// The app's own tables of commands, for a part in this state. What a command calls in the app is only noted down.
+function commandsWith({ part, pieces, recording }) {
+  const called = [];
+  const known = {
+    ...model, ...sides, part, why: null, finishing: false,
+    s: { part, ask: { text: '' }, asks: [] },
+    viewer: { pieces, out: [], inside: false, turn: () => called.push('turn') },
+    rec: { mark: () => called.push('mark') },
+    unanswered: () => [],
+  };
+  const env = new Proxy(known, {
+    has: (_, name) => typeof name === 'string' && !(name in globalThis),
+    get: (_, name) => (typeof name === 'symbol' ? undefined : name in known ? known[name] : () => called.push(name)),
+  });
+  const { commandIn, all } = new Function('env', `with (env) { ${app.slice(from, to)}; return { commandIn, all: [...COMMANDS, ...WHOLE_COMMANDS, ...(${recording} ? REC_COMMANDS : [])] }; }`)(env);
+  return (words) => {
+    called.length = 0;
+    commandIn(words, all)?.run('typed');
+    return called.length > 0;
+  };
+}
+
+const body = { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 20, h: 20 } };
+const lid = { ...body, id: 'cover', group: 'lid' };
+const joint = { id: 'lid_joint', group: 'lid', at: [0, 0, 0], axis: '+X', min: 0, max: 90, now: 0 };
+const partWith = (features, joints = []) => ({ ...model.emptyPart(), params: { wall: { value: 2, unit: 'mm', label: 'Wall', source: 'said' } }, features, joints });
+const STATES = [
+  { part: partWith([body]), pieces: 1, recording: false },
+  { part: partWith([body]), pieces: 1, recording: true },
+  { part: partWith([body, lid]), pieces: 2, recording: false },
+  { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, recording: true },
+  { part: partWith([body, lid], [{ ...joint, type: 'slide' }]), pieces: 2, recording: false },
+];
+const listed = (state) => sayingsFor({ joints: model.workingJoints(state.part).length > 0, pieces: state.pieces > 1, recording: state.recording });
+
+test('every listed example is a command or a change of size', () => {
+  const seen = new Set();
+  for (const state of STATES) {
+    const runs = commandsWith(state);
+    assert.ok(!runs('open sesame'));
+    for (const { group, examples } of listed(state)) {
+      seen.add(group);
+      for (const words of examples) assert.ok(runs(words) || model.quickEdits(words, state.part), `${group}: "${words}"`);
+    }
+  }
+  assert.deepEqual([...seen].sort(), SAYINGS.map(({ group }) => group).sort());
+});
+
+test('pieces, joints and recording are listed only when they are there', () => {
+  const groups = (i) => listed(STATES[i]).map(({ group }) => group);
+  const always = ['Sizes', 'Undo', 'View', 'Checking'];
+  assert.deepEqual(groups(0), always);
+  assert.deepEqual(groups(1), [...always, 'Recording']);
+  assert.deepEqual(groups(2), ['Sizes', 'Undo', 'View', 'Pieces', 'Checking']);
+  assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group));
+});
+
+test('asking for the list is a command of its own', () => {
+  const runs = commandsWith(STATES[0]);
+  for (const words of ['What can I say?', 'okay, what can you do', 'show me the commands please']) assert.ok(runs(words), words);
+});

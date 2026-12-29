@@ -56,7 +56,7 @@ main { flex: 1; min-height: 0; display: grid; grid-template: "stage model" minma
 #measure-canvas { touch-action: none; display: none }
 #stage[data-mode=idle] #video { display: none }
 #stage[data-mode=measure] #measure-canvas { display: block; position: relative; height: auto; flex: 1; min-height: 0 }
-main:has(#stage[data-mode=measure]) :is(#type, aside) { display: none }
+main:has(#stage[data-mode=measure]) :is(#type, #sayings, aside) { display: none }
 main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 #stage[data-mode=measure] :is(#ask, #views, #under, #problem, #idle) { display: none }
 #stage button, #stage .button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px; background: #ffffff24; color: #fff; font-weight: 500; display: inline-grid; place-items: center }
@@ -111,9 +111,16 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 #reading { white-space: nowrap; font: 600 24px var(--head); color: #ffb698 }
 
 /* typed words */
-#type { display: flex; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line) }
-#type input { flex: 1; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--field) }
+#type { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; padding: 10px 12px; border-bottom: 1px solid var(--line) }
+#type input { height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--field) }
 #type button { height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--ink); color: var(--panel); font-weight: 600 }
+#type #what-to-say { justify-self: start; height: 32px; padding: 0 4px; background: none; color: var(--soft); font-weight: 500; text-decoration: underline; text-underline-offset: 3px }
+#type #what-to-say:hover { color: var(--ink) }
+/* It lies over the sizes, so the camera picture and the model stay in sight. */
+#sayings { grid-area: side; position: relative; z-index: 1; overflow-y: auto; background: var(--field) }
+#sayings ul { padding: 10px 12px }
+#sayings li { padding: 4px 0 }
+#sayings b { display: inline-block; min-width: 112px; font: 600 17px var(--head) }
 
 /* model */
 #model { display: flex; flex-direction: column; background: var(--dye); color: #fff }
@@ -176,7 +183,11 @@ aside details { border-top: 1px solid var(--line) } aside summary { padding: 11p
   #stage[data-mode=idle] { height: auto; min-height: 46dvh }
   #stage[data-mode=measure] { height: 84dvh }
   #model { height: 40dvh; min-height: 290px }
-  #tools, #type, aside { order: 1 }
+  #tools, #sayings, #type, aside { order: 1 }
+  /* No room of its own: it opens upwards from the box for typing, over the model, until the next sentence or press. */
+  #sayings { height: 0; overflow: visible; z-index: 4 }
+  #sayings ul { position: absolute; inset: auto 8px 0; max-height: 44dvh; overflow-y: auto; background: var(--field); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px #0004 }
+  #type #what-to-say { height: 44px }
   aside { overflow: visible }
   #ask { font-size: 19px; padding: 8px 12px }
   #heard { font-size: 16px }

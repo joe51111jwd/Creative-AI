@@ -2,6 +2,7 @@
 
 Hold a real part up to the camera, turn it around, put a ruler on it and say what it is. An exact, editable CAD model builds itself beside the camera while you talk. No 3D scan.
 
+- **See what you can say:** press **What can I say?** under the box for typing, or say "what can I say", "what can you do" or "show me the commands". The list has only what works at that moment, and goes away with the next thing you say.
 - **Watch it build:** a rough shape is up a few seconds after your first words. Each thing you say changes it at once, and the details from the pictures are worked in while you go on talking.
 - **Say it:** "It's a bracket, sixty millimetres wide, four mil plate, two six mil holes forty apart."
 - **Show it:** new sides are noticed and modelled as you turn the part, even if you say nothing. Once a few sides are in, the shape is checked against all of them. As soon as four sides are known, with the underside and two opposite ones among them, it is compared once with the best six together. It is checked again after every six changed steps, and once when you press Stop if the model has changed since. After four looks in a row that change nothing it says so once, and waits until you say something or press **Model this view**.
@@ -57,6 +58,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/fields.js` | the fields each step may have, to report one that does nothing |
 | `src/prompt.js` | everything Claude is told |
 | `src/mechanisms.js` | how common mechanisms are usually built, looked up by name |
+| `src/sayings.js` | the examples in the list of what you can say, and when each is shown |
 | `src/sides.js` | which side a sentence shows or talks about, and whether it shows a movement |
 | `src/pieces.js` | the pieces of the part, the best pictures of each, and which kept sides fill up a request that is no check |
 | `src/shades.js` | the colour of each piece, the same for the CAD engine, the 3D view and the picture and text that Claude gets |

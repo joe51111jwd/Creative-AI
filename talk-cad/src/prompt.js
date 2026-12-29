@@ -178,9 +178,14 @@ export const UNSAID_MOVEMENT = 'A MOVEMENT picture, shown without a word: the fr
 // Only for requests that carry a movement. How to read its frames and write a tie is in the guide.
 const LINKED = `WHEN ONE PIECE MOVES ANOTHER. See in the frames of the MOVEMENT picture whether a second piece moves because the first one does: both move between the same frames, and a pin, a slot, teeth or a push joins them. Then send the {"joint"} of each piece that moves and the {"tie"} between them, as under PIECES THAT MOVE EACH OTHER, after putting the steps of each in a group of its own. A piece in between that carries the movement on is one of them. The piece that the person moves gets "min" and "max" as far as they moved it; the ones that follow get wide limits. "now" is for each the pose in the last frame, counted from the pose the pieces are modelled in. Pieces that keep the same place and angle to each other in all frames move as one: keep them in one group with one joint. When one moves while the other stands still, and the other only after it, nothing ties them: send their joints and no {"tie"}.`;
 
+// How a first sketch is sent. Only without a size of theirs does the body go first: working it out from one takes longer than the lines before it.
+const SKETCH_LINES = ' Lines: {"say"}, {"rename"}, the params, the steps, nothing else.';
+const BODY_FIRST = ' The order of the lines is another one here than under HOW YOU ANSWER, as they see nothing until the first step arrives. The very first line is the step of the main body: one plain block or cylinder, never an outline of points, with plain numbers for its sizes. Then come {"say"}, {"rename"}, the params and the other steps, nothing else. Every line is valid JSON, so a sum in a step stands in quotes: "width - 4".';
+const sketchLines = (now) => (now.sized ? SKETCH_LINES : BODY_FIRST);
+
 // Those that are functions are made for the moment, see momentOf(): every rule is something to think about before the first word.
 export const TASKS = {
-  rough: 'They have just begun and are watching an empty screen. Answer at once, without working anything out: a stand-in made of one to three plain blocks or cylinders, about the right size and place, with up to four guessed sizes. It is replaced in a moment, so do not measure, compare or plan. If they named a hole, put it in roughly too. ' + ABOUT_APP + ' Lines: {"say"}, {"rename"}, the params, the steps, nothing else. If no part is in view and they have not said what it is, send only {"say"}.',
+  rough: (now) => 'They have just begun and are watching an empty screen. Answer at once, without working anything out: a stand-in made of one to three plain blocks or cylinders, about the right size and place, with up to four guessed sizes. It is replaced in a moment, so do not measure, compare or plan. If they named a hole, put it in roughly too. ' + ABOUT_APP + sketchLines(now) + ' If no part is in view and they have not said what it is, send only {"say"}.',
   words: (now) => [
     'Do exactly what the NEW words ask, and answer at once, without working anything else out. Use the picture only where the words point at something in it, or a ruler has to be read.',
     now.several && 'There are several sentences, each picture says which one it goes with, and "here" or "this" means what that picture shows.',
@@ -240,7 +245,7 @@ Pieces that move against each other are groups with a {"joint"}, so that they ca
 const DESIGN_FILL = 'No new words. The current model is only a sketch, made in a second from their first words, and its shape, sizes and steps are probably wrong. Now design the thing properly from all they have said, as if you were starting afresh. Decide for every body whether it is a shell, bent sheet or solid, and send it that way at once (see SHAPE FIRST). Then send whatever turns the sketch into that, replacing or removing its steps and guessed sizes freely and adding a {"joint"} line for each piece that moves. Keep every size they said.';
 
 const DESIGN_TASKS = {
-  rough: 'They have just begun and are watching an empty screen. Answer at once, without working anything out: a stand-in made of one to three plain blocks or cylinders, with every size they gave and up to four guessed ones. It is replaced in a moment, so do not plan. ' + ABOUT_APP + ' Lines: {"say"}, {"rename"}, the params, the steps, nothing else. If they have not said yet what they want, send only {"say"} and {"ask"}.',
+  rough: (now) => 'They have just begun and are watching an empty screen. Answer at once, without working anything out: a stand-in made of one to three plain blocks or cylinders, with every size they gave and up to four guessed ones. It is replaced in a moment, so do not plan. ' + ABOUT_APP + sketchLines(now) + ' If they have not said yet what they want, send only {"say"} and {"ask"}.',
   fill: DESIGN_FILL,
   look: DESIGN_FILL,
   words: (now) => [
@@ -258,8 +263,15 @@ export const OF_AN_INSIDE = /\b(inside|insides|inner|interior|hollow|hollowed|op
 const isMovement = (picture) => picture.startsWith('A MOVEMENT picture');
 const isModel = (picture) => picture.startsWith('MODEL:');
 
+// A number in digits or words, or a unit, as in "an inch thick". "One" alone is mostly no number: "model this one".
+const A_NUMBER = new RegExp(`[\\d½¼¾⅛⅜⅝⅞]|\\b(?:${[
+  'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', '(?:thir|four|fif|six|seven|eigh|nine)teen',
+  '(?:twen|thir|for|fif|six|seven|eigh|nine)ty', 'hundred', 'thousand', 'dozen', 'half', 'quarters?', 'thirds?', 'eighths?', 'sixteenths?',
+  'mm', 'cm', '(?:milli|centi)?met(?:er|re)s?', 'inch(?:es)?', 'foot', 'feet', 'one (?:mil|point|by)',
+].join('|')})\\b`, 'i');
+
 // Which rules a request needs, from what goes along and what the part is made of.
-function momentOf({ part, said, pictures }) {
+function momentOf({ part, said, earlier, pictures }) {
   const steps = part.features.filter((f) => !f.off);
   const bodies = steps.filter((f) => CAN_BE_HOLLOW.includes(f.type) && (f.op ?? 'add') === 'add');
   const sameGroup = (a, b) => (a.group || '') === (b.group || '');
@@ -272,6 +284,7 @@ function momentOf({ part, said, pictures }) {
   return {
     photo,
     several: said.length > 1,
+    sized: [...earlier, ...said].some((text) => A_NUMBER.test(text)),
     model: pictures.some(isModel),
     movement,
     opened: solid && (photo || said.some((text) => OF_AN_INSIDE.test(text))),
@@ -560,7 +573,7 @@ export function buildPrompt({ part, talk = [], others = [], unfinished = [], pic
     '---- PICTURES ----',
     pictureList || (real ? 'No pictures this time. Go by the words.' : 'None.'),
     '---- NOW ----',
-    typeof orders === 'function' ? orders(momentOf({ part, said: [...(fresh.length ? unfinished : []), ...fresh.map((t) => t.text)], pictures })) : orders,
+    typeof orders === 'function' ? orders(momentOf({ part, said: [...(fresh.length ? unfinished : []), ...fresh.map((t) => t.text)], earlier: theirWords(talk.filter((t) => !t.fresh)), pictures })) : orders,
     pictures.some(isMovement) ? LINKED : '',
     task === 'piece' ? pieceText(piece) : '',
     task === 'words' ? standInText([standIn ?? []].flat()) : '',

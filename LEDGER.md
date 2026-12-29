@@ -1364,3 +1364,20 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Brief conflicts or change requests: none
 - Next step: C-045e. If a drag still jumps for James, record the frame times in his own session first
 - Merged with Entry 043, which did the same card meanwhile: its `settleTurn()` and `followHand()` stay in place of `handRests()` and `showTurn()`, `expect()` in `src/engine.js` stays from here, and the page test of this entry is now `test/drag-rest.test.js`
+
+### Entry 045
+- Date: 2026-12-29 12:15 PST
+- Agent: Claude Code
+- Goal: T-040b-9 (C-040b, card #1206), send the first rough body before its name when they gave no size, and keep it only if it shows sooner
+- What changed:
+  - talk-cad/src/prompt.js: both `rough` texts ask for the main body first, unless their words hold a number. The numbers and scores are in talk-cad/TRIED.md
+  - talk-cad/test/prompt.test.js: a test for words with and without a number
+- Decisions (and why):
+  - kept: the first shape came 1.1 s sooner over five things, in 58 of 60 pairs, and the box lost 0.2 points
+  - all their words count, not only the new ones, as a size said a moment earlier is used in the sketch too. A unit without a number counts as well ("an inch thick"), and "one" alone does not ("model this one")
+- Problems:
+  - `scripts/eval.mjs` scored one unchanged model 76.9 and right after that 48.7, with the lid as missing. Scored again apart, it got 76.9. Why was not looked into, and earlier low scores may have the same cause
+  - no blind thing was run
+- Evidence: answers, models, logs and the scripts `first.mjs` and `match.mjs` are in `/tmp/t1206`, which macOS clears after a while
+- Brief conflicts or change requests: none
+- Next step: find out why the score of an unchanged model can jump in eval.mjs

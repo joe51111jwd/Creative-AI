@@ -512,6 +512,24 @@ test('a first rough sketch is told nothing about pieces that move, and still has
   }
 });
 
+test('a first rough sketch starts with the main body, unless they gave a number', () => {
+  const nowOf = (text, real, more = []) => buildPrompt({ part: emptyPart(), talk: [...more, { who: 'person', text, fresh: true }], task: 'rough', real }).split('---- NOW ----')[1];
+  const nameFirst = /Lines: \{"say"\}, \{"rename"\}, the params, the steps, nothing else\./;
+  const bodyFirst = /The very first line is the step of the main body: one plain block or cylinder, .* Then come \{"say"\}, \{"rename"\}, the params and the other steps, .* in quotes/;
+  for (const real of [true, false]) {
+    for (const text of ['a box, 60 wide', 'a cap for a tube of 32mm', 'a hook for a twenty five millimeter rail', 'a plate with four holes', 'a disc an inch thick', 'half inch rod', 'a ⅜ pin']) {
+      assert.match(nowOf(text, real), nameFirst, text);
+      assert.doesNotMatch(nowOf(text, real), bodyFirst, text);
+    }
+    for (const text of ['a box with a hinged lid', 'okay so model this one', 'can you make one of these', 'a stand for my phone, often used']) {
+      assert.match(nowOf(text, real), bodyFirst, text);
+      assert.doesNotMatch(nowOf(text, real), nameFirst, text);
+    }
+    assert.match(nowOf('make it a hook', real, [{ who: 'person', text: 'the rail is 25 thick' }]), nameFirst, 'a size said before counts too');
+    assert.match(nowOf('make it a hook', real, [{ who: 'claude', text: 'I need 2 sizes' }]), bodyFirst, 'only their own words count');
+  }
+});
+
 test('Claude is told not to model what is said about the app', () => {
   assert.match(GUIDE, /\nWishes and remarks about the app, the camera, the screen, the recording or the light .* are not about the part: never model them, and never keep them as a \{"note"\}\.\n/);
   const nowOf = (task) => buildPrompt({ part: emptyPart(), task }).split('---- NOW ----')[1];

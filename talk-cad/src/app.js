@@ -373,7 +373,8 @@ async function pictures(task) {
   };
   const taken = await Promise.all(shots.map(async (p) => ({ ...p, shot: await p.shot })));
   let main = taken.findLast((p) => p.main && p.shot) ?? taken.at(-1);
-  if (!main && camera.live) main = { shot: await camera.grab(), text: 'The camera right now.' };
+  // Whoever has pressed Stop is no longer showing the part: that room goes to the sides still waiting.
+  if (!main && camera.live && !(finishing && unseen())) main = { shot: await camera.grab(), text: 'The camera right now.' };
   if (main?.shot) {
     add(main.shot, main.text);
     if (main.shot.close && task !== 'rough') out.push({ blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' });
@@ -933,16 +934,26 @@ async function finishRecording() {
 }
 
 // What they said last is still being modelled when they press Stop, so that is
-// let finish, and is in the recording. Pressing again stops at once.
+// let finish, and is in the recording. So are the last sides they showed: those
+// not studied yet get one look together. Pressing again stops at once.
 let finishing = false;
 const behind = () => building && !failedTask && (turn || aside || owed || s.talk.some((t) => t.fresh));
+const unseen = () => building && claude && !failedTask && s.part.features.length > 0 && camera.views.some((v) => !v.sent);
 async function catchUp() {
-  if (finishing || !behind()) return (finishing = false);
+  if (finishing || !(behind() || unseen())) return (finishing = false);
   finishing = true;
   auto.count = AUTO_LOOKS;
   auto.checked = true; // nothing new is started
   rec.finishing();
-  for (const end = Date.now() + 90000; finishing && behind() && Date.now() < end;) await new Promise((ok) => setTimeout(ok, 150));
+  const end = Date.now() + 90000;
+  const settled = async () => {
+    while (finishing && behind() && Date.now() < end) await wait(150);
+  };
+  await settled();
+  if (finishing && !behind() && unseen()) {
+    ask('look', true);
+    await settled();
+  }
   if (!finishing) return true; // the second press is doing the rest
   return (finishing = false);
 }

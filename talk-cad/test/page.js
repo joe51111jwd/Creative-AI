@@ -34,6 +34,20 @@ export const bench = {
   errors: [],
 };
 
+// Run in the page: a camera that shows picture `window.side` until told otherwise.
+export function steadyCamera() {
+  const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 960 });
+  const pictures = [1, 2, 3, 4].map((i) => Object.assign(new Image(), { src: `example/${i}.jpg` }));
+  window.side = 0;
+  navigator.mediaDevices.getUserMedia = async (want) => {
+    if (!want.video) return real(want);
+    await Promise.all(pictures.map((p) => p.decode()));
+    setInterval(() => canvas.getContext('2d').drawImage(pictures[window.side], 0, 0, 1280, 960), 50);
+    return canvas.captureStream(20);
+  };
+}
+
 // The page records and builds live unless `build` is false.
 export function openPage(setUp, { build = true } = {}) {
   let server;

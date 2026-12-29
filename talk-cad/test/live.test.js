@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { bench, dimsAre, idle, openPage, speak, steps, test, text, until, wait } from './page.js';
+import { bench, dimsAre, idle, openPage, speak, steadyCamera, steps, test, text, until, wait } from './page.js';
 
-openPage();
+openPage(steadyCamera);
 const HOME = process.env.TALK_CAD_RECORDINGS;
 const events = () => readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1), 'events.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const block = (w) => [{ say: 'A rough block.' }, { param: 'w', value: w, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
@@ -13,6 +13,11 @@ const block = (w) => [{ say: 'A rough block.' }, { param: 'w', value: w, source:
 const hole = { feature: { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 5 } };
 const wordsSent = () => bench.asked.filter((a) => /NEW words:\n/.test(a.prompt)).length;
 const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt)).length;
+async function show(side) {
+  const kept = await bench.page.locator('#views button').count();
+  await bench.page.evaluate((n) => (window.side = n), side);
+  await until((n) => document.querySelectorAll('#views button').length > n, kept);
+}
 
 test('the first words make a rough shape at once, and the pictures then fill it in', async () => {
   bench.answers = [block(77)];
@@ -35,7 +40,8 @@ test('what they say while it studies the pictures is done at once, and neither i
   bench.answers = [[{ say: 'Longer and deeper.' }, { param: 'w', value: 90, source: 'said' }, body(30)]];
   const from = looks();
   const sent = wordsSent();
-  for (let i = 0; i < 100 && looks() === from; i++) await wait(100); // until a new side comes by
+  await show(1);
+  for (let i = 0; i < 100 && looks() === from; i++) await wait(100);
   const began = Date.now();
   await speak('Stretch it both ways out to where my thumb is.');
   await dimsAre('90 mm', '30 mm', '10 mm');
@@ -160,6 +166,58 @@ test('pressing Stop lets the model finish first', async () => {
   assert.equal(await steps(), 2);
   const kept = JSON.parse(readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1), 'project.json'), 'utf8'));
   assert.equal(kept.part.features.length, 2, 'the finished model is in the recording');
+});
+
+// Records a small block, and returns with another side kept but not studied, as words are still being worked on.
+async function keepOneMore() {
+  await bench.page.getByRole('button', { name: 'All recordings' }).click();
+  await bench.page.evaluate(() => (window.side = 0));
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  await show(1);
+  bench.answers = [block(55)];
+  bench.looks = [];
+  await speak('A small block.');
+  await dimsAre('55 mm', '20 mm', '10 mm');
+  await until(() => document.querySelector('#rough-tag').hidden);
+  await idle();
+  bench.answers = [[{ wait: 4000 }, { say: 'Noted.' }]];
+  await speak('that corner is a bit rounder');
+  for (let i = 0; i < 100 && !/a bit rounder/.test(bench.asked.at(-1).prompt); i++) await wait(50);
+  await show(2);
+}
+const saved = (file) => readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1), file), 'utf8');
+
+test('a side kept just before Stop is studied once, and what it shows is saved', async () => {
+  await keepOneMore();
+  const from = looks();
+  bench.looks = [[{ wait: 1000 }, { say: 'Adding the hole.' }, hole]];
+  await bench.page.click('#stop-recording');
+  await until(() => /Finishing the model/.test(document.querySelector('#stop-recording')?.textContent));
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  assert.equal(looks(), from + 1);
+  assert.deepEqual(JSON.parse(saved('project.json')).part.features.map((f) => f.id), ['body', 'h']);
+  assert.match(saved('model.step'), /CYLINDRICAL_SURFACE/);
+  assert.ok(saved('model.stl').length > 12 * 50, 'more than a plain block');
+  const all = events();
+  const { pictures } = JSON.parse(saved(all.findLast((e) => e.type === 'request').file));
+  assert.ok(pictures.some((p) => all.find((e) => e.id === p.taken)?.type === 'view'), 'the kept side was sent');
+  assert.ok(!pictures.some((p) => /right now/.test(p.text)), 'not the person pressing Stop');
+});
+
+test('a second press during that look saves at once without it', async () => {
+  await keepOneMore();
+  const from = looks();
+  bench.looks = [[{ wait: 6000 }, { say: 'Adding the hole.' }, hole]];
+  await bench.page.click('#stop-recording');
+  for (let i = 0; i < 180 && looks() === from; i++) await wait(50);
+  assert.equal(looks(), from + 1);
+  const pressed = Date.now();
+  await bench.page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  assert.ok(Date.now() - pressed < 5000, `${Date.now() - pressed} ms`);
+  assert.deepEqual(JSON.parse(saved('project.json')).part.features.map((f) => f.id), ['body']);
+  assert.equal(looks(), from + 1);
 });
 
 test('without Claude Code signed in, it says so before anything is recorded', async () => {

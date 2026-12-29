@@ -34,7 +34,7 @@ for (const key of ['Enter', 'Tab']) {
     await heading('Steps, 4 with a problem');
     await pane(EMPTY);
     await bench.page.click('#undo');
-    await said('Took that back.');
+    await said('Overall width is back to 60 mm.');
     await heading('Steps');
     await pane('');
     await dimsAre(...WHOLE);

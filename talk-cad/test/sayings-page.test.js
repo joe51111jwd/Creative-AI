@@ -223,9 +223,9 @@ test('undo, redo, hide and show work on the example and leave it on screen', asy
   };
   await does('undo', 'Nothing to undo.');
   await widen();
-  await does('undo', 'Took that back.');
+  await does('undo', 'Overall width is back to 60 mm.');
   await dimsAre('60 mm', '40 mm', '35 mm');
-  await does('redo', 'Put it back.');
+  await does('redo', 'Overall width is back to 80 mm.');
   await dimsAre('80 mm', '40 mm', '35 mm');
   await does('hide the back hole', 'The back hole is hidden.');
   await does('show everything', 'Everything is back.');

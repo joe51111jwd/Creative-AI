@@ -402,7 +402,7 @@ test('an undo before the answer only cancels the request, and a second one takes
   await speak('Undo that.');
   await saidIs('Cancelled that.');
   await speak('Undo that.');
-  await saidIs('Took that back.');
+  await saidIs('Took back: knob.');
   await count(0);
 });
 
@@ -453,7 +453,7 @@ test('several changes are redone at once, and "redo everything" stops before it 
   const asked = spoken().length;
   await undone('Undo everything', 0, 'Took back the last 3 changes.');
   await undone('Redo the last two changes', 2, 'Put back 2 changes.');
-  await undone('Redo everything', 3, 'Put it back.');
+  await undone('Redo everything', 3, 'Put back: rod.');
   await undone('Redo everything', 3, 'Nothing to redo.');
   await undone('Undo twice', 1, 'Took back the last 2 changes.');
   await undone('Redo the last 5 changes', 3, 'Put back 2 changes, there was nothing more to redo.');
@@ -603,12 +603,32 @@ test('an undo after an "oops", a wish or a verdict takes back one change and ask
     await speak('Make the wall 5 mm');
     await wall(5);
     await speak(words);
-    await saidIs('Took that back.');
+    await saidIs('Wall is back to 3 mm.');
     await wall(3);
   }
   await wait(2000);
   await wall(3);
   assert.equal(spoken().length, asked);
+});
+
+test('Undo reads out the size that is back, and Redo the one it has again', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  await count(0);
+  await told('there is a plate with a wall', [
+    { say: 'A plate.' }, { param: 'wall', value: 3, unit: 'mm', source: 'said', label: 'Wall thickness' },
+    { feature: { id: 'plate', type: 'extrude', depth: 'wall', shape: { kind: 'rect', w: 40, h: 20 } } },
+  ]);
+  await dimsAre('40 mm', '20 mm', '3 mm');
+  await size('Wall thickness').fill('5');
+  await size('Wall thickness').press('Enter');
+  await dimsAre('40 mm', '20 mm', '5 mm');
+  await page.click('#undo');
+  await saidIs('Wall thickness is back to 3 mm.');
+  await dimsAre('40 mm', '20 mm', '3 mm');
+  await page.click('#redo');
+  await saidIs('Wall thickness is back to 5 mm.');
+  await dimsAre('40 mm', '20 mm', '5 mm');
 });
 
 test('a sentence that rejects the last change takes it back, or cancels what has no answer yet, and a longer one goes to Claude', async () => {
@@ -626,7 +646,7 @@ test('a sentence that rejects the last change takes it back, or cancels what has
     await speak('Make the wall 5 mm');
     await wall(5);
     await speak(words);
-    await saidIs('Took that back.');
+    await saidIs('Wall is back to 2 mm.');
     await wall(2);
   }
   assert.equal(spoken().length, asked);
@@ -710,7 +730,7 @@ test('"never mind", "cancel that" and Undo stop a check they asked for, and keep
   }
 
   await speak('Cancel that');
-  await saidIs('Took that back.');
+  await saidIs('Wall is back to 2 mm.');
   await dimsAre('40 mm', '20 mm', '2 mm');
 });
 

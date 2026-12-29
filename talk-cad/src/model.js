@@ -1271,6 +1271,37 @@ export function changedNames(a, b) {
   };
 }
 
+const spaced = (name) => name.replaceAll('_', ' ');
+
+// What one Undo did, or with `again` one Redo, given the part from before and after it: "Wall thickness is back to 3 mm.",
+// "The lid is back where it was." or "Took back: lid, hinge and 6 more.", with sizes in the unit they picked, if any.
+// Null when nothing that differs has a name in the lists.
+export function takenBackSaid(before, after, unit, again = false) {
+  const changed = changedNames(before, after);
+  const find = (key, id) => [after, before].map((part) => part[key]?.find((v) => v.id === id));
+  const moved = changed.joints.filter((id) => {
+    const [is, was] = find('joints', id);
+    return is && was && same(asWritten({ ...is, now: 0 }), asWritten({ ...was, now: 0 }));
+  });
+  const names = [...new Set([
+    ...changed.steps.map((id) => find('features', id).find(Boolean)).map((f) => f.label ?? spaced(f.id)),
+    ...changed.joints.filter((id) => !moved.includes(id)).map(spaced),
+    ...changed.sizes.map(spaced),
+  ])];
+  if (!names.length) {
+    if (!moved.length) return null;
+    const [which, are, have, they] = moved.length > 1 ? ['pieces', 'are', 'have', 'they were'] : [spaced(find('joints', moved[0])[0].group), 'is', 'has', 'it was'];
+    return again ? `The ${which} ${have} moved again.` : `The ${which} ${are} back where ${they}.`;
+  }
+  if (names.length === 1 && changed.sizes.length === 1) {
+    const id = Object.keys({ ...before.params, ...after.params }).find((name) => !same(before.params[name], after.params[name]));
+    const [was, is] = [before, after].map(({ params }) => params[id] && shownSize(params[id], unit)).map((p) => p && formatSize(p.value, p.unit));
+    if (is && is !== was) return `${names[0][0].toUpperCase()}${names[0].slice(1)} is back to ${is}.`;
+  }
+  const list = names.length > 2 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ');
+  return `${again ? 'Put' : 'Took'} back: ${list}.`;
+}
+
 // How much is wrong with a built part: the errors, and the warnings that it does not hold
 // together (loose pieces, parts through a wall, copies of a cut that miss it) or that a body
 // is solid where it should be hollow (it could not be hollowed, or a spring or another piece is buried in it).

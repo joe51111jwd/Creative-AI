@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -5914,6 +5914,37 @@ test('a sentence about how far a piece can go gives its joint and the new open e
     'let the door open to 180 degrees', 'let the doors open to 180 degrees', 'let the window open to 180 degrees', 'let the flap open 120 degrees', 'let the wheel turn to 180 degrees', 'make the lid 180 mm', 'let the lid open to 180 degrees when it is empty',
   ]) assert.equal(limited(said, small), null, said);
   assert.deepEqual(limited('the case opens to 90 degrees at most', part(joint('lid'))), ['lid', 90], 'the whole part, when one piece opens it');
+});
+
+test('one Undo or Redo says what it changed', () => {
+  const wall = (value, more) => ({ wall: { label: 'Wall thickness', value, unit: 'mm', source: 'typed', ...more } });
+  const steps = (...ids) => ids.map((id) => ({ id, type: 'cylinder', group: id }));
+  const part = (params, features = [], joints = []) => ({ ...withParams(params), features, joints });
+  const [three, five] = [part(wall(3)), part(wall(5))];
+  assert.equal(takenBackSaid(five, three, null), 'Wall thickness is back to 3 mm.');
+  assert.equal(takenBackSaid(three, five, null, true), 'Wall thickness is back to 5 mm.');
+  assert.equal(takenBackSaid(five, part(wall(25.4)), 'in'), 'Wall thickness is back to 1 in.');
+  assert.equal(takenBackSaid(three, part({}), null), 'Took back: Wall thickness.', 'it has no size any more');
+  assert.equal(takenBackSaid(three, part(wall(3, { source: 'guess' })), null), 'Took back: Wall thickness.', 'it kept its size');
+
+  const none = part({});
+  const all = steps('top_lid', 'hinge', 'a', 'b', 'c', 'd', 'e', 'f');
+  assert.equal(takenBackSaid(part({}, all.slice(0, 1)), none, null), 'Took back: top lid.');
+  assert.equal(takenBackSaid(part({}, all.slice(0, 2)), none, null), 'Took back: top lid, hinge.');
+  assert.equal(takenBackSaid(part({}, all), none, null), 'Took back: top lid, hinge and 6 more.');
+  assert.equal(takenBackSaid(none, part({}, all), null, true), 'Put back: top lid, hinge and 6 more.');
+  assert.equal(takenBackSaid(part({}, [{ ...all[0], label: 'Lid' }]), none, null), 'Took back: Lid.');
+  assert.equal(takenBackSaid(part(wall(5), all.slice(0, 1)), three, null), 'Took back: top lid, Wall thickness.');
+
+  const joint = (id, now, max = 90) => ({ id: `${id}_turn`, group: id, axis: 'X', at: [0, 0, 0], min: 0, max, now });
+  const [shut, open] = [0, 40].map((now) => part({}, all, [joint('top_lid', now), joint('hinge', 0)]));
+  assert.equal(takenBackSaid(open, shut, null), 'The top lid is back where it was.');
+  assert.equal(takenBackSaid(shut, open, null, true), 'The top lid has moved again.');
+  assert.equal(takenBackSaid(part({}, all, [joint('top_lid', 9), joint('hinge', 9)]), shut, null), 'The pieces are back where they were.');
+  assert.equal(takenBackSaid(part({}, all, [joint('top_lid', 40, 120), joint('hinge', 0)]), shut, null), 'Took back: top lid turn.');
+  assert.equal(takenBackSaid({ ...open, params: wall(5) }, { ...shut, params: wall(3) }, null), 'Wall thickness is back to 3 mm.');
+
+  assert.equal(takenBackSaid({ ...three, name: 'Box', ties: [{ id: 'mesh' }] }, three, null), null);
 });
 
 test('what differs between two versions of a part is named', () => {

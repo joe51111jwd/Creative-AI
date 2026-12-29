@@ -35,9 +35,19 @@ test('a part without joints has no Play', async () => {
   assert.equal(await bench.page.locator('#play').isVisible(), false);
 });
 
-test('a box with a lid has one', async () => {
+test('with no moving piece, asking how it moves goes to Claude', async () => {
   await bench.page.click('#start');
   await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  bench.answers = [[block('box', 40, 40, 16)]];
+  await speak('It is a box.');
+  await dimsAre('40 mm', '40 mm', '16 mm');
+  await idle();
+  await reaches('How does it move?');
+  await reaches('Stop playing.');
+  assert.equal(await bench.page.locator('#play').isVisible(), false);
+});
+
+test('a box with a lid has one', async () => {
   bench.answers = [[
     block('box', 40, 40, 16), block('lid', 40, 40, 4, { group: 'lid', at: [0, 0, 16] }),
     { joint: { id: 'lid_hinge', group: 'lid', axis: '-X', at: [0, 20, 16], min: 0, max: 90, now: 0 } },
@@ -218,6 +228,36 @@ test('"slower" halves the pace without a jump, and that is kept after "stop"', a
   await wait(500);
   notSent('Slower.', 'Stop.', 'Play it.', 'Faster.');
   await play();
+});
+
+test('the other plain ways to say it start it, stop it and change its speed', async () => {
+  const starts = ['Show me how it moves.', 'How does it move?', 'Show me it moving.', 'Play the movement.', 'Start the animation.', 'Show me the animation.', 'Animate the model.'];
+  const stops = ['Stop playing.', 'Stop moving.', 'Pause it.', 'Pause the animation.', 'Stop the movement.'];
+  await reads('Play');
+  for (const [i, words] of starts.entries()) {
+    await speak(words);
+    await reads('Stop');
+    await speak(stops[i % stops.length]);
+    await reads('Play');
+  }
+  await play();
+  const normal = await wayUp();
+  await speak('Half speed.');
+  const slow = await wayUp();
+  assert.ok(slow / normal > 1.6 && slow / normal < 2.5, `${normal} ms, then ${slow} ms`);
+  await speak('Double speed.');
+  const again = await wayUp();
+  assert.ok(again / normal < 1.4, `${normal} ms, then ${again} ms`);
+  await wait(2700); // longer than the page waits before it sends words
+  notSent(...starts.filter((words) => words !== 'How does it move?'), ...stops.filter((words) => words !== 'Stop playing.'), 'Half speed.', 'Double speed.');
+  for (const words of ['How does it move?', 'Stop playing.']) assert.equal(bench.asked.filter((a) => a.prompt.split('NEW words:\n')[1]?.includes(words)).length, 1, `${words} only went to Claude while nothing could move`);
+  await play();
+});
+
+test('"watch how it moves" still sends the movement they show', async () => {
+  await reaches('Watch how it moves.');
+  assert.match(bench.asked.find((a) => a.prompt.split('NEW words:\n')[1]?.includes('Watch how it moves.')).prompt, /MOVEMENT picture/);
+  await reads('Play');
 });
 
 test('a change that lands meanwhile plays on with the new round, until nothing moves any more', async () => {

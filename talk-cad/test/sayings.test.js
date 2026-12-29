@@ -311,9 +311,10 @@ test('showing a movement is listed only while the camera is live and the page is
   assert.equal(commandsWith(STATES[1])(words), false, 'it goes to Claude with the movement');
 });
 
-const START = ['show me how it works', 'show how it works', 'how does it work', 'play it', 'play the animation', 'animate it', 'make it move', 'let it run'];
-const STOP = ['stop', 'stop it', 'stop the animation', 'pause', 'hold it there'];
-const PACE = ['slower', 'play it slower', 'slow down', 'faster', 'speed up'];
+const START = ['show me how it works', 'show how it works', 'how does it work', 'play it', 'play the animation', 'animate it', 'make it move', 'let it run',
+  'show me how it moves', 'show how it moves', 'how does it move', 'show me it moving', 'play the movement', 'start the animation', 'start the movement', 'show me the animation', 'animate the model'];
+const STOP = ['stop', 'stop it', 'stop the animation', 'pause', 'hold it there', 'stop playing', 'stop moving', 'pause it', 'pause the animation', 'pause the movement', 'stop the movement'];
+const PACE = ['slower', 'play it slower', 'slow down', 'faster', 'speed up', 'half speed', 'play it at half speed', 'double speed', 'play it at double speed'];
 
 test('playing is started, stopped and paced by voice only when there is something to play', () => {
   const still = commandsWith(STATES[3]);
@@ -327,6 +328,7 @@ test('playing is started, stopped and paced by voice only when there is somethin
   assert.equal(still('Okay, can you play it again please?'), 'startPlay');
   for (const words of STOP) assert.equal(plays(words), 'stopPlay', words);
   for (const words of PACE) assert.equal(plays(words), 'changePace', words);
+  assert.equal(still('Okay, how does it move now?'), 'startPlay');
   const unrecorded = commandsWith({ ...STATES[3], recording: false });
   for (const words of [...STOP, ...PACE]) assert.equal(unrecorded(words), false, words);
 });
@@ -334,10 +336,22 @@ test('playing is started, stopped and paced by voice only when there is somethin
 test('what ends the recording and what describes the part is no command for the playing', () => {
   const plays = commandsWith({ ...STATES[3], player: {} });
   for (const words of ['stop and save', 'stop recording']) assert.equal(plays(words), 'stopCamera', words);
-  for (const words of ['it plays a sound when you press it', 'the slower gear is bigger', 'make it move up and down', 'stop at the edge']) assert.equal(plays(words), false, words);
+  for (const words of ['it plays a sound when you press it', 'the slower gear is bigger', 'make it move up and down', 'stop at the edge',
+    'show me how it moves when the lid is open', 'how does it move past the pin', 'the motor runs at half speed', 'double speed gear', 'stop moving the lid', 'it should stop moving at the edge', 'start the movement at the edge']) assert.equal(plays(words), false, words);
   const starts = commandsWith({ ...STATES[3], recording: false, player: {}, alone: false }); // those for a recording count only alone
-  for (const words of ['stop', 'slower', 'make it move']) assert.equal(starts(words), false, `${words}, at the start of a longer sentence`);
+  for (const words of ['stop', 'slower', 'half speed', 'double speed', 'make it move']) assert.equal(starts(words), false, `${words}, at the start of a longer sentence`);
   assert.equal(starts('stop it'), 'stopPlay');
+});
+
+test('showing a movement to the camera is no command for the playing', () => {
+  for (const player of [null, {}]) {
+    const runs = commandsWith({ ...STATES[3], player });
+    for (const words of ['Watch how it moves.', 'this is how it moves', 'see how it moves']) {
+      assert.equal(runs(words), false, words);
+      assert.equal(sides.movementWords(words), words);
+    }
+  }
+  for (const words of [...START, ...STOP, ...PACE]) assert.equal(sides.movementWords(words), '', words);
 });
 
 test('asking for the list is a command of its own', () => {

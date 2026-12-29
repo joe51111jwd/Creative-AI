@@ -1346,7 +1346,7 @@ const viewOnly = (run) => Object.assign((m, via) => run(m, via), { viewOnly: tru
 const onScreen = (run) => Object.assign((m, via) => run(m, via), { onScreen: true });
 
 // Also the start of many a description, such as "stop and pin are one piece", so in a longer sentence these are no command.
-const ONLY_ALONE = /^(stop|pause|slower|faster|make it move|let it run)$/;
+const ONLY_ALONE = /^(stop|pause|slower|faster|(half|double) speed|make it move|let it run)$/;
 const isPlaying = (m, alone) => Boolean(player) && (alone || !ONLY_ALONE.test(m[0]));
 
 // What is said, what it does, and when it counts, if not always. `alone` is false at the start of a longer sentence.
@@ -1393,10 +1393,10 @@ const COMMANDS = [
   }],
   [{ exec: turnAsked }, viewOnly(({ around, down }) => viewer.turnBy(around, down)), meansView], // after "turn it to the left", which is a side, and after the joints
   [{ exec: overAsked }, viewOnly(turnView), meansView],
-  [/^(show (me )?how it works|how does it work|play (it|the animation)|animate it|make it move|let it run)$/, () => player || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0]))],
-  [/^(stop( it| the animation)?|pause|hold it there)$/, stopPlay, isPlaying],
-  [/^((play it )?slower|slow (it )?down)$/, () => changePace(1 / 2), isPlaying],
-  [/^((play it )?faster|speed (it )?up)$/, () => changePace(2), isPlaying],
+  [/^(show (me )?(how it (works|moves)|it moving|the animation)|how does it (work|move)|play (it|the (animation|movement))|start the (animation|movement)|animate (it|the model)|make it move|let it run)$/, () => player || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0]))],
+  [/^(stop( it| playing| moving)?|pause( it)?|(stop|pause) the (animation|movement)|hold it there)$/, stopPlay, isPlaying],
+  [/^((play it )?slower|(play it at )?half speed|slow (it )?down)$/, () => changePace(1 / 2), isPlaying],
+  [/^((play it )?faster|(play it at )?double speed|speed (it )?up)$/, () => changePace(2), isPlaying],
 ];
 
 const SAVE_COMMANDS = [

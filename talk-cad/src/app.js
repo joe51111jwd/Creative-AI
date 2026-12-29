@@ -34,6 +34,9 @@ const LATELY = 8; // pictures taken with the last sentences, kept for when the p
 const SIDE_PICTURES = 3; // kept of each named side, as the newest may turn out not to show the part
 const REMINDERS = 2; // most pictures of sides shown earlier that go with one request
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
+const READ = 60; // to read one character of what was said
+const READ_LEAST = 2500; // shortest that a sentence stays before 'Looking' takes its place
+const READ_MOST = 5000;
 
 const store = {
   get: (k) => {
@@ -73,6 +76,8 @@ const connecting = connectClaude().then((c) => {
 });
 let building = !recorder || store.get(`${STORE}-record-only`) !== true;
 let why = null; // the event behind whatever happens next
+let readUntil = 0; // when the sentence on screen has had its time
+let readTimer = 0;
 let requests = 0;
 let edits = 0; // changes the person made themselves
 let turn = null; // the request in flight
@@ -217,7 +222,10 @@ const nameInside = (f) => stepName(f).replace(/^(the|an?) /i, '').replace(/^[A-Z
 function tellRefused(part, before, theirs) {
   const errors = report.problems.filter(isError);
   if (refused && !errors.some((p) => p.id === refused.id)) {
-    if ($('said').textContent === refused.text) say('');
+    if ($('said').textContent === refused.text) {
+      say('');
+      if (turn && building) busy(true);
+    }
     refused = null;
   }
   if (!theirs) return;
@@ -1114,14 +1122,27 @@ function caption(text, partial = false) {
 }
 function say(text) {
   if (text) trace('shown', { where: 'said', text }, why);
+  clearTimeout(readTimer);
+  readUntil = text ? Date.now() + Math.min(READ_MOST, Math.max(READ_LEAST, text.length * READ)) : 0;
   $('said').textContent = text;
 }
 
+// What was just said stays until it can be read: until then only the dots show that work goes on.
 function busy(on) {
+  clearTimeout(readTimer);
   $('said').classList.toggle('busy', on);
-  if (on) say(s.part.features.length ? 'Looking' : 'Working out the shape');
+  const left = readUntil - Date.now();
+  if (on && left > 0) readTimer = setTimeout(sayWorking, left, why);
+  else if (on) sayWorking(why);
   else if (/^(Looking|Working out the shape)$/.test($('said').textContent)) say('');
   $('look').disabled = $('compare').disabled = on;
+}
+
+function sayWorking(cause) {
+  const text = s.part.features.length ? 'Looking' : 'Working out the shape';
+  trace('shown', { where: 'said', text }, cause);
+  readUntil = 0;
+  $('said').textContent = text;
 }
 
 function problem(text, retry = false) {

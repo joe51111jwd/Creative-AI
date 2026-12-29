@@ -112,4 +112,62 @@ test('cut open, a lid on the move is cut open too', async () => {
   assert.equal(await bench.page.getAttribute('#inside', 'aria-pressed'), 'true');
 });
 
+// Each frame, until `steps` of the slider of a joint are through and the sizes are back, or for `frames`: where
+// the sliders stood when the view was last drawn, the sizes beside it, with null for a hidden one, and whether it has their lines.
+const watchSizes = (given) => bench.page.evaluate(async ({ joint, steps = [], frames = 600 }) => {
+  const sliders = [...document.querySelectorAll('#joints input[type=range]')];
+  const lines = window.stage.children.find((o) => o.isLineSegments && o.material.transparent);
+  const now = () => ({ at: sliders.map((input) => Number(input.value)), lines: lines.visible });
+  let drawn = now();
+  window.stage.onAfterRender = () => (drawn = now()); // playing moves the pieces a frame before they are drawn
+  const seen = [];
+  for (let i = 0; i < frames; i++) {
+    if (i < steps.length) {
+      sliders[joint].value = steps[i];
+      sliders[joint].dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await new Promise((ok) => requestAnimationFrame(ok));
+    const sizes = [...document.querySelectorAll('.dim')].map((d) => (d.hidden ? null : parseFloat(d.textContent)));
+    seen.push({ ...drawn, sizes });
+    if (steps.length && i >= steps.length && sizes.every((v) => v !== null)) break;
+  }
+  return seen;
+}, given);
+
+// The box with the lid turned and the drawer under it pulled out.
+const sizesAt = ([deg, out]) => [40, 40 + 4 * Math.sin((deg * Math.PI) / 180) + out, 10 + height(deg)];
+function neverOld(seen, off = 0.1) {
+  for (const { at, sizes, lines } of seen) {
+    sizes.forEach((v, i) => assert.ok(v === null || Math.abs(v - sizesAt(at)[i]) < off, `size ${i} reads ${v} with the joints at ${at}`));
+    assert.ok(lines || sizes.every((v) => v === null), 'no size without its line');
+    assert.ok(!lines || sizes.some((v) => v !== null), 'no line without its size');
+  }
+}
+
+test('while a lid or a drawer moves no old overall size shows, and then the new one does', async () => {
+  await bench.page.evaluate(() => window.turnTo(0));
+  await dimsAre('40 mm', '40 mm', '20 mm');
+  bench.answers = [[
+    block('drawer', 30, 40, 10, { group: 'drawer', at: [0, 0, -10] }),
+    { joint: { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '-Y', min: 0, max: 30, now: 0 } },
+  ]];
+  await speak('It has a drawer under it.');
+  await dimsAre('40 mm', '40 mm', '30 mm');
+  await idle();
+  for (const [joint, last] of [[0, 60], [1, 30]]) {
+    const seen = await watchSizes({ joint, steps: Array.from({ length: 30 }, (_, i) => ((i + 1) * last) / 30) });
+    neverOld(seen);
+    assert.equal(seen.at(-1).at[joint], last);
+    assert.ok(seen.at(-1).sizes.every((v) => v !== null), 'the sizes are back');
+  }
+});
+
+test('while the movement plays no old overall size shows', async () => {
+  await bench.page.click('#play');
+  const seen = await watchSizes({ frames: 90 });
+  assert.ok(new Set(seen.map(({ at }) => at.join())).size > 5, 'it plays');
+  neverOld(seen, 1); // the sliders show whole steps
+  await bench.page.click('#play');
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/ERR_INCOMPLETE_CHUNKED|status of 502|fonts\./.test(e)), []));

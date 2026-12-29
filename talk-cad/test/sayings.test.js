@@ -392,6 +392,19 @@ test('closing the cut, putting back and playing are listed only when they do som
   assert.ok(!appWith({ ...STATES[3], round: null }).listed.some(({ examples }) => examples.includes('show me how it works')));
 });
 
+test('asking what the pieces are is answered at once, but not while Claude asks about them, and "show me the pieces" takes the model apart', () => {
+  const state = STATES[12];
+  const listed = (now) => appWith(now).listed.some(({ examples }) => examples.includes('what are the pieces'));
+  assert.ok(listed(state));
+  assert.ok(!listed(STATES[0]), 'with one piece');
+  for (const words of ['What are the pieces?', 'how many pieces are there', 'list the pieces', 'what is it made of']) {
+    for (const now of [state, STATES[0], { ...state, example: true }, { ...state, asks: 'How long is the drawer?' }]) assert.equal(commandsWith(now)(words), 'sayPieces', words);
+    for (const asks of ['Which pieces do you want to print?', 'What is it made of?']) assert.equal(commandsWith({ ...state, asks })(words), false, words);
+    assert.equal(commandsWith(STATES[5])(words), false, 'there is no model yet');
+  }
+  assert.equal(commandsWith(state)('show me the pieces'), 'showApart');
+});
+
 test('asking for the guesses is listed only while a size is one, and what Claude still needs goes to Claude after a question', () => {
   assert.deepEqual(having('which sizes are still guesses'), [13]);
   const state = STATES[13];

@@ -7081,6 +7081,47 @@ export function guessesSaid(part, unit, invented = false) {
   return `Still ${all.length > 1 ? 'guesses' : 'a guess'}: ${list}. Say the right size, or that it is right.`;
 }
 
+const HAS_PIECES = '(?:it|the (?:model|part|design|machine))';
+const ASKS_PIECES = [
+  /^(?:what|which)(?:'s|'re| is| are) (?:all )?(?:the|its) (?:different |separate )?pieces(?: called)?$/,
+  /^what(?:'s|'re| is| are) the names of (?:all )?(?:the|its) pieces$/,
+  new RegExp(`^(?:what|which|how many) (?:different |separate )?pieces (?:are there(?: in ${HAS_PIECES})?|does ${HAS_PIECES} have|has ${HAS_PIECES} got|is ${HAS_PIECES} made (?:up )?of)$`),
+  /^(?:list|name) (?:all )?(?:of )?(?:the|its) pieces$/,
+  new RegExp(`^what(?:'s| is) ${HAS_PIECES} made (?:up )?of$`),
+];
+
+// Whether a whole sentence in plain words asks which pieces there are, or how many. "Show me the pieces" takes the model apart instead.
+export const piecesAsked = (plain) => ASKS_PIECES.some((pattern) => pattern.test(plain));
+
+const PIECES_NAMED = 8; // more than this is too much to listen to
+
+// The answer to piecesAsked(), with the names that commands take: "It has 2 pieces: the fixed body and the lid. 1 more is bought: the motor."
+export function piecesSaid(part) {
+  const solids = part.features.filter((f) => isBody(f) || f.type === 'spring');
+  const pieces = [...Map.groupBy(solids, (f) => f.group ?? '')].sort(([a], [b]) => !b - !a) // the fixed body first
+    .map(([group, steps]) => {
+      const shown = steps.filter((f) => !f.off);
+      const name = `the ${group.replaceAll('_', ' ').toLowerCase().replace(/^the /, '') || 'fixed body'}`;
+      return { name, kind: !shown.length ? 'hidden' : onlyBought(shown, part) ? 'bought' : 'made' };
+    });
+  const [made, bought, hidden] = ['made', 'bought', 'hidden'].map((kind) => pieces.filter((piece) => piece.kind === kind).map(({ name }) => name));
+  if (!pieces.length) return 'It has no pieces yet.';
+  let left = PIECES_NAMED;
+  const list = (names) => {
+    const named = names.slice(0, left);
+    left -= named.length;
+    if (!named.length) return '.';
+    if (names.length > named.length) named.push(`${names.length - named.length} more`);
+    return `: ${new Intl.ListFormat('en-GB').format(named)}.`;
+  };
+  const more = (names, kind) => (names.length ? [`${names.length} more ${names.length > 1 ? 'are' : 'is'} ${kind}${list(names)}`] : []);
+  if (hidden.length === pieces.length) return `Everything is hidden${list(hidden)}`;
+  if (pieces.length === 1) return `It is all one piece${bought.length ? ', which is bought' : ''}${pieces[0].name === 'the fixed body' ? '.' : list([...made, ...bought])}`;
+  const [first, others] = made.length ? [made, bought] : [bought, []];
+  const start = `It has ${first.length} ${first.length > 1 ? 'pieces' : 'piece'}${made.length ? '' : `, ${first.length > 1 ? 'all ' : ''}bought`}${list(first)}`;
+  return [start, ...more(others, 'bought'), ...more(hidden, 'hidden')].join(' ');
+}
+
 const HOW_BIG_WHOLE = [
   /^how (?<word>big|large|long|wide|tall|high|deep) (?:is|are) (?<piece>.+)$/,
   /^what size (?:is|are) (?<piece>.+)$/,

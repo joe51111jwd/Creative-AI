@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, pivotsApartAsked, pivotsApartSaid, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -7813,6 +7813,41 @@ test('the guesses are told with their values, five at most', () => {
   assert.match(told(8, 'in'), /size e 5 in and 3 more\./);
   assert.equal(told(2, 'mm', true), 'I chose these sizes myself: size a 25.4 mm and size b 50.8 mm.');
   assert.equal(told(1, 'mm', true), 'I chose this size myself: size a 25.4 mm.');
+});
+
+test('a question about the pieces is told from other sentences', () => {
+  const asks = (words) => piecesAsked(plainWords(words));
+  for (const words of [
+    'What are the pieces?', 'which pieces are there', 'What pieces does it have?', 'list the pieces', 'Okay, how many pieces are there?', 'what is it made of', 'What’s it made of?',
+    'how many pieces does the model have', 'what are the pieces called', 'list all the pieces, please', 'how many pieces is it made of',
+  ]) assert.equal(asks(words), true, words);
+  for (const words of [
+    'show me the pieces', 'what is it made of wood', 'what is the lid made of', 'how many pieces can move', 'how many pieces do I need to buy', 'how many pieces should it have', 'what are the pieces for',
+    'list the pieces and hide the lid', 'print the pieces', 'the pieces', '',
+  ]) assert.equal(asks(words), false, words);
+});
+
+test('the pieces are named as commands take them, with the bought and the hidden ones apart', () => {
+  const step = (group, more) => ({ id: `s_${group}`, type: 'cylinder', d: 5, h: 5, group, ...more });
+  const servo = (group) => ({ id: `s_${group}`, type: 'bought', part: 'servo micro', at: [0, 0, 0], group });
+  const told = (features, joints = []) => piecesSaid({ ...emptyPart(), features, joints });
+  const arm = [step('upper_arm'), step(), step('forearm'), step('gripper')];
+  const four = 'It has 4 pieces: the fixed body, the upper arm, the forearm and the gripper.';
+  assert.equal(told([step()]), 'It is all one piece.');
+  assert.equal(told([step('case')]), 'It is all one piece: the case.');
+  assert.equal(told([servo('motor')]), 'It is all one piece, which is bought: the motor.');
+  assert.equal(told(arm), four);
+  assert.equal(told([...arm, step('lid', { off: true })]), `${four} 1 more is hidden: the lid.`);
+  assert.equal(told([...arm, step('gripper', { id: 'tip', off: true })]), four, 'a piece with one hidden step is still there');
+  assert.equal(told(arm, [{ id: 'swivel', type: 'hinge', group: 'swivel_helper', at: [0, 0, 0], axis: '+Z', min: 0, max: 90, now: 0 }]), four, 'a helper has no steps');
+  assert.equal(told([step(), { id: 'gap', type: 'hole', d: 3, group: 'cutter' }]), 'It is all one piece.', 'a hole alone is no piece');
+  assert.equal(told([step(), step('arm'), servo('motor'), servo('wrist_motor')]), 'It has 2 pieces: the fixed body and the arm. 2 more are bought: the motor and the wrist motor.');
+  assert.equal(told([servo('motor'), servo('wrist_motor')]), 'It has 2 pieces, all bought: the motor and the wrist motor.');
+  assert.equal(told([step('lid', { off: true })]), 'Everything is hidden: the lid.');
+  assert.equal(told([{ id: 'gap', type: 'hole', d: 3 }]), 'It has no pieces yet.');
+  const many = (count) => Array.from({ length: count }, (_, i) => step(`p${i + 1}`));
+  assert.match(told(many(8)), /^It has 8 pieces: .*the p7 and the p8\.$/);
+  assert.match(told([...many(10), servo('motor')]), /^It has 10 pieces: .*the p8 and 2 more\. 1 more is bought\.$/);
 });
 
 test('a question about a distance finds the spacing, or the distance from an edge', () => {

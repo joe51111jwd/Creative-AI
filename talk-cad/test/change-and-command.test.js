@@ -63,6 +63,37 @@ test('"make the wall 4 mm and save it as an STL" saves the new wall', async () =
   assert.equal(bench.asked.length, 0);
 });
 
+test('"no, 4 mm" corrects the size just changed, as one undo step', async () => {
+  await type('make the wall 5 mm');
+  await wallIs(5);
+  await type('no, 4 mm');
+  await wallIs(4);
+  await until(() => document.querySelector('#said').textContent === 'Wall thickness is 4 mm.');
+  await type('undo');
+  await wallIs(5);
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length, 0);
+  await type('no, 4 mm'); // after an undo it is about nothing known
+  for (let i = 0; i < 90 && !bench.asked.length; i++) await wait(100);
+  assert.match(bench.asked.at(-1)?.prompt ?? '', /NEW words:\nno, 4 mm\n/);
+  await until(() => document.querySelector('#said').textContent === 'Nothing new.');
+  await wallIs(5);
+  await undone();
+});
+
+test('with another sentence between the two, the correction goes to Claude', async () => {
+  await type('make the wall 5 mm');
+  await wallIs(5);
+  const asked = bench.asked.length;
+  await type('the edges look nice and sharp');
+  await type('no, 4 mm');
+  for (let i = 0; i < 90 && bench.asked.length === asked; i++) await wait(100);
+  assert.match(bench.asked.at(-1).prompt, /NEW words:\nthe edges look nice and sharp\nno, 4 mm\n/);
+  await until(() => document.querySelector('#said').textContent === 'Nothing new.');
+  await wallIs(5);
+  await undone();
+});
+
 test('a condition, a question or second thoughts after the size go to Claude whole', async () => {
   for (const words of ['make the wall 4 mm but keep the back', 'increase the wall by 1 mm? Zoom in', 'make the wall 4 mm, never mind']) {
     const asked = bench.asked.length;

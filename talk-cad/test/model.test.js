@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3795,4 +3795,35 @@ test('"use the ruler" and "keep mine" find the open sizes by any name', () => {
   assert.equal(settled(slot)('keep my width'), 'false slot');
   assert.equal(settled({ ...slot, w: size('Overall width', false) })('keep my width'), null, 'the overall width is not open');
   assert.equal(settled({ w: size('Width', false) })('use the ruler'), null);
+});
+
+test('a short correction gives the size that was just changed another number', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = withParams({ t: size('Wall thickness', 3), d: size('Hole diameter', 6), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });
+  const read = (said, name = 't', unit = 'mm') => {
+    const line = correctedSize(said, p, unit, name);
+    return line && [line.param, line.value, line.unit];
+  };
+  for (const said of ['no, 4 mm', 'No, 4 mm.', 'no 4', 'no, four millimeters', 'actually 4 mm', 'I mean 4 mm', 'sorry, 4 mm', 'make that 4 mm', 'change it to 4 mm', 'make it 4 mm',
+    'no, no, 4 mm', 'no wait, make it 4 mm', 'oh sorry, I meant 4 mm', 'actually, change that to 4 please']) assert.deepEqual(read(said), ['t', 4, 'mm'], said);
+  assert.deepEqual(correctedSize('no, 4 mm', p, 'mm', 't'), { param: 't', value: 4, unit: 'mm', source: 'said', label: 'Wall thickness' });
+  assert.deepEqual(read('no, half an inch'), ['t', 0.5, 'in']);
+  assert.deepEqual(read('no, 0.5', 't', 'in'), ['t', 0.5, 'in']);
+  assert.deepEqual(read('no, 45', 'a'), ['a', 45, 'deg']);
+  assert.deepEqual(read('no, 45 degrees', 'a'), ['a', 45, 'deg']);
+  assert.deepEqual(read('no, 6', 'n'), ['n', 6, '']);
+
+  for (const said of ['no, 4 mm holes', 'no 4 mm on the left side', 'is it 5 mm?', 'is it 5 mm', 'no, 4 mm?', 'no', '4 mm', 'no, 0 mm', 'no, -4 mm', 'no, 4 or 5 mm', 'make it half', 'make it 50 percent',
+    'make it 4 mm thicker', 'make it 2 times', 'no, 45 degrees', 'make a 4 mm hole']) assert.equal(read(said), null, said);
+  for (const said of ['no, 6 mm', 'no, 6 degrees', 'no, 4.5']) assert.equal(read(said, 'n'), null, said);
+  assert.equal(read('no, 45 mm', 'a'), null);
+  for (const name of [undefined, null, 'gone']) assert.equal(correctedSize('no, 4 mm', p, 'mm', name), null);
+
+  const after = (said, unit = 'mm') => correctable(said, quickEdits(said, p, unit), unit);
+  assert.deepEqual(after('make the wall 4 mm'), { name: 't', unit: 'mm' });
+  assert.deepEqual(after('make the wall 4 mm', 'in'), { name: 't', unit: 'mm' }, 'the unit just said');
+  assert.deepEqual(after('make the wall a little thicker', 'in'), { name: 't', unit: 'in' });
+  assert.deepEqual(after('there are 5 ribs'), { name: 'n', unit: 'mm' });
+  assert.deepEqual(correctable('no, 5 mm', [correctedSize('no, 5 mm', p, 'mm', 't')], 'mm'), { name: 't', unit: 'mm' });
+  for (const said of ['make the wall 1 mm thicker', 'make the wall 1.5 mm thinner', 'the hole radius is 4 mm', 'two more ribs', 'the wall is 4 mm and the hole is 8 mm']) assert.equal(after(said), null, said);
 });

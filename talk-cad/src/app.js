@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessRatio, guessesConfirmed, guessesText, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessRatio, guessesConfirmed, guessesText, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -146,6 +146,8 @@ let shots = []; // pictures for words not yet sent
 let lately = []; // the last pictures taken with a sentence, sent or not
 let whichFile = 0; // until when a kind of file alone answers which one to save: 0 while that is not asked
 let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
+const CORRECTING = 20000; // ms in which "no, 4 mm" is about the size changed last
+let resized = null; // the one size the last sentence changed on the spot, and the model and undo step from then
 const takenOut = new WeakSet(); // pictures they took out, which a request in flight may still hold
 let removed = null; // the last of those, while it can be brought back, and what was known of it
 let adding = 0; // photos still being opened, which are asked about together
@@ -1209,7 +1211,13 @@ function keepsExample(text) {
 // Not while it plays, or once a camera, photo or talk session has begun: words are about their own part then.
 function resizesExample(text) {
   if (!s.example || shelved || mode !== 'idle' || splitCommand(text).command) return false;
-  return Boolean(wholeFactor(text, s.part) || quickEdits(text, s.part, bareUnit(), s.ask.params));
+  return Boolean(wholeFactor(text, s.part) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params));
+}
+
+// The line for "no, 4 mm" right after `last` was changed, or null, also when anything else has changed the model since.
+function correction(text, last) {
+  if (!last || Date.now() - last.at > CORRECTING || last.step !== past.at(-1) || last.model !== modelNow()) return null;
+  return correctedSize(text, s.part, last.unit, last.name);
 }
 
 function heard(text, { picture = null, via = 'voice', cause = why, retry = retryOffered() } = {}) {
@@ -1221,6 +1229,8 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   if (!asksSayings && !commandIn(text, SAVE_COMMANDS) && (shelved || !keepsExample(text)) && !resizesExample(text)) leaveExample();
   const filler = via === 'voice' && onlyFiller(text) && !answersYesNo(text, s.ask.text);
   const before = via === 'voice' && cutOff && Date.now() - cutOff.at <= JOIN ? cutOff.text : '';
+  const last = resized;
+  if (!filler) resized = null;
   if (!filler) cutOff = null; // an "um" does not come between two halves of a sentence
   if (!filler) problem(''); // an "um" must not take the Try again button away
   if (!filler && !asksSayings) showSayings(false); // with both hands on the part, going on talking puts it away
@@ -1244,9 +1254,9 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   const side = sideShown(text);
   const now = side && camera.live ? camera.grab() : null;
   if (now) nameSide(side, now);
-  if (changeNow(text)) return;
+  if (changeNow(text, last)) return;
   const halves = commandAfter(text);
-  if (halves && changeNow(halves[0])) {
+  if (halves && changeNow(halves[0], last)) {
     phrase = pictures;
     return heard(halves[1], { picture, via, cause, retry });
   }
@@ -1275,7 +1285,8 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
 }
 
 // A plain change to known sizes happens on the spot, without waiting for Claude. Returns whether the words were one.
-function changeNow(text) {
+// `last` is the size that the sentence before changed, which these words may correct.
+function changeNow(text, last) {
   if (turn && !canOvertake()) return false;
   const factor = wholeFactor(text, s.part);
   if (factor) {
@@ -1297,8 +1308,11 @@ function changeNow(text) {
     save();
     return true;
   }
-  const lines = quickEdits(text, s.part, bareUnit(), s.ask.params) ?? guessesConfirmed(text, s.part);
+  const corrected = correction(text, last);
+  const sized = corrected ? [corrected] : quickEdits(text, s.part, bareUnit(), s.ask.params);
+  const lines = sized ?? guessesConfirmed(text, s.part);
   if (!lines) return false;
+  const next = sized && correctable(text, sized, corrected ? last.unit : bareUnit());
 
   const dropped = turn?.repairing;
   makeWay();
@@ -1314,6 +1328,7 @@ function changeNow(text) {
     sawSomething();
     freeAside();
   }
+  if (next) resized = { ...next, at: Date.now(), step: past.at(-1), model: modelNow() };
   checkIfWanted();
   save();
   return true;
@@ -2686,7 +2701,10 @@ function drawOther() {
 
 function setAsk(text, params = [], fromClaude = false) {
   s.ask = { text, params };
-  if (fromClaude && text) s.asks = [...s.asks, text].slice(-ASKS);
+  if (fromClaude && text) {
+    s.asks = [...s.asks, text].slice(-ASKS);
+    resized = null; // a number may be the answer now
+  }
   if (text) trace('shown', { where: 'ask', text, params }, why);
   $('ask').hidden = !text;
   $('ask-text').textContent = text;

@@ -2209,6 +2209,33 @@ export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
   return all?.some((l) => asked.includes(l.param)) ? all : null;
 }
 
+// The ways to correct the size that was just changed, which is the # in them: "no, 4 mm", "actually 5 mm", "make that 5 mm".
+const CORRECTS = /^(?:(?:okay|ok|so|um|uh|oh|wait|and|now|just|please) )*(?:(?:(?:no|actually|sorry|i mean|i meant)(?: (?:um|uh|oh|wait))* )+(?:(?:make (?:that|it)|change (?:that|it) to) )?|(?:make (?:that|it)|change (?:that|it) to) )#(?: (?:please|now|instead))*$/;
+
+// The line that sets the size `name`, changed just before, to the new number in a short correction, or null when anything else is said.
+export function correctedSize(spoken, part, fallbackUnit, name) {
+  if (spoken.includes('?') || !Object.hasOwn(part.params, name ?? '')) return null;
+  const { words: w, sizes } = readSizes(spoken);
+  if (sizes.length !== 1) return null;
+  const [{ value, unit, from, to }] = sizes;
+  if (!(value > 0) || !CORRECTS.test([...w.slice(0, from), '#', ...w.slice(to)].join(' '))) return null;
+  if (!unit && onlyFraction(w.slice(from, to))) return null; // "make it half"
+  const p = part.params[name];
+  if (unit ? wrongKind(p, unit) : !p.unit && !Number.isInteger(value)) return null;
+  return saidLine(name, sizes[0], w, part, fallbackUnit);
+}
+
+// What a correction after this sentence is about, when it gave `lines`: the name of the size, and the unit a bare number is in then.
+// Null after more than one size, and when the number said was not the size itself: after "1 mm thicker" or a radius
+// for a size kept as a diameter, "no, 2 mm" is not the new size either.
+export function correctable(spoken, lines, fallbackUnit) {
+  if (lines.length !== 1) return null;
+  const [{ param: name, value, unit }] = lines;
+  const { words: w, sizes } = readSizes(spoken);
+  if (sizes.length && (w.some((t) => BY_SOME.has(t)) || !sizes.some((size) => size.value === value))) return null;
+  return { name, unit: sizes.length && unit ? unit : fallbackUnit };
+}
+
 // "Yes, the length and the width are right", with nothing before or after it. A bare "that's right" names no size.
 const CONFIRMS = /^(?:(?:okay|ok|so|um|uh|and|now|actually|yes|yeah|yep) )*(?:both (?=the |its ))?(?<names>.+) (?:is|are) (?:(?:exactly|just) )?(?:right|correct)$/;
 const NAME_JOINS = new Set(['the', 'its', 'of', 'a', 'an', 'to', 'at']);

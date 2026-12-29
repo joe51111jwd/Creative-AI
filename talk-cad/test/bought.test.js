@@ -1,9 +1,9 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { getOC, measureVolume } from 'replicad';
-import { BOUGHT, boughtPart, boxAround, hasLength, toBuy } from '../src/bought.js';
+import { BOUGHT, boughtPart, boxAround, buySaid, hasLength, toBuy } from '../src/bought.js';
 import { withoutBought } from '../src/kernel.js';
-import { emptyPart, onlyBought, paramsUsed, scaleWhole } from '../src/model.js';
+import { buyAsked, emptyPart, onlyBought, paramsUsed, scaleWhole } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
@@ -236,6 +236,32 @@ test('what to buy names every kind of part, and screws by their length', () => {
   const bought = kernel.buildToPrint(partOf(bracket, screws('short', 12, [[0, 0, 0], [20, 0, 0]]), screws('long', 20, [40, 0, 0])));
   assert.equal(toBuy(bought), '2 M3 screws 12 long, 1 M3 screw 20 long');
   assert.equal(toBuy([{ part: 'stepper nema17', count: 1 }, { part: 'bearing 608', count: 2 }]), '1 NEMA 17 stepper, 2 608 bearings');
+});
+
+test('"what do I need to buy" is answered with the counts and lengths in the model, without building anything', () => {
+  const screws = { id: 'screws', type: 'bought', group: 'arm', part: 'screw M3', len: 'long', at: [[0, 0, 0], [20, 0, 0]] };
+  const part = {
+    ...partOf(
+      bracket,
+      window,
+      servo('servo standard', { group: 'motor', at: [[0, 0, 0], [80, 0, 0]] }),
+      { ...bracket, id: 'arm', group: 'arm' },
+      screws,
+      { id: 'other_arm', type: 'copy', group: 'other_arm', of: 'arm', move: [0, 0, 100] },
+      servo('bearing 608', { id: 'spare', off: true }),
+    ),
+    params: { long: { value: 12, unit: 'mm' } },
+  };
+  build(bracket);
+  const before = measureVolume(kernel.body());
+  const answer = (words, of = part) => buySaid(kernel.toBuy(of), buyAsked(words));
+  assert.equal(answer('what do i need to buy'), 'To buy: 2 standard servos, 4 M3 screws 12 long.');
+  assert.equal(answer('what screws do i need'), 'To buy: 4 M3 screws 12 long.');
+  assert.equal(answer('which motors do i need'), 'To buy: 2 standard servos.');
+  assert.equal(answer('how many bearings do i need'), 'The model has no bearings to buy.');
+  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, screws or nuts to buy.');
+  near(measureVolume(kernel.body()), before);
+  assert.deepEqual(kernel.toBuy(part), kernel.buildToPrint(part));
 });
 
 test.slow('a pocket for a piece with a servo in it keeps the shape of the servo', () => {

@@ -273,6 +273,11 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
       while (running) await running;
       return builder.call({ type: 'size', group }, limit).catch(() => null);
     },
+    // What to buy for a part, as a list of { part, len, count }, or null. Any build goes first.
+    async toBuy(part) {
+      while (running) await running;
+      return builder.call({ type: 'toBuy', part: clone(without(part).part) }, limit).catch(() => null);
+    },
     // What onBuilt() gets, for a part that is not to be shown.
     unseen: (part) => makeFile({ type: 'build', part: clone(without(part).part), ghosts: [] }),
     // All that onBuilt() and the check would say about such a part.

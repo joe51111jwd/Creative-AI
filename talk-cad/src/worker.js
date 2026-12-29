@@ -98,6 +98,8 @@ onmessage = async ({ data }) => {
       postMessage({ type: 'reply', id, out: kernel.pick(data.group, data.point) });
     } else if (type === 'size') {
       postMessage({ type: 'reply', id, out: kernel.sizeOf(data.group) });
+    } else if (type === 'toBuy') {
+      postMessage({ type: 'reply', id, out: kernel.toBuy(data.part) });
     } else if (type === 'export') {
       const bought = data.toPrint ? kernel.buildToPrint(data.part) : void kernel.build(data.part, { forFile: true });
       if (!kernel.body()) throw new Error('there is nothing to export yet');

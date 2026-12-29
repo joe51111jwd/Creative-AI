@@ -12084,10 +12084,8 @@ export function createKernel(r) {
     };
   }
 
-  // Builds what is printed of a part, for stl() and stlApart(). Gives what is left out of it, to buy, as a list of { part, count },
-  // with the `len` of a part that comes in any length.
-  function buildToPrint(part) {
-    build(withoutBought(part), { forFile: true });
+  // What to buy for a part, as a list of { part, count }, with the `len` of a part that comes in any length. Builds nothing that shows.
+  function toBuy(part) {
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const steps = part.features.filter((f) => !f.off);
@@ -12102,6 +12100,12 @@ export function createKernel(r) {
     });
     const found = namesIn(steps.filter((f) => !part.aside?.includes(f.group)));
     return [...Map.groupBy(found, (one) => JSON.stringify(one)).values()].map((all) => ({ ...all[0], count: all.length }));
+  }
+
+  // Builds what is printed of a part, for stl() and stlApart(). Gives what is left out of it, as toBuy() does.
+  function buildToPrint(part) {
+    build(withoutBought(part), { forFile: true });
+    return toBuy(part);
   }
 
   const last = () => shown().body;
@@ -12119,6 +12123,7 @@ export function createKernel(r) {
   return {
     build,
     buildToPrint,
+    toBuy,
     check: () => check(),
     touch: () => touch(),
     pick: (group, point) => pick(group, point),

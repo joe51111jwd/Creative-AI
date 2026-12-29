@@ -2,9 +2,9 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
-import { toBuy } from './bought.js';
+import { buySaid, toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, SIG_LENGTH } from './camera.js';
 import { asksLast, asksLastAlone, createEarlierParts, earlierAsked, MOST as MOST_EARLIER } from './earlier-parts.js';
@@ -1037,6 +1037,17 @@ function sayGearing(asked) {
   sayAloud(gearingSaid(asked, bareUnit()));
 }
 
+// The answer to "what do I need to buy", once a change made just before is built.
+async function sayToBuy(asked) {
+  const about = s;
+  await engine.caughtUp();
+  if (s !== about) return;
+  if (!hasSteps(s.part)) return sayAloud(NO_MODEL);
+  const list = await engine.toBuy(s.part);
+  if (s !== about) return;
+  sayAloud(list ? buySaid(list, asked) : 'What to buy could not be counted.');
+}
+
 // The answer to "which sizes are still guesses".
 function sayGuesses() {
   sayAloud(hasSteps(s.part) ? guessesSaid(s.part, s.units, s.invented) : NO_MODEL);
@@ -1643,6 +1654,7 @@ function drawSayings() {
     slides: workingJoints(s.part).some((j) => j.type === 'slide'),
     bothWays: workingJoints(s.part).some(goesBothWays),
     geared: gearingAsked('what is the gear ratio', s.part) !== null,
+    buys: s.part.features.some((f) => isBought(f) && !f.off),
     playable: Boolean(round) && !player,
     playing: Boolean(player),
     one: Boolean(round) && !player && jointsNamed('everything', s.part).length > 1 && firstOf('one', playAsked),
@@ -1915,6 +1927,7 @@ const WHOLE_COMMANDS = [
   [sizeQuestion(sizeAsked), viewOnly(sayKnownSize), ownModel],
   [{ exec: (words) => howFarAsked(words, s.part) }, viewOnly(sayHowFar)],
   [{ exec: (words) => gearingAsked(words, s.part) }, viewOnly(sayGearing)],
+  [{ exec: buyAsked }, viewOnly(sayToBuy)],
   [sizeQuestion(wholeSizeAsked), viewOnly(sayWholeSize)],
   [{ exec: guessesAsked }, viewOnly(sayGuesses), (asked) => asked !== 'needed' || !claudeAsks()],
   // Only alone: what follows "the drawer slides out 60 mm and" is mostly about the drawer too. "The lid only opens 90 degrees?" is a question.

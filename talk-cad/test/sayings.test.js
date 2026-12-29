@@ -89,13 +89,15 @@ const STATES = [
 const wheels = ['small', 'big'].map((group) => ({ ...joint, id: `${group}_turn`, group, type: 'hinge', axis: '+Z', min: -360, max: 360 }));
 const GEARED = { part: { ...partWith([body, ...wheels.map(({ group }) => ({ ...body, id: `${group}_gear`, group }))], wheels), ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: -0.5 }] }, pieces: 3 };
 
+const BUYS = { part: partWith([body, { id: 'servo', type: 'bought', group: 'motor', part: 'servo micro', at: [0, 0, 0] }]), pieces: 2 };
+
 // "make the wall 3 mm" needs a wall, and is there to show how to say it.
 const doesNothingYet = (words, { part }) => words === 'make the wall 3 mm' && !part.params.wall;
 const LETTERS = ['put JAMES 24 on the front in raised letters', 'give it a screw lid']; // Claude makes these
 
 test('every listed example is a command or a change of size', () => {
   const seen = new Set();
-  for (const state of [...STATES, GEARED]) {
+  for (const state of [...STATES, GEARED, BUYS]) {
     const { runs, listed, now } = appWith(state);
     for (const example of SAYINGS.flatMap(({ examples }) => examples)) {
       const words = example.words ?? example;
@@ -146,7 +148,7 @@ test('a group is listed only when it has something to say', () => {
   assert.deepEqual(groups(0), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
   assert.deepEqual(groups(1), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Steps', 'Letters and threads', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
   assert.deepEqual(groups(2), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Pieces', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
-  assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Hiding', 'Playing'].includes(group)));
+  assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Hiding', 'Playing', 'Buying'].includes(group)));
   assert.deepEqual(groups(5), ['Sizes', 'Units', 'Undo', 'View', 'Reading aloud', 'Opening']);
   assert.deepEqual(groups(7), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
 });
@@ -1075,6 +1077,24 @@ test('a question about a gear ratio is answered on the page and listed, only whe
     for (const said of words) assert.equal(commandsWith(state)(said), false, said);
     assert.ok(!listed(state));
   }
+});
+
+test('a question about what to buy is answered on the page, and listed only when the model has bought parts', () => {
+  const listed = (state) => appWith(state).listed.some(({ examples }) => examples.includes('what do I need to buy'));
+  const opening = { ...BUYS, part: partWith(BUYS.part.features.map((f) => (f.type === 'bought' ? { ...f, op: 'cut' } : f))) };
+  const hidden = { ...BUYS, part: partWith(BUYS.part.features.map((f) => (f.type === 'bought' ? { ...f, off: true } : f))) };
+  for (const now of [BUYS, { ...BUYS, example: true }, { ...BUYS, asks: 'How long is the screw?' }, STATES[0]]) {
+    for (const words of [
+      'What do I need to buy?', 'which parts do I have to buy', 'What screws do I need?', 'give me the shopping list', 'Can you give me a shopping list, please?', 'how many screws do we need',
+      'what size screws do I need', 'which nuts and bolts do I need to order', 'tell me what I need to buy', 'what else do I need to buy for this', 'what stepper motors should I get', "what's on the shopping list", 'what has to be bought',
+    ]) assert.equal(commandsWith(now)(words), 'sayToBuy', words);
+  }
+  for (const words of [
+    'add the screws I need to buy', 'what do I need to buy and add the screws', 'give me the shopping list and make the wall 3 mm', 'which screws do I need for the lid', 'I need screws', 'use the screws I have to buy',
+    'what do I need', 'what parts do I need to print', 'what screws do I need to move', 'what do I need to change', 'make a shopping list holder',
+  ]) assert.equal(appWith(BUYS).splits(words), null, words);
+  assert.ok(listed(BUYS));
+  for (const state of [STATES[0], opening, hidden]) assert.ok(!listed(state));
 });
 
 test('a turn by some degrees turns the view, but not a crank, what the camera shows or what Claude asked about', () => {

@@ -158,6 +158,12 @@ export const toBuy = (list) => list.map(({ part, len, count }) => {
   return `${count} ${size.replace('nema', 'NEMA ')} ${kind}${count === 1 ? '' : 's'}${len ? ` ${len} long` : ''}`;
 }).join(', ');
 
+/** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */
+export function buySaid(list, { kinds, named }) {
+  const wanted = kinds ? list.filter(({ part }) => kinds.includes(part.split(' ')[0])) : list;
+  return wanted.length ? `To buy: ${toBuy(wanted)}.` : `The model has no ${named} to buy.`;
+}
+
 /** The solids of the opening for a part, with `gap` mm of room around it. */
 export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, clear = 0, ...rod }) => {
   const deeper = seat ? 0 : gap;

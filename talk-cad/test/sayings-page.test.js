@@ -24,7 +24,8 @@ test('the button opens the list, and Escape, a press outside and a second press 
   for (const close of [() => page.keyboard.press('Escape'), () => page.click('#part-name'), () => page.click('#what-to-say')]) {
     await page.click('#what-to-say');
     await opens();
-    assert.match(await text('#sayings'), /make the wall 3 mm[\s\S]*show it in inches[\s\S]*undo the last two changes[\s\S]*show me the back[\s\S]*new part/);
+    await until(() => /make the overall width 70 mm/.test(document.querySelector('#sayings').textContent)); // once the example has played
+    assert.match(await text('#sayings'), /make the overall width 70 mm[\s\S]*show it in inches[\s\S]*undo the last two changes[\s\S]*show me the back[\s\S]*new part/);
     assert.doesNotMatch(await text('#sayings'), /open it|pull it|take it apart|light o|never mind|mark that|stop listening/);
     assert.equal(await page.getAttribute('#what-to-say', 'aria-expanded'), 'true');
     await close();

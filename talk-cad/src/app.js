@@ -1673,9 +1673,15 @@ function drawSayings() {
   if ($('sayings').hidden) return;
   const live = mode === 'live';
   const inches = bareUnit() === 'in';
-  const own = ownModel(); // on the example only moving a step works, the others would start a new part
-  const firstOf = (kind, works) => TO_TRY[kind](s.part, { inches }).find((words) => works(plainWords(words)));
+  const own = ownModel(); // on the example only a change of size and moving a step work, the others would start a new part
+  const firstOf = (kind, works) => TO_TRY[kind](s.part, { inches, units: s.units }).map((example) => [example].flat()).find(([words, name]) => works(plainWords(words), name))?.[0];
+  const changesOnly = (words, name) => {
+    const lines = quickEdits(words, s.part, bareUnit());
+    return lines?.length === 1 && lines[0].param === name;
+  };
   const now = {
+    size: firstOf('size', (words, name) => changesOnly(words, name) && (!s.example || resizesExample(words))),
+    askSize: own && firstOf('askSize', (words, name) => sizeAsked(words, s.part) === name),
     joints: hinged(),
     still: meansView(),
     several: jointsNamed('everything', s.part).length > 1,

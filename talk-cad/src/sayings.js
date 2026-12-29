@@ -1,14 +1,14 @@
-import { goesBothWays, workingJoints } from './model.js';
+import { formatSize, goesBothWays, isLength, shownSize, workingJoints } from './model.js';
 
 const GROW = 'make it a bit bigger';
 const lengthWords = ({ inches }) => `make it ${inches ? '8 inches' : '200 mm'} long and keep the proportions`;
 
 // What someone can say, as the page lists it. A new command gets its example here.
 // `when` names what has to be so for these to do anything, as drawSayings() in app.js works it out. An example in a group can have its own.
-// Words that depend on the part are a function of the same conditions. Those of `one`, `angle`, `closer`, `move`, `remove`, `limit` and `turn` are found with TO_TRY below,
+// Words that depend on the part are a function of the same conditions. Those of `size`, `askSize`, `one`, `angle`, `closer`, `move`, `remove`, `limit` and `turn` are found with TO_TRY below,
 // which also tells whether the part takes those of `grows` and `toLength`.
 export const SAYINGS = [
-  { group: 'Sizes', examples: ['make the wall 3 mm', { words: 'how thick is the wall', when: 'model' }, { words: 'how big is it', when: 'steps' }, { words: 'which sizes are still guesses', when: 'guesses' }, { words: 'use the ruler', when: 'disagrees' }, { words: 'keep mine', when: 'disagrees' }] },
+  { group: 'Sizes', examples: [{ words: ({ size }) => size, when: 'size' }, { words: ({ askSize }) => askSize, when: 'askSize' }, { words: 'how big is it', when: 'steps' }, { words: 'which sizes are still guesses', when: 'guesses' }, { words: 'use the ruler', when: 'disagrees' }, { words: 'keep mine', when: 'disagrees' }] },
   { group: 'All of it', examples: [{ words: GROW, when: 'grows' }, { words: lengthWords, when: 'toLength' }], when: 'model' },
   { group: 'Units', examples: [{ words: 'show it in inches', when: 'metric' }, { words: 'use millimetres', when: 'inches' }] },
   { group: 'Undo', examples: ['undo the last two changes', { words: 'never mind', when: 'waiting' }] },
@@ -54,8 +54,33 @@ function angleWords({ id, type, group, min, max, now }) {
   return size ? [group, id].map((name) => `turn the ${spoken(name)}${way} ${size} degrees`) : [];
 }
 
+// The lengths of the part by name, those that are easiest to say first.
+const lengthsOf = (part) => {
+  const effort = (label) => label.split(' ').length + (/[()[\]]/.test(label) ? 100 : 0);
+  return Object.entries(part.params)
+    .filter(([, p]) => isLength(p) && p.value > 0)
+    .map(([name, p]) => ({ name, p, label: spoken(p.label).replace(/^the /, '') }))
+    .sort((a, b) => effort(a.label) - effort(b.label));
+};
+
+// A round size a little above `value`: in inches a whole number or a fraction as on a ruler.
+function bitMore(value, unit) {
+  const most = value / 4;
+  const ten = 10 ** Math.floor(Math.log10(most));
+  const step = unit === 'in' ? Math.max(1 / 64, 2 ** Math.floor(Math.log2(most))) : [5, 2, 1].find((n) => n * ten <= most * 1.0001) * ten;
+  return (Math.round(value / step) + 1) * step;
+}
+
+function sizeWords({ name, p, label }, units) {
+  const { value, unit } = shownSize(p, units);
+  return [`make the ${label} ${formatSize(bitMore(value, unit), unit)}`, name];
+}
+
 // Examples that depend on the part, the best first. drawSayings() lists the first that the command itself takes.
+// Those of `size` and `askSize` come with the name of the size that they have to be about.
 export const TO_TRY = {
+  size: (part, { units }) => lengthsOf(part).map((length) => sizeWords(length, units)),
+  askSize: (part) => lengthsOf(part).map(({ name, label }) => [`what is the ${label}`, name]),
   one: (part) => workingJoints(part).map(({ group }) => `show me how the ${spoken(group)} moves`),
   angle: (part) => workingJoints(part).flatMap(angleWords),
   closer: (part) => [...stepNames(part), ...pieceNames(part)].map((name) => `zoom in on the ${name}`),

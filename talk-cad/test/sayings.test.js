@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asksLast, asksLastAlone, earlierAsked } from '../src/earlier-parts.js';
+import { EXAMPLE } from '../src/example.js';
 import * as model from '../src/model.js';
 import { SAYINGS, TO_TRY, sayingsFor } from '../src/sayings.js';
 import * as sides from '../src/sides.js';
@@ -19,8 +20,8 @@ assert.ok(conditions);
 function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [] }) {
   const called = [];
   const known = {
-    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, shelved: null, part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
-    s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example },
+    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, shelved: null, resized: null, part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
+    s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example, units },
     camera: { live, views },
     turnView: (view) => called.push(`turn ${view}`),
     stage: { dataset: { mode } },
@@ -91,8 +92,6 @@ const GEARED = { part: { ...partWith([body, ...wheels.map(({ group }) => ({ ...b
 
 const BUYS = { part: partWith([body, { id: 'servo', type: 'bought', group: 'motor', part: 'servo micro', at: [0, 0, 0] }]), pieces: 2 };
 
-// "make the wall 3 mm" needs a wall, and is there to show how to say it.
-const doesNothingYet = (words, { part }) => words === 'make the wall 3 mm' && !part.params.wall;
 const LETTERS = ['put JAMES 24 on the front in raised letters', 'give it a screw lid']; // Claude makes these
 
 test('every listed example is a command or a change of size', () => {
@@ -106,7 +105,7 @@ test('every listed example is a command or a change of size', () => {
     assert.ok(!runs('open sesame'));
     for (const { group, examples } of listed) {
       for (const words of examples) {
-        assert.ok(runs(words) || model.quickEdits(words, state.part) || model.stepsMoved(words, state.part) || (state.mode === 'live' && sides.movementWords(words)) || model.wholeFactor(words, state.part) || model.wholeToSize(words, state.part, state.units) || LETTERS.includes(words) || doesNothingYet(words, state), `${group}: "${words}"`);
+        assert.ok(runs(words) || model.quickEdits(words, state.part) || model.stepsMoved(words, state.part) || (state.mode === 'live' && sides.movementWords(words)) || model.wholeFactor(words, state.part) || model.wholeToSize(words, state.part, state.units) || LETTERS.includes(words), `${group}: "${words}"`);
       }
     }
   }
@@ -149,7 +148,7 @@ test('a group is listed only when it has something to say', () => {
   assert.deepEqual(groups(1), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Steps', 'Letters and threads', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
   assert.deepEqual(groups(2), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Pieces', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
   assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Hiding', 'Playing', 'Buying'].includes(group)));
-  assert.deepEqual(groups(5), ['Sizes', 'Units', 'Undo', 'View', 'Reading aloud', 'Opening']);
+  assert.deepEqual(groups(5), ['Units', 'Undo', 'View', 'Reading aloud', 'Opening']);
   assert.deepEqual(groups(7), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
 });
 
@@ -163,6 +162,64 @@ test('"mute" and the like turn the mic off, only as the whole sentence', () => {
 });
 
 const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.some(({ examples }) => examples.includes(words)) ? [i] : []));
+
+const sizesOf = (all) => Object.fromEntries(Object.entries(all).map(([name, [label, value, unit = 'mm']]) => [name, { label, value, unit, source: 'said' }]));
+const partOf = (all, features = [body]) => ({ ...partWith(features), params: sizesOf(all) });
+const sizeExamples = (state) => {
+  const { now } = appWith(state);
+  return [now.size, now.askSize].map((words) => words || null);
+};
+
+test('the size examples name a size of this very part, and change or tell exactly that one', () => {
+  const arm = { joints: ['Joint count', 3, ''], bend: ['Elbow bend', 30, 'deg'], base: ['Base diameter', 80], fore: ['Forearm length', 120] };
+  const box = { inner: ['Height (inside)', 28], hole: ['Cable hole from back edge', 14], wall: ['Wall thickness', 2] };
+  const cases = [
+    [arm, 'base', 'mm', 'make the base diameter 100 mm', 'what is the base diameter'],
+    [arm, 'base', 'in', 'make the base diameter 3 1/2 in', 'what is the base diameter'],
+    [box, 'wall', 'mm', 'make the wall thickness 2.5 mm', 'what is the wall thickness'],
+    [box, 'wall', 'in', 'make the wall thickness 3/32 in', 'what is the wall thickness'],
+  ];
+  for (const [sizes, name, units, change, ask] of cases) {
+    const state = { part: partOf(sizes), pieces: 1, units };
+    assert.deepEqual(sizeExamples(state), [change, ask]);
+    assert.ok([change, ask].every((words) => listedIn(state).includes(words)));
+    const lines = model.quickEdits(change, state.part, units);
+    assert.deepEqual(lines.map((l) => [l.param, model.formatSize(l.value, l.unit)]), [[name, change.replace(/^\D+/, '')]]);
+    assert.equal(commandsWith(state)(change), false, 'no command takes it first');
+    assert.equal(model.sizeAsked(ask, state.part), name);
+    assert.equal(commandsWith(state)(ask), 'sayKnownSize');
+  }
+});
+
+test('without a length that the commands take, no size example is listed', () => {
+  for (const sizes of [{}, { holes: ['Number of holes', 4, ''] }, { tilt: ['Tilt', 20, 'deg'] }, { drop: ['Drop', 0] }]) {
+    for (const units of ['mm', 'in']) assert.deepEqual(sizeExamples({ part: partOf(sizes), pieces: 1, units }), [null, null], JSON.stringify(sizes));
+  }
+  const twice = partOf({ a: ['Rib height', 5], b: ['Rib height', 8], c: ['Rib spacing on top', 20] });
+  assert.deepEqual(sizeExamples({ part: twice, pieces: 1 }), ['make the rib spacing on top 25 mm', 'what is the rib spacing on top'], 'two sizes with one name are passed over');
+});
+
+test('the value of a size example is always another one, and round', () => {
+  for (const value of [0.4, 1, 3, 4.9, 7.25, 12, 35, 99, 250, 1800]) {
+    for (const [units, round] of [['mm', /^\d{1,2}0*$|^\d\.\d{1,2}$/], ['in', /^\d+$|^(?:\d+ )?\d+\/\d+$/]]) {
+      const part = partOf({ w: ['Width', value] });
+      const [words] = sizeExamples({ part, pieces: 1, units });
+      const [line] = model.quickEdits(words, part, units);
+      const ratio = model.toBase(line.value, line.unit) / value;
+      assert.ok(ratio > 1.05 && ratio < 2.1, `${value} mm: ${words}`);
+      assert.match(words.replace(/^make the width | (?:mm|in)$/g, ''), round);
+    }
+  }
+});
+
+test('the example bracket has a size sentence that works, once it has played', () => {
+  const part = model.emptyPart();
+  for (const line of EXAMPLE.flatMap(({ lines }) => lines)) model.applyLine(part, line);
+  const state = { part, pieces: 1, example: true };
+  assert.deepEqual(sizeExamples(state), ['make the overall width 70 mm', null], 'questions are about their own part');
+  assert.deepEqual(model.quickEdits('make the overall width 70 mm', part).map((l) => [l.param, l.value]), [['width', 70]]);
+  assert.deepEqual(sizeExamples({ ...state, mode: 'playing' }), [null, null]);
+});
 
 test('the light, the units, a sliding piece and "never mind" are listed only when they do something', () => {
   assert.deepEqual(having('light on'), [1, 4]);
@@ -582,7 +639,7 @@ test('moving, removing, limiting and turning round are listed with a name from t
   assert.ok(shows({ part: tied, pieces: 3 }).includes('the flap opens the wrong way'), 'the lid takes the flap along');
 });
 
-test('on the example only moving a step is listed, as the others would start a new part', () => {
+test('on the example moving a step is listed and removing or limiting is not, as those would start a new part', () => {
   const example = { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, example: true };
   const shows = (state) => listedIn(state).filter((words) => /^(?:move|remove) the |only opens|the wrong way$/.test(words));
   assert.deepEqual(shows(example), ['move the body 5 mm to the left']);

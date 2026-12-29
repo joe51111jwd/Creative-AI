@@ -47,7 +47,7 @@ openPage(() => {
         return dark.reduce((a, x) => a + x, 0) / dark.length;
       };
       const last = await squareAt(1e6); // also makes the browser find the length of a WebM
-      Object.assign(seen, { extension, type: blob.type, size: [video.videoWidth, video.videoHeight], length: video.duration, last, first: await squareAt(0) });
+      Object.assign(seen, { extension, type: blob.type, size: [video.videoWidth, video.videoHeight], length: video.duration, last, held: await squareAt(video.duration - 0.01), first: await squareAt(0) });
     } catch (e) {
       seen.error = `${e.name}: ${e.message}`;
     }
@@ -62,6 +62,7 @@ function whole(got, seconds) {
   assert.ok(got.length > seconds - 0.1 && got.length < seconds + 0.25, `${got.length} s long`);
   assert.ok(Math.abs(got.first - 20) < 8, `the square begins at ${got.first}`);
   assert.ok(Math.abs(got.last - 300) < 8, `the square ends at ${got.last}`);
+  assert.ok(Math.abs(got.held - 300) < 8, `just before the end the square is at ${got.held}`);
   assert.equal(got.times[0], 0);
   assert.equal(got.times.at(-1), seconds);
   assert.ok(got.tracks.every((state) => state === 'ended'), `tracks: ${got.tracks}`);

@@ -41,8 +41,11 @@ async function record(canvas, drawAt, seconds, { mimeType, fps, onProgress, sign
     recorder.ondataavailable = (e) => parts.push(e.data);
     recorder.onerror = () => (failed = true);
     const stopped = new Promise((ok) => (recorder.onstop = ok));
+    let took = 0; // how long the newest drawing took, in seconds
     const film = (t) => {
+      const from = performance.now();
       drawAt(t);
+      took = (performance.now() - from) / 1000;
       track.requestFrame();
       onProgress?.(seconds > 0 ? t / seconds : 1);
     };
@@ -53,10 +56,19 @@ async function record(canvas, drawAt, seconds, { mimeType, fps, onProgress, sign
       const began = performance.now();
       const clock = () => Math.min(seconds, (performance.now() - began) / 1000);
       for (let t = 0; t < seconds && !failed; ) {
-        const next = Math.min(seconds, (Math.floor(clock() * fps) + 1) / fps);
-        await wait((next - clock()) * 1000);
+        const next = (Math.floor(clock() * fps) + 1) / fps;
+        // With no time left for one more drawing before it, the last pose is next, begun early enough to be ready at the end.
+        const last = next + 2 * took >= seconds;
+        await wait(((last ? seconds - took : next) - clock()) * 1000);
         signal?.throwIfAborted();
-        film((t = clock()));
+        film((t = last ? seconds : clock()));
+      }
+      if (!failed) {
+        // A WebM ends when its last frame begins, so that one may never be seen. The last pose is filmed twice.
+        await painted();
+        await wait(1000 / fps);
+        signal?.throwIfAborted();
+        film(seconds);
       }
       await painted();
       await wait(50); // the last frame is still on its way to the encoder

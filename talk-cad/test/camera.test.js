@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeWindow, createCamera, cutPiece, leastNeeded, otherSide, partLight, partWindow, sharpness } from '../src/camera.js';
+import { closeWindow, createCamera, cutPiece, leastNeeded, otherSide, partCells, partLight, partMask, partWindow, sharpness } from '../src/camera.js';
 
 const COLS = 40;
 const ROWS = 30;
@@ -273,6 +273,46 @@ test('a blurred edge is less sharp than a crisp one', () => {
   assert.equal(sharpness(new Float32Array(400).fill(90), 20, 20), 0);
 });
 
+// The middle window as 320 by 240 pixels of chequers, crisp or blurred, with a part of 10 by 8 cells in it.
+function chequers(crispPart, crispRoom) {
+  return Float32Array.from({ length: 320 * 240 }, (_, i) => {
+    const [x, y] = [i % 320, Math.floor(i / 320)];
+    const wave = Math.sin(((x + 0.5) / 8) * Math.PI) * Math.sin(((y + 0.5) / 8) * Math.PI);
+    const inPart = x >= 80 && x < 240 && y >= 64 && y < 192;
+    return 128 + 100 * ((inPart ? crispPart : crispRoom) ? Math.sign(wave) : wave);
+  });
+}
+
+test('how sharp a picture is depends on the part, not on the room behind it', () => {
+  const [blurred, sharp] = [chequers(false, true), chequers(true, false)];
+  const mask = partMask(partCells(moving(15, 11, 10, 8), MIDDLE), 320, 240);
+  assert.ok(sharpness(blurred, 320, 240) > sharpness(sharp, 320, 240), 'the room wins when all of it counts');
+  assert.ok(sharpness(blurred, 320, 240, mask) < sharpness(sharp, 320, 240, mask));
+});
+
+test('how much of the picture counts does not change how sharp it is', () => {
+  const all = chequers(true, true);
+  const mask = partMask(partCells(moving(15, 11, 10, 8), MIDDLE), 320, 240);
+  const ratio = sharpness(all, 320, 240, mask) / sharpness(all, 320, 240);
+  assert.ok(ratio > 0.95 && ratio < 1.05, `${ratio}`);
+});
+
+test('the part covers what moved in the window and one cell around it', () => {
+  const { cells } = partCells(plus(moving(15, 11, 10, 8), moving(0, 0, 5, 5), flat(3)), MIDDLE);
+  assert.deepEqual([...cells], [...moving(14, 10, 12, 10, 1)]);
+  assert.deepEqual([...partCells(plus(moving(15, 11, 10, 8), flat(20)), MIDDLE).cells], [...cells], 'whatever the whole room changed by');
+  const corner = { x: 0.5, y: 0 };
+  assert.deepEqual([...partCells(moving(32, 0, 8, 6), corner).cells], [...moving(31, 0, 9, 7, 1)], 'not past the edge of the frame');
+});
+
+test('a part held still is where it last moved', () => {
+  const last = partCells(moving(32, 0, 8, 6), { x: 0.5, y: 0 });
+  assert.equal(partCells(moving(15, 11, 3, 2), MIDDLE, last), last);
+  assert.notEqual(partCells(moving(15, 11, 10, 8), MIDDLE, last), last);
+  assert.equal(partCells(flat(0), MIDDLE), null, 'nothing has moved yet');
+  assert.equal(partCells(flat(50), MIDDLE), null, 'everything moved, so the whole window counts');
+});
+
 // A camera on stripes that slide while `scene.moving`; `scene.crisp` is how sharp they are.
 async function stripes(t) {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
@@ -436,4 +476,38 @@ test('nor is an empty dark room, whatever noise the camera adds', async (t) => {
 test('only what moves counts for how light the part is', () => {
   const grey = flat(5).map((g, i) => (i % COLS >= 15 && i % COLS < 25 ? 120 : g));
   assert.equal(partLight(grey, moving(15, 10, 10, 10), MIDDLE), 120);
+});
+
+test('a picture of a part is scored on the part when it is kept', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const scored = async (crispPart, crispRoom) => {
+    let tick = 0;
+    const grey = chequers(crispPart, crispRoom);
+    const canvas = () => ({
+      getContext: () => ({
+        drawImage() {},
+        getImageData: (x, y, w, h) => {
+          const from = w === COLS ? moving(15, 11, 10, 8, 100 + (Math.min(tick, 6) % 2) * 80) : grey;
+          return { data: Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => from[i >> 2]) };
+        },
+      }),
+      toBlob: (ok) => ok(new Blob(['x'])),
+    });
+    const track = { readyState: 'live', muted: false, stop() {} };
+    const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { hidden: false, createElement: canvas } });
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia: async () => stream } } });
+    const camera = createCamera({ readyState: 4, videoWidth: 1600, videoHeight: 1200, play: async () => {} });
+    await camera.start();
+    for (; tick < 12; tick++) {
+      t.mock.timers.tick(260);
+      await new Promise((ok) => setImmediate(ok));
+    }
+    camera.stop();
+    assert.ok(camera.views.length);
+    return camera.views.at(-1).sharp;
+  };
+  const before = ['document', 'navigator'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  assert.ok((await scored(false, true)) < (await scored(true, false)));
 });

@@ -18,6 +18,7 @@ const CLEAR = 0.25; // of the sharpest seen lately; less is blurred
 const LATELY = 12; // looks, about 3 seconds
 const BETTER = 1.2; // times as sharp, to take the place of a picture that is as good as chosen
 const SHARP_W = 320;
+const FEW = 12; // cells of the 300 in the window; when fewer moved, they do not tell where the part is
 const DARK = 20; // of 255; a black stapler's inside stayed under this for seconds on end, and never once a lamp was held to it
 const AROUND = 0.15; // of a piece's size, left on each side of it in its own picture
 const PIECE_MOST = 1600; // px, the longest side of that picture
@@ -78,19 +79,22 @@ export function closeWindow(change, cols = SIG_W, rows = SIG_H) {
 }
 
 // How sharp a grey picture is: the variance of how much each pixel stands out from the four around it.
-export function sharpness(grey, w, h) {
+// With a `mask` only the pixels it marks count.
+export function sharpness(grey, w, h, mask) {
   let sum = 0;
   let square = 0;
+  let n = 0;
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
+      if (mask && !mask[i]) continue;
+      n++;
       const edge = 4 * grey[i] - grey[i - 1] - grey[i + 1] - grey[i - w] - grey[i + w];
       sum += edge;
       square += edge * edge;
     }
   }
-  const n = (w - 2) * (h - 2);
-  return square / n - (sum / n) ** 2;
+  return n ? square / n - (sum / n) ** 2 : 0;
 }
 
 export function greyOf(data) {
@@ -112,6 +116,36 @@ function eachCell(at, visit) {
   const x = Math.round(at.x * SIG_W);
   const y = Math.round(at.y * SIG_H);
   for (let j = y; j < y + SIG_H / 2; j++) for (let i = x; i < x + SIG_W / 2; i++) visit(j * SIG_W + i);
+}
+
+// The cells the part covers: those in the window that moved, and the ones next to them. When too
+// few moved, as when it is held still, it is where it was the `last` time; null if it never moved.
+// A part that gets lighter or darker shifts the mean, and with it every cell of the room: the
+// quietest quarter of the frame tells by how much, and only what moved more than that counts.
+export function partCells(change, at, last = null) {
+  const cells = new Uint8Array(SIG_W * SIG_H);
+  const room = change.slice().sort()[Math.floor(change.length / 4)];
+  let moved = 0;
+  eachCell(at, (i) => {
+    if (!(change[i] - room > MOVED)) return;
+    moved++;
+    const x = i % SIG_W;
+    const y = (i - x) / SIG_W;
+    for (let j = Math.max(0, y - 1); j <= Math.min(SIG_H - 1, y + 1); j++) cells.fill(1, j * SIG_W + Math.max(0, x - 1), j * SIG_W + Math.min(SIG_W, x + 2));
+  });
+  return moved < FEW ? last : { at, cells };
+}
+
+// Which pixels of the window, drawn w by h, lie in those cells.
+export function partMask({ at, cells }, w, h) {
+  const mask = new Uint8Array(w * h);
+  const cell = (from, k, size, count) => Math.min(count - 1, Math.floor(from * count + ((k + 0.5) / size) * (count / 2)));
+  const cols = Array.from({ length: w }, (_, x) => cell(at.x, x, w, SIG_W));
+  for (let y = 0; y < h; y++) {
+    const row = cell(at.y, y, h, SIG_H) * SIG_W;
+    for (let x = 0; x < w; x++) mask[y * w + x] = cells[row + cols[x]];
+  }
+  return mask;
 }
 
 // How light the darkest fifth of what moves in the window is, 0 to 255. Less than that would miss
@@ -193,6 +227,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
   let held = null; // the sharpest picture of the moving scene in view, not kept yet
   let dark = 0; // looks in a row at a part too dark to make out
   let recent = []; // how sharp the last looks were
+  let part = null; // the cells it covered when it last moved
   let drawnAt = []; // when the last full-size pictures were drawn
   const coming = new Set(); // chosen, but still being turned into a JPEG
   let serial = 0;
@@ -281,13 +316,17 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     onViews(views);
   }
 
-  // How sharp the live picture is where the part is.
-  function sharpAt(at) {
+  // How sharp the live picture is on the part, or in the whole window until something has moved.
+  function sharpAt(cut) {
+    const found = partCells(change, cut, part);
+    if (found && !part) recent = []; // those were of the room, and say nothing about the part
+    part = found;
+    const at = part?.at ?? cut;
     const { videoWidth: w, videoHeight: h } = video;
     const height = Math.round((SHARP_W * h) / w);
     if (patch.width !== SHARP_W || patch.height !== height) Object.assign(patch, { width: SHARP_W, height });
     wg.drawImage(video, w * at.x, h * at.y, w / 2, h / 2, 0, 0, SHARP_W, height);
-    return sharpness(greyOf(wg.getImageData(0, 0, SHARP_W, height).data), SHARP_W, height);
+    return sharpness(greyOf(wg.getImageData(0, 0, SHARP_W, height).data), SHARP_W, height, part && partMask(part, SHARP_W, height));
   }
 
   const clear = (sharp) => sharp >= Math.max(...recent) * CLEAR;
@@ -341,6 +380,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     held = null;
     dark = 0;
     recent = [];
+    part = null;
     change.fill(0);
   }
 

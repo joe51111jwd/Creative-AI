@@ -42,10 +42,13 @@ function reachAll(mechanism, from, goals) {
 
 const reach = (mechanism, from, j, to) => reachAll(mechanism, from, [{ id: j.id, to }]);
 
-// Where every joint stands to begin with: as modelled, or at the nearest place it may be.
-export function restOf(mechanism) {
-  const zero = Object.fromEntries(mechanism.joints.map((j) => [j.id, 0]));
-  return mechanism.joints.reduce((values, j) => drive(mechanism, values, j.id, clamp(values[j.id], j.min, j.max)).values, zero);
+const all = () => true;
+
+// Where every joint stands to begin with: as modelled, or at the nearest place it may be. One that does not play stays where it is now.
+export function restOf(mechanism, plays = all) {
+  const { joints } = mechanism;
+  const first = Object.fromEntries(joints.map((j) => [j.id, plays(j) ? 0 : j.now]));
+  return joints.filter(plays).reduce((values, j) => drive(mechanism, values, j.id, clamp(values[j.id], j.min, j.max)).values, first);
 }
 
 // The pose from which a hinge gets through a full turn, and where that ends, or null when it can't.
@@ -60,23 +63,38 @@ function fullTurn(mechanism, values, j) {
   return back.stuck ? null : { from: back.end, to: first };
 }
 
+// The ids of the joints that a tie makes depend on each other.
+function idsOf(tie, joints) {
+  if (tie.joints) return tie.joints;
+  // What carries both groups takes the pin along and has no part in it.
+  const [a, b] = tie.groups.map((g) => chainOf(joints, g).map((j) => j.id));
+  return [...a.filter((id) => !b.includes(id)), ...b.filter((id) => !a.includes(id))];
+}
+
 // The ids of the joints that a tie moves, and the sets of joints that ties connect.
 function tiedSets({ joints, ties }) {
   const moved = new Set();
   let sets = joints.map((j) => new Set([j.id]));
   for (const tie of ties) {
-    let ids = tie.joints;
-    if (ids) moved.add(ids[1]);
-    else {
-      for (const j of joints) if (tie.groups.includes(j.group)) moved.add(j.id);
-      // What carries both groups takes the pin along and has no part in it.
-      const [a, b] = tie.groups.map((g) => chainOf(joints, g).map((j) => j.id));
-      ids = [...a.filter((id) => !b.includes(id)), ...b.filter((id) => !a.includes(id))];
-    }
+    const ids = idsOf(tie, joints);
+    if (tie.joints) moved.add(ids[1]);
+    else for (const j of joints) if (tie.groups.includes(j.group)) moved.add(j.id);
     const met = sets.filter((set) => ids.some((id) => set.has(id)));
     sets = [...sets.filter((set) => !met.includes(set)), new Set(met.flatMap((set) => [...set]))];
   }
   return { moved, sets };
+}
+
+// What is needed to play only these groups: which joints play, their own and all that is tied to those, and the mechanism with no
+// other ties, so that nothing else can be moved along.
+function aloneIn(mechanism, groups) {
+  const { joints, ties } = mechanism;
+  const own = joints.filter((j) => groups.includes(j.group));
+  const ids = new Set(tiedSets(mechanism).sets.filter((set) => own.some((j) => set.has(j.id))).flatMap((set) => [...set]));
+  return {
+    mechanism: { joints, ties: ties.filter((tie) => idsOf(tie, joints).some((id) => ids.has(id))) },
+    plays: (j) => ids.has(j.id),
+  };
 }
 
 // Out of the joints that move any of the groups in `names`, also those that only carry one.
@@ -132,16 +150,15 @@ function reel(start) {
 const backwards = ({ from, poses }) => [from, ...poses.slice(0, -1)].reverse();
 
 // The round of an order that was set, the `moves` of a part's motion, and then the same way back.
-// Left out is a move of a joint that is gone, and one that moves none of the groups in `names`,
+// Left out is a move of a joint that is gone or does not play, and one that moves none of the groups in `names`,
 // those there is something to see of. Null when no move is left.
-function roundInOrder(mechanism, moves, names) {
+function roundInOrder(mechanism, moves, names, start, plays) {
   const { joints } = mechanism;
-  const start = restOf(mechanism);
   const { moments, play } = reel(start);
   const ways = [];
   let now = start;
   for (const entry of moves ?? []) {
-    const known = (entry.together ?? [entry]).filter((m) => joints.some((j) => j.id === m.joint));
+    const known = (entry.together ?? [entry]).filter((m) => joints.some((j) => j.id === m.joint && plays(j)));
     if (!known.length) continue;
     const seconds = Math.max(...known.map((m) => m.s));
     const goals = known.map(({ joint, to, s }) => {
@@ -167,15 +184,17 @@ function roundInOrder(mechanism, moves, names) {
 // Otherwise a driver that can go round does so once. Any other, and one that takes something along
 // which is not back after a turn, such as a rack, goes there and later back, from the end nearest to
 // how it was modelled. They go one after the other, what is carried after what carries it. Null when
-// nothing moves.
-export function roundOf(part) {
-  const mechanism = mechanismOf(part);
+// nothing moves. With `groups` only the joints of those play, with what is tied to them, and all others
+// stay where they are now, also one that carries them.
+export function roundOf(part, groups) {
+  const whole = mechanismOf(part);
+  const { mechanism, plays } = groups ? aloneIn(whole, groups) : { mechanism: whole, plays: all };
   const names = shownGroups(part);
-  const inOrder = roundInOrder(mechanism, part.motion?.moves, names);
+  const rest = restOf(mechanism, plays);
+  const inOrder = roundInOrder(mechanism, part.motion?.moves, names, rest, plays);
   if (inOrder) return inOrder;
-  const rest = restOf(mechanism);
   const deep = (j) => chainOf(mechanism.joints, j.group).length;
-  const drivers = pickDrivers(mechanism, names, rest).toSorted((a, b) => deep(a) - deep(b));
+  const drivers = pickDrivers(mechanism, names, rest).filter(plays).toSorted((a, b) => deep(a) - deep(b));
 
   let now = rest;
   const goals = drivers.map((j) => {

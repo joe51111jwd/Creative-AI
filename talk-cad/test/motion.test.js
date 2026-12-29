@@ -14,8 +14,8 @@ const names = (part) => driversOf(part).map((j) => j.id);
 const range = (list) => [Math.min(...list), Math.max(...list)];
 
 // The round, after checking what holds for every one.
-function round(part) {
-  const { seconds, moments } = roundOf(part);
+function round(part, groups) {
+  const { seconds, moments } = roundOf(part, groups);
   const joints = part.joints;
   assert.equal(moments[0].t, 0);
   assert.equal(moments.at(-1).t, seconds);
@@ -218,6 +218,51 @@ test('motion_order_takes_tied_pieces_along_and_slows_down_where_they_stop', () =
   near(range(tray)[1], 30, 0.1); // its end, so the lid stops at 60
   const top = lid.indexOf(range(lid)[1]);
   assert.ok(lid[top] - lid[top - 1] < 0.5);
+});
+
+test('motion_plays_one_piece_alone_and_leaves_the_others_where_they_are', () => {
+  const box = partOf([hinge('lid', { now: 40 }), slide('drawer', { now: 12 })]);
+  const lid = round(box, ['lid']);
+  assert.equal(lid.seconds, 3);
+  assert.deepEqual(range(lid.of('lid')), [0, 90]);
+  assert.deepEqual(range(lid.of('drawer')), [12, 12]);
+  const drawer = round(box, ['drawer']);
+  assert.deepEqual(range(drawer.of('lid')), [40, 40]);
+  near(range(drawer.of('drawer'))[1], 30);
+  assert.deepEqual(roundOf(box, ['lid', 'drawer']), roundOf(box));
+  assert.equal(roundOf(box, ['handle']), null);
+});
+
+test('motion_one_piece_alone_takes_along_what_is_tied_to_it', () => {
+  const engine = said('engine');
+  const { features, joints } = partOf([hinge('hatch', { now: 25 })]);
+  const part = { ...engine, features: [...engine.features, ...features], joints: [...engine.joints, ...joints] };
+  for (const { group } of engine.joints) {
+    const { of } = round(part, [group]);
+    assert.deepEqual(range(of('crank_turn')), [0, 360], group);
+    const [low, high] = range(of('piston_slide'));
+    near(high - low, 28, 0.5);
+    assert.deepEqual(range(of('hatch')), [25, 25]);
+  }
+  const { of } = round(part, ['hatch']);
+  for (const { id, now } of engine.joints) assert.deepEqual(range(of(id)), [now, now], id);
+});
+
+test('motion_one_piece_alone_leaves_what_carries_it', () => {
+  const { of } = round(partOf([hinge('door', { now: 50 }), slide('drawer', { on: 'door' })]), ['drawer']);
+  assert.deepEqual(range(of('door')), [50, 50]);
+  near(range(of('drawer'))[1], 30);
+});
+
+test('motion_order_of_one_piece_alone_keeps_its_own_moves', () => {
+  const [lid, tray] = lidThenTray;
+  for (const moves of [lidThenTray, [{ together: lidThenTray }]]) {
+    const { seconds, of } = round(unpack(moves, [hinge('lid', { now: 15 }), slide('tray')]), ['tray']);
+    near(seconds, 2 * tray.s, 1e-9);
+    near(range(of('tray'))[1], tray.to);
+    assert.deepEqual(range(of('lid')), [15, 15]);
+  }
+  near(range(round(unpack([lid]), ['tray']).of('tray'))[1], 30); // it has no move of its own in the order
 });
 
 test('motion_values_between_two_moments_repeat_for_ever', () => {

@@ -333,6 +333,21 @@ test('playing is started, stopped and paced by voice only when there is somethin
   for (const words of [...STOP, ...PACE]) assert.equal(unrecorded(words), false, words);
 });
 
+test('one piece plays alone by its name, and a name that fits no moving piece goes to Claude', () => {
+  const box = STATES[12];
+  const { runs, listed } = appWith(box);
+  const asks = ['Show me how the lid opens.', 'show how the drawer slides out', 'show me how the lid opens and closes', 'play the lid', 'Play only the lid, please.', 'play just the drawer', 'play the drawer alone', 'show me how the lid and the drawer move', 'play both'];
+  for (const words of asks) {
+    assert.equal(runs(words), 'playAlone', words);
+    assert.equal(commandsWith({ ...box, player: {} })(words), 'playAlone', `${words}, while all of it plays`);
+    assert.equal(commandsWith({ ...box, round: null })(words), false, `${words}, with nothing to play`);
+  }
+  for (const words of ['show me how the handle opens', 'play the handle', 'play only the body', 'play the lid and the handle', 'show me how the lid is made', 'play a sound when the lid opens', 'show me how to open the lid']) assert.equal(runs(words), false, words);
+  assert.equal(commandsWith({ ...box, player: { groups: ['top_lid'] } })('play it'), 'startPlay', 'then everything plays again');
+  assert.ok(listed.some(({ examples }) => examples.includes('show me how the top lid moves')));
+  assert.deepEqual(having('show me how the lid moves'), [], 'not when only one piece moves');
+});
+
 test('what ends the recording and what describes the part is no command for the playing', () => {
   const plays = commandsWith({ ...STATES[3], player: {} });
   for (const words of ['stop and save', 'stop recording']) assert.equal(plays(words), 'stopCamera', words);

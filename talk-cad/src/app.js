@@ -192,7 +192,7 @@ const TO_START = 400; // ms in which the pieces glide to where a round begins
 let round = null; // one full round of how the model on show works, or null when nothing of it moves
 let roundOfWhat = ''; // all that decides how that goes
 let grabbed = null; // the undo step from a grab that stopped the playing, which the first move after it shares
-let player = null; // while the round plays: where the joints stand on screen, and how far along it is. The part stays as it is.
+let player = null; // while a round plays: that round, the groups it is of when not everything plays, where the joints stand on screen, and how far along it is. The part stays as it is.
 let pace = 1; // how fast it plays, kept until the page is loaded again
 
 const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onGrab: takeOver, onTurn: turnJoint, onRest: () => engine.hurry(), onLift: () => drawLooks(), onPick: pickStep });
@@ -474,27 +474,47 @@ function rebuild(ghosts = [], cause = why, still = false, theirs = false) {
 function findRound() {
   const { joints = [], ties, params, motion, features } = built;
   const what = JSON.stringify([joints.map(({ now: _, ...joint }) => joint), ties, params, motion, features.map((f) => [f.group, f.off])]);
-  if (what === roundOfWhat) return;
-  roundOfWhat = what;
-  const before = JSON.stringify(round);
-  try {
-    round = roundOf(built);
-  } catch {
-    round = null; // such as a size that is missing, which the build report tells
+  if (what !== roundOfWhat) {
+    roundOfWhat = what;
+    round = roundFor(null);
   }
-  if (!player || JSON.stringify(round) === before) return;
-  if (round) beginRound();
+  if (!player) return;
+  const next = player.groups ? roundFor(player.groups) : round; // what does not play may stand elsewhere by now
+  if (next === player.round || JSON.stringify(next) === JSON.stringify(player.round)) return;
+  if (next) beginRound(next, player.groups);
   else endPlay();
 }
 
-// Sets off to the start of the round from where the pieces stand on screen.
-function beginRound() {
-  const from = Object.fromEntries(built.joints.map((j) => [j.id, player?.values[j.id] ?? s.part.joints?.find((x) => x.id === j.id)?.now ?? j.now]));
-  player = { from, values: from, ms: 0, last: null, drivers: driversOf(built), frame: player?.frame };
+// The joints of the model on show, standing where they are in the part.
+const jointsNow = () => (built.joints ?? []).map((j) => ({ ...j, now: s.part.joints?.find((x) => x.id === j.id)?.now ?? j.now }));
+
+// The round of everything that moves, or of only these groups. Null when nothing of it moves.
+function roundFor(groups) {
+  try {
+    return groups ? roundOf({ ...built, joints: jointsNow() }, groups) : roundOf(built);
+  } catch {
+    return null; // such as a size that is missing, which the build report tells
+  }
 }
 
-function startPlay() {
-  beginRound();
+// Sets off to the start of a round from where the pieces stand on screen.
+function beginRound(next, groups) {
+  const from = Object.fromEntries(jointsNow().map((j) => [j.id, player?.values[j.id] ?? j.now]));
+  player = { round: next, groups, from, values: from, ms: 0, last: null, drivers: driversOf(built), frame: player?.frame };
+}
+
+// Plays only these groups, while all else stays where it is on screen.
+function playAlone(groups) {
+  if (String(player?.groups) === String(groups)) return;
+  stopPlay();
+  const alone = roundFor(groups);
+  if (alone) startPlay(alone, groups);
+  else say('That piece cannot move as it is now.');
+}
+
+function startPlay(next = round, groups = null) {
+  cancelAnimationFrame(player?.frame);
+  beginRound(next, groups);
   player.frame = requestAnimationFrame(playFrame);
   drawLooks();
 }
@@ -504,7 +524,7 @@ function playFrame(now) {
   const passed = now - (player.last ?? now);
   player.last = now;
   const ms = (player.ms += player.ms < TO_START ? passed : passed * pace);
-  player.values = ms < TO_START ? onTheWay(ms / TO_START) : withinEnds(valuesAt(round, (ms - TO_START) / 1000));
+  player.values = ms < TO_START ? onTheWay(ms / TO_START) : withinEnds(valuesAt(player.round, (ms - TO_START) / 1000));
   poseJoints();
   panel.pose(playedValues());
 }
@@ -517,8 +537,8 @@ function playedValues() {
 
 // Where the joints stand `k` of the way to the start of the round, with tied pieces kept together.
 function onTheWay(k) {
-  const { from, drivers } = player;
-  const to = round.moments[0].values;
+  const { from, drivers, round: { moments } } = player;
+  const to = moments[0].values;
   const part = { ...built, joints: built.joints.map((j) => ({ ...j, now: from[j.id] })) };
   return moveInTurn(part, drivers.map(({ id }) => [id, from[id] + (to[id] - from[id]) * k * k * (3 - 2 * k)])).values;
 }
@@ -1273,6 +1293,7 @@ function drawSayings() {
     slides: workingJoints(s.part).some((j) => j.type === 'slide'),
     playable: Boolean(round) && !player,
     playing: Boolean(player),
+    one: Boolean(round) && !player && jointsNamed('everything', s.part).length > 1 && firstOf('one', playAsked),
     pieces: viewer.pieces > 1,
     out: viewer.out.length > 0,
     cut: viewer.inside,
@@ -1337,6 +1358,16 @@ function aloneAsked(words) {
   return alone && (said || alone.shown.some((f) => !f.off)) ? name : null;
 }
 
+const GOES = '(?:opens?|closes?|shuts?|moves?|works?|lifts?|slides?|pulls?|comes?|go(?:es)?|turns?|rotates?|spins?|swings?|tilts?|folds?|flips?)(?: (?:up|down|out|in|open|closed|shut|back|round|around))?';
+const PLAYS_ONE = new RegExp(`^(?:show (?:me )?how (?:the |(?=both\\b))(.+?) ${GOES}(?: and ${GOES})?|play (?:(?:only|just) )?(?:the |(?=both\\b))(.+?)(?: (?:only|alone|on its own|by itself))?)$`);
+
+// The groups to play for "show me how the lid opens" or "play only the lid", or null when the name fits no moving piece.
+function playAsked(words) {
+  const m = PLAYS_ONE.exec(words);
+  const joints = m ? jointsNamed(m[1] ?? m[2], s.part) : [];
+  return joints.length ? joints.map((j) => j.group) : null;
+}
+
 // A single word such as "top" may answer Claude's question, and in front of the camera it names the side being shown.
 const meansView = () => !claudeAsks() && !camera.live;
 
@@ -1398,7 +1429,8 @@ const COMMANDS = [
   }],
   [{ exec: turnAsked }, viewOnly(({ around, down }) => viewer.turnBy(around, down)), meansView], // after "turn it to the left", which is a side, and after the joints
   [{ exec: overAsked }, viewOnly(turnView), meansView],
-  [/^(show (me )?(how it (works|moves)|it moving|the animation)|how does it (work|move)|play (it|the (animation|movement))|start the (animation|movement)|animate (it|the model)|make it move|let it run)$/, () => player || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0]))],
+  [/^(show (me )?(how it (works|moves)|it moving|the animation)|how does it (work|move)|play (it|the (animation|movement))|start the (animation|movement)|animate (it|the model)|make it move|let it run)$/, () => (player && !player.groups) || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0]))],
+  [{ exec: playAsked }, playAlone, () => Boolean(round)],
   [/^(stop( it| playing| moving)?|pause( it)?|(stop|pause) the (animation|movement)|hold it there)$/, stopPlay, isPlaying],
   [/^((play it )?slower|(play it at )?half speed|slow (it )?down)$/, () => changePace(1 / 2), isPlaying],
   [/^((play it )?faster|(play it at )?double speed|speed (it )?up)$/, () => changePace(2), isPlaying],

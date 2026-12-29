@@ -2377,7 +2377,7 @@ test('a sentence whose halves belong together is not split', () => {
     'Go back and make it wider', 'No, go back, and make it wider', 'Open the lid and the drawer', 'Open the lid, the drawer and the box',
     'Show me the front and back of the model', 'Show me the front and then the back', 'Undo that and the hole on the left',
     'Undo that, but keep the hole', 'Open the lid and make it 5 mm thick', 'Shut the lid and make it 5 mm thick', 'Swing the lid open and make it 5 mm thick',
-    'Slide the tray out and make it longer', 'Slide the tray in and out', 'Pull it out and back in', 'Turn the crank 90 degrees and make it longer',
+    'Slide the tray out and make it longer', 'Pull out the tray and make it longer', 'Slide the tray in and out', 'Pull it out and back in', 'Turn the crank 90 degrees and make it longer',
   ]) assert.equal(splitSentence(said), null, said);
 });
 
@@ -2531,6 +2531,36 @@ test('a sliding piece goes out, in, halfway or to a length, and a hinge or a lon
   assert.deepEqual(slid('Slide the drawer 2 in'), ['drawer_2', 5]);
   p.joints = p.joints.slice(0, 1);
   assert.equal(slid('Pull it out'), null, 'nothing slides');
+});
+
+test('a sliding piece moves with the way before its name, with "back", all the way or a fifth of its way', () => {
+  const slide = (group, now) => ({ id: `${group}_slide`, type: 'slide', group, min: 0, max: 50, now });
+  const part = (groups, now) => ({ ...emptyPart(), name: 'Box', features: ['lid', ...groups].map((group) => ({ id: `${group}_body`, group })), joints: [{ id: 'lid_hinge', group: 'lid', min: 0, max: 110, now: 0 }, ...groups.map((group) => slide(group, now))] });
+  const slid = (said, now = 20, groups = ['tray']) => {
+    const to = slidTo(plainWords(said), part(groups, now));
+    return to && [to.joints.map((j) => j.group).join(), ...to.places, ...(to.where ? [to.where] : [])];
+  };
+  const out = ['tray', 50, 'out'];
+  const back = ['tray', 0, 'in'];
+  const cases = {
+    'Pull out the tray.': out, 'Slide out the tray': out, 'Pull the tray all the way out': out, 'Pull it out all the way': out, 'Pull out the tray all the way': out, 'Slide the tray back out': out, 'Pull it out fully': out,
+    'Push in the tray': back, 'Slide the tray back in': back, 'Push the tray back in, please': back, 'Push it back in': back, 'Push it in all the way': back, 'Push it all the way back in': back, 'Slide back in the tray': back,
+    'Slide the tray out a bit': ['tray', 30], 'Pull it out a little': ['tray', 30], 'Pull it out a bit more': ['tray', 30], 'Pull the tray out further': ['tray', 30], 'Pull it a bit further out': ['tray', 30], 'Pull out the tray a little bit': ['tray', 30],
+    'Push the tray in a bit': ['tray', 10], 'Slide it back in a little': ['tray', 10], 'Push it further in': ['tray', 10], 'Push in the tray a bit more': ['tray', 10],
+    'Pull out the tray halfway': ['tray', 25], 'Slide the tray back in halfway': ['tray', 25], 'Pull out the tray 10 mm': ['tray', 10], 'Slide out the tray to 2 cm': ['tray', 20],
+  };
+  for (const [said, want] of Object.entries(cases)) {
+    assert.deepEqual(slid(said), want, said);
+    if (/tray/.test(said)) assert.equal(slid(said.replace('tray', 'lid')), null, `${said}, for a hinge`);
+  }
+  assert.deepEqual(slid('Pull it out a bit', 45), ['tray', 50]);
+  assert.deepEqual(slid('Push it in a bit', 5), ['tray', 0]);
+  for (const said of ['Pull out the tray and make it longer', 'Pull out the tray of the case', 'Pull out the door', 'Pull out the tray by 10 mm', 'Pull out the tray another 10 mm', 'Push in the tray 10 mm', 'Pull it halfway out a bit', 'Push it back', 'Pull out']) assert.equal(slid(said), null, said);
+
+  for (const said of ['Pull out the pull-out tray', 'Slide the pull-out tray out', 'Slide the pull out tray all the way out']) assert.deepEqual(slid(said, 20, ['pull_out_tray']), ['pull_out_tray', 50, 'out'], said);
+  assert.deepEqual(slid('Push the pull-out tray back in', 20, ['pull_out_tray']), ['pull_out_tray', 0, 'in']);
+  assert.deepEqual(slid('Slide the seat back out', 20, ['seat', 'seat_back']), ['seat_back', 50, 'out'], 'the longest name goes first');
+  assert.deepEqual(slid('Slide the seat back out', 20, ['seat']), ['seat', 50, 'out']);
 });
 
 test('a piece on a hinge turns by an angle from where it stands, or to one, held between its ends', () => {

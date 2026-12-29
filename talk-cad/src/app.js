@@ -1007,7 +1007,10 @@ const COMMANDS = [
     stopPlay(); // "a bit more" goes on from where the pieces are on screen
     swingPartly(openedPartly(m[0], s.part));
   }, (m) => openedPartly(m[0], s.part)],
-  [{ exec: (words) => slidTo(words, s.part) }, swingPartly],
+  [{ exec: (words) => slidTo(words, s.part) && words }, (words) => {
+    stopPlay(); // as above
+    swingPartly(slidTo(words, s.part));
+  }],
   [/^stop (?:it|the (.+)) there$/, (m) => stopThere(stopsNamed(m[1])), (m) => stopsNamed(m[1]).length > 0],
   [{ exec: (words) => turnedTo(words, s.part) && words }, (words) => {
     stopPlay(); // the angle is added to where the pieces are on screen

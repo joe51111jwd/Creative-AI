@@ -2118,7 +2118,7 @@ export function splitSentence(text) {
     if (numbers(first) + numbers(rest) > numbers(said)) continue; // inside "an inch and a half"
     const [plain, after] = [plainWords(first), plainWords(rest)];
     if (plain === 'go back' || NO_SENTENCE.test(after)) return null; // "go back" may mean the back of the real part
-    if (/^(?:(?:open|close|shut|swing|slide|pull|push) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)/.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
+    if (/^(?:(?:open|close|shut|swing|(?:slide|pull|push)(?:(?: back)? (?:out|in))?) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)/.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
     return [first, rest];
   }
   return null;
@@ -2211,7 +2211,8 @@ export function jointsNamed(name, part) {
   return plain(name) === plain(part.name) ? jointsOpened(part) : joints.filter((j) => meansGroup(name, j.group, part));
 }
 
-const HOW_FAR = /^(?:open|close) (.+?) (?:(?<half>half[ -]?way)|(?<fully>all the way|fully|completely)|(?:a (?:little )?bit|a little)(?: (?:more|further))?|more|further)$/;
+const FAR = 'half[ -]?way|all the way|fully|completely|(?:a (?:little )?bit|a little)(?: (?:more|further))?|more|further';
+const HOW_FAR = new RegExp(`^(?:open|close) (.+?) (${FAR})$`);
 
 // "Open the lid halfway", "open it all the way", "close it a bit more", "close it to 20 degrees", "swing it open to 45 degrees": which piece it names, if any, its joints and where each is to stand, held between its ends.
 // "A bit" is a fifth of the whole way from where the joint stands. `where` is "open" or "closed" when they go as far as they can.
@@ -2229,33 +2230,46 @@ export function openedPartly(plain, part) {
   const joints = name ? jointsNamed(name, part) : jointsOpened(part);
   if (!joints.length || (!far && joints.some((j) => (j.type === 'slide') !== Object.hasOwn(MM, size.unit)))) return null;
   if (!far) return { name, joints, places: joints.map((j) => held(j, size)) };
-  const { half, fully } = far.groups;
-  if (half) return { name, joints, places: joints.map(middle) };
-  const opens = w[0] === 'open';
-  if (fully) return { name, joints, places: joints.map((j) => (opens ? j.max : j.min)), where: opens ? 'open' : 'closed' };
-  return { name, joints, places: joints.map((j) => within(j, j.now + ((opens ? 1 : -1) * (j.max - j.min)) / 5)) };
+  return { name, joints, ...movedFar(joints, far[2], w[0] === 'open', ['open', 'closed']) };
+}
+
+// Where joints stand after a move as far as one of the words in FAR says, up to `max` or down to `min`, and which of the two `ends` that is when they go all the way.
+function movedFar(joints, far, up, ends) {
+  if (/^half/.test(far)) return { places: joints.map(middle) };
+  if (/^(?:all|fully|completely)/.test(far)) return { places: joints.map((j) => (up ? j.max : j.min)), where: ends[up ? 0 : 1] };
+  return { places: joints.map((j) => within(j, j.now + ((up ? 1 : -1) * (j.max - j.min)) / 5)) };
 }
 
 const middle = (j) => (j.min + j.max) / 2;
 const within = (j, place) => Math.min(Math.max(place, j.min), j.max);
 const held = (j, size) => within(j, toBase(size.value, size.unit));
 
-// "Slide the tray out", "push it in", "pull the drawer out halfway" or "out 10 mm": the same as openedPartly() gives, for slides only.
+// The ways to say that a piece slides, with # for a length at the end.
+const slideWays = (name) => [
+  new RegExp(`^(?:slide|pull|push) (?:it|the (?<name>${name}))(?: (?<before>${FAR}))?(?: back)? (?<way>out|in)(?: (?<after>${FAR}|(?:to )?#))?$`),
+  new RegExp(`^(?:slide|pull|push)(?: back)? (?<way>out|in) the (?<name>${name})(?: (?<after>${FAR}|(?:to )?#))?$`),
+];
+// The longest name goes first: in "slide the seat back out" that is "seat back", and only "seat" when no piece is called so.
+const SLIDES = [...slideWays('.+'), ...slideWays('.+?')];
+
+// "Slide the tray out", "pull out the tray", "push it back in", "pull the drawer out halfway", "a bit" or "10 mm": the same as openedPartly() gives, for slides only.
 // `where` is "out" or "in" when they go as far as they can. Null for anything else, also when the named piece has a hinge.
 export function slidTo(plain, part) {
   const { words: w, sizes } = readSizes(plain);
   const size = sizes.at(-1);
-  // A length comes after "out", so in "slide the drawer 2 in" the 2 is part of the name.
-  const far = size?.to === w.length && Object.hasOwn(MM, size.unit) && /^(?:slide|pull|push) (?:it|the (.+)) out(?: to)?$/.exec(w.slice(0, size.from).join(' '));
-  const said = far || /^(?:slide|pull|push) (?:it|the (.+?))(?<before> half[ -]?way)? (?<way>out|in)(?<after> half[ -]?way)?$/.exec(plain);
-  if (!said) return null;
-  const name = said[1] ?? '';
-  const joints = name ? jointsNamed(name, part) : workingJoints(part).filter((j) => j.type === 'slide');
-  if (!joints.length || joints.some((j) => j.type !== 'slide')) return null;
-  if (far) return { name, joints, places: joints.map((j) => held(j, size)) };
-  const { before, way, after } = said.groups;
-  if (before || after) return { name, joints, places: joints.map(middle) };
-  return { name, joints, places: joints.map((j) => (way === 'out' ? j.max : j.min)), where: way };
+  const hasLength = size?.to === w.length && Object.hasOwn(MM, size.unit);
+  // In "slide the drawer 2 in" the 2 is part of the name, so the sentence is also read as it is.
+  const readings = hasLength ? [[...w.slice(0, size.from), '#'].join(' '), plain] : [plain];
+  for (const said of readings.flatMap((words) => SLIDES.map((way) => way.exec(words)))) {
+    if (!said) continue;
+    const { name = '', before, way, after } = said.groups;
+    const joints = name ? jointsNamed(name, part) : workingJoints(part).filter((j) => j.type === 'slide');
+    if (!joints.length) continue;
+    if (joints.some((j) => j.type !== 'slide') || (before && after)) return null;
+    if (!after?.endsWith('#')) return { name, joints, ...movedFar(joints, before ?? after ?? 'all the way', way === 'out', ['out', 'in']) };
+    return way === 'out' ? { name, joints, places: joints.map((j) => held(j, size)) } : null;
+  }
+  return null;
 }
 
 // "Turn the crank 90 degrees", "rotate the knob to 45 degrees" or "spin the wheel back 90 degrees": the same as openedPartly() gives, for hinges only.

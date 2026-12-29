@@ -1499,6 +1499,20 @@ test('a wall is trimmed once for all the parts next to it, and not at all for on
   assert.deepEqual(looks(post('a', -30), post('b', 0), post('c', 30)), [['a', 'b', 'c'].map(text), 1]); // the arm is kept, and its wall drilled
 });
 
+test('a part that is only inside or only outside a wall is ruled out before anything is trimmed', async () => {
+  let rows = 0; // holes that are cut in one go, as the two drilled here are
+  const watched = await loadKernel((r) => ({ makeCompound: (list) => (rows += list.every((s) => s instanceof _3DShape), r.makeCompound(list)) }));
+  const arm = [openArm, { id: 'h', type: 'hole', axis: '+Y', at: [[-60, -18, 40], [60, -18, 40]], d: 4 }];
+  const post = (id, x, z, h) => ({ id, type: 'cylinder', group: id, at: [x, 0, z], d: 6, h });
+  const looks = (...posts) => {
+    watched.build(part([...arm, ...posts]), { later: true });
+    rows = 0;
+    return [look(watched).map((p) => p.text), rows];
+  };
+  assert.deepEqual(looks(post('inside', -30, 30, 15), post('below', 0, 10, 35), post('on_top', 30, 52, 20)), [[], 0]);
+  assert.deepEqual(looks(post('through', 0, 30, 28)), [['"through" sticks out through the wall of "arm"'], 1]);
+});
+
 test('the exact box of a wall and a part is not worked out again for every later cut', async (t) => {
   let proto = Solid.prototype;
   while (!Object.hasOwn(proto, 'boundingBox')) proto = Object.getPrototypeOf(proto);

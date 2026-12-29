@@ -2635,15 +2635,25 @@ export function createKernel(r) {
   const pieces = (shape) => shape.solids.filter((s) => r.measureVolume(s) > 1e-3);
 
   // It sticks out where a stretch of it inside the wall joins what is in the
-  // space inside to what is outside.
-  function sticksOut(solid, body) {
-    const mine = solid.trimmed();
-    const within = pieces(body.trimmed().intersect(mine));
-    if (!within.length) return false;
-    const outside = pieces(mine.cut(body.outer));
+  // space inside to what is outside. The later steps only take material away: what is
+  // not in all three places before them is not after them either. Trimming a whole
+  // wall takes longest, so that comes last.
+  function sticksOut({ solid, later, trimmed }, body) {
+    const outside = pieces(solid.cut(body.outer));
     if (!outside.length) return false;
-    const inside = pieces(mine.intersect(body.space()));
-    return within.some((w) => [outside, inside].every((list) => list.some((s) => r.measureDistanceBetween(w, s) < TOL)));
+    const sunk = pieces(body.wall().intersect(solid));
+    if (!sunk.length) return false;
+    const inside = pieces(solid.intersect(body.space()));
+    if (!inside.length) return false;
+    const [wall, mine] = [body.trimmed(), trimmed()];
+    const within = wall === body.wall() && mine === solid ? sunk : pieces(wall.intersect(mine));
+    if (!within.length) return false;
+    // What was found on each side is small, so that is trimmed instead of compared anew.
+    const sides = [outside, inside].map((list) => list.flatMap((s) => {
+      const left = trim(s, later);
+      return left === s ? [s] : pieces(left);
+    }));
+    return within.some((w) => sides.every((list) => list.some((s) => r.measureDistanceBetween(w, s) < TOL)));
   }
 
   const boxesOf = (m) => m.boxes ??= m.solids().map(looseBox);
@@ -2663,7 +2673,7 @@ export function createKernel(r) {
     const bodies = once(() => m.bodies().map((b) => ({ ...b, box: b.outer.boundingBox.bounds, trimmed: once(() => trim(b.wall(), later)) })));
     return {
       later,
-      solids: once(() => m.solids().map((s, i) => ({ box: boxesOf(m)[i], trimmed: once(() => trim(s, later)) }))),
+      solids: once(() => m.solids().map((s, i) => ({ solid: s, box: boxesOf(m)[i], later, trimmed: once(() => trim(s, later)) }))),
       bodies,
       bulk: once(() => bodies().reduce((sum, b) => sum + r.measureVolume(b.outer), 0)),
     };
@@ -2693,7 +2703,7 @@ export function createKernel(r) {
           try {
             const near = mine.solids().flatMap((s) => its.bodies().filter((b) => overlap(s.box, b.box)).map((b) => [s, b]));
             // Of two hollow steps, the smaller one is the part inside.
-            out = near.length > 0 && !(m.bodies && mine.bulk() > its.bulk()) && near.some(([s, b]) => sticksOut(s, b));
+            out = near.length > 0 && !(m.bodies && mine.bulk() > its.bulk()) && near.some((two) => sticksOut(...two));
           } catch {
             out = false; // the shapes cannot be compared, and the part itself is fine
           }

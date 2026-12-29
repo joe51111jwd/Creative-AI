@@ -17,6 +17,7 @@ const CLEAR = 0.25; // of the sharpest seen lately; less is blurred
 const LATELY = 12; // looks, about 3 seconds
 const BETTER = 1.2; // times as sharp, to take the place of a picture that is as good as chosen
 const SHARP_W = 320;
+const DARK = 20; // of 255; a black stapler's inside stayed under this for seconds on end, and never once a lamp was held to it
 const AROUND = 0.15; // of a piece's size, left on each side of it in its own picture
 const PIECE_MOST = 1600; // px, the longest side of that picture
 
@@ -101,6 +102,15 @@ function eachCell(at, visit) {
   for (let j = y; j < y + SIG_H / 2; j++) for (let i = x; i < x + SIG_W / 2; i++) visit(j * SIG_W + i);
 }
 
+// How light the darkest fifth of what moves in the window is, 0 to 255. Less than that would miss
+// a narrow part, more would take in the wall behind it. A dark room that stands still does not count.
+export function partLight(grey, change, at) {
+  const moved = [];
+  eachCell(at, (i) => change[i] > MOVED && moved.push(grey[i]));
+  const darkest = moved.sort((a, b) => a - b).slice(0, Math.ceil(moved.length / 5));
+  return darkest.reduce((sum, g) => sum + g, 0) / darkest.length;
+}
+
 function differ(a, b) {
   let s = 0;
   for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
@@ -143,7 +153,8 @@ export async function cutPiece(shot, box) {
 }
 
 // `want` adds to what is asked of the camera (a device, a frame rate).
-export function createCamera(video, { onViews = () => {}, want = () => ({}) } = {}) {
+// `onDark` is called at every look for as long as the part has been too dark for about 3 seconds.
+export function createCamera(video, { onViews = () => {}, onDark = () => {}, want = () => ({}) } = {}) {
   let stream = null;
   let facing = 'environment';
   let timer = 0;
@@ -154,6 +165,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
   let still = 0;
   let rest = null; // what the picture looked like when it last came to a stop
   let held = null; // the sharpest picture of the moving scene in view, not kept yet
+  let dark = 0; // looks in a row at a part too dark to make out
   let recent = []; // how sharp the last looks were
   let drawnAt = []; // when the last full-size pictures were drawn
   const coming = new Set(); // chosen, but still being turned into a JPEG
@@ -167,12 +179,13 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
   const wg = patch.getContext('2d', { willReadFrequently: true });
 
   // A tiny grey copy: enough to tell one side of the part from another.
-  function signature(source) {
+  function tiny(source) {
     sg.drawImage(source, 0, 0, SIG_W, SIG_H);
-    const out = greyOf(sg.getImageData(0, 0, SIG_W, SIG_H).data);
-    const mean = out.reduce((a, b) => a + b, 0) / out.length;
-    for (let i = 0; i < out.length; i++) out[i] -= mean; // ignore exposure changes
-    return out;
+    return greyOf(sg.getImageData(0, 0, SIG_W, SIG_H).data);
+  }
+  function signature(source, grey = tiny(source)) {
+    const mean = grey.reduce((a, b) => a + b, 0) / grey.length;
+    return grey.map((g) => g - mean); // ignore exposure changes
   }
 
   const alike = (a, b) => differ(a.sig, b.sig) < SAME;
@@ -300,6 +313,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     still = 0;
     rest = null;
     held = null;
+    dark = 0;
     recent = [];
     change.fill(0);
   }
@@ -308,22 +322,26 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     if (!live()) return forgetMovement();
     if (document.hidden) return;
     tally('looks for a new side');
-    const now = signature(video);
+    const grey = tiny(video);
+    const now = signature(video, grey);
     const first = !previous;
     if (previous) {
       still = differ(now, previous) < 3.5 ? still + 1 : 0;
       for (let i = 0; i < change.length; i++) change[i] = change[i] * FADE + Math.abs(now[i] - previous[i]);
     }
     previous = now;
+    const cut = closeWindow(change);
+    const at = partWindow(change, cut);
+    dark = at && partLight(grey, change, at) < DARK ? dark + 1 : 0;
+    if (dark >= LATELY) onDark();
     if (held && (differ(held.sig, now) > OTHER || Date.now() - held.since >= HOLD)) settle();
     // Turned so slowly that each look seems still, it is another scene all the same.
     if (still > 2 && rest && differ(rest, now) >= SAME) still = 0;
     if (first || still > 2) return;
 
     tally('candidates for a new side');
-    const cut = closeWindow(change);
     const sharp = sharpAt(cut);
-    const look = { sig: now, at: partWindow(change, cut), sharp };
+    const look = { sig: now, at, sharp };
     recent = [...recent, sharp].slice(-LATELY);
     const wanted = placeFor(look, still === 2);
     if (still < 2) {

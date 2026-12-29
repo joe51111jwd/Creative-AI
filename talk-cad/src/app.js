@@ -33,6 +33,7 @@ const RETRY = 200; // how soon to try again when something is in the way
 const LATELY = 8; // pictures taken with the last sentences, kept for when the part goes out of view
 const SIDE_PICTURES = 3; // kept of each named side, as the newest may turn out not to show the part
 const REMINDERS = 2; // most pictures of sides shown earlier that go with one request
+const TOO_DARK = 'It is hard to see. Shine a light on it, or hold it closer to a lamp.';
 const STRIP = 6; // newest kept pictures shown under the camera
 const MOST_PICTURES = 6; // in one request; more would only make the answer slower
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
@@ -105,6 +106,7 @@ const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed
 let auto = noLooks();
 let playing = 0;
 let shelved = null; // the person's own part while the example plays
+let offeredLight = false; // once per session is enough
 let spoken = []; // what was read aloud lately: its words, and until when the mic may still deliver them
 
 // ---------- pieces ----------
@@ -138,6 +140,7 @@ const engine = createEngine({
 
 const camera = createCamera($('video'), {
   onViews: drawViews,
+  onDark: offerLight,
   want() {
     if (!recorder) return {};
     const id = store.get(`${STORE}-device`);
@@ -1223,6 +1226,14 @@ function say(text) {
   clearTimeout(readTimer);
   readUntil = text ? Date.now() + Math.min(READ_MOST, Math.max(READ_LEAST, text.length * READ)) : 0;
   $('said').textContent = text;
+}
+
+// Waits while a sentence is still being read, or a question or the way out of a broken step stands on that line.
+function offerLight() {
+  const now = $('said').textContent;
+  if (offeredLight || mode !== 'live' || finishing || Date.now() < readUntil || now.endsWith('?') || (refused && now === refused.text)) return;
+  offeredLight = true;
+  say(TOO_DARK);
 }
 
 // What was just said stays until it can be read: until then only the dots show that work goes on.

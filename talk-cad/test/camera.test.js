@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeWindow, createCamera, cutPiece, leastNeeded, otherSide, partWindow, sharpness } from '../src/camera.js';
+import { closeWindow, createCamera, cutPiece, leastNeeded, otherSide, partLight, partWindow, sharpness } from '../src/camera.js';
 
 const COLS = 40;
 const ROWS = 30;
@@ -330,4 +330,56 @@ test('an opened lid is a side of its own, and does not take the place of the clo
   assert.ok(camera.views[1].sharp > closed.sharp * 2, 'sharp enough to replace it, were it the same side');
   assert.ok(camera.same(camera.views[1], camera.views[1]) && !camera.same(closed, camera.views[1]));
   camera.stop();
+});
+
+// Looks at made-up grey frames, `frame(tick)` each, and counts how often the part was called too dark.
+async function darkCalls(t, frame, looks) {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  let tick = 0;
+  const canvas = () => ({
+    getContext: () => ({
+      drawImage() {},
+      getImageData: (x, y, w, h) => {
+        const grey = frame(tick);
+        return { data: Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => grey[(i >> 2) % grey.length]) };
+      },
+    }),
+    toBlob: (ok) => ok(new Blob(['x'])),
+  });
+  const track = { readyState: 'live', muted: false, stop() {} };
+  const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+  const before = ['document', 'navigator'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { hidden: false, createElement: canvas } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia: async () => stream } } });
+  let calls = 0;
+  const camera = createCamera({ readyState: 4, videoWidth: 2560, videoHeight: 1440, play: async () => {} }, { onDark: () => calls++ });
+  await camera.start();
+  for (; tick < looks; tick++) t.mock.timers.tick(260);
+  camera.stop();
+  return calls;
+}
+// A narrow part of one grey, moved to and fro in a room of another.
+const held = (part, room) => (tick) => flat(room).map((g, i) => {
+  const [x, y] = [i % COLS, Math.floor(i / COLS)];
+  const left = 16 + (tick % 4);
+  return x >= left && x < left + 5 && y >= 8 && y < 24 ? part : g;
+});
+
+test('a dark part in a bright room is not called too dark within the first 3 seconds', async (t) => {
+  assert.equal(await darkCalls(t, held(10, 180), 12), 0);
+});
+test('but it is after that, while it is moved', async (t) => {
+  assert.ok((await darkCalls(t, held(10, 180), 20)) > 0);
+});
+test('a well-lit part is not too dark', async (t) => {
+  assert.equal(await darkCalls(t, held(70, 180), 40), 0);
+});
+test('nor is an empty dark room, whatever noise the camera adds', async (t) => {
+  assert.equal(await darkCalls(t, (tick) => flat(8).map((g, i) => g + ((i * 7 + tick * 3) % 3)), 40), 0);
+});
+
+test('only what moves counts for how light the part is', () => {
+  const grey = flat(5).map((g, i) => (i % COLS >= 15 && i % COLS < 25 ? 120 : g));
+  assert.equal(partLight(grey, moving(15, 10, 10, 10), MIDDLE), 120);
 });

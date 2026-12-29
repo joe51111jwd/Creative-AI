@@ -24,7 +24,7 @@ function drawSwatch(swatch, group = '', shades) {
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
-export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, onHide, onRemove, onForget, onGrab, onTurn, onRest }) {
+export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, onPoint, onHide, onRemove, onForget, onGrab, onTurn, onRest }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -143,12 +143,24 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
       if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
       const [swatch, name, hide, remove] = row.children;
       drawSwatch(swatch, f.group, shades);
-      name.textContent = stepName(f);
+      drawName(name, f, hide);
       hide.textContent = f.off ? 'Show' : 'Hide';
       row.className = f.off ? 'off' : '';
       while (remove.nextSibling) remove.nextSibling.remove();
       row.append(...problems.filter((p) => p.id === f.id).map((p) => el('em', { textContent: p.text })));
     });
+  }
+
+  // A step that shows can be pointed at in the model by its name. One that is hidden has nothing to light up.
+  function drawName(name, f, hide) {
+    const button = name.querySelector('button');
+    if (!f.off) {
+      if (!button) name.replaceChildren(el('button', { title: 'Light it up in the model', onclick: () => onPoint(f.id) }));
+      name.firstChild.textContent = stepName(f);
+      return;
+    }
+    if (button && button === document.activeElement) hide.focus();
+    name.textContent = stepName(f);
   }
 
   function stepRow({ id }) {

@@ -172,6 +172,7 @@ aside details { border-top: 1px solid var(--line) } aside summary { padding: 11p
 #steps li, #notes li { display: flex; align-items: center; gap: 8px; min-height: 44px; flex-wrap: wrap } #steps li span, #notes li span { flex: 1 }
 #steps li.off span { text-decoration: line-through; opacity: .6 }
 #steps button, #notes button { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: none; font-size: 14px }
+#steps span button { display: block; width: 100%; padding: 0; border: 0; font-size: inherit; text-align: left }
 #steps em, #joints em { flex-basis: 100%; font-style: normal; font-size: 14px; color: var(--guess-ink) }
 #notes li { padding: 4px 0; font-size: 15px }
 

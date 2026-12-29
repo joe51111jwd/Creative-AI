@@ -258,6 +258,7 @@ const panel = createPanel({
   },
   onKeep: (name) => edit(() => keepOwn(s.part.params[name])),
   onFocus: (name) => rebuild(stepsUsing(s.part, name), why, false, null),
+  onPoint: (id) => rebuild([id], why, false, null),
   onHide: (id) => edit(() => {
     const f = s.part.features.find((x) => x.id === id);
     if (f.off) delete f.off;

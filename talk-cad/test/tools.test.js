@@ -350,6 +350,63 @@ test('a step keeps its row, so a press and the keyboard focus outlast a change',
   await names('one', 'zero', 'two', 'three', 'four');
 });
 
+test('pressing the name of a step lights it up in the model and changes nothing', async () => {
+  const { page } = bench;
+  const block = (id, x) => ({ id, type: 'extrude', depth: 10, at: [x, 0, 0], shape: { kind: 'rect', w: 10, h: 10 } });
+  const hole = { id: 'hole', type: 'hole', axis: '-Z', d: 4, at: [0, 0, 10] };
+  const part = { name: 'Ribs', params: {}, features: [block('left_rib', 0), block('right_rib', 5), hole], joints: [], notes: [] };
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await until(() => document.querySelectorAll('#steps li').length === 3 && !document.querySelector('#engine').textContent);
+  await page.locator('#steps-box').evaluate((d) => (d.open = true));
+  await page.evaluate(() => {
+    window.builds = [];
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (msg, ...rest) {
+      if (msg.type === 'build') {
+        this.addEventListener('message', function heard({ data }) {
+          if (data.type !== 'reply' || data.id !== msg.id) return;
+          this.removeEventListener('message', heard);
+          setTimeout(() => window.builds.push({ asked: msg.ghosts, lit: Object.keys(data.out.ghosts), features: msg.part.features }));
+        });
+      }
+      return post.call(this, msg, ...rest);
+    };
+  });
+  const kept = () => page.evaluate(() => [localStorage.getItem('talk-cad'), localStorage.getItem('talk-cad-undo'), document.querySelector('#undo').disabled, document.querySelector('#redo')?.disabled]);
+  const nextBuild = async (press) => {
+    const n = await page.evaluate(() => window.builds.length);
+    await press();
+    await until((had) => window.builds.length > had, n);
+    return page.evaluate(() => window.builds.at(-1));
+  };
+  const row = (id) => page.locator(`#steps li[data-step="${id}"]`);
+  const name = (id, words) => row(id).getByRole('button', { name: words, exact: true });
+  const focused = () => page.evaluate(() => [document.activeElement.closest('li')?.dataset.step, document.activeElement.textContent]);
+
+  const before = await kept();
+  const presses = [
+    ['right_rib', 'right rib', () => name('right_rib', 'right rib').click()],
+    ['hole', 'hole', () => name('hole', 'hole').press('Enter')],
+    ['left_rib', 'left rib', () => name('left_rib', 'left rib').press('Space')],
+  ];
+  for (const [id, words, press] of presses) {
+    const { asked, lit, features } = await nextBuild(press);
+    assert.deepEqual([asked, lit], [[id], [id]]);
+    assert.deepEqual(features, part.features);
+    assert.deepEqual(await focused(), [id, words]);
+  }
+  assert.deepEqual(await kept(), before);
+
+  const hide = (words) => () => row('left_rib').getByRole('button', { name: words, exact: true }).click();
+  await nextBuild(hide('Hide'));
+  assert.deepEqual(await row('left_rib').getByRole('button').allTextContents(), ['Show', 'Remove']);
+  assert.equal(await row('left_rib').locator('span').textContent(), 'left rib');
+  await nextBuild(hide('Show'));
+  await name('left_rib', 'left rib').focus();
+  await nextBuild(() => page.evaluate(() => document.querySelector('#undo').click()));
+  assert.deepEqual(await focused(), ['left_rib', 'Show'], 'the focus stays in the row when the name turns into text');
+});
+
 test('the sizes stay up to date around the one that is being typed', async () => {
   const { page } = bench;
   const param = (label, value, source, conflict) => ({ label, value, unit: 'mm', source, ...(conflict && { conflict: { value: conflict, unit: 'mm', source: 'ruler' } }) });

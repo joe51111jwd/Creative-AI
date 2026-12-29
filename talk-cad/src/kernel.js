@@ -13,6 +13,7 @@ const SKETCH = {
   Z: { u: [1, 0, 0], n: [0, 0, 1], sign: 1 },
 };
 const TOL = 1e-3;
+const MANY = 20; // of more copies than this only the boxes are compared with the body
 const MESH = 0.1; // how far the mesh that walls are checked with may be off the faces
 const OWN = ['extrude', 'cylinder', 'revolve', 'loft', 'sweep']; // steps that take "round"
 const HOLLOWS = [...OWN, 'sphere']; // steps that take "hollow"
@@ -200,7 +201,7 @@ export function createKernel(r) {
   // group -> { chains, idle }: its last few different chains, the newest first, and how many builds
   // made something new since the group last had a step. A chain is [{ key, f, made, problems, tools, solid, misses }]
   // after each step. Chains that start with the same steps share those entries.
-  // `made` is the group's body and springs with what was measured of them, `tools` the step's own shapes to light up,
+  // `made` is the group's body, see held(), and springs with what was measured of them, `tools` the step's own shapes to light up,
   // `solid` what the step itself is, to find parts that stick out and springs without room,
   // `misses` looks for copies of a cut that do not touch the part, and keeps what it found.
   const cache = new Map();
@@ -1085,7 +1086,7 @@ export function createKernel(r) {
     const misses = list.filter((s) => {
       const own = s.boundingBox.bounds;
       if (!overlap(loose, own)) return true;
-      if (list.length > 20) return !overlap(box(), own);
+      if (list.length > MANY) return !overlap(box(), own);
       try {
         // Solid by solid: measured to a compound, a copy enclosed in it seems to be away from it.
         return !solids().some((b) => s.solids.some((t) => r.measureDistanceBetween(b, t) < TOL));
@@ -1110,6 +1111,123 @@ export function createKernel(r) {
     if (list.length > 1 && apart(list)) return body[how](r.makeCompound(list.map((s) => s.clone())));
     return list.reduce((acc, t) => acc[how](t), body);
   };
+
+  // ---------- rows of steps ----------
+
+  // How a step changes the body when it needs nothing but its own solids for that, or null.
+  // Such steps in a row can go in at once, and that costs little more than a single one.
+  function howJoined(f) {
+    if (isCut(f)) return 'cut';
+    if (['fillet', 'chamfer', 'shell', 'copy', 'spring'].includes(f.type) || (f.blend ?? null) !== null) return null;
+    return { add: 'fuse', cut: 'cut' }[f.op ?? 'add'] ?? null;
+  }
+
+  // The body after a step is held as { body, row }. While it waits to be made, `body` is null
+  // and `row` is { from, how, parts }: the last held body that was made, and what each step since then
+  // adds or cuts, as { list, probes, sure }. `probes` gives the solids that must reach into the
+  // body for the cut to count, and `sure` whether each of them is known to, once looked at.
+  const held = (body, row = null) => ({ body, row });
+  const madeOf = (place, springs) => ({ held: place, springs, get body() { return place.body; } });
+
+  // A held body that only a check still asks for. Its steps are known to be good by then.
+  function bodyOf(place) {
+    if (!place.body) {
+      const { from, how, parts } = place.row;
+      place.body = rowBody(place.row) ?? parts.reduce((body, { list }) => combine(body, list, how), from.body);
+      place.row = null;
+    }
+    return place.body;
+  }
+
+  // The body with all steps of a row in it, or null when they have to go in one at a time:
+  // when that fails, or it is not certain that this gives the same without a word about any step.
+  function rowBody({ from, how, parts }) {
+    try {
+      if (how === 'fuse' && parts.length === 1) return combine(from.body, parts[0].list, how);
+      const before = volumeOf(from.body);
+      const least = Math.max(before * 1e-7, 1e-6);
+      const all = parts.flatMap(({ list }) => list);
+      const { out, left } = allAtOnce(from.body, all, how);
+      const volume = volumeOf(out);
+      const most = all.reduce((sum, s) => sum + r.measureVolume(s), 0) + least;
+      const change = how === 'cut' ? before - volume : volume - before;
+      if (!(volume > 1e-6 && change > -least && change < most) || !sound(out)) return null;
+      return how === 'fuse' || allReach(from.body, parts, left, least) ? out : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // One operation with several tools, which may overlap. `left` has the faces that each tool of a cut leaves on the result.
+  function allAtOnce(body, list, how) {
+    const oc = r.getOC();
+    const [mine, others] = [[body], list].map((shapes) => {
+      const out = new oc.NCollection_List_TopoDS_Shape();
+      for (const s of shapes) out.Append(s.wrapped);
+      return out;
+    });
+    const maker = new oc[how === 'cut' ? 'BRepAlgoAPI_Cut' : 'BRepAlgoAPI_Fuse']();
+    try {
+      maker.SetNonDestructive(true); // the solids are lit up later, and may go into another row
+      maker.SetArguments(mine);
+      maker.SetTools(others);
+      maker.Build();
+      if (maker.HasErrors() || !maker.IsDone()) throw new Error('the steps cannot be joined at once');
+      const left = how === 'cut' ? new Map(list.map((s) => [s, s.faces.flatMap((face) => facesLeft(maker, face))])) : null;
+      maker.SimplifyResult(true, true, 1e-3); // as replicad does
+      return { out: r.cast(maker.Shape()), left };
+    } finally {
+      for (const x of [maker, mine, others]) x.delete();
+    }
+  }
+
+  function facesLeft(maker, face) {
+    if (maker.IsDeleted(face.wrapped)) return [];
+    const changed = maker.Modified(face.wrapped);
+    const out = [];
+    for (; changed.Size(); changed.RemoveFirst()) out.push(r.cast(changed.First()));
+    changed.delete();
+    return out.length ? out : [face];
+  }
+
+  // Whether each cut of a row surely takes something from what the ones before it leave. It does when a
+  // ball of the volume `least` fits in the cut and in the body, clear of the earlier cuts. Next to
+  // a face that the cut leaves on the result is the place to look. Notes for each part which copies do.
+  function allReach(body, parts, left, least) {
+    const rad = Math.cbrt((3 * least) / (4 * Math.PI)) * 1.01;
+    const skinned = (shape) => shape.solids.map((solid) => ({ solid, box: looseBox(solid), skin: once(() => r.makeCompound(solid.faces)) }));
+    const holds = (list, p, vertex) => list.some(({ solid, box, skin }) => overlap(box, [p, p])
+      && r.measureDistanceBetween(vertex, solid) < 1e-7 && r.measureDistanceBetween(vertex, skin()) > rad);
+    const whole = skinned(body);
+    const earlier = [];
+    const clear = (p, vertex) => earlier.every(({ solid, box }) => !overlap(box, [p, p].map((q, i) => q.map((v) => v + (i ? rad : -rad))))
+      || r.measureDistanceBetween(vertex, solid) > rad);
+    const reaches = (faces, probe) => faces.some((face) => [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]].some(([u, v]) => {
+      const on = face.pointOnSurface(u, v);
+      const way = unit(face.normalAt(on).toTuple());
+      return [1.5, -1.5].some((k) => {
+        const p = add(on.toTuple(), way, k * rad);
+        const vertex = r.makeVertex(p);
+        return holds(probe, p, vertex) && holds(whole, p, vertex) && clear(p, vertex);
+      });
+    }));
+    return parts.every((part) => {
+      if (!part.sure) {
+        const probes = part.probes();
+        if (probes.length !== part.list.length) return false;
+        const sure = [];
+        // For a long row of copies only the boxes are compared later, so one that reaches is enough.
+        for (const [i, s] of part.list.entries()) {
+          sure.push(reaches(left.get(s), skinned(probes[i])));
+          if (part.list.length > MANY && sure[i]) break;
+        }
+        if (!sure.includes(true)) return false;
+        part.sure = sure.length === part.list.length && sure.every(Boolean) ? 'all' : 'some';
+      }
+      earlier.push(...part.list.flatMap(skinned));
+      return true;
+    });
+  }
 
   // ---------- edges ----------
 
@@ -2317,8 +2435,9 @@ export function createKernel(r) {
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
   // fused in, its long round wire would be meshed as finely as the rest every time.
   // `keepCopies` gets what findMisses() needs of a cut, as only a warning comes of that.
-  // `source` is what a copy or a pocket is made from.
-  function step(body, f, num, warn, keepTool, keepSprings, keepCopies, earlier, source) {
+  // `source` is what a copy or a pocket is made from. With `wait`, a plain add or cut gives its
+  // solids to that, to go in together with other steps, and `body` is the one before all of those.
+  function step(body, f, num, warn, keepTool, keepSprings, keepCopies, earlier, source, wait) {
     const blends = takesBlend(f, warn);
     if (f.type === 'copy') return copyGroup(body, f, num, source, keepTool, keepSprings);
     if (f.type === 'fillet' || f.type === 'chamfer') {
@@ -2351,6 +2470,7 @@ export function createKernel(r) {
       return body;
     }
     if (op === 'add') {
+      if (wait) return wait(list);
       if (!body && blends) warn(NO_BLEND);
       if (!body) return list.length === 1 ? list[0] : list.slice(1).reduce((a, t) => a.fuse(t), list[0]);
       const joined = combine(body, list, 'fuse');
@@ -2362,6 +2482,8 @@ export function createKernel(r) {
       return shared;
     }
     if (op !== 'cut') throw new Error(`unknown op "${op}"`);
+    // The bit by which a hole starts early does not count, see pointsAway().
+    if (wait) return wait(list, f.type === 'hole' ? () => place(tools(f, num, box, () => {}, 0), f, num) : undefined);
     const before = volumeOf(body);
     let out = combine(body, list, 'cut');
     const removed = Math.abs(before - volumeOf(out));
@@ -3074,7 +3196,7 @@ export function createKernel(r) {
 
   function missed(f, body, box, list) {
     try {
-      const text = findMisses(body, box, list, f);
+      const text = findMisses(body(), box, list, f);
       return text ? [{ id: f.id, level: 'warning', text }] : [];
     } catch {
       return []; // the shapes cannot be compared, and the cut itself is fine
@@ -3142,22 +3264,93 @@ export function createKernel(r) {
     const stepSolids = []; // in step order, whatever their group
     const steps = part.features.filter((f) => !f.off);
     // The body and springs of each, in step order; steps without a group share the fixed one.
-    const groups = new Map(steps.map((f) => [f.group ?? '', { body: null, springs: [] }]));
+    const groups = new Map(steps.map((f) => [f.group ?? '', madeOf(held(null), [])]));
     const built = new Map(); // step -> its entry
     // Groups that are copied or sit in a pocket go first, and the other steps keep their order.
     const sources = new Set(steps.map(sourceOf).filter(Boolean));
     const turnOf = new Map(groupOrder(steps).map((group, i) => [group, sources.has(group) ? i : Infinity]));
     const first = (f) => turnOf.get(f.group ?? '');
-    for (const f of steps.toSorted((a, b) => (first(a) === first(b) ? 0 : first(a) - first(b)))) {
-      const group = f.group ?? '';
+    const order = steps.toSorted((a, b) => (first(a) === first(b) ? 0 : first(a) - first(b)));
+    const groupOf = (f) => f.group ?? '';
+    // Puts an entry at the end of its group.
+    const put = (f, entry) => {
+      chains.get(groupOf(f)).push(entry);
+      groups.set(groupOf(f), entry.made);
+      built.set(f, entry);
+    };
+    // A copy or a pocket is made again when any step of the group it is made from changes.
+    const sourceFor = (f) => {
+      const refused = { copy: () => copyRefused(f, part.features), pocket: () => noPocket(f, part, chains) }[f.type];
+      if (!refused) return null;
+      const wrong = refused();
+      if (groups.has(sourceOf(f))) settle(sourceOf(f));
+      return { wrong, made: groups.get(sourceOf(f)) };
+    };
+
+    // Makes a step on what its group is so far. With `how` its solids wait for the ones after it.
+    function make(f, key, source, how = null) {
+      const group = groupOf(f);
+      const last = groups.get(group);
+      const { row } = last.held;
+      const from = row ? row.from : last.held;
+      const entry = { key, f, made: last, problems: [], tools: null, solid: null, misses: null };
+      let { springs } = last;
+      let next = last.held;
+      const wait = how && ((list, probes = () => list) => {
+        const mine = { list, probes, sure: null };
+        next = held(null, { from, how, parts: [...(row?.parts ?? []), mine] });
+        if (how === 'cut' && f.type !== 'pocket' && list.length > 1) {
+          const before = once(() => bodyOf(last.held));
+          const look = () => (mine.sure === 'all' ? [] : missed(f, before, once(() => before().boundingBox.bounds), list));
+          entry.misses = { found: null, look };
+        }
+        return from.body;
+      });
+      try {
+        const body = step(from.body, f, num, (text) => entry.problems.push({ id: f.id, level: 'warning', text }), (list, more) => {
+          entry.tools = list;
+          entry.solid = { id: f.id, key, group, op: isCut(f) ? 'cut' : (f.op ?? 'add'), ...more };
+        }, (list) => {
+          springs = [...springs, ...list];
+        }, (before, box, list) => {
+          if (list.length > 1) entry.misses = { found: null, look: () => missed(f, () => before, box, list) };
+        }, chains.get(group), source, wait);
+        entry.made = madeOf(body === from.body ? next : held(body), springs);
+        const unknown = unknownFields(f);
+        if (unknown) entry.problems.push({ id: f.id, level: 'warning', text: unknown });
+      } catch (err) {
+        entry.problems.push({ id: f.id, level: 'error', text: reason(err) });
+        entry.solid = null;
+      }
+      return entry;
+    }
+
+    // Makes the body of a group whose last steps still wait. When they cannot go in at once they are made
+    // again one at a time, which tells what is wrong with which. The old entries stay as they are for the chains that have them.
+    function settle(group) {
+      const { held: place } = groups.get(group);
+      if (place.body || !place.row) return;
+      const body = rowBody(place.row);
+      if (body) {
+        Object.assign(place, held(body));
+        return;
+      }
+      changed = true;
+      const chain = chains.get(group);
+      const start = chain.findLastIndex((e) => e.made.held === place.row.from) + 1;
+      const again = chain.splice(start);
+      const mine = order.filter((f) => groupOf(f) === group).slice(start);
+      groups.set(group, chain.at(-1).made);
+      again.forEach(({ key }, i) => put(mine[i], make(mine[i], key, sourceFor(mine[i]))));
+    }
+
+    for (const [i, f] of order.entries()) {
+      const group = groupOf(f);
       if (!chains.has(group)) chains.set(group, []);
       const chain = chains.get(group);
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
-      // A copy or a pocket is made again when any step of the group it is made from changes.
-      const from = sourceOf(f);
-      const refused = { copy: () => copyRefused(f, part.features), pocket: () => noPocket(f, part, chains) }[f.type];
-      const source = refused ? { wrong: refused(), made: groups.get(from) } : null;
-      const key = JSON.stringify([f, uses, source && [source.wrong, chains.get(from)?.map((e) => e.key)]]);
+      const source = sourceFor(f);
+      const key = JSON.stringify([f, uses, source && [source.wrong, chains.get(sourceOf(f))?.map((e) => e.key)]]);
       // Only good while every earlier step of the group came from the same chain. An entry is
       // only ever reused after the very entries it was built on, so the one before tells.
       const at = chain.length;
@@ -3165,30 +3358,19 @@ export function createKernel(r) {
       if (!entry) {
         changed = true;
         if (part.features.indexOf(f) > 400) throw new Error('too many steps');
-        entry = { key, f, made: groups.get(group), problems: [], tools: null, solid: null, misses: null };
+        const how = howJoined(f);
+        const isSpring = f.type === 'spring' && (f.op ?? 'add') === 'add';
+        if (!isSpring && groups.get(group).held.row?.how !== how) settle(group);
+        const { body, row } = groups.get(group).held;
+        // Every step after a changed one is made again too, so the next one tells whether there is a row.
+        const next = order.slice(i + 1).find((x) => groupOf(x) === group && x.type !== 'spring');
+        const waits = how && (row || (body && next && howJoined(next) === how));
         onStep?.(f.id);
-        try {
-          let { springs } = entry.made;
-          const body = step(entry.made.body, f, num, (text) => entry.problems.push({ id: f.id, level: 'warning', text }), (list, more) => {
-            entry.tools = list;
-            entry.solid = { id: f.id, key, group, op: isCut(f) ? 'cut' : (f.op ?? 'add'), ...more };
-          }, (list) => {
-            springs = [...springs, ...list];
-          }, (before, box, list) => {
-            if (list.length > 1) entry.misses = { found: null, look: () => missed(f, before, box, list) };
-          }, chain, source);
-          entry.made = { body, springs };
-          const unknown = unknownFields(f);
-          if (unknown) entry.problems.push({ id: f.id, level: 'warning', text: unknown });
-        } catch (err) {
-          entry.problems.push({ id: f.id, level: 'error', text: reason(err) });
-          entry.solid = null;
-        }
+        entry = make(f, key, source, waits ? how : null);
       }
-      chain.push(entry);
-      groups.set(group, entry.made);
-      built.set(f, entry);
+      put(f, entry);
     }
+    for (const group of groups.keys()) settle(group);
     for (const f of steps) {
       const entry = built.get(f);
       problems.push(...entry.problems);

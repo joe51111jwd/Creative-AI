@@ -132,7 +132,7 @@ test('copies that lie apart are joined or cut in one go, with the same result as
   const same = (f, how, count, step) => {
     const [once, n] = calls(how, () => kernel.build(part([base, { ...f, id: 'row', ...row(count, step) }])));
     const alone = Array.from({ length: count }, (_, i) => ({ ...f, id: `r${i}`, at: [f.at[0] + i * step, ...f.at.slice(1)] }));
-    const [each, m] = calls(how, () => kernel.build(part([base, ...alone])));
+    const [each, m] = calls(how, () => alone.map((_, i) => kernel.build(part([base, ...alone.slice(0, i + 1)]))).at(-1)); // as a row they would go in at once
     near(once.volume, each.volume);
     boxIs(once, each.box);
     assert.equal(once.pieces, each.pieces);
@@ -2563,7 +2563,10 @@ test('a moved row of holes also says which ones still miss', () => {
 
 test('copies that miss the part are only looked for once the model is shown, and once for each cut', async () => {
   let looks = 0;
-  const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
+  const watched = await loadKernel((r) => ({ measureDistanceBetween: (a, b) => {
+    if (a.faces.length) looks++; // a point only tells whether cuts can go in at once
+    return r.measureDistanceBetween(a, b);
+  } }));
   // Cut away at the corner, so that the copy over it is only found by measuring.
   const corner = { id: 'c', type: 'extrude', op: 'cut', at: [20, 10, 0], depth: 20, shape: { kind: 'rect', w: 20, h: 20 } };
   const holes = { id: 'h', type: 'hole', at: [[0, 0, 20], [22, 12, 20]], d: 5 };
@@ -3854,6 +3857,110 @@ test('a copy that has nothing to copy, copies itself or goes in a circle is repo
   assert.deepEqual(circle.problems.map((p) => p.id), ['right_bud', 'back']);
   for (const { text } of circle.problems) assert.match(text, /would copy each other in a circle/);
   near(circle.volume, 480);
+});
+
+// A tray with six adds in a row, some of which overlap, and then six cuts in a row.
+const tray = () => [
+  block('w', 50, 20, { hollow: { t: 2, open: '+Z' } }),
+  ...[-40, -20, 0, 20].map((x, i) => ({ id: `rib${i}`, type: 'extrude', at: [x, 0, 1], depth: 12, shape: { kind: 'rect', w: 2, h: 47 } })),
+  { id: 'bar', type: 'extrude', at: [0, 0, 1], depth: 6, shape: { kind: 'rect', w: 90, h: 3 } },
+  { id: 'post', type: 'cylinder', at: [20, 0, 1], d: 8, h: 16 },
+  { id: 'bore', type: 'hole', axis: '-Z', at: [20, 0, 17], d: 3, depth: 10 },
+  { id: 'drains', type: 'hole', axis: '-Z', at: [[-30, 12, 2], [30, 12, 2]], d: 4 },
+  { id: 'notch', type: 'extrude', op: 'cut', at: [0, 25, 12], depth: 10, shape: { kind: 'rect', w: 16, h: 8 } },
+  { id: 'wider', type: 'extrude', op: 'cut', at: [6, 25, 14], depth: 10, shape: { kind: 'rect', w: 16, h: 8 } },
+  { id: 'slot', type: 'extrude', op: 'cut', at: [-10, -12, -1], depth: 5, shape: { kind: 'slot', len: 12, w: 4 } },
+  { id: 'side', type: 'hole', axis: '+Y', at: [-30, -25, 14], d: 5, depth: 4 },
+];
+
+const wide = (value) => ({ w: { value, unit: 'mm' } });
+
+// Lets the part grow, so that every step goes in alone.
+const oneByOne = async (p) => {
+  const slow = await loadKernel();
+  p.features.forEach((_, i) => slow.build({ ...p, features: p.features.slice(0, i + 1) }, { forFile: true, later: true }));
+  return slow.build(p, { ghosts: p.features.map((f) => f.id) });
+};
+const ghostsOf = (out) => Object.entries(out.ghosts).map(([id, list]) => [id, list.length]);
+const sameAs = (out, want) => {
+  near(out.volume, want.volume);
+  boxIs(out, want.box);
+  assert.equal(out.pieces, want.pieces);
+  assert.deepEqual(out.problems, want.problems);
+  assert.deepEqual(ghostsOf(out), ghostsOf(want));
+};
+
+test('steps in a row go in at once after a change before them, with the same result as one by one', async (t) => {
+  const own = await loadKernel();
+  const calls = ['fuse', 'cut'].map((how) => t.mock.method(_3DShape.prototype, how));
+  const build = (features, w) => {
+    const p = part(features, wide(w));
+    calls.forEach((c) => c.mock.resetCalls());
+    return [own.build(p, { ghosts: features.map((f) => f.id), later: true }), calls.map((c) => c.mock.callCount()), p];
+  };
+  build(tray(), 100);
+  const [larger, count, p] = build(tray(), 110);
+  calls.forEach((c) => c.mock.resetCalls());
+  const alone = (await loadKernel()).build(part(tray().slice(0, 1), wide(110)), { later: true });
+  assert.ok(alone.volume < 110 * 50 * 20 / 2, 'the tray is hollow');
+  assert.deepEqual(count, calls.map((c) => c.mock.callCount())); // no more than the tray itself takes
+  larger.problems.push(...look(own));
+  clean(larger);
+  sameAs(larger, await oneByOne(p));
+
+  // A change in the middle of each row, one taken out, and one taken from the end.
+  const edits = [
+    (f) => { f[3].depth = 15; },
+    (f) => { f[9].depth = 5; },
+    (f) => { f.splice(4, 1); },
+    (f) => { f.pop(); },
+  ];
+  for (const edit of edits) {
+    const changed = tray();
+    edit(changed);
+    const [out, , now] = build(changed, 110);
+    out.problems.push(...look(own));
+    sameAs(out, await oneByOne(now));
+  }
+  sameAs(build(tray(), 110)[0], larger);
+});
+
+test('a step in a row that goes wrong is still the one that is named', async () => {
+  const cases = {
+    'a cut beside the part': (f) => { f[9].at = [0, 90, 12]; },
+    'a cut that lies against the part': (f) => { f[9].at = [0, 29, 12]; },
+    'a cut where an earlier one took everything': (f) => { f[10] = { ...f[9], id: 'wider', depth: 9 }; },
+    'a cut with a copy that misses': (f) => { f[8].at = [[-30, 12, 2], [300, 12, 2]]; },
+    'a hole that points away': (f) => { Object.assign(f[7], { axis: '+Z', at: [20, 0, 20] }); },
+    'a hole that starts off the part': (f) => { f[12].at = [-30, -60, 14]; },
+    'an add that cannot be made': (f) => { f[3].depth = 0; },
+    'a cut of everything': (f) => { f[10] = block(300, 300, 90, { id: 'wider', op: 'cut', at: [0, 0, -9] }); },
+  };
+  // Solid, as looking over a hollow one takes most of the time.
+  const solidTray = () => tray().map(({ hollow, ...f }) => f);
+  const right = part(solidTray(), wide(110));
+  const good = await oneByOne(right);
+  for (const [name, edit] of Object.entries(cases)) {
+    const own = await loadKernel();
+    const features = solidTray();
+    edit(features);
+    own.build(part(features, wide(100)));
+    const p = part(features, wide(110));
+    const ghosts = features.map((f) => f.id);
+    const want = await oneByOne(p);
+    assert.ok(want.problems.length, name);
+    sameAs(own.build(p, { ghosts }), want);
+    sameAs(own.build(right, { ghosts }), good);
+    sameAs(own.build(p, { ghosts }), want);
+  }
+});
+
+test('steps go in one at a time when they cannot go in at once', async () => {
+  const broken = await loadKernel((r) => ({ getOC: () => new Proxy(r.getOC(), {
+    get: (oc, name) => (/^BRepAlgoAPI_(Fuse|Cut)$/.test(name) ? class { constructor() { throw new Error('no'); } } : oc[name]),
+  }) }));
+  const p = part(tray(), wide(110));
+  sameAs(broken.build(p, { ghosts: p.features.map((f) => f.id) }), await oneByOne(p));
 });
 
 // The edge lines of a part whose ends lie at the same height, and those that go up or down.

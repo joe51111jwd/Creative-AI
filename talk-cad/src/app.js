@@ -12,7 +12,7 @@ import { asksLast, asksLastAlone, asksList, createEarlierParts, earlierAsked, MO
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { LONGEST_WAIT, createDurations } from './finish.js';
-import { fitsAsked, fitsSaid, toFit } from './fits.js';
+import { fitsAsked, fitsSaid, ownPrinter, printerNamed, toFit } from './fits.js';
 import { createKeptMesh, shapeOf } from './kept-mesh.js';
 import { createKeptPictures } from './kept-pictures.js';
 import { picturesFromText, picturesToText } from './project-pictures.js';
@@ -94,6 +94,7 @@ const LONG_WAIT = 30000; // and before the time says how long it can take
 const BRING_BACK = 20000; // how long a picture they took out can be brought back
 
 const PICTURE_STORE = `${STORE}-picture`; // a small picture of the part, with the `time` of the part it shows
+const PRINTER_STORE = `${STORE}-printer`; // the printer they named last, which "my printer" means from then on
 const PICTURE_REST = 3000; // how long nothing changes before it is made
 const PICTURE_MOST = 20000; // characters, which hold 15 KB
 
@@ -1235,8 +1236,11 @@ async function sayPieceSize({ found: { asked, name, group }, unit }) {
 }
 
 // The answer to "will it fit on my printer" and "does it fit in a 200 mm cube".
-async function sayFits({ found: asked, unit }) {
+async function sayFits({ found, unit }) {
   const about = s;
+  const named = printerNamed(found);
+  if (named) store.set(PRINTER_STORE, named);
+  const asked = ownPrinter(found, store.get(PRINTER_STORE));
   await engine.caughtUp();
   if (s !== about) return;
   if (!report?.box) return sayAloud(NO_MODEL);

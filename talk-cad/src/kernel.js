@@ -22,6 +22,7 @@ import { evaluate, isBought, isFixed, isPlural, isSpring, jointAxis, limitFault,
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { patchesOf, sheetNet } from './organic.js';
 import { findPivots } from './pivot.js';
+import { inRows, PIECE_GAP } from './rows.js';
 import { findShortScrews } from './screw-reach.js';
 import { refusedAfter, refusedField } from './sculpted.js';
 import { shadesOf } from './shades.js';
@@ -40,7 +41,6 @@ const SKETCH = {
 const TOL = 1e-3;
 const MOST_HELIX = 45; // degrees that the teeth of a gear may slant
 const HELIX_STEP = 15; // degrees that a gear with slanted teeth turns at most from one outline to the next
-const PIECE_GAP = 5; // mm between the pieces in a file that has them side by side
 const SLICES = 8; // a leg of a spring is looked at in so many bits, to find what it touches nearest its tip
 const MESH = 0.02; // how far the mesh that walls are checked with may be off the faces, as a part of the wall
 const CHECKS = 48; // a free curve of an outline that was moved inwards is measured at so many steps
@@ -144,23 +144,6 @@ const wraps = (f) => f.type === 'extrude' && isGiven(f.wrap) && f.shape?.kind ==
 const isGroove = (f) => f.type === 'thread' && f.op === 'cut';
 // The group that a step is made from.
 const sourceOf = (f) => (f.type === 'copy' ? f.of : f.type === 'pocket' ? f.for : undefined);
-
-// Where each { width, depth } goes when they are laid out in rows, as the [x, y] of its corner nearest [0, 0]: the deepest
-// first, in rows no wider than the side of a square with the area of them all, or than the widest, with `gap` between any two.
-export function inRows(sizes, gap) {
-  const area = sizes.reduce((sum, { width, depth }) => sum + (width + gap) * (depth + gap), 0);
-  const full = Math.max(Math.sqrt(area), ...sizes.map((s) => s.width));
-  const places = [];
-  let [x, y, next] = [0, 0, 0];
-  for (const i of sizes.map((_, k) => k).sort((a, b) => sizes[b].depth - sizes[a].depth)) {
-    const { width, depth } = sizes[i];
-    if (x + width > full) [x, y] = [0, next];
-    places[i] = [x, y];
-    x += width + gap;
-    next = Math.max(next, y + depth + gap);
-  }
-  return places;
-}
 
 // The groups in the order to build them: what a group is copied from, or has a pocket for, comes before it, wherever its steps stand.
 export function groupOrder(features) {

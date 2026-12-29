@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as r from 'replicad';
 import { _3DShape, importSTEP, makeBox, makeCompound, makeVertex, measureArea, measureDistanceBetween, measureVolume, Shape, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
-import { finish, groupOrder, inRows } from '../src/kernel.js';
+import { finish, groupOrder } from '../src/kernel.js';
+import { inRows, roomInRows } from '../src/rows.js';
 import { layOut } from '../src/letters.js';
 import { hungCoil } from '../src/coil.js';
 import { jointsOf, mechanismOf, wayBetween } from '../src/linkage.js';
@@ -7419,6 +7420,7 @@ test('a file for printing comes with the box around what is in it: as it stands,
   kernel.buildToPrint(whole);
   await boxOf(kernel.stl(), [70, 51, 60]);
   await boxOf(kernel.stlApart(), [70, 95, 20]);
+  assert.deepEqual(roomInRows([{ width: 60, depth: 50 }, { width: 70, depth: 40 }]), [70, 95]); // as fits.js works it out
   kernel.buildToPrint(pieceAlone('lid', whole).part);
   await boxOf(kernel.stlApart({ centred: true }), [70, 40, 6]);
 });

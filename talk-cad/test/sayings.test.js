@@ -1411,9 +1411,9 @@ test('a question about whether the model stands is answered on the page, and a w
 test('a question whether it fits on a printer or in a box is answered on the page, unless it is about something else', () => {
   const state = STATES[3];
   for (const now of [state, { ...state, example: true }, { ...state, units: 'in' }, { ...state, asks: 'How wide is the slot?' }]) {
-    for (const words of ['Will it fit on my printer?', 'is it too big for my printer', 'Okay, does the lid fit on a 220 by 220 bed?', 'does it fit in a 200 mm cube', 'will it fit in a box of 300 by 200 by 100']) assert.equal(commandsWith(now)(words), 'sayFits', words);
+    for (const words of ['Will it fit on my printer?', 'is it too big for my printer', 'Okay, does the lid fit on a 220 by 220 bed?', 'does it fit on a 256 mm bed', 'can I print it on a bed of 180 by 180', 'can I print the lid on my printer', 'does it fit in a 200 mm cube', 'will it fit in a box of 300 by 200 by 100']) assert.equal(commandsWith(now)(words), 'sayFits', words);
   }
-  for (const words of ['does the lid fit in the body', 'does the handle fit on my printer', 'will it fit on my printer and make it smaller']) assert.equal(commandsWith(state)(words), false, words);
+  for (const words of ['does the lid fit in the body', 'does the handle fit on my printer', 'will it fit on my printer and make it smaller', 'make it fit on a 220 by 220 bed']) assert.equal(commandsWith(state)(words), false, words);
   assert.equal(commandsWith(BUYS)('does the motor fit on my printer'), false);
 });
 

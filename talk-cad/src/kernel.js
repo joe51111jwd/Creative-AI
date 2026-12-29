@@ -2462,6 +2462,136 @@ export function createKernel(r) {
     return whole;
   }
 
+  // How the copies of a step are turned around an axis, or null. Before that come any copies, and after it only ones that
+  // are moved along the axis, `after` for each: then the first copies, turned, give all the others too. `count` is how many there are.
+  function turnsOf(f, num) {
+    const reps = [f.repeat ?? []].flat();
+    const at = reps.findIndex((rep) => rep.circle);
+    if (at < 0) return null;
+    const { circle } = reps[at];
+    const { dir } = axisOf(circle.axis);
+    const rest = reps.slice(at + 1);
+    const along = ({ linear }) => linear && size(cross(linear.step.map(num), dir)) < 1e-9;
+    if (!rest.every(along)) return null;
+    const countOf = (rep) => Math.round(num((rep.circle ?? rep.linear)?.count ?? 2)); // a mirror gives two
+    const n = countOf(reps[at]);
+    const sweep = num(circle.angle ?? 360);
+    const total = reps.reduce((all, rep) => all * countOf(rep), 1);
+    if (n < 2 || total <= MANY) return null;
+    return {
+      n, dir, center: (circle.center ?? [0, 0, 0]).map(num), step: fullCircle(sweep) ? sweep / n : sweep / (n - 1),
+      after: rest.reduce((all, rep) => all * countOf(rep), 1), count: total * points(f.at, num).length,
+    };
+  }
+
+  // Cuts rows of holes through the straight walls and flat ends of a round body: the holes that are turned into all the others
+  // are cut, and then their walls repeated, with their outlines drawn on the faces they go through. So no face gets a seam.
+  // Null when holes meet each other, a rim or anything else, or it does not give one good solid.
+  function cutTurned(body, list, { n, dir, center, step, after, count }) {
+    if (list.length !== count) return null; // twins were left out, so it is not known which is which
+    if (!sameAllRound(body, { dir, center })) return null;
+    const first = list.filter((_, i) => Math.floor(i / after) % n === 0);
+    // The line where a round wall closes must not run through a hole. As the body is round, that line can be turned to
+    // the middle of the widest gap between the holes.
+    const u = cross(dir, AXES[dir[0] ? 'Y' : 'X']);
+    const angleOf = (p) => (Math.atan2(dot(add(p, center, -1), cross(dir, u)), dot(add(p, center, -1), u)) * 180) / Math.PI;
+    const spots = first.map((s) => ((angleOf(between(...looseBox(s))) % step) + step) % step).sort((a, b) => a - b);
+    const gaps = spots.map((spot, i) => ({ spot, wide: (spots[i + 1] ?? spots[0] + step) - spot }));
+    const { spot, wide } = gaps.reduce((a, b) => (b.wide > a.wide + TOL ? b : a));
+    const seam = body.edges.find((e) => e.geomType === 'LINE' && size(cross(e.tangentAt(0.5).toTuple(), dir)) < 1e-6);
+    const blank = body.clone().rotate(spot + wide / 2 - (seam ? angleOf(seam.pointAt(0.5).toTuple()) : 0), center, dir);
+    const { out: cut } = allAtOnce(blank, first, 'cut');
+    const before = volumeOf(body);
+    const taken = before - volumeOf(cut);
+    const whole = taken > before * 1e-7 && repeatHoles(blank, cut, { n, dir, center, step });
+    // The volume of a few small holes in a large wall is only measured to a few percent.
+    const isGood = whole && Math.abs(before - volumeOf(whole) - taken * n) < taken * n * 0.05 && staysWithin(body, whole) && sound(whole);
+    return isGood ? whole : null;
+  }
+
+  // The solid `cut`, made from `blank`, with its new holes also at each further turn, or null.
+  function repeatHoles(blank, cut, { n, dir, center, step }) {
+    const oc = r.getOC();
+    const old = sameIn(blank.edges);
+    const isOld = (shape) => shape.edges.some(old);
+    const kept = sameIn(cut.edges);
+    if (cut.solids.length !== 1 || !blank.edges.every(kept)) return null; // a hole crosses a rim
+    const { true: faces = [], false: walls = [] } = Object.groupBy(cut.faces, isOld);
+    const outlines = new Map(faces.map((face) => [face, face.wires.filter((wire) => !isOld(wire))]));
+    const holed = faces.filter((face) => outlines.get(face).length);
+    if (!holed.length || !holed.every((face) => ['PLANE', 'CYLINDRE'].includes(face.geomType))) return null;
+    if (!turnsApart(walls, { n, dir, center, step })) return null;
+
+    const builder = new oc.TopoDS_Builder();
+    const places = Array.from({ length: n - 1 }, (_, i) => turnTo(step * (i + 1), center, dir));
+    try {
+      const drawn = holed.map((face) => {
+        const copy = r.cast(face.wrapped.EmptyCopied());
+        for (const wire of face.wires) builder.Add(copy.wrapped, wire.wrapped);
+        for (const place of places) {
+          for (const wire of outlines.get(face)) {
+            const moved = r.cast(wire.wrapped.Moved(place)).wrapped;
+            const fixer = new oc.ShapeFix_Wire(moved, face.wrapped, 1e-6);
+            fixer.FixEdgeCurves(); // finds where its edges run on this face
+            fixer.delete();
+            builder.Add(copy.wrapped, moved);
+          }
+        }
+        return copy;
+      });
+      const shell = new oc.TopoDS_Shell();
+      builder.MakeShell(shell);
+      for (const face of [...faces.filter((x) => !holed.includes(x)), ...drawn, ...walls]) builder.Add(shell, face.wrapped);
+      for (const place of places) for (const wall of walls) builder.Add(shell, wall.wrapped.Moved(place));
+      shell.Closed(true);
+      const solid = new oc.TopoDS_Solid();
+      builder.MakeSolid(solid);
+      builder.Add(solid, shell);
+      return r.cast(solid);
+    } finally {
+      for (const x of [builder, ...places]) x.delete();
+    }
+  }
+
+  function turnTo(deg, center, dir) {
+    const oc = r.getOC();
+    const [at, way] = [new oc.gp_Pnt(...center), new oc.gp_Dir(...dir)];
+    const axis = new oc.gp_Ax1(at, way);
+    const turn = new oc.gp_Trsf();
+    turn.SetRotation(axis, (deg * Math.PI) / 180);
+    const place = new oc.TopLoc_Location(turn);
+    for (const x of [at, way, axis, turn]) x.delete();
+    return place;
+  }
+
+  // Whether the walls of holes stay clear of those of each further turn. Each hole is held to lie between two angles and
+  // two heights, which its box gives once it is turned to where that fits it best.
+  function turnsApart(walls, { n, dir, center, step }) {
+    const holes = [];
+    for (const wall of walls) {
+      const meets = sameIn(wall.edges);
+      const mine = holes.filter((hole) => hole.some((other) => other.edges.some(meets)));
+      for (const hole of mine) holes.splice(holes.indexOf(hole), 1);
+      holes.push([wall, ...mine.flat()]);
+    }
+    const k = dir.findIndex((v) => Math.abs(v) > 0.5);
+    const [i, j] = [(k + 1) % 3, (k + 2) % 3];
+    const spans = holes.map((hole) => {
+      const ends = hole.flatMap((wall) => wall.edges.flatMap((e) => [0, 0.5].map((t) => add(e.pointAt(t).toTuple(), center, -1))));
+      const angleOf = (p) => (Math.atan2(p[j], p[i]) * 180) / Math.PI;
+      const about = angleOf(ends.reduce((sum, p) => add(sum, p)));
+      const sides = ends.map((p) => angleOf(p) - about).map((deg) => deg - 360 * Math.round(deg / 360));
+      const angle = about + (Math.min(...sides) + Math.max(...sides)) / 2;
+      const [low, high] = hole.map((wall) => wall.clone().rotate(-angle * Math.sign(dir[k]), center, dir).boundingBox.bounds).reduce(join);
+      const near = low[i] - center[i];
+      const half = near > 0 ? (Math.atan2(Math.max(high[j] - center[j], center[j] - low[j]), near) * 180) / Math.PI : 180;
+      return { angle: angle * Math.sign(dir[k]), half, low: low[k], high: high[k] };
+    });
+    const apartBy = (deg) => Math.abs(deg - 360 * Math.round(deg / 360));
+    return spans.every((a) => spans.every((b) => a.low > b.high || b.low > a.high
+      || Array.from({ length: n - 1 }, (_, t) => a.angle + step * (t + 1) - b.angle).every((deg) => apartBy(deg) > a.half + b.half)));
+  }
+
   // Joins faces and shells whose edges match from end to end, so that no edge has to be split first as replicad does.
   function sew(shapes, slack = 1e-6) {
     const oc = r.getOC();
@@ -2485,9 +2615,11 @@ export function createKernel(r) {
   }
 
   // Cuts or fuses copies. Each time works through the whole body, so copies that lie apart go in at once.
-  // `ring` tells that the copies are spread all the way round, see ringOf().
-  const combine = (body, list, how, ring = null) => {
-    const round = how === 'cut' ? ring && cutRing(body, list, ring) : joinRidges(body, list);
+  // `ring` tells that the copies are spread all the way round, see ringOf(), and `turns` how they are turned, see turnsOf().
+  const combine = (body, list, how, ring = null, turns = null) => {
+    const round = how === 'cut'
+      ? (turns && firstGood([() => cutTurned(body, list, turns)], Boolean)) || (ring && cutRing(body, list, ring))
+      : joinRidges(body, list);
     if (round) return round;
     const lieApart = list.length > 1 && apart(list);
     const oneByOne = () => list.reduce((acc, t) => acc[how](t), body);
@@ -7142,8 +7274,8 @@ export function createKernel(r) {
     // The bit by which a hole starts early does not count, see pointsAway().
     if (wait) return wait(list, f.type === 'hole' ? () => place(tools(f, num, box, () => {}, 0), f, num) : undefined);
     const before = volumeOf(body);
-    const ring = ringOf(f, num);
-    let out = combine(body, list, 'cut', ring);
+    const [ring, turns] = [ringOf(f, num), turnsOf(f, num)];
+    let out = combine(body, list, 'cut', ring, turns);
     const removed = Math.abs(before - volumeOf(out));
     if (removed < Math.max(before * 1e-7, 1e-6)) {
       if (f.type === 'hole') {
@@ -7154,7 +7286,7 @@ export function createKernel(r) {
         const at = points(f.at, num).map((p) => p.map((v, i) => (i === k ? level : v)));
         list = place(tools({ ...f, at }, num, box), { ...f, at }, num);
         keepTool(list, { solids: () => list });
-        out = combine(body, list, 'cut', ring);
+        out = combine(body, list, 'cut', ring, turns);
         if (Math.abs(before - volumeOf(out)) > 1e-6) {
           warn(`its start point missed the part, so it was moved to ${ax.letter.toLowerCase()} = ${+level.toFixed(2)}`);
           keepCopies(body, box, list);
@@ -7167,7 +7299,7 @@ export function createKernel(r) {
       const ax = axisOf(f.axis, '-Z');
       const turned = { ...f, axis: `${ax.sign > 0 ? '-' : '+'}${ax.letter}` };
       list = place(tools(turned, num, box), turned, num);
-      out = combine(body, list, 'cut', ring);
+      out = combine(body, list, 'cut', ring, turns);
       if (before - volumeOf(out) < removed * 2) throw new Error(NOTHING);
       keepTool(list, { solids: () => list });
       warn('it pointed away from the part, so it was turned round');
@@ -8725,11 +8857,12 @@ export function createKernel(r) {
         changed = true;
         if (part.features.indexOf(f) > 400) throw new Error('too many steps');
         const how = singly ? null : howJoined(f);
-        // A ring of cuts in a round body is quicker by itself than in a row, see cutRing().
+        // A ring of cuts in a round body is quicker by itself than in a row, see cutRing() and cutTurned().
         const alone = (shape) => {
           try {
-            const ring = how === 'cut' && shape ? ringOf(f, num) : null;
-            return Boolean(ring) && slowAndRound(shape, ring);
+            if (how !== 'cut' || !shape) return false;
+            const [ring, turns] = [ringOf(f, num), turnsOf(f, num)];
+            return Boolean((ring && slowAndRound(shape, ring)) || (turns && sameAllRound(shape, turns)));
           } catch {
             return false; // making the step tells what is wrong with it
           }

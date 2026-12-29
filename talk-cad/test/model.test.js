@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, jointsNamed, lineForPiece, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints } from '../src/model.js';
+import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, jointsNamed, lineForPiece, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -394,8 +394,22 @@ test('the polite words around a command are taken off', () => {
     'Undo the last hole and make it bigger': 'undo the last hole and make it bigger',
     'Open it up to this position.': 'open it up to this position',
     'Please.': 'please',
+    'No holes on this side': 'no holes on this side',
   };
   for (const [said, plain] of Object.entries(cases)) assert.equal(plainWords(said), plain, said);
+});
+
+test('a "no" or "wait" before a command is taken off', () => {
+  const cases = {
+    'No, undo that': 'undo that',
+    'Oh wait, no, can you undo that please?': 'undo that',
+    'Okay, actually, go back': 'go back',
+    'Hey, cancel that.': 'cancel that',
+    'Undo that': 'undo that',
+    'Now open the lid': 'open the lid',
+    'No': 'no',
+  };
+  for (const [said, left] of Object.entries(cases)) assert.equal(withoutStart(plainWords(said)), left, said);
 });
 
 test('a moving piece is found by its joint, its group or the name of the whole part', () => {

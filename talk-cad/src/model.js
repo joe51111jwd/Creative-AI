@@ -666,6 +666,12 @@ export function plainWords(text) {
     .replace(/(?: (?:please|now|for me)|(?<!^start) again)+$/, '');
 }
 
+// What is left of plain words after a start such as "no, wait": "no undo that" is "undo that".
+// Only for finding a command, because in "no holes on this side" the "no" matters.
+export function withoutStart(plain) {
+  return plainWords(plain.replace(/^(?:(?:no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so) )+/, ''));
+}
+
 // The working joints that "the lid" means: those with that name or turning a group with it, or all of them for the name of the whole part.
 export function jointsNamed(name, part) {
   const plain = (text) => text.toLowerCase().replace(/[.,!?]/g, '').replace(/[-_\s]+/g, ' ').trim();

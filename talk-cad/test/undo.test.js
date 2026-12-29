@@ -121,6 +121,29 @@ test('the first real length scales the guessed sizes along, and one undo takes i
   await dimsAre('170 mm', '40 mm', '10 mm');
 });
 
+test('a correction out loud takes the step back at once, and words about the part go to Claude as said', async () => {
+  await bench.page.click('#new');
+  await count(0);
+  const pegs = [cylinder('one', 0), cylinder('two', 10), cylinder('three', 20), cylinder('four', 30)];
+  await told('there are four pegs', [{ say: 'Four pegs.' }]);
+  for (const [i, peg] of pegs.entries()) {
+    await told(`this is peg number ${i + 1}`, [{ say: `Peg ${i + 1}.` }, peg]);
+    await count(i + 1);
+  }
+  const asked = spoken().length;
+  for (const [i, words] of ['No, undo that', 'Wait, go back', 'Cancel that', 'Take it back'].entries()) {
+    await speak(words);
+    await count(3 - i);
+  }
+  await wait(2000);
+  assert.equal(spoken().length, asked);
+  for (const words of ['No holes on this side', 'Cancel those grooves']) {
+    await told(words, [{ say: `Heard: ${words}.` }]);
+    assert.ok(spoken().at(-1).prompt.includes(`NEW words:\n${words}\n`), words);
+  }
+  assert.equal(spoken().length, asked + 2);
+});
+
 test('an undo before the answer only cancels the request, and a second one takes back the change before it', async () => {
   await bench.page.click('#new');
   await count(0);

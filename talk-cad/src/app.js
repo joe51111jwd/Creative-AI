@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints } from './model.js';
+import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
@@ -430,7 +430,7 @@ const moves = (m) => jointsNamed(m[1], s.part).length > 0;
 
 // What is said, what it does, and when it counts, if not always.
 const COMMANDS = [
-  [/^(undo|undo (that|it)|go back|scratch that|take that back|never ?mind that)$/, undo],
+  [/^(undo|undo (that|it)|go back|scratch that|take (that|it) back|never ?mind that|cancel (that|it)|undo the last (one|change))$/, undo],
   [/^(redo|redo (that|it)|put (that|it) back)$/, redo],
   [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
   [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
@@ -463,11 +463,13 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   const pictures = phrase;
   phrase = null;
   if (recorder?.on) rec.heard(plain, why);
-  for (const [pattern, run, when] of [...COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]) {
-    const m = pattern.exec(plain);
-    if (m && (!when || when(m))) {
-      why = trace('command', { text: plain }, why);
-      return run(m, via);
+  for (const words of new Set([plain, withoutStart(plain)])) {
+    for (const [pattern, run, when] of [...COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]) {
+      const m = pattern.exec(words);
+      if (m && (!when || when(m))) {
+        why = trace('command', { text: words }, why);
+        return run(m, via);
+      }
     }
   }
   if (recorder?.on && WRONG.test(plain)) rec.mark(why);

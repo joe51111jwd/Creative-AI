@@ -124,6 +124,110 @@ test('one that fails holds up no other, and its words are asked again', async ()
   }
 });
 
+const timesAsked = (name, from) => bench.asked.slice(from).filter((a) => news(a.prompt).includes(sentence(name)));
+const failing = () => until(() => /Trying again/.test(document.querySelector('#problem').textContent));
+async function undoEach(...left) {
+  for (const n of left) {
+    await undo();
+    await count(n);
+  }
+}
+
+test('when the first of three fails the others go in, and only its own words are tried again', async () => {
+  await idle();
+  const names = NAMES.slice(0, 3);
+  const { gates, answers } = pegs(names);
+  const good = answers.groove;
+  answers.groove = [{ wait: gates.groove.opened }, new Error('gone')];
+  bench.answers = answersFor(answers);
+  const from = bench.asked.length;
+  await say(names);
+  gates.groove.open();
+  await failing();
+  answers.groove = good;
+  gates.post.open();
+  gates.knob.open();
+  await idsAre('body', 'post', 'knob');
+  await idsAre('body', 'post', 'knob', 'groove');
+  await idle();
+  const [failed, again, ...more] = timesAsked('groove', from);
+  assert.equal(more.length, 0);
+  assert.ok(again.at - failed.at >= 2900, 'the answers of the others do not cut the wait short');
+  for (const name of ['post', 'knob']) assert.equal(timesAsked(name, from).length, 1);
+  await undoEach(3, 2, 1);
+});
+
+test('two that fail wait once, and each has one further try of its own', async () => {
+  await idle();
+  const names = NAMES.slice(0, 3);
+  const { gates, answers } = pegs(names);
+  const good = { ...answers };
+  answers.groove = [{ wait: gates.groove.opened }, new Error('gone')];
+  answers.post = [new Error('gone')];
+  bench.answers = answersFor(answers);
+  const from = bench.asked.length;
+  await say(names);
+  gates.groove.open();
+  await failing();
+  const failed = Date.now();
+  Object.assign(answers, good);
+  gates.knob.open();
+  gates.post.open();
+  await idsAre('body', 'knob');
+  await idsAre('body', 'knob', 'groove', 'post');
+  await idle();
+  const again = ['groove', 'post'].map((name) => {
+    const asked = timesAsked(name, from);
+    assert.equal(asked.length, 2);
+    return asked[1];
+  });
+  assert.notEqual(again[0], again[1]);
+  for (const { at } of again) assert.ok(at - failed > 2000 && at - failed < 7000, `${at - failed} ms, not the longer wait after a second failure`);
+  await undoEach(3, 2, 1);
+});
+
+test('one that fails is tried again beside an answer that is still being written', async () => {
+  await idle();
+  const names = ['groove', 'post'];
+  const { gates, answers } = pegs(names);
+  const good = answers.groove;
+  answers.groove = [{ wait: gates.groove.opened }, peg('groove', -28), new Error('gone')];
+  bench.answers = answersFor(answers);
+  const from = bench.asked.length;
+  const [, post] = await say(names);
+  gates.groove.open();
+  await failing();
+  await idsAre('body');
+  answers.groove = good;
+  for (const end = Date.now() + 9000; timesAsked('groove', from).length < 2; await wait(20)) assert.ok(Date.now() < end, 'no further try');
+  assert.equal(post.ended, null);
+  gates.post.open();
+  await idsAre('body', 'post', 'groove');
+  await idle();
+  await undoEach(2, 1);
+});
+
+test('three that wait while Claude is signed out all go in once it works again', async () => {
+  await idle();
+  const names = NAMES.slice(0, 3);
+  const { gates, answers } = pegs(names);
+  const good = { ...answers };
+  for (const name of names) answers[name] = [{ wait: gates[name].opened }, Object.assign(new Error('401 OAuth session expired'), { code: 'signed_out' })];
+  bench.answers = answersFor(answers);
+  await say(names);
+  Object.values(gates).forEach((g) => g.open());
+  await until(() => /signed out/.test(document.querySelector('#problem').textContent));
+  await idle();
+  Object.assign(answers, good);
+  const from = bench.asked.length;
+  await bench.page.click('#retry');
+  await idsAre('body', ...names);
+  await idle();
+  for (const name of names) assert.equal(timesAsked(name, from).length, 1);
+  assert.equal(await bench.page.locator('#problem').isVisible(), false);
+  await undoEach(3, 2, 1);
+});
+
 test('after a refusal the later sentences are asked anew', async () => {
   await idle();
   const { gates, answers } = pegs(['groove', 'post']);

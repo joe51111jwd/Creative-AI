@@ -179,13 +179,11 @@ test('when the answer before it fails, the next one goes in, and the failed word
   await until(() => document.querySelector('#said').textContent === 'A hole.');
   await idle();
   await count(3);
-  assert.deepEqual(await ids(), ['body', idIn(bench.quick.at(-1).prompt), 'side_hole']);
+  assert.deepEqual(await ids(), ['body', idIn(bench.quick.findLast((q) => /tall post/.test(news(q.prompt))).prompt), 'side_hole']);
   assert.equal(bench.asked.length, full + 3);
   assert.doesNotMatch(news(bench.asked.at(-1).prompt), /tall post/);
   await undo();
-  await count(4);
-  await undo();
-  await count(3);
+  await count(2);
   await undo();
   await count(1);
   await idle();
@@ -437,27 +435,33 @@ test('the full request names the stand-in of a sentence whose quick answer is st
   await count(1);
 });
 
-test('a sentence that goes along with another try gets a stand-in, also when the failed answer had begun', async () => {
+test('a sentence said before the next try has questions and an undo of its own, also when the failed answer had begun', async () => {
   await idle();
   const asked = bench.quick.length;
   bench.quicks = [left, (prompt) => [at(25, boss(idIn(prompt), 5))]];
   bench.answers = [
     (prompt) => [{ wait: 1500 }, at(-25, boss(idIn(prompt), 12)), new Error('gone')],
-    (prompt) => [{ wait: 2500 }, { say: 'Both are in.' }, ...idsIn(prompt).map((id, i) => at(i ? 25 : -25, boss(id, 14)))],
+    ...Array(2).fill((prompt) => {
+      const knob = /round knob/.test(news(prompt));
+      return [{ wait: knob ? 3000 : 2500 }, { say: knob ? 'A knob.' : 'A post.' }, at(knob ? 25 : -25, boss(idIn(prompt), 14))];
+    }),
   ];
   await speak('There is a tall post at the left end.');
   await count(2);
   await until(() => /Trying again/.test(document.querySelector('#problem').textContent));
   await speak('There is a round knob at the right end.');
   await count(3);
-  assert.notEqual(await bench.page.locator('#said').textContent(), 'Both are in.');
+  assert.notEqual(await bench.page.locator('#said').textContent(), 'A knob.');
   assert.equal(bench.quick.length, asked + 2);
   assert.match(news(bench.quick.at(-1).prompt), /round knob/);
   assert.doesNotMatch(news(bench.quick.at(-1).prompt), /tall post/);
   const stands = bench.quick.slice(-2).map((q) => idIn(q.prompt));
-  await until(() => document.querySelector('#said').textContent === 'Both are in.');
+  await until(() => document.querySelector('#said').textContent === 'A knob.');
   await idle();
-  assert.deepEqual((await ids()).sort(), ['body', ...stands].sort());
+  assert.deepEqual(await ids(), ['body', ...stands]);
+  for (const words of [/tall post/, /round knob/]) assert.equal(bench.asked.slice(-2).filter((a) => words.test(news(a.prompt))).length, 1);
+  await undo();
+  await count(2);
   await undo();
   await count(1);
   bench.errors = bench.errors.filter((e) => !/INCOMPLETE_CHUNKED/.test(e)); // the answer that broke off here

@@ -195,7 +195,7 @@ let waitingSince = 0;
 let failedTask = null;
 let againTimer = 0; // set while a request that failed waits to be tried again
 let triedLast = false; // whether words that failed were tried once more since Stop was pressed
-let misses = 0; // how many of those have failed since the last answer
+let misses = 0; // how many times in a row that was needed: requests that fail during one wait count once
 let latest = null; // the newest picture Claude was given
 let aside = []; // a look and a comparison that go on beside something else: overtaken by it, or begun during it
 let crew = []; // the pieces being worked out side by side, each with a request of its own
@@ -204,6 +204,7 @@ let ahead = null; // the words that wait for the answer in flight to end, with t
 let coming = []; // the full requests for sentences after those of the turn, in the order they were said. Never any without a turn
 let builds = null; // the builds asked for while beneath() has the stand-in off, each as the steps to show
 let standing = null; // the stand-in of words that failed, for when they are tried again
+const tried = new WeakMap(); // the sentences whose request failed -> all that were in it: they are tried again together, and with no others
 const putOff = new WeakSet(); // the sentences whose question was stopped for a whole model: see stopWords()
 let standIns = 0;
 let judging = null; // the question whether a check made the model better, which nothing they say waits for
@@ -1131,12 +1132,7 @@ function cancel() {
     const early = ahead?.before || ahead?.stands.some((stand) => stand.before);
     beneath(dropAhead);
     const stand = onlyStandIn();
-    if (stand) {
-      beneath(() => {
-        if (past.at(-1) === stand.before) s.part = past.pop();
-        else takeOutStandIns(stand);
-      });
-    }
+    if (stand) takeBackStandIn(stand);
     stopTurn();
     if (stand || early) rebuild();
     // Claude is told, or its next look would do what they asked for anyway.
@@ -2632,6 +2628,14 @@ const takeOutStandIns = (stand, sent = new Set()) => standInsOf(stand).flatMap((
   return [...loose, ...dropStandIns(s.part, id, sent, sizes)];
 });
 
+// With the undo step it made, and what a full answer that failed had put into that.
+function takeBackStandIn(stand) {
+  beneath(() => {
+    if (past.at(-1) === stand.before) s.part = past.pop();
+    else takeOutStandIns(stand);
+  });
+}
+
 // Goes out beside the words of `mine`, so that something shows while those are worked out. It is not
 // the turn, so nothing waits for it, and what it changes belongs to the undo step of the words.
 async function askQuick(mine, { stand, said, part, talk } = mine) {
@@ -2661,11 +2665,14 @@ async function askQuick(mine, { stand, said, part, talk } = mine) {
   }
 }
 
+// Words that failed are asked again as they were, apart from those said since.
+const questionsFor = (waiting) => [...Map.groupBy(waiting, (t) => tried.get(t))].flatMap(([failed, said]) => (failed ? [said] : questionsFrom(said, s.ask.text)));
+
 // Asks a quick question for each group of sentences in `waiting`, side by side, and adds the stand-in of each to `stands`.
 // `covered` are the words that have an answer on its way. Returns the words that are asked about: only "okay" makes no question.
 function askEach(mine, waiting, covered, stands) {
   const asked = [];
-  for (const said of questionsFrom(waiting, s.ask.text)) {
+  for (const said of questionsFor(waiting)) {
     const stand = newStandIn();
     stands.push(stand);
     askQuick(mine, { stand, said, part: clone(s.part), talk: talkAbout(said, [...covered, ...asked]) });
@@ -2688,12 +2695,13 @@ const talkAbout = (said, covered) => s.talk.filter((t) => !t.fresh || said.inclu
 // A first sketch is quick enough by itself.
 function askAhead() {
   if (!turn || !building || blocked || finishing || turn.task === 'rough' || !s.part.features.length) return;
-  const covered = [...turn.said, ...(standing?.said ?? []), ...(ahead?.said ?? [])]; // words that failed keep their stand-in, and are tried again when no other request is running
+  const covered = [...turn.said, ...(standing?.said ?? []), ...(ahead?.said ?? [])]; // words that kept their stand-in when they failed are tried again when no other request is running
   const fresh = s.talk.filter((t) => t.fresh && !covered.includes(t));
-  const { joined, after } = joinNewest(fresh, covered);
+  const failed = fresh.findIndex((t) => tried.has(t)); // those are asked again as they were
+  const { joined, after } = joinNewest(failed < 0 ? fresh : fresh.slice(0, failed), covered);
   covered.push(...joined);
   const waiting = fresh.filter((t) => !joined.includes(t));
-  if (questionsFrom(waiting, s.ask.text).length) { // a remark goes with the next sentence, or with the full question
+  if (questionsFor(waiting).length) { // a remark goes with the next sentence, or with the full question
     // `lines` is what its quick answers have put in, and `from` and `to` are the part without and with that.
     ahead ??= { said: [], stands: [], quicks: [], lines: [], before: null, notes: null, from: null, to: null };
     const at = ahead.stands.length;
@@ -2713,7 +2721,7 @@ function joinNewest(waiting, covered) {
   const [group = []] = questionsFrom([...said, ...waiting], s.ask.text);
   const joined = group.slice(said.length);
   if (!questionsFrom(joined, s.ask.text).length) return { joined: [] }; // a remark is no reason to ask anew
-  if (newest.answered || newest.held.length || newest.lines.length) return { joined: [], after: said };
+  if (newest.over || said.some((t) => tried.has(t)) || newest.held.length || newest.lines.length) return { joined: [], after: said };
   trace('overtaken', { task: newest.task, by: 'the rest of the sentence' }, newest.event);
   coming.pop();
   newest.stop.abort();
@@ -2729,10 +2737,10 @@ function joinNewest(waiting, covered) {
 // Sends the full request of each group in `ahead` too, as far as there is room. Not beside anything but words, as that
 // may still change what they are about.
 function askComing() {
-  if (!ahead || turn?.task !== 'words' || owed || againTimer || blocked || finishing || !s.part.features.length) return;
+  if (!ahead || turn?.task !== 'words' || owed || blocked || finishing || !s.part.features.length) return;
   for (const stand of ahead.stands) {
-    if (1 + coming.filter((mine) => !mine.answered).length >= MOST_AT_ONCE) return;
-    if (!stand.failed && !coming.some((mine) => mine.stand === stand)) ask('talk', false, false, stand);
+    if (1 + coming.filter((mine) => !mine.over).length >= MOST_AT_ONCE) return;
+    if (!coming.some((mine) => mine.stand === stand)) ask('talk', false, false, stand);
   }
 }
 const onItsWay = (t) => [turn, ...coming].some((mine) => mine?.said.includes(t));
@@ -2763,11 +2771,11 @@ function dropComing() {
   }
 }
 
-// Its words stay `fresh`, so they are asked again once the others are done.
-function comingFailed(mine) {
-  coming = coming.filter((other) => other !== mine);
-  mine.stand.failed = true;
+// One in `coming` has ended or failed, which makes room for another. It goes on once those before it are done.
+async function untilTurn(mine) {
+  mine.over = true;
   askComing();
+  while (coming.includes(mine)) await new Promise((free) => (mine.free = free));
 }
 const isAhead = (quick) => Boolean(ahead?.quicks.includes(quick));
 
@@ -3043,6 +3051,14 @@ function settleStandIn(mine) {
   if (gone.length || before) draw();
 }
 
+// Words that failed with others after them leave nothing in the model, so that the next try is an undo step of its own.
+function takeOutFailed(mine) {
+  beneath(() => {
+    if (mine.stand.begun && takeOutAnswer(mine)) rebuild();
+    settleStandIn(mine);
+  });
+}
+
 // Words are acted on at once, with just the picture each sentence ended on.
 // Working in everything the pictures show takes far longer, so that is asked
 // for apart from them. A look that starts `beside` them leaves everything about the words alone.
@@ -3053,8 +3069,10 @@ async function ask(task, unprompted = false, beside = false, next = null) {
     drawUndo();
     return say(`I will ${s.invented ? 'check' : 'compare'} it after this.`);
   }
-  if (!beside && !next) clearTimeout(timer);
-  stopAgain();
+  if (!beside && !next) {
+    clearTimeout(timer);
+    stopAgain(); // words that wait for their next try go now
+  }
   if (building && !claude) await connecting;
   if (building && !claude) notSaved();
   if (building && !claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
@@ -3073,7 +3091,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
   passJudge();
   leaveExample();
   if (!beside) {
-    problem('');
+    if (!next) problem('');
     waitingSince = 0;
   }
   const { steps, changed, mend } = auto;
@@ -3085,7 +3103,18 @@ async function ask(task, unprompted = false, beside = false, next = null) {
   }
   failedTask = null;
   const wanted = task;
-  const said = next ? next.of : unprompted ? [] : s.talk.filter((t) => t.fresh);
+  const waiting = s.talk.filter((t) => t.fresh);
+  // Words that failed go by themselves, and the others right after them. Not where those would have to wait for the answer.
+  const failed = building && task === 'talk' && !next && !owed && !finishing && s.part.features.length ? tried.get(waiting.find((t) => tried.has(t))) : null;
+  const said = next ? next.of : unprompted ? [] : failed ? waiting.filter((t) => tried.get(t) === failed) : waiting;
+  const apart = Boolean(failed) && said.length < waiting.length;
+  if (apart && standing && !standing.said.some((t) => said.includes(t))) { // its words get another with their own question
+    const stand = standing;
+    standing = null;
+    endQuick(stand);
+    takeBackStandIn(stand);
+    rebuild();
+  }
   const unfinished = next?.after ?? loose.filter((t) => said[0]?.at - t.at <= JOIN); // only speech has a time, so nothing typed is joined
   const blank = !s.part.features.length;
   if (blank) s.invented = !camera.stream && !camera.views.length && mode !== 'photo';
@@ -3125,11 +3154,15 @@ async function ask(task, unprompted = false, beside = false, next = null) {
   if (task === 'words' && !next) {
     const left = standing?.said.some((t) => said.includes(t)) ? standing : null; // tried again: it is in the model already
     standing = null;
-    const covered = [...(left?.said ?? []), ...(ahead?.said ?? [])];
-    if (ahead) takeAhead(mine, left);
+    if (apart) mine.stand = ahead?.stands.find((stand) => stand.of.some((t) => said.includes(t)));
+    const early = ahead && (!apart || mine.stand);
+    const covered = [...(left?.said ?? []), ...(early ? ahead.said : [])];
+    if (early) takeAhead(mine, left);
     else if (left) {
       mine.stand = left;
-      if (past.at(-1) === left.before) mine.before = left.before;
+      beneath(() => {
+        if (past.at(-1) === left.before) mine.before = left.before;
+      });
     } else if (!finishing) {
       mine.stand = newStandIn();
       askQuick(mine);
@@ -3142,6 +3175,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
     for (const id of good.keys()) if (!s.part.features.some((f) => f.id === id)) good.delete(id); // removed since: the same id is now a new step
     if (building) busy(true);
   }
+  if (apart) askAhead();
   // Before waiting: what is said meanwhile goes in the next one. A rough sketch has no joints, so a movement waits for the request after it.
   // The pictures of a sentence that still waits stay for its own request.
   const own = () => {
@@ -3170,9 +3204,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
       await land(mine);
       lasted.add(task, Date.now() - began);
     }
-    mine.answered = true;
-    if (coming.includes(mine)) askComing(); // there is room for another
-    while (coming.includes(mine)) await new Promise((free) => (mine.free = free));
+    if (coming.includes(mine)) await untilTurn(mine);
     if (next && mine === turn) beneath(() => settleJoints(mine));
     mine.now = null; // a repair is about the part as it is
     if (mine.dropped || (mine !== turn && !mine.beside && !mine.passed)) return void askNext(mine); // dropped instead of put in
@@ -3182,11 +3214,16 @@ async function ask(task, unprompted = false, beside = false, next = null) {
     if (gone()) return;
     movement?.giveBack();
     trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
-    if (coming.includes(mine)) return comingFailed(mine);
-    if (mine.stand) {
+    said.forEach((t) => tried.set(t, said));
+    if (coming.includes(mine)) {
+      await untilTurn(mine);
+      if (mine !== turn) return;
+      beneath(() => settleJoints(mine));
+    }
+    if (mine.stand && coming.length) takeOutFailed(mine);
+    else if (mine.stand) {
       endQuick(mine.stand);
-      // One that failed before it, with others in between, is tried again along with it.
-      if (mine.stand.before) standing = { ...mine.stand, older: [...mine.stand.older, ...standInsOf(standing)], said: [...(standing?.said ?? []), ...said] };
+      if (mine.stand.before) standing = { ...mine.stand, said };
     }
     if (aside.includes(mine) && !cannotAsk(e.code)) {
       // The session has moved on without it, so nothing waits for another try.
@@ -3204,7 +3241,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
       if (mine === turn && again && !blocked && (['live', 'talk'].includes(mode) || taping()) && passes(e)) {
         triedLast = finishing;
         tryAgainSoon();
-      } else {
+      } else if (!awaitsTry()) {
         problem(errorCopy(e), true);
         notSaved(({ words }) => said.includes(words) || (owed && !words.fresh));
       }
@@ -3288,7 +3325,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
   if (ok) judge(mine);
   if (ok && auto.pieces === 'due' && byPiece() && !finishing) makePieces();
   // Words that failed before this one was done keep their wait.
-  const more = (ok ? !againTimer : againTimer || mine.wordsNext) && (s.talk.some((t) => t.fresh && !said.includes(t) && !onItsWay(t)) || (ok && shots.some((p) => !onItsWay(p.words))));
+  const more = (ok ? !againTimer : againTimer || mine.wordsNext) && (s.talk.some((t) => t.fresh && !said.includes(t) && !onItsWay(t) && (ok || !tried.has(t))) || (ok && shots.some((p) => !onItsWay(p.words))));
   if (more) schedule();
   sawSomething(); // also with more to send: a side may be studied beside it
   freeAside();
@@ -3367,10 +3404,10 @@ function keepModel(mine, part) {
 // Signed out, not installed, the server gone, or the plan is used up: every request would fail, so what they say waits.
 function block(e) {
   if (!cannotAsk(e.code) && !usedUp(e)) return false;
+  serverGone = e.code === 'not_running';
+  pause = usedUp(e) ? USED_UP : serverGone ? nextPause() : SIGNED_OUT;
   clearTimeout(againTimer);
   againTimer = 0;
-  serverGone = e.code === 'not_running';
-  pause = usedUp(e) ? USED_UP : serverGone ? AGAIN[Math.min(misses++, AGAIN.length - 1)] : SIGNED_OUT;
   blocked = errorCopy(e);
   problem(blocked);
   return true;
@@ -3393,10 +3430,18 @@ function tryAgain() {
   if (blocked && !waiting && !failedTask) return claude?.check ? claude.check().then((state) => cannotAsk(state) || unblock()) : unblock();
   ask(waiting ? 'talk' : (failedTask ?? 'talk'), !waiting && Boolean(againTimer));
 }
+// Requests side by side fail together, so one that fails while the next try is waited for already does not make that wait longer.
+const awaitsTry = () => Boolean(againTimer) || Date.now() < nextTry;
+function nextPause() {
+  if (!awaitsTry() || !misses) misses++;
+  return AGAIN[Math.min(misses, AGAIN.length) - 1];
+}
 function tryAgainSoon() {
   problem('Claude did not answer. Trying again.', true);
+  const wait = nextPause();
+  clearTimeout(againTimer);
   // Someone in the middle of a sentence is let finish, so it goes along.
-  againTimer = setTimeout(() => (midPhrase() && s.talk.some((t) => t.fresh) ? schedule() : tryAgain()), AGAIN[Math.min(misses++, AGAIN.length - 1)]);
+  againTimer = setTimeout(() => (midPhrase() && s.talk.some((t) => t.fresh) ? schedule() : tryAgain()), wait);
 }
 function stopAgain() {
   if (!againTimer) return;

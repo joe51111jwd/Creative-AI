@@ -3730,7 +3730,7 @@ export function createKernel(r) {
       const { faces, runs } = sweepOpening(body, step, at, num, layout);
       if (!faces.length && !isClosed(f)) throw new Error('a sweep needs a side to open: a flat end, or a flat side along its length');
       if (runs) keepOpening(body, f.open, faces);
-      else if (faces.length) {
+      else if (faces.length) { // the shell cannot leave a space that no side opens
         try {
           return carveShell(body, f, t, num);
         } catch {

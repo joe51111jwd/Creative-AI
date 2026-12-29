@@ -3489,6 +3489,41 @@ test('a round spout is a pipe open at both ends, also where the shell fails', (t
   near(out.volume, PI * 14 * 20 * PI, 0.03); // the ring in the middle, along 20 pi mm
 });
 
+test('a bent sweep can be hollow and closed on all sides', () => {
+  const out = swept([[0, 0, 0], [0, 0, 40], [30, 0, 70]], [round(30), round(18)], { at: [5, 6, 7], hollow: { t: 2, open: [] } });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  const body = kernel.body();
+  assert.equal([...r.iterTopo(body.wrapped, 'shell')].length, 2, 'a space that nothing opens');
+  // It starts straight up, 30 wide: 2 mm at the end there and at its sides.
+  assert.deepEqual(filled([[5, 6, 8.7], [5, 6, 9.3], [5, 6, 40]]), [1, 0, 0]);
+  const end = body.faces.filter((face) => face.geomType === 'PLANE').sort((a, b) => b.center.z - a.center.z)[0];
+  const [at, way] = [end.center.toTuple(), end.normalAt().toTuple()];
+  assert.deepEqual(filled([1.7, 2.3].map((deep) => at.map((v, k) => v - way[k] * deep))), [1, 0]);
+  const [outer, inner] = [...r.iterTopo(body.wrapped, 'shell')].map((s) => r.cast(s));
+  near(measureDistanceBetween(outer, inner), 2, 0.01);
+});
+
+test('a closed ring can be hollow with no opening, all the way round', () => {
+  const out = swept(closedPath(), [round(14)], { hollow: { t: 2, open: [] } });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, PI * (7 ** 2 - 5 ** 2) * 2 * PI * 30, 0.02);
+  for (const [x, y] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+    assert.deepEqual(filled([23.7, 25.3, 30, 34.7, 35.3].map((rad) => [x * rad, y * rad, 0])), [1, 0, 0, 0, 1]);
+    assert.deepEqual(filled([4.7, 5.3].map((z) => [x * 30, y * 30, z])), [0, 1]);
+  }
+});
+
+test('a closed hollow sweep can be rounded, and stays solid when its wall does not fit', () => {
+  const soft = swept(quarter, [round(10)], { round: 1, hollow: { t: 1, open: [] } });
+  clean(soft);
+  assert.deepEqual([...r.iterTopo(kernel.body().wrapped, 'shell')].length, 2);
+  const thick = swept(quarter, [round(10)], { hollow: { t: 6, open: [] } });
+  assert.deepEqual(thick.problems.map((p) => p.text), ['it was left solid: a wall of 6 mm does not fit']);
+  near(thick.volume, swept(quarter, [round(10)]).volume);
+});
+
 // The body of a sweep that is hollow and closed all round: its outside and the one space inside.
 const shutSweep = (path, shapes, t, more = {}) => {
   const { box } = swept(path, shapes, more);
@@ -3525,11 +3560,6 @@ test('a closed hollow sweep can have rounded edges, thinner or thicker than its 
     const [least, most] = wallOf(shutSweep(path, shapes, 2, { round: rad }));
     assert.ok(least > 1.7 && most < 2.1, `${least} to ${most}`);
   }
-});
-
-test('a sweep that comes back to its start still needs a side to open', () => {
-  const out = swept(closedPath(), [round(8)], { hollow: { t: 1, open: [] } });
-  assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: a sweep needs a side to open: a flat end, or a flat side along its length']);
 });
 
 test('a later cut opens a closed hollow sweep', () => {

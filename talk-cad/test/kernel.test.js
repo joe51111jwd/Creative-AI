@@ -5172,6 +5172,76 @@ test('each step is named just before it is built, and only when it is', () => {
   assert.deepEqual(built(), ['bore']);
 });
 
+// A group whose first cut uses "w", with later steps of most kinds, and a kernel that counts the springs it winds and meshes.
+async function springAfterCut(t) {
+  let proto = Solid.prototype;
+  while (!Object.hasOwn(proto, 'mesh')) proto = Object.getPrototypeOf(proto);
+  const { mock } = t.mock.method(proto, 'mesh');
+  let wound = 0;
+  const k = await loadKernel((r) => ({ genericSweep: (...a) => (wound++, r.genericSweep(...a)) }));
+  const p = part([
+    block(60, 30, 10, { group: 'top' }),
+    { id: 'slot', type: 'extrude', op: 'cut', group: 'top', at: [-20, 0, 6], depth: 4, shape: { kind: 'rect', w: 'w', h: 10 } },
+    { ...coil, group: 'top', h: 8, turns: 3, at: [0, 0, 9.5] },
+    { id: 'bore', type: 'hole', group: 'top', at: [20, 8, 10], d: 4 },
+    { id: 'knob', type: 'cylinder', group: 'top', at: [20, -5, 9], d: 6, h: 'knob' },
+    { id: 'post', type: 'cylinder', group: 'top', at: [10, -8, 10], d: 4, h: 5, blend: 1 },
+    { id: 'pit', type: 'hole', group: 'top', at: [-5, 10, 10], d: 3, depth: 2 },
+    { id: 'round', type: 'extrude', group: 'top', at: [24, 8, 0], depth: 3, round: 9, shape: { kind: 'rect', w: 4, h: 4 } },
+    { id: 'twin', type: 'copy', group: 'other', of: 'top', move: [0, 50, 0] },
+  ], { w: { value: 8, unit: 'mm' }, knob: { value: 5, unit: 'mm' } });
+  const facts = ({ volume, box, pieces, problems }) => ({ volume, box, pieces, problems });
+  const build = () => {
+    mock.resetCalls();
+    wound = 0;
+    const out = facts(k.build(p));
+    return { out, wound, meshed: mock.calls.filter((c) => c.this.faces.some((f) => f.geomType === 'BSPLINE_SURFACE')).length };
+  };
+  const same = async (out) => {
+    const want = facts((await loadKernel()).build(p));
+    near(out.volume, want.volume, 1e-9);
+    boxIs(out, want.box);
+    assert.deepEqual([out.pieces, out.problems], [want.pieces, want.problems]);
+  };
+  return { p, build, same };
+}
+
+test('a spring is kept when an earlier cut of its group changes', async (t) => {
+  const { p, build, same } = await springAfterCut(t);
+  const first = build();
+  assert.equal(first.wound, 1);
+  assert.ok(first.meshed >= 2, 'the spring and its copy');
+  assert.ok(first.out.problems.some((x) => x.id === 'round'), 'a step with a warning of its own');
+  p.params.w.value = 10;
+  const { out, wound, meshed } = build();
+  assert.deepEqual([wound, meshed], [0, 1], 'only the copy, whose source changed, is meshed');
+  near(first.out.volume - out.volume, 2 * 2 * 10 * 4);
+  await same(out);
+});
+
+test('solids that were kept stay whole after the same change twice and an undo', async (t) => {
+  const { p, build, same } = await springAfterCut(t);
+  const first = build();
+  for (const w of [10, 12]) {
+    p.params.w.value = w;
+    assert.equal(build().wound, 0);
+  }
+  p.params.w.value = 8;
+  assert.deepEqual(build(), { out: first.out, wound: 0, meshed: 0 });
+  p.params.w.value = 14; // joins the kept solids once more
+  const { out, wound } = build();
+  assert.equal(wound, 0);
+  await same(out);
+});
+
+test('a through hole reaches as far as a body that grew', () => {
+  const p = part([block(20, 20, 'h'), { id: 'pin', type: 'cylinder', at: [5, 5, 0], d: 2, h: 1 }, { id: 'bore', type: 'hole', at: [0, 0, 0], axis: '+Z', d: 4 }], { h: { value: 5, unit: 'mm' } });
+  for (const h of [5, 200, 5]) {
+    p.params.h.value = h;
+    near(kernel.build(p).volume, (400 - PI * 4) * h);
+  }
+});
+
 test('going back to one of the last few parts builds and checks nothing again', async () => {
   let looks = 0;
   const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));

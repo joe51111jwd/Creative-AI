@@ -278,6 +278,9 @@ export function createKernel(r) {
   // `solid` what the step itself is, to find parts that stick out and springs without room,
   // `misses` looks for copies of a cut that do not touch the part, and keeps what it found.
   const cache = new Map();
+  // step key -> { made, said, box }: what a step makes by itself, apart from the body it goes into, see ownOf().
+  // Kept for as long as a chain in the cache has the step.
+  const owns = new Map();
   // For each of the last builds looked over; the first also takes what a look that was cut short found.
   let compared = []; // whether one step's solids stick out through another's wall, by pair
   let sunk = []; // the step whose solid each spring lies in, or null
@@ -3906,7 +3909,7 @@ export function createKernel(r) {
 
   // Adds what another group is made of: mirrored first, then turned, then moved. `source` is
   // { made } with the body and springs of that group, and { wrong } with why it cannot be copied. "shift" is another name for "move".
-  function copyGroup(body, f, num, source, keepTool, keepSprings) {
+  function copyGroup(body, f, key, num, source, keepTool, keepSprings) {
     if (source.wrong) throw new Error(source.wrong);
     if (!source.made?.body?.solids.length && !source.made?.springs.length) throw new Error(`group "${f.of}" is empty, so there is nothing to copy`);
     const by = f.move ?? f.shift;
@@ -3917,14 +3920,16 @@ export function createKernel(r) {
       if (f.rot) out = out.rotate(num(f.rot.deg), points(f.rot.about, num)[0], axisOf(f.rot.axis).dir);
       return by ? out.translate(by.map(num)) : out;
     };
-    const solids = source.made.body?.solids.length ? [put(source.made.body)] : [];
-    const springs = source.made.springs.map((s) => {
-      const copy = put(s);
-      sleeveOf.set(copy, once(() => put(sleeveOf.get(s)())));
-      const link = links.get(s);
-      if (link) links.set(copy, { ...link, frame: once(() => put(link.frame())) });
-      return copy;
-    });
+    const { solids, springs } = ownOf(key, null, null, () => ({
+      solids: source.made.body?.solids.length ? [put(source.made.body)] : [],
+      springs: source.made.springs.map((s) => {
+        const copy = put(s);
+        sleeveOf.set(copy, once(() => put(sleeveOf.get(s)())));
+        const link = links.get(s);
+        if (link) links.set(copy, { ...link, frame: once(() => put(link.frame())) });
+        return copy;
+      }),
+    }));
     keepTool([...solids, ...springs], { op: 'add', solids: () => solids });
     keepSprings(springs);
     return body && solids.length ? combine(body, solids, 'fuse') : solids[0] ?? body;
@@ -4103,14 +4108,58 @@ export function createKernel(r) {
     }
   }
 
+  // What a step makes by itself, from `make`, or the very same shapes as the last time with the same key. `said` are the
+  // warnings that came with them, and `box` is the one around the body when they were made to fit that, and otherwise null.
+  function ownOf(key, box, warn, make) {
+    const old = owns.get(key);
+    if (old && (!old.box || old.box === JSON.stringify(box() ?? null))) {
+      for (const text of old.said) warn(text);
+      return old.made;
+    }
+    const own = { made: null, said: [], box: null };
+    const seen = () => {
+      own.box = JSON.stringify(box() ?? null); // there may be no body yet
+      return box();
+    };
+    own.made = make(seen, (text) => {
+      own.said.push(text);
+      warn(text);
+    });
+    owns.set(key, own);
+    return own.made;
+  }
+
+  // The solids of a step where they go, and what the checks need to know of them.
+  function placedSolids(f, num, box, warn, source) {
+    const sharp = f.type === 'pocket' ? grown(source, f, num) : tools(f, num, box, warn);
+    const soft = soften(sharp, f, num, warn);
+    const thinned = thin(soft, sharp, f, num, warn, box);
+    const walls = thinned.map(({ made }) => made);
+    const whole = thinned.map((s) => s.whole);
+    const list = place(walls, f, num);
+    const anyHollow = walls.some((s, i) => s !== whole[i]);
+    const coil = f.type === 'spring';
+    const added = coil && (f.op ?? 'add') === 'add';
+    return {
+      list,
+      more: {
+        solids: coil ? once(() => place(sleeves(f, num), f, num)) : () => list,
+        bodies: anyHollow ? once(() => hollowBodies(whole, walls, f, num)) : null,
+        core: added ? once(() => place(sleeves(f, num, true), f, num)) : null,
+        threads: added ? once(() => place(threads(f, num), f, num)) : null,
+      },
+    };
+  }
+
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
   // fused in, its long round wire would be meshed as finely as the rest every time.
   // `keepCopies` gets what findMisses() needs of a cut, as only a warning comes of that.
   // `source` is what a copy or a pocket is made from, with the `chain` of its steps. With `wait`, a plain add or cut gives its
   // solids to that, to go in together with other steps, and `body` is the one before all of those.
-  function step(body, f, num, warn, keepTool, keepSprings, keepCopies, earlier, source, wait) {
+  // `key` holds the step, the sizes it uses and the steps of its source.
+  function step(body, f, key, num, warn, keepTool, keepSprings, keepCopies, earlier, source, wait) {
     const blends = takesBlend(f, warn);
-    if (f.type === 'copy') return copyGroup(body, f, num, source, keepTool, keepSprings);
+    if (f.type === 'copy') return copyGroup(body, f, key, num, source, keepTool, keepSprings);
     if (f.type === 'fillet' || f.type === 'chamfer') {
       if (!body) throw new Error('there is no solid yet');
       return blend(body, f, num, warn);
@@ -4123,19 +4172,9 @@ export function createKernel(r) {
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
     const box = once(() => body?.boundingBox.bounds); // slow, and few steps need it
     if (f.type === 'extrude' && f.within && !trimmedWithin(f)) warn('"within" was left out: it only works when adding an extrude');
-    const sharp = f.type === 'pocket' ? grown(source, f, num) : tools(f, num, box, warn);
-    const soft = soften(sharp, f, num, warn);
-    const thinned = thin(soft, sharp, f, num, warn, box);
-    const walls = thinned.map(({ made }) => made);
-    const whole = thinned.map((s) => s.whole);
-    let list = place(walls, f, num);
-    const anyHollow = walls.some((s, i) => s !== whole[i]);
-    keepTool(list, {
-      solids: f.type === 'spring' ? once(() => place(sleeves(f, num), f, num)) : () => list,
-      bodies: anyHollow ? once(() => hollowBodies(whole, walls, f, num)) : null,
-      core: op === 'add' && f.type === 'spring' ? once(() => place(sleeves(f, num, true), f, num)) : null,
-      threads: op === 'add' && f.type === 'spring' ? once(() => place(threads(f, num), f, num)) : null,
-    });
+    const own = ownOf(key, box, warn, (seen, say) => placedSolids(f, num, seen, say, source));
+    let { list } = own;
+    keepTool(list, own.more);
     if (op === 'add' && f.type === 'spring') {
       keepSprings(list);
       return body;
@@ -4274,7 +4313,7 @@ export function createKernel(r) {
   function restBoxes(made, margin) {
     return made.rest ??= {
       solid: made.solid && boxOfFaces(outerFaces(made.solid, made.mesh, Object.values(AXES), margin), [0, 1, 2]),
-      springs: made.springs.map((s) => ({ loose: looseBox(s), exact: once(() => s.boundingBox.bounds) })),
+      springs: made.springs.map((s) => ({ loose: looseBox(s), exact: () => boxOf(s) })),
     };
   }
 
@@ -5255,6 +5294,8 @@ export function createKernel(r) {
     for (const [group, kept] of cache) {
       if (!chains.has(group) && ++kept.idle >= KEPT) cache.delete(group);
     }
+    const used = new Set([...cache.values()].flatMap(({ chains: kept }) => kept.flat().map((e) => e.key)));
+    for (const key of owns.keys()) if (!used.has(key)) owns.delete(key);
   }
 
   // Rebuilds each group from the first step that none of its kept chains has. A step that fails is skipped
@@ -5322,7 +5363,7 @@ export function createKernel(r) {
         return from.body;
       });
       try {
-        const body = step(from.body, f, num, (text) => entry.problems.push({ id: f.id, level: 'warning', text }), (list, more) => {
+        const body = step(from.body, f, key, num, (text) => entry.problems.push({ id: f.id, level: 'warning', text }), (list, more) => {
           entry.tools = list;
           entry.solid = { id: f.id, key, group, op: isCut(f) ? 'cut' : (f.op ?? 'add'), ...more };
         }, (list) => {
@@ -5377,7 +5418,7 @@ export function createKernel(r) {
         const isSpring = f.type === 'spring' && (f.op ?? 'add') === 'add';
         if (!isSpring && groups.get(group).held.row?.how !== how) settle(group);
         const { body, row } = groups.get(group).held;
-        // Every step after a changed one is made again too, so the next one tells whether there is a row.
+        // Every step after a changed one is joined again too, so the next one tells whether there is a row.
         const next = order.slice(i + 1).find((x) => groupOf(x) === group && x.type !== 'spring');
         const waits = how && (row || (body && next && howJoined(next) === how));
         onStep?.(f.id);

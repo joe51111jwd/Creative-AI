@@ -4343,7 +4343,7 @@ const FAR_FIRST = '(?:half(?:[ -]?way)?|fully|completely)[ -]'; // in front of t
 
 // The start of a command that may name several pieces.
 export const LISTS_PIECES = new RegExp(`^(?:(?:hide|show|unhide|bring(?: back)?) the|(?:${FAR_FIRST})?(?:open|close|shut)(?: up)? (?:the|both))\\b`);
-const MOVES_ONE = new RegExp(`^(?:(?:(?:(?:${FAR_FIRST})?(?:open|close|shut)|lift|raise)(?: up)?|swing|lower|flip|fold|(?:slide|pull|push)(?:(?: back)? (?:out|in))?) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)`);
+const MOVES_ONE = new RegExp(`^(?:(?:(?:(?:${FAR_FIRST})?(?:open|close|shut)|lift|raise)(?: up)?|swing|lower|flip|fold|(?:slide|pull|push)(?:(?: back)? (?:out|in))?) the |(?:turn|rotate|spin|twist|roll) the .+(?:deg|degrees?|°)$)`);
 
 const afterGap = (said, gap) => said.slice(gap.index + gap[0].length).replace(/^(?:(?:and|then)\b[\s,]*)+/i, '');
 
@@ -5375,16 +5375,21 @@ export function jointsStraightened(name, part) {
 
 const isPartName = (name, part) => plain(name) === plain(part.name);
 
-const MOVEMENT = /^(?:turn|rotation|swivel|spin|pan|tilt|twist|bend|hinge|pivot|slide)$/;
+const MOVEMENT = /^(?:turn|rotation|swivel|spin|pan|tilt|twist|roll|bend|pitch|hinge|pivot|slide)$/;
 
 // The joints that a name means where it can only be about moving: as jointsNamed(), or else the one joint called that and a movement, as "the base"
 // is for "base_turn", which moves what stands on the base. Not for what is removed, hidden or saved: there "the base" is the body itself.
 function jointsMoved(name, part) {
   const named = jointsNamed(name, part);
   if (named.length) return named;
-  const start = `${plain(name)} `;
-  const fits = workingJoints(part).filter(({ id }) => plain(id).startsWith(start) && MOVEMENT.test(plain(id).slice(start.length)));
+  const fits = workingJoints(part).filter((j) => isMovementOf(name, j));
   return fits.length === 1 ? fits : [];
+}
+
+// Whether a joint is called a name and a movement: "wrist_twist" for "the wrist".
+function isMovementOf(name, { id }) {
+  const start = `${plain(name)} `;
+  return plain(id).startsWith(start) && MOVEMENT.test(plain(id).slice(start.length));
 }
 
 // Whether a name means one moving piece, all of the part, or in the plural every piece of a kind. "Door" is not clear with a left and a right one.
@@ -5587,7 +5592,7 @@ export function slidTo(plain, part) {
 // "Turn the crank 90 degrees", "bend the elbow to 45 degrees" or "spin the wheel back 90 degrees": the same as openedPartly() gives, for hinges only.
 // Without "to" the angle is added to where the joint stands, or taken away after "back" or "minus". Null for anything else, also for a slide or
 // the name of the whole part: turning all of it is no matter of its hinges.
-// "Set the elbow to 30 degrees" needs its "to". It may also give a size, as bend, tilt, swing and move may, so with an "Elbow angle" on the part all of these are null.
+// "Set the elbow to 30 degrees" needs its "to". It may also give a size, as twist, bend, tilt, pitch, swing and move may, so with an "Elbow angle" on the part all of these are null.
 // So may twist, roll and pan, which are also null when it is not clear which joint they mean.
 // "Turn the base left 45 degrees" goes by turnedAside().
 export function turnedTo(plain, part) {
@@ -5598,17 +5603,17 @@ function turnedBy(plain, part) {
   const { words: w, sizes } = readSizes(plain.replace(/ [-−–] ?(?=\.?\d)/g, ' minus ')); // "-30 degrees"
   const size = sizes.at(-1);
   if (size?.unit !== 'deg' || size.to < w.length) return null;
-  const said = /^(?<verb>turn|rotate|spin|(?<maySize>bend|tilt|swing|move|twist|roll|pan|set(?=.* to(?: minus| negative)?$))) the (?<name>.+?)(?<back> back)?(?: (?<way>to|by))?(?<minus> minus| negative)?$/.exec(w.slice(0, size.from).join(' '));
+  const said = /^(?<verb>turn|rotate|spin|(?<maySize>bend|tilt|pitch|swing|move|twist|roll|pan|set(?=.* to(?: minus| negative)?$))) the (?<name>.+?)(?<back> back)?(?: (?<way>to|by))?(?<minus> minus| negative)?$/.exec(w.slice(0, size.from).join(' '));
   if (!said) return null;
   const { verb, maySize, name, back, way, minus } = said.groups;
   if (back && minus && way !== 'to') return null; // "back minus 30 degrees" may mean either way
-  const joints = jointsTurnedBy(verb, name, part);
+  const joints = jointsTurned(verb, name, part);
   if (!joints.length || (maySize && isAngleSize(name, part, verb))) return null;
   const angle = minus ? 0 - size.value : size.value;
   return { name, joints, places: joints.map((j) => within(j, way === 'to' ? angle : j.now + (back ? -angle : angle))) };
 }
 
-const TURN_ASIDE = /^(?:turn|rotate|spin|swing) the (?<name>.+?)(?: (?:by )?#)? (?:to the )?(?<side>left|right)(?: (?:by )?#)?$/; // with # for an angle
+const TURN_ASIDE = /^(?<verb>turn|rotate|spin|swing) the (?<name>.+?)(?: (?:by )?#)? (?:to the )?(?<side>left|right)(?: (?:by )?#)?$/; // with # for an angle
 const ASIDE = 45; // degrees when none are said, as for the view in turnAsked()
 
 // "Turn the base left 45 degrees", "rotate the base 30 degrees to the right" or "turn the base left": the front of the piece, at -Y, goes that way as seen
@@ -5617,10 +5622,10 @@ function turnedAside(plain, part) {
   const { words: w, sizes } = readSizes(plain);
   const size = sizes.findLast(({ unit }) => unit === 'deg');
   const said = (size ? [...w.slice(0, size.from), '#', ...w.slice(size.to)] : w).join(' ');
-  const { name, side } = TURN_ASIDE.exec(said)?.groups ?? {};
-  if (!name || said.split('#').length > 2 || jointsTurned(`${name} ${side}`, part).length) return null; // "the wheel left" may be the "wheel_left"
-  const joints = jointsTurned(name, part);
-  if (!joints.length || (/^swing/.test(said) && isAngleSize(name, part))) return null;
+  const { verb, name, side } = TURN_ASIDE.exec(said)?.groups ?? {};
+  if (!name || said.split('#').length > 2 || jointsTurned(verb, `${name} ${side}`, part).length) return null; // "the wheel left" may be the "wheel_left"
+  const joints = jointsTurned(verb, name, part);
+  if (!joints.length || (verb === 'swing' && isAngleSize(name, part))) return null;
   const placed = placedJoints(part);
   const ups = joints.map((j) => placed.find(({ id }) => id === j.id)?.axis[2] ?? 0);
   if (ups.some((up) => Math.abs(up) < 1 - 1e-6)) return null;
@@ -5628,14 +5633,14 @@ function turnedAside(plain, part) {
   return { name, joints, places: joints.map((j, i) => within(j, j.now + angle * Math.sign(ups[i]))) };
 }
 
-const TURN_FAR = new RegExp(`^(?:turn|rotate|bend|tilt|swing) the (?<name>.+?)(?: just)? (?<far>${FAR})$`);
+const TURN_FAR = new RegExp(`^(?<verb>turn|rotate|twist|roll|bend|tilt|pitch|swing) the (?<name>.+?)(?: just)? (?<far>${FAR})$`);
 const goesRound = (j) => !j.rise && j.max - j.min >= 360; // one that rises as it turns has an end
 
 // "Bend the elbow a bit", "turn the base a bit more" or "tilt the wrist all the way": the same as openedPartly() gives, for hinges only and towards `max`.
 // Null for all that turnedTo() leaves alone, for a name that is also that of an angle, and for "all the way" on a joint that goes round without an end.
 export function turnedPartly(plain, part) {
-  const { name, far } = TURN_FAR.exec(plain)?.groups ?? {};
-  const joints = name ? jointsTurned(name, part) : [];
+  const { verb, name, far } = TURN_FAR.exec(plain)?.groups ?? {};
+  const joints = name ? jointsTurned(verb, name, part) : [];
   if (!joints.length || isAngleSize(name, part)) return null;
   const { places, where } = movedFar(joints, far, true, ['at its end']);
   return where && joints.some(goesRound) ? null : { name, joints, places };
@@ -5660,7 +5665,7 @@ export function turnedUpOrDown(plain, part, boxOf) {
   if (size?.unit !== 'deg' || !(size.value > 0)) return null;
   const said = [...w.slice(0, size.from), '#', ...w.slice(size.to)].join(' ').replace(ROUGH_WAY, '');
   const { name, down } = UP_OR_DOWN.map((way) => way.exec(said)).find(Boolean)?.groups ?? {};
-  const joints = name ? jointsTurned(name, part) : [];
+  const joints = name ? jointsTurned('tilt', name, part) : []; // what goes up or down tilts, whatever the verb
   if (!joints.length || isAngleSize(name, part)) return null;
   const placed = placedJoints(part);
   const places = joints.map((j) => {
@@ -5694,24 +5699,49 @@ function carriedBy(group, { joints }) {
   return [...groups];
 }
 
-// The hinges that a name means in a sentence about turning. None when a slide is among them, or for the name of the whole part.
-function jointsTurned(name, part) {
-  const joints = (isPartName(name, part) ? jointsNamed : jointsMoved)(name, { ...part, name: '' });
+// The two ways to turn a piece, each as the verbs for it and the last word of the joints that do it.
+const TURN_WAYS = [
+  { verbs: /^(?:twist|roll|rotate|spin|turn|pan)$/, ends: /(?:^| )(?:twist|roll|turn|spin|rotation|swivel|pan)$/ },
+  { verbs: /^(?:tilt|bend|pitch)$/, ends: /(?:^| )(?:tilt|bend|pitch)$/ },
+];
+
+// The hinges that a name means after a verb for turning. None when a slide is among them, or for the name of the whole part.
+function jointsTurned(verb, name, part) {
+  const joints = isPartName(name, part) ? jointsNamed(name, { ...part, name: '' }) : jointsOfVerb(verb, name, { ...part, name: '' });
   return joints.some((j) => j.type === 'slide') ? [] : joints;
 }
 
 const ONE_WAY = /^(?:twist|roll|pan)$/; // these say which way it goes, so they don't fit just any hinge
 
-// The hinges that a verb and a name mean together: the one called after both, as "wrist_twist" for "twist the wrist", or else those that the name means.
-// For a verb that says which way it goes that must be the only joint with this name.
-function jointsTurnedBy(verb, name, part) {
-  const joints = jointsTurned(name, part);
-  if (verb === 'turn' || isPartName(name, part)) return joints; // every hinge turns, so "turn" tells none apart
+// The joints that a name means, where the verb chooses between several for one piece: "rotate the wrist" is for "wrist_twist" and "tilt the wrist"
+// for "wrist_tilt", whichever of them moves the group "wrist". None when it fits no joint or more than one. In a list it chooses for each name,
+// but not after twist, roll or pan, which seldom fit all of them.
+// A joint that moves the piece itself and is called something else, as "foot" for the group "base", goes before "base_turn".
+function jointsOfVerb(verb, name, part) {
+  const one = jointsOfOne(name, part);
+  const several = one.length ? [] : jointsNamed(name, part);
+  if (several.length) {
+    if (!/ and /.test(plain(name)) || /^both /.test(plain(name))) return several;
+    if (ONE_WAY.test(verb)) return [];
+    const fitsOne = (item) => jointsOfOne(item, part).length > 0 || workingJoints(part).some((j) => isMovementOf(item, j));
+    // "Left and right doors" are the "left doors" and the "right doors". A name that fits one piece is no plural, also when the verb leaves it open.
+    const each = namesListed(name, part).map((item) => [jointsOfVerb(verb, item, part), fitsOne(item) ? [] : jointsOfPlural(item, part)].find((joints) => joints.length) ?? []);
+    return each.every((joints) => joints.length) ? withoutTakenAlong([...new Set(each.flat())], part) : [];
+  }
   const start = `${plain(name)} `;
   const own = workingJoints(part).filter((j) => plain(j.id).startsWith(start));
   const called = own.filter((j) => j.type !== 'slide' && plain(j.id).slice(start.length).split(' ').includes(verb));
-  if (called.length === 1) return called;
-  return ONE_WAY.test(verb) && new Set([...joints, ...own]).size > 1 ? [] : joints;
+  if (verb !== 'turn' && called.length === 1) return called; // every hinge turns, so "turn" tells less
+  const isOther = ({ id }) => !plain(id).startsWith(plain(name)) && !TURN_WAYS.some(({ ends }) => ends.test(plain(id)));
+  if (one.length === 1 && isOther(one[0]) && !ONE_WAY.test(verb)) return one;
+  const fits = [...new Set([...one, ...own.filter((j) => ONE_WAY.test(verb) || isMovementOf(name, j))])];
+  if (fits.length < 2) return fits;
+  const exact = fits.filter((j) => plain(j.id).split(' ').at(-1) === verb);
+  if (exact.length === 1) return exact;
+  const way = TURN_WAYS.find(({ verbs }) => verbs.test(verb));
+  if (!way || !fits.every((j) => TURN_WAYS.some(({ ends }) => ends.test(plain(j.id))))) return []; // a "shoulder_joint" may turn either way
+  const chosen = fits.filter((j) => way.ends.test(plain(j.id)));
+  return chosen.length === 1 ? chosen : [];
 }
 
 // Whether a size in degrees has this name: "elbow" for an "Elbow angle", and with the verb "twist" also for an "Elbow twist".

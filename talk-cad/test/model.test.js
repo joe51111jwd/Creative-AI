@@ -6037,7 +6037,7 @@ test('a verb that is in the id of a joint moves that one of several with the sam
   const crank = part('Winch', [joint('crank_hinge', 'crank')]);
   for (const [said, on, want] of [
     ['Twist the wrist 45 degrees.', arm, ['wrist', 'wrist_twist', 55]], ['Twist the wrist back by 45 degrees', arm, ['wrist', 'wrist_twist', -35]], ['Twist the wrist to -30 degrees', arm, ['wrist', 'wrist_twist', -30]],
-    ['Tilt the wrist 20 degrees', arm, ['wrist', 'wrist_tilt', 30]], ['Turn the wrist 45 degrees', arm, ['wrist', 'wrist_tilt', 55]], ['Roll the wrist 45 degrees', arm, null],
+    ['Tilt the wrist 20 degrees', arm, ['wrist', 'wrist_tilt', 30]], ['Turn the wrist 45 degrees', arm, ['wrist', 'wrist_twist', 55]], ['Roll the wrist 45 degrees', arm, ['wrist', 'wrist_twist', 55]],
     ['Twist the elbow 20 degrees', arm, ['elbow', 'elbow', 30]], ['Twist the elbow and the wrist 20 degrees', arm, null], ['Twist the robot arm 20 degrees', arm, null], ['Twist the wrist', arm, null],
     ['Tilt the wrist 20 degrees', part('Arm', [joint('wrist_tilt', 'hand'), joint('wrist_twist', 'wrist')]), ['wrist', 'wrist_tilt', 30]],
     ['Pan the head 20 degrees', camera, ['head', 'head_pan', 30]], ['Tilt the head 20 degrees', camera, ['head', 'head_tilt', 30]], ['Roll the head 20 degrees', camera, ['head', 'head_roll', 30]],
@@ -6066,11 +6066,12 @@ test('turn, rotate, bend, tilt and swing move a hinge a bit, halfway or all the 
     [arm(), 'Bend the elbow a bit.', ['elbow', 'elbow', 24]], [arm(24), 'Bend the elbow a bit more', ['elbow', 'elbow', 48]], [arm(48), 'Bend the elbow more', ['elbow', 'elbow', 60]],
     [arm(), 'Can you bend the elbow just a little, please?', ['elbow', 'elbow', 24]], [arm(), 'Bend the elbow halfway', ['elbow', 'elbow', 30]], [arm(), 'Bend the elbow all the way', ['elbow', 'elbow', 60]],
     [arm(), 'Turn the base a bit', ['base', 'base_turn', 36]], [arm(), 'Rotate the base all the way', ['base', 'base_turn', 90]], [arm(), 'Tilt the wrist tilt a bit', ['wrist tilt', 'wrist_tilt', 28]],
+    [arm(), 'Turn the wrist a bit', ['wrist', 'wrist_twist', 36]], [arm(), 'Twist the wrist a bit', ['wrist', 'wrist_twist', 36]], [arm(), 'Tilt the wrist a bit', ['wrist', 'wrist_tilt', 28]],
     [crank(), 'Turn the crank a bit', ['crank', 'crank_hinge', 72]], [crank(72), 'Rotate the crank a little further', ['crank', 'crank_hinge', 144]], [crank(), 'Turn the crank halfway', ['crank', 'crank_hinge', 180]],
     [lid(), 'Tilt the lid a bit', ['lid', 'lid_hinge', 22]], [lid(22), 'Swing the lid a bit more', ['lid', 'lid_hinge', 44]], [lid(), 'Swing the lid half way', ['lid', 'lid_hinge', 55]], [lid(), 'Tilt the lid fully', ['lid', 'lid_hinge', 110]],
   ]) assert.deepEqual(turned(said, on), want, said);
   for (const [on, ...sentences] of [
-    [arm(), 'Bend the elbow', 'Bend it a bit', 'Turn the wrist a bit', 'Tilt the rail a bit', 'Turn the shelf a bit', 'Turn the robot arm a bit', 'Turn the model a bit', 'Bend the elbow a bit and make it red', 'Bend the elbow a bit to the left', 'Bend the elbow back a bit'],
+    [arm(), 'Bend the elbow', 'Bend it a bit', 'Swing the wrist a bit', 'Tilt the rail a bit', 'Turn the shelf a bit', 'Turn the robot arm a bit', 'Turn the model a bit', 'Bend the elbow a bit and make it red', 'Bend the elbow a bit to the left', 'Bend the elbow back a bit'],
     [crank(), 'Turn the crank', 'Turn the crank all the way', 'Rotate the crank completely'],
     [lid(), 'Tilt the lid', 'Tilt the box a bit'],
   ]) for (const said of sentences) assert.equal(turned(said, on), null, said);
@@ -6155,7 +6156,7 @@ test('a joint called after the piece it stands on and a movement is meant by the
   assert.equal(asked('How far does the base turn?'), 'The base turns to 180 degrees. It is at 0 now.');
   assert.equal(asked('how far does the rail slide'), 'The rail slides out to 180 mm. It is at 0 mm now.');
   assert.equal(severalNamed('base', p), null, '"the base is", not "the base are"');
-  for (const said of ['Turn the wrist 90 degrees', 'Turn the rail 90 degrees', 'Turn the elbow 90 degrees', 'Turn the bas 90 degrees']) assert.equal(turned(said), null, said);
+  for (const said of ['Swing the wrist 90 degrees', 'Turn the rail 90 degrees', 'Turn the elbow 90 degrees', 'Turn the bas 90 degrees']) assert.equal(turned(said), null, said);
   for (const said of ['how far does the wrist turn', 'how far does the elbow turn']) assert.equal(asked(said), null, said);
 
   for (const word of ['rotation', 'swivel', 'spin', 'pan', 'tilt', 'twist', 'bend', 'hinge', 'pivot']) assert.deepEqual(turned('turn the lamp foot 90 degrees', arm(joint(`lamp_foot_${word}`, 'head'))), ['lamp foot', `lamp_foot_${word}`, 90], word);
@@ -6165,6 +6166,38 @@ test('a joint called after the piece it stands on and a movement is meant by the
   assert.deepEqual(jointsNamed('base', p), []);
   assert.deepEqual(stepsNamed('base', p).map((f) => f.id), ['base_body']);
   assert.deepEqual(removalNamed(['base'], p).steps, ['base_body']);
+});
+
+test('the verb chooses between the joints that a name fits', () => {
+  const part = (name, ...joints) => ({ ...emptyPart(), name, features: ['base', ...joints.map(([, group]) => group)].map((group) => ({ id: `${group}_body`, group })), joints: joints.map(([id, group]) => ({ id, group, type: 'hinge', min: -90, max: 90, now: 0 })) });
+  const turned = (said, on) => {
+    const to = turnedTo(plainWords(said), on);
+    return to && Object.fromEntries(to.joints.map((j, i) => [j.id, to.places[i]]));
+  };
+  const arm = part('Robot arm', ['base_turn', 'turn'], ['elbow', 'fore'], ['wrist_tilt', 'wrist'], ['wrist_twist', 'roll']);
+  const lamp = part('Lamp', ['head_tilt', 'head'], ['head_turn', 'neck']);
+  const mount = part('Mount', ['pan', 'camera_yoke'], ['tilt', 'camera_plate']);
+  const plane = part('Plane', ['nose_pitch', 'nose'], ['nose_roll', 'ring']);
+  const tied = (on, ...joints) => ({ ...on, ties: [{ id: 'tie', joints, ratio: -1 }] });
+  const shoulder = part('Shoulder arm', ['shoulder_joint', 'shoulder'], ['shoulder_twist', 'shoulder']);
+  const cabinet = part('Cabinet', ['left_door_hinge', 'left_door'], ['right_door_hinge', 'right_door']);
+  for (const [on, said, want] of [
+    [arm, 'Rotate the wrist 90 degrees', { wrist_twist: 90 }], [arm, 'Twist the wrist 45 degrees', { wrist_twist: 45 }], [arm, 'Roll the wrist back 90 degrees', { wrist_twist: -90 }],
+    [arm, 'Tilt the wrist 30 degrees', { wrist_tilt: 30 }], [arm, 'Bend the wrist to 30 degrees', { wrist_tilt: 30 }], [arm, 'Rotate the wrist tilt 30 degrees', { wrist_tilt: 30 }],
+    [arm, 'Rotate the wrist and the elbow 20 degrees', { wrist_twist: 20, elbow: 20 }], [arm, 'Twist the base 20 degrees', { base_turn: 20 }], [arm, 'Turn the elbow 20 degrees', { elbow: 20 }],
+    [lamp, 'Turn the head 30 degrees', { head_turn: 30 }], [lamp, 'Spin the head 30 degrees', { head_turn: 30 }], [lamp, 'Tilt the head 30 degrees', { head_tilt: 30 }],
+    [mount, 'Rotate the camera 30 degrees', { pan: 30 }], [mount, 'Tilt the camera 30 degrees', { tilt: 30 }],
+    [plane, 'Roll the nose 30 degrees', { nose_roll: 30 }], [plane, 'Tilt the nose 30 degrees', { nose_pitch: 30 }], [plane, 'Pitch the nose 30 degrees', { nose_pitch: 30 }],
+    [cabinet, 'Turn the doors 30 degrees', { left_door_hinge: 30, right_door_hinge: 30 }],
+    [shoulder, 'Twist the shoulder 30 degrees', { shoulder_twist: 30 }], [shoulder, 'Turn the shoulder 30 degrees', null], [shoulder, 'Turn the shoulder joint 30 degrees', { shoulder_joint: 30 }],
+    [cabinet, 'Turn the left and right doors 30 degrees', { left_door_hinge: 30, right_door_hinge: 30 }], [cabinet, 'Swing the left and right doors 30 degrees', { left_door_hinge: 30, right_door_hinge: 30 }],
+    [cabinet, 'Turn the left door and the right door 30 degrees', { left_door_hinge: 30, right_door_hinge: 30 }],
+    [tied(cabinet, 'left_door_hinge', 'right_door_hinge'), 'Turn the left door and the right door 30 degrees', { left_door_hinge: 30 }],
+    [tied(cabinet, 'left_door_hinge', 'right_door_hinge'), 'Turn the left and right doors 30 degrees', { left_door_hinge: 30 }],
+    [tied(arm, 'elbow', 'wrist_tilt'), 'Bend the elbow and the wrist 20 degrees', { elbow: 20 }], [tied(arm, 'elbow', 'wrist_tilt'), 'Rotate the elbow and the wrist 20 degrees', { elbow: 20, wrist_twist: 20 }],
+    [arm, 'Move the wrist 30 degrees', null], [arm, 'Set the wrist to 30 degrees', null], [arm, 'Swing the wrist and the elbow 20 degrees', null],
+    [mount, 'Swing the camera 30 degrees', null], [cabinet, 'Turn the door 30 degrees', null], [arm, 'Twist the robot arm 30 degrees', null],
+  ]) assert.deepEqual(turned(said, on), want, `${on.name}: ${said}`);
 });
 
 test('a piece on a hinge turns to an angle below 0, or takes one away, with the sign spoken or written', () => {

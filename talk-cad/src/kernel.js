@@ -40,7 +40,10 @@ const reason = (err) => {
 };
 
 export function createKernel(r) {
-  let cache = []; // [{ key, made, solid, problems }] after each step of the last build; made is the step's group, solid what the step itself is
+  // group -> [{ key, made, problems, tools, solid }] after each of its steps in the last build.
+  // `made` is the group's body and springs, `tools` the step's own shapes to light up,
+  // `solid` what the step itself is, to find parts that stick out.
+  let cache = new Map();
   let compared = new Map(); // whether one step's solids stick out through another's wall, for each pair of the last build
   let shown = null; // every body of the last build, turned on its joint
 
@@ -858,52 +861,52 @@ export function createKernel(r) {
 
   // ---------- public ----------
 
-  // Rebuilds from the first step that changed. A step that fails is skipped
+  // Rebuilds each group from its first step that changed. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part.
   function build(part, { ghosts = [], fine = false } = {}) {
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
-    const chain = [];
+    const chains = new Map(); // the new cache
     const problems = [];
     const toolShapes = {};
+    const stepSolids = []; // in step order, whatever their group
     const groups = new Map(); // the body and springs of each; steps without a group share the fixed one
-    let fresh = false;
     part.features.forEach((f, i) => {
       if (f.off) return;
       const group = f.group ?? '';
-      let made = groups.get(group) ?? { body: null, springs: [] };
+      if (!chains.has(group)) chains.set(group, []);
+      const chain = chains.get(group);
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
       const key = JSON.stringify([f, uses]);
-      const hit = !fresh && cache[chain.length]?.key === key ? cache[chain.length] : null;
-      if (hit && !ghosts.includes(f.id)) {
-        groups.set(group, hit.made);
-        problems.push(...hit.problems);
-        chain.push(hit);
-        return;
+      // Only good while every earlier step of the group came from the cache too.
+      const old = cache.get(group);
+      const at = chain.length;
+      let entry = old?.[at]?.key === key && (at === 0 || chain[at - 1] === old[at - 1]) ? old[at] : null;
+      if (!entry) {
+        if (i > 400) throw new Error('too many steps');
+        entry = { key, made: groups.get(group) ?? { body: null, springs: [] }, problems: [], tools: null, solid: null };
+        try {
+          let { springs } = entry.made;
+          const body = step(entry.made.body, f, num, (text) => entry.problems.push({ id: f.id, level: 'warning', text }), (list, more) => {
+            entry.tools = list;
+            entry.solid = { id: f.id, key, group, op: f.type === 'hole' ? 'cut' : (f.op ?? 'add'), ...more };
+          }, (list) => {
+            springs = [...springs, ...list];
+          });
+          entry.made = { body, springs };
+        } catch (err) {
+          entry.problems.push({ id: f.id, level: 'error', text: reason(err) });
+          entry.solid = null;
+        }
       }
-      if (!hit) fresh = true;
-      const mine = [];
-      let solid = null;
-      try {
-        let { springs } = made;
-        const body = step(made.body, f, num, (text) => mine.push({ id: f.id, level: 'warning', text }), (list, more) => {
-          toolShapes[f.id] = list;
-          solid = { id: f.id, key, group, op: f.type === 'hole' ? 'cut' : (f.op ?? 'add'), ...more };
-        }, (list) => {
-          springs = [...springs, ...list];
-        });
-        made = { body, springs };
-        groups.set(group, made);
-      } catch (err) {
-        mine.push({ id: f.id, level: 'error', text: reason(err) });
-        solid = null;
-      }
-      problems.push(...mine);
-      chain.push({ key, made, solid, problems: mine });
-      if (i > 400) throw new Error('too many steps');
+      chain.push(entry);
+      groups.set(group, entry.made);
+      problems.push(...entry.problems);
+      if (entry.tools) toolShapes[f.id] = entry.tools;
+      if (entry.solid) stepSolids.push(entry.solid);
     });
-    cache = chain;
-    problems.push(...findSticking(chain.flatMap(({ solid }) => solid ?? [])));
+    cache = chains;
+    problems.push(...findSticking(stepSolids));
     const turn = turns(part, num, problems);
     const turned = (group, s) => turn.get(group)?.(s) ?? s;
     const solids = [...groups].flatMap(([group, { body: b }]) => (b ? [turned(group, b)] : []));

@@ -813,6 +813,109 @@ test('turning a hinge rebuilds no steps', async () => {
   assert.equal(made, 2);
 });
 
+// Counts the rectangles drawn, by width, and the fillets tried.
+async function counting() {
+  const drawn = [];
+  const seen = { drawn, fillets: 0 };
+  const watch = (s) => {
+    const { fillet } = s;
+    s.fillet = (...a) => (seen.fillets++, fillet.apply(s, a));
+    return s;
+  };
+  seen.kernel = await loadKernel((r) => ({
+    drawRoundedRectangle: (...a) => (drawn.push(a[0]), r.drawRoundedRectangle(...a)),
+    // Every blend measures its body first.
+    measureVolume: (s) => r.measureVolume(Object.hasOwn(s, 'fillet') ? s : watch(s)),
+  }));
+  seen.since = () => drawn.splice(0);
+  return seen;
+}
+const mm = (value) => ({ value, unit: 'mm' });
+
+test('changing a size of one group rebuilds only that group', async () => {
+  const { kernel: watched, since } = await counting();
+  const p = hinged(0, [block(6, 6, 20, { id: 'post', at: [15, 0, 0] })], { w: mm(40), a: mm(30) });
+  p.features[0].shape.w = 'w';
+  p.features[1].shape.w = 'a';
+  watched.build(p);
+  assert.deepEqual(since(), [40, 30, 6]);
+  p.params.w.value = 50;
+  let out = watched.build(p);
+  assert.deepEqual(since(), [50, 6]);
+  boxIs(out, [[-25, -10, 0], [25, 10, 20]]);
+  near(out.volume, 5000 + 1200 + 36 * 15);
+  p.params.a.value = 32;
+  out = watched.build(p);
+  assert.deepEqual(since(), [32]);
+  near(out.volume, 5000 + 1280 + 36 * 15);
+});
+
+test('steps that move to another group, hide, go or swap leave no stale body', async () => {
+  const { kernel: watched, since } = await counting();
+  const p = hinged(90, [
+    block(6, 6, 20, { id: 'post', at: [15, 0, 0] }),
+    block(4, 4, 3, { id: 'knob', group: 'arm', at: [5, 0, 9] }),
+    { id: 'cut', type: 'hole', at: [-10, 0, 5], d: 4 },
+  ]);
+  const check = async (want) => {
+    const out = watched.build(p);
+    assert.deepEqual(since(), want);
+    const plain = (await loadKernel()).build(p);
+    near(out.volume, plain.volume);
+    boxIs(out, plain.box);
+    assert.deepEqual(out.problems, plain.problems);
+  };
+  const find = (id) => p.features.find((f) => f.id === id);
+  await check([40, 30, 6, 4]);
+  find('post').group = 'arm';
+  await check([6, 4]);
+  delete find('post').group;
+  await check([6, 4]);
+  find('post').off = true;
+  await check([]);
+  delete find('post').off;
+  await check([6]);
+  p.features.splice(p.features.indexOf(find('top')), 1);
+  await check([4]);
+  // The hole now comes before there is anything to cut.
+  p.features.unshift(p.features.pop());
+  await check([40, 6]);
+});
+
+test('problems keep the order of the steps when only one group is rebuilt', () => {
+  const bad = (id, more) => ({ id, type: 'fillet', r: 'r', edges: { dir: 'Z' }, ...more });
+  const p = hinged(0, [bad('f1'), bad('f2', { group: 'arm', r: 90 }), bad('f3')], { r: mm(80) });
+  const ids = () => kernel.build(p).problems.map((x) => x.id);
+  assert.deepEqual(ids(), ['f1', 'f2', 'f3']);
+  p.params.r.value = 70;
+  assert.deepEqual(ids(), ['f1', 'f2', 'f3']);
+  assert.deepEqual(ids(), ['f1', 'f2', 'f3']);
+});
+
+test('lighting up steps that did not change builds nothing again', async () => {
+  const seen = await counting();
+  const p = part([
+    block(40, 20, 5),
+    { id: 'h', type: 'hole', at: [[-15, 0, 5], [-5, 0, 5], [5, 0, 5], [15, 0, 5]], d: 4 },
+    { id: 'round', type: 'fillet', r: 2, edges: { dir: 'Z' } },
+  ]);
+  const first = seen.kernel.build(p, { ghosts: ['base', 'h'] });
+  clean(first);
+  assert.ok(seen.fillets > 0, 'the fillet is counted');
+  seen.fillets = 0;
+  seen.since();
+  for (let i = 0; i < 2; i++) {
+    const out = seen.kernel.build(p, { ghosts: ['base', 'h', 'round'] });
+    assert.equal(seen.fillets, 0);
+    assert.deepEqual(seen.since(), []);
+    near(out.volume, first.volume);
+    assert.equal(out.ghosts.base.length, 1);
+    assert.equal(out.ghosts.h.length, 4);
+    assert.ok([...out.ghosts.base, ...out.ghosts.h].every((g) => g.triangles.length > 0));
+    assert.equal(out.ghosts.round, undefined);
+  }
+});
+
 test('highlights turn with their group, also for a row of holes', () => {
   const row = { id: 'row', type: 'hole', group: 'arm', at: [[-15, 0, 9], [-10, 0, 9], [-5, 0, 9], [0, 0, 9]], d: 2, depth: 2 };
   const out = kernel.build(hinged(90, [row]), { ghosts: ['top', 'row'] });

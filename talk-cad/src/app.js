@@ -144,6 +144,7 @@ const panel = createPanel({
   onSize(name, value, unit) {
     edit(() => applyLine(s.part, { param: name, value, unit, source: 'typed' }), stepsUsing(s.part, name));
     settleAsk(name);
+    save();
   },
   onConflict(name) {
     const p = s.part.params[name];
@@ -180,6 +181,7 @@ function edit(change, ghosts = []) {
   change();
   rebuild(ghosts);
   draw();
+  save();
 }
 
 function step(from, to) {
@@ -192,6 +194,7 @@ function step(from, to) {
   rebuild();
   draw();
   if (owed) sawSomething();
+  save();
   return true;
 }
 const undo = () => say(step(past, future) ? 'Took that back.' : 'Nothing to undo.');
@@ -200,7 +203,9 @@ const redo = () => say(step(future, past) ? 'Put it back.' : 'Nothing to redo.')
 function newPart() {
   stopTurn();
   const units = s.units;
-  if (s.part.features.length || Object.keys(s.part.params).length) remember(clone(s.part));
+  // Undo must not bring the example back as if it were their own part.
+  if (s.example) [past, future] = [[], []];
+  else if (s.part.features.length || Object.keys(s.part.params).length) remember(clone(s.part));
   s = { ...fresh(), units };
   shots = [];
   owed = null;
@@ -213,6 +218,7 @@ function newPart() {
   problem('');
   rebuild();
   draw();
+  save();
 }
 
 // The example is a demonstration: the first real thing someone does replaces it.
@@ -221,8 +227,6 @@ function leaveExample() {
   if (!s.example) return;
   if (shelved) return unshelve();
   newPart();
-  past = [];
-  draw();
 }
 
 function unshelve() {
@@ -231,6 +235,7 @@ function unshelve() {
   setAsk(s.ask.text, s.ask.params);
   rebuild();
   draw();
+  save();
 }
 
 // Turns every joint as far as it goes: to its `max` to open, its `min` to close.
@@ -239,7 +244,6 @@ function swing(end) {
   if (s.part.joints.every((j) => j.now === j[end])) return say(`It is already ${word}.`);
   edit(() => s.part.joints.forEach((j) => (j.now = j[end])));
   say(`It is ${word}.`);
-  save();
 }
 
 // ---------- hearing ----------
@@ -1082,11 +1086,13 @@ $('type').onsubmit = (e) => {
 };
 $('undo').onclick = undo;
 $('redo').onclick = redo;
-$('new').onclick = newPart;
+$('new').onclick = () => {
+  if (mode === 'playing') endExample();
+  newPart();
+};
 $('part-name').onchange = (e) => {
   const name = e.target.value.trim();
   if (name) edit(() => applyLine(s.part, { rename: name }));
-  save();
 };
 $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.look(b.dataset.view);

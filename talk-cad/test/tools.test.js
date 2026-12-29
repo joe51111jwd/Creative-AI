@@ -84,4 +84,59 @@ test('watching the example leaves their own part alone', async () => {
   await dimsAre('70 mm', '40 mm', '35 mm');
 });
 
+test('their own part, put back after the example, is the one that is kept', async () => {
+  await bench.page.reload();
+  await dimsAre('70 mm', '40 mm', '35 mm');
+  await bench.page.click('#example');
+  await until(() => document.querySelectorAll('#steps li').length === 1);
+  await bench.page.click('#new');
+  await until(() => document.querySelectorAll('#steps li').length === 0);
+  await bench.page.click('#undo');
+  await dimsAre('70 mm', '40 mm', '35 mm');
+  await bench.page.reload();
+  await dimsAre('70 mm', '40 mm', '35 mm');
+  assert.equal(await bench.page.locator('#sample-tag').isVisible(), false);
+});
+
+test('a typed size, a removed step, undo and a new part all outlast a reload', async () => {
+  const { page } = bench;
+  await size('Overall width').fill('50');
+  await size('Overall width').press('Enter');
+  await dimsAre('50 mm', '40 mm', '35 mm');
+  await page.click('#steps-box summary');
+  await page.locator('#steps li').last().getByRole('button', { name: 'Remove' }).click();
+  await until(() => document.querySelectorAll('#steps li').length === 3);
+  await page.reload();
+  await dimsAre('50 mm', '40 mm', '35 mm');
+  assert.equal(await steps(), 3);
+
+  await size('Overall width').fill('55');
+  await size('Overall width').press('Enter');
+  await dimsAre('55 mm', '40 mm', '35 mm');
+  await page.click('#undo');
+  await dimsAre('50 mm', '40 mm', '35 mm');
+  await page.reload();
+  await dimsAre('50 mm', '40 mm', '35 mm');
+  assert.equal(await steps(), 3);
+
+  await page.click('#new');
+  await until(() => document.querySelectorAll('#steps li').length === 0);
+  await page.reload();
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  assert.equal(await page.locator('#sample-tag').isVisible(), true, 'only the example is there');
+});
+
+test('the example is never kept, not even through New part and Undo', async () => {
+  const { page } = bench;
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part.features.length);
+  await size('Overall height').fill('50');
+  await size('Overall height').press('Enter');
+  await dimsAre('60 mm', '40 mm', '50 mm');
+  assert.equal(await kept(), 0);
+  await page.click('#new');
+  await until(() => document.querySelectorAll('#steps li').length === 0);
+  assert.equal(await page.locator('#undo').isDisabled(), true);
+  assert.equal(await kept(), 0);
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

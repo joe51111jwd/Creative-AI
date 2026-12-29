@@ -402,6 +402,67 @@ test('a command at the start of a longer sentence is carried out, and the rest i
   await until(() => document.querySelector('#joint-lid_hinge').valueAsNumber === 0);
 });
 
+test('"never mind" cancels only words without an answer, and is an answer itself when Claude has a question open', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  await count(0);
+  await told('there is a plate with a wall', [
+    { say: 'A plate.' }, { param: 'wall', value: 2, unit: 'mm', source: 'said', label: 'Wall' },
+    { feature: { id: 'plate', type: 'extrude', depth: 'wall', shape: { kind: 'rect', w: 40, h: 20 } } },
+  ]);
+  const wall = (mm) => dimsAre('40 mm', '20 mm', `${mm} mm`);
+  await wall(2);
+  const sent = async (n) => {
+    for (let i = 0; i < 100 && spoken().length < n; i++) await wait(50);
+    assert.equal(spoken().length, n);
+  };
+  let asked = spoken().length;
+
+  bench.answers = [slowPeg];
+  await speak('there is a peg on it');
+  await sent(++asked);
+  await speak('Never mind.');
+  await saidIs('Cancelled that.');
+  await wait(3500);
+  await count(1);
+  assert.equal(spoken().length, asked);
+
+  await speak('Make the wall 5 mm');
+  await wall(5);
+  await saidIs('Wall is 5 mm.');
+  // The page may still say something about what the camera shows meanwhile.
+  await page.evaluate(() => {
+    window.lines = [];
+    new MutationObserver(() => window.lines.push(document.querySelector('#said').textContent)).observe(document.querySelector('#said'), { childList: true });
+  });
+  for (const words of ['Never mind', 'Oh, nevermind.', 'Forget it', 'Forget that', 'Forget about it', 'Ignore that']) await speak(words);
+  await wait(2000);
+  await wall(5);
+  assert.ok(!(await page.evaluate(() => window.lines)).some((line) => /cancel|took|undo/i.test(line)));
+  assert.equal(spoken().length, asked);
+
+  await speak('Never mind, make the wall 3 mm');
+  await wall(3);
+  bench.answers = [slowPeg];
+  await speak('there is a peg on it');
+  await sent(++asked);
+  await speak('Never mind, make the wall 4 mm');
+  await wall(4);
+  await wait(3500);
+  await count(1);
+  assert.equal(spoken().length, asked);
+
+  for (const words of ['Forget the hole', 'Ignore the scratch']) {
+    await told(words, [{ say: `Heard: ${words}.` }]);
+    assert.ok(spoken().at(-1).prompt.includes(`NEW words:\n${words}\n`), words);
+  }
+  await told('there is a slot too', [{ say: 'A slot.' }, { ask: 'How long is the slot?' }]);
+  await until(() => document.querySelector('#ask-text').textContent === 'How long is the slot?');
+  await told('Never mind', [{ say: 'Leaving it out.' }]);
+  assert.ok(spoken().at(-1).prompt.includes('NEW words:\nNever mind\n'));
+  assert.equal(spoken().length, asked + 4);
+});
+
 test('"undo everything" stops at the start of this part, also in an opened project', async () => {
   const { page } = bench;
   const twoChanges = async (have) => {

@@ -473,6 +473,14 @@ function cancel(words) {
   save();
 }
 
+// "Never mind" takes back nothing that is in the model already: people also say it when they mean nothing by it.
+function cancelUnanswered() {
+  const words = unanswered();
+  if (!words.length) return;
+  cancel(words);
+  say('Cancelled that.');
+}
+
 // The changes made since the last "New part".
 const changesHere = () => past.length - 1 - past.findLastIndex((p) => p.partEnds);
 
@@ -682,11 +690,13 @@ function drawLooks() {
 
 const hinged = () => workingJoints(s.part).length > 0;
 const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
+const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
 
-// What is said, what it does, and when it counts, if not always.
+// What is said, what it does, and when it counts, if not always. `alone` is false at the start of a longer sentence.
 // These also count at the start of a longer sentence.
 const COMMANDS = [
   [{ exec: stepsToUndo }, (steps) => undo(steps)],
+  [/^(never ?mind|(forget|ignore) (about )?(it|that))$/, cancelUnanswered, (_, alone) => !alone || unanswered().length > 0 || !claudeAsks()], // else it is an answer
   [/^put (it|that|them( all)?|everything|(all )?the pieces?) back( in( its| their)? place)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // else it is redo
   [/^put (?:the (.+?) back(?: (?:on|in|in place|in its place))?|back the (.+))$/, (m) => putPiecesBack(outNamed(m[1] ?? m[2], s.part, viewer.out)), (m) => outNamed(m[1] ?? m[2], s.part, viewer.out).length > 0],
   [/^(redo|redo (it|that( change)?|the last one)|put (it|that( change)?) back)$/, redo],
@@ -723,12 +733,12 @@ const REC_COMMANDS = [
 const WRONG = /^((no|hey) )*(that'?s|that is|this is) (wrong|not right)$/;
 
 // The command that all of the words are, or null.
-function commandIn(text, commands) {
+function commandIn(text, commands, alone = true) {
   const plain = plainWords(text);
   for (const words of new Set([plain, withoutStart(plain)])) {
     for (const [pattern, run, when] of commands) {
       const m = pattern.exec(words);
-      if (m && (!when || when(m))) return { words, run: (via) => run(m, via) };
+      if (m && (!when || when(m, alone))) return { words, run: (via) => run(m, via) };
     }
   }
   return null;
@@ -746,7 +756,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   if (recorder?.on) rec.heard(plain, why);
   const whole = commandIn(text, [...COMMANDS, ...WHOLE_COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]);
   const [first, rest] = (!whole && splitSentence(text)) || [];
-  const command = whole ?? (first && commandIn(first, COMMANDS));
+  const command = whole ?? (first && commandIn(first, COMMANDS, false));
   if (command) {
     why = trace('command', { text: command.words }, why);
     command.run(via);

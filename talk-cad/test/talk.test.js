@@ -197,6 +197,24 @@ test('changing one size leaves the ones Claude chose as they are', async () => {
   }
 });
 
+test('"check it" has the design itself checked, with the model as the only picture', async () => {
+  const { page } = bench;
+  bench.answers = [[{ say: 'The plate was too thin, so I made it thicker.' }, { feature: { id: 'arm', type: 'extrude', depth: 14, shape: { kind: 'rect', w: 'reach', h: 'plate' } } }]];
+  const before = bench.asked.length;
+  await speak('Check it');
+  await dimsAre('60 mm', '40 mm', '14 mm');
+  await idle();
+  await wait(500); // a judge would be asked right after it
+  const asked = bench.asked.slice(before);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].prompt, /They asked you to check the design/);
+  assert.match(asked[0].prompt, /---- PICTURES ----\n\n1\. MODEL: [^\n]*\n\n---- NOW ----/);
+  assert.equal(asked[0].images, 1);
+  assert.equal(bench.judged.length, 0);
+  await page.click('#undo');
+  await dimsAre('60 mm', '40 mm', '10 mm');
+});
+
 test('with the camera on, Claude is told about a real part again', async () => {
   const { page } = bench;
   await page.click('#stop-recording');

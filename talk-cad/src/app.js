@@ -1577,7 +1577,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
 async function ask(task, unprompted = false, beside = false) {
   if (task === 'check' && !unprompted && building && (turn || aside.length || judging || crew.length)) {
     checkWanted = true;
-    return say('I will compare it after this.');
+    return say(`I will ${s.invented ? 'check' : 'compare'} it after this.`);
   }
   if (!beside) clearTimeout(timer);
   stopAgain();
@@ -2171,9 +2171,10 @@ function takeBack(part, { before, from, to }, text, mixed = false) {
 // A model can build well and still look less like the part. So Claude is asked once which of the two
 // matches the photos better, and the check is taken back when that is the earlier one. When others changed
 // the part too, both models are built apart from the one on show, and only what the check did is taken back.
+// What is made from words alone has no photos to be held against.
 async function judge(check) {
   const { before, given, from, to } = check;
-  if (!isCheck(check) || check.stopped || check.said.length || !from?.features.length) return;
+  if (s.invented || !isCheck(check) || check.stopped || check.said.length || !from?.features.length) return;
   const late = !onlyChecked(check) || aside.length > 0 || crew.length > 0 || s.talk.some((t) => t.who === 'person' && !check.talk.includes(t));
   const now = JSON.stringify(s.part);
   const undone = () => {

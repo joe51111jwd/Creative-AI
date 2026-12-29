@@ -2547,7 +2547,7 @@ export function createKernel(r) {
     if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
     if (f.type === 'thread' && isGiven(f.gap)) warn('"gap" was left out: it only works on a thread with "op":"cut"');
     if (f.type === 'bought' && isGiven(f.gap) && f.op !== 'cut') warn('"gap" was left out: it only works on a bought part with "op":"cut"');
-    if (f.type === 'bought' && isGiven(f.len) && !hasLength(f.part)) warn('"len" was left out: it only works on a bought screw or linear rail');
+    if (f.type === 'bought' && isGiven(f.len) && !hasLength(f.part)) warn('"len" was left out: it only works on a bought screw, rod or linear rail');
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const domes = f.type === 'loft' ? domesOf(f, num, warn) : null;
     return points(f.at, num).map((at) => {

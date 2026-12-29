@@ -105,6 +105,9 @@ function linearBearing(bore, d, long, groove) {
   };
 }
 
+// A plain round rod, `len` long. "at" is the centre of one end, and it runs from there the way "axis" points.
+const rod = (d) => (len) => ({ solids: [{ d, at: [0, 0], from: 0, to: len }] });
+
 // A coupling that joins two shafts. "at" is the middle of the end face with the first bore of its name, and it lies from there the way
 // "axis" points, with the second bore at the other end. Each bore goes half way. The slits and the clamp screws are left out.
 const coupling = (first, second, d, long) => ({
@@ -310,6 +313,14 @@ const PARTS = {
   'bearing LM6UU': linearBearing(6, 12, 19, { d: 11.5, wide: 1.1, apart: 13.5 }),
   'bearing LM8UU': linearBearing(8, 15, 24, { d: 14.3, wide: 1.1, apart: 17.5 }),
   'bearing LM10UU': linearBearing(10, 19, 29, { d: 18, wide: 1.3, apart: 22 }),
+  // Smooth rods, as linear bearings slide on. They are sold by their diameter and cut to any length.
+  'rod 3mm': rod(3),
+  'rod 4mm': rod(4),
+  'rod 5mm': rod(5),
+  'rod 6mm': rod(6),
+  'rod 8mm': rod(8),
+  'rod 10mm': rod(10),
+  'rod 12mm': rod(12),
   // Flexible aluminium couplings with clamp hubs. ServoCity 4002-0005-0005 and 4002-0005-0008: the outside and the length are measured in
   // https://www.servocity.com/content/step_files/4002-0005-0005.zip and https://www.servocity.com/content/step_files/4002-0005-0008.zip.
   'coupling 5x5': coupling(5, 5, 20, 25),
@@ -345,6 +356,8 @@ const PARTS = {
   'heat-set insert M3': insert(3, 4.6, 5.7, 4),
   'heat-set insert M4': insert(4, 6.3, 8.1, 5.6),
   'heat-set insert M5': insert(5, 7.1, 9.5, 6.4),
+  // The usual lead screw of 8 mm. It is a plain cylinder at its outside diameter: the thread is not drawn.
+  'lead screw T8': rod(8),
   // The usual brass nut for an 8 mm lead screw, LSN8x2 in https://github.com/nophead/NopSCADlib/blob/master/vitamins/leadnuts.scad.
   // No standard sets these sizes and some sellers have others, so measure yours. The thread is not modelled.
   'lead screw nut T8': flangedNut({
@@ -405,7 +418,7 @@ const PULLEY = /^pulley (\S+)-(\d+) (\d+)mm$/;
 const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
 
 /**
- * What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long".
+ * What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long, 2 8 mm rods 300 long".
  * A belt is drawn and not in PARTS, so it is { part: 'belt', len, wide, count }: "1 belt 214.2 mm long and 6 mm wide".
  */
 export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
@@ -415,13 +428,15 @@ export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
   if (part === 'belt') return `${count} belt${plural} ${len} mm long and ${wide} mm wide`;
   const [, kind, size] = part.match(/^(.+) (.+)$/);
   if (HORNS[part]) return `${count} ${HORNS[part]} horn${plural} for a ${size} servo`;
-  const said = size.replace('nema', 'NEMA ').replace(/^([\d.]+)x([\d.]+)$/, '$1 to $2 mm');
+  const said = size.replace('nema', 'NEMA ').replace(/mm$/, ' mm').replace(/^([\d.]+)x([\d.]+)$/, '$1 to $2 mm');
   return `${count} ${said} ${kind}${plural}${len ? ` ${len} long` : ''}`;
 }).join(', ');
 
+// The kind of a part as buyAsked() names it: a lead screw is no screw to fasten with, and its nut is a nut. A belt has no size in its name.
+const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|\S+) \S+$/)?.[1] ?? part);
+
 /** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */
 export function buySaid(list, { kinds, named }) {
-  const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part === 'belt' ? part : part.split(' ').at(-2));
   const wanted = kinds ? list.filter(({ part }) => kinds.includes(kindOf(part))) : list;
   return wanted.length ? `To buy: ${toBuy(wanted)}.` : `The model has no ${named} to buy.`;
 }

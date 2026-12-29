@@ -4,9 +4,10 @@
 // unless --at-once says otherwise.
 //   npm run eval -- [case ...] [--runs 2] [--effort low] [--check medium]
 //                   [--model sonnet] [--prompt path/to/prompt.js] [--out .eval] [--shots] [--silent] [--pieces]
-//                   [--whole] [--no-pictures] [--check-model opus] [--at-once 1]
+//                   [--whole] [--no-pictures] [--check-model opus | sonnet,opus] [--at-once 1]
 // --at-once sets how many cases run side by side. A run stops modelling after 5 minutes, or after 10 when
-// they go one by one or with --check-model. With --pieces they always go one by one.
+// they go one by one or with --check-model, and 5 more for each further name there.
+// With --pieces they always go one by one.
 // --check adds a closing "does it match?" turn at that effort, scored apart: "shape" is the score
 // before it, "shape checked" the one after it and any repair it needed. As in the app, the earlier
 // model comes back when the new one has more faults, or when Claude, asked once more, says that the
@@ -14,6 +15,11 @@
 // scores are for the model that was left.
 // --check-model has another model do that turn, and only that one: a repair after it goes to --model
 // again. "check by" and "check (s)" say which model did the check and how long its answer took.
+// Two names with a comma, as in --check-model sonnet,opus, compare the models from the very same start: the
+// thing is modelled once, and then each does the check on a copy of that, with its own repair and its own
+// decision. All that is of the model after the check then stands in the row once for each, as in
+// "shape checked (opus)", and so do the times, each with the modelling they share. The files from the
+// check on have the name in theirs, too: <case>-<run>-opus.json, <case>-<run>-opus-reply-3-check.txt.
 // "sides sent" lists the photos that went with the check, as Claude had named them until then: "?" is
 // one it was not sure of. They are chosen as in the app.
 // Every photo goes out as the app sends it: cut to the part when it is found, except next to words, and
@@ -52,9 +58,9 @@
 // It asks as the app does for a part made from words alone: "given" says "words only, as a design", and
 // "instructions" says so for verdict.mjs. Rows with just "words only", from before 2026-12-29, were made with
 // another request, the one for a real part, and cannot be compared with newer ones.
-// A run may model for 5 minutes, or 10 with --pieces, --at-once 1 or --check-model. Scoring does not count
-// towards that and has 15 minutes of its own. "failed" says which of the two took too long. The
-// model is saved as <case>-<run>.json each time before it is scored.
+// A run may model for 5 minutes, or 10 with --pieces, --at-once 1 or --check-model, and 5 more
+// for each further name there. Scoring does not count towards that and has 15 minutes of its own. "failed" says
+// which of the two took too long. The model is saved as <case>-<run>.json each time before it is scored.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -74,6 +80,7 @@ import { axisText, limitsText, pieceScore, posedScore, throughHoles, turnMesh } 
 import { tieScore } from './tie-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { inWhole } from '../src/camera.js';
+import { MODELS } from '../src/claude.js';
 import { applySent, settleSent } from '../src/linkage.js';
 import { movementText } from '../src/movement.js';
 import { clone, emptyPart, lineReader, modelText } from '../src/model.js';
@@ -102,6 +109,11 @@ if (!/^0*[1-9]\d*$/.test(opt['at-once'])) {
   console.error(`--at-once takes a whole number from 1 up, not "${opt['at-once']}".`);
   process.exit(1);
 }
+const checkModels = opt['check-model'] ? opt['check-model'].split(',').map((name) => name.trim()) : [opt.model];
+if (checkModels.length > 1 && (checkModels.some((name) => !MODELS.includes(name)) || new Set(checkModels).size < checkModels.length)) {
+  console.error(`--check-model takes one name, or different ones out of ${MODELS.join(', ')} with a comma between them, not "${opt['check-model']}".`);
+  process.exit(1);
+}
 const atOnce = opt.pieces ? 1 : +opt['at-once'];
 const wordsOnly = opt['no-pictures'];
 const asDrawn = opt.whole && !wordsOnly;
@@ -116,7 +128,7 @@ if (opt.child) await runCase(chosen[0], opt.child);
 else await runAll();
 
 async function runAll() {
-  const limits = { modelling: atOnce === 1 || opt['check-model'] ? 600000 : 300000, scoring: 900000 };
+  const limits = { modelling: atOnce === 1 || opt['check-model'] ? 600000 + 300000 * (checkModels.length - 1) : 300000, scoring: 900000 };
   const jobs = chosen.flatMap((c) => Array.from({ length: +opt.runs }, (_, i) => ({ name: c.name, run: String(i + 1) })));
   const rows = [];
   const next = async () => {
@@ -167,10 +179,11 @@ async function runCase(c, run) {
       shown = at;
     };
     const turns = [];
+    let tag = ''; // of the model that checks, in the names of its files, when there are several
     // The photos as they go to Claude, each kept beside the one that was drawn.
     const ready = (task, photos) => Promise.all(photos.map(async ({ data, box, named, file }) => {
       const sent = asDrawn ? { data } : await readyPicture(page, { data, ...([...WITH_SIDES, 'judge'].includes(task) && { box, seen: named }) });
-      writeFileSync(`${file}-${task}.jpg`, Buffer.from(sent.data, 'base64'));
+      writeFileSync(`${file}${tag}-${task}.jpg`, Buffer.from(sent.data, 'base64'));
       return sent;
     }));
     for (const [i, turn] of (wordsOnly ? wordTurns(c) : c.turns).entries()) {
@@ -215,16 +228,17 @@ async function runCase(c, run) {
     const secondsOf = (ms) => +(ms / 1000).toFixed(2);
 
     let part = emptyPart();
-    const talk = [];
-    const times = [];
+    let talk = [];
+    let times = [];
     let lastAsk = '';
-    const asks = [];
+    let asks = [];
     let report = null;
     let sends = 0;
     const began = Date.now();
     let moved = []; // movements that no request has taken along yet
     let aside = 0; // milliseconds that only this check spends, not the app
-    const checkModel = opt['check-model'] || opt.model;
+    const checkers = opt.check ? checkModels : [opt.model];
+    let [checkModel] = checkers;
     const send = async (task, pictures, photos, effort) => {
       const model = task === 'check' ? checkModel : opt.model;
       if (!['rough', 'repair'].includes(task)) { // a rough sketch has no joints
@@ -242,7 +256,7 @@ async function runCase(c, run) {
       if (task !== 'repair' && report && !report.empty) {
         images = [...images, await sheet()];
         pictures = [...pictures, modelText(part)];
-        writeFileSync(`${base}-sheet-${sends}.jpg`, Buffer.from(images.at(-1), 'base64'));
+        writeFileSync(`${base}${tag}-sheet-${sends}.jpg`, Buffer.from(images.at(-1), 'base64'));
       }
       const prompt = buildPrompt({ part, talk, pictures, report, task, lastAsk, asks: asks.slice(-8), units: c.units, real: !wordsOnly });
       const t0 = Date.now();
@@ -280,12 +294,12 @@ async function runCase(c, run) {
       const took = (Date.now() - t0) / 1000;
       times.push(`${task} ${(first / 1000).toFixed(0)}/${(shapeAt / 1000).toFixed(0)}/${took.toFixed(0)}s`);
       talk.forEach((t) => delete t.fresh);
-      writeFileSync(`${base}-reply-${sends++}-${task}.txt`, `${raw}\n`);
+      writeFileSync(`${base}${tag}-reply-${sends++}-${task}.txt`, `${raw}\n`);
       const earlier = rebuilds;
       report = kernel.build(part, { fine: true });
       const rebuilt = minus(rebuilds, earlier);
       report.problems.push(...errors.map((text) => ({ id: null, level: 'error', text })));
-      console.log(`${c.name} ${run} ${task}: first words ${(first / 1000).toFixed(1)}s, first shape ${(shapeAt / 1000).toFixed(1)}s, all ${took.toFixed(1)}s on the clock, rebuilt in ${secondsOf(rebuilt.processor)}s of processor time (${secondsOf(rebuilt.clock)}s on the clock), ${part.features.length} steps, asks "${lastAsk}"${report.problems.length ? ` PROBLEMS ${JSON.stringify(report.problems)}` : ''}`);
+      console.log(`${c.name} ${run}${tag} ${task}: first words ${(first / 1000).toFixed(1)}s, first shape ${(shapeAt / 1000).toFixed(1)}s, all ${took.toFixed(1)}s on the clock, rebuilt in ${secondsOf(rebuilt.processor)}s of processor time (${secondsOf(rebuilt.clock)}s on the clock), ${part.features.length} steps, asks "${lastAsk}"${report.problems.length ? ` PROBLEMS ${JSON.stringify(report.problems)}` : ''}`);
       if (task !== 'repair' && report.problems.some((p) => p.level === 'error')) await send('repair', [], [], effort);
       return took;
     };
@@ -299,13 +313,13 @@ async function runCase(c, run) {
       return scores;
     };
     const score = async () => {
-      writeFileSync(`${base}.json`, JSON.stringify(part, null, 1));
+      writeFileSync(`${base}${tag}.json`, JSON.stringify(part, null, 1));
       await enter('scoring');
       const scores = shape();
       await enter('modelling');
       return scores;
     };
-    const meshed = new Set();
+    let meshed = new Set();
     // A score as it stands in `column`, noted when it came from the mesh.
     const scored = (column, scores, name = 'shape') => {
       if (scores.fromMesh?.includes(name)) meshed.add(column);
@@ -344,7 +358,7 @@ async function runCase(c, run) {
         return '';
       });
       times.push(`judge ${(first / 1000).toFixed(0)}/0/${((Date.now() - t0) / 1000).toFixed(0)}s`);
-      writeFileSync(`${base}-reply-${sends++}-judge.txt`, `${raw}\n`);
+      writeFileSync(`${base}${tag}-reply-${sends++}-judge.txt`, `${raw}\n`);
       return raw;
     };
 
@@ -361,68 +375,80 @@ async function runCase(c, run) {
       turn.shape = scored('shape by turn', await score());
     }
     const before = await score();
-    let after = before;
     const row = { case: c.name, run, ...givenFor(c), 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: scored('shape', before), form: pct(before.form), ...(c.truth.joints.length && { 'as posed': scored('as posed', before.asLeft) }), ...pieceColumns };
-    if (opt.check) {
-      const sent = checkPictures(turns, { model: !report.empty });
-      // Built without the clock running, as only the check needs them. Unlike `report` they leave out lines that could not be used, as in the app.
-      const version = async () => {
-        const built = build(part, { fine: true });
-        return { part: clone(part), report: built, sheet: built.empty ? null : await draw(built, part) };
-      };
-      const earlier = await version();
-      const took = await send('check', sent.map((p) => p.text), sent.map((p) => p.photo), opt.check);
-      const decision = await afterCheck({
-        before: earlier,
-        after: await version(),
-        photos: turns.flatMap((t) => t.photos.toReversed()).filter((p) => p.named !== null).map((p) => ({ data: p.data, seen: p.named })), // the newest comes first in a turn
-        ask: async ({ pictures, images }) => {
-          const photos = turns.flatMap((t) => t.photos);
-          const real = await ready('judge', images.map((data) => photos.find((p) => p.data === data)).filter(Boolean)); // they come before the two drawings
-          return judge({
-            pictures: pictures.map((text, k) => (real[k]?.region ? `${text} Cut close around the part.` : text)),
-            images: images.map((data, k) => real[k]?.data ?? data),
-          });
-        },
-      });
-      if (decision !== KEPT) {
-        part = earlier.part;
-        lastAsk = ''; // it was about the model that is gone
-        report = kernel.build(part, { fine: true });
+    const photos = turns.flatMap((t) => t.photos);
+    const start = { part, report, talk, times, lastAsk, asks, meshed, rebuilds, sends, photos: photos.map(({ named, asked }) => ({ named, asked })) };
+    for (checkModel of checkers) {
+      if (checkers.length > 1) { // each from its own copy, so that nothing of one check reaches the next
+        await enter('modelling');
+        tag = `-${checkModel}`;
+        ({ report, lastAsk, rebuilds, sends } = start);
+        [part, talk, times, asks, meshed] = [clone(start.part), structuredClone(start.talk), [...start.times], [...start.asks], new Set(start.meshed)];
+        photos.forEach((p, i) => Object.assign(p, start.photos[i]));
       }
-      console.log(`${c.name} ${run} after the check: ${decision}`);
-      after = await score();
-      Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'sides sent': sent.map((p) => p.side).join(', ') || '-', 'after the check': decision, 'shape checked': scored('shape checked', after), 'form checked': pct(after.form), ...(c.truth.joints.length && { 'checked as posed': scored('checked as posed', after.asLeft) }) });
+      let after = before;
+      const columns = {};
+      if (opt.check) {
+        const sent = checkPictures(turns, { model: !report.empty });
+        // Built without the clock running, as only the check needs them. Unlike `report` they leave out lines that could not be used, as in the app.
+        const version = async () => {
+          const built = build(part, { fine: true });
+          return { part: clone(part), report: built, sheet: built.empty ? null : await draw(built, part) };
+        };
+        const earlier = await version();
+        const took = await send('check', sent.map((p) => p.text), sent.map((p) => p.photo), opt.check);
+        const decision = await afterCheck({
+          before: earlier,
+          after: await version(),
+          photos: turns.flatMap((t) => t.photos.toReversed()).filter((p) => p.named !== null).map((p) => ({ data: p.data, seen: p.named })), // the newest comes first in a turn
+          ask: async ({ pictures, images }) => {
+            const real = await ready('judge', images.map((data) => photos.find((p) => p.data === data)).filter(Boolean)); // they come before the two drawings
+            return judge({
+              pictures: pictures.map((text, k) => (real[k]?.region ? `${text} Cut close around the part.` : text)),
+              images: images.map((data, k) => real[k]?.data ?? data),
+            });
+          },
+        });
+        if (decision !== KEPT) {
+          part = earlier.part;
+          lastAsk = ''; // it was about the model that is gone
+          report = kernel.build(part, { fine: true });
+        }
+        console.log(`${c.name} ${run}${tag} after the check: ${decision}`);
+        after = await score();
+        Object.assign(columns, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'sides sent': sent.map((p) => p.side).join(', ') || '-', 'after the check': decision, 'shape checked': scored('shape checked', after), 'form checked': pct(after.form), ...(c.truth.joints.length && { 'checked as posed': scored('checked as posed', after.asLeft) }) });
+      }
+      await enter('scoring');
+      const { part: posedPart, out: posed } = after.posed;
+      const outlines = report.empty ? { side: 0, front: 0, above: 0 } : outlineScores(truthOut, turnMesh(posed, after.turn));
+      for (const [from, score] of Object.entries(outlines)) columns[`outline ${from}`] = pct(score);
+      const clear = photos.filter((p) => p.asked && p.side);
+      const dims = (b) => [0, 1, 2].map((k) => +(b[1][k] - b[0][k]).toFixed(1)).sort((x, y) => x - y).join(' x ');
+      if (c.truth.features.some((f) => f.group)) {
+        const found = pieceScore(truthOut, posed, after.poses?.());
+        const list = (scores) => scores.map((s) => `${s.group || 'fixed'} ${pct(s.score)}`).join(', ') || '-';
+        Object.assign(columns, { pieces: list(found.pieces), moves: list(found.moves), limits: limitsText(c.truth, part, found.moves), axis: axisText(found.moves) });
+        for (const p of found.pieces) if (p.fromMesh) meshed.add(`piece ${p.group || 'fixed'}`);
+        const ties = tieScore(c.truth, posedPart, found);
+        if (ties !== null) columns.ties = pct(ties);
+      }
+      Object.assign(columns, {
+        'sides right': `${clear.filter((p) => p.named?.side === p.side).length}/${clear.length}`,
+        size: scored('size', after, 'size'),
+        'scored from mesh': [...meshed].join(', ') || '-',
+        openings: `${report.empty ? 0 : throughHoles(posed)}/${throughHoles(truthOut)}`,
+        faces: `${report.empty ? 0 : kernel.body().faces.length}/${truthOut.body.faces.length}`,
+        truth: dims(truthOut.box),
+        model: report.empty ? '-' : dims(posed.box),
+        guesses: Object.values(part.params).filter((p) => p.source === 'guess').length,
+        'answers (clock)': times.join(', '),
+        'rebuilds (processor s)': secondsOf(rebuilds.processor),
+        'rebuilds (clock s)': secondsOf(rebuilds.clock),
+        asks: lastAsk,
+      });
+      if (!report.empty) writeFileSync(`${base}${tag}-final.jpg`, Buffer.from(await sheet(), 'base64'));
+      for (const [name, value] of Object.entries(columns)) row[tag && name !== 'truth' ? `${name} (${checkModel})` : name] = value;
     }
-    await enter('scoring');
-    const { part: posedPart, out: posed } = after.posed;
-    const outlines = report.empty ? { side: 0, front: 0, above: 0 } : outlineScores(truthOut, turnMesh(posed, after.turn));
-    for (const [from, score] of Object.entries(outlines)) row[`outline ${from}`] = pct(score);
-    const clear = turns.flatMap((t) => t.photos).filter((p) => p.asked && p.side);
-    const dims = (b) => [0, 1, 2].map((k) => +(b[1][k] - b[0][k]).toFixed(1)).sort((x, y) => x - y).join(' x ');
-    if (c.truth.features.some((f) => f.group)) {
-      const found = pieceScore(truthOut, posed, after.poses?.());
-      const list = (scores) => scores.map((s) => `${s.group || 'fixed'} ${pct(s.score)}`).join(', ') || '-';
-      Object.assign(row, { pieces: list(found.pieces), moves: list(found.moves), limits: limitsText(c.truth, part, found.moves), axis: axisText(found.moves) });
-      for (const p of found.pieces) if (p.fromMesh) meshed.add(`piece ${p.group || 'fixed'}`);
-      const ties = tieScore(c.truth, posedPart, found);
-      if (ties !== null) row.ties = pct(ties);
-    }
-    Object.assign(row, {
-      'sides right': `${clear.filter((p) => p.named?.side === p.side).length}/${clear.length}`,
-      size: scored('size', after, 'size'),
-      'scored from mesh': [...meshed].join(', ') || '-',
-      openings: `${report.empty ? 0 : throughHoles(posed)}/${throughHoles(truthOut)}`,
-      faces: `${report.empty ? 0 : kernel.body().faces.length}/${truthOut.body.faces.length}`,
-      truth: dims(truthOut.box),
-      model: report.empty ? '-' : dims(posed.box),
-      guesses: Object.values(part.params).filter((p) => p.source === 'guess').length,
-      'answers (clock)': times.join(', '),
-      'rebuilds (processor s)': secondsOf(rebuilds.processor),
-      'rebuilds (clock s)': secondsOf(rebuilds.clock),
-      asks: lastAsk,
-    });
-    if (!report.empty) writeFileSync(`${base}-final.jpg`, Buffer.from(await sheet(), 'base64'));
     writeFileSync(`${base}.row.json`, JSON.stringify(row));
   } finally {
     await browser.close();

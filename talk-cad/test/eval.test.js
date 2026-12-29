@@ -23,7 +23,7 @@ const out = path.join(dir, 'out');
 const script = fileURLToPath(new URL('../scripts/eval.mjs', import.meta.url));
 
 // Writes down every request, and answers each with the same cylinder. As "opus" it adds a wider
-// one, and a step that needs a repair. Asked to judge, it says the earlier model was better.
+// one, and a step that needs a repair, and it talks, asks and names the first photo. Asked to judge, it says the earlier model was better.
 writeFileSync(path.join(dir, 'claude'), `#!${process.execPath}
 let sent = '';
 const model = process.argv[process.argv.indexOf('--model') + 1];
@@ -33,11 +33,11 @@ process.stdin.on('data', (d) => { waited ??= Date.now() - began; sent += d; }).o
   if (!sent) return;
   const { content } = JSON.parse(sent).message;
   const text = content.at(-1).text;
-  require('node:fs').appendFileSync(process.env.REQUESTS, JSON.stringify({ model, waited, images: content.length - 1, text }) + '\\n');
+  require('node:fs').appendFileSync(process.env.REQUESTS, JSON.stringify({ model, waited, images: content.length - 1, whole: require('node:crypto').hash('sha256', sent), text }) + '\\n');
   const say = (event) => console.log(JSON.stringify({ type: 'stream_event', event }));
   const steps = [{ id: 'a', type: 'cylinder', d: 40, h: 10 }];
   if (model === 'opus') steps.push({ id: 'b', type: 'cylinder', d: 60, h: 10 }, { id: 'c', type: 'nonsense' });
-  const lines = text.includes('{"better":"before"}') ? [{ better: 'before' }] : steps.map((feature) => ({ feature }));
+  const lines = text.includes('{"better":"before"}') ? [{ better: 'before' }] : [...(model === 'opus' ? [{ say: 'Opus was here' }, { seen: [{ picture: 1, side: 'top', open: false, sure: true }] }, { ask: 'Did Opus ask?' }] : []), ...steps.map((feature) => ({ feature }))];
   say({ delta: { type: 'text_delta', text: lines.map((line) => JSON.stringify(line)).join('\\n') } });
   say({ delta: { stop_reason: 'end_turn' } });
 });
@@ -49,8 +49,9 @@ async function run(name, ...options) {
   const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, REQUESTS: file };
   const { stdout } = await promisify(execFile)(process.execPath, [script, name, '--out', out, ...options], { env });
   assert.ok(existsSync(file), stdout);
-  const requests = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).map(({ model, waited, images, text }) => ({
+  const requests = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).map(({ model, waited, images, whole, text }) => ({
     model,
+    whole, // the same for two requests with the same words and pictures
     waited,
     images,
     invented: text.includes('MADE FROM WORDS ALONE'),
@@ -211,6 +212,42 @@ test('with --check-model only the check goes to the other model, and what it mad
   assert.equal(result['shape checked'], result.shape);
   const left = JSON.parse(readFileSync(path.join(out, `${name}-silent-1.json`), 'utf8'));
   assert.deepEqual(left.features.map((f) => f.id), ['a']);
+});
+
+test('with two names in --check-model both check the very same model, and one row has the scores of each', async () => {
+  const name = 'shape-stepped-pulley';
+  // Opus first: it leaves another model, names, talk and a repair behind, and none of it may reach Sonnet.
+  const { requests } = await run(name, '--check', 'medium', '--check-model', 'opus,sonnet');
+  const [result, ...others] = JSON.parse(readFileSync(path.join(out, 'rows.json'), 'utf8'));
+  assert.equal(others.length, 0);
+  assert.deepEqual(requests.map((r) => r.model), ['sonnet', 'sonnet', 'sonnet', 'opus', 'sonnet', 'sonnet', 'sonnet'], 'rough, fill, look, check, repair and judge, then only a check');
+  const [first, second] = [requests[3], requests[6]];
+  assert.ok(first.images > 1);
+  assert.equal(second.whole, first.whole, 'the same words and pictures');
+  const named = (model) => +result[`sides right (${model})`].split('/')[0];
+  assert.equal(named('sonnet'), 0, 'a name Opus gave to a photo is not there');
+  const tasks = (model) => result[`answers (clock) (${model})`].split(', ').map((t) => t.split(' ')[0]);
+  assert.deepEqual(tasks('opus'), ['rough', 'fill', 'look', 'check', 'repair', 'judge']);
+  assert.deepEqual(tasks('sonnet'), ['rough', 'fill', 'look', 'check']);
+  assert.equal(result['after the check (opus)'], 'taken back by the judge');
+  assert.equal(result['after the check (sonnet)'], 'kept');
+  for (const model of ['opus', 'sonnet']) {
+    assert.equal(result[`check by (${model})`], model);
+    assert.equal(result[`shape checked (${model})`], result.shape);
+    for (const file of [`${name}-1-${model}.json`, `${name}-1-${model}-reply-3-check.txt`]) assert.ok(existsSync(path.join(out, file)), file);
+  }
+  assert.ok(result.shape > 0);
+  assert.equal(result['shape checked'], undefined);
+});
+
+test('an unknown or doubled name in --check-model stops with a clear message', async () => {
+  for (const bad of ['sonnet,opsu', 'opus,opus', 'sonnet,']) {
+    await assert.rejects(promisify(execFile)(process.execPath, [script, 'shape-spoon', '--out', out, '--check-model', bad]), (err) => {
+      assert.equal(err.code, 1);
+      assert.equal(err.stderr.trim(), `--check-model takes one name, or different ones out of sonnet, opus, fable with a comma between them, not "${bad}".`);
+      return true;
+    });
+  }
 });
 
 test('a movement goes along once, with the words said with it, in the words of the app', async () => {

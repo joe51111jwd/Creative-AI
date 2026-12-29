@@ -1095,7 +1095,8 @@ function take(given, mine) {
       const shot = mine.pics[picture - 1]?.shot;
       if (!shot) continue;
       const kept = camera.views.filter((v) => shows(shot, v));
-      for (const v of new Set([shot, ...kept])) if (seen.sure || !v.seen?.sure) v.seen = seen;
+      // A line sent again to settle the side may leave out the boxes; the picture is the same, so they still hold.
+      for (const v of new Set([shot, ...kept])) if (seen.sure || !v.seen?.sure) v.seen = { ...(v.seen?.boxes && { boxes: v.seen.boxes }), ...seen };
       // The camera's own picture is often not kept itself, so the event names the kept side it stands for.
       trace('seen', { picture, view: (kept.includes(shot) ? shot : kept[0])?.id ?? null, ...seen }, mine.event);
       if (!seen.sure) continue;

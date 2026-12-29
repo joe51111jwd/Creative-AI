@@ -131,7 +131,9 @@ test('Claude is asked which side each photo shows, except when it has to be quic
   for (const task of ['rough', 'words', 'repair']) assert.doesNotMatch(prompt(task)[1], /"seen"/, task);
   const line = prompt('look')[0].split('\n').find((l) => l.startsWith('{"seen"'));
   const example = line.slice(0, line.indexOf('  '));
-  assert.equal(applyLine(emptyPart(), JSON.parse(example)).pictures.length, 1);
+  const { seen } = JSON.parse(example);
+  assert.deepEqual(applyLine(emptyPart(), { seen }).pictures, seen, 'the example is kept whole, with its box');
+  assert.match(line, /boxes is optional .* fractions of its width and height, from its top left corner/);
   assert.match(line, /Leave out the MODEL picture/);
   assert.match(line, /Compare the photo with the MODEL picture/);
   assert.match(line, /Never ask the person which side it is/);

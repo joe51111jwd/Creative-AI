@@ -17,6 +17,8 @@ const CLEAR = 0.25; // of the sharpest seen lately; less is blurred
 const LATELY = 12; // looks, about 3 seconds
 const BETTER = 1.2; // times as sharp, to take the place of a picture that is as good as chosen
 const SHARP_W = 320;
+const AROUND = 0.15; // of a piece's size, left on each side of it in its own picture
+const PIECE_MOST = 1600; // px, the longest side of that picture
 
 // Which picture to let go of for the newest: the oldest Claude has seen, or else the
 // oldest the camera kept. -1 when only added photos are left that it has not seen.
@@ -117,6 +119,29 @@ function detailDiffers(a, b, at) {
 // Whether two signatures show different sides. Without a window only the whole view counts.
 export const otherSide = (a, b, at) => differ(a, b) > OTHER || (!!at && detailDiffers(a, b, at));
 
+const jpeg = (canvas, q = 0.88) => new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', q));
+
+// The part of a kept picture that shows one piece, as a JPEG. `box` is one of its `seen.boxes`:
+// [x, y, w, h] in fractions. Null without a box, so that the whole picture is sent.
+export async function cutPiece(shot, box) {
+  if (!box) return null;
+  const bitmap = await createImageBitmap(shot.blob);
+  const [x, y, w, h] = box;
+  const span = (from, size, full) => {
+    const start = Math.max(0, Math.round((from - size * AROUND) * full));
+    return [start, Math.min(full, Math.round((from + size * (1 + AROUND)) * full)) - start];
+  };
+  const [left, width] = span(x, w, bitmap.width);
+  const [top, height] = span(y, h, bitmap.height);
+  const k = Math.min(1, PIECE_MOST / Math.max(width, height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * k));
+  canvas.height = Math.max(1, Math.round(height * k));
+  canvas.getContext('2d').drawImage(bitmap, left, top, width, height, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return jpeg(canvas, 0.9);
+}
+
 // `want` adds to what is asked of the camera (a device, a frame rate).
 export function createCamera(video, { onViews = () => {}, want = () => ({}) } = {}) {
   let stream = null;
@@ -156,8 +181,6 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
 
   // Neither shows a detail that the other lacks, so the sharper one can stand for both.
   const sameDetail = (a, b) => same(a, b) && same(b, a);
-
-  const jpeg = (canvas, q = 0.88) => new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', q));
 
   function paint(source, sw, sh, longest) {
     const k = Math.min(1, longest / Math.max(sw, sh));

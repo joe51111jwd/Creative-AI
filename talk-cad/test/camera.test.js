@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeWindow, createCamera, leastNeeded, otherSide, partWindow, sharpness } from '../src/camera.js';
+import { closeWindow, createCamera, cutPiece, leastNeeded, otherSide, partWindow, sharpness } from '../src/camera.js';
 
 const COLS = 40;
 const ROWS = 30;
@@ -100,6 +100,27 @@ test('an added photo stays until Claude has seen it', () => {
   assert.equal(leastNeeded([photo, { added: true, sent: true }, side]), 1);
   assert.equal(leastNeeded([photo, photo, photo]), -1);
   assert.equal(leastNeeded([photo, photo, side]), -1, 'nor does the newest side go at once');
+});
+
+test('a piece is cut out with a margin, inside the picture, and never enlarged', async (t) => {
+  let from;
+  let canvas;
+  const before = ['document', 'createImageBitmap'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => (canvas = {
+    getContext: () => ({ drawImage: (_, ...a) => (from = a.slice(0, 4)) }),
+    toBlob: (ok, type) => ok(new Blob(['x'], { type })),
+  }) } });
+  Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: async ({ width, height }) => ({ width, height, close() {} }) });
+  const cut = async (width, height, box) => {
+    assert.equal((await cutPiece({ blob: { width, height } }, box)).type, 'image/jpeg');
+    return { from, size: [canvas.width, canvas.height] };
+  };
+  assert.deepEqual(await cut(1000, 800, [0.4, 0.5, 0.2, 0.1]), { from: [370, 388, 260, 104], size: [260, 104] });
+  assert.deepEqual(await cut(1000, 800, [0, 0, 0.2, 0.1]), { from: [0, 0, 230, 92], size: [230, 92] });
+  assert.deepEqual(await cut(1000, 800, [0.8, 0.9, 0.2, 0.1]), { from: [770, 708, 230, 92], size: [230, 92] });
+  assert.deepEqual(await cut(2400, 1800, [0, 0, 1, 1]), { from: [0, 0, 2400, 1800], size: [1600, 1200] });
+  assert.equal(await cutPiece({ blob: {} }), null, 'the whole picture is sent');
 });
 
 test('a camera that drops out gives no picture, and what moved before is forgotten', async (t) => {

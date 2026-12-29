@@ -143,12 +143,24 @@ export function applyLine(part, line) {
   if (typeof line.stop === 'string') return { kind: 'stop', text: line.stop.slice(0, 400) };
   // Pictures without the part, by number. Nothing in the part changes.
   if (Array.isArray(line.empty)) return { kind: 'empty', numbers: line.empty.filter((n) => Number.isInteger(n) && n > 0) };
-  if (Array.isArray(line.seen)) return { kind: 'seen', pictures: line.seen.filter(isSeen).map(({ picture, side, open, pieces, sure }) => ({ picture, side, open, pieces, sure })) };
+  if (Array.isArray(line.seen)) return { kind: 'seen', pictures: line.seen.filter(isSeen).map(({ picture, side, open, pieces, sure, boxes }) => ({ picture, side, open, pieces, sure, ...goodBoxes(boxes) })) };
   return { kind: 'ignored' };
 }
 
 const isSeen = (p) => Number.isInteger(p?.picture) && p.picture > 0 && SEEN_SIDES.includes(p.side) &&
   typeof p.open === 'boolean' && typeof p.sure === 'boolean' && Array.isArray(p.pieces) && p.pieces.every((name) => typeof name === 'string');
+
+// Where pieces are in a picture, as [x, y, w, h] in fractions of it. Broken boxes are left out, and `boxes` itself when none is good.
+function goodBoxes(boxes) {
+  if (!boxes || typeof boxes !== 'object' || Array.isArray(boxes)) return {};
+  const good = Object.entries(boxes).filter(([, box]) => isBox(box));
+  return good.length ? { boxes: Object.fromEntries(good) } : {};
+}
+
+const TINY = 0.01; // of the picture; less is a slip, not a piece
+const EDGE = 1 + 1e-9; // fractions that add up to 1 can come out a hair above it
+const isBox = (box) => Array.isArray(box) && box.length === 4 && box.every(Number.isFinite) &&
+  box[0] >= 0 && box[1] >= 0 && box[2] >= TINY && box[3] >= TINY && box[0] + box[2] <= EDGE && box[1] + box[3] <= EDGE;
 
 function applyParam(part, line) {
   const name = line.param;

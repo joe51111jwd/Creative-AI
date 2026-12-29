@@ -49,6 +49,20 @@ test('pictures without the part are passed on by number, and change nothing', ()
   assert.deepEqual(p, emptyPart());
 });
 
+test('where the pieces are is kept, and a broken box takes nothing else along', () => {
+  const entry = { picture: 2, side: 'front', open: false, pieces: ['base', 'arm'], sure: true };
+  const read = (boxes) => applyLine(emptyPart(), { seen: [{ ...entry, boxes }] }).pictures;
+  const good = { arm: [0.4, 0.1, 0.3, 0.05], base: [0, 0, 1, 1], pin: [0.7, 0.9, 0.3, 0.1] };
+  assert.deepEqual(read(good), [{ ...entry, boxes: good }]);
+  const broken = [null, 'left', {}, [], [0.1, 0.1, 0.2], [0.1, 0.1, 0.2, 0.2, 0.2], ['0.1', 0.1, 0.2, 0.2], [NaN, 0.1, 0.2, 0.2], [0.1, 0.1, Infinity, 0.2], [0.1, null, 0.2, 0.2],
+    [-0.1, 0.1, 0.2, 0.2], [0.1, -0.1, 0.2, 0.2], [0.9, 0.1, 0.2, 0.2], [0.1, 0.9, 0.2, 0.2], [400, 100, 300, 50], [0.1, 0.1, 0.001, 0.2], [0.1, 0.1, 0.2, 0], [0.5, 0.5, -0.2, 0.2]];
+  for (const box of broken) {
+    assert.deepEqual(read({ arm: good.arm, base: box }), [{ ...entry, boxes: { arm: good.arm } }], JSON.stringify(box));
+    assert.deepEqual(read({ base: box }), [entry], JSON.stringify(box));
+  }
+  for (const boxes of [null, 3, 'arm', [], [good.arm]]) assert.deepEqual(read(boxes), [entry]);
+});
+
 test('what each picture shows is passed on without broken entries, and changes nothing', () => {
   const p = emptyPart();
   const good = { picture: 2, side: 'front', open: false, pieces: ['base', 'arm'], sure: true };

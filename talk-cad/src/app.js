@@ -988,6 +988,9 @@ const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
 const hiddenNamed = (name) => stepsNamed(name, s.part).filter((f) => f.off);
 const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
 
+// A single word such as "top" may answer Claude's question, and in front of the camera it names the side being shown.
+const meansView = () => !claudeAsks() && !camera.live;
+
 // Marks a command that only changes how the part is shown, so the example stays on screen for it.
 const viewOnly = (run) => Object.assign((m, via) => run(m, via), { viewOnly: true });
 
@@ -1011,8 +1014,8 @@ const COMMANDS = [
   [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, viewOnly((m) => zoomView(m[0]))],
   [{ exec: (words) => insideAsked(words, s.part.name) }, viewOnly(() => showInside(true))],
   [/^close the cut$/, viewOnly(() => showInside(false)), () => viewer.inside],
-  [/^((take|pull) it apart|show me the pieces)$/, viewOnly(() => showApart(true)), () => viewer.pieces > 1],
-  [/^put it (back )?together$/, viewOnly(() => showApart(false)), () => viewer.pieces > 1],
+  [/^((take|pull) (it )?apart|show me the pieces)$/, viewOnly(() => showApart(true)), () => viewer.pieces > 1],
+  [/^put (it (back )?)?together$/, viewOnly(() => showApart(false)), () => viewer.pieces > 1],
   [/^(open it( up)?|swing it open)$/, () => swing('max'), hinged],
   [/^((close|shut) it( up)?|swing it (closed|shut))$/, () => swing('min'), hinged],
   [/^(close|shut) it$/, viewOnly(() => showInside(false)), () => viewer.inside], // nothing on the part moves, so the cut is meant
@@ -1050,6 +1053,9 @@ const WHOLE_COMMANDS = [
   ...SAVE_COMMANDS,
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, viewOnly(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
+  // The names on the buttons under the 3D view. "Right" is on none of them, and mostly means yes.
+  [{ exec: (words) => (/^(front|back|top|bottom|left|side|3[- ]?d)$/.test(words) ? viewAsked(`${words} view`) : null) }, viewOnly(turnView), meansView],
+  [/^(the )?inside$/, viewOnly(() => showInside(true)), meansView],
   [ASKS_SAYINGS, () => showSayings(true)],
   [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
   // "Make a new part for the lid" and "start a new one" may mean a piece of the model, so those go to Claude.

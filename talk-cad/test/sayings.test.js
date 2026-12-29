@@ -15,13 +15,15 @@ assert.ok(conditions);
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, building = true, whichFile = 0 }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0 }) {
   const called = [];
   const known = {
     ...model, ...sides, part, round, player, why: null, finishing, building, whichFile,
-    s: { part, ask: { text: '' }, asks: [], talk: waiting, example },
+    s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example },
+    camera: { live },
+    turnView: (view) => called.push(`turn ${view}`),
     stage: { dataset: { mode } },
-    viewer: { pieces, out: [], inside: false, turn: () => called.push('turn') },
+    viewer: { pieces, out: [], inside: false },
     rec: { mark: () => called.push('mark') },
     recorder: { on: recording },
     mode,
@@ -211,6 +213,34 @@ test('the picture is frozen by a whole sentence, while there is one on screen th
     for (const mode of ['idle', 'playing', 'measure']) assert.ok(!inMode(mode)(words), `${mode}: ${words}`);
   }
   for (const words of ['the slot measures 8 mm', 'measure the slot', 'measure this 8 mm slot', 'freeze the lid']) assert.ok(!inMode('live')(words), words);
+});
+
+const BUTTONS = { Front: 'front', Top: 'top', Side: 'right', Back: 'back', Left: 'left', Bottom: 'bottom', '3D': 'iso' };
+
+test('the name on a view button does what the button does, only as the whole sentence', () => {
+  const runs = commandsWith(STATES[0]);
+  for (const [name, view] of Object.entries(BUTTONS)) {
+    assert.equal(runs(name), `turn ${view}`, name);
+    assert.equal(runs(`Okay, ${name}.`, 'voice'), `turn ${view}`, name);
+  }
+  for (const words of ['Inside', 'the inside']) assert.equal(runs(words), 'showInside', words);
+  for (const words of ['right', 'top hinge', 'the hole on top', 'inside the lid', 'front and back']) assert.equal(runs(words), false, words);
+});
+
+test('the name on a view button is an answer while Claude asks, and names the side shown to the camera', () => {
+  for (const state of [{ ...STATES[0], asks: 'Which side is the hole on?' }, { ...STATES[1], live: true }]) {
+    const runs = commandsWith(state);
+    for (const words of [...Object.keys(BUTTONS), 'inside', 'the inside']) assert.equal(runs(words), false, words);
+    assert.equal(runs('show me the top'), 'turn top');
+  }
+});
+
+test('"take apart" and "put together" work without "it", on a part with several pieces', () => {
+  const [one, , two] = STATES.map(commandsWith);
+  for (const words of ['Take apart', 'pull apart', 'take it apart', 'Put together', 'put it together', 'put it back together']) {
+    assert.equal(two(words), 'showApart', words);
+    assert.equal(one(words), false, words);
+  }
 });
 
 test('measuring is left by a whole sentence, and outside measuring the same words keep their meaning', () => {

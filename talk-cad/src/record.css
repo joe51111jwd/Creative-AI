@@ -6,7 +6,7 @@
 [data-record=only] #side { display: contents }
 [data-record=only] #stage { grid-area: stage; color: #fff; max-height: none !important; aspect-ratio: auto !important }
 [data-record=only] #record { grid-area: record; overflow-y: auto }
-[data-record=only] :is(#model, #tools, #log, #hints, aside, #from-words, #photo-label, #open-label, #example, #undo, #redo, #new, #save, #part-name, #rule) { display: none }
+[data-record=only] :is(#model, #tools, #log, #hints, aside, #from-words, #photo-label, #open-row, #example, #undo, #redo, #new, #save, #part-name, #rule) { display: none }
 [data-record=only] main:not(:has(#stage[data-mode=live])) #type { visibility: hidden }
 [data-record=only] #type { padding-top: 12px }
 [data-record=only] .bar::before { content: 'Talk CAD'; padding-left: 4px; font: 600 25px/1 var(--head) }

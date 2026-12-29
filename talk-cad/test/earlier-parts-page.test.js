@@ -202,3 +202,46 @@ test('with full storage the earlier parts make room for the part on screen', asy
   assert.deepEqual(await listed(), []);
   assert.equal(await bench.page.locator('#problem').isVisible(), false);
 });
+
+test('the start page has a button that opens the list, for as long as there are parts in it', async () => {
+  const { page } = bench;
+  const button = page.locator('#earlier-here');
+  const otherTab = await page.context().newPage();
+  await otherTab.route('**/blank', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await otherTab.goto(new URL('/blank', page.url()).href);
+  const store = (parts) => otherTab.evaluate((list) => localStorage.setItem('talk-cad-earlier', JSON.stringify(list)), parts);
+  const entry = (name, w, time) => ({
+    name,
+    time,
+    part: { name, params: {}, features: [{ id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w, h: 20 } }] },
+    talk: [],
+  });
+  await page.evaluate(() => localStorage.clear());
+  await store([entry('Phone stand', 70, 2000), entry('Cable clip', 40, 1000)]);
+  await button.waitFor();
+  await page.reload();
+  await button.waitFor();
+  await button.click();
+  await until(() => document.activeElement.closest('#earlier-list'));
+  assert.deepEqual(await names(), ['Phone stand', 'Cable clip']);
+  assert.match(await focused(), /^Phone stand/);
+  const inView = await page.locator('#earlier').evaluate((list) => {
+    const { top, bottom } = list.getBoundingClientRect();
+    return top >= 0 && bottom <= innerHeight;
+  });
+  assert.equal(inView, true);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/earlier-here.png` });
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#save').getAttribute('open'), null);
+  assert.equal(await focused(), 'Earlier parts');
+  await button.click();
+  await page.locator('#earlier-list button', { hasText: 'Cable clip' }).click();
+  await dimsAre('40 mm', '20 mm', '10 mm');
+  assert.equal(await page.locator('#save').getAttribute('open'), null);
+  await store([]);
+  await button.waitFor({ state: 'hidden' });
+  await page.reload();
+  await dimsAre('40 mm', '20 mm', '10 mm');
+  assert.equal(await button.isVisible(), false);
+  await otherTab.close();
+});

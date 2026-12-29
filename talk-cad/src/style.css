@@ -104,7 +104,7 @@ main:has(#stage[data-mode=measure]) :is(aside, #sayings, #log, #record) { displa
 #from-video .row { margin-top: 8px }
 #from-video :is(button, .button) { background: #ffffff21 } #from-video :is(button, .button):hover { background: #ffffff38 }
 #from-video .main { background: #fff; color: var(--deep) } #from-video .main:hover { background: var(--pale) }
-#open-label { background: #ffffff1a } #open-label:hover { background: #ffffff33 }
+#open-row > * { flex: 1; background: #ffffff1a } #open-row > :hover { background: #ffffff33 }
 #idle #start-note { font-size: 15px }
 #idle-note:empty { display: none }
 #idle-note { padding: 10px 14px; border-radius: 9px; background: var(--guess); color: #190600; font-weight: 500 }

@@ -6652,6 +6652,7 @@ let takenOff = null; // the earlier part taken off the list last, which can come
 function drawEarlier() {
   const parts = earlierParts.list();
   $('earlier').hidden = !parts.length && !takenOff;
+  $('earlier-here').hidden = !parts.length;
   const rows = parts.map((entry) => {
     const { name, time } = entry;
     const when = new Date(time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -6673,6 +6674,7 @@ function drawEarlier() {
   if (takenOff) rows.splice(parts.filter((p) => p.time > takenOff.entry.time).length, 0, removedRow());
   $('earlier-list').replaceChildren(...rows);
 }
+drawEarlier();
 function removedRow() {
   const { entry, noRoom } = takenOff;
   const note = Object.assign(document.createElement('p'), {
@@ -6887,9 +6889,20 @@ let beforeSave = null; // what had the focus before Cmd+S, until the menu is clo
 $('save').addEventListener('toggle', () => {
   hideOldResult();
   takenOff = null;
-  if ($('save').open) drawEarlier(); // another tab may have changed them
-  else beforeSave = null;
+  drawEarlier(); // another tab may have changed them
+  if (!$('save').open) beforeSave = null;
 });
+$('earlier-here').onclick = () => {
+  const showList = () => {
+    $('earlier').open = true;
+    $('earlier-list').querySelector('button')?.focus({ preventScroll: true });
+    $('earlier').scrollIntoView({ block: 'nearest' });
+  };
+  beforeSave = $('earlier-here');
+  if ($('save').open) return showList();
+  $('save').addEventListener('toggle', showList, { once: true }); // opening draws the list anew, which would lose the focus
+  $('save').open = true;
+};
 $('open').onchange = $('open-here').onchange = (e) => {
   const [file] = e.target.files;
   e.target.value = '';
@@ -6959,6 +6972,7 @@ document.addEventListener('keydown', (e) => {
 
 // The browser tells only the other tabs of what one of them saves.
 addEventListener('storage', (e) => {
+  if (e.key === `${STORE}-earlier` && !$('save').open) drawEarlier(); // an open list keeps its focus, and is drawn anew when opened again
   if (e.key !== STORE && !(lastOne && e.key === PICTURE_STORE)) return;
   if (lastOne) {
     offerLast(lastStored());

@@ -5,6 +5,44 @@ import { keepFile, tally, trace } from './trace.js';
 
 const SIG_W = 40;
 const SIG_H = 30;
+const FADE = 0.8; // each look, so a change is down to a tenth after 2.6 seconds
+const MOVED = 6; // average change in the window; camera noise stays well below
+
+// Where to cut the close-up: the half-width, half-height window holding the
+// most change, as fractions of the frame. The middle when nothing moved much.
+export function closeWindow(change, cols = SIG_W, rows = SIG_H) {
+  const w = cols / 2;
+  const h = rows / 2;
+  const middle = { x: 0.25, y: 0.25 };
+  if (!change) return middle;
+  const windows = [];
+  for (let y = 0; y <= rows - h; y++) {
+    for (let x = 0; x <= cols - w; x++) {
+      let sum = 0;
+      let sx = 0;
+      let sy = 0;
+      for (let j = y; j < y + h; j++) {
+        for (let i = x; i < x + w; i++) {
+          const c = change[j * cols + i];
+          sum += c;
+          sx += c * (i + 0.5);
+          sy += c * (j + 0.5);
+        }
+      }
+      windows.push({ x, y, sum, cx: sx / sum - w / 2, cy: sy / sum - h / 2 });
+    }
+  }
+  const nearest = (list, x, y) => list.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a));
+  const most = Math.max(...windows.map((v) => v.sum));
+  if (!(most / (w * h) > MOVED)) return middle;
+  // Many windows can hold a small part whole: take the one it sits in the middle of.
+  const good = windows.filter((v) => v.sum >= most * 0.97);
+  const { cx, cy } = nearest(good, cols / 4, rows / 4);
+  const best = nearest(good, cx, cy);
+  // Windows go cell by cell; settle the last half cell, but stay in the frame.
+  const settle = (to, from, end) => Math.min(end, Math.max(0, from - 0.5, Math.min(from + 0.5, to)));
+  return { x: settle(cx, best.x, cols - w) / cols, y: settle(cy, best.y, rows - h) / rows };
+}
 
 // `want` adds to what is asked of the camera (a device, a frame rate).
 export function createCamera(video, { onViews = () => {}, want = () => ({}) } = {}) {
@@ -13,6 +51,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
   let timer = 0;
   let views = [];
   let previous = null;
+  let change = new Float32Array(SIG_W * SIG_H); // how much each cell changed lately
   let still = 0;
   let serial = 0;
   const small = document.createElement('canvas');
@@ -48,27 +87,28 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     return c;
   }
 
-  async function shotFrom(source, sw, sh) {
+  async function shotFrom(source, sw, sh, at = closeWindow()) {
     const canvas = paint(source, sw, sh, 2400);
-    const blob = await jpeg(canvas);
     // Pictures are shrunk to about 1.2 megapixels on the way to Claude, which
-    // blurs ruler ticks, so the middle also travels at full resolution.
-    let close = null;
+    // blurs small details and ruler ticks, so the part also travels at full
+    // resolution. Both are drawn before waiting, or the video would move on.
+    let cut = null;
     if (sw * sh > 1.6e6) {
-      const c = document.createElement('canvas');
-      c.width = Math.round(sw / 2);
-      c.height = Math.round(sh / 2);
-      c.getContext('2d').drawImage(source, sw / 4, sh / 4, sw / 2, sh / 2, 0, 0, c.width, c.height);
-      close = await jpeg(c, 0.9);
+      cut = document.createElement('canvas');
+      cut.width = Math.round(sw / 2);
+      cut.height = Math.round(sh / 2);
+      cut.getContext('2d').drawImage(source, Math.round(sw * at.x), Math.round(sh * at.y), cut.width, cut.height, 0, 0, cut.width, cut.height);
     }
-    return { id: ++serial, blob, close, sig: signature(source), width: canvas.width, height: canvas.height, sent: false };
+    const sig = signature(source);
+    const [blob, close] = await Promise.all([jpeg(canvas), cut && jpeg(cut, 0.9)]);
+    return { id: ++serial, blob, close, sig, width: canvas.width, height: canvas.height, sent: false };
   }
 
   const live = () => Boolean(stream) && video.readyState >= 2 && video.videoWidth > 0;
   const grab = async () => {
     if (!live()) return null;
     tally('pictures taken for modelling');
-    return shotFrom(video, video.videoWidth, video.videoHeight);
+    return shotFrom(video, video.videoWidth, video.videoHeight, closeWindow(change));
   };
 
   function keep(shot) {
@@ -84,7 +124,10 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     if (!live() || document.hidden) return;
     tally('looks for a new side');
     const now = signature(video);
-    if (previous) still = differ(now, previous) < 3.5 ? still + 1 : 0;
+    if (previous) {
+      still = differ(now, previous) < 3.5 ? still + 1 : 0;
+      for (let i = 0; i < change.length; i++) change[i] = change[i] * FADE + Math.abs(now[i] - previous[i]);
+    }
     previous = now;
     // Held steady for half a second, and unlike every side already kept.
     if (still === 2 && views.every((v) => differ(v.sig, now) > 13)) keep(await grab());
@@ -108,6 +151,8 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
       stream?.getTracks().forEach((t) => t.stop());
       facing = wanted;
       stream = next;
+      previous = null;
+      change = new Float32Array(SIG_W * SIG_H);
       video.srcObject = stream;
       await video.play();
       clearInterval(timer);

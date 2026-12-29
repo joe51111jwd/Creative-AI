@@ -357,7 +357,7 @@ async function pictures(task) {
   if (!main && camera.live) main = { shot: await camera.grab(), text: 'The camera right now.' };
   if (main?.shot) {
     add(main.shot, main.text);
-    if (main.shot.close && task !== 'rough') out.push({ blob: main.shot.close, text: 'The middle of that same picture, closer, for reading the ruler.' });
+    if (main.shot.close && task !== 'rough') out.push({ blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' });
   }
   if ((task === 'rough' || task === 'words') && out.length) return out;
   await engine.settled();

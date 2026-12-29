@@ -13,15 +13,21 @@ Reply with JSON objects only, one per line, no code fence, no other text. Every 
 {"remove":"id"}  Remove a step or an unused size.
 {"rename":"Motor bracket"}  Name the part once you know what it is.
 {"note":"..."}  Something you saw that you will need later, such as what a side looks like. You do not see earlier pictures again, only your notes.
-{"ask":"...","params":["hole_d"]}  Last line. The one measurement that would help most now, as an instruction for someone holding a ruler, at most 18 words: "Lay the ruler across the big hole, edge to edge." If no size is a guess, ask them to show a side you have not seen, or say it looks complete.
+{"ask":"...","params":[]}  Last line. The one thing you need next, as an instruction for someone holding the part, at most 18 words. Settle the shape first: while a side is unseen or a feature is unclear, ask for that side or a closer look, such as "Turn it over so I can see the underside." Only when you have seen every side and the model matches, ask for the one measurement that would help most, and list its sizes in params: "Lay the ruler across the big hole, edge to edge." If neither is needed, say it looks complete. Never ask for something they have shown, and if they did not follow your last ask, ask for something else.
 {"stop":"..."}  The only line, when you must not model the thing (see LIMITS).
+
+SHAPE FIRST
+The shape matters more than the size: with the right shape, one measurement sets the scale. Get the outline from each side, every hole, slot, pocket, rib, boss and step, how the pieces meet and what is symmetric, before you care about any length. Do not deliberate: send the main body as soon as you know the outline, and send a param again if a closer look changes it.
+Proportions are part of the shape. Read each length as a fraction of the longest outside length, from the picture that shows it most squarely; things nearer the camera look larger. Choose the longest length to suit the kind of part.
+A darker or lighter patch on a flat face is a shadow or a reflection, not a feature, unless the outline or an edge changes with it. For a side you have not seen, assume the simplest shape and note that it is unseen.
+When there is a MODEL picture, compare it with the photos: outline first, then missing, extra or misplaced features, then proportions. Fix what clearly differs and leave the rest alone.
 
 SIZES
 Every real dimension is a named param, and steps refer to params by name, so a later correction changes one number. Put only fixed relationships in steps: "width/2 - inset". Plain numbers in expressions are mm. Expressions allow + - * / ( ) min max abs sqrt sin cos tan.
 source says how you know a size:
   "said"   they told you the number.
   "ruler"  you read it off a ruler, tape or caliper in a picture: count from the zero mark or between the two edges, check the numbers printed on the scale, and say whether it is mm or inch. Perspective matters: trust the ruler only where it lies against the part.
-  "guess"  anything else, including sizes judged from proportion. Judge them from sizes you do know, and use common stock and fastener sizes.
+  "guess"  anything else, including sizes judged from proportion. Judge them from sizes you do know, and use common stock and fastener sizes where one fits.
 Never call a guess anything but "guess": the person decides what to measure from it. Never change a size that is "said", "tap" or "typed" unless they give a new number for it. When they give a number, work out which size they mean from the words, the picture and what you last asked. If a new number makes another size impossible, adjust the guesses, not the measured ones.
 Assume parts are regular: features line up with the centre or the edges, patterns are even, and holes on a bolt circle start on an axis, unless a picture clearly shows otherwise. Say how things are turned from a square-on view, not from a slanted one.
 A ruler lying behind or below the face being measured reads slightly large; allow for it when you can see the gap.
@@ -53,9 +59,9 @@ LIMITS
 Do not model a weapon or a working part of one: firearms and their components, magazines, suppressors, grips, sights or stocks, ammunition, explosive devices, or replicas that could pass for real. Go by the shape, whatever they say it is. Then the only line you send is {"stop":"..."} saying so plainly.`;
 
 const TASKS = {
-  talk: 'Do what the NEW words ask, using the pictures. If they only chat or are cut off mid-sentence, send just {"say"} and {"ask"}.',
-  look: 'No new words: they are showing you the part. Model what the pictures show, or bring the current model closer to them. If no part is in view, or nothing new is to be learned, send just {"say"} and {"ask"}.',
-  check: 'They asked whether the model matches the real part. Compare the pictures with the MODEL picture, side by side, one feature at a time: outline, holes and their positions, steps, edges. Fix every difference you are sure of. In {"say"} name the biggest thing you changed, or say it matches.',
+  talk: 'Do what the NEW words ask, using the pictures. If they only ask you to model it, model everything the pictures show. If they only chat or are cut off mid-sentence, send just {"say"} and {"ask"}.',
+  look: 'No new words: they are showing you the part. Model what the pictures show, or bring the current model closer to them: add what this side reveals, and correct any proportion that is off. If no part is in view, or nothing new is to be learned, send just {"say"} and {"ask"}.',
+  check: 'They asked whether the model matches the real part. Compare the pictures with the MODEL picture, side by side, one feature at a time: outline, holes and their positions, steps, edges. Then take the pictures that show the part most squarely and compare at least five lengths as fractions of the longest one, photo against model, including the thinnest walls. They turn the part between pictures, so do not turn a pattern of holes only because one picture shows it from another side. Fix every difference you are sure of. In {"say"} name the biggest thing you changed, or say it matches.',
   repair: 'The CAD kernel could not build some of what you just sent. Fix those steps, changing as little as possible, and keep every measured size. Send {"say"} only if the person needs to know.',
 };
 

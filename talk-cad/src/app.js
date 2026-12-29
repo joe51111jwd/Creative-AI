@@ -289,15 +289,19 @@ function schedule() {
 // ---------- seeing ----------
 
 // Showing a new side is enough: after a quiet moment Claude models it unprompted.
+// Once a few sides are in and nothing new comes, it checks the shape against
+// all of them, one time per part.
 function sawSomething() {
   clearTimeout(auto.timer);
-  if (failedTask || !camera.live || auto.count >= AUTO_LOOKS || !camera.views.some((v) => !v.sent)) return;
+  if (failedTask || !camera.live) return;
+  const fresh = auto.count < AUTO_LOOKS && camera.views.some((v) => !v.sent);
+  if (!fresh && (auto.checked || !s.part.features.length || camera.views.length < 3)) return;
   auto.timer = setTimeout(() => {
     if (turn || midPhrase() || s.talk.some((t) => t.fresh) || Date.now() - auto.last < 9000) return sawSomething();
-    auto.count++;
     auto.last = Date.now();
-    ask('look');
-  }, 2600);
+    if (fresh) auto.count++;
+    ask(fresh ? 'look' : 'check');
+  }, fresh ? 2600 : 4000);
 }
 
 async function pictures(task) {
@@ -340,7 +344,11 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   if (!building) return;
   const began = performance.now();
   let first = null;
-  const lineIn = lineReader((line) => mine === turn && take(line, mine));
+  const lineIn = lineReader((line) => mine === turn && take(line, mine), (text) => {
+    if (mine !== turn) return;
+    trace('line', { line: text, result: 'error', error: 'not readable as JSON' }, mine.event);
+    mine.errors.push(`this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`);
+  });
   const full = await claude.ask({
     prompt, images: pics.map((p) => p.blob), effort, signal: mine.stop.signal,
     onText(t) {
@@ -359,6 +367,7 @@ async function ask(task) {
   if (turn) return; // whatever was said meanwhile goes in the next one
   leaveExample();
   problem('');
+  if (task === 'check') auto.checked = true;
   waitingSince = 0;
   failedTask = null;
   const mine = (turn = { stop: new AbortController(), before: null, touched: new Set(), errors: [], ask: null });
@@ -408,7 +417,7 @@ async function ask(task) {
 // afterwards shows in the steps list.
 async function repair(mine) {
   const bad = report?.problems?.filter((p) => p.id === null || mine.touched.has(p.id)) ?? [];
-  if (!mine.touched.size || (!bad.length && !mine.errors.length)) return;
+  if (!mine.errors.length && !(mine.touched.size && bad.length)) return;
   const problems = [...bad, ...mine.errors.map((text) => ({ id: null, level: 'error', text }))];
   mine.errors = [];
   try {

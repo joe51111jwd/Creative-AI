@@ -48,4 +48,84 @@ export const CASES = [
       { say: 'ruler over the slot, then the hole', shots: [{ eye: [0, -20, 190], look: [0, 0, 6], fov: 26, rule: { len: 60, at: [-18, 0, 6.2] } }, { eye: [31, -10, 130], look: [31, 0, 6], fov: 18, rule: { len: 60, at: [27.5, 0, 6.2] } }] },
     ],
   },
+  // From here on the shape is the challenge: no ruler, no sizes in the words.
+  // The first pictures come with the words, the rest as the part is turned.
+  {
+    // A strap that holds a pipe to a wall: an arch between two flat ears.
+    name: 'shape-saddle-clamp',
+    truth: P([
+      { id: 'strap', type: 'extrude', axis: '+Y', both: true, depth: 22, shape: { kind: 'path', start: [-36, 0], to: [[-36, 3], [-17, 3], [-17, 10], { arc: [17, 10], via: [0, 27] }, [17, 3], [36, 3], [36, 0], [14, 0], [14, 10], { arc: [-14, 10], via: [0, 24] }, [-14, 0]] } },
+      { id: 'h', type: 'hole', at: [26, 0, 3], d: 6 },
+      { id: 's', type: 'extrude', op: 'cut', at: [-26, 0, 0], depth: 3, shape: { kind: 'slot', len: 11, w: 6 } },
+      { id: 'r', type: 'fillet', r: 5, edges: [{ dir: 'Z', x: -36 }, { dir: 'Z', x: 36 }] },
+    ]),
+    turns: [
+      { say: 'okay model this', shots: [{ eye: [100, -170, 110] }, { eye: [0, -230, 14], look: [0, 0, 13], fov: 24 }] },
+      { shots: [{ eye: [0, -40, 220], look: [0, 0, 5], fov: 26 }, { eye: [-120, 150, 80] }] },
+    ],
+  },
+  {
+    // A shelf bracket stiffened by a triangular rib, with slots to adjust it.
+    name: 'shape-gusset-bracket',
+    truth: P([
+      { id: 'l', type: 'extrude', axis: '+X', both: true, depth: 50, shape: { kind: 'path', start: [-30, 0], to: [[30, 0], [30, 50], [25, 50], [25, 5], [-30, 5]] } },
+      { id: 'g', type: 'extrude', axis: '+X', both: true, depth: 5, shape: { kind: 'path', start: [26, 4], to: [[-18, 4], [-18, 5], [25, 42], [26, 42]] } },
+      { id: 's', type: 'extrude', op: 'cut', at: [16, -8, 0], depth: 5, shape: { kind: 'slot', len: 18, w: 7, angle: 90 }, repeat: { mirror: 'X' } },
+      { id: 'h', type: 'hole', axis: '+Y', at: [15, 25, 36], d: 6.5, repeat: { mirror: 'X' } },
+      { id: 'r', type: 'fillet', r: 8, edges: { dir: 'Y', z: 50 } },
+      { id: 'q', type: 'fillet', r: 4, edges: { dir: 'Z', y: -30 } },
+    ]),
+    turns: [
+      { say: 'this is the part, model this for me', shots: [{ eye: [130, -210, 140], look: [0, 0, 20] }, { eye: [230, 0, 25], look: [0, 0, 24], fov: 26 }] },
+      { shots: [{ eye: [0, -90, 250], look: [0, 0, 10], fov: 26 }, { eye: [-110, 210, 100], look: [0, 0, 20] }] },
+    ],
+  },
+  {
+    // A two-speed V-belt pulley with a hub, a keyed bore and a set screw.
+    name: 'shape-stepped-pulley',
+    truth: P([
+      { id: 'body', type: 'revolve', profile: [[0, 0], [40, 0], [40, 3], [33, 6], [33, 9], [40, 12], [40, 15], [27, 15], [27, 18], [20, 21], [20, 24], [27, 27], [27, 30], [13, 30], [13, 42], [0, 42]] },
+      { id: 'bore', type: 'hole', at: [0, 0, 42], d: 12 },
+      { id: 'key', type: 'extrude', op: 'cut', depth: 42, shape: { kind: 'rect', w: 4, h: 5, c: [0, 5.5] } },
+      { id: 'set', type: 'hole', axis: '+Y', at: [0, -13, 36], d: 4, depth: 10 },
+    ]),
+    turns: [
+      { say: 'can you model this', shots: [{ eye: [90, -200, 130], look: [0, 0, 18] }, { eye: [0, -260, 21], look: [0, 0, 20], fov: 24 }] },
+      { shots: [{ eye: [0, -40, 260], look: [0, 0, 20], fov: 24 }, { rot: [180, 0, 0], eye: [90, -190, 150], look: [0, 0, 18] }] },
+    ],
+  },
+  {
+    // The bottom half of a small electronics case: thin walls, posts, openings.
+    name: 'shape-open-case',
+    truth: P([
+      { id: 'body', type: 'extrude', depth: 24, shape: { kind: 'rect', w: 80, h: 56, r: 6 } },
+      { id: 'hollow', type: 'shell', t: 2.5, open: ['+Z'] },
+      { id: 'posts', type: 'cylinder', at: [34, 22, 1], d: 8, h: 17, repeat: [{ mirror: 'X' }, { mirror: 'Y' }] },
+      { id: 'screws', type: 'hole', at: [34, 22, 18], d: 3, depth: 12, repeat: [{ mirror: 'X' }, { mirror: 'Y' }] },
+      { id: 'cable', type: 'extrude', op: 'cut', axis: '+X', at: [35, 0, 0], depth: 10, shape: { kind: 'rect', w: 14, h: 12, c: [0, 19] } },
+      { id: 'vents', type: 'extrude', op: 'cut', depth: 3, shape: { kind: 'slot', len: 30, w: 4 }, repeat: { linear: { count: 3, step: [0, 9, 0], centered: true } } },
+    ]),
+    turns: [
+      { say: "here's a part, go ahead and model this", shots: [{ eye: [110, -190, 180], look: [0, 0, 8] }, { eye: [0, -30, 290], look: [0, 0, 5], fov: 24 }] },
+      { shots: [{ eye: [240, -50, 60], look: [0, 0, 12], fov: 26 }, { rot: [180, 0, 0], eye: [100, -180, 150], look: [0, 0, 8] }] },
+    ],
+  },
+  {
+    // A clevis lever: a bored round end, a tapered arm with pockets, a fork.
+    // Only slanted views until the last picture.
+    name: 'shape-clevis-lever',
+    truth: P([
+      { id: 'boss', type: 'cylinder', at: [-35, 0, 0], d: 24, h: 20 },
+      { id: 'arm', type: 'extrude', at: [0, 0, 6], depth: 8, shape: { kind: 'path', start: [-35, -9], to: [[28, -6], [28, 6], [-35, 9]] } },
+      { id: 'fork', type: 'extrude', axis: '+Y', both: true, depth: 16, shape: { kind: 'path', start: [24, 0], to: [[40, 0], { arc: [40, 20], via: [50, 10] }, [24, 20]] } },
+      { id: 'gap', type: 'extrude', op: 'cut', axis: '+Y', both: true, depth: 6, shape: { kind: 'rect', w: 24, h: 24, c: [44, 10] } },
+      { id: 'pin', type: 'hole', axis: '+Y', at: [40, -8, 10], d: 8 },
+      { id: 'bore', type: 'hole', at: [-35, 0, 20], d: 12 },
+      { id: 'pockets', type: 'extrude', op: 'cut', at: [[0, 0, 11.5], [0, 0, 5.5]], depth: 3, shape: { kind: 'path', start: [-19, -5, 2], to: [[18, -3.5, 2], [18, 3.5, 2], [-19, 5, 2]] } },
+    ]),
+    turns: [
+      { say: 'okay so model this one', shots: [{ eye: [110, -170, 130], look: [5, 0, 8] }, { eye: [200, -70, 70], look: [5, 0, 8] }] },
+      { shots: [{ eye: [-110, -150, 100], look: [0, 0, 8] }, { eye: [0, -30, 240], look: [5, 0, 8], fov: 28 }] },
+    ],
+  },
 ];

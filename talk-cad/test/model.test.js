@@ -84,6 +84,20 @@ test('lines are delivered as they complete, whatever the chunking', () => {
   assert.equal(got.length, 2);
 });
 
+test('one badly closed line does not take the rest of the answer with it', () => {
+  const text = '{"say":"hi"}\n{"feature":{"id":"base","to":[[1,2]]}}}}\n{"param":"w","value":3}\n{"feature":{"id":"x",,}}\n{"note":"n"}\n{"ask":"y"}]';
+  for (const chunk of [1, 7, 400]) {
+    const got = [];
+    const bad = [];
+    const reader = lineReader((o) => got.push(o), (t) => bad.push(t));
+    for (let i = chunk; i < text.length; i += chunk) reader.push(text.slice(0, i));
+    reader.push(text, true);
+    assert.deepEqual(got, [{ say: 'hi' }, { feature: { id: 'base', to: [[1, 2]] } }, { param: 'w', value: 3 }, { note: 'n' }, { ask: 'y' }]);
+    assert.equal(bad.length, 1);
+    assert.match(bad[0], /^\{"feature":\{"id":"x"/);
+  }
+});
+
 test('spoken sizes', () => {
   const one = (t) => {
     const { sizes } = readSizes(t);

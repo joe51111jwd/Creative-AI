@@ -201,35 +201,55 @@ function applyRemove(part, id) {
 }
 
 // Splits a growing answer into complete JSON lines. Tolerates code fences and
-// an object that was pretty-printed over several lines.
-export function lineReader(onObject) {
+// an object that was pretty-printed over several lines. A line with brackets
+// too many is mended; one that cannot be read goes to `onBad`, never taking the
+// lines after it along.
+export function lineReader(onObject, onBad = () => {}) {
   let seen = 0;
   let buf = '';
-  const tryParse = (s) => {
-    const t = s.trim();
-    if (!t || t.startsWith('```')) return true;
-    if (!t.startsWith('{')) return true;
+  const parse = (s) => {
     try {
-      onObject(JSON.parse(t.replace(/,\s*$/, '')));
-      return true;
+      return JSON.parse(s.trim().replace(/,$/, ''));
     } catch {
-      return false;
+      return null;
     }
   };
+  const giveUp = () => {
+    let t = buf.trim();
+    buf = '';
+    if (!t) return;
+    for (let i = 0; i < 4 && /[}\]]$/.test(t); i++) {
+      t = t.slice(0, -1).trimEnd();
+      const mended = parse(t);
+      if (mended) return onObject(mended);
+    }
+    onBad(t);
+  };
+  const line = (text) => {
+    if (!buf && !text.trim().startsWith('{')) return;
+    const whole = parse(buf + text);
+    if (whole) {
+      buf = '';
+      return onObject(whole);
+    }
+    // A new object at the start of a line means the one before it never closed properly.
+    const next = buf && text.startsWith('{') ? parse(text) : null;
+    if (next) {
+      giveUp();
+      return onObject(next);
+    }
+    buf += `${text}\n`;
+    if (buf.length > 20000) giveUp();
+  };
+  let tail = '';
   return {
     // `text` is the whole answer so far.
     push(text, done = false) {
-      const fresh = text.slice(seen);
+      const lines = (tail + text.slice(seen)).split('\n');
       seen = text.length;
-      const parts = fresh.split('\n');
-      for (let i = 0; i < parts.length; i++) {
-        buf += parts[i];
-        const complete = i < parts.length - 1 || done;
-        if (!complete) break;
-        if (tryParse(buf)) buf = '';
-        else if (buf.length > 20000) buf = '';
-        else buf += '\n';
-      }
+      tail = done ? '' : lines.pop();
+      lines.forEach(line);
+      if (done) giveUp();
     },
   };
 }

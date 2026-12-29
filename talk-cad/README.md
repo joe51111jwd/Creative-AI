@@ -3,7 +3,7 @@
 Hold a real part up to the camera, turn it around, put a ruler on it and say what it is. An exact, editable CAD model builds itself beside the camera while you talk. No 3D scan.
 
 - **Say it:** "It's a bracket, sixty millimetres wide, four mil plate, two six mil holes forty apart."
-- **Show it:** new sides are noticed and modelled as you turn the part, even if you say nothing.
+- **Show it:** new sides are noticed and modelled as you turn the part, even if you say nothing. Once a few sides are in, the shape is checked against all of them.
 - **Measure it:** lay a ruler on the part and Claude reads it, or freeze the picture and drag marks for a more careful reading.
 - **Fix it:** say "make the wall three millimetres", or type over any size. "Undo" and "check it" work by voice too.
 - **Save it:** STEP for any CAD program, STL for printing, or a project file to open here again.

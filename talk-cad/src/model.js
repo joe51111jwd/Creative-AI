@@ -2189,6 +2189,20 @@ export function stepsNamed(name, part) {
 
 const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
 
+// What to call a piece in "hide the ...", or null while fewer than two named pieces are to be seen.
+// It is the last one that its name finds, and nothing else with it, as the first is mostly the body that holds the rest.
+export function pieceToHide(part) {
+  const groups = [...new Set(part.features.filter((f) => f.group && !f.off && !cutsAway(f)).map((f) => f.group))];
+  if (groups.length < 2) return null;
+  const spoken = (group) => group.replaceAll('_', ' ');
+  const found = groups.findLast((group) => {
+    const [, name] = /^hide the (.+)$/.exec(plainWords(`hide the ${spoken(group)}`)) ?? [];
+    const steps = name ? stepsNamed(name, part) : [];
+    return steps.length > 0 && steps.every((f) => f.group === group);
+  });
+  return found ? spoken(found) : null;
+}
+
 // Whether a name that is no group's own still means this one: its words are in the group's name, as "lid" in "top_lid", or a step on it is called just that.
 // A hole or another cut is no piece, so "close the slot" does not mean the lid that the slot is in.
 function meansGroup(name, group, part) {

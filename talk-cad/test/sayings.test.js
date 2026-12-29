@@ -868,6 +868,10 @@ test('one piece is saved by its name, and other sentences about saving keep thei
   for (const words of ['print the case and the lid', 'save the case, the lid and the knob as an STL', 'save the case and the lid']) assert.equal(two.runs(words), 'saveAloud', words);
   assert.deepEqual(two.commandAfter('make the wall 4 mm and print the case and the lid'), ['make the wall 4 mm', 'print the case and the lid']);
   for (const words of ['print the lid and the handle', 'print the lid and handle', 'I want to print the lid and handle', 'save the lid, the handle and the case as an STL']) assert.equal(two.splits(words), null, words);
+  for (const words of ['print everything except the lid', 'save everything except the lid as an STL', 'print all but the lid', 'export everything except the lid and the case as a STEP']) assert.equal(two.runs(words), 'saveAloud', words);
+  assert.deepEqual(two.commandAfter('make the wall 4 mm and print everything except the lid'), ['make the wall 4 mm', 'print everything except the lid']);
+  assert.equal(two.runs('print everything except the handle'), false);
+  for (const words of ['print everything except the lid and the handle', 'print everything except the lid and handle', 'save everything except the lid, the handle and the case as an STL']) assert.equal(two.splits(words), null, words);
   assert.deepEqual(having('save the top lid as an STL'), having('show only the top lid'));
 });
 

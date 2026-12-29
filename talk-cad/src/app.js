@@ -227,8 +227,8 @@ let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent, each with the `words` it was taken for, if any
 let lately = []; // the last pictures taken with a sentence, sent or not
 let whichFile = 0; // until when a kind of file alone answers which one to save: 0 while that is not asked
-let whichPiece = null; // the piece or list of pieces that question is about, or null for the whole part
-let toSave = []; // the files asked for along with a change that Claude makes: the kind, the piece or list of pieces if not all, the words of that change, and the request that answered them
+let whichPiece = null; // the piece or list of pieces that question is about, or { except: names }, or null for the whole part
+let toSave = []; // the files asked for along with a change that Claude makes: the kind, the piece or pieces as in whichPiece, the words of that change, and the request that answered them
 let lastNamed = { name: null, of: null }; // the piece they named last, and the `s` it is in
 let justSaid = null; // the last sentence, with the part from when it was said, the `s` that is in, and whether it resized the `whole` part on the spot or was `unclear` about that
 let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
@@ -3824,7 +3824,7 @@ async function saveIfReady() {
   toSave = toSave.filter((file) => !files.includes(file));
   const different = new Map();
   for (const { format, piece, toPrint, words } of files) {
-    const key = `${kindToSave(format, piece, toPrint)} ${piece ?? ''}${piece && toPrint ? ' to print' : ''}`; // a piece to print lies flat, so it is another file
+    const key = `${kindToSave(format, piece, toPrint)} ${JSON.stringify(piece ?? '')}${piece && toPrint ? ' to print' : ''}`; // a piece to print lies flat, so it is another file
     different.set(key, { format, piece, toPrint: toPrint || different.get(key)?.toPrint, words });
   }
   for (const together of Map.groupBy(different.values(), ({ words }) => words).values()) {
@@ -6279,7 +6279,7 @@ function thingsIn(steps, features) {
   return [...new Set(steps.map((f) => (whole(f) ? f.group.replaceAll('_', ' ') : nameInside(f))))];
 }
 
-const hiddenThings = () => thingsIn(s.part.features.filter((f) => f.off), s.part.features);
+const hiddenThings = (steps = s.part.features) => thingsIn(steps.filter((f) => f.off), s.part.features);
 
 // What a STEP, STL or GLB file or a film made now will lack, as the end of the sentence that says it is saved.
 // A file with only one piece has the `steps` of that piece, none of them hidden.
@@ -6356,7 +6356,7 @@ async function filmPart(part, onProgress) {
 
 const NOTHING_YET = 'There is nothing to save yet.';
 
-// Says this, and then takes a kind of file alone as the answer, for the whole part or only the `piece` of that name, or of a list of names.
+// Says this, and then takes a kind of file alone as the answer, for the whole part or only the `piece` of that name, or of a list of names, or all but { except: names }.
 function askWhichFile(words, piece = null) {
   whichFile = Date.now() + WHICH_FILE;
   whichPiece = piece;
@@ -6368,11 +6368,13 @@ function refuseFile(answer) {
   else say(NOTHING_YET);
 }
 
+const namesSaid = (piece) => [piece.except ?? piece].flat();
+
 // A printer needs the pieces apart, so a whole part to print, or several pieces of it, is saved with them side by side.
 const countOf = (piece) => new Set(aloneNamed(piece, s.part)?.shown.map((f) => f.group ?? '')).size;
 const kindToSave = (format, piece, toPrint) => (toPrint && (piece ? countOf(piece) : report?.bodies) > 1 ? 'pieces' : format);
 
-// Saves what was asked for in words, or only the `piece` of that name, or of a list of names. The menu is closed then, so the page says how it went.
+// Saves what was asked for in words, or only the `piece`, as in askWhichFile(). The menu is closed then, so the page says how it went.
 // The page cannot start a printer, so for a file `toPrint` it says where to open it.
 async function saveAloud(asked, piece = null, toPrint = false) {
   if (toPrint && engine.busy()) {
@@ -6384,8 +6386,9 @@ async function saveAloud(asked, piece = null, toPrint = false) {
   }
   const format = kindToSave(asked, piece, toPrint);
   if (!hasSteps(s.part)) return say(NOTHING_YET);
-  const gone = piece && [piece].flat().find((name) => !aloneNamed(name, s.part));
-  if (gone) return say(`There is no ${gone} to save any more.`);
+  const gone = piece && namesSaid(piece).find((name) => !aloneNamed(name, s.part));
+  if (gone) return say(piece.except ? `There is no ${gone} to leave out any more.` : `There is no ${gone} to save any more.`);
+  if (piece?.except && !aloneNamed(piece, s.part).shown.length) return say(`Without ${theNames(piece.except)} nothing is left to save.`);
   if (!format || (piece && !PIECE_FILES.includes(asked))) {
     return askWhichFile(piece ? 'Say which: STEP, STL or GLB.' : 'Say which: STEP, STL, GLB or project.', piece);
   }
@@ -6403,7 +6406,8 @@ function allBought(format, piece = null) {
   const { steps, part } = (piece && pieceAlone(piece, s.part)) || { steps: s.part.features.filter((f) => !f.off), part: s.part };
   if (!onlyBought(steps, part)) return '';
   if (!piece) return 'All of it is bought, so there is nothing to print.';
-  const names = [piece].flat();
+  if (piece.except) return `All but ${theNames(piece.except)} is bought, so there is nothing to print.`;
+  const names = namesSaid(piece);
   return `T${theNames(names).slice(1)} ${areMany(names) ? 'are bought parts' : 'is a bought part'}, so there is nothing to print.`;
 }
 
@@ -6484,7 +6488,7 @@ function fileNow(format, aloud, piece = null, toPrint = false) {
     part,
     steps: alone?.steps,
     unseen: alone?.steps.some(({ id }) => s.part.features.some((f) => f.id === id && f.off)), // nobody knows yet whether those can be built
-    without: format === 'json' ? '' : alone ? lacking(alone.steps, []) : lacking(),
+    without: format === 'json' ? '' : alone ? lacking(alone.steps, piece.except ? hiddenThings(aloneNamed(piece.except, s.part).rest) : []) : lacking(),
     // The menu shows the guesses, but it is closed when a file is asked for in words.
     guesses: aloud && !s.invented && !['json', 'film'].includes(format) ? guessesText(alone ? withoutHidden(part) : part) : '',
     later: notInYet(),
@@ -6515,7 +6519,7 @@ async function writeFile({ format, piece, toPrint, part, steps, unseen, without,
     else if (TO_PRINT.includes(format)) ({ data, ...printed } = await engine.toPrint(part, toPrint && format === 'stl' ? 'flat' : format));
     else data = await engine.export(part, format);
     const lacks = unseen ? lacking(steps, [], (await engine.unseen(part)).problems) : without;
-    const what = piece ? `, with only ${theNames([piece].flat())}${lacks && ` but${lacks}`}` : lacks;
+    const what = piece?.except ? `, without ${theNames(piece.except)}${lacks && ` and${lacks}`}` : piece ? `, with only ${theNames(namesSaid(piece))}${lacks && ` but${lacks}`}` : lacks;
     const filename = format === 'pieces' ? fileName(piece ? part : { name: `${part.name || 'part'} pieces` }, 'stl') : fileName(part, extension);
     if (globalThis.claude?.use) {
       const downloads = await globalThis.claude.use('downloads');

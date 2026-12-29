@@ -4706,7 +4706,8 @@ export function filesAsked(plain, part = null, text = plain) {
 
 // The kinds of file that one piece can be saved as.
 export const PIECE_FILES = ['step', 'stl', 'glb'];
-const ONE_PIECE = '(?:(?:only|just) )?the (?<piece>.+?)';
+const ALL_BUT = '(?:everything|all(?: of it| (?:of )?(?:the )?(?:pieces|parts))?|the whole thing|(?:each|every) piece)(?: and)? (?:except(?: for)?|but|apart from|other than)'; // the "and" may stand for a comma
+const ONE_PIECE = `(?:(?:only|just) )?(?:(?<allBut>${ALL_BUT}) (?:the )?|the )(?<piece>.+?)`;
 const SAVE_PIECE = `(?:save|export|download) ${ONE_PIECE}`;
 const PRINT_PIECE = new RegExp(`^(?:${WANT_TO} )?${THREE_D}print ${ONE_PIECE}$`);
 const SAVE_PIECE_AS = [
@@ -4717,19 +4718,19 @@ const SAVE_PIECE_AS = [
 ];
 
 // The piece that a whole sentence in plain words asks to save, and as what: { piece: 'lid', format: 'stl' } for "save only the lid as an STL".
-// For a list such as "the lid, the base and the arm" `piece` is an array of the names. `text` is the sentence with its commas.
+// For a list such as "the lid, the base and the arm" `piece` is an array of the names, and for "everything except the lid" it is { except: ['lid'] }. `text` is the sentence with its commas.
 // "Print the lid" gives the same with `toPrint`, and "print the name on the lid" fits no piece. The format is null when none is said, as in "save the lid". Null for anything else, also when a name fits no piece or means the whole part.
 export function pieceFileAsked(plain, part, text = plain) {
   if (fileAsked(plain, part)) return null;
   for (const said of new Set([plain, withAnds(plain, text)])) {
     for (const [format, pattern] of SAVE_PIECE_AS) {
-      const { piece } = pattern.exec(said)?.groups ?? {};
+      const { piece, allBut } = pattern.exec(said)?.groups ?? {};
       if (!piece) continue;
       const toPrint = pattern === PRINT_PIECE;
       const meansAll = (name) => /^(?:model|part|file)$/.test(name)
         || (name === 'design' && (!format || toPrint) && !hasNamed(name, part)); // also with a piece called "design plate"
       const names = piecesListed(/^the /, `the ${piece}`, `the ${piece}`, (all) => !all.some(meansAll) && aloneNamed(all, part) !== null);
-      if (names) return { piece: names.length > 1 ? names : names[0], format, ...(toPrint && { toPrint }) };
+      if (names) return { piece: allBut ? { except: names } : names.length > 1 ? names : names[0], format, ...(toPrint && { toPrint }) };
     }
   }
   return null;
@@ -5409,8 +5410,15 @@ const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
 
 // What "show only the lid" leaves: { shown: the steps of that name, rest: those to hide }. Null when the name finds only cuts or roundings, or nothing.
 // For a list of names it is all of them together, and null when any one finds nothing.
+// For { except: names } `shown` is all else that is on screen, which may be nothing. Cuts and roundings with no body left are not in it.
 export function aloneNamed(name, part) {
   const isSolid = (f) => isBody(f) || f.type === 'spring';
+  if (name.except) {
+    const left = aloneNamed(name.except, part)?.rest.filter((f) => !f.off);
+    if (!left) return null;
+    const shown = left.filter((f) => left.some((other) => isSolid(other) && (other.group ?? '') === (f.group ?? '')));
+    return { shown, rest: part.features.filter((f) => !shown.includes(f)) };
+  }
   const found = [name].flat().map((one) => stepsNamed(one, part));
   if (!found.every((steps) => steps.some(isSolid))) return null;
   const shown = part.features.filter((f) => found.some((steps) => steps.includes(f)));
@@ -5420,13 +5428,14 @@ export function aloneNamed(name, part) {
   return { shown, rest: part.features.filter((f) => !shown.includes(f) && !whole.has(groupOf(f))) };
 }
 
-// A copy of the part for a file with only the piece of that name, or the pieces of a list of names: { part, steps: those of the pieces }. Null when a name fits no piece.
-// Hidden steps of the piece are in it. What the piece is copied from, or has a pocket for, is still built, but stays out of the file as one of the groups in `aside`.
+// A copy of the part for a file with only the piece of that name, or the pieces of a list of names, or all on screen but { except: names }: { part, steps: those of the pieces }. Null when a name fits no piece.
+// Hidden steps of a piece that is named are in it. What the piece is copied from, or has a pocket for, is still built, but stays out of the file as one of the groups in `aside`.
 export function pieceAlone(name, part) {
   const alone = aloneNamed(name, part);
   if (!alone) return null;
   const rest = new Set(alone.rest.map((f) => f.id));
-  const out = { ...clone(part), name: `${part.name || 'part'} ${[name].flat().join(', ').replace(/, (?=[^,]*$)/, ' and ')}` };
+  const names = [name.except ?? name].flat().join(', ').replace(/, (?=[^,]*$)/, ' and ');
+  const out = { ...clone(part), name: `${part.name || 'part'} ${name.except ? 'without ' : ''}${names}` };
   const steps = out.features.filter((f) => !rest.has(f.id));
   const own = new Set(steps.map((f) => f.group));
   const needed = new Set(); // grows while it is walked

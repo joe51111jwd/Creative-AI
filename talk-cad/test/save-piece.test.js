@@ -69,6 +69,15 @@ test('several named pieces go in one file, side by side to print and in place ot
   await said(`Saved box-lid-and-foot.stl, ${BOTH} Knob width is still a guess.`);
 });
 
+test('everything except a named piece is saved without what is hidden, and nothing changes on screen', async () => {
+  const before = [await kept(), await bench.page.locator('#undo').isDisabled()];
+  assert.deepEqual(heightsOf(await saves('print everything except the lid', 'box-without-lid.stl')), [0, 20]);
+  await said("Saved box-without-lid.stl, without the lid and without the foot, which is hidden. To print it, open this file in your printer's own program. Box depth is still a guess.");
+  await type('save everything except the body and the lid as an STL');
+  await said('Without the body and the lid nothing is left to save.');
+  assert.deepEqual([await kept(), await bench.page.locator('#undo').isDisabled()], before);
+});
+
 test('without a kind the page asks which, and the answer saves that piece', async () => {
   await type('save the lid');
   await said('Say which: STEP, STL or GLB.');

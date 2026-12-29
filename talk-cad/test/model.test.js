@@ -5217,6 +5217,39 @@ test('several pieces to save or print are read from one list, and one unknown na
   for (const said of ['Print the lid and the handle', 'Save the lid, the handle and the base as an STL', 'Save the lid and the slot', 'Save the lid and the model', 'Print the lid and the design', 'Print the lid and make it wider', 'Save the lid as an STL and the base as a STEP', "Don't print the lid and the base", 'Can I print the lid and the base?']) assert.equal(asked(said), null, said);
 });
 
+test('all but the named pieces is asked for in one sentence, and an unknown name spoils it', () => {
+  const piece = (id) => ({ id, type: 'extrude', group: id });
+  const p = { ...emptyPart(), features: [piece('lid'), piece('base'), piece('arm')] };
+  const asked = (said) => pieceFileAsked(withoutStart(plainWords(said)), p, said);
+  const except = ['lid'];
+  for (const said of ['Print everything except the lid', 'print all but the lid', 'Okay, print everything, except for the lid, please.', 'I want to 3D print everything but the lid', 'print all the pieces apart from the lid', 'print everything except lid']) assert.deepEqual(asked(said), { piece: { except }, format: 'stl', toPrint: true }, said);
+  assert.deepEqual(asked('Save everything except the lid as an STL'), { piece: { except }, format: 'stl' });
+  assert.deepEqual(asked('save everything except the lid'), { piece: { except }, format: null });
+  assert.deepEqual(asked('Export everything except the lid and the base as a STEP'), { piece: { except: ['lid', 'base'] }, format: 'step' });
+  assert.deepEqual(asked('Export everything except the lid, the base and the arm as a STEP'), { piece: { except: ['lid', 'base', 'arm'] }, format: 'step' });
+  for (const said of ['Print everything except the handle', 'Print everything except the lid and the handle', 'Save everything except the model as an STL', 'Print everything except the lid and make it wider', "Don't print everything except the lid", 'Can I print everything except the lid?', 'Print everything except the lid in red', 'Hide everything except the lid']) assert.equal(asked(said), null, said);
+});
+
+test('all but the named pieces holds the unnamed body and leaves out what is hidden', () => {
+  const p = {
+    ...emptyPart(),
+    name: 'Box',
+    features: [{ id: 'body', type: 'extrude' }, { id: 'bore', type: 'hole' }, { id: 'cover', type: 'extrude', group: 'lid' }, { id: 'rim', type: 'fillet', group: 'lid' }, { id: 'foot', type: 'cylinder', group: 'foot', off: true }, { id: 'arm', type: 'extrude', group: 'arm' }, { id: 'grip', type: 'extrude', group: 'arm', off: true }, { id: 'edge', type: 'fillet', group: 'arm' }],
+  };
+  const before = clone(p);
+  const left = (...except) => pieceAlone({ except }, p)?.steps.map((f) => f.id) ?? null;
+  assert.deepEqual(left('lid'), ['body', 'bore', 'arm', 'edge']);
+  assert.deepEqual(left('body'), ['cover', 'rim', 'arm', 'edge']);
+  assert.deepEqual(left('lid', 'arm'), ['body', 'bore']);
+  assert.deepEqual(left('foot'), ['body', 'bore', 'cover', 'rim', 'arm', 'edge']);
+  assert.deepEqual(left('body', 'lid', 'arm'), [], 'only the hidden foot is left');
+  assert.equal(left('lid', 'handle'), null);
+  const { part } = pieceAlone({ except: ['lid', 'arm'] }, p);
+  assert.equal(fileName(part, 'stl'), 'box-without-lid-and-arm.stl');
+  assert.deepEqual(part.features.filter((f) => !f.off).map((f) => f.id), ['body', 'bore']);
+  assert.deepEqual(p, before);
+});
+
 test('several pieces alone for a file keep all their steps, and only what is not among them stays aside', () => {
   const p = {
     ...emptyPart(),

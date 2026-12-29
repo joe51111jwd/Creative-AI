@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ask } from './ask.mjs';
 import { HOME, record, version } from './record-store.mjs';
+import { toJpeg } from './to-jpeg.mjs';
 import { WAITING, followCode, keepRunning } from './update.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,6 +22,7 @@ export function serve(port = 4747, answer = ask, update = null) {
     if (!own || (from && from !== `http://${req.headers.host}`)) return res.writeHead(403).end();
     update?.note(req, res, url);
     if (url.pathname.startsWith('/rec/')) return record(req, res, url);
+    if (req.method === 'POST' && url.pathname === '/jpeg') return toJpeg(req, res);
     // The page asks this when it opens and when a session starts.
     if (url.pathname === '/claude') {
       const state = (await answer.status?.()) ?? 'ready';

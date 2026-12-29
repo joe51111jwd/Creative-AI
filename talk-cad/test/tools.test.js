@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { SIPS } from '../scripts/to-jpeg.mjs';
 import { bench, dimsAre, openPage, size, steps, test, text, until, wait } from './page.js';
 
 openPage();
@@ -187,6 +191,25 @@ test('photos that cannot be opened are named, and the others are still studied',
   await wait(1200);
   assert.equal(bench.asked.length, asked, 'nothing to ask about');
   assert.deepEqual(await kept(), after);
+});
+
+// Only a Mac can make and read one.
+if (existsSync(SIPS)) test('an iPhone photo is shown and sent to Claude', async () => {
+  const { page } = bench;
+  const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-heic-'));
+  const heic = path.join(dir, 'IMG_4.heic');
+  execFileSync(SIPS, ['-s', 'format', 'heic', 'example/4.jpg', '--out', heic]);
+  const kept = () => page.locator('#views img').evaluateAll((all) => all.map((img) => img.src));
+  const [before, from] = [await kept(), bench.asked.length];
+  bench.looks = [[{ say: 'An iPhone photo.' }]];
+  await page.setInputFiles('#photo', heic);
+  await until(() => document.querySelector('#said').textContent === 'An iPhone photo.');
+  rmSync(dir, { recursive: true });
+  assert.equal((await kept()).filter((src) => !before.includes(src)).length, 1);
+  await until(() => document.querySelector('#still').naturalWidth === 1280);
+  const { prompt, pictures } = bench.asked[from];
+  assert.match(prompt, /A photo they just added\./);
+  assert.ok(pictures.length && pictures.every((data) => data.startsWith('/9j/')), 'JPEGs');
 });
 
 test('the part is still there after a reload', async () => {

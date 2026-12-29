@@ -1525,6 +1525,34 @@ test('the overall size is changed at once by an amount or a percentage', () => {
   assert.equal(quickEdit('make the part 10 mm longer', withParams({ a: size('Overall length', 160), b: size('Part length', 50) })).param, 'b', 'a size with that name goes first');
 });
 
+test('the word "angle" may be left out for a size in degrees, or be all that is said when there is only one', () => {
+  const size = (label, value, unit = 'deg') => ({ label, value, unit, source: 'guess' });
+  const using = (params, more = {}) => ({ ...withParams(params), features: [{ id: 'body', type: 'extrude', turn: Object.keys(params) }], ...more });
+  const line = (param, label, value = 45) => [{ param, value, unit: 'deg', source: 'said', label }];
+  for (const [name, label] of [['tilt', 'Tilt angle'], ['bevel', 'Bevel angle'], ['handle', 'Handle angle'], ['back rest', 'Back rest angle']]) {
+    const p = using({ a: size(label, 10), t: size('Wall thickness', 3, 'mm') });
+    for (const said of [`the ${name} is 45 degrees`, `make the ${name} 45 degrees`, `Set the ${name} to 45 degrees.`, `can you make the ${name} 45°`, `no, the ${name} should be 45 degrees`, `change the ${name} from 10 to 45 degrees`,
+      `the ${name} angle is 45 degrees`, 'the angle is 45 degrees', 'make the angle 45', 'set the angle to 45 degrees']) assert.deepEqual(quickEdits(said, p), line('a', label), said);
+    assert.deepEqual(quickEdits(`the ${name} is 45 degrees and the wall is 4 mm`, p)?.map((l) => [l.param, l.value]), [['a', 45], ['t', 4]]);
+    for (const said of [`the ${name} is 45 mm`, `the ${name} is 45`, 'the angle is 45 mm', `is the ${name} 45 degrees`, `the ${name} is 45 degrees?`, `the ${name} is not 45 degrees`, `${name} it 45 degrees`, `let's ${name} it 45 degrees`, `${name} 45 degrees`, `make a 45 degree ${name}`,
+      `the ${name} is 45 degrees at the back`, 'the wall is 45 degrees', 'it is 45 degrees']) assert.equal(quickEdits(said, p), null, said);
+  }
+
+  const both = using({ a: size('Tilt angle', 30), b: size('Bevel angle', 30) });
+  assert.deepEqual(quickEdits('the tilt is 45 degrees', both), line('a', 'Tilt angle'));
+  assert.deepEqual(quickEdits('make the bevel 45 degrees', both), line('b', 'Bevel angle'));
+  for (const said of ['the angle is 45 degrees', 'make the angle 45', 'both angles are 45 degrees']) assert.equal(quickEdits(said, both), null, said);
+  assert.equal(quickEdits('the tilt is 45 degrees', using({ a: size('Tilt angle', 30), b: size('Angle of tilt', 30) })), null, 'two sizes fit');
+  const oneUsed = { ...both, features: [{ id: 'body', type: 'extrude', turn: 'b' }] };
+  assert.deepEqual(quickEdits('the angle is 45 degrees', oneUsed), line('b', 'Bevel angle'), 'nothing uses the other');
+  assert.deepEqual(quickEdits('the tilt is 45 degrees', using({ a: size('Tilt angle', 30), h: size('Tilt', 12, 'mm') })), line('a', 'Tilt angle'), 'a length is not in degrees');
+
+  const hinge = { id: 'lid_hinge', group: 'lid', min: 0, max: 'a', now: 0 };
+  const lid = (label, features) => ({ ...withParams({ a: size(label, 90) }), features: [{ id: 'cover', group: 'lid' }, ...features], joints: [hinge] });
+  for (const said of ['the opening is 45 degrees', 'the angle is 45 degrees']) assert.equal(quickEdits(said, lid('Opening angle', [])), null, `${said}: the end of a joint`);
+  assert.equal(quickEdits('the lid is 45 degrees', lid('Lid angle', [{ id: 'wedge', turn: 'a' }])), null, 'it may be how far the lid is open');
+});
+
 test('sizes in one sentence are told apart without a comma too, and "it" is what was named before', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ l: size('Overall length', 150), w: size('Overall width', 50), h: size('Overall height', 25), t: size('Wall thickness', 2), al: size('Arm length', 50), aw: size('Arm width', 12), a: size('Tilt angle', 30, 'deg'), d: size('Hole diameter', 6), n: size('Hole count', 4, '') });

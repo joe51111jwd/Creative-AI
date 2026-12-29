@@ -1397,6 +1397,26 @@ const verbInLabel = (labels, verb) => labels.some(([, , label]) => label.some((t
 const HOW_MANY = /^(?:(?:there are|there should be|it has|make it|make that|i count) )?# (?<thing>.+)$/;
 const COUNT_WORDS = new Set(['number', 'count', 'how', 'many', 'of', 'the']);
 
+// The name of the size that "the tilt is 45 degrees" means when it is called "Tilt angle", or that "the angle is 45" means
+// when the part uses only one size in degrees, or null. `rest` is what is said besides the number and the filler.
+// "Tilt it 45 degrees" may turn something, "the handle is 45" may be its length, and a hinge has commands of its own.
+function angleMeant(labels, w, { unit, from, to }, rest, part) {
+  const byKind = rest.length === 1 && rest[0] === 'angle';
+  if (unit ? unit !== 'deg' : !byKind) return null;
+  const before = w.slice(0, from);
+  const start = before.findIndex((t) => !FILLER.has(t));
+  const isName = before.slice(0, start).some((t) => NAME_NEXT.has(t)) || before.slice(start).some((t) => IS_NEXT.has(t));
+  if (start < 0 || !isName || !w.slice(to).every((t) => FILLER.has(t))) return null;
+  const angles = labels.filter(([, p]) => p.unit === 'deg');
+  const fits = byKind ? angles.filter(([name]) => isUsed(part, name)) : sizesNamed(angles, rest, (t) => t === 'angle', false);
+  if (fits.length !== 1 || jointsNamed(rest.join(' '), { ...part, name: '' }).length) return null;
+  const [name] = fits[0];
+  const onlyInJoints = isUsed(part, name) && !isUsed({ ...part, joints: [] }, name);
+  return onlyInJoints ? null : name;
+}
+const NAME_NEXT = new Set(['the', 'its', 'this', 'that', 'make', 'set', 'change']);
+const IS_NEXT = new Set(['is', 'are', 'be', 'equals', 'measures']);
+
 // The names of the counts that "there are 5 ribs" can mean. Next to a "Rib count", a "Left rib count" fits as well.
 // Null when it is no such sentence, or when no count is of just that thing.
 function countsMeant(w, { unit, from, to }, part) {
@@ -1616,6 +1636,7 @@ function hasOthers(name, part) {
 // correction are taken off first, see asStatement(). Of two numbers, one must be the
 // present size, see changedFrom() and corrected(). A radius said for a size kept as a diameter is
 // worked out too, and the other way round, see inOtherWord().
+// "The tilt is 45 degrees" is about the "Tilt angle", see angleMeant().
 // "All the holes" are read as "the holes", see EVERY.
 export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   const plain = uncounted(spoken).replace(EVERY, 'the ');
@@ -1682,6 +1703,8 @@ function editAsNamed(spoken, part, fallbackUnit, asked) {
   if (!rest.length) return asked.length === 1 ? answer(asked[0], sizes[0], w, part, fallbackUnit) : null;
   if (read) return readAnswer();
   const labels = labelled(part);
+  const angle = text.includes('?') ? null : angleMeant(labels, w, sizes[0], rest, part);
+  if (angle) return saidLine(angle, sizes[0], w, part, fallbackUnit);
   const hits = labels.filter(([, , label]) => label.length === rest.length && label.every((t) => rest.includes(t)));
   if (!hits.length) {
     const kind = kindSaid(w, to);

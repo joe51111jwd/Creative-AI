@@ -118,3 +118,14 @@ A decision may never contradict the locked `PROJECT_BRIEF.md`. If it needs to, r
 - Why: the rule asks for a higher mean, nothing worse by more than the runs differ, and a finished model that is not later. With it on, the mean is 7.7 lower. shape-pebble-case is 11.9 worse at a spread of 11.7, and 20261228-191812 is 7.4 worse at a spread of 6. The finished model is later for 4 of 4 things, by 2 to 119 s.
 - How to read it: the scores of the first two things are from `eval.mjs`, those of the recordings from `outline-score.mjs` with one traced answer for both. Kernel errors are those left in the finished model. The times are on the clock of a busy computer, so small differences in them say little.
 - Consequences: measure again, the same way, after a change to how pieces are made. `eval.mjs` ends a run after 300 s without `--pieces` and after 600 s with it, so on a busy computer use `--child <run>`, which has no such limit.
+
+### D-010: Better than the best AI CAD tool, first by working, then by speed
+- Date: 2026-12-29
+- Status: Accepted
+- Decided by: James
+- Context: Talk CAD made a 5-axis robot arm with the right joints, but out of flat plates and with pieces that hang in the air. Adam (adam.new) makes complete machines, in minutes.
+- Decision: Talk CAD has to become better than Adam, above all where Adam struggles and at mechanism design. Quality comes first, then speed.
+- Why: he said "find what it struggles on and beat it. Also beat it at its own game with mechanism design, everything. Make it work first, then work on speed."
+- How: where two cards compete, the one that makes models right goes before the one that makes them faster. This changes the order in D-007, not its goal. Speed work that has begun is finished. T-044 counts as both, as it brings a right shape that is already there onto the screen.
+- How it is measured: by machines that work when they are moved (calculated: ratios, strokes, no collisions, nothing floating), on many unlike machines, with some kept apart that nobody tunes on. Never by one test object.
+- Consequences: a plan with tasks follows, once the measurements under way are in. No model is trained on James's Mac before he has said yes to that training.

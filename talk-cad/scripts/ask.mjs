@@ -20,10 +20,12 @@ const SYSTEM = 'You answer inside a web page. Follow the instructions in the mes
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
 function reason(message) {
+  // Ahead of the sign-in, as the advice that comes with it names /login.
+  if (/issue with the selected model|not available with the Claude\b.*\bplan/i.test(message)) return 'no_model';
   if (/log ?in|logged|authenticat|oauth|401/i.test(message)) return 'signed_out';
   if (/rate.?limit|too many requests/i.test(message)) return 'rate_limited';
   // Other limits, such as how long an answer may get, do not pass by waiting.
-  if (/usage limit|(hour|session|daily|weekly|opus|sonnet) limit|(hit|reached) your ([\w-]+ )?limit|limit\b.*\bresets\b/i.test(message)) return 'usage_limit';
+  if (/usage limit|(hour|session|daily|weekly|opus|sonnet|fable) limit|(hit|reached) your ([\w-]+ )?limit|limit\b.*\bresets\b/i.test(message)) return 'usage_limit';
   return 'failed';
 }
 

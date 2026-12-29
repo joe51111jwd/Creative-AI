@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MODELS, USUAL } from '../src/claude.js';
 import { ask } from './ask.mjs';
 import { HOME, record, version } from './record-store.mjs';
 import { toJpeg } from './to-jpeg.mjs';
@@ -37,17 +38,30 @@ export function serve(port = 4747, answer = ask, update = null) {
       res.on('close', () => stop.abort());
       let sent = 0;
       try {
-        const { prompt, images, effort } = JSON.parse(body);
-        const answering = answer({
-          prompt, images, effort, signal: stop.signal,
-          onText: (text) => {
-            if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-            res.write(text.slice(sent));
-            sent = text.length;
-          },
-        });
+        const { prompt, images, effort, model = USUAL } = JSON.parse(body);
+        if (!MODELS.includes(model)) { // it ends up on a command line
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ code: 'unknown_model', message: 'That model is not one of those known here' }));
+        }
+        const askOf = (which) => {
+          res.setHeader('X-Model', which);
+          return answer({
+            prompt, images, effort, model: which, signal: stop.signal,
+            onText: (text) => {
+              if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+              res.write(text.slice(sent));
+              sent = text.length;
+            },
+          });
+        };
+        const answering = askOf(model);
         answer.warm?.(); // for whatever is said next
-        await answering;
+        await answering.catch((err) => {
+          const away = err.code === 'no_model' || err.code === 'usage_limit'; // the limit may be that model's own
+          if (model === USUAL || !away || res.headersSent || stop.signal.aborted) throw err;
+          console.error(`${model}: ${err.message}. Asking ${USUAL} instead.`);
+          return askOf(USUAL);
+        });
         res.end();
       } catch (err) {
         if (!stop.signal.aborted) console.error(err.message);

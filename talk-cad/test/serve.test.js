@@ -72,3 +72,50 @@ test('what cannot be converted gets an error, leaves no file behind and the page
 test('another website cannot have photos converted', async () => {
   assert.equal((await convert('not a picture', { Origin: 'http://example.com' })).status, 403);
 });
+
+// A server whose answers are made up here: `refusals` holds an error code for each model that has none to give.
+async function asked(body, refusals = {}, begun = '') {
+  const models = [];
+  const own = await serve(0, async ({ model, onText }) => {
+    models.push(model);
+    if (begun) onText(begun);
+    if (refusals[model]) throw Object.assign(new Error(`no ${model}`), { code: refusals[model] });
+    onText('done');
+  });
+  try {
+    const res = await fetch(`http://localhost:${own.address().port}/ask`, { method: 'POST', body: JSON.stringify({ prompt: 'compare', images: [], effort: 'medium', ...body }) });
+    return { models, status: res.status, by: res.headers.get('X-Model'), text: await res.text() };
+  } catch (err) {
+    return { models, err }; // the connection was cut
+  } finally {
+    own.close();
+  }
+}
+
+test('a request goes to the model it names, and to the usual one when it names none', async () => {
+  assert.deepEqual(await asked({ model: 'opus' }), { models: ['opus'], status: 200, by: 'opus', text: 'done' });
+  assert.deepEqual(await asked({}), { models: ['sonnet'], status: 200, by: 'sonnet', text: 'done' });
+});
+
+test('a model that is not on the list is refused before anything is asked', async () => {
+  for (const model of ['gpt', '--help', '', null, ['opus']]) {
+    const { models, status, text } = await asked({ model });
+    assert.deepEqual([models, status, JSON.parse(text).code], [[], 400, 'unknown_model'], String(model));
+  }
+});
+
+for (const code of ['no_model', 'usage_limit']) {
+  test(`the usual model answers when the chosen one fails with ${code}`, async () => {
+    assert.deepEqual(await asked({ model: 'opus' }, { opus: code }), { models: ['opus', 'sonnet'], status: 200, by: 'sonnet', text: 'done' });
+  });
+}
+
+test('there is only one more try, and only for a model that is not to be had', async () => {
+  const both = await asked({ model: 'opus' }, { opus: 'usage_limit', sonnet: 'usage_limit' });
+  assert.deepEqual([both.models, both.status, JSON.parse(both.text).code], [['opus', 'sonnet'], 502, 'usage_limit']);
+  assert.deepEqual((await asked({ model: 'opus' }, { opus: 'signed_out' })).models, ['opus']);
+  assert.deepEqual((await asked({}, { sonnet: 'usage_limit' })).models, ['sonnet']);
+  const half = await asked({ model: 'opus' }, { opus: 'usage_limit' }, 'half');
+  assert.deepEqual(half.models, ['opus'], 'part of an answer was already sent');
+  assert.ok(half.err);
+});

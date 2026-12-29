@@ -1,8 +1,8 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
+import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
-import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut } from './camera.js';
@@ -1058,17 +1058,19 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   if (!going(mine)) return;
   const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece };
   const prompt = buildPrompt(input);
+  const model = task === 'check' ? CHECK_MODEL : USUAL;
   if (recording()) {
     const n = String(++requests).padStart(3, '0');
     mine.number ??= n; // a repair is part of the same request
     const files = pics.map((p, i) => ({ file: keepFile(`requests/${n}-${i + 1}.jpg`, blobs[i]), text: p.text, taken: p.shot?.event ?? null }));
-    const file = keepFile(`requests/${n}.json`, new Blob([JSON.stringify({ ...input, pictures: files, effort, sent: building, prompt }, null, 2)]));
-    mine.event = trace('request', { task, piece: piece?.id, file, pictures: files.length, effort, sent: building, causes }, causes[0]);
+    const file = keepFile(`requests/${n}.json`, new Blob([JSON.stringify({ ...input, pictures: files, effort, model, sent: building, prompt }, null, 2)]));
+    mine.event = trace('request', { task, piece: piece?.id, file, pictures: files.length, effort, model, sent: building, causes }, causes[0]);
     mine.first ??= mine.event; // the request itself, not its repair
   }
   if (!building) return;
   const began = performance.now();
   let first = null;
+  let answeredBy = model;
   const gone = () => !going(mine);
   const lineIn = lineReader((line) => {
     if (crew.includes(mine) || mine === judging) mine.held.push(line); // it counts as a whole, once it is all there
@@ -1082,13 +1084,14 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     mine.errors.push(`this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`);
   });
   const full = await claude.ask({
-    prompt, images: blobs, effort, signal: mine.stop.signal,
+    prompt, images: blobs, effort, model, signal: mine.stop.signal,
+    onModel: (which) => (answeredBy = which ?? model),
     onText(t) {
       first ??= performance.now() - began;
       lineIn.push(t);
     },
   });
-  trace('reply', { ms: Math.round(performance.now() - began), first_ms: Math.round(first ?? 0), text: full }, mine.event);
+  trace('reply', { ms: Math.round(performance.now() - began), first_ms: Math.round(first ?? 0), model: answeredBy, text: full }, mine.event);
   if (!gone()) lineIn.push(full, true);
 }
 

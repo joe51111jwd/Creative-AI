@@ -1,5 +1,11 @@
 // One way to ask Claude, whichever way the page is being served.
 
+export const MODELS = ['sonnet', 'opus', 'fable']; // all that the local server may be asked for
+export const USUAL = 'sonnet';
+// The setting: which of MODELS compares the model with the part. When it is not to be had, the
+// server asks USUAL instead. The published page has no say in its model, so it ignores this.
+export const CHECK_MODEL = USUAL;
+
 export async function connectClaude() {
   if (globalThis.claude?.use) {
     const sample = await globalThis.claude.use('sample').catch(() => null);
@@ -34,12 +40,13 @@ export async function connectClaude() {
     // Has the server start this many answers ahead of need.
     ahead: (count) => fetch(`/claude?ahead=${count}`).catch(() => {}),
     state: await check(),
-    ask: async ({ prompt, images, effort, signal, onText }) => {
-      const res = await fetch('/ask', { method: 'POST', signal, body: JSON.stringify({ prompt, effort, images: await Promise.all(images.map(base64)) }) });
+    ask: async ({ prompt, images, effort, model, signal, onText, onModel }) => {
+      const res = await fetch('/ask', { method: 'POST', signal, body: JSON.stringify({ prompt, effort, model, images: await Promise.all(images.map(base64)) }) });
       if (!res.ok) {
         const { code, message } = await res.json().catch(() => ({}));
         throw Object.assign(new Error(message), { code });
       }
+      onModel?.(res.headers.get('X-Model'));
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let text = '';
       for (;;) {

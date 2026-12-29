@@ -2196,6 +2196,13 @@ const isPlaying = (m, alone) => Boolean(player) && (alone || !ONLY_ALONE.test(m[
 // Not when the part or a step is called something like it, as a step "Exploded view" or a part "Chess pieces": then that may be meant.
 const meansAllPieces = ([words]) => viewer.pieces > 1 && !isNameIn(/exploded view|pieces|model/.exec(words)?.[0] ?? words, s.part);
 
+// Not when a step, piece or size is called something like it, as a step "Clock movement": then "show me the movement" may be about that.
+const meansPlaying = (words) => {
+  const said = / the (movement|motion)$/.exec(words)?.[1];
+  const sizes = Object.entries(s.part.params ?? {}).map(([id, { label }]) => ({ id, label }));
+  return !said || !isNameIn(said, { name: '', features: [...s.part.features, ...sizes] });
+};
+
 // Not when the part has a screen of its own, or Claude has just asked about one: then "fit the screen" may be about that.
 const meansScreen = (words) => !words.includes('screen') || (!isNameIn('screen', s.part) && !(claudeAsks() && /\bscreen/i.test(s.ask.text)));
 
@@ -2260,10 +2267,10 @@ const COMMANDS = [
   [{ exec: (words) => aimAsked(words, s.part, bareUnit()) }, aimPiece], // after all that moves a single joint
   [{ exec: turnAsked }, movesView(({ around, down }) => viewer.turnBy(around, down)), meansView], // after "turn it to the left", which is a side, and after the joints
   [{ exec: overAsked }, movesView(turnView), meansView],
-  [/^(show (me )?(how it (works|moves)|it moving|the animation)|how does it (work|move)|play (it|the (animation|movement))|start the (animation|movement)|animate (it|the model)|make it move|let it run)$/, () => (player && !player.groups) || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0]))],
+  [/^(show (me )?(how it (works|moves)|it (moving|in motion))|how does it (work|move)|(show (me )?|play |start )the (animation|movement|motion)|play it|animate (it|the model)|make it move|let it run)$/, () => (player && !player.groups) || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0])) && meansPlaying(m[0])],
   [{ exec: playAsked }, playAlone, () => Boolean(round)],
   [{ exec: closerNamed }, movesView(lookCloser)], // after all that shows something else, such as "show me the pieces"
-  [/^(stop( it| playing| moving)?|pause( it)?|(stop|pause) the (animation|movement)|hold it there)$/, stopPlay, isPlaying],
+  [/^(stop( it| playing| moving)?|pause( it)?|(stop|pause) the (animation|movement|motion)|hold it there)$/, stopPlay, isPlaying],
   [/^((play it )?slower|(play it at )?half speed|slow (it )?down)$/, () => changePace(1 / 2), isPlaying],
   [/^((play it )?faster|(play it at )?double speed|speed (it )?up)$/, () => changePace(2), isPlaying],
 ];

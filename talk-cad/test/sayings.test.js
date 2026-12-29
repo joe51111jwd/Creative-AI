@@ -766,8 +766,9 @@ test('showing a movement is listed only while the camera is live and the page is
 });
 
 const START = ['show me how it works', 'show how it works', 'how does it work', 'play it', 'play the animation', 'animate it', 'make it move', 'let it run',
-  'show me how it moves', 'show how it moves', 'how does it move', 'show me it moving', 'play the movement', 'start the animation', 'start the movement', 'show me the animation', 'animate the model'];
-const STOP = ['stop', 'stop it', 'stop the animation', 'pause', 'hold it there', 'stop playing', 'stop moving', 'pause it', 'pause the animation', 'pause the movement', 'stop the movement'];
+  'show me how it moves', 'show how it moves', 'how does it move', 'show me it moving', 'play the movement', 'start the animation', 'start the movement', 'show me the animation', 'animate the model',
+  'show me the motion', 'show the motion', 'show me the movement', 'show the movement', 'play the motion', 'start the motion', 'show me it in motion', 'show it in motion'];
+const STOP = ['stop', 'stop it', 'stop the animation', 'pause', 'hold it there', 'stop playing', 'stop moving', 'pause it', 'pause the animation', 'pause the movement', 'stop the movement', 'stop the motion', 'pause the motion'];
 const PACE = ['slower', 'play it slower', 'slow down', 'faster', 'speed up', 'half speed', 'play it at half speed', 'double speed', 'play it at double speed'];
 
 test('playing is started, stopped and paced by voice only when there is something to play', () => {
@@ -785,6 +786,18 @@ test('playing is started, stopped and paced by voice only when there is somethin
   assert.equal(still('Okay, how does it move now?'), 'startPlay');
   const unrecorded = commandsWith({ ...STATES[3], recording: false });
   for (const words of [...STOP, ...PACE]) assert.equal(unrecorded(words), false, words);
+});
+
+test('with a step, piece or size called motion or movement, asking for it does not play the model', () => {
+  const { part } = STATES[3];
+  const [first, ...others] = part.features;
+  const named = (more, params = part.params) => commandsWith({ ...STATES[3], part: { ...part, params, features: [...part.features, ...more] } });
+  const clock = named([{ ...first, id: 'clock', label: 'Clock movement' }]);
+  for (const words of ['show me the movement', 'show the movement', 'start the movement']) assert.equal(clock(words), false, words);
+  for (const words of ['show me the motion', 'play the motion', 'show me how it moves', 'show it in motion', 'play it']) assert.equal(clock(words), 'startPlay', words);
+  assert.equal(named([], { ...part.params, travel: { label: 'Motion range', value: 5 } })('show me the motion'), false, 'a size');
+  assert.equal(commandsWith({ ...STATES[3], part: { ...part, features: [{ ...first, group: 'motion_plate' }, ...others] } })('show me the motion'), 'lookCloser', 'a piece, as with "show me the lid"');
+  assert.equal(commandsWith({ ...STATES[3], player: {}, part: { ...part, features: [...part.features, { ...first, id: 'clock', label: 'Clock movement' }] } })('stop the movement'), 'stopPlay', 'while it plays');
 });
 
 test('one piece plays alone by its name, and a name that fits no moving piece goes to Claude', () => {

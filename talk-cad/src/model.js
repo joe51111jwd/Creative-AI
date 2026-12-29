@@ -1583,6 +1583,8 @@ const equalsAsWord = (text) => (text.includes('?') ? text : text.replace(EQUALS_
 const anyCase = (choices) => new RegExp(`\\b(?:${choices.replaceAll("'", "['’]")})\\b`, 'gi');
 const [ROUGHLY_SAID, AROUND_SAID, TENTATIVE_SAID, OR_SO] = [ROUGHLY, AROUND, TENTATIVE, 'or so'].map(anyCase);
 const SUGGESTS = new RegExp(`^(?:${VERB}|${SPACES}|(?:an?|go|use|give|with|let's|can|could|would) )`);
+// "The wall is, like, 3 mm". In "I'd like 3 mm walls" it is a wish, and "it looks like 3 mm" tells what is seen.
+const LIKE_SAID = /(?<!(?:\b(?:would|i|we|you|they|looks?|looking|seems?|feels?|sounds?)|['’]d)[\s,]+)\blike\b/gi;
 const CHOOSES = /\b(?:go with|use|try|(?:want|would like|['’]d like)\b.* for)\b/i;
 function withoutDoubt(text) {
   if (text.includes('?')) return text;
@@ -1601,7 +1603,11 @@ function withoutDoubt(text) {
     })
     .replace(OR_SO, drop)
     .replace(ROUGHLY_SAID, 'about')
-    .replace(AROUND_SAID, (said, at, all) => (readNumber(words(all.slice(at + said.length)), 0) ? 'about' : said));
+    .replace(AROUND_SAID, (said, at, all) => (readNumber(words(all.slice(at + said.length)), 0) ? 'about' : said))
+    .replace(LIKE_SAID, (said, at, all) => {
+      const next = words(all.slice(at + said.length));
+      return readNumber(next, next[0] === 'about' ? 1 : 0) ? 'about' : said;
+    });
   if (suggests || (CHOOSES.test(text) && text.search(TENTATIVE_SAID) >= 0)) return text;
   return drops && words(plain).some((t, i, w) => t !== 'by' && (BY_SOME.has(t) || (BY_VERB.has(t) && w[i - 1] !== 'the'))) ? text : plain;
 }
@@ -1609,7 +1615,7 @@ function withoutDoubt(text) {
 // "The wall's 3 mm" as "the wall is 3 mm", as speech recognition writes "is" when it is said quickly. In "the wall's thickness",
 // "the lid's 4 mm hole" and "the lid's 2 screws" a noun follows, so there it stays. "It's" and the like have readings of their own.
 const SHORT_IS = /(?<![\p{L}\p{N}'’-])(?!(?:it|that|this|one|there|here|let|what|which|who|where|when|how)['’])([\p{L}\p{N}-]+)['’]s(?=\s)/giu;
-const BEFORE_SIZE = new RegExp(`^(?:(?:now|just|actually|exactly|${UNSURE}|${AROUND}) )+`);
+const BEFORE_SIZE = new RegExp(`^(?:(?:now|just|actually|exactly|like|${UNSURE}|${AROUND}) )+`);
 const AFTER_SIZE = new Set([...FILLER, 'or', 'by', 'x', 'but', 'not', 'from', 'apart', 'too', 'for', 'then', 'instead', 'again', 'i', 'maybe', 'probably', 'roughly', 'approximately']);
 function withFullIs(text) {
   return text.replace(SHORT_IS, (said, name, at) => {

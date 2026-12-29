@@ -3674,6 +3674,29 @@ test('a guessed size is corrected at once with "more like", "closer to", "try" a
   for (const said of ['is it more like 170?', 'the length is not more like 170', 'move it closer to 170 mm from the end']) assert.equal(edits(said, ['l']), null, `${said}, with the length asked for`);
 });
 
+test('a size said with the filler "like" changes at once, as it does with "maybe"', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const bracket = withParams({ l: size('Overall length', 100), w: size('Overall width', 45), t: size('Wall thickness', 2), d: size('Hole diameter', 5), a: size('Tilt angle', 30, 'deg') });
+  const planter = withParams({ h: size('Overall height', 90), r: size('Rim width', 8), f: size('Floor thickness', 4) });
+  const edits = (said, p = bracket, asked = []) => quickEdits(said, p, 'mm', asked)?.map((x) => [x.param, x.value, x.unit]) ?? null;
+  for (const said of ['the wall is like 3 mm', 'make the wall like 3 mm', 'make the wall like 3 mm thick', 'The wall is, like, 3 mm.', "the wall's like 3 mm", 'the wall is like 3', 'the wall is like maybe 3 mm', 'the wall is maybe like 3 mm',
+    'the wall is like about 3 mm', 'the wall is like roughly 3 mm', 'I think the wall is like 3 mm', 'the wall should be like 3 mm', 'can you make the wall like 3 mm', 'the wall is like three millimeters']) assert.deepEqual(edits(said), [['t', 3, 'mm']], said);
+  for (const said of ['the length is, like, 120 mm', 'the length is like 120 mm', 'it is like 120 mm long', "it's like 120 mm long", "it's, like, 120 mm long", 'make it like 120 mm long']) assert.deepEqual(edits(said), [['l', 120, 'mm']], said);
+  assert.deepEqual(edits('the hole is like 6 mm'), [['d', 6, 'mm']]);
+  assert.deepEqual(edits('the tilt is like 45 degrees'), [['a', 45, 'deg']]);
+  assert.deepEqual(edits('the length is like 12 cm'), edits('the length is maybe 12 cm'));
+  assert.deepEqual(edits('the wall is like an eighth of an inch'), edits('the wall is about an eighth of an inch'));
+  assert.deepEqual(edits("it's like 120 long and like 50 wide"), [['l', 120, 'mm'], ['w', 50, 'mm']]);
+  assert.deepEqual(edits('the rim width is like 10 mm', planter), [['r', 10, 'mm']]);
+  assert.deepEqual(edits('make the floor like 5 mm thick', planter), [['f', 5, 'mm']]);
+  assert.deepEqual(edits("I'd like 3 mm for the wall"), [['t', 3, 'mm']], 'a wish is read as before');
+
+  const toClaude = ['the wall is like the lid', 'make the wall like the lid', 'it looks like a 3 mm bracket', "it's like a 3 mm bracket", 'the wall looks like 3 mm', 'is it like 3 mm?', 'is it like 3 mm', 'is the wall like 3 mm', 'the wall is like 3 mm?',
+    'the wall is not like 3 mm', "the wall isn't like 3 mm", 'I like 3 mm for the wall', "I don't like 3 mm for the wall", 'the wall is like 3 or 4 mm', 'the hole is like 6 mm from the edge', 'make the wall like 1 mm thicker', 'maybe make the wall like 3 mm', 'make it like 2 brackets'];
+  for (const said of toClaude) assert.equal(edits(said), null, said);
+  for (const said of ['is it like 3 mm?', 'it looks like a 3 mm bracket', 'the wall is like the lid']) assert.equal(edits(said, bracket, ['t']), null, `${said}, with the wall asked for`);
+});
+
 test('a size read off a ruler answers Claude in everyday words', () => {
   const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
   const p = withParams({ length: size('Overall length', 100), d: size('Hole diameter', 50) });

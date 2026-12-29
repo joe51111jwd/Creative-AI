@@ -23,7 +23,7 @@ const turn = async (key) => {
 };
 async function save(format) {
   await bench.page.locator('#save').evaluate((d) => (d.open = true));
-  await bench.page.click(`[data-save=${format}]`);
+  await bench.page.click(`[data-save="${format}"]`);
 }
 const saidSaved = (want) => until((t) => document.querySelector('#save-result').textContent === t, want)
   .catch(async () => assert.equal(await text('#save-result'), want));
@@ -263,6 +263,8 @@ test('a file for printing leaves out what is bought and says what to buy', async
   await bench.page.locator('#save').evaluate((d) => (d.open = true));
   await save('stl');
   await saidSaved('Saved mount.stl. Left out, to buy: 1 standard servo.');
+  await save('3mf');
+  await saidSaved('Saved mount.3mf. Left out, to buy: 1 standard servo.');
   await save('step');
   await saidSaved('Saved mount.step.');
   const saying = async (words, want) => {

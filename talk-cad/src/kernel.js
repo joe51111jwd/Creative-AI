@@ -11306,11 +11306,12 @@ export function createKernel(r) {
 
   const stlApart = ({ centred = false } = {}) => writeSTL(layApart(centred));
 
-  // The pieces lie as in stlApart({ centred: true }), each with its name and the colour it has on screen.
+  // The pieces lie as in stlApart({ centred: true }), each with its name and the colour it has on screen. A piece alone has the name of the part.
   function threeMf(part) {
     const shades = shadesOf(part);
-    return writeThreeMF(layApart(true).map(({ vertices, triangles, groups: [{ name }] }) => ({
-      name: name.replaceAll('_', ' ') || part.name || 'fixed body', color: shades.get(name).color, vertices, triangles,
+    const meshes = layApart(true);
+    return writeThreeMF(meshes.map(({ vertices, triangles, groups: [{ name }] }) => ({
+      name: productName(meshes.length > 1 && name, part.name) || 'fixed body', color: shades.get(name).color, vertices, triangles,
     })));
   }
 
@@ -12622,10 +12623,12 @@ export function createKernel(r) {
   // Its last `springs` solids are springs.
   const bodies = () => shown().bodies.map(({ group, solids, springs, joint }) => ({ group, body: together([...solids, ...springs]).clone(), springs: springs.length, joint }));
 
+  const productName = (group, name) => (group ? group.replaceAll('_', ' ') : name);
+
   // One named product for each group, so a CAD program lists the lid as "lid".
   function named(name) {
     if (shown().bodies.length < 2) return [{ shape: last(), name }];
-    return bodies().map(({ group, body }) => ({ shape: body, name: group ? group.replaceAll('_', ' ') : name }));
+    return bodies().map(({ group, body }) => ({ shape: body, name: productName(group, name) }));
   }
 
   return {

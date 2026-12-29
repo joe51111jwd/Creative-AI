@@ -37,10 +37,10 @@ test('a size box reads thousands, metres, feet and a decimal comma', async () =>
   }
 });
 
-test('saves STEP, STL, GLB and a project that opens again', async () => {
-  for (const [format, head] of [['step', /^ISO-10303-21/], ['stl', null], ['glb', /^glTF/], ['json', /^\{/]]) {
+test('saves STEP, STL, 3MF, GLB and a project that opens again', async () => {
+  for (const [format, head] of [['step', /^ISO-10303-21/], ['stl', null], ['3mf', /^PK\x03\x04/], ['glb', /^glTF/], ['json', /^\{/]]) {
     await bench.page.locator('#save').evaluate((d) => (d.open = true));
-    const [file] = await Promise.all([bench.page.waitForEvent('download'), bench.page.click(`[data-save=${format}]`)]);
+    const [file] = await Promise.all([bench.page.waitForEvent('download'), bench.page.click(`[data-save="${format}"]`)]);
     assert.equal(file.suggestedFilename(), `shelf-bracket.${format}`);
     const data = readFileSync(await file.path());
     if (head) assert.match(data.subarray(0, 40).toString(), head);

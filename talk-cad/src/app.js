@@ -6767,7 +6767,7 @@ async function saveAloud(asked, piece = null, toPrint = false) {
   await saveFile(format, true, piece, toPrint);
 }
 
-const TO_PRINT = ['stl', 'pieces']; // the kinds of file that leave out what is bought
+const TO_PRINT = ['stl', '3mf', 'pieces']; // the kinds of file that leave out what is bought
 
 // What to say when all that a file for printing would hold is bought, or nothing.
 function allBought(format, piece = null) {
@@ -6796,7 +6796,7 @@ function whyNoFile(format, piece = null) {
 
 const PREPARING_FILM = 'Preparing the film.'; // its own words, so that its progress never covers what is said about another file
 const PREPARING_FILES = 'Preparing the files.';
-const FILE_TITLES = { step: 'the STEP', stl: 'the STL', glb: 'the GLB', json: 'the project', pieces: 'the pieces side by side', film: 'the film' };
+const FILE_TITLES = { step: 'the STEP', stl: 'the STL', '3mf': 'the 3MF', glb: 'the GLB', json: 'the project', pieces: 'the pieces side by side', film: 'the film' };
 const OPEN_TO_PRINT = "To print it, open this file in your printer's own program.";
 const FILE_LIST = new Intl.ListFormat('en-GB'); // "a, b and c"
 const PIECES_TOGETHER = ' The pieces are side by side in one file.'; // "separately" may suggest several files
@@ -6862,7 +6862,7 @@ function fileNow(format, aloud, piece = null, toPrint = false) {
     // The menu shows the guesses, but it is closed when a file is asked for in words.
     guesses: aloud && !s.invented && !['json', 'film'].includes(format) ? guessesText(alone ? withoutHidden(part) : part) : '',
     later: notInYet(),
-    check: ['json', 'film', 'glb'].includes(format) ? [] : toCheck(alone?.steps, TO_PRINT.includes(format), format === 'pieces'),
+    check: ['json', 'film', 'glb'].includes(format) ? [] : toCheck(alone?.steps, TO_PRINT.includes(format), ['pieces', '3mf'].includes(format)),
     ...(format === 'json' && { project: { ...snapshot(), part }, views: [...camera.views] }),
   };
 }

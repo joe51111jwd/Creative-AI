@@ -4545,10 +4545,12 @@ $('put-back').onclick = () => putPiecesBack();
 $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.turn(b.dataset.view);
 for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);
+let beforeSave = null; // what had the focus before Cmd+S, until the menu is closed
 $('save').addEventListener('toggle', () => {
   hideOldResult();
   takenOff = null;
   if ($('save').open) drawEarlier(); // another tab may have changed them
+  else beforeSave = null;
 });
 $('open').onchange = $('open-here').onchange = (e) => {
   const [file] = e.target.files;
@@ -4589,11 +4591,24 @@ document.addEventListener('pointerdown', (e) => {
   if (!$('save').contains(e.target)) $('save').open = false;
   if (!$('sayings').contains(e.target) && e.target !== $('what-to-say')) showSayings(false);
 });
+function openSaveByKey() {
+  const from = document.activeElement;
+  if (!beforeSave || !$('save').contains(from)) beforeSave = from;
+  $('save').open = true;
+  document.querySelector('[data-save]:not([hidden])').focus();
+}
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    const back = $('save').contains(document.activeElement) ? beforeSave : null; // they may have gone on to something else
+    beforeSave = null;
     $('save').open = false;
     showSayings(false);
-    if (stage.dataset.mode === 'measure') closeMeasure();
+    if (back) back.focus(); // measuring goes on too, as they may have come from there
+    else if (stage.dataset.mode === 'measure') closeMeasure();
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+    e.preventDefault(); // the browser would save the web page, without the model
+    openSaveByKey();
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.matches('input:not([type=range])')) {
     e.preventDefault();

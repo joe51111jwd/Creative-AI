@@ -23,6 +23,7 @@ const PATIENCE = 2500; // longest wait for someone who keeps talking
 const AUTO_LOOKS = 8; // sides modelled without a word, per part
 const SETTLE = 800; // from keeping a new side to studying it
 const BETWEEN = 3000; // from one look to the next
+const ASKS = 8; // how many of its own questions Claude is reminded of
 const RETRY = 200; // how soon to try again when something is in the way
 
 const store = {
@@ -46,7 +47,7 @@ const store = {
 let trouble = ''; // what is wrong with the recording: it stays on screen until that changes
 const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem((trouble = text)) });
 
-const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, units: null, example: false });
+const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, asks: [], units: null, example: false });
 let s = fresh(); // everything worth keeping over a reload
 let past = [];
 let future = [];
@@ -378,7 +379,7 @@ async function pictures(task) {
 // One request. When only recording, everything Claude would have been given is
 // written down exactly as it would have been sent, and goes nowhere.
 async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk }) {
-  const input = { part, talk, pictures: pics.map((p) => p.text), report: seen, task, lastAsk, units: bareUnit() };
+  const input = { part, talk, pictures: pics.map((p) => p.text), report: seen, task, lastAsk, asks: s.asks, units: bareUnit() };
   const prompt = buildPrompt(input);
   if (recording()) {
     const n = String(++requests).padStart(3, '0');
@@ -463,8 +464,10 @@ async function ask(task, unprompted = false) {
     if (mine !== turn) return;
     const showAsk = () => {
       why = mine.event ?? why;
-      // A look that found nothing to say leaves the last question standing.
-      if (building && !mine.stopped && (mine.ask || mine.before || !unprompted)) setAsk(mine.ask?.text ?? (task === 'rough' && camera.live ? 'Turn it slowly, so every side shows.' : ''), mine.ask?.params ?? []);
+      if (!building || mine.stopped) return;
+      if (mine.ask) setAsk(mine.ask.text, mine.ask.params, true);
+      // Words, or a look that found nothing to say, leave the last question standing.
+      else if (task !== 'words' && (mine.before || !unprompted)) setAsk(task === 'rough' && camera.live ? 'Turn it slowly, so every side shows.' : '');
     };
     showAsk(); // before the repair, which words may cut short
     const { ask: asked, before } = mine;
@@ -658,8 +661,9 @@ function problem(text, retry = false) {
   $('retry').hidden = !retry;
 }
 
-function setAsk(text, params = []) {
+function setAsk(text, params = [], fromClaude = false) {
   s.ask = { text, params };
+  if (fromClaude && text) s.asks = [...s.asks, text].slice(-ASKS);
   if (text) trace('shown', { where: 'ask', text, params }, why);
   $('ask').hidden = !text;
   $('ask-text').textContent = text;

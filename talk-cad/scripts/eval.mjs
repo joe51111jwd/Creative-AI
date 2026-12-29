@@ -108,6 +108,7 @@ async function runCase(c, run) {
     const talk = [];
     const times = [];
     let lastAsk = '';
+    const asks = [];
     let report = null;
     let sends = 0;
     const send = async (task, pictures, images, effort) => {
@@ -118,7 +119,7 @@ async function runCase(c, run) {
         pictures = [...pictures, 'MODEL: the current CAD model from four sides. Not a photo.'];
         writeFileSync(`${base}-sheet-${sends}.jpg`, Buffer.from(images.at(-1), 'base64'));
       }
-      const prompt = buildPrompt({ part, talk, pictures, report, task, lastAsk, units: c.units });
+      const prompt = buildPrompt({ part, talk, pictures, report, task, lastAsk, asks: asks.slice(-8), units: c.units });
       const t0 = Date.now();
       let first = 0;
       let seen = 0; // when there was first something to see
@@ -127,7 +128,7 @@ async function runCase(c, run) {
         const res = applyLine(part, line);
         if (res.kind === 'error') errors.push(res.text);
         if (res.kind === 'feature') seen ||= Date.now() - t0;
-        if (res.kind === 'ask') lastAsk = res.text;
+        if (res.kind === 'ask') asks.push((lastAsk = res.text));
         if (res.kind === 'say') talk.push({ who: 'claude', text: res.text });
         if (res.kind === 'stop') console.log('   STOP', res.text);
       });

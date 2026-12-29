@@ -205,6 +205,41 @@ test('"yeah" is sent when it answers a yes or no question', async () => {
   assert.match(spoken(from)[0].prompt, /NEW words:\nYeah/);
 });
 
+test('an answer to words without a question leaves the one on screen, and Claude is told what it asked', async () => {
+  await idle();
+  const from = bench.asked.length;
+  bench.answers = [
+    [{ say: 'Noted.' }, { ask: 'Show me the underside.' }],
+    [{ say: 'Wider.' }, { param: 'width', value: 64, source: 'said' }],
+    [{ say: 'Noted again.' }],
+  ];
+  await speak('there is a mark on the bottom');
+  await until(() => document.querySelector('#ask-text').textContent === 'Show me the underside.');
+  await idle();
+  await speak('Stretch it out to where my finger is.');
+  await until(() => [...document.querySelectorAll('.dim')].some((d) => d.textContent === '64 mm'));
+  await idle();
+  assert.equal(await text('#ask-text'), 'Show me the underside.');
+  await speak('and the mark is quite faint');
+  await until(() => document.querySelector('#said').textContent === 'Noted again.');
+  assert.match(spoken(from).at(-1).prompt, /You have already asked, oldest first:\n(- .*\n)*- Is the hole all the way through\?\n(- .*\n)*- Show me the underside\.\n/);
+});
+
+test('a session saved before the questions were listed still opens', async () => {
+  await idle();
+  const kept = await bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')));
+  assert.ok(kept.asks.length >= 2 && kept.asks.length <= 8);
+  delete kept.asks;
+  await bench.page.setInputFiles('#open', { name: 'old.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(kept)) });
+  await until(() => document.querySelectorAll('#steps li').length === 4);
+  assert.equal(await text('#ask-text'), 'Show me the underside.');
+  const from = bench.asked.length;
+  bench.answers = [[{ say: 'Fine.' }, { ask: 'Show me the inside corner.' }]];
+  await speak('there is a mark on the bottom');
+  await until(() => document.querySelector('#ask-text').textContent === 'Show me the inside corner.');
+  assert.doesNotMatch(spoken(from).at(-1).prompt, /You have already asked/);
+});
+
 test('showing sides without a word gets them modelled', async () => {
   await idle();
   await bench.page.click('#new');
@@ -212,6 +247,7 @@ test('showing sides without a word gets them modelled', async () => {
   for (let i = 0; i < 80 && bench.asked.length === from; i++) await wait(200);
   assert.match(bench.asked[from]?.prompt ?? '', /No new words: they are showing you the part/);
   assert.ok(bench.asked[from].images >= 1);
+  assert.doesNotMatch(bench.asked[from].prompt, /You have already asked/, 'a new part starts with no questions asked');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/ERR_INCOMPLETE_CHUNKED|status of 502|fonts\./.test(e)), []));

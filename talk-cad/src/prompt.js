@@ -14,7 +14,7 @@ Reply with JSON objects only, one per line, no code fence, no other text. Every 
 {"remove":"id"}  Remove a step or an unused size.
 {"rename":"Motor bracket"}  Name the part once you know what it is.
 {"note":"..."}  Something you saw that you will need later, such as what a side looks like. You do not see earlier pictures again, only your notes.
-{"ask":"...","params":[]}  Last line. The one thing you need next, as an instruction for someone holding the part, at most 18 words. Settle the shape first: while a side is unseen or a feature is unclear, ask for that side or a closer look, such as "Turn it over so I can see the underside." Only when you have seen every side and the model matches, ask for the one measurement that would help most, and list its sizes in params: "Lay the ruler across the big hole, edge to edge." If neither is needed, say it looks complete. Never ask for something they have shown, and if they did not follow your last ask, ask for something else.
+{"ask":"...","params":[]}  Last line. The one thing you need next, as an instruction for someone holding the part, at most 18 words. Settle the shape first: while a side is unseen or a feature is unclear, ask for that side or a closer look, such as "Turn it over so I can see the underside." Only when you have seen every side and the model matches, ask for the one measurement that would help most, and list its sizes in params: "Lay the ruler across the big hole, edge to edge." If neither is needed, say it looks complete. Never ask for something they have shown, and if they did not follow your last ask, ask for something else. Never ask for something that is twice or more in the list of what you have already asked, in other words either: the person has chosen not to do it, so work with what you have and ask about what they are showing now, or leave the ask out.
 {"stop":"..."}  The only line, when you must not model the thing (see LIMITS).
 
 SHAPE FIRST
@@ -66,7 +66,7 @@ Do not model a weapon or a working part of one: firearms and their components, m
 
 const TASKS = {
   rough: 'They have just begun and are watching an empty screen. Answer at once, without working anything out: a stand-in made of one to three plain blocks or cylinders, about the right size and place, with up to four guessed sizes. It is replaced in a moment, so do not measure, compare or plan. If they named a hole, put it in roughly too. Lines: {"say"}, {"rename"}, the params, the steps, nothing else. If no part is in view and they have not said what it is, send only {"say"}.',
-  words: 'Do exactly what the NEW words ask, and answer at once, without working anything else out. Use the picture only where the words point at something in it, or a ruler has to be read. Do not check the rest of the model: that is done separately. Send every size they give with source "said", even when the model already has that number. If they only chat or are cut off mid-sentence, send just {"say"} and {"ask"}.',
+  words: 'Do exactly what the NEW words ask, and answer at once, without working anything else out. Use the picture only where the words point at something in it, or a ruler has to be read. Do not check the rest of the model: that is done separately. Send every size they give with source "said", even when the model already has that number. {"ask"} is optional here: send it only when the NEW words leave something unclear or finish what was asked. Without it, the question on their screen stays. If they only chat or are cut off mid-sentence, send just {"say"}.',
   talk: 'Do what the NEW words ask, using the pictures. If they only ask you to model it, model everything the pictures show. If they only chat or are cut off mid-sentence, send just {"say"} and {"ask"}.',
   fill: 'No new words: they are showing you the part. The current model is only a sketch, made in a second from their first words, and its outline, sizes and steps are probably wrong. Work the part out from the pictures and all they have said, as if you were starting afresh: outline from each side, proportions, every hole, slot, rib, boss and step, how the pieces meet. Then send whatever turns the sketch into that, replacing or removing its steps and guessed sizes freely. Keep only the sizes they said. With no picture of a part, go by their words alone. With neither, send just {"say"} and {"ask"}.',
   look: 'No new words: they are showing you the part. Model what the pictures show, or bring the current model closer to them: add what this side reveals, and correct any proportion that is off. If no part is in view, or nothing new is to be learned, send just {"say"} and {"ask"}.',
@@ -112,7 +112,26 @@ This is how a ${found.name.toLowerCase()} is usually made, not what this one loo
 ${found.about}`;
 }
 
-export function buildPrompt({ part, talk = [], pictures = [], report = null, task = 'talk', lastAsk = '', units = 'mm' }) {
+const plainAsk = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+// A repeated ask is one line, where it was last asked, so the last line is always the latest.
+function asksText(asks, lastAsk) {
+  const merged = new Map();
+  for (const text of asks) {
+    const key = plainAsk(text);
+    const count = (merged.get(key)?.count ?? 0) + 1;
+    merged.delete(key);
+    merged.set(key, { text, count });
+  }
+  const lines = [...merged.values()].map(({ text, count }) => `- ${text}${count > 1 ? ` (${count} times)` : ''}`);
+  return [
+    lines.length ? `You have already asked, oldest first:\n${lines.join('\n')}` : '',
+    // The page asks for the next size by itself, and a bare number may be the answer to that.
+    lastAsk && plainAsk(lastAsk) !== plainAsk(asks.at(-1) ?? '') ? `The page itself now asks them: ${lastAsk}` : '',
+  ].filter(Boolean).join('\n\n');
+}
+
+export function buildPrompt({ part, talk = [], pictures = [], report = null, task = 'talk', lastAsk = '', asks = [], units = 'mm' }) {
   const old = talk.filter((t) => !t.fresh).slice(-12);
   const fresh = talk.filter((t) => t.fresh);
   return [
@@ -125,7 +144,7 @@ export function buildPrompt({ part, talk = [], pictures = [], report = null, tas
     `Kernel report: ${reportText(report)}`,
     '---- THE CONVERSATION ----',
     old.length ? `Earlier:\n${old.map((t) => `${t.who === 'claude' ? 'You' : 'Person'}: ${t.text}`).join('\n')}` : 'This is the start.',
-    lastAsk ? `You last asked: ${lastAsk}` : '',
+    asksText(asks, lastAsk),
     fresh.length ? `NEW words:\n${fresh.map((t) => t.text).join('\n')}` : '',
     `If they say a bare number without a unit, they mean ${units === 'in' ? 'inches' : 'millimetres'} unless the ruler or the size of the part says otherwise.`,
     mechanismText(part, talk, task),

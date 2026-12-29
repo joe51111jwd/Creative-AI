@@ -239,6 +239,33 @@ Motion: a list of moves that each take the cam on by 30 to 45 degrees "together"
 Moves: the cam turns with its shaft, and the follower slides up as the nose comes round and down again after it, without turning.`,
   },
   {
+    name: 'Universal joint',
+    words: ['universal joint', 'u joint', 'universal coupling', 'cardan joint', 'cardan shaft', 'cardan'],
+    about: `Bodies: two shafts, each with a forked yoke fixed on its end, a cross between them, and a frame with a bearing for each shaft.
+Centre: the middle lines of both shafts and both axes of the cross all meet in one point. Put it at the origin and measure everything from there. The bend is the angle between the shafts, 20 to 30 degrees at most here.
+Cross: one body, two round bars of equal length that cross at a right angle, so it has four round ends, each 0.2 to 0.25 of the yoke's width across.
+Yokes: a round hub on the shaft and two flat arms that reach just past the centre, one on each side of it, with round ends and a hole through both for two opposite ends of the cross. Each arm is 0.3 to 0.4 of the yoke's width wide and 0.15 thick. The floor between the arms is 0.55 of the yoke's width from the centre, so that the other yoke's arms clear it when the joint is bent.
+Places: the second yoke is turned a quarter turn against the first, so each holds its own pair of ends. With the first shaft along X and the second rising from it by the bend in the XZ plane, the first yoke's arms are above and below the centre and hold the ends of the cross along Z; the second yoke's arms are at the two sides and hold the ends along Y. The Y ends are square to both shafts, so the cross is modelled straight and only the second yoke with its shaft is slanted.
+Held: each shaft turns in a bearing of the frame, in line with it and behind its yoke. Without the second bearing nothing keeps the bend.
+Joints: all three hinges go through the centre. The first yoke turns about "+X", 0 to 360. The cross turns about "+Z", "on" the first yoke. The second yoke turns about its own shaft, axis ["cos(bend)",0,"sin(bend)"], and is not "on" the cross or the first yoke. Cross and second yoke get wide limits, -720 to 720.
+Ties: one pin, groups cross and second yoke, at the middle of one Y end of the cross, not at the centre, where it would hold nothing. No "ratio" between the shafts: they do not turn evenly.
+Moves: one full turn of the first shaft gives one full turn of the second, the same way round. In between the second runs up to 2 degrees ahead or behind at a bend of 20, 3 at 25 and 4 at 30, and the cross rocks in the first yoke by the bend to each side.`,
+  },
+  {
+    name: 'Ratchet',
+    words: ['ratchet', 'ratchet wheel', 'ratchet gear', 'ratchet and pawl', 'pawl', 'pawl and ratchet'],
+    about: `Bodies: a frame, a wheel with slanted teeth on its shaft, a pawl on its own pin, and a small spring.
+Teeth: 12 to 24, all leaning the same way, as on a saw, 0.1 to 0.15 of the wheel's radius deep. Each has one steep face, nearly in line with the wheel's centre, and one long back that slopes down to the foot of the next steep face, at 15 to 25 degrees to the rim. The tip overhangs the foot of its own steep face by 1 to 1.5 degrees round the wheel, so that the pawl is drawn in. Never use a "gear" step: its teeth are the same on both sides.
+Which way: the wheel turns freely with the long backs going under the pawl, each lifting it until it drops behind the next tip. The other way a steep face runs into the pawl's tip and stops.
+Pawl: a short bar in the plane of the wheel, 0.6 to 1 of the wheel's radius from pin to tip, with a wedge-shaped tip that fills the bottom of a tooth and lies against its steep face. Its underside clears the tips of the teeth between.
+Pin: fixed in the frame, parallel to the wheel's shaft and outside the wheel. The steep face pushes the pawl straight toward its pin, so the pin lies on the side that this face looks to. From the pawl's tip, go along the line square to the wheel's radius there, then 15 to 25 degrees outward from it. The load then passes between the pin and the wheel's centre and pushes the tip deeper in. With the pin on the wheel's side of that line the load throws the pawl out.
+Spring: a small coil between the pawl's outer side and a post on the frame, or round the pin, that presses the tip into the wheel. It only has to move the pawl; the load goes through the pin.
+Example: wheel axis "+Z" through the origin, seen from +Z, free way counterclockwise. The pawl's tip rests at the top of the wheel, at [0, r], r being the radius at the foot of the teeth, and its pin is to the right, at [L * cos(20), r + L * sin(20)] with L from pin to tip. The steep faces look clockwise: going clockwise from a tip the outline drops at once and then rises slowly to the next tip.
+Joints: the app has no one-way joint, and nothing in the model blocks the wheel. So its hinge gets limits for the free way only, with the axis chosen so that the free way is positive: 0 to 360. Say so: it cannot go back past where it started, but what it has turned it can be turned back. The pawl has its own hinge about its pin, "on" nothing that turns, with the axis chosen so that lifting is positive, "-Z" in the example, and limits of -20 to 40.
+Ties: one from wheel to pawl with "follows", one tooth long, which then repeats: [[0,0],["0.9*360/teeth",lift],["360/teeth",0]]. The lift is the angle that brings the pawl's tip from the foot of a tooth to the height of the tips, 6 to 15 degrees.
+Moves: the wheel turns the free way, and the pawl rises and drops once for each tooth.`,
+  },
+  {
     name: 'Scissor lift',
     words: ['scissor lift', 'scissors lift', 'lift table', 'lifting table'],
     about: `Bodies: a base, a table, two crossed bars on each side, a sliding foot, and pins. A screw or a cylinder often pushes the foot.

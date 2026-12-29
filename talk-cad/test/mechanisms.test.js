@@ -33,6 +33,8 @@ test('things with linked pieces are found by the names people say', () => {
     'Crank and piston': ['a piston engine', 'a crank slider', 'a slider-crank', 'the crankshaft'],
     'Four-bar linkage': ['a four bar linkage', 'a 4-bar linkage', 'a rocker linkage', 'some kind of linkage'],
     'Cam and follower': ['a cam and follower', 'a cam follower', 'the camshaft'],
+    'Universal joint': ['a universal joint', 'a U-joint', 'two u joints', 'a cardan joint', 'the cardan shaft'],
+    Ratchet: ['a ratchet', 'the pawl', 'a ratchet wheel', 'a ratchet and pawl', 'a pawl and a ratchet wheel'],
     'Scissor lift': ['a scissor lift', 'a scissors lift', 'a lift table'],
     'Scissors or pliers': ['scissors'],
     'Robot arm': ['can we make a robotic arm', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
@@ -49,6 +51,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'toggle that off', 'clamp it to the bench', 'my arm is in the way', 'a cork and a screw',
     'a rack for spices', 'a box of worms', 'the planet Mars', 'a train',
     'lift the table', 'a web cam', 'link the two', 'four bars of soap',
+    'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross',
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'a gantry crane', 'gantry cranes',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
   ]) assert.equal(find('', text), undefined, text);
@@ -57,6 +60,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
 test('a longer name is not also a mention of the shorter one inside it', () => {
   assert.equal(find('Scissors jack'), 'Scissor jack');
   assert.equal(find('Vise grips'), 'Scissors or pliers');
+  assert.equal(find('', 'a hinge joint'), 'Hinge');
   assert.equal(find('', 'a scissors jack\nand these scissors, my scissors'), 'Scissors or pliers');
 });
 
@@ -110,6 +114,67 @@ test('the stated tie of a worm drive moves the wheel as the thread does', () => 
   const values = ride(joints, [{ id: 'mesh', joints: ['worm', 'wheel'], ratio: -starts / teeth }], 'worm', 10);
   // A right-handed thread that turns in place moves back along its axis, by all its starts in one turn.
   near(pointAt(joints, values, 'wheel', [0, 0, 0])[0], (-starts * Math.PI * M * 10) / 360);
+});
+
+test('the second shaft of a universal joint makes a full turn by the stated tie', () => {
+  says('Universal joint', '"on" the first yoke', 'not "on" the cross or the first yoke', 'about "+X", 0 to 360', 'about "+Z"', '["cos(bend)",0,"sin(bend)"]', '-720 to 720',
+    'groups cross and second yoke, at the middle of one Y end', 'up to 2 degrees ahead or behind at a bend of 20, 3 at 25 and 4 at 30');
+  for (const [bend, uneven] of [[20, 2], [25, 3], [30, 4]]) {
+    const rad = (bend * Math.PI) / 180;
+    const [centre, end] = [[0, 0, 0], [0, 15, 0]];
+    const wide = { min: -720, max: 720 };
+    const joints = [
+      turns('first', [1, 0, 0], centre, { min: 0, max: 360 }),
+      turns('cross', [0, 0, 1], centre, { on: 'first', ...wide }),
+      turns('second', [Math.cos(rad), 0, Math.sin(rad)], centre, wide),
+    ];
+    const mechanism = { joints, ties: [{ id: 'pin', groups: ['cross', 'second'], at: end }] };
+    let values = { first: 0, cross: 0, second: 0 };
+    let [most, rock] = [0, 0];
+    for (let to = 5; to <= 360; to += 5) {
+      const moved = drive(mechanism, values, 'first', to);
+      assert.equal(moved.stuck, null, `bend ${bend} at ${to}`);
+      values = moved.values;
+      // Both ends of the cross stay in the second yoke, also the one without a tie.
+      for (const p of [end, [0, -15, 0]]) {
+        const [a, b] = ['cross', 'second'].map((group) => pointAt(joints, values, group, p));
+        a.forEach((v, k) => near(v, b[k]));
+      }
+      most = Math.max(most, Math.abs(values.second - to));
+      rock = Math.max(rock, Math.abs(values.cross));
+    }
+    near(values.second, 360);
+    assert.equal(Math.round(most), uneven);
+    near(rock, bend, 0.1);
+  }
+});
+
+test('the load on a ratchet presses the pawl in, and the pawl clicks once for each tooth', () => {
+  says('Ratchet', '[L * cos(20), r + L * sin(20)]', '"-Z" in the example', '[[0,0],["0.9*360/teeth",lift],["360/teeth",0]]', '6 to 15 degrees', 'no one-way joint', 'free way only');
+  for (const [teeth, deep] of [[12, 0.15], [24, 0.1]]) {
+    const [r, long, tilt] = [1 - deep, 0.8, (20 * Math.PI) / 180];
+    const tip = [0, r, 0];
+    const joints = [
+      turns('wheel', [0, 0, 1], [0, 0, 0], { min: 0, max: 360 }),
+      turns('pawl', [0, 0, -1], [long * Math.cos(tilt), r + long * Math.sin(tilt), 0], { min: -20, max: 40 }),
+    ];
+    const swung = (pawl) => pointAt(joints, { wheel: 0, pawl }, 'pawl', tip);
+    // A steep face that turns clockwise pushes the tip to +X, which takes it toward the wheel's centre.
+    const pushed = swung(-1);
+    assert.ok(pushed[0] > 0 && Math.hypot(...pushed) < r);
+    let lift = 0;
+    while (Math.hypot(...swung(lift)) < 1) lift += 0.1;
+    assert.ok(lift >= 6 && lift <= 15, `lift ${lift}`);
+
+    const pitch = 360 / teeth;
+    const ties = [{ id: 'click', joints: ['wheel', 'pawl'], follows: [[0, 0], [0.9 * pitch, lift], [pitch, 0]] }];
+    for (const [turned, up] of [[0.9, lift], [1, 0], [3.9, lift], [teeth, 0]]) {
+      const { values, stuck } = drive({ joints, ties }, { wheel: 0, pawl: 0 }, 'wheel', turned * pitch);
+      assert.equal(stuck, null);
+      near(values.pawl, up);
+    }
+    near(ride(joints, ties, 'wheel', -90).wheel, 0);
+  }
 });
 
 test('the stated ties of a slide move the nut as the thread does and the belt as its pulley does', () => {

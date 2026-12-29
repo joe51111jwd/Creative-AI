@@ -9,7 +9,7 @@ export const EXAMPLE = [
       { param: 'width', value: 60, unit: 'mm', source: 'said', label: 'Overall width' },
       { param: 'reach', value: 40, unit: 'mm', source: 'said', label: 'Bottom leg reach' },
       { param: 'height', value: 45, unit: 'mm', source: 'guess', label: 'Overall height' },
-      { param: 'wall', value: 5, unit: 'mm', source: 'guess', label: 'Metal thickness' },
+      { param: 'wall', value: 5, unit: 'mm', source: 'guess', label: 'Wall thickness' },
       { feature: { id: 'body', label: 'L-shaped body', type: 'extrude', axis: '+X', both: true, at: [0, 0, 0], depth: 'width', shape: { kind: 'path', start: ['-reach/2', 0], to: [['reach/2', 0], ['reach/2', 'height'], ['reach/2-wall', 'height'], ['reach/2-wall', 'wall'], ['-reach/2', 'wall']] } } },
       { ask: 'Stand the ruler against the back, from the bench to the top.', params: ['height'] },
     ],

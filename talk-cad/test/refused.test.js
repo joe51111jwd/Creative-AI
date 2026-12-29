@@ -52,7 +52,7 @@ test('a size that works again takes the sentence away', async () => {
 
 test('a spoken size and a hidden step say so too', async () => {
   const { page } = bench;
-  // Words to the example would start a new part, so this is their own.
+  // The same bracket as a part of their own, which stays whatever they say.
   const part = emptyPart();
   for (const beat of EXAMPLE) for (const line of beat.lines) applyLine(part, line);
   await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });

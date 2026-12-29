@@ -33,9 +33,9 @@ test('a bare number answers the question without asking Claude', async () => {
   await idle();
   await speak('Thirty-five millimeters.');
   await dimsAre('60 mm', '40 mm', '35 mm');
-  await speak('Make the metal thickness four millimeters');
+  await speak('Make the wall thickness four millimeters');
   await until(() => document.querySelector('#guess-count').textContent === '');
-  assert.equal(await size('Metal thickness').inputValue(), '4 mm');
+  assert.equal(await size('Wall thickness').inputValue(), '4 mm');
   assert.equal(spoken(from).length, 0);
 });
 
@@ -207,8 +207,8 @@ test('words go ahead of a repair that has changed nothing yet', async () => {
 });
 
 const thickness = async (want) => {
-  for (let i = 0; i < 60 && (await size('Metal thickness').inputValue()) !== want; i++) await wait(50);
-  assert.equal(await size('Metal thickness').inputValue(), want);
+  for (let i = 0; i < 60 && (await size('Wall thickness').inputValue()) !== want; i++) await wait(50);
+  assert.equal(await size('Wall thickness').inputValue(), want);
 };
 
 test('a plain size change does not wait for a repair either', async () => {
@@ -218,7 +218,7 @@ test('a plain size change does not wait for a repair either', async () => {
   await repairBegins(from);
   const asked = spoken().length;
   const began = Date.now();
-  await speak('Make the metal thickness three millimeters');
+  await speak('Make the wall thickness three millimeters');
   await thickness('3 mm');
   await idle();
   assert.ok(Date.now() - began < 1500, `${Date.now() - began} ms`);
@@ -508,7 +508,7 @@ test('an unfinished phrase is forgotten once something changes', async () => {
   await answered('the circles on the', 'Go on then.');
   assert.equal(together(await answered('stretch it to my finger', 'Wider now.')), 'the circles on the');
   assert.equal(together(await answered('staple part', 'Is it?')), null, 'neither the old half nor the words that changed the model');
-  await speak('Make the metal thickness five millimeters');
+  await speak('Make the wall thickness five millimeters');
   await thickness('5 mm');
   assert.equal(together(await answered('that side there', 'Fine then.')), null, 'nor over a change made on the spot');
   await speak('Undo that.');

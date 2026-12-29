@@ -1158,12 +1158,19 @@ function keepsExample(text) {
   return Boolean(command?.viewOnly || (command?.onScreen && mode === 'idle')) && (rest === null || keepsExample(rest));
 }
 
+// Whether all of a sentence changes known sizes of the example on screen, which needs no part of their own.
+// Not while it plays, or once a camera, photo or talk session has begun: words are about their own part then.
+function resizesExample(text) {
+  if (!s.example || shelved || mode !== 'idle' || splitCommand(text).command) return false;
+  return Boolean(wholeFactor(text, s.part) || quickEdits(text, s.part, bareUnit(), s.ask.params));
+}
+
 function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   why = trace('heard', { text, via }, cause);
   const asksSayings = commandIn(text, [[ASKS_SAYINGS]]);
-  // Asking what there is to say, or looking at the example and trying things out on it, is no start on a part of their own, and the example can be saved, as from the menu.
+  // Asking what there is to say, or looking at the example, trying things out on it or changing its size, is no start on a part of their own, and the example can be saved, as from the menu.
   // One that plays over their own part makes way for such a command, which then works on that part.
-  if (!asksSayings && !commandIn(text, SAVE_COMMANDS) && (shelved || !keepsExample(text))) leaveExample();
+  if (!asksSayings && !commandIn(text, SAVE_COMMANDS) && (shelved || !keepsExample(text)) && !resizesExample(text)) leaveExample();
   const filler = via === 'voice' && onlyFiller(text) && !answersYesNo(text, s.ask.text);
   const before = via === 'voice' && cutOff && Date.now() - cutOff.at <= JOIN ? cutOff.text : '';
   if (!filler) cutOff = null; // an "um" does not come between two halves of a sentence

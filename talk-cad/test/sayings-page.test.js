@@ -84,6 +84,44 @@ test('looking at the example leaves it on screen, and describing a part replaces
   bench.asked.length = 0;
 });
 
+test('a change of size is made to the example on the spot, and any other words start a new part', async () => {
+  const { page } = bench;
+  const wall = (want) => until((w) => document.querySelector('#size-wall')?.value === w, want);
+  const said = (want) => until((w) => document.querySelector('#said').textContent === w, want);
+  await type('make it 80 mm wide');
+  await said('Overall width is 80 mm.');
+  await dimsAre('80 mm', '40 mm', '35 mm');
+  await type('make the wall 3 mm');
+  await said('Wall thickness is 3 mm.');
+  await wall('3 mm');
+  await type('make it twice as big');
+  await said('Everything is twice as big.');
+  await dimsAre('160 mm', '80 mm', '70 mm');
+  await page.waitForTimeout(300); // a request would go out after 100 ms
+  assert.equal(await page.locator('#sample-tag').isVisible(), true);
+  await page.click('#undo');
+  await dimsAre('80 mm', '40 mm', '35 mm');
+  await wall('3 mm');
+  await page.click('#undo');
+  await wall('4 mm');
+  await page.click('#undo');
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  assert.equal(await page.locator('#undo').isDisabled(), true);
+  assert.equal(await page.locator('#sample-tag').isVisible(), true);
+  assert.equal(bench.asked.length, 0);
+
+  bench.answers = [[{ say: 'A hook.' }]];
+  await type('A hook for a 25 mm rail');
+  await page.locator('#sample-tag').waitFor({ state: 'hidden' });
+  await said('A hook.');
+  assert.equal(bench.asked.length, 1);
+  assert.equal(await page.locator('#steps li').count(), 0);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  bench.asked.length = 0;
+});
+
 test('"check it" asks Claude only about a model of their own, and leaves the example alone', async () => {
   const { page } = bench;
   const nothing = async () => {

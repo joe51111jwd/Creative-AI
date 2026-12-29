@@ -1215,6 +1215,95 @@ test('turning a hinge rebuilds no steps', async () => {
   assert.equal(made, 2);
 });
 
+test.slow('turning a hinge meshes nothing again and gives what a fresh kernel gives', async () => {
+  let Shape;
+  const watched = await loadKernel((r) => (Shape = Object.getPrototypeOf(r.Solid.prototype), {}));
+  while (!Object.hasOwn(Shape, 'mesh')) Shape = Object.getPrototypeOf(Shape);
+  const { mesh, meshEdges } = Shape;
+  let meshed = 0;
+  Shape.mesh = function (...a) { meshed++; return mesh.apply(this, a); };
+  Shape.meshEdges = function (...a) { meshed++; return meshEdges.apply(this, a); };
+  try {
+    const p = boxed(0, { h: 20, turns: 3 });
+    p.features.push(block(90, 30, 3, { id: 'foot', at: [0, 0, -3] }), { id: 'knob', type: 'cylinder', group: 'arm', axis: '+Y', at: [30, 8, 6], d: 8, h: 6 });
+    const first = watched.build(p);
+    clean(first);
+    assert.ok(meshed > 0);
+    const tolerance = Math.hypot(...first.box[1].map((v, k) => v - first.box[0][k])) / 1500;
+    for (const now of [1, 37, 90, 0]) {
+      p.joints[0].now = now;
+      meshed = 0;
+      const out = watched.build(p);
+      assert.equal(meshed, 0, `meshed again at ${now} degrees`);
+      const fresh = (await loadKernel()).build(p);
+      for (const name of ['vertices', 'normals', 'lines']) {
+        assert.equal(out[name].length, fresh[name].length);
+        assert.ok(out[name].every((v, i) => Math.abs(v - fresh[name][i]) < tolerance), `${name} at ${now} degrees`);
+      }
+      assert.deepEqual(out.triangles, fresh.triangles);
+      near(out.volume, first.volume);
+      assert.equal(out.pieces, first.pieces);
+      // The exact shape, turned by the CAD engine itself.
+      const exact = watched.body().boundingBox.bounds;
+      out.box.flat().forEach((v, i) => assert.ok(Math.abs(v - exact.flat()[i]) < 1e-3, `box ${JSON.stringify([out.box, exact])}`));
+      // Giving the arrays away, as the worker does, leaves the next build whole.
+      structuredClone(out, { transfer: [out.vertices, out.normals, out.triangles, out.lines].map((a) => a.buffer) });
+    }
+  } finally {
+    Object.assign(Shape, { mesh, meshEdges });
+  }
+});
+
+test('a sliding joint moves the kept mesh, the box and the exported body', () => {
+  const p = hinged(0);
+  Object.assign(p.joints[0], { type: 'slide', axis: '-X', max: 30 });
+  const first = kernel.build(p);
+  p.joints[0].now = 25;
+  const out = kernel.build(p);
+  clean(out);
+  boxIs(out, [[-45, -10, 0], [20, 10, 9]]);
+  near(out.volume, first.volume);
+  assert.equal(out.normals.length, first.normals.length);
+  assert.ok(out.normals.every((v, i) => v === first.normals[i])); // 0 and -0 are the same here
+  near(Math.min(...out.vertices.filter((v, i) => i % 3 === 0)), -45);
+  boxIs({ box: kernel.body().boundingBox.bounds }, out.box);
+});
+
+test.slow('a group that an intersect leaves empty does no harm to the others', async () => {
+  const rod = (id, x, more) => ({ id, type: 'cylinder', axis: '+Z', at: [x, 0, 0], d: 10, h: 6, ...more });
+  const lid = [rod('lid', 30, { group: 'lid' }), rod('cutoff', 200, { group: 'lid', op: 'intersect' })];
+  const joint = { id: 'j', group: 'lid', axis: '+Y', at: [20, 0, 0], min: 0, max: 90 };
+  for (const now of [0, 37, 90]) {
+    const joints = [{ ...joint, now }];
+    const out = kernel.build({ ...part([rod('base', 0), ...lid]), joints });
+    boxIs(out, [[-5, -5, 0], [5, 5, 6]]);
+    near(out.volume, PI * 25 * 6);
+    assert.equal(out.pieces, 1);
+    const back = await importSTEP(kernel.step('Rod'));
+    assert.equal(back.solids.length, 1);
+    boxIs({ box: back.boundingBox.bounds }, out.box);
+    near((await readSTL(kernel.stl())).volume, out.volume, 0.02);
+
+    assert.equal(kernel.build({ ...part(lid), joints }).empty, true);
+    assert.equal(kernel.body(), null);
+    // A spring in the emptied group still shows.
+    const sprung = kernel.build({ ...part([...lid, { ...coil, group: 'lid', at: [30, 0, 0] }]), joints });
+    near(sprung.volume, coilVolume(coil), 0.03);
+    assert.equal(sprung.pieces, 1);
+  }
+});
+
+test('after only a joint angle changed, the STEP file has the turned pose', async () => {
+  const p = hinged(0);
+  kernel.build(p);
+  p.joints[0].now = 90;
+  kernel.build(p);
+  const step = await kernel.step('stapler').text();
+  const points = [...step.matchAll(/CARTESIAN_POINT\('[^']*',\(([^)]*)\)\)/g)].map((m) => m[1].split(',').map(Number)).filter((v) => v.length === 3);
+  near(Math.max(...points.map((v) => v[2])), 35);
+  near(Math.min(...points.map((v) => v[0])), -24);
+});
+
 // A kernel that counts how often a shape is measured the slow way.
 async function measured() {
   const count = { slow: 0 };
@@ -1239,14 +1328,19 @@ test('the outer box is measured again only for a body that changed or turned', a
   const p = hinged(30);
   k.build(p);
   assert.equal(count(() => k.build(p)), 0);
-  p.joints[0].now = 90;
-  assert.equal(count(() => boxIs(k.build(p), [[-24, -10, 0], [20, 10, 35]])), 1);
+  p.joints[0].now = 40;
+  assert.ok(count(() => k.build(p)) > 0);
   assert.equal(count(() => k.build(p)), 0);
+  // A quarter turn needs no measuring: the box of the unturned body tells.
+  p.joints[0].now = 90;
+  assert.equal(count(() => boxIs(k.build(p), [[-24, -10, 0], [20, 10, 35]])), 0);
   p.joints[0].at = [-30, 0, 5];
-  assert.equal(count(() => boxIs(k.build(p), [[-34, -10, 0], [20, 10, 45]])), 1);
+  assert.equal(count(() => boxIs(k.build(p), [[-34, -10, 0], [20, 10, 45]])), 0);
+  p.features[1].depth = 6;
+  assert.equal(count(() => boxIs(k.build(p), [[-36, -10, 0], [20, 10, 45]])), 1);
 });
 
-test('the outer box follows a group that slides, and is measured once for each place', async () => {
+test('the outer box follows a group that slides, without measuring it again', async () => {
   const { kernel: k, count } = await measured();
   const p = hinged(0);
   p.joints = [{ id: 'j', type: 'slide', group: 'arm', axis: '+X', min: 0, max: 50, now: 0 }];
@@ -1254,7 +1348,8 @@ test('the outer box follows a group that slides, and is measured once for each p
   kernel.build(p);
   for (const now of [40, 50]) {
     p.joints[0].now = now;
-    assert.equal(count(() => boxIs(k.build(p), kernel.build(p).box)), 2); // once in each kernel
+    assert.equal(count(() => k.build(p)), 0);
+    boxIs(k.build(p), kernel.build(p).box);
     boxIs(k.build(p), k.body().boundingBox.bounds);
     assert.equal(count(() => k.build(p)), 0);
   }
@@ -1266,6 +1361,22 @@ test('only a hole that goes through measures the body, once for all its position
   const blind = count(() => clean(k.build(row(5))));
   k.build(part([block(1, 1, 1)]));
   assert.equal(count(() => clean(k.build(row('through')))), blind + 1);
+});
+
+test('the outer box of a turned round body is exact, from only a few of its faces', async () => {
+  const { kernel: k, count } = await measured();
+  const holes = { id: 'h', type: 'hole', group: 'arm', at: [-10, -5, 0, 5].map((x) => [x, 0, 9]), d: 2, depth: 'through' };
+  const p = hinged(0, [{ id: 'nose', type: 'cylinder', group: 'arm', axis: '+Y', at: [10, -5, 7], d: 8, h: 10 }, holes]);
+  p.features[1].round = 1;
+  k.build(p);
+  const faces = k.body().faces.length;
+  for (const now of [3, 37, 61, 88]) {
+    p.joints[0].now = now;
+    let out;
+    const n = count(() => { out = k.build(p); });
+    assert.ok(n > 0 && n < faces / 2, `${n} of ${faces} faces measured at ${now} degrees`);
+    boxIs(out, k.body().boundingBox.bounds);
+  }
 });
 
 test.slow('the outer box takes in a spring that reaches out of the bodies, at every angle', () => {
@@ -1391,11 +1502,13 @@ test('highlights turn with their group, also for a row of holes', () => {
 });
 
 test('a hinge that cannot be placed is reported and the part still shows', () => {
-  const p = hinged(90);
-  p.joints[0].at[0] = 'nope';
-  const out = kernel.build(p);
-  assert.equal(out.problems[0].id, 'lid');
-  boxIs(out, [[-20, -10, 0], [20, 10, 9]]);
+  for (const now of [0, 90]) {
+    const p = hinged(now);
+    p.joints[0].at[0] = 'nope';
+    const out = kernel.build(p);
+    assert.equal(out.problems[0]?.id, 'lid', `at ${now} degrees`);
+    boxIs(out, [[-20, -10, 0], [20, 10, 9]]);
+  }
 });
 
 test('exports hold every body where it is turned to', async () => {

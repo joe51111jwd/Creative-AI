@@ -112,14 +112,14 @@ function checkCrossing(sides) {
 
 export function createKernel(r) {
   // group -> [{ key, made, problems, tools, solid }] after each of its steps in the last build.
-  // `made` is the group's body and springs, `tools` the step's own shapes to light up,
+  // `made` is the group's body and springs with what was measured of them, `tools` the step's own shapes to light up,
   // `solid` what the step itself is, to find parts that stick out and springs without room.
   let cache = new Map();
   let compared = new Map(); // whether one step's solids stick out through another's wall, for each pair of the last build
   let sunk = new Map(); // the step whose solid each spring of the last build lies in, or null
-  let shown = null; // every body of the last build, moved on its joint
-  let bodies = []; // the same, one entry for each group: [{ group, made, stand, solids, springs }]
-  let shownParts = { solid: null, springs: [] }; // the same bodies, springs apart
+  // Gives every body of the last build, moved on its joint: all together, with the springs
+  // apart, and one entry for each group: [{ group, solids, springs }].
+  let shown = () => ({ bodies: [], body: null, solid: null, springs: [] });
 
   // ---------- 2D profiles ----------
 
@@ -1175,8 +1175,9 @@ export function createKernel(r) {
 
   // ---------- joints ----------
 
-  // How far each group is turned or slid: group -> { stand, move }, where move gives a
-  // moved copy and stand tells one place from another.
+  // How far each group is turned or slid: group -> { stand, rows, shift, move }. A point p
+  // ends up at rows * p + shift, `move` gives a moved copy of a shape, and `stand` tells
+  // one place from another.
   function turns(part, num, problems) {
     const out = new Map();
     for (const j of part.joints ?? []) {
@@ -1184,12 +1185,18 @@ export function createKernel(r) {
         const now = Math.min(Math.max(num(j.now), num(j.min)), num(j.max));
         const { dir } = axisOf(j.axis);
         if (j.type === 'slide') {
-          const by = dir.map((v) => v * now);
-          if (now) out.set(j.group, { stand: JSON.stringify([by]), move: (s) => s.clone().translate(by) });
+          if (!now) continue;
+          const shift = dir.map((v) => v * now);
+          out.set(j.group, { stand: JSON.stringify([shift]), rows: Object.values(AXES), shift, move: (s) => s.clone().translate(shift) });
           continue;
         }
-        const [about] = points(j.at, num);
-        if (now) out.set(j.group, { stand: JSON.stringify([now, about, dir]), move: (s) => s.clone().rotate(now, about, dir) });
+        const [about] = points(j.at, num); // also when closed, so that a mistake in it is reported
+        if (!now) continue;
+        const [sin, cos] = [Math.sin(now * Math.PI / 180), Math.cos(now * Math.PI / 180)];
+        const spun = Object.values(AXES).map((v) => add(add(v.map((x) => x * cos), cross(dir, v), sin), dir, dot(dir, v) * (1 - cos)));
+        const rows = [0, 1, 2].map((k) => spun.map((v) => v[k]));
+        const shift = about.map((v, k) => v - dot(rows[k], about));
+        out.set(j.group, { stand: JSON.stringify([now, about, dir]), rows, shift, move: (s) => s.clone().rotate(now, about, dir) });
       } catch (err) {
         problems.push({ id: j.id, level: 'error', text: reason(err) });
       }
@@ -1209,22 +1216,78 @@ export function createKernel(r) {
     return box.bounds;
   }
 
-  // The box around everything, from the moved shapes of each group. What was measured
-  // stays with the group until it changes or moves. A spring is the slowest to measure,
-  // so that is only done when it may reach out of the bodies.
-  function boxAround(list) {
-    const boxes = list.map(({ made, stand, solids: [body], springs }) => {
-      if (made.boxes?.stand !== stand) {
-        made.boxes = {
-          stand,
-          body: body?.boundingBox.bounds,
-          springs: springs.map((s) => ({ loose: looseBox(s), exact: once(() => s.boundingBox.bounds) })),
-        };
-      }
-      return made.boxes;
+  const NONE = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+
+  // What the box around a group is made from, before its joint moves it.
+  function restBoxes(made) {
+    return made.rest ??= {
+      solid: made.solid?.boundingBox.bounds,
+      springs: made.springs.map((s) => ({ loose: looseBox(s), exact: once(() => s.boundingBox.bounds) })),
+    };
+  }
+
+  // The same where the joint puts it, kept until it moves again.
+  function movedBoxes(made, turn, margin) {
+    const rest = restBoxes(made);
+    if (!turn) return rest;
+    if (made.moved?.stand !== turn.stand) {
+      made.moved = {
+        stand: turn.stand,
+        solid: made.solid && movedBox(made, turn, margin),
+        springs: made.springs.map((s) => {
+          const there = once(() => turn.move(s));
+          return { loose: looseBox(there()), exact: once(() => there().boundingBox.bounds) };
+        }),
+      };
+    }
+    return made.moved;
+  }
+
+  // The exact box of a turned body. Along a direction that was an axis before the turn too, its
+  // own box tells. For the others only the faces that may reach furthest are measured: the
+  // mesh tells which, as it is never further than `margin` from the body.
+  function movedBox({ rest, solid, mesh }, turn, margin) {
+    const straight = turn.rows.map((row) => row.filter((v) => Math.abs(v) > 1e-12).length === 1);
+    const ends = turn.rows.map((row, k) => rest.solid.map((p) => dot(row, p) + turn.shift[k]).sort((a, b) => a - b));
+    if (!straight.every(Boolean)) {
+      const box = outerFaces(solid, mesh, turn.rows.filter((row, k) => !straight[k]), margin)
+        .reduce((all, face) => join(all, turn.move(face).boundingBox.bounds), NONE);
+      straight.forEach((is, k) => { if (!is) ends[k] = [box[0][k], box[1][k]]; });
+    }
+    return [0, 1].map((side) => ends.map((e) => e[side]));
+  }
+
+  // The faces of a body that may be the outermost along one of these directions, or the
+  // whole body when its mesh does not show them all.
+  function outerFaces(solid, mesh, directions, margin) {
+    const [{ vertices, triangles, faceGroups }] = mesh.body;
+    mesh.faces ??= solid.faces;
+    const spans = mesh.spans ??= faceGroups.map(({ start, count }) => {
+      const corners = triangles.slice(start, start + count);
+      return corners.reduce(([lo, hi], i) => [Math.min(lo, i), Math.max(hi, i)], [Infinity, -Infinity]);
     });
-    const none = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
-    const solid = boxes.reduce((box, { body }) => (body ? join(box, body) : box), none);
+    const outer = new Set();
+    for (const [a, b, c] of directions) {
+      const reach = spans.map(([from, to]) => {
+        let [lo, hi] = [Infinity, -Infinity];
+        for (let i = from * 3; i <= to * 3; i += 3) {
+          const v = a * vertices[i] + b * vertices[i + 1] + c * vertices[i + 2];
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+        return [lo, hi];
+      });
+      const [lo, hi] = reach.reduce((all, one) => [Math.min(all[0], one[0]), Math.max(all[1], one[1])], [Infinity, -Infinity]);
+      reach.forEach((one, i) => { if (one[0] < lo + margin || one[1] > hi - margin) outer.add(faceGroups[i].faceId); });
+    }
+    const found = mesh.faces.filter((face) => outer.has(face.hashCode));
+    return faceGroups.length === mesh.faces.length && found.length >= outer.size ? found : [solid];
+  }
+
+  // The box around everything. A spring is the slowest to measure, so that is only
+  // done when it may reach out of the bodies.
+  function boxAround(boxes) {
+    const solid = boxes.reduce((box, b) => (b.solid ? join(box, b.solid) : box), NONE);
     return boxes.flatMap((b) => b.springs).reduce((box, s) => (holds(box, s.loose) ? box : join(box, s.exact())), solid);
   }
 
@@ -1241,14 +1304,49 @@ export function createKernel(r) {
     return pieces.length;
   }
 
-  function joinMeshes(meshes) {
-    const out = { vertices: [], normals: [], triangles: [], lines: [] };
-    for (const m of meshes) {
-      const from = out.vertices.length / 3;
-      out.vertices = out.vertices.concat(m.vertices);
-      out.normals = out.normals.concat(m.normals);
-      out.triangles = out.triangles.concat(m.triangles.map((i) => i + from));
-      out.lines = out.lines.concat(m.lines);
+  // The mesh and edge lines of a group's body and of its springs, unturned.
+  function meshGroup({ solid, springs }, tolerance, fine) {
+    const meshOf = (shape, tol, angle, edgeAngle = angle) => ({
+      ...shape.mesh({ tolerance: tol, angularTolerance: angle }),
+      lines: shape.meshEdges({ tolerance: tol, angularTolerance: edgeAngle }).lines,
+    });
+    return {
+      body: solid ? [meshOf(solid, tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2)] : [],
+      springs: springs.map((s) => meshOf(s, tolerance * 2, fine ? 0.25 : 0.8)),
+    };
+  }
+
+  // Writes points, or directions when there is no shift, into `to` from `at` on.
+  function putTurned(from, to, at, turn, shift = [0, 0, 0]) {
+    if (!turn) return to.set(from, at);
+    const [[a, b, c], [d, e, f], [g, h, i]] = turn.rows;
+    const [x0, y0, z0] = shift;
+    for (let k = 0; k < from.length; k += 3) {
+      const [x, y, z] = [from[k], from[k + 1], from[k + 2]];
+      to[at + k] = a * x + b * y + c * z + x0;
+      to[at + k + 1] = d * x + e * y + f * z + y0;
+      to[at + k + 2] = g * x + h * y + i * z + z0;
+    }
+  }
+
+  // Joins [mesh, turn] pairs into new arrays: the worker gives them away.
+  function joinMeshes(list) {
+    const total = (name) => list.reduce((n, [m]) => n + m[name].length, 0);
+    const out = {
+      vertices: new Float32Array(total('vertices')),
+      normals: new Float32Array(total('normals')),
+      triangles: new Uint32Array(total('triangles')),
+      lines: new Float32Array(total('lines')),
+    };
+    let [point, corner, line] = [0, 0, 0];
+    for (const [m, turn] of list) {
+      putTurned(m.vertices, out.vertices, point, turn, turn?.shift);
+      putTurned(m.normals, out.normals, point, turn);
+      putTurned(m.lines, out.lines, line, turn, turn?.shift);
+      m.triangles.forEach((i, k) => { out.triangles[corner + k] = i + point / 3; });
+      point += m.vertices.length;
+      corner += m.triangles.length;
+      line += m.lines.length;
     }
     return out;
   }
@@ -1276,7 +1374,7 @@ export function createKernel(r) {
   // A spring's long round wire is meshed coarser: as finely as the rest it takes
   // many seconds and tens of megabytes.
   function stl() {
-    const { solid, springs } = shownParts;
+    const { solid, springs } = shown();
     return writeSTL([
       ...(solid ? [solid.mesh({ tolerance: 0.02, angularTolerance: 0.1 })] : []),
       ...springs.map((s) => s.mesh({ tolerance: 0.02, angularTolerance: 0.5 })),
@@ -1494,32 +1592,36 @@ export function createKernel(r) {
     problems.push(...findSticking(stepSolids), ...findSunkSprings(chains, groups, stepSolids));
     const turn = turns(part, num, problems);
     const turned = (group, s) => turn.get(group)?.move(s) ?? s;
-    bodies = [...groups].map(([group, made]) => ({
-      group,
-      made,
-      stand: turn.get(group)?.stand ?? '',
-      solids: made.body ? [turned(group, made.body)] : [],
-      springs: made.springs.map((s) => turned(group, s)),
-    })).filter((b) => b.solids.length || b.springs.length);
-    const solids = bodies.flatMap((b) => b.solids);
-    const springs = bodies.flatMap((b) => b.springs);
-    const body = together([...solids, ...springs]);
-    const solid = together(solids);
-    shown = body;
-    shownParts = { solid, springs };
-    if (!body) return { empty: true, problems, ghosts: {} };
-
-    const box = boxAround(bodies);
-    const diag = dist(box[0], box[1]);
-    const tolerance = fine ? Math.min(0.02, diag / 4000) : Math.max(diag / 1500, 0.01);
-    const meshOf = (shape, tol, angle, edgeAngle = angle) => ({
-      ...shape.mesh({ tolerance: tol, angularTolerance: angle }),
-      lines: shape.meshEdges({ tolerance: tol, angularTolerance: edgeAngle }).lines,
+    // An intersect that misses leaves a body with nothing in it, which cannot be measured.
+    for (const made of groups.values()) made.solid ??= made.body?.solids.length || made.body?.faces.length ? made.body : null;
+    const full = [...groups].filter(([, made]) => made.solid || made.springs.length);
+    // Only the exports need the turned bodies, so they are not made before one asks.
+    shown = once(() => {
+      const bodies = full.map(([group, made]) => ({
+        group,
+        solids: made.solid ? [turned(group, made.solid)] : [],
+        springs: made.springs.map((s) => turned(group, s)),
+      }));
+      const solids = bodies.flatMap((b) => b.solids);
+      const springs = bodies.flatMap((b) => b.springs);
+      return { bodies, body: together([...solids, ...springs]), solid: together(solids), springs };
     });
-    const mesh = joinMeshes([
-      ...(solid ? [meshOf(solid, tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2)] : []),
-      ...springs.map((s) => meshOf(s, tolerance * 2, fine ? 0.25 : 0.8)),
-    ]);
+    if (!full.length) return { empty: true, problems, ghosts: {} };
+
+    for (const [, made] of full) {
+      const shapes = [...(made.solid ? [made.solid] : []), ...made.springs];
+      made.volume ??= shapes.reduce((sum, s) => sum + r.measureVolume(s), 0);
+    }
+    // Sized by the unturned part, so that turning a joint keeps the meshes.
+    const diag = dist(...boxAround(full.map(([, made]) => restBoxes(made))));
+    const tolerance = fine ? Math.min(0.02, diag / 4000) : Math.max(diag / 1500, 0.01);
+    const meshKey = `${tolerance} ${fine}`;
+    for (const [, made] of full) {
+      if (made.mesh?.key !== meshKey) made.mesh = { key: meshKey, ...meshGroup(made, tolerance, fine) };
+    }
+    const meshes = (kind) => full.flatMap(([group, made]) => made.mesh[kind].map((m) => [m, turn.get(group)]));
+    const mesh = joinMeshes([...meshes('body'), ...meshes('springs')]);
+    const box = boxAround(full.map(([group, made]) => movedBoxes(made, turn.get(group), tolerance * 3)));
     let pieces = 0;
     for (const [group, made] of groups) {
       made.pieces ??= countPieces(made);
@@ -1541,22 +1643,20 @@ export function createKernel(r) {
     }
     return {
       empty: false,
-      vertices: new Float32Array(mesh.vertices),
-      normals: new Float32Array(mesh.normals),
-      triangles: new Uint32Array(mesh.triangles),
-      lines: new Float32Array(mesh.lines),
+      ...mesh,
       box,
-      volume: r.measureVolume(body),
+      volume: full.reduce((sum, [, made]) => sum + made.volume, 0),
       pieces,
       problems,
       ghosts: ghostMeshes,
     };
   }
 
-  const last = () => shown;
+  const last = () => shown().body;
 
   // One named product for each group, so a CAD program lists the lid as "lid".
   function named(name) {
+    const { bodies } = shown();
     if (bodies.length < 2) return [{ shape: last(), name }];
     return bodies.map(({ group, solids, springs }) => ({
       shape: together([...solids, ...springs]).clone(),

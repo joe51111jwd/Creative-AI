@@ -5354,6 +5354,7 @@ async function startRecording(carryOn) {
     else {
       keepOut();
       camera.forget();
+      camera.lookAnew(); // the recorder may take so long to start that the part was kept before
       forgetSides();
     }
     trace('build live', { on: building });

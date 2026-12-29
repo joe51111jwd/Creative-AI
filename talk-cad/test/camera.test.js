@@ -661,6 +661,20 @@ test('a part begun while a picture is still being made starts without it', async
   camera.stop();
 });
 
+test('a part held still is kept again after the camera forgets it, once it is to look anew', async (t) => {
+  const { camera, scene, look } = await stripes(t);
+  scene.moving = false;
+  await look(8);
+  assert.equal(camera.views.length, 1);
+  camera.forget();
+  await look(8);
+  assert.equal(camera.views.length, 0, 'the part before a new one is not taken for it');
+  camera.lookAnew();
+  await look(4);
+  assert.equal(camera.views.length, 1);
+  camera.stop();
+});
+
 test('an opened lid is a side of its own, and does not take the place of the closed one', async (t) => {
   const { camera, scene, look } = await stripes(t);
   Object.assign(scene, { moving: false, crisp: 0.2 });

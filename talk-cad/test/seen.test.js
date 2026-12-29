@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { bench, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
+import { bench, gate, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
 
 openPage(steadyCamera);
 
@@ -13,6 +13,10 @@ async function written(type, count) {
   for (let i = 0; i < 160 && of(type).length < count; i++) await wait(50);
   assert.equal(of(type).length, count, type);
   return of(type);
+}
+async function once(what) {
+  for (let i = 0; i < 160 && !what().length; i++) await wait(50);
+  return what();
 }
 const block = [{ say: 'A rough block.' }, { param: 'w', value: 77, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
 const turnTo = (side) => bench.page.evaluate((n) => (window.side = n), side);
@@ -27,18 +31,19 @@ const taskOf = (seen) => of('request').find((e) => e.id === seen.cause)?.task;
 const told = ({ picture, side, open, pieces, sure }) => ({ picture, side, open, pieces, sure });
 
 test('what a look says of a picture is kept with its side', async () => {
-  bench.answers = [block];
+  const turned = gate(); // so that the first look, right after the rough shape, is at the new side
+  bench.answers = [[...block, { wait: turned.opened }]];
   await bench.page.click('#start');
   await until(() => document.querySelector('#stage').dataset.mode === 'live');
   await keeps(1);
   await speak('It is a small flat block.');
-  await until(() => document.querySelectorAll('#steps li').length === 1 && document.querySelector('#rough-tag').hidden);
-  await idle();
+  await until(() => document.querySelectorAll('#steps li').length === 1);
   const from = looks().length;
   // 2 is the MODEL picture and 99 is none, so neither has a side.
-  bench.looks = [[{ wait: 500 }, { say: 'I see the front.' }, { seen: [front, { ...front, picture: 2 }, { ...front, picture: 99 }] }]];
+  bench.looks = [[{ say: 'I see the front.' }, { seen: [front, { ...front, picture: 2 }, { ...front, picture: 99 }] }]];
   await turnTo(1);
   await keeps(2);
+  turned.open();
   await nextLook(from);
   const [seen] = await written('seen', 1);
   assert.deepEqual(told(seen), front);
@@ -63,8 +68,10 @@ test('it also counts when words overtook the look that says so', async () => {
   assert.equal(seen.view, of('view').at(-1).view);
   assert.equal(taskOf(seen), 'look');
   assert.equal(of('overtaken').at(-1).cause, seen.cause);
-  assert.ok(!of('landed').some((e) => e.cause === seen.cause), 'it did not wait for the words to be answered');
   await idle();
+  const [reply] = await once(() => of('reply').filter((e) => e.text.includes('Noted.')));
+  const all = events();
+  assert.ok(all.findIndex((e) => e.id === seen.id) < all.findIndex((e) => e.id === reply.id), 'it did not wait for the words to be answered');
 });
 
 const ticked = () => bench.page.locator('.sides .seen').evaluateAll((all) => all.map((li) => li.dataset.side));

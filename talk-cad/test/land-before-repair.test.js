@@ -1,4 +1,4 @@
-// A look that has ended goes into the model before a repair or the next words are sent.
+// A look that has ended goes into the model before a repair or the next words are sent: at once beside an answer, and during a repair as soon as words end that.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -52,16 +52,19 @@ test('a look that ended during an answer lands before its repair, also with late
   const words = gate();
   await lookBeside('There is a post near the end', [{ wait: words.opened }, { say: 'A post.' }, peg('post', 20, 0)], 5, [{ say: 'I see a rib.' }, peg('rib', -20)]);
   await replied('I see a rib.');
+  await shows('rib');
   bench.answers = [[{ say: 'A knob.' }, peg('knob', 0)]];
   await speak('And a knob in the middle');
   await replied('A knob.');
   bench.answers = [[{ say: 'Mended the post.' }, peg('post', 20)]];
+  assert.ok(!events().some((e) => e.type === 'reply' && e.text.includes('A post.')), 'the answer is still being written');
   words.open();
   await shows('knob');
   await until(() => document.querySelector('#said').textContent === 'Mended the post.');
   await idle();
   await wait(800); // until it is on disk
   landedBefore('repair', 'I see a rib.');
+  assert.ok(sentWith('And a knob in the middle').prompt.includes('"rib"'), 'asked with the new model');
   const ids = await bench.page.locator('#steps li').evaluateAll((all) => all.map((li) => li.dataset.step).sort());
   assert.deepEqual(ids, ['body', 'knob', 'post', 'rib']);
   assert.equal(events().filter((e) => e.type === 'request' && e.task === 'repair').length, 1);

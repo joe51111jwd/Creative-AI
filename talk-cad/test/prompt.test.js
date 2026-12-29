@@ -80,12 +80,12 @@ test('Claude is told to use the gear step, and how two of them mesh when somethi
   }
 });
 
-test('one of the two ways to make a gear is for every gear, and the rules for meshing are given once', () => {
+test('one of the ways to make a gear is for every gear, the others are for a special one, and the rules for meshing are given once', () => {
   for (const [guide, moving] of [[GUIDE, MOVING], [WORDS_GUIDE, WORDS_MOVING]]) {
-    const ways = guide.split('\n').filter((l) => /^(gear +\{|\{"kind":"gear")/.test(l) && !l.includes('"inner":true')); // the ring is the space inside a gear
-    assert.equal(ways.length, 2);
-    assert.deepEqual(ways.map((l) => /[Uu]se it for every/.test(l)), [true, false]);
-    assert.match(ways[1], /only for one whose pressure angle must not be 20 degrees.* every other gear is the "gear" step/);
+    const ways = guide.split('\n').filter((l) => /^(gear +\{|\{"kind":"gear")/.test(l));
+    assert.deepEqual(ways.map((l) => /[Uu]se it for every/.test(l)), [true, false, false]);
+    assert.match(ways[1], /only for one whose pressure angle must not be 20 degrees.* every other gear is the "gear" step, except the ring below/);
+    assert.match(ways[2], /"inner":true\}.* the ring of a planetary gearbox/);
     assert.equal((guide + moving).split('(teeth1+teeth2)/2').length, 2);
     assert.equal((guide + moving).split('180/teeth2 - turn1').length, 2);
   }

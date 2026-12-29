@@ -811,5 +811,10 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       views = [];
       onViews(views);
     },
+    // A part that has been held still since before forget() is kept again, though nothing moves.
+    lookAnew() {
+      still = 0;
+      rest = null;
+    },
   };
 }

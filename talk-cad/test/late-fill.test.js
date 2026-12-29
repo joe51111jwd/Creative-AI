@@ -106,8 +106,9 @@ async function fillEndsDuringWords(post, answers, meanwhile, shown) {
   await until(() => !document.querySelectorAll('#steps li').length);
   const from = events().length;
   const [pictures, words] = [gate(), gate()];
-  await wordsDuringFill(pictures, [{ wait: words.opened }, { say: 'A bar with a post.' }, box('one', 120), { remove: 'two' }, { remove: 'three' }, post], ...answers);
+  await wordsDuringFill(pictures, [{ say: 'A bar with a post.' }, box('one', 120), { remove: 'two' }, { remove: 'three' }, { wait: words.opened }, post], ...answers);
   for (let i = 0; i < 100 && !/NEW words:\n[^]*Out to where my finger is/.test(bench.asked.at(-1).prompt); i++) await wait(50);
+  await dimsAre('120 mm', '20 mm', '10 mm'); // redesigned already, or the fill would go in beneath the words
   pictures.open();
   const since = () => events().slice(from);
   for (let i = 0; i < 100 && !since().some((e) => e.type === 'reply' && /There is a hole/.test(e.text)); i++) await wait(50);

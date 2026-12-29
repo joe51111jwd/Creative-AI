@@ -30,6 +30,8 @@ async function overtaken(look, first, rest) {
   const from = looks();
   await speak('It is a small flat block with two pegs.');
   await listed('body', 'left_peg', 'right_peg');
+  for (let i = 0; i < 200 && looks() < from + 1; i++) await wait(50); // the tag comes a moment after the shape, and a side shown before this look would go along with it
+  assert.equal(looks(), from + 1, 'the rough shape is filled in');
   await until(() => document.querySelector('#rough-tag').hidden);
   await idle();
   side = (side + 1) % 12;

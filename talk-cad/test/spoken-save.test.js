@@ -316,8 +316,12 @@ test('a part with two pieces is saved with the pieces side by side, also to prin
   await type('A block with a loose lid above it.');
   await until(() => !document.querySelector('[data-save=pieces]').hidden);
   for (let i = 0; i < 90 && bench.asked.length < before + 2; i++) await wait(100); // the tag of the rough shape comes a moment after the shape
-  assert.equal(bench.asked.length, before + 2);
   await detailed();
+  // The lid hangs in the air, so the design is checked by itself, once.
+  const checks = () => bench.asked.slice(before).filter((a) => /They asked you to check the design/.test(a.prompt)).length;
+  for (let i = 0; i < 90 && !checks(); i++) await wait(100);
+  assert.equal(checks(), 1);
+  assert.equal(bench.asked.length, before + 3);
   await idle();
   const asked = bench.asked.length;
   await type('Save the lid');

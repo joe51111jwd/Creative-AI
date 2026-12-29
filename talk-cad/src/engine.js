@@ -4,6 +4,7 @@
 // one is started and that step is left out until it or one of its sizes changes.
 // What only gives a warning is looked for once the part shows, until something newer comes.
 import { beltProblems } from './belt-check.js';
+import { camProblems } from './cam-check.js';
 import { carrierProblems, linkageProblems } from './linkage.js';
 import { meshingProblems } from './meshing.js';
 import { clone, paramsUsed, scopeOf } from './model.js';
@@ -202,7 +203,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
         const began = performance.now();
         const out = await builder.call({ type: 'build', part, ghosts: job.ghosts, singly: again }, limit);
         again = false;
-        out.problems.push(...problems, ...linkageProblems(job.part), ...carrierProblems(job.part), ...meshingProblems(job.part), ...beltProblems(job.part), ...rackProblems(job.part), ...ringProblems(job.part), ...screwProblems(job.part), ...wormProblems(job.part));
+        out.problems.push(...problems, ...linkageProblems(job.part), ...carrierProblems(job.part), ...meshingProblems(job.part), ...beltProblems(job.part), ...rackProblems(job.part), ...camProblems(job.part), ...ringProblems(job.part), ...screwProblems(job.part), ...wormProblems(job.part));
         trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, problems: out.problems, part: job.part }, job.causes.at(-1));
         onBuilt(out, job.part, job.still, job.theirs);
         if (!next && !coming) lookOver(job.part, job.causes.at(-1));
@@ -286,7 +287,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     async problemsOf(part) {
       const { part: known, problems } = without(part);
       const out = await makeFile({ type: 'build', part: clone(known), ghosts: [], whole: true });
-      return [...out.problems, ...problems, ...linkageProblems(part), ...carrierProblems(part), ...meshingProblems(part), ...beltProblems(part), ...rackProblems(part), ...ringProblems(part), ...screwProblems(part), ...wormProblems(part)];
+      return [...out.problems, ...problems, ...linkageProblems(part), ...carrierProblems(part), ...meshingProblems(part), ...beltProblems(part), ...rackProblems(part), ...camProblems(part), ...ringProblems(part), ...screwProblems(part), ...wormProblems(part)];
     },
     export: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format }),
     // The same for a printer, without what is bought: { data, bought, pieces }, with a list of { part, count } and how many pieces are in it.

@@ -81,6 +81,13 @@ test('without any of its sizes, no step says just that a size is missing', async
   }
 });
 
+test('a gear has a bore, and a ring with teeth inside an outer diameter', () => {
+  const ring = { id: 'a', type: 'gear', teeth: 48, module: 1.5, h: 8, inside: true, play: 0.2, turn: 5 };
+  known({ ...ring, od: 85 });
+  known({ ...ring, inside: false, bore: 6 });
+  assert.equal(unknownFields({ ...ring, inside: false, bore: 6, od: 85 }), '"od" is not known on a gear, so it was left out');
+});
+
 test('one unknown field is named with its step', () => {
   assert.equal(unknownFields({ id: 's', type: 'sphere', d: 5, scale: 2 }), '"scale" is not known on a sphere, so it was left out');
 });

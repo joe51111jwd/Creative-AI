@@ -137,7 +137,7 @@ const OWN_LABELS = {
   cylinder: { depth: 'height' },
   spring: { h: 'length' },
   thread: { h: 'length', depth: 'ridge height' },
-  gear: { teeth: 'number of teeth', module: 'module', bore: 'bore', play: 'play' },
+  gear: { teeth: 'number of teeth', module: 'module', od: 'outer diameter', bore: 'bore', play: 'play' },
   fillet: { d: 'radius' },
   chamfer: { r: 'width', d: 'width' },
 };
@@ -156,7 +156,7 @@ export function plainSizes(feature) {
   const { shape, hollow, type } = feature;
   const ofShape = (key) => [['shape', key], shape && shapeLabel(feature, key), shape?.[key]];
   const ofStep = (key) => [[key], OWN_LABELS[type]?.[key] ?? STEP_LABELS[key], feature[key]];
-  return [...['len', 'w', 'h', 'd', 'module'].map(ofShape), ...(type === 'gear' ? ['teeth', 'module', 'h', 'bore', 'play'] : ['d', 'h', 'depth', 't', 'r']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r'), ...(shape?.kind === 'belt' ? [ofShape('t')] : [])]
+  return [...['len', 'w', 'h', 'd', 'module'].map(ofShape), ...(type === 'gear' ? ['teeth', 'module', 'od', 'h', 'bore', 'play'] : ['d', 'h', 'depth', 't', 'r']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r'), ...(shape?.kind === 'belt' ? [ofShape('t')] : [])]
     .filter(([, , value]) => Number.isFinite(value) && value > 0)
     .map(([path, label, value]) => ({ path, label, value, ...(path[0] === 'teeth' ? { unit: '' } : {}) }));
 }

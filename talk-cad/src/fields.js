@@ -17,7 +17,7 @@ const STEPS = table({
   tube: 'd! wall bend path! smooth',
   spring: 'd! wire! h! turns! legs angle to',
   thread: 'd! pitch! h! depth! gap',
-  gear: 'teeth! module! h! bore! play turn',
+  gear: 'teeth! module! h! bore! play turn inside',
   bought: 'part! gap len',
   loft: 'sections! ruled dome',
   sweep: 'path! sections!',
@@ -28,6 +28,9 @@ const STEPS = table({
   fillet: 'r/d/size! edges',
   chamfer: 'r/d/size! edges',
 });
+
+// A gear with "inside": a ring with teeth that point inwards.
+const RING = fieldsOf('teeth! module! h! od! play turn inside');
 
 const ANY_SHAPE = 'kind c angle band holes also'.split(' ');
 
@@ -62,7 +65,7 @@ const INSIDE = table({
 });
 
 // Fields that never hold a size: they are true or false, or words.
-const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'side', 'text', 'case', 'outside', 'part'];
+const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'side', 'text', 'case', 'outside', 'inside', 'part'];
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isGiven = (v) => (v ?? null) !== null;
@@ -71,7 +74,10 @@ const an = (noun) => `${/^[aeiou]/.test(noun) ? 'an' : 'a'} ${noun}`;
 const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 const are = (names) => (names.length > 1 ? 'are' : 'is');
 
-const fieldsOfStep = ({ type }) => ({ known: [...COMMON, ...STEPS[type].known], needed: STEPS[type].needed });
+const fieldsOfStep = (f) => {
+  const { known, needed } = f.type === 'gear' && f.inside ? RING : STEPS[f.type];
+  return { known: [...COMMON, ...known], needed };
+};
 
 function fieldsIn(name, value, type, count) {
   if (HOLD_SHAPES.includes(name)) {

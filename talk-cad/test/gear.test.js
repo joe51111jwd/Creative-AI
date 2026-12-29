@@ -99,20 +99,89 @@ test('a gear of 12 teeth and one of 24 turn together without touching', () => {
   meshing(12, 24, 10).forEach((shared, i) => assert.ok(shared < 1e-6, `they share ${shared} mm3 at place ${i}`));
 });
 
+// The points of an outline of module 2, moved along X, and whether such an outline has a point in it.
+const points = (sizes, x) => gearOutline({ module: 2, ...sizes }).flatMap((p) => (p.line ?? p.arc ?? p.curve).slice(1)).map(([a, b]) => [a + x, b]);
+const holds = (outline, [x, y]) => outline.reduce((inside, [x1, y1], i) => {
+  const [x0, y0] = outline.at(i - 1);
+  return (y0 > y) !== (y1 > y) && x < x0 + ((y - y0) / (y1 - y0)) * (x1 - x0) ? !inside : inside;
+}, false);
+
 test('gears with any number of teeth clear each other', () => {
-  const line = (teeth, turn, x) => gearOutline({ teeth, module: 2, turn }).flatMap((p) => (p.line ?? p.arc ?? p.curve).slice(1)).map(([a, b]) => [a + x, b]);
-  const holds = (outline, [x, y]) => outline.reduce((inside, [x1, y1], i) => {
-    const [x0, y0] = outline.at(i - 1);
-    return (y0 > y) !== (y1 > y) && x < x0 + ((y - y0) / (y1 - y0)) * (x1 - x0) ? !inside : inside;
-  }, false);
   for (const [small, large] of [[6, 6], [6, 7], [6, 60], [6, 300], [12, 24], [17, 100], [41, 43]]) {
     for (let i = 0; i < 20; i++) {
       const turn = (360 / small / 20) * i;
-      const [a, b] = [line(small, turn, 0), line(large, 180 + 180 / large - (turn * small) / large, small + large)];
+      const [a, b] = [points({ teeth: small, turn }, 0), points({ teeth: large, turn: 180 + 180 / large - (turn * small) / large }, small + large)];
       const near = ([x]) => Math.abs(x - small) < 3; // where the two can meet
       assert.ok(!a.some((p) => near(p) && holds(b, p)) && !b.some((p) => near(p) && holds(a, p)), `${small} and ${large} run into each other at place ${i}`);
     }
   }
+});
+
+const ring = { id: 'ring', type: 'gear', at: [0, 0, 0], inside: true, teeth: 48, module: 1.5, od: 85, h: 8 };
+
+test('a ring with teeth inside is one sound solid with the right sizes, along any axis', () => {
+  const pieces = gearOutline(ring).map((p) => p.line ?? p.arc ?? p.curve);
+  pieces.forEach((list, i) => list.at(-1).forEach((v, k) => near(v, pieces[(i + 1) % pieces.length][0][k], 1e-9)));
+  const radii = pieces.flat().map((p) => Math.hypot(...p));
+  near(Math.min(...radii), (1.5 * 46) / 2, 1e-9);
+  near(Math.max(...radii), (1.5 * 50.5) / 2, 1e-9);
+  const line = pieces.flatMap((list) => list.slice(1));
+  const opening = line.reduce((sum, [x, y], i) => sum + (line.at(i - 1)[0] * y - x * line.at(i - 1)[1]) / 2, 0);
+  for (const axis of ['+Z', '-Z', '-X', '+Y']) {
+    const solid = oneSoundSolid(made({ ...ring, axis }));
+    const long = 'XYZ'.indexOf(axis[1]);
+    across(solid).forEach((size, k) => near(size, k === long ? 8 : 85, 0.01));
+    near(solid.boundingBox.bounds[axis[0] === '+' ? 1 : 0][long], axis[0] === '+' ? 8 : -8, 0.01);
+    near(measureVolume(solid) / ((Math.PI * 42.5 ** 2 - opening) * 8), 1, 0.01);
+  }
+});
+
+test('with turn 0 a tooth inside a ring is centred on X, and "turn" goes round the axis the way "rot" does', () => {
+  const { arc } = gearOutline(ring).filter((p) => p.arc)[1];
+  assert.ok(Math.hypot(...arc[1]) < 36, 'the second arc is the tip of a tooth');
+  near(Math.atan2(arc[1][1], arc[1][0]) * (180 / Math.PI), 7.5, 1e-9); // the next one after the one on X
+  const corners = (more) => made({ ...ring, teeth: 14, od: 34, ...more }).edges.map((edge) => edge.startPoint.toTuple()).filter((p) => Math.hypot(...p) < 16);
+  for (const axis of ['+Z', '-Z', '+Y', '-X']) {
+    const [turned, rotated] = [{ turn: 5 }, { rot: { axis, deg: 5 } }].map((more) => corners({ axis, ...more }));
+    assert.ok(turned.length > 14 && turned.length === rotated.length);
+    for (const p of turned) assert.ok(rotated.some((q) => Math.hypot(...p.map((v, k) => v - q[k])) < 1e-6), `${axis}: no corner at ${p}`);
+  }
+});
+
+test('a gear of 16 teeth turns inside a ring of 48 without touching', () => {
+  // Only the side of the ring that the gear reaches: a gear 27 across at 24 from the middle meets it within 17 degrees of X.
+  const around = made(ring).clone().intersect(made({ id: 'side', type: 'extrude', at: [36.5, 0, 0], depth: 8, shape: { kind: 'rect', w: 13, h: 36 } }).clone());
+  const planet = made({ ...gear, teeth: 16, module: 1.5, at: [24, 0, 0], turn: 180 / 16 }).clone();
+  for (let i = 0; i < 10; i++) {
+    const turn = (360 / 16 / 10) * i;
+    const shared = measureVolume(planet.clone().rotate(turn, [24, 0, 0], [0, 0, 1]).intersect(around.clone().rotate(turn / 3, [0, 0, 0], [0, 0, 1])));
+    assert.ok(shared < 1e-6, `they share ${shared} mm3 at place ${i}`);
+  }
+});
+
+test('any gear with at least 8 teeth fewer than the ring turns inside it', () => {
+  const collide = (small, large, turn, off = 0) => {
+    const planet = points({ teeth: small, turn: 180 / small + turn }, large - small + off);
+    const opening = points({ teeth: large, turn: (turn * small) / large, inside: true, od: 2 * large + 10 }, 0);
+    return planet.some((p) => Math.hypot(...p) > large - 2.01 && !holds(opening, p))
+      || opening.some((p) => Math.hypot(p[0] - large + small - off, p[1]) < small + 2.01 && holds(planet, p));
+  };
+  for (const [small, large] of [[6, 14], [6, 60], [7, 15], [12, 20], [12, 36], [40, 48]]) {
+    for (let i = 0; i < 10; i++) assert.ok(!collide(small, large, (360 / small / 10) * i), `${small} in ${large} run into each other at place ${i}`);
+    assert.ok(collide(small, large, 0, 0.5), 'too far out they do');
+  }
+});
+
+test('a ring with teeth inside that cannot be made says why', () => {
+  const cases = [
+    [{ od: 78 }, 'an outer diameter of 78 mm leaves too thin a wall around the teeth, whose roots are 75.75 mm across: make "od" at least 78.75 mm, or use fewer teeth or a smaller module'],
+    [{ bore: 6 }, 'a ring with teeth inside takes no "bore": its teeth leave the opening'],
+    [{ teeth: 13 }, 'a ring with teeth inside needs at least 14 teeth, not 13'],
+    [{ play: 8 }, 'a play of 8 mm leaves too little of the teeth: use less play or a larger module'],
+    [{ od: undefined }, '"od" is missing'],
+  ];
+  for (const [bad, text] of cases) assert.deepEqual(build({}, { ...ring, ...bad }).problems.filter((p) => p.level === 'error'), [{ id: 'ring', level: 'error', text }]);
+  made({ ...ring, od: 78.75 });
 });
 
 test('the teeth fill the gaps but for the play', () => {

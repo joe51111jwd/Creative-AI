@@ -3544,6 +3544,33 @@ export function createKernel(r) {
     return null;
   }
 
+  // Leaves a space inside a sweep that goes round, which has no ends to keep closed: its sections moved
+  // inwards, swept round the same path. Null when the wall does not fit.
+  function carveRing(body, at, t, layout) {
+    const gauge = wallGauge(body.faces, t - TOL);
+    try {
+      // Where the ring widens, its walls slant and come out thinner than asked: move the sections further.
+      // Between two sections both surfaces may stray a little, which is no slant.
+      const least = t * 0.98;
+      let by = t;
+      for (let i = 0; i < 5; i++) {
+        const inner = layout.places.map(({ d }) => inwards(d, by));
+        if (inner.includes(null)) return null;
+        const space = sweepSolid(layout, inner).translate(at);
+        const gap = gauge.gap(space.faces, true);
+        if (!(gap > TOL)) return null;
+        if (gap >= least) {
+          const out = around(body, space);
+          return sound(out) ? { out, space: () => space } : null;
+        }
+        by *= t / gap;
+      }
+      return null;
+    } finally {
+      gauge.done();
+    }
+  }
+
   // The flat faces at the two ends of a sweep. A closed one has none.
   function sweepEnds(body, step, at, num) {
     const pts = sweepPath(step, num);
@@ -3747,6 +3774,11 @@ export function createKernel(r) {
     }
     if (step.type === 'sweep') {
       const layout = once(() => sweepLayout(step, num));
+      if (isClosed(f) && layout().closed) {
+        const made = carveRing(body, at, t, layout());
+        if (!made) throw tooThick(t);
+        return made;
+      }
       const { faces, runs } = sweepOpening(body, step, at, num, layout);
       if (!faces.length && !isClosed(f)) throw new Error('a sweep needs a side to open: a flat end, or a flat side along its length');
       if (runs) keepOpening(body, f.open, faces);

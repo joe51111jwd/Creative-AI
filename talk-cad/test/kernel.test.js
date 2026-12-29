@@ -3493,6 +3493,71 @@ test('a closed sweep can be hollow all the way round, open along its length', ()
   assert.deepEqual(filled([[30, 0, 0], [30, 0, 3.5], [30, 0, -3.5], [0, 30, 0], [-30, 0, 0]]), [0, 0, 1, 0, 0]);
 });
 
+test('a closed sweep can be hollow with its walls closed all round', () => {
+  const soft = (w, h, rad) => ({ kind: 'rect', w, h, r: rad });
+  for (const [outer, inner, [x, z]] of [[round(14), round(10), [7, 7]], [soft(16, 10, 3), soft(12, 6, 1), [8, 5]]]) {
+    const at = [5, 6, 7];
+    const [solid, space] = [outer, inner].map((shape) => swept(closedPath(), [shape], { at }).volume);
+    const out = swept(closedPath(), [outer], { at, hollow: { t: 2, open: [] } });
+    clean(out);
+    assert.equal(out.pieces, 1);
+    near(out.volume, solid - space, 1e-3);
+    // From the middle of the section outwards, up and inwards: empty up to the wall, and filled from there.
+    // Half a mm off the middle, because OpenCascade misjudges points level with the seam of a round section.
+    const across = [[0, 0], ...[2.3, 1.7, 0.3].map((k) => [x - k, 0.5]), ...[2.3, 1.7, 0.3].map((k) => [0, z - k]), ...[2.3, 1.7, 0.3].map((k) => [k - x, 0.5])];
+    for (const way of [[1, 0], [0, -1]]) {
+      const spots = across.map(([a, b]) => [at[0] + way[0] * (30 + a), at[1] + way[1] * (30 + a), at[2] + b]);
+      assert.deepEqual(filled(spots), [0, 0, 1, 1, 0, 1, 1, 0, 1, 1], `${outer.kind} at ${way}`);
+    }
+  }
+});
+
+test('a hollow ring can be cut open and joined by later steps', () => {
+  const ring = { id: 's', type: 'sweep', path: closedPath(), sections: [{ t: 0, shape: round(14) }], hollow: { t: 2, open: [] } };
+  const whole = kernel.build(part([ring])).volume;
+  const half = kernel.build(part([ring, { ...block(100, 50, 20), id: 'c', op: 'cut', at: [0, 25, -10] }]));
+  clean(half);
+  near(half.volume, whole / 2, 1e-3);
+  const drilled = kernel.build(part([ring, { id: 'h', type: 'cylinder', op: 'cut', axis: '+Z', at: [30, 0, 0], d: 4, depth: 10 }]));
+  clean(drilled);
+  near(whole - drilled.volume, PI * 4 * 2, 0.05);
+  const joined = kernel.build(part([ring, { id: 'bar', type: 'extrude', axis: '+X', at: [-24, 0, 0], depth: 48, shape: { kind: 'rect', w: 4, h: 4 } }]));
+  clean(joined);
+  assert.equal(joined.pieces, 1);
+  assert.ok(joined.volume > whole + 16 * 46 && joined.volume < whole + 16 * 48, `${joined.volume} of ${whole}`);
+});
+
+test('a hollow ring may rise, change on its way and have rounded edges', () => {
+  for (const [path, shapes, more] of [
+    [closedPath(12), [round(14)], {}],
+    [closedPath(), [round(12), round(18), round(12)], {}],
+    [closedPath(), [{ kind: 'rect', w: 14, h: 10 }], { round: 1 }],
+    [closedPath(), [{ kind: 'rect', w: 14, h: 10 }], { round: 3 }],
+  ]) {
+    const solid = swept(path, shapes, more).volume;
+    const out = swept(path, shapes, { ...more, hollow: { t: 2, open: [] } });
+    clean(out);
+    assert.equal(out.pieces, 1);
+    assert.ok(out.volume > solid * 0.35 && out.volume < solid * 0.65, `${out.volume} of ${solid}`);
+  }
+});
+
+test('a wall too thick for a ring leaves it solid and says so, and the same section on an open path is closed at its ends', () => {
+  for (const [path, t, text] of [
+    [closedPath(), 7, /^it was left solid: a wall of 7 mm does not fit$/],
+    [closedPath(), 9, /^it was left solid: a wall of 9 mm does not fit$/],
+  ]) {
+    const out = swept(path, [round(14)], { hollow: { t, open: [] } });
+    assert.equal(out.problems.length, 1);
+    assert.match(out.problems[0].text, text);
+    near(out.volume, swept(path, [round(14)]).volume);
+  }
+  const open = swept(quarter, [round(14)], { hollow: { t: 2, open: [] } });
+  clean(open);
+  // Along 20 pi mm, with a space that ends 2 mm before both ends.
+  near(open.volume, 49 * PI * 20 * PI - 25 * PI * (20 * PI - 4), 0.01);
+});
+
 const taper = (w) => ({ kind: 'rect', w, h: 8, r: 3 });
 const hump = [[0, 0, 0], [30, 0, 10], [60, 0, 0]];
 
@@ -3600,6 +3665,13 @@ test('a closed hollow sweep can have rounded edges, thinner or thicker than its 
     const [least, most] = wallOf(shutSweep(path, shapes, 2, { round: rad }));
     assert.ok(least > 1.7 && most < 2.1, `${least} to ${most}`);
   }
+});
+
+test('a sweep that comes back to its start needs no side to open', () => {
+  const [solid, space] = [8, 6].map((d) => swept(closedPath(), [round(d)]).volume);
+  const [least, most] = wallOf(shutSweep(closedPath(), [round(8)], 1));
+  assert.ok(least > 0.98 && most < 1.02, `${least} to ${most}`);
+  near(measureVolume(kernel.body()), solid - space, 1e-3);
 });
 
 test('a later cut opens a closed hollow sweep', () => {

@@ -264,6 +264,7 @@ test('Claude is told to make one body hollow, and to model an inside it was show
   const steps = prompt.slice(prompt.indexOf('\nSTEPS'), prompt.indexOf('\nLIMITS'));
   assert.match(steps, /"hollow":\{"t":"wall","open":\["-Z"\]\}/);
   assert.match(steps, /On an extrude, cylinder, revolve, loft or sweep "open":\[\] keeps the walls closed all round/);
+  assert.match(steps, /A sweep whose path closes into a ring has no ends: "open":\[\] makes it hollow all the way round/);
   assert.match(steps, /from the first step for housings, covers, channels and arms that are hollow on the real thing/);
   assert.match(steps, /all circles or ellipses opens on a long side at the widest line of each section/);
   assert.match(steps, /A sweep whose sections are all circles or ellipses opens there at the widest line of each section/);

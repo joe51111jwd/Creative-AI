@@ -25,7 +25,7 @@ const watch = () => bench.page.evaluate(() => {
 });
 const seen = () => bench.page.evaluate(() => window.seen);
 
-test('a sentence stays while the next request runs, and then makes way for Looking', async () => {
+test('a sentence stays while the next request runs, and then makes way for what Claude is busy with', async () => {
   const part = emptyPart();
   for (const beat of EXAMPLE) for (const line of beat.lines) applyLine(part, line);
   await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
@@ -38,12 +38,12 @@ test('a sentence stays while the next request runs, and then makes way for Looki
   await idle();
   await type('the scratch is a long one');
   await asked(from + 2);
-  await said('Looking');
+  await said('Working on what you said');
   assert.equal(await isBusy(), true);
   await said('That one.');
   const all = await seen();
   const i = all.findIndex((l) => l.text === 'Which bit sticks out?');
-  assert.deepEqual(all.slice(i).map((l) => l.text), ['Which bit sticks out?', 'Looking', 'That one.']);
+  assert.deepEqual(all.slice(i).map((l) => l.text), ['Which bit sticks out?', 'Working on what you said', 'That one.']);
   const stood = all[i + 1].at - all[i].at;
   assert.ok(stood >= 2400 && stood < 3500, `${stood} ms`);
   await idle();
@@ -83,7 +83,7 @@ test('New part takes the old sentence away with its time, and says how to get th
   await said(NEW_PART);
   await watch();
   await wait(3000);
-  assert.deepEqual(await seen(), [], 'neither the old sentence nor Looking comes after it');
+  assert.deepEqual(await seen(), [], 'neither the old sentence nor the working text comes after it');
   assert.equal(await text('#said'), NEW_PART);
 });
 

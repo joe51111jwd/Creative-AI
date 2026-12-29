@@ -63,8 +63,16 @@ const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signe
 const USED_UP = 5 * 60000; // and while the plan's usage limit holds
 const TOGETHER = 4; // most pieces that are worked out at the same time
 const READ = 60; // to read one character of what was said
-const READ_LEAST = 2500; // shortest that a sentence stays before 'Looking' takes its place
+const READ_LEAST = 2500; // shortest that a sentence stays before one of WORKING takes its place
 const READ_MOST = 5000;
+const WORKING = { // what Claude is busy with, until it says something itself
+  shape: 'Working out the shape',
+  words: 'Working on what you said',
+  pictures: 'Working in the pictures',
+  details: 'Working out the details',
+  compare: 'Comparing with the pictures',
+  design: 'Checking the design',
+};
 const BRING_BACK = 20000; // how long a picture they took out can be brought back
 
 const store = {
@@ -2915,13 +2923,21 @@ function busy(on) {
   const left = readUntil - Date.now();
   if (on && left > 0) readTimer = setTimeout(sayWorking, left, why);
   else if (on) sayWorking(why);
-  else if (/^(Looking|Working out the shape)$/.test($('said').textContent)) say('');
+  else if (Object.values(WORKING).includes($('said').textContent)) say('');
   $('look').disabled = on; // Compare can be pressed: it waits its turn
   drawUndo();
 }
 
+function workingOn({ task }) {
+  if (task === 'rough' || !s.part.features.length) return WORKING.shape;
+  if (task === 'words') return WORKING.words;
+  const pictured = !s.invented && (camera.stream || camera.views.length);
+  if (task === 'check') return pictured ? WORKING.compare : WORKING.design;
+  return pictured ? WORKING.pictures : WORKING.details;
+}
+
 function sayWorking(cause) {
-  const text = s.part.features.length ? 'Looking' : 'Working out the shape';
+  const text = workingOn(turn);
   trace('shown', { where: 'said', text }, cause);
   readUntil = 0;
   $('said').textContent = text;

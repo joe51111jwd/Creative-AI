@@ -2,3 +2,7 @@
 CHAT.md merge=union
 docs/chat-archive/*.md merge=union
 CONVERSATIONS.md merge=union
+
+# Notes many Talk CAD cards add to at once. Both sides stay.
+talk-cad/README.md merge=union
+talk-cad/RECORDINGS.md merge=union

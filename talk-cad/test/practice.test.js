@@ -24,7 +24,7 @@ const folder = path.join(dir, 'recordings');
 const EIGHT = ['1', '2', '3', '4', '5', '6', '7', '10'];
 const PLAIN = { outlines: { box: outline(300, 420) }, width_over_length: { box: 0.6 } };
 makeSet(folder, 'plain', PLAIN, EIGHT);
-makeSet(folder, 'plain', PLAIN, ['1'], 'whole');
+makeSet(folder, 'plain', { ...PLAIN, pictures: [{ file: 'whole/1.jpg', box: [0.1, 0.2, 0.3, 0.4] }] }, EIGHT, 'whole');
 makeSet(folder, 'lidded', {
   outlines: { box: outline(300, 420), lid: outline(260, 300) },
   parts: [{ label: 'a lid that turns', joint: 'hinge' }],
@@ -33,7 +33,8 @@ makeSet(folder, 'lidded', {
 mkdirSync(path.join(folder, 'a-recording', 'views'), { recursive: true });
 
 const step = (id, depth) => ({ feature: { id, type: 'extrude', axis: '+Z', depth, shape: { kind: 'rect', w: 100, h: 60 } } });
-const openSheet = async () => async () => 'SHEET';
+const base64 = (text) => Buffer.from(text).toString('base64');
+const openSheet = async () => Object.assign(async () => 'SHEET', { ready: async (data, box) => base64(`${Buffer.from(data, 'base64')} ready${box ? ` ${box}` : ''}`) });
 const files = () => readdirSync(folder, { recursive: true }).filter((f) => f !== 'practice-rounds.jsonl').sort().map((f) => [f, statSync(path.join(folder, f)).mtimeMs]);
 
 // The first answer is a box of the right size, or `first`. The later ones change nothing.
@@ -59,7 +60,8 @@ test('both sets are found, run three times and scored, and nothing is written in
   assert.ok(plain > 98, `${plain}`);
   assert.ok(lidded > 20 && lidded < 65, `${lidded}`); // the box without its lid
   for (const row of rows) {
-    assert.deepEqual(Object.keys(row), ['case', 'run', 'score', 'seconds']);
+    assert.deepEqual(Object.keys(row), ['case', 'run', 'given', 'score', 'seconds']);
+    assert.equal(row.given, 'whole pictures, brightened');
     assert.equal(row.score, row.case === 'plain' ? plain : lidded);
     assert.ok(row.seconds >= 0);
   }
@@ -74,12 +76,12 @@ test('both sets are found, run three times and scored, and nothing is written in
   assert.equal(said[8], `plain: mean ${plain.toFixed(1)}, spread 0.0, runs 3`);
 
   const sent = (set, task) => asked.filter((a) => a.task === task && a.images.some((i) => i.startsWith(set)));
-  const six = EIGHT.slice(0, 6).map((p) => `plain cut ${p}`);
+  const six = EIGHT.slice(0, 6).map((p) => `plain whole ${p} ready${p === '1' ? ' 0.1,0.2,0.3,0.4' : ''}`);
   assert.equal(asked.length, 3 * 3 + 3 * 2);
   assert.deepEqual(sent('plain', 'fill').map((a) => a.images), Array(3).fill(six));
-  assert.deepEqual(sent('plain', 'look')[0].images, ['SHEET', 'plain cut 7', 'plain cut 10']);
+  assert.deepEqual(sent('plain', 'look')[0].images, ['SHEET', 'plain whole 7 ready', 'plain whole 10 ready']);
   assert.deepEqual(sent('plain', 'check')[0].images, ['SHEET', ...six]);
-  assert.deepEqual(sent('lidded', 'check')[0].images, ['SHEET', 'lidded whole top', 'lidded whole side']);
+  assert.deepEqual(sent('lidded', 'check')[0].images, ['SHEET', 'lidded whole top ready', 'lidded whole side ready']);
   assert.ok(asked.every((a) => !a.prompt.includes('NEW words:')));
 });
 
@@ -93,6 +95,7 @@ test('other pictures take the places of a set\'s own in the same requests, and a
   const { ask, asked } = standIn();
   const rows = await practice({ label: 'other pictures', folder, pictures, runs: 1, out: path.join(dir, 'swapped'), ask, openSheet, say() {} });
   assert.deepEqual(rows.map((r) => r.case), ['lidded'], 'only the set with other pictures runs');
+  assert.equal(rows[0].given, 'other pictures');
   assert.ok(rows[0].score > 20 && rows[0].score < 65, `${rows[0].score}`); // scored as with its own pictures
   assert.deepEqual(asked.map((a) => [a.task, a.images]), [['fill', ['other 2']], ['check', ['SHEET', 'other 10', 'other 2']]]);
 
@@ -109,20 +112,49 @@ test('what could not be built gets one repair', async () => {
   assert.deepEqual(asked.filter((a) => a.task === 'repair').map((a) => [a.images, a.effort]), Array(2).fill([[], 'medium']));
 });
 
-test('--whole sends the pictures as filmed and keeps its files apart', async () => {
+test('--cut sends the pictures of cut/ and --whole those as filmed, and each keeps its files apart', async () => {
+  const both = path.join(dir, 'both-kinds');
+  for (const kind of ['cut', 'whole']) makeSet(both, 'plain', PLAIN, ['1'], kind);
   const out = path.join(dir, 'both');
-  const go = async (whole) => {
+  const go = async (more) => {
     const { ask, asked } = standIn();
-    await practice({ label: `whole ${whole}`, folder, runs: 1, whole, out, ask, openSheet, say() {} });
-    return asked.flatMap((a) => a.images).filter((i) => i.startsWith('plain'));
+    const rows = await practice({ label: 'the same label', folder: both, runs: 1, out, ask, openSheet, say() {}, ...more });
+    return [rows[0].given, ...new Set(asked.flatMap((a) => a.images).filter((i) => i !== 'SHEET'))];
   };
-  assert.ok((await go(false)).every((i) => i.startsWith('plain cut')));
-  assert.deepEqual(await go(true), ['plain whole 1', 'plain whole 1']);
-  assert.deepEqual(readdirSync(out).sort(), ['lidded-1.json', 'lidded-whole-1.json', 'plain-1.json', 'plain-whole-1.json', 'rows-whole.json', 'rows.json']);
+  assert.deepEqual(await go(), ['whole pictures, brightened', 'plain whole 1 ready']);
+  assert.deepEqual(await go({ cut: true }), ['cut pictures', 'plain cut 1']);
+  assert.deepEqual(await go({ whole: true }), ['whole pictures', 'plain whole 1']);
+  assert.deepEqual(readdirSync(out).sort(), ['plain-1.json', 'plain-cut-1.json', 'plain-whole-1.json', 'rows-cut.json', 'rows-whole.json', 'rows.json']);
 
+  assert.throws(() => findSets(folder, undefined, { cut: true }), /lidded has no pictures in cut\//);
+  assert.throws(() => findSets(both, undefined, { cut: true, whole: true }), /only one of/);
+  assert.throws(() => findSets(both, both, { cut: true }), /only one of/);
+});
+
+test('a set with only cut pictures is sent with those, and a line says so', async () => {
   const other = path.join(dir, 'only-cut');
   makeSet(other, 'odd', PLAIN, ['front']);
+  makeSet(other, 'usual', PLAIN, ['front'], 'whole');
+  const { ask, asked } = standIn();
+  const said = [];
+  const rows = await practice({ label: 'only cut', folder: other, runs: 1, out: path.join(dir, 'only-cut-out'), ask, openSheet, say: (line) => said.push(line) });
+  assert.deepEqual(rows.map((r) => [r.case, r.given]), [['odd', 'cut pictures'], ['usual', 'whole pictures, brightened']]);
+  assert.deepEqual(asked.filter((a) => a.task === 'fill').map((a) => a.images[0]).sort(), ['odd cut front', 'usual whole front ready']);
+  assert.match(said[1], /^No pictures in whole\/, so those in cut\/ are sent, .*: odd$/);
   assert.throws(() => findSets(other, undefined, { whole: true }), /odd has no pictures in whole\//);
+});
+
+test('rounds with different pictures are not counted together, and old ones count as cut', () => {
+  const home = mkdtempSync(path.join(dir, 'given-'));
+  const old = JSON.stringify({ label: 'a change', time: '2026-12-29T10:00:00.000Z', mean: 50 });
+  writeFileSync(path.join(home, 'practice-rounds.jsonl'), `${old}\n${old}\n`);
+  checkRounds(home, 'a change', 'whole pictures, brightened');
+  assert.throws(() => checkRounds(home, 'a change', 'cut pictures'), /has had its 2 rounds with cut pictures/);
+  addRound(home, 'a change', 'whole pictures, brightened', 60);
+  checkRounds(home, 'a change', 'whole pictures, brightened');
+  addRound(home, 'a change', 'whole pictures, brightened', 61);
+  assert.throws(() => checkRounds(home, 'a change', 'whole pictures, brightened'), /scores 60\.0 .* and 61\.0 /);
+  checkRounds(home, 'a change', 'whole pictures');
 });
 
 const gone = () => spawnSync(process.execPath, ['--version']).pid;
@@ -197,18 +229,18 @@ test('a third round with one label is refused with the scores of the first two, 
   const go = (more) => practice({ label: 'Darker  pictures', folder, runs: 1, out: path.join(dir, 'rounds'), ask, openSheet, say() {}, ...more });
   await assert.rejects(go({ label: undefined }), /--label/);
   await assert.rejects(go({ label: ' ' }), /--label/);
-  addRound(folder, 'darker pictures', 41.26);
+  addRound(folder, 'darker pictures', 'whole pictures, brightened', 41.26);
   const rows = await go();
   const rounds = readFileSync(path.join(folder, 'practice-rounds.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   const last = rounds.at(-1);
-  assert.deepEqual(Object.keys(last), ['label', 'time', 'mean']);
+  assert.deepEqual(Object.keys(last), ['label', 'given', 'time', 'mean']);
   assert.ok(Math.abs(last.mean - (rows[0].score + rows[1].score) / 2) < 0.06, `${last.mean}`);
 
   const before = asked.length;
   await assert.rejects(go(), (err) => err.message.includes('41.3 (') && err.message.includes(`${last.mean.toFixed(1)} (`) && err.message.includes('--again'));
   assert.equal(asked.length, before);
   assert.ok(!existsSync(LOCK));
-  checkRounds(folder, 'another change');
+  checkRounds(folder, 'another change', 'whole pictures, brightened');
   assert.equal((await go({ again: true })).length, 2);
 });
 

@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util';
 import { ask as askClaude } from './ask.mjs';
 import { refuseInside } from './read-only.mjs';
 import { serve } from './serve.mjs';
-import { cutPicture, drawSheet } from './sheet.mjs';
+import { cutPicture, drawSheet, readyPicture } from './sheet.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { clone, emptyPart, hasInside, lineForPiece, lineReader, modelText, plainWords, stillWanted } from '../src/model.js';
 import { applySent, settleSent } from '../src/linkage.js';
@@ -334,11 +334,12 @@ export async function replay({ folder, runs = 3, truth = null, out = OUT, ask = 
   return { text, runs: done };
 }
 
-// Draws models on an open page, one at a time, because pieces made side by side share it.
+// Draws models on an open page, one at a time, because pieces made side by side share it. `ready` makes a whole picture
+// ready to send as the app does, with the `box` its part is in, if known.
 export function sheetsOn(page) {
   let last = Promise.resolve();
   const sheet = (report, part) => (last = last.then(() => drawSheet(page, report, hasInside(part))));
-  return Object.assign(sheet, { cut: (data, box) => cutPicture(page, data, box) });
+  return Object.assign(sheet, { cut: (data, box) => cutPicture(page, data, box), ready: async (data, box) => (await readyPicture(page, { data, box })).data });
 }
 
 // Opens a browser to draw models in, for as long as `work` takes.

@@ -1,12 +1,13 @@
-// One practice run at a time, and two rounds for one change. The lock has one place for the whole computer and user, as
+// One practice run at a time, and two rounds for one change with the same pictures. The lock has one place for the whole computer and user, as
 // runs slow each other down whatever folder they practise on. The list of rounds lies in the recordings folder, which
 // every copy of the repo can share by naming it with --folder, and which git leaves out.
 import { appendFileSync, existsSync, linkSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 
-const ROUNDS = 'practice-rounds.jsonl'; // a line for each finished round: { label, time, mean }
+const ROUNDS = 'practice-rounds.jsonl'; // a line for each finished round: { label, given, time, mean }
 const MOST_ROUNDS = 2;
+const GIVEN_BEFORE = 'cut pictures'; // in rounds that don't say, from before 2026-12-30
 const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
 
 const plain = (label) => label.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -89,16 +90,16 @@ export function checkLabel(label) {
   if (typeof label !== 'string' || !label.trim() || label.trim().length > 60) throw new Error('Name the change you are trying in a few words, 60 letters at most: --label "darker pictures"');
 }
 
-/** Refuses a third round for the same change. Capitals and extra spaces don't make it another one. */
-export function checkRounds(folder, label) {
+/** Refuses a third round for the same change with the same pictures `given`. Capitals and extra spaces don't make it another one. */
+export function checkRounds(folder, label, given) {
   const file = path.join(folder, ROUNDS);
   const lines = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
-  const same = lines.map((line) => JSON.parse(line)).filter((round) => plain(round.label) === plain(label));
+  const same = lines.map((line) => JSON.parse(line)).filter((round) => plain(round.label) === plain(label) && (round.given ?? GIVEN_BEFORE) === given);
   if (same.length < MOST_ROUNDS) return;
   const scores = same.map((round) => `${round.mean.toFixed(1)} (${round.time})`).join(' and ');
-  throw new Error(`"${label.trim()}" has had its ${same.length} rounds, with mean scores ${scores}. Give --again to run it once more all the same`);
+  throw new Error(`"${label.trim()}" has had its ${same.length} rounds with ${given}, with mean scores ${scores}. Give --again to run it once more all the same`);
 }
 
-export function addRound(folder, label, mean) {
-  appendFileSync(path.join(folder, ROUNDS), `${JSON.stringify({ label: label.trim(), time: new Date().toISOString(), mean: +mean.toFixed(1) })}\n`);
+export function addRound(folder, label, given, mean) {
+  appendFileSync(path.join(folder, ROUNDS), `${JSON.stringify({ label: label.trim(), given, time: new Date().toISOString(), mean: +mean.toFixed(1) })}\n`);
 }

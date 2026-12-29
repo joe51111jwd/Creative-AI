@@ -1,5 +1,5 @@
-// Works out by itself what to move to show how a part works, from its joints and ties alone,
-// and gives one full round of it to play. Plain logic with no DOM and no kernel, like linkage.js.
+// One full round of how a part works, to play: in the order that was set, or else with what to
+// move worked out from its joints and ties alone. Plain logic with no DOM and no kernel, like linkage.js.
 import { chainOf, drive, mechanismOf } from './linkage.js';
 import { workingJoints } from './model.js';
 
@@ -15,19 +15,32 @@ const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
 const ease = (k) => (1 - Math.cos(Math.PI * k)) / 2;
 const even = (k) => k;
 
-// Moves a joint to `to` in `count` steps, as far as it gets. `poses` is where every joint stands after each step.
-function walk(mechanism, from, id, to, count, pace) {
+// Moves joints at the same time in `count` steps, as far as they get. `goals` holds { id, to, share } of
+// each, with `share` the part of the time it takes. `poses` is where every joint stands after each step.
+function walk(mechanism, from, goals, count, pace) {
   const poses = [];
   let end = from;
+  let stuck = null;
   for (let k = 1; k <= count; k++) {
-    const { values, stuck } = drive(mechanism, end, id, k === count ? to : from[id] + (to - from[id]) * pace(k / count));
-    poses.push((end = values));
-    if (stuck) return { poses, end, stuck };
+    const stops = goals.map(({ id, to, share = 1 }) => {
+      const done = k / count / share;
+      const moved = drive(mechanism, end, id, done >= 1 ? to : from[id] + (to - from[id]) * pace(done));
+      end = moved.values;
+      return moved.stuck;
+    });
+    poses.push(end);
+    stuck = stops.find(Boolean) ?? null;
+    if (stops.every(Boolean)) break;
   }
-  return { poses, end, stuck: null };
+  return { poses, end, stuck };
 }
 
-const reach = (mechanism, from, j, to) => walk(mechanism, from, j.id, to, hinged(j) ? Math.ceil(Math.abs(to - from[j.id]) / 4) : 90, even);
+function reachAll(mechanism, from, goals) {
+  const steps = goals.map(({ id, to }) => (hinged(mechanism.joints.find((j) => j.id === id)) ? Math.ceil(Math.abs(to - from[id]) / 4) : 90));
+  return walk(mechanism, from, goals, Math.max(...steps), even);
+}
+
+const reach = (mechanism, from, j, to) => reachAll(mechanism, from, [{ id: j.id, to }]);
 
 // Where every joint stands to begin with: as modelled, or at the nearest place it may be.
 function restOf(mechanism) {
@@ -85,11 +98,11 @@ export function driversOf(part) {
   return pickDrivers(part, mechanism, restOf(mechanism));
 }
 
-// One way of a joint in moments that lie close enough together, also for a small gear that a large one drives.
-function way(mechanism, from, id, to, seconds, pace) {
+// One way of one or more joints in moments that lie close enough together, also for a small gear that a large one drives.
+function way(mechanism, from, goals, seconds, pace) {
   const turning = mechanism.joints.filter(hinged);
   for (let count = Math.ceil(seconds * RATE); ;) {
-    const { poses, end, stuck } = walk(mechanism, from, id, to, count, pace);
+    const { poses, end, stuck } = walk(mechanism, from, goals, count, pace);
     const jump = Math.max(...turning.map((j) => poses.reduce((most, now, i) => Math.max(most, Math.abs(now[j.id] - (poses[i - 1] ?? from)[j.id])), 0)));
     const finer = count * Math.ceil(jump / FAR);
     if (jump <= FAR || finer > MOST) return { from, poses, end, stuck, seconds };
@@ -103,12 +116,58 @@ function wholeTurns({ joints }, from, to) {
   return turns.every(([id, by]) => Math.abs(to[id] - from[id] - by) < 0.05) ? Object.fromEntries(turns) : null;
 }
 
+// Moments from `start` on, and what adds poses to them, spread evenly over `seconds`.
+function reel(start) {
+  const moments = [{ t: 0, values: start }];
+  const play = (poses, seconds) => {
+    const { t } = moments.at(-1);
+    poses.forEach((values, i) => moments.push({ t: t + (seconds * (i + 1)) / poses.length, values }));
+  };
+  return { moments, play };
+}
+
+const backwards = ({ from, poses }) => [from, ...poses.slice(0, -1)].reverse();
+
+// The round of an order that was set, the `moves` of a part's motion, and then the same way back.
+// Left out is a move of a joint that is gone, and one that moves none of the groups in `names`,
+// those there is something to see of. Null when no move is left.
+export function roundInOrder(mechanism, moves, names) {
+  const { joints } = mechanism;
+  const start = restOf(mechanism);
+  const { moments, play } = reel(start);
+  const ways = [];
+  let now = start;
+  for (const entry of moves ?? []) {
+    const known = (entry.together ?? [entry]).filter((m) => joints.some((j) => j.id === m.joint));
+    if (!known.length) continue;
+    const seconds = Math.max(...known.map((m) => m.s));
+    const goals = known.map(({ joint, to, s }) => {
+      const { min, max } = joints.find((j) => j.id === joint);
+      return { id: joint, to: clamp(to, min, max), share: s / seconds };
+    });
+    const { end } = reachAll(mechanism, now, goals);
+    const shows = names.some((name) => chainOf(joints, name).some(({ id }) => Math.abs(end[id] - now[id]) > STILL));
+    if (!shows) continue;
+    // To where each gets, so that it also slows down where the pieces lock.
+    const there = way(mechanism, now, goals.map((goal) => ({ ...goal, to: end[goal.id] })), seconds, ease);
+    play(there.poses, seconds);
+    now = there.end;
+    ways.push(there);
+  }
+  if (!ways.length) return null;
+  for (const there of ways.reverse()) play(backwards(there), there.seconds);
+  return { seconds: moments.at(-1).t, moments };
+}
+
 // One full round of the movement, { seconds, moments: [{ t, values }] }, with where every joint
-// stands by id: what writeGLB() takes. A driver that can go round does so once. Any other, and one
-// that takes something along which is not back after a turn, such as a rack, goes there and later
-// back. They go one after the other, what is carried after what carries it. Null when nothing moves.
+// stands by id: what writeGLB() takes. It follows the order in part.motion when there is one.
+// Otherwise a driver that can go round does so once. Any other, and one that takes something along
+// which is not back after a turn, such as a rack, goes there and later back. They go one after the
+// other, what is carried after what carries it. Null when nothing moves.
 export function roundOf(part) {
   const mechanism = mechanismOf(part);
+  const inOrder = roundInOrder(mechanism, part.motion?.moves, workingJoints(part).map((j) => j.group));
+  if (inOrder) return inOrder;
   const rest = restOf(mechanism);
   const deep = (j) => chainOf(mechanism.joints, j.group).length;
   const drivers = pickDrivers(part, mechanism, rest).toSorted((a, b) => deep(a) - deep(b));
@@ -120,15 +179,11 @@ export function roundOf(part) {
     return { j, to: turn ? turn.to : j.max, turns: Boolean(turn) };
   });
 
-  const moments = [{ t: 0, values: now }];
-  const play = (poses, seconds) => {
-    const { t } = moments.at(-1);
-    poses.forEach((values, i) => moments.push({ t: t + (seconds * (i + 1)) / poses.length, values }));
-  };
+  const { moments, play } = reel(now);
   const ways = []; // to go back, the last one first
   for (const { j, to, turns } of goals) {
     if (turns) {
-      const once = way(mechanism, now, j.id, to, TURN, even);
+      const once = way(mechanism, now, [{ id: j.id, to }], TURN, even);
       const by = !once.stuck && wholeTurns(mechanism, now, once.end);
       if (by) {
         play(once.poses, TURN);
@@ -140,7 +195,7 @@ export function roundOf(part) {
     const end = reach(mechanism, now, j, to).end[j.id];
     const far = Math.abs(end - now[j.id]);
     if (far < STILL) continue;
-    const there = way(mechanism, now, j.id, end, hinged(j) ? WAY * Math.max(1, far / 180) : WAY, ease);
+    const there = way(mechanism, now, [{ id: j.id, to: end }], hinged(j) ? WAY * Math.max(1, far / 180) : WAY, ease);
     play(there.poses, there.seconds);
     now = there.end;
     ways.push(there);
@@ -151,7 +206,7 @@ export function roundOf(part) {
   const ahead = Object.fromEntries(mechanism.joints.map((j) => [j.id, 0]));
   for (const { by, from, poses, seconds } of ways.reverse()) {
     if (by) for (const id in by) ahead[id] += by[id];
-    else play([from, ...poses.slice(0, -1)].reverse().map((values) => Object.fromEntries(Object.entries(values).map(([id, v]) => [id, v + ahead[id]]))), seconds);
+    else play(backwards({ from, poses }).map((values) => Object.fromEntries(Object.entries(values).map(([id, v]) => [id, v + ahead[id]]))), seconds);
   }
   return { seconds: moments.at(-1).t, moments };
 }

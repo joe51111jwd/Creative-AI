@@ -138,6 +138,61 @@ test('motion_nothing_to_move_gives_null', () => {
   assert.deepEqual(driversOf({ ...lid, joints: [] }), []);
 });
 
+const unpack = (moves, joints = [hinge('lid'), slide('tray')], ties) => ({ ...partOf(joints, ties), motion: { id: 'unpack', moves } });
+const lidThenTray = [{ joint: 'lid', to: 80, s: 2 }, { joint: 'tray', to: 20, s: 1 }];
+
+test('motion_order_plays_one_after_the_other_and_back_in_reverse', () => {
+  const { seconds, moments, of } = round(unpack(lidThenTray));
+  near(seconds, 6, 1e-9);
+  const at = (t) => valuesAt({ seconds, moments }, t);
+  for (const [t, lid, tray] of [[0, 0, 0], [1, 40, 0], [2, 80, 0], [2.5, 80, 10], [3, 80, 20], [3.5, 80, 10], [4, 80, 0], [5, 40, 0]]) {
+    near(at(t).lid, lid);
+    near(at(t).tray, tray);
+  }
+  assert.deepEqual(moments.at(-1).values, moments[0].values);
+  for (const [id, most] of [['lid', 3], ['tray', 1.2]]) of(id).forEach((v, i, all) => assert.ok(!i || Math.abs(v - all[i - 1]) < most, `${id} jumps`));
+  const lid = of('lid');
+  assert.ok(lid[1] < 0.1 && 80 - lid[59] < 0.1, 'slow at both ends');
+  // The other way round is another order, whatever the order of the joints.
+  const other = round(unpack(lidThenTray.toReversed()));
+  near(valuesAt(other, 1).tray, 20);
+  near(valuesAt(other, 1).lid, 0);
+});
+
+test('motion_order_leaves_out_what_is_gone_and_holds_to_the_limits', () => {
+  const [lid, tray] = lidThenTray;
+  const gone = { joint: 'door', to: 50, s: 3 };
+  assert.deepEqual(roundOf(unpack([gone, lid, { together: [gone, tray] }])), roundOf(unpack(lidThenTray)));
+  assert.deepEqual(roundOf(unpack([{ ...lid, to: 500 }, { ...tray, to: 99 }])), roundOf(unpack([{ ...lid, to: 90 }, { ...tray, to: 30 }])));
+  const hidden = unpack(lidThenTray);
+  hidden.features[1].off = true;
+  assert.deepEqual(roundOf(hidden), roundOf(unpack([lid])));
+});
+
+test('motion_order_without_a_move_is_as_no_order', () => {
+  const none = roundOf(partOf([hinge('lid'), slide('tray')]));
+  for (const moves of [[], [{ joint: 'door', to: 50, s: 1 }], [{ joint: 'lid', to: 0, s: 1 }]]) assert.deepEqual(roundOf(unpack(moves)), none);
+});
+
+test('motion_order_moves_joints_together_each_in_its_own_time', () => {
+  const made = round(unpack([{ together: lidThenTray }]));
+  near(made.seconds, 4, 1e-9);
+  for (const [t, lid, tray] of [[0.5, 11.72, 10], [1, 40, 20], [2, 80, 20], [3, 40, 20], [3.5, 11.72, 10]]) {
+    near(valuesAt(made, t).lid, lid);
+    near(valuesAt(made, t).tray, tray);
+  }
+});
+
+test('motion_order_takes_tied_pieces_along_and_slows_down_where_they_stop', () => {
+  const ties = [{ id: 'mesh', joints: ['lid', 'tray'], ratio: 0.5 }];
+  const { of } = round(unpack([{ joint: 'lid', to: 90, s: 1 }], undefined, ties));
+  const [lid, tray] = [of('lid'), of('tray')];
+  lid.forEach((v, i) => near(tray[i], v / 2));
+  near(range(tray)[1], 30, 0.1); // its end, so the lid stops at 60
+  const top = lid.indexOf(range(lid)[1]);
+  assert.ok(lid[top] - lid[top - 1] < 0.5);
+});
+
 test('motion_values_between_two_moments_repeat_for_ever', () => {
   const made = { seconds: 2, moments: [{ t: 0, values: { lid: 0 } }, { t: 0.5, values: { lid: 10 } }, { t: 2, values: { lid: 0 } }] };
   for (const [t, lid] of [[0, 0], [0.25, 5], [0.5, 10], [1.25, 5], [2, 0], [2.25, 5], [200.25, 5], [-0.75, 5]]) near(valuesAt(made, t).lid, lid, 1e-9);

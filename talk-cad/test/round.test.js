@@ -120,6 +120,14 @@ test('glb_of_a_box_with_a_lid_opens_it_all_the_way_and_closes_it', async () => {
   size(scene).forEach((v, k) => near(v, [44, 45, 20][k]));
 });
 
+test('glb_follows_the_order_that_was_set', async () => {
+  const { animations: [clip] } = await saved({ ...box, motion: { id: 'show', moves: [{ joint: 'lid_hinge', to: 45, s: 1 }] } });
+  const { times, values } = clip.tracks[1];
+  const at = (i) => new T.Quaternion().fromArray(values, i * 4);
+  near(times.at(-1), 2);
+  near(Math.max(...[...times].map((_, i) => (at(i).angleTo(at(0)) * 180) / Math.PI)), 45);
+});
+
 test('glb_of_a_part_without_joints_stands_still', async () => {
   for (const joints of [undefined, []]) {
     const { animations, meshes, scene } = await saved({ ...box, joints });

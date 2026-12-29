@@ -6,6 +6,7 @@ import { unknownFields } from './fields.js';
 import { writeGLB } from './glb.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, paramsUsed, scopeOf } from './model.js';
+import { roundInOrder } from './motion.js';
 import { leadersOf, roundOf } from './round.js';
 import { shadesOf } from './shades.js';
 import { findTouch } from './touch.js';
@@ -3455,7 +3456,8 @@ export function createKernel(r) {
       color: shades.get(group).color,
       mesh: joinMeshes([{ name: group, list: fileMeshes(made).map((m) => [{ ...m, lines: [] }]) }]),
     }));
-    return { pieces, mechanism, moments: roundOf(mechanism, pieces.map(({ name }) => name)) };
+    const names = pieces.map(({ name }) => name);
+    return { pieces, mechanism, moments: roundInOrder(mechanism, part.motion?.moves, names)?.moments ?? roundOf(mechanism, names) };
   }
 
   function glb(part) {

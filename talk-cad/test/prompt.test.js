@@ -1166,3 +1166,15 @@ test('Claude is told which step was clicked on just before the words that point 
     assert.ok(!made({ clicked: 'r1' }, task).includes('clicked'), 'answered already');
   }
 });
+
+test('Claude gets the notes on every mechanism they ask for, each under its own heading', () => {
+  const headings = (name, text, task = 'fill') =>
+    [...buildPrompt({ part: { ...emptyPart(), name }, talk: [{ who: 'you', text }], task }).matchAll(/^-- (.+) --$/gm)].map(([, heading]) => heading);
+  const { name: unnamed } = emptyPart();
+  assert.deepEqual(headings(unnamed, 'a robot arm with a gripper'), ['Robot arm', 'Gripper']);
+  assert.deepEqual(headings('robot arm', 'add a gripper to the end'), ['Robot arm', 'Gripper']);
+  assert.deepEqual(headings('camera mount', 'use a crank and piston'), ['Crank and piston']);
+  assert.deepEqual(headings('drill', 'this is the latch'), []);
+  assert.equal(headings(unnamed, 'a hinge, a padlock, a gripper and a hole punch').length, 3);
+  for (const task of ['rough', 'repair']) assert.deepEqual(headings('robot arm', 'add a gripper to the end', task), [], task);
+});

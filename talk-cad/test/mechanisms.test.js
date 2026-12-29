@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drive, pointAt } from '../src/linkage.js';
-import { MECHANISMS, findMechanism } from '../src/mechanisms.js';
+import { MECHANISMS, findMechanism, findMechanisms } from '../src/mechanisms.js';
 import { emptyPart } from '../src/model.js';
 import { buildPrompt } from '../src/prompt.js';
 
 const HEADING = /HOW SUCH THINGS ARE USUALLY MADE/;
 const named = (name) => ({ ...emptyPart(), name });
 const find = (name, said) => findMechanism(name, said)?.name;
+const findAll = (name, said) => findMechanisms(name, said).map((m) => m.name);
 
 test('a mechanism is found by the name of the part or by what was said', () => {
   assert.equal(find('Hole punch'), 'Hole punch');
@@ -158,6 +159,37 @@ test('the name decides, then what is mentioned most, then first', () => {
 test('a named thing that is not listed is not taken for a part of it', () => {
   assert.equal(findMechanism('Stapler', 'the hinge, right, the hinge'), null);
   assert.equal(find('Untitled part', 'the hinge, right, the hinge'), 'Hinge');
+});
+
+test('every mechanism that is named comes along, the most often named first, three at most', () => {
+  assert.deepEqual(findAll('', 'a robot arm with a gripper'), ['Robot arm', 'Gripper']);
+  assert.deepEqual(findAll('', 'a hinge\na padlock, this padlock'), ['Padlock', 'Hinge']);
+  assert.deepEqual(findAll('', 'a hinge, a padlock, a gripper, a hole punch and a scissor lift'), ['Hinge', 'Padlock', 'Gripper']);
+  assert.deepEqual(findAll('Robot arm', 'add a hinge, a padlock and a hole punch'), ['Robot arm', 'Hinge', 'Padlock']);
+  assert.deepEqual(findAll('', 'a linkage with a hinge'), ['Hinge']);
+  assert.deepEqual(findAll('Scissor lift', 'use a linkage'), ['Scissor lift']);
+  assert.deepEqual(findAll('Worm drive', 'add a gearbox'), ['Worm drive']);
+  assert.deepEqual(findAll('Hand crank', 'use a worm gear'), ['Hand crank with gears', 'Worm drive']);
+  assert.deepEqual(findAll('Robot arm', 'add a gripper\nuse a robot arm'), ['Robot arm', 'Gripper']);
+  assert.deepEqual(findAll(), []);
+});
+
+test('a part with a name takes another mechanism from the words when they ask for it', () => {
+  assert.deepEqual(findAll('robot arm', 'add a gripper to the end'), ['Robot arm', 'Gripper']);
+  assert.deepEqual(findAll('camera mount', 'use a crank and piston'), ['Crank and piston']);
+  for (const said of [
+    'can you add a small latch', 'add the latch', 'Okay. Now put a latch on the side', 'it needs a latch', 'I want a latch here', 'give it a latch',
+    'give the front door a latch', "why don't we add a latch", 'could you use a latch instead', 'add a 4.5 mm knob and a latch', 'it should have a latch',
+    'replace the hook with a latch', "don't add a hook, use a latch",
+  ]) assert.deepEqual(findAll('Box', said), ['Door latch'], said);
+});
+
+test('a mechanism that is only pointed out or refused on a part with a name stays out', () => {
+  for (const said of [
+    'this is the latch', 'the latch, right, the latch', 'here you use a latch to shut it', 'add a hole for the latch', 'add a hole next to the latch',
+    'make the latch longer', 'I want the latch longer', 'use the latch to open it', "don't add a latch", 'I do not want you to add a latch', 'add a hook. This is a latch',
+    'add a hook instead of a latch', 'it has a latch',
+  ]) assert.deepEqual(findAll('Drill', said), [], said);
 });
 
 test('the prompt carries it, except for a first stand-in or a repair', () => {

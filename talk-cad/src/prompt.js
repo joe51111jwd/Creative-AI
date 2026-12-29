@@ -1,7 +1,7 @@
 // Everything Claude is told. Each call is memoryless, so the current part, the
 // recent talk and what the kernel reported all travel with every request.
 
-import { findMechanism } from './mechanisms.js';
+import { findMechanism, findMechanisms } from './mechanisms.js';
 import { asWritten, formatSize, isBody, longestSide, MM, onlyFiller, paramsUsed, toBase } from './model.js';
 import { saysOpen } from './turned.js';
 
@@ -415,12 +415,13 @@ const theirWords = (talk) => talk.filter((t) => t.who !== 'claude' && t.who !== 
 // Too much to take in for a first stand-in, and no help in mending a step.
 function mechanismText(part, talk, task) {
   if (task === 'rough' || task === 'repair') return '';
-  const found = findMechanism(part.name, theirWords(talk).join('\n'));
-  if (!found) return '';
+  const found = findMechanisms(part.name, theirWords(talk).join('\n'));
+  if (!found.length) return '';
   return `---- HOW SUCH THINGS ARE USUALLY MADE ----
 
-This is how a ${found.name.toLowerCase()} is usually made, not what this one looks like. Use it to work out the inside and what is hidden. The pictures and their words always win: leave out anything the pictures contradict. Sizes taken from it are guesses. Fractions are of the longest outside length.
-${found.about}`;
+This is how such things are usually made, not what this one looks like. Use it to work out the inside and what is hidden. The pictures and their words always win: leave out anything the pictures contradict. Sizes taken from it are guesses. Fractions are of the longest outside length of the thing under that heading.
+
+${found.map(({ name, about }) => `-- ${name} --\n${about}`).join('\n\n')}`;
 }
 
 // Words for things that move and for moving them. A needless match costs a few seconds and a missed one the hinge, so

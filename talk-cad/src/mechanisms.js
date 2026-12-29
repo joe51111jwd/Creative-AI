@@ -331,19 +331,66 @@ const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.l
 const VAGUE = new Set(['linkage', 'lead screw', 'leadscrew', 'ball screw', 'ballscrew', 'linear guide', 'linear rail']);
 
 // A Map keeps the order of first mention, and so does the sort when counts are equal.
-function mostNamed(text) {
+function mentions(text) {
   const counts = new Map();
   for (const [, word] of text.matchAll(MENTION)) {
     const mechanism = byWord.get(word);
     counts.set(mechanism, (counts.get(mechanism) ?? 0) + (VAGUE.has(word) ? 0 : 1));
   }
-  const named = [...counts.keys()].map((mechanism) => mechanism.name);
-  const left = [...counts].filter(([mechanism]) => !mechanism.yields?.some((name) => named.includes(name)));
-  return left.sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return counts;
 }
 
-// Once the part has a name, only the name decides: someone showing a drill may
-// well point out its latch. Until then it is whatever they mentioned most.
-export function findMechanism(name = '', said = '') {
-  return mostNamed(plain(name && name !== emptyPart().name ? name : said));
+// The most often named first, without those that give way to another one here or in `known`.
+function mostNamed(counts, known = []) {
+  const all = [...known, ...counts.keys()];
+  const named = all.map((mechanism) => mechanism.name);
+  const exact = known.length > 0 || [...counts.values()].some((count) => count > 0);
+  return [...counts]
+    .filter(([mechanism, count]) => !known.includes(mechanism) && (count > 0 || !exact) && !mechanism.yields?.some((name) => named.includes(name)))
+    .sort((a, b) => b[1] - a[1])
+    .map(([mechanism]) => mechanism);
 }
+
+// Asking for something to be added or used. All but "add" and "use" need an "a" or a number after them:
+// "I want a latch" asks for one, "I want the latch longer" does not.
+const SOME = '(?= (?:an?|another|some|one|two|three|four|[1-9]) )';
+const ASK = new RegExp(` (?:${[
+  '(?:add|adding|include|including)(?: in| on)?(?: the)?(?= )',
+  '(?:use|using)(?= )',
+  `(?:attach|install|fit|mount|put|want|need|needs|like|make|build|create|design|give)(?: in| on| it| me| us| them| (?:the|this|that)(?: \\w+){1,2}?)?${SOME}`,
+  `(?:can|could|should|must|to)(?: it| we| i)? have${SOME}`,
+  `(?:replace|swap|change|switch|turn) .*?(?:with|for|to|into)${SOME}`,
+].join('|')})`, 'g');
+// "Don't add a latch", but not "why don't we add a latch".
+const REFUSED = /(?<! why) (?:t|not|never|cannot|without)(?! we| you)(?: (?:you|we|to|want|need|have|like|really|ever))*$/;
+// "You use a latch to shut it" tells how it works, "can you use a latch" asks.
+const TOLD = /(?<! (?:can|could|would|will|should|if|want|t)) (?:you|they|people)(?: (?:just|also|then|only|usually|always))?$/;
+// What is asked for ends here: in "add a hole for the latch" it is the hole.
+const ENDS = / (?:the|this|that|these|those|my|your|its|to|in|on|onto|at|by|for|from|near|of|off|under|over|above|below|behind|beside|between|through|inside|outside|around|against|next|where|when|which|while|because|so|but|if|then|is|are|was|here|there|like|as|not|no|without|instead|rather|than) /;
+
+function askedFor(said) {
+  const asked = new Set();
+  for (const sentence of said.split(/[.!?;:]+(?=\s|$)|\n/).map(plain)) {
+    for (const match of sentence.matchAll(ASK)) {
+      const before = sentence.slice(0, match.index);
+      if (REFUSED.test(before) || TOLD.test(before)) continue;
+      const [thing] = sentence.slice(match.index + match[0].length).split(ENDS);
+      for (const mechanism of mentions(`${thing} `).keys()) asked.add(mechanism);
+    }
+  }
+  return asked;
+}
+
+const MOST = 3;
+
+// Once the part has a name, the name comes first and the words add only what they ask for: someone
+// showing a drill may well point out its latch. Until then it is whatever they mentioned, most often first.
+export function findMechanisms(name = '', said = '') {
+  const counts = mentions(plain(said));
+  if (!name || name === emptyPart().name) return mostNamed(counts).slice(0, MOST);
+  const own = mostNamed(mentions(plain(name)));
+  const asked = askedFor(said);
+  return [...own, ...mostNamed(new Map([...counts].filter(([mechanism]) => asked.has(mechanism))), own)].slice(0, MOST);
+}
+
+export const findMechanism = (name, said) => findMechanisms(name, said)[0] ?? null;

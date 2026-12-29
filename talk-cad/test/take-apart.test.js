@@ -75,6 +75,14 @@ test('a part in one piece has no button', async () => {
   await dimsAre('60 mm', '40 mm', '30 mm');
   await idle();
   assert.equal(await bench.page.locator('#apart').isVisible(), false);
+  for (const words of ['Exploded view', 'Put everything back together']) {
+    const from = wordsSent();
+    bench.answers = [[{ say: 'It is all one piece.' }]];
+    await speak(words);
+    for (let i = 0; i < 60 && wordsSent() === from; i++) await wait(150);
+    assert.equal(wordsSent(), from + 1, `"${words}" goes to Claude`);
+    await idle();
+  }
   bench.answers = [[{ say: 'A lid and a ball.' }, ...CASE.slice(2).map((feature) => ({ feature }))]];
   await speak('It has a lid, and a ball in it.');
   await dimsAre('60 mm', '40 mm', '34 mm');
@@ -92,7 +100,9 @@ test('the button and each sentence take it apart and put it together, and nothin
   if (process.env.SHOTS) await bench.page.screenshot({ path: `${process.env.SHOTS}/apart.png` });
   await bench.page.click('#apart');
   await isTogether();
-  for (const [out, back] of [['Take it apart.', 'Put it together.'], ['Pull it apart', 'Put it back together'], ['Show me the pieces', 'Put it together']]) {
+  for (const [out, back] of [['Take it apart.', 'Put it together.'], ['Pull it apart', 'Put it back together'], ['Show me the pieces', 'Put it together'],
+    ['Exploded view', 'Assemble it'], ['Show me an exploded view', 'Put it all together'], ['Explode it', 'Put everything back together'], ['Explode the model', 'Put the pieces back together'],
+    ['Take the model apart', 'Assemble it'], ['Take everything apart', 'Put it all together'], ['Spread the pieces out', 'Put everything back together'], ['Disassemble it', 'Put the pieces back together']]) {
     await speak(out);
     await isApart('fixed', 'lid', 'ball');
     await speak(back);

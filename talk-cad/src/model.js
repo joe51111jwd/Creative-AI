@@ -3628,6 +3628,9 @@ export function stepsNamed(name, part) {
   return ways.map((fits) => part.features.filter(fits)).find((steps) => steps.length) ?? [];
 }
 
+// Whether the part itself or any of its steps or pieces has all of these words in its name.
+export const isNameIn = (said, part) => [part.name, ...part.features.flatMap((f) => [f.id, f.label, f.group])].some((name) => name && hasWords(name, said));
+
 const POINTS = /\b(?:this|that|here|it)\b/;
 
 // Whether a sentence points at something without naming a step, as in "make this thicker". What comes right after "this" or

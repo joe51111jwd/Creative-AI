@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1349,6 +1349,9 @@ const onScreen = (run) => Object.assign((m, via) => run(m, via), { onScreen: tru
 const ONLY_ALONE = /^(stop|pause|slower|faster|(half|double) speed|make it move|let it run)$/;
 const isPlaying = (m, alone) => Boolean(player) && (alone || !ONLY_ALONE.test(m[0]));
 
+// Not when the part or a step is called something like it, as a step "Exploded view" or a part "Chess pieces": then that may be meant.
+const meansAllPieces = ([words]) => viewer.pieces > 1 && !isNameIn(/exploded view|pieces|model/.exec(words)?.[0] ?? words, s.part);
+
 // What is said, what it does, and when it counts, if not always. `alone` is false at the start of a longer sentence.
 // These also count at the start of a longer sentence.
 const COMMANDS = [
@@ -1371,6 +1374,8 @@ const COMMANDS = [
   [/^close the cut$/, viewOnly(() => showInside(false)), () => viewer.inside],
   [/^((take|pull) (it )?apart|show me the pieces)$/, viewOnly(() => showApart(true)), () => viewer.pieces > 1],
   [/^put (it (back )?)?together$/, viewOnly(() => showApart(false)), () => viewer.pieces > 1],
+  [/^((show (me )?)?((an|the) )?exploded view|(explode|disassemble) (it|everything|the (whole )?(model|part|thing))|(take|pull) (everything|the (whole )?(model|part|thing)) apart|spread (out the pieces|the pieces out))$/, viewOnly(() => showApart(true)), meansAllPieces],
+  [/^((re)?assemble (it|everything|the (whole )?(model|part|thing))|put it all (back )?together|put (everything|(all )?the pieces|the (whole )?(model|part|thing)) back together)$/, viewOnly(() => showApart(false)), meansAllPieces], // without "back", "put the pieces together" may ask to make them one
   [/^(open it( up)?|swing it open)$/, () => swing('max'), hinged],
   [/^((close|shut) it( up)?|swing it (closed|shut))$/, () => swing('min'), hinged],
   [/^(close|shut) it$/, viewOnly(() => showInside(false)), () => viewer.inside], // nothing on the part moves, so the cut is meant

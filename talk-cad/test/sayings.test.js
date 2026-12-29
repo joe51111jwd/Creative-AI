@@ -57,7 +57,7 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     const { command, rest } = splitCommand(words);
     return command && [command.words, rest];
   };
-  return { runs, splits, commandAfter, now, listed: sayingsFor(now) };
+  return { runs, splits, commandIn: (words) => commandIn(words, all, alone), commandAfter, now, listed: sayingsFor(now) };
 }
 const commandsWith = (state) => appWith(state).runs;
 
@@ -526,6 +526,40 @@ test('"take apart" and "put together" work without "it", on a part with several 
   for (const words of ['Take apart', 'pull apart', 'take it apart', 'Put together', 'put it together', 'put it back together']) {
     assert.equal(two(words), 'showApart', words);
     assert.equal(one(words), false, words);
+  }
+});
+
+const APART = ['Exploded view', 'Show me an exploded view.', 'show the exploded view', 'Explode it', 'explode the model', 'Okay, take the model apart please', 'take the whole thing apart', 'Take everything apart', 'pull the part apart', 'Spread the pieces out', 'spread out the pieces', 'disassemble it'];
+const TOGETHER = ['Assemble it', 'reassemble the model', 'Put it all together', 'put it all back together', 'Put everything back together.', 'put the pieces back together', 'put all the pieces back together', 'put the model back together'];
+
+test('an exploded view and the way back only change the view, on a part with several pieces', () => {
+  const two = appWith(STATES[2]);
+  const one = appWith(STATES[0]);
+  const lifted = appWith({ ...STATES[10], pieces: 2 });
+  for (const words of [...APART, ...TOGETHER]) {
+    assert.equal(two.runs(words), 'showApart', words);
+    assert.equal(two.commandIn(words).viewOnly, true, words);
+    assert.equal(lifted.runs(words), 'showApart', `${words}, with a piece lifted out`);
+    assert.equal(one.runs(words), false, words);
+    assert.equal(two.splits(`${words.replace('.', '')} and make the wall 3 mm`)?.[1], 'make the wall 3 mm', words);
+  }
+  assert.equal(two.runs('put it back'), 'redo');
+  assert.equal(lifted.runs('put the pieces back'), 'putPiecesBack');
+  for (const words of ['take the lid apart', 'explode the lid', 'put the pieces together', 'put the lid and the box back together', 'assemble it with screws', 'spread the holes out', 'make an exploded view']) assert.equal(two.runs(words), false, words);
+});
+
+test('an exploded view goes to Claude when the part or a step is called something like it', () => {
+  const runsWith = (step, name = '') => commandsWith({ part: { ...partWith([body, { ...lid, ...step }]), name }, pieces: 2 });
+  for (const [runs, words] of [
+    [runsWith({ label: 'Exploded view' }), 'show me an exploded view'],
+    [runsWith({ id: 'exploded_view_plate' }), 'exploded view'],
+    [runsWith({ group: 'chess_pieces' }), 'spread the pieces out'],
+    [runsWith({}, 'Chess pieces'), 'put the pieces back together'],
+    [runsWith({ label: 'Model' }), 'take the model apart'],
+    [runsWith({}, 'Explode it'), 'explode it'],
+  ]) {
+    assert.equal(runs(words), false, words);
+    assert.equal(runs('take everything apart'), 'showApart', `${words}: the other ways still work`);
   }
 });
 

@@ -23,6 +23,61 @@ async function talk() {
 }
 let project;
 
+test('the start screen shows what was typed there and answered, with both ways to start in reach', async () => {
+  const { page } = bench;
+  const shown = () => page.locator('#log').isVisible();
+  const inView = (sel) => page.locator(sel).evaluate((el) => {
+    const { top, bottom } = el.getBoundingClientRect();
+    return top >= 0 && bottom <= innerHeight;
+  });
+  await until(() => !document.querySelector('#sample-tag').hidden && document.querySelectorAll('#steps li').length);
+  assert.equal(await shown(), false, 'nothing beside the example');
+
+  await type(SAID[0][1], { say: SAID[1][1] }, cylinder('knob', 0));
+  await count(1);
+  await idle();
+  await type(SAID[2][1], { say: SAID[3][1] }, cylinder('peg', 9));
+  await count(2);
+  await idle();
+  assert.equal(await page.locator('#stage').getAttribute('data-mode'), 'idle');
+  assert.deepEqual(await log(), SAID);
+  for (const [, words] of SAID) assert.equal(await page.locator('#log').getByText(words, { exact: true }).isVisible(), true, words);
+  for (const sel of ['#talk', '#start', '#log li:last-child']) assert.equal(await inView(sel), true, sel);
+
+  const long = 'a long line about the peg '.repeat(40);
+  for (const [width, height] of [[1360, 850], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const box = await page.locator('#log').evaluate((list, words) => {
+      const li = Object.assign(document.createElement('li'), { className: 'cad', textContent: words });
+      list.append(li);
+      const { height, top } = list.getBoundingClientRect();
+      const box = { height, top, scrolls: list.scrollHeight > list.clientHeight };
+      li.remove();
+      return box;
+    }, long);
+    assert.ok(box.height <= 240 && box.scrolls, `${width} wide: ${JSON.stringify(box)}`);
+    for (const id of ['#talk', '#start']) {
+      const button = await page.locator(id).boundingBox();
+      assert.ok(button.y + button.height <= box.top, `${id} stands above the conversation, ${width} wide`);
+      await page.click(id, { trial: true });
+    }
+  }
+  await page.setViewportSize({ width: 1360, height: 850 });
+
+  await page.reload();
+  await count(2);
+  assert.equal(await shown(), true, 'there again after a reload');
+  assert.deepEqual(await log(), SAID);
+  await page.evaluate(() => (document.body.dataset.record = 'only'));
+  assert.equal(await shown(), false, 'not where nothing is built');
+  await page.evaluate(() => (document.body.dataset.record = 'live'));
+
+  await page.click('#new');
+  await count(0);
+  assert.deepEqual(await log(), []);
+  assert.equal(await shown(), false);
+});
+
 test('after a reload the list shows what was said, and nothing for a step hidden by hand', async () => {
   const { page } = bench;
   await type(SAID[0][1], { say: SAID[1][1] }, cylinder('knob', 0));

@@ -3140,6 +3140,7 @@ function draw() {
   drawLooks();
   drawStopped();
   $('sample-tag').hidden = !s.example;
+  drawOwn();
   $('rough-tag').hidden = !owed || !s.part.features.length;
   $('hints').hidden = !s.example && isPart(s.part);
   drawStartNote();
@@ -3166,7 +3167,14 @@ function tell(who, text) {
   if (s.example || (who === 'cad' && list.lastChild?.textContent === text)) return;
   list.append(Object.assign(document.createElement('li'), { className: who, textContent: text }));
   if (list.children.length > SHOWN_LINES) list.firstChild.remove();
-  list.scrollTop = list.scrollHeight;
+  scrollTalk();
+}
+const scrollTalk = () => ($('log').scrollTop = $('log').scrollHeight);
+// The start screen shows the conversation about a part of their own, not beside the example.
+function drawOwn() {
+  if ($('side').hasAttribute('data-own') === !s.example) return;
+  $('side').toggleAttribute('data-own', !s.example);
+  scrollTalk();
 }
 // The conversation so far, for a part that comes back or is opened.
 function showTalk() {
@@ -3366,7 +3374,7 @@ function setMode(m) {
   $('stop').textContent = recorder && m === 'photo' ? 'Back to start' : 'Stop';
   $('measure').hidden = m !== 'measure';
   $('skip').hidden = m !== 'playing';
-  $('log').scrollTop = $('log').scrollHeight; // it can't be scrolled while it is hidden
+  scrollTalk(); // it can't be scrolled while it is hidden
   drawSayings();
 }
 

@@ -159,7 +159,10 @@ main:has(#stage[data-mode=measure]) :is(aside, #sayings, #log, #record) { displa
 /* what was said */
 #side > #log { flex: 1 1 0; min-height: 90px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #ffffff59 #0000 }
 #log { display: grid; gap: 10px; padding: 6px 2px; align-content: start; font-size: 17px; line-height: 1.35 }
-#stage[data-mode=idle] ~ #log, #log:empty { display: none }
+#side:not([data-own]) > #stage[data-mode=idle] ~ #log, #log:empty { display: none }
+/* On the start screen it stands under the two ways to start, which give up their pictures for it, and takes the height they leave. */
+#side > #stage[data-mode=idle] ~ #log { flex: none; min-height: 0; max-height: clamp(120px, 100dvh - 690px, 240px); overflow-y: auto }
+body:not([data-record=only]) #side[data-own]:has(> #log:not(:empty)) { .voice, #from-video img { display: none } #from-video { padding-top: 20px } }
 #log li { max-width: 88%; animation: arrive .4s var(--arrive) }
 #log .you { justify-self: end; padding: 9px 13px; border-radius: 14px 14px 4px 14px; background: #fff; color: var(--deep); font-weight: 500 }
 #log .cad { justify-self: start; padding: 0 2px; color: var(--pale) }

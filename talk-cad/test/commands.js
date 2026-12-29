@@ -47,6 +47,7 @@ export function appWith({ part, pieces, inFlight = [], recording = false, mode =
     retryOffered: () => retry,
     bareUnit: () => units,
     canCancel: () => waiting.length > 0,
+    undosLeft: () => past.length + (waiting.length > 0 ? 1 : 0),
     hasSteps: (p) => p.features.length > 0,
     askLight: (on) => mode === 'live' && on !== lit && called.push('light'),
     setUnits: (unit) => unit !== units && called.push('units'),

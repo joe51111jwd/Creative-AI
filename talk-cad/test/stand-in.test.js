@@ -188,7 +188,7 @@ test('when the answer before it fails, the next one goes in, and the failed word
   await idle();
 });
 
-test('one undo while both sentences wait takes back both stand-ins', async () => {
+test('each undo while both sentences wait takes back one stand-in, the last one first', async () => {
   await idle();
   bench.quicks = [standIn, left];
   bench.answers = [[{ wait: 2500 }, hole('side_hole')], [{ wait: 2500 }]];
@@ -196,6 +196,8 @@ test('one undo while both sentences wait takes back both stand-ins', async () =>
   await count(3);
   await speak('There is a tall post at the left end.');
   await count(4);
+  await undo();
+  await count(3);
   await undo();
   await count(1);
   await wait(3000);

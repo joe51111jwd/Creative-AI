@@ -209,6 +209,7 @@ let crew = []; // the pieces being worked out side by side, each with a request 
 let quicks = []; // the quick requests for words in flight or waiting, whose answers stand in until the full ones begin
 let ahead = null; // the words that wait for the answer in flight to end, with the stand-ins they have already: one for each group of sentences
 let coming = []; // the full requests for sentences after those of the turn, in the order they were said. Never any without a turn
+let takenBack = null; // the model as it was right after a sentence was taken back while others were being answered, for as long as Redo may bring that back
 let builds = null; // the builds asked for while beneath() has the stand-in off, each as the steps to show
 let standing = null; // the stand-in of words that failed, for when they are tried again
 const tried = new WeakMap(); // the sentences whose request failed -> all that were in it: they are tried again together, and with no others
@@ -691,6 +692,7 @@ function takePose() {
 function rebuild(ghosts = [], cause = why, still = false, theirs = false) {
   takePose();
   if (builds) return void builds.push(ghosts);
+  if (takenBack && asFiled(s.part) !== takenBack) [future, takenBack] = [[], null]; // an answer that went on has changed it since
   engine.build(s.part, ghosts, cause, still, theirs);
 }
 
@@ -1227,6 +1229,7 @@ function step(from, to, tell, times = 1) {
   loose = [];
   const many = Math.min(times, from.length);
   if (!many) return 0;
+  takenBack = null;
   stopTurn();
   for (let i = 0; i < many; i++) stepOnce(from, to, tell);
   toSave = toSave.filter(({ by }) => !by?.before || past.includes(by.before)); // the change it was for is taken back
@@ -1305,6 +1308,8 @@ function dropAsked(mine) {
   busy(false);
 }
 
+const cancelledText = (words) => `I cancelled what I just asked for ("${words.map((t) => t.text).join(' ')}"). Do not do it unless I ask again.`;
+
 // Cancels all they asked for that has changed nothing yet, and returns whether there was any.
 function cancel() {
   if (!canCancel()) return false;
@@ -1321,7 +1326,7 @@ function cancel() {
     stopTurn();
     if (stand || early) rebuild();
     // Claude is told, or its next look would do what they asked for anyway.
-    s.talk.push({ who: 'undo', text: `I cancelled what I just asked for ("${words.map((t) => t.text).join(' ')}"). Do not do it unless I ask again.` });
+    s.talk.push({ who: 'undo', text: cancelledText(words) });
   }
   draw();
   if (asked.length || owed || auto.mend) sawSomething();
@@ -1343,16 +1348,168 @@ const changesText = (n) => (n === 1 ? '1 change' : `${n} changes`);
 // What the one step that was just taken changed, or null when it crossed into another part. `left` is the version it came from.
 const changeSaid = (left, again) => (left.partEnds ? null : takenBackSaid(left, s.part, s.units, again));
 
-// Words without an answer yet, or a check or look they asked for, count as the first step. Infinity is everything, back to the start of this part.
+// What they said that has no whole answer yet, or one that waits for an earlier sentence, in the order it was said: each with its request,
+// if that is out, and its stand-in. An answer that is all in and changes nothing leaves nothing to take back.
+function sentencesInFlight() {
+  const empty = (mine) => (mine === turn ? mine.ended && !mine.before : mine.landed && mine.over && !mine.held.length && !mine.lines.some(beginsFull));
+  const sent = [turn, ...coming].filter((mine) => mine?.said.length && !empty(mine)).map((mine) => ({ said: mine.said, mine, stand: mine.stand }));
+  let waiting = s.talk.filter((t) => t.fresh && !onItsWay(t));
+  const shown = [];
+  for (const stand of [standing, ...(ahead?.stands ?? [])].filter(Boolean)) {
+    const said = waiting.filter((t) => (stand === standing ? stand.said : stand.of).includes(t));
+    if (said.length) shown.push({ said, stand });
+    waiting = waiting.filter((t) => !said.includes(t));
+  }
+  const place = ({ said }) => s.talk.indexOf(said[0]);
+  return [...sent, ...shown, ...questionsFor(waiting).map((said) => ({ said }))].sort((a, b) => place(a) - place(b));
+}
+
+// The one said last while others are in flight too, or nothing: cancel() and step() do for a single one.
+function lastOfSeveral(sentences = sentencesInFlight()) {
+  const last = sentences.at(-1);
+  return sentences.length > 1 || coming.includes(last?.mine) ? last : undefined;
+}
+
+// How many times undo() finds something to take back.
+function undosLeft() {
+  const sentences = sentencesInFlight();
+  if (!lastOfSeveral(sentences)) return past.length + (canCancel() ? 1 : 0);
+  const theirs = [turn, ...coming, ahead, standing].map((mine) => mine?.before);
+  return sentences.length + past.filter((p) => !theirs.includes(p)).length;
+}
+
+// Takes back only what they said last, and the answers to the other sentences go on. Returns what to say about it, or null when
+// there are no others, or its change cannot be told from the rest.
+function takeBackLast() {
+  const last = lastOfSeveral();
+  if (!last) return null;
+  const { said, mine } = last;
+  const inModel = Boolean(mine?.before) && (!mine.stand || mine.stand.begun);
+  if (inModel && past.includes(mine.before) && leftBefore.has(past.at(-1))) return takeBackByHand();
+  const was = withoutAhead() ?? clone(s.part);
+  if (inModel) takenBack = null; // what was taken back before it can still follow it
+  if (!inOneBuild(() => takeOutSentence(last))) return null;
+  checkWanted = false;
+  loose = [];
+  said.forEach((t) => delete t.fresh);
+  toSave = toSave.filter(({ words }) => !said.includes(words));
+  shots = shots.filter(({ words }) => !said.includes(words));
+  let text = 'Cancelled that.';
+  if (inModel) {
+    const now = withoutAhead() ?? s.part;
+    future.push(was);
+    takenBack = asFiled(s.part);
+    good.clear();
+    tookBack(was, now);
+    setAsk('');
+    text = takenBackSaid(was, now, s.units) ?? 'Took that back.';
+  } else s.talk.push({ who: 'undo', text: cancelledText(said) });
+  stopRequest(mine);
+  if (!s.talk.some((t) => t.fresh && tried.has(t) && !onItsWay(t))) stopAgain();
+  goOnWithOthers();
+  return text;
+}
+
+// A change by hand on top of that sentence goes first. Those in flight no longer have to leave it alone.
+function takeBackByHand() {
+  const hands = leftBefore.get(past.at(-1));
+  takenBack = null;
+  loose = [];
+  stepOnce(past, future, tookBack);
+  for (const [mine, before] of hands) Object.assign(mine, before);
+  rebuild();
+  takenBack = asFiled(s.part);
+  goOnWithOthers();
+  return changeSaid(future.at(-1)) ?? 'Took that back.';
+}
+
+function goOnWithOthers() {
+  draw();
+  sendWaiting();
+  sawSomething();
+  freeAside();
+  save();
+  saveIfReady();
+}
+
+// Takes what a sentence has put in out of the model, from under what others have put on top. Returns false, and leaves all as it is,
+// when it cannot be told apart.
+function takeOutSentence({ said, mine, stand }) {
+  const waits = Boolean(ahead?.stands.includes(stand));
+  const apart = Boolean(withoutAhead());
+  const made = mine?.own?.to.features.filter((f) => !mine.own.from.features.some(({ id }) => id === f.id)) ?? [];
+  for (const other of inFlight()) { // one that was sent the part with its steps may send them again
+    for (const { id } of made) if (other.mending || other.part?.features.some((f) => f.id === id)) other.removed.add(id);
+  }
+  const takeOutAll = () => {
+    if (mine) {
+      const { own } = mine;
+      Object.assign(mine, { stand: waits ? null : stand, from: own?.from ?? null, to: own?.to ?? null });
+      if (!takeOutAnswer(mine)) {
+        mine.stand = stand;
+        return false;
+      }
+      if (mine !== turn) turn.onTop = turn.onTop.filter((other) => other !== mine);
+    }
+    if (stand) endQuick(stand);
+    if (waits) takeOutWaiting(stand, apart);
+    rebuild();
+    return true;
+  };
+  if (mine === turn && mine) return beneath(takeOutAll);
+  if (mine) {
+    mine.beside = true;
+    const out = inPlace(mine, takeOutAll);
+    mine.beside = false; // or ask() would go on with it as one that is in
+    return out;
+  }
+  if (stand && stand === standing) {
+    standing = null;
+    takeBackStandIn(stand);
+  }
+  forgetOrder(said);
+  return beneathAhead(takeOutAll);
+}
+
+// The stand-in of one sentence in `ahead`. Not `apart`, there is a change by hand on top, whose undo step has it as well.
+function takeOutWaiting(stand, apart) {
+  const { before } = ahead;
+  leaveAhead([stand], apart);
+  takeOutStandIns(stand);
+  if (apart || !before) return;
+  for (const part of past) takeOutStandIns(stand, stand.sent, part);
+  past = past.filter((p, i) => p !== before || JSON.stringify(p) !== JSON.stringify(past[i + 1] ?? s.part));
+  stored = [];
+}
+
+// Ends the request of a sentence that was taken back, and gives the turn to the next one if it had that.
+function stopRequest(mine) {
+  if (!mine) return;
+  mine.stop.abort();
+  if (mine === turn) {
+    notCompared(mine);
+    passOn(mine);
+    return endTurn();
+  }
+  coming = coming.filter((other) => other !== mine);
+  mine.free?.();
+}
+
+// While several sentences are in flight each of them is a step, the one said last first. For a single one, words without an answer yet,
+// or a check or look they asked for, count as the first step. Infinity is everything, back to the start of this part.
 function undo(steps = 1) {
   settleTurn();
-  const cancelled = cancel() ? 1 : 0;
-  const done = cancelled + step(past, future, tookBack, steps === Infinity ? changesHere(past) : steps - cancelled);
+  let single = 0;
+  let last = null;
+  for (let text; Number.isFinite(steps) && single < steps && (text = takeBackLast()); single++) last = text;
+  const left = steps - single;
+  const cancelled = left && cancel() ? 1 : 0;
+  const done = single + cancelled + step(past, future, tookBack, steps === Infinity ? changesHere(past) : left - cancelled);
   const changes = changesText(done);
   if (!done) say('Nothing to undo.');
   else if (Number.isFinite(steps) && done < steps) say(`Took back ${changes}, there was nothing more to undo.`);
   else if (done > 1) say(`Took back the last ${changes}.`);
-  else say(cancelled ? 'Cancelled that.' : changeSaid(future.at(-1)) ?? 'Took that back.');
+  else say(last ?? (cancelled ? 'Cancelled that.' : null) ?? changeSaid(future.at(-1)) ?? 'Took that back.');
 }
 
 // Infinity is everything that was taken back in this part.
@@ -1876,7 +2033,7 @@ function drawSayings() {
     undone: future.length > 0,
     films: !whyNoFile('film'),
     waiting: canCancel(),
-    undos: past.length + (canCancel() ? 1 : 0), // as undo() counts them
+    undos: undosLeft(),
     steps: hasSteps(s.part),
     model: own,
     faulty: meansFix(),

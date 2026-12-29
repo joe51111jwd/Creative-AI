@@ -395,6 +395,127 @@ test('a later answer that breaks off after its first line leaves nothing behind,
   await undoEach(3, 2, 1);
 });
 
+test('an undo during two answers takes back only the later one, which is half in, and the first still goes in', async () => {
+  await idle();
+  const first = lineByLine(peg('groove', -28));
+  const second = lineByLine(peg('post', 0), peg('stud', 8));
+  bench.answers = answersFor({ groove: first.answer, post: second.answer });
+  const from = bench.asked.length;
+  const requests = await say(['groove', 'post']);
+  second.gates[0].open();
+  await shows('body', 'post');
+  await undo();
+  await shows('body');
+  await bench.page.click('#redo:enabled', { trial: true });
+  second.gates[1].open();
+  await wait(500);
+  await shows('body');
+  assert.equal(requests[0].ended, null, 'the first is still being answered');
+  first.gates[0].open();
+  await shows('body', 'groove');
+  await idle();
+  assert.equal(await bench.page.locator('#redo').isDisabled(), true, 'the model has changed since');
+  assert.equal(timesAsked('post', from).length, 1, 'it is not asked again');
+  await undoEach(1);
+  bench.answers = answersFor({ knob: [{ say: 'Plain.' }] });
+  await speak(sentence('knob'));
+  assert.match((await sent('knob', from)).prompt, /I took back the last (2 changes|change) \([^\n]*post/i);
+});
+
+test('a size that gave way to the later sentence holds again once that is taken back', async () => {
+  await idle();
+  const first = lineByLine(peg('groove', -28), width(50), peg('rib', -20));
+  const second = lineByLine(width(60), peg('post', 0));
+  bench.answers = answersFor({ groove: first.answer, post: second.answer });
+  await say(['groove', 'post']);
+  second.gates[0].open();
+  await widthIs(60);
+  first.gates[0].open();
+  first.gates[1].open();
+  await shows('body', 'groove');
+  await wait(300);
+  await widthIs(60);
+  await undo();
+  await widthIs(50);
+  await shows('body', 'groove');
+  first.gates[2].open();
+  await shows('body', 'groove', 'rib');
+  await idle();
+  await widthIs(50);
+  await undoEach(1);
+});
+
+test('two undos take back two of three sentences, one waiting and one in already, and Redo brings back what was in', async () => {
+  await idle();
+  const names = ['groove', 'post', 'knob'];
+  const { gates, answers } = pegs(names);
+  bench.answers = answersFor(answers);
+  const [first] = await say(names);
+  gates.post.open();
+  await shows('body', 'post');
+  await speak('Undo the last two changes');
+  await shows('body');
+  gates.knob.open();
+  await wait(500);
+  await shows('body');
+  assert.equal(first.ended, null);
+  await bench.page.click('#redo');
+  await shows('body', 'post');
+  await idle();
+  await undoEach(1);
+});
+
+test('a later answer that had ended leaves no question once it is taken back, and its words are not told as just said', async () => {
+  await idle();
+  const { gates, answers } = pegs(['groove', 'post']);
+  answers.post.push({ ask: 'How tall is the post?' });
+  bench.answers = answersFor({ ...answers, knob: [{ say: 'Plain.' }] });
+  const from = bench.asked.length;
+  const [, second] = await say(['groove', 'post']);
+  gates.post.open();
+  await shows('body', 'post');
+  await over(second);
+  await wait(100); // until the page has all of it
+  await undo();
+  await shows('body');
+  await wait(100);
+  const question = () => bench.page.locator('#ask-text').textContent();
+  assert.notEqual(await question(), 'How tall is the post?');
+  await speak(sentence('knob')); // soon after, and before the groove is in, or it could not finish the sentence before it
+  const { prompt } = await sent('knob', from);
+  const justSaid = prompt.split('They had just said this and nothing was changed for it')[1]?.split(/^NEW words/m)[0] ?? '';
+  assert.ok(!justSaid.includes(sentence('post')), justSaid);
+  gates.groove.open();
+  await shows('body', 'groove');
+  await idle();
+  assert.notEqual(await question(), 'How tall is the post?');
+  await idle();
+  await undoEach(1);
+});
+
+test('an undo takes back a change by hand above a later answer first, and both answers go on', async () => {
+  await idle();
+  const { gates, answers } = pegs(['groove']);
+  const second = lineByLine(peg('post', 0), peg('stud', 8));
+  bench.answers = answersFor({ ...answers, post: second.answer });
+  await say(['groove', 'post']);
+  second.gates[0].open();
+  await shows('body', 'post');
+  await bench.page.fill('#part-name', 'My block');
+  await bench.page.press('#part-name', 'Enter');
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.name === 'My block');
+  await undo();
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.name !== 'My block');
+  second.gates[1].open();
+  await shows('body', 'post', 'stud');
+  await undo();
+  await shows('body');
+  gates.groove.open();
+  await shows('body', 'groove');
+  await idle();
+  await undoEach(1);
+});
+
 test('a stand-in stays until the later answer has ended, also when that gets the turn half way, and leaves no undo step', async () => {
   for (const turnFirst of [false, true]) {
     await idle();

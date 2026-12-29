@@ -472,8 +472,8 @@ const moves = (m) => jointsNamed(m[1], s.part).length > 0;
 
 // What is said, what it does, and when it counts, if not always.
 const COMMANDS = [
-  [/^(undo|undo (that|it)|go back|scratch that|take (that|it) back|never ?mind that|cancel (that|it)|undo the last (one|change))$/, undo],
-  [/^(redo|redo (that|it)|put (that|it) back)$/, redo],
+  [/^(undo|undo (it|(that|this)( change)?)|undo the last (one|change|thing|step)|undo what you just did|go back( one( step)?)?|scratch that|take (that|it) back|never ?mind that|cancel (that|it))$/, undo],
+  [/^(redo|redo (it|that( change)?|the last one)|put (it|that( change)?) back)$/, redo],
   [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
   [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
   [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],

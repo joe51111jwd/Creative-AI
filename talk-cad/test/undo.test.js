@@ -191,6 +191,35 @@ test('a correction out loud takes the step back at once, and words about the par
   assert.equal(spoken().length, asked + 2);
 });
 
+test('other ways to say undo and redo work at once, and words about a part of the model go to Claude', async () => {
+  await bench.page.click('#new');
+  await count(0);
+  await told('there is a knob on it', [{ say: 'A knob.' }, cylinder('knob', 0)]);
+  await told('there is a peg on it', [{ say: 'A peg.' }, cylinder('peg', 4)]);
+  await count(2);
+  const asked = spoken().length;
+  for (const words of ['Undo that change', 'Undo this', 'Undo the last thing', 'Undo the last step', 'Undo what you just did', 'Go back one', 'No, go back one step.']) {
+    await speak(words);
+    await count(1);
+    await bench.page.click('#redo');
+    await count(2);
+  }
+  for (const words of ['Redo that change', 'Redo the last one', 'Put that change back']) {
+    await bench.page.click('#undo');
+    await count(1);
+    await speak(words);
+    await count(2);
+  }
+  await wait(2000);
+  assert.equal(spoken().length, asked);
+  for (const words of ['Undo the last hole', 'Go back to the front']) {
+    await told(words, [{ say: `Heard: ${words}.` }]);
+    assert.ok(spoken().at(-1).prompt.includes(`NEW words:\n${words}\n`), words);
+  }
+  assert.equal(spoken().length, asked + 2);
+  await count(2);
+});
+
 test('an undo before the answer only cancels the request, and a second one takes back the change before it', async () => {
   await bench.page.click('#new');
   await count(0);

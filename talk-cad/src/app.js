@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesText, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesText, hasInside, inConflict, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -269,11 +269,8 @@ const panel = createPanel({
     save();
     return true;
   },
-  onConflict(name) {
-    const { value, unit } = s.part.params[name].conflict;
-    typeSize(name, value, unit);
-  },
-  onKeep: (name) => edit(() => keepOwn(s.part.params[name])),
+  onConflict: takeRuler,
+  onKeep: keepMine,
   onFocus: (name) => rebuild(stepsUsing(s.part, name), why, false, null),
   onPoint: (id) => rebuild([id], why, false, null),
   onHide: (id) => edit(() => {
@@ -609,6 +606,32 @@ function typeSize(name, value, unit) {
   const scaled = setSize(name, () => applyLine(s.part, { param: name, value, unit, source: 'typed' }));
   if (scaled) say(`${s.part.params[name].label} is ${formatSize(value, unit)}.${scaled}`);
   return true;
+}
+
+// The two answers when a ruler in a picture says something else than a size they gave.
+function takeRuler(name) {
+  const { value, unit } = s.part.params[name].conflict;
+  return typeSize(name, value, unit);
+}
+
+function keepMine(name) {
+  edit(() => keepOwn(s.part.params[name]));
+}
+
+// The same in words. With more than one size that may be meant, it asks for the name and changes nothing.
+function settleRuler({ use, names }) {
+  const labels = names.map((name) => s.part.params[name].label.toLowerCase());
+  if (names.length > 1) {
+    const example = use ? `use the ruler for the ${labels[0]}` : `keep my ${labels[0]}`;
+    const last = labels.pop();
+    return say(`Say for which size, as in "${example}": ${labels.join(', ')} or ${last}.`);
+  }
+  const [name] = names;
+  if (!use) {
+    keepMine(name);
+    const { value, unit } = s.part.params[name];
+    say(`Kept ${formatSize(value, unit)} for the ${labels[0]}.`);
+  } else if (takeRuler(name)) say(sizesSaid([s.part.params[name]]));
 }
 
 // Claude is told what they took back, or its next look would make the same change again.
@@ -978,6 +1001,7 @@ function drawSayings() {
     lit: live && lit(),
     inches,
     metric: !inches,
+    disagrees: inConflict(s.part).length > 0,
     waiting: unanswered().length > 0,
     steps: hasSteps(s.part),
     started: s.example || hasSteps(s.part) || Object.keys(s.part.params).length > 0 || s.talk.length > 0,
@@ -1062,6 +1086,7 @@ const ASKS_SAYINGS = /^(what can i say|what can you do|show me the commands)$/;
 
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
+  [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
   ...SAVE_COMMANDS,
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, viewOnly(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],

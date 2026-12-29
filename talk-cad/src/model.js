@@ -2515,6 +2515,32 @@ export function turnedTo(plain, part) {
   return { name, joints, places: joints.map((j) => within(j, j.now + (back ? -size.value : size.value))) };
 }
 
+const FOR_SIZE = '(?: (?:for|about|on) (?<name>.+))?';
+const USE_RULER = [`(?:use|take) the ruler(?: size)?${FOR_SIZE}`, `the ruler is right${FOR_SIZE}`];
+const KEEP_MINE = [`keep (?:mine|my size)${FOR_SIZE}`, `my size is right${FOR_SIZE}`, `ignore the ruler${FOR_SIZE}`, 'keep my (?<name>.+)', 'my (?<name>.+) is right'];
+const ON_RULER = [[true, USE_RULER], [false, KEEP_MINE]].flatMap(([use, all]) => all.map((words) => [use, new RegExp(`^${words}$`)]));
+
+// The sizes that a ruler in a picture disagrees with, by name.
+export const inConflict = (part) => Object.keys(part.params).filter((name) => part.params[name].conflict);
+
+// What plain words such as "use the ruler for the width" and "keep mine" decide about those: whether the ruler is right,
+// and the sizes that may be meant. Null when it is about something else, or when no such size is open.
+export function rulerSettled(plain, part) {
+  const open = inConflict(part);
+  const [use, pattern] = ON_RULER.find(([, p]) => p.test(plain)) ?? [];
+  if (!open.length || !pattern) return null;
+  const { name } = pattern.exec(plain).groups;
+  if (!name) return { use, names: open };
+  const said = words(name).filter((t) => !FILLER.has(t));
+  if (!said.length) return null;
+  const labels = labelled(part);
+  // "The width" is the overall one when there is one, also when the open size is a "Slot width".
+  const called = sizesNamed(labels, said, isOverall, false);
+  const fits = called.length ? called : sizesNamed(labels, said, () => true, false);
+  const names = fits.map(([n]) => n).filter((n) => open.includes(n));
+  return names.length ? { use, names } : null;
+}
+
 // Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".
 export const asksForName = (text) => /\b(re|file)?nam(e|ing)|\bcall/i.test(text);
 

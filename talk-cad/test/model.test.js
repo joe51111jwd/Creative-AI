@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, rulerSettled, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3345,4 +3345,28 @@ test('a saved file keeps the letters and digits of every language in its name', 
   };
   for (const [name, file] of Object.entries(names)) assert.equal(fileName({ name }, 'stl'), file, name);
   assert.equal(fileName(undefined, 'step'), 'part.step');
+});
+
+test('"use the ruler" and "keep mine" find the open sizes by any name', () => {
+  const size = (label, open = true) => ({ label, value: 60, unit: 'mm', source: 'said', ...(open && { conflict: { value: 62, unit: 'mm', source: 'ruler' } }) });
+  const settled = (params) => (words) => {
+    const found = rulerSettled(words, withParams(params));
+    return found && [found.use, ...found.names].join(' ');
+  };
+  const two = settled({ w: size('Overall width'), t: size('Wall thickness'), hole: size('Hole diameter', false) });
+  assert.equal(two('use the ruler'), 'true w t');
+  assert.equal(two('keep my size'), 'false w t');
+  for (const words of ['use the ruler for the width', 'take the ruler size for the overall width', 'the ruler is right about the width']) assert.equal(two(words), 'true w', words);
+  for (const words of ['keep my wall thickness', 'keep my wall', 'my wall thickness is right', 'keep mine for the wall', 'ignore the ruler for the wall']) assert.equal(two(words), 'false t', words);
+  for (const words of ['keep my hole diameter', 'keep my distance', 'keep my wall at 5', 'use the ruler for it', 'use a ruler']) assert.equal(two(words), null, words);
+
+  const slots = settled({ a: size('Left slot width'), b: size('Right slot width'), c: size('Tile size') });
+  assert.equal(slots('keep my slot width'), 'false a b');
+  assert.equal(slots('keep my left slot width'), 'false a');
+  assert.equal(slots('keep my tile size'), 'false c');
+
+  const slot = { slot: size('Slot width') };
+  assert.equal(settled(slot)('keep my width'), 'false slot');
+  assert.equal(settled({ ...slot, w: size('Overall width', false) })('keep my width'), null, 'the overall width is not open');
+  assert.equal(settled({ w: size('Width', false) })('use the ruler'), null);
 });

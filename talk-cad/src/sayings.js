@@ -2,7 +2,7 @@
 // `when` names what has to be so for these to do anything, as drawSayings() in app.js works it out. An example in a group can have its own.
 // Words that depend on the part are a function of the same conditions.
 export const SAYINGS = [
-  { group: 'Sizes', examples: ['make the wall 3 mm'] },
+  { group: 'Sizes', examples: ['make the wall 3 mm', { words: 'use the ruler', when: 'disagrees' }, { words: 'keep mine', when: 'disagrees' }] },
   { group: 'Units', examples: [{ words: 'show it in inches', when: 'metric' }, { words: 'use millimetres', when: 'inches' }] },
   { group: 'Undo', examples: ['undo the last two changes', { words: 'never mind', when: 'waiting' }] },
   { group: 'View', examples: ['show me the back', 'show me the inside', { words: 'close the cut', when: 'cut' }, 'zoom in'] },

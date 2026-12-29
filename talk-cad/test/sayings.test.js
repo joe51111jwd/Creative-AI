@@ -68,6 +68,7 @@ const STATES = [
   { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, player: {} },
   { part: partWith([body, { ...lid, off: true }]), pieces: 1, inside: true },
   { part: partWith([body, { ...lid, group: 'top_lid' }]), pieces: 2, out: ['top_lid'] },
+  { part: { ...partWith([body]), params: { wall: { value: 2, unit: 'mm', label: 'Wall', source: 'said', conflict: { value: 3, unit: 'mm', source: 'ruler' } } } }, pieces: 1 },
 ];
 
 // "make the wall 3 mm" needs a wall, and is there to show how to say it.
@@ -104,11 +105,11 @@ const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.so
 test('the light, the units, a sliding piece and "never mind" are listed only when they do something', () => {
   assert.deepEqual(having('light on'), [1, 4]);
   assert.deepEqual(having('light off'), [3]);
-  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   assert.deepEqual(having('use millimetres'), [2]);
   assert.deepEqual(having('pull it out 10 mm'), [4]);
   assert.deepEqual(having('never mind'), [4]);
-  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10]);
+  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11]);
 });
 
 test('closing the cut, putting back and playing are listed only when they do something', () => {
@@ -276,4 +277,15 @@ test('measuring is left by a whole sentence, and outside measuring the same word
     for (const mode of ['live', 'photo', 'idle']) assert.equal(inMode(mode)(words), meaning, `${mode}: ${words}`);
   }
   for (const words of ['undo that', 'go back two steps', 'take that back']) assert.equal(inMode('measure')(words), 'undo', words);
+});
+
+test('the ruler is settled by a whole sentence, only while a size is open', () => {
+  const words = ['use the ruler', 'Use the ruler size.', 'the ruler is right', 'take the ruler size', 'keep mine', 'No, keep my size please', 'my size is right', 'ignore the ruler', 'use the ruler for the wall', 'keep my wall'];
+  for (const said of words) {
+    assert.equal(commandsWith(STATES[11])(said), 'settleRuler', said);
+    assert.equal(commandsWith({ ...STATES[11], alone: false })(said), 'settleRuler', said);
+    assert.equal(commandsWith(STATES[0])(said), false, said);
+  }
+  for (const said of ['use the ruler to see how long it is', 'keep mine and add a hole', 'keep my lid']) assert.equal(commandsWith(STATES[11])(said), false, said);
+  assert.deepEqual(having('use the ruler'), [11]);
 });

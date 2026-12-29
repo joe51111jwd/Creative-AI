@@ -29,6 +29,47 @@ test('typing "save it as an STL" saves the model on screen and asks Claude nothi
   assert.equal(bench.asked.length, 0);
 });
 
+test('"save the animation" makes no film of a part that cannot move', async () => {
+  let files = 0;
+  const count = () => files++;
+  bench.page.on('download', count);
+  await type('save the animation');
+  await said('No piece of it can move, so there is no film to save.');
+  assert.equal(await bench.page.locator('[data-save=film]').isDisabled(), false);
+  assert.equal(files, 0);
+  bench.page.off('download', count);
+});
+
+test('"save the animation" makes one film, and says how far it is until something else is said', async () => {
+  const { page } = bench;
+  const plate = (id, depth, more) => ({ id, type: 'extrude', depth, shape: { kind: 'rect', w: 60, h: 40 }, ...more });
+  const part = {
+    name: 'Pencil box',
+    named: true,
+    params: {},
+    features: [plate('box', 20), plate('lid', 6, { group: 'lid', at: [0, 0, 20] })],
+    joints: [{ id: 'hinge', group: 'lid', type: 'hinge', axis: '-X', at: [0, 20, 20], min: 0, max: 110, now: 0 }],
+  };
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await dimsAre('60 mm', '40 mm', '26 mm');
+  const files = [];
+  const count = (file) => files.push(file.suggestedFilename());
+  page.on('download', count);
+  await type('save the animation');
+  await page.waitForFunction(() => /^Making the film: [1-9]\d*%$/.test(document.querySelector('#said').textContent), null, { timeout: 40000 });
+  await type('save it as a video');
+  await said('The film is already being made.');
+  const share = await page.locator('#save-result').textContent();
+  await until((t) => document.querySelector('#save-result').textContent !== t, share);
+  assert.equal(await text('#said'), 'The film is already being made.', 'the progress covered a newer sentence');
+  await page.waitForFunction(() => /^Saved pencil-box\.(mp4|webm)\./.test(document.querySelector('#said').textContent), null, { timeout: 60000 });
+  assert.equal(files.length, 1);
+  assert.match(files[0], /^pencil-box\.(mp4|webm)$/);
+  assert.doesNotMatch(await page.locator('#log').textContent(), /%/);
+  assert.equal(bench.asked.length, 0);
+  page.off('download', count);
+});
+
 test('with an empty model there is nothing to save', async () => {
   await bench.page.click('#new');
   await until(() => document.querySelectorAll('#steps li').length === 0);

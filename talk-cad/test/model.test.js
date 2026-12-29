@@ -2339,9 +2339,10 @@ test('the kind of file a sentence asks for is read from the whole of it', () => 
     step: ['Save it as a STEP.', 'save as step', 'Export the STEP file', 'Export STEP', 'Download it as STEP', 'Save the step file', 'Save the model as a S.T.E.P. file', 'export it as an s t e p'],
     stl: ['Save it as an STL', 'Okay, can you save it as an S.T.L. please?', 'save it as an s t l', 'Save the part as S-T-L', 'Save the STL', 'export an STL file', 'Download the model as an STL', 'No, save this as STL', 'Export to STL'],
     json: ['Save the project', 'Save it as a project.', 'save the model as a project file', 'Save my project'],
+    film: ['Save the animation', 'Can you save the film, please?', 'Export the movie', 'Save it as a video.', 'Save it as an MP4', 'save it as an mp 4', 'Download the animation', 'Download it as a video', 'Export the part as an MP4 file'],
   };
   for (const [format, sentences] of Object.entries(cases)) for (const said of sentences) assert.equal(fileAsked(withoutStart(plainWords(said))), format, said);
-  for (const said of ['Save some room for the screw', 'The step is 3 mm high', 'Save it', 'Save the step', 'Save this step', 'Save the step on the left', 'Save it as an STL and make it wider', 'Stop and save', "Don't save the project", 'Step', 'The project']) assert.equal(fileAsked(plainWords(said)), null, said);
+  for (const said of ['Save some room for the screw', 'The step is 3 mm high', 'Save it', 'Save the step', 'Save this step', 'Save the step on the left', 'Save it as an STL and make it wider', 'Stop and save', "Don't save the project", 'Step', 'The project', 'Save the animation and make it wider', 'Save the film on the glass', 'Put a film on the lid', 'Play the animation', 'Stop the animation', 'The video camera sits here', "Don't save the animation", 'Animation']) assert.equal(fileAsked(plainWords(said)), null, said);
 });
 
 test('the unit to show sizes in is asked for in a whole sentence', () => {

@@ -2404,7 +2404,7 @@ function draw() {
   const open = s.invented ? [] : openGuesses(s.part);
   $('save-note').hidden = !open.length;
   document.querySelector('[data-save=pieces]').hidden = !(report?.bodies > 1);
-  document.querySelector('[data-save=film]').hidden = !placedJoints(s.part).some((j) => j.max > j.min);
+  filmButton().hidden = !canFilm();
   if (open.length) $('save-note').textContent = `Still guesses: ${open.map(([, p]) => p.label.toLowerCase()).join(', ')}.`;
 }
 
@@ -3136,6 +3136,9 @@ function lacking() {
   return ` without ${names.length ? `${names.join(', ')} and ` : ''}${last}, which could not be built`;
 }
 
+const filmButton = () => document.querySelector('[data-save=film]');
+const canFilm = () => placedJoints(s.part).some((j) => j.max > j.min);
+
 // Films one full round of everything that moves in the part, seen from where the 3D view looks now.
 async function filmPart(part, onProgress) {
   const { pieces, springs, mechanism, moments } = await engine.export(part, 'moving');
@@ -3153,10 +3156,13 @@ async function filmPart(part, onProgress) {
 async function saveAloud(format) {
   if (!hasSteps(s.part)) return say('There is nothing to save yet.');
   if (!format) return say('Say which: STEP, STL or project.');
-  say('Preparing the file.');
+  if (format === 'film' && !canFilm()) return say('No piece of it can move, so there is no film to save.');
+  if (format === 'film' && filmButton().disabled) return say('The film is already being made.');
+  say(format === 'film' ? PREPARING_FILM : 'Preparing the file.');
   await saveFile(format, true);
 }
 
+const PREPARING_FILM = 'Preparing the film.'; // its own words, so that its progress never covers what is said about another file
 let filesInMaking = 0;
 
 async function saveFile(format, aloud = false) {
@@ -3165,11 +3171,14 @@ async function saveFile(format, aloud = false) {
   const part = clone(s.part);
   const button = document.querySelector(`[data-save=${format}]`);
   let told = 'Preparing the file';
+  let toldAloud = PREPARING_FILM;
   note.hidden = false;
   note.textContent = told;
-  // Another file may be saved while a film is made, and what is said about that one stays.
+  // Another file may be saved while a film is made, and what is said about that one stays. So does anything said since on the page.
   const progress = (share) => {
-    if (note.textContent === told) note.textContent = told = `Making the film: ${Math.floor(share * 100)}%`;
+    const text = `Making the film: ${Math.floor(share * 100)}%`;
+    if (note.textContent === told) note.textContent = told = text;
+    if (aloud && $('said').textContent === toldAloud) $('said').textContent = toldAloud = text; // not say(), which would log every step
   };
   if (format === 'film') button.disabled = true;
   // With the menu closed nobody sees the note, so the page says it instead. What was asked for in words

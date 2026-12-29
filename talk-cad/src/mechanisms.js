@@ -409,6 +409,30 @@ Belt kind: a belt runs round a pulley on the motor's shaft and an idler at the o
 Moves: the screw turns in place and the carriage slides without turning. Upright, as a lift, a fine screw holds the load, while a belt lets it drop when the motor is off.`,
   },
   {
+    name: 'Telescoping pole or nested slide',
+    words: [
+      ...['pole', 'tube', 'arm', 'rod', 'leg', 'mast', 'boom', 'handle'].flatMap((piece) => [
+        ...['telescoping', 'telescopic', 'extending', 'extendable'].map((kind) => `${kind} ${piece}`),
+        ...['extends', 'telescopes'].map((does) => `${piece} that ${does}`), ...['extend', 'telescope'].map((does) => `${piece}s that ${does}`),
+      ]),
+      'extension pole', 'telescoping slide', 'telescopic slide', 'nested slide', 'nested tube', 'drawer runner',
+    ],
+    about: `Bodies: N stages, usually 2 to 5, each inside the one before it, and a clamp for each stage but the last. The first and widest is the fixed body.
+Lengths: A is the length fully out, L the length of each stage, V the overlap that stays and E how far each stage stands out of the one before it when pushed in, 5 to 15 mm, to take hold of. Longest A = N * L - (N - 1) * V. Shortest = L + (N - 1) * E. So for a wanted A, L = (A + (N - 1) * V) / N.
+Overlap: V is at least 1.5 times the outside width of the widest stage that slides, or the pole bends and jams when fully out.
+Widths: the first stage is 0.02 to 0.1 across, its wall T 1.5 to 3 mm. The gap G between a stage and what it slides in is 0.2 to 0.4 mm on each side, and the stop's step H at least 3 * G. Each stage is 2 * (T + H + G) narrower outside than the one before it. If the last gets too thin, take fewer stages or a wider first one.
+Hollow: each stage but the last is a tube with a bore 2 * T narrower than its outside, all on one axis. The last may be solid. Cut the bore from the foot up to the collar, and never leave solid material where the next stage goes.
+Collar: at the mouth of each stage but the last the bore is 2 * H narrower. The next stage slides in it with G all round.
+Stop: a ring round the foot of each stage but the first, 2 * H wider than the stage, slides in the wide bore with G all round. It cannot pass the collar, so the stage cannot come out. Collar and ring together are V - 0.5 mm long, so that they meet just after the slide's end. The stages go in from the foot, and a cap thinner than E may close the first one there.
+Clamp: a thumb screw through the collar, a split collar with a screw across the slit, or a lever, on the mouth of the stage that holds the next one and part of its group. As modelled it is open, with G to the next stage. On a stage that slides it is no longer than E, or it runs into the mouth before it when pushed in.
+Round or square: round tubes are easy to make and seal but turn in each other, so an arm that must keep its direction needs a flat or a key along each stage, with a groove for it in the collar. Square tubes cannot turn. Round their edges outside, and keep G at the corners too.
+Drawer runner: the stages are C-shaped channels, nested sideways, whose lips hold the next one with G all round. The first is fixed to the cabinet, the last to the drawer and in its group. E may be 0. Of a left and a right runner, equal stages are one group.
+Model it pushed in, all joints at 0: the foot of each stage is E further along than that of the one before it.
+Joints: each stage but the first is a group with one slide along the axis, out of the mouth, "on" the stage before it, from 0 to L - E - V: its free length, which is the L - E inside the stage before it, minus the overlap. Write the max as that expression.
+Ties: when all stages move together, as with a cord, a belt or a motor, one from the first slide to each other slide, ratio its travel / the first one's travel, so 1 for equal stages, as each slide counts from the stage that carries it. The tied slides then get wide limits. When each stage is pulled out by hand, tie nothing.
+Moves: each stage slides straight out and takes all the thinner ones along. Fully out, every stage is still V deep in the one before it.`,
+  },
+  {
     name: 'Two-axis table or gantry',
     words: [
       ...['xy', 'x y', 'x and y', 'xyz', 'x y z', 'two axis', '2 axis', 'dual axis', 'three axis', '3 axis'].flatMap((axes) => ['table', 'stage', 'slide', 'gantry', 'plotter'].map((kind) => `${axes} ${kind}`)),

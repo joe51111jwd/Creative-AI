@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, machineCheck } from '../scripts/machine-check.mjs';
+import { mechanismOf, pointAt } from '../src/linkage.js';
 import { applyLine, emptyPart } from '../src/model.js';
 import { test } from './part.js';
 
@@ -136,6 +137,51 @@ test.slow('machine_folding_stand_built_as_told_opens_and_lies_flat', async () =>
   part.features.find((f) => f.id === 'window').at[1] += 5; // starts too close to the strut's pin
   part.features.find((f) => f.id === 'window').shape.h -= 10;
   assert.ok(failed(await machineCheck(part)).includes('strut_turn hits nothing on its way'));
+});
+
+// Three stages, fully out 300 long, with T = 2, G = 0.3, H = 1, E = 8 and V = 36.
+const [STAGES, LONGEST, WALL, GAP, STEP, OUT, OVERLAP] = [3, 300, 2, 0.3, 1, 8, 36];
+const STAGE = (LONGEST + (STAGES - 1) * OVERLAP) / STAGES;
+const TRAVEL = STAGE - OUT - OVERLAP;
+function telescope({ square = false, tied = false } = {}) {
+  const [collar, ring] = [20, OVERLAP - 20.5];
+  const group = (k) => (k ? `stage_${k}` : '');
+  const features = [];
+  for (let k = 0; k < STAGES; k++) {
+    const foot = k * OUT;
+    const mouth = foot + STAGE;
+    const wide = 30 - 2 * k * (WALL + STEP + GAP);
+    const bore = wide - 2 * WALL;
+    const piece = (id, op, d, from, to) => features.push({
+      id: `${id}_${k}`, op, ...(k && { group: group(k) }), at: [0, 0, from],
+      ...(square ? { type: 'extrude', depth: to - from, shape: { kind: 'rect', w: d, h: d } } : { type: 'cylinder', d, h: to - from }),
+    });
+    piece('tube', 'add', wide, foot, mouth);
+    if (k) piece('ring', 'add', wide + 2 * STEP, foot, foot + ring);
+    if (k === STAGES - 1) continue;
+    piece('bore', 'cut', bore, foot - 1, mouth - collar);
+    piece('mouth', 'cut', bore - 2 * STEP, foot - 1, mouth + 1);
+    features.push({ id: `screw_${k}`, type: 'cylinder', op: 'add', ...(k && { group: group(k) }), axis: '+X', at: [bore / 2 - STEP + 0.2, 0, mouth - 4], d: 5, h: 12 });
+  }
+  const slide = (k) => ({ id: `slide_${k}`, group: group(k), ...(k > 1 && { on: group(k - 1) }), type: 'slide', axis: '+Z', min: tied && k > 1 ? -200 : 0, max: tied && k > 1 ? 200 : TRAVEL });
+  return made({ features, joints: [slide(1), slide(2)], ties: tied ? [{ id: 'together', joints: ['slide_1', 'slide_2'], ratio: 1 }] : [] });
+}
+
+test.slow('machine_telescoping_pole_built_as_told_goes_all_the_way_out_and_stays_together', async () => {
+  for (const square of [false, true]) {
+    assert.deepEqual(failed(await machineCheck(telescope({ square }))), []); // each pulled by hand
+    assert.deepEqual(failed(await machineCheck(telescope({ square, tied: true }), [{ stroke: TRAVEL }])), []); // all at once
+  }
+
+  const { joints } = mechanismOf(telescope());
+  const out = Object.fromEntries(joints.map((j) => [j.id, j.max]));
+  const height = (k, z) => (k ? pointAt(joints, out, `stage_${k}`, [0, 0, z])[2] : z);
+  for (let k = 1; k < STAGES; k++) assert.ok(Math.abs(height(k - 1, (k - 1) * OUT + STAGE) - height(k, k * OUT) - OVERLAP) < 1e-6, `stage ${k}`);
+  assert.ok(Math.abs(height(STAGES - 1, (STAGES - 1) * OUT + STAGE) - LONGEST) < 1e-6);
+
+  const far = telescope();
+  for (const j of far.joints) j.max += 5; // the ring at the foot meets the collar
+  assert.deepEqual(failed(await machineCheck(far)), ['slide_1 hits nothing on its way', 'slide_2 hits nothing on its way']);
 });
 
 test.slow('machine_engine_goes_twice_its_throw_with_no_fixed_ratio', async () => {

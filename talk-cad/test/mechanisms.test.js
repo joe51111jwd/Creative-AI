@@ -51,7 +51,10 @@ test('things with linked pieces are found by the names people say', () => {
     'Steering and suspension': [
       'a steering linkage', 'the car steering', 'a car with steering', 'an RC car that steers', 'a toy car with steering', 'a model car that steers', 'the toy car steering', 'two steering knuckles', 'wheel suspension', 'a double wishbone', 'a double-wishbone suspension', 'an RC car chassis', 'a Mars rover',
     ],
-    'Linear slide with a screw or belt': ['a linear stage', 'a linear slide with a motor', 'a lead screw', 'a belt-driven slide', 'a screw lift', 'a linear slide with a hand crank'],
+    'Linear slide with a screw or belt': ['a linear stage', 'a linear slide', 'a linear slide with a motor', 'a lead screw', 'a belt-driven slide', 'a screw lift', 'a linear slide with a hand crank'],
+    'Telescoping pole or nested slide': [
+      'a telescoping pole', 'a telescopic tube', 'a telescoping arm', 'a telescopic slide', 'an extending arm', 'two drawer runners', 'a pole that extends', 'arms that extend', 'a tripod with telescoping legs', 'nested tubes',
+    ],
     'Two-axis table or gantry': ['an XY table', 'an X-Y stage', 'a two-axis table', 'a gantry', 'two gantries', 'a pen plotter', 'an XY table out of two linear stages, each linear stage with a lead screw'],
     'Wheels on axles': ['a toy car with four wheels', 'a small cart', 'two carts', 'a wheel on an axle, like a toy car', 'a toy truck', 'a model car', 'a wagon', 'a trolley', 'wheels on an axle', 'a wheel and axle', 'wheels and axles', 'a toy car', 'a toy car with a steering wheel'],
     'Stand that folds flat': ['A phone stand that folds flat', 'a folding laptop stand', 'an easel', 'a stand that folds', 'two book stands'],
@@ -77,6 +80,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
     'a car phone holder', 'a steering wheel', 'a cartridge', 'a wheel', 'a car',
+    'a pole', 'a tube', 'a telescope', 'an extension cord', 'extend the arm',
     'a lamp stand', "I can't stand it", 'stand it up', 'fold it flat',
   ]) assert.equal(find('', text), undefined, text);
 });
@@ -391,6 +395,11 @@ test('the stated tie rod turns both front wheels by the same angle', () => {
     // The wheel's front goes with the upright.
     near(pointAt(joints, values, 'wheel', [10, 20, 0])[1], 20 + 10 * Math.sin((to * Math.PI) / 180));
   }
+});
+
+test('a telescoping pole gets a gap, an overlap, stops and slides on each other', () => {
+  says('Telescoping pole or nested slide', 'Longest A = N * L - (N - 1) * V', 'Shortest = L + (N - 1) * E', 'at least 1.5 times the outside width', '2 * (T + H + G) narrower', '"on" the stage before it, from 0 to L - E - V', 'tie nothing');
+  assert.deepEqual(findAll('', 'a robot arm that extends'), ['Robot arm']);
 });
 
 test('the foot of a folding stand reaches its notch at each stated lean', () => {

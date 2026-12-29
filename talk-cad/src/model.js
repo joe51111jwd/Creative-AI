@@ -120,15 +120,15 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'on', 'of', 'for'].includes(k) && !namesGroup(k, x)) walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for'].includes(k) && !namesGroup(k, x)) walk(x);
   };
   walk(feature);
   return used;
 }
 
-const isUsed = (part, name) => [...part.features, ...(part.joints ?? [])].some((f) => paramsUsed(f, part).has(name));
+const isUsed = (part, name) => [...part.features, ...(part.joints ?? []), ...(part.ties ?? [])].some((f) => paramsUsed(f, part).has(name));
 
-// The guesses worth measuring, as [name, size]: those a step or joint uses.
+// The guesses worth measuring, as [name, size]: those a step, joint or tie uses.
 export const openGuesses = (part) => Object.entries(part.params).filter(([name, p]) => p.source === 'guess' && isUsed(part, name));
 
 // Takes out those of the named sizes that are guesses nothing uses any more, and returns their names.
@@ -233,8 +233,8 @@ export const longestSide = (report) => (report?.box ? Math.max(...report.box[1].
 // The first real length sets the scale: the lengths that are still guesses keep
 // their proportion to it. `old` is what that size was before, `longest` is in mm.
 // Only a guess that was a good part of the longest side counts, never a thin wall.
-// The plain lengths in the steps and joints go along, also how far a slide moves. Sizes
-// in `keep`, and steps and joints in `keepSteps`, stay as they are. Returns the names of
+// The plain lengths in the steps, joints and ties go along, also how far a slide moves. Sizes
+// in `keep`, and steps, joints and ties in `keepSteps`, stay as they are. Returns the names of
 // the sizes it changed. `together` holds the guesses that got their size in the same breath.
 export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSteps = new Set(), together = new Set()) {
   const given = part.params[name];
@@ -254,6 +254,7 @@ export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSte
     if (j.type === 'slide') return { ...j, min: scale(j.min), max: scale(j.max), now: scale(j.now) };
     return { ...j, at: scalePlain(j.at, ratio, lengths) }; // a hinge turns in degrees, so only its pivot
   });
+  if (part.ties) part.ties = part.ties.map((t) => (keepSteps.has(t.id) ? t : scaleTie(part, t, ratio, lengths)));
   return scaled.map(([n]) => n);
 }
 
@@ -267,6 +268,18 @@ export function applySizes(part, lines, longest) {
   const length = (n) => toBase(old[n].value, old[n].unit);
   const [first] = guessed.filter((n) => isLength(old[n]) && part.params[n].source !== 'guess').sort((a, b) => length(b) - length(a));
   return first ? scaleGuesses(part, first, old[first], longest, new Set(names), new Set(), new Set(guessed)) : [];
+}
+
+// The ratio of a tie holds a length only between a hinge and a slide: mm for each degree, or
+// degrees for each mm. One worked out from a size that is a length has changed along with that size.
+function scaleTie(part, t, ratio, lengths) {
+  if (t.groups) return { ...t, at: scalePlain(t.at, ratio, lengths) };
+  const [first, second] = t.joints.map((id) => part.joints?.find((j) => j.id === id)?.type === 'slide');
+  if (first === second || [...paramsUsed(t, part)].some((n) => lengths.has(n))) return t;
+  // Not rounded to a fixed place: a fine thread moves a few thousandths of a mm for each degree.
+  const exact = (v) => +v.toPrecision(9);
+  const by = second ? ratio : 1 / ratio;
+  return { ...t, ratio: typeof t.ratio === 'number' ? exact(t.ratio * by) : `(${t.ratio})*${exact(by)}` };
 }
 
 // A step, or a value in it, with its plain lengths times `ratio`. `lengths` names the sizes that are lengths.
@@ -401,13 +414,13 @@ function applyRemove(part, id) {
   return { kind: 'ignored' };
 }
 
-// Words in a step or joint that are never sizes: what is under these keys, and these values.
-const PLAIN_KEYS = ['id', 'label', 'group', 'on', 'of', 'for', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread'];
+// Words in a step, joint or tie that are never sizes: what is under these keys, and these values.
+const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread'];
 const PLAIN_VALUES = ['all', 'through'];
 // Keys in a step whose numbers are counts or degrees.
 const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg'];
 
-// The step or joint with its sizes under the names in `sizes`, also inside expressions.
+// The step, joint or tie with its sizes under the names in `sizes`, also inside expressions.
 function renameSizes(v, sizes) {
   if (typeof v === 'string') {
     return PLAIN_VALUES.includes(v) ? v : v.replace(/\d+\.?\d*(?:e[+-]?\d+)?|[A-Za-z_]\w*/g, (word) => sizes.get(word) ?? word);
@@ -431,16 +444,20 @@ export function lineForPiece(line, piece, part, names) {
   const joints = part.joints ?? [];
   const ownGroup = (x) => (x.group ?? '') === (piece.group ?? '');
   const ownJoint = (j) => Boolean(piece.group) && j.group === piece.group;
+  const ties = part.ties ?? [];
+  // A tie is of both the pieces it joins.
+  const ownTie = (t) => (t.joints ? joints.some((j) => ownJoint(j) && [t.joints].flat().includes(j.id)) : Boolean(piece.group) && [t.groups].flat().includes(piece.group));
   const stepIds = names.steps ??= new Map([...piece.steps].map((id) => [id, id]));
   const isOwn = (f) => [...stepIds.values()].includes(f.id);
   const usedBy = (size, own) => part.features.some((f) => isOwn(f) === own && paramsUsed(f, part).has(size)) ||
-    joints.some((j) => ownJoint(j) === own && paramsUsed(j, part).has(size));
+    joints.some((j) => ownJoint(j) === own && paramsUsed(j, part).has(size)) ||
+    ties.some((t) => ownTie(t) === own && paramsUsed(t, part).has(size));
   const isShared = (size) => [...piece.shared].includes(size) || usedBy(size, false);
   const sizes = names.sizes ??= new Map(Object.keys(part.params).filter((n) => usedBy(n, true) && !isShared(n)).map((n) => [n, n]));
   const hasStep = (id) => part.features.some((f) => f.id === id);
   const hasSize = (name) => Object.hasOwn(part.params, name);
   const freeName = (name) => {
-    const taken = (n) => hasStep(n) || hasSize(n) || joints.some((j) => j.id === n) || stepIds.has(n) || sizes.has(n);
+    const taken = (n) => hasStep(n) || hasSize(n) || [...joints, ...ties].some((j) => j.id === n) || stepIds.has(n) || sizes.has(n);
     for (let i = 2; ; i++) {
       const n = `${name.slice(0, 39 - String(i).length)}_${i}`;
       if (!taken(n)) return n;
@@ -480,6 +497,13 @@ export function lineForPiece(line, piece, part, names) {
     return pass({ ...line, joint: renameSizes(j, sizes) });
   }
 
+  if (line.tie && typeof line.tie === 'object') {
+    const t = line.tie;
+    if (!ownTie(t)) return refuse(`tie "${t.id}" does not hold this piece`);
+    if (ties.some((x) => x.id === t.id && !ownTie(x))) return refuse(`tie "${t.id}" belongs to other pieces`);
+    return pass({ ...line, tie: renameSizes(t, sizes) });
+  }
+
   if (typeof line.remove === 'string') {
     const id = line.remove;
     // In the order in which applyLine looks for what to remove.
@@ -493,6 +517,8 @@ export function lineForPiece(line, piece, part, names) {
     if (hasStep(target)) return refuse(`step "${target}" belongs to another piece`);
     const joint = joints.find((j) => j.id === target);
     if (joint) return ownJoint(joint) ? pass() : refuse(`joint "${target}" belongs to another piece`);
+    const tie = ties.find((t) => t.id === target);
+    if (tie) return ownTie(tie) ? pass() : refuse(`tie "${target}" belongs to other pieces`);
     if (!hasSize(target)) return pass();
     if (size === undefined || isShared(target)) return refuse(`size "${target}" is not only of this piece`);
     if (!usedBy(target, true)) sizes.delete(id);
@@ -570,18 +596,21 @@ export function jointStop(j, value) {
 export function stillWanted(lines, was, now) {
   const step = (part, id) => part.features.find((f) => f.id === id);
   const joint = (part, id) => part.joints?.find((j) => j.id === id);
+  const tie = (part, id) => part.ties?.find((t) => t.id === id);
   const size = (part, id) => (Object.hasOwn(part.params, id) ? part.params[id] : undefined);
   const changed = (id, ...finds) => finds.some((find) => JSON.stringify(find(was, id)) !== JSON.stringify(find(now, id)));
   return lines.filter((line) => {
     if (typeof line.param === 'string') return !changed(line.param, size);
     if (line.feature) return !changed(line.feature.id, step);
     if (line.joint) return !changed(line.joint.id, joint);
-    if (typeof line.remove === 'string') return !changed(line.remove, step, joint, size);
+    if (line.tie) return !changed(line.tie.id, tie);
+    if (typeof line.remove === 'string') return !changed(line.remove, step, joint, tie, size);
     return typeof line.rename !== 'string' || was.name === now.name;
   });
 }
 
-// The names of what was added, removed or changed between two versions of a part.
+// The names of what was added, removed or changed between two versions of a part, with
+// `ties` only when one of the two has any.
 export function changedNames(a, b) {
   const differing = (x, y, name) => [...new Set([...Object.keys(x), ...Object.keys(y)])]
     .filter((id) => JSON.stringify(x[id]) !== JSON.stringify(y[id])).map(name);
@@ -589,6 +618,7 @@ export function changedNames(a, b) {
   return {
     steps: differing(byId(a.features), byId(b.features), (id) => id),
     joints: differing(byId(a.joints), byId(b.joints), (id) => id),
+    ...((a.ties ?? b.ties) && { ties: differing(byId(a.ties), byId(b.ties), (id) => id) }),
     sizes: differing(a.params, b.params, (id) => (b.params[id] ?? a.params[id]).label ?? id),
   };
 }

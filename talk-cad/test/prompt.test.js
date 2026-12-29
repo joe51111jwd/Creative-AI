@@ -480,6 +480,7 @@ test('what they took back is named, at most six names', () => {
   assert.equal(tookBackText([touched(['lid']), touched(['lid', 'rim'], ['pivot'])]), 'I took back the last 2 changes (steps: lid, rim; joints: pivot). Do not make them again unless I ask.');
   assert.match(tookBackText([touched(['a', 'b', 'c', 'd'], ['e'], ['F'])]), /\(steps: a, b, c, d; joints: e; sizes: F\)/);
   assert.match(tookBackText([touched(['a', 'b', 'c', 'd', 'e', 'f'], [], ['G'])]), /\(steps: a, b, c, d, e, f and others\)/);
+  assert.match(tookBackText([{ ...touched(['rod']), ties: ['wrist_pin'] }, touched([], [], ['Wall'])]), /\(steps: rod; ties: wrist_pin; sizes: Wall\)/);
 });
 
 test('the name of a step they took back does not decide what the part is', () => {

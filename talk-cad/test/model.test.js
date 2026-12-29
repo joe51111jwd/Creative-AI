@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, slidTo, splitSentence, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
+import { drive, mechanismOf } from '../src/linkage.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -1727,4 +1728,99 @@ test('a copy keeps the group it names when sizes are renamed or scaled, and does
   scaleGuesses(p, 'length', old, 100);
   assert.deepEqual(p.features[0], { ...feature, move: ['gap', 16, 0] });
   assert.match(applyLine(p, { feature: { id: 'lost', type: 'copy', group: 'right' } }).text, /no usable group name in "of"/);
+});
+
+// A crank that pushes a slider over a rod, with a gear on it that moves a rack. All but the length are plain numbers.
+function tied() {
+  const guess = (value, unit = 'mm') => ({ label: 'x', value, unit, source: 'guess' });
+  const slide = { type: 'slide', axis: '+X', min: -100, max: 100, now: 0 };
+  return {
+    ...withParams({ length: guess(80), pin_x: guess(90), teeth: guess(2, '') }),
+    joints: [
+      { id: 'turn', group: 'crank', axis: '-Y', at: [0, 0, 0], min: 0, max: 360, now: 0 },
+      { id: 'swing', group: 'rod', on: 'crank', axis: '-Y', at: [20, 0, 0], min: -360, max: 360, now: 0 },
+      { ...slide, id: 'push', group: 'piston' },
+      { ...slide, id: 'run', group: 'rack' },
+    ],
+    ties: [
+      { id: 'wrist', groups: ['rod', 'piston'], at: [90, 0, 0], along: 'Y' },
+      { id: 'mesh', joints: ['turn', 'run'], ratio: (10 * Math.PI) / 180 },
+    ],
+  };
+}
+
+// Says that the length is `value`, which was guessed as 80.
+function lengthOf(p, value, ...keep) {
+  const old = p.params.length;
+  applyLine(p, { param: 'length', value, unit: 'mm', source: 'said' });
+  scaleGuesses(p, 'length', old, 80, ...keep);
+  return p;
+}
+
+test('a size that only a tie uses counts as used, and the names in a tie are not sizes', () => {
+  const p = tied();
+  for (const name of ['rod', 'turn', 'Z']) p.params[name] = { value: 1, unit: 'mm', source: 'guess' };
+  p.ties = [{ ...p.ties[0], at: ['pin_x', 0, 0], along: 'Z' }, { ...p.ties[1], ratio: '1/teeth' }];
+  assert.deepEqual(openGuesses(p).map(([name]) => name), ['pin_x', 'teeth']);
+  assert.match(applyLine(p, { remove: 'teeth' }).text, /still used/);
+  assert.deepEqual(dropGuesses(p, ['pin_x', 'teeth', 'rod', 'turn', 'Z']), ['rod', 'turn', 'Z']);
+});
+
+test('a pin and a rack still fit after the first real length has scaled the guesses', () => {
+  const p = lengthOf(tied(), 160);
+  assert.deepEqual(p.ties[0], { id: 'wrist', groups: ['rod', 'piston'], at: [180, 0, 0], along: 'Y' });
+  const { values, stuck } = drive(mechanismOf(p), { turn: 0, swing: 0, push: 0, run: 0 }, 'turn', 90);
+  assert.equal(stuck, null);
+  assert.ok(Math.abs(values.push - (Math.sqrt(140 ** 2 - 40 ** 2) - 180)) < 0.01, `${values.push}`);
+  assert.ok(Math.abs(values.run - 10 * Math.PI) < 0.01, `${values.run}`); // a quarter of the way round a gear of radius 20
+});
+
+test('a ratio is scaled only between a hinge and a slide, and not when a length in it already was', () => {
+  const ratioOf = (joints, ratio, ...keep) => lengthOf({ ...tied(), ties: [{ id: 'mesh', joints, ratio }] }, 160, ...keep).ties[0].ratio;
+  assert.equal(ratioOf(['turn', 'run'], 0.2), 0.4);
+  assert.equal(ratioOf(['run', 'turn'], 5), 2.5);
+  assert.equal(ratioOf(['turn', 'swing'], -0.5), -0.5);
+  assert.equal(ratioOf(['push', 'run'], -0.5), -0.5);
+  assert.equal(ratioOf(['turn', 'run'], 'pin_x*pi/180'), 'pin_x*pi/180');
+  assert.equal(evaluate(ratioOf(['turn', 'run'], '10*pi/180')), (20 * Math.PI) / 180);
+  assert.equal(evaluate(ratioOf(['run', 'turn'], '3+teeth'), { teeth: 2 }), 2.5);
+  assert.equal(ratioOf(['turn', 'run'], 1.25 / 360), 0.00694444444, 'a fine thread');
+  assert.equal(ratioOf(['turn', 'run'], 0.2, new Set(), new Set(['mesh'])), 0.2, 'just sent by Claude');
+});
+
+test('a slower answer leaves alone a tie that has changed since', () => {
+  const was = tied();
+  const now = clone(was);
+  now.ties = [{ ...was.ties[0], at: [95, 0, 0] }, was.ties[1], { id: 'extra', groups: ['rod', 'rack'], at: [0, 0, 0] }];
+  const kept = [{ tie: { ...was.ties[1], ratio: 1 } }, { remove: 'mesh' }, { tie: { id: 'new', groups: ['rod', 'rack'], at: [0, 0, 0] } }];
+  assert.deepEqual(stillWanted([{ tie: was.ties[0] }, { remove: 'wrist' }, { tie: now.ties[2] }, { remove: 'extra' }, ...kept], was, now), kept);
+  delete now.ties;
+  assert.deepEqual(stillWanted([{ tie: was.ties[0] }, { remove: 'mesh' }], was, now), []);
+});
+
+test('ties that differ between two versions of a part are named', () => {
+  const was = tied();
+  const now = clone(was);
+  assert.deepEqual(changedNames(was, now), { steps: [], joints: [], ties: [], sizes: [] });
+  now.ties[0].at = [95, 0, 0];
+  assert.deepEqual(changedNames(was, now).ties, ['wrist']);
+  delete now.ties;
+  assert.deepEqual(changedNames(was, now).ties, ['wrist', 'mesh']);
+  assert.deepEqual(changedNames(now, was).ties, ['wrist', 'mesh']);
+});
+
+test('an answer about one piece sends and removes only the ties that hold it, with its sizes renamed', () => {
+  const p = tied();
+  const [wrist, mesh] = p.ties;
+  const ask = (line, group, names = {}) => lineForPiece(line, { steps: [], shared: [], group }, p, names);
+  const names = () => ({ sizes: new Map([['pin_x', 'pin_x_2'], ['teeth', 'teeth_2'], ['rod', 'rod_2'], ['turn', 'turn_2'], ['Y', 'Y_2']]) });
+  assert.deepEqual(ask({ tie: { ...wrist, at: ['pin_x + 1', 0, 0] } }, 'rod', names()).line, { tie: { ...wrist, at: ['pin_x_2 + 1', 0, 0] } });
+  assert.deepEqual(ask({ tie: { ...mesh, ratio: '1/teeth' } }, 'rack', names()).line, { tie: { ...mesh, ratio: '1/teeth_2' } });
+  for (const [tie, group] of [[wrist, 'rack'], [mesh, 'rod'], [wrist, undefined], [mesh, undefined], [{ id: 'odd' }, 'rod']]) assert.match(ask({ tie }, group).reason, /does not hold this piece/);
+  assert.match(ask({ tie: { ...wrist, groups: ['rack', 'rod'] } }, 'rack').reason, /belongs to other pieces/);
+  assert.deepEqual(ask({ remove: 'wrist' }, 'piston').line, { remove: 'wrist' });
+  assert.match(ask({ remove: 'wrist' }, 'rack').reason, /belongs to other pieces/);
+  wrist.at = ['pin_x', 0, 0];
+  assert.match(ask({ param: 'pin_x', value: 95 }, 'rack').line.param, /^pin_x_2$/, 'the pin of other pieces stays');
+  assert.deepEqual(ask({ param: 'pin_x', value: 95 }, 'rod').line, { param: 'pin_x', value: 95 });
 });

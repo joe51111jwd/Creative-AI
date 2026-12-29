@@ -233,8 +233,8 @@ const NAMED = 6; // more names than this say little
 export function tookBackText(changes) {
   let left = NAMED;
   let others = '';
-  const shown = ['steps', 'joints', 'sizes'].flatMap((kind) => {
-    const names = [...new Set(changes.flatMap((c) => c[kind]))];
+  const shown = ['steps', 'joints', 'ties', 'sizes'].flatMap((kind) => {
+    const names = [...new Set(changes.flatMap((c) => c[kind] ?? []))];
     const some = names.slice(0, left);
     left -= some.length;
     if (some.length < names.length) others = ' and others';

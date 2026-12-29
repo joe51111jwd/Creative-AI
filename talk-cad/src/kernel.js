@@ -1,6 +1,7 @@
 // Turns the part data into a real B-rep solid with replicad / OpenCascade.
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
+import { unknownFields } from './fields.js';
 import { evaluate, paramsUsed, scopeOf } from './model.js';
 import { shadesOf } from './shades.js';
 
@@ -51,7 +52,7 @@ export function finish(steps) {
 
 const isCut = (f) => f.type === 'hole' || f.type === 'pocket';
 // The group that a step is made from.
-const sourceOf = (f) => ({ copy: f.of, pocket: f.for })[f.type];
+const sourceOf = (f) => (f.type === 'copy' ? f.of : f.type === 'pocket' ? f.for : undefined);
 
 // The groups in the order to build them: what a group is copied from, or has a pocket for, comes before it, wherever its steps stand.
 export function groupOrder(features) {
@@ -2083,7 +2084,7 @@ export function createKernel(r) {
     const op = isCut(f) ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
     const box = once(() => body.boundingBox.bounds); // slow, and few steps need it
-    if (f.within && !trimmedWithin(f)) warn('"within" was left out: it only works when adding an extrude');
+    if (f.type === 'extrude' && f.within && !trimmedWithin(f)) warn('"within" was left out: it only works when adding an extrude');
     const sharp = f.type === 'pocket' ? grown(source, f, num) : tools(f, num, box, warn);
     const soft = soften(sharp, f, num, warn);
     const thinned = thin(soft, sharp, f, num, warn);
@@ -2830,6 +2831,8 @@ export function createKernel(r) {
             if (list.length > 1) entry.misses = { found: null, look: () => missed(f, before, box, list) };
           }, chain, source);
           entry.made = { body, springs };
+          const unknown = unknownFields(f);
+          if (unknown) entry.problems.push({ id: f.id, level: 'warning', text: unknown });
         } catch (err) {
           entry.problems.push({ id: f.id, level: 'error', text: reason(err) });
           entry.solid = null;

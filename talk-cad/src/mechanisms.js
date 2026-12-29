@@ -856,6 +856,36 @@ Gantry or tower crane: the beam does not tilt. A trolley with the winch, or with
 Moves: turning the drum winds the rope up and lifts the hook while the pulley turns along. Slewing takes tower, boom, drum and hook round together, and raising the boom takes the drum, pulley and hook along.`,
   },
   {
+    name: 'Clutch or brake',
+    words: [
+      'clutch', 'dog clutch', 'jaw clutch', 'friction clutch', 'plate clutch', 'disc brake', 'disk brake', 'drum brake', 'shoe brake', 'band brake', 'brake caliper', 'brake calliper',
+    ],
+    about: `Bodies: for a dog clutch two shafts, a fixed hub, a sliding hub, a lever with a fork and a frame; for a disc brake a disc on its shaft, a caliper, two pads, a lever and a frame. The other kinds are further down.
+Kinds: a dog clutch joins two shafts without slip, but only at rest or slowly; a friction clutch also joins them while one turns. A disc brake is the usual brake, also when they only say brake caliper; a drum brake is closed all round; a band brake suits a winch drum.
+Sizes: g is the gap between pad and disc, shoe and drum or the tips of the jaws, a param; work out every way from it. It is 0.5 to 1 mm in a brake and 1 to 2 mm in a clutch. All shafts below run along X, and heights and radii are from the shaft's axis. Model everything apart, with g open and all joints at 0.
+Held: each shaft in round holes in the frame, 0.2 mm wider all round, with a collar so that it cannot slide. In a clutch the two shafts are in line, each in two walls of its own, and their ends never touch.
+Dog clutch: two equal hubs, 0.3 across and 0.2 long, on shafts 0.1 across. On the faces that look at each other stand N = 3 or 4 jaws each, h = 0.06 high, from 1 mm outside the shaft to the hub's rim. Each jaw is 180 / N - 3 degrees wide and stands opposite a space of the other hub, half a pitch, 180 / N, round from its jaws. The tips are g apart.
+Fixed hub: on the -X side, one body with the first shaft, which ends level with the floor between its jaws.
+Sliding hub: a group of its own with a hole 0.2 mm wider all round than the second shaft, which ends level with the floor between its jaws as modelled. A key 0.25 of the shaft wide, in the group of that shaft, runs along it and stands out by 0.12 of the shaft. Its slot in the hub is 0.2 mm wider all round and goes right through. The hub goes h + g - 0.5 mm towards the fixed one, and more than half its length stays on the shaft.
+Fork: round the end of the sliding hub away from the jaws runs a groove, 0.06 wide and 0.05 deep. The lever hangs over it on a pin across the frame, along Y, q = 0.35 to 0.5 above the shaft. Below the pin it parts into two arms, 1 mm clear of the hub on both sides, each with a round peg into the groove at the shaft's height, 0.2 mm thinner than the groove is wide and 1 mm off its floor. The handle goes up from the pin.
+Joints of a dog clutch: each shaft has a hinge about "+X". The sliding hub has a slide along "-X", "on" the second shaft, with wide limits. The lever has a hinge about "+Y" through its pin, 0 to 180 * (h + g - 0.5) / (pi * q).
+Tie: from lever to sliding hub, ratio pi * q / 180 in mm per degree. None between the shafts, as they turn together only when the jaws are in; turned alone then, one runs into the other. Show it with a "motion": the first shaft turns alone by 360, the lever slides the hub in, then both shafts turn "together" by the same angle in the same time.
+Friction clutch: a flywheel plate, 0.5 across, fixed on the first shaft, and a pressure plate as wide on a key of the second, with a ring of lining 0.02 thick, at least 2 mm, on one of them. A coil spring round the second shaft, between the plate and a collar on that shaft, presses the plates together, with "to" the plate's group. A lever with a fork in a groove of the plate's hub, as above, pulls them g apart. Here 0 is pressed, with 0.05 mm between the faces: the plate slides along "+X", "on" the second shaft, and the lever turns about "-Y" from 0 to 180 * g / (pi * q). With more plates, every other one is keyed to the drum round them and the rest to the shaft.
+Disc brake: the disc is 0.75 across and 0.03 thick, at least 3 mm, with a hub 0.2 across, one body with its shaft. It turns between the walls of the frame, 2 mm clear all round.
+Caliper: a U upside down over the rim of the disc, 0.3 wide, screwed to the frame and never to the disc. Its two cheeks reach from 0.18 to the bridge, each c = 2 * g + 1 mm off the disc, and the bridge that joins them runs from 2 mm outside the rim to 0.1 above it. So it straddles the rim and touches it nowhere.
+Pads: two blocks, one on each side of the disc, 0.2 wide, from 0.21 to 0.35 high up, inside the rim, and 0.06 thick, at least 2 * c. Each sits in a pocket of its cheek, 0.2 mm wider all round, with its back on the floor of the pocket and its face g off the disc. A round pin on its back, 0.05 across, goes out through a hole in the 0.04 thick floor and ends in a head with a domed end. A coil spring round the pin, between cheek and head, pulls the pad back.
+Lever: a round bar along X through a hole in the bridge, with an arm at each end that hangs down outside the cheek, over the head of the pin. The inner face of each arm has a ramp, 0.2 mm off the head, that gets g thicker over 30 degrees round the bar, so that both pads are pressed at once. One arm goes on up as the handle and the other is screwed on.
+Joints of a disc brake: disc and shaft have one hinge about "+X", -360 to 360, tied to nothing. The pad on the -X side slides along "+X" and the other along "-X", both towards the disc, with wide limits. The lever has a hinge about its bar, 0 to 30. Without a lever, one pad has the limits 0 to g - 0.05.
+Ties: from lever to each pad, ratio (g - 0.05) / 30, so that they stop just short of running into the disc. Without a lever, from one pad to the other, ratio 1.
+Drum brake: the drum is a cup, one body with its shaft, open towards a fixed back plate that is 1 across and 1 mm off its rim. R = 0.45 is its inner radius and the wall 0.04 thick; g is at most 0.02 * R. Shoes, pins, cam and spring all sit on the back plate, and nothing but the shaft touches the drum.
+Shoes: two mirrored half rings, 0.35 * R wide along the shaft, from radius 0.6 * R to R - g, each cut off flat 0.08 * R + 0.2 mm from the middle plane between them. The outer 0.06 * R is lining. Each turns on its own pin in the back plate, 0.1 * R thick, 0.18 * R to the side and 0.68 * R below the shaft.
+Cam: a flat bar between the upper ends of the shoes, 0.75 * R above the shaft, 0.16 * R thick and 0.3 * R high, standing upright at 0. Its round shaft goes out through the back plate to the lever, all one group. A coil spring along Y, 0.45 * R above the shaft and 0.12 * R across, pulls the shoes together, in the group of one shoe and with "to" the other.
+Joints of a drum brake: the drum has a hinge about "+X", -360 to 360, tied to nothing. The shoe on the +Y side has a hinge about "-X" through its pin and the other about "+X", so that both spread as the angle grows, with wide limits. The cam has a hinge about "+X", 0 to 725 * g / R degrees.
+Ties: from cam to each shoe, ratio 0.11. The shoes then all but reach the drum.
+Band brake: a steel band lined inside, g off a drum nearly all round, one end on a pin in the frame and the other on a short lever that pulls it tight. A band cannot bend here, so make it two stiff half rings on one pin beside the drum, p from its axis, parted by 4 * g on the far side. Each has a hinge about that pin, 0 to 57 * g / p degrees, towards the drum, and the lever a tie to each.
+Moves: the disc, the drum and each shaft turn freely when the lever is at 0. The lever moves the pads, the shoes or the sliding hub only as far as the gap, plus the height of the jaws in a dog clutch, and springs bring pads and shoes back.`,
+  },
+  {
     name: 'Wheels on axles',
     words: ['toy car', 'toy truck', 'model car', 'cart', 'wagon', 'trolley', 'wheels on an axle', 'wheel and axle', 'wheels and axles'],
     about: `Bodies: a body, two axles and four wheels, two fixed to the ends of each axle; with steering also two uprights and a tie rod.
@@ -1026,11 +1056,15 @@ const ONLY = {
 const BESIDE = '(?:cover|mount|mounting|bracket|stand|hoist|crane|holder|guard|hood|bay)';
 const engine = (word) => `${word}(?<! ${BESIDE}s? (?:for|on|to|of) (?:\\w+ ){0,3}${word})`
   + (INLINE.includes(word) ? '(?=(?:e?s)? (?:$|with |for |that ))' : word === 'v twin' ? '(?! engine)' : word.endsWith('engine') ? `(?! ${BESIDE}s? )` : '');
-const pattern = (word) => ONLY[word] ?? (/ fan$|^propell/.test(word) ? `${HELD}${word}${NOT_ROTOR}` : VALVES.has(word) ? valve(word) : /\bengine\b|^inline |^v twin$/.test(word) ? engine(word) : word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )').replace(/^(?:water|oil|fuel) pump/, '$&(?! with (?:a )?piston)'));
+const pattern = (word) => ONLY[word] ?? (/ fan$|^propell/.test(word) ? `${HELD}${word}${NOT_ROTOR}` : VALVES.has(word) ? valve(word) : BRAKES.has(word) ? brake(word) : /\bengine\b|^inline |^v twin$/.test(word) ? engine(word) : word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )').replace(/^(?:water|oil|fuel) pump/, '$&(?! with (?:a )?piston)'));
 // A bracket for a valve or an adapter for a tap is neither.
 const FITTING = '(?:holder|mount|bracket|stand|hanger|cover|adapter|adaptor|connector|aerator|extender|handle|knob|key)';
 const valve = (word) => `${word}(?<! ${FITTING}s? (?:for|on|onto|to|of) (?:\\w+ ){0,3}${word})(?!s? ${FITTING}s? )`;
 const VALVES = new Set(MECHANISMS.find((mechanism) => mechanism.name === 'Valve or tap').words);
+// A clutch bag is no machine, nor does one who clutches the bag want one. A pad or a lever for a brake is only that piece.
+const SPARE = '(?:holder|mount|bracket|stand|cover|adapter|adaptor|handle|lever|pedal|cable|hose|pad|shoe|lining|tool)';
+const brake = (word) => `${word}(?<! ${SPARE}s? (?:for|on|onto|to|of) (?:\\w+ ){0,3}${word})(?<! (?:evening|leather|bridal|wedding|purse) clutch)(?!(?:e?s)? (?:${SPARE}s?|bags?|purses?|pencils?|it|them|the|this|that (?:bag|purse)|my|your|his|her|their) )`;
+const BRAKES = new Set(MECHANISMS.find((mechanism) => mechanism.name === 'Clutch or brake').words);
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
 
 // Said of many mechanisms, or a piece of many, so it adds nothing to the count: any more exact name wins.

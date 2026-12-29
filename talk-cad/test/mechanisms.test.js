@@ -96,6 +96,9 @@ test('things with linked pieces are found by the names people say', () => {
     'Valve or tap': [
       'a ball valve', 'two ball valves', 'a water tap', 'a faucet', 'a stopcock', 'a shut-off valve for a hose', 'a shutoff valve', 'a butterfly valve', 'a needle valve', 'a quarter-turn valve', 'a garden tap with a long handle',
     ],
+    'Clutch or brake': [
+      'a clutch', 'two clutches', 'a dog clutch', 'a dog clutch with a lever', 'a friction clutch', 'a disc brake', 'a disk brake', 'two disc brakes', 'a drum brake', 'a band brake', 'a brake caliper', 'a disc brake caliper', 'a clutch that slides on a spline',
+    ],
     'Telescoping pole or nested slide': [
       'a telescoping pole', 'a telescopic tube', 'a telescoping arm', 'a telescopic slide', 'an extending arm', 'two drawer runners', 'a pole that extends', 'arms that extend', 'a tripod with telescoping legs', 'nested tubes',
     ],
@@ -156,6 +159,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'bicycle pump holder', 'a holder for a bicycle pump', 'a bike pump', 'a water pump bracket', 'pump it up', 'a soap pump', 'a heat pump', 'a syringe', 'a garden hose',
     'tap a hole', 'a tap', 'tap it for M6', 'an M6 tap', 'tap the screen', 'tap water', 'the valves of an engine', 'a valve cover', 'a heart valve',
     'a faucet adapter', 'an adapter for my garden tap', 'a bracket for a ball valve', 'a water tap handle',
+    'a brake', 'brake the wheel', 'a clutch bag', 'a leather clutch', 'she clutches the bag', 'a clutch pencil', 'a clutch lever', 'disc brake pads', 'a bracket for a disc brake', 'a caliper',
     'an umbrella stand', 'umbrella holders', 'a stand for my umbrella', 'a base for a big parasol', 'a parasol base', 'a hook for umbrellas', 'an antenna', 'a clothes dryer', 'ribs under the shelf',
     'a train pantograph', 'the pantograph of a model train', 'a copy of this', 'copy the arm', 'trace the drawing',
     'a different gear', 'different gears', 'a robot with differential drive', 'a differential equation',
@@ -318,6 +322,87 @@ test('the stated disc of a butterfly valve turns in its pipe, and the spindle of
   const spindle = [turns('spindle', UP, [0, 0, 0], { rise: P })];
   near(pointAt(spindle, { spindle: (360 * 0.3 * B) / P }, 'spindle', [0, 0, 0])[2], 0.3 * B);
   assert.ok(Math.PI * B * 0.3 * B > (Math.PI / 4) * B ** 2, 'the gap round the seat is wider than the hole');
+});
+
+const CLUTCH = 'Clutch or brake';
+
+test('a brake or clutch on a thing with its own entry leaves that entry first', () => {
+  assert.deepEqual(findAll('', 'a winch with a brake'), ['Winch, hoist or crane']);
+  assert.deepEqual(findAll('', 'a cart with a brake'), ['Wheels on axles']);
+  assert.deepEqual(findAll('', 'a winch with a band brake'), ['Winch, hoist or crane', CLUTCH]);
+  assert.deepEqual(findAll('Cart', 'add a disc brake'), ['Wheels on axles', CLUTCH]);
+});
+
+test('the stated lever of a dog clutch slides the jaws in without a hit, and the hub stays on its shaft', () => {
+  says(CLUTCH, '0.3 across and 0.2 long', 'h = 0.06 high', '180 / N - 3 degrees wide', 'The hub goes h + g - 0.5 mm', 'a slide along "-X", "on" the second shaft', 'a hinge about "+Y" through its pin, 0 to 180 * (h + g - 0.5) / (pi * q)', 'ratio pi * q / 180', '0.2 mm thinner than the groove');
+  for (const long of [80, 200]) for (const g of [1, 2]) for (const far of [0.35, 0.5]) {
+    const [h, q] = [0.06 * long, far * long];
+    const way = h + g - 0.5;
+    const joints = [turns('shaft', AHEAD, [0, 0, 0]), { id: 'hub', group: 'hub', on: 'shaft', type: 'slide', dir: [-1, 0, 0], min: -500, max: 500 }, turns('lever', [0, 1, 0], [0, 0, q])];
+    const values = ride(joints, [{ id: 'fork', joints: ['lever', 'hub'], ratio: (Math.PI * q) / 180 }], 'lever', (180 * way) / (Math.PI * q));
+    near(values.hub, way);
+    const peg = pointAt(joints, values, 'lever', [0, 0, 0]);
+    assert.ok(Math.abs(peg[0] + way) < 0.1, `the peg stays in the groove: ${peg}`);
+    assert.ok(way > g && way < h + g, 'the jaws go in and stop short of the floor');
+    assert.ok(0.2 * long - way > 0.1 * long, 'more than half the hub stays on the shaft');
+  }
+  for (const N of [3, 4]) assert.ok(2 * (180 / N - 3) < 360 / N, 'a jaw of each hub fits in one pitch');
+});
+
+test('the stated lever of a disc brake brings both pads to the disc, inside the rim and out of the caliper', () => {
+  says(CLUTCH, '0.75 across and 0.03 thick', 'c = 2 * g + 1 mm off the disc', 'from 0.21 to 0.35 high up', '0.06 thick, at least 2 * c', 'ratio (g - 0.05) / 30', 'on the -X side slides along "+X" and the other along "-X"', '2 mm outside the rim');
+  for (const g of [0.5, 1]) {
+    const pad = (group, way) => ({ id: group, group, type: 'slide', dir: [way, 0, 0], min: -50, max: 50 });
+    const joints = [turns('disc', AHEAD, [0, 0, 0]), turns('lever', AHEAD, [0, 0, 43]), pad('left', 1), pad('right', -1)];
+    const values = ride(joints, ['left', 'right'].map((id) => ({ id: `press_${id}`, joints: ['lever', id], ratio: (g - 0.05) / 30 })), 'lever', 30);
+    assert.equal(values.disc, 0);
+    for (const [id, side] of [['left', -1], ['right', 1]]) near(side * pointAt(joints, values, id, [side * (1.5 + g), 0, 28])[0], 1.55);
+    const c = 2 * g + 1;
+    assert.ok(2 * c - (c - g) - g >= c, 'the pad stays in its pocket');
+  }
+  assert.ok(0.21 > 0.2 / 2 && Math.hypot(0.35, 0.2 / 2) < 0.75 / 2, 'the pad lies between hub and rim');
+});
+
+test('the stated cam of a drum brake spreads the shoes to the drum and hits neither', () => {
+  says(CLUTCH, 'from radius 0.6 * R to R - g', '0.08 * R + 0.2 mm from the middle plane', '0.18 * R to the side and 0.68 * R below', '0.75 * R above the shaft, 0.16 * R thick and 0.3 * R high', '0 to 725 * g / R degrees', 'ratio 0.11.', 'about "-X" through its pin and the other about "+X"', 'g is at most 0.02 * R');
+  for (const [R, g] of [[25, 0.5], [50, 1], [50, 0.5], [100, 1]]) {
+    const joints = [turns('cam', AHEAD, [0, 0, 0.75 * R]), ...[['right', 1], ['left', -1]].map(([id, side]) => turns(id, [-side, 0, 0], [0, side * 0.18 * R, -0.68 * R]))];
+    const ties = ['right', 'left'].map((id) => ({ id: `spread_${id}`, joints: ['cam', id], ratio: 0.11 }));
+    const flat = 0.08 * R + 0.2;
+    for (const part of [0, 0.25, 0.5, 0.75, 1]) {
+      const values = ride(joints, ties, 'cam', (part * 725 * g) / R);
+      for (const [id, side] of [['right', 1], ['left', -1]]) {
+        let widest = 0;
+        for (let a = -90; a <= 90; a += 0.5) {
+          const [y, z] = [Math.cos, Math.sin].map((f) => (R - g) * f((a * Math.PI) / 180));
+          if (y >= flat) widest = Math.max(widest, Math.hypot(...pointAt(joints, values, id, [0, side * y, z])));
+        }
+        assert.ok(widest < R, `R ${R}, gap ${g}: the shoe reaches ${widest}`);
+        if (part === 1) assert.ok(R - widest < 0.1 * g, `the shoe stays ${R - widest} off`);
+        // Each corner of the cam stays on its own side of the flat end of the shoe.
+        const [low, high] = [0.6, 0.9].map((up) => pointAt(joints, values, id, [0, side * flat, up * R]));
+        for (const y of [-1, 1]) for (const z of [-1, 1]) {
+          const at = pointAt(joints, values, 'cam', [0, y * 0.08 * R, (0.75 + z * 0.15) * R]);
+          const face = low[1] + ((high[1] - low[1]) * (at[2] - low[2])) / (high[2] - low[2]);
+          assert.ok(side * (face - at[1]) > 0, `R ${R}, gap ${g}, ${part}: the cam is ${side * (face - at[1])} off`);
+        }
+      }
+    }
+  }
+});
+
+test('the stated half rings of a band brake close onto the drum', () => {
+  says(CLUTCH, '0 to 57 * g / p degrees', 'parted by 4 * g on the far side');
+  const [r, g, p] = [40, 1, 50];
+  const joints = [turns('half', AHEAD, [0, -p, 0])];
+  const values = { half: -(57 * g) / p }; // the upper half comes down
+  let nearest = Infinity;
+  for (let a = 0; a <= 180; a += 0.5) {
+    const [y, z] = [Math.cos, Math.sin].map((f) => (r + g) * f((a * Math.PI) / 180));
+    if (z >= 2 * g) nearest = Math.min(nearest, Math.hypot(...pointAt(joints, values, 'half', [0, y, z])));
+  }
+  assert.ok(nearest > r && nearest < r + 0.1 * g, `${nearest}`);
+  assert.ok(pointAt(joints, values, 'half', [0, r + g, 2 * g])[2] > 0, 'the halves do not meet');
 });
 
 test('the stated ties of a differential split the turn of the carrier and move the teeth that touch together', () => {

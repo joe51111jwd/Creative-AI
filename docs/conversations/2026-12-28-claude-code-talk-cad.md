@@ -19,13 +19,14 @@
 
 ## What James referred to
 - **The Claude artifact:** the first version, a page inside Claude. [REDACTED: private claude.ai link]. It still has the older version, without recording or the shape changes.
-- **Repos and projects:** `joe51111jwd/TEMP` (private) is where Talk CAD was built, on branch `claude/dreamy-keller-sq229j`, folder `talk-cad/`. That copy was left in place. `joe51111jwd/Creative-AI` is this repo, and it is public.
+- **Repos and projects:** `joe51111jwd/TEMP` (private) is where Talk CAD was built, on branch `claude/dreamy-keller-sq229j`, folder `talk-cad/`. That copy was left in place. `joe51111jwd/Creative-AI` is this repo. It was public when this was written.
 - **"Software Factory":** something he wants to fix the problems found in recordings. Nothing with that name turned up in his repos or earlier sessions. Ask him what it is.
 - **"This computer":** his Mac. The cloud session could not reach its files, so nothing has been run there by an agent.
 
 ## Decisions and preferences stated
 - Decision: recordings stay on his computer. Nothing is sent to Claude unless "Build the model live with Claude" is ticked, and it is off by default.
 - Decision: record as much as possible, with full video, so agents can fix problems from evidence.
+- Decision: this repo should be private. He said: "make it private".
 - Decision: shape comes before length. Settle the outline, holes, slots and how pieces join, then measure.
 - Preference: he cares about speed. He asked "How fast can you do that?"
 
@@ -59,7 +60,7 @@ The mean went from 88.4% (old prompt, no self-check) to 90.5% (new prompt with i
 - [ ] Next step: James records two or three real parts, then an agent works through them (T-008).
 - [ ] Question for James: should Talk CAD be the product in `PROJECT_BRIEF.md`? Blocks: T-001, and any milestone for T-008 to T-010.
 - [ ] Question for James: what is the Software Factory, and where does it live?
-- [ ] Question for James: should this repo be private?
+- [ ] Next step for James: switch this repo to private in GitHub settings. The cloud session was refused (403) when it tried.
 - [ ] Question for James: which other `TEMP` projects, if any, belong here?
 
 ## Glossary of James's shorthand

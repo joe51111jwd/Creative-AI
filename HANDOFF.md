@@ -50,11 +50,11 @@ Read this when you come back. Rewrite it fully at the end of every session. Fact
 ## Open questions
 - [ ] James: is Talk CAD the product for `PROJECT_BRIEF.md`? Blocks T-001 and milestones for T-008 to T-010.
 - [ ] James: what is the "Software Factory" he wants to run on the recordings?
-- [ ] James: should this repo be private?
+- [ ] James decided this repo should be private ("make it private", 2026-12-28). An agent could not change the setting, so he has to: Settings, General, Danger Zone, Change visibility. Check that it is done.
 
 ## Gotchas and landmines
 - Live building uses the `claude` command signed in on the computer. Recording does not need it.
-- Recordings are large and may show a person's face, voice and room. They are ignored by git. This repo is public, so never commit one.
+- Recordings are large and may show a person's face, voice and room. They are ignored by git. Never commit one.
 - Never call `SpeechRecognition.available()`. It crashes headless Chromium.
 - Shape scores for the same part differ by up to 11 points between runs. Use at least 3 runs before calling a change better.
 - Keep the LIMITS section in `prompt.js`. It stops the app from modelling weapons and weapon parts.

@@ -5791,7 +5791,7 @@ function setMode(m) {
   $('light').hidden = m !== 'live';
   if (mode !== 'live') setLight(false);
   $('stop').hidden = !['live', 'talk', 'photo'].includes(m) || (m === 'photo' && taping());
-  $('stop').textContent = recorder && m === 'photo' ? 'Back to start' : 'Stop';
+  $('stop').textContent = recorder && mode === 'photo' ? 'Back to start' : 'Stop';
   $('measure').hidden = m !== 'measure';
   $('skip').hidden = m !== 'playing';
   scrollTalk(); // it can't be scrolled while it is hidden

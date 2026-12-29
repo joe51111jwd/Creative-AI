@@ -2,7 +2,7 @@
 
 import { jointsByHand } from './linkage.js';
 import { FILE_KINDS, fileAsked, jointsNamed, movedName, piecesListed, plainWords, printAsked, removalNamed, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, workingJoints } from './model.js';
-import { insideAsked } from './sides.js';
+import { fitAsked, insideAsked } from './sides.js';
 import { TO_TRY, pieceNames, stepNames } from './sayings.js';
 
 const WHO = '(?:i|we|you)';
@@ -61,10 +61,17 @@ const ENDS_RECORDING = whole('(?:stop|end|finish)(?: the| this| my)? recording(?
 // The buttons for the camera and photos are in a box on the start screen, and under the picture once there is one.
 // While the example plays or a size is measured neither is on screen, so the way there comes first.
 const VIDEO_BOX = 'in the box “Model from video”';
-const toStart = ({ mode, back }) => (mode === 'idle' ? 'press' : `press “${mode === 'playing' ? 'Stop the example' : back}”, then`);
+const toStart = ({ mode, back }) => (mode === 'idle' ? 'press' : `press ${mode === 'measure' ? 'Cancel, then ' : ''}“${mode === 'playing' ? 'Stop the example' : back}”, then`);
 const underPicture = ({ mode }, button) => (mode === 'measure' ? `press Cancel, then ${button} under the picture` : `press ${button} under the picture`);
 const hasPicture = ({ mode }) => ['live', 'photo', 'measure'].includes(mode);
 const sentence = (words) => `${words[0].toUpperCase()}${words.slice(1)}.`;
+
+// What they may hold up to the camera.
+const REAL = `(?:${IT}|something|(?:(?:a|an|the|my|this|that|another) )?(?:(?:real|actual|physical) )?(?:part|thing|object))`;
+
+// All of the model, as "zoom to fit" shows it. "The screen" may be one on the part.
+const ALL_OF_IT = whole(`(?:see|view|look at|get back to|go back to) (?:all of ${IT}|${IT} all|(?:the|my) whole (?:model|part|thing|design)|everything)`);
+const seesAll = (words) => ALL_OF_IT.test(words) || (fitAsked(words) && !words.includes('screen'));
 
 // A piece or step in general, as in "how do I hide a piece" or "how do I delete something".
 const KIND = '(?:piece|part|step|component|feature|bit|thing|object)s?';
@@ -211,9 +218,12 @@ const TOPICS = {
     },
   },
   camera: {
-    asks: whole(`(?:turn|switch) on ${CAMERA}`, `(?:turn|switch) ${CAMERA} (?:back )?on`, `(?:start|use|open|enable) ${CAMERA}`, 'start (?:filming|the video)'),
+    asks: whole(`(?:turn|switch) on ${CAMERA}`, `(?:turn|switch) ${CAMERA} (?:back )?on`, `(?:start|use|open|enable|get to|go to|switch to) ${CAMERA}`, 'start (?:filming|the video)', `show you ${REAL}`, `show ${REAL} to (?:you|${CAMERA})`),
     button: whole('(?:start )?(?:camera|webcam)'),
-    answer: (_, now) => (now.live ? 'The camera is on already.' : sentence(`${toStart(now)} “Start camera” ${VIDEO_BOX}`)),
+    answer: (_, now) => {
+      if (now.live) return `The camera is on: ${now.mode === 'measure' ? 'press Cancel, then ' : ''}hold the part up, turn it slowly, and press “Model this view” or say "model this view".`;
+      return sentence(`${toStart(now)} “Start camera” ${VIDEO_BOX}, then turn the part slowly and say what it is`);
+    },
   },
   photo: {
     asks: whole(`(?:add|use|upload|load|open|send|send you|give you|show you|attach|import) (?:(?:an?|the|my|another|more|some) )?(?:photo|picture|image)s?(?: of ${IT})?(?: from (?:my|the|this) (?:computer|laptop|phone))?`),
@@ -232,8 +242,12 @@ const TOPICS = {
     },
   },
   zoom: {
-    asks: whole(`zoom(?: (?:in|out|in and out|in or out))?(?: (?:on|of) (?:${IT}|the view))?`, `(?:see|look at|view) ${IT} (?:closer|closer up|up close)`),
-    answer: (words) => `Scroll or pinch on the model, or say "zoom ${/\bout$/.test(words) ? 'out' : 'in'}".`,
+    asks: (words) => whole(`zoom(?: (?:in|out|in and out|in or out))?(?: (?:on|of) (?:${IT}|the view))?`, `(?:see|look at|view) ${IT} (?:closer|closer up|up close)`, `(?:get|go|come|move) (?:(?:a (?:bit|little)|much) )?(?:closer|up close)(?: to ${IT})?`).test(words) || seesAll(words),
+    answer: (words, { empty }) => {
+      if (empty) return 'There is no model to zoom in on yet.';
+      const say = seesAll(words) ? '"zoom to fit"' : /^zoom out\b/.test(words) ? '"zoom out"' : '"zoom in", and "zoom to fit" to see all of it again';
+      return `Scroll or pinch on the model, or say ${say}.`;
+    },
   },
   aloud: {
     asks: whole(
@@ -386,6 +400,7 @@ export function howToAsked(plain, part, onScreen = true) {
   };
   const topic = Object.keys(TOPICS).find((name) => fits(TOPICS[name]));
   if (!topic || (button ? isOnPart(where, part) : !TOPICS[topic].pieces && named(words, NOUNS))) return null;
+  if (topic === 'camera' && ['camera', 'webcam'].some((name) => isOnPart(name, part))) return null; // also for "how do I show it to you"
   // "Turn it" may mean the crank, or the real part in front of the camera.
   if (topic === 'turn' && !/\b(?:model|view)\b/.test(words) && (!onScreen || workingJoints(part).length)) return null;
   if (topic === 'units' && unitsAsked(plain) !== null) return null; // "can I see it in inches" asks to do it

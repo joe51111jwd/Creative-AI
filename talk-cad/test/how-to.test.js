@@ -30,10 +30,10 @@ const ASKED = {
   ],
   mic: ['how do I turn the mic on', 'can I turn off the microphone', 'where is the mic button', 'how do I mute it'],
   measure: ['how do I measure it', 'how do I measure', 'can I measure the part', 'how do I measure on the picture', 'where is the measure button', 'how can I take a measurement'],
-  camera: ['how do I start the camera', 'how do I turn on the camera', 'can I use my webcam', 'where is the camera button', 'how do I turn the camera on'],
+  camera: ['how do I start the camera', 'how do I turn on the camera', 'can I use my webcam', 'where is the camera button', 'how do I turn the camera on', 'how do I use the camera', 'how do I show you a part', 'how do I show it to you', 'how do I show you something', 'how do I get to the camera'],
   photo: ['how do I add a photo', 'can I use a picture', 'how do I upload photos', 'where is the photo button', 'how do I show you a picture of it', 'where do I add another photo'],
   units: ['how do I change the units', 'how do I switch to inches', 'can I change the units', 'how do I show it in millimetres', 'where is the units button', 'how do I see the sizes in inches'],
-  zoom: ['how do I zoom in', 'how do I zoom', 'can I zoom out', 'how do I zoom in on the model', 'how can I see it up close'],
+  zoom: ['how do I zoom in', 'how do I zoom', 'can I zoom out', 'how do I zoom in on the model', 'how can I see it up close', 'how do I zoom out', 'how do I get closer', 'how do I see all of it again', 'how do I see the whole model', 'how do I reset the zoom'],
   aloud: ['how do I turn on read aloud', 'how do I turn read aloud off', 'can I turn off the voice', 'how do I get you to read the answers out loud', 'where is the read aloud button', 'how do I hear the answers'],
   light: ['how do I turn on the light', 'can I turn the light off', 'where is the light button', 'how do I use the light'],
 };
@@ -49,7 +49,7 @@ test('what is about the part, asks for more or is no question goes on as before'
     'how do I turn the crank', 'can I add a new part', 'can I open it', 'where is the lid',
     'how do I take the lid off', 'how do I take the lid apart', 'how do I rename the lid', 'how do I change the name on the lid', 'how do I put it back', 'how do I redo the lid', 'how do I see the lid', 'take it apart', 'where is the name',
     'where did it go', 'where is it', 'where is my step', 'where is the film', 'where did you put the hole', 'where did you save weight', 'where is the file holder',
-    'where do I measure it', 'how do I measure the hole', 'how do I add a picture frame', 'how do I add a photo to the lid', 'how do I zoom in on the lid',
+    'where do I measure it', 'how do I measure the hole', 'how do I add a picture frame', 'how do I add a photo to the lid', 'how do I zoom in on the lid', 'how do I get closer to the lid', 'how do I see all of the holes', 'how do I fit the screen', 'how do I show you the lid', 'how do I show you how it moves',
     'how do I add a light', 'how do I make it lighter', 'can I use a camera mount', 'can I make it 5 inches', 'can I use inches', 'can I see it in inches',
   ]) assert.equal(topic(words), null, words);
 });
@@ -169,6 +169,7 @@ test('where the camera, photo, measure and light buttons are depends on what sta
   const said = (words, now) => howToSaid(howToAsked(words, block), { empty: false, earlier: false, mode: 'idle', live: false, back: 'Stop', unit: 'mm', ...now });
   const live = { mode: 'live', live: true };
   const measuring = { mode: 'measure' };
+  const START = '“Start camera” in the box “Model from video”, then turn the part slowly and say what it is.';
 
   assert.equal(said('how do i add a photo'), 'Press “Use a photo” in the box “Model from video”.');
   assert.equal(said('how do i add a photo', { mode: 'photo' }), 'Press Photo under the picture.');
@@ -177,9 +178,17 @@ test('where the camera, photo, measure and light buttons are depends on what sta
   assert.equal(said('how do i add a photo', measuring), 'Press Cancel, then Photo under the picture.');
   assert.equal(said('how do i add a photo', { mode: 'playing' }), 'Press “Stop the example”, then “Use a photo” in the box “Model from video”.');
 
-  assert.equal(said('how do i start the camera'), 'Press “Start camera” in the box “Model from video”.');
-  assert.equal(said('how do i start the camera', { mode: 'photo', back: 'Back to start' }), 'Press “Back to start”, then “Start camera” in the box “Model from video”.');
-  assert.equal(said('how do i start the camera', live), 'The camera is on already.');
+  assert.equal(said('how do i start the camera'), `Press ${START}`);
+  for (const words of ASKED.camera.map(plainWords)) {
+    assert.equal(said(words), `Press ${START}`, words);
+    assert.equal(said(words, { mode: 'talk' }), `Press “Stop”, then ${START}`, words);
+    assert.equal(said(words, { mode: 'talk', back: 'Stop and save' }), `Press “Stop and save”, then ${START}`, words);
+    assert.equal(said(words, { mode: 'playing' }), `Press “Stop the example”, then ${START}`, words);
+    assert.equal(said(words, { mode: 'photo', back: 'Back to start' }), `Press “Back to start”, then ${START}`, words);
+    assert.equal(said(words, { mode: 'measure', back: 'Back to start' }), `Press Cancel, then “Back to start”, then ${START}`, words);
+    assert.equal(said(words, live), 'The camera is on: hold the part up, turn it slowly, and press “Model this view” or say "model this view".', words);
+    assert.equal(said(words, { mode: 'measure', live: true }), 'The camera is on: press Cancel, then hold the part up, turn it slowly, and press “Model this view” or say "model this view".', words);
+  }
 
   assert.equal(said('how do i measure it'), 'Measuring needs a picture: press “Start camera” or “Use a photo” in the box “Model from video”, and then Measure under the picture.');
   assert.equal(said('how do i measure it', { mode: 'talk' }), 'Measuring needs a picture: press Photo beside “Read aloud”, and then Measure under the picture.');
@@ -193,6 +202,25 @@ test('where the camera, photo, measure and light buttons are depends on what sta
   assert.equal(said('how do i turn on read aloud'), 'Say "read aloud".');
   assert.equal(said('how do i turn on read aloud', live), 'Press “Read aloud” under the picture, or say "read aloud".');
   assert.equal(said('how do i turn read aloud off', live), 'Press “Read aloud” under the picture, or say "stop reading aloud".');
+});
+
+test('with a piece or step called camera, every camera question goes to Claude', () => {
+  for (const more of [{ group: 'camera' }, { label: 'Camera' }]) {
+    const part = partWith([body, { ...body, id: 'other', ...more }]);
+    for (const words of ASKED.camera) {
+      assert.equal(topic(words, part), null, words);
+      assert.equal(appWith({ part }).answers(words), null, words);
+    }
+  }
+});
+
+test('zooming is told with the words for that way', () => {
+  const said = (words, empty = false) => howToSaid(howToAsked(plainWords(words), block), { empty });
+  const closer = 'Scroll or pinch on the model, or say "zoom in", and "zoom to fit" to see all of it again.';
+  for (const words of ['how do I zoom', 'how do I zoom in', 'how do I get closer', 'how do I zoom in and out']) assert.equal(said(words), closer, words);
+  for (const words of ['how do I zoom out', 'how do I zoom out on the model']) assert.equal(said(words), 'Scroll or pinch on the model, or say "zoom out".', words);
+  for (const words of ['how do I see all of it again', 'how do I see it all', 'how do I zoom all the way out']) assert.equal(said(words), 'Scroll or pinch on the model, or say "zoom to fit".', words);
+  assert.equal(said('how do I zoom in', true), 'There is no model to zoom in on yet.');
 });
 
 test('the units button is named as it is now', () => {

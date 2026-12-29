@@ -20,6 +20,10 @@ test('a mechanism is found by the name of the part or by what was said', () => {
 
 test('things with linked pieces are found by the names people say', () => {
   const said = {
+    'Box with a sliding lid': [
+      'A box, 80 by 50 by 30 mm, with a lid that slides on', 'a box with a sliding lid', 'a slide-on lid', 'a slide in lid', 'the lid slides out to the front',
+      'two boxes with lids that slide', 'a case with a sliding cover', 'a pencil box', 'pencil boxes',
+    ],
     'Desk lamp with parallel arms': ['desk lamp', "an architect's lamp", 'this is the lamp arm'],
     'Bench vise': ['vise', 'Green bench vise', 'a bench vice'],
     'Winged corkscrew': ['corkscrew', 'a wing corkscrew', 'two wine openers'],
@@ -53,6 +57,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'lift the table', 'a web cam', 'link the two', 'four bars of soap',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross',
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'a gantry crane', 'gantry cranes',
+    'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a box with a hinged lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
   ]) assert.equal(find('', text), undefined, text);
 });
@@ -189,6 +194,10 @@ test('the stated ties of a slide move the nut as the thread does and the belt as
   near(nut, -pointAt([{ ...screw, rise: pitch }], { screw: 360 }, 'screw', [0, 0, 0])[0]);
   const joints = [turns('pulley', [0, 1, 0], [0, 0, 0]), carriage];
   assert.ok(meshes(joints, [{ id: 'belt', joints: ['pulley', 'carriage'], ratio: (Math.PI * 12) / 360 }], 'pulley', 'pulley', 'carriage', [0, 0, 6], 0) > 0.01);
+});
+
+test('a sliding lid gets grooves with play, a stop, a notch and a slide', () => {
+  says('Box with a sliding lid', '0.2 to 0.4 mm', '"pocket" step in the box, "for" the lid', 'Low wall:', 'Stop:', 'Finger notch:', 'a group of its own with one slide along the grooves', "from 0 to 0.9 of the lid's length");
 });
 
 test('a lead screw alone gives way to the thing it is a piece of', () => {

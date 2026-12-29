@@ -80,6 +80,26 @@ Face plate: a thin flat plate at the front, 0.3 to 0.4 wide and about 0.9 tall, 
 Moves: the bolt slides along the case; the cam turns about the spindle, square to the bolt, and draws it back.`,
   },
   {
+    name: 'Box with a sliding lid',
+    words: [
+      ...['lid', 'cover'].flatMap((top) => [
+        `sliding ${top}`, `slide on ${top}`, `slide in ${top}`, `${top} that slides`, `${top}s that slide`, `${top} which slides`, `${top} slides`, `${top}s slide`,
+      ]),
+      'pencil box',
+    ],
+    about: `Bodies: an open box and a flat lid that slides out at one end.
+Box: a floor and four walls 0.03 to 0.05 thick, at least 2.5 mm, open at the top. The lid leaves along the longest side, so one short end is the closed end and the other the open end.
+Grooves: one along the inside of each long wall, level and at the same height, joined by one across the inside of the closed end. Each is half the wall deep. Above it the wall goes on as a lip 0.02 to 0.03 high, at least 1.5 mm, that keeps the lid from lifting out. At the open end both run out through the end face.
+Low wall: between the long walls, the wall at the open end stops at the bottom of the grooves, so that the lid passes over it. Cut away all of it above that, the lip too.
+Lid: a flat plate 0.025 to 0.04 thick, at least 2 mm, that lies in the grooves below the lip. With play for the room on each side, 0.2 to 0.4 mm, it is as wide as the inside of the box + 2 * (groove depth - play), and reaches from play short of the end of the groove at the closed end to the outer face of the open end.
+Room: cut the grooves with one "pocket" step in the box, "for" the lid, with the play as its "gap", after the walls and the low wall.
+Stop: the end of the groove at the closed end stops the lid when it shuts. A small bump under the lid, just inside the low wall, 0.1 to 0.2 wide and 0.2 mm higher than the play, clicks over that wall and keeps the lid shut.
+Finger notch: a shallow dip in the top of the lid near the open end, 0.15 to 0.25 wide across the lid and at most half its thickness deep.
+Model it shut, with the lid in its grooves.
+Joints: the lid is a group of its own with one slide along the grooves, pointing out of the open end, from 0 to 0.9 of the lid's length, so that its last end is still held.
+Moves: the lid slides straight out over the low wall and back, without lifting or turning.`,
+  },
+  {
     name: 'Hole punch',
     words: ['hole punch', 'hole puncher', 'paper punch'],
     about: `Bodies: a base, a lever, two round punch pins (one in a single-hole punch), a return spring on each pin, a pivot pin, and a tray for the waste paper.

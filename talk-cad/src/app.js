@@ -1529,7 +1529,7 @@ const SAVE_COMMANDS = [
   [{ exec: fileRefused }, refuseFile],
   [{ exec: fileNamed }, (format) => saveAloud(format, whichPiece), () => Date.now() < whichFile],
   [/^(save|export|download)( (it|this|that|(the|this|my) (model|part|file)|((the|this|my) )?(?<name>design|whole thing|everything|all of it)))?( (to|on) (my|the|this) (computer|laptop|desktop|mac|pc))?$/, () => saveAloud(null), ({ groups: { name } }) => !name || !hasNamed(name, s.part)],
-  [{ exec: (words) => pieceFileAsked(words, s.part) }, ({ format, piece }) => saveAloud(format, piece)],
+  [{ exec: (words) => pieceFileAsked(words, s.part) }, ({ format, piece, toPrint }) => saveAloud(format, piece, toPrint)],
 ];
 
 // A browser opens its file window only after a press, so the page can only say where to press.
@@ -1757,7 +1757,7 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
     const refused = fileRefused(command);
     if (refused) askWhichFile(refused);
     else {
-      toSave.push({ format: fileAsked(command, s.part), ...pieceFileAsked(command, s.part), toPrint: printAsked(command), words, by: null });
+      toSave.push({ format: fileAsked(command, s.part), toPrint: printAsked(command), ...pieceFileAsked(command, s.part), words, by: null });
       say('I will save it after this.');
     }
   }

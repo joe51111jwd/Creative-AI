@@ -4369,6 +4369,18 @@ test('one piece to save is read from the whole sentence, with the kind of file i
   for (const said of ['Save it as an STL', 'Save the part as an STL', 'Save the model', 'Save the project', 'Save the pieces side by side', 'Save the animation', 'Save the hole as an STL', 'Save the handle as an STL', 'Save the lid as a project', 'Save the lid as an STL and make it wider', "Don't save the lid", 'Save some room for the lid', 'The lid as an STL']) assert.equal(asked(said), null, said);
 });
 
+test('asking to print one piece asks for its STL, and words about the part or a question do not', () => {
+  const p = { ...emptyPart(), features: [{ id: 'body', type: 'extrude' }, { id: 'hole', type: 'hole' }, { id: 'cover', type: 'extrude', group: 'top_lid' }, { id: 'arm', type: 'extrude', group: 'phone_holder' }, { id: 'plate', type: 'extrude', group: 'design_plate' }] };
+  const asked = (said) => pieceFileAsked(withoutStart(plainWords(said)), p);
+  for (const piece of ['lid', 'top lid', 'phone holder', 'body', 'design plate']) {
+    for (const said of [`Print the ${piece}`, `3D print the ${piece}.`, `three d print the ${piece}`, `print only the ${piece}`, `Print just the ${piece}`, `I want to print the ${piece}`, `I want to 3D print only the ${piece}`, `We'd like to print just the ${piece} now`, `I'm ready to print the ${piece}`, `Okay, can you print the ${piece}, please?`]) {
+      assert.deepEqual(asked(said), { piece, format: 'stl', toPrint: true }, said);
+    }
+    for (const said of [`Print the name on the ${piece}`, `Print JAMES on the ${piece}`, `Print the ${piece} in red`, `Can I print the ${piece}?`, `Should I print the ${piece}?`, `How do I print the ${piece}?`, `Don't print the ${piece}`, `I don't want to print the ${piece}`, `Print the ${piece} and make it wider`, `Print the ${piece} upside down`, `The ${piece} will be printed`]) assert.equal(asked(said), null, said);
+  }
+  for (const said of ['Print the handle', 'Print the hole', 'Print the design', 'Print it', 'Print the part', 'Print only the model']) assert.equal(asked(said), null, said);
+});
+
 test('a piece alone for a file has all its steps, and what it is made from stays aside', () => {
   const p = {
     ...emptyPart(),

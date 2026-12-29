@@ -310,6 +310,14 @@ test('a part with two pieces is saved with the pieces side by side, also to prin
     assert.equal((await saved).suggestedFilename(), name);
     await result(want);
   }
+  const saved = page.waitForEvent('download');
+  await type('print the lid');
+  const file = await saved;
+  assert.equal(file.suggestedFilename(), 'block-lid.stl');
+  await result("Saved block-lid.stl, with only the lid. To print it, open this file in your printer's own program.");
+  const data = readFileSync(await file.path());
+  const heights = Array.from({ length: data.readUInt32LE(80) }, (_, i) => [20, 32, 44].map((at) => data.readFloatLE(84 + 50 * i + at))).flat();
+  assert.ok(Math.abs(Math.max(...heights) - Math.min(...heights) - 4) < 0.01, 'only the lid, which is 4 mm thick');
   await wait(2700); // longer than the page waits before it sends words
   assert.equal(bench.asked.length, asked);
 });

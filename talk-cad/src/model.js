@@ -3677,21 +3677,25 @@ export function fileAsked(plain, part = null) {
 
 // The kinds of file that one piece can be saved as.
 export const PIECE_FILES = ['step', 'stl', 'glb'];
-const SAVE_PIECE = '(?:save|export|download) (?:(?:only|just) )?the (?<piece>.+?)';
+const ONE_PIECE = '(?:(?:only|just) )?the (?<piece>.+?)';
+const SAVE_PIECE = `(?:save|export|download) ${ONE_PIECE}`;
+const PRINT_PIECE = new RegExp(`^(?:${WANT_TO} )?${THREE_D}print ${ONE_PIECE}$`);
 const SAVE_PIECE_AS = [
   ...PIECE_FILES.map((format) => [format, new RegExp(`^${SAVE_PIECE} ${asKind(FILE_KINDS[format])}$`)]),
   ...usePatterns(`${SAVE_PIECE} `),
   [null, new RegExp(`^${SAVE_PIECE}$`)],
+  ['stl', PRINT_PIECE],
 ];
 
 // The one piece that a whole sentence in plain words asks to save, and as what: { piece: 'lid', format: 'stl' } for "save only the lid as an STL".
-// The format is null when none is said, as in "save the lid". Null for anything else, also when the name fits no piece or means the whole part.
+// "Print the lid" gives the same with `toPrint`, and "print the name on the lid" fits no piece. The format is null when none is said, as in "save the lid". Null for anything else, also when the name fits no piece or means the whole part.
 export function pieceFileAsked(plain, part) {
   if (fileAsked(plain, part)) return null;
   for (const [format, pattern] of SAVE_PIECE_AS) {
     const { piece } = pattern.exec(plain)?.groups ?? {};
-    if (piece === 'design' && !format && !hasNamed(piece, part)) return null; // all of it, also with a piece called "design plate"
-    if (piece && !/^(?:model|part|file)$/.test(piece) && aloneNamed(piece, part)) return { piece, format };
+    const toPrint = pattern === PRINT_PIECE;
+    if (piece === 'design' && (!format || toPrint) && !hasNamed(piece, part)) return null; // all of it, also with a piece called "design plate"
+    if (piece && !/^(?:model|part|file)$/.test(piece) && aloneNamed(piece, part)) return { piece, format, ...(toPrint && { toPrint }) };
   }
   return null;
 }

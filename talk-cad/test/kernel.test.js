@@ -689,6 +689,52 @@ test('a sweep that starts inside a ball or a block blends softly into it', () =>
   }
 });
 
+// The lower end of this handle stops just short: a corner of it comes out through the wall.
+const flatHandle = { id: 'handle', type: 'sweep', at: [38, 0, 80], path: [[0, 0, 0], [28, 0, -5], [32, 0, -35], [0, 0, -60]], sections: [{ t: 0, shape: { kind: 'rect', w: 14, h: 8, r: 3 } }] };
+const mug = { id: 'mug', type: 'cylinder', d: 80, h: 95 };
+const bentMug = { id: 'mug', type: 'revolve', profile: [[0, 0], [39, 0], { arc: [39, 95], via: [40.2, 47] }, [0, 95]] };
+// The exact volume of a body with such smooth surfaces can be some hundreds off, that of a fine mesh is not.
+const meshVolume = (body) => {
+  const { vertices, triangles } = body.mesh({ tolerance: 0.01, angularTolerance: 0.1 });
+  const at = (i) => vertices.slice(3 * triangles[i], 3 * triangles[i] + 3);
+  let sum = 0;
+  for (let i = 0; i < triangles.length; i += 3) {
+    const [[a, b, c], [d, e, f], [g, h, j]] = [at(i), at(i + 1), at(i + 2)];
+    sum += (a * (e * j - f * h) - b * (d * j - f * g) + c * (d * h - e * g)) / 6;
+  }
+  return sum;
+};
+const blendsAtBothEnds = (body, handle = flatHandle) => {
+  const [sharp, soft] = [undefined, 3].map((blend) => {
+    const out = kernel.build(part([body, { ...handle, blend }]));
+    clean(out);
+    return { ...out, volume: meshVolume(kernel.body()) };
+  });
+  assert.equal(soft.pieces, 1);
+  boxIs(soft, sharp.box);
+  const added = soft.volume - sharp.volume; // one end alone adds at most about 110
+  assert.ok(added > 140 && added < 210, `the blend added ${added}`);
+};
+
+test('a flat curved handle blends at both ends, also where a corner of its end comes out through the wall', () => blendsAtBothEnds(mug));
+
+test.slow('a flat curved handle blends into a hollow and a bent body, and with another section', () => {
+  blendsAtBothEnds({ ...mug, hollow: { t: 4, open: '+Z' } });
+  blendsAtBothEnds(bentMug);
+  blendsAtBothEnds(mug, { ...flatHandle, sections: [{ t: 0, shape: { kind: 'rect', w: 12, h: 9, r: 2 } }] });
+});
+
+test.slow('where only some places of a joint can be blended, those are, with one warning', () => {
+  // This wall is thinner than the end of the handle, which comes out on the inside too.
+  const body = { ...mug, hollow: { t: 3, open: '+Z' } };
+  const [sharp, soft] = [undefined, 3].map((blend) => kernel.build(part([body, { ...flatHandle, blend }])));
+  const own = stepProblems(soft).filter((p) => /blend|sharp|rounded/.test(p[2]));
+  assert.equal(own.length, 1);
+  assert.match(own[0][2], /^its joint was blended in \d of \d places and left sharp in the rest: /);
+  assert.equal(soft.pieces, 1);
+  assert.ok(soft.volume > sharp.volume + 60, `${soft.volume} after ${sharp.volume}`);
+});
+
 test('a blend softens only the line where the two meet, at every copy', () => {
   const posts = { id: 'post', type: 'cylinder', at: [[-10, 0, 5], [10, 0, 5]], d: 6, h: 15 };
   const out = kernel.build(part([block(40, 30, 10), { ...posts, blend: 1 }]));

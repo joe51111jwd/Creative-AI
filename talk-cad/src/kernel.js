@@ -1462,9 +1462,10 @@ export function createKernel(r) {
 
   // Fillets with the radius asked for, or else a half, a quarter or an eighth of it.
   // Gives the radius used, and in `less` what to report when it is a smaller one.
-  function filletToFit(body, asked, { edges, skip }, num, warn) {
+  // Radii above `most` are known not to fit.
+  function filletToFit(body, asked, { edges, skip, most = asked }, num, warn) {
     let first = null;
-    for (const used of [asked, asked / 2, asked / 4, asked / 8]) {
+    for (const used of [asked, asked / 2, asked / 4, asked / 8].filter((v) => !(v > most))) {
       try {
         const solid = blend(body, { type: 'fillet', r: used, edges, skip }, num, warn, true);
         const less = used < asked ? `rounded by ${+used.toFixed(3)} mm, because ${+asked.toFixed(3)} mm does not fit` : null;
@@ -2565,14 +2566,100 @@ export function createKernel(r) {
   }
 
   // The edges of the joined body where the old body and the added solids meet: those
-  // that lie on both. Boxes are compared first, as measuring takes longer.
-  function sharedEdges(joined, body, list) {
-    const sides = [body.solids, list].map((solids) => solids.map((solid) => ({ solid, box: looseBox(solid) })));
-    const on = (p, vertex) => ({ solid, box }) => overlap(box, [p, p]) && r.measureDistanceBetween(vertex(), solid) < 0.01;
-    return edgeInfo(joined).filter((e) => e.pts.every((p) => {
+  // that lie on both. Boxes are compared first, as measuring takes longer, and only faces are
+  // measured: a whole solid takes longer still, and no edge of the joined body lies inside one.
+  // `known` are some already found.
+  function sharedEdges(joined, body, list, known = []) {
+    const sides = [body.solids, list].map((solids) => solids.flatMap((solid) => solid.faces.map((face) => ({ face, box: looseBox(face) }))));
+    const on = (side) => (p) => {
+      const around = [p.map((v) => v - 0.01), p.map((v) => v + 0.01)];
       const vertex = once(() => r.makeVertex(p));
-      return sides.every((side) => side.some(on(p, vertex)));
+      return side.some(({ face, box }) => overlap(box, around) && r.measureDistanceBetween(vertex(), face) < 0.01);
+    };
+    return edgeInfo(joined).filter((e) => known.some((x) => x.edge.isSame(e.edge)) || sides.every((side) => e.pts.every(on(side))));
+  }
+
+  // Edges that meet end to end, as one list for each line they make.
+  function linesOf(edges) {
+    const lines = [];
+    for (const e of edges) {
+      const touches = (x) => [0, 4].some((i) => [0, 4].some((j) => dist(e.pts[i], x.pts[j]) < 0.01));
+      const near = lines.filter((line) => line.some(touches));
+      for (const line of near) lines.splice(lines.indexOf(line), 1);
+      lines.push([...near.flat(), e]);
+    }
+    return lines;
+  }
+
+  // How far a flat end has to go on for all of it to lie in the body, up to `most`.
+  // 0 when it does already, null when it never does: it may come out on the other side of a thin wall.
+  function wayIn(face, dir, body, most) {
+    const pts = face.edges.flatMap((e) => [0, 0.25, 0.5, 0.75].map((t) => e.pointAt(t).toTuple()));
+    const within = (way) => pts.every((p) => r.measureDistanceBetween(r.makeVertex(add(p, dir, way)), body) < 1e-4);
+    if (within(0)) return 0;
+    for (let way = 0.02; way <= most; way *= 2) {
+      if (within(way)) return way * 2 <= most && within(way * 2) ? way * 2 : way;
+    }
+    return null;
+  }
+
+  // Where a corner of a flat end just comes out through the wall, the joint runs over slivers
+  // that no fillet fits on. This lets such ends go on until they lie in the body, as long as
+  // that adds less than the blend itself would. Null when there is none.
+  function sinkEnds(joined, body, list, shared, rad) {
+    const on = (face) => shared.some((e) => [e.pts[1], e.mid, e.pts[3]].every((p) => r.measureDistanceBetween(r.makeVertex(p), face) < 0.01));
+    const more = list.flatMap((solid) => solid.faces.filter((face) => face.geomType === 'PLANE' && on(face)).flatMap((face) => {
+      const dir = unit(face.normalAt().toTuple());
+      const way = wayIn(face, dir, body, rad);
+      return way ? [r.basicFaceExtrusion(face, new r.Vector(dir.map((v) => v * way)))] : [];
     }));
+    if (!more.length) return null;
+    const filled = (1 - Math.PI / 4) * rad * rad * shared.reduce((sum, e) => sum + r.measureLength(e.edge), 0);
+    // Measured on the small pieces: the volume of a whole part with smooth surfaces is not exact enough.
+    if (more.reduce((sum, piece) => sum + r.measureVolume(piece.cut(body)), 0) > filled) return null;
+    const deeper = combine(joined, more, 'fuse');
+    return { joined: deeper, shared: sharedEdges(deeper, body, [...list, ...more], shared) };
+  }
+
+  // Fillets each line of the joint by itself, for where they can't all take the radius asked for.
+  // Once one is done the others are tried together with its radius, so that copies look alike.
+  function blendApart(joined, shared, asked, num, warn) {
+    const lines = linesOf(shared);
+    const fit = (body, some, most) => filletToFit(body, asked, { skip: (e) => !some.some((x) => x.edge.isSame(e)), most }, num, warn);
+    let solid = joined;
+    let most = lines.length > 1 ? asked : asked / 2;
+    let less = null;
+    let widest = 0;
+    let done = 0;
+    let wrong = null;
+    let failed = 0;
+    for (let i = 0; i < lines.length && failed < 2; i++) { // each one that fails takes seconds
+      try {
+        const made = fit(solid, lines[i], most);
+        ({ solid, used: most } = made);
+        less = made.less ?? less;
+        widest = Math.max(widest, most);
+        done++;
+      } catch (err) {
+        wrong ??= err;
+        failed++;
+        continue;
+      }
+      const rest = lines.slice(i + 1);
+      if (rest.length < 2) continue;
+      try {
+        const skip = (e) => !rest.flat().some((x) => x.edge.isSame(e));
+        solid = blend(solid, { type: 'fillet', r: most, skip }, num, warn, true);
+        done += rest.length;
+        break;
+      } catch {
+        // one by one, then
+      }
+    }
+    if (!done) throw wrong;
+    if (done < lines.length) warn(`its joint was blended in ${done} of ${lines.length} places and left sharp in the rest: ${reason(wrong)}`);
+    else if (less) warn(widest > most ? less.replace(' mm,', ' mm in places,') : less);
+    return solid;
   }
 
   // Joins the added solids to the body with a soft hollow curve along the line where they meet.
@@ -2585,10 +2672,29 @@ export function createKernel(r) {
         warn(NO_BLEND);
         return joined;
       }
-      const skip = (e) => !shared.some((x) => x.edge.isSame(e));
-      const { solid, less } = filletToFit(joined, asked, { skip }, num, warn);
-      if (less) warn(less);
-      return solid;
+      const whole = (on) => blend(on.joined, { type: 'fillet', r: asked, skip: (e) => !on.shared.some((x) => x.edge.isSame(e)) }, num, warn, true);
+      let on = { joined, shared };
+      let first;
+      try {
+        return whole(on);
+      } catch (err) {
+        if (!(asked > 0)) throw err;
+        first = err;
+      }
+      const deeper = sinkEnds(joined, body, list, shared, asked);
+      if (deeper) {
+        on = deeper;
+        try {
+          return whole(on);
+        } catch {
+          // smaller, or one place at a time
+        }
+      }
+      try {
+        return blendApart(on.joined, on.shared, asked, num, warn);
+      } catch {
+        throw first;
+      }
     } catch (err) {
       warn(`its joint was left sharp: ${reason(err)}`);
       return joined;

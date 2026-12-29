@@ -2584,7 +2584,7 @@ test('a size gets a little bigger or smaller at once without a number', () => {
   const toClaude = [
     'make the wall not much thicker', 'make the tilt angle much smaller', 'make the rib count a lot bigger', 'make it much thicker', 'make the wall a bit too thick', 'make the wall no thicker',
     'the wall is thicker', 'is the wall thicker', 'should the wall be thicker', "don't make the wall thicker", 'thicker', 'a bit longer',
-    'make the wall thicker at the base', 'make the wall thicker than the lid', 'make the wall thicker and the hole smaller', 'make the wall a bit thicker instead',
+    'make the wall thicker at the base', 'make the wall thicker than the lid', 'make the wall thicker and the hole nicer', 'make the wall a bit thicker instead',
     'make it bigger', 'make it a bit smaller', 'make it thicker', 'make the wall longer', 'make the arm longer', // which size?
     'make the lid a bit higher', 'make the lid lower', // may move it
     'make the ribs bigger', 'make the rib count a bit bigger', // a count
@@ -2598,6 +2598,45 @@ test('a size gets a little bigger or smaller at once without a number', () => {
     for (const said of ['make the hole bigger', 'make the hole a bit wider', 'make the holes smaller']) assert.equal(quickEdits(said, two), null, `${said}: ${other}`);
     assert.equal(quickEdits(`make the ${one.toLowerCase()} bigger`, two)[0].value, 7.2);
   }
+});
+
+test('two sizes get bigger or smaller at once in one sentence', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ l: size('Overall length', 120), w: size('Overall width', 80), h: size('Lid height', 8), t: size('Wall thickness', 2), d: size('Hole diameter', 6), k: size('Lid width', 50) });
+  const edits = (said, asked = []) => quickEdits(said, p, 'mm', asked)?.map((x) => [x.param, x.value]) ?? null;
+  const cases = [
+    ['make it longer and wider', { l: 144, w: 96 }],
+    ['Okay, can you make it longer, and wider please.', { l: 144, w: 96 }],
+    ['make the lid taller and the wall thicker', { h: 9.6, t: 2.4 }],
+    ['make the lid taller and then make the walls thicker', { h: 9.6, t: 2.4 }],
+    ['make the lid taller and wider', { h: 9.6, k: 60 }],
+    ['make the wall thicker and the hole smaller', { t: 2.4, d: 4.8 }],
+    ['make it a bit longer and 5 mm wider', { l: 132, w: 85 }],
+    ['make it 5 mm longer and a bit wider', { l: 125, w: 88 }],
+    ['make it two and a half mm longer and the wall thicker', { l: 122.5, t: 2.4 }],
+    ['make it a bit longer and wider', { l: 132, w: 88 }],
+    ['make it 10 percent longer and the wall thinner', { l: 132, t: 1.6 }],
+    ['make it longer and make it wider', { l: 144, w: 96 }],
+    ['make the wall 3 mm and the lid taller', { t: 3, h: 9.6 }],
+    ['make the lid taller and the wall 3 mm', { h: 9.6, t: 3 }],
+    ['the lid should be taller and the wall thicker', { h: 9.6, t: 2.4 }],
+    ["it's too long and too wide", { l: 96, w: 64 }],
+    ['the wall is too thin and the hole too big', { t: 2.4, d: 4.8 }],
+  ];
+  for (const [said, wanted] of cases) {
+    assert.deepEqual(edits(said), Object.entries(wanted), said);
+    assert.equal(edits(`${said}?`), null, `${said}?`);
+  }
+  const toClaude = [
+    'make it longer and nicer', 'make it nicer and longer', 'make it longer and thicker', 'make the arm longer and the wall thicker', // half of it is not clear
+    'make it longer and longer', 'make the wall thicker and thinner', 'make the lid taller and the lid height bigger', // the same size
+    'make it 5 mm longer and wider', 'make the lid taller and 3 mm', // what is the number about?
+    'make the lid taller and make it wider', 'make the lid and the wall thicker', 'make it longer and wider and taller', 'make it longer and wider at the base',
+    "don't make it longer and wider", 'make it longer and not wider', "make it longer and don't make it wider", 'is it longer and wider', 'the lid is taller and wider',
+    'longer and wider', 'make it longer and wider instead', 'make it longer and add a hole',
+  ];
+  for (const said of toClaude) assert.equal(edits(said), null, said);
+  assert.equal(edits('make it longer and wider', ['k']), null, 'it may be what Claude asked about');
 });
 
 test('a strong word such as "a lot" or "way too" changes a size by half, or down by a third', () => {

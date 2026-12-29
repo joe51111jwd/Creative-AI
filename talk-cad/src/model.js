@@ -2993,6 +2993,44 @@ function sameForEach(text, part, fallbackUnit, asked) {
   return unclear ? null : lines.map(stored);
 }
 
+// Half of a sentence that changes two sizes, with # for its number: what it is about and then the change, as in
+// "make it | a bit longer", "the wall | thicker", "it's | too long" and "the hole | #".
+const CHANGE_SAID = [GROWS, SHRINKS, TOO_LITTLE, TOO_MUCH, ROUNDER, DESCRIBES].flatMap(Object.keys).join('|');
+const HALF = new RegExp(`^(?<lead>(?:.+? )??)(?<change>(?:(?:${A_BIT}|#(?: percent)?) )?(?:too )?(?:${CHANGE_SAID})(?: by #(?: percent)?)?|#)$`);
+const HALF_VERB = /(?:^| )make |(?: should be| is| are|'s) $/;
+
+// "Make it longer and wider", "make the lid taller and the wall thicker" or "make it a bit longer and 5 mm wider" as a line for
+// each size, each read by quickEdit(), or null when one half is not clear. The second half takes over the verb and, when it names
+// nothing, the thing and the "a bit" of the first. In "make it 5 mm longer and wider" the 5 mm may count for both, so that is not clear.
+// Two halves with a number each are read by splitSizes().
+function changedBoth(text, part, fallbackUnit, asked) {
+  if (text.includes('?')) return null;
+  const { words: w, sizes } = readSizes(bareSentence(words(asStatement(text))));
+  const cuts = w.flatMap((t, i) => (t === 'and' && !sizes.some(({ from, to }) => i >= from && i < to) ? [i] : []));
+  if (cuts.length !== 1 || sizes.length > 1) return null;
+  const [size] = sizes;
+  const isFirst = size?.from < cuts[0];
+  const number = size && w.slice(size.from, size.to).join(' ');
+  const heard = (from, to, numbered) => (numbered ? [...w.slice(from, size.from), '#', ...w.slice(size.to, to)] : w.slice(from, to)).join(' ');
+  const first = HALF.exec(heard(0, cuts[0], size && isFirst))?.groups;
+  const second = HALF.exec(bareSentence(heard(cuts[0] + 1, w.length, size && !isFirst).split(' ')).replace(/^(?:then|also) /, ''))?.groups;
+  const verb = first && HALF_VERB.exec(first.lead)?.[0];
+  if (!verb || !second) return null;
+
+  let { lead } = second;
+  if (!lead) {
+    if (second.change === '#' || (isFirst && !second.bit)) return null;
+    lead = first.lead + (first.bit && !second.bit && !second.change.includes('#') ? `${first.bit} ` : '');
+  } else {
+    // In "make the lid taller and make it wider" it may be the lid or all of it.
+    const thing = first.lead.replace(HALF_VERB, '').trim();
+    if (/\b(?:it|its|this|that|they|them|their)\b/.test(lead) && !WHOLE_PART.has(thing)) return null;
+    if (!HALF_VERB.test(lead)) lead = verb.endsWith('make ') ? `make ${lead}` : `${lead.trim()}${verb === "'s " ? ' is ' : verb}`;
+  }
+  const lines = [first.lead + first.change, lead + second.change].map((half) => quickEdit(half.replace('#', number), part, fallbackUnit, asked));
+  return lines.every(Boolean) && lines[0].param !== lines[1].param ? lines.map(stored) : null;
+}
+
 // The words between a size and the one that replaces it: "170, no, 180", "170 no wait 180", "170... I mean 180".
 // A full stop is no such pause, as the sentence ends there, nor is the minus of "-4".
 const PAUSE = '(?:[\\s,;–—…]|\\.{2,}|-(?!\\.?\\d))+';
@@ -3124,6 +3162,7 @@ function editsPointed(spoken, part, fallbackUnit, asked) {
 // "Make the width half the length" and "make it as wide as it is long" are read by sizeByOther().
 // "Swap the length and the width" is read by swappedSizes().
 // "The width and height are both 50" is read by sameForEach().
+// "Make it longer and wider" is read by changedBoth().
 // "I measured the width, it's 58" is read by editAsMeasured().
 // Words such as "roughly" and "I think" are read by withoutDoubt(), and those that add nothing are dropped by withoutExtras().
 // "170, no, 180" is read by withLastSize(), ahead of all of these.
@@ -3158,6 +3197,8 @@ function editsAsSaid(spoken, part, fallbackUnit, asked) {
   if (swapped) return swapped;
   const same = sameForEach(text, part, fallbackUnit, asked);
   if (same) return same;
+  const both = changedBoth(text, part, fallbackUnit, asked);
+  if (both) return both;
   const pieces = text.includes('?') ? null : splitSizes(text);
   if (!pieces) return null;
   // In "the hole is 8 mm and 5 mm from the edge" it is not clear what each size is about.

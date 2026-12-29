@@ -45,6 +45,7 @@ const EDGES_TRIED = 11000; // tries of a blend that does not go on in one piece,
 const LEAST_TRIES = 12; // however many edges the body has
 const RING = 8; // from so many copies all the way round, a cut in a round body is made in one sector and repeated
 const ROWS = 20; // and from so many copies in all when they are rings of fewer, one above the other
+const DENT = 1 / 6; // a blind cut that opens this part of a piece, as seen from there, or more makes a tray or cup of it
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
 const INTO_WALL = 0.05; // what is cut off at the inner face of a wall ends this far inside it, in mm
 // Directions spread evenly all round, about 10 degrees apart.
@@ -7134,24 +7135,110 @@ export function createKernel(r) {
 
   const grownOf = new WeakMap(); // body -> gap -> its solids larger by that, or null when that failed
 
-  // The solids that a pocket is cut with. A plain copy of another group gets those of that one, put where the copy is.
+  // The solids of a piece larger by the gap, or null. A plain copy of another group gets those of that one, put where the copy is.
+  // Letters are slow to move out or fail, and the room for the piece is wide enough without them.
+  function largerBy(piece, gap, num) {
+    const { body, chain } = withoutText(piece.made.body, piece.chain, num);
+    if (!grownOf.has(body)) grownOf.set(body, new Map());
+    const known = grownOf.get(body);
+    if (!known.has(gap)) {
+      const copy = copiedFrom.get(body);
+      known.set(gap, copy ? largerBy(roomOf(copy.source, gap, num), gap, num)?.map(copy.put) ?? null : growAll(body, chain, gap, num));
+    }
+    return known.get(gap);
+  }
+
+  const rooms = new WeakMap(); // step of a chain -> gap -> what counts for the pocket up to there, see roomAfter()
+
+  // The piece that a pocket is made for, as { made, chain }: without the steps that change nothing about the room it needs.
+  // That hangs on its steps alone, and never on what was built before, so a part opened from a file gets the same pocket.
+  function roomOf(source, gap, num) {
+    let room = null;
+    source.chain.forEach((entry, i) => {
+      if (!rooms.has(entry)) rooms.set(entry, new Map());
+      const known = rooms.get(entry);
+      if (!known.has(gap)) known.set(gap, roomAfter(room, source.chain, i, gap, num));
+      room = known.get(gap);
+    });
+    return room ? { made: { body: room.body() }, chain: room.steps } : source;
+  }
+
+  // The steps that count after the one at this place, as { steps, body, box, skin }. `room` is the same for the step
+  // before. After a step that needs more of the body than its own solids, such as a rounding, all count, as it may have worked on
+  // what the others left.
+  function roomAfter(room, chain, i, gap, num) {
+    const { f, made, tools: list, solid } = chain[i];
+    const roomFor = (steps, body, box = once(() => looseBox(body()))) => ({ steps, body, box, skin: once(() => r.makeCompound(body().faces)) });
+    const all = (box) => roomFor(chain.slice(0, i + 1), once(() => (made.held.body || made.held.row ? bodyOf(made.held) : null)), box);
+    if (!room) return all();
+    if (made.held === chain[i - 1].made.held) return room; // it failed, or is a spring
+    const how = f.type === 'pocket' || !solid || !list?.length ? null : howJoined(f);
+    if (!how) return all();
+    try {
+      if (how === 'cut' ? staysClosed(list, room) : staysInRoom(list, room, gap, num)) return room;
+      const box = how === 'cut' ? room.box : once(() => list.map(looseBox).reduce(join, room.box()));
+      if (room.steps.length === i) return all(box); // none was left out
+      const body = combine(room.body(), list, how);
+      // The step gets the body without what was left out, as withoutText() goes on from there.
+      return sound(body) ? roomFor([...room.steps, { ...chain[i], made: madeOf(held(body), made.springs) }], () => body, box) : all();
+    } catch {
+      return all();
+    }
+  }
+
+  // How far a point is from a body: nothing when it lies within. OpenCascade tells that only of one solid at a time.
+  const offBody = (body, spot) => Math.min(...body.solids.map((solid) => r.measureDistanceBetween(spot, solid)));
+
+  // Whether what a step adds lies in the piece, or in the room that the gap gives around it. The boxes tell most that do not, and
+  // some points most others. Only what passes both is compared with the piece made larger, which its pocket needs anyway.
+  function staysInRoom(list, room, gap, num) {
+    const solids = list.flatMap((s) => s.solids);
+    const wide = room.box().map((p, i) => p.map((v) => v + (i ? 1 : -1) * (gap + TOL)));
+    if (solids.length > MANY || !solids.every((s) => holds(wide, looseBox(s)) || holds(wide, boxOf(s)))) return false;
+    const { body } = withoutText(room.body(), room.steps, num); // the room is made without the text, so what lies in a letter may reach out of it
+    const off = (p) => offBody(body, r.makeVertex(p));
+    const spots = solids.flatMap((s) => s.edges.slice(0, LOOKS).map((edge) => off(edge.pointAt(0.5).toTuple())));
+    if (spots.some((far) => far > gap)) return false;
+    const rest = solids.flatMap((s) => s.cut(body).solids);
+    if (!rest.length) return spots.every((far) => far < TOL);
+    if (rest.some((s) => s.faces.some((face) => off(face.pointOnSurface(0.5, 0.5).toTuple()) > gap))) return false;
+    const larger = largerBy({ made: { body: room.body() }, chain: room.steps }, gap, num);
+    return Boolean(larger) && !larger.reduce((left, whole) => left.flatMap((s) => s.cut(whole).solids), rest).length;
+  }
+
+  // Whether a cut stays within a piece and opens no hollow in it: it is closed all round but for one small opening at most.
+  // The pocket is then made as if it were not there, or a pin would stand in it.
+  function staysClosed(list, room) {
+    const solids = list.flatMap((s) => s.solids);
+    const [low, high] = room.box();
+    const goesThrough = ([from, to]) => [0, 1, 2].some((k) => from[k] < low[k] + TOL && to[k] > high[k] - TOL);
+    if (solids.length > MANY || solids.some((s) => goesThrough(looseBox(s)))) return false;
+    const body = room.body();
+    const [w, d, h] = add(high, low, -1);
+    let opened = 0; // as a part of what one sees of the piece from there
+    return solids.every((s) => {
+      const open = [];
+      for (const face of s.faces) {
+        const at = face.pointOnSurface(0.5, 0.5);
+        const spot = r.makeVertex(at.toTuple());
+        if (offBody(body, spot) < TOL && r.measureDistanceBetween(spot, room.skin()) > TOL) continue;
+        if (open.length) return false;
+        open.push(face);
+        const way = unit(face.normalAt(at).toTuple()).map(Math.abs);
+        opened += r.measureArea(face) / dot(way, [d * h, w * h, w * d]);
+      }
+      // What of it lies off the piece has to be in front of the opening, and not in a hollow further in.
+      return opened < DENT && s.cut(body).solids.every((out) => open.some((face) => r.measureDistanceBetween(out, face) < TOL));
+    });
+  }
+
+  // The solids that a pocket is cut with.
   function grown(source, f, num) {
     if (source.wrong) throw new Error(source.wrong);
     if (!source.made.body?.solids.length) throw new Error(`"${f.for}" has no solid body to make a pocket for`);
     const gap = num(f.gap);
     if (!(gap > 0)) throw new Error('gap must be more than 0');
-    const larger = (piece) => {
-      // Letters are slow to move out or fail, and the room for the piece is wide enough without them.
-      const { body, chain } = withoutText(piece.made.body, piece.chain, num);
-      if (!grownOf.has(body)) grownOf.set(body, new Map());
-      const known = grownOf.get(body);
-      if (!known.has(gap)) {
-        const copy = copiedFrom.get(body);
-        known.set(gap, copy ? larger(copy.source)?.map(copy.put) ?? null : growAll(body, chain, gap, num));
-      }
-      return known.get(gap);
-    };
-    const out = larger(source);
+    const out = largerBy(source, gap, num);
     if (!out) throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
     return out;
   }
@@ -9193,13 +9280,20 @@ export function createKernel(r) {
       groups.set(groupOf(f), entry.made);
       built.set(f, entry);
     };
-    // A copy or a pocket is made again when any step of the group it is made from changes.
+    // A copy is made again when any step of the group it is made from changes, and a pocket when one does that counts for its room.
     const sourceFor = (f) => {
       const refused = { copy: () => copyRefused(f, part.features), pocket: () => noPocket(f, part, chains) }[f.type];
       if (!refused) return null;
       const wrong = refused();
       if (groups.has(sourceOf(f))) mend(sourceOf(f));
-      return { wrong, made: groups.get(sourceOf(f)), chain: chains.get(sourceOf(f)) };
+      const source = { wrong, made: groups.get(sourceOf(f)), chain: chains.get(sourceOf(f)) };
+      if (wrong || f.type !== 'pocket') return source;
+      try {
+        const gap = num(f.gap);
+        return gap > 0 ? { wrong, ...roomOf(source, gap, num) } : source;
+      } catch {
+        return source; // making the pocket tells what is wrong
+      }
     };
 
     let strict = false; // whether each new body is measured at once, see mend()
@@ -9296,7 +9390,7 @@ export function createKernel(r) {
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
       const source = sourceFor(f);
       const beside = isGiven(f.outside) ? chain.find((e) => e.f.id === f.outside)?.key : undefined; // its solids end at the wall of that step
-      const key = JSON.stringify([f, uses, source && [source.wrong, chains.get(sourceOf(f))?.map((e) => e.key)], beside]);
+      const key = JSON.stringify([f, uses, source && [source.wrong, source.chain?.map((e) => e.key)], beside]);
       // Only good while every earlier step of the group came from the same chain. An entry is
       // only ever reused after the very entries it was built on, so the one before tells.
       const at = chain.length;

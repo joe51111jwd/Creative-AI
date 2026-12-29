@@ -7069,6 +7069,79 @@ test('a pocket changes with the piece in it, and is left alone otherwise', () =>
   assert.ok(large.volume < small.volume - 1000, `${large.volume} is not much less than ${small.volume}`);
 });
 
+// Pieces with a pocket in a body, each with small changes that need no more room and some that do.
+const own = (id, more) => ({ id, group: 'piece', ...more });
+const inBody = (body, ...steps) => part([body, ...steps, pocketFor('piece')], budSizes());
+const MOVING = {
+  lid: {
+    body: block(80, 60, 20),
+    piece: [own('plate', { type: 'extrude', axis: '+Z', at: [0, 0, 14], depth: 6, shape: { kind: 'rect', w: 60, h: 40, r: 5 } }),
+      own('plug', { type: 'cylinder', axis: '-Z', at: [0, 0, 15], d: 24, h: 9 })],
+    inside: { type: 'cylinder', axis: '+Z', at: [18, 8, 15], d: 6, h: 4 },
+    blind: { type: 'hole', axis: '+Z', at: [-20, 0, 14], d: 5, depth: 3 },
+    boss: { type: 'cylinder', axis: '-Z', at: [20, 0, 15], d: 6, h: 6 },
+  },
+  drawer: {
+    body: block(80, 60, 40),
+    piece: [own('tray', { type: 'extrude', axis: '+Z', at: [0, -10, 8], depth: 24, shape: { kind: 'rect', w: 50, h: 50 }, hollow: { t: 4, open: ['+Z'] } })],
+    inside: { type: 'cylinder', axis: '+Y', at: [0, -34, 20], d: 8, h: 2 },
+    blind: { type: 'hole', axis: '+Y', at: [10, -35, 20], d: 3, depth: 2 },
+    boss: { type: 'cylinder', axis: '-Z', at: [0, 0, 10], d: 8, h: 6 },
+  },
+  lever: {
+    body: block(100, 50, 30),
+    piece: [own('hub', { type: 'cylinder', axis: '+Z', at: [-25, 0, 10], d: 24, h: 10 }),
+      own('arm', { type: 'extrude', axis: '+Z', at: [5, 0, 10], depth: 8, shape: { kind: 'rect', w: 60, h: 10 } })],
+    inside: { type: 'cylinder', axis: '+Z', at: [15, 0, 11], d: 6, h: 5 },
+    blind: { type: 'hole', axis: '-Z', at: [20, 0, 18], d: 5, depth: 4 },
+    boss: { type: 'cylinder', axis: '+Z', at: [10, 0, 12], d: 6, h: 12 },
+  },
+};
+for (const [name, { body, piece, inside, blind, boss }] of Object.entries(MOVING)) {
+  test(`a pocket for a ${name} is only made again for a change that needs more room`, async () => {
+    const [k, fresh] = [await loadKernel(), await loadKernel()];
+    const build = (...more) => {
+      const ids = [];
+      const p = inBody(body, ...piece, ...more);
+      const out = k.build(p, { onStep: (id) => ids.push(id) });
+      assert.deepEqual(out.problems.filter(({ text }) => !text.startsWith('it adds nothing')), []);
+      const alone = fresh.build(p);
+      near(out.volume, alone.volume, 1e-9);
+      boxIs(out, alone.box);
+      return ids.includes('piece_pocket');
+    };
+    const [pin, hole, stud] = [own('pin', inside), own('hole', blind), own('stud', boss)];
+    assert.ok(build());
+    assert.equal(build(pin), false, 'a cylinder inside the piece');
+    assert.equal(build(pin, hole), false, 'and a blind hole');
+    assert.ok(build(pin, hole, stud), 'a boss that reaches out');
+    assert.equal(build(pin, { ...hole, d: hole.d - 1 }, stud), false, 'another size for a hole before the boss');
+  });
+}
+
+test('a pocket is made again when in doubt', () => {
+  const { body, piece, inside } = MOVING.lever;
+  const made = (steps, gap = 0.3) => {
+    const ids = [];
+    const p = inBody(body, ...steps);
+    p.params.gap.value = gap;
+    const out = kernel.build(p, { onStep: (id) => ids.push(id) });
+    assert.deepEqual(out.problems.filter((x) => x.level === 'error'), []);
+    return ids.includes('piece_pocket');
+  };
+  const bore = own('bore', { type: 'hole', axis: '-Z', at: [-25, 0, 20], d: 8, depth: 'through' });
+  const rib = (w) => own('rib', { type: 'extrude', axis: '+Z', at: [15, 0, 11], depth: 5, shape: { kind: 'rect', w: 10, h: w } });
+  made(piece);
+  assert.ok(made(piece, 0.4), 'another gap');
+  made(piece);
+  assert.equal(made([...piece, rib(10.4)]), false, 'a rib that stays in the gap');
+  assert.ok(made([...piece, rib(10.8)]), 'one that does not');
+  assert.ok(made([...piece, bore]), 'a hole right through');
+  assert.ok(made([...piece, bore, own('plug', { type: 'cylinder', axis: '+Z', at: [-25, 0, 10], d: 8, h: 10 })]), 'a plug in it');
+  assert.ok(made([...piece, own('cup', { type: 'extrude', op: 'cut', axis: '-Z', at: [5, 0, 18], depth: 5, shape: { kind: 'rect', w: 50, h: 8 } })]), 'a tray cut into it');
+  assert.ok(made([...piece, own('pin', inside), own('thin', { type: 'shell', t: 1, open: ['+Z'] })]), 'a shell');
+});
+
 test('a pocket follows loose balls too, and is made for the closed position', () => {
   const p = caseWithBud(8, { ...stemmedBud()[0], at: [[-6, 0, 15], [6, 0, 15]] }, pocketFor('bud'));
   p.joints = [{ id: 'out', type: 'slide', group: 'bud', axis: '+Z', min: 0, max: 50, now: 50 }];

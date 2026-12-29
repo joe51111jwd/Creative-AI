@@ -410,8 +410,9 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     return { canvas, cut, sig: signature(source) };
   }
 
-  async function encode({ canvas, cut, sig }) {
-    const [blob, close] = await Promise.all([jpeg(canvas), cut && jpeg(cut, 0.9)]);
+  // `file` is the picture itself, where it is a JPEG already.
+  async function encode({ canvas, cut, sig }, file) {
+    const [blob, close] = await Promise.all([file ?? jpeg(canvas), cut && jpeg(cut, 0.9)]);
     return { id: ++serial, blob, close, sig, width: canvas.width, height: canvas.height, sent: false };
   }
 
@@ -454,17 +455,21 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     onViews(views);
   }
 
+  // The window of a picture as a small grey copy, and its height.
+  function greyIn(source, w, h, at) {
+    const height = Math.round((SHARP_W * h) / w);
+    if (patch.width !== SHARP_W || patch.height !== height) Object.assign(patch, { width: SHARP_W, height });
+    wg.drawImage(source, w * at.x, h * at.y, w / 2, h / 2, 0, 0, SHARP_W, height);
+    return { grey: greyOf(wg.getImageData(0, 0, SHARP_W, height).data), height };
+  }
+
   // How sharp the live picture is on the part, or in the whole window until something has moved.
   function sharpAt(cut) {
     const found = partCells(change, cut, part);
     if (found && !part) recent = []; // those were of the room, and say nothing about the part
     part = found;
-    const at = part?.at ?? cut;
-    const { videoWidth: w, videoHeight: h } = video;
-    const height = Math.round((SHARP_W * h) / w);
-    if (patch.width !== SHARP_W || patch.height !== height) Object.assign(patch, { width: SHARP_W, height });
-    wg.drawImage(video, w * at.x, h * at.y, w / 2, h / 2, 0, 0, SHARP_W, height);
-    return sharpness(greyOf(wg.getImageData(0, 0, SHARP_W, height).data), SHARP_W, height, part && partMask(part, SHARP_W, height));
+    const { grey, height } = greyIn(video, video.videoWidth, video.videoHeight, part?.at ?? cut);
+    return sharpness(grey, SHARP_W, height, part && partMask(part, SHARP_W, height));
   }
 
   const clear = (sharp) => sharp >= Math.max(...recent) * CLEAR;
@@ -621,6 +626,15 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       shot.added = true;
       keep(shot);
       return shot;
+    },
+    // A picture from an earlier recording, ready for putBack(). Claude has had it, so it asks for no look.
+    async reopen(file) {
+      const bitmap = await createImageBitmap(file);
+      const { width, height } = bitmap;
+      const { grey, height: rows } = greyIn(bitmap, width, height, closeWindow());
+      const shot = await encode(draw(bitmap, width, height), file);
+      bitmap.close();
+      return Object.assign(shot, { sharp: sharpness(grey, SHARP_W, rows), sent: true });
     },
     same,
     // As far as is known: only scenes Claude found no part in count as empty.

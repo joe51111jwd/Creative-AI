@@ -1,6 +1,6 @@
 // The model of an earlier recording can be saved, and worked on again, from that recording's page.
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { bench, dimsAre, idle, openPage, size, speak, steadyCamera, steps, test, text, until, wait } from './page.js';
 
@@ -426,6 +426,53 @@ test('Start on photos kept over a reload waits with the check of the best sides 
   await idle();
   await bench.page.click('#stop-recording');
   await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+});
+
+test('opening a recording brings its pictures back, and only the next check sends them', async () => {
+  const { page } = bench;
+  await goTo('./');
+  await page.click('#new');
+  await page.evaluate(() => (window.side = 0));
+  await page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  bench.answers = [block('Shown block', 25)];
+  bench.looks = [seenAs('front')];
+  await speak('A small block with a hole.');
+  await dimsAre('25 mm', '20 mm', '10 mm');
+  await isSeen('front');
+  for (const [i, side] of [[1, 'back'], [2, 'top']]) {
+    await idle();
+    bench.looks = [seenAs(side)];
+    await page.evaluate((n) => (window.side = n), i);
+    await isSeen(side);
+  }
+  await page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  await page.getByRole('button', { name: 'All recordings' }).click();
+  await page.click('#new');
+  await inStrip(0);
+
+  const id = recordings().at(-1);
+  const from = bench.asked.length;
+  await goTo(`./?open=${id}`);
+  await dimsAre('25 mm', '20 mm', '10 mm');
+  await inStrip(3);
+  await until(() => [...document.querySelectorAll('#views img')].every((img) => img.naturalWidth === 1280));
+  await page.locator('#compare').waitFor();
+  await wait(6000); // a look would begin within a second, a comparison after 4
+  assert.equal(bench.asked.length, from, 'nothing is asked by itself');
+  await page.click('#compare');
+  await askedFor(/whether the model matches the real part/, from);
+  const { prompt, pictures } = bench.asked[from];
+  for (const side of ['front', 'back', 'top']) assert.match(prompt, new RegExp(`seen as the ${side}`));
+  assert.ok(pictures.length >= 3, `${pictures.length} pictures`);
+  await idle();
+
+  const views = path.join(process.env.TALK_CAD_RECORDINGS, id, 'views');
+  rmSync(path.join(views, readdirSync(views).sort()[0]));
+  await goTo(`./?open=${id}`);
+  await dimsAre('25 mm', '20 mm', '10 mm');
+  await inStrip(2);
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_|status of 404/.test(e)), []));

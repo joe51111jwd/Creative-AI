@@ -19,8 +19,8 @@ import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether } from './choose.js';
 import { REMEMBERED, SIDE_NAMES, insideAsked, movementShown, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
+import { hasSteps, keptViews, newestModel, readEvents, recordingFile } from './newest.js';
 import { arrived, moveInTurn, moveTied } from './linkage.js';
-import { hasSteps, newestModel, readEvents, recordingFile } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
 
@@ -2645,15 +2645,30 @@ async function openFile(file) {
     $('save').open = true; // it is closed when the file was dropped
   }
 }
+// The sides that were shown in that recording, unless another part is opened or begun while they load.
+async function openPictures(id, reading, part) {
+  const of = picturesOf;
+  const shots = [];
+  for (const { blob, ...known } of await keptViews(id, await reading, part)) {
+    const shot = await camera.reopen(blob).catch(() => null); // only half written
+    if (shot) shots.push(Object.assign(shot, known));
+  }
+  if (picturesOf !== of) return;
+  camera.putBack(shots);
+  draw();
+}
 async function openRecording(id, part) {
   const earlier = /^\d+$/.test(part ?? '');
+  const reading = readEvents(id).catch(() => []);
+  let opened = false;
   try {
     let project = await fetch(recordingFile(id, earlier ? `parts/${part}.json` : 'project.json')).then((r) => r.json()).catch(() => null);
     if (!earlier && !hasSteps(project?.part)) {
-      const newest = await newestModel(id, await readEvents(id));
+      const newest = await newestModel(id, await reading);
       if (newest) project = { part: newest, talk: [] };
     }
     openProject(project);
+    opened = true;
     if (!building) $('idle-note').textContent = `${s.part.name} is open. Untick “Only record, do not build” to see it.`;
   } catch {
     $('idle-note').textContent = 'No model was found for that recording.';
@@ -2662,6 +2677,7 @@ async function openRecording(id, part) {
   url.searchParams.delete('open');
   url.searchParams.delete('part');
   history.replaceState(null, '', url); // or a reload would load it again, over any changes
+  if (opened) await openPictures(id, reading, earlier ? part : null).catch(() => {}); // the model is there without them
 }
 
 // ---------- wiring ----------

@@ -4163,6 +4163,40 @@ test('"move the holes a bit to the left" and "nudge the ribs up" go a small shar
   for (const said of ['move the seat 5 mm back', 'move the seat a bit back']) assert.ok(moved(said, 'mm', 100, seats), said);
 });
 
+test('"raise the lid 2 mm", "lower the lid by 2 mm" and "move the lid 2 mm higher" move it up or down', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
+  const lid = { id: 'cover', type: 'extrude', group: 'lid', at: [1, 2, 30] };
+  const part = { ...emptyPart(), params: { lid_h: size('Lid height', 4), h: size('Height', 40) }, features: [{ id: 'body', type: 'extrude' }, lid] };
+  const moved = (said, more = {}, unit = 'mm') => stepsMoved(said, { ...part, ...more }, unit, 100);
+  assert.deepEqual(moved('Raise the lid 2 mm.'), { name: 'lid', steps: [{ ...lid, at: [1, 2, 32] }], value: 2, unit: 'mm', way: 'up' });
+  for (const [said, z] of Object.entries({
+    'raise the lid by 2 mm': 32, 'lift the lid 2 mm': 32, 'Okay, can you lift the lid by 2 mm, please?': 32, 'raise the lid 2': 32,
+    'lower the lid 2 mm': 28, 'lower the lid by 2 mm': 28, 'no, lower the lid by half an inch': 17.3,
+    'move the lid 2 mm higher': 32, 'move the lid by 2 mm higher': 32, 'move the lid higher by 2 mm': 32, 'shift the lid 2 mm lower': 28,
+  })) assert.deepEqual(moved(said)?.steps.map((f) => f.at), [[1, 2, z]], said);
+  assert.equal(moved('lower the lid by 2 mm').way, 'down');
+  assert.equal(moved('move the lid 2 mm higher').way, 'higher');
+  assert.deepEqual(moved('raise the lid 1', {}, 'in').steps[0].at, [1, 2, 55.4], 'the unit of the page');
+
+  for (const said of ['raise the lid', 'lower the lid a bit', 'move the lid higher', 'move the lid a bit higher', 'nudge the lid lower', 'raise the lid to 10 mm', 'raise the lid by 5 degrees', 'raise the lid 2 mm and 3 mm to the left',
+    'raise it 2 mm', 'raise the handle 2 mm', "don't raise the lid 2 mm", 'raise the lid 2 mm above the body']) assert.equal(moved(said), null, said);
+  const said = ['raise the lid 2 mm', 'lift the lid by 2 mm', 'lower the lid by 2 mm', 'move the lid 2 mm higher'];
+  for (const type of ['hinge', 'slide']) {
+    const joints = [{ id: 'joint', type, group: 'lid', axis: '+Z', at: [0, 0, 0], min: 0, max: 90, now: 0 }];
+    for (const words of said) assert.equal(moved(words, { joints }), null, `${words}, on a ${type}`);
+  }
+  const ribs = { features: [...part.features, { id: 'bar', type: 'extrude', group: 'rib' }, { id: 'bar_2', type: 'extrude', group: 'rib_2' }] };
+  assert.equal(moved('raise the rib 2', ribs), null, 'the number is in the name');
+  assert.ok(moved('raise the rib 2 mm', ribs));
+
+  // A piece that is called as the size is does not take its words.
+  const named = { features: [...part.features, { id: 'height', type: 'extrude', group: 'height' }] };
+  for (const [words, value] of [['lower the height by 5 mm', 35], ['raise the height by 5 mm', 45]]) {
+    assert.equal(moved(words, named), null, words);
+    assert.deepEqual(quickEdits(words, { ...part, ...named }).map((l) => [l.param, l.value]), [['h', value]], words);
+  }
+});
+
 test('a move that is not clear, or takes more than the step itself, is left to Claude', () => {
   const step = (id, group, more) => ({ id, type: 'extrude', at: [0, 0, 0], ...(group && { group }), ...more });
   const features = [step('body'), step('holes', '', { type: 'hole' }), step('cover', 'lid'), step('knob', 'lid'), step('seat', 'seat'), step('pad', 'seat_back')];

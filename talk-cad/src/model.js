@@ -3734,10 +3734,13 @@ export function putBackIn(part, was, { steps, groups }) {
 }
 
 const WAY = '(?:to the )?(?:left|right)|up|down|forwards?|back(?:wards?)?|to the (?:front|back)';
-const MOVE = new RegExp(`^(?:move|shift|slide|nudge) the (?<name>.+?) (?:(?:by )?# (?<after>${WAY})|(?<before>${WAY}) (?:by )?#)$`);
+const moveBy = (way) => new RegExp(`^(?:move|shift|slide|nudge) the (?<name>.+?) (?:(?:by )?# (?<after>${way})|(?<before>${way}) (?:by )?#)$`);
+const MOVE = moveBy(WAY);
+const MOVE_HIGHER = moveBy('higher|lower');
+const RAISE = /^(?<verb>raise|lift|lower) the (?<name>.+?) (?:by )?#$/;
 const NUDGE = new RegExp(`^nudge the (?<name>.+?) (?<before>${WAY})$`);
 const BY_A_BIT = new RegExp(`(?<= )${A_BIT}(?= |$)`);
-const WAYS = { left: [0, -1], right: [0, 1], forward: [1, -1], front: [1, -1], back: [1, 1], up: [2, 1], down: [2, -1] }; // the axis, and which way along it
+const WAYS = { left: [0, -1], right: [0, 1], forward: [1, -1], front: [1, -1], back: [1, 1], up: [2, 1], higher: [2, 1], down: [2, -1], lower: [2, -1] }; // the axis, and which way along it
 
 // Whether all copies of a step go the same way when its "at" moves along axis `k`. Those turned about a fixed point or mirrored along that axis do not.
 function movesStraight(f, k) {
@@ -3765,6 +3768,7 @@ function littleWay(longest, unit) {
 }
 
 // The move that a sentence asks for, or null: { value, unit, name, and the way as `before` or `after` the distance, `before` when there is none }.
+// `mayResize` tells that the words can also be about a size, and `numbered` is the name with a bare number that may belong to it, as in "raise the rib 2".
 function moveAsked(spoken, fallbackUnit, longest) {
   const { words: w, sizes } = readSizes(withoutStart(plainWords(spoken)));
   if (!sizes.length) {
@@ -3777,19 +3781,26 @@ function moveAsked(spoken, fallbackUnit, longest) {
   const said = w.slice(from, to);
   const unit = given ?? fallbackUnit;
   if (!(value > 0) || !Object.hasOwn(MM, unit) || (!given && (workshopFraction(said) || (saysHundreds(said, 0) && !HUNDREDS_IN.has(unit))))) return null;
-  const asked = MOVE.exec([...w.slice(0, from), '#', ...w.slice(to)].join(' '));
-  return asked && { ...asked.groups, value, unit };
+  const sentence = [...w.slice(0, from), '#', ...w.slice(to)].join(' ');
+  const asked = MOVE.exec(sentence);
+  if (asked) return { ...asked.groups, value, unit };
+  const higher = MOVE_HIGHER.exec(sentence);
+  if (higher) return { ...higher.groups, value, unit, mayResize: true };
+  const { verb, name } = RAISE.exec(sentence)?.groups ?? {};
+  return name ? { name, after: verb === 'lower' ? 'down' : 'up', value, unit, mayResize: true, numbered: given ? null : `${name} ${value}` } : null;
 }
 
-// What "move the holes 5 mm to the left" or "shift the ribs up by 3 mm" does: { name, steps: as they are after it, value, unit, way }.
+// What "move the holes 5 mm to the left", "shift the ribs up by 3 mm" or "raise the lid 2 mm" does: { name, steps: as they are after it, value, unit, way }.
 // Without a number, as in "move the holes a bit to the left" or "nudge the ribs up", it goes by `longest`, the longest side of the model in mm.
 // Null for anything else, and when the name is not clear, the piece is on a joint, or more would have to change than where the steps are.
 export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0) {
-  const { name, before, after, value, unit } = moveAsked(spoken, fallbackUnit, longest) ?? {};
+  const { name, before, after, value, unit, mayResize, numbered } = moveAsked(spoken, fallbackUnit, longest) ?? {};
   // In "slide the seat back 5 mm" the piece may be called "seat back", and then no direction is given.
   if (!name || (before && stepsNamed(`${name} ${before}`, part).length)) return null;
+  if (numbered && stepsNamed(numbered, part).length) return null;
   const steps = stepsMeant(name, part);
   if (!steps || leavesRest(steps, part)) return null;
+  if (mayResize && quickEdits(spoken, part, fallbackUnit)) return null; // "lower the height by 5 mm"
 
   const [side] = (before ?? after).split(' ').slice(-1);
   const [k, sign] = WAYS[side.replace(/(?<=back)wards?$|s$/, '')];

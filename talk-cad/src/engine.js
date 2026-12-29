@@ -17,6 +17,9 @@ import { wormProblems } from './worm.js';
 
 const FILES_IDLE = 10000; // ms the file worker is kept after its last file: it holds a whole CAD engine in memory
 
+/** What is wrong with the joints and ties of a part, as far as it can be told without building it. */
+export const movementProblems = (part) => [linkageProblems, carrierProblems, meshingProblems, beltProblems, rackProblems, camProblems, ringProblems, screwProblems, wormProblems, shaftProblems].flatMap((find) => find(part));
+
 // The newer job's part, with what both were to show.
 const join = (old, job) => ({
   part: job.part,
@@ -204,7 +207,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
         const began = performance.now();
         const out = await builder.call({ type: 'build', part, ghosts: job.ghosts, singly: again }, limit);
         again = false;
-        out.problems.push(...problems, ...linkageProblems(job.part), ...carrierProblems(job.part), ...meshingProblems(job.part), ...beltProblems(job.part), ...rackProblems(job.part), ...camProblems(job.part), ...ringProblems(job.part), ...screwProblems(job.part), ...wormProblems(job.part), ...shaftProblems(job.part));
+        out.problems.push(...problems, ...movementProblems(job.part));
         trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, problems: out.problems, part: job.part }, job.causes.at(-1));
         onBuilt(out, job.part, job.still, job.theirs);
         if (!next && !coming) lookOver(job.part, job.causes.at(-1));

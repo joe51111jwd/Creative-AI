@@ -1,18 +1,22 @@
 // Asks Claude for the machines in machine-cases.mjs from words alone, and scores whether each one works when it is moved.
-//   node scripts/machines.mjs [name ...] [--runs 3] [--blind]
+//   node scripts/machines.mjs [name ...] [--runs 3] [--blind] [--no-check]
 // Without --blind it runs the practice machines and never names the blind ones. With --blind it runs only the blind ones, and
 // prints just the checks passed and the seconds, not what failed or where the part is, so that nobody tunes on them by accident.
 // A blind run without a score shows "-".
-// It asks as the app does for a part made from words: the rough sketch, the full design, and one repair when a step could
-// not be built. Costs two or three Claude calls per run. Every run has its own process, four at a time, and waits for
-// one answer before it asks for the next, so four requests are the most at once.
+// It asks as the app does for a part made from words: the rough sketch, the full design, one repair when a step could
+// not be built, and one check when any warning is left, also of pieces that run into each other on their way. Unlike the
+// app it keeps what the check changed even when that is worse, and sends no repair after it. --no-check leaves the check
+// out, to compare with scores from before there was one. Costs two to four Claude calls per run. Every run has its own
+// process, four at a time, and waits for one answer before it asks for the next, so four requests are the most at once.
 // Each part is saved as .eval/machines/<name>-<run>.json before it is scored; scripts/machine-check.mjs reads it, too.
-// The seconds go from the first request until the last answer is built. Unlike the app no Claude process is started
-// ahead, so each request takes a second or two longer. The scoring does not count.
+// The seconds go from the first request until the last answer is built, with the look for collisions. Unlike the app no
+// Claude process is started ahead, so each request takes a second or two longer. The scoring does not count.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { movementProblems } from '../src/engine.js';
+import { finish } from '../src/kernel.js';
 import { emptyPart, modelText } from '../src/model.js';
 import { buildPrompt } from '../src/prompt.js';
 import { loadKernel } from '../test/load-kernel.js';
@@ -23,11 +27,25 @@ import { machineCheck } from './machine-check.mjs';
 import { fourAtATime, takeAnswer, toRepair, withSheets } from './replay.mjs';
 
 const OUT = fileURLToPath(new URL('../.eval/machines', import.meta.url));
-const LIMITS = { modelling: 600000, scoring: 900000 };
-const EFFORT = { rough: 'low', fill: 'low', repair: 'medium' };
+const LIMITS = { modelling: 900000, scoring: 900000 };
+const EFFORT = { rough: 'low', fill: 'low', repair: 'medium', check: 'medium' };
 
-/** Has Claude design what is said. Gives the part, the seconds it took, and in `unanswered` the requests without a whole answer. */
-export async function design({ say, ask, sheet, kernel }) {
+// The report with all that the app knows of by the time it decides on a check.
+function lookedOver(report, part, kernel) {
+  let hits = [];
+  try {
+    hits = finish(kernel.touch());
+  } catch {
+    // as in the app, only the warnings of this look are lost
+  }
+  return { ...report, problems: [...report.problems, ...movementProblems(part), ...hits] };
+}
+
+/**
+ * Has Claude design what is said, without the check at the end when `check` is false. Gives the part, the seconds it
+ * took, and in `unanswered` the requests without a whole answer.
+ */
+export async function design({ say, ask, sheet, kernel, check = true }) {
   let part = emptyPart();
   let report = null;
   const talk = [{ who: 'person', text: say, fresh: true }];
@@ -54,6 +72,11 @@ export async function design({ say, ask, sheet, kernel }) {
   if (mend) {
     report = mend;
     await send('repair');
+  }
+  // As mendDesign() in src/app.js: any warning is reason enough, an error alone is not, and nothing follows a design that failed.
+  if (check && full.failed === null && !full.stopped) {
+    report = lookedOver(report, part, kernel);
+    if (report.problems.some((p) => p.level === 'warning')) await send('check');
   }
   return { part, seconds: (performance.now() - began) / 1000, unanswered };
 }
@@ -83,10 +106,10 @@ export function describe(rows) {
 
 const fileOf = (machine, run) => path.join(OUT, `${machine.name}-${run}`);
 
-async function runOne(machine, run) {
+async function runOne(machine, run, check) {
   const file = fileOf(machine, run);
   const keep = (row) => writeFileSync(`${file}.row.json`, JSON.stringify(row));
-  const { part, seconds, unanswered } = await withSheets(async (openSheet) => design({ say: machine.say, ask: askClaude, sheet: await openSheet(), kernel: await loadKernel() }));
+  const { part, seconds, unanswered } = await withSheets(async (openSheet) => design({ say: machine.say, ask: askClaude, sheet: await openSheet(), kernel: await loadKernel(), check }));
   writeFileSync(`${file}.json`, JSON.stringify(part, null, 1));
   const missing = unanswered.map((text) => `no whole answer to ${text}`);
   keep({ seconds, failed: missing }); // stays when the scoring takes too long
@@ -95,7 +118,7 @@ async function runOne(machine, run) {
   keep({ seconds, ...scored, failed: [...missing, ...failed] });
 }
 
-async function runAll(machines, runs) {
+async function runAll(machines, runs, check) {
   mkdirSync(OUT, { recursive: true });
   const jobs = machines.flatMap((machine) => Array.from({ length: runs }, (_, i) => ({ machine, run: i + 1 })));
   const rows = [];
@@ -103,7 +126,7 @@ async function runAll(machines, runs) {
     const { machine, run } = jobs[i];
     const file = fileOf(machine, run);
     for (const end of ['.json', '.row.json']) rmSync(`${file}${end}`, { force: true }); // of an earlier round
-    const log = await limitedRun([fileURLToPath(import.meta.url), machine.name, '--child', String(run), ...(machine.blind ? ['--blind'] : [])], LIMITS);
+    const log = await limitedRun([fileURLToPath(import.meta.url), machine.name, '--child', String(run), ...(machine.blind ? ['--blind'] : []), ...(check ? [] : ['--no-check'])], LIMITS);
     const row = existsSync(`${file}.row.json`) ? JSON.parse(readFileSync(`${file}.row.json`, 'utf8')) : { failed: [] };
     if (!row.checks) row.failed.push(log.trim().split('\n').at(-1) || 'it ended without a word');
     rows[i] = { machine: machine.name, blind: machine.blind, run, ...row };
@@ -112,11 +135,12 @@ async function runAll(machines, runs) {
 }
 
 async function main() {
-  const { values: opt, positionals: names } = parseArgs({ allowPositionals: true, options: { runs: { type: 'string', default: '1' }, child: { type: 'string' }, blind: { type: 'boolean', default: false } } });
+  const { values: opt, positionals: names } = parseArgs({ allowPositionals: true, options: { runs: { type: 'string', default: '1' }, child: { type: 'string' }, blind: { type: 'boolean', default: false }, 'no-check': { type: 'boolean', default: false } } });
   if (!/^[1-9]\d*$/.test(opt.runs)) throw new Error('--runs needs a whole number from 1 up');
   const chosen = choose(names, opt.blind);
-  if (opt.child) await runOne(chosen[0], opt.child);
-  else await runAll(chosen, +opt.runs);
+  const check = !opt['no-check'];
+  if (opt.child) await runOne(chosen[0], opt.child, check);
+  else await runAll(chosen, +opt.runs, check);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

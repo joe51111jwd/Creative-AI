@@ -1,8 +1,8 @@
 // Has Claude model every practice set a few times from its pictures alone, without a word, and scores each model.
 //   node scripts/practice.mjs --label "what is being tried" [--again] [--folder recordings] [--runs 3] [--whole] [--out .eval/practice] [--pictures <folder>]
-// A practice set is a folder with an answer.json and JPEG pictures of a real thing in cut/, or else in whole/. As in
-// the app, the pictures cut to the part are the ones to send. The format of the answer is at the top of
-// outline-score.mjs. Its optional "requests" says which pictures go together, by their names without .jpg:
+// A practice set is a folder with an answer.json and JPEG pictures of a real thing in cut/, or else in whole/. The
+// pictures cut to the part are the ones it sends, though the app sends whole ones since T-041b (TRIED.md). The format
+// of the answer is at the top of outline-score.mjs. Its optional "requests" says which pictures go together, by their names without .jpg:
 //   "requests": [{ "task": "fill", "pictures": ["front", "side"] }, { "task": "look", "pictures": ["back"] }]
 // Without it there are three, in the order of the names: "fill" with the first six, "look" with the rest, if any, and
 // "check" with the first six again. Each gets one repair when something could not be built.

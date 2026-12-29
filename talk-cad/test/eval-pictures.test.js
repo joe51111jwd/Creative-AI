@@ -1,4 +1,4 @@
-// The accuracy check sends its drawn photos as the app would: cut to the part, and brighter when dark.
+// The accuracy check sends its drawn photos as the app would: whole, and brighter when dark. With --cut they are cut to the part.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -45,7 +45,7 @@ const placeOf = (mesh, shot) => bench.page.evaluate(async ([vertices, { rot = [0
   return [box.min.x, box.min.y, box.max.x, box.max.y].map((v) => Math.min(1, Math.max(0, v)));
 }, [mesh.vertices, shot]);
 
-test('a dark photo goes out cut to the whole part, and brighter', async () => {
+test('a dark photo goes out brighter, and with a cut it holds the whole part', async () => {
   await bench.page.goto(new URL('/scripts/photo.html', bench.page.url()).href);
   await bench.page.waitForFunction(() => window.ready);
   const kernel = await loadKernel();
@@ -55,7 +55,11 @@ test('a dark photo goes out cut to the whole part, and brighter', async () => {
     const mesh = plainMesh(kernel.build(standing(c.truth, shot), { fine: true }));
     await bench.page.evaluate((m) => window.setPart(m), { ...mesh, ...c.look });
     const [data, without] = await bench.page.evaluate((s) => [window.shoot(s), window.shoot({ ...s, without: true })], shot);
-    const sent = await readyPicture(bench.page, { data, box: await findPart(bench.page, data, without) });
+    const box = await findPart(bench.page, data, without);
+    const whole = await readyPicture(bench.page, { data, box });
+    assert.equal(whole.region, undefined);
+    assert.ok((await light(whole.data)) > (await light(data)) + 5, `${c.name}: brighter when whole, too`);
+    const sent = await readyPicture(bench.page, { data, box, cut: true });
     assert.ok(sent.region, `${c.name}: the part is found`);
     const [x, y, w, h] = sent.region;
     const place = await placeOf(mesh, shot);
@@ -70,16 +74,23 @@ test('a dark photo goes out cut to the whole part, and brighter', async () => {
 test('a photo in which the part is not found goes out whole', async () => {
   const data = readFileSync('example/1.jpg', 'base64');
   assert.equal(await findPart(bench.page, data, data), null);
-  assert.deepEqual(await readyPicture(bench.page, { data, box: null }), { data, region: undefined });
+  assert.deepEqual(await readyPicture(bench.page, { data, box: null, cut: true }), { data, region: undefined });
 });
 
-test('what is sent is kept beside the photo, and with --whole it is the photo itself', async () => {
+test('what is sent is kept beside the photo: whole and brighter, cut with --cut, and the photo itself with --whole', async () => {
   const [{ name, turn, at }] = CASES.flatMap((c) => c.turns.flatMap((t, turn) => (t.shots ?? []).map((s, at) => ({ name: c.name, turn, at, light: s.light })))).filter((s) => s.light === 0.15);
   const shots = (...more) => promisify(execFile)(process.execPath, ['scripts/eval.mjs', name, '--shots', '--out', out, ...more]);
-  await Promise.all([shots(), shots('--whole')]);
+  await Promise.all([shots(), shots('--cut'), shots('--whole')]);
   const picture = (file) => readFileSync(path.join(out, `${file}.jpg`));
-  const [drawn, whole] = [`${name}-1-${turn}-${at}`, `${name}-whole-1-${turn}-${at}`];
+  const size = (file) => bench.page.evaluate(async (from) => {
+    const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${from}` });
+    await image.decode();
+    return [image.width, image.height];
+  }, picture(file).toString('base64'));
+  const [drawn, cut, whole] = ['', '-cut', '-whole'].map((kind) => `${name}${kind}-1-${turn}-${at}`);
   assert.ok(!picture(`${drawn}-look`).equals(picture(drawn)));
+  assert.deepEqual(await size(`${drawn}-look`), await size(drawn));
+  assert.notDeepEqual(await size(`${cut}-look`), await size(cut));
   assert.ok(picture(`${whole}-look`).equals(picture(whole)));
   assert.ok(picture(whole).equals(picture(drawn)), 'both begin with the same photo');
 });

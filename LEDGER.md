@@ -1424,3 +1424,18 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: pictures, answers, models, rows, logs and the scripts are in `/tmp/t041b2.qeUV`, which macOS clears after a while
 - Brief conflicts or change requests: none
 - Next step: the verdict on both things in talk-cad/TRIED.md, a later part of #1037
+
+### Entry 047
+- Date: 2026-12-29 13:10 PST
+- Agent: Claude Code
+- Goal: settle whether the app sends cut or whole pictures, T-041b (card #1097, part of #1037)
+- Decision: **cutting is dropped, the app sends whole pictures again.** From the two measurements in Entry 034 (bottle) and Entry 046 (pebble case): the lid of the pebble case loses 33.6 with cut pictures, more than the 21.2 its runs differ. Nothing else loses more than its runs differ. The line is in talk-cad/TRIED.md. C-041a and C-041b stay unticked
+- What changed:
+  - `talk-cad/src/app.js`: `CUT_TO_PART` is gone, so a fill, a look and a check get whole pictures, with a closer cut beside the main one where there is room. That includes the one check with the best sides together (T-032d), which cut its pictures apart from that list. Only the photos that two models are judged by are still cut
+  - `talk-cad/scripts/eval.mjs`: sends whole pictures by default, `--cut` measures cut ones, `--whole` stays as it was
+  - tests: `closeup`, `eval-pictures` and `eval` changed to match
+- Problems:
+  - the whole pictures that were measured went as drawn, by `--whole`. The app also brightens a dark part, and whole pictures with that were not scored
+  - rows of `eval.mjs` from before this without `given` had cut pictures, and `verdict.mjs` does not notice when they are compared with new ones
+- Brief conflicts or change requests: none
+- Next step: T-041 stays open. `scripts/practice.mjs` still sends the cut pictures of a set unless it gets `--whole`

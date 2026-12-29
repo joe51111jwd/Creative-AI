@@ -4,7 +4,7 @@
 // unless --at-once says otherwise.
 //   npm run eval -- [case ...] [--runs 2] [--effort low] [--check medium]
 //                   [--model sonnet] [--prompt path/to/prompt.js] [--out .eval] [--shots] [--silent] [--pieces]
-//                   [--whole] [--no-pictures] [--check-model opus | sonnet,opus] [--at-once 1]
+//                   [--cut | --whole] [--no-pictures] [--check-model opus | sonnet,opus] [--at-once 1]
 // --at-once sets how many cases run side by side. A run stops modelling after 5 minutes, or after 10 when
 // they go one by one or with --check-model, and 5 more for each further name there.
 // With --pieces they always go one by one.
@@ -22,10 +22,12 @@
 // check on have the name in theirs, too: <case>-<run>-opus.json, <case>-<run>-opus-reply-3-check.txt.
 // "sides sent" lists the photos that went with the check, as Claude had named them until then: "?" is
 // one it was not sure of. They are chosen as in the app.
-// Every photo goes out as the app sends it: cut to the part when it is found, except next to words, and
-// brighter when it is dark. What was sent is kept beside the photo, as <case>-<run>-<turn>-<photo>-<task>.jpg.
-// --whole sends the photos uncut and as drawn, also those of one piece, to compare before and after.
-// Its files have "whole" in their names, and its results are in rows-whole.json.
+// Every photo goes out as the app sends it: whole, and brighter when the part is dark. Only when two models are judged
+// is it cut to the part. What was sent is kept beside the photo, as <case>-<run>-<turn>-<photo>-<task>.jpg.
+// --cut also cuts the photos of a fill, a look and a check to the part when it is found, as the app did until T-041b (TRIED.md).
+// --whole sends the photos uncut and as drawn, never brighter, also to the judge and for one piece.
+// The files of these two have "cut" or "whole" in their names, and their results are in rows-cut.json or rows-whole.json.
+// Rows from before 2026-12-30 that have no "given" were made with cut photos: compare them with those of --cut.
 // A movement goes out as the app sends it, too: six frames in one picture, <case>-<run>-<turn>-movement.jpg, with
 // the words said with it, or after a rough sketch with the request that follows. One in a turn without words goes
 // last in its request, with the text for a movement shown without a word, also with --silent. "limits" gives how far each
@@ -103,6 +105,7 @@ const { values: opt, positionals: only } = parseArgs({
     shots: { type: 'boolean', default: false },
     'no-pictures': { type: 'boolean', default: false },
     pieces: { type: 'boolean', default: false },
+    cut: { type: 'boolean', default: false },
     whole: { type: 'boolean', default: false },
     silent: { type: 'boolean', default: false },
     'at-once': { type: 'string', default: '8' },
@@ -113,6 +116,10 @@ if (!/^0*[1-9]\d*$/.test(opt['at-once'])) {
   console.error(`--at-once takes a whole number from 1 up, not "${opt['at-once']}".`);
   process.exit(1);
 }
+if (opt.cut && opt.whole) {
+  console.error('Give --cut or --whole, not both.');
+  process.exit(1);
+}
 const checkModels = opt['check-model'] ? opt['check-model'].split(',').map((name) => name.trim()) : [opt.model];
 if (checkModels.length > 1 && (checkModels.some((name) => !MODELS.includes(name)) || new Set(checkModels).size < checkModels.length)) {
   console.error(`--check-model takes one name, or different ones out of ${MODELS.join(', ')} with a comma between them, not "${opt['check-model']}".`);
@@ -121,11 +128,11 @@ if (checkModels.length > 1 && (checkModels.some((name) => !MODELS.includes(name)
 const atOnce = opt.pieces ? 1 : +opt['at-once'];
 const wordsOnly = opt['no-pictures'];
 const asDrawn = opt.whole && !wordsOnly;
-const kind = wordsOnly ? '-words' : asDrawn ? '-whole' : '';
+const kind = wordsOnly ? '-words' : asDrawn ? '-whole' : opt.cut ? '-cut' : '';
 const KEPT_EVERY = 4000; // milliseconds between two photos of a silent run
-const WITH_SIDES = ['fill', 'look', 'check']; // the tasks that ask for the sides, and get photos cut to the part
+const WITH_SIDES = ['fill', 'look', 'check']; // the tasks that ask for the sides, and with --cut get photos cut to the part
 const baseOf = (name, run) => join(opt.out, `${name}${kind}${opt.silent ? '-silent' : ''}-${run}`);
-const asked = wordsOnly ? { given: 'words only, as a design', instructions: WORDS_ALONE } : asDrawn ? { given: 'whole pictures' } : {};
+const asked = wordsOnly ? { given: 'words only, as a design', instructions: WORDS_ALONE } : asDrawn ? { given: 'whole pictures' } : opt.cut ? { given: 'cut pictures' } : {};
 const givenFor = (c) => ({ ...asked, ...(c.truth.joints.length && { pose: TRUE_POSE }) });
 mkdirSync(opt.out, { recursive: true });
 const chosen = CASES.filter((c) => !only.length || only.some((o) => c.name.startsWith(o)));
@@ -141,7 +148,7 @@ async function runAll() {
       const file = `${baseOf(job.name, job.run)}.row.json`;
       rmSync(file, { force: true });
       const args = [fileURLToPath(import.meta.url), job.name, '--child', job.run, '--effort', opt.effort, '--model', opt.model, '--check', opt.check, '--check-model', opt['check-model'], '--prompt', opt.prompt, '--out', opt.out];
-      for (const flag of ['shots', 'silent', 'pieces', 'whole', 'no-pictures']) if (opt[flag]) args.push(`--${flag}`);
+      for (const flag of ['shots', 'silent', 'pieces', 'cut', 'whole', 'no-pictures']) if (opt[flag]) args.push(`--${flag}`);
       const log = await limitedRun(args, limits);
       process.stdout.write(log);
       if (existsSync(file)) rows.push(JSON.parse(readFileSync(file, 'utf8')));
@@ -188,7 +195,7 @@ async function runCase(c, run) {
     let tag = ''; // of the model that checks, in the names of its files, when there are several
     // The photos as they go to Claude, each kept beside the one that was drawn.
     const ready = (task, photos) => Promise.all(photos.map(async ({ data, box, named, file }) => {
-      const sent = asDrawn ? { data } : await readyPicture(page, { data, ...([...WITH_SIDES, 'judge'].includes(task) && { box, seen: named }) });
+      const sent = asDrawn ? { data } : await readyPicture(page, { data, box, seen: named, cut: task === 'judge' || (opt.cut && WITH_SIDES.includes(task)) });
       writeFileSync(`${file}${tag}-${task}.jpg`, Buffer.from(sent.data, 'base64'));
       return sent;
     }));

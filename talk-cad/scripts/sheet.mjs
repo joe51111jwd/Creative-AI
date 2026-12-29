@@ -54,12 +54,12 @@ export const findPart = (page, data, without) => page.evaluate(async (pictures) 
   return partBox(change, partWindow(change));
 }, [data, without]);
 
-// Makes a photo ready to send as the app does: cut to the part when its `box`, or the boxes in what was `seen`,
-// tell where that is, and brighter when it is dark. Gives the JPEG in base64, and the `region` that was cut.
-export const readyPicture = (page, { data, box, seen }) => page.evaluate(async ([data, box, seen]) => {
-  const [{ cutPart }, { brighten }] = await Promise.all([import('/src/camera.js'), import('/src/brighten.js')]);
+// Makes a photo ready to send as the app does: brighter when the part in it is dark, and with `cut` also cut to the
+// part. Its `box`, or the boxes in what was `seen`, tell where that is. Gives the JPEG in base64, and the `region` that was cut.
+export const readyPicture = (page, { data, box, seen, cut: toPart = false }) => page.evaluate(async ([data, box, seen, toPart]) => {
+  const [{ cutPart }, { boxOf, brighten }] = await Promise.all([import('/src/camera.js'), import('/src/brighten.js')]);
   const blob = new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
-  const cut = await cutPart({ blob, box, seen }).catch(() => null);
-  const bytes = new Uint8Array(await (await brighten(cut?.blob ?? blob)).arrayBuffer());
+  const cut = toPart ? await cutPart({ blob, box, seen }).catch(() => null) : null;
+  const bytes = new Uint8Array(await (await (cut ? brighten(cut.blob) : brighten(blob, box ?? boxOf(seen?.boxes)))).arrayBuffer());
   return { data: btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')), region: cut?.region };
-}, [data, box, seen]);
+}, [data, box, seen, toPart]);

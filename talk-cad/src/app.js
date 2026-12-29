@@ -6,7 +6,7 @@ import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesN
 import { createAwake } from './awake.js';
 import { toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
-import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
+import { cameraProblem, createCamera, current, cutPart, cutPiece, SIG_LENGTH } from './camera.js';
 import { asksLast, asksLastAlone, createEarlierParts, earlierAsked, MOST as MOST_EARLIER } from './earlier-parts.js';
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
@@ -65,7 +65,6 @@ const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.
 const OTHER_TAB = 'This part was changed in another tab. Reload to go on with that one, or keep working here to replace it.';
 const PAUSED = 'The last sides changed nothing, so I have stopped looking. Say what is missing, or press Model this view.';
 const MOST_PICTURES = 6; // in one request; more would only make the answer slower
-const CUT_TO_PART = ['look', 'fill', 'check']; // with words the whole picture goes, as a ruler may lie beside the part
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
 const USED_UP = 5 * 60000; // and while the plan's usage limit holds
 const MOST_AT_ONCE = 6; // full requests for sentences side by side, with the turn: the most that was measured (TRIED.md)
@@ -2412,7 +2411,7 @@ async function withPart(taken) {
   return taken.filter((p) => p.main || !p.shot || !useless.has(p.quote) || camera.shows(p.shot)).map((p) => found.get(p) ?? p);
 }
 
-// Pictures go cut to the part where it is known where that is. What is kept stays whole.
+// For judging two models, photos go cut to the part where it is known where that is. All other requests get them whole, which scored better (TRIED.md, T-041b).
 const cutToPart = (pics) => Promise.all(pics.map(async (p) => {
   const cut = p.shot && (await cutPart(p.shot).catch(() => null));
   return cut ? { ...p, ...cut, text: `${p.text} Cut close around the part.` } : p;
@@ -2435,7 +2434,7 @@ async function pictures(task, said, shots, sides, movement) {
     const most = (claude?.maxImages ?? sides.length + 1) - (model ? 1 : 0);
     sides.slice(0, Math.max(0, most)).forEach(addSide);
     if (model) out.push({ blob: model, text: modelText(s.part), model: true });
-    return cutToPart(out);
+    return out;
   }
   // Words that name the side are quoted with their own picture already.
   const sideOf = ({ shot, quote }) => (shot && !(quote && sideShown(quote)) ? saidSide(shot) : null);
@@ -2451,9 +2450,8 @@ async function pictures(task, said, shots, sides, movement) {
   // Whoever has pressed Stop is no longer showing the part: that room goes to the sides still waiting, or to those the model is compared with.
   if (!main && camera.live && !(finishing && (task === 'check' || unseen()))) main = { shot: await camera.grab(), text: 'The camera right now.' };
   const photos = camera.stream ? [] : newPhotos();
-  const goesCut = (shot) => CUT_TO_PART.includes(task) && Boolean(boxToCut(shot)); // it needs no closer cut beside it
   let cut = null;
-  if (main?.shot?.close && task !== 'rough' && (task === 'words' || !photos.length) && !goesCut(main.shot)) {
+  if (main?.shot?.close && task !== 'rough' && (task === 'words' || !photos.length)) {
     const near = await cutPart(main.shot).catch(() => null);
     cut = near
       ? { blob: near.blob, text: 'A closer cut of that same picture, around the part, for small details.' }
@@ -2520,14 +2518,14 @@ async function pictures(task, said, shots, sides, movement) {
   if (model) out.push({ blob: model, text: modelText(s.part), model: true });
   if (photos.length) {
     for (const [i, { shot }] of [...out].entries()) {
-      if (shot?.close && !goesCut(shot) && (shot === main?.shot || photos.includes(shot))) out.push({ blob: shot.close, text: `A closer cut of picture ${i + 1}, for small details and for reading a ruler.` });
+      if (shot?.close && (shot === main?.shot || photos.includes(shot))) out.push({ blob: shot.close, text: `A closer cut of picture ${i + 1}, for small details and for reading a ruler.` });
     }
   }
   // The sides this look is for go before the others, so the limit drops them last.
   const newest = (task === 'look' || task === 'fill') && waiting();
   if (newest) {
     for (const v of toStudy(camera.views.filter((o) => !o.sent))) {
-      if (add(v, newSide(v, camera.views, sideKnown())) && v === newest && v.close && !goesCut(v)) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
+      if (add(v, newSide(v, camera.views, sideKnown())) && v === newest && v.close) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
     }
     // Another whole side tells more than a closer cut of the camera, unless that cut shows the newest side.
     const known = knownBefore(newest, camera.views);
@@ -2551,7 +2549,7 @@ async function pictures(task, said, shots, sides, movement) {
   }
   const chosen = out.slice(0, places);
   if (moved) chosen.push({ blob: moved, text: UNSAID_MOVEMENT });
-  return CUT_TO_PART.includes(task) ? cutToPart(chosen) : chosen;
+  return chosen;
 }
 
 // ---------- asking Claude ----------
@@ -4397,11 +4395,8 @@ function takeOn(given, mine, replaces = null) {
   }
   if (res.kind === 'seen') {
     for (const { picture, ...seen } of res.pictures) {
-      const { shot: sent, region } = mine.pics[picture - 1] ?? {};
-      const shot = current(sent);
+      const shot = current(mine.pics[picture - 1]?.shot);
       if (!shot || takenOut.has(shot)) continue;
-      // It placed the pieces in the cut it was sent, and the kept picture is whole.
-      if (region && seen.boxes) seen.boxes = Object.fromEntries(Object.entries(seen.boxes).map(([name, box]) => [name, inWhole(box, region)]));
       const kept = camera.views.filter((v) => shows(shot, v));
       const said = saidSide(shot);
       for (const v of new Set([shot, ...kept])) {

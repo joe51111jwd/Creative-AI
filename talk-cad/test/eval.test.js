@@ -163,7 +163,7 @@ test('with --no-pictures all the words go in order, with no picture but the mode
     assert.deepEqual(requests.map((r) => r.words).filter(Boolean), words);
     assert.equal(requests.length, words.length + 2, 'the words, filling in the sketch, and the check');
     assert.ok(requests.every((r) => r.invented), 'each as the app asks without a camera');
-    for (const [k, task] of ['rough', 'fill'].entries()) assert.equal(requests[k].asked, askedIn(buildPrompt({ part: emptyPart(), task, real: false })), task);
+    for (const [k, task] of ['rough', 'fill'].entries()) assert.equal(requests[k].asked, askedIn(buildPrompt({ part: emptyPart(), talk: [{ who: 'person', text: words[0], fresh: !k }], task, real: false })), task);
     assert.equal(requests[0].images, 0);
     for (const r of requests.slice(1)) {
       assert.equal(r.images, 1);
@@ -193,6 +193,13 @@ test('a bad --at-once stops with a clear message', async () => {
   }
 });
 
+test('--cut and --whole do not go together', async () => {
+  await assert.rejects(promisify(execFile)(process.execPath, [script, 'shape-spoon', '--out', out, '--cut', '--whole']), (err) => {
+    assert.equal(err.stderr.trim(), 'Give --cut or --whole, not both.');
+    return true;
+  });
+});
+
 test('with pictures the photos go along, and the results of both are kept', async () => {
   const name = 'shape-stepped-pulley';
   const { requests } = await run(name);
@@ -212,7 +219,7 @@ test('with pictures the photos go along, and the results of both are kept', asyn
 
 test('with --silent the photos go with the words of the app, and a run with words keeps its own', async () => {
   const name = 'shape-stepped-pulley';
-  const photosOf = ({ requests }) => requests.map((r) => r.pictures.filter((p) => !isModel(p)).map((p) => p.replace(' Cut close around the part.', ''))).filter((p) => p.length);
+  const photosOf = ({ requests }) => requests.map((r) => r.pictures.filter((p) => !isModel(p))).filter((p) => p.length);
   const [silent, spoken] = await Promise.all([run(name, '--silent', '--model', 'opus'), run(name, '--model', 'opus')]); // Opus names the first picture of each request
   const after = `${NEW} Taken 4 s after the side kept before it.`;
   assert.deepEqual(photosOf(silent), [
@@ -231,7 +238,7 @@ test('with --check-model only the check goes to the other model, and what it mad
   assert.deepEqual(tasks.map((task, i) => `${task} ${requests[i].model}`), ['fill sonnet', 'look sonnet', 'look sonnet', 'check opus', 'repair sonnet', 'judge sonnet']);
   assert.equal(requests.length, tasks.length);
   for (const [i, r] of requests.slice(0, -1).entries()) assert.ok(r.waited > 500, `the process for ${tasks[i]} was started ahead`);
-  const [now, ...others] = requests[3].pictures.filter((p) => !isModel(p)).map((p) => p.replace(' Cut close around the part.', '')); // said of each that was cut
+  const [now, ...others] = requests[3].pictures.filter((p) => !isModel(p));
   assert.equal(now, 'The camera right now.');
   assert.ok(others.length && others.every((p) => p === 'Another side of the part, seen a little earlier.'), others.join());
   assert.equal(result['sides sent'], [now, ...others].map(() => 'not named').join(', '));

@@ -167,6 +167,8 @@ node scripts/practice.mjs --label "darker pictures" [--again] [--folder recordin
 
 The accuracy check has one part of several pieces, `shape-pebble-case`: a smooth, hollow case with a hinged lid and two pieces that lift out, shown closed, open, emptied, in poor light and slanted. `npm run eval -- shape-pebble-case --shots` puts its pictures in `.eval/` without asking Claude.
 
+The accuracy check sends its photos as the app does: whole, and brighter when the part is dark. With `--cut` they go cut to the part instead, as the app sent them before, to compare the two; those results are in `rows-cut.json`. `--whole` sends them just as drawn, not brightened either. Rows without `given` from before 2026-12-30 had cut photos, so compare those only with rows of `--cut`.
+
 With `--no-pictures` the accuracy check sends only the words, with the instructions the app uses for a part made from words alone. Its rows say `words only, as a design`; don't compare them with older rows that say just `words only`, which had the instructions for a real part.
 
 A thing with joints is scored with the joints of the model in the pose of the true part, so a lid that was only left open costs nothing. `as posed` is the shape score of the model as Claude left it. Older rows of such a thing have no `pose` and can't be compared with new ones; `scripts/verdict.mjs` gives no verdict on them.

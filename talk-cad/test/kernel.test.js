@@ -5986,6 +5986,27 @@ test('a ring of holes that run into each other leaves no stray piece and takes n
   }
 });
 
+test('a group of only bought parts may be in separate pieces', () => {
+  const screw = (id, x, more) => ({ id, type: 'bought', part: 'screw M3', len: 10, axis: '+Z', at: [x, 0, 0], group: 'screws', ...more });
+  const cube = (id, x, more) => block(10, 10, 5, { id, at: [x, 0, 0], group: 'screws', ...more });
+  const loose = (...steps) => {
+    const out = kernel.build(part(steps));
+    assert.ok(out.problems.every((p) => p.level !== 'error'), JSON.stringify(out.problems));
+    return out.problems.filter((p) => p.kind === 'loose').map((p) => [p.loose.group, p.loose.pieces]);
+  };
+  const three = [screw('a', 0), screw('b', 20), screw('nut', 40, { part: 'nut M3', len: undefined })];
+  const copied = { id: 'more', type: 'copy', of: 'screws', group: 'others', move: [0, 50, 0] };
+  assert.deepEqual(loose(...three), []);
+  assert.deepEqual(loose(...three.map((f) => ({ ...f, group: undefined }))), [], 'in the fixed body');
+  assert.deepEqual(loose(...three, copied), [], 'a copy of such a group');
+  assert.deepEqual(loose(...three, cube('hidden', 60, { off: true })), [], 'a hidden step adds nothing');
+
+  assert.deepEqual(loose(cube('a', 0), cube('b', 20)), [['screws', 2]]);
+  assert.deepEqual(loose(cube('a', 0), screw('b', 20)), [['screws', 2]]);
+  assert.deepEqual(loose(cube('a', 0), screw('b', 20), copied), [['screws', 2], ['others', 2]]);
+  assert.deepEqual(loose(...three, cube('c', 0, { group: 'others' }), copied), [['others', 4]]);
+});
+
 test('separate pieces are only counted once the model is shown, and once for each group', async () => {
   let looks = 0;
   const k = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));

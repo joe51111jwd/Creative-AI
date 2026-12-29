@@ -7,7 +7,7 @@ Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`
 | `SUMMARY.md`, `summary.json` | rates, problems the person marked, errors, and what led to what |
 | `session.json` | when, which browser, screen and app version, plus `name` and `notes`: what the person said the part was and what should have been right |
 | `camera-1.mp4` | the camera with the microphone, every frame. A new number starts if the camera is changed |
-| `screen-1.mp4` | the whole page as it looked. `model-1.mp4` instead if sharing the tab was declined |
+| `screen-1.mp4` | the whole page as it looked. No wider than 2560 or taller than 1440. `model-1.mp4` instead if sharing the tab was declined or the browser could not film it |
 | `stills/000001.jpg` | full-size pictures, 2 a second |
 | `views/001.jpg` | the sides the app itself noticed and kept |
 | `requests/001.json` | everything Claude was sent, or would have been: `prompt` word for word, plus the part, talk and pictures it was made from |

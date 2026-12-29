@@ -6,11 +6,25 @@ import { recordTo } from './trace.js';
 
 const STILLS_PER_SECOND = 2;
 const FILM = [
-  'video/mp4;codecs=avc1.64002A,mp4a.40.2', 'video/mp4;codecs=avc1.64002A,opus', 'video/mp4;codecs=avc1.640033,opus', 'video/mp4',
+  'video/mp4;codecs=avc1.64002A,mp4a.40.2', 'video/mp4;codecs=avc1.64002A,opus', 'video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/mp4;codecs=avc1.640033,opus',
+  'video/mp4;codecs=avc1.640034,mp4a.40.2', 'video/mp4;codecs=avc1.640034,opus', 'video/mp4',
   'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm',
 ];
+// The most each H.264 level in FILM may hold: 16-pixel blocks in a picture, and in a second.
+const LEVELS = { '2A': [8704, 522240], 33: [36864, 983040], 34: [36864, 2073600] };
+// A shared tab on a Retina display can be over 5000 pixels wide, more than H.264 here can film.
+const SCREEN = { width: { max: 2560 }, height: { max: 1440 }, frameRate: { ideal: 30 } };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const pad = (n, w = 6) => String(n).padStart(w, '0');
+
+// The film types this browser offers that have room for the picture, best first.
+function filmTypes({ width = 1920, height = 1080, frameRate = 30 }) {
+  const blocks = Math.ceil(width / 16) * Math.ceil(height / 16);
+  return FILM.filter((type) => {
+    const [most, perSecond] = LEVELS[/avc1\.6400(..)/.exec(type)?.[1]] ?? [Infinity, Infinity];
+    return blocks <= most && blocks * frameRate <= perSecond && MediaRecorder.isTypeSupported(type);
+  });
+}
 
 export async function connectRecorder(on) {
   if (globalThis.claude?.use || !['localhost', '127.0.0.1'].includes(location.hostname)) return null;
@@ -84,22 +98,43 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
   }
 
   // One continuous film. If the browser drops it (the picture changed size, say),
-  // the next segment starts at once.
-  function film(name, stream, bits, tries = 0) {
+  // the next segment starts at once. A type whose encoder fails before writing
+  // anything is not tried again; `giveUp` runs when there is no type left.
+  function film(name, stream, bits, { tries = 0, failed = [], giveUp } = {}) {
     const s = now;
-    const mimeType = FILM.find((f) => MediaRecorder.isTypeSupported(f));
-    const file = `${name}-${(s.parts[name] = (s.parts[name] ?? 0) + 1)}.${mimeType.startsWith('video/mp4') ? 'mp4' : 'webm'}`;
+    const [track] = stream.getVideoTracks();
+    const asked = track.getSettings();
+    const mimeType = filmTypes(asked).find((f) => !failed.includes(f));
+    if (!mimeType) {
+      s.event('error', { where: `film ${name}`, text: 'no film type works for this picture' });
+      return giveUp?.();
+    }
     // A key frame each second: MP4 only reaches the disk at key frames.
     const m = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: bits, audioBitsPerSecond: 160000, videoKeyFrameIntervalDuration: 1000 });
-    const { width, height, frameRate, deviceId, ...rest } = stream.getVideoTracks()[0].getSettings();
     let wanted = true;
-    m.onstart = () => s.event('film-start', { film: name, file, mimeType, bits, width, height, asked_fps: frameRate, label: stream.getVideoTracks()[0].label, settings: rest });
-    m.ondataavailable = (e) => e.data.size && s.write(file, e.data);
-    m.onerror = (e) => s.event('error', { where: `film ${name}`, text: String(e.error?.message ?? e.error ?? 'stopped') });
+    let began;
+    let file; // named once there is something to put in it
+    let broke = false;
+    m.onstart = () => (began = s.t());
+    m.ondataavailable = (e) => {
+      if (!e.data.size) return;
+      if (!file) {
+        file = `${name}-${(s.parts[name] = (s.parts[name] ?? 0) + 1)}.${mimeType.startsWith('video/mp4') ? 'mp4' : 'webm'}`;
+        const { width, height, frameRate, deviceId, ...rest } = { ...asked, ...track.getSettings() }; // settled by now, but empty once the track has stopped
+        s.event('film-start', { t: began, film: name, file, mimeType, bits, width, height, asked_fps: frameRate, label: track.label, settings: rest });
+      }
+      s.write(file, e.data);
+    };
+    m.onerror = (e) => {
+      broke = true;
+      s.event('error', { where: `film ${name}`, text: String(e.error?.message ?? e.error ?? 'stopped'), mimeType, width: asked.width, height: asked.height });
+    };
     const ended = new Promise((ok) => (m.onstop = () => {
-      s.event('film-end', { film: name, file });
+      if (file) s.event('film-end', { film: name, file });
       ok();
-      if (wanted && !s.over && tries < 8 && stream.getVideoTracks()[0].readyState === 'live') film(name, stream, bits, tries + 1);
+      if (!wanted || s.over || track.readyState !== 'live') return;
+      if (broke && !file) film(name, stream, bits, { tries, failed: [...failed, mimeType], giveUp });
+      else if (tries < 8) film(name, stream, bits, { tries: tries + 1, failed, giveUp });
     }));
     m.start(1000);
     s.films[name] = {
@@ -109,6 +144,11 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
         return ended;
       },
     };
+  }
+
+  function filmModel(model, text) {
+    now.event('no-screen', { text });
+    film('model', model.captureStream(30), 6e6);
   }
 
   // About 0.16 bits a pixel keeps small edges and ruler ticks readable.
@@ -263,7 +303,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
       return now?.id;
     },
     // Must run first in the click: the browser only offers the screen right then.
-    askScreen: () => navigator.mediaDevices.getDisplayMedia?.({ video: { frameRate: { ideal: 30 } }, audio: false, preferCurrentTab: true }).catch(() => null) ?? null,
+    askScreen: () => navigator.mediaDevices.getDisplayMedia?.({ video: SCREEN, audio: false, preferCurrentTab: true }).catch(() => null) ?? null,
     askMic: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }).catch(() => null),
     async start({ video, stream, mic, screen, model, onPress }) {
       const s = await begin();
@@ -273,10 +313,17 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
       await filmCamera(stream, mic);
       if (screen) {
         s.tracks.push(...screen.getTracks());
-        film('screen', screen, 8e6);
+        // Asked again here in case the browser ignored the limit when sharing began.
+        await screen.getVideoTracks()[0].applyConstraints(SCREEN).catch((e) => s.event('error', { where: 'screen size', text: e.message }));
+        film('screen', screen, 8e6, {
+          giveUp() {
+            screen.getTracks().forEach((t) => t.stop());
+            filmModel(model, 'the screen could not be filmed; the 3D view is filmed instead');
+            onTrouble('This browser could not film the page. The 3D view is being filmed instead.');
+          },
+        });
       } else {
-        s.event('no-screen', { text: 'screen sharing was declined; the 3D view is filmed instead' });
-        film('model', model.captureStream(30), 6e6);
+        filmModel(model, 'screen sharing was declined; the 3D view is filmed instead');
       }
       clockFrames(video);
       if (mic) every(100, listenLevel(mic));

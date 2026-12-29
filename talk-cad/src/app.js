@@ -43,7 +43,8 @@ const store = {
 };
 
 // Served from this computer, the page also records. It builds as they talk unless told only to record.
-const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem(text) });
+let trouble = ''; // what is wrong with the recording: it stays on screen until that changes
+const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem((trouble = text)) });
 
 const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, units: null, example: false });
 let s = fresh(); // everything worth keeping over a reload
@@ -650,8 +651,8 @@ function busy(on) {
 
 function problem(text, retry = false) {
   if (text) trace('shown', { where: 'problem', text }, why);
-  $('problem').hidden = !text;
-  $('problem').firstElementChild.textContent = text;
+  $('problem').hidden = !(text || trouble);
+  $('problem').firstElementChild.textContent = text || trouble;
   $('retry').hidden = !retry;
 }
 
@@ -778,7 +779,7 @@ const rec = recorder && createRecordPanel({
     try {
       await camera.start();
       await recorder.camera(camera.stream);
-      problem('');
+      problem((trouble = ''));
     } catch (e) {
       problem(`That camera could not start (${e.message}).`);
     }
@@ -842,6 +843,7 @@ async function finishRecording() {
   const done = await recorder.stop({
     'project.json': new Blob([JSON.stringify(snapshot(), null, 2)]), 'model.step': await made('step'), 'model.stl': await made('stl'),
   });
+  if (trouble) problem((trouble = ''));
   s.filed = true;
   save();
   setAsk('');

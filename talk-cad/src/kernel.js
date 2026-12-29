@@ -1470,10 +1470,13 @@ export function createKernel(r) {
     return within.some((w) => [outside, inside].every((list) => list.some((s) => r.measureDistanceBetween(w, s) < TOL)));
   }
 
-  // The steps that cut the solids of step `m` after it was made.
-  const laterCuts = (m, made) => made.slice(made.indexOf(m) + 1).filter((x) => x.group === m.group && x.op !== 'add');
-
   const boxesOf = (m) => m.boxes ??= m.solids().map((s) => s.boundingBox.bounds);
+
+  // The steps that can change the solids of step `m` after it was made. A cut only
+  // counts when its box touches one of theirs; `overlap` leaves the margin for that.
+  const laterCuts = (m, made) => made.slice(made.indexOf(m) + 1).filter((x) => x.group === m.group && (
+    x.op === 'intersect' || (x.op === 'cut' && boxesOf(x).some((a) => boxesOf(m).some((b) => overlap(a, b))))
+  ));
 
   // Where a hole starts and how long it is depend on the body it is drilled in.
   const mark = (m) => (m.op === 'add' ? m.key : m.mark ??= m.key + JSON.stringify(boxesOf(m)));

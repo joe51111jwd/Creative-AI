@@ -821,6 +821,29 @@ test('looking for parts that poke out costs nothing without a hollow step or a c
   assert.equal(looks, 0);
 });
 
+test('parts that may poke out are compared again only after a cut that touches one of them', async () => {
+  let looks = 0;
+  const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
+  const cut = (id, at, w, d) => ({ id, type: 'extrude', op: 'cut', at, depth: 20, shape: { kind: 'rect', w, h: d } });
+  const steps = [block(300, 10, 5, { at: [0, 100, 0] }), openArm, blade(58)];
+  const warnings = (step) => {
+    steps.push(step);
+    looks = 0;
+    return watched.build(part(steps)).problems.filter((p) => p.id).map((p) => p.id);
+  };
+  assert.deepEqual(warnings(cut('far', [100, 100, -5], 6, 6)), ['blade']);
+  assert.ok(looks > 0);
+  assert.deepEqual(warnings(cut('far2', [-100, 100, -5], 6, 6)), ['blade']);
+  assert.equal(looks, 0);
+  assert.deepEqual(warnings({ id: 'far3', type: 'hole', axis: '-Z', at: [0, 100, 5], d: 4 }), ['blade']);
+  assert.equal(looks, 0);
+  assert.deepEqual(warnings(cut('through', [60, 0, 45], 8, 8)), ['blade']);
+  assert.ok(looks > 0);
+  assert.deepEqual(warnings({ ...cut('touching', [0, 59, -5], 8, 82), depth: 60 }), ['blade']); // its end lies against the arm's side
+  assert.ok(looks > 0);
+  assert.deepEqual(warnings(cut('way', [0, 0, 45], 142, 4)), []);
+});
+
 // A channel 80 x 14 x 12 mm with an 8 mm spring lying along the middle of it.
 const channel = (more = {}) => block(80, 14, 12, { id: 'channel', ...more });
 const lying = (more = {}) => ({ id: 'coil', type: 'spring', axis: '+X', at: [-30, 0, 6], d: 8, wire: 0.8, h: 60, turns: 20, ...more });

@@ -4,6 +4,7 @@ import * as r from 'replicad';
 import { _3DShape, importSTEP, makeBox, makeCompound, makeVertex, measureArea, measureDistanceBetween, measureVolume, Shape, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 import { finish, groupOrder } from '../src/kernel.js';
+import { layOut } from '../src/letters.js';
 import { mechanismOf } from '../src/linkage.js';
 import { clone, longestSide, scaleGuesses, scaleWhole } from '../src/model.js';
 import { shadesOf } from '../src/shades.js';
@@ -7420,6 +7421,127 @@ test('a pocket for a copy is that of the first piece put where the copy is, with
   }
 });
 
+// Pieces with a text on them, each sunk into a block with a pocket for it. `raised` and `cut` are how high and how deep the text is.
+const markedPieces = {
+  lid: {
+    steps: [
+      { id: 'plate', type: 'extrude', group: 'g', at: [0, 0, 14], depth: 6, shape: { kind: 'rect', w: 60, h: 40, r: 6 } },
+      { id: 'soft', type: 'fillet', group: 'g', r: 1.5, edges: { face: '+Z' } },
+      { id: 'knob', type: 'cylinder', group: 'g', at: [0, 14, 19], d: 8, h: 7 },
+    ],
+    text: { axis: '+Z', at: [0, -4, 20], shape: { kind: 'text', text: 'SALT', h: 9 } },
+  },
+  drawer: {
+    steps: [
+      { id: 'tray', type: 'extrude', group: 'g', at: [0, 0, 6], depth: 18, shape: { kind: 'rect', w: 60, h: 40, r: 4 }, hollow: { t: 2, open: ['+Z'] } },
+      { id: 'grip', type: 'cylinder', group: 'g', axis: '-Y', at: [22, -19, 15], d: 6, h: 6 },
+    ],
+    text: { axis: '-Y', at: [-6, -20, 15], shape: { kind: 'text', text: 'NAILS', h: 7 } },
+  },
+  lever: {
+    steps: [
+      { id: 'arm', type: 'extrude', group: 'g', at: [0, 0, 12], depth: 6, shape: { kind: 'slot', len: 64, w: 16 } },
+      { id: 'hub', type: 'cylinder', group: 'g', at: [-24, 0, 11], d: 20, h: 9 },
+      { id: 'pin', type: 'hole', group: 'g', axis: '-Z', at: [-24, 0, 20], d: 5, depth: 'through' },
+    ],
+    text: { axis: '+Z', at: [8, 0, 18], shape: { kind: 'text', text: 'PUSH', h: 8 } },
+  },
+};
+const markStep = (text, depth, more = {}) => {
+  const cut = depth < 0;
+  const k = text.axis === '-Y' ? 1 : 2;
+  const into = text.axis === '-Y' ? 1 : -1; // the way into the piece
+  const at = text.at.map((v, i) => (i === k && !cut ? v + into * 0.2 : v));
+  const axis = cut ? { '+Z': '-Z', '-Y': '+Y' }[text.axis] : text.axis;
+  return { id: 'name', type: 'extrude', group: 'g', op: cut ? 'cut' : 'add', ...text, axis, at, depth: cut ? -depth : depth + 0.2, ...more };
+};
+const markedCase = (...steps) => part([block(90, 70, 30), ...steps, pocketFor('g', { gap: 0.4 })]);
+const blockLeft = (k) => measureVolume(k.bodies().find(({ group }) => !group).body);
+const inEachOther = (k) => measureVolume(k.bodies()[0].body.intersect(k.bodies()[1].body));
+
+for (const [name, { steps, text }] of Object.entries(markedPieces)) {
+  test(`a pocket for a ${name} is made without the text on it`, async (t) => {
+    let offsets = 0;
+    const load = () => loadKernel((lib) => ({ makeOffset: (...args) => (offsets++, lib.makeOffset(...args)) }));
+    const depths = [0.3, 1, -0.6];
+    const parts = [markedCase(...steps), ...depths.map((depth) => markedCase(...steps, markStep(text, depth)))];
+    const least = parts.map(() => Infinity);
+    const kernels = [];
+    // In turns, as the first builds of all are slower while the engine warms up.
+    for (let round = 0; round < 5; round++) {
+      for (const [i, p] of parts.entries()) {
+        kernels[i] = await load();
+        const from = now();
+        clean(kernels[i].build(p));
+        least[i] = Math.min(least[i], minus(now(), from).processor);
+      }
+    }
+    t.diagnostic(`${least.map((ms) => ms.toFixed(0)).join(', ')} ms without text and with it ${depths.join(', ')} mm high`);
+    const taken = 90 * 70 * 30 - blockLeft(kernels[0]);
+    for (const [i, depth] of depths.entries()) {
+      const k = kernels[i + 1];
+      assert.ok(least[i + 1] <= least[0] * 1.5, `${least[i + 1]} ms with the text, ${least[0]} ms without`);
+      near(inEachOther(k), 0);
+      const more = 90 * 70 * 30 - blockLeft(k) - taken;
+      if (depth < 0.4) near(more / taken, 0, 0);
+      else assert.ok(more > 0 && more < 40 * 10 * 1.1, `the block takes ${more}`);
+      offsets = 0;
+      const ids = [];
+      clean(k.build(markedCase(...steps, markStep(text, depth, { shape: { ...text.shape, text: 'OIL' } })), { onStep: (id) => ids.push(id) }));
+      assert.equal(offsets, 0);
+      assert.deepEqual(ids, depth < 0.4 ? ['name'] : ['name', 'g_pocket']);
+      near(inEachOther(k), 0);
+    }
+  });
+}
+
+test('a pocket leaves out a text around a round piece, on a copy, or under later steps', async () => {
+  const wrapped = [
+    { id: 'can', type: 'cylinder', group: 'g', at: [0, 0, 8], d: 30, h: 22 },
+    { id: 'name', type: 'extrude', group: 'g', axis: '-Y', at: [0, -15, 18], depth: 1, wrap: 30, shape: { kind: 'text', text: 'TEA', h: 7 } },
+  ];
+  const k = await loadKernel();
+  clean(k.build(markedCase(...wrapped)));
+  near(inEachOther(k), 0);
+  const removed = 90 * 70 * 30 - blockLeft(k) - PI * 15.4 ** 2 * 22.4;
+  assert.ok(removed > 50 && removed < 300, `the block takes ${removed}`);
+
+  const { steps: [plate, soft, knob], text } = markedPieces.lid;
+  const ids = [];
+  const build = (...steps) => {
+    ids.length = 0;
+    clean(k.build(part([block(90, 70, 30, { at: [0, 60, 0] }), ...steps]), { onStep: (id) => ids.push(id) }));
+  };
+  const twin = (words) => [plate, markStep(text, 0.3, { shape: { ...text.shape, text: words } }), { id: 'twin', type: 'copy', of: 'g', group: 'h', move: [0, 60, 0] }, pocketFor('h', { gap: 0.4 })];
+  build(...twin('SALT'));
+  build(...twin('OIL'));
+  assert.deepEqual(ids, ['name', 'twin']);
+
+  clean(k.build(markedCase(plate, markStep(text, 1), knob, soft)));
+  near(inEachOther(k), 0);
+});
+
+test('a pocket leaves out other shallow marks, but not a rim, a deep cut or a hole right through', async () => {
+  const [plate] = markedPieces.lid.steps;
+  const k = await loadKernel();
+  const taken = (...steps) => {
+    clean(k.build(markedCase(plate, ...steps)));
+    near(inEachOther(k), 0);
+    return 90 * 70 * 30 - blockLeft(k);
+  };
+  const bare = taken();
+  const on = (more) => ({ id: 'mark', type: 'extrude', group: 'g', at: [0, 0, 19.8], depth: 0.5, shape: { kind: 'circle', d: 12 }, ...more });
+  near(taken(on()), bare, 1e-6);
+  near(taken(on({ op: 'cut', axis: '-Z', at: [0, 0, 20], depth: 0.6 })), bare, 1e-6);
+  near(taken(on({ depth: 1 })) - bare, 12.8 ** 2 * 0.8, 0.01);
+  const rim = taken(on({ depth: 1, shape: { kind: 'circle', d: 30, holes: [{ kind: 'circle', d: 28 }] } })) - bare;
+  assert.ok(rim > 0 && rim < 200, `the rim takes ${rim}`);
+  const deep = (d) => taken(on({ op: 'cut', axis: '-Z', at: [0, 0, 20], depth: 4, shape: { kind: 'circle', d } }));
+  near(deep(12), bare, 1e-6); // a small blind one is left out too, or a pin would stand in it
+  assert.ok(deep(26) < bare - 200);
+  assert.ok(taken({ id: 'mark', type: 'hole', group: 'g', axis: '-Z', at: [0, 0, 20], d: 12, depth: 'through' }) < bare - 500);
+});
+
 test('a pocket for a copy changes with the first piece, and also fits a copy with more on it', () => {
   const build = (size, ...more) => {
     const out = kernel.build(part([wideBlock(), ...leftEgg(size), ...eggCopy({ mirror: 'X' }), ...more]));
@@ -7909,20 +8031,30 @@ const NAMED = {
 const writing = {
   none: () => [],
   raised: (at, more) => [{ id: 'name', type: 'extrude', group: 'g', axis: '-Y', at, depth: 0.6, shape: { kind: 'text', text: 'SWINGLINE', h: 6 }, ...more }],
+  low: (at, more) => writing.raised(at, { ...more, depth: 0.3 }), // within the gap
   'cut in': (at, more) => [{ id: 'name', type: 'extrude', op: 'cut', group: 'g', axis: '+Y', at, depth: 0.6, shape: { kind: 'text', text: 'SWINGLINE', h: 6 }, ...more }],
 };
 const namedCase = (steps, gap = 0.4, ...more) => part([block(120, 70, 25), ...steps, pocketFor('g', { gap }), { id: 'foot', type: 'cylinder', axis: '-Z', d: 10, h: 3 }, ...more]);
 const blockVolume = () => measureVolume(kernel.body().solids.toSorted((a, b) => b.boundingBox.width - a.boundingBox.width)[0]);
 
+// What the block for a raised name takes from the case, which ends at a height of 25: as deep as the name, and larger by the gap all round.
+const blockFor = ({ at, depth, shape }, gap = 0.4) => {
+  const xs = layOut(shape.text, shape.h).letters.flatMap(({ outer }) => outer.flat().map(([x]) => x));
+  const wide = 2 * Math.max(...xs.map(Math.abs)) + 2 * gap;
+  return depth * wide * (Math.min(25, at[2] + shape.h / 2 + gap) - (at[2] - shape.h / 2 - gap));
+};
+
 // The pocket is the same each of these ways, { name: steps }, and takes no more than 1.5 times as long as the first.
-function samePocket(t, cases) {
+// `blocks` tells how much more it takes away for those with a high name, and no way may run into the pocket.
+function samePocket(t, cases, blocks = {}) {
   const ways = Object.keys(cases);
   const lifted = (how, by) => cases[how].map((f) => (f.at ? { ...f, at: [f.at[0], f.at[1], f.at[2] + by] } : f));
   const volumes = ways.map((how) => {
     clean(kernel.build(namedCase(lifted(how, 0))));
+    near(measureVolume(kernel.bodies()[0].body.intersect(kernel.bodies()[1].body)), 0);
     return blockVolume();
   });
-  volumes.forEach((volume) => near(volume, volumes[0], 1e-6));
+  volumes.forEach((volume, i) => (blocks[ways[i]] ? near(volumes[0] - volume, blocks[ways[i]], 0.01) : near(volume, volumes[0], 1e-6)));
   // Each time at another height, so that nothing is known from the time before.
   const took = ways.map((how, i) => Math.min(...[1, 2, 3].map((k) => {
     let from;
@@ -7938,8 +8070,9 @@ function samePocket(t, cases) {
 }
 
 for (const [piece, steps] of Object.entries(NAMED)) {
-  test(`a pocket for a ${piece} with a name on it is that of the ${piece} without it, and as quick`, (t) => {
-    samePocket(t, Object.fromEntries(Object.entries(writing).map(([how, name]) => [how, steps(name)])));
+  test(`a pocket for a ${piece} with a name on it is that of the ${piece} without it, with a block for a high one, and as quick`, (t) => {
+    const raised = blockFor(steps(writing.raised).find(({ id }) => id === 'name'));
+    samePocket(t, Object.fromEntries(Object.entries(writing).map(([how, name]) => [how, steps(name)])), { raised });
   });
 }
 
@@ -8021,28 +8154,30 @@ test.slow('a pocket leaves out shallow marks that come before a rounding, or are
 
 test.slow('a pocket leaves out a name around a round wall, on a copy, before a rounding or a shell, and next to other shapes', () => {
   const cup = { id: 'cup', type: 'cylinder', group: 'g', at: [0, 0, 12], d: 40, h: 30 };
-  const around = { id: 'name', type: 'extrude', group: 'g', axis: '-Y', at: [0, -20, 18], depth: 0.6, wrap: 40, shape: { kind: 'text', text: 'CUP', h: 6 } };
+  const around = { id: 'name', type: 'extrude', group: 'g', axis: '-Y', at: [0, -20, 18], depth: 0.3, wrap: 40, shape: { kind: 'text', text: 'CUP', h: 6 } };
   const bar = { kind: 'rect', w: 30, h: 2, c: [0, -5] };
   const [box] = NAMED.lid(writing.none);
   const soft = { id: 'soft', type: 'fillet', group: 'g', r: 0.2, edges: { at: 'bottom' } };
-  const [name] = writing.raised([0, -15, 26]);
+  const [name] = writing.low([0, -15, 26]);
+  const [high] = writing.raised([0, -15, 26]);
   const tall = { ...name, axis: '+Z', at: [0, 0, 32], depth: 4, shape: { kind: 'text', text: 'I', h: 14 } };
   const thin = { id: 'thin', type: 'shell', group: 'g', t: 1, open: '-Z' };
   const mixed = (shape) => [box, { ...name, shape }];
   const cases = {
     wrapped: [[cup, around], [cup]],
-    'before a rounding': [[box, name, soft], [box, soft]],
+    'before a rounding': [[box, high, soft], [box, soft], blockFor(high)],
     'before a shell': [[box, tall, thin], [box, thin]],
     'with a bar in "also"': [mixed({ ...name.shape, also: [bar] }), mixed(bar)],
     'in the "also" of a bar': [mixed({ ...bar, also: [name.shape] }), mixed(bar)],
   };
-  for (const [what, [named, plain]] of Object.entries(cases)) {
+  for (const [what, [named, plain, block = 0]] of Object.entries(cases)) {
     const [got, want] = [named, plain].map((steps) => {
       const { problems } = kernel.build(namedCase(steps));
       assert.deepEqual(problems, [], what);
       return blockVolume();
     });
-    near(got, want, 1e-6);
+    if (block) near(want - got, block, 0.01);
+    else near(got, want, 1e-6);
   }
   const copied = [[name], []].map((more) => {
     const twin = { id: 'twin', type: 'copy', of: 'src', group: 'g', move: [0, 0, 60] };
@@ -8061,7 +8196,7 @@ test.slow('a pocket keeps room for what a name kept from being rounded or hollow
   for (const step of [{ id: 'soft', type: 'fillet', group: 'g', r: 2, edges: { at: 'top' } }, { id: 'thin', type: 'shell', group: 'g', t: 2, open: '+Z' }]) {
     const { problems } = kernel.build(namedCase([low, name, step]));
     assert.deepEqual(problems.map(({ id }) => id), [step.id]);
-    near(blockVolume(), want, 1e-6);
+    near(want - blockVolume(), blockFor(name), 0.01);
   }
 });
 

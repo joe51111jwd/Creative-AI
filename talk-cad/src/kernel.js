@@ -74,6 +74,7 @@ const RIDGE_TURNS = 3.02; // so many turns of a long ridge at least are joined w
 const mm = (v) => `${+v.toFixed(2)} mm`;
 const FLIP = Symbol('flip'); // on a shape whose texts are drawn mirrored, see readable()
 const ONLY = Symbol('only'); // on a text of which just the letter at this place is drawn, see alone()
+const BLOCK = Symbol('block'); // on a text around a wall that is drawn as one block larger by this much, see blocksAround()
 const isGiven = (v) => (v ?? null) !== null;
 /** Whether a "hollow" leaves its walls closed all round. */
 const isClosed = ({ open }) => [open ?? '+Z'].flat().length === 0;
@@ -292,6 +293,9 @@ function shapeBetween(a, b, k, num) {
 // How many different chains of steps are kept for each group, so that undo and redo build
 // nothing. Few, because every body in them stays in the memory of the CAD engine.
 const KEPT = 3;
+// What counts as a shallow mark on a piece: it stands out or goes in by at most this part of the piece's size. Its block may
+// be at most so many times as large, and a mark with more spots to measure than that is not looked at.
+const MARK = { deep: 0.02, block: 3, spots: 400 };
 // For how many builds the outcome of the checks is kept. It is only text, and one undo may
 // change another group than the next, so this covers more builds than a single group keeps.
 const KEPT_CHECKS = 10;
@@ -1062,6 +1066,15 @@ export function createKernel(r) {
     }
 
     const ys = letters.flatMap(({ outer }) => outer.flat().map(([, y]) => y));
+    if (shape[BLOCK] !== undefined) {
+      const more = shape[BLOCK];
+      const [bottom, top] = [Math.min(...ys) - more, Math.max(...ys) + more];
+      const [from, to] = [spots[0].angle - spots[0].reach - more / low, spots.at(-1).angle + spots.at(-1).reach + more / low];
+      const start = radial(up);
+      const turned = Math.atan2(dot(cross(up, start), out), dot(start, out)) + from;
+      const profile = polyline([[low, bottom], [high + more, bottom], [high + more, top], [low, top]]);
+      return spin(profile, center, up, Math.min(360, (to - from) * 180 / Math.PI)).rotate(turned * 180 / Math.PI, center, up);
+    }
     const [foot, tall] = [Math.min(...ys) - 1, Math.max(...ys) - Math.min(...ys) + 2];
     const [whole, core] = [high, low].map((radius) => r.makeCylinder(radius, tall, add(center, up, foot), up));
     const ring = whole.cut(core);
@@ -7608,19 +7621,210 @@ export function createKernel(r) {
     return { body: madeAgain(steps, true, num), chain: steps };
   }
 
+  // ---------- lettering and other shallow marks on a piece ----------
+
+  const isOnlyText = (s) => s?.kind === 'text' && [s.also ?? []].flat().every(isOnlyText);
+
+  // Whether a step only puts something on a body or takes something from it, with nothing else hanging on it.
+  const isPlainStep = ({ f, tools: list, solid: made }) => Boolean(list?.length) && ['add', 'cut'].includes(made?.op) && !made.bodies
+    && !['copy', 'pocket', 'spring', 'thread'].includes(f.type) && ![f.blend, f.outside].some(isGiven);
+
+  const farFrom = (p, solids) => {
+    const spot = r.makeVertex(p);
+    return Math.min(...solids.map((s) => r.measureDistanceBetween(spot, s)));
+  };
+
+  // Spots all over the skin of a step's solids, each once: the corners of the triangles, and the middles of those and of their
+  // sides, as a thin wall across a cup has all its corners near the cup.
+  function skinSpots(list) {
+    const spots = list.flatMap((s) => trianglesOf(s, 0.1)).flatMap(([a, b, c]) => [a, b, c, between(a, b), between(b, c), between(c, a), add(add(a, b), c).map((v) => v / 3)]);
+    return [...new Map(spots.map((p) => [p.map((v) => v.toFixed(3)).join(), p])).values()];
+  }
+
+  // The corners of a solid with straight edges, each once.
+  const cornersOf = (solid) => [...new Map(solid.edges.flatMap((edge) => [edge.startPoint, edge.endPoint]).map((p) => p.toTuple()).map((p) => [p.map((v) => v.toFixed(3)).join(), p])).values()];
+
+  // Whether a step may be a shallow mark, by its own depth and the solids next to it. Lettering always is one.
+  function maybeMark(entry, chain, deep) {
+    const { f, tools: list, solid: made } = entry;
+    if (!isPlainStep(entry)) return false;
+    if (f.type === 'extrude' && isOnlyText(f.shape)) return true;
+    if (made.op === 'cut') return false; // see isMark()
+    const thin = list.every((s) => {
+      const [low, high] = looseBox(s);
+      return Math.min(...add(high, low, -1)) <= deep * 2; // part of it may be sunk in
+    });
+    if (!thin) return false;
+    const others = chain.filter((e) => e !== entry && e.solid?.op === 'add' && e.tools).flatMap((e) => e.tools.flatMap((s) => s.solids));
+    if (!others.length) return false;
+    const around = others.map(looseBox).reduce(join).map((p, i) => p.map((v) => v + (i ? deep : -deep) * 1.01));
+    if (!list.every((s) => holds(around, looseBox(s)))) return false;
+    const spots = skinSpots(list);
+    return spots.length <= MARK.spots && spots.every((p) => farFrom(p, others) <= deep);
+  }
+
+  // One plain block around each copy of a raised extrude, just as high and wide. For a text around a wall it is larger by `more`.
+  function framesAround({ f, letters }, num, more = 0) {
+    const box = letters?.added?.box ?? (() => undefined);
+    if (wraps(f)) return alone(f, { ...f.shape, [BLOCK]: more }, num, box);
+    const { shape } = f;
+    // A text is measured before it is turned, evenly to both sides, as it may be mirrored.
+    const single = shape.kind === 'text' && ![shape.also, shape.holes].some(isGiven);
+    const [low, high] = drawShape(single ? { ...shape, angle: undefined, c: undefined } : shape, num).boundingBox.bounds;
+    const [w, h] = [0, 1].map((k) => (single ? 2 * Math.max(-low[k], high[k]) : high[k] - low[k]));
+    const c = single ? shape.c : [0, 1].map((k) => (low[k] + high[k]) / 2);
+    return alone({ ...f, within: undefined }, { kind: 'rect', w, h, c, angle: single ? shape.angle : undefined }, num, box);
+  }
+
+  // The same larger all round by the gap. Null when that would take far more room than the mark itself, as around a rim.
+  function blocksAround(entry, frames, gap, num) {
+    const { f, tools: list } = entry;
+    if (wraps(f)) return framesAround(entry, num, gap);
+    if (!isOnlyText(f.shape) && volumeOf(frames[0]) > volumeOf(list[0]) * MARK.block) return null;
+    const larger = frames.map((s) => largerSolid(s.solids[0], gap));
+    return larger.includes(null) ? null : larger;
+  }
+
+  const plains = new Map(); // keys of the steps -> { body, chain, keys, failed, idle }: a piece without its marks, and the gaps by which it cannot be grown
+
+  // A piece made again without some of its steps. All before the first of those is there already.
+  function withoutSteps(chain, marks, num) {
+    const first = chain.findIndex((e) => marks.includes(e));
+    // What the marks kept from being rounded or hollowed in full stays whole, or the room gets too tight for the piece.
+    const isLeftOut = (e, i) => marks.includes(e) || (i > first && ['fillet', 'chamfer', 'shell'].includes(e.f.type) && e.problems.length > 0);
+    const steps = chain.filter((e, i) => !isLeftOut(e, i));
+    const keys = steps.map((e) => e.key);
+    const name = JSON.stringify(keys);
+    if (!plains.has(name)) {
+      const plain = { body: null, chain: null, keys, failed: new Set(), idle: 0 };
+      plains.set(name, plain);
+      try {
+        const start = first ? bodyOf(chain[first - 1].made.held) : null;
+        const later = chain.filter((e, i) => i > first && !isLeftOut(e, i));
+        const made = chain.slice(0, first);
+        let body = start;
+        for (const e of later) {
+          // The hollow is made anew, as the old one may reach into what stood out.
+          body = e.f.type === 'shell' ? shell(body, e.f, num, () => {}, made) : stepAgain(body, e, true, num);
+          made.push({ ...e, made: madeOf(held(body), e.made.springs) });
+        }
+        if (body?.solids.length && (!later.length || body.solids.every(sound))) Object.assign(plain, { body, chain: made });
+      } catch {
+        // the piece is used as it is
+      }
+    }
+    const plain = plains.get(name);
+    plain.idle = 0;
+    return plain;
+  }
+
+  // Splits a piece in what is left without its marks, and blocks for those that stand out further than the gap:
+  // { plain, blocks, key }, with `key` for what those blocks hang on. Null when it has no marks, or can't be made without them.
+  function splitMarks(chain, gap, num) {
+    const added = chain.filter((e) => e.solid?.op === 'add' && e.tools).flatMap((e) => e.tools);
+    if (!added.length) return null;
+    const deep = dist(...added.map(looseBox).reduce(join)) * MARK.deep;
+    const base = chain.findIndex((e) => e.solid);
+    let marks = chain.filter((e, i) => i > base && maybeMark(e, chain, deep));
+    while (marks.length) {
+      const plain = withoutSteps(chain, marks, num);
+      if (!plain.body) return null;
+      const { solids } = plain.body;
+      const high = new Map();
+      const kept = marks.filter((e) => {
+        const text = isOnlyText(e.f.shape);
+        if (e.solid.op === 'cut') return true; // lettering needs no room there
+        const frames = once(() => framesAround(e, num));
+        // Letters have hundreds of corners, so the block around them is measured.
+        const spots = text && !wraps(e.f) ? frames().flatMap((s) => [...cornersOf(s), ...s.faces.map((face) => face.center.toTuple())]) : skinSpots(text ? frames() : e.tools);
+        const out = Math.max(...spots.map((p) => farFrom(p, solids)));
+        if (out <= gap * 0.95) return text; // for any other one that low see growPlain()
+        const blocks = e.f.type === 'extrude' ? blocksAround(e, frames(), gap, num) : null;
+        if (blocks) high.set(e, blocks);
+        return Boolean(blocks);
+      });
+      if (kept.length < marks.length) {
+        marks = kept;
+        continue;
+      }
+      // A rounding may find other edges without the marks, and take away what the piece still has.
+      const later = chain.slice(chain.indexOf(marks[0])).filter((e) => !marks.includes(e));
+      if (later.some(({ f }) => ['fillet', 'chamfer', 'shell'].includes(f.type) || isGiven(f.blend))) {
+        const raised = marks.filter((e) => e.solid.op === 'add').flatMap((e) => high.get(e) ?? e.tools);
+        const body = bodyOf(chain.at(-1).made.held);
+        const over = body.cut(plain.body);
+        const most = volumeOf(body) * 1e-5;
+        if (volumeOf(over) > most && !(raised.length && volumeOf(combine(over, raised, 'cut')) <= most)) return null;
+      }
+      const key = [...high].map(([{ f, key: own }, blocks]) => [
+        f.shape.kind === 'text' ? { ...f, shape: { ...f.shape, text: null } } : f,
+        JSON.parse(own)[1],
+        blocks.map((s) => [...looseBox(s).flat(), volumeOf(s)].map((v) => +v.toFixed(3))),
+      ]);
+      return { plain, blocks: [...high.values()].flat(), key };
+    }
+    return null;
+  }
+
+  const splits = new WeakMap(); // held body, which may not be made yet -> gap -> what splitMarks() gave for it
+
+  function marksOn(chain, gap, num) {
+    const place = chain?.at(-1)?.made.held;
+    if (!place || !(gap > 0)) return null;
+    if (!splits.has(place)) splits.set(place, new Map());
+    const known = splits.get(place);
+    if (!known.has(gap)) {
+      let split = null;
+      try {
+        split = splitMarks(chain, gap, num);
+      } catch {
+        // the piece is used as it is
+      }
+      known.set(gap, split);
+    }
+    const split = known.get(gap);
+    if (!split || split.plain.failed.has(gap)) return null;
+    split.plain.idle = 0;
+    return split;
+  }
+
+  // What the pocket for a piece hangs on: the keys of its steps without its marks, and the blocks for the high ones.
+  function pocketKeys(chain, gap, num) {
+    const split = marksOn(chain, gap, num);
+    const keys = split?.plain.keys ?? chain.map((e) => e.key);
+    const [first] = split?.plain.chain ?? chain;
+    const copy = keys.length === 1 && first.f.type === 'copy' && copiedFrom.get(first.made.body);
+    return [copy ? [JSON.parse(keys[0]).slice(0, 2), pocketKeys(roomOf(copy.source, gap, num).chain, gap, num)] : keys, split?.key];
+  }
+
   const grownOf = new WeakMap(); // body -> gap -> its solids larger by that, or null when that failed
 
   // The solids of a piece larger by the gap, or null. A plain copy of another group gets those of that one, put where the copy is.
   // Letters are slow to move out or fail, and the room for the piece is wide enough without them.
-  function largerBy(piece, gap, num) {
+  // With `marked` there is also room for the marks that stand out further than the gap.
+  function largerBy(piece, gap, num, marked = false) {
+    const split = marked ? marksOn(piece.chain, gap, num) : null;
+    if (split) {
+      split.larger ??= withBlocks(split, gap, num);
+      if (split.larger) return split.larger;
+    }
     const { body, chain } = withoutText(piece.made.body, piece.chain, num);
     if (!grownOf.has(body)) grownOf.set(body, new Map());
     const known = grownOf.get(body);
-    if (!known.has(gap)) {
-      const copy = copiedFrom.get(body);
-      known.set(gap, copy ? largerBy(roomOf(copy.source, gap, num), gap, num)?.map(copy.put) ?? null : growPlain(body, chain, gap, num) ?? growAll(body, chain, gap, num));
-    }
-    return known.get(gap);
+    const copy = copiedFrom.get(body);
+    const name = copy && marked ? `${gap} marked` : gap;
+    if (!known.has(name)) known.set(name, copy ? largerBy(roomOf(copy.source, gap, num), gap, num, marked)?.map(copy.put) ?? null : growPlain(body, chain, gap, num) ?? growAll(body, chain, gap, num));
+    return known.get(name);
+  }
+
+  // A piece without its marks larger by the gap, with the blocks for the high ones, or null.
+  function withBlocks({ plain, blocks }, gap, num) {
+    const out = largerBy({ made: { body: plain.body }, chain: plain.chain }, gap, num, true);
+    if (!out) plain.failed.add(gap);
+    if (!out || !blocks.length) return out;
+    // As one solid it goes in quicker, and so does every later look at it.
+    const whole = out.length === 1 && firstGood([() => combine(out[0], blocks, 'fuse')], (one) => one.solids.length === 1 && sound(one.solids[0]));
+    return whole ? whole.solids : [...out, ...blocks];
   }
 
   const rooms = new WeakMap(); // step of a chain -> gap -> what counts for the pocket up to there, see roomAfter()
@@ -7635,7 +7839,7 @@ export function createKernel(r) {
       if (!known.has(gap)) known.set(gap, roomAfter(room, source.chain, i, gap, num));
       room = known.get(gap);
     });
-    return room ? { made: { body: room.body() }, chain: room.steps } : source;
+    return room ? { made: { get body() { return room.body(); } }, chain: room.steps } : source;
   }
 
   // The steps that count after the one at this place, as { steps, body, box, skin }. `room` is the same for the step
@@ -7649,11 +7853,13 @@ export function createKernel(r) {
     if (made.held === chain[i - 1].made.held) return room; // it failed, or is a spring
     // The room is made without text. Only a piece of nothing but letters gets one for those, see withoutText().
     const isText = (e) => e.f.type === 'extrude' && e.solid?.op !== 'intersect' && shapeWithoutText(e.f.shape) === null;
-    if (isText(chain[i]) && room.steps.some((e) => e.solid?.op === 'add' && !['copy', 'spring'].includes(e.f.type) && !isText(e))) return room;
+    // Raised lettering stays in, as it may need a block: it is taken off as a mark later, see splitMarks().
+    const lettering = solid?.op === 'add' && f.type === 'extrude' && isOnlyText(f.shape) && isPlainStep(chain[i]);
+    if (!lettering && isText(chain[i]) && room.steps.some((e) => e.solid?.op === 'add' && !['copy', 'spring'].includes(e.f.type) && !isText(e))) return room;
     const how = f.type === 'pocket' || !solid || !list?.length ? null : howJoined(f);
     if (!how) return all();
     try {
-      const stays = how === 'cut' ? staysClosed(list, room) : staysInRoom(list, room, gap, num);
+      const stays = !lettering && (how === 'cut' ? staysClosed(list, room) : staysInRoom(list, room, gap, num));
       // One that goes on from the floor of a small cut looks closed only because that one was left out.
       const goesOn = stays && how === 'cut' && room.left && !staysClosed(list, roomFor(room.steps, () => room.left));
       if (stays && !goesOn) return room;
@@ -7661,6 +7867,15 @@ export function createKernel(r) {
       if (left) return { ...room, left };
       const box = how === 'cut' ? room.box : once(() => list.map(looseBox).reduce(join, room.box()));
       if (goesOn || room.steps.length === i) return all(box); // with what it goes on from, or none was left out
+      if (lettering) {
+        // Joining the letters is slow, and mostly only the piece without them is needed.
+        const lettered = once(() => {
+          const out = firstGood([() => combine(room.body(), list, how)], sound);
+          return out ?? bodyOf(made.held);
+        });
+        const place = { get body() { return lettered(); }, row: null };
+        return roomFor([...room.steps, { ...chain[i], made: madeOf(place, made.springs) }], lettered, box);
+      }
       const body = combine(room.body(), list, how);
       // The step gets the body without what was left out, as withoutText() goes on from there.
       return sound(body) ? roomFor([...room.steps, { ...chain[i], made: madeOf(held(body), made.springs) }], () => body, box) : all();
@@ -7731,10 +7946,10 @@ export function createKernel(r) {
   // The solids that a pocket is cut with.
   function grown(source, f, num) {
     if (source.wrong) throw new Error(source.wrong);
-    if (!source.made.body?.solids.length) throw new Error(`"${f.for}" has no solid body to make a pocket for`);
     const gap = num(f.gap);
+    if (!marksOn(source.chain, gap, num) && !source.made.body?.solids.length) throw new Error(`"${f.for}" has no solid body to make a pocket for`);
     if (!(gap > 0)) throw new Error('gap must be more than 0');
-    const out = largerBy(source, gap, num);
+    const out = largerBy(source, gap, num, true);
     if (!out) throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
     return out;
   }
@@ -9733,6 +9948,7 @@ export function createKernel(r) {
     }
     const used = new Set([...cache.values()].flatMap(({ chains: kept }) => kept.flat().map((e) => e.key)));
     for (const key of owns.keys()) if (!used.has(key)) owns.delete(key);
+    for (const [name, plain] of plains) if (++plain.idle > KEPT) plains.delete(name);
   }
 
   // The id of the step that made the spot at `point` on a group, or null. The latest step with its own shape there counts, as a
@@ -9801,7 +10017,8 @@ export function createKernel(r) {
       groups.set(groupOf(f), entry.made);
       built.set(f, entry);
     };
-    // A copy is made again when any step of the group it is made from changes, and a pocket when one does that counts for its room.
+    // A copy is made again when any step of the group it is made from changes, and a pocket when one does that counts for its room
+    // and is more than a mark, see roomOf() and pocketKeys().
     const sourceFor = (f) => {
       const refused = { copy: () => copyRefused(f, part.features), pocket: () => noPocket(f, part, chains) }[f.type];
       if (!refused) return null;
@@ -9910,8 +10127,18 @@ export function createKernel(r) {
       const chain = chains.get(group);
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
       const source = sourceFor(f);
+      const sourceKeys = () => {
+        const from = source.chain;
+        if (f.type !== 'pocket' || source.wrong || !from) return from?.map((e) => e.key);
+        try {
+          return pocketKeys(from, num(f.gap), num);
+        } catch {
+          return from.map((e) => e.key); // making the step tells what is wrong with it
+        }
+      };
       const beside = isGiven(f.outside) ? chain.find((e) => e.f.id === f.outside)?.key : undefined; // its solids end at the wall of that step
-      const key = JSON.stringify([f, uses, source && [source.wrong, source.chain?.map((e) => e.key)], beside]);
+      const keyNow = () => JSON.stringify([f, uses, source && [source.wrong, sourceKeys()], beside]);
+      const key = keyNow();
       // Only good while every earlier step of the group came from the same chain. An entry is
       // only ever reused after the very entries it was built on, so the one before tells.
       const at = chain.length;
@@ -9939,6 +10166,10 @@ export function createKernel(r) {
         const waits = how && (row || (body && next && howJoined(next) === how && !alone(body)));
         onStep?.(f.id);
         entry = make(f, key, source, waits ? how : null);
+        if (f.type === 'pocket') {
+          entry.key = keyNow(); // another one when the piece could only be grown with its marks
+          if (entry.solid) entry.solid.key = entry.key;
+        }
       }
       put(f, entry);
     }

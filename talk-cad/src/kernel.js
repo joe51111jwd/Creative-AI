@@ -40,6 +40,10 @@ const SMOOTH = Math.cos(Math.PI / 60); // faces that look the same way within 3 
 // The ridge of a thread, across: how far its foot goes into the body, as a part of its height; how much each side leans
 // out for each mm of height; and as a part of the pitch, how wide its top is at least and at most, and its foot at most.
 const RIDGE = { sunk: 0.15, slant: Math.tan(Math.PI / 6), top: [0.125, 0.25], widest: 0.95 };
+// How a groove for it looks for the walls around it: along so many lines spread around the axis, at so many depths. Less
+// wall than "least" mm behind it counts as none.
+const GROOVE = { around: 24, depths: 6, least: 0.05 };
+const mm = (v) => `${+v.toFixed(2)} mm`;
 const FLIP = Symbol('flip'); // on a shape whose texts are drawn mirrored, see readable()
 const isGiven = (v) => (v ?? null) !== null;
 /** Whether a "hollow" leaves its walls closed all round. */
@@ -88,6 +92,7 @@ export function finish(steps) {
 }
 
 const isCut = (f) => f.type === 'hole' || f.type === 'pocket';
+const isGroove = (f) => f.type === 'thread' && f.op === 'cut';
 // The group that a step is made from.
 const sourceOf = (f) => (f.type === 'copy' ? f.of : f.type === 'pocket' ? f.for : undefined);
 
@@ -1168,12 +1173,11 @@ export function createKernel(r) {
     return r.genericSweep(profile, line, { frenet: true });
   }
 
-  // The ridge of a screw thread: "d" is measured over it, and all of it lies within "h". Its foot goes a little
-  // deeper than "depth", into the body it winds around.
-  function threadSolid(f, at, dir, num) {
+  // The sizes of the ridge of a screw thread: "d" is measured over it, and all of it lies within "h". Its foot goes a
+  // little deeper than "depth", into the body it winds around.
+  function ridgeOf(f, num) {
     const [d, pitch, h, depth] = [f.d, f.pitch, f.h, f.depth].map(num);
     if (![d, pitch, h, depth].every((v) => v > 0)) throw new Error('thread diameter, pitch, length and depth must be more than 0');
-    const mm = (v) => `${+v.toFixed(2)} mm`;
     const high = depth * (1 + RIDGE.sunk);
     const foot = d / 2 - high;
     if (!(foot > 0)) throw new Error(`a ridge ${mm(depth)} high does not fit in a diameter of ${mm(d)}: use a lower ridge or a larger diameter`);
@@ -1187,13 +1191,124 @@ export function createKernel(r) {
     const turns = (h - wide) / pitch;
     if (!(turns > 0.01)) throw new Error(`a thread of ${mm(h)} long has no room for its ridge, which is ${mm(wide)} wide: make it longer or use a smaller pitch`);
     if (turns > 60) throw new Error('a thread can have at most 60 turns');
-    const start = add(at, dir, wide / 2);
+    return { d, pitch, h, depth, high, foot, top, wide, turns };
+  }
+
+  // Winds an outline of [away from the foot, along the axis] points around the axis, from `start` on.
+  function wind(corners, { pitch, foot }, turns, start, dir) {
     const line = r.assembleWire(helixEdges(pitch, turns, foot, start, dir));
     const out = unit(add(line.startPoint.toTuple(), start, -1));
-    const corners = [[0, -wide / 2], [high, -top / 2], [high, top / 2], [0, wide / 2]]
-      .map(([away, along]) => add(add(start, out, foot + away), dir, along));
-    const profile = r.assembleWire(corners.map((p, i) => r.makeLine(p, corners[(i + 1) % corners.length])));
+    const spots = corners.map(([away, along]) => add(add(start, out, foot + away), dir, along));
+    const profile = r.assembleWire(spots.map((p, i) => r.makeLine(p, spots[(i + 1) % spots.length])));
     return r.genericSweep(profile, line, { frenet: true });
+  }
+
+  function threadSolid(f, at, dir, num) {
+    const ridge = ridgeOf(f, num);
+    const { high, top, wide, turns } = ridge;
+    return wind([[0, -wide / 2], [high, -top / 2], [high, top / 2], [0, wide / 2]], ridge, turns, add(at, dir, wide / 2), dir);
+  }
+
+  // The grooves that let the ridge of the same "d", "pitch", "h" and "depth" screw into `body`, one for each "at".
+  // Each follows the ridge, larger by the gap, and runs on out of every end of the body that is open to it.
+  function grooves(f, num, body, warn) {
+    const ridge = ridgeOf(f, num);
+    const { d, pitch, h, depth, high, top, wide, turns } = ridge;
+    const gap = num(f.gap ?? 0);
+    if (!(gap >= 0)) throw new Error('"gap" must not be less than 0');
+    // Moved out by the gap, each slanted side is wider by this at the same height.
+    const wider = gap * (1 / Math.cos(Math.atan(RIDGE.slant)) - RIDGE.slant);
+    const crest = top / 2 + wider;
+    // Inside the hole its sides are straight, so that the turns stay apart there. They bend a little before the wall of a
+    // hole that is as wide as the neck, or wider by the gap: OpenCascade fails when that corner lies in the wall.
+    const bend = [depth * 1.02, 0.4 * gap];
+    const side = crest + (bend[0] + bend[1]) * RIDGE.slant;
+    const room = RIDGE.widest * pitch - top - 2 * bend[0] * RIDGE.slant;
+    const more = 2 * (wider + bend[1] * RIDGE.slant);
+    if (more > room) {
+      throw new Error(`with a gap of ${mm(gap)} the groove would run into its next turn: make the gap at most ${mm(Math.floor((100 * gap * room) / more) / 100)}, or use a larger pitch or a lower ridge`);
+    }
+    const rise = high + gap - bend[0] - bend[1];
+    const corners = [[0, -side], [rise, -side], [high + gap, -crest], [high + gap, crest], [rise, side], [0, side]];
+    const neck = d / 2 - depth;
+    const { dir } = axisOf(f.axis);
+    const [low, high1] = [wide / 2, wide / 2 + pitch * turns];
+    // The end of the ridge needs the gap too.
+    const spare = (pitch * gap) / (2 * Math.PI * neck);
+    let thin = false;
+    const list = framesOf(f, num).map(({ at, frames }) => {
+      let walls = null;
+      for (const frame of frames) {
+        walls = wallsAlong(body, frame, neck, d / 2 + gap);
+        if (walls.around.length) break;
+      }
+      const middle = h / 2;
+      const shut = [walls.within.some(([from]) => from < middle), walls.within.some(([, to]) => to > middle)];
+      if (shut[0] && shut[1]) throw new Error(`what screws into it cannot get in: first make a hole or a hollow at least ${mm(2 * (neck + gap))} wide around its axis, open at one end`);
+      const ends = [Math.min(...walls.around.map(([from]) => from)), Math.max(...walls.around.map(([, to]) => to))];
+      const past = side + pitch * 0.05;
+      const from = shut[0] || !walls.around.length ? low - spare : Math.min(low - spare, ends[0] - past);
+      const to = shut[1] || !walls.around.length ? high1 + spare : Math.max(high1 + spare, ends[1] + past);
+      const count = (to - from) / pitch;
+      if (count > 60) throw new Error('its groove would need more than 60 turns to come out at the open end: use a larger pitch, or a wider hole between the thread and that end');
+      // At an open end the groove is open to that side anyway.
+      const [first, last] = [shut[0] ? from : ends[0] + side, shut[1] ? to : ends[1] - side];
+      thin ||= walls.lines.some(({ turn, wall, behind }) => {
+        const holds = (parts, z) => parts.some(([a, b]) => z > a && z < b);
+        for (let z = low + pitch * (turn + Math.ceil((from - low) / pitch - turn)); z <= to; z += pitch) {
+          if ([-crest, 0, crest].map((v) => z + v * 0.98).some((v) => v > first && v < last && holds(wall, v) && !holds(behind, v))) return true;
+        }
+        return false;
+      });
+      const back = (from - low) / pitch;
+      return wind(corners, ridge, count, add(at, dir, from), dir).rotate(360 * back, at, dir);
+    });
+    if (thin) warn(`its groove goes right through the wall, which is too thin for it: make the outside there wider than ${mm(d + 2 * gap)}, or use a lower ridge or a smaller gap`);
+    return list;
+  }
+
+  // For each "at" of a thread, where its copies go: the start, the way along it and two ways across, the first
+  // to where its helix starts.
+  function framesOf(f, num) {
+    const { dir } = axisOf(f.axis);
+    const u = unit(r.assembleWire(helixEdges(1, 1, 1, [0, 0, 0], dir)).startPoint.toTuple());
+    const spots = points(f.at, num);
+    const [from, ...ways] = [[0, 0, 0], dir, u, cross(dir, u)]
+      .map((way) => copies(spots.map((at) => r.makeVertex(add(at, way))), f, num).map((v) => v.asTuple()));
+    const frames = from.map((at, i) => ({ at, ways: ways.map((list) => add(list[i], at, -1)) }));
+    const each = frames.length / spots.length;
+    return spots.map((at, i) => ({ at, frames: frames.slice(i * each, (i + 1) * each) }));
+  }
+
+  // Where `body` lies along the axis of a groove, as stretches [from, to]: `within` the way of the neck that screws in,
+  // and `around` it as deep as the groove goes. `lines` has for each direction the walls it cuts into and what is `behind` it.
+  function wallsAlong(body, { at, ways: [dir, u, v] }, neck, deep) {
+    const box = looseBox(body);
+    const long = dist(at, between(...box)) + dist(...box) + 1;
+    const { around, depths, least } = GROOVE;
+    const inner = Math.max(neck - 0.02, neck / 2);
+    const rads = [inner, ...Array.from({ length: depths }, (_, i) => neck + ((deep - neck) * (i + 0.9)) / depths), deep + least];
+    // A little off the planes that a part is often even about.
+    const turnOf = (i) => (i + 0.03) / around;
+    const spots = Array.from({ length: around }, (_, i) => {
+      const angle = 2 * Math.PI * turnOf(i);
+      return rads.map((rad) => add(add(at, u, rad * Math.cos(angle)), v, rad * Math.sin(angle)));
+    });
+    const lines = r.makeCompound(spots.flat().map((p) => r.makeLine(add(p, dir, -long), add(p, dir, long))));
+    const found = spots.map(() => rads.map(() => []));
+    for (const edge of lines.intersect(body, { simplify: false }).edges) {
+      const [a, b] = [edge.startPoint, edge.endPoint].map((p) => add(p.toTuple(), at, -1));
+      const [x, y] = [dot(a, u), dot(a, v)];
+      const i = Math.round((Math.atan2(y, x) / (2 * Math.PI)) * around - 0.03 + around) % around;
+      const rad = Math.hypot(x, y);
+      const k = rads.reduce((best, one, j) => (Math.abs(one - rad) < Math.abs(rads[best] - rad) ? j : best), 0);
+      found[i][k].push([dot(a, dir), dot(b, dir)].sort((p, q) => p - q));
+    }
+    return {
+      within: found.flatMap((one) => one[0]),
+      around: found.flatMap((one) => one.slice(1, -1).flat()),
+      lines: found.map((one, i) => ({ turn: turnOf(i), wall: one.slice(1, -1).flat(), behind: one.at(-1) })),
+    };
   }
 
   // The heights of the rounded caps of a loft, 0 for an end that stays flat.
@@ -1534,6 +1649,7 @@ export function createKernel(r) {
       return points(f.at, num).map((at) => solid.clone().translate(at));
     }
     if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
+    if (f.type === 'thread' && isGiven(f.gap)) warn('"gap" was left out: it only works on a thread with "op":"cut"');
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const domes = f.type === 'loft' ? domesOf(f, num, warn) : null;
     return points(f.at, num).map((at) => {
@@ -1732,6 +1848,7 @@ export function createKernel(r) {
   // Such steps in a row can go in at once, and that costs little more than a single one.
   function howJoined(f) {
     if (isCut(f)) return 'cut';
+    if (isGroove(f)) return null; // it has to know the body it is cut into
     if (['fillet', 'chamfer', 'shell', 'copy', 'spring'].includes(f.type) || (f.blend ?? null) !== null) return null;
     return { add: 'fuse', cut: 'cut' }[f.op ?? 'add'] ?? null;
   }
@@ -4386,8 +4503,8 @@ export function createKernel(r) {
   }
 
   // The solids of a step where they go, and what the checks need to know of them.
-  function placedSolids(f, num, box, warn, source) {
-    const sharp = f.type === 'pocket' ? grown(source, f, num) : tools(f, num, box, warn);
+  function placedSolids(f, num, box, warn, source, body) {
+    const sharp = f.type === 'pocket' ? grown(source, f, num) : isGroove(f) ? grooves(f, num, body, warn) : tools(f, num, box, warn);
     const soft = soften(sharp, f, num, warn);
     const thinned = thin(soft, sharp, f, num, warn, box);
     const walls = thinned.map(({ made }) => made);
@@ -4428,7 +4545,9 @@ export function createKernel(r) {
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
     const box = once(() => body?.boundingBox.bounds); // slow, and few steps need it
     if (f.type === 'extrude' && f.within && !trimmedWithin(f)) warn('"within" was left out: it only works when adding an extrude');
-    const own = ownOf(key, box, warn, (seen, say) => placedSolids(f, num, seen, say, source));
+    const make = (seen, say) => placedSolids(f, num, seen, say, source, body);
+    // A groove hangs on the walls it is cut into, and not just on the box around them.
+    const own = isGroove(f) ? make(box, warn) : ownOf(key, box, warn, make);
     let { list } = own;
     keepTool(list, own.more);
     if (op === 'add' && f.type === 'spring') {

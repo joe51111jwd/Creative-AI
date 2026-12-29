@@ -1,10 +1,11 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
-import { getOC, importSTEP, measureVolume } from 'replicad';
+import { getOC, importSTEP, measureDistanceBetween, measureVolume } from 'replicad';
 import { GUIDE } from '../src/prompt.js';
 import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
+const fresh = await loadKernel();
 const build = (...features) => kernel.build({ name: 't', params: {}, features, notes: [] });
 const near = (got, want, slack) => assert.ok(Math.abs(got - want) < slack, `got ${got}, wanted ${want}`);
 const neck = { id: 'neck', type: 'cylinder', d: 60, h: 20 };
@@ -106,7 +107,89 @@ test('a thread that cannot be made is refused in plain words', () => {
   assert.match(told({ pitch: 1, depth: 0.5, h: 80 })[0], /^error: a thread can have at most 60 turns/);
 });
 
+// A lid for that neck, open at the bottom, with room for the neck and its ridge.
+const LID = { group: 'lid', type: 'cylinder' };
+const lid = { ...LID, id: 'lid', d: 68, h: 24 };
+const inside = { ...LID, id: 'inside', op: 'cut', d: 60.6, h: 20.5 };
+const groove = { ...ridge, id: 'groove', group: 'lid', op: 'cut', gap: 0.3 };
+const texts = (out) => out.problems.map(({ level, text }) => `${level}: ${text}`);
+const moved = (solid, angle, rise) => solid.clone().rotate(angle, [0, 0, 0], [0, 0, 1]).translate([0, 0, rise]);
+const shared = (a, b) => measureVolume(a.intersect(b));
+
+// The two pieces of a build, each a sound solid and with nothing said about them.
+function twoPieces(...features) {
+  const out = build(...features);
+  assert.deepEqual(texts(out), []);
+  const { solids } = kernel.body();
+  assert.equal(solids.length, 2);
+  assert.ok(solids.every(isSound));
+  return solids;
+}
+
+test('a lid with the groove closes on the neck without touching it, and screws off', () => {
+  const [bottle, cap] = twoPieces(neck, ridge, lid, inside, groove);
+  assert.ok(shared(bottle, cap) < 1e-6);
+  near(measureDistanceBetween(bottle, cap), 0.3, 0.02);
+  for (const angle of [45, 700]) assert.ok(shared(bottle, moved(cap, angle, (4 * angle) / 360)) < 1e-6, `turned by ${angle}`);
+  assert.ok(shared(bottle, moved(cap, 0, 2)) > 10, 'pulled straight up it is held');
+  assert.ok(build(lid, inside).volume - measureVolume(cap) > 100);
+});
+
+test('the groove comes out at the open end, whichever way the thread points', () => {
+  const [, cap] = twoPieces(neck, { ...ridge, axis: '-Z', at: [0, 0, 16] }, lid, inside, { ...groove, axis: '-Z', at: [0, 0, 16] });
+  const [bottle] = kernel.body().solids;
+  for (const angle of [0, 200]) assert.ok(shared(bottle, moved(cap, angle, (4 * angle) / 360)) < 1e-6, `turned by ${angle}`);
+});
+
+test('a nut goes on from both ends, also when it lies on its side as one of two', () => {
+  const bolt = { axis: '+X', at: [0, 0, 0], d: 20, pitch: 4, h: 40, depth: 1.5 };
+  const pair = { repeat: { linear: { count: 2, step: [0, 50, 0] } } };
+  const out = build(
+    { id: 'rod', type: 'cylinder', axis: '+X', d: 17, h: 40, ...pair },
+    { id: 'ridge', type: 'thread', ...bolt, ...pair },
+    { id: 'nut', group: 'nut', type: 'extrude', axis: '+X', at: [12, 0, 0], depth: 12, shape: { kind: 'polygon', sides: 6, af: 30 }, ...pair },
+    { id: 'bore', group: 'nut', type: 'hole', axis: '+X', at: [12, 0, 0], d: 17.6, depth: 'through', ...pair },
+    { id: 'groove', group: 'nut', type: 'thread', op: 'cut', gap: 0.3, ...bolt, ...pair },
+  );
+  assert.ok(out.problems.every(({ text }) => text.includes('separate pieces')), JSON.stringify(out.problems));
+  const { solids } = kernel.body();
+  assert.equal(solids.length, 4);
+  assert.ok(solids.every(isSound));
+  const pairs = [0, 50].map((y) => solids.filter((s) => Math.abs(s.boundingBox.center[1] - y) < 25).sort((a, b) => b.boundingBox.width - a.boundingBox.width));
+  for (const [a, b] of pairs) assert.ok(shared(a, b) < 1e-6);
+  const [[rod, nut]] = pairs;
+  for (const angle of [-1000, 1000]) assert.ok(shared(rod, nut.clone().rotate(angle, [0, 0, 0], [1, 0, 0]).translate([(4 * angle) / 360, 0, 0])) < 1e-6, `turned by ${angle}`);
+});
+
+test('the groove fits the walls again when the inside changes and the outside does not', () => {
+  build(lid, inside, groove);
+  const deeper = [lid, { ...inside, at: [0, 0, 3.5] }, { ...inside, id: 'top', at: [0, 0, 23], h: 2 }, groove];
+  const { volume } = build(...deeper);
+  near(volume, fresh.build({ name: 't', params: {}, features: deeper, notes: [] }).volume, 1e-3);
+});
+
+test('a wall that is too thin for the groove is reported', () => {
+  const told = (d) => texts(build({ ...lid, d }, inside, groove));
+  assert.deepEqual(told(63), ['warning: its groove goes right through the wall, which is too thin for it: make the outside there wider than 63.6 mm, or use a lower ridge or a smaller gap']);
+  assert.deepEqual(told(64.6), []);
+  const flat = { id: 'flat', group: 'lid', type: 'extrude', op: 'cut', at: [31.6, 0, 8], depth: 4, shape: { kind: 'rect', c: [5, 0], w: 10, h: 40 } };
+  assert.match(texts(build(lid, inside, flat, groove))[0], /^warning: its groove goes right through the wall/);
+  const slot = { ...flat, at: [0, 0, 8], shape: { kind: 'rect', c: [30, 0], w: 20, h: 4 } };
+  assert.deepEqual(texts(build(lid, inside, slot, groove)), [], 'a slot in the wall is no thin wall');
+});
+
+test('a groove that cannot be made is refused in plain words', () => {
+  const told = (more, ...before) => texts(build(...before, { ...groove, ...more }))[0];
+  assert.match(told({}, lid), /^error: what screws into it cannot get in: first make a hole or a hollow at least 60.6 mm wide/);
+  assert.match(told({}, lid, { ...inside, at: [0, 0, 2] }), /^error: what screws into it cannot get in/);
+  assert.match(told({ gap: 0.8 }, lid, inside), /^error: with a gap of 0.8 mm the groove would run into its next turn: make the gap at most 0.\d+ mm/);
+  assert.match(told({ gap: -1 }, lid, inside), /^error: "gap" must not be less than 0/);
+  assert.match(told({}, lid, { ...inside, d: 66 }), /^error: it removes nothing/);
+  assert.deepEqual(texts(build(neck, { ...ridge, gap: 0.3 })), ['warning: "gap" was left out: it only works on a thread with "op":"cut"']);
+});
+
 test('the guide tells a thread that shows from one that is only named', () => {
   assert.match(GUIDE, /\nthread {4}\{"id","type":"thread".*when the thread has to be seen or printed/);
   assert.match(GUIDE, /For a tapped hole keep the "thread" field on the hole\./);
+  assert.match(GUIDE, /For a screw lid, cap or nut, give both pieces a "thread" with the same d, pitch, .*"gap":0\.3 to 0\.4/);
 });

@@ -1186,6 +1186,7 @@ export function createKernel(r) {
       solids: f.type === 'spring' ? once(() => place(sleeves(f, num), f, num)) : () => list,
       bodies: anyHollow ? once(() => hollowBodies(whole, thinned, f, num)) : null,
       core: op === 'add' && f.type === 'spring' ? once(() => place(sleeves(f, num, true), f, num)) : null,
+      threads: op === 'add' && f.type === 'spring' ? once(() => place(threads(f, num), f, num)) : null,
     });
     if (op === 'add' && f.type === 'spring') {
       keepSprings(list);
@@ -1479,6 +1480,24 @@ export function createKernel(r) {
     });
   }
 
+  // Thin lines along the inside of each sleeve of `sleeves(f, num, true)`, spread evenly
+  // over its ring: the share of their length in a solid is about that of the sleeve.
+  function threads(f, num) {
+    const { dir } = axisOf(f.axis);
+    const [d, wire, h] = [f.d, f.wire, f.h].map(num);
+    const long = h - 2 * wire;
+    if (long < TOL) return [];
+    const side = unit(cross(dir, Math.abs(dir[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+    const up = cross(dir, side);
+    const [inner, outer] = [d / 2 - wire, d / 2].map((v) => v * v);
+    return points(f.at, num).map((p) => r.makeCompound(Array.from({ length: THREADS }, (_, i) => {
+      const rad = Math.sqrt(inner + (outer - inner) * (((i * 3) % DEPTHS) + 0.5) / DEPTHS);
+      const turn = ((i + 0.37) / THREADS) * 2 * Math.PI; // off the planes a part is often even about
+      const from = add(add(add(p, dir, wire), side, rad * Math.cos(turn)), up, rad * Math.sin(turn));
+      return r.makeLine(from, add(from, dir, long));
+    })));
+  }
+
   // The walls next to an open side, one wall thickness deep. A part that leaves
   // through that side may sink into them, and so may the base they stand on.
   function rim(solid, f, num) {
@@ -1522,7 +1541,7 @@ export function createKernel(r) {
     return within.some((w) => [outside, inside].every((list) => list.some((s) => r.measureDistanceBetween(w, s) < TOL)));
   }
 
-  const boxesOf = (m) => m.boxes ??= m.solids().map((s) => s.boundingBox.bounds);
+  const boxesOf = (m) => m.boxes ??= m.solids().map(looseBox);
 
   // The steps that can change the solids of step `m` after it was made. A cut only
   // counts when its box touches one of theirs; `overlap` leaves the margin for that.
@@ -1582,22 +1601,33 @@ export function createKernel(r) {
   // thin wire is up to this share of its sleeve.
   const SUNK = 0.15;
 
+  // Cutting a whole sleeve with a detailed body is slow, so thin lines along it are cut
+  // first. Their share can be off by about CLOSE, as they lie at DEPTHS depths in the wire.
+  const THREADS = 32;
+  const DEPTHS = 8;
+  const CLOSE = 0.07;
+
   // The id of the step whose solid the sleeve lies in, or null when it has room.
-  function solidAround(sleeve, groups, made) {
+  function solidAround(sleeve, lines, groups, made) {
     const bulk = (list) => list.reduce((sum, s) => sum + r.measureVolume(s), 0);
-    const held = [...groups].flatMap(([group, { body }]) => (
-      body && !apart([body, sleeve]) ? pieces(sleeve.intersect(body)).map((solid) => ({ group, solid })) : []
-    ));
-    if (bulk(held.map((h) => h.solid)) <= SUNK * r.measureVolume(sleeve)) return null;
-    let most = { id: null, share: 0 };
+    const full = r.measureLength(lines);
+    const room = looseBox(sleeve);
+    const near = [...groups].flatMap(([group, { body }]) => (body && overlap(looseBox(body), room) ? [{ group, body }] : []));
+    const common = (a, b) => a.intersect(b, { simplify: false });
+    // How long the lines still are when the steps `later` have cut them.
+    const left = (some, later) => (r.measureLength(some) > TOL ? r.measureLength(trim(some, later)) : 0);
+    const inside = new Map(near.map(({ group, body }) => [group, common(lines, body)]));
+    const share = [...inside.values()].reduce((sum, s) => sum + r.measureLength(s), 0) / full;
+    const held = once(() => new Map(near.map(({ group, body }) => [group, pieces(sleeve.intersect(body))])));
+    const sunken = Math.abs(share - SUNK) > CLOSE ? share > SUNK : bulk([...held().values()].flat()) > SUNK * r.measureVolume(sleeve);
+    if (!sunken) return null;
+
+    let most = { id: null, long: 0 };
     for (const m of made) {
-      if (m.op !== 'add' || m.core) continue;
-      const mine = held.filter((h) => h.group === m.group).map((h) => h.solid);
-      const share = bulk(m.solids().filter((s) => mine.some((h) => !apart([h, s]))).flatMap((s) => {
-        const left = trim(s, laterCuts(m, made));
-        return mine.flatMap((h) => pieces(h.intersect(left)));
-      }));
-      if (share > most.share) most = { id: m.id, share };
+      if (m.op !== 'add' || m.core || !inside.has(m.group)) continue;
+      const later = laterCuts(m, made);
+      const long = m.solids().filter((_, i) => overlap(boxesOf(m)[i], room)).reduce((sum, s) => sum + left(common(inside.get(m.group), s), later), 0);
+      if (long > most.long) most = { id: m.id, long };
     }
     return most.id;
   }
@@ -1612,18 +1642,19 @@ export function createKernel(r) {
       if (!m.core) continue;
       let id = null;
       try {
-        const room = m.core().map((s) => s.boundingBox.bounds);
+        const room = m.core().map(looseBox);
         const near = (x) => x.op === 'intersect' || boxesOf(x).some((a) => room.some((b) => overlap(a, b)));
-        // Only the steps next to the spring count, unless the group has one that
-        // works on the whole body, such as a shell.
+        // Only the steps next to the spring count, and all those up to the last one
+        // that works on the whole body, such as a shell.
         const around = [...chains.values()].flatMap((chain) => {
           const steps = chain.filter((e) => !e.solid?.core);
-          return steps.every((e) => e.solid) ? steps.filter((e) => near(e.solid)) : steps;
+          const whole = steps.findLastIndex((e) => !e.solid);
+          return steps.filter((e, i) => i <= whole || near(e.solid));
         });
         const key = JSON.stringify([m.key, ...around.map((e) => (e.solid ? mark(e.solid) : e.key))]);
         if (known.has(key)) id = known.get(key);
         else {
-          for (const sleeve of m.core()) id ??= solidAround(sleeve, groups, made);
+          m.core().forEach((sleeve, i) => { id ??= solidAround(sleeve, m.threads()[i], groups, made); });
         }
         sunk.set(key, id);
       } catch {

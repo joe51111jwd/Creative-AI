@@ -984,6 +984,39 @@ test('a spring is compared again only when it or what is around it changes', (t)
   assert.ok(mock.callCount() > 0);
 });
 
+test('a spring close to the limit is measured exactly', () => {
+  // A rod that fills this share of the ring the spring takes up.
+  const rod = (share) => ({ id: 'rod', type: 'cylinder', axis: '+X', at: [-40, 0, 6], d: 2 * Math.sqrt(3.2 ** 2 + share * (4 ** 2 - 3.2 ** 2)), h: 80 });
+  staysIn([rod(0.13), lying()]);
+  buried([rod(0.17), lying()], 'rod');
+});
+
+test('a fine spring in a body with many cuts is compared by thin lines, and only when something near it changes', (t) => {
+  let proto = Solid.prototype;
+  while (!Object.hasOwn(proto, 'intersect')) proto = Object.getPrototypeOf(proto);
+  const { mock } = t.mock.method(proto, 'intersect');
+  const grooves = (id, z) => ({ id, type: 'extrude', op: 'cut', at: [-35, 0, z], depth: 2, shape: { kind: 'rect', w: 3, h: 10 }, repeat: { linear: { count: 11, step: [7, 0, 0] } } });
+  const steps = [
+    channel(),
+    { id: 'edges', type: 'fillet', r: 1, edges: { dir: 'Z' } },
+    grooves('below', -1),
+    grooves('above', 11),
+    { id: 'cross', type: 'hole', axis: '+Y', at: [-32, -7, 6], d: 2, repeat: { linear: { count: 5, step: [16, 0, 0] } } },
+    lying({ d: 4, wire: 0.5, turns: 45 }),
+  ];
+  const look = (...more) => {
+    mock.resetCalls();
+    buried([...steps, ...more]);
+    return mock.calls.map((c) => c.arguments[1]?.simplify);
+  };
+  const calls = look();
+  assert.ok(calls.length > 0);
+  assert.ok(calls.every((simplify) => simplify === false)); // never the whole sleeve
+  const far = { id: 'knob', type: 'cylinder', at: [30, 0, 11.5], d: 4, h: 6 };
+  assert.deepEqual(look(far), []);
+  staysIn([...steps, { id: 'bore', type: 'hole', axis: '+X', at: [-40, 0, 6], d: 4.5, depth: 'through' }]);
+});
+
 test('bent tube follows its path', () => {
   const out = kernel.build(part([{ id: 't', type: 'tube', d: 10, wall: 1, bend: 20, path: [[0, 0, 0], [0, 0, 60], [80, 0, 60]] }]));
   clean(out);

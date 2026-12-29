@@ -34,6 +34,8 @@ button, .button, summary { cursor: pointer }
 .menu > summary:hover { background: color-mix(in srgb, var(--ink) 82%, var(--panel)) }
 .menu > summary::-webkit-details-marker { display: none }
 #part-name { flex: 0 1 280px; height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: none; font: 600 18px/1 var(--head); text-overflow: ellipsis }
+#version { margin-right: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .7 }
+#version.new { opacity: 1; font-weight: 600 }
 #part-name:hover, #part-name:focus { border-color: var(--line); background: var(--field) }
 .menu { position: relative }
 .menu > div { position: absolute; z-index: 20; right: 0; top: 38px; width: min(320px, calc(100vw - 16px)); padding: 8px; display: grid; gap: 4px; background: var(--field); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px #0004 }
@@ -144,6 +146,7 @@ aside details { border-top: 1px solid var(--line) } aside summary { padding: 11p
 #notes li { padding: 4px 0; font-size: 15px }
 
 @media (max-width: 760px) {
+  #version { display: none }
   html, body { height: auto }
   /* Camera and model share the first screen, so the model can be watched while showing the part. */
   main { display: flex; flex-direction: column }

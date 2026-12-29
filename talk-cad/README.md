@@ -61,6 +61,8 @@ Press Start and it **builds as you talk and records at the same time**.
 - **Stop and save** first lets the model finish what you said last. Press it again to stop at once.
 - Tick "Only record, do not build" to send nothing to Claude.
 
+The top of the page shows the version it runs and when that update landed, and says so when a newer one is out.
+
 To update, close the Terminal window it runs in, then `git pull` and start it again.
 
 The published page is a Claude artifact instead: it uses the viewer's own Claude account, needs no key, and never records.

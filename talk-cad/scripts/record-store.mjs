@@ -13,14 +13,22 @@ const TYPES = { mp4: 'video/mp4', webm: 'video/webm', jpg: 'image/jpeg', json: '
 const ID = /^\d{8}-\d{6}(-\d+)?$/;
 const FILE = /^([a-z]+\/)?[a-z0-9-]+\.[a-z0-9]+$/;
 
+const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 export const version = (() => {
   try {
-    const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     return { commit: git('rev-parse', '--short', 'HEAD'), edited: Boolean(git('status', '--porcelain', '--', '.')) };
   } catch {
     return { commit: null, edited: null };
   }
 })();
+// Asked anew each time, because updates land while this keeps running.
+function latest() {
+  try {
+    return { number: Number(git('rev-list', '--count', 'HEAD', '--', '.')), updated: Number(git('log', '-1', '--format=%ct', '--', '.')) * 1000 };
+  } catch {
+    return {};
+  }
+}
 
 async function body(req) {
   const parts = [];
@@ -47,7 +55,7 @@ export async function record(req, res, url) {
   const [, , id, action, ...rest] = url.pathname.split('/').map(decodeURIComponent);
   await mkdir(HOME, { recursive: true });
   try {
-    if (id === 'info') return send(200, { home: HOME, free: await free(), ...version });
+    if (id === 'info') return send(200, { home: HOME, free: await free(), ...version, ...latest() });
     if (id === 'list') {
       const ids = (await readdir(HOME)).filter((d) => ID.test(d)).sort().reverse();
       return send(200, await Promise.all(ids.map((d) => readJson(path.join(HOME, d, 'session.json')).then((s) => ({ ...s, id: d })))));

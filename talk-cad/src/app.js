@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesText, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesText, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1091,8 +1091,9 @@ const WRONG = /^((no|hey) )*(that'?s|that is|this is) (wrong|not right)$/;
 function commandIn(text, commands, alone = true) {
   const plain = plainWords(text);
   for (const words of new Set([plain, withoutStart(plain)])) {
+    const said = asOpenOrClose(words, s.part);
     for (const [pattern, run, when] of commands) {
-      const m = pattern.exec(words);
+      const m = pattern.exec(said);
       if (m && (!when || when(m, alone))) return { words, viewOnly: Boolean(run?.viewOnly), run: (via) => run(m, via) };
     }
   }

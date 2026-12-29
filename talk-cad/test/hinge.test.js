@@ -481,6 +481,10 @@ test('"close the lid halfway", "shut the lid" and "swing the lid open" act at on
     ['Shut it.', '0', 'It is closed.'],
     ['Swing it open.', '90', 'It is open.'],
     ['Swing the lid closed.', '0', 'The lid is closed.'],
+    ['Lift the lid halfway.', '45', 'The lid is at 45°.'],
+    ['Open up the lid.', '90', 'The lid is open.'],
+    ['Lower the lid.', '0', 'The lid is closed.'],
+    ['Flip it open.', '90', 'It is open.'],
   ]) {
     await speak(words);
     await until(([a, w]) => document.querySelector('#joints input').value === a && document.querySelector('#said').textContent === w, [at, answer]);

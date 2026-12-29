@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -2591,6 +2591,7 @@ test('a sentence whose halves belong together is not split', () => {
     'Show me the front and back of the model', 'Show me the front and then the back', 'Undo that and the hole on the left',
     'Undo that, but keep the hole', 'Open the lid and make it 5 mm thick', 'Shut the lid and make it 5 mm thick', 'Swing the lid open and make it 5 mm thick',
     'Slide the tray out and make it longer', 'Pull out the tray and make it longer', 'Slide the tray in and out', 'Pull it out and back in', 'Turn the crank 90 degrees and make it longer',
+    'Lift up the lid and make it 5 mm thick', 'Lower the lid and make it 5 mm thick', 'Flip the lid open and make it 5 mm thick', 'Close up the lid and make it 5 mm thick',
   ]) assert.equal(splitSentence(said), null, said);
 });
 
@@ -2697,6 +2698,32 @@ test('a piece opens halfway or to an angle or distance, held between its ends, w
   };
   for (const [said, want] of Object.entries(cases)) assert.deepEqual(opened(said), want, said);
   for (const said of ['Open it', 'Open it 45', 'Open it half', 'Open it 20 mm', 'Open the drawer 45 degrees', 'Open the door halfway', 'Open it by 10 degrees', 'Open it 10 degrees more', 'Open it 12,5 degrees', 'Close the gap halfway', 'Close it 20 degrees', 'Close the lid by 20 degrees', 'Close the lid to 20 mm', 'Close the drawer to 20 degrees', 'Close the lid halfway and make it red', 'Swing the lid halfway', 'Shut the lid', 'It opens 45 degrees']) assert.equal(opened(said), null, said);
+});
+
+test('other ways to say open and close mean the same, and lifting or folding only for a piece on a hinge', () => {
+  const p = {
+    ...emptyPart(), name: 'Box',
+    features: [{ id: 'cover', group: 'lid' }, { id: 'plate', group: 'tray' }, { id: 'board', group: 'shelf' }, { id: 'cap', group: 'pop_up_cap' }],
+    joints: [{ id: 'lid_hinge', group: 'lid', min: 0, max: 90, now: 0 }, { id: 'tray_slide', type: 'slide', group: 'tray', min: 0, max: 40, now: 0 }, { id: 'cap_hinge', group: 'pop_up_cap', min: 0, max: 90, now: 0 }],
+  };
+  const same = (said, part = p) => asOpenOrClose(plainWords(said), part);
+  const cases = {
+    'open the lid': ['Open up the lid.', 'Open the lid up', 'Can you lift the lid, please?', 'Lift up the lid', 'Lift the lid up', 'Raise the lid', 'Flip the lid open', 'Fold the lid open', 'Open the lid'],
+    'close the lid': ['Close up the lid', 'Close the lid up', 'Lower the lid', 'Lower the lid down', 'Fold the lid down', 'Flip the lid shut', 'Flip the lid closed'],
+    'open it': ['Flip it open'], 'close it': ['Flip it shut'],
+    'open the tray': ['Open up the tray'], 'open the pop up cap': ['Open the pop up cap', 'Lift the pop up cap'],
+  };
+  for (const [want, all] of Object.entries(cases)) for (const said of all) assert.equal(same(said), want, said);
+  const places = (said) => openedPartly(same(said), p)?.places;
+  assert.deepEqual(places('Lift the lid halfway'), [45]);
+  assert.deepEqual(places('Lift the lid up halfway'), [45]);
+  assert.deepEqual(places('Flip the lid open all the way'), [90]);
+  assert.deepEqual(places('Raise the lid to 30 degrees'), [30]);
+  for (const said of [
+    'Raise the shelf', 'Open up the shelf', 'Lift the tray', 'Lower the tray', 'Flip the tray open', 'Lift the lid 10 mm', 'Raise the lid by 5 mm', 'Lower the lid 5 mm', 'Lower the lid by 5 mm',
+    'Lift it', 'Lower it', 'Flip it', 'Flip the lid', 'Lift the lid off', 'Lift the box', 'Lower the box', 'Lift the lid and make it red', 'Make the lid lower',
+  ]) assert.equal(same(said), plainWords(said), said);
+  assert.equal(same('Flip it open', { ...p, joints: [p.joints[1]] }), 'flip it open', 'a slide does not flip');
 });
 
 test('a piece opens or closes all the way, or a fifth of its way from where it stands, and never beyond its ends', () => {

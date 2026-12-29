@@ -2283,7 +2283,7 @@ export function splitSentence(text) {
     if (numbers(first) + numbers(rest) > numbers(said)) continue; // inside "an inch and a half"
     const [plain, after] = [plainWords(first), plainWords(rest)];
     if (plain === 'go back' || NO_SENTENCE.test(after)) return null; // "go back" may mean the back of the real part
-    if (/^(?:(?:open|close|shut|swing|(?:slide|pull|push)(?:(?: back)? (?:out|in))?) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)/.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
+    if (/^(?:(?:(?:open|close|shut|lift|raise)(?: up)?|swing|lower|flip|fold|(?:slide|pull|push)(?:(?: back)? (?:out|in))?) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)/.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
     return [first, rest];
   }
   return null;
@@ -2438,6 +2438,33 @@ function movedFar(joints, far, up, ends) {
   if (/^half/.test(far)) return { places: joints.map(middle) };
   if (/^(?:all|fully|completely)/.test(far)) return { places: joints.map((j) => (up ? j.max : j.min)), where: ends[up ? 0 : 1] };
   return { places: joints.map((j) => within(j, j.now + ((up ? 1 : -1) * (j.max - j.min)) / 5)) };
+}
+
+const OTHER_WAYS = [
+  { said: /^(?<way>open|close|shut)(?: up)? (?<piece>the .+)$/ },
+  { said: /^(?:lift|raise)(?: up)? (?<piece>the .+)$/, way: 'open', hinge: true, lifts: true },
+  { said: /^lower (?<piece>the .+)$/, way: 'close', hinge: true, lifts: true },
+  { said: /^(?:flip|fold) (?<piece>(?:it|the .+?) (?<way>open|closed|shut)\b.*)$/, hinge: true },
+  { said: /^(?:flip|fold) (?<piece>the .+? down\b.*)$/, way: 'close', hinge: true, lifts: true },
+];
+
+// "Lift the lid halfway", "open the lid up" or "flip it shut" as the "open the lid halfway", "open the lid" or "close it" that the rest of the app knows.
+// Lift, raise, lower, flip and fold only count for a piece on a hinge: "raise the shelf" may ask to move it in the design, and so may "lift the box" with the name of the whole part. Any other sentence comes back as it is.
+export function asOpenOrClose(plain, part) {
+  for (const { said, way, hinge, lifts } of OTHER_WAYS) {
+    const m = said.exec(plain);
+    if (!m) continue;
+    const verb = (way ?? m.groups.way) === 'open' ? 'open' : 'close';
+    const { piece } = m.groups;
+    const among = lifts ? { ...part, name: '' } : part;
+    // The whole name goes first, for a "pop up lid".
+    for (const rest of [piece, piece.replace(/ (?:up|down|open|closed|shut)\b/, '')]) {
+      const words = `${verb} ${rest}`;
+      const joints = openedPartly(words, among)?.joints ?? (rest === 'it' ? jointsOpened(among) : jointsNamed(rest.replace(/^the /, ''), among));
+      if (joints.length && !(hinge && joints.some((j) => j.type === 'slide'))) return words;
+    }
+  }
+  return plain;
 }
 
 const middle = (j) => (j.min + j.max) / 2;

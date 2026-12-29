@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { fileAsked, openedPartly, plainWords, slidTo, turnedTo } from '../src/model.js';
+import { asOpenOrClose, fileAsked, openedPartly, plainWords, slidTo, turnedTo } from '../src/model.js';
 import { insideAsked, sideShown, viewAsked } from '../src/sides.js';
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
@@ -18,10 +18,10 @@ test('what the README says you can say to the 3D view, about reading aloud, and 
   const table = [...read('src/app.js').matchAll(/^const (?:WHOLE_)?COMMANDS = \[\n([\s\S]*?)^\];/gm)].map(([, rows]) => rows).join('');
   const patterns = [...table.matchAll(/^ {2}\[\/(\^.+?\$)\/, /gm)].map(([, source]) => new RegExp(source));
   assert.ok(patterns.length > 5);
-  const part = { name: 'Box', params: {}, features: [], joints: [{ id: 'lid', group: 'lid', type: 'hinge', axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 0 }] };
+  const part = { name: 'Box', params: {}, features: [{ id: 'cover', group: 'lid' }], joints: [{ id: 'lid', group: 'lid', type: 'hinge', axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 0 }] };
   const sliding = { ...part, features: [{ id: 'tray', group: 'tray' }], joints: [{ id: 'tray_slide', group: 'tray', type: 'slide', axis: '+X', min: 0, max: 40, now: 0 }] };
   const turning = { ...part, features: [{ id: 'crank', group: 'crank' }], joints: [{ ...part.joints[0], id: 'crank_hinge', group: 'crank' }] };
-  const known = (words) => fileAsked(words) || viewAsked(words) || insideAsked(words) || sideShown(words) || openedPartly(words, part) || slidTo(words, sliding) || turnedTo(words, turning) || patterns.some((p) => p.test(words));
+  const known = (words) => fileAsked(words) || viewAsked(words) || insideAsked(words) || sideShown(words) || openedPartly(words, part) || slidTo(words, sliding) || turnedTo(words, turning) || patterns.some((p) => p.test(asOpenOrClose(words, part)));
   assert.ok(!known('open sesame'));
   for (const name of ['Turn it', 'Open it', 'Look inside', 'Take it apart', 'Hear it', 'Save it']) {
     const said = [...entries.find((e) => e.name === name).text.matchAll(/"([^"]+)"/g)].map(([, words]) => words);

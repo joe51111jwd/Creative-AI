@@ -52,6 +52,8 @@ test('anything else only says what can be dropped, also while the example plays'
     await drop(files);
     assert.equal(await text('#said'), SENTENCE);
   }
+  await drop([file('part.stl', 'model/stl', 'solid part')]);
+  assert.equal(await text('#said'), 'Talk CAD opens only its own project files and photos, not STL files.');
   await mode('idle');
 });
 

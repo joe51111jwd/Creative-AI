@@ -14,9 +14,9 @@ const said = (words) => until((want) => document.querySelector('#said').textCont
 const menuOpen = () => bench.page.locator('#save').evaluate((el) => el.open);
 
 // Presses the button and picks a file in the window that opens.
-async function pick(data) {
+async function pick(data, name = 'part.json') {
   const [chooser] = await Promise.all([bench.page.waitForEvent('filechooser'), bench.page.click('#open-label')]);
-  await chooser.setFiles({ name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) });
+  await chooser.setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) });
 }
 
 test('asked for in words, it says where to press, asks Claude nothing and leaves the example', async () => {
@@ -36,6 +36,16 @@ test('a file that is no project says so on the start screen, and leaves the exam
   await until((want) => document.querySelector('#idle-note').textContent === want, NO_PROJECT);
   assert.equal(await menuOpen(), false);
   assert.equal(await bench.page.locator('#sample-tag').isVisible(), true);
+});
+
+test('a file from another program is named by its kind, on the start screen and under Save', async () => {
+  const noStl = 'Talk CAD opens only its own project files and photos, not STL files.';
+  await pick('solid part', 'part.stl');
+  await until((want) => document.querySelector('#idle-note').textContent === want, noStl);
+  await bench.page.setInputFiles('#open', { name: 'part.stl', mimeType: 'model/stl', buffer: Buffer.from('solid part') });
+  await until((want) => document.querySelector('#save-result').textContent === want, noStl);
+  assert.equal(await bench.page.locator('#sample-tag').isVisible(), true);
+  await bench.page.keyboard.press('Escape');
 });
 
 test('a project opens, and the message goes', async () => {

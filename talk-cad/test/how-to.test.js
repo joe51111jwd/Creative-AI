@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asksLast } from '../src/earlier-parts.js';
-import { howToAsked, howToSaid } from '../src/how-to.js';
+import { howToAsked, howToSaid, otherFileSaid } from '../src/how-to.js';
 import { emptyPart, fileAsked, nameGiven, plainWords, printAsked, quickEdits, stepsMoved, stepsToRedo, stepsToUndo, unitsAsked, workingJoints } from '../src/model.js';
 import { viewAsked } from '../src/sides.js';
 import { appWith } from './commands.js';
@@ -22,6 +22,10 @@ const ASKED = {
   apart: ['How do I take it apart?', 'how do I see the pieces', 'where is the take apart button', 'how can I pull the model apart', 'how do I look at all the pieces separately'],
   new: ['how do I start a new part', 'can I start over', 'where is the new part button', 'how can I make a new project'],
   open: ['how do I open an earlier part', 'can I open a project', 'where do I find my old projects', 'where are my earlier parts', 'where are my saved projects', 'where is my project', 'where are my old files', 'how do I get back to my last part'],
+  import: [
+    'can I import an STL', 'how do I open an STL', 'how do I load a STEP file', 'can I upload a CAD file', 'how do I import a model', 'how do I bring in an OBJ', 'can I bring a 3MF file in', 'can I open GLB files here', 'is it possible to import a DXF',
+    'how do I import a STEP', 'where do I upload my S.T.L. file', 'can I load an existing .stp file into this app', 'how do I import a 3D model from my computer', 'how do I open a .3mf',
+  ],
   size: ['how do I change a size', 'can I edit the dimensions', 'where do I change the size of it', 'how can I resize this'],
   turn: ['how do I turn the model', 'can I rotate it', 'how can I spin the view around', 'how do I see it from the other side'],
   file: [
@@ -95,7 +99,7 @@ test('every answer is one sentence with buttons that are on the page and words t
         const said = howToSaid(howToAsked(plainWords(words), block), now);
         assert.match(said, /^[^.]+\.$/, said);
         const says = [...said.matchAll(/"(.+?)"/g)].map(([, quoted]) => quoted);
-        assert.ok(says.length || ['measure', 'camera', 'photo', 'light'].includes(name), said);
+        assert.ok(says.length || ['import', 'measure', 'camera', 'photo', 'light'].includes(name), said);
         for (const quoted of says) assert.ok(works(plainWords(quoted)), `${name}: "${quoted}"`);
         const plain = said.replace(/"[^"]*"/g, '');
         for (const [, button] of plain.matchAll(/“(.+?)”/g)) assert.ok(page.includes(`>${button}<`), button);
@@ -118,6 +122,28 @@ test('every answer is one sentence with buttons that are on the page and words t
   assert.equal(said('where did you save it', { saved: 'box.stl' }), "box.stl is in your browser's downloads folder, usually Downloads, unless the browser asked you for another place.");
   assert.equal(said('where is my file'), 'No file has been saved yet: press Save at the top, or say "save it as an STL".');
   assert.equal(said('where is my file', { empty: true }), 'No file has been saved yet, and there is nothing to save.');
+});
+
+test('it says which files can be opened, and where', () => {
+  const said = (words, mode, part = block) => howToSaid(howToAsked(plainWords(words), part), { mode, earlier: true });
+  const only = 'Talk CAD opens only its own project files and photos, not';
+  assert.equal(said('can I import an STL', 'idle'), `${only} STL files: for a project, press “Open a project”, below the two ways to start.`);
+  assert.equal(said('how do I open a STP file', 'photo'), `${only} STEP files: for a project, press Save, then “Open a project”.`);
+  assert.equal(said('how do I import a model', 'live'), `${only} files from other CAD programs: for a project, press Save, then “Open a project”.`);
+  assert.equal(topic('how do I open an STL', emptyPart()), 'import');
+
+  assert.equal(topic('how do I save an STL'), 'save');
+  assert.equal(topic('can I import a photo'), 'photo');
+  assert.equal(topic('how do I open a file'), 'open');
+  assert.equal(topic('how do I import a part', partWith([{ ...body, group: 'part' }])), null);
+  for (const words of ['how do I open a step', 'how do I open a model', 'how do I open the STL', 'where is my CAD file', 'can I import an STL and make it wider', 'how do I bring in the walls', 'how do I load a spring']) assert.equal(topic(words), null, words);
+});
+
+test('a file from another program is known by its ending', () => {
+  for (const [name, kind] of [['part.stl', 'STL'], ['My part.v2.STEP', 'STEP'], ['a.stp', 'STEP'], ['a.obj', 'OBJ'], ['a.3mf', '3MF'], ['a.glb', 'GLB'], ['a.dxf', 'DXF']]) {
+    assert.equal(otherFileSaid(name), `Talk CAD opens only its own project files and photos, not ${kind} files.`, name);
+  }
+  for (const name of ['part.json', 'stl', 'stl.txt', 'part.', 'notes']) assert.equal(otherFileSaid(name), null, name);
 });
 
 const FIND = [

@@ -66,6 +66,37 @@ const underPicture = ({ mode }, button) => (mode === 'measure' ? `press Cancel, 
 const hasPicture = ({ mode }) => ['live', 'photo', 'measure'].includes(mode);
 const sentence = (words) => `${words[0].toUpperCase()}${words.slice(1)}.`;
 
+const whereToOpen = ({ mode }) => (mode === 'idle' ? 'press “Open a project”, below the two ways to start' : 'press Save, then “Open a project”');
+
+// Kinds of file from other programs, as they are said and as a file's name ends. None of them can be opened.
+const OTHER_FILES = Object.entries({
+  STL: FILE_KINDS.stl, STEP: FILE_KINDS.step, GLB: FILE_KINDS.glb, OBJ: 'obj|o[ -]b[ -]j', '3MF': '\\.?(?:3|three)[ -]?m[ -]?f', DXF: 'd[ -]?x[ -]?f', DWG: 'd[ -]?w[ -]?g', IGES: 'ige?s|i[ -]g[ -](?:e[ -])?s',
+});
+// "The STL" may be the one that was just saved, so that is for Claude.
+const BRINGS_IN = /^(import|upload|open(?: up)?|load(?: up)?|bring(?: in)?) (?:(?:an?|my|another|some|any) )?(?:existing )?(.+?)(?: (?:in|into|to)(?: (?:it|this|talk[- ]?cad|(?:the|this) (?:app|page)))?)?(?: from (?:my|the|this) (?:computer|laptop|phone))?$/;
+const CAD = '(?:cad|(?:3|three)[- ]?d)';
+const ANY_CAD_FILE = whole(`${CAD}[ -]files?`);
+const ANY_MODEL = whole(`(?:${CAD} )?(?:file|model|part|design)s?`);
+
+// The kind of file that "import an STL" is about, or 'other' for "import a model". Null for anything else.
+// "Open a step" and "open a part" may be about the model, but only a file is imported or uploaded.
+function otherFileAsked(words) {
+  const [, verb, thing] = BRINGS_IN.exec(words) ?? [];
+  if (!verb) return null;
+  const onlyFiles = /^(?:import|upload)$/.test(verb);
+  if (/^steps?$/.test(thing) && !onlyFiles) return null;
+  const [kind] = OTHER_FILES.find(([, names]) => whole(`(?:${names})s?(?:[ -](?:file|model)s?)?`).test(thing)) ?? [];
+  return kind ?? (ANY_CAD_FILE.test(thing) || (onlyFiles && ANY_MODEL.test(thing)) ? 'other' : null);
+}
+const opensOnly = (kind) => `Talk CAD opens only its own project files and photos, not ${kind === 'other' ? 'files from other CAD programs' : `${kind} files`}`;
+
+// What to say when a file of that name can't be opened, or null when its ending is not one of those kinds.
+export function otherFileSaid(name) {
+  const [, ending] = /\.([^.]+)$/.exec(name.toLowerCase()) ?? [];
+  const [kind] = OTHER_FILES.find(([, names]) => whole(names).test(ending)) ?? [];
+  return kind ? `${opensOnly(kind)}.` : null;
+}
+
 // What they may hold up to the camera.
 const REAL = `(?:${IT}|something|(?:(?:a|an|the|my|this|that|another) )?(?:(?:real|actual|physical) )?(?:part|thing|object))`;
 
@@ -231,7 +262,11 @@ const TOPICS = {
       `(?:open|load|find|see|get|get back|get back to|go back to|bring back|return to|continue) (?:(?:an?|the|my|one of my) )?(?:${EARLIER} )+(?:part|model|project|design|file)s?`,
     ),
     button: whole('open', 'open(?: an?)? (?:project|file)', 'earlier parts?'),
-    answer: (_, { mode, earlier }) => `${mode === 'idle' ? 'Press “Open a project”, below the two ways to start' : 'Press Save, then “Open a project”'}${earlier ? ', or say "open my last part"' : ''}.`,
+    answer: (_, now) => sentence(`${whereToOpen(now)}${now.earlier ? ', or say "open my last part"' : ''}`),
+  },
+  import: {
+    asks: (words) => otherFileAsked(words) !== null,
+    answer: (words, now) => `${opensOnly(otherFileAsked(words))}: for a project, ${whereToOpen(now)}.`,
   },
   size: {
     asks: whole(`(?:change|edit|adjust|set|correct|fix|modify) (?:(?:an?|the|its|my|one of the) )?(?:size|dimension|measurement)s?(?: of ${IT})?`, `resize ${IT}`),
@@ -446,6 +481,7 @@ export function howToAsked(plain, part, onScreen = true, playing = false) {
   const topic = Object.keys(TOPICS).find((name) => fits(TOPICS[name]));
   if (!topic || (button ? isOnPart(where, part) : !TOPICS[topic].pieces && named(words, NOUNS))) return null;
   if (topic === 'camera' && ['camera', 'webcam'].some((name) => isOnPart(name, part))) return null; // also for "how do I show it to you"
+  if (topic === 'import' && !how) return null; // "where is my CAD file" asks for the file
   // "Turn it" may mean the crank, or the real part in front of the camera.
   if (topic === 'turn' && !/\b(?:model|view)\b/.test(words) && (!onScreen || workingJoints(part).length)) return null;
   if (topic === 'units' && unitsAsked(plain) !== null) return null; // "can I see it in inches" asks to do it

@@ -17,7 +17,7 @@ import { createKeptMesh, shapeOf } from './kept-mesh.js';
 import { createKeptPictures } from './kept-pictures.js';
 import { picturesFromText, picturesToText } from './project-pictures.js';
 import { hollowGuesses, hollowQuestion } from './hollow.js';
-import { howToAsked, howToSaid } from './how-to.js';
+import { howToAsked, howToSaid, otherFileSaid } from './how-to.js';
 import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
 import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder, sortSteps } from './order.js';
@@ -7103,13 +7103,14 @@ async function openFile(file, fromStart = false) {
     openProject(JSON.parse(await file.text()));
     $('save').open = false;
   } catch {
+    const wrong = otherFileSaid(file.name) ?? 'That file is not a Talk CAD project.';
     if (fromStart) {
-      $('idle-note').textContent = 'That file is not a Talk CAD project.';
+      $('idle-note').textContent = wrong;
       $('idle-note').scrollIntoView({ block: 'nearest' }); // it stands above the button, which may be a screen further down
       return;
     }
     $('save-result').hidden = false;
-    $('save-result').textContent = 'That file is not a Talk CAD project.';
+    $('save-result').textContent = wrong;
     $('save').open = true; // it is closed when the file was dropped
   }
 }
@@ -7328,7 +7329,9 @@ document.addEventListener('drop', (e) => {
 function dropFiles(files) {
   why = trace('press', { control: 'drop', label: `Dropped ${files.map((f) => f.name).join(', ')}` });
   const photos = files.length > 0 && files.every(isPhoto);
-  if (!photos && !(files.length === 1 && /\.json$/i.test(files[0].name))) return say('You can drop photos or one Talk CAD project file here.');
+  if (!photos && !(files.length === 1 && /\.json$/i.test(files[0].name))) {
+    return say(files.map((f) => otherFileSaid(f.name)).find(Boolean) ?? 'You can drop photos or one Talk CAD project file here.');
+  }
   if (mode === 'playing') endExample();
   if (photos) usePhotos(files, mode === 'idle');
   else openFile(files[0]);

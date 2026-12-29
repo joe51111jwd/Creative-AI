@@ -129,3 +129,13 @@ A decision may never contradict the locked `PROJECT_BRIEF.md`. If it needs to, r
 - How: where two cards compete, the one that makes models right goes before the one that makes them faster. This changes the order in D-007, not its goal. Speed work that has begun is finished. T-044 counts as both, as it brings a right shape that is already there onto the screen.
 - How it is measured: by machines that work when they are moved (calculated: ratios, strokes, no collisions, nothing floating), on many unlike machines, with some kept apart that nobody tunes on. Never by one test object.
 - Consequences: a plan with tasks follows, once the measurements under way are in. No model is trained on James's Mac before he has said yes to that training.
+
+### D-011: Strong machines: shapes that follow the load, and an order to put them together
+- Date: 2026-12-29
+- Status: Accepted
+- Decided by: James
+- Context: the robot arm from one sentence now has real motors, hollow links and no collisions, but it looks plain and nobody has worked out whether it is strong.
+- Decision: machines from Talk CAD should be as strong as they look. Links and brackets can be grown from the load they carry, robot arms can be built like industrial ones, and every machine can be put together in a known order. Complex mechanisms, several in one machine, stay as important as before.
+- Why: he said "Look at industrial robot arms: they're very strong, and they kind of have that different look to them", "organic shape generation for optimizing for certain structure measures" and "working also on the assembly and the putting together, and those complex mechanisms as well, is very important."
+- How it is measured: by calculation. A grown part has to bend less than a plain one of the same weight, solved on the finished shape. An order of assembly has to be free of collisions at every step, with room for the screwdriver.
+- Consequences: T-046 (sculpted shapes) is the ground this stands on. T-047 brings ball joints and heavy-duty parts. Prototypes for growing shapes, for the order of assembly, for the look of industrial arms and for joining several mechanisms are being made outside the factory. They come as tasks with a branch and numbers, so no cards for those before that.

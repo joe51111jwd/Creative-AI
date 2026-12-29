@@ -522,3 +522,18 @@ Measured there, in seconds of processor time: `sheet` 1.6, `flow` 3 to 10 (a coi
 - [ ] C-046g A sweep that is mirrored and blended crashed the kernel twice (`arm_spines` in `experiments/shapes/claude/drone.json` on that branch). A failing step never takes the whole kernel down: it is left out and reported
 - [ ] C-046h Tried in the real browser, and on four sculpted things that are not in the prototype, two runs each. `test/kernel.test.js` and the page tests pass
 - [ ] C-046i The folder `experiments/` does not come along. What is needed for tests is small and goes to `test/`
+
+### T-047: Ball joints and heavy-duty parts
+James, on the arm that Talk CAD makes today: "it could be making ball joints, things like that. Look at industrial robot arms: they're very strong, and they kind of have that different look to them." See D-011.
+
+Today a ball joint can move (several hinges through one point), but nobody can see one: there is no ball, no socket and no ready part for it. And the bought parts end at small servos, NEMA 23 and small ball bearings, so an arm that should carry 10 kg gets the parts of a desk toy.
+
+A ball in a socket holds when the socket reaches past the ball's middle. With the ball's radius R, the neck's radius n and the socket's opening o (a radius, smaller than R), it swings asin(o / R) - asin(n / R) to each side before the neck meets the rim. That is plain geometry with a sharp rim on the ball's surface; a thick rim or a chamfer changes it.
+
+- [ ] C-047a Ready-made ball parts, sized by the thread or the ball: a rod end, a ball stud and a ball with its socket. Each sits right on "a rod with a ball at both ends" and "a camera mount that tilts every way"
+- [ ] C-047b The swing a ball joint is given is no more than its neck and socket allow, and Claude is told when it is. It is also told when the socket does not hold the ball, or when the ball has no way in: a socket in two halves, a cap, or an opening only a little smaller than the ball in a material that gives
+- [ ] C-047c Heavy-duty bought parts with sizes from public data sheets: a harmonic and a cycloidal reducer, crossed-roller and slewing bearings, larger ball and tapered roller bearings, NEMA 34, and a servo motor with a square flange. Each has its bolt circles, and the reducers their ratio and torque
+- [ ] C-047d "How much can it lift" and the check for a weak joint count a reducer: motor torque times ratio times what is lost in it, and never more than the reducer itself can bear
+- [ ] C-047e "Make a strong robot arm that lifts 10 kilos at one meter" picks parts that pass that check, two runs of two. Pick two more machines that need such parts, and do not tune on them
+
+Not in here, because experiments are under way outside the factory and will come as tasks of their own: the look and the proportions of industrial arms in the robot arm's note, shapes grown from the load they carry, and the order in which a machine is put together.

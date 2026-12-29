@@ -25,6 +25,7 @@ Kanban board. The work queue for every agent.
 <!-- Ideas and later work. Not yet committed. -->
 Talk CAD, from James (D-007 in `DECISIONS.md`): only what makes the model better or faster from words and pictures alone, or fixes a fault that spoils a session. Everything else waits.
 
+- T-047 | P1 | unassigned | CHECKLIST.md#t-047 | Talk CAD: real ball joints, and the reducers, large bearings and motors that make an industrial arm strong (no milestone yet, needs the brief)
 - T-046 | P0 | unassigned | CHECKLIST.md#t-046 | Talk CAD: two new steps for sculpted shapes, "sheet" and "flow", from the working prototype on branch try/shapes (no milestone yet, needs the brief)
 - T-044 | P0 | unassigned | CHECKLIST.md#t-044 | Talk CAD: put a finished picture answer into the model at once, also while the person keeps talking (no milestone yet, needs the brief)
 - T-045 | P1 | unassigned | CHECKLIST.md#t-045 | Talk CAD: start with an empty page, and let a dragged piece follow the hand (no milestone yet, needs the brief)

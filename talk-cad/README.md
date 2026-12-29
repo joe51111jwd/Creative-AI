@@ -111,7 +111,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/cam-check.js` | tells when the roller of a follower does not rest on its cam: it hovers, cuts in, stands off to the side or lies beside it |
 | `src/pivot.js` | tells when the axis of a hinge lies outside the pieces it joins, and where it may belong |
 | `src/fit.js` | tells when a pin that a hinge turns has no room in its hole |
-| `src/load.js` | tells when a servo is too weak to hold up what its hinge carries, from the weight and the furthest reach of that, and answers "how much can it lift" |
+| `src/load.js` | tells when a servo or stepper motor is too weak to hold up what its hinge carries, from the weight and the furthest reach of that, and answers "how much can it lift" |
 | `src/ring-check.js` | tells when a gear does not fit the ring with teeth inside that it lies in: its distance or module, or the teeth of the ring with a sun and planets |
 | `src/slide-fit.js` | tells when a drawer, lid or rod that slides has no room to move in its guide |
 | `src/servo-check.js` | tells when the shaft of a servo stands beside the hinge it should turn, and where to put it |

@@ -8,6 +8,7 @@
 //   hollows: more solids that are taken out of the part, but not out of its opening. One with `inner` is a ring around that diameter.
 //   shaft: the diameter of the shaft of a motor.
 //   weight: in g, where the maker gives it.    stall: the torque at which a servo stands still, in kgf cm, at the lowest voltage given.
+//   holds: the holding torque of a stepper motor, the most it can hold up at its full current, in kgf cm.
 // A rod or a screw with `clear` is at least that wide in an opening. One with `hole` is pressed or melted into the plastic: its opening
 // is that wide whatever the gap, and what is wider than that sits in the material around it. One with `core` has a thread, which may bite
 // into the material around it down to that diameter. An entry that is a function takes the "len" of the step.
@@ -62,7 +63,7 @@ function horn({ sits, plate, t, hub, head, screws }) {
 // A stepper motor with its shaft along Z. "at" is the middle of its front face, where the boss and the shaft come out.
 //   flange: how thick the front is where nuts fit behind its corners, which are `notch` wide. Without it the body is a plain block.
 //   screws: { d, apart, deep }    shaft: { d, h: from the front face }
-function stepper({ wide, long, flange = long, notch, boss, shaft, screws, weight }) {
+function stepper({ wide, long, flange = long, notch, boss, shaft, screws, weight, holds }) {
   const block = (x, y, from, to) => ({ box: [[-x, -y, from], [x, y, to]], seat: true });
   const half = wide / 2;
   const behind = flange < long ? [[half, half - notch], [half - notch, half]].map(([x, y]) => block(x, y, -long, -flange)) : [];
@@ -77,6 +78,7 @@ function stepper({ wide, long, flange = long, notch, boss, shaft, screws, weight
     screws: { d: screws.d, clear: CLEAR[screws.d], at: apart.flatMap((x) => apart.map((y) => [x, y])), from: -screws.deep, to: shaft.h },
     shaft: shaft.d,
     weight,
+    holds,
   };
 }
 
@@ -287,22 +289,22 @@ const PARTS = {
   }),
   // Stepper motors as Pololu sells them. NEMA sets the front only, and the same front comes with longer and shorter bodies.
   // The corners are square here and the flat side of the shaft is left out.
-  // The weights are those on https://www.pololu.com/product/1209, 2267 and 1476.
+  // The weights and holding torques are those on https://www.pololu.com/product/1209, 2267 and 1476.
   // SY35ST36-1004A. https://www.pololu.com/file/0J689/SY35ST36-1004A.pdf
   'stepper nema14': stepper({
     wide: 35.2, long: 36, boss: { d: 22, h: 2 }, shaft: { d: 5, h: 21 }, screws: { d: 3, apart: 26, deep: 3.5 },
-    weight: 180,
+    weight: 180, holds: 1.4,
   }),
   // SY42STH38-1684A. https://www.pololu.com/file/0J714/SY42STH38-1684A.pdf has no number for the height of the boss: 2 is usual.
   'stepper nema17': stepper({
     wide: 42.3, long: 38, boss: { d: 22, h: 2 }, shaft: { d: 5, h: 24 }, screws: { d: 3, apart: 31, deep: 4.5 },
-    weight: 285,
+    weight: 285, holds: 3.7,
   }),
   // SY57STH41-1006A. https://www.pololu.com/file/0J627/SY57STH41-1006A.pdf rounds the shaft to 6.3: it is a quarter inch, says
   // https://www.pololu.com/product/1476. The width of the notches behind the corners is read off the drawing.
   'stepper nema23': stepper({
     wide: 56.4, long: 41, flange: 5, notch: 10, boss: { d: 38.1, h: 1.6 }, shaft: { d: 6.35, h: 20.6 }, screws: { d: 5, apart: 47.1, deep: 5 },
-    weight: 450,
+    weight: 450, holds: 4,
   }),
   // DC gear motors. "at" is the middle of the shaft in the face the motor is mounted by.
   // N20 micro metal gear motor, all ratios but 1000:1, which is 3.5 longer. The size without an encoder, page 8 of

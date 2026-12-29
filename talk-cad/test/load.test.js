@@ -1,4 +1,4 @@
-// What the build report says of a servo that cannot hold up what its hinge carries.
+// What the build report says of a servo or a stepper motor that cannot hold up what its hinge carries.
 import assert from 'node:assert/strict';
 import { finish } from '../src/kernel.js';
 import { liftAsked, liftOf, liftSaid, loadProblems } from '../src/load.js';
@@ -49,6 +49,24 @@ test('an upright hinge, a short light link, a strong servo and a hinge without a
   quiet(arm({ motor: { part: 'stepper nema17' } }), 'not a servo');
   quiet(arm({ motor: { off: true } }));
   assert.deepEqual(loadProblems(arm({ motor: null })[0], () => assert.fail('nothing to weigh')), []);
+});
+
+test('a stepper motor is held to its holding torque, and told as a motor', () => {
+  const stepper = (size, more) => ({ part: `stepper ${size}`, at: [0, 10, 0], ...more });
+  needs(arm({ motor: stepper('nema14') }), 0.992, /its "stepper nema14" holds at most 1\.4 kg cm .*: take a stronger motor, such as "stepper nema17", put a gear or belt between the motor and the hinge, make /);
+  needs(arm({ long: 400, motor: stepper('nema23') }), 3.97, /holds at most 4 kg cm .* stronger motor than any in the list, put a gear/);
+  assert.doesNotMatch(said(arm({ motor: stepper('nema14') }))[0].text, /servo|stall/);
+  quiet(arm({ long: 100, motor: stepper('nema14') }));
+  quiet(arm({ turn: { axis: '+Z' }, motor: stepper('nema14', { axis: '+Z', at: [0, 0, -20] }) }));
+  quiet(arm({ long: 400, motor: stepper('nema14', { at: [60, 10, -80] }) }), 'it drives the hinge through a gear or a belt');
+});
+
+test('several motors on one hinge count together, also of two kinds', () => {
+  const second = (part) => ({ extra: [servo([0, -14, 0], { id: 'second', axis: '+Y', part })] });
+  const motor = { part: 'stepper nema14' };
+  quiet(arm({ motor, ...second('stepper nema14') }));
+  needs(arm({ long: 300, motor, ...second('stepper nema14') }), 2.232, /its 2 motors, "stepper nema14", hold at most 2\.8 kg cm .* such as "stepper nema17"/);
+  needs(arm({ long: 300, motor, ...second('servo micro') }), 2.232, /its 2 motors, "stepper nema14" and "servo micro", hold at most 3\.2 kg cm/);
 });
 
 test('the pose counts that is hardest to hold, however it is modelled', () => {

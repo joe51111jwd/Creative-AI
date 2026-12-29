@@ -11034,7 +11034,7 @@ export function createKernel(r) {
     return found;
   }
 
-  // Finds the servos that are too weak for what their hinge carries. Weighing that is slow, so it is only done when there is such a servo.
+  // Finds the motors that are too weak for what their hinge carries. Weighing that is slow, so it is only done when there is such a motor.
   function* findWeak(part) {
     try {
       return loadProblems(part, masses);
@@ -12175,7 +12175,7 @@ export function createKernel(r) {
   // id of each step just before it is built, and `onRow` is called before several go in at once,
   // which `singly` rules out. With `later`, copies and letters that miss the part, parts
   // that stick out, groups that run through each other, springs without room, steps that add
-  // nothing, groups in several pieces, groups that nothing holds, hinges beside their pieces and servos that are too weak are not looked for, and `pieces` is left out:
+  // nothing, groups in several pieces, groups that nothing holds, hinges beside their pieces and motors that are too weak are not looked for, and `pieces` is left out:
   // check() does that, and returns only those problems. It is a generator that pauses
   // after each comparison, and may be left there for a newer build.
   // touch() is one more such look, at the ways of the joints. What it found is among the problems

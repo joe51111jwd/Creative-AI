@@ -3078,13 +3078,15 @@ function endExample() {
 // ---------- keeping and saving ----------
 
 const snapshot = () => ({ ...s, talk: talkToKeep(s.talk).map(({ who, text }) => ({ who, text })) });
+// The same for this page after a reload, which still sends what was not answered. A file never holds that mark, or opening it would send old words.
+const forReload = () => ({ ...s, talk: talkToKeep(s.talk).map((t) => ({ who: t.who, text: t.text, ...(t.fresh && { fresh: true }) })) });
 function save() {
   if (s.example) return;
   keptPictures.changed(); // undo and a new recording forget what was seen in them
   const steps = [...past.slice(-KEPT_UNDOS), null, ...future]; // null: where the redo steps begin
   let changed = steps.length !== stored.length || steps.some((p, i) => p !== stored[i]);
   if (changed) mark = newMark();
-  const savePart = () => store.set(STORE, { ...snapshot(), mark, pictures: picturesOf });
+  const savePart = () => store.set(STORE, { ...forReload(), mark, pictures: picturesOf });
   if (!savePart()) {
     // The part comes first, so the steps make room for it.
     store.set(UNDO_STORE, null);
@@ -3124,7 +3126,7 @@ async function loadPictures(part) {
   camera.putBack(shots);
   draw();
 }
-globalThis.claude?.hot?.snapshot?.(snapshot);
+globalThis.claude?.hot?.snapshot?.(forReload);
 
 // What a STEP, STL or GLB file or a film made now will lack, as the end of the sentence that says it is saved.
 function lacking() {
@@ -3445,7 +3447,7 @@ document.addEventListener('keydown', (e) => {
 const kept = globalThis.claude?.hot?.data ?? store.get(STORE);
 const own = kept?.part && !kept.example;
 if (own) loadSteps(kept.part);
-if (own && hasWork(kept.part)) {
+if (own && (hasWork(kept.part) || kept.talk?.some((t) => t.fresh))) { // the first words may still wait for their answer
   const { mark: _, pictures: __, ...state } = kept;
   s = { ...fresh(), ...state };
   loadPictures(kept.part);
@@ -3463,3 +3465,4 @@ const asked = new URLSearchParams(location.search);
 if (asked.get('build')) await buildRecording(asked.get('build'));
 else if (asked.get('open')) await openRecording(asked.get('open'), asked.get('part'));
 showAloud(store.get(`${STORE}-aloud`) === true); // last, or the question that was kept is read out at every reload
+connecting.then(() => building && claude && sendWaiting()); // what the last page was still waiting for

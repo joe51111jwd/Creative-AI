@@ -301,10 +301,12 @@ function earlierText(talk) {
   return lines.length ? block() : '';
 }
 
-// The end of the talk that still holds every sentence above, with the line before the first to tell an answer from filler.
+// The end of the talk that still holds every sentence above and all that wait for an answer, with the line before the first to tell an answer from filler.
 export function talkToKeep(talk) {
   const theirs = talk.flatMap((t, i) => (tellsSomething(t, i, talk) ? [i] : []));
-  return talk.slice(Math.max(0, (theirs.at(-SENTENCES) ?? 0) - 1));
+  const waiting = talk.findIndex((t) => t.fresh);
+  const first = Math.min(theirs.at(-SENTENCES) ?? 0, waiting < 0 ? Infinity : waiting);
+  return talk.slice(Math.max(0, first - 1));
 }
 
 export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true }) {

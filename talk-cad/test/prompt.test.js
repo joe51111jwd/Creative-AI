@@ -594,6 +594,8 @@ test('a reload keeps every sentence Claude is reminded of', () => {
   assert.equal(earlier(kept), earlier(talk));
   assert.match(earlier(kept), /^Earlier:\nPerson: Yeah\n/);
   assert.deepEqual(talkToKeep(talk.slice(0, 5)), talk.slice(0, 5));
+  const waiting = talk.map((t, i) => (i === 1 ? { ...t, fresh: true } : t));
+  assert.deepEqual(talkToKeep(waiting), waiting, 'nor is one lost that still waits for an answer');
 });
 
 test('Claude is told never to ask which side is being shown', () => {

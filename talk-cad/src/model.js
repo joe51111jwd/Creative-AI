@@ -2597,6 +2597,13 @@ function sizeToMultiply(labels, named, word, kinds) {
   return sizeMeant(labels, named, word, kinds, true);
 }
 
+// Whether a thing whose diameter this is has a height, length or width too, so that "increase the base by 10 mm" may be about either.
+function hasSizeBesideDiameter([, , label], named, labels) {
+  if (!label.includes('diameter') || named.includes('diameter')) return false;
+  return labels.some(([, p, other]) => isLength(p) && other.some((t) => ['height', 'length', 'width'].includes(t))
+    && named.every((t) => other.some((its) => sameButPlural(its, t))) && other.every((t) => SIZE_KINDS.has(t) || isOverall(t) || named.some((its) => sameButPlural(its, t))));
+}
+
 // The line that changes a size to `value` in its own unit. The source stays: a guess made longer is still a guess.
 // Null when nothing would be left, or when a count such as 3 holes would become a fraction.
 function changedLine([name, p], value) {
@@ -2671,7 +2678,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
     const mayLack = PLAIN_CHANGES.has(verb) || (!percent && (adds || (brings && how === 'to')));
     const near = !byName && mayLack ? sizesNamed(unit || percent ? all.filter(([, p]) => p.unit) : all, named, (t) => GENERAL.has(t), !unit) : [];
     const meant = byName ?? (WHOLE_PART.has(piece) ? overallMeant(all, OF_WHOLE[verb] ?? kinds, asked) : near.length === 1 ? near[0] : null);
-    if (!meant) return null;
+    if (!meant || (near.length && hasSizeBesideDiameter(meant, named, all))) return null;
     const clear = (line) => (line && near.length && !isNear(line, meant[1]) ? null : line);
     const [name, p] = meant;
     if (cuts && p.unit && !unit && !percent) return null; // "cut 3 from the wall" may be about three holes
@@ -2998,7 +3005,7 @@ function holeSizeNamed(named, part) {
 // "Make it 200 long" is about the box when the sizes are a "Box length" and a "Lid length", see editOfOutside().
 // "Yeah make the wall 3 mm" is read without its "yeah", see reactingStart().
 // "The wall's 3 mm" is read as "the wall is 3 mm", see withFullIs().
-// "Make the upper arm longer" is about its "Shoulder to elbow", see editByOtherName().
+// "Make the upper arm longer" is about its "Shoulder to elbow", see editByOtherName(), and so is "increase the upper arm by 20 mm".
 export function quickEdit(said, part, fallbackUnit = 'mm', asked = []) {
   const spoken = withFullIs(said.slice(reactingStart(said).length));
   const plain = uncounted(spoken).replace(EVERY, 'the ');
@@ -3048,7 +3055,37 @@ function withPieceSize(spoken, part) {
   });
   if (found.size !== 1) return null;
   const [{ name, steps, rest }] = found.values();
-  return withDrawnSize(name, steps, kindsIn(rest), part);
+  const kinds = kindsIn(rest);
+  return kinds.length || !changesByLength(spoken, rest, steps, part) ? withDrawnSize(name, steps, kinds, part) : withOnlySize(name, steps, part);
+}
+
+// Whether a sentence changes a piece by or to a length with a word that names no kind of size: "increase the forearm by 20 mm".
+// A piece on a slide may be meant to move out when it is to extend.
+const SIZE_VERBS = [...PLAIN_CHANGES, 'extend'];
+function changesByLength(spoken, rest, steps, part) {
+  const verb = SIZE_VERBS.find((t) => rest.includes(t));
+  const { sizes } = readSizes(spoken);
+  if (!verb || sizes.length !== 1 || !Object.hasOwn(MM, sizes[0].unit ?? '')) return false;
+  return verb !== 'extend' || !(part.joints ?? []).some((j) => j.type === 'slide' && steps.some((f) => f.group === j.group));
+}
+
+// The part with the size that gives these steps their length called just the `name` of the piece, or null when another size may be
+// meant as well: one with that name in its label, or one that makes only this piece larger another way.
+function withOnlySize(name, steps, part) {
+  const [param, ...more] = sizesDrawing('length', steps, part);
+  if (!param || more.length) return null;
+  const scope = scopeOf(part);
+  const resizes = (f, other) => {
+    const { at, rot, repeat, ...drawn } = f;
+    if (!paramsUsed(drawn, part).has(other)) return false;
+    const [was, now] = [scope, { ...scope, [other]: scope[other] * 1.01 }].map((s) => spanOf(f, s));
+    return !was || !now || was.some((v, i) => !alike(v, now[i]));
+  };
+  const elsewhere = part.features.filter((f) => isBody(f) && !f.off && !steps.includes(f));
+  const mayBeMeant = ([other, p, label]) => other !== param && isLength(p) && steps.some((f) => resizes(f, other))
+    && (name.every((t) => label.some((its) => sameButPlural(its, t))) || !elsewhere.some((f) => resizes(f, other)));
+  if (labelled(part).some(mayBeMeant)) return null;
+  return { ...part, params: { ...part.params, [param]: { ...part.params[param], label: name.join(' ') } } };
 }
 
 // The part with the one size that gives these steps a size of one of these kinds called by the `name` of the piece, or null.

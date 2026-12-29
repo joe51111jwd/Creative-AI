@@ -8168,6 +8168,44 @@ test('a size of an arm changes at once by the name of its piece when its label s
   assert.equal(editsOf(twoSizes)('make the forearm as long as the upper arm'), null, 'which size is its length?');
 });
 
+test('increase, reduce, decrease and extend change the one size of a piece at once', () => {
+  const link = (group, z, len, more) => block(`${group}_link`, [0, 0, z], len, 30, 'plate_t', { group, ...more });
+  const armOf = (upper, fore, features = [], params = {}, more = {}) => ({
+    ...emptyPart(),
+    name: 'Robot arm',
+    params: { upper_len: guess('Shoulder to elbow', upper), fore_len: guess('Elbow to wrist', fore), plate_t: guess('Arm plate thickness', 4), ...params },
+    features: [link('upper', 0, 'upper_len+30'), link('fore', 50, 'fore_len'), ...features],
+    ...more,
+  });
+  const edit = editsOf(armOf(100, 100));
+  for (const [said, line] of [
+    ['increase the forearm by 20 mm', ['fore_len', 120]],
+    ['reduce the forearm by 20 mm', ['fore_len', 80]],
+    ['extend the forearm by 20 mm', ['fore_len', 120]],
+    ['Can you increase the upper arm to 15 cm, please.', ['upper_len', 15]],
+  ]) assert.deepEqual(edit(said), [line], said);
+  assert.deepEqual(editsOf(armOf(120, 100))('decrease the upper arm to 80 mm'), [['upper_len', 80]]);
+  assert.deepEqual(edit('reduce the upper arm to 80 mm and increase the forearm by 20 mm'), [['upper_len', 80], ['fore_len', 120]]);
+  assert.equal(quickEdits('increase the forearm by 20 mm', armOf(100, 100))[0].label, 'Elbow to wrist');
+  for (const said of ['increase the forearm to 80 mm', 'reduce the forearm by 100 mm', 'increase the forearm by 20 degrees', 'increase the forearm by 20', 'increase the arm by 20 mm', 'increase the forearm diameter by 20 mm', 'reduce the gap of the forearm to 3 mm', 'increase the forearm by 20 mm at the end', 'should I increase the forearm by 20 mm?', "don't increase the forearm by 20 mm"]) assert.equal(edit(said), null, said);
+
+  const wide = armOf(100, 100, [], { fore_w: guess('Side to side', 30) });
+  wide.features[1].shape = { kind: 'rect', w: 'fore_len', h: 'fore_w' };
+  assert.equal(editsOf(wide)('increase the forearm by 20 mm'), null, 'its length or its width');
+  const sliding = armOf(100, 100, [], {}, { joints: [{ id: 'reach', type: 'slide', group: 'fore', axis: '+X', min: 0, max: 50, now: 0 }] });
+  assert.equal(editsOf(sliding)('extend the forearm by 20 mm'), null, 'it may slide out');
+  assert.deepEqual(editsOf(sliding)('increase the forearm by 20 mm'), [['fore_len', 120]]);
+
+  for (const [high, across] of [['Base height', 'Base diameter'], ['Floor to top', 'Across']]) {
+    for (const [h, d] of [[50, 100], [50, 30]]) {
+      const based = armOf(100, 100, [{ id: 'base', type: 'cylinder', at: [0, 0, 0], d: 'd', h: 'h' }], { h: guess(high, h), d: guess(across, d) });
+      for (const said of ['increase the base by 10 mm', 'reduce the base to 25 mm', 'extend the base by 10 mm']) assert.equal(editsOf(based)(said), null, `${said}: ${high} ${h}, ${across} ${d}`);
+    }
+  }
+  const shelf = { ...emptyPart(), name: 'Rack', params: { t: guess('Board', 18) }, features: [block('shelf', [0, 0, 0], 800, 200, 't')] };
+  assert.equal(editsOf(shelf)('increase the shelf by 20 mm'), null, 'it may be about how wide it is');
+});
+
 test('a piece gets a size of another piece at once when their labels say something else', () => {
   const rack = {
     ...emptyPart(),

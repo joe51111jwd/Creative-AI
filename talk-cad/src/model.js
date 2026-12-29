@@ -7084,7 +7084,8 @@ export function gearingSaid({ asks, pairs, rpm }, unit) {
 
 // What people call the parts that are bought, in the plural, with the word before the size in their names in bought.js.
 const TO_BUY = {
-  screws: ['screw'], bolts: ['screw'], nuts: ['nut'], inserts: ['insert'], 'heat-set inserts': ['insert'], 'heat set inserts': ['insert'],
+  screws: ['screw'], bolts: ['screw'], nuts: ['nut', 'lock nut'], 'lock nuts': ['lock nut'], locknuts: ['lock nut'], washers: ['washer'],
+  inserts: ['insert'], 'heat-set inserts': ['insert'], 'heat set inserts': ['insert'],
   'threaded inserts': ['insert'], bearings: ['bearing'], motors: ['servo', 'stepper', 'gearmotor'],
   profiles: ['profile'], extrusions: ['profile'],
   pulleys: ['pulley'], 'belt pulleys': ['pulley'], 'timing pulleys': ['pulley'],
@@ -7116,7 +7117,7 @@ const ASKS_TO_BUY = [
 export function buyAsked(plain) {
   const said = ASKS_TO_BUY.map((pattern) => pattern.exec(plain)).find(Boolean);
   if (!said) return null;
-  if (!said.groups?.named) return { kinds: null, named: 'motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, inserts or magnets' };
+  if (!said.groups?.named) return { kinds: null, named: 'motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts or magnets' };
   const names = said.groups.named.split(/ (?:and|or) /).map((name) => (name.endsWith('s') ? name : `${name}s`));
   return { kinds: names.flatMap((name) => TO_BUY[name]), named: names.join(' or ') };
 }

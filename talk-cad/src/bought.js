@@ -148,6 +148,12 @@ const nut = (d, af, h) => ({
   hollows: [{ d, at: [0, 0], from: 0, to: h }],
 });
 
+// A flat washer. "at" is the centre of one face, and it lies from there the way "axis" points.
+const washer = (bore, d, t) => ({
+  solids: [{ d, at: [0, 0], from: 0, to: t }],
+  hollows: [{ d: bore, at: [0, 0], from: 0, to: t }],
+});
+
 // Aluminium profile of `count` squares of 20 beside each other along X, with 6 mm slots. "at" is the centre of one end, and it runs
 // `len` from there the way "axis" points. The sizes are those of E2020 and E2040 in
 // https://github.com/nophead/NopSCADlib/blob/master/vitamins/extrusions.scad: a slot is 6 wide between lips 2 thick and 12 wide
@@ -374,6 +380,20 @@ const PARTS = {
   'nut M5': nut(5, 8, 4.7),
   'nut M6': nut(6, 10, 5.2),
   'nut M8': nut(8, 13, 6.8),
+  // DIN 985, with a nylon ring that keeps it from working loose: across flats, and the largest height. The ring is not drawn.
+  'lock nut M3': nut(3, 5.5, 4),
+  'lock nut M4': nut(4, 7, 5),
+  'lock nut M5': nut(5, 8, 5),
+  'lock nut M6': nut(6, 10, 6),
+  'lock nut M8': nut(8, 13, 8),
+  // ISO 7089: bore, outside and thickness.
+  'washer M2': washer(2.2, 5, 0.3),
+  'washer M2.5': washer(2.7, 6, 0.5),
+  'washer M3': washer(3.2, 7, 0.5),
+  'washer M4': washer(4.3, 9, 0.8),
+  'washer M5': washer(5.3, 10, 1),
+  'washer M6': washer(6.4, 12, 1.6),
+  'washer M8': washer(8.4, 16, 1.6),
   // ruthex RX-M2x4, RX-M2.5x5.7, RX-M3x5.7, RX-M4x8.1 and RX-M5x9.5: the lengths are in these names, the outsides are in the drawings at
   // https://www.ruthex.de/pages/cad-daten, but for M2, and the holes are the drills the maker sells for them (3.2, 4.0, 5.6 and 6.4).
   // The outside of M2 is from https://github.com/nophead/NopSCADlib/blob/master/vitamins/inserts.scad, which has the same holes.
@@ -473,8 +493,9 @@ export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
   return `${count} ${said} ${kind}${plural}${len ? ` ${len} long` : ''}`;
 }).join(', ');
 
-// The kind of a part as buyAsked() names it: a lead screw is no screw to fasten with, and its nut is a nut. A belt has no size in its name.
-const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|\S+) \S+$/)?.[1] ?? part);
+// The kind of a part as buyAsked() names it: a lead screw is no screw to fasten with, and its nut is a nut, but a lock nut
+// is a kind of its own. A belt has no size in its name.
+const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|lock nut|\S+) \S+$/)?.[1] ?? part);
 
 /** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */
 export function buySaid(list, { kinds, named }) {

@@ -76,6 +76,18 @@ const outside = { // from the data sheets and the standards; the screws, rods, p
   'nut M5': hex(8, 4.7),
   'nut M6': hex(10, 5.2),
   'nut M8': hex(13, 6.8),
+  'lock nut M3': hex(5.5, 4),
+  'lock nut M4': hex(7, 5),
+  'lock nut M5': hex(8, 5),
+  'lock nut M6': hex(10, 6),
+  'lock nut M8': hex(13, 8),
+  'washer M2': [5, 5, 0.3],
+  'washer M2.5': [6, 6, 0.5],
+  'washer M3': [7, 7, 0.5],
+  'washer M4': [9, 9, 0.8],
+  'washer M5': [10, 10, 1],
+  'washer M6': [12, 12, 1.6],
+  'washer M8': [16, 16, 1.6],
   'heat-set insert M2': [3.6, 3.6, 4],
   'heat-set insert M2.5': [4.6, 4.6, 5.7],
   'heat-set insert M3': [4.6, 4.6, 5.7],
@@ -140,6 +152,22 @@ test('each kind cuts the room it needs', () => {
   near(cutOut('bearing 608', { gap: 0.1 }), disc(22.2) * 7);
   const plate = { ...block, at: [0, 0, 0], depth: 2 };
   near(measureVolume(made(plate, servo('stepper nema17', { op: 'cut', gap: 0.1 }))), 2 * (120 * 80 - disc(22.2) - 4 * disc(3.4)));
+});
+
+test('washers and lock nuts have the hole of their size, and their opening leaves the gap all round', () => {
+  const hexagon = (af) => af ** 2 * (Math.sqrt(3) / 2);
+  const washers = { M2: 2.2, 'M2.5': 2.7, M3: 3.2, M4: 4.3, M5: 5.3, M6: 6.4, M8: 8.4 };
+  for (const [size, bore] of Object.entries(washers)) {
+    const [d, , t] = outside[`washer ${size}`];
+    near(measureVolume(made(servo(`washer ${size}`))), (disc(d) - disc(bore)) * t, 0.01, size);
+    near(cutOut(`washer ${size}`, { gap: 0.2 }), disc(d + 0.4) * (t + 0.4), 0.01, size);
+  }
+  for (const bore of [3, 4, 5, 6, 8]) {
+    const part = `lock nut M${bore}`;
+    const [, af, h] = outside[part];
+    near(measureVolume(made(servo(part))), (hexagon(af) - disc(bore)) * h, 0.01, part);
+    near(cutOut(part, { gap: 0.2 }), hexagon(af + 0.4) * (h + 0.4), 0.01, part);
+  }
 });
 
 test('the hole for an insert is as wide as its maker says, whatever the gap', () => {
@@ -683,7 +711,7 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('which linear rails do i need', slide), 'To buy: 1 MGN9 linear rail 195 long.');
   assert.equal(answer('how many rails and carriages do i need', slide), 'To buy: 1 MGN9 linear rail 195 long, 1 MGN9H carriage.');
   assert.equal(answer('what carriages do i need'), 'The model has no carriages to buy.');
-  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, inserts or magnets to buy.');
+  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts or magnets to buy.');
   const coupled = partOf(servo('coupling 5x8'), servo('screw M3', { id: 'screw', len: 12, at: [40, 0, 0] }));
   for (const words of ['what couplings do i need', 'which shaft couplers do i need to buy']) assert.equal(answer(words, coupled), 'To buy: 1 5 to 8 mm coupling.');
   assert.equal(answer('what couplings do i need'), 'The model has no couplings to buy.');
@@ -696,6 +724,14 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   const melted = partOf(bracket, servo('heat-set insert M3', { group: 'inserts', at: [[0, 0, -4], [20, 0, -4]] }));
   for (const words of ['what do i need to buy', 'what inserts do i need', 'how many heat-set inserts do i need', 'which threaded inserts do i need to buy']) assert.equal(answer(words, melted), 'To buy: 2 M3 heat-set inserts.', words);
   assert.equal(answer('what inserts do i need'), 'The model has no inserts to buy.');
+  const two = { at: [[0, 0, 0], [20, 0, 0]] };
+  const pivots = partOf(servo('washer M3', two), servo('lock nut M3', { id: 'lock_nuts', ...two }), servo('nut M4', { id: 'nut', at: [40, 0, 0] }));
+  assert.equal(answer('what do i need to buy', pivots), 'To buy: 2 M3 washers, 2 M3 lock nuts, 1 M4 nut.');
+  assert.equal(answer('what washers do i need', pivots), 'To buy: 2 M3 washers.');
+  for (const words of ['how many lock nuts do i need', 'which locknuts do i need to buy']) assert.equal(answer(words, pivots), 'To buy: 2 M3 lock nuts.', words);
+  assert.equal(answer('what nuts do i need', pivots), 'To buy: 2 M3 lock nuts, 1 M4 nut.');
+  assert.equal(answer('what nuts and washers do i need', pivots), 'To buy: 2 M3 washers, 2 M3 lock nuts, 1 M4 nut.');
+  assert.equal(answer('what lock nuts do i need'), 'The model has no lock nuts to buy.');
   const held = partOf(bracket, servo('magnet 6x3', { group: 'magnets', at: [[0, 0, 0], [20, 0, 0], [40, 0, 0], [60, 0, 0]] }));
   for (const words of ['what do i need to buy', 'what magnets do i need', 'how many disc magnets do i need to buy']) assert.equal(answer(words, held), 'To buy: 4 magnets 6 mm wide, 3 mm thick.', words);
   assert.equal(answer('what magnets do i need'), 'The model has no magnets to buy.');

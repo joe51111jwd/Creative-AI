@@ -4190,10 +4190,11 @@ function openProject({ pictures, ...data }) { // the pictures would fill the bro
   say(`Opened ${s.part.name}.${theirs ? ' Undo brings the last part back.' : ''}`);
   if (pictures) openSavedPictures(pictures);
 }
+let takenOff = null; // the earlier part taken off the list last, which can come back until the menu is closed
 function drawEarlier() {
   const parts = earlierParts.list();
-  $('earlier').hidden = !parts.length;
-  $('earlier-list').replaceChildren(...parts.map((entry) => {
+  $('earlier').hidden = !parts.length && !takenOff;
+  const rows = parts.map((entry) => {
     const { name, time, ...project } = entry;
     const when = new Date(time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     const open = Object.assign(document.createElement('button'), { type: 'button' });
@@ -4206,13 +4207,35 @@ function drawEarlier() {
     remove.setAttribute('aria-label', `Remove ${name}, ${when}`);
     remove.onclick = () => {
       earlierParts.remove(time);
+      takenOff = { entry, noRoom: false };
       drawEarlier();
-      $('save').querySelector(parts.length > 1 ? '#earlier > summary' : 'summary').focus();
+      $('earlier-back').focus();
     };
     const row = document.createElement('li');
     row.append(open, remove);
     return row;
-  }));
+  });
+  if (takenOff) rows.splice(parts.filter((p) => p.time > takenOff.entry.time).length, 0, removedRow());
+  $('earlier-list').replaceChildren(...rows);
+}
+function removedRow() {
+  const { entry, noRoom } = takenOff;
+  const note = Object.assign(document.createElement('p'), {
+    id: 'earlier-removed',
+    textContent: `${entry.name} removed${noRoom ? '. There is no room to bring it back.' : ''}`,
+  });
+  const back = Object.assign(document.createElement('button'), { id: 'earlier-back', type: 'button', textContent: 'Bring it back' });
+  back.setAttribute('aria-describedby', note.id);
+  back.onclick = () => {
+    const place = [...$('earlier-list').children].indexOf(row);
+    if (earlierParts.putBack(entry)) takenOff = null;
+    else takenOff.noRoom = true;
+    drawEarlier();
+    (takenOff ? $('earlier-back') : $('earlier-list').children[place]?.querySelector('button') ?? $('earlier').querySelector('summary')).focus();
+  };
+  const row = document.createElement('li');
+  row.append(note, back);
+  return row;
 }
 // Unless another part is opened or begun while they are read.
 async function openSavedPictures(pictures) {
@@ -4384,6 +4407,7 @@ for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => view
 for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);
 $('save').addEventListener('toggle', () => {
   hideOldResult();
+  takenOff = null;
   if ($('save').open) drawEarlier(); // another tab may have changed them
 });
 $('open').onchange = $('open-here').onchange = (e) => {

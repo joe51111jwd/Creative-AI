@@ -30,7 +30,7 @@ async function setWidth(value) {
 }
 async function openList() {
   await bench.page.click('#save > summary');
-  await bench.page.click('#earlier > summary');
+  if (!(await bench.page.locator('#earlier').evaluate((list) => list.open))) await bench.page.click('#earlier > summary');
 }
 
 test('the example is never listed', async () => {
@@ -73,12 +73,63 @@ test('leaving the same part twice lists it once', async () => {
   assert.deepEqual((await listed()).map((p) => p.name), ['Door stop', 'Shelf block']);
 });
 
-test('Remove takes one off the list, and the list goes with the last one', async () => {
+const rows = () => bench.page.locator('#earlier-list li').evaluateAll((all) => all.map((li) => li.querySelector('span, p').textContent));
+const focused = () => bench.page.evaluate(() => document.activeElement.textContent);
+const remove = (name) => bench.page.getByRole('button', { name: new RegExp(`^Remove ${name}`) }).click();
+
+test('a removed part comes back to its place with all it held, also after a reload', async () => {
+  const before = await listed();
   await bench.page.click('#save > summary');
-  await bench.page.getByRole('button', { name: /^Remove Door stop/ }).click();
-  assert.deepEqual(await names(), ['Shelf block']);
-  await bench.page.getByRole('button', { name: /^Remove Shelf block/ }).click();
-  assert.equal(await bench.page.locator('#earlier').isVisible(), false);
+  for (const [name, after] of [['Shelf block', ['Door stop', 'Shelf block removed']], ['Door stop', ['Door stop removed', 'Shelf block']]]) {
+    await remove(name);
+    assert.deepEqual(await rows(), after);
+    assert.equal(await focused(), 'Bring it back');
+    await bench.page.keyboard.press('Enter');
+    assert.deepEqual(await rows(), ['Door stop', 'Shelf block']);
+    assert.match(await focused(), new RegExp(`^${name}`));
+    assert.deepEqual(await listed(), before);
+  }
+  await bench.page.reload();
+  await until(() => document.querySelector('#save'));
+  await openList();
+  await bench.page.locator('#earlier-list button', { hasText: 'Shelf block' }).click();
+  await dimsAre('55 mm', '20 mm', '10 mm');
+  assert.equal(await steps(), 2);
+  await bench.page.click('#undo');
+  await until(() => !document.querySelector('#steps li'));
+});
+
+test('without room the row says that the part cannot come back', async () => {
+  const before = await listed();
+  await openList();
+  await remove('Shelf block');
+  await bench.page.evaluate(() => {
+    const [one] = JSON.parse(localStorage.getItem('talk-cad-earlier'));
+    const ten = Array.from({ length: 10 }, (_, n) => ({ ...one, time: one.time + n, part: { ...one.part, name: `Other ${n}` } }));
+    localStorage.setItem('talk-cad-earlier', JSON.stringify(ten));
+  });
+  await bench.page.click('#earlier-back');
+  assert.equal(await text('#earlier-removed'), 'Shelf block removed. There is no room to bring it back.');
+  assert.equal(await focused(), 'Bring it back');
+  assert.equal((await listed()).length, 10);
+  await bench.page.evaluate((parts) => localStorage.setItem('talk-cad-earlier', JSON.stringify(parts)), before);
+  await bench.page.click('#save > summary');
+  await bench.page.click('#save > summary');
+  await until(() => document.querySelectorAll('#earlier-list li').length === 2);
+  await bench.page.click('#save > summary');
+});
+
+test('Remove takes one off the list, for good once the menu is closed', async () => {
+  await openList();
+  await remove('Door stop');
+  assert.deepEqual(await rows(), ['Door stop removed', 'Shelf block']);
+  await remove('Shelf block');
+  assert.deepEqual(await rows(), ['Shelf block removed']);
+  assert.equal(await bench.page.locator('#earlier-back').isVisible(), true);
+  assert.deepEqual(await listed(), []);
+  await bench.page.click('#save > summary');
+  await bench.page.click('#save > summary');
+  await until(() => document.querySelector('#earlier').hidden);
   assert.deepEqual(await listed(), []);
   await bench.page.click('#save > summary');
 });

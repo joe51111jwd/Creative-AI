@@ -59,6 +59,8 @@ button, .button, summary { cursor: pointer }
 #earlier button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent) }
 #earlier span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
 #earlier time { white-space: nowrap }
+#earlier p { flex: 1; min-width: 0; align-self: center; overflow-wrap: anywhere }
+#earlier-back { flex: none; font-weight: 600 }
 
 /* layout */
 main { flex: 1; min-height: 0; display: grid; gap: 0 14px; padding: 0 12px 12px; grid-template: "side model sizes" minmax(0, 1fr) "side bar sizes" auto / clamp(330px, 29vw, 480px) minmax(0, 1fr) clamp(256px, 20vw, 320px) }

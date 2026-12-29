@@ -22,6 +22,14 @@ export function createEarlierParts(store, key, asText = JSON.stringify) {
     remove(time) {
       store.set(key, list().filter((p) => p.time !== time));
     },
+    // Back to its place by its time. False when there is no room, and then the others stay as they are.
+    putBack(entry) {
+      const parts = list();
+      const same = asText(entry.part);
+      if (parts.some((p) => asText(p.part) === same)) return true; // left once more since then
+      if (parts.length >= MOST) return false;
+      return store.set(key, [...parts, entry].sort((a, b) => b.time - a.time));
+    },
     // Drops the oldest, one at a time, until `write` works. When it never does, they all stay.
     makeRoom(write) {
       const parts = list();

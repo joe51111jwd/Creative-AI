@@ -43,6 +43,40 @@ test('one is removed by its time', () => {
   assert.deepEqual(times(parts), [3, 1]);
 });
 
+test('one that was removed goes back to its place, whole', () => {
+  const parts = createEarlierParts(storage(), 'k');
+  for (let n = 1; n <= 10; n++) parts.add(entry(n));
+  for (const n of [10, 5, 1]) {
+    const before = parts.list();
+    parts.remove(n);
+    assert.equal(parts.putBack(entry(n)), true);
+    assert.deepEqual(parts.list(), before);
+  }
+});
+
+test('one that was removed stays away when there is no room, and costs none of the others', () => {
+  const parts = createEarlierParts(storage(), 'k');
+  for (let n = 1; n <= 10; n++) parts.add(entry(n));
+  parts.remove(5);
+  parts.add(entry(11));
+  assert.equal(parts.putBack(entry(5)), false);
+  assert.deepEqual(times(parts), [11, 10, 9, 8, 7, 6, 4, 3, 2, 1]);
+
+  const small = createEarlierParts(storage(1000), 'k');
+  small.add(entry(1, 350));
+  assert.equal(small.putBack(entry(0, 900)), false);
+  assert.deepEqual(times(small), [1]);
+});
+
+test('one that was left again since it was removed is not listed twice', () => {
+  const parts = createEarlierParts(storage(), 'k');
+  parts.add(entry(1));
+  parts.remove(1);
+  parts.add({ ...entry(1), time: 2 });
+  assert.equal(parts.putBack(entry(1)), true);
+  assert.deepEqual(times(parts), [2]);
+});
+
 test('without room the oldest go first, and one that never fits costs none of the others', () => {
   const parts = createEarlierParts(storage(1000), 'k');
   for (const n of [1, 2, 3]) parts.add(entry(n, 350));

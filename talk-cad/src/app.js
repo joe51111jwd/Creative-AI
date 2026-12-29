@@ -137,7 +137,7 @@ let named = []; // what each picture they named a side for looks like, with that
 const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed: false, sideFirst: false, told: false, together: false, rest: null });
 let auto = noLooks();
 let playing = 0;
-let shelved = null; // the person's own part while the example plays
+let shelved = null; // the person's own part and its undo steps while the example plays
 let offeredLight = false; // once per session is enough
 let spoken = []; // what was read aloud lately: its words, and until when the mic may still deliver them
 
@@ -2400,13 +2400,12 @@ function showExample() {
 
 async function playExample() {
   stopTurn();
-  if (!s.example && hasWork(s.part)) shelved = { s, past, future, cleared };
+  if (!s.example && (hasWork(s.part) || s.talk.length)) shelved = { s, past, future, cleared };
   s = { ...fresh(), example: true };
+  [past, future, cleared] = [[], [], []];
   good.clear();
   rebuild();
   draw();
-  past = [];
-  cleared = [];
   const me = ++playing;
   const on = () => me === playing;
   setMode('playing');

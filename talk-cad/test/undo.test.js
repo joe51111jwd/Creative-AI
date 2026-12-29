@@ -643,6 +643,50 @@ test('undoing the opening of a project brings back the photos of the part before
   await pictures(2);
 });
 
+const redoOff = () => bench.page.locator('#redo').isDisabled();
+const watchExample = async () => {
+  await bench.page.click('#example');
+  await bench.page.locator('#skip').waitFor();
+  assert.equal(await undoOff(), true);
+  assert.equal(await redoOff(), true);
+  await until(() => document.querySelector('#steps li')); // the example has begun to build
+  assert.equal(await redoOff(), true);
+  await bench.page.click('#skip');
+  await count(0);
+  assert.equal(await bench.page.locator('#sample-tag').isVisible(), false);
+};
+
+test('after "New part", watching the example keeps the undo steps', async () => {
+  const { page } = bench;
+  await page.evaluate(() => ['talk-cad', 'talk-cad-undo'].forEach((key) => localStorage.removeItem(key)));
+  await page.reload();
+  await page.locator('#sample-tag').waitFor();
+  const part = { name: 'Two posts', params: {}, features: [cylinder('one', 0).feature, cylinder('two', 10).feature] };
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await nameIs('Two posts');
+  await count(2);
+  await page.click('#new');
+  await count(0);
+  await watchExample();
+  assert.equal(await undoOff(), false);
+  await page.click('#undo');
+  await count(2);
+  await nameIs('Two posts');
+});
+
+test('after undoing everything, Redo is off during the example and puts the steps back afterwards', async () => {
+  const { page } = bench;
+  await page.click('#undo');
+  await count(0);
+  assert.equal(await undoOff(), true);
+  await watchExample();
+  assert.equal(await undoOff(), true);
+  assert.equal(await redoOff(), false);
+  await page.click('#redo');
+  await count(2);
+  await nameIs('Two posts');
+});
+
 const openPart = (part) => bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
 const twoSteps = { name: 'Finished', params: {}, features: [cylinder('one', 0).feature, cylinder('two', 10).feature] };
 const isEmpty = async () => {

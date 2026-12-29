@@ -42,7 +42,7 @@ test('what the README says you can say to the 3D view, about reading aloud, and 
   const table = [...read('src/app.js').matchAll(/^const (?:WHOLE_)?COMMANDS = \[\n([\s\S]*?)^\];/gm)].map(([, rows]) => rows).join('');
   const patterns = [...table.matchAll(/^ {2}\[\/(\^.+?\$)\/, /gm)].map(([, source]) => new RegExp(source));
   assert.ok(patterns.length > 5);
-  const part = { name: 'Box', params: {}, features: [{ id: 'cover', group: 'lid' }], joints: [{ id: 'lid', group: 'lid', type: 'hinge', axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 0 }] };
+  const part = { name: 'Box', params: {}, features: [{ id: 'cover', group: 'lid' }, { id: 'base', group: 'base' }], joints: [{ id: 'lid', group: 'lid', type: 'hinge', axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 0 }] };
   const sliding = { ...part, features: [{ id: 'tray', group: 'tray' }], joints: [{ id: 'tray_slide', group: 'tray', type: 'slide', axis: '+X', min: 0, max: 40, now: 0 }] };
   const turns = ['crank', 'elbow', 'wrist', 'arm'];
   const turning = { ...part, features: turns.map((group) => ({ id: group, group })), joints: turns.map((group) => ({ ...part.joints[0], id: `${group}_hinge`, group })) };

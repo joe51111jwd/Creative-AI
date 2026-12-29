@@ -5154,6 +5154,37 @@ test('asking to print one piece asks for its STL, and words about the part or a 
   for (const said of ['Print the handle', 'Print the hole', 'Print the design', 'Print it', 'Print the part', 'Print only the model']) assert.equal(asked(said), null, said);
 });
 
+test('several pieces to save or print are read from one list, and one unknown name spoils it', () => {
+  const piece = (id) => ({ id, type: 'extrude', group: id });
+  const p = { ...emptyPart(), features: [piece('lid'), piece('base'), piece('arm'), piece('nut_and_bolt'), { id: 'slot', type: 'hole', group: 'lid' }] };
+  const asked = (said) => pieceFileAsked(withoutStart(plainWords(said)), p, said);
+  const both = ['lid', 'base'];
+  for (const said of ['Print the lid and the base', 'Okay, print the lid, and the base, please.', 'I want to 3D print only the lid and base']) assert.deepEqual(asked(said), { piece: both, format: 'stl', toPrint: true }, said);
+  assert.deepEqual(asked('Save the lid and the base as an STL.'), { piece: both, format: 'stl' });
+  assert.deepEqual(asked('Export the lid, the base and the arm as a STEP'), { piece: ['lid', 'base', 'arm'], format: 'step' });
+  assert.deepEqual(asked('save the lid and the base'), { piece: both, format: null });
+  assert.deepEqual(asked('print the nut and bolt'), { piece: 'nut and bolt', format: 'stl', toPrint: true });
+  assert.deepEqual(asked('print the lid, please'), { piece: 'lid', format: 'stl', toPrint: true });
+  for (const said of ['Print the lid and the handle', 'Save the lid, the handle and the base as an STL', 'Save the lid and the slot', 'Save the lid and the model', 'Print the lid and the design', 'Print the lid and make it wider', 'Save the lid as an STL and the base as a STEP', "Don't print the lid and the base", 'Can I print the lid and the base?']) assert.equal(asked(said), null, said);
+});
+
+test('several pieces alone for a file keep all their steps, and only what is not among them stays aside', () => {
+  const p = {
+    ...emptyPart(),
+    name: 'Box',
+    features: [{ id: 'body', type: 'extrude' }, { id: 'bore', type: 'hole' }, { id: 'cover', type: 'extrude', group: 'lid', off: true }, { id: 'knob', type: 'cylinder', group: 'lid' }, { id: 'rim', type: 'fillet', group: 'lid' }, { id: 'seat', type: 'pocket', group: 'lid', for: 'magnet' }, { id: 'disc', type: 'copy', group: 'magnet', of: 'coin' }, { id: 'round', type: 'cylinder', group: 'coin' }, { id: 'foot', type: 'cylinder', group: 'foot' }],
+  };
+  const { part, steps } = pieceAlone(['lid', 'magnet'], p);
+  assert.equal(fileName(part, 'stl'), 'box-lid-and-magnet.stl');
+  assert.deepEqual(steps.map((f) => f.id), ['cover', 'knob', 'rim', 'seat', 'disc']);
+  assert.deepEqual(part.features.filter((f) => f.off).map((f) => f.id), ['body', 'bore', 'foot']);
+  assert.deepEqual(part.aside, ['coin']);
+  assert.deepEqual(pieceAlone(['body', 'foot'], p).steps.map((f) => f.id), ['body', 'bore', 'foot']);
+  assert.deepEqual(pieceAlone(['cover', 'knob'], p).steps.map((f) => f.id), ['cover', 'knob', 'rim', 'seat'], 'together they are the whole lid');
+  assert.equal(fileName(pieceAlone(['body', 'lid', 'foot'], p).part, 'step'), 'box-body-lid-and-foot.step');
+  assert.equal(pieceAlone(['lid', 'handle'], p), null);
+});
+
 test('a piece alone for a file has all its steps, and what it is made from stays aside', () => {
   const p = {
     ...emptyPart(),

@@ -227,8 +227,8 @@ let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent, each with the `words` it was taken for, if any
 let lately = []; // the last pictures taken with a sentence, sent or not
 let whichFile = 0; // until when a kind of file alone answers which one to save: 0 while that is not asked
-let whichPiece = null; // the piece that question is about, or null for the whole part
-let toSave = []; // the files asked for along with a change that Claude makes: the kind, the piece if only one, the words of that change, and the request that answered them
+let whichPiece = null; // the piece or list of pieces that question is about, or null for the whole part
+let toSave = []; // the files asked for along with a change that Claude makes: the kind, the piece or list of pieces if not all, the words of that change, and the request that answered them
 let lastNamed = { name: null, of: null }; // the piece they named last, and the `s` it is in
 let justSaid = null; // the last sentence, with the part from when it was said, the `s` that is in, and whether it resized the `whole` part on the spot or was `unclear` about that
 let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
@@ -1970,7 +1970,7 @@ const SAVE_COMMANDS = [
   [{ exec: fileRefused }, refuseFile],
   [{ exec: fileNamed }, (format) => saveAloud(format, whichPiece), () => Date.now() < whichFile],
   [/^(save|export|download)( (it|this|that|(the|this|my) (model|part|file)|((the|this|my) )?(?<name>design|whole thing|everything|all of it)))?( (to|on) (my|the|this) (computer|laptop|desktop|mac|pc))?$/, () => saveAloud(null), ({ groups: { name } }) => !name || !hasNamed(name, s.part)],
-  [{ exec: (words) => pieceFileAsked(words, s.part) }, ({ format, piece, toPrint }) => saveAloud(format, piece, toPrint)],
+  [{ exec: (words, text) => pieceFileAsked(words, s.part, text) }, ({ format, piece, toPrint }) => saveAloud(format, piece, toPrint)],
 ];
 
 // A browser opens its file window only after a press, so the page can only say where to press.
@@ -2267,7 +2267,7 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
     if (refused) askWhichFile(refused);
     else {
       const files = filesAsked(command, s.part, withFile[1])?.map((format) => ({ format }))
-        ?? [{ format: fileAsked(command, s.part), toPrint: printAsked(command), ...pieceFileAsked(command, s.part) }];
+        ?? [{ format: fileAsked(command, s.part), toPrint: printAsked(command), ...pieceFileAsked(command, s.part, withFile[1]) }];
       toSave.push(...files.map((file) => ({ ...file, words, by: null })));
       say('I will save it after this.');
     }
@@ -6305,7 +6305,7 @@ async function filmPart(part, onProgress) {
 
 const NOTHING_YET = 'There is nothing to save yet.';
 
-// Says this, and then takes a kind of file alone as the answer, for the whole part or only the `piece` of that name.
+// Says this, and then takes a kind of file alone as the answer, for the whole part or only the `piece` of that name, or of a list of names.
 function askWhichFile(words, piece = null) {
   whichFile = Date.now() + WHICH_FILE;
   whichPiece = piece;
@@ -6317,10 +6317,11 @@ function refuseFile(answer) {
   else say(NOTHING_YET);
 }
 
-// A printer needs the pieces apart, so a whole part to print is saved with them side by side.
-const kindToSave = (format, piece, toPrint) => (toPrint && !piece && report?.bodies > 1 ? 'pieces' : format);
+// A printer needs the pieces apart, so a whole part to print, or several pieces of it, is saved with them side by side.
+const countOf = (piece) => new Set(aloneNamed(piece, s.part)?.shown.map((f) => f.group ?? '')).size;
+const kindToSave = (format, piece, toPrint) => (toPrint && (piece ? countOf(piece) : report?.bodies) > 1 ? 'pieces' : format);
 
-// Saves what was asked for in words, or only the `piece` of that name. The menu is closed then, so the page says how it went.
+// Saves what was asked for in words, or only the `piece` of that name, or of a list of names. The menu is closed then, so the page says how it went.
 // The page cannot start a printer, so for a file `toPrint` it says where to open it.
 async function saveAloud(asked, piece = null, toPrint = false) {
   if (toPrint && engine.busy()) {
@@ -6332,8 +6333,9 @@ async function saveAloud(asked, piece = null, toPrint = false) {
   }
   const format = kindToSave(asked, piece, toPrint);
   if (!hasSteps(s.part)) return say(NOTHING_YET);
-  if (piece && !aloneNamed(piece, s.part)) return say(`There is no ${piece} to save any more.`);
-  if (!format || (piece && !PIECE_FILES.includes(format))) {
+  const gone = piece && [piece].flat().find((name) => !aloneNamed(name, s.part));
+  if (gone) return say(`There is no ${gone} to save any more.`);
+  if (!format || (piece && !PIECE_FILES.includes(asked))) {
     return askWhichFile(piece ? 'Say which: STEP, STL or GLB.' : 'Say which: STEP, STL, GLB or project.', piece);
   }
   const reason = whyNoFile(format, piece);
@@ -6350,7 +6352,8 @@ function allBought(format, piece = null) {
   const { steps, part } = (piece && pieceAlone(piece, s.part)) || { steps: s.part.features.filter((f) => !f.off), part: s.part };
   if (!onlyBought(steps, part)) return '';
   if (!piece) return 'All of it is bought, so there is nothing to print.';
-  return isPlural(piece) ? `The ${piece} are bought parts, so there is nothing to print.` : `The ${piece} is a bought part, so there is nothing to print.`;
+  const names = [piece].flat();
+  return `T${theNames(names).slice(1)} ${areMany(names) ? 'are bought parts' : 'is a bought part'}, so there is nothing to print.`;
 }
 
 // What a file for printing left out, with a space before it. `from` names the file when there are more.
@@ -6361,7 +6364,7 @@ function whyNoFile(format, piece = null) {
   if (!piece && allHidden(format)) return ALL_HIDDEN;
   const bought = allBought(format, piece);
   if (bought) return bought;
-  if (format === 'pieces' && !(report?.bodies > 1)) return 'It is one piece, so save it as an STL.';
+  if (format === 'pieces' && !piece && !(report?.bodies > 1)) return 'It is one piece, so save it as an STL.';
   if (format === 'film' && !canFilm()) return 'No piece of it can move, so there is no film to save.';
   if (format === 'film' && filmButton().disabled) return 'The film is already being made.';
   return '';
@@ -6461,8 +6464,8 @@ async function writeFile({ format, piece, toPrint, part, steps, unseen, without,
     else if (TO_PRINT.includes(format)) ({ data, ...printed } = await engine.toPrint(part, toPrint && format === 'stl' ? 'flat' : format));
     else data = await engine.export(part, format);
     const lacks = unseen ? lacking(steps, [], (await engine.unseen(part)).problems) : without;
-    const what = piece ? `, with only the ${piece}${lacks && ` but${lacks}`}` : lacks;
-    const filename = format === 'pieces' ? fileName({ name: `${part.name || 'part'} pieces` }, 'stl') : fileName(part, extension);
+    const what = piece ? `, with only ${theNames([piece].flat())}${lacks && ` but${lacks}`}` : lacks;
+    const filename = format === 'pieces' ? fileName(piece ? part : { name: `${part.name || 'part'} pieces` }, 'stl') : fileName(part, extension);
     if (globalThis.claude?.use) {
       const downloads = await globalThis.claude.use('downloads');
       if (!downloads) throw new Error('files cannot be saved from this view');

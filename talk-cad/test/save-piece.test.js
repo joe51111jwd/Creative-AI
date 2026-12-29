@@ -59,6 +59,16 @@ test('"save the lid as an STL" saves only the lid, and changes nothing on screen
   assert.deepEqual([await kept(), await bench.page.locator('#undo').isDisabled()], before);
 });
 
+test('several named pieces go in one file, side by side to print and in place otherwise', async () => {
+  const BOTH = 'with only the lid and the foot but without the rim, which could not be built.';
+  assert.deepEqual(heightsOf(await saves('print the lid and the foot', 'box-lid-and-foot.stl')), [0, 10]);
+  await said(`Saved box-lid-and-foot.stl, ${BOTH} The pieces are side by side in one file. To print it, open this file in your printer's own program. Knob width is still a guess.`);
+  await type('save the lid and the foot');
+  await said('Say which: STEP, STL or GLB.');
+  assert.deepEqual(heightsOf(await saves('STL', 'box-lid-and-foot.stl')), [-5, 30]);
+  await said(`Saved box-lid-and-foot.stl, ${BOTH} Knob width is still a guess.`);
+});
+
 test('without a kind the page asks which, and the answer saves that piece', async () => {
   await type('save the lid');
   await said('Say which: STEP, STL or GLB.');

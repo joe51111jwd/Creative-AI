@@ -7362,6 +7362,20 @@ test('a piece to print lies flat in the middle as modelled, on a hinge, on a sli
   }
 });
 
+test('a file for two of three pieces holds just those two, side by side to print and in place otherwise', async () => {
+  const [box, arm, lid] = [block(60, 40, 30), block(20, 10, 5, { id: 'arm', group: 'arm', at: [0, 0, 40] }), block(60, 40, 4, { id: 'lid', group: 'lid', at: [0, 0, 50] })];
+  const two = pieceAlone(['lid', 'base'], part([box, arm, lid])).part;
+  kernel.buildToPrint(two);
+  assert.deepEqual(kernel.bodies().map(({ group }) => group), ['', 'lid']);
+  const apart = await readSTL(kernel.stlApart());
+  boxesNear(apart.box, [[0, 0, 0], [60, 85, 30]], 1e-3);
+  near(apart.volume, 60 * 40 * 34);
+  kernel.build(two, { forFile: true });
+  const inPlace = await readSTL(kernel.stl());
+  boxesNear(inPlace.box, [[-30, -20, 0], [30, 20, 54]], 1e-3);
+  near(inPlace.volume, 60 * 40 * 34);
+});
+
 test('seven unlike pieces lie in rows in the STL with the pieces apart, less than half as long as a single row', async () => {
   const sizes = [[120, 80, 10], [30, 90, 25], [140, 20, 8], [60, 60, 40], [15, 15, 50], [100, 45, 12], [70, 30, 5]];
   const out = kernel.build(part(sizes.map(([w, d, h], i) => block(w, d, h, { id: `p${i}`, group: i ? `p${i}` : undefined, at: [0, 0, i * 60] }))));

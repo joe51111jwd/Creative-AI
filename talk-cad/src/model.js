@@ -4630,13 +4630,17 @@ const LETTERS_KIND = ['step', 'stl', 'glb'].map((format) => FILE_KINDS[format]).
 // Speech recognition writes no commas: "save it as STEP STL and GLB". Only these kinds are split there, as "the video project" may be one thing.
 const NO_COMMA = new RegExp(`\\b(${LETTERS_KIND}) (?=(?:(?:an?|the|my) )?(?:${LETTERS_KIND})\\b)`, 'g');
 
-// The things listed in plain words, split at "and" and at the commas, which only `text` still has.
-function listedIn(plain, text) {
+// Plain words with an "and" for each comma, which only `text` still has.
+function withAnds(plain, text) {
   const wordsOf = (said) => said.split(' ').filter((w) => w !== 'and').join(' ');
   const all = plainWords(text.replace(/,(?!\d)/g, ' and ')).split(' ');
   const from = all.findIndex((w, i) => w !== 'and' && wordsOf(all.slice(i).join(' ')) === wordsOf(plain)); // plain words may have lost their start
-  const said = from < 0 ? plain : all.slice(from).join(' ');
-  return said.replace(NO_COMMA, '$1 and ').split(/(?:^| )and(?: also)?(?= |$)/).map((item) => item.trim()).filter(Boolean);
+  return from < 0 ? plain : all.slice(from).join(' ');
+}
+
+// The things listed in plain words, split at "and" and at the commas.
+function listedIn(plain, text) {
+  return withAnds(plain, text).replace(NO_COMMA, '$1 and ').split(/(?:^| )and(?: also)?(?= |$)/).map((item) => item.trim()).filter(Boolean);
 }
 
 // The kinds of file, in the order said, when a whole sentence in plain words asks for two or more: ['stl', 'step'] for "save it as STL and STEP" or "save both the STL and the STEP".
@@ -4675,15 +4679,21 @@ const SAVE_PIECE_AS = [
   ['stl', PRINT_PIECE],
 ];
 
-// The one piece that a whole sentence in plain words asks to save, and as what: { piece: 'lid', format: 'stl' } for "save only the lid as an STL".
-// "Print the lid" gives the same with `toPrint`, and "print the name on the lid" fits no piece. The format is null when none is said, as in "save the lid". Null for anything else, also when the name fits no piece or means the whole part.
-export function pieceFileAsked(plain, part) {
+// The piece that a whole sentence in plain words asks to save, and as what: { piece: 'lid', format: 'stl' } for "save only the lid as an STL".
+// For a list such as "the lid, the base and the arm" `piece` is an array of the names. `text` is the sentence with its commas.
+// "Print the lid" gives the same with `toPrint`, and "print the name on the lid" fits no piece. The format is null when none is said, as in "save the lid". Null for anything else, also when a name fits no piece or means the whole part.
+export function pieceFileAsked(plain, part, text = plain) {
   if (fileAsked(plain, part)) return null;
-  for (const [format, pattern] of SAVE_PIECE_AS) {
-    const { piece } = pattern.exec(plain)?.groups ?? {};
-    const toPrint = pattern === PRINT_PIECE;
-    if (piece === 'design' && (!format || toPrint) && !hasNamed(piece, part)) return null; // all of it, also with a piece called "design plate"
-    if (piece && !/^(?:model|part|file)$/.test(piece) && aloneNamed(piece, part)) return { piece, format, ...(toPrint && { toPrint }) };
+  for (const said of new Set([plain, withAnds(plain, text)])) {
+    for (const [format, pattern] of SAVE_PIECE_AS) {
+      const { piece } = pattern.exec(said)?.groups ?? {};
+      if (!piece) continue;
+      const toPrint = pattern === PRINT_PIECE;
+      const meansAll = (name) => /^(?:model|part|file)$/.test(name)
+        || (name === 'design' && (!format || toPrint) && !hasNamed(name, part)); // also with a piece called "design plate"
+      const names = piecesListed(/^the /, `the ${piece}`, `the ${piece}`, (all) => !all.some(meansAll) && aloneNamed(all, part) !== null);
+      if (names) return { piece: names.length > 1 ? names : names[0], format, ...(toPrint && { toPrint }) };
+    }
   }
   return null;
 }
@@ -5361,22 +5371,25 @@ export const isBought = (f) => f.type === 'bought' && (f.op ?? 'add') === 'add';
 const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
 
 // What "show only the lid" leaves: { shown: the steps of that name, rest: those to hide }. Null when the name finds only cuts or roundings, or nothing.
+// For a list of names it is all of them together, and null when any one finds nothing.
 export function aloneNamed(name, part) {
-  const shown = stepsNamed(name, part);
-  if (!shown.some((f) => isBody(f) || f.type === 'spring')) return null;
-  const inGroup = (f) => (f.group ?? '') === (shown[0].group ?? '');
-  // The only body of its group is that whole piece, so the cuts and roundings in it stay as they are.
-  const whole = part.features.every((f) => !inGroup(f) || shown.includes(f) || !(isBody(f) || f.type === 'spring'));
-  return { shown, rest: part.features.filter((f) => !shown.includes(f) && !(whole && inGroup(f))) };
+  const isSolid = (f) => isBody(f) || f.type === 'spring';
+  const found = [name].flat().map((one) => stepsNamed(one, part));
+  if (!found.every((steps) => steps.some(isSolid))) return null;
+  const shown = part.features.filter((f) => found.some((steps) => steps.includes(f)));
+  const groupOf = (f) => f.group ?? '';
+  // With all the bodies of its group a piece is whole, so the cuts and roundings in it stay as they are.
+  const whole = new Set(shown.map(groupOf).filter((group) => part.features.every((f) => groupOf(f) !== group || shown.includes(f) || !isSolid(f))));
+  return { shown, rest: part.features.filter((f) => !shown.includes(f) && !whole.has(groupOf(f))) };
 }
 
-// A copy of the part for a file with only the piece of that name: { part, steps: those of the piece }. Null when the name fits no piece.
+// A copy of the part for a file with only the piece of that name, or the pieces of a list of names: { part, steps: those of the pieces }. Null when a name fits no piece.
 // Hidden steps of the piece are in it. What the piece is copied from, or has a pocket for, is still built, but stays out of the file as one of the groups in `aside`.
 export function pieceAlone(name, part) {
   const alone = aloneNamed(name, part);
   if (!alone) return null;
   const rest = new Set(alone.rest.map((f) => f.id));
-  const out = { ...clone(part), name: `${part.name || 'part'} ${name}` };
+  const out = { ...clone(part), name: `${part.name || 'part'} ${[name].flat().join(', ').replace(/, (?=[^,]*$)/, ' and ')}` };
   const steps = out.features.filter((f) => !rest.has(f.id));
   const own = new Set(steps.map((f) => f.group));
   const needed = new Set(); // grows while it is walked

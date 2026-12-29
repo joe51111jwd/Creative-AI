@@ -28,6 +28,11 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   const box = document.getElementById('record');
   let live = null; // the parts that change while recording
   let about = null; // the notes on the recording that was just saved
+  let armed = null; // the Delete button that was pressed once
+  const disarm = () => {
+    armed?.calm();
+    armed = null;
+  };
   const more = el('button', { id: 'carry-on', className: 'main', hidden: true, onclick: onCarryOn }, 'Carry on with this part');
 
   // ---------- before ----------
@@ -36,18 +41,51 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live = null;
     const only = el('input', { type: 'checkbox', checked: !building(), onchange: () => onBuild(!only.checked) });
     const list = el('ul', { className: 'sessions' });
+    const said = el('p', { className: 'where', role: 'status' });
+    const space = el('p', { className: 'where' });
+    const drawSpace = () => (space.textContent = `Saved in ${recorder.info.home}. ${bytes(recorder.info.free)} free.`);
+    const none = () => el('li', { className: 'none' }, 'None yet.');
+    drawSpace();
     box.replaceChildren(
       el('div', { className: 'pad' },
-        el('h2', {}, 'Recordings'), list,
-        el('p', { className: 'where' }, `Saved in ${recorder.info.home}. ${bytes(recorder.info.free)} free.`),
+        el('h2', {}, 'Recordings'), list, said, space,
         el('label', { className: 'switch' }, only, el('span', {}, el('b', {}, 'Only record, do not build'), el('small', {}, 'Nothing is sent to Claude. The recording keeps exactly what it would have been sent.')))));
-    const all = await recorder.list().catch(() => []);
-    list.replaceChildren(...(all.length ? all.map((s) => {
+
+    function row(s) {
       const when = new Date(s.started);
-      return el('li', {}, el('a', { href: `review.html?id=${s.id}` },
-        el('b', {}, s.name || when.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })),
-        el('span', {}, s.seconds ? time(s.seconds) : 'cut off')));
-    }) : [el('li', { className: 'none' }, 'None yet.')]));
+      const name = s.name || when.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      const remove = el('button', { className: 'delete', onclick: () => (armed === remove ? move() : arm()), onblur: disarm });
+      const li = el('li', {}, el('a', { href: `review.html?id=${s.id}` },
+        el('b', {}, name),
+        el('span', {}, s.seconds ? time(s.seconds) : 'cut off')), remove);
+      remove.calm = () => Object.assign(remove, { textContent: 'Delete', ariaLabel: `Delete ${name}` });
+      remove.calm();
+      function arm() {
+        disarm();
+        armed = remove;
+        Object.assign(remove, { textContent: 'Move to Trash?', ariaLabel: `Move to Trash? ${name}` });
+      }
+      async function move() {
+        disarm();
+        remove.disabled = true;
+        said.textContent = '';
+        try {
+          await recorder.trash(s.id);
+        } catch (e) {
+          remove.disabled = false;
+          said.textContent = `${name} is still here. ${e.message}`;
+          return;
+        }
+        li.remove();
+        if (!list.children.length) list.append(none());
+        said.textContent = `${name} is in the Trash. To put it back, drag it from there into the recordings folder. Its space is free once you empty the Trash.`;
+        await recorder.free();
+        drawSpace();
+      }
+      return li;
+    }
+    const all = await recorder.list().catch(() => []);
+    list.replaceChildren(...(all.length ? all.map(row) : [none()]));
   }
 
   // ---------- during ----------
@@ -250,7 +288,9 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     form.querySelector('input').focus();
   }
 
+  document.addEventListener('pointerdown', (e) => e.target !== armed && disarm());
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') disarm();
     if (live && e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.target.matches('input, textarea, select')) mark(trace('press', { control: 'M', label: 'M' }));
   });
   navigator.mediaDevices.addEventListener('devicechange', listCameras);

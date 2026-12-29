@@ -464,5 +464,16 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     notes: (id, notes, leaving = false) => post(`/rec/${id}/notes`, JSON.stringify(notes), { keepalive: leaving }),
     reveal: (id) => post(`/rec/${id}/reveal`),
     list: () => fetch('/rec/list').then((r) => r.json()),
+    // Throws with the reason, in words for the person.
+    async trash(id) {
+      const r = await fetch(`/rec/${id}/trash`, { method: 'POST' }).catch(() => null);
+      if (r?.ok) return;
+      const { error } = (await r?.json().catch(() => null)) ?? {};
+      throw new Error(error ?? 'It could not be moved to the Trash. Is the Talk CAD window in Terminal still open?');
+    },
+    async free() {
+      const now = await fetch('/rec/info').then((r) => r.json()).catch(() => info);
+      return (info.free = now.free);
+    },
   };
 }

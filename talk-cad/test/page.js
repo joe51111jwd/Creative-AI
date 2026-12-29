@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 process.env.TALK_CAD_RECORDINGS = mkdtempSync(path.join(tmpdir(), 'talk-cad-recordings-'));
+process.env.TALK_CAD_TRASH = mkdtempSync(path.join(tmpdir(), 'talk-cad-trash-')); // never the real one
 const { serve } = await import('../scripts/serve.mjs');
 
 const { chromium } = createRequire(import.meta.url)('playwright');

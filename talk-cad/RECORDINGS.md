@@ -2,6 +2,8 @@
 
 Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`; it is written for people and agents alike. Nothing here is ever committed to git. The app does not upload recordings; when it builds live, the words and pictures in `requests/` are what went to Claude.
 
+**Delete** in the list of recordings moves the folder to the Mac's Trash. To put it back, drag it into `recordings/`. If the Trash already held one of the same name, the folder gets a number at the end, and works under that name too.
+
 | File | What it is |
 |---|---|
 | `SUMMARY.md`, `summary.json` | rates, problems the person marked, errors, and what led to what. Under each marked problem (`marks` in the JSON): the words around it, the model as it stood, the last request to Claude and any build problems. "Sides Claude saw" (`sides` in the JSON) has when each side was first seen for sure, and the kept pictures no `seen` event names |

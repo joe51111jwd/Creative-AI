@@ -47,6 +47,14 @@ $('which').replaceChildren(...list.map((s) => new Option(title(s), s.id, false, 
 $('which').onchange = () => (location.search = `?id=${$('which').value}`);
 
 const session = list.find((s) => s.id === id); // the list also knows a recording whose session.json is damaged
+if (!session) {
+  const gone = Object.assign(document.createElement('p'), { className: 'gone', textContent: id === undefined ? 'No recordings yet. ' : 'This recording is not here any more. ' });
+  gone.append(Object.assign(document.createElement('a'), { href: './', textContent: 'Back to Talk CAD' }));
+  $('which').selectedIndex = -1; // so that any of the others can be picked
+  $('which').hidden = !list.length;
+  document.body.replaceChildren(document.querySelector('header'), gone);
+  await new Promise(() => {}); // the rest of this file needs a recording
+}
 const [summary, events] = await Promise.all([
   fetch(`/rec/${id}/summary`).then((r) => r.json()),
   readEvents(id),

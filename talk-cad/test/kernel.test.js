@@ -1,7 +1,7 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import * as r from 'replicad';
-import { _3DShape, importSTEP, makeBox, makeCompound, makeVertex, measureArea, measureDistanceBetween, measureVolume, Solid } from 'replicad';
+import { _3DShape, importSTEP, makeBox, makeCompound, makeVertex, measureArea, measureDistanceBetween, measureVolume, Shape, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 import { finish, groupOrder } from '../src/kernel.js';
 import { mechanismOf } from '../src/linkage.js';
@@ -1584,6 +1584,54 @@ test('the wall of a hollow body that opens on a smooth curve is checked in one g
     const thin = await make(move);
     assert.equal(thin.problems.length, 1, `moved ${move}`);
     assert.match(thin.problems[0].text, /^it was left solid/);
+  }
+});
+
+test.slow('the wall of a soft, curved body is checked without measuring it whole, and a thin one is not let through', async (t) => {
+  let whole = 0;
+  const watch = (r) => ({ measureDistanceBetween: (a, b) => {
+    if (a.faces.length > 1) whole++;
+    return r.measureDistanceBetween(a, b);
+  } });
+  const f = { ...splineTopArm, round: 3, hollow: { t: 2, open: ['-Z'] } };
+  const { fillet } = _3DShape.prototype;
+  // `move` shifts the rounded space inside towards a wall once its rounding is accepted, just before it is taken out and checked.
+  const make = async (move) => {
+    const watched = await loadKernel(watch); // a new one, because a step that stays the same is not built again
+    let body = null;
+    let space = null;
+    const rounds = t.mock.method(_3DShape.prototype, 'fillet', function (...args) {
+      body ??= measureVolume(this);
+      const out = fillet.apply(this, args);
+      if (!space && measureVolume(this) < body * 0.95) {
+        space = out;
+        const { faces } = out;
+        let reads = 0;
+        // The first look at its faces is for the rounding, the next one for the wall.
+        Object.defineProperty(out, 'faces', { get: () => {
+          if (++reads === 1) return faces;
+          if (reads === 2) {
+            const oc = r.getOC();
+            const shift = new oc.gp_Trsf();
+            shift.SetTranslation(new oc.gp_Vec(...move));
+            out.wrapped.Move(new oc.TopLoc_Location(shift), false);
+          }
+          return Object.getOwnPropertyDescriptor(Shape.prototype, 'faces').get.call(out);
+        } });
+      }
+      return out;
+    });
+    const out = watched.build(part([f]), { later: true });
+    rounds.mock.restore();
+    assert.ok(space);
+    return out;
+  };
+  clean(await make([0, 0, 0]));
+  clean(await make([0, 0.1, 0])); // its thinnest corner, 1.87 mm before, still has more than 1.7 mm
+  assert.equal(whole, 0);
+  for (const move of [[0, 0.4, 0], [0, 0, 0.4], [0, 3, 0]]) {
+    const { problems } = await make(move);
+    assert.deepEqual(problems.map((p) => p.text), ['rounded by 2 mm, because 3 mm does not fit with a wall of 2 mm'], `moved ${move}`);
   }
 });
 

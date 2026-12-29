@@ -1550,19 +1550,18 @@ export function createKernel(r) {
   }
 
   function findOpening(body, sides) {
-    const loose = looseBox(body);
     const flat = body.faces.filter((face) => face.geomType === 'PLANE');
     const open = [sides ?? '+Z'].flat().map((o) => axisOf(o)).flatMap((ax) => {
       const k = 'XYZ'.indexOf(ax.letter);
       const end = ax.sign > 0 ? 1 : 0;
       const slope = (face) => dot(unit(face.normalAt().toTuple()), ax.dir);
-      const level = (face) => face.center.toTuple()[k];
-      const upright = flat.filter((face) => Math.abs(slope(face)) > 0.999);
-      const top = ax.sign * Math.max(...upright.map((face) => level(face) * ax.sign));
-      // The exact box is slow, and only needed where something may reach past the flat faces.
-      const last = !upright.length || Math.abs(loose[end][k] - top) < 0.01 ? top : boxOf(body)[end][k];
-      const square = upright.filter((face) => Math.abs(level(face) - last) < 0.01);
-      if (square.length) return square;
+      const square = flat.filter((face) => Math.abs(slope(face)) > 0.999).map((face) => ({ face, level: face.center.toTuple()[k] * ax.sign }));
+      const top = Math.max(...square.map(({ level }) => level));
+      // The exact box of a curved face is slow, so only one that may reach past the flat ones is measured.
+      const past = (box) => box[end][k] * ax.sign > top + 0.01;
+      if (square.length && !body.faces.some((face) => past(looseBox(face)) && past(face.boundingBox.bounds))) {
+        return square.filter(({ level }) => level > top - 0.01).map(({ face }) => face);
+      }
       const slanted = flat.filter((face) => slope(face) > 0.7);
       if (slanted.length) return slanted;
       const curved = body.faces.filter((face) => face.geomType !== 'PLANE' && facing(face, ax.dir) > 0.6)
@@ -1670,6 +1669,7 @@ export function createKernel(r) {
   }
 
   // Finds the nearest point on the surface of a face, or null where that lies past its ends.
+  // Remembers its answers, because faces next to each other share the points on their edges.
   function footOn(face) {
     const oc = r.getOC();
     const used = [];
@@ -1681,7 +1681,13 @@ export function createKernel(r) {
       tool.Init(surface, UMin, UMax, VMin, VMax, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
       return tool;
     });
+    const known = new Map();
     const foot = (p) => {
+      const key = p.map((v) => v.toFixed(6)).join();
+      if (!known.has(key)) known.set(key, project(p));
+      return known.get(key);
+    };
+    const project = (p) => {
       const tool = ready();
       const from = new oc.gp_Pnt(...p);
       try {
@@ -2537,11 +2543,23 @@ export function createKernel(r) {
     const lip = roundedCorners(sharp, opening(sharp, sides), t).length ? rim(sharp, f.hollow, num) : null;
     const cutOut = (whole, inner) => {
       const isOpen = opening(whole, sides);
-      const parts = insideOf(whole, inner, whole.faces.filter(isOpen));
-      const made = without(whole, { parts: parts.within ? { ...parts, volume: volumeOf(inner) } : null, space: () => inner }, isOpen);
+      const openings = whole.faces.filter(isOpen);
+      const parts = insideOf(whole, inner, openings);
+      const volume = volumeOf(inner);
+      const made = without(whole, { parts: parts.within ? { ...parts, volume } : null, space: () => inner }, isOpen);
       const deep = once(() => (lip ? inner.cut(lip) : inner));
-      parts.within &&= !lip;
-      if (!sound(made) || !keepsWall(whole, made, parts, deep, isOpen, t * 0.85 + TOL)) throw new Error('the wall does not fit its rounded edges');
+      const walls = lip ? insideOf(whole, deep(), openings) : parts;
+      // Points don't tell inside from outside: a space that comes out through a wall takes away less than its volume.
+      walls.within &&= Math.abs(volumeOf(whole) - volumeOf(made) - volume) < volume * 1e-4;
+      // Looks a little further than the limit, because the nearest spot may lie between two points.
+      const measured = () => {
+        const gauge = wallGauge(whole.faces.filter((face) => !isOpen(face)), t * 0.95);
+        const found = gauge.gap(walls.inner);
+        gauge.done();
+        return found;
+      };
+      const gap = walls.within && walls.inner.length ? measured() : 0;
+      if (!sound(made) || !keepsWall(whole, made, walls, deep, isOpen, t * 0.85 + TOL, gap)) throw new Error('the wall does not fit its rounded edges');
       return { whole, made };
     };
     const round = (solid, rad, edges, skip) => blend(solid, { type: 'fillet', r: rad, edges, skip }, num, () => {}, true);

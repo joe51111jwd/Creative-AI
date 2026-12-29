@@ -101,4 +101,27 @@ test('a name that fits two steps, or a step that others are built on, goes to Cl
   assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /I removed the lid myself, which is these steps: "cover"/);
 });
 
+test('"remove all the holes" and "take out the holes" take them out at once, and undo brings them back', async () => {
+  const sent = wordsSent();
+  await speak('Remove all the holes.');
+  await saidIs('The holes are removed. Say undo to bring them back.');
+  assert.deepEqual(await steps(), ['body']);
+  await speak('Undo.');
+  await until(() => document.querySelectorAll('#steps li').length === 3);
+  assert.deepEqual(await steps(), ['body', 'hole_1', 'hole_2']);
+  assert.equal(wordsSent(), sent, 'none of it went to Claude');
+
+  bench.answers = [[{ remove: 'hole_2' }, { feature: { ...hole('hole_1', 10).feature, label: 'Holes' } }]];
+  await speak('They are one step.');
+  await until(() => document.querySelectorAll('#steps li').length === 2);
+  await idle();
+  await speak('Take out the holes.');
+  await until(() => document.querySelectorAll('#steps li').length === 1);
+  assert.deepEqual(await steps(), ['body']);
+  await speak('Undo.');
+  await until(() => document.querySelectorAll('#steps li').length === 2);
+  assert.deepEqual(await steps(), ['body', 'hole_1']);
+  assert.equal(wordsSent(), sent + 1, 'only the change in between went to Claude');
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

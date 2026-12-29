@@ -432,6 +432,23 @@ test('a piece is removed by a whole sentence, when its name leaves no doubt', ()
   for (const words of ['remove the handle', 'remove it', 'remove the lid and make the wall 3 mm', 'remove the lid from the picture', 'remove the edge of the lid']) assert.equal(runs(words), false, words);
 });
 
+test('"take out the" and "remove all the" remove a piece too, but what may mean opening or sliding it goes to Claude', () => {
+  const hole = (id) => ({ id, label: 'Hole', type: 'hole' });
+  const one = commandsWith({ part: partWith([body, { ...hole('holes'), label: 'Holes' }]), pieces: 1 });
+  const two = commandsWith({ part: partWith([body, hole('hole_1'), hole('hole_2')]), pieces: 1 });
+  assert.equal(one('Take out the holes.'), 'removeNamed');
+  assert.equal(two('take out the hole'), false, 'which of the two?');
+  for (const words of ['Remove all the holes', 'okay, remove all of the holes please', 'delete all the holes', 'delete all of the holes', 'get rid of all the holes', 'take out all the holes']) {
+    for (const runs of [one, two]) assert.equal(runs(words), 'removeNamed', words);
+  }
+  for (const words of ['remove all the ribs', 'remove all the holes on the left', 'remove all the holes and make it wider']) assert.equal(two(words), false, words);
+
+  const [hinged, sliding] = [STATES[3], STATES[4]].map(commandsWith);
+  assert.equal(hinged('take out the lid'), 'removeNamed');
+  assert.equal(sliding('take out the lid'), false);
+  for (const words of ['take the lid off', 'take off the lid', 'take the lid out']) for (const runs of [hinged, sliding]) assert.equal(runs(words), false, words);
+});
+
 test('"remove this" takes out the step that was clicked on, unless something that stays needs it', () => {
   const part = partWith([body, { ...body, id: 'rib' }]);
   const [rib, plate, none] = ['rib', 'body', null].map((clicked) => commandsWith({ part, pieces: 1, clicked }));

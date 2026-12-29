@@ -1860,7 +1860,7 @@ function countWithOneMore(text, w, part) {
   const count = thing && !isPlural(thing) ? countToChange(thing, part) : null;
   return count && changedLine(count, count[1].value + 1);
 }
-const isPlural = (thing) => /[a-rt-z]s$/.test(thing) || Object.values(IRREGULAR).includes(thing.split(' ').at(-1));
+export const isPlural = (thing) => /[a-rt-z]s$/.test(thing) || Object.values(IRREGULAR).includes(thing.split(' ').at(-1));
 
 // The sentences that multiply how many there are by the # in them.
 const TIMES_MANY = [
@@ -3641,10 +3641,23 @@ function leavesRest(steps, part) {
   return [...new Set(steps.map((f) => f.group ?? ''))].map(inGroup).some((all) => steps.includes(all.find(isBody)) && !all.every((f) => steps.includes(f)));
 }
 
+// The steps that "all the holes" means: each one whose own name or group ends in these words, as "Screw hole" and "hole_2" do.
+// Null when there is none, or when one more has to do with them, such as a "Hole for the pin" or a hole that is called "Drain".
+function everyStepMeant(name, part) {
+  const said = plain(name).split(' ');
+  const has = (list, t) => list.some((other) => sameButPlural(other, t));
+  const namesOf = (f) => [f.group, f.label, f.id].map((n) => plain((n ?? '').replace(/\d+/g, ' ')).split(' '));
+  const endsSo = (own) => own.length >= said.length && said.every((t, i) => sameButPlural(own.at(i - said.length), t));
+  const steps = part.features.filter((f) => namesOf(f).some(endsSo));
+  const unsure = part.features.some((f) => !steps.includes(f) && said.every((t) => has([...namesOf(f).flat(), f.type], t)));
+  return steps.length && !unsure ? steps : null;
+}
+
 // What "remove the lid and the spring" takes out: { steps: their ids, groups: those left empty, whose joints go too }.
 // Null unless each name means one whole group or one step, and nothing that stays needs any of them.
-export function removalNamed(names, part) {
-  const found = names.map((name) => stepsMeant(name, part));
+// With `all`, as in "remove all the holes", the first name may mean several. "All of the lid" is still one lid.
+export function removalNamed(names, part, all = false) {
+  const found = names.map((name, i) => (all && i === 0 && isPlural(name) ? everyStepMeant : stepsMeant)(name, part));
   return found.includes(null) ? null : removalOf(found.flat().map((f) => f.id), part);
 }
 

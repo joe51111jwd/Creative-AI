@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1198,9 +1198,9 @@ function removeSteps(ids, told, groups = []) {
   save();
 }
 
-function removeNamed(names) {
-  const { steps, groups } = removalNamed(names, s.part);
-  const [are, them] = names.length > 1 ? ['are', 'them'] : ['is', 'it'];
+function removeNamed(names, all) {
+  const { steps, groups } = removalNamed(names, s.part, all);
+  const [are, them] = names.length > 1 || isPlural(names[0]) ? ['are', 'them'] : ['is', 'it'];
   const list = steps.map((id) => `"${stepName(s.part.features.find((f) => f.id === id))}"`).join(', ');
   say(`T${theNames(names).slice(1)} ${are} removed. Say undo to bring ${them} back.`);
   removeSteps(steps, `I removed ${theNames(names)} myself, which is these steps: ${list}. Do not add ${them} again unless I ask.`, groups);
@@ -1315,6 +1315,7 @@ const asList = (names) => names.join(' and the ');
 const allMove = (names) => jointsNamed(asList(names), s.part).length > 0;
 const allNamed = (names) => [...new Set(names.flatMap((name) => stepsNamed(name, s.part)))];
 const eachNamed = (names) => names.every((name) => stepsNamed(name, s.part).length > 0);
+const anySlides = (names) => workingJoints(s.part).some((j) => j.type === 'slide' && allNamed(names).some((f) => f.group === j.group));
 const eachGone = (names) => names.every((name) => !stepsNamed(name, s.part).length);
 const liftedNamed = (names) => names.flatMap((name) => outNamed(name, s.part, viewer.out));
 const canReturn = (names) => eachNamed(names) && (allNamed(names).some((f) => f.off) || names.every((name) => liftedNamed([name]).length > 0));
@@ -1435,7 +1436,9 @@ const WHOLE_COMMANDS = [
   // "Make a new part for the lid", "start a new one" and "delete it" may mean a piece of the model, so those go to Claude.
   // Before removing a piece, so that no step with a similar name is taken for "the whole thing".
   [/^((new|next) part|start (over|again|from (scratch|zero))|(start|start on|begin|make|do) a new part|start the next part|(clear|delete|remove) everything|clear it all|throw it all away|delete the whole (thing|model|part))$/, nextPart],
-  [pieces(/^(?:remove|delete|get rid of) the /, (names) => removalNamed(names, s.part) !== null), removeNamed],
+  [pieces(/^(?:remove|delete|get rid of) the /, (names) => removalNamed(names, s.part) !== null), (names) => removeNamed(names)],
+  [pieces(/^take out the /, (names) => removalNamed(names, s.part) !== null && !anySlides(names)), (names) => removeNamed(names)], // "take out the drawer" may mean sliding it
+  [pieces(/^(?:remove|delete|get rid of|take out) all (?:of )?the /, (names) => removalNamed(names, s.part, true) !== null), (names) => removeNamed(names, true)],
   [/^(?:remove|delete|get rid of) this$/, removeClicked, () => clickedStep() !== null && removalOf([clickedStep()], s.part) !== null],
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, viewOnly(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],

@@ -4069,6 +4069,25 @@ test('a name to remove means one whole group or one step, and nothing that stays
   assert.equal(found(['lid', 'spring'], [...base, spring, { id: 'twin', type: 'copy', group: 'twin', of: 'spring' }]), null, 'the copy stays');
 });
 
+test('"all the holes" means every step that the name fits, unless one more may be meant', () => {
+  const step = (id, more) => ({ id, type: 'extrude', ...more });
+  const hole = (id, label) => ({ id, label, type: 'hole' });
+  const body = step('body');
+  const all = (names, ...features) => removalNamed([names].flat(), { ...emptyPart(), features: [body, ...features] }, true)?.steps ?? null;
+  assert.deepEqual(all('holes', hole('hole_1', 'Hole'), hole('hole2', 'Hole'), hole('h3', 'Screw holes')), ['hole_1', 'hole2', 'h3']);
+  assert.deepEqual(all('screw holes', hole('h1', 'Screw hole'), hole('h2', 'Pin hole')), ['h1']);
+  assert.deepEqual(all('ribs', step('left', { group: 'ribs' }), step('rib_2')), ['left', 'rib_2']);
+  assert.deepEqual(all('holes', hole('h1', 'Hole'), hole('drain', 'Drain')), null, 'the drain is a hole too');
+  assert.deepEqual(all('ribs', step('rib_1'), step('soft', { label: 'Rib rounding' })), null);
+  assert.deepEqual(all('holes on the left', hole('hole_1'), hole('hole_2')), null);
+  assert.deepEqual(all('ribs', step('rib_1', { group: 'lid' }), step('knob', { group: 'lid' })), null, 'the knob is built on it');
+  const lids = [step('a', { group: 'top_lid' }), step('b', { group: 'low_lid' })];
+  assert.deepEqual(all('lid', ...lids), null, '"all of the lid" is one lid');
+  assert.deepEqual(all('lid', lids[0]), ['a']);
+  assert.deepEqual(all(['holes', 'lid'], hole('hole_1'), hole('hole_2'), ...lids), null, '"all" is said of the holes only');
+  assert.deepEqual(all(['holes', 'lid'], hole('hole_1'), hole('hole_2'), lids[0]), ['hole_1', 'hole_2', 'a']);
+});
+
 test('a sentence points at something when it says "this" and names no step', () => {
   const p = { ...emptyPart(), features: [{ id: 'body', type: 'extrude' }, { id: 'h2', label: 'Holes', type: 'hole' }, { id: 'cover', type: 'extrude', group: 'top_lid' }] };
   for (const words of ['Make this thicker.', 'round it', 'add a slot here', 'that’s too thin', 'make this hole bigger', 'make that cover thinner']) assert.ok(pointsOnly(words, p), words);

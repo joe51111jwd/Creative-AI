@@ -15,9 +15,26 @@ const told = async (words, answer) => {
 };
 const tookPeg = 'Person: I took back the last change (steps: peg). Do not make it again unless I ask.';
 
-test('the next request names the step that was taken back, and the undo asks nothing', async () => {
+const slowPeg = [{ wait: 3000 }, { say: 'A peg.' }, cylinder('peg', 4)];
+const saidIs = (words) => until((t) => document.querySelector('#said').textContent === t, words);
+const undoOff = () => bench.page.locator('#undo').isDisabled();
+
+test('the Undo button cancels the very first request while it is being answered', async () => {
   await bench.page.click('#start');
   await until(() => document.querySelector('#stage').dataset.mode === 'live' && document.querySelector('#mic').getAttribute('aria-pressed') === 'true');
+  assert.equal(await undoOff(), true);
+  bench.answers = [slowPeg];
+  await speak('there is a peg on it');
+  for (let i = 0; i < 100 && !spoken().length; i++) await wait(50);
+  assert.equal(spoken().length, 1);
+  await bench.page.click('#undo');
+  await saidIs('Cancelled that.');
+  assert.equal(await undoOff(), true);
+  await wait(3500);
+  await count(0);
+});
+
+test('the next request names the step that was taken back, and the undo asks nothing', async () => {
   await told('there is a knob on it', [{ say: 'A knob.' }, cylinder('knob', 0)]);
   assert.deepEqual(await told('there is a peg on it', [{ say: 'A peg.' }, cylinder('peg', 4)]), []);
   await count(2);
@@ -66,4 +83,28 @@ test('the first real length scales the guessed sizes along, and one undo takes i
   assert.equal(await text('#said'), 'Overall length is 85 mm. The other guesses were scaled to match.');
   await bench.page.click('#undo');
   await dimsAre('170 mm', '40 mm', '10 mm');
+});
+
+test('an undo before the answer only cancels the request, and a second one takes back the change before it', async () => {
+  await bench.page.click('#new');
+  await count(0);
+  await told('there is a knob on it', [{ say: 'A knob.' }, cylinder('knob', 0)]);
+  await count(1);
+  bench.answers = [slowPeg];
+  await speak('there is a peg on it');
+  await speak('Undo that.');
+  await saidIs('Cancelled that.');
+  await wait(4500);
+  await count(1);
+  await told('the side is flat', [{ say: 'Plain.' }]);
+  const { prompt } = spoken().at(-1);
+  assert.match(prompt, /Person: I cancelled what I just asked for \("there is a peg on it"\)\. Do not do it unless I ask again\./);
+  assert.match(prompt, /NEW words:\nthe side is flat\n/);
+  bench.answers = [slowPeg];
+  await speak('there is a peg on it');
+  await speak('Undo that.');
+  await saidIs('Cancelled that.');
+  await speak('Undo that.');
+  await saidIs('Took that back.');
+  await count(0);
 });

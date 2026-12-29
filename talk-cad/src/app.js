@@ -314,7 +314,32 @@ function step(from, to, tell) {
   save();
   return true;
 }
-const undo = () => say(step(past, future, tookBack) ? 'Took that back.' : 'Nothing to undo.');
+
+// Their own words that have changed nothing yet: still waiting, or in the request in flight.
+function unanswered() {
+  const sent = turn?.said ?? [];
+  const waiting = s.talk.filter((t) => t.fresh && !sent.includes(t));
+  return turn?.before ? waiting : [...sent, ...waiting];
+}
+
+// Claude is told, or its next look would do what they asked for anyway.
+function cancel(words) {
+  if (turn?.said.length && !turn.before && turn.notes) s.part.notes = turn.notes;
+  stopTurn();
+  s.talk.push({ who: 'undo', text: `I cancelled what I just asked for ("${words.map((t) => t.text).join(' ')}"). Do not do it unless I ask again.` });
+  draw();
+  if (owed) sawSomething();
+  save();
+}
+
+function undo() {
+  const words = unanswered();
+  if (words.length) {
+    cancel(words);
+    return say('Cancelled that.');
+  }
+  say(step(past, future, tookBack) ? 'Took that back.' : 'Nothing to undo.');
+}
 const redo = () => say(step(future, past, putBack) ? 'Put it back.' : 'Nothing to redo.');
 
 function newPart() {
@@ -447,6 +472,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     shots.push(...taken);
     lately = [...lately, ...taken].slice(-LATELY);
   }
+  drawUndo();
   save();
   schedule();
 }
@@ -1113,9 +1139,13 @@ function settleAsk(name) {
 
 // ---------- showing ----------
 
+function drawUndo() {
+  $('undo').disabled = !past.length && !unanswered().length;
+}
+
 function draw() {
   $('part-name').value = s.part.name;
-  $('undo').disabled = !past.length;
+  drawUndo();
   $('redo').disabled = !future.length;
   $('sample-tag').hidden = !s.example;
   $('rough-tag').hidden = !owed || !s.part.features.length;
@@ -1149,6 +1179,7 @@ function busy(on) {
   else if (on) sayWorking(why);
   else if (/^(Looking|Working out the shape)$/.test($('said').textContent)) say('');
   $('look').disabled = $('compare').disabled = on;
+  drawUndo();
 }
 
 function sayWorking(cause) {

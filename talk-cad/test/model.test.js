@@ -3132,6 +3132,7 @@ test('a report is worse with more errors, or more warnings that the part does no
     assert.equal(worse([p], []), false, p.text);
   }
   assert.equal(worse([], [small]), false);
+  assert.equal(gotWorse({ problems: [] }, { problems: [small] }, true), true, 'when every warning counts');
   assert.equal(worse([error], [pieces]), true, 'fewer errors do not make up for a loose piece');
   assert.equal(worse([error, pieces], [error]), false);
 });

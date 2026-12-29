@@ -90,6 +90,15 @@ test('a newer build ends the look at once, and the next look gives the warning o
   assert.match(meets()[0].text, /^The lid runs into the post at \d+ degrees, its joint allows 170$/);
 });
 
+test('whoever waits for the whole look has the warning of the joint', async () => {
+  engine.build(part(lid({ max: 169 })));
+  await engine.lookedOver();
+  assert.equal(log.at(-1), 'touch done');
+  assert.equal(meets().length, 1);
+  engine.build(part(lid()));
+  await engine.lookedOver();
+});
+
 test('the warning is in the next request', () => {
   const line = JSON.stringify(buildPrompt({ part: part(lid()), report })).split('\\n').find((l) => l.startsWith('warning in '));
   assert.match(line ?? '', /lid_hinge.*: The lid runs into the post at \d+ degrees/);

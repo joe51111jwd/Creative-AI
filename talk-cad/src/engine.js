@@ -102,6 +102,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
   let running = null;
   let current = null;
   let checking = null; // the check of the part that shows, until a newer one is asked for
+  let touching = null; // the look at the ways of its joints, which comes after the check
   let showing = null; // the part that shows, until a newer one is asked for
   const costly = {}; // for each kind of look, the steps and sizes on which it cost a worker: it is not tried on them again
 
@@ -172,13 +173,15 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     onChecked(problems, part);
   }
 
-  // Only checked() waits for the check, and nobody for the look at the ways of the joints after it.
+  // Only checked() waits for the check, and only lookedOver() for the look at the ways of the joints after it.
   function lookOver(part, cause) {
     showing = part;
     const mine = (checking = look('check', part, cause).finally(() => {
       if (mine === checking) checking = null;
     }));
-    mine.then(() => part === showing && part.joints?.length && look('touch', part, cause));
+    const ways = (touching = mine.then(() => part === showing && part.joints?.length && look('touch', part, cause)).finally(() => {
+      if (ways === touching) touching = null;
+    }));
   }
 
   async function run() {
@@ -229,7 +232,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
       const job = { part: clone(part), ghosts: [...new Set(ghosts)], causes: cause ? [cause] : [], still, theirs, done: [], at: rest && performance.now() + rest };
       next = next ? join(next, job) : job;
       wake();
-      checking = showing = null;
+      checking = touching = showing = null;
       return (running ??= run());
     },
     // The movement is over, so its build waits no longer.
@@ -242,6 +245,10 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     // Resolves once nothing is left to build, and the warnings of the check are in or lost.
     async checked() {
       while (running || checking) await (running ?? checking);
+    },
+    // The same, and what the look at the ways of the joints found is in too.
+    async lookedOver() {
+      while (running || checking || touching) await (running ?? checking ?? touching);
     },
     // Resolves once what was asked for so far is built, whatever is asked for after that.
     caughtUp: () => new Promise((ok) => {

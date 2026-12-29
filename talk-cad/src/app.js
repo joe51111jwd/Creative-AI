@@ -154,7 +154,8 @@ let named = []; // what each picture they named a side for looks like, with that
 // told: whether they know that the looks have stopped
 // rest: when a recording went on with this part, and the model then: nothing is compared until one of them is out of date
 // together: whether the model was compared with its best sides in one request
-const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed: false, sideFirst: false, told: false, together: false, rest: null });
+// mend: whether a full design made from words alone still has to be looked at for warnings; mended: those it was last checked for
+const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed: false, sideFirst: false, told: false, together: false, rest: null, mend: false, mended: '' });
 let auto = noLooks();
 let playing = 0;
 let shelved = null; // the person's own part and its undo steps while the example plays
@@ -670,7 +671,7 @@ function step(from, to, tell, times = 1) {
   for (let i = 0; i < many; i++) stepOnce(from, to, tell);
   rebuild();
   draw();
-  if (owed) sawSomething();
+  if (owed || auto.mend) sawSomething();
   save();
   return many;
 }
@@ -709,7 +710,7 @@ function cancel(words) {
   stopTurn();
   s.talk.push({ who: 'undo', text: `I cancelled what I just asked for ("${words.map((t) => t.text).join(' ')}"). Do not do it unless I ask again.` });
   draw();
-  if (owed) sawSomething();
+  if (owed || auto.mend) sawSomething();
   save();
 }
 
@@ -1414,8 +1415,28 @@ const bestSides = () => (camera.stream && !auto.together && comparable() ? sides
 // Then the model is compared with them once, and once more when later photos change it.
 const photosDone = () => !camera.stream && building && mode === 'photo' && !adding && !finishing && !auto.checked && auto.changed && comparable() && !newPhotos().length;
 const isCheck = (mine) => mine?.task === 'check';
+
+// A design made from words alone has no pictures to be compared with, and there may be no next request to
+// tell Claude what the kernel warns of. So once the first full design is in and they pause, it is checked by
+// itself, one time, if there is any warning. Words go first, and overtake it as they do a look.
+const mendDue = () => auto.mend && s.invented && !owed && !failedTask && !auto.over && !finishing && building && claude;
+const mendWaits = () => turn || aside.length || judging || crew.length || blocked || adding || midPhrase() || s.talk.some((t) => t.fresh);
+const warnings = () => [...new Set((report?.problems ?? []).filter((p) => p.level === 'warning').map((p) => `${p.id}: ${p.text}`))].sort().join('\n');
+async function mendDesign() {
+  if (!mendWaits()) await engine.lookedOver();
+  if (!mendDue()) return;
+  if (mendWaits() || engine.busy()) return sawSomething();
+  const found = warnings();
+  if (found && found !== auto.mended) return ask('check', true);
+  auto.mend = false;
+}
+
 function sawSomething() {
   clearTimeout(auto.timer);
+  if (mendDue()) {
+    auto.timer = setTimeout(mendDesign, RETRY);
+    return;
+  }
   const photo = !camera.stream && !adding && !finishing && auto.idle < IDLE_LOOKS && newPhotos()[0];
   if (failedTask || !(camera.stream || owed || photo || photosDone())) return; // sides kept before the camera dropped out still count
   // Timed from the side that has waited longest, or each new one would put the look off again.
@@ -1695,12 +1716,12 @@ async function ask(task, unprompted = false, beside = false) {
     problem('');
     waitingSince = 0;
   }
-  const { steps, changed } = auto;
+  const { steps, changed, mend } = auto;
   const together = task === 'check' && unprompted && Boolean(bestSides());
   const early = together || (task === 'check' && unprompted && steps >= MANY_STEPS);
   if (task === 'check') {
     checkWanted = false;
-    Object.assign(auto, { checked: true, steps: 0, changed: false, sideFirst: true });
+    Object.assign(auto, { checked: true, steps: 0, changed: false, sideFirst: true, mend: false });
   }
   failedTask = null;
   const wanted = task;
@@ -1717,7 +1738,7 @@ async function ask(task, unprompted = false, beside = false) {
   const quick = task === 'rough' || task === 'words';
   const mine = {
     task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
-    uncompared: task === 'check' && { steps, changed, together },
+    uncompared: task === 'check' && { steps, changed, together, mend },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), limited: new Set(), removed: new Set(), emptied: new Set(), // joints moved, joints given an end, steps removed and groups removed whole by hand since it was sent
@@ -1739,8 +1760,9 @@ async function ask(task, unprompted = false, beside = false) {
   if (together) auto.together = true;
   let pics = await gather();
   while (pics.some((p) => takenOut.has(current(p.shot)))) pics = await gather(); // taken out while the others were gathered
-  if (task === 'check') await engine.checked(); // its answer is held against this report, so that needs every warning
+  if (task === 'check') await everyWarning(mine); // its answer is held against this report
   if (gone()) return;
+  if (task === 'check') auto.mended = warnings();
   mine.report = report; // the pictures waited for the last build
   mine.given = pics;
   let ok = false;
@@ -1795,6 +1817,7 @@ async function ask(task, unprompted = false, beside = false) {
     if (task === 'rough') auto.begun = true;
     if (!mine.stopped && task !== 'words') owed = task === 'rough' && s.part.features.length ? mine.before : null;
     if (task === 'fill' && !mine.stopped) auto.pieces ??= 'due';
+    if (task === 'fill' && !mine.stopped && s.invented) auto.mend = true;
     let asked = null;
     mine.showAsk = () => {
       // Not shown twice: they may have answered it since.
@@ -1819,7 +1842,7 @@ async function ask(task, unprompted = false, beside = false) {
     if (task === 'check' && mine.before) {
       mine.settling = true; // words need not wait for the warnings
       sendWaiting();
-      await engine.checked();
+      await everyWarning(mine);
       mine.settling = false;
       if (mine !== turn) return;
     }
@@ -2034,6 +2057,7 @@ function notCompared(mine) {
   auto.steps += mine.uncompared.steps;
   auto.changed ||= mine.uncompared.changed;
   if (mine.uncompared.together) auto.together = false;
+  if (mine.uncompared.mend) Object.assign(auto, { mend: true, mended: '' });
 }
 
 function dropAside(which = aside) {
@@ -2236,12 +2260,17 @@ function turnTo(side, named = false) {
   if (!viewer.held) viewer.look(side);
 }
 
+// A check that began by itself for the warnings of a design, so each of them counts, also those of the joints.
+const mendsDesign = (mine) => isCheck(mine) && mine.unprompted && s.invented;
+const everyWarning = (mine) => (mendsDesign(mine) ? engine.lookedOver() : engine.checked());
+
 // Nobody asked for what a check changes, so one that leaves the part worse than it was is taken
 // back, with its undo point. Not when the person changed the part meanwhile, or had words in
 // the same request: that would be lost.
 function keepEarlier(mine) {
-  if (!onlyChecked(mine) || !gotWorse(mine.report, report)) return false;
-  why = trace('kept', { before: faults(mine.report), after: faults(report) }, mine.first) ?? why;
+  const every = mendsDesign(mine);
+  if (!onlyChecked(mine) || !gotWorse(mine.report, report, every)) return false;
+  why = trace('kept', { before: faults(mine.report, every), after: faults(report, every) }, mine.first) ?? why;
   takeBack(mine.before, mine, 'I kept the earlier model, the new one did not hold together.');
   return true;
 }
@@ -2422,8 +2451,10 @@ function take(given, mine) {
     keptPictures.changed();
   }
   if (res.kind === 'stop') {
+    const { mend } = auto;
     if (aside.includes(mine)) stopTurn();
     else dropAside();
+    auto.mend = mend;
     dropPieces();
     // The rough shape was of the same thing, so it goes as well.
     const back = owed ?? mine.before;
@@ -2479,6 +2510,7 @@ function settleJoints(mine) {
 }
 
 function stopTurn() {
+  const { mend } = auto;
   loose = [];
   checkWanted = false;
   unmended = nothingLeft();
@@ -2495,6 +2527,7 @@ function stopTurn() {
   notCompared(turn);
   turn = null;
   dropAside();
+  auto.mend = mend; // the check they stopped does not come back by itself
   dropJudge();
   dropPieces();
   s.talk.forEach((t) => delete t.fresh);
@@ -2924,7 +2957,7 @@ function layOut() {
 // The part and its sides stay, but Stop had ended the looks, and what was taken with the last words is over.
 function lookAgain() {
   clearTimeout(auto.timer);
-  auto = { ...noLooks(), changed: auto.changed, together: auto.together, rest: auto.rest };
+  auto = { ...noLooks(), changed: auto.changed, together: auto.together, rest: auto.rest, mend: auto.mend, mended: auto.mended };
   shots = [];
   lately = [];
   cutOff = null;

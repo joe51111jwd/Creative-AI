@@ -319,7 +319,11 @@ export function createKernel(r) {
     });
   }
 
-  const place = (list, f, num) => distinct(copies(list, f, num), f);
+  function place(list, f, num) {
+    const all = copies(list, f, num);
+    // Two coils are slow to compare, and no two fit in one sleeve.
+    return distinct(all, f, f.type === 'spring' ? once(() => copies(sleeves(f, num), f, num)) : () => all);
+  }
 
   function copies(list, f, num) {
     let out = list;
@@ -356,14 +360,22 @@ export function createKernel(r) {
   }
 
   // Mirroring something that sits on the mirror plane gives a twin: drop it.
-  function distinct(list, f) {
-    const seen = new Set();
-    return list.filter((s) => {
-      const key = s.boundingBox.bounds.flat().map((v) => v.toFixed(3)).join();
-      if (seen.has(key) && f.repeat) return false;
-      seen.add(key);
-      return true;
+  // `fills` gives the solids to compare when the boxes of two copies match.
+  function distinct(list, f, fills = () => list) {
+    if (!f.repeat) return list;
+    const boxes = list.map((s) => s.boundingBox.bounds.flat());
+    const kept = [];
+    list.forEach((_, i) => {
+      const twin = (j) => boxes[i].every((v, k) => Math.abs(v - boxes[j][k]) < TOL) && sameSpace(fills()[i], fills()[j]);
+      if (!kept.some(twin)) kept.push(i);
     });
+    return kept.map((i) => list[i]);
+  }
+
+  function sameSpace(a, b) {
+    const [va, vb] = [a, b].map((s) => r.measureVolume(s));
+    const slack = va * 1e-3;
+    return Math.abs(va - vb) < slack && r.measureVolume(a.intersect(b)) > va - slack;
   }
 
   function apart(list) {

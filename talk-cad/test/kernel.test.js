@@ -64,6 +64,32 @@ test('hole patterns: mirror, circle, grid, list of points', () => {
   assert.equal(count(hole({ at: [[-10, 0, 5], [10, 0, 5]] })), 2);
 });
 
+test('repeat keeps copies that only share their outer box, and drops real twins', () => {
+  const vol = (f, repeat) => {
+    const out = kernel.build(part([{ id: 'a', type: 'extrude', depth: 5, ...f, repeat }]));
+    clean(out);
+    return out.volume;
+  };
+  const bar = { shape: { kind: 'rect', w: 100, h: 6, angle: 45 } };
+  near(vol(bar, { mirror: 'X' }), 5820);
+  near(vol(bar, { circle: { count: 2, axis: 'Z', angle: 90 } }), 5820);
+  near(vol(bar, { circle: { count: 4, axis: 'Z' } }), 5820);
+  const l = { shape: { kind: 'path', points: [[-20, 0], [20, 0], [20, 5], [-15, 5], [-15, 30], [-20, 30]] } };
+  near(vol(l, { mirror: 'X' }), (40 * 5 + 2 * 5 * 25) * 5);
+
+  // Twins overlap exactly, so the volume can't tell them apart: count the solids.
+  const made = (f, repeat) => {
+    const out = kernel.build(part([block(100, 100, 5), { ...f, id: 'a', repeat }]), { ghosts: ['a'] });
+    clean(out);
+    return out.ghosts.a.length;
+  };
+  const both = [{ mirror: 'X' }, { mirror: 'Y' }];
+  assert.equal(made({ type: 'hole', axis: '-Z', d: 4, depth: 'through', at: [0, 0, 5] }, both), 1);
+  assert.equal(made({ type: 'extrude', depth: 9, shape: { kind: 'rect', w: 20, h: 10 } }, both), 1);
+  assert.equal(made({ type: 'extrude', depth: 9, ...bar }, both), 2);
+  assert.equal(made(coil, both), 1);
+});
+
 test('profiles: slot, hexagon, ring, path with arc and corner radius', () => {
   const vol = (shape) => {
     const out = kernel.build(part([{ id: 'a', type: 'extrude', depth: 1, shape }]));

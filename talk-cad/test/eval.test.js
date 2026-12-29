@@ -12,7 +12,9 @@ import { chromium } from 'playwright';
 import { checkPictures } from '../scripts/check-pictures.mjs';
 import { CASES } from '../scripts/eval-cases.mjs';
 import { limitedRun } from '../scripts/limited-run.mjs';
+import { emptyPart } from '../src/model.js';
 import { movementText } from '../src/movement.js';
+import { buildPrompt } from '../src/prompt.js';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-eval-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -50,11 +52,14 @@ async function run(name, ...options) {
     model,
     waited,
     images,
+    invented: text.includes('MADE FROM WORDS ALONE'),
+    asked: askedIn(text),
     words: /\nNEW words:\n(.*)/.exec(text)?.[1],
     pictures: [...text.split(/---- PICTURES ----|The pictures:/)[1].split('---- NOW ----')[0].matchAll(/^\d+\. (.*)/gm)].map((m) => m[1]),
   }));
   return { requests, stdout };
 }
+const askedIn = (prompt) => prompt.split('---- NOW ----')[1];
 const isModel = (text) => text.startsWith('MODEL');
 const row = (file) => JSON.parse(readFileSync(path.join(out, file), 'utf8'))[0];
 
@@ -135,6 +140,8 @@ test('with --no-pictures all the words go in order, with no picture but the mode
     const words = [c.told ?? c.turns.map((t) => t.say)].flat();
     assert.deepEqual(requests.map((r) => r.words).filter(Boolean), words);
     assert.equal(requests.length, words.length + 2, 'the words, filling in the sketch, and the check');
+    assert.ok(requests.every((r) => r.invented), 'each as the app asks without a camera');
+    for (const [k, task] of ['rough', 'fill'].entries()) assert.equal(requests[k].asked, askedIn(buildPrompt({ part: emptyPart(), task, real: false })), task);
     assert.equal(requests[0].images, 0);
     for (const r of requests.slice(1)) {
       assert.equal(r.images, 1);
@@ -169,6 +176,7 @@ test('with pictures the photos go along, and the results of both are kept', asyn
   assert.deepEqual(requests.map((r) => r.words).filter(Boolean), ['can you model this']);
   assert.deepEqual(requests.map((r) => r.pictures.filter((p) => !isModel(p)).length), [1, 2, 2]);
   assert.deepEqual(requests.map((r) => r.images), [1, 3, 3]);
+  assert.ok(requests.every((r) => !r.invented), 'there is a real part');
   assert.equal(row('rows.json').given, undefined);
   for (const from of ['side', 'front', 'above']) assert.ok(row('rows.json')[`outline ${from}`] > 0, from);
   assert.match(row('rows.json')['answers (clock)'], /^rough \d+\/\d+\/\d+s, fill /);

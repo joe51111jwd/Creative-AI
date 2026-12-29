@@ -46,6 +46,8 @@
 // work on the computer, such as the other cases, makes the clock time longer.
 // --no-pictures sends the words alone, as from someone without a camera: what the
 // case has "told", or else the words of its turns. Its files have "words" in their names.
+// It asks as the app does for a part made from words alone. Scores of such runs from before 2026-12-29 were
+// made with another request, the one for a real part, and cannot be compared with newer ones.
 // A run may model for 5 minutes, or 10 with --pieces, --at-once 1 or --check-model. Scoring does not count
 // towards that and has 15 minutes of its own. "failed" says which of the two took too long. The
 // model is saved as <case>-<run>.json each time before it is scored.
@@ -236,7 +238,7 @@ async function runCase(c, run) {
         pictures = [...pictures, modelText(part)];
         writeFileSync(`${base}-sheet-${sends}.jpg`, Buffer.from(images.at(-1), 'base64'));
       }
-      const prompt = buildPrompt({ part, talk, pictures, report, task, lastAsk, asks: asks.slice(-8), units: c.units });
+      const prompt = buildPrompt({ part, talk, pictures, report, task, lastAsk, asks: asks.slice(-8), units: c.units, real: !wordsOnly });
       const t0 = Date.now();
       let first = 0;
       let shapeAt = 0; // when there was first something to see
@@ -307,7 +309,7 @@ async function runCase(c, run) {
         now: () => ({ part, report }),
         land: (made) => ({ part, report } = made),
         ask: (request) => ask({ ...request, model: opt.model }),
-        promptFor: (task, pics, piece) => buildPrompt({ part, talk, pictures: pics.map((p) => p.text), report, task, asks: asks.slice(-8), units: c.units, piece }),
+        promptFor: (task, pics, piece) => buildPrompt({ part, talk, pictures: pics.map((p) => p.text), report, task, asks: asks.slice(-8), units: c.units, piece, real: !wordsOnly }),
         sheet: asDrawn ? (...model) => draw(...model) : Object.assign((...model) => draw(...model), { cut: draw.cut, bright: async (data) => (await readyPicture(page, { data })).data }),
         kernel,
         effort: opt.effort,

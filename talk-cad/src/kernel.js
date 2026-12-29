@@ -14,10 +14,8 @@ const SKETCH = {
 };
 const TOL = 1e-3;
 const MESH = 0.1; // how far the mesh that walls are checked with may be off the faces
-const OWN = ['extrude', 'cylinder', 'revolve', 'loft']; // steps that take "round" and "hollow"
-const ROUNDS = [...OWN, 'sweep']; // steps that take "round"
-
-const BLENDS = [...OWN, 'sphere', 'tube', 'sweep']; // steps that take "blend"
+const OWN = ['extrude', 'cylinder', 'revolve', 'loft', 'sweep']; // steps that take "round" and "hollow"
+const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend"
 const NOTHING = 'it removes nothing: it does not touch the solid';
 const DOME = [16.6, 33.2, 49.8, 66.4, 83]; // where along the quarter turn of a dome its sections lie, in degrees; uneven steps make it bulge
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
@@ -834,10 +832,12 @@ export function createKernel(r) {
     return chosen;
   }
 
+  // The points of a sweep's path, without repeats.
   const sweepPath = (f, num) => (f.path ?? []).map((p) => p.map(num)).filter((p, i, all) => !i || dist(p, all[i - 1]) > 1e-6);
 
   // A solid along one smooth curve, with sections square to it that change on the way.
-  function sweepSolid(f, num) {
+  // Its sections can be made smaller first, by `inset` on each side.
+  function sweepSolid(f, num, inset = 0) {
     const pts = sweepPath(f, num);
     if (pts.length < 2) throw new Error('a sweep needs at least 2 different path points');
     const given = f.sections ?? [];
@@ -857,7 +857,10 @@ export function createKernel(r) {
       const { at, way, u, t } = spots[i];
       const given = secs.find((s) => Math.abs(s.t - t) < 0.5 / spots.length);
       const n = way.map((v) => v * sign);
-      const sketch = drawShape(given?.shape ?? shapeAt(t), num).sketchOnPlane(new r.Plane(at, u, n));
+      const full = drawShape(given?.shape ?? shapeAt(t), num);
+      const drawing = inset ? inwards(full, inset) : full;
+      if (!drawing) throw tooThick(inset);
+      const sketch = drawing.sketchOnPlane(new r.Plane(at, u, n));
       if (!sketch.wire) throw new Error('each section of a sweep must be one outline without holes');
       const v = cross(n, u);
       const outline = sketch.wire.edges.flatMap((e) => Array.from({ length: 24 }, (_, j) => add(e.pointAt(j / 24).toTuple(), at, -1))).map((p) => [dot(p, u), dot(p, v)]);
@@ -1281,9 +1284,8 @@ export function createKernel(r) {
   function takes(f, what, warn) {
     if (f[what] === undefined || f[what] === null) return false;
     const op = f.op ?? 'add';
-    const types = what === 'round' ? ROUNDS : OWN;
-    if (types.includes(f.type) && (op === 'add' || (op === 'cut' && what === 'round'))) return true;
-    warn(`"${what}" was left out: it only works when adding ${what === 'round' ? 'or cutting ' : ''}${types.join(', ')}`);
+    if (OWN.includes(f.type) && (op === 'add' || (op === 'cut' && what === 'round'))) return true;
+    warn(`"${what}" was left out: it only works when adding ${what === 'round' ? 'or cutting ' : ''}${OWN.join(', ')}`);
     return false;
   }
 
@@ -1752,6 +1754,46 @@ export function createKernel(r) {
     }
   }
 
+  // Sweeps the space inside through sections moved inwards, for where OpenCascade's shell fails.
+  function carveSweep(body, step, at, t, num) {
+    const isOpen = opening(body, step.hollow.open);
+    // Reaching past the end on both sides, so that no two faces lie in one plane.
+    const lids = sweepEnds(body, step, at, num).filter((face) => !isOpen(face)).map((face) => {
+      const n = unit(face.normalAt().toTuple());
+      return r.basicFaceExtrusion(face.clone().translate(n.map((v) => v * t)), new r.Vector(n.map((v) => v * -2 * t)));
+    });
+    const closed = body.faces.filter((face) => !isOpen(face));
+    const open = body.faces.filter(isOpen);
+    // Where the body widens, its walls slant and come out thinner than asked: move the sections further.
+    let by = t;
+    for (let i = 0; i < 5; i++) {
+      const space = lids.reduce((acc, lid) => acc.cut(lid), sweepSolid(step, num, by).translate(at));
+      const parts = insideOf(body, space, open);
+      const gap = gapBetween(closed, parts.inner, t);
+      if (!(gap > TOL)) return null;
+      if (gap < t - TOL) {
+        by *= t / gap;
+        continue;
+      }
+      const out = body.cut(space);
+      if (!sound(out)) return null;
+      // A space that comes out through a wall takes away less than its volume.
+      parts.within &&= Math.abs(volumeOf(body) - volumeOf(out) - volumeOf(space)) < volumeOf(space) * 1e-5;
+      return keepsWall(body, out, parts, () => space, isOpen, t) ? { out, space: () => space } : null;
+    }
+    return null;
+  }
+
+  // The flat faces at the two ends of a sweep.
+  function sweepEnds(body, step, at, num) {
+    const pts = sweepPath(step, num);
+    const curve = smoothCurve(pts);
+    const ends = [[pts[0], 0], [pts.at(-1), 1]].map(([p, k]) => ({ p: add(at, p), way: unit(curve.tangentAt(k).toTuple()) }));
+    return body.faces.filter((face) => face.geomType === 'PLANE' && ends.some(({ p, way }) => (
+      Math.abs(dot(unit(face.normalAt().toTuple()), way)) > 0.999 && Math.abs(dot(add(face.center.toTuple(), p, -1), way)) < 0.01
+    )));
+  }
+
   const coaxial = ({ type, ruled, sections, dome }) => type === 'loft' && ruled !== false && !dome?.start && !dome?.end
     && sections.every(({ shape }) => shape.kind === 'circle' && !shape.band && !shape.also && !shape.holes)
     && new Set(sections.map(({ shape }) => JSON.stringify([shape.c ?? [0, 0], shape.angle ?? 0]))).size === 1;
@@ -1771,6 +1813,19 @@ export function createKernel(r) {
         }
       }
       const made = carveLoft(body, step, at, t, num);
+      if (!made) throw tooThick(t);
+      return made;
+    }
+    if (step.type === 'sweep') {
+      const ends = sweepEnds(body, step, at, num);
+      const open = body.faces.filter(opening(body, f.open));
+      if (!open.length || !open.every((face) => ends.some((end) => end.isSame(face)))) throw new Error('a sweep only opens at its flat ends, and none faces that side');
+      try {
+        return carveShell(body, f, t, num);
+      } catch {
+        // the space inside is swept instead
+      }
+      const made = carveSweep(body, step, at, t, num);
       if (!made) throw tooThick(t);
       return made;
     }
@@ -2005,10 +2060,9 @@ export function createKernel(r) {
       const plain = earlier.length === 1 && first.f.type === 'extrude' && !first.f.hollow;
       const again = plain && num(f.t) > 0 && opensCurved(body, f.open) && madeHollow(first, f, num, warn);
       if (again) return again;
-      const rounded = earlier.filter((e) => onlyRounded(e.f, num));
-      if (!rounded.length || !(num(f.t) > 0) || !body.faces.some(opening(body, f.open))) throw err;
-      const instead = rounded.every((e) => OWN.includes(e.f.type)) ? 'put "hollow" on the step that makes the body instead of a shell' : 'leave out the "round" of its sweep';
-      throw new Error(`a shell does not work on this body with its rounded edges: ${instead}`);
+      const rounded = earlier.some((e) => onlyRounded(e.f, num));
+      if (!rounded || !(num(f.t) > 0) || !body.faces.some(opening(body, f.open))) throw err;
+      throw new Error('a shell does not work on this body with its rounded edges: put "hollow" on the step that makes the body instead of a shell');
     }
   }
 
@@ -2325,7 +2379,6 @@ export function createKernel(r) {
   // whole body when its mesh does not show them all.
   function outerFaces(solid, mesh, directions, margin) {
     const [{ vertices, triangles, faceGroups }] = mesh.body;
-    mesh.faces ??= solid.faces;
     const spans = mesh.spans ??= faceGroups.map(({ start, count }) => {
       const corners = triangles.slice(start, start + count);
       return corners.reduce(([lo, hi], i) => [Math.min(lo, i), Math.max(hi, i)], [Infinity, -Infinity]);
@@ -2411,7 +2464,7 @@ export function createKernel(r) {
 
   // The ids of the edges where a body runs on without a crease: both faces beside the edge, or
   // both ends of one face that closes on itself, look the same way all along it.
-  function smoothEdges(solid) {
+  function smoothEdges(faces) {
     const oc = r.getOC();
     const { TopAbs_EDGE, TopAbs_SHAPE } = oc.TopAbs_ShapeEnum;
     const [point, normal] = [new oc.gp_Pnt(), new oc.gp_Vec()];
@@ -2432,7 +2485,7 @@ export function createKernel(r) {
       return found;
     };
     const uses = new Map(); // edge id -> each time a face has it; the seam of a round face is there twice
-    for (const face of solid.faces) {
+    for (const face of faces) {
       const explorer = new oc.TopExp_Explorer(face.wrapped, TopAbs_EDGE, TopAbs_SHAPE);
       for (; explorer.More(); explorer.Next()) {
         const shape = explorer.Current();
@@ -2479,8 +2532,10 @@ export function createKernel(r) {
       springMeshes.set(s, { mesh, tolerance, fine });
       return mesh;
     };
-    if (solid) made.smooth ??= smoothEdges(solid); // the same at every tolerance
+    // The same at every tolerance, and listing the faces of a large body is slow.
+    if (solid) made.smooth ??= smoothEdges(made.faces ??= solid.faces);
     return {
+      faces: made.faces,
       body: solid ? [meshOf(solid, tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2, made.smooth)] : [],
       springs: springs.map(springMesh),
     };

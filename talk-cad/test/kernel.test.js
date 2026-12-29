@@ -1972,6 +1972,54 @@ test('a sweep between two kinds of shape is one solid', () => {
   assert.equal(out.pieces, 1);
 });
 
+const taper = (w) => ({ kind: 'rect', w, h: 8, r: 3 });
+const hump = [[0, 0, 0], [30, 0, 10], [60, 0, 0]];
+
+test('a sweep can be hollow, open at one end', () => {
+  const out = swept(hump, [taper(12), taper(18)], { hollow: { t: 1.5, open: ['+X'] } });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, 3523, 0.01);
+});
+
+test('a sweep can be hollow, open at both ends', () => {
+  const [one, both] = [['+X'], ['-X', '+X']].map((open) => swept(hump, [taper(12), taper(18)], { hollow: { t: 1.5, open } }));
+  clean(both);
+  assert.equal(both.pieces, 1);
+  // The end that opens is 9 by 5 inside its walls, and 1.5 thick.
+  near(one.volume - both.volume, 9 * 5 * 1.5, 0.1);
+});
+
+const noShell = (t) => t.mock.method(_3DShape.prototype, 'shell', () => { throw new Error('no shell'); });
+
+test('the space inside a sweep is swept where the shell fails', (t) => {
+  noShell(t);
+  const out = swept(hump, [taper(12), taper(18)], { at: [5, 6, 7], hollow: { t: 1.5, open: ['+X'] } });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, 3523, 0.02);
+});
+
+test('a round spout is a pipe open at both ends, also where the shell fails', (t) => {
+  noShell(t);
+  const out = swept(quarter, [round(20), round(10)], { hollow: { t: 1, open: ['-Z', '+X'] } });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, PI * 14 * 20 * PI, 0.03); // the ring in the middle, along 20 pi mm
+});
+
+test('a sweep that cannot be hollow stays solid and says so', () => {
+  const solid = swept(hump, [taper(12), taper(18)]).volume;
+  for (const [hollow, text] of [
+    [{ t: 5, open: ['+X'] }, 'it was left solid: a wall of 5 mm does not fit'],
+    [{ t: 1.5, open: ['+Y'] }, 'it was left solid: a sweep only opens at its flat ends, and none faces that side'],
+  ]) {
+    const out = swept(hump, [taper(12), taper(18)], { hollow });
+    assert.deepEqual(out.problems.map((p) => p.text), [text]);
+    near(out.volume, solid);
+  }
+});
+
 test('a round on a sweep softens its ends and keeps it one piece', () => {
   const s = [[0, 0, 0], [0, 0, 20], [15, 0, 40], [30, 0, 60], [30, 0, 80]];
   for (const [path, shapes] of [[s, [oval(8, 4), oval(16, 8)]], [quarter, [{ kind: 'rect', w: 12, h: 6 }]]]) {
@@ -2001,10 +2049,12 @@ test('a round on a sweep that cuts softens its far end and leaves its opening as
   near(slice(steps({ round: 1 }), 30, 20, 49.98), slice(steps(), 30, 20, 49.98));
 });
 
-test('hollow on a sweep is still left out, and its round stays', () => {
-  const out = swept(quarter, [round(10)], { round: 1, hollow: { t: 1 } });
-  assert.deepEqual(out.problems.map((p) => p.text), ['"hollow" was left out: it only works when adding extrude, cylinder, revolve, loft']);
-  near(out.volume, swept(quarter, [round(10)], { round: 1 }).volume);
+test('a sweep can be rounded and hollow at once', () => {
+  const solid = swept(quarter, [round(10)], { round: 1 }).volume;
+  const out = swept(quarter, [round(10)], { round: 1, hollow: { t: 1, open: ['+X'] } });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  assert.ok(out.volume < solid * 0.45 && out.volume > solid * 0.3, `${out.volume} of ${solid}`);
 });
 
 test('a sweep that cannot be made is refused in plain words', () => {

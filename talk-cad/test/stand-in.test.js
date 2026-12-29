@@ -250,3 +250,89 @@ test('one undo while the full answer is still coming takes the stand-in back and
   await dimsAre('90 mm', '20 mm', '10 mm');
   assert.deepEqual(bench.errors.filter((e) => !/502/.test(e)), []); // the answer that failed above
 });
+
+const side = (id, height) => ({ feature: { id, type: 'extrude', at: [-25, 0, 9], depth: height + 1, shape: { kind: 'circle', d: 8 } } });
+const requested = async (n) => {
+  for (const end = Date.now() + 9000; bench.quick.length < n && Date.now() < end; ) await wait(20);
+  assert.equal(bench.quick.length, n);
+};
+const answering = async (words) => {
+  for (const end = Date.now() + 9000; Date.now() < end; await wait(20)) {
+    const found = bench.asked.find((a) => /NEW words:\n/.test(a.prompt) && a.prompt.split('NEW words:\n')[1].includes(words));
+    if (found) return found.prompt;
+  }
+  return assert.fail(`no full request for "${words}"`);
+};
+
+test('a sentence said while the one before it is answered shows at once, and each has its own undo', async () => {
+  await idle();
+  const asked = bench.quick.length;
+  const [first, second] = [gate(), gate()];
+  bench.quicks = [(prompt) => [boss(idIn(prompt), 5)], (prompt) => [side(idIn(prompt), 3)]];
+  bench.answers = [(prompt) => [{ wait: first.opened }, boss(idIn(prompt), 12)], (prompt) => [{ wait: second.opened }, side(idIn(prompt), 14)]];
+  await speak('There is a round boss in the middle of it.');
+  await count(2);
+  const said = await speak('And a little post beside that one.');
+  await requested(asked + 2);
+  assert.ok(bench.quick.at(-1).at - said < 500, `${bench.quick.at(-1).at - said} ms`);
+  await count(3); // the first full answer is still held
+  await dimsAre('90 mm', '20 mm', '15 mm');
+  const [one, two] = bench.quick.slice(-2).map((q) => idIn(q.prompt));
+  assert.notEqual(one, two);
+
+  first.open();
+  await dimsAre('90 mm', '20 mm', '22 mm');
+  assert.equal(idIn(await answering('little post')), two);
+  assert.equal(await steps(), 3);
+  second.open();
+  await dimsAre('90 mm', '20 mm', '24 mm');
+  await idle();
+  assert.deepEqual(await ids(), ['body', one, two]);
+  assert.equal(bench.quick.length, asked + 2);
+  await undo();
+  await dimsAre('90 mm', '20 mm', '22 mm'); // all of the first full answer, not its stand-in
+  assert.deepEqual(await ids(), ['body', one]);
+  await undo();
+  await count(1);
+  await dimsAre('90 mm', '20 mm', '10 mm');
+});
+
+test('sentences right after each other share a quick request', async () => {
+  await idle();
+  const asked = bench.quick.length;
+  const first = gate();
+  bench.quicks = [[{ say: 'Yes.' }], (prompt) => [side(idIn(prompt), 3)]];
+  bench.answers = [[{ wait: first.opened }, { say: 'A remark.' }], (prompt) => [side(idIn(prompt), 14)]];
+  await speak('It looks about right to me so far.');
+  await requested(asked + 1);
+  await bench.page.evaluate(() => window.speakIn('And a short peg beside that one.').then(() => window.speakIn('It is a plain round one.')));
+  await requested(asked + 2);
+  assert.match(bench.quick.at(-1).prompt.split('NEW words, which')[1], /short peg[^]*plain round one/);
+  await count(2);
+  first.open();
+  await dimsAre('90 mm', '20 mm', '24 mm');
+  await idle();
+  assert.equal(bench.quick.length, asked + 2);
+  await undo();
+  await count(1);
+});
+
+test('a new part leaves nothing of either sentence behind', async () => {
+  await idle();
+  const [first, quick] = [gate(), gate()];
+  const asked = bench.quick.length;
+  bench.quicks = [(prompt) => [boss(idIn(prompt), 5)], (prompt) => [{ wait: quick.opened }, side(idIn(prompt), 3)]];
+  bench.answers = [(prompt) => [{ wait: first.opened }, boss(idIn(prompt), 12)]];
+  await speak('There is a round boss in the middle of it.');
+  await count(2);
+  await speak('And one last post beside it.');
+  await requested(asked + 2);
+  await bench.page.click('#new');
+  await count(0);
+  quick.open();
+  first.open();
+  await wait(800);
+  assert.equal(await steps(), 0);
+  assert.ok(!bench.asked.some((a) => (a.prompt.split('NEW words:\n')[1] ?? '').includes('one last post')));
+  assert.deepEqual(bench.errors.filter((e) => !/502/.test(e)), []);
+});

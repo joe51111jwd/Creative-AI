@@ -944,6 +944,54 @@ test('a fillet of all edges of a cover with 160 holes rounds the outer edges fir
   assert.deepEqual([again.volume, again.problems], [out.volume, out.problems]);
 });
 
+const toothed = [
+  { id: 'b', type: 'cylinder', axis: '+Z', d: 60, h: 10 },
+  { id: 't', type: 'extrude', axis: '+Z', at: [31, 0, 0], depth: 10, shape: { kind: 'rect', w: 5, h: 2.4 }, repeat: { circle: { count: 40, axis: 'Z' } } },
+];
+const finned = [
+  { id: 'b', type: 'extrude', axis: '+Z', depth: 5, shape: { kind: 'rect', w: 80, h: 50, r: 8 } },
+  { id: 't', type: 'extrude', axis: '+Z', at: [-36, 0, 5], depth: 15, shape: { kind: 'rect', w: 1.5, h: 40 }, repeat: { linear: { count: 19, step: [4, 0, 0] } } },
+];
+// Teeth that are not alike, on an axis along X that is not in the middle.
+const wheelTeeth = (id, count, angle, w, deg) => ({
+  id, type: 'extrude', axis: '+X', at: [0, 65, 7], depth: w, shape: { kind: 'rect', w: 5, h: 2.4 },
+  repeat: { circle: { count, axis: 'X', center: [0, 40, 7], angle } }, rot: { axis: 'X', deg, about: [0, 40, 7] },
+});
+const uneven = [{ id: 'b', type: 'cylinder', axis: '+X', at: [0, 40, 7], d: 50, h: 8 }, wheelTeeth('t', 14, 170, 8, 0), wheelTeeth('u', 12, 160, 6, 185)];
+// The volumes are those of taking all edges in one go, but for the wheel: that way only 38 of its 312 edges go.
+for (const [what, features, type, rad, top, volume] of [
+  ['a gear with 40 teeth', toothed, 'chamfer', 0.5, 10, 31543.578],
+  ['a gear with 40 teeth', toothed, 'fillet', 0.5, 10, 31590.299],
+  ['a heat sink with 19 fins', finned, 'chamfer', 0.4, 20, 36696.463],
+  ['a wheel with uneven teeth', uneven, 'fillet', 0.5, null, 16784.861],
+]) {
+  test(`a ${type} on ${what} softens every edge in a few seconds`, async (t) => {
+    const plain = kernel.build(part(features), { later: true });
+    const sharp = kernel.body().edges.map((e) => e.pointAt(0.5).toTuple()).filter((p) => top === null || Math.abs(p[2] - top) < 1e-6);
+    const own = await loadKernel();
+    const start = now();
+    const out = own.build(part([...features, { id: 'f', type, r: rad, edges: 'top' }]), { later: true });
+    const took = minus(now(), start).processor / 1000;
+    t.diagnostic(`${took.toFixed(2)} s`);
+    clean(out);
+    assert.ok(out.volume < plain.volume, 'some is taken off');
+    near(out.volume, volume, 1e-5);
+    const body = own.body();
+    assert.equal(body.solids.length, 1);
+    assert.ok(sound(body), 'the body is sound');
+    const skin = makeCompound(body.edges.map((e) => e.clone()));
+    assert.ok(sharp.length > 70 && sharp.every((p) => measureDistanceBetween(makeVertex(p), skin) > 0.05), 'no edge is still sharp');
+    assert.ok(took < 8, `${took.toFixed(2)} s`);
+  });
+}
+
+test('one fin too thin for a chamfer is reported, and the others still take it', () => {
+  const thin = { id: 'thin', type: 'extrude', at: [-36, 0, 5], depth: 15, shape: { kind: 'rect', w: 0.6, h: 40 } };
+  const others = { ...finned[1], at: [-32, 0, 5], repeat: { linear: { count: 11, step: [4, 0, 0] } } };
+  const out = kernel.build(part([finned[0], thin, others, { id: 'f', type: 'chamfer', r: 0.4, edges: { z: 20 } }]), { later: true });
+  assert.deepEqual(out.problems.map((p) => p.text), ['only 47 of 48 edges could take the chamfer']);
+});
+
 test('12 square vents in a thin plate are rounded on every edge, by a size that fits', (t) => {
   const features = [block(80, 60, 2), slits({ kind: 'rect', w: 8, h: 3 })];
   clean(kernel.build(part(features)));

@@ -45,6 +45,7 @@ const MOST_FACES = 200; // a copy with more faces than this is compared with ano
 const TURNS = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]];
 const FEW = 4; // edges to round that do not meet are tried at least so many at once, as long as that goes
 const EDGES_TRIED = 11000; // tries of a blend that does not go on in one piece, times the edges of the body
+const BUNCH = 48; // a body with more than two times so many edges to round is taken apart into pieces with about so many each
 const LEAST_TRIES = 12; // however many edges the body has
 const RING = 8; // from so many copies all the way round, a cut in a round body is made in one sector and repeated
 const SMALL_CUT = 0.03; // cuts that take no more than this share of a piece leave its pocket as it is
@@ -3838,6 +3839,162 @@ export function createKernel(r) {
     };
   }
 
+  // Where a body can be cut into pieces with about BUNCH edges each, so that every edge that is cut is cut squarely
+  // and no end of one is within `clear` of a cut: between the fins of a heat sink, the teeth of a gear or the rows of
+  // a grille. Tried across each axis, and all round the axis that most of its arcs have. Gives solids, one for each
+  // piece, and `isCut` telling which faces of a piece are only there because of the cut. Null when there is no such place.
+  function cutsBetween(body, listed, clear) {
+    const box = looseBox(body);
+    const reach = dist(...box) + 1;
+    const middle = between(...box);
+    const straight = (dir) => ({
+      dir,
+      spanOf: (e) => {
+        const at = e.pts.map((p) => dot(add(p, middle, -1), dir));
+        const wide = clear + (e.type === 'LINE' ? 0 : e.edge.length / 8);
+        const [low, high] = [Math.min(...at), Math.max(...at)];
+        if (e.type === 'LINE' && high - low > e.edge.length * (1 - 1e-9)) return [[low - clear, low + clear], [high - clear, high + clear]];
+        return [[low - wide, high + wide]];
+      },
+    });
+    const around = ({ dir, center }) => {
+      const u = unit(cross(dir, Math.abs(dir[0]) < 0.9 ? AXES.X : AXES.Y));
+      const w = cross(dir, u);
+      const flat = (p) => [u, w].map((way) => dot(add(p, center, -1), way));
+      return {
+        dir, center, u, w,
+        spanOf: (e) => {
+          const spots = e.pts.map(flat);
+          const away = spots.map((p) => Math.hypot(...p));
+          const round = e.type === 'CIRCLE' && Math.max(...away) - Math.min(...away) < 1e-5
+            && Math.max(...e.pts.map((p) => Math.abs(dot(add(p, e.pts[0], -1), dir)))) < 1e-5;
+          if (round && dist(e.pts[0], e.pts[4]) < TOL) return [];
+          const wide = clear + (round || e.type === 'LINE' ? 0 : e.edge.length / 8);
+          const near = Math.min(...away);
+          if (near <= wide * 2) return null;
+          const at = spots.reduce((all, [x, y]) => {
+            const a = Math.atan2(y, x);
+            return [...all, all.length ? a + 2 * Math.PI * Math.round((all.at(-1) - a) / (2 * Math.PI)) : a];
+          }, []);
+          const [low, high, more] = [Math.min(...at), Math.max(...at), wide / near * 1.05];
+          return round ? [[low - more, low + more], [high - more, high + more]] : [[low - more, high + more]];
+        },
+      };
+    };
+    const arcs = Map.groupBy(listed.filter((e) => e.type === 'CIRCLE'), (e) => {
+      const [a, b, c] = [e.pts[0], e.pts[1], e.pts[2]];
+      const [p, q] = [add(b, a, -1), add(c, a, -1)];
+      const up = cross(p, q);
+      const by = 2 * dot(up, up);
+      if (!(by > 1e-12)) return '';
+      const center = add(a, cross(add(q.map((v) => v * dot(p, p)), p, -dot(q, q)), up).map((v) => v / by));
+      const dir = unit(up).map((v) => v * (up.find((x) => Math.abs(x) > size(up) * 1e-6) > 0 ? 1 : -1));
+      return JSON.stringify([dir, add(center, dir, -dot(center, dir))].map((v) => v.map((x) => +x.toFixed(4) || 0)));
+    });
+    arcs.delete('');
+    const [axis] = [...arcs].toSorted((a, b) => b[1].length - a[1].length)[0] ?? [];
+    const ways = Object.values(AXES).map(straight);
+    if (axis) ways.push(around({ dir: unit(JSON.parse(axis)[0]), center: JSON.parse(axis)[1] }));
+    const found = ways.map((way) => ({ way, cuts: placesFor(listed, way) })).filter(({ cuts }) => cuts);
+    if (!found.length) return null;
+    const { way, cuts } = found.reduce((a, b) => (b.cuts.length > a.cuts.length ? b : a));
+    const { dir, center, u, w } = way;
+    if (!center) {
+      const side = unit(cross(dir, Math.abs(dir[0]) < 0.9 ? AXES.X : AXES.Y));
+      const other = cross(dir, side);
+      const levels = [-reach, ...cuts, reach];
+      return {
+        tools: levels.slice(1).map((to, i) => () => {
+          const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => add(add(add(middle, dir, levels[i]), side, a * reach), other, b * reach));
+          return r.basicFaceExtrusion(r.makePolygon(corners), new r.Vector(dir.map((x) => x * (to - levels[i]))));
+        }),
+        isCut: (p) => cuts.some((at) => Math.abs(dot(add(p, middle, -1), dir) - at) < 1e-5),
+      };
+    }
+    const far = reach + dist(middle, center);
+    const outTo = (a) => add(u.map((x) => x * Math.cos(a)), w, Math.sin(a));
+    const sides = cuts.map((a) => cross(dir, outTo(a)));
+    return {
+      tools: cuts.map((from, i) => () => {
+        const turn = (cuts[i + 1] ?? cuts[0] + 2 * Math.PI) - from;
+        const base = add(center, dir, -far);
+        const steps = Math.ceil(turn / 1.5);
+        const rim = Array.from({ length: steps + 1 }, (_, j) => add(base, outTo(from + (turn * j) / steps), far / Math.cos(turn / steps / 2)));
+        return r.basicFaceExtrusion(r.makePolygon([base, ...rim]), new r.Vector(dir.map((x) => x * far * 2)));
+      }),
+      isCut: (p) => sides.some((side) => Math.abs(dot(add(p, center, -1), side)) < 1e-5),
+    };
+  }
+
+  // The places for cutsBetween() along one way, in order, or null when there are too few.
+  function placesFor(listed, { spanOf, center }) {
+    const full = 2 * Math.PI;
+    const spans = [];
+    for (const e of listed) {
+      const taken = spanOf(e);
+      if (!taken) return null;
+      for (const [low, high] of taken) {
+        const turns = center ? Math.floor(low / full) * full : 0;
+        spans.push([low - turns, high - turns]);
+      }
+    }
+    if (!spans.length) return null;
+    spans.sort((a, b) => a[0] - b[0]);
+    const start = spans[0][0];
+    if (center) spans.push(...spans.filter(([, high]) => high > start + full).map(([, high]) => [start, high - full]), [start + full, start + full]);
+    spans.sort((a, b) => a[0] - b[0]);
+    const most = (BUNCH * spans.length) / listed.length;
+    const cuts = [];
+    let [end, since] = [start, 0];
+    spans.forEach(([low, high], i) => {
+      if (low - end > 1e-3 && (since >= most || (center && !cuts.length))) {
+        cuts.push((low + end) / 2);
+        since = 0;
+      }
+      end = Math.max(end, high);
+      since += 1;
+    });
+    return cuts.length > (center ? 1 : 0) ? cuts : null;
+  }
+
+  // Blends all these edges of a detailed body piece by piece. OpenCascade looks at whole faces again for every edge
+  // that it is given, so the time grows with the square of how many there are: with 40 teeth on a gear, most of it goes by before it
+  // starts to build. Null when there is no place to cut it, or when not every piece takes all of its edges.
+  function blendInPieces(body, how, rad, edges, listed) {
+    if (edges.length <= BUNCH * 2 || body.solids.length !== 1) return null;
+    try {
+      const apart = cutsBetween(body, listed, rad * 1.5);
+      if (!apart) return null;
+      const asked = sameIn(edges.map((e) => e.edge));
+      const known = sameIn(body.edges);
+      const rooms = edges.map((e) => ({ e, room: looseBox(e.edge) }));
+      const isAsked = (edge) => {
+        if (known(edge)) return asked(edge);
+        const mid = edge.pointAt(0.5).toTuple();
+        if (apart.isCut(mid)) return false;
+        return rooms.some(({ e, room }) => overlap(room, [mid, mid]) && r.measureDistanceBetween(r.makeVertex(mid), e.edge) < 1e-4);
+      };
+      const isCut = (face) => face.geomType === 'PLANE' && face.edges.every((e) => [0, 0.5, 1].every((t) => apart.isCut(e.pointAt(t).toTuple())));
+      let whole = 0;
+      const skins = [];
+      for (const tool of apart.tools) {
+        const piece = alongFaces('BRepAlgoAPI_Common', body, tool(), false, false);
+        whole += volumeOf(piece);
+        for (const solid of piece.solids) {
+          const own = solid.edges.filter(isAsked);
+          const made = own.length ? blendOnce(solid, how, rad, own).made : solid;
+          if (made?.solids.length !== 1 || !sound(made)) return null;
+          skins.push(...made.faces.filter((face) => !isCut(face)));
+        }
+      }
+      if (Math.abs(whole - volumeOf(body)) > volumeOf(body) * 1e-5) return null;
+      const out = withHolesInPlace(solidFrom(sew(skins)).simplify());
+      return out.solids.length === 1 ? out.solids[0] : null;
+    } catch {
+      return null;
+    }
+  }
+
   // `whole` takes every edge or none, instead of as many as will go. OpenCascade
   // can return a lump outside the part, which taking off edges never makes.
   function blend(body, f, num, warn, whole = false) {
@@ -3914,8 +4071,9 @@ export function createKernel(r) {
       const same = listed.find((x) => dist(x.mid, e.mid) < 1e-4);
       if (same) return same;
       const room = looseBox(e.edge);
+      // Two points, as a short edge at a corner can cross it with its middle.
       return listed.find((x) => x.type === e.type && overlap(room, [x.mid, x.mid])
-        && r.measureDistanceBetween(r.makeVertex(x.mid), e.edge) < 1e-4) ?? null;
+        && [x.mid, x.pts[1]].every((p) => r.measureDistanceBetween(r.makeVertex(p), e.edge) < 1e-4)) ?? null;
     };
     // OpenCascade can also lose a piece of the part without a word. The most that goes at an edge, or is
     // added there, is this much even where its faces meet at only 12 degrees.
@@ -4049,6 +4207,12 @@ export function createKernel(r) {
       if (all) return all;
       const ring = blendRings(body, how, rad, edges);
       if (ring && ok(ring) && keeps(ring, lengthOf(edges)) && sound(ring)) return ring;
+      const joined = blendInPieces(body, how, rad, edges, listed);
+      if (joined && ok(joined) && sound(joined)) {
+        out = joined;
+        if (!edges.some(now)) return out;
+        out = body;
+      }
       take(edges);
       // Some fit only once the ones next to them are done.
       for (let was = null; was !== out && out !== body && triesLeft > 0;) {

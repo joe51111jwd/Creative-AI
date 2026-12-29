@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { test } from './part.js';
 import { describe, hasPart, outlineScore, readAnswer } from '../scripts/outline-score.mjs';
 import { loadKernel } from './load-kernel.js';
 

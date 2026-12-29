@@ -1,5 +1,5 @@
 // The score of each piece and of the way it moves, on parts built here instead of by Claude.
-import test from 'node:test';
+import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { limitsText, pieceScore, shapeScore } from '../scripts/shape-score.mjs';
 import { applyLine, emptyPart } from '../src/model.js';

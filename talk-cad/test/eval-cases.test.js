@@ -1,6 +1,6 @@
 // The cases of the accuracy check: what they model, and which side of the part each shot looks at and in which pose.
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from './part.js';
 import { CASES, framesOf, posed, sideOf, standing, wordTurns } from '../scripts/eval-cases.mjs';
 import { shapeScore } from '../scripts/shape-score.mjs';
 import { clone } from '../src/model.js';
@@ -10,7 +10,7 @@ import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
 
-test('the box with a hinged lid has two moving pieces, and the score tells a changed lid', async () => {
+test.slow('the box with a hinged lid has two moving pieces, and the score tells a changed lid', async () => {
   const { truth } = CASES.find((c) => c.name === 'shape-hinged-box');
   assert.deepEqual(piecesOf(truth).map((p) => p.id), ['box', 'lid']);
   const built = (part) => {
@@ -42,7 +42,7 @@ test('every case can be told without pictures, as one text or turn by turn', () 
   assert.deepEqual(wordTurns({ turns, told: ['A box.', 'It has a lid.'] }), [{ say: 'A box.' }, { say: 'It has a lid.' }]);
 });
 
-test('the case with two eggs and the mouse build without problems, closed and in every pose', async () => {
+test.slow('the case with two eggs and the mouse build without problems, closed and in every pose', async () => {
   const kernel = await loadKernel();
   const cases = [
     ['shape-egg-case', 4, ['pebble', 'lid', 'egg']], // the left egg is a copy, so it is a body but no piece to redo
@@ -62,7 +62,7 @@ test('the case with two eggs and the mouse build without problems, closed and in
   }
 });
 
-test('the bottle, the spoon and the clip build without problems, closed and in every pose', async () => {
+test.slow('the bottle, the spoon and the clip build without problems, closed and in every pose', async () => {
   const kernel = await loadKernel();
   for (const [name, pieces] of [['shape-bottle', 2], ['shape-spoon', 1], ['shape-clip', 2]]) {
     const { truth, turns, told } = CASES.find((c) => c.name === name);
@@ -146,14 +146,14 @@ test('the white cover and the polished knob are one piece each, shown from below
 const shotsOf = (c) => c.turns.flatMap((t) => t.shots ?? []);
 const pebble = CASES.find((c) => c.name === 'shape-pebble-case');
 
-test('every known part builds without problems in every stand its pictures use', () => {
+test.slow('every known part builds without problems in every stand its pictures use', () => {
   for (const c of CASES) {
     const stands = new Map([{}, ...shotsOf(c)].map((s) => standing(c.truth, s)).map((p) => [JSON.stringify(p), p]));
     for (const part of stands.values()) assert.deepEqual(kernel.build(part).problems, [], c.name);
   }
 });
 
-test('the pebble case opens, and its pieces lift out, without changing the closed part', () => {
+test.slow('the pebble case opens, and its pieces lift out, without changing the closed part', () => {
   const before = JSON.stringify(pebble.truth);
   const build = (shot) => kernel.build(standing(pebble.truth, shot));
   const closed = build({});

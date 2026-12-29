@@ -1,7 +1,7 @@
 // One full round of what a part can do, and the 3D file that shows it.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { test } from './part.js';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mechanismOf } from '../src/linkage.js';

@@ -1,5 +1,5 @@
-// All engine tests together are more than a minute of work, and GitHub runs them after every push. On this Mac, where
-// many agents test at the same time, their file runs what is new or changed, and the others for a few seconds.
+// All engine tests together are minutes of work, and GitHub runs them after every push. On this Mac, where many agents
+// test at the same time, each file that uses the engine runs what is new or changed, and the others for a few seconds.
 //   ALL=1 node --test test/kernel.test.js                        all of them
 //   node --test --test-name-pattern="spring" test/kernel.test.js the ones with that name
 import { execFileSync } from 'node:child_process';
@@ -43,3 +43,4 @@ const adder = (slow) => (name, run) => {
 export const test = adder(false);
 /** For a test of more than a second. */
 test.slow = adder(true);
+test.after = nodeTest.after;

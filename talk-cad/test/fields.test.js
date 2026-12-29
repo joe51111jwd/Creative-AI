@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { CASES } from '../scripts/eval-cases.mjs';
 import { unknownFields } from '../src/fields.js';

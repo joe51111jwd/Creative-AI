@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { meshOutline, outlineOverlap, outlineScores, tracedOutline } from '../scripts/outline-overlap.mjs';
 import { shapeScore, turnMesh } from '../scripts/shape-score.mjs';

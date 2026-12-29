@@ -2259,15 +2259,18 @@ function stepsAsked(plain, one, all, many) {
 }
 
 // Speech recognition also writes the letters apart: "s t l", "s-t-l", "mp 4".
-const FILE_KINDS = { step: 'step|stp|s[ -]t[ -]e[ -]p', stl: 'stl|s[ -]t[ -]l', json: 'project', film: 'animation|film|movie|video|m[ -]?p[ -]?(?:4|four)' };
+const FILE_KINDS = { step: 'step|stp|s[ -]t[ -]e[ -]p', stl: 'stl|s[ -]t[ -]l', glb: 'glb|g[ -]l[ -]b', json: 'project', film: 'animation|film|movie|video|m[ -]?p[ -]?(?:4|four)' };
 const SAVE_AS = Object.entries(FILE_KINDS).map(([format, names]) => [format, new RegExp(
   `^(?:save|export|download)(?:(?: (?:it|this|that|(?:the|this|my) (?:model|part)))? (?:as|to)(?: (?:an?|the|my))?| (?:an?|the|my|this))? (?:${names})(?:[ -]file)?$`,
 )]);
+const AS_STL = `(?:as|to)(?: an?)? (?:${FILE_KINDS.stl})(?:[ -]file)?`;
+const SAVE_PIECES = new RegExp(`^(?:save|export|download) (?:all )?(?:(?:the|my|its) )?pieces (?:(?:side[ -]by[ -]side|apart)(?: ${AS_STL})?|${AS_STL})$`);
 
-// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL", 'json' for "save the project", 'film' for "save the animation".
+// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL", 'json' for "save the project", 'pieces' for "save the pieces side by side", 'film' for "save the animation".
 // Null for anything else. "Save the step" may be about a step of the part, so there it takes "file".
 export function fileAsked(plain) {
   if (/^save (?:a|the|my|this) step$/.test(plain)) return null;
+  if (SAVE_PIECES.test(plain)) return 'pieces';
   return SAVE_AS.find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 

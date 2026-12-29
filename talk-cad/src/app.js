@@ -3227,8 +3227,9 @@ async function saveAloud(format) {
   if (!hasSteps(s.part)) return say('There is nothing to save yet.');
   if (!format) {
     whichFile = Date.now() + WHICH_FILE;
-    return say('Say which: STEP, STL or project.');
+    return say('Say which: STEP, STL, GLB or project.');
   }
+  if (format === 'pieces' && !(report?.bodies > 1)) return say('It is one piece, so save it as an STL.');
   if (format === 'film' && !canFilm()) return say('No piece of it can move, so there is no film to save.');
   if (format === 'film' && filmButton().disabled) return say('The film is already being made.');
   say(format === 'film' ? PREPARING_FILM : 'Preparing the file.');

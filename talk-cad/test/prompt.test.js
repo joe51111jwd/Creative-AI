@@ -268,6 +268,41 @@ test('bodies that are cut into while still solid are named after the steps', () 
   for (const task of ['rough', 'repair']) assert.equal(named([box('body'), pocket()], task), null, task);
 });
 
+test('Claude is told to mend a body that a detail does not fit, not to patch it', () => {
+  const guide = buildPrompt({ part: emptyPart() });
+  assert.match(guide.slice(0, guide.indexOf('\nSIZES')), /detail does not fit the body it belongs to.* send that body's own step again, with the same id and the right outline, wall or curve, and remove the steps/);
+  for (const task of ['words', 'look', 'check']) {
+    const prompt = buildPrompt({ part: emptyPart(), task });
+    const now = prompt.slice(prompt.indexOf('---- NOW'));
+    assert.match(now, /do not patch it: send that body's own step again, .* \{"remove"\} the steps that only made up for the wrong body/, task);
+    assert.match(now, /new step only for something that really is a separate feature/, task);
+  }
+});
+
+test('a body with many steps after it is named with their ids, as a question', () => {
+  const step = (id, more) => ({ id, type: 'extrude', at: [0, 0, 0], depth: 5, shape: { kind: 'rect', w: 6, h: 4 }, ...more });
+  const row = (count, more) => Array.from({ length: count }, (_, i) => step(`${more?.group ?? 'fix'}_${i + 1}`, { op: i % 2 ? 'cut' : 'add', ...more }));
+  const named = (features, task) => {
+    const prompt = buildPrompt({ part: { ...emptyPart(), features }, task });
+    const found = /\nBodies with many steps [^:]*:\n((?:- .*\n)+)Do some of these steps .*\? Real holes, ribs/.exec(prompt)?.[1];
+    return found?.trimEnd().split('\n') ?? (prompt.includes('Bodies with many steps') ? 'misplaced' : null);
+  };
+  const eight = ['- body: fix_1, fix_2, fix_3, fix_4, fix_5, fix_6, fix_7, fix_8'];
+  const arm = { group: 'arm' };
+  assert.deepEqual(named([step('body'), ...row(8)]), eight);
+  assert.equal(named([step('body'), ...row(2)]), null);
+  assert.equal(named([step('body'), ...row(5)]), null);
+  assert.equal(named([step('body'), ...row(6)]).length, 1);
+  assert.equal(named([step('body'), ...row(4), step('cover', arm), ...row(4, arm)]), null, 'each piece counts its own steps');
+  assert.deepEqual(named([step('body'), step('cover', arm), ...row(6, arm)]), ['- cover: arm_1, arm_2, arm_3, arm_4, arm_5, arm_6']);
+  assert.equal(named([step('body'), step('cover', arm), ...row(6), ...row(6, arm)]).length, 2);
+  assert.equal(named([step('body'), ...row(8, { off: true })]), null, 'hidden steps do not count');
+  assert.equal(named([step('body'), ...row(5), { id: 'soft', type: 'fillet', r: 1, edges: 'all' }, { id: 'coil', type: 'spring', at: [0, 0, 0], d: 5, wire: 1, h: 10, turns: 4 }]), null, 'neither rounded edges nor a spring make up for a shape');
+  assert.equal(named([]), null);
+  for (const task of ['words', 'fill', 'look', 'check', 'talk']) assert.deepEqual(named([step('body'), ...row(8)], task), eight, task);
+  for (const task of ['rough', 'repair']) assert.equal(named([step('body'), ...row(8)], task), null, task);
+});
+
 const touched = (steps, joints = [], sizes = []) => ({ steps, joints, sizes });
 
 test('what they took back is named, at most six names', () => {
@@ -355,6 +390,20 @@ test('one piece is redone by itself, with the sizes it shares', () => {
   assert.doesNotMatch(now, /stapl/i);
   assert.match(prompt, /\nSteps, in order:\n\{"id":"tray",/, 'the others stay in the list');
   assert.match(prompt, /\nStill solid, [^:]*: cover\. /, 'only its own bodies are questioned');
+});
+
+test('only the piece that is redone is asked about its many steps', () => {
+  const part = twoPieces();
+  const more = (group, name) => Array.from({ length: 6 }, (_, i) => {
+    const id = `${name}_rib_${i + 1}`;
+    applyLine(part, { feature: { id, type: 'extrude', at: [0, 0, 0], depth: 5, shape: { kind: 'rect', w: 6, h: 4 }, ...(group && { group }) } });
+    return id;
+  });
+  more('', 'tray');
+  const ribs = more('cover', 'cover');
+  const prompt = buildPrompt({ part, task: 'piece', piece: { ...cover, steps: [...cover.steps, ...ribs] } });
+  assert.match(prompt, /\nBodies with many steps [^:]*:\n- cover: cover_pocket, cover_rib_1, [^\n]*cover_rib_6\nDo some/);
+  assert.doesNotMatch(prompt, /\n- tray: /);
 });
 
 test('a new piece that shares nothing has no line about shared sizes', () => {

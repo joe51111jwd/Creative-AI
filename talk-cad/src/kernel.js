@@ -18,7 +18,7 @@ import { isWithin, layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { loadProblems } from './load.js';
 import { rangeProblems } from './servo-range.js';
-import { evaluate, isBought, isFixed, isPlural, jointAxis, limitFault, onlyBought, paramsUsed, scopeOf } from './model.js';
+import { evaluate, isBought, isFixed, isPlural, isSpring, jointAxis, limitFault, onlyBought, paramsUsed, scopeOf } from './model.js';
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { patchesOf, sheetNet } from './organic.js';
 import { findPivots } from './pivot.js';
@@ -12592,17 +12592,25 @@ export function createKernel(r) {
   }
 
   // What to buy for a part, as a list of { part, count }, with the `len` of a part that comes in any length, and the `wide` of a belt.
-  // Builds nothing that shows.
+  // A spring has all its sizes. Builds nothing that shows.
   function toBuy(part) {
+    const size = (v) => +v.toFixed(2);
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const steps = part.features.filter((f) => !f.off);
     const namesIn = (list) => list.flatMap((f) => {
       if (f.type === 'copy') return copyRefused(f, part.features) ? [] : namesIn(steps.filter((x) => x.group === f.of));
       try {
+        if (isSpring(f)) {
+          springLine(f, [0, 0, 0], axisOf(f.axis).dir, num); // throws when it cannot be made
+          const [wide, wire, len, asked] = [f.d, f.wire, f.h, f.turns].map(num);
+          const legs = isGiven(f.legs) ? f.legs.map(num) : null;
+          const one = { part: 'spring', wide: size(wide), wire: size(wire), len: size(len), turns: size(turnsOf({ turns: asked, legs, angle: isGiven(f.angle) ? num(f.angle) : null })), ...(legs && { legs: legs.map(size).sort((a, b) => a - b) }) };
+          return distinct(copies(sleeves(f, num), f, num), f).map(() => one); // a coil is slow to make
+        }
         const each = isBought(f)
-          ? [{ part: f.part, ...(hasLength(f.part) && { len: +num(f.len).toFixed(2) }) }]
-          : beltLengths([f], num).map(({ length }) => ({ part: 'belt', len: +length.toFixed(1), wide: +Math.abs(num(f.depth)).toFixed(2) }));
+          ? [{ part: f.part, ...(hasLength(f.part) && { len: size(num(f.len)) }) }]
+          : beltLengths([f], num).map(({ length }) => ({ part: 'belt', len: +length.toFixed(1), wide: size(Math.abs(num(f.depth))) }));
         return each.length ? place(tools(f, num, null, () => {}), f, num).flatMap(() => each) : [];
       } catch {
         return []; // the page tells that it could not be built
@@ -12612,10 +12620,10 @@ export function createKernel(r) {
     return [...Map.groupBy(found, (one) => JSON.stringify(one)).values()].map((all) => ({ ...all[0], count: all.length }));
   }
 
-  // Builds what is printed of a part, for stl(), stlApart() and threeMf(). Gives what is left out of it, as toBuy() does: a belt is in it.
+  // Builds what is printed of a part, for stl(), stlApart() and threeMf(). Gives what is left out of it, as toBuy() does: a belt or a spring is in it.
   function buildToPrint(part) {
     build(withoutBought(part), { forFile: true });
-    return toBuy(part).filter((one) => one.part !== 'belt');
+    return toBuy(part).filter((one) => !['belt', 'spring'].includes(one.part));
   }
 
   const last = () => shown().body;

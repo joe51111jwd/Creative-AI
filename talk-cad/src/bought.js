@@ -525,12 +525,14 @@ const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
 /**
  * What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard or strong servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long, 2 8 mm rods 300 long".
  * A belt is drawn and not in PARTS, so it is { part: 'belt', len, wide, count }: "1 belt 214.2 mm long and 6 mm wide".
+ * So is a spring, { part: 'spring', wide, wire, len, turns, legs, count }: "2 springs 10 mm wide, 1 mm wire, 30 mm long, 8 turns".
  */
-export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
+export const toBuy = (list) => list.map(({ part, len, wide, wire, turns, legs, count }) => {
   const plural = count === 1 ? '' : 's';
   const [, belt, teeth, bore] = part.match(PULLEY) ?? [];
   if (belt) return `${count} ${belt} pulley${plural} with ${teeth} teeth and ${bore === '8' ? 'an' : 'a'} ${bore} mm bore`;
   if (part === 'belt') return `${count} belt${plural} ${len} mm long and ${wide} mm wide`;
+  if (part === 'spring') return `${count} spring${plural} ${wide} mm wide, ${wire} mm wire, ${len} mm long, ${turns} ${turns === 1 ? 'turn' : 'turns'}${legs ? `, legs of ${legs.join(' and ')} mm` : ''}`;
   const [, across, thick] = part.match(MAGNET) ?? [];
   if (across) return `${count} magnet${plural} ${across} mm wide, ${thick} mm thick`;
   const [, kind, size] = part.match(/^(.+) (.+)$/);
@@ -541,7 +543,7 @@ export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
 
 /**
  * The kind of a part as TO_BUY in model.js has it: a lead screw is no screw to fasten with, and its nut is a nut, but a lock nut
- * is a kind of its own. A belt has no size in its name.
+ * is a kind of its own. A belt or a spring has no size in its name.
  */
 export const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|lock nut|\S+) \S+$/)?.[1] ?? part);
 

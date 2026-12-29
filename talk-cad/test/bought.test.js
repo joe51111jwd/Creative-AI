@@ -945,6 +945,41 @@ test('a belt is bought by its length and width, and is not told as left out of a
   assert.equal(answer('which belt do i need', { ...one, aside: ['belt'] }), none);
 });
 
+test('a spring is bought by its sizes and not printed, and stays in a file for printing', () => {
+  const spring = { id: 'coil', type: 'spring', group: 'spring', d: 10, wire: 1, h: 'long', turns: 8, at: [[0, 0, 40], [30, 0, 40]] };
+  const clamp = (...features) => ({ ...partOf(bracket, ...features), params: { long: { value: 30, unit: 'mm' } } });
+  const answer = (words, part) => buySaid(kernel.toBuy(part), buyAsked(words));
+  const sizes = '10 mm wide, 1 mm wire, 30 mm long, 8 turns';
+  const screw = servo('screw M3', { id: 'screw', group: 'screw', len: 12, at: [0, 40, 0] });
+  const two = clamp(spring, screw);
+
+  assert.equal(partsSaid(two, kernel.toBuy(two)), `To buy: 2 springs ${sizes}, 1 M3 screw 12 long. To print: the ${bracket.id}.`);
+  for (const words of ['what springs do i need', 'which springs do i need to buy', 'how many coil springs do i need']) assert.equal(answer(words, two), `To buy: 2 springs ${sizes}.`, words);
+  assert.equal(answer('what screws do i need', two), 'To buy: 1 M3 screw 12 long.');
+  assert.equal(answer('what springs do i need', partOf(bracket)), 'The model has no springs to buy.');
+
+  assert.equal(toBuy(kernel.buildToPrint(two)), '1 M3 screw 12 long');
+  assert.equal(kernel.bodies().find(({ group }) => group === 'spring')?.springs, 2, 'the springs are in the file');
+
+  const one = { ...spring, at: [0, 0, 40] };
+  const twin = { id: 'twin', type: 'copy', group: 'twin', of: 'spring', move: [0, 0, 50] };
+  const row = { ...one, repeat: { linear: { count: 2, step: [30, 0, 0] } } };
+  const equal = { ...one, id: 'other', group: 'other', h: 30, at: [30, 0, 40] };
+  for (const more of [[one, twin], [row], [one, equal], [one, { ...equal, off: true }, twin]]) {
+    const part = clamp(...more);
+    assert.equal(partsSaid(part, kernel.toBuy(part)), `To buy: 2 springs ${sizes}. To print: the ${bracket.id}.`);
+  }
+  const onPlane = { ...one, repeat: { mirror: 'X' } }; // its twin stands in the same place
+  assert.equal(answer('what springs do i need', clamp(onPlane, { ...equal, d: 12, turns: 1 })), `To buy: 1 spring ${sizes}, 1 spring 12 mm wide, 1 mm wire, 30 mm long, 1 turn.`);
+
+  const legs = { ...one, legs: [20, 15], turns: 4, angle: 90 };
+  assert.equal(answer('what springs do i need', clamp(legs)), 'To buy: 1 spring 10 mm wide, 1 mm wire, 30 mm long, 3.75 turns, legs of 15 and 20 mm.');
+
+  const pen = clamp({ ...one, group: 'pen' }, { id: 'tube', type: 'cylinder', group: 'pen', d: 5, h: 5, at: [0, 0, 100] });
+  assert.equal(partsSaid(pen, kernel.toBuy(pen)), `To buy: 1 spring ${sizes}. To print: the ${bracket.id} and the pen.`);
+  for (const wrong of [{ ...one, off: true }, { ...one, wire: 6 }, { ...one, op: 'cut' }]) assert.equal(answer('what springs do i need', clamp(wrong)), 'The model has no springs to buy.');
+});
+
 test('the volume and centre of each group leave out what is bought, and stand as before their joints move them', () => {
   const plate = { id: 'plate', type: 'extrude', at: [10, 0, 0], depth: 10, shape: { kind: 'rect', w: 100, h: 100 } };
   const lid = { ...bracket, id: 'lid', group: 'lid', at: [0, 0, 40], depth: 10 };

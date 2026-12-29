@@ -5797,6 +5797,8 @@ export function dropStandIns(part, standIn, sent = new Set(), sizes = []) {
 export const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'pocket', 'fillet', 'chamfer', 'shell', 'spring'].includes(f.type);
 /** Whether a step adds a part that is bought, and not the opening for one. */
 export const isBought = (f) => f.type === 'bought' && (f.op ?? 'add') === 'add';
+/** Whether a step adds a coil spring. It is bought too, though it is in a file for printing. */
+export const isSpring = (f) => f.type === 'spring' && (f.op ?? 'add') === 'add';
 export const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
 
 const isSolid = (f) => isBody(f) || f.type === 'spring';
@@ -7401,6 +7403,7 @@ const TO_BUY = {
   rods: ['rod'], 'lead screws': ['lead screw'], leadscrews: ['lead screw'],
   couplings: ['coupling'], couplers: ['coupling'], 'shaft couplings': ['coupling'], 'shaft couplers': ['coupling'],
   rails: ['rail'], 'linear rails': ['rail'], carriages: ['carriage'],
+  springs: ['spring'], 'coil springs': ['spring'],
   magnets: ['magnet'], 'round magnets': ['magnet'], 'disc magnets': ['magnet'], 'disk magnets': ['magnet'],
 };
 const ONE_TO_BUY = Object.keys(TO_BUY).map((name) => `${name}?`).join('|');
@@ -7461,11 +7464,11 @@ export function guessesAsked(plain) {
 const onlyBelts = (shape) => shape?.kind === 'belt' && [shape.also ?? []].flat().every(onlyBelts);
 
 // What to call each piece that is printed at least in part. The one without a group goes by its first step that is printed.
-// A belt is bought, though it is in a file for printing.
+// A belt or a spring is bought, though it is in a file for printing.
 function printedNames(whole) {
-  const part = { ...whole, features: whole.features.map((f) => (f.type === 'extrude' && onlyBelts(f.shape) ? { ...f, type: 'bought' } : f)) };
+  const part = { ...whole, features: whole.features.map((f) => (isSpring(f) || (f.type === 'extrude' && onlyBelts(f.shape)) ? { ...f, type: 'bought' } : f)) };
   const steps = part.features.filter((f) => !f.off);
-  const printed = steps.filter((f) => (isBody(f) || f.type === 'spring') && !onlyBought([f], part));
+  const printed = steps.filter((f) => isBody(f) && !onlyBought([f], part));
   const first = [...Map.groupBy(printed, (f) => f.group || '').values()].map(([f]) => f);
   return [...new Set(first.map((f) => (f.group || f.label || f.id).replaceAll('_', ' ').toLowerCase().replace(/^the /, '')))];
 }

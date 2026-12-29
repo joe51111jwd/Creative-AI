@@ -17,7 +17,7 @@ const out = path.join(dir, 'out');
 const script = fileURLToPath(new URL('../scripts/eval.mjs', import.meta.url));
 
 // Writes down every request, and answers each with the same cylinder. As "opus" it adds a wider
-// one, and a step that needs a repair.
+// one, and a step that needs a repair. Asked to judge, it says the earlier model was better.
 writeFileSync(path.join(dir, 'claude'), `#!${process.execPath}
 let sent = '';
 const model = process.argv[process.argv.indexOf('--model') + 1];
@@ -31,7 +31,8 @@ process.stdin.on('data', (d) => { waited ??= Date.now() - began; sent += d; }).o
   const say = (event) => console.log(JSON.stringify({ type: 'stream_event', event }));
   const steps = [{ id: 'a', type: 'cylinder', d: 40, h: 10 }];
   if (model === 'opus') steps.push({ id: 'b', type: 'cylinder', d: 60, h: 10 }, { id: 'c', type: 'nonsense' });
-  say({ delta: { type: 'text_delta', text: steps.map((feature) => JSON.stringify({ feature })).join('\\n') } });
+  const lines = text.includes('{"better":"before"}') ? [{ better: 'before' }] : steps.map((feature) => ({ feature }));
+  say({ delta: { type: 'text_delta', text: lines.map((line) => JSON.stringify(line)).join('\\n') } });
   say({ delta: { stop_reason: 'end_turn' } });
 });
 `);
@@ -47,7 +48,7 @@ async function run(name, ...options) {
     waited,
     images,
     words: /\nNEW words:\n(.*)/.exec(text)?.[1],
-    pictures: [...text.split('---- PICTURES ----')[1].split('---- NOW ----')[0].matchAll(/^\d+\. (.*)/gm)].map((m) => m[1]),
+    pictures: [...text.split(/---- PICTURES ----|The pictures:/)[1].split('---- NOW ----')[0].matchAll(/^\d+\. (.*)/gm)].map((m) => m[1]),
   }));
   return { requests, stdout };
 }
@@ -117,20 +118,26 @@ test('with pictures the photos go along, and the results of both are kept', asyn
   for (const file of [`${name}-1.row.json`, `${name}-words-1.row.json`]) assert.ok(existsSync(path.join(out, file)), file);
 });
 
-test('with --check-model only the check goes to the other model', async () => {
+test('with --check-model only the check goes to the other model, and what it made worse is taken back', async () => {
   const name = 'shape-bottle';
   const { requests } = await run(name, '--silent', '--check', 'medium', '--check-model', 'opus');
   const result = row('rows.json');
   const tasks = result['answers (clock)'].split(', ').map((t) => t.split(' ')[0]);
-  assert.deepEqual(tasks.map((task, i) => `${task} ${requests[i].model}`), ['fill sonnet', 'look sonnet', 'look sonnet', 'check opus', 'repair sonnet']);
+  assert.deepEqual(tasks.map((task, i) => `${task} ${requests[i].model}`), ['fill sonnet', 'look sonnet', 'look sonnet', 'check opus', 'repair sonnet', 'judge sonnet']);
   assert.equal(requests.length, tasks.length);
-  for (const [i, r] of requests.entries()) assert.ok(r.waited > 500, `the process for ${tasks[i]} was started ahead`);
+  for (const [i, r] of requests.slice(0, -1).entries()) assert.ok(r.waited > 500, `the process for ${tasks[i]} was started ahead`);
   const [now, ...others] = requests[3].pictures.filter((p) => !isModel(p));
   assert.equal(now, 'The camera right now.');
   assert.ok(others.length && others.every((p) => p === 'Another side of the part, seen a little earlier.'), others.join());
   assert.equal(result['sides sent'], [now, ...others].map(() => 'not named').join(', '));
   assert.equal(result['check by'], 'opus');
   assert.ok(result['check (s)'] >= 0);
-  assert.ok(result.shape > 0 && result['shape checked'] > 0);
-  assert.notEqual(result['shape checked'], result.shape);
+  const { pictures, images } = requests.at(-1);
+  assert.ok(images >= 3 && images <= 5 && images === pictures.length, `${images} pictures`);
+  assert.match(pictures.slice(-2).join('\n'), /^BEFORE\. MODEL.*\nAFTER\. MODEL/);
+  assert.equal(result['after the check'], 'taken back by the judge');
+  assert.ok(result.shape > 0);
+  assert.equal(result['shape checked'], result.shape);
+  const left = JSON.parse(readFileSync(path.join(out, `${name}-silent-1.json`), 'utf8'));
+  assert.deepEqual(left.features.map((f) => f.id), ['a']);
 });

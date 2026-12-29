@@ -5,7 +5,10 @@
 //                   [--model sonnet] [--prompt path/to/prompt.js] [--out .eval] [--shots] [--silent] [--pieces]
 //                   [--no-pictures] [--check-model opus]
 // --check adds a closing "does it match?" turn at that effort, scored apart: "shape" is the score
-// before it, "shape checked" the one after it and any repair it needed.
+// before it, "shape checked" the one after it and any repair it needed. As in the app, the earlier
+// model comes back when the new one has more faults, or when Claude, asked once more, says that the
+// earlier one matches the photos better. "after the check" says which of these it was, and the
+// scores are for the model that was left.
 // --check-model has another model do that turn, and only that one: a repair after it goes to --model
 // again. "check by" and "check (s)" say which model did the check and how long its answer took.
 // "sides sent" lists the photos that went with the check, as Claude had named them until then: "?" is
@@ -36,12 +39,13 @@ import { ask } from './ask.mjs';
 import { checkPictures } from './check-pictures.mjs';
 import { serve } from './serve.mjs';
 import { makePieces, sheetsOn } from './replay.mjs';
+import { KEPT, afterCheck } from './take-back.mjs';
 import { minus, now, plus } from './stopwatch.mjs';
 import { plainMesh } from './sheet.mjs';
 import { outlineScores } from './outline-overlap.mjs';
 import { pieceScore, shapeScore, throughHoles, turnMesh } from './shape-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
-import { applyLine, emptyPart, lineReader, modelText } from '../src/model.js';
+import { applyLine, clone, emptyPart, lineReader, modelText } from '../src/model.js';
 import { CASES, sideOf, standing } from './eval-cases.mjs';
 
 const { values: opt, positionals: only } = parseArgs({
@@ -242,6 +246,19 @@ async function runCase(c, run) {
       return { 'pieces remade': `${own.all - own.unchanged.length} of ${own.all} made`, 'pieces made (s)': seconds, 'shape before pieces': before, 'shape after pieces': pct(shape().shape) };
     };
 
+    // As in the app, the new model stays when no answer comes.
+    const judge = async ({ pictures, images }) => {
+      const t0 = Date.now();
+      let first = 0;
+      const raw = await ask({ prompt: buildPrompt({ part, pictures, task: 'judge' }), images, effort: 'low', model: opt.model, onText: () => (first ||= Date.now() - t0) }).catch((err) => {
+        console.log(`   the judge did not answer: ${err.message}`);
+        return '';
+      });
+      times.push(`judge ${(first / 1000).toFixed(0)}/0/${((Date.now() - t0) / 1000).toFixed(0)}s`);
+      writeFileSync(`${base}-reply-${sends++}-judge.txt`, `${raw}\n`);
+      return raw;
+    };
+
     let pieceColumns = {};
     for (const turn of turns) {
       if (turn.say) talk.push({ who: 'person', text: turn.say, fresh: true });
@@ -258,9 +275,27 @@ async function runCase(c, run) {
     const row = { case: c.name, run, ...given, 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: pct(before.shape), form: pct(before.form), ...pieceColumns };
     if (opt.check) {
       const sent = checkPictures(turns, { model: !report.empty });
+      // Built without the clock running, as only the check needs them. Unlike `report` they leave out lines that could not be used, as in the app.
+      const version = async () => {
+        const built = build(part, { fine: true });
+        return { part: clone(part), report: built, sheet: built.empty ? null : await draw(built, part) };
+      };
+      const earlier = await version();
       const took = await send('check', sent.map((p) => p.text), sent.map((p) => p.photo), opt.check);
+      const decision = await afterCheck({
+        before: earlier,
+        after: await version(),
+        photos: turns.flatMap((t) => t.photos.toReversed()).filter((p) => p.named !== null).map((p) => ({ data: p.data, seen: p.named })), // the newest comes first in a turn
+        ask: judge,
+      });
+      if (decision !== KEPT) {
+        part = earlier.part;
+        lastAsk = ''; // it was about the model that is gone
+        report = kernel.build(part, { fine: true });
+      }
+      console.log(`${c.name} ${run} after the check: ${decision}`);
       after = shape();
-      Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'sides sent': sent.map((p) => p.side).join(', ') || '-', 'shape checked': pct(after.shape), 'form checked': pct(after.form) });
+      Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'sides sent': sent.map((p) => p.side).join(', ') || '-', 'after the check': decision, 'shape checked': pct(after.shape), 'form checked': pct(after.form) });
     }
     const outlines = report.empty ? { side: 0, front: 0, above: 0 } : outlineScores(truthOut, turnMesh(report, after.turn));
     for (const [from, score] of Object.entries(outlines)) row[`outline ${from}`] = pct(score);

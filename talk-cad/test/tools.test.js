@@ -126,6 +126,31 @@ for (const count of [6, 8]) {
   });
 }
 
+test('photos that cannot be opened are named, and the others are still studied', async () => {
+  const { page } = bench;
+  const photo = (i) => ({ name: `IMG_${i}.jpg`, mimeType: 'image/jpeg', buffer: readFileSync(`example/${i}.jpg`) });
+  const broken = (name) => ({ name, mimeType: 'image/heic', buffer: Buffer.from('not a picture') });
+  const says = (words) => until((w) => document.querySelector('#problem').firstElementChild.textContent === w, words);
+  const kept = () => page.locator('#views img').evaluateAll((all) => all.map((img) => img.src));
+  const [before, from] = [await kept(), bench.asked.length];
+  bench.looks = [[{ say: 'Two more photos.' }]];
+  await page.setInputFiles('#photo', [photo(1), broken('IMG_2.heic'), photo(3)]);
+  await until(() => document.querySelector('#said').textContent === 'Two more photos.');
+  await says('IMG_2.heic could not be opened. Try a JPEG or PNG.');
+  const after = await kept();
+  assert.equal(after.filter((src) => !before.includes(src)).length, 2);
+  const { prompt } = bench.asked[from];
+  assert.equal(prompt.match(/A photo they just added\.|A new side of the part, not studied yet\./g)?.length, 2, 'both go in one request');
+
+  await wait(4500); // longer than from one look to the next
+  const asked = bench.asked.length;
+  await page.setInputFiles('#photo', [broken('a.heic'), broken('b.heic')]);
+  await says('2 photos could not be opened: a.heic, b.heic. Try a JPEG or PNG.');
+  await wait(1200);
+  assert.equal(bench.asked.length, asked, 'nothing to ask about');
+  assert.deepEqual(await kept(), after);
+});
+
 test('the part is still there after a reload', async () => {
   await bench.page.reload();
   await dimsAre('60 mm', '40 mm', '35 mm');

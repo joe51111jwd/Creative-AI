@@ -1431,9 +1431,10 @@ async function startCamera({ carryOn = false } = {}) {
 
 async function usePhotos(files) {
   leaveExample();
+  const unread = [];
   adding++;
-  try {
-    for (const file of files) {
+  for (const file of files) {
+    try {
       const shot = await camera.addPhoto(file);
       if (!camera.stream) {
         $('still').src = shot.url;
@@ -1441,14 +1442,18 @@ async function usePhotos(files) {
         setMode('photo');
       }
       shots.push({ shot, text: 'A photo they just added.', main: true });
+    } catch {
+      unread.push(file.name);
     }
-  } catch {
-    return problem('That picture could not be opened. Try a JPEG or PNG.');
-  } finally {
-    adding--;
   }
+  adding--;
+  const which = unread.length > 1 ? `${unread.length} photos could not be opened: ${unread.join(', ')}.` : `${unread} could not be opened.`;
+  const failed = unread.length && `${which} Try a JPEG or PNG.`;
+  if (unread.length === files.length) return problem(failed);
   if (!s.part.features.length && !s.ask.text) setAsk('Tell me what it is and any size you know.');
+  if (building && !claude) await connecting; // or ask() would wait for it, and clear the message after it is shown
   ask('look');
+  if (failed) problem(failed);
 }
 
 // ---------- recording ----------

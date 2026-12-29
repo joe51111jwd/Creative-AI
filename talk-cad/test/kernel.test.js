@@ -4868,7 +4868,7 @@ test('copies just outside a body with rounded edges are counted, and its exact b
   for (const count of [2, 21]) {
     const [texts, more] = looks(grooves(30.8, count));
     assert.deepEqual(texts, [`1 of ${count} copies do not touch the part, the first one with its centre at [30.8, 0, 20]`]);
-    assert.equal(more, 1);
+    assert.equal(more, count === 2 ? 1 : 0); // it is kept for the next cut
   }
   assert.deepEqual(looks(grooves(20, 2)), [[], 0]);
 });
@@ -6984,26 +6984,103 @@ const lidWith = (last) => [
 ];
 
 test('a cut in a row on a rounded body that overlaps the one before goes in with it, and one inside that is named', async (t) => {
-  const cut = t.mock.method(_3DShape.prototype, 'cut');
+  let times = 0; // operations that cut the body itself
+  const { BRepAlgoAPI_Cut } = r.getOC();
+  const { SetArguments } = BRepAlgoAPI_Cut.prototype;
+  t.mock.method(BRepAlgoAPI_Cut.prototype, 'SetArguments', function (list) {
+    if (r.cast(list.First()).boundingBox.width > 70) times++;
+    return SetArguments.call(this, list);
+  });
   const compare = async (last) => {
-    cut.mock.resetCalls();
+    times = 0;
     const out = (await loadKernel()).build(part(lidWith(last)));
-    const alone = cut.mock.calls.filter((c) => c.this.boundingBox.width > 70).length; // cuts of the body itself
+    const made = times;
     const want = await oneByOne(part(lidWith(last)));
     near(out.volume, want.volume);
     assert.equal(out.pieces, want.pieces);
     assert.deepEqual(out.problems, want.problems);
-    return { out, alone };
+    return { out, made };
   };
   // Its half below is gone already, and on the rest it leaves a narrow bent face.
   const over = await compare({ type: 'cylinder', axis: '+X', at: [-10.5, 27, 16.5], d: 5, h: 21 });
   clean(over.out);
-  assert.equal(over.alone, 0);
+  assert.equal(over.made, 1);
 
   const inside = await compare({ type: 'sphere', at: [0, 25, 11], d: 6 });
   assert.deepEqual(inside.out.problems.map((p) => p.id), ['last']);
   assert.match(inside.out.problems[0].text, /removes nothing/);
-  assert.ok(inside.alone > 0);
+  assert.ok(inside.made > 1);
+});
+
+test('an egg shape of any proportions is true to its size, smooth all over and like a real one', () => {
+  for (const size of [[90, 90, 60], [30, 200, 8], [5, 7, 40]]) {
+    const out = kernel.build(part([{ id: 'body', type: 'sphere', size }]));
+    clean(out);
+    boxIs(out, [size.map((v) => -v / 2), size.map((v) => v / 2)]);
+    const egg = kernel.body();
+    near(measureVolume(egg), (PI / 6) * size[0] * size[1] * size[2], 1e-6);
+    for (const face of egg.faces) {
+      for (const [u, v] of [[0.03, 0.03], [0.3, 0.8], [0.5, 0.5], [1, 0.4]]) {
+        const p = face.pointOnSurface(u, v);
+        const [x, y, z] = p.toTuple().map((w, k) => w / (size[k] / 2));
+        near(Math.hypot(x, y, z), 1, 2e-6);
+        const way = [x, y, z].map((w, k) => w / size[k]); // straight out of a true one
+        const out = face.normalAt(p).toTuple();
+        near(out.reduce((sum, w, k) => sum + w * way[k], 0) / Math.hypot(...out) / Math.hypot(...way), 1, 1e-6);
+      }
+    }
+  }
+});
+
+test.slow('many holes in an egg shape take far less time than in the one replicad makes', () => {
+  const time = (make) => {
+    const start = process.cpuUsage();
+    const made = make();
+    const { user, system } = process.cpuUsage(start);
+    return { made, took: user + system };
+  };
+  const row = (step) => ({ linear: { count: 7, step, centered: true } });
+  const p = part([
+    { id: 'body', type: 'sphere', size: [90, 90, 60] },
+    { id: 'holes', type: 'hole', axis: '-Z', at: [0, 0, 50], d: 3, repeat: [row([7, 0, 0]), row([0, 7, 0])] },
+  ]);
+  const drills = Array.from({ length: 49 }, (_, i) => r.makeCylinder(1.5, 100, [((i % 7) - 3) * 7, (Math.floor(i / 7) - 3) * 7, -50]));
+  const other = time(() => r.makeEllipsoid(45, 45, 30).cut(makeCompound(drills)));
+  const own = time(() => kernel.build(p));
+  clean(own.made);
+  near(own.made.volume, measureVolume(other.made), 1e-5);
+  assert.equal(kernel.body().faces.length, other.made.faces.length);
+  assert.ok(own.took < other.took * 0.6, `${(own.took / other.took).toFixed(2)} of the time`);
+});
+
+test('a freely curved body is cut in a single operation, with the same result as with replicad', (t) => {
+  const cut = t.mock.method(_3DShape.prototype, 'cut');
+  const row = { linear: { count: 3, step: [9, 0, 0], centered: true } };
+  const hole = { id: 'cut', type: 'hole', axis: '-Z', at: [2, 5, 40], d: 3 };
+  const slot = { id: 'cut', type: 'extrude', op: 'cut', axis: '+Z', at: [2, 5, 5], depth: 40, shape: { kind: 'rect', w: 4, h: 2 } };
+  const egg = { id: 'body', type: 'sphere', size: [90, 90, 60] };
+  const square = (w) => ({ kind: 'rect', w, h: w });
+  const loft = { id: 'body', type: 'loft', axis: '+Z', sections: [{ h: 0, shape: square(70) }, { h: 25, shape: square(66) }], dome: { end: 10 } };
+  for (const body of [egg, loft]) {
+    for (const [f, count] of [[{ ...hole, repeat: row }, 3], [hole, 1], [{ ...slot, repeat: row }, 3]]) {
+      cut.mock.resetCalls();
+      const out = kernel.build(part([body, f]));
+      clean(out);
+      assert.equal(cut.mock.callCount(), 0);
+      const made = kernel.body();
+      kernel.build(part([body]));
+      const tools = Array.from({ length: count }, (_, i) => {
+        const x = 2 + (i - (count - 1) / 2) * 9;
+        return f.type === 'hole' ? r.makeCylinder(1.5, 200, [x, 5, -100]) : r.makeBox([x - 2, 4, 5], [x + 2, 6, 45]);
+      });
+      const want = tools.reduce((rest, tool) => rest.cut(tool), kernel.body());
+      near(out.volume, measureVolume(want), 1e-5);
+      assert.equal(made.faces.length, want.faces.length);
+    }
+  }
+  cut.mock.resetCalls();
+  clean(kernel.build(part([block(60, 40, 5), { ...hole, repeat: row }])));
+  assert.equal(cut.mock.callCount(), 1); // a flat plate is quick either way
 });
 
 test('steps go in one at a time when they cannot go in at once', async () => {

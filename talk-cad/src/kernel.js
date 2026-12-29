@@ -2,6 +2,7 @@
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
+import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
 import { writeGLB } from './glb.js';
 import { layOut, unknownChars } from './letters.js';
@@ -24,6 +25,7 @@ const PIECE_GAP = 5; // mm between the pieces in a file that has them side by si
 const SLICES = 8; // a leg of a spring is looked at in so many bits, to find what it touches nearest its tip
 const MESH = 0.02; // how far the mesh that walls are checked with may be off the faces, as a part of the wall
 const CHECKS = 48; // a free curve of an outline that was moved inwards is measured at so many steps
+const PLAIN = new Set(['PLANE', 'CYLINDRE', 'CONE']); // cutting through faces of these kinds is quick
 const MANY = 20; // of more copies than this only the boxes are compared with the body
 const OWN = ['extrude', 'cylinder', 'revolve', 'loft', 'sweep']; // steps that take "round"
 const HOLLOWS = [...OWN, 'sphere']; // steps that take "hollow"
@@ -333,11 +335,33 @@ export function createKernel(r) {
       const { hashCode } = shape;
       const same = faceBoxes.get(hashCode) ?? faceBoxes.set(hashCode, []).get(hashCode);
       let known = same.find(({ face }) => face.isSame(shape));
-      if (!known) same.push(known = { face: shape, box: shape.boundingBox.bounds });
+      if (!known) same.push(known = { face: shape, box: reachKnots(shape.boundingBox.bounds, shape) });
       return known.box;
     }
-    if (!boxes.has(shape)) boxes.set(shape, boxFrom.get(shape)?.() ?? shape.boundingBox.bounds);
+    if (!boxes.has(shape)) boxes.set(shape, boxFrom.get(shape)?.() ?? shape.faces.reduce(reachKnots, shape.boundingBox.bounds));
     return boxes.get(shape);
+  }
+
+  // The box with the furthest points of a free surface in it. OpenCascade's search for them can stop a hair too soon,
+  // by a few thousandths on a large egg. The tips of an egg lie at knots, so those are looked at too.
+  function reachKnots(box, face) {
+    if (face.geomType !== 'BSPLINE_SURFACE') return box;
+    const surface = r.getOC().BRep_Tool.Surface(face.wrapped);
+    const { uMin, uMax, vMin, vMax } = face.UVBounds;
+    const within = (count, knot, low, high) => Array.from({ length: count }, (_, i) => knot(i + 1)).filter((v) => v > low && v < high);
+    const vs = within(surface.NbVKnots(), (i) => surface.VKnot(i), vMin, vMax);
+    let out = box;
+    for (const u of within(surface.NbUKnots(), (i) => surface.UKnot(i), uMin, uMax)) {
+      for (const v of vs) {
+        const at = surface.Value(u, v);
+        const p = [at.X(), at.Y(), at.Z()];
+        at.delete();
+        const further = p.some((x, k) => x < out[0][k] || x > out[1][k]);
+        if (further && r.measureDistanceBetween(r.makeVertex(p), face) < 1e-6) out = join(out, [p, p]);
+      }
+    }
+    surface.delete();
+    return out;
   }
 
   // Whether a body can be measured. OpenCascade can give one without a volume or with nothing in it, and not say so.
@@ -1066,6 +1090,35 @@ export function createKernel(r) {
   }
 
   const ballHalves = (f, num) => (f.size === undefined ? Array(3).fill(num(f.d) / 2) : halfWidths(f.size, num));
+
+  // An egg shape around the origin. replicad's has a pole at the top and three seams that run to it, where
+  // people drill, and its surface is slow to meet with a cut.
+  const unitSides = once(ballSides);
+  function eggSolid(half) {
+    const oc = r.getOC();
+    const { knots: at, sides } = unitSides();
+    const knots = new oc.NCollection_Array1_double(1, at.length);
+    const times = new oc.NCollection_Array1_int(1, at.length);
+    at.forEach((v, i) => {
+      knots.SetValue(i + 1, v);
+      times.SetValue(i + 1, i === 0 || i === at.length - 1 ? 4 : 1);
+    });
+    const faces = sides.map((rows) => {
+      const poles = new oc.NCollection_Array2_gp_Pnt(1, rows.length, 1, rows.length);
+      rows.forEach((row, i) => row.forEach((way, j) => {
+        const pole = new oc.gp_Pnt(...way.map((v, k) => v * half[k]));
+        poles.SetValue(i + 1, j + 1, pole);
+        pole.delete();
+      }));
+      const surface = new oc.Geom_BSplineSurface(poles, knots, knots, times, times, 3, 3, false, false);
+      const maker = new oc.BRepBuilderAPI_MakeFace(surface, 1e-6);
+      const face = r.cast(maker.Face());
+      for (const x of [poles, surface, maker]) x.delete();
+      return face;
+    });
+    for (const list of [knots, times]) list.delete();
+    return r.makeSolid(faces);
+  }
 
   function holeTool(f, at, dir, num, reach, early) {
     const rad = num(f.d) / 2;
@@ -1972,7 +2025,7 @@ export function createKernel(r) {
         case 'thread':
           return threadSolid(f, at, ax.dir, num);
         case 'sphere':
-          return (f.size === undefined ? r.makeSphere(num(f.d) / 2) : r.makeEllipsoid(...halfWidths(f.size, num))).translate(at);
+          return (f.size === undefined ? r.makeSphere(num(f.d) / 2) : eggSolid(halfWidths(f.size, num))).translate(at);
         case 'hole':
           return holeTool(f, at, ax.dir, num, () => dist(...box()) + size(at) + 10, early);
         default:
@@ -2176,7 +2229,7 @@ export function createKernel(r) {
     const loose = looseBox(body);
     const solids = once(() => body.solids);
     const misses = list.filter((s) => {
-      const own = s.boundingBox.bounds;
+      const own = boxOf(s);
       if (!overlap(loose, own)) return true;
       if (list.length > MANY) return !overlap(box(), own);
       try {
@@ -2299,10 +2352,13 @@ export function createKernel(r) {
     const oneByOne = () => list.reduce((acc, t) => acc[how](t), body);
     // makeCompound deletes the solids it is given, and the highlight still needs them.
     const plain = lieApart ? () => body[how](r.makeCompound(list.map((s) => s.clone()))) : oneByOne;
-    if (list.length < 2 || (how !== 'cut' && lieApart)) return plain();
+    if (how !== 'cut' && (list.length < 2 || lieApart)) return plain();
     const atOnce = () => allAtOnce(body, list, how).out;
     if (how !== 'cut') return firstGood([atOnce], (out) => fusesWell(body, list, out)) ?? plain();
-    if (lieApart) return firstGood([plain, atOnce, oneByOne], (out) => staysWithin(body, out)) ?? plain();
+    // replicad's own cut works everything out twice, which takes seconds on a freely curved face.
+    const curved = body.faces.some((face) => !PLAIN.has(face.geomType));
+    if (list.length < 2) return (curved && firstGood([atOnce], (out) => staysWithin(body, out))) || plain();
+    if (lieApart) return firstGood(curved ? [atOnce, plain, oneByOne] : [plain, atOnce, oneByOne], (out) => staysWithin(body, out)) ?? plain();
     // One after another, copies that run into each other can leave a stray piece or take
     // too much, without a word from OpenCascade. At once it goes well far more often, and is quicker.
     const fusedFirst = () => body.cut(list.slice(1).reduce((a, t) => a.fuse(t), list[0]));
@@ -5871,7 +5927,7 @@ export function createKernel(r) {
     }
     const op = isCut(f) ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
-    const box = once(() => body?.boundingBox.bounds); // slow, and few steps need it
+    const box = once(() => body && boxOf(body)); // slow, and few steps need it
     if (f.type === 'extrude' && f.within && !trimmedWithin(f)) warn('"within" was left out: it only works when adding an extrude');
     const make = (seen, say) => placedSolids(f, num, seen, say, source, body, staysOut ? earlier : null);
     // A groove hangs on the walls it is cut into, and not just on the box around them.
@@ -7340,7 +7396,7 @@ export function createKernel(r) {
         next = held(null, { from, how, parts: [...(row?.parts ?? []), mine] });
         if (how === 'cut' && f.type !== 'pocket' && list.length > 1) {
           const before = once(() => bodyOf(last.held));
-          const look = () => (mine.sure === 'all' ? [] : missed(f, before, once(() => before().boundingBox.bounds), list));
+          const look = () => (mine.sure === 'all' ? [] : missed(f, before, () => boxOf(before()), list));
           entry.misses = { found: null, look };
         }
         return from.body;

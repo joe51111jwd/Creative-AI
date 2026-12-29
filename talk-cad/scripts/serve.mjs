@@ -24,7 +24,7 @@ export function serve(port = 4747, answer = ask, update = null) {
     // The page asks this when it opens and when a session starts.
     if (url.pathname === '/claude') {
       const state = (await answer.status?.()) ?? 'ready';
-      if (state === 'ready') answer.warm?.();
+      if (state === 'ready') answer.warm?.({ ready: Number(url.searchParams.get('ahead')) || undefined });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ state }));
     }

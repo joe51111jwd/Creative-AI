@@ -78,7 +78,7 @@ export const describe = (e, replaced = null, views = new Map()) => ({
   side: () => `Showing: ${e.side}`,
   view: () => `Kept a picture of a new side (${e.file})`,
   seen: () => `Claude saw the ${e.side} in picture ${e.picture}${views.has(e.view) ? ` (${views.get(e.view)})` : ''}, ${e.open ? 'open' : 'closed'}${e.sure ? '' : ', not sure'}`,
-  request: () => `${e.sent ? 'Asked Claude' : 'Would have asked Claude'} to ${e.task}, with ${e.pictures} pictures (${e.file})`,
+  request: () => `${e.sent ? 'Asked Claude' : 'Would have asked Claude'} to ${e.task}${e.piece ? ` ${e.piece}` : ''}, with ${e.pictures} pictures (${e.file})`,
   reply: () => `Claude finished in ${(e.ms / 1000).toFixed(1)} s`,
   line: () => `Claude: ${short(JSON.stringify(e.line))}${e.result === 'error' ? ` REJECTED: ${e.error}` : ''}`,
   build: () => `Model rebuilt in ${Math.round(e.ms)} ms: ${e.steps} steps${e.problems?.length ? `, PROBLEMS: ${short(JSON.stringify(e.problems))}` : ''}`,

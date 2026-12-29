@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineReader, longestSide, modelText, onlyFiller, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
@@ -13,7 +13,7 @@ import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
-import { pictureNamed, piecesNamed } from './pieces.js';
+import { pictureNamed, piecesNamed, piecesOf } from './pieces.js';
 import { FACES, SIDE_NAMES, sideShown, sidesMentioned } from './sides.js';
 import { keepFile, recording, trace } from './trace.js';
 
@@ -41,6 +41,7 @@ const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.
 const STRIP = 6; // newest kept pictures shown under the camera
 const MOST_PICTURES = 6; // in one request; more would only make the answer slower
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
+const TOGETHER = 4; // most pieces that are worked out at the same time
 const READ = 60; // to read one character of what was said
 const READ_LEAST = 2500; // shortest that a sentence stays before 'Looking' takes its place
 const READ_MOST = 5000;
@@ -97,6 +98,7 @@ let waitingSince = 0;
 let failedTask = null;
 let latest = null; // the newest picture Claude was given
 let aside = null; // a look at the pictures that words have overtaken, still being thought through
+let crew = []; // the pieces being worked out side by side, each with a request of its own
 let checkWanted = false; // they asked for a comparison while a request was running
 const good = new Map(); // step id -> its last version that built
 let owed = null; // while the part is only roughed out: what was there before
@@ -259,7 +261,8 @@ function remember(before) {
 }
 
 // The requests that were sent before what the person does by hand now, so their answers do not know of it.
-const inFlight = () => [turn, aside].filter(Boolean);
+const inFlight = () => [turn, aside, ...crew].filter(Boolean);
+const going = (mine) => inFlight().includes(mine);
 
 // Not `fresh`, so it goes along with the next request instead of causing one.
 const byHand = (text) => s.talk.push({ who: 'person', text });
@@ -611,7 +614,7 @@ function sawSomething() {
   if (!fresh && !due && (auto.checked || !comparable())) return;
   auto.timer = setTimeout(() => {
     const since = Date.now() - auto.last;
-    if (turn || aside || (adding && !camera.stream) || (!owed && (s.talk.some((t) => t.fresh) || since < (fresh || due ? BETWEEN : 9000)))) return sawSomething();
+    if (turn || aside || crew.length || (adding && !camera.stream) || (!owed && (s.talk.some((t) => t.fresh) || since < (fresh || due ? BETWEEN : 9000)))) return sawSomething();
     if (!fresh && !due && midPhrase()) return sawSomething();
     auto.last = Date.now();
     if (fresh) {
@@ -741,25 +744,26 @@ async function pictures(task, said) {
 
 // One request. When only recording, everything Claude would have been given is
 // written down exactly as it would have been sent, and goes nowhere.
-async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk, unfinished = [] }) {
+async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk, unfinished = [], piece }) {
   mine.pics = pics; // by number, for the answer to point at
   for (const { shot } of pics) if (shot && shot.id > (latest?.id ?? 0)) latest = shot;
-  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit() };
+  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece };
   const prompt = buildPrompt(input);
   if (recording()) {
     const n = String(++requests).padStart(3, '0');
     mine.number ??= n; // a repair is part of the same request
     const files = pics.map((p, i) => ({ file: keepFile(`requests/${n}-${i + 1}.jpg`, p.blob), text: p.text, taken: p.shot?.event ?? null }));
     const file = keepFile(`requests/${n}.json`, new Blob([JSON.stringify({ ...input, pictures: files, effort, sent: building, prompt }, null, 2)]));
-    mine.event = trace('request', { task, file, pictures: files.length, effort, sent: building, causes }, causes[0]);
+    mine.event = trace('request', { task, piece: piece?.id, file, pictures: files.length, effort, sent: building, causes }, causes[0]);
     mine.first ??= mine.event; // the request itself, not its repair
   }
   if (!building) return;
   const began = performance.now();
   let first = null;
-  const gone = () => mine !== turn && mine !== aside;
+  const gone = () => !going(mine);
   const lineIn = lineReader((line) => {
-    if (mine === aside && !line.stop && !line.empty && !line.seen) { // what a picture shows holds whatever was said since
+    if (crew.includes(mine)) mine.held.push(line); // it goes in whole, once it is all there
+    else if (mine === aside && !line.stop && !line.empty && !line.seen) { // what a picture shows holds whatever was said since
       mine.held.push(line);
       freeAside();
     } else if (mine === aside || (mine === turn && (!mine.now || stillWanted([line], mine.part, mine.now).length))) take(line, mine);
@@ -783,7 +787,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
 // Working in everything the pictures show takes far longer, so that is asked
 // for apart from them.
 async function ask(task, unprompted = false) {
-  if (task === 'check' && !unprompted && building && (turn || aside)) {
+  if (task === 'check' && !unprompted && building && (turn || aside || crew.length)) {
     checkWanted = true;
     return say('I will compare it after this.');
   }
@@ -813,6 +817,7 @@ async function ask(task, unprompted = false) {
   if (building && blank && (task === 'talk' || (task === 'look' && !auto.begun))) task = 'rough';
   if (building && task === 'talk') task = 'words';
   if (task === 'look' || task === 'fill') auto.sideFirst = false;
+  if (task === 'fill' && !auto.pieces && byPiece()) claude?.ahead?.(TOGETHER + 1); // and one for words
   const quick = task === 'rough' || task === 'words';
   const mine = (turn = {
     task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
@@ -821,7 +826,7 @@ async function ask(task, unprompted = false) {
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
   });
-  const gone = () => mine !== turn && mine !== aside;
+  const gone = () => !going(mine);
   for (const id of good.keys()) if (!s.part.features.some((f) => f.id === id)) good.delete(id); // removed since: the same id is now a new step
   if (building) busy(true);
   const sent = unprompted ? [] : [...shots]; // before waiting: what is said meanwhile goes in the next one
@@ -868,6 +873,7 @@ async function ask(task, unprompted = false) {
     }
     if (task === 'rough') auto.begun = true;
     if (!mine.stopped && task !== 'words') owed = task === 'rough' && s.part.features.length ? mine.before : null;
+    if (task === 'fill' && !mine.stopped) auto.pieces ??= 'due';
     let asked = null;
     mine.showAsk = () => {
       // Not shown twice: they may have answered it since.
@@ -901,6 +907,7 @@ async function ask(task, unprompted = false) {
   busy(false);
   save();
   draw();
+  if (ok && auto.pieces === 'due' && byPiece() && !finishing) makePieces();
   const more = ok && (s.talk.some((t) => t.fresh) || shots.length);
   if (more) schedule();
   if (!more || owed) sawSomething();
@@ -910,7 +917,7 @@ async function ask(task, unprompted = false) {
 
 // The comparison they asked for meanwhile. Waiting sentences, and filling in a rough sketch, go first.
 function checkIfWanted() {
-  if (checkWanted && !turn && !aside && !owed && !blocked && !s.talk.some((t) => t.fresh)) ask('check');
+  if (checkWanted && !turn && !aside && !crew.length && !owed && !blocked && !s.talk.some((t) => t.fresh)) ask('check');
 }
 
 // Puts the model as this request left it in the recording.
@@ -1133,6 +1140,114 @@ async function repair(mine) {
   await engine.settled();
 }
 
+// ---------- piece by piece ----------
+
+// Off unless switched on in this browser, until it is shown to be better and not slower.
+const byPiece = () => store.get(`${STORE}-pieces`) === true;
+
+// Once the first full pass is in, each piece is worked out again from its own pictures,
+// several at the same time. Words do not wait for any of it.
+function makePieces() {
+  if (!camera.views.length) return; // after a later answer, once a side is kept
+  auto.pieces = 'done';
+  const found = piecesOf(s.part, camera.views);
+  if (found.length < 2) return;
+  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), removed: new Set() }));
+  const queue = [...crew];
+  const next = async () => {
+    for (let mine = queue.shift(); mine; mine = queue.shift()) {
+      if (!going(mine)) continue;
+      await makePiece(mine).catch((e) => going(mine) && pieceFailed(mine, e.message));
+      if (!going(mine)) continue;
+      crew = crew.filter((m) => m !== mine);
+      if (crew.length) continue;
+      sawSomething(); // looks and checks have waited for the pieces
+      checkIfWanted();
+    }
+  };
+  for (let i = 0; i < TOGETHER; i++) next();
+}
+
+function dropPieces() {
+  const were = crew;
+  crew = [];
+  if (auto.pieces) auto.pieces = 'done';
+  were.forEach((mine) => mine.stop.abort());
+}
+
+const pieceFailed = (mine, text) => trace('error', { where: `Piece ${mine.id}`, text }, mine.event);
+
+async function piecePictures(piece) {
+  const room = Math.min(MOST_PICTURES, claude.maxImages ?? MOST_PICTURES);
+  const same = (a, b) => plainWords(a.replaceAll('_', ' ')) === plainWords(b.replaceAll('_', ' '));
+  const names = [piece.id, piece.name, piece.group].filter(Boolean); // the box of a mere detail would leave the rest out
+  const photos = await Promise.all(piece.pictures.map(async (shot) => {
+    const boxes = Object.entries(shot.seen?.boxes ?? {});
+    const box = names.map((name) => boxes.find(([of]) => same(of, name))?.[1]).find(Boolean);
+    const cut = box && (await cutPiece(shot, box).catch(() => null));
+    const text = `${cut ? 'This piece, cut from a picture of the part' : 'A side of the part'}${shot.seen ? `, ${seenAs(shot.seen)}` : ''}.`;
+    return { shot, blob: cut || shot.blob, text };
+  }));
+  const model = engine.busy() ? null : await viewer.sheet(hasInside(s.part));
+  return [...photos.slice(0, Math.max(1, room - 1)), ...(model ? [{ blob: model, text: modelText(s.part) }] : [])].slice(0, room);
+}
+
+async function makePiece(mine) {
+  const found = piecesOf(s.part, camera.views).find((p) => p.id === mine.id); // as it is by now
+  if (!found?.pictures.length) return;
+  const { pictures: _, ...piece } = found;
+  Object.assign(mine, { piece, part: clone(s.part) });
+  mine.turned.clear();
+  mine.removed.clear();
+  const talk = s.talk.filter((t) => !t.fresh);
+  const pics = await piecePictures(found);
+  if (!going(mine)) return;
+  await send({ task: 'piece', piece, pics, effort: 'low', mine, part: mine.part, talk, causes: pics.map((p) => p.shot?.event).filter(Boolean) });
+  // Never in the middle of another answer, or one undo would take back some of both.
+  while (going(mine) && turn?.before) await wait(RETRY);
+  if (going(mine)) await landPiece(mine);
+}
+
+// Puts the whole answer in at once, as one undo point, or nothing of it when a line of it is
+// no good. What has changed since it was asked for stays as it is.
+async function landPiece(mine) {
+  const draft = clone(s.part);
+  const names = {};
+  const lines = [];
+  for (const given of mine.held) {
+    if (given.say || given.ask) continue; // several at once would talk over each other, and over the answer to their words
+    if (given.seen || given.empty) continue; // the sides are known, and a cut is not the picture it came from
+    const { line, reason } = lineForPiece(given, mine.piece, draft, names);
+    if (!line) trace('line', { line: given, result: 'refused', changed: false, error: reason }, mine.event);
+    else if (stillWanted([line], mine.part, s.part).length) {
+      const res = applyLine(draft, line);
+      if (res.kind === 'error' && !line.remove) mine.errors.push(res.text);
+      lines.push(line);
+    }
+  }
+  if (mine.errors.length) return pieceFailed(mine, mine.errors.join('; '));
+  for (const line of lines) if (!mine.stopped) take(line, mine);
+  if (!mine.before || mine.stopped) return save();
+  const landed = JSON.stringify(s.part);
+  rebuild([...mine.touched]);
+  draw();
+  save();
+  await engine.caughtUp();
+  if (!going(mine)) return;
+  if (report?.problems.some((p) => isError(p) && mine.touched.has(p.id))) {
+    if (past.at(-1) === mine.before && JSON.stringify(s.part) === landed) {
+      s.part = past.pop();
+      good.clear();
+      rebuild();
+      draw();
+      save();
+      return pieceFailed(mine, 'the new version could not be built, so the earlier one was kept');
+    }
+    keepGood(mine);
+  }
+  keepModel(mine, clone(s.part));
+}
+
 // The model is held the way they hold the part, unless they turned it themselves just now.
 // A side they name goes before that, but not while they are dragging.
 function turnTo(side, named = false) {
@@ -1218,6 +1333,7 @@ function take(given, mine) {
   if (res.kind === 'stop') {
     if (mine === aside) stopTurn();
     else dropAside();
+    dropPieces();
     // The rough shape was of the same thing, so it goes as well.
     const back = owed ?? mine.before;
     if (back) s.part = back;
@@ -1243,11 +1359,11 @@ function take(given, mine) {
   }
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
   if (res.kind === 'feature' || res.kind === 'joint') mine.touched.add(res.id);
-  const resized = res.kind === 'param' && !res.isNew ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized, mine.slid)] : [];
+  const resized = res.kind === 'param' && !res.isNew && mine.task !== 'piece' ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized, mine.slid)] : [];
   const ghosts = res.kind === 'feature' ? [res.id] : [...new Set(resized.flatMap((name) => stepsUsing(s.part, name)))];
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) {
     auto.idle = 0;
-    rebuild(ghosts);
+    if (mine.task !== 'piece') rebuild(ghosts); // a piece is shown whole, by landPiece()
   }
   draw();
 }
@@ -1263,6 +1379,7 @@ function stopTurn() {
   notCompared(turn);
   turn = null;
   dropAside();
+  dropPieces();
   s.talk.forEach((t) => delete t.fresh);
   shots = [];
   busy(false);
@@ -1637,7 +1754,7 @@ async function finishRecording() {
 // not studied yet get one look together. Then the model is compared with the pictures
 // once, if it has changed since the last time. Pressing again stops at once.
 let finishing = false;
-const behind = () => building && !failedTask && (turn || aside || owed || s.talk.some((t) => t.fresh));
+const behind = () => building && !failedTask && (turn || aside || crew.length || owed || s.talk.some((t) => t.fresh));
 const unseen = () => building && claude && !failedTask && s.part.features.length > 0 && camera.views.some((v) => !v.sent);
 async function catchUp(lastWords) {
   if (finishing) return (finishing = false);

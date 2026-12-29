@@ -31,6 +31,8 @@ export async function connectClaude() {
   return {
     maxImages: 6,
     check,
+    // Has the server start this many answers ahead of need.
+    ahead: (count) => fetch(`/claude?ahead=${count}`).catch(() => {}),
     state: await check(),
     ask: async ({ prompt, images, effort, signal, onText }) => {
       const res = await fetch('/ask', { method: 'POST', signal, body: JSON.stringify({ prompt, effort, images: await Promise.all(images.map(base64)) }) });

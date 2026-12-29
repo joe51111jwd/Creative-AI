@@ -48,6 +48,7 @@ function start({ model, effort, guided = true }) {
 // Starting the CLI takes over a second, so some are started ahead of need: a
 // new part takes two at once, the rough shape and the full answer.
 const READY = 2;
+const MOST_READY = 5; // four pieces side by side, and the words said meanwhile
 let ahead = [];
 const alive = (one) => one.child.exitCode === null && !one.child.killed;
 function drop(some) {
@@ -57,11 +58,11 @@ function drop(some) {
   }
   ahead = ahead.filter((one) => !some.includes(one));
 }
-function warm({ model = 'sonnet', effort = 'low' } = {}) {
+function warm({ model = 'sonnet', effort = 'low', ready = READY } = {}) {
   const key = `${model} ${effort}`;
   drop(ahead.filter((one) => one.key !== key || !alive(one)));
   try {
-    while (ahead.length < READY) {
+    while (ahead.length < Math.min(ready, MOST_READY)) {
       const one = { key, child: start({ model, effort }) };
       one.timer = setTimeout(() => drop([one]), IDLE).unref();
       ahead.push(one);

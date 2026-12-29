@@ -88,6 +88,18 @@ test('after a sign-in failure the next try uses the new sign-in', async () => {
   await sentBy({ prompt });
 });
 
+test('more are started ahead when the page asks for them, up to five', async () => {
+  ask.close();
+  writeFileSync(starts, '');
+  const count = () => readFileSync(starts, 'utf8').length;
+  ask.warm({ ready: 50 });
+  for (let i = 0; i < 100 && count() < 5; i++) await new Promise((ok) => setTimeout(ok, 50));
+  ask.warm();
+  await new Promise((ok) => setTimeout(ok, 300));
+  assert.equal(count(), 5);
+  ask.close();
+});
+
 test('an answer that never comes is given up, and its process is gone', async () => {
   await assert.rejects(ask({ prompt: 'Hang.', silence: 1500 }), { code: 'slow' });
   const [file] = readdirSync(dir).filter((f) => f.endsWith('.json'));

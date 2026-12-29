@@ -38,6 +38,8 @@ Claude is asked in different ways, because a careful answer takes 10 to 40 secon
 
 Words never wait for the pictures. If you speak while the pictures are being worked out, that carries on to the side. It then goes in line by line as it is answered, once no other request is running, except where the part has changed since (`overtake` and `resume` in `app.js`, `stillWanted` in `model.js`). Only when it replaces a rough sketch does it go in all at once at the end (`land`), and is what you said meanwhile asked for again on top, and then only if it had changed the part. A repair that has not changed the part yet is dropped instead, and the next request is told about the refused step. An answer that is all in does not hold words up while the CAD engine rebuilds: a step refused in that rebuild is repaired after the next answer (`handOn`).
 
+With `localStorage['talk-cad-pieces'] = 'true'` in the browser console, each piece is worked out again after the first `fill`, up to four at the same time, each from its own pictures (`makePieces` in `app.js`). It is off until it is shown to be better and not slower.
+
 When Claude prints nothing at all for 30 seconds, the request is given up (`SILENCE` in `scripts/ask.mjs`). The page says so, and what was said goes along with the next sentence.
 
 | File | What it does |

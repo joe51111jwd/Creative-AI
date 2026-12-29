@@ -1126,3 +1126,33 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: `node --test test/choose.test.js`, 18 of 18 passed
 - Brief conflicts or change requests: none
 - Next step: in the next recording where a thing is opened, look at which inside picture went into the big comparison, and whether half is the right limit
+
+### Entry 037
+- Date: 2026-12-29 03:50 PST
+- Agent: Claude Code
+- Goal: tell Claude in the words of the photo itself that the whole part was turned over, T-009h-1 (C-027c, card #1137). The next step of the T-009g entry
+- What changed:
+  - no code: `turnedOver()` in talk-cad/src/turned.js and `--say-turned` in talk-cad/scripts/eval.mjs were built, measured and **taken out again, because the underside was named right in 1 of 3 runs and the card asks for 2**
+  - talk-cad/TRIED.md: one line
+- The sentence that was tried, after "The camera now.": "Taken after the whole thing was turned over since the picture before it, which was seen as the top." The side was the one Claude had named for the photo before, left out when it was not sure. The turn was marked in the case, not detected
+- Result, on top of commit 10d47d04, Sonnet at low effort, no `--check`, three runs each. With and without ran at the same time. "Side named" is for the photo right after the turn
+
+  | thing | sentence | run | side named (true one) | sides right in all | pockets underneath | shape | form |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | turned-over-plate | without | 1 | top (bottom) | 1/2 | none | 76.8 | 88.1 |
+  | turned-over-plate | without | 2 | top (bottom) | 1/2 | none | 79.5 | 87.9 |
+  | turned-over-plate | without | 3 | top (bottom), in a line without "sure", which the app drops | 1/2 | none | 85.2 | 90.1 |
+  | turned-over-plate | with | 1 | **bottom** (bottom) | 2/2 | both, 9 and 4 mm deep as in the true part | 81.6 | 95.6 |
+  | turned-over-plate | with | 2 | top (bottom) | 1/2 | none | 82.6 | 90.4 |
+  | turned-over-plate | with | 3 | top (bottom) | 1/2 | none | 85.6 | 89.7 |
+
+  - mean shape and (spread): 80.5 (8.4) without and 83.3 (4.0) with. The gap is smaller than the runs differ, and the run that got the side right has the lowest shape score of its three, though the best form
+  - `moving-pebble-case`, once with the option: none of its 7 requests had the sentence, and the captions were the usual ones. Shape 47.8, lid moved the right way (100)
+- **Is detecting the turn from the camera frames worth building? Not for this sentence.** Here Claude was told of the turn with certainty and still named the top in 2 of 3 runs. A detector can only be less sure than that
+- Decisions (and why):
+  - taken out, as the card asks. 1 of 3 against 0 of 3 may be chance, and no second wording or extra runs were tried
+  - the sentence went only on the newest photo after the turn, as "the picture before it" would be wrong for others
+- Problems: why the sentence is mostly not followed was not looked into. In runs 2 and 3 Claude made the pocket on top deeper, so it took the photo for another look at the top
+- Evidence: pictures, answers, models, captions of every request and `tried.patch` are in `/tmp/t009h`, which macOS clears after a while. The code is back as it was, so no tests were changed
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: before any detector, try on the same marked case that the app itself settles the side after such a turn (opposite of the sure one before it) and tells Claude that side outright. Only if that puts the pocket underneath is the detection worth building

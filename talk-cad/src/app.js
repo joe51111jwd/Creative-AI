@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -966,20 +966,25 @@ function putPiecesBack(names) {
   drawLooks();
 }
 
-// Hides or shows steps as one edit. `name` is what they said the piece is called, or null for everything.
-function hideSteps(steps, off, name) {
-  const it = name ? `The ${name}` : 'Everything';
+const theNames = (names) => names.map((name) => `the ${name}`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
+
+// Hides or shows steps as one edit. `names` is what they said the pieces are called, or left out for everything.
+function hideSteps(steps, off, names) {
+  const it = names ? `T${theNames(names).slice(1)}` : 'Everything';
+  const many = names?.length > 1;
+  const are = many ? 'are' : 'is';
   const changing = steps.filter((f) => Boolean(f.off) !== off);
-  if (!changing.length) return say(`${it} is already hidden.`);
+  if (!changing.length) return say(`${it} ${are} already hidden.`);
   const list = changing.map((f) => `"${stepName(f)}"`).join(', ');
   edit(() => {
     for (const f of changing) {
       if (off) f.off = true;
       else delete f.off;
     }
-    byHand(off ? `I hid the ${name} myself, which is these steps: ${list}. Keep them hidden unless I ask.` : `I showed these steps again myself: ${list}. Do not hide them unless I ask.`);
+    byHand(off ? `I hid ${theNames(names)} myself, which is these steps: ${list}. Keep them hidden unless I ask.` : `I showed these steps again myself: ${list}. Do not hide them unless I ask.`);
   });
-  say(off ? `${it} is hidden. Saved files leave it out until you show it again.` : `${it} is back.`);
+  const them = many ? 'them' : 'it';
+  say(off ? `${it} ${are} hidden. Saved files leave ${them} out until you show ${them} again.` : `${it} ${are} back.`);
 }
 
 // Shows one piece and hides all the rest, as one edit.
@@ -1017,11 +1022,12 @@ function removeSteps(ids, told, groups = []) {
   save();
 }
 
-function removeNamed(name) {
-  const { steps, groups } = removalNamed(name, s.part);
+function removeNamed(names) {
+  const { steps, groups } = removalNamed(names, s.part);
+  const [are, them] = names.length > 1 ? ['are', 'them'] : ['is', 'it'];
   const list = steps.map((id) => `"${stepName(s.part.features.find((f) => f.id === id))}"`).join(', ');
-  say(`The ${name} is removed. Say undo to bring it back.`);
-  removeSteps(steps, `I removed the ${name} myself, which is these steps: ${list}. Do not add it again unless I ask.`, groups);
+  say(`T${theNames(names).slice(1)} ${are} removed. Say undo to bring ${them} back.`);
+  removeSteps(steps, `I removed ${theNames(names)} myself, which is these steps: ${list}. Do not add ${them} again unless I ask.`, groups);
 }
 
 function drawLooks() {
@@ -1086,7 +1092,10 @@ const ownModel = () => !s.example && hasSteps(s.part);
 const pictureOn = () => ['live', 'photo'].includes(stage.dataset.mode); // not while it is already being measured on
 const measuring = () => stage.dataset.mode === 'measure';
 const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
-const hiddenNamed = (name) => stepsNamed(name, s.part).filter((f) => f.off);
+const allNamed = (names) => [...new Set(names.flatMap((name) => stepsNamed(name, s.part)))];
+const eachNamed = (names) => names.every((name) => stepsNamed(name, s.part).length > 0);
+// A pattern for the table of commands that finds the pieces listed after `start`.
+const pieces = (start, fits) => ({ exec: (words, text) => piecesListed(start, words, text, fits) });
 const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
 
 // The piece that "show only the lid" names, or for "hide everything else" the one named last, if that is on screen.
@@ -1120,10 +1129,10 @@ const COMMANDS = [
   [/^put (it|that|them( all)?|everything|(all )?the pieces?) back( in( its| their)? place)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // else it is redo
   [/^put (?:the (.+?) back(?: (?:on|in|in place|in its place))?|back the (.+))$/, (m) => putPiecesBack(outNamed(m[1] ?? m[2], s.part, viewer.out)), (m) => outNamed(m[1] ?? m[2], s.part, viewer.out).length > 0],
   [{ exec: stepsToRedo }, onScreen((steps) => redo(steps))],
-  [/^hide the (.+)$/, onScreen((m) => hideSteps(stepsNamed(m[1], s.part), true, m[1])), (m) => stepsNamed(m[1], s.part).length > 0],
+  [pieces(/^hide the /, eachNamed), onScreen((names) => hideSteps(allNamed(names), true, names))],
   [/^(?:show|unhide) everything$/, onScreen(() => hideSteps(s.part.features, false)), () => s.part.features.some((f) => f.off)],
   [{ exec: aloneAsked }, onScreen(showAlone)],
-  [/^(?:show|unhide) the (.+)$/, onScreen((m) => hideSteps(hiddenNamed(m[1]), false, m[1])), (m) => hiddenNamed(m[1]).length > 0], // else "show the back" turns the view
+  [pieces(/^(?:show|unhide) the /, (names) => eachNamed(names) && allNamed(names).some((f) => f.off)), onScreen((names) => hideSteps(allNamed(names), false, names))], // else "show the back" turns the view
   [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, viewOnly(turnView)],
   [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, viewOnly((m) => zoomView(m[0]))],
   [{ exec: (words) => insideAsked(words, s.part.name) }, viewOnly(() => showInside(true))],
@@ -1172,7 +1181,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => sizeAsked(words, s.part) }, viewOnly(sayKnownSize), ownModel],
   ...SAVE_COMMANDS,
   [{ exec: (_, text) => nameGiven(text) }, nameAloud],
-  [/^(?:remove|delete|get rid of) the (.+)$/, (m) => removeNamed(m[1]), (m) => removalNamed(m[1], s.part) !== null],
+  [pieces(/^(?:remove|delete|get rid of) the /, (names) => removalNamed(names, s.part) !== null), removeNamed],
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, viewOnly(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
   // The names on the buttons under the 3D view. "Right" is on none of them, and mostly means yes.
@@ -1224,7 +1233,10 @@ function splitCommand(text) {
   const whole = wholeCommand(text);
   if (whole) return { command: whole, rest: null };
   const [first, rest] = splitSentence(text) || [];
-  return { command: first ? commandIn(first, COMMANDS, false) : null, rest };
+  const command = first ? commandIn(first, COMMANDS, false) : null;
+  // In "hide the lid and handle" the handle is one more piece, that was not found. So nothing is hidden, and Claude gets all of it.
+  const listing = command?.onScreen && /^(?:hide|show|unhide) the /.test(command.words) && mayStartWithName(rest);
+  return { command: listing && !splitCommand(rest).command ? null : command, rest };
 }
 
 // After a change these may take it back, or "go back" may mean the back of the real part, so Claude gets the whole sentence.

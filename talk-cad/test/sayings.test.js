@@ -42,7 +42,7 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     has: (_, name) => typeof name === 'string' && !(name in globalThis),
     get: (_, name) => (typeof name === 'symbol' ? undefined : name in known ? known[name] : () => called.push(name)),
   });
-  const { commandIn, all, now } = new Function('env', `with (env) { ${app.slice(from, to)}; ${conditions} return { commandIn, now, all: [...COMMANDS, ...WHOLE_COMMANDS, ...(${recording} ? REC_COMMANDS : [])] }; }`)(env);
+  const { commandIn, splitCommand, all, now } = new Function('env', `with (env) { ${app.slice(from, to)}; ${conditions} return { commandIn, splitCommand, now, all: [...COMMANDS, ...WHOLE_COMMANDS, ...(${recording} ? REC_COMMANDS : [])] }; }`)(env);
   // What the words call, or false.
   const runs = (words, via = 'typed') => {
     called.length = 0;
@@ -50,7 +50,12 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     command?.run(via);
     return called.length > 0 && called.join();
   };
-  return { runs, listed: sayingsFor(now) };
+  // The command at the start of a sentence and what is left after it, or null when Claude gets the whole sentence.
+  const splits = (words) => {
+    const { command, rest } = splitCommand(words);
+    return command && [command.words, rest];
+  };
+  return { runs, splits, listed: sayingsFor(now) };
 }
 const commandsWith = (state) => appWith(state).runs;
 
@@ -159,6 +164,30 @@ test('hiding is listed with a piece of this very part, while two named ones are 
   assert.deepEqual(hides(named('case'), named('lid'), named('Lid')), ['hide the case'], 'one name for two pieces hides both');
   assert.equal(commandsWith(STATES[7])('hide the top lid'), 'hideSteps');
   assert.deepEqual(model.stepsNamed('top lid', STATES[7].part).map((f) => f.id), ['cover']);
+});
+
+test('several pieces are hidden, shown or removed in one sentence, or none when one is not known', () => {
+  const named = (group, more) => ({ ...body, id: `${group}_step`, group, ...more });
+  const { runs, splits } = appWith({ part: partWith([named('case'), named('lid', { off: true }), named('spring')]), pieces: 3 });
+  assert.equal(runs('Hide the lid, the spring and case.'), 'hideSteps');
+  assert.equal(runs('Show the lid and the spring'), 'hideSteps', 'one of them is hidden');
+  assert.equal(runs('Show the case and the spring'), false, 'neither is hidden');
+  assert.equal(runs('Remove the lid and the spring'), 'removeNamed');
+  for (const words of ['hide the lid and the handle', 'remove the lid and the handle']) assert.equal(runs(words), false, words);
+
+  for (const words of ['hide the lid and handle', 'hide the lid, spring and handle', 'hide the lid and the big red handle', 'hide the lid and the handle and show me the back']) assert.equal(splits(words), null, words);
+  assert.deepEqual(splits('Hide the lid and show me the back'), ['hide the lid', 'show me the back']);
+  for (const remark of ['thanks.', 'thank you.', 'Perfect.', 'okay?', 'thanks, zoom in']) {
+    for (const start of ['Hide the lid', 'Show the lid', 'Unhide the lid', 'Hide the lid and the spring', 'Hide the lid, the spring and the case']) {
+      assert.deepEqual(splits(`${start}, ${remark}`), [model.plainWords(start), remark], `${start}, ${remark}`);
+    }
+  }
+  assert.deepEqual(splits('Hide the lid. Perfect.'), ['hide the lid', 'Perfect.']);
+  for (const rest of ['thicken it', 'remove that', 'round them']) assert.deepEqual(splits(`Hide the lid and ${rest}`), ['hide the lid', rest]);
+  assert.equal(splits('Hide the lid and the handle, thanks'), null);
+  assert.deepEqual(splits('Hide the lid and zoom in'), ['hide the lid', 'zoom in']);
+  assert.deepEqual(splits('Hide the lid and make it wider'), ['hide the lid', 'make it wider']);
+  assert.deepEqual(splits('Hide the lid and the spring and show me the back'), ['hide the lid and the spring', 'show me the back']);
 });
 
 test('one piece is shown alone by its name, or as the one named last', () => {

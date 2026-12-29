@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3174,6 +3174,8 @@ test('a longer sentence is split where its first half ends', () => {
     'Turn the crank 90 degrees and show me the inside': ['Turn the crank 90 degrees', 'show me the inside'],
     'Turn the model to the left and make it wider': ['Turn the model to the left', 'make it wider'],
     'Go back one step and make it wider': ['Go back one step', 'make it wider'],
+    'Hide the lid and show me the back': ['Hide the lid', 'show me the back'],
+    'Hide the lid, the spring and the base and show me the back': ['Hide the lid, the spring and the base', 'show me the back'],
   };
   for (const [said, halves] of Object.entries(cases)) assert.deepEqual(splitSentence(said), halves, said);
 });
@@ -3287,7 +3289,7 @@ test('a name to remove means one whole group or one step, and nothing that stays
   const lid = [{ id: 'cover', type: 'extrude', group: 'top_lid' }, { id: 'knob', type: 'cylinder', group: 'top_lid' }];
   const base = [body, hole, ...lid];
   const found = (name, features = base, joints = []) => {
-    const all = removalNamed(name, { ...emptyPart(), features, joints });
+    const all = removalNamed([name].flat(), { ...emptyPart(), features, joints });
     return all && [...all.steps, ...all.groups.map((g) => `all of ${g}`)].join();
   };
   assert.equal(found('lid'), 'cover,knob,all of top_lid');
@@ -3307,6 +3309,45 @@ test('a name to remove means one whole group or one step, and nothing that stays
   const joint = (id, group, on) => ({ id, group, on });
   assert.ok(found('lid', base, [joint('lid_hinge', 'top_lid', 'arm')]), 'its own joint goes along');
   assert.equal(found('lid', base, [joint('arm_hinge', 'arm', 'top_lid')]), null, 'it carries the arm');
+
+  assert.equal(found(['lid', 'hole']), 'hole,cover,knob,all of top_lid');
+  assert.equal(found(['cover', 'knob']), 'cover,knob,all of top_lid', 'nothing is left on the cover');
+  assert.equal(found(['lid', 'knob']), 'cover,knob,all of top_lid', 'the knob is on the lid');
+  assert.equal(found(['body', 'hole']), 'body,hole');
+  assert.equal(found(['lid', 'body']), null, 'the hole is cut from the body');
+  assert.equal(found(['lid', 'handle']), null);
+  const arm = { id: 'bar', type: 'extrude', group: 'arm' };
+  const carried = [joint('arm_hinge', 'arm', 'top_lid')];
+  assert.equal(found(['lid', 'arm'], [...base, arm], carried), 'cover,knob,bar,all of top_lid,all of arm', 'what it carries goes too');
+  const spring = { id: 'coil', type: 'spring', group: 'spring', to: 'top_lid' };
+  assert.equal(found(['lid', 'spring'], [...base, spring]), 'cover,knob,coil,all of top_lid,all of spring');
+  assert.equal(found(['lid', 'spring'], [...base, spring, { id: 'twin', type: 'copy', group: 'twin', of: 'spring' }]), null, 'the copy stays');
+});
+
+test('a sentence names one piece or a list of them, and every one has to be found', () => {
+  const known = ['lid', 'spring', 'base', 'top lid', 'nut and bolt'];
+  const listed = (text, start = /^hide the /) => piecesListed(start, plainWords(text), text, (names) => names.every((name) => known.includes(name)));
+  const cases = {
+    'Hide the lid.': ['lid'],
+    'Hide the lid and the spring.': ['lid', 'spring'],
+    'Hide the lid and spring': ['lid', 'spring'],
+    'Okay, can you hide the top lid, the  Spring, and the base, please?': ['top lid', 'spring', 'base'],
+    'hide the lid,spring and base': ['lid', 'spring', 'base'],
+    'Hide the lid and the lid': ['lid'],
+    'Hide the nut and bolt': ['nut and bolt'],
+    'Hide the lid and the handle': null,
+    'Hide the lid, handle and spring': null,
+    'Hide the lid and': null,
+    'Hide the lid and show me the back': null,
+    'Show the lid': null,
+  };
+  for (const [said, names] of Object.entries(cases)) assert.deepEqual(listed(said), names, said);
+  assert.deepEqual(listed('Get rid of the lid and the base', /^(?:remove|delete|get rid of) the /), ['lid', 'base']);
+});
+
+test('what follows "hide the lid and" may be one more name or a sentence of its own', () => {
+  for (const said of ['handle', 'spring and handle', 'top handle', 'the big red handle', 'um, handle']) assert.ok(mayStartWithName(said), said);
+  for (const said of ['show me the back', 'make it wider', 'the wall is thin', 'the wall should be thicker', 'thanks.', 'Thank you, that is great', 'okay?', 'thicken it', 'okay, make it wider']) assert.ok(!mayStartWithName(said), said);
 });
 
 test('a group is taken out with its joint, and the ties and moves that need them', () => {

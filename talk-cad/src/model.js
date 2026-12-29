@@ -2658,6 +2658,7 @@ export function splitSentence(text) {
     if (!first || !rest) continue;
     if (numbers(first) + numbers(rest) > numbers(said)) continue; // inside "an inch and a half"
     const [plain, after] = [plainWords(first), plainWords(rest)];
+    if (/^(?:hide|show|unhide) the /.test(plain) && NO_SENTENCE.test(plainWords(rest.split(BREAK)[0]))) continue; // one more piece, and then the rest
     if (plain === 'go back' || NO_SENTENCE.test(after)) return null; // "go back" may mean the back of the real part
     if (/^(?:(?:(?:open|close|shut|lift|raise)(?: up)?|swing|lower|flip|fold|(?:slide|pull|push)(?:(?: back)? (?:out|in))?) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)/.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
     return [first, rest];
@@ -2761,25 +2762,60 @@ export function stepsNamed(name, part) {
 // The groups that a step, joint or tie names, its own among them.
 export const groupsIn = (v) => [v.group, v.on, v.of, v.for, v.to, ...[v.groups ?? []].flat()].filter((name) => typeof name === 'string');
 
-// What "remove the lid" takes out: { steps: their ids, groups: those left empty, whose joints go too }. Null unless
-// the name means one whole group or one step, and nothing that stays needs it.
-export function removalNamed(name, part) {
+// The pieces that a sentence names after a start such as /^hide the /: one, or a list such as "the lid, the spring and base".
+// `words` is the sentence in plain words, and `text` as it was said, with its commas. `fits` tells whether names can be meant.
+// It is asked about the whole as one name first, for a piece called "nut and bolt". Null when neither fits.
+export function piecesListed(start, words, text, fits) {
+  const [verb] = start.exec(words) ?? [];
+  if (!verb) return null;
+  const whole = words.slice(verb.length);
+  if (fits([whole])) return [whole];
+  const said = text.toLowerCase().replace(/\s+/g, ' ');
+  const at = said.indexOf(verb);
+  if (at < 0) return null;
+  const names = said.slice(at + verb.length).split(/,(?!\s*(?:please|now|for me|again)\b)|\band\b/).map((name) => plainWords(name).replace(/^the /, '')).filter(Boolean);
+  return names.length > 1 && fits(names) ? [...new Set(names)] : null;
+}
+
+const ONE_NAME = /^(?!.*\b(?:it|that|them)$)(?:[\w'-]+(?: [\w'-]+)?|the(?: (?!(?:is|are|was|were|has|have|should|must|needs?|can|goes|looks?)\b)[\w'-]+){1,4})$/;
+
+// Whether what is said after "hide the lid and" may start with one more name, as in "handle" or "the big red handle".
+// A remark such as "thank you" is none, and neither is "thicken it".
+export function mayStartWithName(rest) {
+  const [first] = rest.replace(START, '').split(BREAK);
+  return ONE_NAME.test(plainWords(first)) && !onlyFiller(first);
+}
+
+// The steps that one name to remove means, or null unless it is one whole group or one step.
+function stepsToRemove(name, part) {
   const said = plain(name);
   const steps = stepsNamed(name, part);
   const [first] = steps;
   if (!first) return null;
   const inGroup = (f) => (f.group ?? '') === (first.group ?? '');
-  const stay = part.features.filter((f) => !steps.includes(f));
-  const whole = !stay.some(inGroup);
-  if (steps.length > 1 && !(whole && steps.every(inGroup))) return null;
+  const others = part.features.filter((f) => !steps.includes(f));
+  if (steps.length > 1 && (others.some(inGroup) || !steps.every(inGroup))) return null;
   // "The hole" is not all of "hole_plate", though "the lid" is all of "top_lid".
   if (!(steps.length === 1 && isCalled(first, said)) && !plain(first.group ?? '').endsWith(said)) return null;
-  if (stay.some((f) => isCalled(f, said))) return null;
+  return others.some((f) => isCalled(f, said)) ? null : steps;
+}
+
+// What "remove the lid and the spring" takes out: { steps: their ids, groups: those left empty, whose joints go too }.
+// Null unless each name means one whole group or one step, and nothing that stays needs any of them.
+export function removalNamed(names, part) {
+  const found = names.map((name) => stepsToRemove(name, part));
+  if (found.includes(null)) return null;
+  const steps = part.features.filter((f) => found.flat().includes(f));
+  const stay = part.features.filter((f) => !steps.includes(f));
+  const groupOf = (v) => v.group ?? '';
+  const touched = [...new Set(steps.map(groupOf))];
+  const emptied = touched.filter((group) => !stay.some((f) => groupOf(f) === group));
   // The rest of a piece is built on its first body.
-  if (!whole) return part.features.find((f) => inGroup(f) && isBody(f)) === first ? null : { steps: [first.id], groups: [] };
-  const joints = (part.joints ?? []).filter((j) => !inGroup(j));
-  if ([...stay, ...joints].some((v) => groupsIn(v).includes(first.group ?? ''))) return null;
-  return { steps: steps.map((f) => f.id), groups: first.group ? [first.group] : [] };
+  const firstBody = (group) => part.features.find((f) => groupOf(f) === group && isBody(f));
+  if (touched.some((group) => !emptied.includes(group) && steps.includes(firstBody(group)))) return null;
+  const joints = (part.joints ?? []).filter((j) => !emptied.includes(groupOf(j)));
+  if ([...stay, ...joints].some((v) => groupsIn(v).some((group) => emptied.includes(group)))) return null;
+  return { steps: steps.map((f) => f.id), groups: emptied.filter(Boolean) };
 }
 
 // Takes out the steps `ids`, and the joints of `groups` with the ties and moves that need them.

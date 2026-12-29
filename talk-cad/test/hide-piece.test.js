@@ -84,6 +84,26 @@ test('"show the back" turns the view, also while something is hidden', async () 
   assert.equal(wordsSent(), sent, 'none of it went to Claude');
 });
 
+test('two pieces are hidden in one sentence, and one Undo brings both back', async () => {
+  await speak('Show everything');
+  await hiddenAre();
+  await speak('Hide the body and the knob.');
+  await said('The body and the knob are hidden. Saved files leave them out until you show them again.');
+  await hiddenAre('body', 'knob');
+  await bench.page.click('#undo');
+  await hiddenAre();
+  assert.equal(await part(), before);
+  await speak('Hide the body and the knob.');
+  await hiddenAre('body', 'knob');
+  await speak('Show the body and the knob.');
+  await said('The body and the knob are back.');
+  await hiddenAre();
+  assert.equal(wordsSent(), sent, 'none of it went to Claude');
+  await speak('Hide the lid and show me the back');
+  await hiddenAre('cover', 'knob');
+  assert.equal(wordsSent(), sent, 'and neither did this');
+});
+
 test('a name that fits nothing and "hide it" go to Claude, who knows what is hidden', async () => {
   for (const words of ['Hide the handle', 'Hide it']) {
     const from = wordsSent();

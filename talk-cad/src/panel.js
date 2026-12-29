@@ -1,5 +1,6 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
-import { faultPieces, faultsShown, formatSize, inUnit, isBody, isLength, jointStep, paramsUsed, shownSize, typedSize, workingJoints } from './model.js';
+import { faultPieces, faultsShown, formatSize, inUnit, isBody, isLength, jointStep, paramsUsed, shownSize, typedSize } from './model.js';
+import { jointsByHand } from './linkage.js';
 import { shadesOf } from './shades.js';
 
 const FROM = { guess: 'guess', chosen: 'chosen for you', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
@@ -235,7 +236,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
 
   // Moves the sliders alone, with the joints at `values`, by id, until the next draw().
   function pose(values) {
-    const joints = workingJoints(last.part);
+    const joints = jointsByHand(last.part);
     for (const row of $('joints').children) {
       const joint = joints.find((j) => j.id === row.dataset.joint); // an answer may have taken it away since the last draw()
       if (joint && Object.hasOwn(values, joint.id)) standJoint(row, joint, values[joint.id], last.units);
@@ -249,7 +250,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     if (joints.map((j) => j.id).join() !== [...list.children].map((row) => row.dataset.joint).join()) list.replaceChildren(...joints.map(jointRow));
     joints.forEach((j, i) => {
       const [swatch, , input, out] = list.children[i].children;
-      drawSwatch(swatch, j.group, shades);
+      drawSwatch(swatch, j.piece, shades);
       list.children[i].className = j.type === 'slide' ? 'slide' : '';
       Object.assign(input, { min: j.min, max: j.max, step: jointStep(j) });
       standJoint(list.children[i], j, j.now, units);
@@ -316,7 +317,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     const all = what.problems ?? [];
     const problems = all.filter((p) => !p.meets); // pieces that meet are told beside the joint only
     const shades = shadesShown(part);
-    drawJoints(workingJoints(part), all, units, shades);
+    drawJoints(jointsByHand(part), all, units, shades);
     const wrong = faultsShown(part, faults);
     drawFaults(wrong, units);
     $('fix').hidden = !fixable || !wrong.length;

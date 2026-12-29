@@ -1061,6 +1061,9 @@ export function modelText(part) {
 // The joints that have something to turn: a step in their group that is not hidden. A fixed one turns nothing.
 export const workingJoints = (part) => (part.joints ?? []).filter((j) => !isFixed(j) && part.features.some((f) => f.group === j.group && !f.off));
 
+// What to call what a joint moves: its group, or the joint itself when the group is only a helper without steps.
+export const movedName = (j, part) => (part.features.some((f) => f.group === j.group) ? j.group : j.id).replaceAll('_', ' ');
+
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0);
 

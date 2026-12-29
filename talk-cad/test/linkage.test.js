@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applyLine, clone, emptyPart, movedByTie, scaleWhole, withoutChange } from '../src/model.js';
-import { applySent, carrierProblems, closeSent, drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent, wayBetween } from '../src/linkage.js';
+import { applySent, carrierProblems, closeSent, drive, jointsByHand, jointsOf, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent, wayBetween } from '../src/linkage.js';
 
 const hinge = (group, at, more) => ({ id: group, group, type: 'hinge', dir: [0, -1, 0], at, min: -720, max: 720, ...more });
 const slide = (group, dir, more) => ({ id: group, group, type: 'slide', dir, min: -500, max: 500, ...more });
@@ -860,6 +860,31 @@ test('a_pin_on_a_piece_that_a_screw_carries_still_meets', () => {
   }
 });
 
+test('each_joint_of_a_ball_mount_is_moved_by_hand_and_turns_the_piece', () => {
+  const part = emptyPart();
+  const lines = [
+    { feature: { id: 'foot', type: 'cylinder', d: 40, h: 5 } },
+    { feature: { id: 'plate', type: 'cylinder', group: 'phone', at: [0, 0, 30], d: 60, h: 4 } },
+    ...[['phone_turn', 'turner', 'Z'], ['phone_tilt', 'tilter', 'X', 'turner'], ['phone_roll', 'phone', 'Y', 'tilter']]
+      .map(([id, group, axis, on]) => ({ joint: { id, group, axis, on, at: [0, 0, 20], min: -28, max: 28 } })),
+    { joint: { id: 'spare', group: 'nothing', axis: 'Z', at: [0, 0, 0] } },
+  ];
+  for (const line of lines) assert.equal(applyLine(part, line).changed, true);
+  const byHand = () => jointsByHand(part).map((j) => [j.id, j.piece]);
+  assert.deepEqual(byHand(), ['phone_turn', 'phone_tilt', 'phone_roll'].map((id) => [id, 'phone']));
+  for (const [id] of byHand()) {
+    const { values } = moveTied(part, id, 20);
+    assert.equal(values[id], 20);
+    assert.ok(apart(pointAt(jointsOf(part), values, 'phone', [10, 10, 30]), [10, 10, 30]) > 1, id);
+  }
+
+  applyLine(part, { joint: { id: 'phone_roll', type: 'fixed', group: 'phone', on: 'tilter' } });
+  assert.deepEqual(byHand(), [['phone_turn', 'phone'], ['phone_tilt', 'phone']], 'also when the piece is fastened to a helper');
+  part.features.find((f) => f.id === 'plate').off = true;
+  assert.deepEqual(byHand(), []);
+  assert.deepEqual(jointsByHand({ features: [] }), []);
+});
+
 test('only_a_carrier_without_steps_counts_as_part_of_a_ball_joint', () => {
   const part = emptyPart();
   const joint = (group, axis, at, on, max = 360) => applyLine(part, { joint: { id: `${group}_turn`, group, axis, at, on, min: -max, max } });
@@ -870,6 +895,7 @@ test('only_a_carrier_without_steps_counts_as_part_of_a_ball_joint', () => {
   joint('flap', 'Y', [60, 15, 20]);
   applyLine(part, { tie: { id: 'end', groups: ['rod', 'flap'], at: [60, 15, 0] } });
   assert.deepEqual(part.joints.filter((j) => movedByTie(j, part)).map((j) => j.group), ['ball', 'rod', 'flap']);
+  assert.deepEqual(jointsByHand(part).map((j) => j.group), ['wheel', 'rod', 'flap'], 'the helper has no slider');
   assert.deepEqual(linkageProblems(part), []);
   applyLine(part, { feature: { id: 'ball', type: 'sphere', group: 'ball', d: 6 } });
   assert.deepEqual(part.joints.filter((j) => movedByTie(j, part)).map((j) => j.group), ['rod', 'flap']);

@@ -1,7 +1,7 @@
 // Pieces that are tied together move together: by slider, by voice and by Claude.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bench, gate, idle, openPage, speak, test, text, until } from './page.js';
+import { bench, gate, idle, openPage, speak, test, text, until, wait } from './page.js';
 
 openPage();
 const engine = () => JSON.parse(readFileSync('test/linkages/engine.json', 'utf8'));
@@ -134,5 +134,51 @@ test('a joint moved by hand while Claude answers stays, and so does what is tied
   await idle();
   await near('crank_turn', 30, 0);
   await near('piston_slide', piston, 0);
+  assert.deepEqual(bench.errors, []);
+});
+
+test('a ball mount has a slider for each way it goes, and each one turns the piece', async () => {
+  const turn = (id, group, axis, on) => ({ id, group, axis, ...(on && { on }), at: [0, 0, 20], min: -28, max: 28, now: 0 });
+  await open({
+    name: 'Phone mount',
+    params: {},
+    notes: [],
+    features: [
+      { id: 'foot', type: 'extrude', depth: 5, shape: { kind: 'rect', w: 40, h: 40 } },
+      { id: 'plate', type: 'extrude', group: 'phone', at: [0, 0, 25], depth: 4, shape: { kind: 'rect', w: 70, h: 40 } },
+    ],
+    joints: [turn('phone_turn', 'turner', '+Z'), turn('phone_tilt', 'tilter', '+X', 'turner'), turn('phone_roll', 'phone', '+Y', 'tilter')],
+  });
+  await joint('phone_turn').waitFor();
+  await idle();
+  assert.deepEqual(await bench.page.locator('#joints label').allTextContents(), ['phone turn', 'phone tilt', 'phone roll']);
+  assert.deepEqual(await bench.page.locator('#joints .swatch').allTextContents(), ['phone', 'phone', 'phone']);
+  await until(() => !document.querySelector('#engine').textContent);
+  await wait(500); // the view has come to rest
+  // Moves a slider and gives the picture of each place, taken in the frame that draws it, as the view keeps none for later.
+  const pictures = (id) => joint(id).evaluate(async (input) => {
+    const small = Object.assign(document.createElement('canvas'), { width: 340, height: 210 });
+    const g = small.getContext('2d');
+    const seen = [];
+    input.dispatchEvent(new PointerEvent('pointerdown'));
+    await new Promise(requestAnimationFrame);
+    for (const value of [5, 10, 15, 20]) {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await new Promise(requestAnimationFrame);
+      g.clearRect(0, 0, 340, 210);
+      g.drawImage(document.querySelector('#view'), 0, 0, 340, 210);
+      seen.push(small.toDataURL());
+    }
+    return seen;
+  });
+  for (const id of ['phone_turn', 'phone_tilt', 'phone_roll']) {
+    assert.equal(new Set(await pictures(id)).size, 4, `${id} turns the piece`);
+    await near(id, 20, 0);
+    assert.equal(await joint(id).locator('xpath=../output').textContent(), '20°');
+  }
+  await bench.page.click('#undo');
+  await near('phone_roll', 0, 0);
+  await near('phone_tilt', 20, 0);
   assert.deepEqual(bench.errors, []);
 });

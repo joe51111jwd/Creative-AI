@@ -12,7 +12,7 @@
 //   { id, joints: [a, b, c], ratios }  c moves ratios[0] times as far as a plus ratios[1] times as far as b, as in a differential.
 //   { id, joints: [a, b], follows }    b stands where a table [[place of a, place of b], ...] says, as on a cam. See followed().
 
-import { applyLine, evaluate, fastenedTo, formatSize, isFixed, jointAxis, leadersOf, movedBy, movedByTie, paramsUsed, scopeOf, tableOf } from './model.js';
+import { applyLine, evaluate, fastenedTo, formatSize, isFixed, jointAxis, leadersOf, movedBy, movedByTie, paramsUsed, scopeOf, tableOf, workingJoints } from './model.js';
 
 const RAD = Math.PI / 180;
 const NEAR = 1e-6; // of the size of the mechanism: closer than this counts as together
@@ -57,6 +57,21 @@ export function chainOf(joints, group) {
   const chain = [];
   for (let j = joints.find((x) => x.group === group); j && !chain.includes(j); j = joints.find((x) => x.group === j.on)) chain.push(j);
   return chain.filter((j) => !isFixed(j));
+}
+
+// The joints that a hand can move with a slider, each with `piece`, the group to be seen that it moves: the working joints,
+// and those of helper groups without steps that carry such a group, as in a ball joint. A helper that a tie moves is left
+// out, as in a rod with ball ends.
+export function jointsByHand(part) {
+  const { joints = [], features } = part;
+  const working = workingJoints(part);
+  const chains = [...new Set(features.filter((f) => f.group && !f.off).map((f) => f.group))].map((piece) => ({ piece, chain: chainOf(joints, piece) }));
+  return joints.flatMap((j) => {
+    if (working.includes(j)) return [{ ...j, piece: j.group }];
+    if (features.some((f) => f.group === j.group) || movedByTie(j, part)) return [];
+    const [nearest] = chains.filter(({ chain }) => chain.includes(j)).sort((a, b) => a.chain.indexOf(j) - b.chain.indexOf(j));
+    return nearest ? [{ ...j, piece: nearest.piece }] : [];
+  });
 }
 
 // The joints of a part as modelled. One whose pivot or axis cannot be worked out moves nothing, as in the kernel.

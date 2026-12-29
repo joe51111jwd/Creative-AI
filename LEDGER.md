@@ -1156,3 +1156,42 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: pictures, answers, models, captions of every request and `tried.patch` are in `/tmp/t009h`, which macOS clears after a while. The code is back as it was, so no tests were changed
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: before any detector, try on the same marked case that the app itself settles the side after such a turn (opposite of the sure one before it) and tells Claude that side outright. Only if that puts the pocket underneath is the detection worth building
+
+### Entry 038
+- Date: 2026-12-29 03:50 PST
+- Agent: Claude Code
+- Goal: T-040b-7 (C-040b, D-007, card #1134), send the first rough body before the name and the sizes, and keep it only if it shows sooner
+- What changed: only this entry and a line in talk-cad/TRIED.md. **The change to the prompt was tried and taken out again**
+- What was tried: in both `rough` texts of talk-cad/src/prompt.js the main body's step comes first, with plain numbers. A size they gave and that the body uses goes ahead of it, as its param. {"say"}, {"rename"} and the rest follow. The only other text sent with this task that asks for {"say"} first is the guide, under HOW YOU ANSWER, so the new text said that its own order counts here. The guide was not touched
+- Seconds until the first shape, the first request alone, Sonnet at low effort, 12 times per case and version, old and new at the same moment. Mean (lowest to highest); "sooner" counts the pairs in which the new one was first:
+
+  | Case | Before | After | Sooner |
+  | --- | --- | --- | --- |
+  | bracket-spoken, photo | 3.24 (2.0 to 5.7) | 3.00 (1.7 to 5.1) | 8 of 12 |
+  | shape-hinged-box, photo | 3.20 (2.1 to 5.2) | 2.30 (1.2 to 4.9) | 12 of 12 |
+  | words: box with a hinged lid, 60 by 40 | 3.32 (2.2 to 5.9) | 2.49 (1.5 to 4.9) | 12 of 12 |
+  | words: hook for a 25 mm rail | 3.31 (2.1 to 5.9) | 3.37 (1.4 to 5.8) | 7 of 12 |
+  | words: round knob, 6 mm hole | 2.84 (1.8 to 4.8) | 2.11 (1.2 to 4.1) | 12 of 12 |
+  | words: wall bracket, 80 mm | 3.04 (2.1 to 5.3) | 2.23 (1.1 to 4.3) | 12 of 12 |
+  | words: cap for a 32 mm tube | 3.35 (2.0 to 5.7) | **5.12 (2.1 to 9.3)** | 4 of 12 |
+  | the five from words alone | 3.17 (1.8 to 5.9) | 3.06 (1.1 to 9.3) | 47 of 60 |
+
+- Shape score of `scripts/eval.mjs bracket-spoken shape-hinged-box --runs 3 --at-once 3`, both prompts at the same time:
+
+  | Case | Before | After |
+  | --- | --- | --- |
+  | bracket-spoken | 100, 100, 100 | 100, 100, 100 |
+  | shape-hinged-box | 77.2, 86.0, 78.0, mean 80.4 | 75.4, 68.1, 62.5, mean 68.7 |
+
+- What it shows:
+  - it helps where the body needs no size they gave, or can take it as it is: 0.7 to 0.9 s sooner in four of the seven cases
+  - it does not where the body has to be worked out from a size they gave. For the cap Claude's first word came after 4.5 s instead of 1.8 s, and for the hook after 2.7 s instead of 1.7 s. With three given sizes, as for the bracket, their params still come first, so little is gained
+- Decisions (and why):
+  - taken out, as the card asks. The first shape is not clearly sooner over all cases, and the box lost 11.7 points, more than the runs before differ (8.8), though less than those after (12.9)
+  - the wording was corrected once. The first one did not say what kind of body: Claude then drew outlines with sizes in them without quotes, such as `-length`, which is broken JSON, and 7 of 60 sketches from words alone showed no shape, against 1 of 60 before. Asking for a plain block or cylinder and for quotes gave 60 of 60. The numbers above are of the second wording
+- Problems:
+  - all seven cases ran side by side, so 14 requests went out at once. That makes the seconds of both versions longer than in entry 025; only the difference between them counts
+  - three runs of the box are few. The rough sketch is replaced by the full answer, so part of its loss may be chance
+- Evidence: answers, rows, logs, the change (`tried.patch`) and the script `first.mjs` are in `/tmp/t040b7.old` and `/tmp/t040b7.new`, the first wording in `/tmp/t040b7.new/v1`. macOS clears them after a while
+- Brief conflicts or change requests: none
+- Next step: body first only while they have given no size, where it was 0.9 s sooner with a photo in 12 of 12. The app would have to pick the text by whether the words hold a number. The score of the box has to be measured again, with more than three runs. Not tried yet

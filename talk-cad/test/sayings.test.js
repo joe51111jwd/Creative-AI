@@ -1218,11 +1218,12 @@ test('a question about the size of one piece is answered on the page, also when 
 test('a question about the weight is answered on the page, unless it is about a bought piece or says more', () => {
   const state = STATES[3];
   for (const now of [state, { ...state, example: true }, { ...state, asks: 'How wide is the slot?' }]) {
-    for (const words of ['How heavy is it?', 'how much does it weigh', 'Okay, what does it weigh?', 'how heavy is the lid', 'how much does the lid weigh', 'what does the lid weigh']) assert.equal(commandsWith(now)(words), 'sayWeight', words);
+    for (const words of ['How heavy is it?', 'how much does it weigh', 'Okay, what does it weigh?', 'how heavy is the lid', 'how much does the lid weigh', 'what does the lid weigh', 'How much filament do I need?', 'how much plastic does it use', 'how much filament does the lid need']) assert.equal(commandsWith(now)(words), 'sayWeight', words);
   }
   assert.equal(commandsWith({ ...state, part: model.emptyPart() })('how heavy is it'), 'sayWeight');
   for (const words of ['how heavy is it and make it lighter', 'how heavy is the handle', 'how heavy is this', 'it is too heavy']) assert.equal(appWith(state).splits(words), null, words);
   assert.equal(commandsWith(BUYS)('how heavy is the motor'), false);
+  assert.equal(commandsWith(BUYS)('how much plastic does the motor need'), false);
 });
 
 test('a question about how far a piece goes is answered on the page, also on the example', () => {

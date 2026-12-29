@@ -7329,22 +7329,33 @@ const HOW_HEAVY = [
   /^tell me how (?:heavy (?<piece>.+) (?:is|are)|much (?<other>.+) weighs?)$/,
 ];
 
+const HOW_MUCH_PLASTIC = 'how much (?:filament|plastic|material)';
+const HOW_MUCH_FILAMENT = [
+  new RegExp(`^${HOW_MUCH_PLASTIC} (?:(?:do|will|would) (?:i|we) need|(?:does|will|would) it take)(?: (?:for|to print) (?<piece>.+))?$`),
+  new RegExp(`^${HOW_MUCH_PLASTIC} (?:does|do|will|would) (?<piece>.+) (?:need|use|take)$`),
+];
+
 // What a whole sentence in plain words asks the weight of: { name, group } for one piece, both null for the whole part.
+// With `filament` when it asks how much of that it takes to print, as in "how much plastic does the lid need".
 // Null for anything else, such as "how heavy is this", which may be what they hold, and for a piece that is bought: Claude may know that weight.
 export function weightAsked(plain, part) {
-  const said = HOW_HEAVY.map((pattern) => pattern.exec(withoutAfter(plain))?.groups).find(Boolean);
+  const find = (patterns) => patterns.map((pattern) => pattern.exec(withoutAfter(plain))?.groups).find(Boolean);
+  const heavy = find(HOW_HEAVY);
+  const said = heavy ?? find(HOW_MUCH_FILAMENT);
   if (!said) return null;
-  const piece = said.piece ?? said.other;
+  const about = heavy ? {} : { filament: true };
+  const piece = said.piece ?? said.other ?? 'it';
   if (['this', 'everything', 'its size'].includes(piece)) return null;
-  if (piece === 'its' || isWhole(piece, part) || isShortName(piece, part)) return { name: null, group: null };
+  if (piece === 'its' || isWhole(piece, part) || isShortName(piece, part)) return { name: null, group: null, ...about };
   const name = piece.replace(new RegExp(`^${THE}`), '');
   const group = name === piece ? null : groupMeant(name, part);
   if (group === null || onlyBought(part.features.filter((f) => (f.group ?? '') === group && !f.off), part)) return null;
-  return { name, group };
+  return { name, group, ...about };
 }
 
 export const PLA = 1.24 / 1000; // g per mm3
 const GRAMS_PER_OUNCE = 28.349523125;
+const FILAMENT_AREA = Math.PI * (1.75 / 2) ** 2; // mm2
 
 // What the bought parts in some steps, or in what those copy, are called together: "motors and screws". Empty when there are none.
 function boughtNames(steps, part) {
@@ -7356,16 +7367,21 @@ function boughtNames(steps, part) {
 }
 
 // The answer to weightAsked(), from the `masses` that the kernel gives: "About 180 g, printed solid in PLA. The motors and screws come on top."
-// In ounces when the page shows inches. Null when that piece could not be measured.
-export function weightSaid({ name, group }, part, masses, unit) {
+// About filament: "About 180 g of PLA, or 60 m of 1.75 mm filament, printed solid. With less infill it takes less."
+// In ounces and feet when the page shows inches. Null when that piece could not be measured.
+export function weightSaid({ name, group, filament }, part, masses, unit) {
   const printed = name === null ? Object.values(masses) : [masses[group]].filter(Boolean);
   const steps = part.features.filter((f) => !f.off && (name === null || (f.group ?? '') === group));
   const bought = boughtNames(steps, part);
-  if (!printed.length) return name === null && bought ? 'Nothing in it is printed, so there is no weight to work out.' : null;
-  const grams = printed.reduce((sum, { volume }) => sum + volume, 0) * PLA;
-  const [amount, shown] = unit === 'in' ? [grams / GRAMS_PER_OUNCE, 'oz'] : [grams, 'g'];
-  const about = amount < 0.1 ? 'less than 0.1' : `about ${+amount.toFixed(amount < 9.95 ? 1 : 0)}`;
-  const start = name === null ? about[0].toUpperCase() + about.slice(1) : `The ${name} is ${about}`;
+  if (!printed.length) return name === null && bought ? `Nothing in it is printed, so ${filament ? 'it takes no filament' : 'there is no weight to work out'}.` : null;
+  const volume = printed.reduce((sum, mass) => sum + mass.volume, 0);
+  const grams = volume * PLA;
+  const metres = volume / FILAMENT_AREA / 1000;
+  const [amount, shown, long, far] = unit === 'in' ? [grams / GRAMS_PER_OUNCE, 'oz', metres / 0.3048, 'ft'] : [grams, 'g', metres, 'm'];
+  const number = (v) => (v < 0.1 ? 'less than 0.1' : `${+v.toFixed(v < 9.95 ? 1 : 0)}`);
+  const about = amount < 0.1 ? number(amount) : `about ${number(amount)}`;
+  const start = name === null ? about[0].toUpperCase() + about.slice(1) : `The ${name} ${filament ? 'takes' : 'is'} ${about}`;
+  if (filament) return `${start} ${shown} of PLA, or ${number(long)} ${far} of 1.75 mm filament, printed solid. With less infill it takes less.${bought ? ` The ${bought} are not counted.` : ''}`;
   return `${start} ${shown}, printed solid in PLA.${bought ? ` The ${bought} come on top.` : ''}`;
 }
 

@@ -1155,7 +1155,7 @@ async function sayPieceSize({ found: { asked, name, group }, unit }) {
   sayAloud(wholeSizeSaid(asked, built, box, unit ?? bareUnit(), s.invented, name));
 }
 
-// The answer to "how heavy is it" and "how much does the forearm weigh", once a change made just before is built.
+// The answer to "how heavy is it", "how much does the forearm weigh" and "how much filament do I need", once a change made just before is built.
 async function sayWeight(asked) {
   const about = s;
   await engine.caughtUp();
@@ -1163,7 +1163,7 @@ async function sayWeight(asked) {
   if (!report?.box) return sayAloud(NO_MODEL);
   const masses = await engine.masses();
   if (s !== about) return;
-  sayAloud((masses && weightSaid(asked, built, masses, bareUnit())) ?? `${asked.name ? `The ${asked.name}` : 'It'} could not be weighed.`);
+  sayAloud((masses && weightSaid(asked, built, masses, bareUnit())) ?? `${asked.name ? `The ${asked.name}` : 'It'} could not be ${asked.filament ? 'measured' : 'weighed'}.`);
 }
 
 // Claude is told what they took back, or its next look would make the same change again.

@@ -8157,6 +8157,41 @@ test('a question about the weight is told from one that says more, and finds the
   }
 });
 
+test('a question about the filament is told from one that says more, and finds the piece', () => {
+  const step = (id, group) => ({ id, group, type: 'extrude', depth: 4, shape: { kind: 'rect', w: 9, h: 9 } });
+  const features = [step('base'), step('top', 'lid'), { id: 'servo', type: 'bought', part: 'servo micro', group: 'motor' }];
+  const part = { ...withParams({}), name: 'Tool box', features };
+  const asks = (words) => weightAsked(plainWords(words), part);
+  for (const words of ['How much filament do I need?', 'how much plastic do we need for it', 'how much material will I need to print it', 'how much filament do I need for the box', 'how much filament does it need', 'how much plastic does it use',
+    'how much material will it take', 'how much filament does the tool box use', 'how much filament does it take to print it', 'how much filament do I need right now']) {
+    assert.deepEqual(asks(words), { name: null, group: null, filament: true }, words);
+  }
+  for (const words of ['How much filament does the lid need?', 'how much plastic does the lid use', 'how much material does the lid take', 'how much filament do I need for the lid', 'how much plastic do I need to print the lid', 'how much filament will it take to print the lid']) {
+    assert.deepEqual(asks(words), { name: 'lid', group: 'lid', filament: true }, words);
+  }
+  for (const words of ['how much filament do I need for the motor', 'how much plastic does the motor use', 'how much filament does the handle need', 'how much filament do I need for this', 'how much filament do I have', 'how much filament do I use',
+    'how much filament do I need and make it lighter', 'how much filament do I need for ten of them', 'how much material do I need to remove', 'how much space does the lid need', 'use less filament']) {
+    assert.equal(asks(words), null, words);
+  }
+});
+
+test('the filament is given in grams and metres, or in ounces and feet, without the bought parts', () => {
+  const solid = (group) => ({ id: `${group}_body`, group, type: 'extrude', depth: 4, shape: { kind: 'rect', w: 9, h: 9 } });
+  const servo = { id: 'servo', type: 'bought', part: 'servo micro', group: 'base' };
+  const whole = { name: null, group: null, filament: true };
+  const lid = { name: 'lid', group: 'lid', filament: true };
+  const says = (features, volumes, asked = whole, unit = 'mm') => weightSaid(asked, { ...withParams({}), features }, Object.fromEntries(Object.entries(volumes).map(([group, volume]) => [group, { volume, centre: [0, 0, 0] }])), unit);
+  const box = [solid('base'), solid('lid')];
+  assert.equal(says(box, { base: 95000, lid: 5000 }), 'About 124 g of PLA, or 42 m of 1.75 mm filament, printed solid. With less infill it takes less.');
+  assert.equal(says(box, { base: 95000, lid: 5000 }, whole, 'in'), 'About 4.4 oz of PLA, or 136 ft of 1.75 mm filament, printed solid. With less infill it takes less.');
+  assert.equal(says(box, { base: 95000, lid: 5000 }, lid), 'The lid takes about 6.2 g of PLA, or 2.1 m of 1.75 mm filament, printed solid. With less infill it takes less.');
+  assert.match(says(box, { base: 10 }), /^Less than 0\.1 g of PLA, or less than 0\.1 m of/);
+  assert.equal(says(box, { base: 95000 }, lid), null);
+  assert.match(says([...box, servo], { base: 95000, lid: 5000 }), /^About 124 g .* The motors are not counted\.$/);
+  assert.doesNotMatch(says([...box, servo], { base: 95000, lid: 5000 }, lid), /motors/);
+  assert.equal(says([servo], {}), 'Nothing in it is printed, so it takes no filament.');
+});
+
 test('the weight is that of the printed pieces in grams or ounces, and tells what comes on top', () => {
   const solid = (group) => ({ id: `${group}_body`, group, type: 'extrude', depth: 4, shape: { kind: 'rect', w: 9, h: 9 } });
   const buy = (part, group, more) => ({ id: `${part} ${group}`, type: 'bought', part, group, ...more });

@@ -1475,6 +1475,38 @@ test('a handle blends into a pan at its rim, hollowed by itself or by a shell', 
   blendsBelowRim([solid, { id: 'shell', type: 'shell', ...hollow }], (more) => panHandle({ outside: undefined, at: [39.5, 0, 28], ...more }), 1, space, 6);
 });
 
+// A pot with a belly, smooth from its foot to its open top.
+const bellyPot = { id: 'pot', type: 'loft', ruled: false, sections: [[0, 80], [40, 100], [90, 60]].map(([h, d]) => ({ h, shape: { kind: 'circle', d } })), hollow: { t: 3, open: ['+Z'] } };
+const roundSweep = (at, path, [d, d2], more) => ({ id: 'added', type: 'sweep', at, path, sections: [{ t: 0, shape: { kind: 'circle', d } }, { t: 1, shape: { kind: 'circle', d: d2 } }], outside: 'pot', ...more });
+
+// What each blend adds, from `low` to `high` around its joint: the volume of the whole pot is not exact enough for that.
+for (const [name, f, blend, used, adds, low, high] of [
+  ['a tapered spout', roundSweep([44, 0, 30], [[0, 0, 0], [25, 0, 20], [45, 0, 55]], [22, 12]), 4, 2, 95.4, [35, -22, 15], [80, 22, 75]],
+  ['a bent handle', roundSweep([46, 0, 65], [[0, 0, 0], [29, 0, -3], [29, 0, -35], [0, 0, -45]], [12, 9]), 3, 3, 61.6, [38, -12, 8], [70, 12, 80]],
+  ['a slanted foot', { id: 'added', type: 'cylinder', axis: '-Z', at: [30, 0, 12], d: 14, d2: 8, h: 30, rot: { axis: 'Y', deg: -20 }, outside: 'pot' }, 2, 2, 19.5, [15, -15, -12], [50, 15, 8]],
+]) {
+  test(`${name} joins a curved hollow pot softly, without working through the space inside`, (t) => {
+    kernel.build(part([bellyPot, f]), { later: true }); // the first time takes longer
+    const [sharp, soft] = [0, blend].map((by) => {
+      const from = now();
+      const out = kernel.build(part([bellyPot, { ...f, blend: by }]), { later: true });
+      const { processor } = minus(now(), from);
+      const solid = kernel.body();
+      return { out, processor, solid, volume: measureVolume(solid.intersect(makeBox(low, high))) };
+    });
+    assert.deepEqual(stepProblems(soft.out).map((p) => p[2]), used < blend ? [`rounded by ${used} mm, because ${blend} mm does not fit`] : []);
+    assert.equal(soft.solid.solids.length, 1);
+    const check = new (r.getOC().BRepCheck_Analyzer)(soft.solid.wrapped, true);
+    assert.ok(check.IsValid());
+    check.delete();
+    near(soft.volume - sharp.volume, adds, 0.05);
+    near(soft.out.volume, sharp.out.volume, 0.005);
+    assert.ok(measureVolume(soft.solid.intersect(makeBox([-18, -18, 3.1], [18, 18, 88]))) < 1e-6, 'the inside is not free');
+    t.diagnostic(`${((soft.processor - sharp.processor) / 1000).toFixed(2)} s of processor time for the blend`);
+    assert.ok(soft.processor - sharp.processor < 2000, `${soft.processor - sharp.processor} ms of processor time`);
+  });
+}
+
 // A rib that comes in through the wall of an open box, over its rim: what the blend adds in all and in the box.
 const ribAdds = (w, h, y, { t = 2, blend = 1 } = {}) => {
   const box = { id: 'box', type: 'extrude', axis: '+Z', depth: 30, shape: { kind: 'rect', w: 80, h: 50 }, hollow: { t, open: ['+Z'] } };

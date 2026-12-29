@@ -24,6 +24,14 @@ test('no list in the README has two points that start with the same bold words, 
   for (const points of lists) assert.deepEqual(twice(points.map(start)), []);
 });
 
+test('no two paragraphs or list items of the README begin with the same 60 letters', () => {
+  const readme = read('README.md');
+  const written = (text) => text.replace(/^```[\s\S]*?^```$/gm, '').split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('|'));
+  const doubled = (text) => twice(written(text).map((line) => line.slice(0, 60)));
+  assert.deepEqual(doubled(readme), []);
+  for (const line of written(readme)) assert.deepEqual(doubled(`${readme}\n${line}\n`), [line.slice(0, 60)]);
+});
+
 test('the README has one table row for each file', () => {
   const files = [...read('README.md').matchAll(/^\| (`[^|]+) \|/gm)].flatMap(([, cell]) => [...cell.matchAll(/`(?:src\/)?([\w-]+\.js)`/g)].map(([, file]) => file));
   assert.ok(files.includes('shades.js') && files.includes('viewer.js'));

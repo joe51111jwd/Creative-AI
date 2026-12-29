@@ -1118,9 +1118,14 @@ const WHOLE_COMMANDS = [
   [{ exec: unitsAsked }, viewOnly((unit) => setUnits(unit))],
 ];
 
+const stillRecording = () => finishing || say('Still recording. Say "stop and save" to end it.');
+
 const REC_COMMANDS = [
   [/^mark ((it|that|this)( as wrong)?|(a|the|this|that) problem)$/, () => rec.mark(why)],
   [/^((stop|end|finish) ((the|this) )?recording( and save( it)?)?|stop and save( it)?|save and stop|(save|save and (stop|end|finish)) ((the|this) )?recording)$/, (m, via) => (finishing && via === 'voice') || stopCamera()], // said just before pressing Stop, it is not a second press
+  // A single "stop" may be meant for something else, so these end nothing.
+  [/^(stop|pause( ((the|this) )?recording)?)$/, stillRecording, () => !measuring()],
+  [/^(i'm|i am|we're|we are) done$/, stillRecording, () => !measuring() && !claudeAsks()], // else it is an answer
 ];
 // Marks the problem like "mark that", but it is also a correction, so it goes on to Claude.
 const WRONG = /^((no|hey) )*(that'?s|that is|this is) (wrong|not right)$/;

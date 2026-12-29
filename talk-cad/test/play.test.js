@@ -209,6 +209,7 @@ test('"slower" halves the pace without a jump, and that is kept after "stop"', a
   await reads('Play');
   await staysPut();
   assert.equal(await bench.page.locator('#stop-recording').innerText(), 'Stop and save', 'the recording goes on');
+  assert.doesNotMatch(await bench.page.locator('#log').textContent(), /Still recording/);
   await speak('Play it.');
   await reads('Stop');
   const again = await wayUp();
@@ -230,6 +231,26 @@ test('a change that lands meanwhile plays on with the new round, until nothing m
   await between(35, 41);
   await between(-1, 3);
   await idle();
+});
+
+test('"stop", "pause the recording" and "I\'m done" say that the recording goes on', async () => {
+  await play();
+  await reads('Play');
+  await idle();
+  const asked = bench.asked.length;
+  const halts = ['Stop.', 'Pause the recording.', "I'm done."];
+  for (const words of halts) {
+    await bench.page.evaluate(() => (document.querySelector('#said').textContent = ''));
+    await speak(words);
+    await until(() => document.querySelector('#said').textContent === 'Still recording. Say "stop and save" to end it.');
+  }
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length, asked);
+  notSent(...halts);
+  assert.equal(await bench.page.locator('#stop-recording').innerText(), 'Stop and save');
+  assert.equal(await bench.page.locator('#stage').getAttribute('data-mode'), 'live');
+  await play();
+  await reads('Stop');
 });
 
 test('"stop and save" still ends the recording while it plays', async () => {

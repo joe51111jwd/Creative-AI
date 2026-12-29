@@ -183,14 +183,15 @@ test('playing is started, stopped and paced by voice only when there is somethin
   assert.equal(still('Okay, can you play it again please?'), 'startPlay');
   for (const words of STOP) assert.equal(plays(words), 'stopPlay', words);
   for (const words of PACE) assert.equal(plays(words), 'changePace', words);
-  for (const words of [...STOP, ...PACE]) assert.equal(still(words), false, words);
+  const unrecorded = commandsWith({ ...STATES[3], recording: false });
+  for (const words of [...STOP, ...PACE]) assert.equal(unrecorded(words), false, words);
 });
 
 test('what ends the recording and what describes the part is no command for the playing', () => {
   const plays = commandsWith({ ...STATES[3], player: {} });
   for (const words of ['stop and save', 'stop recording']) assert.equal(plays(words), 'stopCamera', words);
   for (const words of ['it plays a sound when you press it', 'the slower gear is bigger', 'make it move up and down', 'stop at the edge']) assert.equal(plays(words), false, words);
-  const starts = commandsWith({ ...STATES[3], player: {}, alone: false });
+  const starts = commandsWith({ ...STATES[3], recording: false, player: {}, alone: false }); // those for a recording count only alone
   for (const words of ['stop', 'slower', 'make it move']) assert.equal(starts(words), false, `${words}, at the start of a longer sentence`);
   assert.equal(starts('stop it'), 'stopPlay');
 });
@@ -216,8 +217,27 @@ test('a recording is stopped or marked only while it runs, and only by the whole
   for (const words of STOPS) assert.equal(live(words, 'voice'), 'stopCamera', words);
   for (const words of MARKS) assert.equal(live(words, 'voice'), 'mark', words);
   for (const words of [...STOPS, ...MARKS]) assert.equal(idle(words), false, words);
-  for (const words of ['stop', 'save the recording button on the lid', 'mark the problem on the left side', 'the slide has a stop and save some room']) assert.equal(live(words), false, words);
+  for (const words of ['save the recording button on the lid', 'mark the problem on the left side', 'the slide has a stop and save some room']) assert.equal(live(words), false, words);
   for (const words of ['save the project', 'save it']) assert.equal(live(words), 'saveAloud', words);
+});
+
+const HALTS = ['Stop.', 'okay, stop', 'pause', 'pause recording', 'Pause the recording.'];
+const DONE = ["I'm done.", 'I’m done', 'I am done', "we're done", 'okay, we are done now'];
+
+test('"stop" and "I\'m done" only say that the recording goes on, and end nothing', () => {
+  const [idle, live] = STATES.map(commandsWith);
+  for (const words of [...HALTS, ...DONE]) {
+    assert.equal(live(words, 'voice'), 'say', words);
+    assert.equal(idle(words), false, words);
+    assert.equal(commandsWith({ ...STATES[1], mode: 'measure' })(words), false, `${words}, while measuring`);
+    assert.equal(commandsWith({ ...STATES[1], finishing: true })(words), false, `${words}, after pressing Stop`);
+  }
+  const plays = commandsWith({ ...STATES[3], player: {} });
+  for (const words of ['stop', 'pause']) assert.equal(plays(words), 'stopPlay', words);
+  const asked = commandsWith({ ...STATES[1], asks: 'Are there more holes?' });
+  for (const words of HALTS) assert.equal(asked(words), 'say', words);
+  for (const words of DONE) assert.equal(asked(words), false, `${words}, as an answer`);
+  for (const words of ['stop and pin are one piece', 'the stop', "I'm done with the lid", 'pause the recording light on the lid']) assert.equal(live(words), false, words);
 });
 
 test('a kind of file alone is a command only while the page asks which one to save', () => {

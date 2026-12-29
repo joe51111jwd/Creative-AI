@@ -2445,20 +2445,29 @@ const FILE_KINDS = { step: 'step|stp|s[ -]t[ -]e[ -]p', stl: 'stl|s[ -]t[ -]l', 
 const SAVE_AS = Object.entries(FILE_KINDS).map(([format, names]) => [format, new RegExp(
   `^(?:save|export|download)(?:(?: (?:it|this|that|(?:the|this|my) (?:model|part)))? (?:as|to)(?: (?:an?|the|my))?| (?:an?|the|my|this))? (?:${names})(?:[ -]file)?$`,
 )]);
+// What a file is for, said in place of its kind: "for 3D printing", "as a CAD file".
+const THREE_D = '(?:(?:3|three)[ -]?d[ -])?';
+const CAD = '(?:cad|c[ -]a[ -]d)';
+const FILE_USES = {
+  stl: `for ${THREE_D}printing|for (?:the|my) ${THREE_D}printer|to ${THREE_D}print`,
+  step: `for (?:fusion(?:[ -]?360| three[ -]sixty)?|solid[ -]?works|on[ -]?shape|free[ -]?${CAD}|${CAD})|as a ${CAD}[ -]file`,
+};
+const usePatterns = (start) => Object.entries(FILE_USES).map(([format, uses]) => [format, new RegExp(`^${start}(?:${uses})$`)]);
+const SAVE_FOR = usePatterns('(?:save|export|download)(?: (?:it|this|that|(?:the|this|my) (?:model|part|file)))? ');
 const AS_STL = `(?:as|to)(?: an?)? (?:${FILE_KINDS.stl})(?:[ -]file)?`;
 const SAVE_PIECES = new RegExp(`^(?:save|export|download) (?:all )?(?:(?:the|my|its) )?pieces (?:(?:side[ -]by[ -]side|apart)(?: ${AS_STL})?|${AS_STL})$`);
 
-// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL", 'json' for "save the project", 'pieces' for "save the pieces side by side", 'film' for "save the animation".
+// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL", 'step' for "export it for Fusion", 'json' for "save the project", 'pieces' for "save the pieces side by side", 'film' for "save the animation".
 // Null for anything else. "Save the step" may be about a step of the part, so there it takes "file".
 export function fileAsked(plain) {
   if (/^save (?:a|the|my|this) step$/.test(plain)) return null;
   if (SAVE_PIECES.test(plain)) return 'pieces';
-  return SAVE_AS.find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
+  return [...SAVE_AS, ...SAVE_FOR].find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 
-const ONLY_KIND = Object.entries(FILE_KINDS).map(([format, names]) => [format, new RegExp(`^(?:(?:as|to) )?(?:(?:an?|the|my|this) )?(?:${names})(?:[ -]file)?$`)]);
+const ONLY_KIND = Object.entries(FILE_KINDS).map(([format, names]) => [format, new RegExp(`^(?:(?:as|to) )?(?:(?:an?|the|my|this) )?(?:${names})(?:[ -]file)?$`)]).concat(usePatterns(''));
 
-// The kind of file that is all a sentence in plain words names: 'stl' for "the STL", 'step' for "as STEP". Null for anything else.
+// The kind of file that is all a sentence in plain words names: 'stl' for "the STL", 'step' for "as STEP" or "for Fusion". Null for anything else.
 // Only for the answer to which file to save, because "the step" can be about the part.
 export function fileNamed(plain) {
   return ONLY_KIND.find(([, pattern]) => pattern.test(plain))?.[0] ?? null;

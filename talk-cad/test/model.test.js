@@ -2863,6 +2863,25 @@ test('the kind of file a sentence asks for is read from the whole of it', () => 
   for (const said of ['Save some room for the screw', 'The step is 3 mm high', 'Save it', 'Save the step', 'Save this step', 'Save the step on the left', 'Save it as an STL and make it wider', 'Stop and save', "Don't save the project", 'Step', 'The project', 'Save the pieces', 'Keep the pieces apart', 'The pieces are side by side', 'Save the pieces apart from the lid', 'Save the pieces side by side and make them wider', 'Save the pieces as a STEP', 'Save it as a GLB and make it wider', 'Save the piece on the left', 'Save the animation and make it wider', 'Save the film on the glass', 'Put a film on the lid', 'Play the animation', 'Stop the animation', 'The video camera sits here', "Don't save the animation", 'Animation']) assert.equal(fileAsked(plainWords(said)), null, said);
 });
 
+test('what a file is for says which kind to save', () => {
+  const cases = {
+    stl: ['for printing', 'for 3D printing', 'for 3-D printing.', 'for three d printing', 'for 3 d printing', 'for the printer', 'for the 3D printer', 'for my printer', 'for my three-d printer', 'to print', 'to 3D print'],
+    step: ['for Fusion', 'for Fusion 360', 'for fusion three sixty', 'for SolidWorks', 'for solid works', 'for Onshape', 'for on shape', 'for FreeCAD', 'for free cad', 'for CAD', 'for C.A.D.', 'as a CAD file', 'as a c a d file'],
+  };
+  for (const [format, uses] of Object.entries(cases)) for (const use of uses) {
+    assert.equal(fileNamed(withoutStart(plainWords(`Um, ${use}, please.`))), format, use);
+    for (const start of ['Save', 'Export it', 'Download this', 'Save that', 'Okay, can you save the model', 'export the part', 'Save the file']) {
+      const said = `${start} ${use}`;
+      assert.equal(fileAsked(withoutStart(plainWords(said))), format, said);
+    }
+  }
+  for (const said of ['Make it stronger for printing', 'Leave a gap for the printer', 'Save some room for the printer', 'Save space for printing', 'Save the lid for printing', 'Save it for later', 'Save it for the lid', 'Save it for printing and make it wider', 'Save it for the printer on the left', "Don't save it for printing", 'It is for 3D printing', 'Print it', 'Export it for fusion of the two halves', 'It has to print flat', 'A case for my printer', 'A CAD file']) {
+    assert.equal(fileAsked(plainWords(said)), null, said);
+    assert.equal(fileNamed(plainWords(said)), null, said);
+  }
+  for (const said of ['for printing', 'for Fusion', 'as a CAD file']) assert.equal(fileAsked(plainWords(said)), null, said);
+});
+
 test('a kind of file is read from a sentence that names nothing else', () => {
   const cases = {
     step: ['STEP', 'step please', 'as STEP', 'STEP file', 'The step.', 'S.T.E.P.', 's t e p'],

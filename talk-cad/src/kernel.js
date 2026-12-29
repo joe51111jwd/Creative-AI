@@ -3,6 +3,7 @@
 
 import { findBallLimits } from './ball-check.js';
 import { beltLengths, beltOutline } from './belt.js';
+import { findBallHolds } from './ball-hold.js';
 import { keepsAway } from './clear.js';
 import { boughtPart, boxAround as boxOfBought, hasLength, isPressedIn, openingFor, withoutGrip } from './bought.js';
 import { camDrive, camOutline } from './cam.js';
@@ -11281,6 +11282,16 @@ export function createKernel(r) {
     return found;
   }
 
+  // Finds the ball joints whose socket does not hold the ball, or does not let it in. With a step that `failed`, what holds it may be missing.
+  function* findBadSockets(groups, part, failed) {
+    if (failed || !(part.joints?.length > 1)) return [];
+    try {
+      return yield* findBallHolds(part, meshedPieces(groups, part));
+    } catch {
+      return []; // the pieces cannot be meshed, and the part itself is fine
+    }
+  }
+
   // Finds the screws that end in the first piece they go through. With a step that `failed`, the next one may be missing.
   function* findShort(groups, part, failed) {
     if (failed) return [];
@@ -12695,6 +12706,7 @@ export function createKernel(r) {
           ...yield* findLooseLetters(chains, groups),
           ...yield* findFloating(groups, part),
           ...yield* findBadPivots(groups, part, problems.some((p) => p.level === 'error')),
+          ...yield* findBadSockets(groups, part, problems.some((p) => p.level === 'error')),
           ...yield* findShort(groups, part, problems.some((p) => p.level === 'error')),
           ...yield* findNoRoom(groups, chains, told, part),
           ...yield* findWeak(part),

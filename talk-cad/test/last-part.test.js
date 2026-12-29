@@ -1,5 +1,6 @@
 // A new tab opens empty and offers the last part. A reload brings it back by itself and says that it is their last one.
 import assert from 'node:assert/strict';
+import { WAITING } from '../scripts/update.mjs';
 import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until, wait } from './page.js';
 
 openPage();
@@ -282,4 +283,82 @@ test('the picture goes with its part', async () => {
   await bench.page.click('#new');
   await until(() => !document.querySelector('#steps li'));
   assert.equal(await picture(), null);
+});
+
+const partIs = async (count, ...sizes) => {
+  await dimsAre(...sizes);
+  assert.equal(await steps(), count);
+  assert.equal(await goOn().isVisible(), false);
+};
+const talkIs = async () => assert.match(await text('#log'), /a plate 50 wide[^]*A plate\.[^]*a peg on it[^]*A peg\./);
+
+test('a reload in the middle of a session brings back the part, its talk, question and undo steps, also through an update', async () => {
+  await newTab();
+  bench.answers = [
+    [{ say: 'A plate.' }, { param: 'w', value: 50, unit: 'mm', source: 'said', label: 'Width' }, { feature: { id: 'plate', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }],
+    [{ say: 'A peg.' }, { feature: { id: 'peg', type: 'cylinder', d: 6, h: 14, axis: 'Z' } }, { ask: 'How wide is the plate?', params: ['w'] }],
+  ];
+  await type('a plate 50 wide');
+  await partIs(1, '50 mm', '20 mm', '10 mm');
+  await idle();
+  await type('a peg on it');
+  await partIs(2, '50 mm', '20 mm', '14 mm');
+  await idle();
+  const question = await text('#ask');
+  assert.match(question, /How wide is the plate\?/);
+  const isBack = async () => {
+    await partIs(2, '50 mm', '20 mm', '14 mm');
+    await talkIs();
+    assert.equal(await text('#ask'), question);
+  };
+  await bench.page.reload();
+  await isBack();
+
+  const address = bench.page.url();
+  let waits = 2;
+  await bench.page.route(address, (route) => (waits-- > 0 ? route.fulfill({ status: 503, contentType: 'text/html', body: WAITING }) : route.continue()));
+  await bench.page.reload();
+  assert.equal(await bench.page.title(), 'Talk CAD is updating');
+  await isBack();
+  await bench.page.unroute(address);
+  await bench.page.click('#undo');
+  await partIs(1, '50 mm', '20 mm', '10 mm');
+  await bench.page.click('#redo');
+  await partIs(2, '50 mm', '20 mm', '14 mm');
+});
+
+test('a duplicated tab shows the same part', async () => {
+  const first = bench.page;
+  // A window that a page opens gets a copy of its sessionStorage, as a duplicated tab does.
+  const [copy] = await Promise.all([first.waitForEvent('popup'), first.evaluate(() => void window.open(location.href))]);
+  bench.page = copy;
+  await partIs(2, '50 mm', '20 mm', '14 mm');
+  await talkIs();
+  await copy.close();
+  bench.page = first;
+});
+
+test('after New part a reload stays empty, also when another tab has saved a part since', async () => {
+  const first = bench.page;
+  await first.click('#new');
+  await until(() => !document.querySelector('#steps li'));
+  await first.reload();
+  await until(() => !document.querySelector('#undo').disabled);
+  assert.equal(await steps(), 0);
+  assert.equal(await bench.page.locator('#sample-tag').isVisible(), false);
+  await newTab();
+  await make('Bracket', 40);
+  bench.page = first;
+  await first.reload();
+  await goOn().waitFor();
+  await isEmpty();
+});
+
+test('a browser that refuses to keep the mark brings the part back at every opening', async () => {
+  await bench.page.context().addInitScript(() => Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('refused', 'SecurityError'); } }));
+  await newTab();
+  await partIs(1, '40 mm', '20 mm', '10 mm');
+  await bench.page.reload();
+  await partIs(1, '40 mm', '20 mm', '10 mm');
+  assert.deepEqual(bench.errors.filter((e) => !/404/.test(e)), []);
 });

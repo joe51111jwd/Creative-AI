@@ -117,20 +117,24 @@ const store = {
   },
 };
 
-// The browser keeps this through a reload, and a new tab begins without it.
+// Whether this tab was working on a part. The browser keeps this through a reload and the page of an update, and
+// copies it to a duplicated tab. A new tab begins without it.
 const HERE = `${STORE}-here`;
 const thisTab = {
   hasPart: () => {
     try {
+      sessionStorage.setItem(`${HERE}-try`, 'true');
+      sessionStorage.removeItem(`${HERE}-try`);
       return sessionStorage.getItem(HERE) !== null;
     } catch {
-      return false;
+      return true; // it cannot be told from a reload, where an empty page would look as if the part were lost
     }
   },
-  keepsPart: () => {
+  keepsPart: (has) => {
     try {
-      sessionStorage.setItem(HERE, 'true');
-    } catch {} // then a reload only offers the part
+      if (has) sessionStorage.setItem(HERE, 'true');
+      else sessionStorage.removeItem(HERE);
+    } catch {} // hasPart() finds the same
   },
 };
 
@@ -1267,6 +1271,8 @@ function startPart(opened = false) {
 // Whether there is anything of their own to go back to: after "New part" the finished part is only in the undo steps.
 const isPart = (part) => hasSteps(part) || Object.keys(part?.params ?? {}).length > 0;
 const hasWork = (part) => isPart(part) || Boolean(part?.named) || past.length > 0 || future.length > 0;
+// Whether this page is working on a part, which it no longer is after "New part".
+const hasBegun = () => isPart(s.part) || Boolean(s.part.named) || s.talk.some((t) => !t.note);
 
 // The person asked for a new part. Pressed by accident or misheard, it would look as if their own were lost.
 // Returns whether it was begun.
@@ -4969,7 +4975,7 @@ function showKept(kept) {
   s = { ...fresh(), ...state };
   changedAt = time;
   if (hasSteps(s.part)) lastPart = asFiled(s.part);
-  thisTab.keepsPart();
+  thisTab.keepsPart(hasBegun());
   pictured = store.get(PICTURE_STORE)?.time;
   if (pictured !== changedAt) pictureSoon();
   showTalk();
@@ -5037,7 +5043,7 @@ const NO_ROOM = 'This browser has no room to keep your model. Save the project f
 function save() {
   if (s.example) return;
   if (lastOne) {
-    if (!hasWork(s.part) && !s.talk.some((t) => !t.note)) return; // nothing has begun yet
+    if (!hasWork(s.part) && !hasBegun()) return;
     leaveLast();
   }
   keepOther();
@@ -5055,7 +5061,7 @@ function save() {
     changed = true;
   }
   cannotKeep('');
-  thisTab.keepsPart();
+  thisTab.keepsPart(hasBegun());
   inStore = asFiled(s.part);
   otherPart = null;
   drawOther();
@@ -5581,7 +5587,10 @@ $('flip').onclick = () => camera.flip().catch(() => say('There is no other camer
 $('aloud').onclick = () => setAloud(!readsAloud());
 $('light').onclick = () => setLight(!lit());
 $('retry').onclick = tryAgain;
-$('reload').onclick = () => location.reload();
+$('reload').onclick = () => {
+  thisTab.keepsPart(true); // they ask for the part of the other tab, also when this one could not be saved
+  location.reload();
+};
 $('known').oninput = () => {
   knownTyped = true;
   readKnown();

@@ -3119,7 +3119,7 @@ function stepsOfPiece(name, part) {
 
 // How far the solid of a step reaches along X, Y and Z, each copy for itself, or null when that is not worked out here.
 const MEASURED = ['extrude', 'cylinder', 'sphere', 'hole', 'revolve', 'loft', 'gear', 'thread'];
-function spanOf(f, scope) {
+export function spanOf(f, scope) {
   if (!MEASURED.includes(f.type) || f.within || f.wrap || shapesOf(f).some((shape) => shape.kind === 'text' || shape.also || shape.band)) return null;
   const num = (v) => evaluate(v, scope);
   let half;

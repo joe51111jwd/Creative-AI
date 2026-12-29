@@ -106,6 +106,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/fit.js` | tells when a pin that a hinge turns has no room in its hole |
 | `src/load.js` | tells when a servo is too weak to hold up what its hinge carries, from the weight and the furthest reach of that |
 | `src/ring-check.js` | tells when a gear does not fit the ring with teeth inside that it lies in: its distance or module, or the teeth of the ring with a sun and planets |
+| `src/shaft-check.js` | tells when the bore of a gear does not fit the shaft of the motor it sits on |
 | `src/screw-check.js` | tells when a screw or its nut moves further or less per turn than the pitch of its thread, or the wrong way |
 | `src/worm.js` | tells when a worm does not fit the wheel it is tied to: their pitch, distance, ratio, direction or place is wrong |
 | `src/glb.js` | writes a 3D file (GLB) in which the pieces move |

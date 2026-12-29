@@ -1,5 +1,6 @@
 // The pieces of a part, such as the base, the arm and a spring, and the few
 // pictures that show each one best. Plain logic with no DOM, like model.js.
+import { gearAcross } from './gear.js';
 import { layOut } from './letters.js';
 import { evaluate, paramsUsed, scopeOf } from './model.js';
 
@@ -55,6 +56,7 @@ function dimensions(f, num) {
       return [long + thin, side + thin, flat + wide];
     }
     case 'sphere': return (f.size ?? [f.d, f.d, f.d]).map(num);
+    case 'gear': return [gearAcross(f), gearAcross(f), f.h].map(num);
     default: { // cylinder and spring
       const across = Math.max(num(f.d), num(f.d2 ?? 0));
       return [across, across, num(f.h ?? f.depth)];

@@ -432,7 +432,7 @@ const capital = (text) => `${text[0].toUpperCase()}${text.slice(1)}`;
 // The plain numbers of the marked step as rows for the list, in the unit on screen.
 function plainRows({ id, plain }) {
   const f = s.part.features.find((x) => x.id === id);
-  return plain.map(({ path, label, value }) => ({ ...shownSize({ value, unit: 'mm' }, bareUnit()), label: capital(`${stepName(f)} ${label}`), at: { id, path } }));
+  return plain.map(({ path, label, value, unit = 'mm' }) => ({ ...shownSize({ value, unit }, bareUnit()), label: capital(`${stepName(f)} ${label}`), at: { id, path } }));
 }
 
 const SIZES_SAID = 4; // with more on the line, plain numbers are left out; named sizes are always said
@@ -449,8 +449,8 @@ function markStep(mine, f) {
     const { value, unit } = shownSize(s.part.params[name], s.units);
     return `${s.part.params[name].label.toLowerCase()} ${formatSize(value, unit)}`;
   });
-  for (const { label, value } of mine.plain.slice(0, Math.max(0, SIZES_SAID - sizes.length))) {
-    const shown = shownSize({ value, unit: 'mm' }, bareUnit());
+  for (const { label, value, unit = 'mm' } of mine.plain.slice(0, Math.max(0, SIZES_SAID - sizes.length))) {
+    const shown = shownSize({ value, unit }, bareUnit());
     sizes.push(`${label} ${formatSize(shown.value, shown.unit)}`);
   }
   const name = stepName(f);

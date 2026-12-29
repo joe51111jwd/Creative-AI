@@ -3,6 +3,7 @@
 // Everything here is plain logic with no DOM and no CAD kernel, so the page,
 // the worker and the tests share it.
 
+import { gearAcross } from './gear.js';
 import { shadesOf } from './shades.js';
 
 export const MM = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
@@ -13,7 +14,7 @@ export const UNITS = ['mm', 'cm', 'in', 'deg', ''];
 //   tap:   measured on a frozen photo said:  spoken    typed: typed in the list
 export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
 
-export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'thread', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
+export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'thread', 'gear', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
 
 // What a picture can show, in the frame of the model.
 const SEEN_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'inside'];
@@ -135,6 +136,7 @@ const OWN_LABELS = {
   cylinder: { depth: 'height' },
   spring: { h: 'length' },
   thread: { h: 'length', depth: 'ridge height' },
+  gear: { teeth: 'number of teeth', module: 'module', bore: 'bore', play: 'play' },
   fillet: { d: 'radius' },
   chamfer: { r: 'width', d: 'width' },
 };
@@ -146,14 +148,15 @@ const shapeLabel = (f, key) => {
   return /[XY]/.test(f.axis) && !f.shape.angle && !f.rot ? 'height' : 'length';
 };
 
-// The main dimensions of a step that are plain numbers, not named sizes or sums, the most telling first: [{ path, label, value }], in mm.
+// The main dimensions of a step that are plain numbers, not named sizes or sums, the most telling first: [{ path, label, value, unit }].
+// They are in mm, and only a count has a `unit`, which is ''.
 export function plainSizes(feature) {
   const { shape, hollow, type } = feature;
   const ofShape = (key) => [['shape', key], shape && shapeLabel(feature, key), shape?.[key]];
   const ofStep = (key) => [[key], OWN_LABELS[type]?.[key] ?? STEP_LABELS[key], feature[key]];
-  return [...['len', 'w', 'h', 'd'].map(ofShape), ...['d', 'h', 'depth', 't', 'r'].map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r')]
+  return [...['len', 'w', 'h', 'd'].map(ofShape), ...(type === 'gear' ? ['teeth', 'module', 'h', 'bore', 'play'] : ['d', 'h', 'depth', 't', 'r']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r')]
     .filter(([, , value]) => Number.isFinite(value) && value > 0)
-    .map(([path, label, value]) => ({ path, label, value }));
+    .map(([path, label, value]) => ({ path, label, value, ...(path[0] === 'teeth' ? { unit: '' } : {}) }));
 }
 
 // The step with `value` in the field at `path`, or the step itself when it has no such field.
@@ -822,7 +825,7 @@ const PLAIN_VALUES = ['all', 'through'];
 // The axis of a joint may also be a direction, with sizes in it.
 const isPlain = (key, value) => PLAIN_KEYS.includes(key) && !(key === 'axis' && Array.isArray(value));
 // Keys in a step whose numbers are counts or degrees.
-const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg'];
+const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg', 'teeth', 'turn'];
 
 // The step, joint or tie with its sizes under the names in `sizes`, also inside expressions.
 function renameSizes(v, sizes) {
@@ -1071,7 +1074,7 @@ function sizesAcross(f, scope) {
       return undefined; // not given, or "through"
     }
   };
-  const across = [f.d, f.d2, f.shape?.d, f.shape?.w, f.shape?.h, f.shape?.af, f.size].flat().map(read);
+  const across = [f.type === 'gear' ? gearAcross(f) : f.d, f.d2, f.shape?.d, f.shape?.w, f.shape?.h, f.shape?.af, f.size].flat().map(read);
   return { across, long: read(f.type === 'extrude' || f.type === 'hole' ? f.depth : f.h) };
 }
 
@@ -4711,7 +4714,7 @@ function lengthwise(f, num) {
 // How far the middle of one solid of a step is from its "at" along axis `k`. Throws when that can't be read.
 function middleFrom(f, k, num) {
   if (f.type === 'sphere' && !f.hollow && !f.rot) return 0;
-  if (!['extrude', 'cylinder', 'hole', 'revolve', 'loft', 'spring', 'thread'].includes(f.type) || f.within || f.wrap || f.dome) unread();
+  if (!['extrude', 'cylinder', 'hole', 'revolve', 'loft', 'spring', 'thread', 'gear'].includes(f.type) || f.within || f.wrap || f.dome) unread();
   if (f.type === 'revolve' && num(f.angle ?? 360) !== 360) unread();
   const dir = axisOfStep(f);
   const own = dir.findIndex(Boolean);
@@ -4743,6 +4746,7 @@ function reachOf(f, k, num) {
     const [from, to] = lengthwise(f, num).map(num);
     return Math.abs(to - from) / 2;
   }
+  if (f.type === 'gear') return num(gearAcross(f)) / 2;
   if (f.profile) return Math.max(...cornersOf(f.profile).map((p) => num(p[0])));
   const n = [0, 1, 2].filter((i) => i !== own).indexOf(k);
   const across = (shape) => {

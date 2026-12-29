@@ -557,6 +557,9 @@ test('plainSizes lists the main dimensions of a step that are plain numbers', ()
   assert.equal(told({ type: 'shell', t: 2 }), 'wall thickness 2');
   assert.equal(told({ type: 'fillet', r: 3, edges: 'all' }), 'radius 3');
   assert.equal(told({ type: 'thread', d: 30, pitch: 4, h: 12, depth: 1.5 }), 'diameter 30, length 12, ridge height 1.5');
+  const gear = { type: 'gear', teeth: 24, module: 2, h: 8, bore: 6, turn: 7.5 };
+  assert.equal(told(gear), 'number of teeth 24, module 2, height 8, bore 6');
+  assert.deepEqual(plainSizes(gear).map(({ unit }) => unit), ['', undefined, undefined, undefined], 'the teeth are a count and no length');
   assert.equal(told({ type: 'copy', of: 'left', mirror: 'X' }), '');
 });
 

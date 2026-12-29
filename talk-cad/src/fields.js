@@ -17,6 +17,7 @@ const STEPS = table({
   tube: 'd! wall bend path! smooth',
   spring: 'd! wire! h! turns! legs angle to',
   thread: 'd! pitch! h! depth! gap',
+  gear: 'teeth! module! h! bore! play turn',
   loft: 'sections! ruled dome',
   sweep: 'path! sections!',
   sphere: 'd/size!',

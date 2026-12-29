@@ -5,6 +5,7 @@ import { keepsAway } from './clear.js';
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
+import { gearOutline, PLAY } from './gear.js';
 import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
@@ -1608,6 +1609,22 @@ export function createKernel(r) {
     return windRidge(ridge, ridge.turns, at, dir);
   }
 
+  // One outline with all the teeth, extruded once. Positive "turn" goes round the axis as "rot" does.
+  function gearSolid(f, at, ax, num) {
+    const [teeth, module, h, bore, play, turn] = [f.teeth, f.module, f.h, f.bore, f.play ?? PLAY, f.turn ?? 0].map(num);
+    if (!(h > 0)) throw new Error('gear height must be more than 0');
+    const { u, n, sign } = SKETCH[ax.letter];
+    const v = cross(n, u);
+    const spot = ([x, y]) => add(add(at, u, x), v, y);
+    const edges = gearOutline({ teeth, module, bore, play, turn: turn * ax.sign * sign }).map(({ line, arc, curve }) => {
+      if (line) return r.makeLine(...line.map(spot));
+      return arc ? r.makeThreePointArc(...arc.map(spot)) : smoothCurve(curve.map(spot));
+    });
+    // A hole has to run the other way round than the outline, or the solid is not sound.
+    const holes = bore > 0 ? [r.assembleWire([r.makeCircle(bore / 2, at, n.map((x) => -x))])] : [];
+    return r.basicFaceExtrusion(r.makeFace(r.assembleWire(edges), holes), new r.Vector(ax.dir.map((x) => x * h)));
+  }
+
   // Tells joinRidges() how each placed ridge of a thread was made and where it went.
   function noteRidges(list, f, num) {
     const frames = framesOf(f, num).flatMap((one) => one.frames);
@@ -2342,6 +2359,8 @@ export function createKernel(r) {
           return springSolid(f, at, ax.dir, num);
         case 'thread':
           return threadSolid(f, at, ax.dir, num);
+        case 'gear':
+          return gearSolid(f, at, ax, num);
         case 'sphere':
           return (f.size === undefined ? r.makeSphere(num(f.d) / 2) : eggSolid(halfWidths(f.size, num))).translate(at);
         case 'hole':

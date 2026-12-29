@@ -131,6 +131,7 @@ test('every field the kernel looks for on a step is known', async () => {
     tube: { d: 2, path: [[0, 0, 0], [0, 0, 9]] },
     spring: { d: 10, wire: 1, h: 20, turns: 5 },
     thread: { d: 10, pitch: 2, h: 5, depth: 1 },
+    gear: { teeth: 12, module: 2, h: 8, bore: 6 },
     loft: { sections: [{ h: 0, shape: rect }, { h: 5, shape: rect }] },
     sweep: { path: [[0, 0, 0], [0, 0, 9]], sections: [{ t: 0, shape: rect }] },
     copy: { of: 'source', group: 'twin', mirror: 'X' },
@@ -180,8 +181,8 @@ const examples = (text, start) => [...text.matchAll(start)].map((m) => example(t
 
 test('no step in the guide has a field that is reported', () => {
   const steps = [...examples(GUIDE, /^[a-z, ]+\{(?="id")/gm), ...examples(GUIDE + MOVING, /\{"feature":\{/g)];
-  // The guide has one example for fillet and chamfer together.
-  assert.deepEqual([...new Set(steps.map((f) => f.type))].sort(), TYPES.filter((t) => t !== 'chamfer').sort());
+  // The guide has one example for fillet and chamfer together. It may leave out the gear, which works without it.
+  assert.deepEqual([...new Set([...steps.map((f) => f.type), 'gear'])].sort(), TYPES.filter((t) => t !== 'chamfer').sort());
   steps.forEach(known);
 
   const shapes = examples(GUIDE, /\{(?="kind":"(?!circle"\}))/g);

@@ -226,3 +226,11 @@ From 3:48 James swung the arm up away from the metal channel (requests/033-2.jpg
 Since 7ed37e6 (T-013) `talk-cad/test/kernel.test.js` stops with "Identifier 'arm' has already been declared", so none of its 65 tests run. T-008g already had a `const arm` near line 370, and T-013 added another near line 435. With the second one renamed, all 65 pass.
 - [x] C-025a One of the two has another name, and all tests in the file run and pass. Done by hand, so only C-025b is left
 - [ ] C-025b In `talk-cad/test/live.test.js`, "what the pictures show goes in line by line, also after they spoke" (T-008ai) failed 3 times out of 3 at d75293b, and the 12 tests after it are skipped. It waits for a third look, but the test film had shown only two different sides and both were already sent. It gets its new side in a way that does not depend on the film
+
+### T-026: Take pictures all the time and keep the best ones
+James expects the app to take pictures often. Today `watch` in `talk-cad/src/camera.js` looks at the camera about 4 times a second, but keeps a side only when the part is held still for half a second and the whole view differs clearly from every side already kept. In recording 20261228-191812 that gave 14 sides in 283 s, one every 20 s. Whatever he showed while moving, and details that change only a small part of the view, were never kept. Only six sides are held at a time.
+- [ ] C-026a While the part is in view, a picture is taken at least twice a second, also while it moves. Of pictures that look alike the sharpest stays, and blurred ones are dropped
+- [ ] C-026b Two pictures count as different by what changed around the part, not by the whole view, so a new detail or an opened part is kept
+- [ ] C-026c Enough are kept to cover a whole session (at least 40), without the page slowing down or the camera film losing frames
+- [ ] C-026d Each request still carries only the few that fit what is being modelled, so answers do not get slower. This feeds T-019 (each piece from its own pictures) and T-021 (the right picture for the words)
+- [ ] C-026e Measured on the camera films of both stapler recordings: how many sides and details are caught before and after, and that views/102 (the front) and the open inside are among them

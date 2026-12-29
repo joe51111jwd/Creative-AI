@@ -112,7 +112,8 @@ export const CASES = [
   },
   {
     // A clevis lever: a bored round end, a tapered arm with pockets, a fork.
-    // Only slanted views until the last picture.
+    // Slanted views, then one from straight above and one of the underside,
+    // the only one that shows the lower pocket.
     name: 'shape-clevis-lever',
     truth: P([
       { id: 'boss', type: 'cylinder', at: [-35, 0, 0], d: 24, h: 20 },
@@ -125,7 +126,7 @@ export const CASES = [
     ]),
     turns: [
       { say: 'okay so model this one', shots: [{ eye: [110, -170, 130], look: [5, 0, 8] }, { eye: [200, -70, 70], look: [5, 0, 8] }] },
-      { shots: [{ eye: [-110, -150, 100], look: [0, 0, 8] }, { eye: [0, -30, 240], look: [5, 0, 8], fov: 28 }] },
+      { shots: [{ eye: [-110, -150, 100], look: [0, 0, 8] }, { eye: [0, -30, 240], look: [5, 0, 8], fov: 28 }, { rot: [180, 0, 0], eye: [-40, -60, 210], look: [2, 0, 10], fov: 28 }] },
     ],
   },
 ];

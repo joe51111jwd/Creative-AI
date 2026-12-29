@@ -58,7 +58,7 @@ test('a gear that does not fit its motor shaft is told of with the build', async
   const motor = { id: 'motor', type: 'bought', group: 'motor', part: 'stepper nema17', at: [0, 0, 0] };
   const gear = { id: 'pinion', type: 'gear', group: 'pinion', at: [0, 0, 8], teeth: 20, module: 1, h: 8, bore: 8 };
   const { problems } = await build([motor, gear], () => false);
-  assert.deepEqual(problems.map(({ id, level }) => [id, level]), [['pinion', 'warning']]);
+  assert.deepEqual(problems.map(({ id, level }) => [id, level]), [['pinion', 'warning'], ['motor', 'warning']], 'and that nothing holds the motor');
 });
 
 test('a movement is built once it rests, or with what else changes meanwhile, and counts as unbuilt until then', async () => {

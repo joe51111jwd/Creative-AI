@@ -24,7 +24,7 @@ function one(part, text, id = 'motor') {
 test('a servo beside its hinge tells how far, which way and where to put it', () => {
   one(machine(servo([0, 14, 4])), /^servo "motor" cannot turn joint "arm_turn", as its shaft is 4 mm beside its pivot line, toward \+Z: send "at":\[0,14,0\] for "motor"/);
   one(machine(servo([-3, 14, 4])), /is 5 mm beside its pivot line, 3 mm toward -X and 4 mm toward \+Z: send "at":\[0,14,0\]/);
-  assert.equal(movementProblems(machine(servo([0, 14, 4]))).filter(({ id }) => id === 'motor').length, 1);
+  assert.equal(movementProblems(machine(servo([0, 14, 4]))).filter(({ text }) => text.startsWith('servo "motor" cannot turn')).length, 1);
 });
 
 test('on the line, far off, at a right angle, no servo or off gives nothing', () => {

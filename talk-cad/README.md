@@ -125,6 +125,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/servo-range.js` | tells when a hinge, or a piece that is tied to it, should turn further than its servo can |
 | `src/shaft-check.js` | tells when the bore of a gear does not fit the shaft of the motor or the smooth rod it sits on |
 | `src/bore-check.js` | tells when a bought bearing, pulley or coupling does not fit the bought rod, lead screw or motor shaft in it |
+| `src/mount-check.js` | tells when a motor has no screw holes in the piece it is mounted on, with the cut to send |
 | `src/seat-check.js` | tells when a bought ball bearing or linear bearing sits loose in the hole that holds it |
 | `src/screw-check.js` | tells when a screw or its nut moves further or less per turn than the pitch of its thread, or the wrong way, and when the nut runs off the end of the screw |
 | `src/worm.js` | tells when a worm does not fit the wheel it is tied to: their pitch, distance, ratio, direction or place is wrong |

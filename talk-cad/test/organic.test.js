@@ -2,6 +2,7 @@ import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { applyLine, clone, emptyPart, scaleGuesses, scaleWhole, scopeOf, spanOf } from '../src/model.js';
 import { patchesOf, pointOf, sheetNet } from '../src/organic.js';
+import { refusedAfter, refusedField } from '../src/sculpted.js';
 import { loadKernel } from './load-kernel.js';
 
 const near = (a, b, slack, text) => assert.ok(Math.abs(a - b) <= slack, `${text ?? ''} ${a} is not within ${slack} of ${b}`);
@@ -105,6 +106,56 @@ test('the first real length scales the points of a sheet, not how round its corn
   assert.equal(sheet.corners, 0.5);
   assert.equal(sheet.t, 4);
   assert.deepEqual(sheet.rows[1][1], ['width/2', 120, 10]);
+});
+
+const bore = { id: 'bore', type: 'hole', axis: '-Z', at: [0, 0, 30], d: 10, depth: 'through' };
+const block = { id: 'block', type: 'extrude', at: [0, 0, -10], depth: 20, shape: { kind: 'rect', w: 50, h: 40 } };
+const shell = { id: 'last', type: 'shell', t: 0.5, open: '-Z' };
+
+test('what a sheet cannot take is refused at once with what to do instead, and the sheet stays as it was', async () => {
+  const kernel = await loadKernel();
+  const make = (steps) => kernel.build(partOf(...steps), { later: true }); // without the slow looks at the whole part
+  const told = (before, after, text) => {
+    const { volume } = make(before);
+    const start = performance.now();
+    const out = make(after);
+    const took = performance.now() - start;
+    assert.equal(out.problems.length, 1);
+    assert.match(out.problems[0].text, text);
+    near(out.volume, volume, 1e-6, 'volume');
+    return took;
+  };
+  const copied = [{ ...curved, group: 'a' }, { id: 'twin', type: 'copy', of: 'a', group: 'b', move: [0, 0, 40] }];
+  for (const [steps, last, text] of [
+    [[curved], { id: 'last', type: 'fillet', r: 0.5, edges: 'all' }, /round at its rim already, so leave the fillet out$/],
+    [[curved], { id: 'last', type: 'chamfer', d: 0.5 }, /round at its rim already, so leave the chamfer out$/],
+    [[curved], shell, /^a shell does not work on a body with a sheet in it: a sheet is a thin wall already/],
+    [[curved, bore], shell, /^a shell does not work/],
+    [copied, { ...shell, group: 'b' }, /^a shell does not work/],
+  ]) assert.ok(told(steps, [...steps, last], text) < 1000, `${last.type} took too long`);
+  told([curved], [{ ...curved, round: 1 }], /^"round" was left out: a sheet is round at its rim already$/);
+  told([curved], [{ ...curved, hollow: { t: 0.5 } }], /^"hollow" was left out: a sheet is a thin wall already/);
+  told([curved], [{ ...curved, blend: 1 }], /^"blend" was left out: .*put "blend" on the step that joins it$/);
+});
+
+test('the edge of a bore in a sheet is rounded or chamfered', async () => {
+  const kernel = await loadKernel();
+  const build = (...steps) => {
+    const out = kernel.build(partOf(...steps), { later: true });
+    assert.deepEqual(out.problems, []);
+    return out.volume;
+  };
+  const sharp = build(curved, bore);
+  for (const type of ['fillet', 'chamfer']) assert.ok(build(curved, bore, { id: 'soft', type, r: 0.5, edges: 'all' }) < sharp - 1, type);
+});
+
+test('a flow is told to use its wall, and only a flow or sheet alone has no edges', () => {
+  const flow = { type: 'flow' };
+  assert.match(refusedAfter(shell, [block, flow]), /give the flow a "wall" instead of a shell/);
+  assert.match(refusedField(flow, 'hollow'), /give the flow a "wall" instead/);
+  assert.match(refusedAfter({ type: 'fillet' }, [flow]), /smooth all over already, so leave the fillet out/);
+  for (const [f, steps] of [[{ type: 'fillet' }, [flow, bore]], [{ type: 'chamfer' }, [{ ...flow, repeat: {} }]], [shell, [block, bore]], [bore, [flow]]]) assert.equal(refusedAfter(f, steps), null);
+  assert.equal(refusedField(block, 'round'), null);
 });
 
 test.slow('a sheet is as large as its points say, and is scaled, turned, moved and mirrored like any other step', async () => {

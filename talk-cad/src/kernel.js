@@ -23,6 +23,7 @@ import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { patchesOf, sheetNet } from './organic.js';
 import { findPivots } from './pivot.js';
 import { findShortScrews } from './screw-reach.js';
+import { refusedAfter, refusedField } from './sculpted.js';
 import { shadesOf } from './shades.js';
 import { findTightSlides } from './slide-fit.js';
 import { goesAroundClear, holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
@@ -4725,7 +4726,7 @@ export function createKernel(r) {
     const op = f.op ?? 'add';
     const types = what === 'round' ? OWN : HOLLOWS;
     if (types.includes(f.type) && (op === 'add' || (op === 'cut' && what === 'round'))) return true;
-    warn(`"${what}" was left out: it only works when adding ${what === 'round' ? 'or cutting ' : ''}${types.join(', ')}`);
+    warn(refusedField(f, what) ?? `"${what}" was left out: it only works when adding ${what === 'round' ? 'or cutting ' : ''}${types.join(', ')}`);
     return false;
   }
 
@@ -9636,7 +9637,7 @@ export function createKernel(r) {
   function takesWhenAdding(f, what, warn) {
     if (!isGiven(f[what])) return false;
     if (BLENDS.includes(f.type) && (f.op ?? 'add') === 'add') return true;
-    warn(`"${what}" was left out: it only works when adding ${BLENDS.join(', ')}`);
+    warn(refusedField(f, what) ?? `"${what}" was left out: it only works when adding ${BLENDS.join(', ')}`);
     return false;
   }
 
@@ -10332,6 +10333,10 @@ export function createKernel(r) {
     };
   }
 
+  // The steps that gave the body its shape, with those of a copied group in place of the copy. Those that failed don't count.
+  const shapingSteps = (chain) => bodySteps(chain).filter((e) => e.solid)
+    .flatMap(({ f, tools: list }) => (f.type === 'copy' ? shapingSteps(copiedFrom.get(list[0])?.source.chain ?? []) : [f]));
+
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
   // fused in, its long round wire would be meshed as finely as the rest every time.
   // `keepCopies` gets what findMisses() needs of a cut, as only a warning comes of that.
@@ -10342,6 +10347,8 @@ export function createKernel(r) {
     const blends = takesBlend(f, warn);
     const staysOut = takesWhenAdding(f, 'outside', warn);
     if (f.type === 'copy') return copyGroup(body, f, key, num, source, keepTool, keepSprings);
+    const refused = body && refusedAfter(f, shapingSteps(earlier));
+    if (refused) throw new Error(refused);
     if (f.type === 'fillet' || f.type === 'chamfer') {
       if (!body) throw new Error('there is no solid yet');
       return blend(body, f, num, warn);

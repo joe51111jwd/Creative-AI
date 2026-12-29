@@ -5,10 +5,11 @@ import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetT
 import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, fitLimits, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
-import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut } from './camera.js';
+import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { createKeptPictures } from './kept-pictures.js';
+import { picturesFromText, picturesToText } from './project-pictures.js';
 import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
 import { createPanel, stepName, stepsUsing } from './panel.js';
@@ -2717,8 +2718,10 @@ async function saveFile(format) {
   try {
     let data;
     let extension = format;
-    if (format === 'json') data = new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' });
-    else if (format === 'film') ({ blob: data, extension } = await filmPart(part, progress));
+    if (format === 'json') {
+      const project = { ...snapshot(), pictures: await picturesToText(camera.views) };
+      data = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
+    } else if (format === 'film') ({ blob: data, extension } = await filmPart(part, progress));
     else data = await engine.export(part, format);
     const filename = format === 'pieces' ? fileName({ name: `${part.name || 'part'} pieces` }, 'stl') : fileName(part, extension);
     if (globalThis.claude?.use) {
@@ -2738,7 +2741,7 @@ async function saveFile(format) {
     button.disabled = false;
   }
 }
-function openProject(data) {
+function openProject({ pictures, ...data }) { // the pictures would fill the browser's storage
   if (!Array.isArray(data.part?.features) || !data.part.params) throw new Error();
   if (mode === 'playing') endExample();
   leaveExample();
@@ -2748,6 +2751,15 @@ function openProject(data) {
   rebuild();
   draw();
   save();
+  if (pictures) openSavedPictures(pictures);
+}
+// Unless another part is opened or begun while they are read.
+async function openSavedPictures(pictures) {
+  const of = picturesOf;
+  const shots = await picturesFromText(pictures, SIG_LENGTH);
+  if (picturesOf !== of) return;
+  returnPictures(shots.map((shot) => ({ shot })), of);
+  draw();
 }
 async function openFile(file) {
   try {

@@ -15,7 +15,7 @@ Hold a real part up to the camera, turn it around, put a ruler on it and say wha
 - **Look inside:** press Inside, or say "show me the inside", "look inside", "cut it open", "cut it in half", "slice it in half" or "cross section", and the half that faces you is cut away. Press it again or say "close the cut" to close the model. "Close it" does the same on a part with no moving piece.
 - **Take it apart:** when the part has several pieces, press Take apart, or say "take it apart", "pull it apart" or "show me the pieces", and they move away from each other so that you see each one whole. Press Put together, or say "put it together" or "put it back together", to bring them back. Only the view changes, not the part.
 - **Lift a piece out:** drag a piece that has no joint and it comes along on its own; hold Shift to turn it. A drawer comes free too when you pull it past its end. Press Put it back, or say "put it back" or "put the lid back", and it returns to its place. Only the view changes, not the part.
-- **Save it:** STEP for any CAD program, STL for printing, all in one or with the pieces side by side, GLB for a 3D file that shows how the pieces move, or a project file to open here again. When a piece can move, **Animation** saves a film of one full round, as MP4 where the browser can make one.
+- **Save it:** STEP for any CAD program, STL for printing, all in one or with the pieces side by side, GLB for a 3D file that shows how the pieces move, or a project file to open here again. The project file also holds the pictures of the part, which may show the room or a face, so think of that before you pass it on. When a piece can move, **Animation** saves a film of one full round, as MP4 where the browser can make one.
 
 Sizes Claude has judged by eye are marked as guesses, and it asks for the one that matters most next. A size you said or measured is never replaced by a guess.
 
@@ -70,6 +70,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/turned.js` | what Claude is told of when a side was shown and what came before it |
 | `src/recorder.js`, `record-panel.js`, `trace.js`, `review.js`, `newest.js` | recording a session and watching it back |
 | `src/kept-pictures.js` | keeps the pictures of the part in this browser, so that they outlast a reload |
+| `src/project-pictures.js` | puts those pictures into a project file as text, and gets them out again |
 | `src/awake.js` | keeps the screen on while the camera is live |
 | `src/camera.js`, `voice.js`, `measure.js`, `viewer.js`, `panel.js` | the parts of the screen |
 

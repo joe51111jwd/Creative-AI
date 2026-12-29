@@ -4,7 +4,7 @@
 const NAME = 'talk-cad';
 const PICTURES = 'pictures';
 const EVERY = 1000; // ms, the shortest from one write to the next
-const FIELDS = ['id', 'blob', 'close', 'sig', 'at', 'box', 'sharp', 'width', 'height', 'sent', 'added', 'seen', 'kept'];
+export const FIELDS = ['id', 'blob', 'close', 'sig', 'at', 'box', 'sharp', 'width', 'height', 'sent', 'added', 'seen', 'kept'];
 
 const result = (request) => new Promise((ok, fail) => {
   request.onsuccess = () => ok(request.result);

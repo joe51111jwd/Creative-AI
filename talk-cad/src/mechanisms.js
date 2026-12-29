@@ -410,6 +410,22 @@ Ties: one for each slide, from its screw to its carriage, ratio pitch / 360 in m
 Moves: the first carriage takes the whole second slide along, and the second carriage moves across it. A third, upright slide is built the same way "on" the second carriage.`,
   },
   {
+    name: 'Wheels on axles',
+    words: ['toy car', 'toy truck', 'model car', 'cart', 'wagon', 'trolley', 'wheels on an axle', 'wheel and axle', 'wheels and axles'],
+    about: `Bodies: a body, two axles and four wheels, two fixed to the ends of each axle; with steering also two uprights and a tie rod.
+Body: a car's shell, or a cart's open box or flat bed with a handle. Its underside is above the ground by 0.2 to 0.4 of a wheel's width across, or higher than the axles when they run in blocks under the floor.
+Axles: straight round rods, parallel, level and square to the direction of travel, 0.5 to 0.7 apart and 3 to 6 mm across. Each runs right across the body and out on both sides.
+Held: each axle in round holes through both side walls, or in two bearing blocks under the floor, on the axle's own axis and with 0.2 to 0.4 mm of room all round. Cut the holes through everything the axle passes.
+Wheels: discs 0.15 to 0.3 across and 0.06 to 0.12 thick, centred on the axle's axis. The axle's end reaches at least half the wheel's thickness into it with no gap, so that wheel and axle overlap and nothing hangs loose.
+Side gap: 0.5 to 1 mm between wheel and body, or a collar on the axle there, wider than the hole, so that the wheel does not rub and the axle cannot slide out.
+Ground: all wheels reach below the body and touch one plane. So each axis is half its own wheels' width above that plane, also when front and rear wheels differ in size.
+Arches: where the body reaches over a wheel, cut a round space about the axle's axis, at least 2 mm larger than the wheel all round and 1 mm deeper than its inner face. No part of the body is left inside the wheel.
+Steering: the front wheels then share no axle. Each turns on its own short stub axle, fixed in an upright that turns about a vertical pin in the body, close to the wheel's inner face. An equally long arm points back from each upright, and the tie rod joins the ends of the two arms, as long as the pins are apart. The front arches also clear the wheels when they are turned.
+Joints: each axle with its two wheels is one group with one hinge along the axle's axis, -360 to 360 degrees, both axes pointing the same way. The wheels get no joints of their own. With steering, each upright has a hinge about its vertical pin, -30 to 30, and carries its front wheel, which has its own hinge along the stub axle, "on" the upright. The tie rod has a hinge about the end of the left arm, "on" the left upright, with wide limits.
+Ties: none without steering. With it one pin, groups tie rod and right upright, at the end of the right arm.
+Moves: an axle and its two wheels turn together while the body stands still. Turning one upright takes the other along by the same angle through the tie rod, which stays square to the direction of travel.`,
+  },
+  {
     name: 'Stand that folds flat',
     words: ['phone stand', 'tablet stand', 'laptop stand', 'folding stand', 'foldable stand', 'stand that folds', 'book stand', 'easel'],
     about: `Bodies: a base plate with a lip, a back rest, a strut and two hinge pins, when it has to fold.
@@ -462,7 +478,9 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // is one mention and not two, and "scissors jack" is no mention of scissors.
 // "Robot" has to be all there is: a robot vacuum or a mowing robot has no arm. A gantry crane is no table.
 // Car steering is not a car steering wheel, and a Land Rover is only the name of a car.
-const ONLY = { robot: '(?<=^ )robot(?=s? $)', gantry: 'gantry(?! cranes? )', rover: '(?<! (?:land|range) )rover' };
+// A toy car that steers is a car that steers.
+const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
+const ONLY = { robot: '(?<=^ )robot(?=s? $)', gantry: 'gantry(?! cranes? )', rover: '(?<! (?:land|range) )rover', 'toy car': `toy car${STEERS}`, 'model car': `model car${STEERS}` };
 const pattern = (word) => ONLY[word] ?? word.replace(/steering$/, '$&(?! wheel)');
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
 

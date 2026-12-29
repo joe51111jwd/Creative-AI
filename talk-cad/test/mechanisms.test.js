@@ -45,10 +45,11 @@ test('things with linked pieces are found by the names people say', () => {
     'Robot arm': ['can we make a robotic arm', 'a robot manipulator', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
     Gripper: ['a gripper with two fingers that close together', 'a robot claw', 'a robotic arm gripper', 'a gripper for a robot arm'],
     'Steering and suspension': [
-      'a steering linkage', 'the car steering', 'a car with steering', 'an RC car that steers', 'two steering knuckles', 'wheel suspension', 'a double wishbone', 'a double-wishbone suspension', 'an RC car chassis', 'a Mars rover',
+      'a steering linkage', 'the car steering', 'a car with steering', 'an RC car that steers', 'a toy car with steering', 'a model car that steers', 'the toy car steering', 'two steering knuckles', 'wheel suspension', 'a double wishbone', 'a double-wishbone suspension', 'an RC car chassis', 'a Mars rover',
     ],
     'Linear slide with a screw or belt': ['a linear stage', 'a linear slide with a motor', 'a lead screw', 'a belt-driven slide', 'a screw lift', 'a linear slide with a hand crank'],
     'Two-axis table or gantry': ['an XY table', 'an X-Y stage', 'a two-axis table', 'a gantry', 'two gantries', 'a pen plotter', 'an XY table out of two linear stages, each linear stage with a lead screw'],
+    'Wheels on axles': ['a toy car with four wheels', 'a small cart', 'two carts', 'a wheel on an axle, like a toy car', 'a toy truck', 'a model car', 'a wagon', 'a trolley', 'wheels on an axle', 'a wheel and axle', 'wheels and axles', 'a toy car', 'a toy car with a steering wheel'],
     'Stand that folds flat': ['A phone stand that folds flat', 'a folding laptop stand', 'an easel', 'a stand that folds', 'two book stands'],
     'Box with a hinged lid': ['a pill box with a hinged lid', 'a hinged box', 'a lid with a hinge', 'two jewelry boxes', 'a jewellery box', 'a pill box\nthe hinge goes here\nmake the hinge stronger'],
     'Box with a snap-on lid': ['a small box with a snap on lid', 'a snap-on lid', 'a snap-fit lid', 'a press fit lid', 'a box with a lid that snaps shut'],
@@ -65,11 +66,12 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a table with four legs', 'this leg is too short', 'a walking stick', 'legs for the robot vacuum',
     'lift the table', 'the engine is loud', 'a web cam', 'link the two', 'four bars of soap',
     'snap a picture', 'it snaps',
-    'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a toy car', 'a key fob for my Land Rover', 'a suspension bridge',
+    'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a key fob for my Land Rover', 'a suspension bridge',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross',
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'a gantry crane', 'gantry cranes',
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
+    'a car phone holder', 'a steering wheel', 'a cartridge', 'a wheel', 'a car',
     'a lamp stand', "I can't stand it", 'stand it up', 'fold it flat',
   ]) assert.equal(find('', text), undefined, text);
 });
@@ -330,6 +332,26 @@ test('the stated ties of a slide move the nut as the thread does and the belt as
   near(nut, -pointAt([{ ...screw, rise: pitch }], { screw: 360 }, 'screw', [0, 0, 0])[0]);
   const joints = [turns('pulley', [0, 1, 0], [0, 0, 0]), carriage];
   assert.ok(meshes(joints, [{ id: 'belt', joints: ['pulley', 'carriage'], ratio: (Math.PI * 12) / 360 }], 'pulley', 'pulley', 'carriage', [0, 0, 6], 0) > 0.01);
+});
+
+test('the stated tie rod turns both front wheels by the same angle', () => {
+  says('Wheels on axles', '-360 to 360 degrees', '-30 to 30', '"on" the left upright', 'groups tie rod and right upright, at the end of the right arm');
+  const up = [0, 0, 1];
+  const joints = [
+    turns('left', up, [0, 20, 0], { min: -30, max: 30 }),
+    turns('right', up, [0, -20, 0], { min: -30, max: 30 }),
+    turns('rod', up, [-10, 20, 0], { on: 'left' }),
+    turns('wheel', [0, 1, 0], [0, 20, 0], { on: 'left', min: -360, max: 360 }),
+  ];
+  const ties = [{ id: 'pin', groups: ['rod', 'right'], at: [-10, -20, 0] }];
+  for (const to of [30, -30]) {
+    const { values, stuck } = drive({ joints, ties }, { left: 0, right: 0, rod: 0, wheel: 0 }, 'left', to);
+    assert.equal(stuck, null);
+    near(values.right, to);
+    near(values.rod, -to);
+    // The wheel's front goes with the upright.
+    near(pointAt(joints, values, 'wheel', [10, 20, 0])[1], 20 + 10 * Math.sin((to * Math.PI) / 180));
+  }
 });
 
 test('the foot of a folding stand reaches its notch at each stated lean', () => {

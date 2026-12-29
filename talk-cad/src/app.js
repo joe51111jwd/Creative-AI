@@ -14,7 +14,7 @@ import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck } from './choose.js';
-import { REMEMBERED, SIDE_NAMES, sideShown, sidesMentioned, viewAsked } from './sides.js';
+import { REMEMBERED, SIDE_NAMES, insideAsked, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
@@ -537,8 +537,8 @@ const COMMANDS = [
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
   [/^(use|switch to|change to) (inches|inch)$/, () => setUnits('in')],
   [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, () => setUnits('mm')],
-  [{ exec: viewAsked }, (view) => viewer.turn(view)],
-  [/^(show me the inside( of the model)?|cut it open)$/, () => showInside(true)],
+  [{ exec: (words) => viewAsked(words, s.part.name) }, (view) => viewer.turn(view)],
+  [{ exec: (words) => insideAsked(words, s.part.name) }, () => showInside(true)],
   [/^close the cut$/, () => showInside(false), () => viewer.inside],
   [/^((take|pull) it apart|show me the pieces)$/, () => showApart(true), () => viewer.pieces > 1],
   [/^put it (back )?together$/, () => showApart(false), () => viewer.apart],

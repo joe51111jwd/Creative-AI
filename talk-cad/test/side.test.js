@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { plainWords } from '../src/model.js';
-import { sideShown, sidesMentioned, viewAsked } from '../src/sides.js';
+import { insideAsked, sideShown, sidesMentioned, viewAsked } from '../src/sides.js';
 
 const check = (cases) => {
   for (const [sentence, side] of cases) assert.equal(sideShown(sentence), side, sentence);
@@ -165,4 +165,26 @@ test('a sentence that only has a side in it asks for no view', () => {
     'The back is round.', 'Turn the back piece.', 'This is the back.', 'Make the top view window bigger.',
     'Right.', 'The back.', 'Show me the right hole.', 'Show me the inside.', 'Show me the whole.', 'Turn the model.', 'Close it.',
   ]) assert.equal(viewAsked(plainWords(sentence)), null, sentence);
+});
+
+test('the whole part can be called by its name, and a piece of it is not the whole', () => {
+  for (const [name, called] of [['Stapler', 'stapler'], ['Tape-measure (small)', 'tape measure small']]) {
+    for (const [sentence, view] of [
+      ['Show the bottom.', 'bottom'], ['View from the top.', 'top'], ['Reset the view.', 'iso'],
+      [`Show me the front of the ${called}.`, 'front'], [`Show me the ${called} from the top.`, 'top'],
+      ['Show me the front of the part.', 'front'], ['Show me the part from the top.', 'top'],
+      ['Show me the front of the lid.', null], ['Show me the lid from the top.', null], [`Show me the front of the ${called} lid.`, null],
+      [`Show me the ${called}.`, null], ['Show the bottom hinge.', null], ['Reset the view and make it longer.', null],
+      ['Here is the bottom.', null], ['Let me see the back.', null], ['Turn it over.', null], ['Look at the front.', null],
+    ]) assert.equal(viewAsked(plainWords(sentence), name), view, `${name}: ${sentence}`);
+    for (const [sentence, asked] of [
+      ['Show me the inside.', true], ['Show me the inside of the model.', true], ['Cut it open.', true],
+      ['Show me the inside of it.', true], [`Show me the inside of the ${called}.`, true], ['Show the inside.', true],
+      ['Look inside.', true], ['Look inside it.', true], ['Cut it in half.', true],
+      ['Show me the inside of the lid.', false], ['This is the inside.', false], ['The inside.', false], ['Inside.', false],
+      ['Look inside the lid.', false], ['Show me the inside edge.', false], ['Cut it in half and make it longer.', false],
+    ]) assert.equal(insideAsked(plainWords(sentence), name), asked, `${name}: ${sentence}`);
+  }
+  assert.equal(viewAsked('show me the front of the stapler', 'Tape measure'), null);
+  assert.equal(insideAsked('show me the inside of the stapler', 'Tape measure'), false);
 });

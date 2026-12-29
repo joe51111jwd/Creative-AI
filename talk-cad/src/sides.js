@@ -56,23 +56,39 @@ export function sideShown(sentence) {
 }
 
 const FACE = '(front|back|left|right|top|bottom|under ?side|side)';
-const MODEL = '(?:it|the (?:whole )?model)';
+const FROM = `from (?:the ${FACE}(?: side)?|(above|below|underneath))`;
+const THING = '(?<thing>it|the .+)';
 const VIEW_ASKED = [
-  `show me the ${FACE}(?: side)?(?: view)?(?: of ${MODEL})?`,
-  `show(?: me)?(?: ${MODEL})? from (?:the ${FACE}(?: side)?|(above|below|underneath))`,
+  `show(?: me)? the ${FACE}(?: side)?(?: view)?(?: of ${THING})?`,
+  `show(?: me)?(?: ${THING})? ${FROM}`,
+  `view ${FROM}`,
   `turn the model to the ${FACE}(?: side)?(?: view)?`,
   `(?:go to the )?${FACE} view`,
   'show me the (whole)(?: thing| model)',
+  'reset the (view)',
 ].map((words) => new RegExp(`^${words}$`));
-const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', whole: 'iso' };
+const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', whole: 'iso', view: 'iso' };
+const INSIDE_ASKED = new RegExp(`^(?:show(?: me)? the inside(?: of ${THING})?|look inside(?: it)?|cut it (?:open|in half))$`);
 
-// The view of the model that a whole sentence, in plain words, asks for, or null.
-export function viewAsked(plain) {
+// Whether "it" or "the ..." means the whole part, and not one piece of it.
+const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^the /, '');
+const isWhole = (thing, name) => /^(?:it|the (?:whole )?(?:model|part))$/.test(thing) || bare(thing) === bare(name);
+
+// The view of the model that a whole sentence, in plain words, asks for, or null. `name` is what the part is called.
+export function viewAsked(plain, name = '') {
   for (const pattern of VIEW_ASKED) {
-    const name = pattern.exec(plain)?.slice(1).find(Boolean)?.replace(' ', '');
-    if (name) return VIEW_OF[name] ?? name;
+    const m = pattern.exec(plain);
+    if (!m || (m.groups?.thing && !isWhole(m.groups.thing, name))) continue;
+    const side = m.slice(1).find((word) => word && word !== m.groups?.thing).replace(' ', '');
+    return VIEW_OF[side] ?? side;
   }
   return null;
+}
+
+// Whether a whole sentence, in plain words, asks to see the model cut open.
+export function insideAsked(plain, name = '') {
+  const m = INSIDE_ASKED.exec(plain);
+  return Boolean(m) && (!m.groups.thing || isWhole(m.groups.thing, name));
 }
 
 // What can follow a side that is meant itself. After any other word it only says

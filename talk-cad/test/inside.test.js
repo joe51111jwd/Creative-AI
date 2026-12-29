@@ -89,6 +89,17 @@ test('the button and the other phrases do the same, and a new part is closed', a
   await pressed(false);
 });
 
+test('"look inside" presses the Inside button and sends nothing to Claude', async () => {
+  const from = bench.asked.length;
+  await pressed(false);
+  await speak('Look inside.');
+  await pressed(true);
+  await wait(1500); // longer than it waits before asking about words
+  assert.equal(bench.asked.length, from);
+  await bench.page.click('#inside');
+  await pressed(false);
+});
+
 test('the cut moves along with the model, and the picture for Claude stays whole', async () => {
   const kernel = await loadKernel();
   const [here, there] = [0, 100].map((y) => {

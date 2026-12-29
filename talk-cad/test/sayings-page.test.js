@@ -242,6 +242,7 @@ test('a part with a hinge has the line on opening, and a recording has its own',
   await speak('what can you do');
   await opens();
   assert.match(await text('#sayings'), /open it halfway[\s\S]*take it apart[\s\S]*mark that/);
+  for (const words of ['the lid only opens 90 degrees', 'the lid opens the wrong way', 'move the body 5 mm to the left', 'remove the lid']) assert.ok((await text('#sayings')).includes(words), words);
   assert.ok(!bench.asked.some((a) => /what can (you do|i say)/i.test(a.prompt)));
 });
 

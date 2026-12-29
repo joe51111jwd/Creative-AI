@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as model from '../src/model.js';
-import { SAYINGS, sayingsFor } from '../src/sayings.js';
+import { SAYINGS, TO_TRY, sayingsFor } from '../src/sayings.js';
 import * as sides from '../src/sides.js';
 
 const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -18,7 +18,7 @@ assert.ok(conditions);
 function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null }) {
   const called = [];
   const known = {
-    ...model, ...sides, part, round, player, why: null, finishing, building, whichFile,
+    ...model, ...sides, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example },
     camera: { live },
     turnView: (view) => called.push(`turn ${view}`),
@@ -56,7 +56,7 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     const { command, rest } = splitCommand(words);
     return command && [command.words, rest];
   };
-  return { runs, splits, commandAfter, listed: sayingsFor(now) };
+  return { runs, splits, commandAfter, now, listed: sayingsFor(now) };
 }
 const commandsWith = (state) => appWith(state).runs;
 
@@ -86,27 +86,29 @@ const doesNothingYet = (words, { part }) => words === 'make the wall 3 mm' && !p
 test('every listed example is a command or a change of size', () => {
   const seen = new Set();
   for (const state of STATES) {
-    const { runs, listed } = appWith(state);
+    const { runs, listed, now } = appWith(state);
+    for (const example of SAYINGS.flatMap(({ examples }) => examples)) {
+      const words = example.words ?? example;
+      if (listed.some(({ examples }) => examples.includes(typeof words === 'function' ? words(now) : words))) seen.add(example);
+    }
     assert.ok(!runs('open sesame'));
     for (const { group, examples } of listed) {
       for (const words of examples) {
-        seen.add(words);
-        assert.ok(runs(words) || model.quickEdits(words, state.part) || (state.mode === 'live' && sides.movementWords(words)) || doesNothingYet(words, state), `${group}: "${words}"`);
+        assert.ok(runs(words) || model.quickEdits(words, state.part) || model.stepsMoved(words, state.part) || (state.mode === 'live' && sides.movementWords(words)) || doesNothingYet(words, state), `${group}: "${words}"`);
       }
     }
   }
-  const all = SAYINGS.flatMap(({ examples }) => examples.map((e) => e.words ?? e)).map((words) => (typeof words === 'function' ? words({ piece: 'top lid' }) : words));
-  assert.deepEqual([...seen].sort(), all.sort());
+  for (const example of SAYINGS.flatMap(({ examples }) => examples)) assert.ok(seen.has(example), `never listed: ${example.words ?? example}`);
 });
 
 test('a group is listed only when it has something to say', () => {
   const groups = (i) => appWith(STATES[i]).listed.map(({ group }) => group);
-  assert.deepEqual(groups(0), ['Sizes', 'Units', 'Undo', 'View', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
-  assert.deepEqual(groups(1), ['Sizes', 'Units', 'Undo', 'View', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
-  assert.deepEqual(groups(2), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
+  assert.deepEqual(groups(0), ['Sizes', 'Units', 'Undo', 'View', 'Steps', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
+  assert.deepEqual(groups(1), ['Sizes', 'Units', 'Undo', 'View', 'Steps', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
+  assert.deepEqual(groups(2), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Steps', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
   assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Hiding', 'Playing'].includes(group)));
   assert.deepEqual(groups(5), ['Sizes', 'Units', 'Undo', 'View', 'Reading aloud', 'Opening']);
-  assert.deepEqual(groups(7), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
+  assert.deepEqual(groups(7), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Steps', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
 });
 
 const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.some(({ examples }) => examples.includes(words)) ? [i] : []));
@@ -235,6 +237,39 @@ test('one piece is shown alone by its name, or as the one named last', () => {
   for (const words of ['show only the back', 'show only the slot', 'show only the lid and the body', 'hide everything except the handle', 'hide everything else']) assert.equal(runs(words), false, words);
   assert.equal(runs('show the back'), 'turn back');
   assert.ok(listedIn(STATES[7]).includes('show only the top lid'));
+});
+
+test('moving, removing, limiting and turning round are listed with a name from the part, only while they work', () => {
+  const NEW = /^(?:move|remove) the |only (?:opens|slides)|the wrong way$/;
+  const shows = (state) => listedIn(state).filter((words) => NEW.test(words));
+  const box = { ...body, id: 'box' };
+  const holes = { ...body, id: 'screw_holes', op: 'cut' };
+  const hinge = { ...joint, type: 'hinge', max: 100 };
+  const hinged = { part: partWith([box, lid], [hinge]), pieces: 2 };
+  assert.deepEqual(shows(hinged), ['the lid only opens 90 degrees', 'the lid opens the wrong way', 'move the box 5 mm to the left', 'remove the lid']);
+  const { runs } = appWith(hinged);
+  assert.equal(runs('the lid only opens 90 degrees'), 'limitJoint');
+  assert.equal(runs('the lid opens the wrong way'), 'turnRound');
+  assert.equal(runs('remove the lid'), 'removeNamed');
+
+  assert.deepEqual(shows({ part: partWith([box, holes]), pieces: 1 }), ['move the screw holes 5 mm to the left', 'remove the screw holes']);
+  assert.deepEqual(shows({ part: partWith([box, { ...holes, label: 'Back hole' }]), pieces: 1 }), ['move the back hole 5 mm to the left', 'remove the back hole']);
+  assert.deepEqual(shows({ part: partWith([box, { ...lid, off: true }], [hinge]), pieces: 1 }), ['move the box 5 mm to the left', 'remove the box'], 'a hidden piece is not named');
+
+  const limits = (more) => shows({ part: partWith([box, lid], [{ ...hinge, ...more }]), pieces: 2 }).filter((words) => /only/.test(words));
+  assert.deepEqual(limits({ max: 90 }), ['the lid only opens 45 degrees'], 'it stops at 90 already');
+  assert.deepEqual(limits({ type: 'slide', max: 60 }), ['the lid only slides out 50 mm']);
+  assert.deepEqual(limits({ min: -90 }), [], 'which end is meant is not clear');
+  const tied = partWith([box, lid, { ...lid, id: 'flap', group: 'flap' }], [hinge, { ...hinge, id: 'flap_joint', group: 'flap' }]);
+  tied.ties = [{ id: 'link', joints: ['lid_joint', 'flap_joint'], ratio: 1 }];
+  assert.ok(shows({ part: tied, pieces: 3 }).includes('the flap opens the wrong way'), 'the lid takes the flap along');
+});
+
+test('on the example only moving a step is listed, as the others would start a new part', () => {
+  const example = { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, example: true };
+  const shows = (state) => listedIn(state).filter((words) => /^(?:move|remove) the |only opens|the wrong way$/.test(words));
+  assert.deepEqual(shows(example), ['move the body 5 mm to the left']);
+  assert.deepEqual(shows({ ...example, mode: 'playing' }), []);
 });
 
 test('"show everything" is listed only while a step is hidden', () => {

@@ -1,16 +1,19 @@
+import { workingJoints } from './model.js';
+
 // What someone can say, as the page lists it. A new command gets its example here.
 // `when` names what has to be so for these to do anything, as drawSayings() in app.js works it out. An example in a group can have its own.
-// Words that depend on the part are a function of the same conditions.
+// Words that depend on the part are a function of the same conditions. Those of `move`, `remove`, `limit` and `turn` are found with TO_TRY below.
 export const SAYINGS = [
   { group: 'Sizes', examples: ['make the wall 3 mm', { words: 'how thick is the wall', when: 'model' }, { words: 'how big is it', when: 'steps' }, { words: 'use the ruler', when: 'disagrees' }, { words: 'keep mine', when: 'disagrees' }] },
   { group: 'Units', examples: [{ words: 'show it in inches', when: 'metric' }, { words: 'use millimetres', when: 'inches' }] },
   { group: 'Undo', examples: ['undo the last two changes', { words: 'never mind', when: 'waiting' }] },
   { group: 'Trying again', examples: ['try again'], when: 'retry' },
   { group: 'View', examples: ['show me the back', 'show me the inside', { words: 'turn it a bit to the right', when: 'still' }, { words: 'close the cut', when: 'cut' }, 'zoom in'] },
-  { group: 'Moving pieces', examples: ['open it halfway', 'close it', { words: 'open everything', when: 'several' }, { words: 'pull it out 10 mm', when: 'slides' }, { words: 'show me how it works', when: 'playable' }], when: 'joints' },
+  { group: 'Moving pieces', examples: ['open it halfway', 'close it', { words: 'open everything', when: 'several' }, { words: 'pull it out 10 mm', when: 'slides' }, { words: 'show me how it works', when: 'playable' }, { words: ({ limit }) => limit, when: 'limit' }, { words: ({ turn }) => turn, when: 'turn' }], when: 'joints' },
   { group: 'Playing', examples: ['slower', 'stop'], when: 'playing' },
   { group: 'Pieces', examples: [{ words: 'take it apart', when: 'pieces' }, { words: 'put it together', when: 'pieces' }, { words: 'put it back', when: 'out' }] },
   { group: 'Hiding', examples: [{ words: ({ piece }) => `hide the ${piece}`, when: 'piece' }, { words: ({ piece }) => `show only the ${piece}`, when: 'piece' }, { words: 'show everything', when: 'hidden' }] },
+  { group: 'Steps', examples: [{ words: ({ move }) => move, when: 'move' }, { words: ({ remove }) => remove, when: 'remove' }] },
   { group: 'Showing a movement', examples: ['it goes like this'], when: 'watching' },
   { group: 'Measuring', examples: ['freeze the picture'], when: 'picture' },
   { group: 'Checking', examples: ['check it'], when: 'model' },
@@ -22,6 +25,26 @@ export const SAYINGS = [
   { group: 'Start again', examples: ['new part', 'delete everything'], when: 'started' },
   { group: 'Recording', examples: ['mark that', 'stop and save'], when: 'recording' },
 ];
+
+const spoken = (name) => name.replaceAll('_', ' ').toLowerCase();
+const onScreen = (part) => part.features.filter((f) => !f.off).reverse(); // the last ones first, as the first is mostly the body that holds the rest
+const stepNames = (part) => onScreen(part).map((f) => spoken(f.label || f.id));
+const pieceNames = (part) => [...new Set(part.features.filter((f) => f.group && !f.off).map((f) => spoken(f.group)))].reverse();
+
+// A limit that is less than how far the joint goes now, so that saying it changes something.
+function limitWords({ type, group, min, max }) {
+  const [sizes, goes, unit] = type === 'slide' ? [[50, 20, 10, 5, 2], 'slides out', 'mm'] : [[90, 45, 20, 10, 5], 'opens', 'degrees'];
+  const size = sizes.find((v) => v > min && v < max);
+  return size ? [`the ${spoken(group)} only ${goes} ${size} ${unit}`] : [];
+}
+
+// Examples with a name from the part, the best first. drawSayings() lists the first that the command itself takes.
+export const TO_TRY = {
+  move: (part) => [...stepNames(part), ...pieceNames(part)].map((name) => `move the ${name} 5 mm to the left`),
+  remove: (part) => [...workingJoints(part).map((j) => spoken(j.group)), ...pieceNames(part), ...stepNames(part)].map((name) => `remove the ${name}`),
+  limit: (part) => workingJoints(part).flatMap(limitWords),
+  turn: (part) => workingJoints(part).map(({ type, group }) => `the ${spoken(group)} ${type === 'slide' ? 'slides out' : 'opens'} the wrong way`),
+};
 
 // The groups that have something to say now, each with the words of its examples.
 export function sayingsFor(now) {

@@ -24,7 +24,7 @@ import { movementText } from './movement.js';
 import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
-import { sayingsFor } from './sayings.js';
+import { TO_TRY, sayingsFor } from './sayings.js';
 import { hasSteps, keptViews, madeFromWords, modelAfterStop, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
@@ -1241,6 +1241,8 @@ function drawSayings() {
   if ($('sayings').hidden) return;
   const live = mode === 'live';
   const inches = bareUnit() === 'in';
+  const own = ownModel(); // on the example only moving a step works, the others would start a new part
+  const firstOf = (kind, works) => TO_TRY[kind](s.part).find((words) => works(plainWords(words)));
   const now = {
     joints: hinged(),
     still: meansView(),
@@ -1252,6 +1254,10 @@ function drawSayings() {
     out: viewer.out.length > 0,
     cut: viewer.inside,
     piece: pieceToHide(s.part),
+    move: firstOf('move', (words) => stepsMoved(words, s.part, bareUnit()) && (own || resizesExample(words))),
+    remove: own && firstOf('remove', (words) => removalNamed([words.replace('remove the ', '')], s.part)),
+    limit: own && firstOf('limit', (words) => limitSaid(words, s.part)),
+    turn: own && firstOf('turn', (words) => turnedRound(words, s.part)),
     hidden: s.part.features.some((f) => f.off),
     watching: live && building,
     building,
@@ -1264,7 +1270,7 @@ function drawSayings() {
     disagrees: inConflict(s.part).length > 0,
     waiting: canCancel(),
     steps: hasSteps(s.part),
-    model: ownModel(),
+    model: own,
     retry: retryOffered(),
     started: s.example || hasSteps(s.part) || Object.keys(s.part.params).length > 0 || s.talk.length > 0,
   };

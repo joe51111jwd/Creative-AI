@@ -36,6 +36,8 @@ test('things with linked pieces are found by the names people say', () => {
     'Scissors or pliers': ['scissors'],
     'Robot arm': ['can we make a robotic arm', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
     Gripper: ['a gripper with two fingers that close together', 'a robot claw', 'a robotic arm gripper', 'a gripper for a robot arm'],
+    'Linear slide with a screw or belt': ['a linear stage', 'a linear slide with a motor', 'a lead screw', 'a belt-driven slide', 'a screw lift', 'a linear slide with a hand crank'],
+    'Two-axis table or gantry': ['an XY table', 'an X-Y stage', 'a two-axis table', 'a gantry', 'two gantries', 'a pen plotter', 'an XY table out of two linear stages, each linear stage with a lead screw'],
   };
   for (const [name, all] of Object.entries(said)) for (const text of all) assert.equal(find('', text), name, text);
 });
@@ -46,7 +48,8 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'toggle that off', 'clamp it to the bench', 'my arm is in the way', 'a cork and a screw',
     'a rack for spices', 'a box of worms', 'the planet Mars', 'a train',
     'lift the table', 'a web cam', 'link the two', 'four bars of soap',
-    'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'pick it up and place it there',
+    'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'a gantry crane', 'gantry cranes',
+    'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
   ]) assert.equal(find('', text), undefined, text);
 });
 
@@ -106,6 +109,26 @@ test('the stated tie of a worm drive moves the wheel as the thread does', () => 
   const values = ride(joints, [{ id: 'mesh', joints: ['worm', 'wheel'], ratio: -starts / teeth }], 'worm', 10);
   // A right-handed thread that turns in place moves back along its axis, by all its starts in one turn.
   near(pointAt(joints, values, 'wheel', [0, 0, 0])[0], (-starts * Math.PI * M * 10) / 360);
+});
+
+test('the stated ties of a slide move the nut as the thread does and the belt as its pulley does', () => {
+  const slide = 'Linear slide with a screw or belt';
+  says(slide, 'ratio pitch / 360 in mm per degree', "pointing against the slide's for a right-handed thread", 'travel * 360 / pitch', 'pi * pulley diameter / 360');
+  says('Two-axis table or gantry', 'ratio pitch / 360 in mm per degree', "pointing against the slide's for a right-handed thread", 'both "on" the first carriage\'s group');
+  const carriage = { id: 'carriage', group: 'carriage', type: 'slide', dir: [1, 0, 0], min: -500, max: 500 };
+  const pitch = 2;
+  const screw = turns('screw', [-1, 0, 0], [0, 0, 0]);
+  const nut = ride([screw, carriage], [{ id: 'nut', joints: ['screw', 'carriage'], ratio: pitch / 360 }], 'screw', 360).carriage;
+  // Free to move, a right-handed screw goes along its own axis. Held in place, it sends the nut the other way.
+  near(nut, -pointAt([{ ...screw, rise: pitch }], { screw: 360 }, 'screw', [0, 0, 0])[0]);
+  const joints = [turns('pulley', [0, 1, 0], [0, 0, 0]), carriage];
+  assert.ok(meshes(joints, [{ id: 'belt', joints: ['pulley', 'carriage'], ratio: (Math.PI * 12) / 360 }], 'pulley', 'pulley', 'carriage', [0, 0, 6], 0) > 0.01);
+});
+
+test('a lead screw alone gives way to the thing it is a piece of', () => {
+  assert.equal(find('', 'a lead screw, this lead screw\nthe lead screw of a bench vise'), 'Bench vise');
+  assert.equal(find('', 'a lead screw for a scissor lift'), 'Scissor lift');
+  assert.equal(find('', 'a robot arm on a linear rail'), 'Robot arm');
 });
 
 test('linkage alone gives way to any more exact name', () => {

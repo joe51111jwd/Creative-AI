@@ -144,7 +144,7 @@ Moves: turning the screw about its own axis draws the side blocks together. All 
   {
     name: 'Hand crank with gears',
     words: ['hand crank', 'geared crank', 'gear crank', 'crank gear', 'crank and gear', 'crank with gear', 'hand cranked gear'],
-    yields: ['Gearbox or gear train', 'Planetary gears', 'Worm drive', 'Rack and pinion'],
+    yields: ['Gearbox or gear train', 'Planetary gears', 'Worm drive', 'Rack and pinion', 'Linear slide with a screw or belt', 'Two-axis table or gantry'],
     about: `Bodies: a frame or housing, a crank arm with a knob, a drive shaft, a large gear, a small gear and a driven shaft.
 Frame: one or two flat plates 0.03 to 0.06 thick, or a closed box, with a round hole or a fixed post for each shaft.
 Crank: a flat arm 0.3 to 0.5 long, fixed to the outer end of the drive shaft. The knob, 0.08 to 0.12 across and 0.15 to 0.25 long, stands on a pin at the arm's far end, parallel to the shaft and pointing away from the frame.
@@ -276,6 +276,44 @@ Parallel kind: each finger stands on a block that slides in a T-shaped slot or o
 Turning kind: each finger turns on its own pin in the housing, the pins parallel, square to the plane of the fingers and 0.15 to 0.3 apart. Their inner ends are parts of two equal gears that mesh halfway between the pins; one is driven. With a second, equally long link beside each lever, the finger tips stay parallel.
 Moves: each finger is a group with its own joint, "on" the housing's group when that moves too. Parallel: two slides in opposite directions, each 0.05 to 0.2, until the pads just meet. Turning: two hinges, each 30 to 60 degrees. One tie between the two joints closes both together: ratio 1 when their axes point in opposite directions, -1 when they are the same. A gear or screw that drives them gets a joint and a tie to one finger.`,
   },
+  {
+    name: 'Linear slide with a screw or belt',
+    words: [
+      'linear slide', 'linear stage', 'linear motion stage', 'linear axis', 'linear guide', 'linear rail', 'translation stage', 'motorized slide', 'motorised slide',
+      'screw driven slide', 'belt driven slide', 'lead screw', 'leadscrew', 'ball screw', 'ballscrew', 'screw lift', 'z stage', 'lift stage',
+    ],
+    yields: ['Two-axis table or gantry'],
+    about: `Bodies: a base, two end blocks, two guide rods or rails, a carriage, a lead screw with its coupling, and a motor on its plate.
+Base: a flat plate or channel under everything, 0.25 to 0.35 wide and 0.02 to 0.04 thick. The end blocks, 0.03 to 0.05 thick, and the motor plate stand on it.
+Rods: parallel, 0.02 to 0.04 across, 0.15 to 0.25 apart, both ends held in the end blocks. Rails are screwed to the base all along instead.
+Carriage: a block 0.2 to 0.25 long that clears the base, with a long bearing, or two short ones, on each rod: bores on the rods' own axes, 0.2 mm wider all round. Its top is higher than the end blocks.
+Screw: midway between the rods and parallel to them, 0.02 to 0.03 across, in a bearing in each end block; the one near the motor also keeps it from sliding. It runs through the nut, which is fixed in the carriage.
+Motor: in line with the screw, on a plate 0.08 to 0.1 outside the end block. In that gap the coupling, a short sleeve, joins its shaft to the screw.
+Travel: the free length of the rods between the end blocks minus the carriage's length, less 1 mm at each end. So free length = travel wanted + carriage + 2 mm.
+Model it with the carriage 1 mm from the end block near the motor.
+Joints: screw, coupling and shaft are one group with a hinge about the screw's axis, from 0 to travel * 360 / pitch. The carriage has a slide along the rods, away from the motor, with wide limits.
+Tie: from screw to carriage, ratio pitch / 360 in mm per degree, with the screw's axis pointing against the slide's for a right-handed thread. With several starts, pitch is the way per full turn.
+Belt kind: a belt runs round a pulley on the motor's shaft and an idler at the other end. One side is clamped to the carriage, the other passes it freely. Ratio pi * pulley diameter / 360; the pulley turns from 0 to travel divided by that.
+Moves: the screw turns in place and the carriage slides without turning. Upright, as a lift, a fine screw holds the load, while a belt lets it drop when the motor is off.`,
+  },
+  {
+    name: 'Two-axis table or gantry',
+    words: [
+      ...['xy', 'x y', 'x and y', 'xyz', 'x y z', 'two axis', '2 axis', 'dual axis', 'three axis', '3 axis'].flatMap((axes) => ['table', 'stage', 'slide', 'gantry', 'plotter'].map((kind) => `${axes} ${kind}`)),
+      'gantry', 'gantries', 'plotter', 'pen plotter', 'cross slide table',
+    ],
+    about: `Bodies: a first slide and a second one square to it, carried whole by the first one's carriage. Each has two parallel rods or rails, two end blocks, a carriage, a motor on a plate, and a lead screw with a coupling or a belt.
+Table kind: the base of the second slide is fixed flat on top of the first carriage, crosswise, its middle over the carriage's middle. The second carriage is the table top.
+Gantry kind, as in a plotter: two equal first slides at the left and right edges of a wide base. A foot runs on each, and a stiff beam joins the feet across the work, all one group. The second slide lies along the beam, and its carriage holds the pen or tool. Both feet are driven, by two screws tied at ratio 1 or by belts from one cross shaft.
+Held: rods and screw of each slide by both of its own end blocks, each screw's nut in its own carriage, the second motor on the second slide's base and never on the fixed base.
+Rods: each carriage has bores on the axes of its rods, 0.2 mm wider all round, and its screw midway between them.
+Travel: for each slide the free length between its end blocks minus its carriage's length, less 1 mm at each end.
+Room: the second slide sweeps its whole length along the whole first travel. So the first carriage's top is higher than the first end blocks, rods and motor, or the second slide is no wider than that carriage. Nothing fixed stands where its overhanging ends and motor pass.
+Model it with each carriage 1 mm from the end block near its motor.
+Joints: the first carriage has a slide, its screw a hinge. The second carriage has a slide and the second screw a hinge, both "on" the first carriage's group. Each screw goes from 0 to its travel * 360 / pitch, the slides get wide limits.
+Ties: one for each slide, from its screw to its carriage, ratio pitch / 360 in mm per degree, with the screw's axis pointing against the slide's for a right-handed thread; for a belt pi * pulley diameter / 360.
+Moves: the first carriage takes the whole second slide along, and the second carriage moves across it. A third, upright slide is built the same way "on" the second carriage.`,
+  },
 ];
 
 const plain = (text) => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
@@ -284,12 +322,13 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 
 // Whole words, singular or plural, also "gearboxes". Longer names go first, so that "ballpoint pen"
 // is one mention and not two, and "scissors jack" is no mention of scissors.
-// "Robot" has to be all there is: a robot vacuum or a mowing robot has no arm.
-const pattern = (word) => (word === 'robot' ? '(?<=^ )robot(?=s? $)' : word);
+// "Robot" has to be all there is: a robot vacuum or a mowing robot has no arm. A gantry crane is no table.
+const ONLY = { robot: '(?<=^ )robot(?=s? $)', gantry: 'gantry(?! cranes? )' };
+const pattern = (word) => ONLY[word] ?? word;
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
 
-// Said of many mechanisms, so it adds nothing to the count: any more exact name wins.
-const VAGUE = new Set(['linkage']);
+// Said of many mechanisms, or a piece of many, so it adds nothing to the count: any more exact name wins.
+const VAGUE = new Set(['linkage', 'lead screw', 'leadscrew', 'ball screw', 'ballscrew', 'linear guide', 'linear rail']);
 
 // A Map keeps the order of first mention, and so does the sort when counts are equal.
 function mostNamed(text) {

@@ -592,7 +592,7 @@ const locking = (max = 360) => {
 };
 
 test('problems_none_where_everything_goes_its_whole_way', () => {
-  for (const name of ['engine', 'gears', 'lamp', 'scissor-lift', 'rack-gear', 'folding-leg', 'screw-press']) assert.deepEqual(linkageProblems(partSaid(name)), [], name);
+  for (const name of ['engine', 'gears', 'lamp', 'scissor-lift', 'rack-gear', 'folding-leg', 'screw-press', 'linear-stage', 'xy-table']) assert.deepEqual(linkageProblems(partSaid(name)), [], name);
   assert.deepEqual(linkageProblems({ params: {}, features: [] }), []);
 });
 

@@ -41,6 +41,25 @@ test.slow('machine_screw_press_tells_of_each_joint_and_how_far_its_plate_goes', 
   assert.deepEqual(wanted(result), [true, false]); // the slide's own limit of 70 is more than the screw gives it
 });
 
+// These two are written by hand after their entries in src/mechanisms.js.
+test.slow('machine_linear_stage_built_as_told_goes_its_whole_travel_and_no_further', async () => {
+  const part = said('linear-stage');
+  const { free, carriage_l: carriage, stop } = part.params;
+  const stroke = free.value - carriage.value - 2 * stop.value;
+  assert.deepEqual(failed(await machineCheck(part, [{ stroke }])), []);
+  part.joints.find((j) => j.id === 'screw_turn').ends.max += ' + 5*360/pitch';
+  part.joints.find((j) => j.id === 'screw_turn').max += (5 * 360) / part.params.pitch.value;
+  assert.ok(failed(await machineCheck(part)).includes('screw_turn hits nothing on its way'));
+});
+
+test.slow('machine_xy_table_built_as_told_goes_its_whole_travel_both_ways', async () => {
+  const part = said('xy-table');
+  const { x_free: x, y_free: y, carriage_l: carriage, stop } = part.params;
+  const wants = [x, y].map((free) => ({ stroke: free.value - carriage.value - 2 * stop.value }));
+  assert.deepEqual(failed(await machineCheck(part, wants)), []);
+  assert.deepEqual(part.joints.filter((j) => j.on === 'cross_carriage').map((j) => j.group), ['upper_screw', 'table']);
+});
+
 test.slow('machine_engine_goes_twice_its_throw_with_no_fixed_ratio', async () => {
   const result = await machineCheck(said('engine'), [{ stroke: 28 }, { ratio: 1 }]);
   assert.deepEqual(failed(result), ['wanted: ratio 1']); // the rod goes around with the crank, but not evenly

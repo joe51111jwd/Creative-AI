@@ -24,7 +24,7 @@ const el = (tag, props = {}, ...kids) => {
   return n;
 };
 
-export function createRecordPanel({ recorder, building, onBuild, onDevice, onGuide, onSide, onStop, onCarryOn }) {
+export function createRecordPanel({ recorder, building, onBuild, onDevice, onGuide, onSide, onListen, onStop, onCarryOn }) {
   const box = document.getElementById('record');
   let live = null; // the parts that change while recording
   const more = el('button', { id: 'carry-on', className: 'main', hidden: true, onclick: onCarryOn }, 'Carry on with this part');
@@ -121,13 +121,14 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.words.textContent = 'Starting';
     live.mark = el('button', { id: 'mark', title: 'Or press M, or say “mark that”', onclick: () => mark() }, 'Mark a problem');
     live.again = el('button', { id: 'reconnect', hidden: true, onclick: reconnect }, 'Reconnect camera');
+    live.listen = el('button', { id: 'listen-again', hidden: true, onclick: onListen }, 'Turn the mic on');
     live.select = el('select', { ariaLabel: 'Camera', onchange: () => onDevice(live.select.value) });
     live.picture.replaceChildren(live.camera, live.select, (live.tip = el('p', { className: 'where' })));
     live.list = el('ul', { className: 'sides' });
     live.glance = el('ul', { className: 'glance', ariaLabel: 'Sides seen so far' });
     noneSeen();
     box.replaceChildren(
-      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), (live.unheard = el('span', { className: 'unheard', role: 'status' })), el('span', { className: 'grow' }), live.again, live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
+      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), (live.unheard = el('span', { className: 'unheard', role: 'status' })), (live.deaf = el('span', { className: 'deaf', role: 'status' })), live.listen, el('span', { className: 'grow' }), live.again, live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
       live.glance,
       el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), live.list,
         el('h2', {}, 'Being recorded'), facts));
@@ -145,6 +146,8 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
 
   // The model is catching up with the last words before the recording ends.
   function finishing() {
+    live.deaf.remove(); // listening ends here anyway
+    live.listen.remove();
     live.stop.textContent = `Finishing${building() ? ' the model' : ''}. Press to stop now`;
   }
 
@@ -215,8 +218,14 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     newPart() {
       if (live) noneSeen();
     },
-    words(state, reason) {
+    // `broke` is when listening ended without them asking. An 'off' may follow for the same end, so only 'on' clears it.
+    words(state, reason, broke) {
       if (!live) return;
+      if (broke || state === 'on') {
+        const warning = broke ? 'Your words are not being heard' : '';
+        if (live.deaf.textContent !== warning) live.deaf.textContent = warning;
+        live.listen.hidden = !broke;
+      }
       live.words.textContent = state === 'on' ? 'Being written down as you speak' : state === 'pack' ? 'Getting the language ready, the first time only. Your voice is already being recorded.' : reason === 'not_local' ? 'This browser cannot write them down without sending your voice away. Your voice is still recorded.' : state === 'starting' ? 'Starting' : 'Not being written down. Your voice is still recorded.';
     },
   };

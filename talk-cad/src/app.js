@@ -179,8 +179,9 @@ const voice = createVoice({
     $('mic').setAttribute('aria-pressed', String(state === 'on'));
     $('mic').textContent = state === 'on' ? 'Mic on' : state === 'starting' || state === 'pack' ? 'Mic starting' : 'Mic off';
     trace('mic', { state, reason });
-    rec?.words(state, reason);
-    if (state === 'off' && reason && building && !['stopped', 'viewer_stopped', 'aborted'].includes(reason)) say(micCopy(reason));
+    const broke = Boolean(state === 'off' && reason && !['stopped', 'viewer_stopped', 'aborted'].includes(reason));
+    rec?.words(state, reason, broke);
+    if (broke && building) say(micCopy(reason));
   },
 });
 
@@ -1668,6 +1669,7 @@ const rec = recorder && createRecordPanel({
   },
   onGuide: (text) => setAsk(text),
   onSide: (side) => turnTo(side, true),
+  onListen: () => voice.start(),
   onStop: () => stopCamera(),
   onCarryOn: () => $('start').disabled || startCamera({ carryOn: true }),
 });

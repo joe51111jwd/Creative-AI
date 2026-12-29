@@ -18,7 +18,13 @@
   <span id="facts"></span>
 </div>
 <canvas id="track" aria-label="Timeline. Use the list below with the keyboard."></canvas>
-<div class="below"><section id="story" aria-label="What happened"></section><section id="detail" aria-label="Details"></section></div>
+<div class="below"><section id="story" aria-label="What happened"></section><section id="detail" aria-label="Details"></section>
+  <form id="about" aria-label="Notes" autocomplete="off">
+    <input id="name" placeholder="What was the part?" aria-label="Name of the part">
+    <textarea id="notes" rows="2" placeholder="What should the model get right? What went wrong?" aria-label="Notes"></textarea>
+    <div class="row"><button>Save notes</button><span id="noted" role="status"></span></div>
+  </form>
+</div>
 <script type="module" src="src/review.js"></script>
 </body>
 </html>

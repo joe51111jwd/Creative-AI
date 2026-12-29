@@ -27,8 +27,9 @@ const WORDS = {
   mic: (e) => `Mic ${e.state}${e.reason ? ` (${e.reason})` : ''}`,
 };
 
+const title = (s) => s.name || new Date(s.started).toLocaleString();
 const list = await fetch('/rec/list').then((r) => r.json());
-$('which').replaceChildren(...list.map((s) => new Option(s.name || new Date(s.started).toLocaleString(), s.id, false, s.id === id)));
+$('which').replaceChildren(...list.map((s) => new Option(title(s), s.id, false, s.id === id)));
 $('which').onchange = () => (location.search = `?id=${$('which').value}`);
 
 const [summary, session, events] = await Promise.all([
@@ -44,9 +45,29 @@ const [summary, session, events] = await Promise.all([
 ]);
 const byId = new Map(events.map((e) => [e.id, e]));
 const length = Math.max(1, summary.seconds * 1000);
-$('title').textContent = session.name || new Date(session.started).toLocaleString();
-document.title = `${$('title').textContent} · Talk CAD`;
+function entitle() {
+  $('title').textContent = title(session);
+  document.title = `${title(session)} · Talk CAD`;
+}
+entitle();
 $('facts').textContent = `Camera ${summary.camera.size?.join(' × ') ?? ''} at ${summary.camera.fps} frames a second · ${summary.per_second.stills ?? 0} stills a second · ${summary.events.view ?? 0} sides kept · ${summary.events.request ?? 0} requests${session.finished ? '' : ' · cut off early'}`;
+
+// ---------- the notes ----------
+
+$('name').value = session.name ?? '';
+$('notes').value = session.notes ?? '';
+$('about').onsubmit = async (e) => {
+  e.preventDefault();
+  const about = { name: $('name').value.trim(), notes: $('notes').value.trim() };
+  $('noted').textContent = '';
+  const saved = await fetch(`/rec/${id}/notes`, { method: 'POST', body: JSON.stringify(about) }).then((r) => r.ok, () => false);
+  $('noted').textContent = saved ? 'Notes saved.' : 'The notes could not be saved.';
+  if (!saved) return;
+  Object.assign(session, about);
+  entitle();
+  const entry = [...$('which').options].find((o) => o.value === id);
+  if (entry) entry.text = title(session);
+};
 
 // ---------- playing ----------
 
@@ -232,6 +253,7 @@ const frame = () => 1000 / (summary.camera.fps || 30);
 $('back').onclick = () => go(now - frame());
 $('on').onclick = () => go(now + frame());
 addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea')) return;
   if (e.target.matches('select, button') && [' ', 'Enter'].includes(e.key)) return;
   if (e.key === ' ') toggle();
   else if (e.key === 'ArrowLeft') go(now - (e.shiftKey ? 5000 : frame()));

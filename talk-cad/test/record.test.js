@@ -105,6 +105,39 @@ test('watching back shows the words, and what they led to', async () => {
   assert.ok(apart < 0.6, `the two films are ${apart} s apart`);
 });
 
+test('the notes can be read and changed while watching back', async () => {
+  const [id] = sessions();
+  const { page } = bench;
+  await page.goto(new URL(`review.html?id=${id}`, page.url()).href);
+  await until(() => document.querySelector('#name').value === 'Shelf bracket');
+  assert.equal(await page.inputValue('#notes'), 'The bend is a sharp corner.');
+  await page.fill('#name', '');
+  await page.locator('#name').pressSequentially('Left shelf bracket');
+  await page.fill('#notes', '');
+  await page.locator('#notes').pressSequentially('Both holes go right through.');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.inputValue('#notes'), 'Both holes go right through.');
+  assert.deepEqual([await text('#play'), await text('#clock')], ['Play', '0:00.0']);
+
+  await page.route('**/notes', (r) => r.abort());
+  await page.getByRole('button', { name: 'Save notes' }).click();
+  await until(() => document.querySelector('#noted').textContent === 'The notes could not be saved.');
+  assert.equal(await text('#title'), 'Shelf bracket');
+  await page.unroute('**/notes');
+
+  await page.getByRole('button', { name: 'Save notes' }).click();
+  await until(() => document.querySelector('#noted').textContent === 'Notes saved.');
+  assert.match(read(id, 'SUMMARY.md'), /Both holes go right through\./);
+  const titles = () => page.evaluate(() => [document.querySelector('#title').textContent, document.querySelector('#which').selectedOptions[0].text, document.title]);
+  const want = ['Left shelf bracket', 'Left shelf bracket', 'Left shelf bracket · Talk CAD'];
+  assert.deepEqual(await titles(), want);
+
+  await page.reload();
+  await until(() => document.querySelector('#name').value === 'Left shelf bracket');
+  assert.equal(await page.inputValue('#notes'), 'Both holes go right through.');
+  assert.deepEqual(await titles(), want);
+});
+
 test('another website cannot use the recorder', async () => {
   const { origin } = new URL(bench.page.url());
   const ask = (headers) => fetch(`${origin}/rec/new`, { method: 'POST', body: '{}', headers }).then((r) => r.status);

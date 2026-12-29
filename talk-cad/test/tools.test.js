@@ -324,4 +324,38 @@ test('a step keeps its row, so a press and the keyboard focus outlast a change',
   await names('one', 'zero', 'two', 'three', 'four');
 });
 
+test('the sizes stay up to date around the one that is being typed', async () => {
+  const { page } = bench;
+  const param = (label, value, source, conflict) => ({ label, value, unit: 'mm', source, ...(conflict && { conflict: { value: conflict, unit: 'mm', source: 'ruler' } }) });
+  const params = { width: param('Width', 40, 'said', 42), depth: param('Depth', 20, 'guess'), height: param('Height', 10, 'guess') };
+  const features = [{ id: 'block', type: 'extrude', depth: 'height', shape: { kind: 'rect', w: 'width', h: 'depth' } }];
+  const part = { name: 'Block', params, features, joints: [], notes: [] };
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  const sizesAre = (...want) => until((w) => [...document.querySelectorAll('#sizes li')].map((li) => `${li.querySelector('label')?.textContent} ${li.querySelector('input')?.value}`).join() === w, want.join());
+  const typing = () => page.evaluate(() => [document.activeElement.id, document.activeElement.value]);
+  await sizesAre('Depth 20 mm', 'Height 10 mm', 'Width 40 mm');
+
+  // The answer starts late enough to be typing by then. The size being typed trades places with the one above it.
+  bench.answers = [[{ wait: 1500 }, { param: 'depth', value: 25, unit: 'mm', source: 'said' }, { param: 'wall', value: 3, unit: 'mm', source: 'guess', label: 'Wall' }, { param: 'height', value: 1, unit: 'in', source: 'guess' }, { say: 'A wall.' }]];
+  await page.fill('#words', 'It is hollow inside.');
+  await page.press('#words', 'Enter');
+  await size('Height').click();
+  await page.keyboard.type('1');
+  await sizesAre('Height 1', 'Wall 3 mm', 'Width 40 mm', 'Depth 25 mm');
+  await until(() => document.querySelector('#said').textContent === 'A wall.');
+  assert.deepEqual(await typing(), ['size-height', '1']);
+  await page.keyboard.type('2');
+  await page.keyboard.press('Enter');
+  await sizesAre('Wall 3 mm', 'Width 40 mm', 'Depth 25 mm', 'Height 12 mm');
+
+  await size('Wall').click();
+  await page.keyboard.type('7');
+  await page.keyboard.press('Escape');
+  await sizesAre('Wall 3 mm', 'Width 40 mm', 'Depth 25 mm', 'Height 12 mm');
+
+  await page.getByRole('button', { name: 'Use that' }).click();
+  await until(() => !document.querySelector('#sizes .conflict'));
+  await sizesAre('Wall 3 mm', 'Width 42 mm', 'Depth 25 mm', 'Height 12 mm');
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

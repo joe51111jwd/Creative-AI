@@ -15,7 +15,8 @@ export const guesses = (part) => Object.values(part.params).filter((p) => p.sour
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemove, onTurn }) {
-  let stale = null;
+  let last = null; // what was drawn last
+  let sizeRows = new Map(); // by size name
 
   const shown = (p) => {
     const want = unit();
@@ -27,32 +28,67 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     return formatSize(s.value, s.unit);
   };
 
-  function sizeRow(name, p, asked) {
-    const input = el('input', { id: `size-${name}`, value: text(p), inputMode: 'text', autocomplete: 'off', spellcheck: false });
+  // Rows are kept by size, so what is half typed in one outlasts a change to the part.
+  function drawSizes(params, order, asked) {
+    const list = $('sizes');
+    const focus = document.activeElement;
+    const names = [...order];
+    // A size that is gone keeps its row until they are done typing in it.
+    const typing = [...sizeRows].find(([, { input }]) => input === focus)?.[0];
+    if (typing && !names.includes(typing)) names.splice([...list.children].indexOf(sizeRows.get(typing).row), 0, typing);
+    sizeRows = new Map(names.map((name) => [name, sizeRows.get(name) ?? sizeRow(name, params[name])]));
+    for (const [name, { update }] of sizeRows) if (Object.hasOwn(params, name)) update(params[name], asked.includes(name));
+
+    const rows = names.length
+      ? [...sizeRows.values()].map(({ row }) => row)
+      : [el('li', { className: 'empty', textContent: 'Every size shows up here as you say or measure it. You can type over any of them.' })];
+    for (const row of [...list.children]) if (!rows.includes(row)) row.remove();
+    // Moving a row takes the focus out of it, so the others move around the one that has it.
+    rows.reduceRight((next, row) => {
+      if (!row.contains(focus) && (row.parentNode !== list || row.nextSibling !== next)) list.insertBefore(row, next);
+      return row;
+    }, null);
+  }
+
+  function sizeRow(name, p) {
+    let before; // what the box said, and the size it stood for, when they went into it
+    const input = el('input', { id: `size-${name}`, inputMode: 'text', autocomplete: 'off', spellcheck: false });
     input.onfocus = () => {
+      before = { text: input.value, p };
       input.select();
       onFocus(name);
     };
     input.onkeydown = (e) => {
       if (e.key === 'Enter') input.blur();
       if (e.key === 'Escape') {
-        input.value = text(p);
+        input.value = before.text;
         input.blur();
       }
     };
     input.onchange = () => {
       const read = typedSize(input.value);
-      if (read) onSize(name, read.value, read.unit ?? shown(p).unit);
+      if (read) onSize(name, read.value, read.unit ?? shown(before.p).unit);
       else input.value = text(p);
     };
-    const row = el('li', { className: `${p.source === 'guess' ? 'guess' : ''} ${asked ? 'asked' : ''}` },
-      el('label', { htmlFor: input.id, textContent: p.label }), input, el('span', { className: 'from', textContent: FROM[p.source] }));
-    if (p.conflict) {
-      const use = el('button', { textContent: 'Use that' });
-      use.onclick = () => onConflict(name);
-      row.append(el('span', { className: 'conflict' }, `The ruler looked like ${formatSize(p.conflict.value, p.conflict.unit)}. `, use));
-    }
-    return row;
+    const label = el('label', { htmlFor: input.id });
+    const from = el('span', { className: 'from' });
+    const row = el('li', {}, label, input, from);
+    const ruler = el('span');
+    const use = el('button', { textContent: 'Use that' });
+    use.onclick = () => onConflict(name);
+    const conflict = el('span', { className: 'conflict' }, ruler, use);
+
+    const update = (now, asked) => {
+      p = now;
+      row.className = `${p.source === 'guess' ? 'guess' : ''} ${asked ? 'asked' : ''}`;
+      label.textContent = p.label;
+      if (input !== document.activeElement) input.value = text(p);
+      from.textContent = FROM[p.source];
+      if (p.conflict) ruler.textContent = `The ruler looked like ${formatSize(p.conflict.value, p.conflict.unit)}. `;
+      if (!p.conflict) conflict.remove();
+      else if (!conflict.parentNode) row.append(conflict);
+    };
+    return { row, input, update };
   }
 
   // Rows are kept by step, so a press or the keyboard focus outlasts a change to the part.
@@ -118,30 +154,24 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
   }
 
   // `units` is the unit the page is using, also while the person has not picked one.
-  function draw({ part, units, problems = [], asked = [] }) {
+  function draw(what) {
+    last = what;
+    const { part, units, problems = [], asked = [] } = what;
     drawJoints(workingJoints(part), units);
     const bad = part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
     drawSteps(part.features, problems);
     $('steps-box').hidden = !part.features.length;
-    const list = $('sizes');
-    // Leave the list alone while someone is typing in it.
-    if (list.contains(document.activeElement)) {
-      stale = { part, units, problems, asked };
-      return;
-    }
-    stale = null;
-    const rows = Object.entries(part.params).sort(([, a], [, b]) => (b.source === 'guess') - (a.source === 'guess'));
-    list.replaceChildren(...(rows.length
-      ? rows.map(([name, p]) => sizeRow(name, p, asked.includes(name)))
-      : [el('li', { className: 'empty', textContent: 'Every size shows up here as you say or measure it. You can type over any of them.' })]));
+    const order = Object.keys(part.params).sort((a, b) => (part.params[b].source === 'guess') - (part.params[a].source === 'guess'));
+    drawSizes(part.params, order, asked);
     const n = guesses(part).length;
     $('guess-count').textContent = n ? `${n} still ${n === 1 ? 'a guess' : 'guesses'}` : '';
     $('notes').replaceChildren(...part.notes.map((n) => el('li', { textContent: n })));
     $('notes-box').hidden = !part.notes.length;
-    $('size-names').replaceChildren(...rows.map(([, p]) => el('option', { value: p.label })));
+    $('size-names').replaceChildren(...order.map((name) => el('option', { value: part.params[name].label })));
   }
-  $('sizes').addEventListener('focusout', () => setTimeout(() => stale && draw(stale)));
+  // The box they leave shows its size again.
+  $('sizes').addEventListener('focusout', () => setTimeout(() => draw(last)));
 
   return { draw };
 }

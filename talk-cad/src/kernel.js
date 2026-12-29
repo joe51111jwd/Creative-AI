@@ -1096,7 +1096,7 @@ export function createKernel(r) {
 
   function pickEdges(body, all, sel, num) {
     if (sel === undefined || sel === 'all') return all;
-    const box = body.boundingBox.bounds;
+    const box = once(() => body.boundingBox.bounds); // slow on a curved body, and only "face" needs it
     const picked = new Set();
     for (const s of [sel].flat()) {
       if (s === 'all' || s.all) {
@@ -1111,7 +1111,7 @@ export function createKernel(r) {
       if (s.face) {
         const ax = axisOf(s.face);
         const k = 'XYZ'.indexOf(ax.letter);
-        const level = box[ax.sign > 0 ? 1 : 0][k];
+        const level = box()[ax.sign > 0 ? 1 : 0][k];
         const flat = all.filter((e) => e.pts.every((p) => Math.abs(p[k] - level) < 0.01));
         const around = flat.length ? flat : aroundCurved(all, ax, k, level);
         hits = hits.filter((e) => around.includes(e));
@@ -1157,14 +1157,22 @@ export function createKernel(r) {
     const edges = picked.filter((e) => !f.skip?.(e.edge));
     if (!edges.length) return body; // a sleeve open at both ends has only rims
     const volume = volumeOf(body);
-    const [low, high] = body.boundingBox.bounds;
-    const inside = (s) => {
-      const [a, b] = s.boundingBox.bounds;
-      return [0, 1, 2].every((k) => a[k] > low[k] - 0.01 && b[k] < high[k] + 0.01);
-    };
+    // The exact box of a small curved face can take seconds. The loose one is quick and holds the
+    // whole surface, so only what sticks out by its loose box is measured. The edges count too: on
+    // a lump they can stray from their surface. Points on the edges of the body often show already
+    // that it reaches far enough.
+    const within = ([a, b], [low, high]) => [0, 1, 2].every((k) => a[k] > low[k] - 0.01 && b[k] < high[k] + 0.01);
+    const known = listed.flatMap((e) => e.pts).reduce((all, p) => join(all, [p, p]), NONE);
+    const box = once(() => body.boundingBox.bounds);
+    const inside = (pieces) => pieces.every((piece) => {
+      const loose = looseBox(piece);
+      return within(loose, known) || within(loose, box()) || within(piece.boundingBox.bounds, box());
+    });
     const ok = (s) => {
       const v = volumeOf(s);
-      if (!(v > 0 && Math.abs(v - volume) < volume * 0.9 && s.faces.length > 0 && inside(s))) return false;
+      if (!(v > 0 && Math.abs(v - volume) < volume * 0.9)) return false;
+      const { faces } = s;
+      if (!faces.length || !inside(s.edges) || !inside(faces)) return false;
       return !whole || sound(s);
     };
     try {

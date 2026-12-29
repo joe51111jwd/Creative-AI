@@ -1,6 +1,6 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
-import { _3DShape, importSTEP, makeVertex, measureDistanceBetween, measureVolume, Solid } from 'replicad';
+import { _3DShape, importSTEP, makeBox, makeVertex, measureDistanceBetween, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 import { finish, groupOrder } from '../src/kernel.js';
 import { clone, longestSide, scaleGuesses } from '../src/model.js';
@@ -435,6 +435,31 @@ test.slow('rounding never adds a lump outside the part, and says how to round it
   assert.equal(after.problems.length, 1);
   assert.equal(after.problems[0].id, 'arm_round');
   assert.match(after.problems[0].text, /^only \d+ of 24 edges could take the fillet; to round a whole body, put "round" on the step that makes it/);
+});
+
+test('a result with even a small lump outside the part is not taken', (t) => {
+  const lump = (x) => makeBox([x - 1, -1, 4], [x, 1, 6]);
+  const { fillet } = _3DShape.prototype;
+  for (const [i, [out, taken]] of [[-0.5, true], [0.05, false], [3, false]].entries()) {
+    const spy = t.mock.method(_3DShape.prototype, 'fillet', function (...args) { return fillet.apply(this, args).fuse(lump(20 + out)); });
+    const made = kernel.build(part([block(40, 30, 10 + i, { round: 1 })])); // a new size, as an unchanged step is not built again
+    spy.mock.restore();
+    assert.equal(made.problems.length, taken ? 0 : 1, `${out} mm out: ${JSON.stringify(made.problems)}`);
+    if (!taken) near(made.volume, 40 * 30 * (10 + i));
+  }
+});
+
+test.slow('a body with a smooth curve is rounded without measuring the whole result', (t) => {
+  const { get } = Object.getOwnPropertyDescriptor(shapeOf(_3DShape.prototype), 'boundingBox');
+  const proto = _3DShape.prototype;
+  let whole = 0;
+  Object.defineProperty(proto, 'boundingBox', { configurable: true, get() { whole++; return get.call(this); } });
+  t.after(() => { delete proto.boundingBox; });
+  const curve = { curve: [[-60, 58], [0, 60], [50, 54], [83, 40]] };
+  const out = kernel.build(part([armOf(outline([-85, 28], [-83, 52], curve, [86, 28]), { round: 1.5 })]));
+  clean(out);
+  near(out.volume, 169809.848);
+  assert.ok(whole <= 2, `${whole} whole bodies measured`); // the sharp one, and the finished one for its size
 });
 
 test('a chamfer that takes only some edges does not suggest "round"', () => {

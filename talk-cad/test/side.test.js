@@ -209,6 +209,28 @@ test('every side can be asked for in plain requests', () => {
   assert.equal(viewAsked('show me the front of the left-hand side cover', 'Left-hand side cover'), 'front');
 });
 
+test('the words of other CAD programs turn the model too', () => {
+  for (const [side, view] of [['front', 'front'], ['back', 'back'], ['rear', 'back'], ['left', 'left'], ['right', 'right'], ['top', 'top'], ['bottom', 'bottom'], ['side', 'right'], ['underside', 'bottom']]) {
+    for (const sentence of [
+      `Switch to the ${side} view.`, `Change to the ${side} view.`, `Switch back to the ${side} view.`, `Switch to ${side} view.`, `Can you switch to the ${side} view please?`,
+      `See it from the ${side}.`, `See the model from the ${side}.`, `See the stapler from the ${side}.`,
+    ]) assert.equal(viewAsked(plainWords(sentence), 'Stapler'), view, sentence);
+    for (const sentence of [
+      `Switch to the ${side} hinge.`, `Change to the ${side} view window.`, `Switch to the ${side}.`, `Change the ${side} view.`, `Look at the ${side}.`, `Go to the ${side}.`,
+      `See the lid from the ${side}.`, `See it from the ${side} hole.`, `I can see it from the ${side}.`,
+    ]) assert.equal(viewAsked(plainWords(sentence), 'Stapler'), null, sentence);
+  }
+  for (const [sentence, view] of [
+    ['Rear view.', 'back'], ['Show me the rear.', 'back'], ['Show me the rear view.', 'back'], ['Show me the rear of the stapler.', 'back'], ['Look at it from the rear.', 'back'],
+    ['Top down view.', 'top'], ['Top-down view.', 'top'], ['Show me a top down view of the stapler.', 'top'], ['Switch to the top down view.', 'top'],
+    ["Bird's eye view.", 'top'], ['Bird’s-eye view.', 'top'], ['Birds eye view.', 'top'], ["Show me a bird's eye view.", 'top'], ["Go to the bird's eye view.", 'top'],
+    ['Switch to the isometric view.', 'iso'], ['Change to 3D view.', 'iso'], ['See it from above.', 'top'], ['See it from below.', 'bottom'], ['See it from the other side.', 'other'],
+    ['The rear view mirror.', null], ['Show me the rear view mirror.', null], ['The rear.', null], ['Show me the rear hinge.', null], ['Show me the rear of the lid.', null],
+    ['Top down.', null], ['Top down view of the lid.', null], ["Bird's eye view of the lid.", null], ["The bird's eye.", null], ['Make the top down view bigger.', null],
+    ['Switch to the lid.', null], ['Change to the front view and make it longer.', null], ['See it.', null], ['See the back.', null],
+  ]) assert.equal(viewAsked(plainWords(sentence), 'Stapler'), view, sentence);
+});
+
 test('the other side is opposite to the view on screen, and asking again goes back', () => {
   const other = viewAsked('show me the other side');
   for (const [a, b] of [['front', 'back'], ['left', 'right'], ['top', 'bottom']]) {

@@ -108,33 +108,34 @@ export function sideShown(sentence) {
   return null;
 }
 
-const FACE = '(front|back|left|right|top|bottom|under ?side|side)';
+const FACE = '(front|back|rear|left|right|top|bottom|under ?side|side)';
 const ONE = `the (?:${FACE}(?: side)?|(other) side)`;
 const FROM = `from (?:${ONE}|(above|below|underneath|behind))`;
 const THING = '(?<thing>it|the .+)';
 // How people start when they ask to see something. "You can see" is not here: then they show it themselves.
 const ASK = "(?:show(?: me)?|let me see|(?:can|could) i see|(?:i want|i'd like|i would like) to see)";
-const CORNER = '(isometric|3[- ]?d|corner|normal) view';
-const GO = '(?:go (?:back )?|back )to';
+const NAMED = "(isometric|3[- ]?d|corner|normal|top ?down|bird'?s eye) view";
+const GO = '(?:(?:go|switch|change) (?:back )?|back )to';
 const VIEW_ASKED = [
   `${ASK} (?:${ONE}(?: view)?|a ${FACE}(?: side)? view)(?: of ${THING})?`,
   `${ASK}(?: ${THING})? ${FROM}`,
   `${ASK} (underneath)(?: ${THING})?`,
   `look(?: at ${THING})? ${FROM}`,
+  `see ${THING} ${FROM}`,
   `from ${ONE}`,
   `what does ${ONE}(?: of ${THING})? look like`,
   `${ASK} what ${ONE}(?: of ${THING})? looks like`,
   `what does ${THING} look like ${FROM}`,
   `view ${FROM}`,
   `(?:turn|rotate) ${THING} to the ${FACE}(?: side)?(?: view)?`,
-  `(?:${GO} (?:the|a) )?${FACE}(?: side)? view`,
-  `(?:(?:${ASK}|${GO}) (?:the|an?) )?${CORNER}(?: of ${THING})?`,
+  `(?:${GO} (?:(?:the|a) )?)?${FACE}(?: side)? view`,
+  `(?:(?:${ASK}|${GO}) (?:(?:the|an?) )?)?${NAMED}(?: of ${THING})?`,
   `${ASK} the (whole)(?: thing| model)`,
   'reset the (view)',
   '(?:turn|rotate) the (?:whole )?model (around)', // "turn it around" may mean the part in their hands
   '(?:turn|flip) the (?:whole )?(?:model|view) (over|upside down)', // so may "flip it over": see overAsked()
 ].map((words) => new RegExp(`^${words}$`));
-const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', behind: 'back', around: 'other', upsidedown: 'over', whole: 'iso', normal: 'iso', view: 'iso', isometric: 'iso', '3d': 'iso', corner: 'iso' };
+const VIEW_OF = { side: 'right', rear: 'back', topdown: 'top', birdseye: 'top', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', behind: 'back', around: 'other', upsidedown: 'over', whole: 'iso', normal: 'iso', view: 'iso', isometric: 'iso', '3d': 'iso', corner: 'iso' };
 const INSIDE_ASKED = [
   `${ASK} (?:the )?inside(?:(?: of)? ${THING})?`,
   '(?:look|see) inside(?: it)?',
@@ -153,7 +154,7 @@ export function viewAsked(plain, name = '') {
   for (const pattern of VIEW_ASKED) {
     const m = pattern.exec(words);
     if (!m || (m.groups?.thing && !isWhole(m.groups.thing, tidy(name)))) continue;
-    const side = m.slice(1).find((word) => word && word !== m.groups?.thing).replace(/[- ]/, '');
+    const side = m.slice(1).find((word) => word && word !== m.groups?.thing).replace(/[- ']/g, '');
     return VIEW_OF[side] ?? side;
   }
   return null;

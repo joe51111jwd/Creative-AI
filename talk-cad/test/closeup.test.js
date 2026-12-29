@@ -32,7 +32,9 @@ const NEW_CUT = 'A closer cut of that same new side, for small details.';
 
 const block = [{ say: 'A rough block.' }, { param: 'w', value: 77, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
 const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt));
-const labels = (a) => a.prompt.split('---- PICTURES ----')[1].split('---- NOW ----')[0].trim().split('\n').map((l) => l.replace(/^\d+\. /, ''));
+const given = (a) => a.prompt.split('---- PICTURES ----')[1].split('---- NOW ----')[0].trim().split('\n').map((l) => l.replace(/^\d+\. /, ''));
+const TAKEN = / Taken \d+ s after the side kept before it\.$/;
+const labels = (a) => given(a).map((l) => l.replace(TAKEN, ''));
 const kept = () => bench.page.evaluate(() => document.querySelector('#views button:last-child img')?.src);
 
 async function soon(done, what) {
@@ -125,6 +127,44 @@ test('a new side that is still in front of the camera is not sent twice', async 
   const look = await nextLook(from);
   assert.deepEqual(labels(look), [MAIN, CUT, MODEL]);
   assert.deepEqual(await seen(look, [0, 1]), [{ width: 1920, side: 3 }, { width: 960, side: 3 }]);
+});
+
+test('the last side Claude was sure of goes along with a new one, with the seconds between', async () => {
+  await idle();
+  const says = (picture, side, sure) => [{ say: 'I see it.' }, { seen: [{ picture, side, open: false, pieces: ['body'], sure }] }];
+  const first = looks().length;
+  bench.looks = [says(1, 'front', true), says(4, 'left', false)];
+  await bench.page.evaluate(() => (window.side = 4));
+  await nextLook(first);
+  await idle();
+  const from = await whileBusy('and that side is a bit longer', async () => {
+    await show(5);
+    await bench.page.evaluate(() => (window.side = 0));
+    await wait(600);
+  });
+  const look = await nextLook(from);
+  assert.deepEqual(labels(look).slice(0, 5), [MAIN, CUT, MODEL, NEW, NEW_CUT]);
+  assert.match(given(look)[3], TAKEN);
+  assert.match(given(look)[5], /^The picture before it, [1-9]\d* s earlier, seen as the front\.$/);
+  assert.equal(look.images, 6);
+  assert.deepEqual(await seen(look, [3, 4, 5]), [{ width: 1920, side: 5 }, { width: 960, side: 5 }, { width: 1920, side: 4 }]);
+  await idle();
+});
+
+test('a sure answer takes the place of an unsure one, and never the other way round', async () => {
+  const check = async (answer) => {
+    bench.answers = [answer];
+    const from = bench.asked.length;
+    await bench.page.click('#compare');
+    await soon(() => bench.asked.length > from, 'the check is sent');
+    await idle();
+    return labels(bench.asked[from]);
+  };
+  const entry = (picture, side, sure) => ({ picture, side, open: false, pieces: ['body'], sure });
+  const before = await check([{ say: 'It matches.' }, { seen: [entry(4, 'right', true), entry(5, 'top', false)] }]);
+  assert.deepEqual(before.slice(3, 5), ['Another side of the part, seen as the left, closed, but not sure.', 'Another side of the part, seen as the front, closed.']);
+  const after = await check([{ say: 'It matches.' }]);
+  assert.deepEqual(after.slice(3, 5), ['Another side of the part, seen as the right, closed.', 'Another side of the part, seen as the front, closed.']);
 });
 
 test('a side without a close-up is sent once', async () => {

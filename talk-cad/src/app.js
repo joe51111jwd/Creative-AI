@@ -533,6 +533,15 @@ async function withPart(taken) {
   return taken.filter((p) => p.main || !p.shot || !useless.has(p.quote) || camera.shows(p.shot)).map((p) => found.get(p) ?? p);
 }
 
+// What the time and the earlier answers tell of a kept side, so that Claude can work out
+// how the part was turned. Photos added by hand were not taken one after the other.
+const seconds = (from, to) => Math.round((to.kept - from.kept) / 1000);
+function takenAfter(side) {
+  const before = !side.added && camera.views.findLast((v) => !v.added && v.kept < side.kept);
+  return before ? ` Taken ${seconds(before, side)} s after the side kept before it.` : '';
+}
+const seenAs = ({ side, open, sure }) => `seen as the ${side}, ${open ? 'open' : 'closed'}${sure ? '' : ', but not sure'}`;
+
 async function pictures(task, said) {
   const out = [];
   const room = claude?.maxImages ?? 6;
@@ -553,7 +562,8 @@ async function pictures(task, said) {
   const photos = camera.stream ? [] : newPhotos();
   const cut = main?.shot?.close && task !== 'rough' && (task === 'words' || !photos.length) && { blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' };
   if (main?.shot) {
-    add(main.shot, main.text);
+    const side = ['look', 'fill', 'check'].includes(task) && camera.views.find((v) => v.seen && shows(main.shot, v));
+    add(main.shot, side ? `${main.text} This side was ${seenAs(side.seen)}.` : main.text);
     out[0].instead = main.instead;
     if (cut) out.push(cut);
   }
@@ -585,15 +595,18 @@ async function pictures(task, said) {
   const newest = (task === 'look' || task === 'fill') && waiting();
   if (newest) {
     for (const v of camera.views.filter((o) => !o.sent).toReversed()) {
-      if (add(v, 'A new side of the part, not studied yet.') && v === newest && v.close) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
+      if (add(v, `A new side of the part, not studied yet.${takenAfter(v)}`) && v === newest && v.close) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
     }
     // Another whole side tells more than a closer cut of the camera, unless that cut shows the newest side.
     if (cut && out.length > room && !camera.same(main.shot, newest)) out.splice(out.indexOf(cut), 1);
+    // The turn from a side that is known tells which side this is.
+    const known = !newest.added && camera.views.findLast((v) => !v.added && v.kept < newest.kept && v.seen?.sure);
+    if (known) add(known, `The picture before it, ${seconds(known, newest)} s earlier, seen as the ${known.seen.side}.`);
   }
   for (const p of taken.toReversed()) addTaken(p);
   // Without a live camera the photos are all there is, so they go every time.
   for (const v of camera.views.toReversed()) {
-    if (task === 'check' || !v.sent || !camera.live) add(v, 'Another side of the part, seen a little earlier.');
+    if (task === 'check' || !v.sent || !camera.live) add(v, `Another side of the part, ${v.seen ? seenAs(v.seen) : 'seen a little earlier'}.${takenAfter(v)}`);
   }
   return out.slice(0, room);
 }
@@ -1030,7 +1043,7 @@ function take(given, mine) {
       const shot = mine.pics[picture - 1]?.shot;
       if (!shot) continue;
       const kept = camera.views.filter((v) => shows(shot, v));
-      for (const v of new Set([shot, ...kept])) v.seen = seen;
+      for (const v of new Set([shot, ...kept])) if (seen.sure || !v.seen?.sure) v.seen = seen;
       // The camera's own picture is often not kept itself, so the event names the kept side it stands for.
       trace('seen', { picture, view: (kept.includes(shot) ? shot : kept[0])?.id ?? null, ...seen }, mine.event);
       if (!seen.sure) continue;

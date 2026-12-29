@@ -137,6 +137,18 @@ test('Claude is asked which side each photo shows, except when it has to be quic
   assert.match(line, /Never ask the person which side it is/);
 });
 
+test('Claude is told to name a side by how the part was turned, and to settle an unsure one later', () => {
+  const [before, now] = buildPrompt({ part: emptyPart(), task: 'look' }).split('---- NOW ----');
+  const line = before.split('\n').find((l) => l.startsWith('{"seen"'));
+  for (const text of [line, now]) {
+    assert.match(text, /which way the part was turned between (the )?two pictures.* tell left from right/);
+    assert.match(text, /stands open and shows channels, springs or ribs is the inside, not the bottom/);
+    assert.match(text, /"sure":false,? (and )?go on modelling/);
+    assert.match(text, /Never ask the person/);
+  }
+  assert.match(line, /send the line again with the number of the earlier picture, if it is in the list/);
+});
+
 test('each length is listed with its fraction of the longest outside length', () => {
   const part = emptyPart();
   applyLine(part, { param: 'length', value: 9, unit: 'cm', source: 'guess' });

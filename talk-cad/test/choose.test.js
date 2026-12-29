@@ -46,6 +46,7 @@ test('a look takes the newest picture, and others from all the time not studied 
   for (const [i, t] of times.slice(1).entries()) assert.ok(t - times[i] >= 7 && t - times[i] <= 8, `${times}`);
   assert.deepEqual(ids(toStudy(views)).sort((a, b) => a - b), ids(views), 'each of them once');
   assert.deepEqual(ids(toStudy(views.slice(0, 3))), [2, 0, 1], 'all go when there is room');
+  for (const limit of [2, 3, 4]) assert.ok(ids(toStudy(views)).slice(0, limit).includes(0), `the one shown first is among ${limit}`);
   assert.deepEqual(toStudy([]), []);
 });
 

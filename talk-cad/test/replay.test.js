@@ -100,7 +100,7 @@ test('each side goes with its time and the last known side before it, as in the 
 
   assert.deepEqual(asked.map((a) => a.images), [data(4, 2, 1), ['SHEET', ...data(6, 5, 3, 1)], ['SHEET', ...data(7, 5)]]);
   assert.deepEqual(asked.map((a) => notes(a.prompt)), [
-    [`${NEW} Taken 5 s after the side kept before it.`, `${NEW} Taken 5 s after the side kept before it.`, NEW],
+    [`${NEW} Taken 5 s after the side kept before it.`, `${NEW} Taken 5 s after the side kept before it.`, `${NEW} Shown first: this side is the front.`],
     [
       `${NEW} Taken 11 s after the side kept before it.`,
       `${NEW} Taken 16 s after the side kept before it.`,

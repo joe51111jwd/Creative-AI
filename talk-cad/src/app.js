@@ -28,7 +28,7 @@ import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './
 import { TO_TRY, sayingsFor } from './sayings.js';
 import { hasSteps, keptViews, madeFromWords, modelAfterStop, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
-import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
+import { NEW_SIDE, knownBefore, newSide, seenAs, shownFirst, takenAfter } from './turned.js';
 
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -1764,6 +1764,8 @@ const samePicture = (a, b) => camera.same(a, b) && camera.same(b, a);
 const saidSide = (shot) => (camera.shows(shot) ? named.findLast((n) => samePicture(n, shot))?.side : undefined);
 
 const shownOf = (side) => (shown.get(side) ?? []).map((o) => ({ ...o, shot: current(o.shot) }));
+// Whether they or Claude have named a side for sure, also in a picture that was not kept.
+const sideKnown = () => [...shown.values()].some((old) => old.length > 0);
 function rememberSide(side, shot, said) {
   const old = shownOf(side);
   if (old.some((o) => o.shot === shot)) return;
@@ -1911,7 +1913,7 @@ async function pictures(task, said, shots, sides, movement) {
     if (!shot || out.some((o) => o.shot && shows(o.shot, shot))) return false;
     return out.push({ shot, blob: shot.blob, text: side ? `${text} They said this is ${SIDE_NAMES[side].toLowerCase()}.` : text });
   };
-  const addSide = (v) => add(v, `Another side of the part, ${v.seen ? seenAs(v.seen) : 'seen a little earlier'}.${takenAfter(v, camera.views)}`);
+  const addSide = (v) => add(v, `Another side of the part, ${v.seen ? seenAs(v.seen) : 'seen a little earlier'}.${takenAfter(v, camera.views, sideKnown())}`);
   if (sides) {
     await engine.settled();
     const model = await viewer.sheet(hasInside(s.part));
@@ -1943,8 +1945,11 @@ async function pictures(task, said, shots, sides, movement) {
       : { blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' };
   }
   if (main?.shot) {
-    const side = ['look', 'fill', 'check'].includes(task) && camera.views.find((v) => v.seen && shows(main.shot, v));
-    add(main.shot, side ? `${main.text} This side was ${seenAs(side.seen)}.` : main.text, sideOf(main));
+    const same = ['look', 'fill', 'check'].includes(task) ? camera.views.filter((v) => shows(main.shot, v)) : [];
+    const side = same.find((v) => v.seen);
+    // The kept sides it stands for do not go themselves, so it says for them which was shown first.
+    const first = same.map((v) => shownFirst(v, camera.views, sideKnown())).find(Boolean) ?? '';
+    add(main.shot, `${main.text}${side ? ` This side was ${seenAs(side.seen)}.` : ''}${first}`, sideOf(main));
     out[0].instead = main.instead;
     if (cut) out.push(cut);
   }
@@ -2005,7 +2010,7 @@ async function pictures(task, said, shots, sides, movement) {
   const newest = (task === 'look' || task === 'fill') && waiting();
   if (newest) {
     for (const v of toStudy(camera.views.filter((o) => !o.sent))) {
-      if (add(v, newSide(v, camera.views)) && v === newest && v.close && !goesCut(v)) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
+      if (add(v, newSide(v, camera.views, sideKnown())) && v === newest && v.close && !goesCut(v)) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
     }
     // Another whole side tells more than a closer cut of the camera, unless that cut shows the newest side.
     const known = knownBefore(newest, camera.views);

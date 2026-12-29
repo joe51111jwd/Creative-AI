@@ -51,7 +51,7 @@ Speech is transcribed by machine, so read through slips: "for em em" is 4 mm, "w
 Wishes and remarks about the app, the camera, the screen, the recording or the light they work in are not about the part: never model them, and never keep them as a {"note"}.
 
 AXES
-Z is up, X is to the right and the front faces -Y${real(', taken from how the person first shows the part')}. Centre the part on x = 0, y = 0 and sit it on z = 0. Keep that frame for the whole session${real(' however they turn the part')}. All positions are [x, y, z] in mm or expressions.
+Z is up, X is to the right and the front faces -Y${real(', taken from how the person first shows the part')}. Centre the part on x = 0, y = 0 and sit it on z = 0. Keep that frame for the whole session${real(' however they turn the part')}.${real(' A picture marked "Shown first" sets the front, unless they say otherwise.')} All positions are [x, y, z] in mm or expressions.
 
 STEPS (field "op" is "add", "cut" or "intersect"; default "add")
 extrude   {"id","type":"extrude","op","axis":"+Z","at":[x,y,z],"depth":"thickness","shape":SHAPE,"both":false}. Starts at "at" and grows along axis (+X -X +Y -Y +Z -Z). "both":true centres it on "at". The two sketch directions are always X,Y for a Z axis, X,Z for a Y axis and Y,Z for an X axis, whichever sign the axis has.

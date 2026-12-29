@@ -47,7 +47,8 @@ const block = [{ say: 'A rough block.' }, { param: 'w', value: 77, source: 'gues
 const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt));
 const given = (a) => a.prompt.split('---- PICTURES ----')[1].split('---- NOW ----')[0].trim().split('\n').map((l) => l.replace(/^\d+\. /, ''));
 const TAKEN = / Taken \d+ s after the side kept before it\.$/;
-const labels = (a) => given(a).map((l) => l.replace(TAKEN, ''));
+const FIRST = ' Shown first: this side is the front.';
+const labels = (a) => given(a).map((l) => l.replace(TAKEN, '').replace(FIRST, ''));
 const kept = () => bench.page.evaluate(() => document.querySelector('#views button:last-child img')?.src);
 
 async function soon(done, what) {
@@ -107,6 +108,7 @@ test('a new side is studied with its close-up, though the camera shows something
   const look = await nextLook(from);
   assert.deepEqual(labels(look), [MAIN, CUT, MODEL, NEW, NEW_CUT, MOVED]);
   assert.equal(look.images, 6);
+  assert.deepEqual(given(look).filter((l) => l.includes(FIRST)), [`${MAIN}${FIRST}`], 'the camera is back on the side shown first');
   assert.deepEqual(await seen(look, [0, 1, 3, 4]), [{ width: 1920, side: 0 }, { width: 960, side: 0 }, { width: 1920, side: 1 }, { width: 960, side: 1 }]);
 });
 

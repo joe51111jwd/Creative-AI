@@ -1749,8 +1749,10 @@ export function createKernel(r) {
   // more sections, so this lofts the space inside through sections moved inwards.
   function carveLoft(body, step, at, t, num) {
     const ax = axisOf(step.axis);
-    const isOpen = opening(body, step.hollow.open);
     const secs = step.sections.map(({ h, shape }) => ({ h: num(h), shape, d: drawShape(shape, num) }));
+    const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
+    const isOpenEnd = opening(body, sides.filter(({ letter }) => letter === ax.letter).map(nameOf));
+    const long = sides.filter(({ letter }) => letter !== ax.letter);
     const domes = domesOf(step, num);
     const domed = domes.some(Boolean); // the shell is far slower on a dome
     const ends = [[secs[0], secs[1]], [secs.at(-1), secs.at(-2)]].map(([end, next], i) => {
@@ -1760,8 +1762,13 @@ export function createKernel(r) {
       return { h: end.h, way: Math.sign(next.h - end.h), cap, domed: domes[i] > 0 };
     });
     const isCap = (face) => ends.some(({ cap }) => cap?.isSame(face));
-    if (ends.some(({ cap, domed }) => domed && cap && isOpen(cap))) throw new Error('no flat face to open on that side');
-    if (ends.some(({ cap }) => !cap) || body.faces.some((face) => isOpen(face) && !isCap(face))) return null;
+    if (ends.some(({ cap, domed }) => domed && cap && isOpenEnd(cap))) throw new Error('no flat face to open on that side');
+    if (ends.some(({ cap }) => !cap) || (long.length && domed)) return null;
+    const runs = long.length ? secs.map(({ d, h }) => runThrough(d, long, ax, add(at, ax.dir, h))) : [];
+    if (runs.includes(null)) return null;
+    const spots = runs.flatMap((run) => run.spots.map((p) => r.makeVertex(p)));
+    const opened = body.faces.filter((face) => (isCap(face) ? isOpenEnd(face) : spots.some((p) => r.measureDistanceBetween(p, face) < TOL)));
+    const isOpen = (face) => opened.some((x) => x.isSame(face));
     const [low, high] = body.boundingBox.bounds;
     const { u, n, sign } = SKETCH[ax.letter];
     const lids = ends.filter(({ cap, domed }) => !domed && !isOpen(cap)).map(({ h, way }) => {
@@ -1769,7 +1776,7 @@ export function createKernel(r) {
       return r.drawCircle(dist(low, high)).sketchOnPlane(new r.Plane(middle, u, n)).extrude(t * way * ax.sign * sign);
     });
     const spaceFor = (moves) => {
-      const inner = secs.map(({ d, h }, i) => ({ d: inwards(d, moves[i].by), h: h + moves[i].up }));
+      const inner = secs.map(({ d, h }, i) => ({ d: inwards(runs[i]?.out(2 * moves[i].by) ?? d, moves[i].by), h: h + moves[i].up }));
       const upright = inner.every(({ h }, i) => !i || (h - inner[i - 1].h) * (secs[i].h - secs[i - 1].h) > 0);
       if (!upright || inner.some(({ d }) => !d)) return null;
       const within = domes.map((height, i) => height && height - moves.at(-i).by);
@@ -1786,9 +1793,10 @@ export function createKernel(r) {
     };
     if (coaxial(step)) return result(spaceFor(coneMoves(secs.map(({ h, shape }) => ({ h, rad: num(shape.d) / 2 })), t)));
     const level = (by) => spaceFor(secs.map(() => ({ by, up: 0 })));
-    if (!level(t)) return null;
+    let space = level(t);
+    if (!space) return null;
     // Sides in one plane, joined into one face, often let the shell work after all.
-    if (!domed) {
+    if (!domed && !long.length) {
       try {
         const joined = body.simplify();
         return hollowed(joined, step.hollow, num);
@@ -1797,12 +1805,10 @@ export function createKernel(r) {
       }
     }
     // Moved level, a slanted wall gets thinner than asked: move them further to make up for it.
-    const sides = body.faces.filter((face) => !isCap(face));
+    const walls = body.faces.filter((face) => !isCap(face) && !isOpen(face));
     let by = t;
-    let space = level(by);
-    const open = body.faces.filter(isOpen);
     for (let i = 0; i < 4 && space && r.measureVolume(space) > 1e-6; i++) {
-      const gap = gapBetween(sides, insideOf(body, space, open).inner, t);
+      const gap = gapBetween(walls, insideOf(body, space, opened).inner, t);
       if (!(gap > TOL) || gap > t - TOL) break;
       by *= t / gap;
       space = level(by);
@@ -2067,14 +2073,22 @@ export function createKernel(r) {
     if (step.type === 'sphere') return carveBall(body, step, at, t, num);
     if (step.type === 'loft') {
       if (!body.faces.some(opening(body, f.open))) throw new Error('no flat face to open on that side');
-      if (!coaxial(step) && !domesOf(step, num).some(Boolean)) {
+      const domed = domesOf(step, num).some(Boolean);
+      // The shell takes long to fail on a long side, so it only gets what the sections cannot do.
+      const long = [f.open ?? '+Z'].flat().some((side) => axisOf(side).letter !== axisOf(step.axis).letter);
+      if (long) {
+        if (step.sections.some(({ shape }) => isRound(drawShape(shape, num)))) throw new Error('a round section has no side of its own to open; open an end, or cut the body open with a later step');
+        const made = !domed && carveLoft(body, step, at, t, num);
+        if (made) return made;
+      }
+      if (!coaxial(step) && !domed) {
         try {
           return carveShell(body, f, t, num);
         } catch {
           // the space inside is lofted instead
         }
       }
-      const made = carveLoft(body, step, at, t, num);
+      const made = !long && carveLoft(body, step, at, t, num);
       if (!made) throw tooThick(t);
       return made;
     }
@@ -2118,6 +2132,77 @@ export function createKernel(r) {
     return body.faces.some((face) => face.geomType !== 'PLANE' && isOpen(face));
   }
 
+  const nameOf = ({ letter, sign }) => `${sign < 0 ? '-' : '+'}${letter}`;
+
+  // Whether an outline is one smooth curve all round, like a circle or an ellipse, which is drawn as two halves.
+  function isRound(d) {
+    const curves = loops(d)[0]?.curves ?? [];
+    return curves.length > 0 && curves.length < 3 && curves.every((curve, i) => {
+      const [[x, y], [x2, y2]] = [curve.tangentAt(1), curves[(i + 1) % curves.length].tangentAt(0)];
+      return Math.abs(Math.atan2(x * y2 - y * x2, x * x2 + y * y2)) < 0.01;
+    });
+  }
+
+  // The curves of an outline that lie on open faces, one true or false for each. `place` puts
+  // a point of the outline where those faces are.
+  const liesOn = (curves, faces, place) => curves.map((curve) => {
+    const p = r.makeVertex(place(curve.value((curve.firstParameter + curve.lastParameter) / 2)));
+    return faces.some((face) => r.measureDistanceBetween(p, face) < TOL);
+  });
+
+  // Runs an outline straight out through its open sides, as far as `end` along `way`.
+  // `onOpen` tells which of its curves are open, and at least one is not.
+  function runOut(curves, onOpen, way, end) {
+    const first = onOpen.findIndex((open, i) => open && !onOpen.at(i - 1));
+    const out = (p) => way.map((w, k) => p[k] + w * (end - (p[0] * way[0] + p[1] * way[1])));
+    let from = null;
+    return curves.flatMap((_, k) => {
+      const i = (first + k) % curves.length;
+      if (!onOpen[i]) return [curves[i]];
+      from ??= curves[i].firstPoint;
+      if (onOpen[(i + 1) % curves.length]) return [];
+      const to = curves[i].lastPoint;
+      const { pendingCurves } = r.draw(from).lineTo(out(from)).lineTo(out(to)).lineTo(to);
+      from = null;
+      return pendingCurves;
+    });
+  }
+
+  // How far an outline reaches along `way`.
+  const reachOf = (d, way) => {
+    const [[x, y], [x2, y2]] = d.boundingBox.bounds;
+    return Math.max(x * way[0], x2 * way[0]) + Math.max(y * way[1], y2 * way[1]);
+  };
+
+  // An outline with others as its holes.
+  const withHoles = (curves, holes) => {
+    const around = new r.Blueprint(curves);
+    return new r.Drawing(holes.length ? new r.CompoundBlueprint([around, ...holes]) : around);
+  };
+
+  // Finds the open sides of one section of a loft as on an extrude of it, or null where it has none.
+  // `spots` are points in space on those sides, and `out` gives the outline run out through them.
+  function runThrough(d, sides, ax, o) {
+    const { u, n } = SKETCH[ax.letter];
+    const v = cross(n, u);
+    const [outer, ...holes] = loops(d);
+    if (!outer) return null;
+    const slab = prism(d, ax, o, 1);
+    const place = ([x, y]) => add(add(o, u, x), v, y);
+    const found = sides.map((side) => ({
+      way: [dot(u, side.dir), dot(v, side.dir)],
+      onOpen: liesOn(outer.curves, slab.faces.filter(opening(slab, nameOf(side))), place),
+    }));
+    if (found.some(({ onOpen }) => !onOpen.includes(true) || !onOpen.includes(false))) return null;
+    const spots = outer.curves.filter((_, i) => found.some(({ onOpen }) => onOpen[i]))
+      .map((curve) => place(curve.value((curve.firstParameter + curve.lastParameter) / 2)));
+    const out = (by) => withHoles(found.reduce((curves, { way, onOpen }) => {
+      const still = curves.map((curve) => outer.curves.some((c, i) => c === curve && onOpen[i]));
+      return runOut(curves, still, way, reachOf(d, way) + by);
+    }, outer.curves), holes);
+    return { spots, out };
+  }
+
   // Whether OpenCascade's shell often fails on an extrude: to open a side that is a smooth
   // curve, or where the faces of two outlines meet at a slant, in a point or in one plane.
   const needsOutline = (body, step, sides) => trimmedWithin(step) || opensCurved(body, sides);
@@ -2133,8 +2218,7 @@ export function createKernel(r) {
     const dir = 'XYZ'.split('').map((letter) => (letter === ax.letter ? 1 : 0));
     let { curves } = outer;
     for (const side of sides.filter(({ letter }) => letter !== ax.letter)) {
-      const isOpen = opening(body, `${side.sign < 0 ? '-' : '+'}${side.letter}`);
-      const faces = body.faces.filter(isOpen);
+      const faces = body.faces.filter(opening(body, nameOf(side)));
       const way = [dot(u, side.dir), dot(v, side.dir)];
       const along = (p) => p[0] * way[0] + p[1] * way[1];
       // The other outline may end the body before this one does, so past a square face counts as open.
@@ -2148,25 +2232,11 @@ export function createKernel(r) {
           return faces.some((face) => r.measureDistanceBetween(p, face) < TOL);
         });
       });
-      const first = onOpen.findIndex((open, i) => open && !onOpen.at(i - 1));
-      if (first < 0) continue;
+      if (!onOpen.includes(true) || !onOpen.includes(false)) continue;
       opened.add(side);
-      const end = Math.max(...d.boundingBox.bounds.map(along)) + 2 * t;
-      const out = (p) => way.map((w, k) => p[k] + w * (end - along(p)));
-      let from = null;
-      curves = curves.flatMap((_, k) => {
-        const i = (first + k) % curves.length;
-        if (!onOpen[i]) return [curves[i]];
-        from ??= curves[i].firstPoint;
-        if (onOpen[(i + 1) % curves.length]) return [];
-        const to = curves[i].lastPoint;
-        const { pendingCurves } = r.draw(from).lineTo(out(from)).lineTo(out(to)).lineTo(to);
-        from = null;
-        return pendingCurves;
-      });
+      curves = runOut(curves, onOpen, way, reachOf(d, way) + 2 * t);
     }
-    const around = new r.Blueprint(curves);
-    return inwards(new r.Drawing(holes.length ? new r.CompoundBlueprint([around, ...holes]) : around), t);
+    return inwards(withHoles(curves, holes), t);
   }
 
   // Extrudes the space inside, where the shell fails.

@@ -1126,6 +1126,52 @@ test.slow('a smooth loft can be hollow', () => {
   assert.ok(out.volume > 10000 && out.volume < 12000, `${out.volume}`);
 });
 
+// A cover that lies along an axis and changes in width and height.
+const coverLoft = (more, sections = [[0, soft(50, 30, 4)], [50, soft(56, 34, 4)], [100, soft(46, 28, 4)]]) => domed({ axis: '+Y', ...more }, sections);
+// How much of the body built last a rod from one point to another meets. A thinner one is
+// often lost on a lofted surface, and so is one right on the crease between two sections.
+const lastMetBy = (from, to) => {
+  const way = to.map((v, k) => v - from[k]);
+  const rod = r.makeCylinder(0.5, Math.hypot(...way), from, way);
+  return measureVolume(kernel.body().intersect(rod)) / (PI * 0.5 ** 2);
+};
+const isWall = (got, walls) => assert.ok(got > walls * 1.998 && got < walls * 2.1, `${got} for ${walls} walls`);
+
+for (const ruled of [true, false]) {
+  test.slow(`a loft on its side can be open underneath, ${ruled ? 'straight' : 'smooth'}`, () => {
+    const solid = coverLoft({ ruled });
+    const out = coverLoft({ ruled, hollow: { t: 2, open: ['-Z'] } });
+    clean(out);
+    assert.equal(out.pieces, 1);
+    boxIs(out, solid.box);
+    for (const y of [10, 45, 90]) {
+      isWall(lastMetBy([-40, y, 0], [40, y, 0]), 2);
+      isWall(lastMetBy([0, y, -40], [0, y, 40]), 1); // only the top
+    }
+    isWall(lastMetBy([0, -10, 0], [0, 110, 0]), 2);
+  });
+}
+
+test.slow('a loft that widens all along opens over its whole length, on another axis and with an end open too', () => {
+  const sections = [[0, soft(50, 30, 0)], [50, soft(56, 34, 0)], [100, soft(64, 44, 0)]];
+  const out = coverLoft({ axis: '+X', hollow: { t: 2, open: ['-Y', '+X'] } }, sections);
+  clean(out);
+  for (const x of [10, 45, 90]) {
+    isWall(lastMetBy([x, -40, 0], [x, 40, 0]), 1);
+    isWall(lastMetBy([x, 0, -40], [x, 0, 40]), 2);
+  }
+  isWall(lastMetBy([-10, 0, 0], [110, 0, 0]), 1);
+});
+
+test('a loft of round sections says that it has no side to open', () => {
+  for (const kind of ['ellipse', 'circle']) {
+    const sections = [[0, 50, 30], [50, 56, 34]].map(([h, w, d]) => [h, kind === 'circle' ? { kind, d } : { kind, w, h: d }]);
+    const out = coverLoft({ hollow: { t: 2, open: ['-Z'] } }, sections);
+    assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: a round section has no side of its own to open; open an end, or cut the body open with a later step']);
+    near(out.volume, coverLoft({}, sections).volume);
+  }
+});
+
 test('a loft between two rectangles keeps its walls, and one without room stays solid', () => {
   const two = hollowLoft([[0, 60, 40], [20, 40, 30]], '-Z');
   clean(two);

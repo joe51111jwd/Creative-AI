@@ -10802,7 +10802,7 @@ export function createKernel(r) {
   // the joints turn them. `made` has the solids of each step, in order. Pauses after each
   // pair it had to work out. That is noted at once, and old builds are only forgotten at
   // the end, so that a look which is cut short leaves all that is known. `told` gets the
-  // groups of each two bodies it reports. A solid that "outside" cut off at a wall is not compared with that one.
+  // groups of each two bodies it reports, and so does `through` of what it found. A solid that "outside" cut off at a wall is not compared with that one.
   function* findSticking(made, told) {
     const now = new Map();
     const hollows = made.filter((m) => m.bodies);
@@ -10830,7 +10830,7 @@ export function createKernel(r) {
         now.set(pair, out);
         if (fresh) (compared[0] ??= new Map()).set(pair, out);
         if (out) {
-          found.push({ id: m.id, level: 'warning', text: `"${m.id}" sticks out through the wall of "${h.id}"` });
+          found.push({ id: m.id, level: 'warning', text: `"${m.id}" sticks out through the wall of "${h.id}"`, ...(!m.core && m.group !== h.group && { through: [m.group, h.group] }) });
           if (!m.core) told.add(bothOf(m.group, h.group));
         }
         if (fresh) yield;

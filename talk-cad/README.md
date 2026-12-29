@@ -152,6 +152,7 @@ npx playwright install chromium   # once: the browser the page tests run in
 npm test           # kernel, logic, and the whole page in Chromium
 npm run eval       # accuracy check against rendered parts; makes real Claude calls
 node scripts/build-time.mjs [recordings/<id>/project.json]   # how long each step of a part takes, with and without the checks, on the clock and in processor time; judge by the processor time, which other work on the computer hardly changes; about a minute
+node scripts/machine-check.mjs <project.json> [--wants wants.json] [--json]   # whether a finished machine works when it is moved: in one piece, no collisions, every joint reaches its ends, and the joints, ratios and strokes that are wanted; what a wants file holds is at the top of the script
 node scripts/drag-time.mjs [commit]   # what each small movement of a joint slider costs on a part of 50 steps, with and without undo steps, now or as the app was at a commit; about ten seconds
 node scripts/verdict.mjs before.json after.json --blind shape-bottle,shape-spoon --log TRIED.md   # whether a change is kept, from the .eval/rows.json of two rounds with --runs 3
 node scripts/practice-from.mjs recordings/<id> <name>   # makes a practice set out of a recording, with an answer file to fill in by hand; the steps are in RECORDINGS.md

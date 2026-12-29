@@ -224,7 +224,7 @@ export function moveInTurn(part, moves) {
 
 // ---------- what cannot move ----------
 
-const SLACK = 0.05; // mm or degrees past its end that a tied joint may go here, as limits are often rounded
+export const SLACK = 0.05; // mm or degrees past its end that a tied joint may go here, as limits are often rounded
 
 const names = (list) => list.map((x) => `"${x.id}"`).join(', ');
 

@@ -4009,7 +4009,9 @@ const blade = (top, more = {}, low = 30) => ({ id: 'blade', type: 'extrude', axi
 const pin = (d, more = {}) => ({ id: 'pin', type: 'cylinder', axis: '+Y', at: [0, -25, 40], d, h: 50, ...more });
 const pokesOut = (steps, id = 'blade', body = 'arm') => {
   const out = kernel.build(part(steps));
-  assert.deepEqual(out.problems.filter((p) => p.id), [{ id, level: 'warning', text: `"${id}" sticks out through the wall of "${body}"` }]);
+  const groups = [id, body].map((name) => steps.find((f) => f.id === name).group ?? '');
+  const through = groups[0] !== groups[1] && { through: groups };
+  assert.deepEqual(out.problems.filter((p) => p.id), [{ id, level: 'warning', text: `"${id}" sticks out through the wall of "${body}"`, ...through }]);
 };
 const staysIn = (steps) => assert.deepEqual(kernel.build(part(steps)).problems.filter((p) => p.id), []);
 

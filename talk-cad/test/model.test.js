@@ -586,10 +586,19 @@ test('filler is told apart from talk', () => {
   for (const t of ['okay make it longer', 'right side', '', '...', 'so 5', 'there you', 'yes', 'no']) assert.equal(onlyFiller(t), false, t);
 });
 
+test('praise and thanks are filler only when nothing else is said', () => {
+  const remarks = ['alright', 'all right', 'uh huh', 'Uh-huh.', 'Perfect!', 'nice', 'great', 'cool', 'Thank you.', 'thanks', 'Good work on that', "that's a lot better", 'That’s a lot better', "it's pretty good",
+    "Oh that's a lot better okay it's pretty good it's pretty good", 'Okay so this is a lot better', 'perfect perfect', 'Oh nice, thank you'];
+  for (const t of remarks) assert.equal(onlyFiller(t), true, t);
+  const requests = ['nice round corners', 'better make it thicker', "that's good but the hole is too big", 'not good', "it's not better", 'is this good', "that's", 'a lot', 'all', 'thank', 'good work on that hole'];
+  for (const t of requests) assert.equal(onlyFiller(t), false, t);
+  assert.equal(onlyFiller(`${"it's pretty good so ".repeat(2000)}far`), false);
+});
+
 test('"yeah" answers a yes or no question, "um" does not', () => {
   const question = 'Is the hole all the way through?';
-  for (const t of ['Yeah', 'Um, okay.', 'ok', 'Right']) assert.equal(answersYesNo(t, question), true, t);
-  assert.equal(answersYesNo('Um', question), false);
+  for (const t of ['Yeah', 'Um, okay.', 'ok', 'Right', 'Perfect', 'Alright', 'All right', 'Uh huh', "That's a lot better"]) assert.equal(answersYesNo(t, question), true, t);
+  for (const t of ['Um', 'Uh', 'Thank you']) assert.equal(answersYesNo(t, question), false, t);
   assert.equal(answersYesNo('Yeah', 'Is it round or square?'), false);
   assert.equal(answersYesNo('Yeah', 'How deep is the hole?'), false);
   assert.equal(answersYesNo('Yeah', ''), false);

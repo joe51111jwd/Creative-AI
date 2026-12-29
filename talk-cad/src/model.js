@@ -773,17 +773,22 @@ function answer(name, value, unit, part, fallbackUnit) {
 
 const spokenWords = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
-// "Um", "Okay so", "There you go.": nothing in it for Claude to act on.
+const SOUNDS = 'u+m+|u+h+(?: huh)?|h+m+|okay|ok|right|alright|all right|yeah|so|well|oh|there you go';
+const PRAISE = '(?:(?:that|this|it) ?i?s )?(?:(?:pretty|really|very) )?(?:perfect|nice|great|cool|good|(?:(?:a lot|much) )?better)';
+const THANKS = 'thanks|thank you|(?:good|nice|great) work(?: on (?:that|this|it))?';
+const ONLY_REMARKS = new RegExp(`^(?:(?:${SOUNDS}|${THANKS}|${PRAISE})(?: |$))+$`);
+
+// "Um", "Okay so", "Oh, that's a lot better": nothing in it for Claude to act on.
+// Every word must belong to such a remark, as "nice round corners" asks for something.
 export function onlyFiller(text) {
-  const said = spokenWords(text).join(' ');
-  return /^(?:(?:u+m+|u+h+|h+m+|okay|ok|right|yeah|so|well|oh|there you go)(?: |$))+$/.test(said);
+  return ONLY_REMARKS.test(spokenWords(text).join(' '));
 }
 
-// "Yeah" is a real answer when Claude's last question was a yes or no one.
+// "Yeah" or "Perfect" is a real answer when Claude's last question was a yes or no one.
 export function answersYesNo(text, question) {
   const asked = spokenWords(question);
   const yesNo = /^(is|are|does|do|did|has|have|can|could|should|would|will|was)$/.test(asked[0]) && !asked.includes('or');
-  return yesNo && spokenWords(text).some((w) => /^(yeah|okay|ok|right)$/.test(w));
+  return yesNo && spokenWords(text).some((w) => /^(yeah|okay|ok|right|alright|huh|perfect|nice|great|cool|good|better)$/.test(w));
 }
 
 // ---------- commands ----------

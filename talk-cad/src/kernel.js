@@ -16,6 +16,7 @@ import { isWithin, layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, isBought, isFixed, jointAxis, limitFault, paramsUsed, scopeOf } from './model.js';
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
+import { findPivots } from './pivot.js';
 import { shadesOf } from './shades.js';
 import { goesAroundClear, holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
 import { findTouch, SLIVER } from './touch.js';
@@ -10693,6 +10694,25 @@ export function createKernel(r) {
     return { id: null, level: 'warning', kind: 'floating', groups, floating: { groups, closest: a.group, nearest: b.group, gap }, text };
   }
 
+  // Finds the hinges that turn about a line outside their pieces. The mesh on screen tells it, and a build that is looked over
+  // before it has one makes a coarse one.
+  function* findAstray(groups, part) {
+    if (!part.joints?.length) return [];
+    const coarse = ({ solid }) => {
+      const corners = meshOf(solid).triangles.flat();
+      return { vertices: corners.flat(), triangles: corners.map((_, i) => i) };
+    };
+    const pieces = [...groups].filter(([group, made]) => !part.aside?.includes(group) && (made.body?.solids.length || made.springs.length)).map(([group, made]) => {
+      const meshes = once(() => (made.mesh ? [...made.mesh.body, ...made.mesh.springs] : lumpsOf(made).map(coarse)));
+      return { group, meshes, springs: () => (made.springs.length ? meshes().slice(-made.springs.length) : []) };
+    });
+    try {
+      return yield* findPivots(part, pieces);
+    } catch {
+      return []; // the pieces cannot be meshed, and the part itself is fine
+    }
+  }
+
   // The ids of the edges where a body runs on without a crease: both faces beside the edge, or
   // both ends of one face that closes on itself, look the same way all along it.
   function smoothEdges(faces) {
@@ -11737,7 +11757,7 @@ export function createKernel(r) {
   // id of each step just before it is built, and `onRow` is called before several go in at once,
   // which `singly` rules out. With `later`, copies and letters that miss the part, parts
   // that stick out, groups that run through each other, springs without room, steps that add
-  // nothing, groups in several pieces and groups that nothing holds are not looked for, and `pieces` is left out:
+  // nothing, groups in several pieces, groups that nothing holds and hinges beside their pieces are not looked for, and `pieces` is left out:
   // check() does that, and returns only those problems. It is a generator that pauses
   // after each comparison, and may be left there for a newer build.
   // touch() is one more such look, at the ways of the joints. What it found is among the problems
@@ -11966,6 +11986,7 @@ export function createKernel(r) {
           ...yield* findLoose(groups),
           ...yield* findLooseLetters(chains, groups),
           ...yield* findFloating(groups, part),
+          ...yield* findAstray(groups, part),
         ];
       };
     }

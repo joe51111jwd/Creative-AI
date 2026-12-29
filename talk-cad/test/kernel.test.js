@@ -7144,7 +7144,8 @@ test('the legs of a spring on a hinge stay along their arms', () => {
   }
   const closed = kernel.build(clip(0));
   clean(closed);
-  assert.deepEqual(closed, kernel.build(clip(0, {}, { at: [0, 0, 9] })));
+  const elsewhere = kernel.build(clip(0, {}, { at: [0, 0, 9] }));
+  assert.deepEqual(closed, { ...elsewhere, problems: [] }); // it warns that the axis lies beside the pieces
   const [, solid] = kernel.bodies()[0].body.solids;
   for (const face of solid.faces.filter((f) => f.geomType === 'PLANE')) {
     const [x, , z] = face.center.toTuple();

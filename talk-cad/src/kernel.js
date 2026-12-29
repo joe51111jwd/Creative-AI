@@ -2893,6 +2893,12 @@ export function createKernel(r) {
   // Takes the space inside `plain` out of a solid with rounded edges.
   function without(solid, plain, isOpen) {
     const { parts } = plain;
+    // Sewing makes one shell only, and around a space closed all round there are two.
+    if (parts && !solid.faces.some(isOpen)) {
+      const [space, want] = [plain.space(), volumeOf(solid) - parts.volume];
+      const made = space.solids.length === 1 ? around(solid, space) : null;
+      if (made && Math.abs(volumeOf(made) - want) < want * 1e-5 && sound(made)) return made;
+    }
     return (parts && sewn(() => {
       const holes = mouths(parts);
       const rims = solid.faces.filter(isOpen).map((face) => {
@@ -3153,7 +3159,7 @@ export function createKernel(r) {
       if (!upright || inner.some(({ d }) => !d) || !sameLoops(inner)) return null;
       const within = domes.map((height, i) => height && height - moves.at(-i).by);
       if (within.some((height) => height < 0)) return null;
-      return lids.reduce((space, lid) => space.cut(lid), loftThrough(inner, step, at, within));
+      return lids.reduce((space, lid) => takeOut(space, lid, step.ruled !== false), loftThrough(inner, step, at, within));
     };
     // The space between domes is closed all round, and a second one opens it. That one is a little
     // narrower, so that no two faces nearly lie in one another, and stops a wall before a dome.
@@ -3863,7 +3869,6 @@ export function createKernel(r) {
       // The shell takes long to fail on a long side, so it only gets what the sections cannot do.
       const long = [f.open ?? '+Z'].flat().some((side) => axisOf(side).letter !== axisOf(step.axis).letter);
       if (long) {
-        if (step.sections.some(({ shape }) => isRound(drawShape(shape, num)))) throw new Error('a loft of both round and other sections cannot open on a long side; open an end, or cut the body open with a later step');
         const made = carveLoft(body, step, at, t, num);
         if (made) return made;
       }
@@ -4023,12 +4028,13 @@ export function createKernel(r) {
       keepOpening(whole, step.hollow.open, whole.faces.filter((face) => (
         flat.some((end) => end.isSame(face)) ? isOpen(face) : spots.some((p) => r.measureDistanceBetween(p, face) < TOL))));
     };
-    return { ends, away: () => halves().map(({ tool }) => tool), keep };
+    return { ends, away: () => ({ beyond: halves().map(({ tool }) => tool), through: [] }), keep };
   }
 
-  // A loft or sweep of round sections has no side of its own to open along its length. It is hollowed with only its
-  // open `ends`, and `away` then gives what lies beyond the widest line of its sections. Null for any other step.
-  // `body` is the step's own solid at `at`.
+  // A round section of a loft has no side of its own to open along its length, so a loft with one is hollowed with
+  // only its open `ends`. Then `away` gives what lies beyond the widest line of its round sections, and in
+  // `through` what opens the space inside along the flat sides of the others. Null for any other step.
+  // halvedSweep() does the same for a sweep. `body` is the step's own solid at `at`.
   function halved(step, num, body, at) {
     if (step.type === 'sweep') return halvedSweep(step, num, body, at);
     if (step.type !== 'loft') return null;
@@ -4037,31 +4043,155 @@ export function createKernel(r) {
     const [ends, long] = [true, false].map((along) => sides.filter(({ letter }) => (letter === ax.letter) === along));
     if (!long.length) return null;
     const secs = step.sections.map(({ h, shape }) => ({ h: num(h), d: drawShape(shape, num) }));
-    if (!secs.every(({ d }) => isRound(d))) return null;
-    const away = (at) => {
-      if (long.some((a) => long.some((b) => a.letter === b.letter && a.sign !== b.sign))) throw new Error('a loft of round sections cannot be open on two opposite sides');
+    const round = secs.map(({ d }) => isRound(d));
+    if (!round.includes(true)) return null;
+    const mixed = round.includes(false);
+    const away = (body, at) => {
+      if (long.some((a) => long.some((b) => a.letter === b.letter && a.sign !== b.sign))) throw new Error('a loft with round sections cannot be open on two opposite sides');
       const { u, n } = SKETCH[ax.letter];
       const v = cross(n, u);
       const domes = domesOf(step, num);
       const far = 4 * Math.max(...secs.flatMap(({ d }) => d.boundingBox.bounds.flat().map(Math.abs)));
-      return long.flatMap(({ dir }) => {
+      const flats = long.map((side) => secs.map(({ d }, i) => (round[i] ? null : flatRim(d, side, ax, i))));
+      const through = mixed ? long.map((side, k) => slotThrough(body, step, at, { secs, side, long, flats: flats[k], ends, far }, num)) : [];
+      const beyondAll = long.flatMap(({ dir }, k) => {
         const way = [dot(u, dir), dot(v, dir)];
-        const levels = secs.map(({ d }) => widestAt(d, way));
+        const levels = secs.map(({ d }, i) => flats[k][i]?.level ?? widestAt(d, way));
         const beyond = (level) => polyline([[level, -far], [level + far, -far], [level + far, far], [level, far]].map(([k, w]) => [way[0] * k - way[1] * w, way[1] * k + way[0] * w]));
         const from = (h, level, length) => prism(beyond(level), ax, add(at, ax.dir, h), length);
-        if (Math.max(...levels) - Math.min(...levels) < TOL) {
+        if (!mixed && Math.max(...levels) - Math.min(...levels) < TOL) {
           const heights = secs.map(({ h }) => h);
           const [low, more] = [Math.min(...heights), Math.max(...domes) + 1];
           return [from(low - more, levels[0], Math.max(...heights) - low + 2 * more)];
         }
         const caps = domes.flatMap((height, i) => {
           const [end, next] = i ? [secs.at(-1), secs.at(-2)] : secs;
-          return height ? [from(end.h, levels.at(-i), Math.sign(end.h - next.h) * (height + 1))] : [];
+          return height && round.at(-i) ? [from(end.h, levels.at(-i), Math.sign(end.h - next.h) * (height + 1))] : [];
         });
-        return [loftThrough(secs.map(({ h }, i) => ({ h, d: beyond(levels[i]) })), step, at), ...caps];
+        const all = secs.map(({ h }, i) => ({ h, d: beyond(levels[i]) }));
+        if (!mixed) return [loftThrough(all, step, at), ...caps];
+        // Between two flat sides the body ends at its own side, so nothing lies beyond it.
+        const steps = all.slice(1).flatMap((next, i) => (round[i] || round[i + 1] ? [loftThrough([all[i], next], { ...step, ruled: true }, at)] : []));
+        return [...steps, ...caps];
       });
+      return { beyond: beyondAll, through };
     };
     return { ends: ends.map(nameOf), away };
+  }
+
+  // The open side of a section that is not round, in a loft where others are: how far out it lies, and its two ends.
+  function flatRim(d, side, ax, i) {
+    const run = runThrough(d, [side], ax, [0, 0, 0]);
+    const { u, n } = SKETCH[ax.letter];
+    const way = [dot(u, side.dir), dot(cross(n, u), side.dir)];
+    const along = (p) => p[0] * way[0] + p[1] * way[1];
+    const spots = run?.rims[0].flatMap((curve) => [curve.firstPoint, curve.lastPoint]) ?? [];
+    const tips = spots.filter((p) => spots.filter((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < TOL).length === 1);
+    if (tips.length !== 2 || loops(d).length > 1 || Math.abs(along(tips[0]) - along(tips[1])) > TOL) {
+      throw new Error(`section ${i + 1} of the loft has no single level side to open next to the round ones; open an end, or cut the body open with a later step`);
+    }
+    return { level: along(tips[0]), tips, out: run.out };
+  }
+
+  // From where to where an outline, given as points, reaches at a level along `way`: the stretch around or nearest to `middle`.
+  function spanAt(pts, way, level, middle) {
+    const flat = pts.map(([x, y]) => [x * way[0] + y * way[1] - level, y * way[0] - x * way[1]]);
+    const cuts = flat.flatMap(([a, p], i) => {
+      const [b, q] = flat[(i + 1) % flat.length];
+      return (a > 0) === (b > 0) ? [] : [p + ((q - p) * a) / (a - b)];
+    }).sort((a, b) => a - b);
+    const off = ([a, b]) => Math.max(a - middle, middle - b, 0);
+    const spans = cuts.flatMap((from, i) => (i % 2 ? [] : [[from, cuts[i + 1]]]));
+    return spans.length ? spans.reduce((a, b) => (off(b) < off(a) ? b : a)) : null;
+  }
+
+  // What to take out of a loft of round and other sections, hollow but closed underneath, to open it on one side: from
+  // amid the space inside, past the flat sides, and no nearer to the ends of those than the wall is thick.
+  function slotThrough(body, step, at, { secs, side, long, flats, ends, far }, num) {
+    const ax = axisOf(step.axis);
+    const t = num(step.hollow.t);
+    const { u, n } = SKETCH[ax.letter];
+    const v = cross(n, u);
+    const way = [dot(u, side.dir), dot(v, side.dir)];
+    const level = (p) => p[0] * way[0] + p[1] * way[1];
+    const across = (p) => p[1] * way[0] - p[0] * way[1];
+    const inset = levelMove(secs, [0, 0], t) * 1.05;
+    const edges = once(() => body.edges);
+    const high = (p) => dot(add(p, at, -1), ax.dir);
+    // Where the edge of the body that starts at a point of one section comes through the next one.
+    const follow = (p, i, j) => {
+      const from = r.makeVertex(add(add(add(at, ax.dir, secs[i].h), u, p[0]), v, p[1]));
+      for (const e of edges()) {
+        const over = (k) => high(e.pointAt(k).toTuple()) - secs[j].h;
+        let [a, b] = [0, 1];
+        if (Math.abs(over(0) - over(1)) < TOL || Math.min(over(0), over(1)) > TOL || Math.max(over(0), over(1)) < -TOL) continue;
+        if (r.measureDistanceBetween(from, e) > TOL) continue;
+        const up = over(1) > over(0);
+        for (let k = 0; k < 40; k++) {
+          const half = (a + b) / 2;
+          if (over(half) > 0 === up) b = half;
+          else a = half;
+        }
+        const q = add(e.pointAt((a + b) / 2).toTuple(), at, -1);
+        return [dot(q, u), dot(q, v)];
+      }
+      return null;
+    };
+    // At a round section, where the edges from the ends of the nearest flat side come through it.
+    const tipsAt = secs.map((_, i) => {
+      const nearest = secs.map((_, j) => j).filter((j) => flats[j]).reduce((a, b) => (Math.abs(b - i) < Math.abs(a - i) ? b : a));
+      let { tips } = flats[nearest];
+      for (let j = nearest; j !== i && tips; j += Math.sign(i - j)) {
+        const met = tips.map((p) => follow(p, j, j + Math.sign(i - j)));
+        tips = met.includes(null) ? null : met;
+      }
+      return tips;
+    });
+    // Next to a second open side it goes on through the corner between the two.
+    const beside = long.map(({ dir }) => across([dot(u, dir), dot(v, dir)]));
+    const past = [beside.some((k) => k < -0.5), beside.some((k) => k > 0.5)];
+    const outlines = secs.map(({ d }, i) => {
+      const room = inwards(flats[i]?.out(2 * inset) ?? d, inset);
+      const curves = room && loops(room)[0]?.curves;
+      if (!curves) throw tooThick(t);
+      const pts = curves.flatMap((curve) => alongCurve(curve, 1).slice(0, -1));
+      const middle = across(d.boundingBox.center);
+      const widest = flats[i] ? null : widestAt(d, way);
+      const back = Math.min(...pts.map(level));
+      let foot;
+      if (flats[i]) foot = { level: flats[i].level, span: spanAt(pts, way, flats[i].level, across(between(...flats[i].tips))) };
+      else {
+        const [a, b] = tipsAt[i]?.map(across).sort((x, y) => x - y) ?? [middle, middle];
+        const least = Math.min(inset, (Math.max(...pts.map(across)) - Math.min(...pts.map(across))) / 4) / 2;
+        const half = Math.max((b - a) / 2 - inset, least);
+        foot = { level: tipsAt[i] ? Math.max(...tipsAt[i].map(level)) : widest, span: [(a + b) / 2 - half, (a + b) / 2 + half] };
+      }
+      if (!foot.span) throw tooThick(t);
+      const [left, right] = foot.span;
+      // As deep as the section stays wide enough on the way there.
+      const tops = widest === null ? [2, 3, 4, 6, 8].map((k) => foot.level - (foot.level - back) / k).filter((k) => foot.level - k > 1.5 * inset) : [widest];
+      const top = tops.map((k) => {
+        const span = spanAt(pts, way, k, (left + right) / 2);
+        return span && { level: k, span: [Math.max(left, span[0]), Math.min(right, span[1])] };
+      }).find((one) => one && one.span[1] - one.span[0] > TOL && (widest !== null || [0.2, 0.4, 0.6, 0.8].every((k) => {
+        const mix = (a, b) => a + (b - a) * k;
+        const span = spanAt(pts, way, mix(one.level, foot.level), (left + right) / 2);
+        return span && span[0] < mix(one.span[0], left) + TOL && span[1] > mix(one.span[1], right) - TOL;
+      })));
+      if (!top) throw tooThick(t);
+      const corner = (k, w) => [way[0] * k - way[1] * w, way[1] * k + way[0] * w];
+      const sides = ([a, b]) => [past[0] ? -far : a, past[1] ? far : b];
+      const rows = [[top.level, sides(top.span)], [Math.max(foot.level, top.level + TOL), sides(foot.span)], [top.level + far, sides(foot.span)]];
+      return polyline([...rows.map(([k, [a]]) => corner(k, a)), ...rows.reverse().map(([k, [, b]]) => corner(k, b))]);
+    });
+    const slot = loftThrough(secs.map(({ h }, i) => ({ h, d: outlines[i] })), step, at);
+    // It stops at the wall of an end that stays closed.
+    const [first, last] = [secs[0].h, secs.at(-1).h];
+    const up = Math.sign(last - first);
+    const lid = (sign) => (ends.some((end) => end.sign === sign * ax.sign) ? -1 : t);
+    const length = Math.abs(last - first) - lid(-up) - lid(up);
+    if (!(length > TOL)) throw tooThick(t);
+    return slot.intersect(prism(r.drawCircle(4 * far), ax, add(at, ax.dir, first + up * lid(-up)), up * length));
   }
 
   // The curves of an outline that lie on open faces, one true or false for each. `place` puts
@@ -4102,7 +4232,8 @@ export function createKernel(r) {
   };
 
   // Finds the open sides of one section of a loft as on an extrude of it, or null where it has none.
-  // `spots` are points in space on those sides, and `out` gives the outline run out through them.
+  // `spots` are points in space on those sides, `rims` the curves of the outline on each, and `out` gives
+  // the outline run out through them.
   function runThrough(d, sides, ax, o) {
     const { u, n } = SKETCH[ax.letter];
     const v = cross(n, u);
@@ -4121,7 +4252,8 @@ export function createKernel(r) {
       const still = curves.map((curve) => outer.curves.some((c, i) => c === curve && onOpen[i]));
       return runOut(curves, still, way, reachOf(d, way) + by);
     }, outer.curves), holes);
-    return { spots, out };
+    const rims = found.map(({ onOpen }) => outer.curves.filter((_, i) => onOpen[i]));
+    return { spots, out, rims };
   }
 
   // Whether OpenCascade's shell often fails on an extrude: to open a side that is a smooth
@@ -4356,10 +4488,10 @@ export function createKernel(r) {
   function thinOne(soft, sharp, at, f, num) {
     const half = halved(f, num, sharp, at);
     if (half) {
-      const beyond = half.away(at);
+      const { beyond, through } = half.away(sharp, at);
       const all = thinOne(soft, sharp, at, { ...f, hollow: { ...f.hollow, open: half.ends } }, num);
-      const [whole, made] = [all.whole, all.made].map((solid) => beyond.reduce((rest, tool) => takeOut(rest, tool), solid));
-      if (!sound(made) || !(volumeOf(made) > 1e-6)) throw tooThick(num(f.hollow.t));
+      const [whole, made] = [[all.whole, beyond], [all.made, [...through, ...beyond]]].map(([solid, tools]) => tools.reduce((rest, tool) => takeOut(rest, tool), solid));
+      if (!sound(made) || !(volumeOf(made) > 1e-6) || (through.length && made.solids.length !== 1)) throw tooThick(num(f.hollow.t));
       half.keep?.(whole);
       return { ...all, whole, made };
     }

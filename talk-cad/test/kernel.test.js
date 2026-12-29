@@ -2025,13 +2025,73 @@ test.slow('a round loft on its side opens with an open end, or with a rim that r
 test('a round loft that cannot open on its long sides stays solid and says why', () => {
   const circle = { kind: 'circle', d: 30 };
   for (const [open, sections, why] of [
-    [['+Z', '-Z'], [[0, circle], [50, circle]], 'a loft of round sections cannot be open on two opposite sides'],
-    [['+Z'], [[0, circle], [50, soft(30, 30, 4)]], 'a loft of both round and other sections cannot open on a long side; open an end, or cut the body open with a later step'],
+    [['+Z', '-Z'], [[0, circle], [50, circle]], 'a loft with round sections cannot be open on two opposite sides'],
+    [['+Z', '-Z'], [[0, circle], [50, soft(30, 30, 4)]], 'a loft with round sections cannot be open on two opposite sides'],
+    [['-Z'], [[0, circle], [50, { kind: 'path', points: [[-25, 15], [0, -25], [25, 15]] }]], 'section 2 of the loft has no single level side to open next to the round ones; open an end, or cut the body open with a later step'],
   ]) {
     const out = bowlLoft({ ruled: true, hollow: { t: 2, open } }, sections);
     assert.deepEqual(out.problems.map((p) => p.text), [`it was left solid: ${why}`]);
     near(out.volume, bowlLoft({ ruled: true }, sections).volume);
   }
+});
+
+const roundToSquare = [[0, { kind: 'circle', d: 40 }], [50, soft(50, 40, 8)], [100, soft(40, 30, 8)]];
+
+test('a loft from a round to a square section is hollow and open underneath along its whole length', () => {
+  const make = (more) => coverLoft({ ruled: false, ...more }, roundToSquare);
+  const solid = make();
+  const from = process.cpuUsage();
+  const out = make({ hollow: { t: 2, open: ['-Z'] } });
+  const { user, system } = process.cpuUsage(from);
+  assert.ok((user + system) / 1e6 < 15, `${(user + system) / 1e6} s`); // about 4, and more on a busy computer
+  clean(out);
+  assert.equal(out.pieces, 1);
+  assert.ok(out.volume < solid.volume * 0.17, `${out.volume} of ${solid.volume}`);
+  boxIs(out, [[solid.box[0][0], 0, -20], solid.box[1]]);
+  const thin = (got, walls) => assert.ok(got > walls * 1.998 && got < walls * 2.15, `${got} for ${walls} walls`);
+  for (const y of [3, 25, 45, 55, 75, 97]) {
+    near(lastMetBy([0, y, -40], [0, y, 5]), 0); // open underneath
+    thin(lastMetBy([0, y, 0], [0, y, 40]), 1);
+    thin(lastMetBy([-40, y, 2], [40, y, 2]), 2);
+  }
+  thin(lastMetBy([0, -10, 5], [0, 110, 5]), 2); // both ends are closed
+  thin(lastMetBy([0, 90, -10], [0, 110, -10]), 1);
+});
+
+for (const ruled of [true, false]) {
+  test.slow(`a loft from square to round and back opens on a long side, ${ruled ? 'straight' : 'smooth'}`, () => {
+    // The last one has a waist, so its sides come nearer to the opening on the way.
+    for (const [sections, open, ends] of [
+      [[[0, soft(50, 36, 6)], [50, ellipse(56, 40)], [100, soft(44, 30, 6)]], ['-Z'], 2],
+      [[[0, soft(60, 40, 0)], [50, ellipse(40, 30)], [100, soft(60, 40, 0)]], ['-Z', '+Y'], 1],
+    ]) {
+      const out = coverLoft({ ruled, hollow: { t: 2, open } }, sections);
+      clean(out);
+      assert.equal(out.pieces, 1);
+      const wall = (got, walls) => assert.ok(got > walls * 1.998 && got < walls * 2.4, `${got} for ${walls} walls`);
+      for (const y of [4, 30, 45, 55, 70, 96]) {
+        near(lastMetBy([0, y, -40], [0, y, 5]), 0);
+        wall(lastMetBy([0, y, 0], [0, y, 40]), 1);
+        wall(lastMetBy([-40, y, 2], [40, y, 2]), 2);
+      }
+      wall(lastMetBy([0, -10, 5], [0, 110, 5]), ends);
+    }
+  });
+}
+
+test.slow('a loft of round and square sections opens on two sides that meet, with soft edges and between domes', () => {
+  const hollow = { t: 2, open: ['-Z'] };
+  const corner = coverLoft({ ruled: false, hollow: { t: 2, open: ['-Z', '+X'] } }, roundToSquare);
+  clean(corner);
+  assert.equal(corner.pieces, 1);
+  for (const y of [10, 45, 55, 90]) near(lastMetBy([0, y, 0], [40, y, -40]), 0); // nothing is left between the two
+  const [sharp, rounded] = [0, 1].map((round) => coverLoft({ ruled: false, hollow, round }, roundToSquare));
+  clean(rounded);
+  assert.ok(rounded.volume < sharp.volume && rounded.volume > sharp.volume * 0.95, `${rounded.volume} of ${sharp.volume}`);
+  const between = coverLoft({ ruled: false, hollow, dome: { start: 10, end: 8 } }, roundToSquare);
+  clean(between);
+  near(between.box[1][1] - between.box[0][1], 118);
+  for (const y of [10, 90]) near(lastMetBy([0, y, -40], [0, y, 5]), 0);
 });
 
 // Lofts whose sections are turned against each other: OpenCascade's shell fails on most of them, slowly.

@@ -2952,12 +2952,23 @@ export function createKernel(r) {
     return inwards(withHoles(curves, holes), t);
   }
 
-  // Extrudes the space inside, where the shell fails.
-  function carveOutline(body, step, at, t, num) {
+  // Where an extrude is drawn, and `fill`, which extrudes the outline of the space inside from one
+  // closed end to the other. It goes on to an open end, and gives null when there is no room.
+  function betweenLids(step, at, sides, t, num) {
     const ax = axisOf(step.axis);
     const depth = num(step.depth);
     const o = step.both ? add(at, ax.dir, -depth / 2) : at;
+    const lid = (sign) => (sides.some(({ letter, sign: s }) => letter === ax.letter && s === sign * ax.sign) ? 0 : t);
+    const up = Math.sign(depth);
+    const length = Math.abs(depth) - lid(-up) - lid(up);
+    const fill = (outline) => (length > TOL ? prism(outline, ax, add(o, ax.dir, up * lid(-up)), up * length) : null);
+    return { ax, o, fill };
+  }
+
+  // Extrudes the space inside, where the shell fails.
+  function carveOutline(body, step, at, t, num) {
     const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
+    const { ax, o, fill } = betweenLids(step, at, sides, t, num);
     const box = body.boundingBox.bounds;
     const opened = new Set(sides.filter(({ letter }) => letter === ax.letter));
     const inside = (d, axis, from) => {
@@ -2968,12 +2979,8 @@ export function createKernel(r) {
     const { within } = trimmedWithin(step) ? step : {};
     const second = within && inside(drawWithin(within, num), axisOf(within.axis), points(within.at, num)[0]);
     if (opened.size < sides.length || (within && !second)) return null;
-    // How far the space stays from the end that faces this way along the axis.
-    const lid = (sign) => (sides.some(({ letter, sign: s }) => letter === ax.letter && s === sign * ax.sign) ? 0 : t);
-    const up = Math.sign(depth);
-    const length = Math.abs(depth) - lid(-up) - lid(up);
-    if (!inner || !(length > TOL)) return null;
-    const full = prism(inner, ax, add(o, ax.dir, up * lid(-up)), up * length);
+    const full = inner && fill(inner);
+    if (!full) return null;
     const space = body.intersect(second ? cutTo(full, second, within, num) : full);
     if (!(volumeOf(space) > 1e-6)) return null;
     const out = body.cut(space);
@@ -3019,6 +3026,35 @@ export function createKernel(r) {
     return out;
   }
 
+  // The space inside an extrude whose rounding goes on around an open upright side, because rounded
+  // corners run into it: the outline moved in by the wall, with its edges rounded by `rad`, and from
+  // there straight out through what is left flat of that side. Null where that does not work.
+  function roundedSpace(body, sharp, at, space, rad, f, num) {
+    if (f.type !== 'extrude' || trimmedWithin(f)) return null;
+    const t = num(f.hollow.t);
+    const sides = [f.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
+    const { ax, fill } = betweenLids(f, at, sides, t, num);
+    const upright = sides.filter(({ letter }) => letter !== ax.letter);
+    // What is between two open sides next to each other has to go as well.
+    if (!upright.length || upright.some(({ letter }) => letter !== upright[0].letter)) return null;
+    const inner = inwards(drawShape(f.shape, num), t);
+    const core = inner && fill(inner);
+    if (!core) return null;
+    // An edge around the opening stays sharp where it did so outside.
+    const middle = (e) => e.pointAt(0.5).toTuple();
+    const spared = onRim(sharp, f.hollow.open);
+    const rims = sharp.edges.filter(spared).map((e) => ({ at: middle(e), sharp: r.measureDistanceBetween(r.makeVertex(middle(e)), body) < TOL }));
+    const onCore = onRim(core, f.hollow.open);
+    const skip = (e) => onCore(e) && rims.reduce((a, b) => (dist(b.at, middle(e)) < dist(a.at, middle(e)) ? b : a)).sharp;
+    const soft = blend(core, { type: 'fillet', r: rad, skip }, num, () => {}, true);
+    const ways = upright.flatMap((side) => soft.faces.filter(opening(soft, nameOf(side))));
+    if (!ways.every((face) => face.geomType === 'PLANE' && r.measureArea(face) > t * t)) return null;
+    return ways.reduce((all, face) => {
+      const out = unit(face.normalAt().toTuple()).map((v) => v * t);
+      return all.fuse(r.basicFaceExtrusion(face.clone(), new r.Vector(out)).intersect(space));
+    }, soft);
+  }
+
   // For a wall thinner than the rounding, where OpenCascade's shell fails: rounds
   // the space inside the unrounded solid along with it, or else rounds the solid
   // by no more than its wall.
@@ -3051,6 +3087,14 @@ export function createKernel(r) {
       return { whole, made };
     };
     const round = (solid, rad, edges, skip) => blend(solid, { type: 'fillet', r: rad, edges, skip }, num, () => {}, true);
+    if (lip) {
+      try {
+        const inner = roundedSpace(body, sharp, at, space, used - t, f, num);
+        if (inner) return { ...cutOut(body, inner), used };
+      } catch {
+        // the space inside the unrounded solid is rounded instead
+      }
+    }
     try {
       // The space can stick out at such a corner or an open end, and then takes away less than its volume.
       const taken = volumeOf(sharp) - volumeOf(plain.out);

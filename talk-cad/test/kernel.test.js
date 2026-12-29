@@ -1586,23 +1586,59 @@ for (const [name, [f, most]] of Object.entries(softBodies)) {
   });
 }
 
-// Open on an upright side that runs smoothly into rounded corners, where no wall fits the whole rounding.
+// Boxes and other outlines with rounded upright corners, open on an upright side, so that the
+// rounding goes on around the opening. `rods` run through walls of 2 mm: the axis, where, and how many walls.
+const softSide = (shape, depth, r, open) => ({ id: 'body', type: 'extrude', axis: '+Z', depth, shape, round: { r }, hollow: { t: 2, open: [open] } });
+const roundRect = (w, h, r) => ({ kind: 'rect', w, h, r });
+const oneSoftEnd = { kind: 'path', start: [-40, -20], to: [[40, -20, 8], [40, 20], [-40, 20, 8]] };
+for (const [name, f, back, rods] of [
+  ['60x40, open at +X', softSide(roundRect(60, 40, 6), 60, 3, '+X'), 20, [['X', [-50, 0, 30], 1], ['Y', [0, -50, 30], 2], ['Y', [22, -50, 30], 2], ['Z', [0, 0, -10], 2], ['Z', [26, 0, -10], 2]]],
+  ['90x60, open at -Y', softSide(roundRect(90, 60, 10), 25, 3, '-Y'), 30, [['X', [-50, 0, 12], 2], ['Y', [0, -50, 12], 1], ['Z', [0, 0, -10], 2], ['Z', [0, -26, -10], 2]]],
+  ['120x80, open at -Y', softSide(roundRect(120, 80, 12), 40, 4, '-Y'), 40, [['X', [-80, 0, 20], 2], ['Y', [0, -50, 20], 1], ['Z', [0, 0, -10], 2], ['Z', [0, -36, -10], 2]]],
+  ['one rounded and one sharp corner at the opening', softSide(oneSoftEnd, 30, 3, '+X'), 20, [['X', [-50, 0, 15], 1], ['Y', [0, -50, 15], 2], ['Z', [0, 0, -10], 2]]],
+]) {
+  test(`a body rounded all round by more than its wall is hollow and open on an upright side: ${name}`, (t) => {
+    const from = process.cpuUsage();
+    const out = kernel.build(part([f]));
+    const { user, system } = process.cpuUsage(from);
+    t.diagnostic(`${((user + system) / 1e6).toFixed(2)} s of processor time`);
+    clean(out);
+    assert.equal(out.pieces, 1);
+    const rod = (axis, at) => kernel.build(part([f, { id: 'rod', type: 'cylinder', op: 'intersect', axis: `+${axis}`, at, d: 0.02, h: 200 }]));
+    for (const [axis, at, walls] of rods) {
+      const met = rod(axis, at).volume / (PI * 1e-4);
+      assert.ok(Math.abs(met - walls * 2) < 0.02 * walls, `${axis} ${at}: ${met}`);
+    }
+    // 1 mm below the top, the edge at the back or side is in by what its radius says.
+    const { r: rad } = f.round;
+    near(rod('Y', [0, -50, f.depth - 1]).box[1][1], back - rad + Math.sqrt(rad ** 2 - (rad - 1) ** 2), 1e-3);
+  });
+}
+
+// The same kind of body where the space inside cannot be rounded, so that no wall fits the whole rounding.
+// Rounded by 4 mm, the space inside would take the same 2 mm as the smaller rounding, so that is not among these.
 const softHousing = (w, h, r, round, open) => ({ id: 'body', type: 'extrude', axis: '+Z', depth: 60, shape: { kind: 'rect', w, h, r }, round: { r: round }, hollow: { t: 2, open } });
 for (const [w, h, r, round, open] of [
-  [60, 40, 6, 3, ['+X']], [60, 40, 6, 2.5, ['+X']], [60, 40, 3, 3, ['+X']], [90, 60, 10, 3, ['-Y']], [120, 80, 12, 4, ['-Y']], [60, 40, 6, 3, ['+Z', '+X']],
+  [60, 40, 6, 3, ['+X']], [60, 40, 6, 2.5, ['+X']], [60, 40, 3, 3, ['+X']], [90, 60, 10, 3, ['-Y']], [60, 40, 6, 3, ['+Z', '+X']],
 ]) {
-  test.slow(`a body is hollow with a smaller rounding where the whole one does not fit: ${w}x${h} r${r}, round ${round}, open ${open}`, () => {
+  test.slow(`a body is hollow with a smaller rounding where the whole one does not fit: ${w}x${h} r${r}, round ${round}, open ${open}`, async (t) => {
+    const fresh = await loadKernel(() => ({})); // a new one, because a step that stays the same is not built again
+    const { fillet } = _3DShape.prototype;
+    t.mock.method(_3DShape.prototype, 'fillet', function (rad, ...rest) {
+      if (typeof rad === 'function' && this.edges.some((e) => rad(e) === round - 2)) throw new Error('no fillet');
+      return fillet.call(this, rad, ...rest);
+    });
     const f = softHousing(w, h, r, round, open);
-    const out = kernel.build(part([f]));
+    const out = fresh.build(part([f]));
     assert.deepEqual(out.problems.map((p) => p.text), [`rounded by 2 mm, because ${round} mm does not fit with a wall of 2 mm`]);
     assert.equal(out.pieces, 1);
     boxIs(out, [[-w / 2, -h / 2, 0], [w / 2, h / 2, 60]]);
-    const sharp = kernel.build(part([{ ...f, round: undefined }]));
+    const sharp = fresh.build(part([{ ...f, round: undefined }]));
     clean(sharp);
     assert.ok(out.volume < sharp.volume && out.volume > sharp.volume * 0.95, `${out.volume} of ${sharp.volume}`);
     // Rods through the middle, along every axis, meet each wall that is not open.
     for (const [axis, at] of [['X', [-100, 0, 30]], ['Y', [0, -100, 30]], ['Z', [0, 0, -50]]]) {
-      const met = kernel.build(part([f, { id: 'rod', type: 'cylinder', op: 'intersect', axis: `+${axis}`, at, d: 0.02, h: 200 }])).volume / (PI * 1e-4);
+      const met = fresh.build(part([f, { id: 'rod', type: 'cylinder', op: 'intersect', axis: `+${axis}`, at, d: 0.02, h: 200 }])).volume / (PI * 1e-4);
       near(met, 2 * (2 - open.filter((side) => side[1] === axis).length), 0.01);
     }
   });

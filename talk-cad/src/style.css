@@ -166,13 +166,12 @@ main:has(#stage[data-mode=measure]) :is(aside, #sayings, #log, #record) { displa
 /* model */
 #model { display: flex; flex-direction: column; color: #fff }
 #angles { display: flex; flex-wrap: wrap; gap: 2px }
-#angles button { min-height: 36px; padding: 0 11px; border: 0; border-radius: 8px; background: none; color: var(--pale); font-weight: 500; transition: background .15s, color .15s }
+#angles button { min-width: 44px; min-height: 44px; padding: 0 11px; border: 0; border-radius: 8px; background: none; color: var(--pale); font-weight: 500; transition: background .15s, color .15s }
 #angles button:hover { background: #ffffff1f; color: #fff }
 #angles button[aria-pressed=true] { background: #fff; color: var(--deep) }
 #angles #inside { margin-left: 10px }
 #angles #play { background: #fff; color: var(--deep); font-weight: 600 } #angles #play:hover { background: var(--pale) }
 #angles #compare { margin-left: auto; background: #fff; color: var(--deep); font-weight: 600 } #angles #compare:hover { background: var(--pale) }
-@media (pointer: coarse) { #angles button { min-height: 44px } }
 #pane { position: relative; flex: 1; overflow: hidden }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: move; border-radius: 10px } #view.movable { cursor: grab } #view:active { cursor: grabbing }
 #view:focus-visible { outline-offset: -3px }
@@ -276,7 +275,7 @@ aside details { border-top: 1px solid var(--line) } aside summary { padding: 12p
   main:has(#stage[data-mode=idle]) #bar { position: relative } /* or it covers the two ways to start */
   /* It stands on what is asked and typed, until the next sentence or press. */
   #sayings { position: fixed; inset: auto 10px 194px; overflow: visible; box-shadow: 0 12px 32px #05103080 }
-  #sayings ul { max-height: 20dvh; overflow-y: auto }
+  #sayings ul { max-height: 17dvh; overflow-y: auto }
   #type #what-to-say { top: 86px; right: 6px; padding: 0 6px; font-size: 14px }
   main > aside { order: 2; overflow: visible; max-height: none; align-self: auto; box-shadow: none }
   #side > #log { overflow: visible }
@@ -284,6 +283,6 @@ aside details { border-top: 1px solid var(--line) } aside summary { padding: 12p
   #ask { font-size: 20px } #words { font-size: 16px } #heard { font-size: 15px; padding: 0 10px }
   #type #mic { width: 52px; padding: 0 14px; overflow: hidden; gap: 30px } #mic::before { flex: none }
   #type button { padding: 0 14px }
-  #angles { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none } #angles button { flex: none } #compare span { display: none }
+  #angles { gap: 0 } #angles button { padding: 0 6px } #angles #inside { margin-left: 0 } #compare span { display: none }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } #said.busy::after { content: '...' } }

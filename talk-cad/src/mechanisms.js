@@ -431,6 +431,22 @@ Turning kind: each finger turns on its own pin in the housing, the pins parallel
 Moves: each finger is a group with its own joint, "on" the housing's group when that moves too. Parallel: two slides in opposite directions, each 0.05 to 0.2, until the pads just meet. Turning: two hinges, each 30 to 60 degrees. One tie between the two joints closes both together: ratio 1 when their axes point in opposite directions, -1 when they are the same. A gear or screw that drives them gets a joint and a tie to one finger.`,
   },
   {
+    name: 'Pan and tilt mount or turntable',
+    words: ['pan and tilt', 'pan tilt', 'tilt and pan', 'camera gimbal', 'gimbal', 'turntable', 'lazy susan', 'rotating platform', 'revolving platform', 'rotary table'],
+    about: `Bodies: a fixed base, a turning platform with a U-shaped yoke, a cradle, and a motor for each axis that is driven.
+Plain turntable: base, bearing and platform only. Leave out the yoke, the cradle and the tilt. The platform is a disc 0.9 to 1 across, and one turned by hand has no motor.
+Base: a round or square housing, 0.5 to 1 across and 0.3 to 0.4 high, wide enough not to tip over, with screw holes in its foot. The pan motor stands upright inside, under a top plate that its ears or front face are screwed to, with its shaft on the upright axis.
+Bearing: it carries the weight, never the motor's shaft alone. Either a flat ring on top of the base, 0.7 to 0.9 of the platform across, on which the platform runs with 0.3 mm of room, and a collar under the platform that reaches down inside the ring with 0.3 mm of room and keeps it centred. Or a bought ball bearing, its outer ring in a seat of the base and its inner ring round a hub under the platform.
+Platform: a disc 0.05 to 0.08 thick. A hub in its middle reaches down to the motor and has the hole for the shaft, which only turns it.
+Yoke: two equal upright arms, 0.06 to 0.1 thick, one at each side of the cradle, one piece with the platform. They end just above the tilt axis.
+Cradle: a tray or open box that holds the load between the arms, open to the front. The tilt axis is level, goes from arm to arm and runs through the middle of the load, so that it stays balanced and the motor only has to turn it. It is held on both sides on that one axis: by the motor's shaft in one side wall, and by a stub pin on the other, 0.05 to 0.07 across, in a bore of the other arm that is 0.3 mm wider all round.
+Tilt motor: on the outside of one arm, its shaft pointing inward through the arm into a hole in the cradle's side wall. Its ears or front face lie flat against the arm, which is wide enough for all its screws. It turns with the yoke, so nothing fixed stands in the circle that it sweeps.
+Room: 1 to 3 mm between the cradle and each arm, and more than the motor's boss stands out of the arm. Seen along the tilt axis, the cradle with its load sweeps a circle through its farthest corner: for a box of height H and depth D with the axis in its middle, the radius is sqrt(H^2 + D^2) / 2. The axis is at least that plus 1 mm above the platform, and any bridge between the arms is as far away.
+Joints: platform and yoke are one group with a hinge about the upright axis, "+Z", 90 degrees each way with a servo, 180 with a stepper, wider for a turntable that goes round and round. The cradle is a group with a hinge about the tilt axis, "on" the pan group; with the front at -Y its axis is "-X", so that more looks up, from -45 to 90. The pan motor belongs to the base, the tilt motor is fixed "on" the pan group.
+Gimbal with three axes: add a roll ring. The ring takes the cradle's place in the yoke, held on both sides on the tilt axis, and is the group that tilts. The cradle is round and turns inside it about the line of sight, front to back, in a wide bearing that leaves the view free. The roll motor sits on a bridge behind the ring, with its shaft in the back of the cradle. The roll is a hinge "on" the tilt group, 45 degrees each way, and its motor is fixed "on" the tilt group. All three axes meet in the middle of the load, and the ring with bridge and motor is what needs room in the yoke.
+Moves: the platform turns and takes yoke, tilt motor and cradle along; the cradle tips between the arms.`,
+  },
+  {
     name: 'Steering and suspension',
     words: [
       'steering linkage', 'steering knuckle', 'steering mechanism', 'steering system', 'steering rack', 'car steering', 'ackermann steering', 'ackermann', 'car with steering', 'car that steers',

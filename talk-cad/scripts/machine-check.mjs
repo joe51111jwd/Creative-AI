@@ -13,8 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { finish } from '../src/kernel.js';
 import { chainOf, drive, linkageProblems, mechanismOf, SLACK } from '../src/linkage.js';
+import { isFixed, workingJoints } from '../src/model.js';
 import { meshingProblems } from '../src/meshing.js';
-import { workingJoints } from '../src/model.js';
 import { driversIn, restOf } from '../src/motion.js';
 import { wormProblems } from '../src/worm.js';
 import { loadKernel } from '../test/load-kernel.js';
@@ -213,9 +213,10 @@ export async function machineCheck(project, wants = []) {
     allOf('nothing floats in the air', problems.filter((p) => p.kind === 'floating'), 'everything is held'),
     allOf('no groups run through each other', problems.filter((p) => p.kind === 'overlap' || p.through), 'as modelled'),
     ...(part.ties?.some((t) => t.joints) ? [allOf('gears that are tied fit each other', [...meshingProblems(part), ...wormProblems(part)], 'no gears that miss each other or turn at a wrong ratio')] : []),
-    ...(joints.length ? [] : [line('it moves', false, 'it has no joints')]),
+    ...(joints.some((j) => !isFixed(j)) ? [] : [line('it moves', false, 'it has no joints that move')]),
     ...joints.flatMap((j) => {
       const wrong = errors.find((p) => ofJoint(p) && p.id === j.id)?.text ?? fault;
+      if (isFixed(j) && !wrong) return []; // it only goes along
       return [
         wrong ? line('reaches both its ends', false, wrong, j.id) : reachLine(movement, j),
         wrong ?? unseen ? line('hits nothing on its way', false, wrong ?? unseen, j.id) : hitLine(movement, j, hits),

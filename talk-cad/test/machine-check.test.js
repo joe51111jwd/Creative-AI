@@ -140,6 +140,42 @@ test.slow('machine_folding_stand_built_as_told_opens_and_lies_flat', async () =>
   assert.ok(failed(await machineCheck(part)).includes('strut_turn hits nothing on its way'));
 });
 
+// With two micro servos: the pan axis is [0, 0], the tilt axis is 62 high, and the cradle is 28 high and deep.
+function panTilt() {
+  const box = (id, group, op, [x1, x2], [y1, y2], [z1, z2]) => ({ id, type: 'extrude', op, ...(group && { group }), at: [(x1 + x2) / 2, (y1 + y2) / 2, z1], depth: z2 - z1, shape: { kind: 'rect', w: x2 - x1, h: y2 - y1 } });
+  const disc = (id, group, op, d, [z1, z2]) => ({ id, type: 'cylinder', op, ...(group && { group }), axis: '+Z', at: [0, 0, z1], d, h: z2 - z1 });
+  const rod = (id, group, op, d, [x1, x2]) => ({ id, type: 'cylinder', op, group, axis: '+X', at: [x1, 0, 62], d, h: x2 - x1 });
+  const servo = { type: 'bought', part: 'servo micro' };
+  const [pan, tilt] = [{ ...servo, axis: '+Z', at: [0, 0, 31] }, { ...servo, axis: '-X', at: [24.5, 0, 62] }];
+  return made({
+    features: [
+      disc('housing', '', 'add', 80, [0, 36]),
+      disc('inside', '', 'cut', 72, [-1, 27]),
+      disc('ring_inside', '', 'cut', 60, [30, 37]),
+      { id: 'pan_seat', op: 'cut', gap: 0.2, ...pan },
+      { id: 'pan_servo', group: 'pan_servo', ...pan },
+      disc('platform', 'yoke', 'add', 80, [36.3, 41]),
+      disc('collar', 'yoke', 'add', 59.4, [32, 37]),
+      disc('collar_inside', 'yoke', 'cut', 52, [31, 36.3]),
+      disc('hub', 'yoke', 'add', 12, [35.3, 37]),
+      disc('hub_hole', 'yoke', 'cut', 5.2, [35, 38]),
+      ...[[-28.5, -22], [22, 28.5]].map((x, i) => box(`arm_${i}`, 'yoke', 'add', x, [-24, 24], [40, 72])),
+      rod('pin_bore', 'yoke', 'cut', 5.6, [-29, -21]),
+      { id: 'tilt_seat', group: 'yoke', op: 'cut', gap: 0.2, ...tilt },
+      { id: 'tilt_servo', group: 'tilt_servo', ...tilt },
+      box('tray', 'cradle', 'add', [-20, 20], [-14, 14], [48, 76]),
+      box('tray_inside', 'cradle', 'cut', [-16, 16], [-15, 11], [51, 73]),
+      rod('pin', 'cradle', 'add', 5, [-28, -17]),
+      rod('shaft_hole', 'cradle', 'cut', 5.2, [15, 21]),
+    ],
+    joints: [
+      { id: 'pan', group: 'yoke', type: 'hinge', axis: '+Z', at: [0, 0, 36], min: -90, max: 90 },
+      { id: 'tilt_servo_mount', type: 'fixed', group: 'tilt_servo', on: 'yoke' },
+      { id: 'tilt', group: 'cradle', on: 'yoke', type: 'hinge', axis: '-X', at: [0, 0, 62], min: -45, max: 90 },
+    ],
+  });
+}
+
 // Both turn a crank about Z at the origin and slide along X. R, D, W, G, F, C and L are those of their entry.
 const [R, D, W, G] = [15, 6, 5, 0.5];
 const F = D / 2 + G + W;
@@ -211,6 +247,15 @@ function quickReturn(C, L) {
     ],
   });
 }
+
+test.slow('machine_pan_and_tilt_mount_built_as_told_turns_and_tilts_all_the_way', async () => {
+  const part = panTilt();
+  const result = await machineCheck(part, [{ joints: 2 }]);
+  assert.deepEqual(failed(result), []);
+  for (const id of ['pan', 'tilt']) assert.equal(result.lines.filter((l) => l.joint === id && l.passed).length, 2);
+  part.features.find((f) => f.id === 'platform').h += 3; // less room under the axis than the cradle's corners need
+  assert.deepEqual(failed(await machineCheck(part)), ['tilt hits nothing on its way']);
+});
 
 // Every size follows from M, S and P as the entry says, with the shafts along X and the pin along Z.
 function differential() {
@@ -379,6 +424,8 @@ test.slow('machine_joint_that_is_stopped_short_or_cannot_be_worked_out_fails', a
 
 test('machine_without_joints_or_with_a_step_that_fails_does_not_pass', async () => {
   assert.deepEqual(failed(await machineCheck(made({ features: [block('base', '', [0, 0, 0])] }))), ['it moves']);
+  const mount = { id: 'mount', type: 'fixed', group: 'motor', on: 'slider' };
+  assert.deepEqual(failed(await machineCheck(made({ features: [block('base', '', [0, 0, 0]), block('motor', 'motor', [30, 0, 0])], joints: [mount] }))), ['it moves']);
   const part = made({ features: [block('base', '', [0, 0, 0], 100), block('cart', 'slider', [0, 0, 10.5]), block('knob', 'slider', [0, 0, 20.5])], joints: [slider] });
   assert.equal((await machineCheck(part)).passed, true);
   part.features[2].depth = 'no_such_size';

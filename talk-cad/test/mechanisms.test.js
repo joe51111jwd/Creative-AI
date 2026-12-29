@@ -60,6 +60,9 @@ test('things with linked pieces are found by the names people say', () => {
       'a telescoping pole', 'a telescopic tube', 'a telescoping arm', 'a telescopic slide', 'an extending arm', 'two drawer runners', 'a pole that extends', 'arms that extend', 'a tripod with telescoping legs', 'nested tubes',
     ],
     'Two-axis table or gantry': ['an XY table', 'an X-Y stage', 'a two-axis table', 'a gantry', 'two gantries', 'a pen plotter', 'an XY table out of two linear stages, each linear stage with a lead screw'],
+    'Pan and tilt mount or turntable': [
+      'a pan and tilt mount for two servos', 'a pan-tilt head', 'a pan/tilt bracket', 'a camera gimbal', 'a three axis gimbal', 'a turntable on a bearing', 'a lazy Susan', 'a rotating platform',
+    ],
     'Wheels on axles': ['a toy car with four wheels', 'a small cart', 'two carts', 'a wheel on an axle, like a toy car', 'a toy truck', 'a model car', 'a wagon', 'a trolley', 'wheels on an axle', 'a wheel and axle', 'wheels and axles', 'a toy car', 'a toy car with a steering wheel'],
     'Stand that folds flat': ['A phone stand that folds flat', 'a folding laptop stand', 'an easel', 'a stand that folds', 'two book stands'],
     'Box with a hinged lid': ['a pill box with a hinged lid', 'a hinged box', 'a lid with a hinge', 'two jewelry boxes', 'a jewellery box', 'a pill box\nthe hinge goes here\nmake the hinge stronger'],
@@ -87,6 +90,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a car phone holder', 'a steering wheel', 'a cartridge', 'a wheel', 'a car',
     'a pole', 'a tube', 'a telescope', 'an extension cord', 'extend the arm',
     'a lamp stand', "I can't stand it", 'stand it up', 'fold it flat',
+    'a frying pan', 'tilt it a little', 'pan to the left', 'turn the table',
     'a different gear', 'different gears', 'a robot with differential drive', 'a differential equation',
   ]) assert.equal(find('', text), undefined, text);
 });
@@ -544,6 +548,7 @@ test('a named thing that is not listed is not taken for a part of it', () => {
 
 test('every mechanism that is named comes along, the most often named first, three at most', () => {
   assert.deepEqual(findAll('', 'a robot arm with a gripper'), ['Robot arm', 'Gripper']);
+  assert.deepEqual(findAll('', 'a robot arm on a turntable'), ['Robot arm', 'Pan and tilt mount or turntable']);
   assert.deepEqual(findAll('', 'a hinge\na padlock, this padlock'), ['Padlock', 'Hinge']);
   assert.deepEqual(findAll('', 'a hinge, a padlock, a gripper, a hole punch and a scissor lift'), ['Hinge', 'Padlock', 'Gripper']);
   assert.deepEqual(findAll('Robot arm', 'add a hinge, a padlock and a hole punch'), ['Robot arm', 'Hinge', 'Padlock']);

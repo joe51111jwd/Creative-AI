@@ -43,6 +43,7 @@ button, .button, summary { cursor: pointer }
 .menu > div > button:hover, .menu .button:hover { background: var(--panel) }
 .menu b { font: 600 17px var(--head); flex: 0 0 56px }
 .menu p { padding: 6px 10px; font-size: 14px }
+[data-save=pieces] b { flex-basis: auto }
 #save-note { color: var(--guess-ink) }
 
 /* layout */

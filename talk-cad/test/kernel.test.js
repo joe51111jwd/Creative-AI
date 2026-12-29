@@ -3875,6 +3875,41 @@ test('an STL without springs is meshed as finely as ever', async () => {
   }
 });
 
+test('the STL with the pieces apart has each one closed, standing on z = 0, in a row with 5 mm between', async () => {
+  const box = block(60, 40, 20, { hollow: { t: 2, open: '+Z' } });
+  const lid = block(60, 40, 6, { id: 'lid', group: 'lid', at: [0, 0, 20], hollow: { t: 2, open: '-Z' } });
+  const joints = [{ id: 'hinge', group: 'lid', axis: '-X', at: [0, 20, 20], min: 0, max: 110, now: 45 }];
+  const out = kernel.build({ ...part([box, lid]), joints });
+  clean(out);
+  assert.equal(out.bodies, 2);
+  const file = Buffer.from(await kernel.stlApart().arrayBuffer());
+  const whole = await readSTL(new Blob([file]));
+  assert.equal(whole.badNormals, 0);
+  near(whole.volume, out.volume);
+  // Each triangle belongs to the piece on its side of the gap.
+  const triangles = Array.from({ length: whole.count }, (_, i) => file.subarray(84 + i * 50, 134 + i * 50));
+  const only = (keep) => {
+    const mine = triangles.filter(keep);
+    const head = Buffer.alloc(84);
+    head.writeUInt32LE(mine.length, 80);
+    return readSTL(new Blob([head, ...mine]));
+  };
+  const first = await only((t) => t.readFloatLE(12) < 62.5);
+  const second = await only((t) => t.readFloatLE(12) > 62.5);
+  boxesNear(first.box, [[0, -20, 0], [60, 20, 20]], 1e-3);
+  boxesNear(second.box, [[65, -20, 0], [125, 20, 6]], 1e-3);
+  near(first.volume, kernel.build(part([box])).volume);
+  near(second.volume, kernel.build(part([lid])).volume);
+});
+
+test('a spring stays with its piece in the STL with the pieces apart, and is no body of its own', async () => {
+  const spring = { ...coil, h: 6, turns: 2, at: [0, 0, 5] };
+  const out = kernel.build(part([block(20, 20, 5), spring, block(20, 20, 5, { id: 'top', group: 'top', at: [0, 0, 30] })]));
+  assert.equal(out.bodies, 2);
+  boxesNear((await readSTL(kernel.stlApart())).box, [[0, -10, 0], [45, 10, 11]], 0.05);
+  assert.equal(kernel.build(part([block(20, 20, 5), { ...spring, group: 'coil' }])).bodies, 1);
+});
+
 test('exports are real files in millimetres', async () => {
   kernel.build(part([block(40, 30, 10)]));
   const step = await kernel.step('plate').text();

@@ -165,7 +165,7 @@ const engine = createEngine({
       viewer.flash(meshes, ['hole', 'pocket', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut', f?.group);
     }
     const before = report?.problems ?? [];
-    report = { empty: out.empty, box: out.box, volume: out.volume, pieces: out.pieces, problems: out.problems };
+    report = { empty: out.empty, box: out.box, volume: out.volume, pieces: out.pieces, bodies: out.bodies, problems: out.problems };
     for (const f of part.features) if (!f.off && !out.problems.some((p) => isError(p) && p.id === f.id)) good.set(f.id, clone(f));
     const repairable = turn && theirs === false; // Claude is still at it, and mends its own steps
     $('engine').textContent = !out.empty ? '' : !part.features.length ? 'The model appears here.'
@@ -2024,6 +2024,7 @@ function draw() {
   panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: s.ask.params });
   const open = openGuesses(s.part);
   $('save-note').hidden = !open.length;
+  document.querySelector('[data-save=pieces]').hidden = !(report?.bodies > 1);
   document.querySelector('[data-save=film]').hidden = !placedJoints(s.part).some((j) => j.max > j.min);
   if (open.length) $('save-note').textContent = `Still guesses: ${open.map(([, p]) => p.label.toLowerCase()).join(', ')}.`;
 }
@@ -2692,7 +2693,7 @@ async function saveFile(format) {
     if (format === 'json') data = new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' });
     else if (format === 'film') ({ blob: data, extension } = await filmPart(part, progress));
     else data = await engine.export(part, format);
-    const filename = fileName(part, extension);
+    const filename = format === 'pieces' ? fileName({ name: `${part.name || 'part'} pieces` }, 'stl') : fileName(part, extension);
     if (globalThis.claude?.use) {
       const downloads = await globalThis.claude.use('downloads');
       if (!downloads) throw new Error('files cannot be saved from this view');

@@ -82,6 +82,20 @@ test('the next try starts afresh', async () => {
   await saidSaved('Saved box.step.');
 });
 
+const pieces = () => bench.page.locator('[data-save=pieces]');
+
+test('the pieces can be saved apart when there are two', async () => {
+  await bench.page.locator('#save').evaluate((d) => (d.open = true));
+  assert.ok(await pieces().isVisible());
+  const saved = bench.page.waitForEvent('download');
+  await save('pieces');
+  const file = await saved;
+  assert.equal(file.suggestedFilename(), 'box-pieces.stl');
+  const data = readFileSync(await file.path());
+  assert.equal(data.length, 84 + 50 * data.readUInt32LE(80));
+  await saidSaved('Saved box-pieces.stl.');
+});
+
 const fillet = (id, more) => ({ id, type: 'fillet', r: 500, ...more });
 async function openWith(...steps) {
   const project = { part: { ...part, features: [...part.features, ...steps] } };
@@ -93,6 +107,8 @@ test('a step that could not be built is named when a STEP file is saved, but not
   await openWith(fillet('rim', { label: 'The rounded rim' }), fillet('hidden', { off: true }));
   await save('step');
   await saidSaved('Saved box.step without the rounded rim, which could not be built.');
+  await save('pieces');
+  await saidSaved('Saved box-pieces.stl without the rounded rim, which could not be built.');
   await save('json');
   await saidSaved('Saved box.json.');
 });
@@ -101,4 +117,13 @@ test('at most three missing steps are named', async () => {
   await openWith(...['one', 'two', 'three', 'four', 'five'].map((id) => fillet(id)));
   await save('stl');
   await saidSaved('Saved box.stl without the one, the two, the three and 2 more, which could not be built.');
+});
+
+test('a part of one piece cannot be saved with its pieces apart', async () => {
+  const project = { part: { ...part, features: part.features.slice(0, 1), joints: [] } };
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+  await dimsAre('40 mm', '20 mm', '5 mm');
+  await bench.page.locator('#save').evaluate((d) => (d.open = true));
+  assert.ok(await bench.page.locator('[data-save=stl]').isVisible());
+  assert.equal(await pieces().isVisible(), false);
 });

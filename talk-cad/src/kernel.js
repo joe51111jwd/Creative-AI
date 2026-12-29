@@ -19,6 +19,7 @@ const SKETCH = {
   Z: { u: [1, 0, 0], n: [0, 0, 1], sign: 1 },
 };
 const TOL = 1e-3;
+const PIECE_GAP = 5; // mm between the pieces in a file that has them side by side
 const SLICES = 8; // a leg of a spring is looked at in so many bits, to find what it touches nearest its tip
 const MESH = 0.02; // how far the mesh that walls are checked with may be off the faces, as a part of the wall
 const MANY = 20; // of more copies than this only the boxes are compared with the body
@@ -3561,6 +3562,18 @@ export function createKernel(r) {
 
   const stl = () => writeSTL(fileMeshes(shown()));
 
+  // Every piece as modelled, with its joint at 0: next to each other along X, each standing on z = 0.
+  function stlApart() {
+    let x = 0;
+    return writeSTL(shown().rest.flatMap(({ group, made }) => {
+      const mesh = joinMeshes([{ name: group, list: fileMeshes(made).map((m) => [{ ...m, lines: [] }]) }]);
+      const [low, high] = mesh.groups[0].box;
+      const shift = [x - low[0], -(low[1] + high[1]) / 2, -low[2]];
+      x += high[0] - low[0] + PIECE_GAP;
+      return { ...mesh, vertices: mesh.vertices.map((v, i) => v + shift[i % 3]) };
+    }));
+  }
+
   // A joint that could not be placed stands still, as in the other files.
   const placedMechanism = (part, placed) => mechanismOf({
     ...part, joints: part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, at: [0, 0, 0], min: 0, max: 0 })),
@@ -3973,7 +3986,7 @@ export function createKernel(r) {
   // after each comparison, and may be left there for a newer build.
   // touch() is one more such look, at the ways of the joints. What it found is among the problems
   // of later builds for as long as it holds.
-  // `forFile` makes only the bodies that step(), stl() and glb() write, without what the screen
+  // `forFile` makes only the bodies that step(), stl(), stlApart() and glb() write, without what the screen
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
     check = touch = nothing;
@@ -4194,6 +4207,7 @@ export function createKernel(r) {
       box,
       volume: full.reduce((sum, [, made]) => sum + made.volume, 0),
       pieces,
+      bodies: full.filter(([, made]) => made.solid).length, // groups with more than springs
       problems,
       ghosts: ghostMeshes,
     };
@@ -4216,6 +4230,7 @@ export function createKernel(r) {
     touch: () => touch(),
     step: (name) => r.exportSTEP(named(name), { unit: 'MM', modelUnit: 'MM' }),
     stl,
+    stlApart,
     glb,
     moving,
     body: last,

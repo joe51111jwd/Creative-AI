@@ -78,8 +78,9 @@ const seen = (a, places) => bench.page.evaluate((list) => Promise.all(list.map(a
   const { data: px } = g.getImageData(0, 0, 40, 30);
   let best = [0, 0, 0];
   for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > best[0] + best[1] + best[2]) best = [px[i], px[i + 1], px[i + 2]];
-  const colour = ['100', '110', '010', '011', '001', '101', '111'].indexOf(best.map((v) => (v > 217 ? 1 : 0)).join(''));
-  return { width: image.width, side: colour < 6 && Math.min(...best) > 153 ? colour + 7 : colour };
+  const most = Math.max(...best); // a pale side is sent with less glare, in the same colour
+  const colour = ['100', '110', '010', '011', '001', '101', '111'].indexOf(best.map((v) => (v > most * 0.85 ? 1 : 0)).join(''));
+  return { width: image.width, side: colour < 6 && Math.min(...best) > most * 0.6 ? colour + 7 : colour };
 })), places.map((i) => a.pictures[i]));
 
 test('a new side is studied with its close-up, though the camera shows something else by then', async () => {

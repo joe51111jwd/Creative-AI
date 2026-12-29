@@ -4,7 +4,7 @@ import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, placedJoints, plainWords, quickEdit, saysWrong, scaleGuesses, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
-import { brighten } from './brighten.js';
+import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut } from './camera.js';
 import { createEngine } from './engine.js';
 import { createKeptPictures } from './kept-pictures.js';
@@ -951,7 +951,9 @@ async function pictures(task, said, shots, sides) {
 async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk, unfinished = [], piece }) {
   mine.pics = pics; // by number, for the answer to point at
   for (const { shot } of pics) if (shot && shot.id > (latest?.id ?? 0)) latest = shot;
-  const blobs = await Promise.all(pics.map((p) => (p.model ? p.blob : brighten(p.blob))));
+  // The boxes are those of the whole picture, so they say nothing about a cut from it.
+  const partIn = ({ blob, shot }) => (blob === shot?.blob ? (shot.box ?? boxOf(shot.seen?.boxes)) : null);
+  const blobs = await Promise.all(pics.map((p) => (p.model ? p.blob : brighten(p.blob, partIn(p)))));
   if (!going(mine)) return;
   const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece };
   const prompt = buildPrompt(input);

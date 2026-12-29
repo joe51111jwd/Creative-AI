@@ -1,4 +1,4 @@
-// A dark picture of the part reaches Claude brighter than it was kept. A normal one, and drawings of the model, go as they are.
+// A dark picture of the part reaches Claude brighter than it was kept, and a pale one with less glare. A normal one, and drawings of the model, go as they are.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -12,6 +12,15 @@ openPage(() => {
     if (!want.video) return real(want);
     const g = canvas.getContext('2d');
     setInterval(() => {
+      if (window.pale) {
+        ['#ebebeb', '#f2f2f2', '#f9f9f9'].forEach((shade, i) => {
+          g.fillStyle = shade;
+          g.fillRect(i * 640, 0, 640, 1440);
+        });
+        g.fillStyle = '#1e1e1e';
+        if (window.held) g.fillRect(672, 504, 576, 432); // a dark part, small before the pale wall
+        return;
+      }
       g.fillStyle = window.dark ? '#444' : '#ddd';
       g.fillRect(0, 0, 1920, 1440);
       g.fillStyle = window.dark ? '#080808' : '#777';
@@ -39,14 +48,17 @@ const opened = () => bench.page.evaluate(() => Promise.all(window.opened.map(asy
   for (const b of bytes) text += String.fromCharCode(b);
   return btoa(text);
 })));
-const light = (data) => bench.page.evaluate(async (from) => {
+// How bright a picture is, or only the very middle of it.
+const light = (data, middle = false) => bench.page.evaluate(async ([from, inside]) => {
   const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${from}` });
   await image.decode();
   const g = Object.assign(document.createElement('canvas'), { width: 40, height: 30 }).getContext('2d');
-  g.drawImage(image, 0, 0, 40, 30);
+  const [w, h] = [image.width, image.height];
+  if (inside) g.drawImage(image, w * 0.45, h * 0.45, w * 0.1, h * 0.1, 0, 0, 40, 30);
+  else g.drawImage(image, 0, 0, 40, 30);
   const px = g.getImageData(0, 0, 40, 30).data;
   return px.reduce((sum, v, i) => sum + (i % 4 === 3 ? 0 : v), 0) / (px.length * 0.75);
-}, data);
+}, [data, middle]);
 async function soon(find, what) {
   for (let i = 0; i < 450 && !find(); i++) await wait(20);
   assert.ok(find(), what);
@@ -82,6 +94,29 @@ test('a normal picture is sent as it is', async () => {
   await until(() => document.querySelectorAll('#views button').length === 2);
   const { pictures } = await say('This is the back of it.', [{ say: 'Seen too.' }]);
   assert.ok((await opened()).includes(pictures[0]));
+});
+
+test('a pale picture is sent with less glare, and kept as filmed', async () => {
+  await idle();
+  await bench.page.evaluate(() => (window.pale = true));
+  await until(() => document.querySelectorAll('#views button').length === 3);
+  const { pictures } = await say('This is the left of it.', [{ say: 'Seen as well.' }]);
+  const views = () => readdirSync(inSession('views')).filter((f) => f.endsWith('.jpg')).sort(); // some numbers go to pictures that are not kept
+  await soon(() => views().length === 3, 'the pale side is written down');
+  const kept = await light(readFileSync(inSession('views', views().at(-1))).toString('base64'));
+  const sent = await light(pictures[0]);
+  assert.ok(kept > 235, `kept at ${kept}`);
+  assert.ok(sent < kept - 15, `sent at ${sent}, kept at ${kept}`);
+});
+
+test('a small dark part before a pale wall is sent brighter, as the camera saw where it is', async () => {
+  await idle();
+  await wait(1500); // until the change of the whole scene has faded, which hides where the part is
+  await bench.page.evaluate(() => (window.held = true));
+  await until(() => document.querySelectorAll('#views button').length === 4);
+  const { pictures } = await say('This is the right of it.', [{ say: 'Seen that too.' }]);
+  const sent = await light(pictures[0], true);
+  assert.ok(sent > 60, `the part is sent at ${sent}, filmed at 30`);
 });
 
 test('drawings of the model are left alone, also when two models are judged', async () => {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { bench, dimsAre, idle, openPage, speak, test, text, until, wait } from './page.js';
 
 openPage();
@@ -166,4 +167,123 @@ test('an undo before the answer only cancels the request, and a second one takes
   await speak('Undo that.');
   await saidIs('Took that back.');
   await count(0);
+});
+
+const keptSteps = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad-undo')));
+const nameIs = (name) => until((want) => document.querySelector('#part-name').value === want, name);
+const rename = async (name) => {
+  await bench.page.fill('#part-name', name);
+  await bench.page.press('#part-name', 'Enter');
+};
+
+test('Undo and Redo still work after a reload, and the saved project holds none of their steps', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  await count(0);
+  await told('there is a knob on it', [{ say: 'A knob.' }, cylinder('knob', 0)]);
+  await told('there is a peg on it', [{ say: 'A peg.' }, cylinder('peg', 4)]);
+  await count(2);
+  await page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  await page.reload();
+  await count(2);
+  await page.click('#undo');
+  await count(1);
+  await page.click('#undo');
+  await count(0);
+  await page.click('#redo');
+  await count(1);
+  await page.reload();
+  await count(1);
+  await page.click('#redo');
+  await count(2);
+  assert.equal(await page.locator('#redo').isDisabled(), true);
+
+  await page.locator('#save').evaluate((d) => (d.open = true));
+  const saved = page.waitForEvent('download');
+  await page.click('[data-save=json]');
+  const project = JSON.parse(readFileSync(await (await saved).path(), 'utf8'));
+  assert.equal(project.part.features.length, 2);
+  for (const key of ['past', 'future', 'mark']) assert.ok(!Object.hasOwn(project, key), key);
+});
+
+test('the newest 20 undo steps are kept', async () => {
+  for (let i = 1; i <= 22; i++) await rename(`Name ${i}`);
+  await bench.page.reload();
+  await nameIs('Name 22');
+  for (let i = 0; i < 20; i++) await bench.page.click('#undo');
+  await nameIs('Name 2');
+  assert.equal(await undoOff(), true);
+});
+
+test('a moving slider writes the undo steps once', async () => {
+  const { page } = bench;
+  const part = {
+    name: 'Box',
+    params: {},
+    features: [
+      { id: 'base', type: 'extrude', depth: 5, shape: { kind: 'rect', w: 40, h: 20 } },
+      { id: 'top', type: 'extrude', depth: 4, shape: { kind: 'rect', w: 30, h: 10 }, group: 'arm', at: [-5, 0, 5] },
+    ],
+    joints: [{ id: 'top_lid', group: 'arm', axis: '-Y', at: [-20, 0, 5], min: 0, max: 90, now: 0 }],
+  };
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await nameIs('Box');
+  const writes = await page.getByLabel('top lid', { exact: true }).evaluate((slider) => {
+    const real = Storage.prototype.setItem;
+    const keys = [];
+    Storage.prototype.setItem = function (k, v) {
+      keys.push(k);
+      real.call(this, k, v);
+    };
+    for (const angle of [10, 20, 30, 40]) {
+      slider.value = angle;
+      slider.dispatchEvent(new Event('input'));
+    }
+    Storage.prototype.setItem = real;
+    return keys;
+  });
+  assert.equal(writes.filter((k) => k === 'talk-cad').length, 4);
+  assert.equal(writes.filter((k) => k === 'talk-cad-undo').length, 1);
+  const angle = (want) => until((n) => document.querySelector('#joint-top_lid').valueAsNumber === n, want);
+  await page.reload();
+  await angle(40);
+  await page.click('#undo');
+  await angle(0);
+});
+
+test('a full storage drops the oldest undo steps, and still saves the part', async () => {
+  const { page } = bench;
+  for (let i = 1; i <= 5; i++) await rename(`Full ${i}`);
+  const before = (await keptSteps()).past.length;
+  await page.evaluate(() => {
+    const real = Storage.prototype.setItem;
+    const taken = (without) => Object.keys(localStorage).filter((k) => k !== without).reduce((sum, k) => sum + localStorage[k].length, 0);
+    const room = taken();
+    Storage.prototype.setItem = function (k, v) {
+      if (taken(k) + v.length > room) throw new DOMException('full', 'QuotaExceededError');
+      real.call(this, k, v);
+    };
+  });
+  const long = 'A name so long that the part itself no longer fits beside its undo steps';
+  await rename(long);
+  const steps = await keptSteps();
+  assert.ok(steps.past.length > 0 && steps.past.length < before, `${steps.past.length} of ${before}`);
+  await page.reload();
+  await nameIs(long);
+  await page.click('#undo');
+  await nameIs('Full 5');
+});
+
+test('undo steps of another part are not brought back', async () => {
+  const { page } = bench;
+  await page.evaluate(() => {
+    const kept = JSON.parse(localStorage.getItem('talk-cad'));
+    kept.part.name = 'From another tab';
+    localStorage.setItem('talk-cad', JSON.stringify({ ...kept, mark: 'another tab' }));
+  });
+  await page.reload();
+  await nameIs('From another tab');
+  assert.equal(await undoOff(), true);
+  assert.equal(await page.locator('#redo').isDisabled(), true);
 });

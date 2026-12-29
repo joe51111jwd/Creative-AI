@@ -20,6 +20,8 @@ const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const stage = $('stage');
 const STORE = 'talk-cad';
+const UNDO_STORE = `${STORE}-undo`;
+const KEPT_UNDOS = 20; // newest undo steps that outlast a reload
 const QUIET = 100; // pause after a phrase before Claude is asked: only finished phrases get here
 const PATIENCE = 2500; // longest wait for someone who keeps talking
 const IDLE_LOOKS = 4; // looks in a row that change nothing before waiting for the person
@@ -53,8 +55,9 @@ const store = {
   set: (k, v) => {
     try {
       localStorage.setItem(k, JSON.stringify(v));
+      return true;
     } catch {
-      /* private window: the session simply is not kept */
+      return false; // full, or a private window: the session simply is not kept
     }
   },
 };
@@ -67,6 +70,8 @@ const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] 
 let s = fresh(); // everything worth keeping over a reload
 let past = [];
 let future = [];
+let stored = []; // the undo and redo steps as last written to the browser's storage
+let mark = ''; // written with those steps and with the part they belong to, and new whenever they change
 let cleared = null; // what the last "New part" threw away besides the part, which is in `past`, for when that is undone
 let report = null;
 let refused = null; // the step their own change broke, and the sentence that says so
@@ -1058,6 +1063,7 @@ function keepGood(mine) {
     kept.push(nameInside(was));
   }
   if (!kept.length) return;
+  stored = []; // the undo points were changed in place
   const text = `I kept the earlier ${kept.join(' and ')}, because the new version could not be built.`;
   say(text);
   s.talk.push({ who: 'claude', text });
@@ -1736,7 +1742,38 @@ function endExample() {
 
 const snapshot = () => ({ ...s, talk: talkToKeep(s.talk).map(({ who, text }) => ({ who, text })) });
 function save() {
-  if (!s.example) store.set(STORE, snapshot());
+  if (s.example) return;
+  const steps = [...past.slice(-KEPT_UNDOS), null, ...future]; // null: where the redo steps begin
+  let changed = steps.length !== stored.length || steps.some((p, i) => p !== stored[i]);
+  if (changed) mark = `${Date.now()}-${Math.random()}`;
+  const savePart = () => store.set(STORE, { ...snapshot(), mark });
+  if (!savePart()) {
+    // The part comes first, so the steps make room for it.
+    store.set(UNDO_STORE, null);
+    stored = [];
+    if (!savePart()) return;
+    changed = true;
+  }
+  if (!changed) return;
+  stored = steps;
+  saveSteps();
+}
+
+function saveSteps() {
+  const steps = { mark, past: past.slice(-KEPT_UNDOS), future: [...future] };
+  while (!store.set(UNDO_STORE, steps)) {
+    const longer = steps.past.length < steps.future.length ? steps.future : steps.past;
+    if (!longer.length) return;
+    longer.shift(); // the one furthest from the part as it is now
+  }
+}
+
+// Only the steps that led to this very part: another tab may have saved a different one since.
+function loadSteps(part) {
+  const saved = store.get(STORE);
+  const steps = store.get(UNDO_STORE);
+  if (!steps || steps.mark !== saved?.mark || JSON.stringify(saved.part) !== JSON.stringify(part)) return;
+  ({ past, future } = steps);
 }
 globalThis.claude?.hot?.snapshot?.(snapshot);
 
@@ -1873,7 +1910,9 @@ document.addEventListener('keydown', (e) => {
 
 const kept = globalThis.claude?.hot?.data ?? store.get(STORE);
 if (kept?.part?.features?.length && !kept.example) {
-  s = { ...fresh(), ...kept };
+  const { mark: _, ...own } = kept;
+  s = { ...fresh(), ...own };
+  loadSteps(kept.part);
   setAsk(s.ask.text, s.ask.params);
   rebuild();
   draw();

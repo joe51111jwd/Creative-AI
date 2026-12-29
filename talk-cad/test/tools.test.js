@@ -294,6 +294,12 @@ test('a typed size, a removed step, undo and a new part all outlast a reload', a
   await page.click('#new');
   await until(() => document.querySelectorAll('#steps li').length === 0);
   await page.reload();
+  await until(() => !document.querySelector('#undo').disabled);
+  assert.equal(await steps(), 0);
+  assert.equal(await page.locator('#sample-tag').isVisible(), false);
+
+  await page.evaluate(() => localStorage.removeItem('talk-cad-undo'));
+  await page.reload();
   await dimsAre('60 mm', '40 mm', '35 mm');
   assert.equal(await page.locator('#sample-tag').isVisible(), true, 'only the example is there');
 });

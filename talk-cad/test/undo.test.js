@@ -642,3 +642,79 @@ test('undoing the opening of a project brings back the photos of the part before
   await count(1);
   await pictures(2);
 });
+
+const openPart = (part) => bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+const twoSteps = { name: 'Finished', params: {}, features: [cylinder('one', 0).feature, cylinder('two', 10).feature] };
+const isEmpty = async () => {
+  await until(() => !document.querySelector('#undo').disabled);
+  await count(0);
+  assert.equal(await bench.page.locator('#sample-tag').isVisible(), false);
+};
+const newPartAndReload = async () => {
+  await bench.page.click('#new');
+  await count(0);
+  await bench.page.reload();
+  await isEmpty();
+};
+const finishedIsBack = async () => {
+  await bench.page.click('#undo');
+  await count(2);
+  await nameIs('Finished');
+};
+
+test('after "New part" and a reload, Undo brings the part back', async () => {
+  const { page } = bench;
+  await openPart(twoSteps);
+  await nameIs('Finished');
+  await newPartAndReload();
+  await finishedIsBack();
+
+  await newPartAndReload();
+  bench.answers = [[{ say: 'A peg.' }, cylinder('peg', 4)]];
+  await page.fill('#words', 'there is a peg on it');
+  await page.press('#words', 'Enter');
+  await count(1);
+  await idle();
+  await page.click('#undo');
+  await count(0);
+  await finishedIsBack();
+});
+
+test('the example or a recording opened on that empty part does not drop it either', async () => {
+  const { page } = bench;
+  await newPartAndReload();
+  await page.click('#example');
+  await count(1);
+  await page.click('#skip');
+  await isEmpty();
+
+  await page.route('**/project.json', (route) => route.fulfill({ json: { part: { ...twoSteps, name: 'Recorded' } } }));
+  await page.goto(new URL('./?open=20200101-000000', page.url()).href);
+  await nameIs('Recorded');
+  await page.unroute('**/project.json');
+  await page.click('#undo');
+  await count(0);
+  await finishedIsBack();
+});
+
+test('a part with only sizes is kept over a reload too, and comes back after "New part"', async () => {
+  const { page } = bench;
+  await openPart({ name: 'Sizes', params: { width: { label: 'Width', value: 40, unit: 'mm', source: 'said' } }, features: [] });
+  await nameIs('Sizes');
+  await page.evaluate(() => localStorage.removeItem('talk-cad-undo'));
+  await page.reload();
+  await nameIs('Sizes');
+  await size('Width').waitFor();
+  await newPartAndReload();
+  await page.click('#undo');
+  await nameIs('Sizes');
+  assert.equal(await size('Width').inputValue(), '40 mm');
+});
+
+test('a browser with nothing kept shows the example', async () => {
+  const { page } = bench;
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await until(() => !document.querySelector('#sample-tag').hidden && document.querySelector('#steps li'));
+  assert.equal(await undoOff(), true);
+});

@@ -568,6 +568,9 @@ function startPart(opened = false) {
   save();
 }
 
+// Whether there is anything of their own to go back to: after "New part" the finished part is only in the undo steps.
+const hasWork = (part) => hasSteps(part) || Object.keys(part.params).length > 0 || past.length > 0 || future.length > 0;
+
 // The example is a demonstration: the first real thing someone does replaces it.
 function leaveExample() {
   playing++;
@@ -2377,7 +2380,7 @@ function showExample() {
 
 async function playExample() {
   stopTurn();
-  if (!s.example && s.part.features.length) shelved = { s, past, future, cleared };
+  if (!s.example && hasWork(s.part)) shelved = { s, past, future, cleared };
   s = { ...fresh(), example: true };
   good.clear();
   rebuild();
@@ -2634,10 +2637,11 @@ document.addEventListener('keydown', (e) => {
 });
 
 const kept = globalThis.claude?.hot?.data ?? store.get(STORE);
-if (kept?.part?.features?.length && !kept.example) {
-  const { mark: _, pictures: __, ...own } = kept;
-  s = { ...fresh(), ...own };
-  loadSteps(kept.part);
+const own = kept?.part && !kept.example;
+if (own) loadSteps(kept.part);
+if (own && hasWork(kept.part)) {
+  const { mark: _, pictures: __, ...state } = kept;
+  s = { ...fresh(), ...state };
   loadPictures(kept.part);
   setAsk(s.ask.text, s.ask.params);
   rebuild();

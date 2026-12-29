@@ -230,6 +230,22 @@ function applyRemove(part, id) {
   return { kind: 'ignored' };
 }
 
+// Which of the lines held back since the part was `was` still go onto the part as
+// it is `now`: none that would undo what has been changed in between.
+export function stillWanted(lines, was, now) {
+  const step = (part, id) => part.features.find((f) => f.id === id);
+  const joint = (part, id) => part.joints?.find((j) => j.id === id);
+  const size = (part, id) => (Object.hasOwn(part.params, id) ? part.params[id] : undefined);
+  const changed = (id, ...finds) => finds.some((find) => JSON.stringify(find(was, id)) !== JSON.stringify(find(now, id)));
+  return lines.filter((line) => {
+    if (typeof line.param === 'string') return !changed(line.param, size);
+    if (line.feature) return !changed(line.feature.id, step);
+    if (line.joint) return !changed(line.joint.id, joint);
+    if (typeof line.remove === 'string') return !changed(line.remove, step, joint, size);
+    return typeof line.rename !== 'string' || was.name === now.name;
+  });
+}
+
 // Splits a growing answer into complete JSON lines. Tolerates code fences and
 // an object that was pretty-printed over several lines. A line with brackets
 // too many is mended; one that cannot be read goes to `onBad`, never taking the

@@ -32,7 +32,7 @@ Claude is asked in different ways, because a careful answer takes 10 to 40 secon
 | `fill` the rough shape in from the pictures | straight after `rough` | 10 to 40 s |
 | `look` at new sides, `check` the shape, `repair` a step | as the part is turned | 5 to 20 s |
 
-Words never wait for the pictures. If you speak while the pictures are being worked out, that carries on to the side. When it is done it goes in, and what you said meanwhile is asked for again on top if it had changed the part (`overtake` and `land` in `app.js`). A repair that has not changed the part yet is dropped instead, and the next request is told about the refused step.
+Words never wait for the pictures. If you speak while the pictures are being worked out, that carries on to the side. When it is done it goes in, except where the part has changed since (`overtake` and `land` in `app.js`, `stillWanted` in `model.js`). Only when it replaces a rough sketch is what you said meanwhile asked for again on top, and then only if it had changed the part. A repair that has not changed the part yet is dropped instead, and the next request is told about the refused step.
 
 | File | What it does |
 |---|---|

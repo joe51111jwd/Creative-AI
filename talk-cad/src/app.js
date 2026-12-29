@@ -1,6 +1,6 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
-import { MM, answersYesNo, applyLine, clone, emptyPart, formatSize, lineReader, onlyFiller, quickEdit, readSizes, toBase } from './model.js';
+import { MM, answersYesNo, applyLine, clone, emptyPart, formatSize, lineReader, onlyFiller, quickEdit, readSizes, stillWanted, toBase } from './model.js';
 import { buildPrompt } from './prompt.js';
 import { connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
@@ -529,9 +529,10 @@ function overtake() {
   return true;
 }
 
-// What it found goes onto the part it was given. Sizes and joint angles they have set since are
-// kept. What they said since is asked for again on top if it had changed the
-// part, or had set a size on the spot that is now gone.
+// What it found goes onto the part as it is now, except where that has changed since.
+// A rough sketch is replaced instead: what it found goes onto the part it was given, and sizes and
+// joint angles they have set since are kept. What they said since is asked for again on top if it
+// had changed the part, or had set a size on the spot that is now gone.
 async function land(mine) {
   if (turn) await new Promise((free) => (mine.free = free));
   if (mine !== aside) return;
@@ -540,6 +541,10 @@ async function land(mine) {
   busy(true);
   trace('landed', { task: mine.task, lines: mine.held.length }, mine.event);
   if (!mine.held.some((l) => l.param || l.feature || l.joint || l.remove)) return;
+  if (mine.task !== 'fill' && !owed) { // owed: the words have made a rough sketch since
+    for (const line of stillWanted(mine.held, mine.part, s.part)) take(line, mine);
+    return;
+  }
   const now = s.part;
   remember((mine.before = clone(now)));
   s.part = clone(mine.part);

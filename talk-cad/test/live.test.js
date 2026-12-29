@@ -11,6 +11,7 @@ const events = () => readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1
 const block = (w) => [{ say: 'A rough block.' }, { param: 'w', value: w, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
 
 const hole = { feature: { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 5 } };
+const wordsSent = () => bench.asked.filter((a) => /NEW words:\n/.test(a.prompt)).length;
 const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt)).length;
 
 test('the first words make a rough shape at once, and the pictures then fill it in', async () => {
@@ -28,23 +29,27 @@ test('the first words make a rough shape at once, and the pictures then fill it 
 
 test('what they say while it studies the pictures is done at once, and neither is lost', async () => {
   await idle();
+  const body = (h) => ({ feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h } } });
   const second = { feature: { id: 'second', type: 'hole', axis: '-Z', at: [20, 0, 10], d: 4 } };
-  const longer = [{ say: 'Longer.' }, { param: 'w', value: 90, source: 'said' }];
-  bench.looks = [[{ wait: 5000 }, { say: 'There is another hole.' }, { param: 'w', value: 70, source: 'guess' }, second]];
-  bench.answers = [longer, longer];
+  bench.looks = [[{ wait: 5000 }, { say: 'There is another hole.' }, { param: 'w', value: 70, source: 'guess' }, body(24), second]];
+  bench.answers = [[{ say: 'Longer and deeper.' }, { param: 'w', value: 90, source: 'said' }, body(30)]];
   const from = looks();
+  const sent = wordsSent();
   for (let i = 0; i < 100 && looks() === from; i++) await wait(100); // until a new side comes by
   const began = Date.now();
-  await speak('Stretch the long way out to where my thumb is.');
-  await dimsAre('90 mm', '20 mm', '10 mm');
+  await speak('Stretch it both ways out to where my thumb is.');
+  await dimsAre('90 mm', '30 mm', '10 mm');
   assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms`);
   assert.equal(await steps(), 2);
   await until(() => document.querySelectorAll('#steps li').length === 3);
   await idle();
-  await dimsAre('90 mm', '20 mm', '10 mm');
+  await dimsAre('90 mm', '30 mm', '10 mm');
   assert.equal(looks(), from + 1, 'the pictures were not studied twice');
-  for (let i = 0; i < 20 && bench.answers.length; i++) await wait(200);
-  assert.equal(bench.answers.length, 0, 'the words were asked for again on top of what the pictures added');
+  await wait(1500);
+  assert.equal(wordsSent(), sent + 1, 'the words were not asked for again');
+  await bench.page.click('#undo');
+  await until(() => document.querySelectorAll('#steps li').length === 2);
+  await dimsAre('90 mm', '30 mm', '10 mm');
 });
 
 // How often a sentence was sent as something new to act on.

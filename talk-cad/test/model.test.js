@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, emptyPart, evaluate, formatSize, lineReader, onlyFiller, paramsUsed, quickEdit, readSizes } from '../src/model.js';
+import { answersYesNo, applyLine, clone, emptyPart, evaluate, formatSize, lineReader, onlyFiller, paramsUsed, quickEdit, readSizes, stillWanted } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -204,4 +204,24 @@ test('"yeah" answers a yes or no question, "um" does not', () => {
   assert.equal(answersYesNo('Yeah', 'Is it round or square?'), false);
   assert.equal(answersYesNo('Yeah', 'How deep is the hole?'), false);
   assert.equal(answersYesNo('Yeah', ''), false);
+});
+
+test('a slower answer leaves alone what has changed since it was asked for', () => {
+  const step = (id, depth) => ({ feature: { id, type: 'extrude', depth, shape: { kind: 'rect', w: 'w', h: 20 } } });
+  const joint = (id, max) => ({ joint: { id, group: id, axis: 'Y', at: [0, 0, 0], min: 0, max, now: 0 } });
+  const was = emptyPart();
+  for (const line of [{ param: 'w', value: 40 }, { param: 'h', value: 9 }, step('base', 5), step('top', 5), step('gone', 5), joint('lid', 90), joint('arm', 90)]) applyLine(was, line);
+  const now = clone(was);
+  for (const line of [{ param: 'w', value: 50 }, step('base', 8), { remove: 'gone' }, step('extra', 3), joint('lid', 45)]) applyLine(now, line);
+
+  const dropped = [{ param: 'w', value: 60, source: 'ruler' }, step('base', 6), { remove: 'base' }, step('gone', 6), step('extra', 6), { remove: 'extra' }, joint('lid', 80), { remove: 'lid' }];
+  const kept = [{ param: 'h', value: 10 }, { param: 'd', value: 3 }, step('top', 6), step('new', 4), { remove: 'top' }, joint('arm', 80), joint('flap', 30), { say: 'Done.' }, { ask: 'How wide?' }, { note: 'It is steel.' }, { rename: 'Clamp' }];
+  assert.deepEqual(stillWanted([...dropped, ...kept], was, now), kept);
+
+  for (const line of stillWanted([step('base', 6), step('gone', 6), step('new', 4), { param: 'w', value: 60, source: 'said' }], was, now)) applyLine(now, line);
+  assert.deepEqual(now.features.map((f) => [f.id, f.depth]), [['base', 8], ['top', 5], ['extra', 3], ['new', 4]]);
+  assert.equal(now.params.w.value, 50);
+
+  now.name = 'My clamp';
+  assert.deepEqual(stillWanted([{ rename: 'Clamp' }, { say: 'Done.' }], was, now), [{ say: 'Done.' }]);
 });

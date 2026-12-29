@@ -456,6 +456,26 @@ Turning kind: each finger turns on its own pin in the housing, the pins parallel
 Moves: each finger is a group with its own joint, "on" the housing's group when that moves too. Parallel: two slides in opposite directions, each 0.05 to 0.2, until the pads just meet. Turning: two hinges, each 30 to 60 degrees. One tie between the two joints closes both together: ratio 1 when their axes point in opposite directions, -1 when they are the same. A gear or screw that drives them gets a joint and a tie to one finger.`,
   },
   {
+    name: 'Robot hand',
+    words: [
+      ...['robot', 'robotic', 'prosthetic', 'mechanical', 'bionic', 'animatronic', 'humanoid', 'articulated'].flatMap((kind) => [`${kind} hand`, `${kind} finger`]), 'hand prosthesis',
+      ...['finger', 'fingers'].flatMap((one) => [`${one} that bend`, `${one} that can bend`, `${one} that curl`, `${one} that can curl`, `bending ${one}`, `hand with ${one}`]), 'finger that bends', 'finger that curls',
+    ],
+    about: `Bodies: a palm, fingers of three segments each, a thumb of two or three, and a pin for every knuckle. For a single finger a stand takes the place of the palm; make only what they ask for.
+Pose: model it open, the fingers straight up along Z, their inner side, the one they close toward, to the front (-Y).
+Palm: a block with soft edges, 0.5 to 0.55 high, 0.42 to 0.48 wide and 0.12 to 0.15 thick, a little narrower at the wrist. Four fingers stand side by side on its top edge, at least 1 mm apart. Their first axes lie 2 to 3 mm in front of the middle of its thickness, so that the curled tips stay clear of its face.
+Fingers: F, from the first knuckle's axis to the tip, is 0.45 of the hand for the middle finger, 0.9 of that for index and ring finger and 0.75 for the little one. From axis to axis the first segment is 0.45 F and the second 0.3 F; the third is 0.25 F to its rounded tip. T, the thickness from back to inner side, is about 0.16 F of the middle finger, the width the same or a little more. The second segment is at least T + 3 mm long, so a small finger gets a smaller T.
+Knuckle: the lower piece, palm or segment, ends in two cheeks, each a quarter to a third of the width, and the next one in a tongue between them, with 0.3 mm of room on each side. Tongue and cheeks are T from back to front and round about the axis, radius T / 2, the axis in the middle of T. The pin, 0.25 T across, sits tight in both cheeks and belongs to the lower piece; the hole in the tongue is 0.3 to 0.4 mm wider.
+Room on the inner side: at every knuckle the full-width bodies of both pieces, also the floor between the cheeks, end T / 2 + 0.5 mm from the axis. Only cheeks and tongue bridge that. So a segment turns a full 90 degrees before its inner face lies along the one below. If the bodies come closer, slope both inner edges back.
+Stop: a flat lug on the back of each segment reaches down past the axis behind the cheeks, to T / 2 beyond the axis, 0.2 mm clear of the back of the piece below. It meets that back when the finger is straight, so it cannot bend backwards, and swings away as the finger closes.
+Cord: a channel 1.5 to 2 mm wide runs lengthwise through every segment, tongue and the palm to the wrist, 0.3 T in front of the axes, clear of the pins, with at least 1 mm of wall in front. It ends short of the tip, where the cord is knotted. Pulling it closes the finger; a second channel for elastic, as far behind the axes, opens it. Leave out the cord itself, or say that it is only shown straight.
+Thumb: on a block at the side of the palm, 0.25 to 0.35 up from the wrist, on +X for a right hand and -X for a left one. Its first axis is about T in front of the palm's face and beside its edge. Build it upright like a finger, 0.7 to 0.8 F long, but with its inner side toward the middle of the palm, then lean all its steps 40 to 50 degrees forward about its first axis' point, with the same "rot" about X. It then closes across the front of the palm, against the fingers. Its axes lean along: for a right hand the hinge axis is [0,-cos(lean),-sin(lean)], for a left one the opposite. The block reaches down to meet it, and stays T / 2 + 0.5 mm from the axis like any other body.
+Stand for one finger: a foot at least 0.6 F across under a short post, with the cheeks of the first knuckle on top. The cord comes out at the side of the post.
+Joints: each segment is a group with one hinge, "on" the segment before it, the first "on" the palm's group if that moves. With the inner side to the front the axis is "+X", 0 when straight, to 90 at the first knuckle.
+Ties: two for each finger, joints first and second knuckle with ratio 1, and first and third with ratio 0.7; for a thumb of two segments one. The followers get limits a little wider than they need, such as 0 to 95. So each finger has one control, and closes in a curl.
+Moves: moving a first knuckle curls that whole finger down in front of the palm, the tip toward it. The thumb closes to about 60 degrees; when all close, the fingers go first and the thumb lies over them.`,
+  },
+  {
     name: 'Steering and suspension',
     words: [
       'steering linkage', 'steering knuckle', 'steering mechanism', 'steering system', 'steering rack', 'car steering', 'ackermann steering', 'ackermann', 'car with steering', 'car that steers',

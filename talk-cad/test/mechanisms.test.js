@@ -60,6 +60,9 @@ test('things with linked pieces are found by the names people say', () => {
       'a pan and tilt mount for two servos', 'a pan-tilt head', 'a pan/tilt bracket', 'a camera gimbal', 'a three axis gimbal', 'a turntable on a bearing', 'a lazy Susan', 'a rotating platform',
     ],
     Gripper: ['a gripper with two fingers that close together', 'a robot claw', 'a robotic arm gripper', 'a gripper for a robot arm'],
+    'Robot hand': [
+      'make a robot hand with fingers', 'a robotic hand', 'two robot hands', 'a prosthetic hand', 'a mechanical hand', 'a bionic hand', 'a finger that bends', 'fingers that can bend', 'one robot finger on a stand', 'a hand with bending fingers',
+    ],
     'Steering and suspension': [
       'a steering linkage', 'the car steering', 'a car with steering', 'an RC car that steers', 'a toy car with steering', 'a model car that steers', 'the toy car steering', 'two steering knuckles', 'wheel suspension', 'a double wishbone', 'a double-wishbone suspension', 'an RC car chassis', 'a Mars rover',
     ],
@@ -96,7 +99,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a key fob for my Land Rover', 'a suspension bridge',
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'crane your neck', 'an origami crane', 'hoist it up',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross', 'a slotted screw', 'return it quickly',
-    'a trip to Geneva', 'a Maltese dog', 'my index finger',
+    'a trip to Geneva', 'a Maltese dog', 'my index finger', 'hold it in your hand', 'a notch for your finger', 'bend it with your fingers', 'on the other hand',
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
     'a car phone holder', 'a steering wheel', 'a cartridge', 'a wheel', 'a car',
@@ -662,6 +665,9 @@ test('a named thing that is not listed is not taken for a part of it', () => {
 
 test('every mechanism that is named comes along, the most often named first, three at most', () => {
   assert.deepEqual(findAll('', 'a robot arm with a gripper'), ['Robot arm', 'Gripper']);
+  assert.deepEqual(findAll('', 'a robot arm with a robot hand'), ['Robot arm', 'Robot hand']);
+  assert.deepEqual(findAll('', 'a gripper with two fingers'), ['Gripper']);
+  assert.deepEqual(findAll('', 'a claw gripper'), ['Gripper']);
   assert.deepEqual(findAll('', 'a robot arm on a turntable'), ['Robot arm', 'Pan and tilt mount or turntable']);
   assert.deepEqual(findAll('Robot arm on a turntable'), ['Robot arm', 'Pan and tilt mount or turntable']);
   assert.deepEqual(findAll('', 'a hinge\na padlock, this padlock'), ['Padlock', 'Hinge']);
@@ -706,8 +712,8 @@ test('the prompt carries it, except for a first stand-in or a repair', () => {
   assert.doesNotMatch(buildPrompt({ part: named('Bracket'), task: 'look' }), HEADING);
 });
 
-test('a robot arm or gripper made from words alone brings its entry along', () => {
-  for (const [text, line] of [['can we make a robotic arm', /each joint is "on" the group before it/], ['a gripper with two fingers that close together', /One tie between the two joints closes both together/]]) {
+test('a robot arm, gripper or hand made from words alone brings its entry along', () => {
+  for (const [text, line] of [['can we make a robotic arm', /each joint is "on" the group before it/], ['a gripper with two fingers that close together', /One tie between the two joints closes both together/], ['make a robot hand with fingers', /each finger has one control/]]) {
     const prompt = (task) => buildPrompt({ part: emptyPart(), talk: [{ who: 'you', text }], task, real: false });
     assert.match(prompt('fill'), HEADING, text);
     assert.match(prompt('fill'), line, text);

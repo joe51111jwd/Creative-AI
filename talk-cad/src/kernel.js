@@ -9,7 +9,7 @@ import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
 import { layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
-import { evaluate, limitFault, paramsUsed, scopeOf } from './model.js';
+import { evaluate, jointAxis, limitFault, paramsUsed, scopeOf } from './model.js';
 import { driversIn, restOf, roundOf } from './motion.js';
 import { shadesOf } from './shades.js';
 import { holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
@@ -8998,7 +8998,7 @@ export function createKernel(r) {
       if (fault) problems.push({ id: j.id, level: 'error', text: `it ${fault}` });
       try {
         const now = Math.min(Math.max(num(j.now), num(j.min)), num(j.max));
-        const { dir } = axisOf(j.axis);
+        const dir = Array.isArray(j.axis) ? jointAxis(j.axis, scopeOf(part)) : axisOf(j.axis).dir;
         const way = Math.abs(num(j.min)) > Math.abs(num(j.max)) ? -1 : 1; // some open towards their lower end
         const placed = { type: j.type ?? 'hinge', dir: dir.map((v) => v * way), at: null, now: now * way };
         if (j.type === 'slide') {
@@ -9641,7 +9641,7 @@ export function createKernel(r) {
 
   // A joint that could not be placed stands still, as in the other files.
   const withPlacedJoints = (part, placed) => ({
-    ...part, joints: part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, at: [0, 0, 0], min: 0, max: 0 })),
+    ...part, joints: part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, axis: '+Z', at: [0, 0, 0], min: 0, max: 0 })),
   });
 
   // What a film or a file that shows the movement is made from, of the part as it was last built. Each piece

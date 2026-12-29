@@ -207,7 +207,7 @@ const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('di
 const engine = createEngine({
   limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one
   onBuilt(out, part, still, theirs) {
-    viewer.show(out, still || Boolean(player) || viewer.pulling || Boolean(document.querySelector('#joints input:active')), part.joints, placedJoints(part));
+    viewer.show(out, still || Boolean(player) || viewer.pulling || Boolean(document.querySelector('#joints input:active')), jointsOf(part), placedJoints(part));
     built = part;
     findRound();
     poseJoints(); // they may have moved on since it was asked for
@@ -453,7 +453,7 @@ function turnRound({ name, turns }) {
         if (tie) r.flipped.add(tie);
         if (line.tie) r.turned.add(id);
       }
-      byHand(`I turned round the way the joint "${id}" moves by hand: ${line.tie ? `the ratio of the tie "${tie}" is now ${line.tie.ratio}` : `its axis is now "${line.joint.axis}"`}. Keep it that way unless I ask.`);
+      byHand(`I turned round the way the joint "${id}" moves by hand: ${line.tie ? `the ratio of the tie "${tie}" is now ${line.tie.ratio}` : `its axis is now ${JSON.stringify(line.joint.axis)}`}. Keep it that way unless I ask.`);
     }
   });
   const names = severalNamed(name, s.part) ?? [name];

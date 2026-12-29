@@ -1,6 +1,7 @@
 // Where the pieces of a model go when it is taken apart. Plain logic with no DOM.
 
-const AXES = 'XYZ';
+import { jointAxis } from './model.js';
+
 const GAP = 0.06; // between two boxes, as a share of the size of the whole model
 const MIDDLE = 0.01; // as near to the middle of the fixed body, as a share of its size, counts as in the middle
 
@@ -9,15 +10,11 @@ const diagonal = ([a, b]) => Math.hypot(...a.map((v, k) => b[k] - v));
 export const boxAround = (boxes) => [Math.min, Math.max].map((most, end) => [0, 1, 2].map((k) => most(...boxes.map((b) => b[end][k]))));
 export const shiftBox = (box, shift) => box.map((p) => p.map((v, k) => v + shift[k]));
 
-function along(axis) {
-  const dir = [0, 0, 0];
-  dir[AXES.indexOf(axis.at(-1).toUpperCase())] = axis.startsWith('-') ? -1 : 1;
-  return dir;
-}
+// The axis of a joint as a unit vector. One from jointsOf() has it worked out with the sizes of the part, as all 0 when that failed.
+const along = (joint) => joint.dir ?? jointAxis(joint.axis);
 
-// A direction after a turn about an axis of the model.
-function turnDir(v, axis, degrees) {
-  const u = along(axis);
+// A direction after a turn about the unit vector `u`.
+function turnDir(v, u, degrees) {
   const [sin, cos] = [Math.sin(degrees * Math.PI / 180), Math.cos(degrees * Math.PI / 180)];
   const dot = v.reduce((sum, x, k) => sum + x * u[k], 0);
   const cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
@@ -27,11 +24,11 @@ function turnDir(v, axis, degrees) {
 // The way a slide opens, turned along with the pieces that carry it.
 function slideDir(joint, joints) {
   const opens = Math.abs(joint.min) > Math.abs(joint.max) ? -1 : 1; // it may open towards its lower end
-  let dir = along(joint.axis).map((v) => v * opens);
+  let dir = along(joint).map((v) => v * opens);
   const met = new Set([joint]);
   for (let j = joint; (j = joints.find((x) => x.group === j.on)) && !met.has(j);) {
     met.add(j);
-    if (j.type !== 'slide') dir = turnDir(dir, j.axis, j.now);
+    if (j.type !== 'slide') dir = turnDir(dir, along(j), j.now);
   }
   return dir;
 }
@@ -42,7 +39,7 @@ function wayOut(piece, fixed, joints) {
   const joint = joints.find((j) => j.group === piece.name);
   const far = off.map(Math.abs);
   const most = Math.max(...far);
-  const dir = joint?.type === 'slide' ? slideDir(joint, joints)
+  const dir = joint?.type === 'slide' && along(joint).some(Boolean) ? slideDir(joint, joints)
     : most <= diagonal(fixed.box) * MIDDLE ? [0, 0, 1]
       : off.map((v, k) => (k === far.indexOf(most) ? Math.sign(v) : 0));
   return { dir, out: off.reduce((sum, v, k) => sum + v * dir[k], 0) };

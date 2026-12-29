@@ -8,7 +8,7 @@
 //                                      `along`, a unit vector, it may slide that way in a slot of group a.
 //   { id, joints: [a, b], ratio }      b moves `ratio` times as far as a, such as two gears.
 
-import { applyLine, evaluate, formatSize, movedByTie, paramsUsed, scopeOf } from './model.js';
+import { applyLine, evaluate, formatSize, jointAxis, movedByTie, paramsUsed, scopeOf } from './model.js';
 
 const RAD = Math.PI / 180;
 const NEAR = 1e-6; // of the size of the mechanism: closer than this counts as together
@@ -25,8 +25,6 @@ function spin(v, dir, deg) {
   return plus(plus(v.map((x) => x * cos), cross(dir, v), sin), dir, dot(dir, v) * (1 - cos));
 }
 
-const unit = (axis) => ['X', 'Y', 'Z'].map((l) => (axis.slice(-1).toUpperCase() !== l ? 0 : axis[0] === '-' ? -1 : 1));
-
 // The joints and ties of a part with their sizes worked out. An error has the joint or tie it is about as `of`.
 export function mechanismOf(part) {
   const scope = scopeOf(part);
@@ -39,8 +37,8 @@ export function mechanismOf(part) {
     }
   });
   return {
-    joints: each(part.joints, (j) => ({ ...j, dir: unit(j.axis), at: point(j.at) })),
-    ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: unit(t.along) }), ...(t.joints && { ratio: evaluate(t.ratio, scope) }) })),
+    joints: each(part.joints, (j) => ({ ...j, dir: jointAxis(j.axis, scope), at: point(j.at) })),
+    ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: jointAxis(t.along) }), ...(t.joints && { ratio: evaluate(t.ratio, scope) }) })),
   };
 }
 
@@ -51,7 +49,7 @@ export function chainOf(joints, group) {
   return chain;
 }
 
-// The joints of a part as modelled. One whose pivot cannot be worked out moves nothing, as in the kernel.
+// The joints of a part as modelled. One whose pivot or axis cannot be worked out moves nothing, as in the kernel.
 export const jointsOf = (part) => (part.joints ?? []).map((j) => {
   try {
     return mechanismOf({ ...part, joints: [j], ties: [] }).joints[0];

@@ -5373,6 +5373,63 @@ test('a sliding piece moves with the way before its name, with "back", all the w
   assert.deepEqual(slid('Slide the seat back out', 20, ['seat']), ['seat', 50, 'out']);
 });
 
+test('the axis of a joint can be a slanted direction', () => {
+  const size = (value, unit = 'mm') => ({ label: 'Size', value, unit, source: 'said' });
+  const p = { ...withParams({ reach: size(30), rise: size(40), tilt: size(20, 'deg') }), features: [{ id: 'flap_body', group: 'flap' }] };
+  const flap = { id: 'flap_hinge', group: 'flap', axis: [1, 1, 0], at: [0, 0, 0], min: 0, max: 90, now: 0 };
+  const take = (axis, more) => applyLine(p, { joint: { ...flap, axis, ...more } });
+  const way = () => placedJoints(p)[0].axis.map((v) => +v.toFixed(6));
+  assert.equal(take([1, 1, 0]).isNew, true);
+  assert.deepEqual(p.joints, [flap], 'kept as written');
+  assert.deepEqual(way(), [0.707107, 0.707107, 0]);
+  for (const [axis, text] of [
+    [[0, 0, 0], /flap_hinge.*\[0, 0, 0\] points nowhere/], [['reach-30', 0, 0], /points nowhere/], [[1, 1], /three numbers/],
+    [['nope', 0, 1], /unknown size "nope"/], [[null, 0, 1], /expected a size/], [undefined, /unknown axis/], ['Q', /unknown axis "Q"/],
+  ]) assert.match(take(axis).text, text);
+  assert.deepEqual(p.joints, [flap], 'a refused one changes nothing');
+
+  const turned = (axis) => {
+    take(axis);
+    const [{ line }] = turnedRound('the flap opens the wrong way', p).turns;
+    applyLine(p, line);
+    return p.joints[0].axis;
+  };
+  assert.deepEqual(turned([1, -2, 0]), [-1, 2, 0]);
+  assert.deepEqual(turned(['reach', 0, 'rise - 5']), ['-(reach)', 0, '-(rise - 5)']);
+  assert.deepEqual(turned(p.joints[0].axis), ['reach', 0, 'rise - 5'], 'twice is as before');
+
+  // Making the part bigger turns no axis, also where a size stands beside a plain length.
+  for (const more of [{}, { type: 'slide' }]) {
+    for (const [axis, after] of [
+      [[1, 1, 0], [1, 1, 0]], [['reach', 0, 'rise'], ['reach', 0, 'rise']], [['cos(tilt)', 0, 'sin(tilt)'], ['cos(tilt)', 0, 'sin(tilt)']],
+      [['reach/rise', 1, 0], ['reach/rise', 1, 0]], [['reach', 0, 40], ['reach', 0, 80]],
+    ]) {
+      take(axis, more);
+      const before = way();
+      const big = clone(p);
+      scaleWhole(big, 2);
+      assert.deepEqual(big.joints[0].axis, after);
+      assert.deepEqual(placedJoints(big)[0].axis.map((v) => +v.toFixed(6)), before);
+    }
+  }
+
+  take(['reach', 0, 1]);
+  assert.match(applyLine(p, { remove: 'reach' }).text, /still used/);
+  applyLine(p, { param: 'reach', value: 0, unit: 'mm', source: 'typed' });
+  take([0, 'rise', 0]);
+  applyLine(p, { param: 'rise', value: 0, unit: 'mm', source: 'typed' });
+  assert.deepEqual(placedJoints(p), [], 'one that points nowhere at the new sizes is left out');
+});
+
+test('a slanted axis of a new piece follows its sizes to their free names', () => {
+  const p = { ...withParams({ rise: { label: 'Rise', value: 4, unit: 'mm', source: 'said' } }), features: [{ id: 'base', type: 'extrude', depth: 'rise' }] };
+  const names = {};
+  const piece = { steps: [], shared: [], group: 'flap' };
+  applyLine(p, lineForPiece({ param: 'rise', value: 9, unit: 'mm', source: 'guess', label: 'Flap rise' }, piece, p, names).line);
+  const { line } = lineForPiece({ joint: { id: 'flap_hinge', group: 'flap', axis: ['rise', 0, 1], at: [0, 0, 'rise'] } }, piece, p, names);
+  assert.deepEqual([line.joint.axis, line.joint.at], [['rise_2', 0, 1], [0, 0, 'rise_2']]);
+});
+
 test('"the lid opens the wrong way" turns the way of that piece round, and leaves the rest of its joint', () => {
   const hinge = (group, more) => ({ id: `${group}_hinge`, group, axis: '+X', at: [0, 0, 0], min: 0, max: 90, now: 30, ...more });
   const groups = ['lid', 'drawer', 'crank', 'rod', 'arm', 'hook', 'small_gear', 'big_gear', 'left_door', 'right_door', 'left_flap', 'right_flap'];

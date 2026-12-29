@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boxAround, shiftBox, spreadOut } from '../src/apart.js';
+import { jointsOf } from '../src/linkage.js';
 
 const piece = (group, ...box) => ({ name: group, box });
 const body = piece('', [-30, -20, 0], [30, 20, 30]);
@@ -43,6 +44,16 @@ test('a slide on a turned piece goes along its turned axis', () => {
   assert.ok(up[2] > 5 && Math.abs(up[0]) < 1e-6);
   const [, slanted] = moved([body, piece('bolt', [-5, -5, 10], [5, 5, 20])], [{ ...hinge, now: 45 }, bolt]);
   assert.ok(slanted[0] > 1 && Math.abs(slanted[0] - slanted[2]) < 1e-6);
+});
+
+test('a slide on a slanted axis leaves along it', () => {
+  const drawer = piece('drawer', [-25, -20, 5], [25, 18, 25]);
+  const [, way] = moved([body, drawer], [slide('drawer', [0, -3, 3])]);
+  assert.ok(way[2] > 1 && Math.abs(way[1] + way[2]) < 1e-6 && way[0] === 0);
+  const part = (axis) => ({ params: { reach: { value: 7, unit: 'mm' } }, features: [], joints: [slide('drawer', axis)] });
+  const [, sized] = moved([body, drawer], jointsOf(part([0, '-reach', 7])));
+  way.forEach((v, k) => assert.ok(Math.abs(v - sized[k]) < 1e-6));
+  assert.deepEqual(ways(moved([body, drawer], jointsOf(part([0, 'gone', 0]))))[1], '0,-1,0', 'without one that can be worked out it leaves where it lies furthest out');
 });
 
 test('without a fixed group, the first one with no joint stays', () => {

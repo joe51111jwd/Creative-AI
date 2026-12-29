@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applySent, closeSent, drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent } from '../src/linkage.js';
-import { emptyPart } from '../src/model.js';
+import { applyLine, emptyPart } from '../src/model.js';
 
 const hinge = (group, at, more) => ({ id: group, group, type: 'hinge', dir: [0, -1, 0], at, min: -720, max: 720, ...more });
 const slide = (group, dir, more) => ({ id: group, group, type: 'slide', dir, min: -500, max: 500, ...more });
@@ -482,4 +482,23 @@ test('problems_are_worked_out_again_only_when_joints_ties_or_their_sizes_change'
   assert.equal(linkageProblems(structuredClone(part)), first, 'the very same answer');
   part.params.top.value = 45;
   assert.notEqual(linkageProblems(part), first);
+});
+
+test('mechanismOf_takes_a_slanted_axis_of_any_length', () => {
+  const joint = (axis, more) => {
+    const part = { ...emptyPart(), params: { reach: { label: 'Reach', value: 3, unit: 'cm', source: 'said' } } };
+    assert.equal(applyLine(part, { joint: { id: 'j', group: 'flap', axis, at: [0, 0, 0], max: 180, ...more } }).kind, 'joint');
+    return mechanismOf(part).joints;
+  };
+  const at = (joints, value, p) => pointAt(joints, { j: value }, 'flap', p);
+  const same = (a, b) => a.forEach((v, k) => near(v, b[k], 1e-9));
+  // Half a turn about the line x = y swaps x and y, and a quarter turn lifts what lies beside it.
+  same(at(joint([1, 1, 0]), 180, [10, 0, 5]), [0, 10, -5]);
+  same(at(joint([1, 1, 0]), 90, [0, 10, 0]), [5, 5, Math.SQRT1_2 * 10]);
+  same(at(joint(['reach', 30, '0']), 180, [10, 0, 5]), [0, 10, -5]);
+  same(at(joint([3, 0, 4], { type: 'slide' }), 10, [0, 0, 0]), [6, 0, 8]);
+  for (const more of [{}, { type: 'slide' }]) {
+    same(at(joint([1, 0, 0], more), 30, [1, 2, 3]), at(joint('+X', more), 30, [1, 2, 3]));
+    same(at(joint([0, -7, 0], more), 30, [1, 2, 3]), at(joint('-Y', more), 30, [1, 2, 3]));
+  }
 });

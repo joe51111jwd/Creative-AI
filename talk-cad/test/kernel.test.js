@@ -5998,6 +5998,22 @@ test('a piece goes along with the moving piece that carries it', () => {
   }
 });
 
+test('a flap on a slanted axis stands where that turns it, and a letter written as a direction is the same', () => {
+  const steps = [block(100, 100, 2, { at: [0, 0, -2] }), { ...block(10, 10, 4), id: 'flap', group: 'flap', at: [20, 0, 0] }];
+  const build = (joint, params) => kernel.build({ ...part(steps, params), joints: [{ id: 'j', group: 'flap', at: [0, 0, 0], min: 0, max: 180, now: 180, ...joint }] });
+  const flapBox = (out) => out.groups.find((g) => g.name === 'flap').box;
+  const same = (a, b) => a.flat().forEach((v, i) => near(v, b.flat()[i]));
+  const turned = build({ axis: [1, 1, 0] });
+  clean(turned);
+  same(flapBox(turned), [[-5, 15, -4], [5, 25, 0]]); // half a turn about x = y swaps x and y
+  same(flapBox(build({ axis: ['side', 7, 0] }, { side: { value: 7, unit: 'mm' } })), [[-5, 15, -4], [5, 25, 0]]);
+  same(flapBox(build({ type: 'slide', axis: [3, 0, 4], now: 10 })), [[21, -5, 8], [31, 5, 12]]);
+  for (const more of [{ now: 30 }, { type: 'slide', now: 30 }]) same(flapBox(build({ axis: [1, 0, 0], ...more })), flapBox(build({ axis: '+X', ...more })));
+  const lost = build({ axis: ['side', 0, 0] }, { side: { value: 0, unit: 'mm' } });
+  assert.match(lost.problems.find((p) => p.id === 'j').text, /points nowhere/);
+  same(flapBox(lost), [[15, -5, 0], [25, 5, 4]]);
+});
+
 test('a piece is carried through every piece in between, and stays put on one without a joint', () => {
   const p = pushed(90, 10);
   p.joints.push({ id: 'lift', type: 'slide', group: 'tray', axis: '+Z', min: 0, max: 50, now: 7 });

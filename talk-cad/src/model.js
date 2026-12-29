@@ -329,8 +329,9 @@ function scaleSteps(part, ratio, scale, inText, keepSteps = new Set()) {
   part.features = part.features.map((f) => (keepSteps.has(f.id) ? f : scalePlain(f, ratio, inText)));
   const scope = scopeOf(part);
   const longer = new Map(); // each slide that is scaled -> where a place on its way goes
-  part.joints = part.joints?.map((j) => {
-    if (keepSteps.has(j.id)) return fitJoint(j, scope);
+  part.joints = part.joints?.map((old) => {
+    if (keepSteps.has(old.id)) return fitJoint(old, scope);
+    const j = mixesLengths(old.axis, part) ? { ...old, axis: scalePlain(old.axis, ratio, inText) } : old;
     if (j.type !== 'slide') return fitJoint({ ...j, at: scalePlain(j.at, ratio, inText) }, scope); // a hinge turns in degrees, so only its pivot
     // An end that follows a size has gone along with it, so only the plain lengths in it are left to scale.
     const end = (k) => (j.ends?.[k] === undefined ? scale(j[k]) : j[k]);
@@ -342,6 +343,21 @@ function scaleSteps(part, ratio, scale, inText, keepSteps = new Set()) {
   if (part.motion && !keepSteps.has(part.motion.id)) part.motion = mapMoves(part.motion, (m) => (longer.has(m.joint) ? [{ ...m, to: longer.get(m.joint)(m.to) }] : [m]));
   fitMotion(part);
   if (part.ties) part.ties = part.ties.map((t) => (keepSteps.has(t.id) ? t : scaleTie(part, t, ratio, inText)));
+}
+
+// Whether the direction of a joint has sizes that are lengths beside plain ones, as ["reach", 0, 40] does: only then it
+// turns when those sizes grow alone. One such as [1, 1, 0] or ["reach", 0, "height"] keeps pointing the same way.
+function mixesLengths(axis, part) {
+  if (!Array.isArray(axis)) return false;
+  const scope = scopeOf(part);
+  const grown = { ...scope };
+  for (const name of lengthsOf(part)) grown[name] *= 2;
+  try {
+    const [a, b] = [scope, grown].map((sizes) => jointAxis(axis, sizes));
+    return a.some((v, k) => Math.abs(v - b[k]) > 1e-9);
+  } catch {
+    return false; // the engine reports it
+  }
 }
 
 // Makes the whole part `ratio` times as big: every length, whatever its source, and no angle or count.
@@ -557,6 +573,7 @@ export function reachLine(line, part) {
 
 // A hinge: the body of `group` turns about `axis` through `at`, in degrees.
 // A slide: it moves along `axis`, in mm. Only a slide keeps its type.
+// `axis` is a letter with a sign, or for a slanted one a direction [x, y, z] of any length, see jointAxis().
 // `on` names the group that carries this one along when it moves itself.
 // `min` and `max` are always numbers; `ends` keeps the expressions of those that follow a size.
 function applyJoint(part, j) {
@@ -566,7 +583,13 @@ function applyJoint(part, j) {
   if (!['hinge', 'slide'].includes(type)) return bad(`has unknown type "${type}": leave it out for a hinge, or use "slide"`);
   const slides = type === 'slide';
   if (!isName(j.group)) return bad('has no usable group name');
-  if (!/^[+-]?[XYZ]$/i.test(j.axis)) return bad(`has unknown axis "${j.axis}"`);
+  if (Array.isArray(j.axis)) {
+    try {
+      jointAxis(j.axis, scopeOf(part));
+    } catch (err) {
+      return bad(`has a mistake in "axis": ${err.message}`);
+    }
+  } else if (!/^[+-]?[XYZ]$/i.test(j.axis)) return bad(`has unknown axis "${j.axis}"`);
   if (!slides && (!Array.isArray(j.at) || j.at.length !== 3 || !j.at.every((v) => Number.isFinite(v) || typeof v === 'string'))) return bad('needs "at" as [x, y, z]');
   const given = { min: j.min ?? 0, max: j.max ?? (slides ? NaN : 90) };
   const written = Object.fromEntries(Object.entries(given).filter(([, v]) => typeof v === 'string' && Number.isNaN(Number(v))));
@@ -725,6 +748,8 @@ function applyRemove(part, id) {
 // Words in a step, joint or tie that are never sizes: what is under these keys, and these values.
 const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'text'];
 const PLAIN_VALUES = ['all', 'through'];
+// The axis of a joint may also be a direction, with sizes in it.
+const isPlain = (key, value) => PLAIN_KEYS.includes(key) && !(key === 'axis' && Array.isArray(value));
 // Keys in a step whose numbers are counts or degrees.
 const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg'];
 
@@ -735,7 +760,7 @@ function renameSizes(v, sizes) {
   }
   if (Array.isArray(v)) return v.map((x) => renameSizes(x, sizes));
   if (!v || typeof v !== 'object') return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || namesGroup(k, x) ? x : renameSizes(x, sizes)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, isPlain(k, x) || namesGroup(k, x) ? x : renameSizes(x, sizes)]));
 }
 
 // Whether one line of an answer about one piece may go onto the part, so that it
@@ -866,16 +891,15 @@ function spin(v, axis, deg) {
 }
 
 // The working joints as they stand in space: `axis` as a unit vector and `at`, a point on the
-// hinge line, in mm, both moved along with the groups that carry them. One whose pivot cannot
+// hinge line, in mm, both moved along with the groups that carry them. One whose pivot or axis cannot
 // be worked out is left out; the engine reports it.
 export function placedJoints(part) {
   const scope = scopeOf(part);
   const all = new Map((part.joints ?? []).map((j) => {
-    const axis = axisVector(j.axis);
     try {
-      return [j.group, { ...j, axis, at: (j.at ?? [0, 0, 0]).map((v) => evaluate(v, scope)) }];
+      return [j.group, { ...j, axis: jointAxis(j.axis, scope), at: (j.at ?? [0, 0, 0]).map((v) => evaluate(v, scope)) }];
     } catch {
-      return [j.group, { ...j, axis, at: null }];
+      return [j.group, { ...j, at: null }];
     }
   }));
   return workingJoints(part).map((j) => all.get(j.group)).filter((j) => j.at).map((j) => {
@@ -883,8 +907,9 @@ export function placedJoints(part) {
     const met = new Set([j.group]); // so that a circle does no harm
     for (let c = all.get(j.on); c && !met.has(c.group); c = all.get(c.on)) {
       met.add(c.group);
+      if (!c.at) continue;
       if (c.type === 'slide') at = at.map((v, k) => v + c.axis[k] * c.now);
-      else if (c.at) {
+      else {
         at = spin(at.map((v, k) => v - c.at[k]), c.axis, c.now).map((v, k) => v + c.at[k]);
         axis = spin(axis, c.axis, c.now);
       }
@@ -904,6 +929,18 @@ export function jointStop(j, value) {
 }
 
 const axisVector = (name) => ['X', 'Y', 'Z'].map((l) => (name.slice(-1).toUpperCase() !== l ? 0 : name[0] === '-' ? -1 : 1));
+
+// The axis of a joint as a unit vector: that of a letter such as "-X", or of a direction [x, y, z] of numbers or
+// expressions, of any length. Throws when a direction makes no sense.
+export function jointAxis(axis, scope = {}) {
+  if (!Array.isArray(axis)) return axisVector(axis);
+  if (axis.length !== 3) throw new Error(`a direction needs three numbers [x, y, z], not ${axis.length}`);
+  const way = axis.map((v) => evaluate(v, scope));
+  const long = Math.hypot(...way);
+  if (long < 1e-9) throw new Error(`the direction [${axis.join(', ')}] points nowhere, as it is 0 all over. Give at least one number that is not 0`);
+  return way.map((v) => v / long);
+}
+
 const midway = (values) => (values.length ? (Math.min(...values) + Math.max(...values)) / 2 : 0);
 
 // Every point in an outline, path or profile, however deep it lies in arcs and curves.
@@ -989,7 +1026,7 @@ function standsThere(late, theirs, lateScope, scope) {
 function losesSize(late, is, changed) {
   if (typeof is === 'string') return (typeof late === 'number' || (typeof late === 'string' && late.trim() !== '' && Number.isFinite(Number(late)))) && changed(is);
   if (!is || !late || typeof is !== 'object' || typeof late !== 'object') return false;
-  return Object.keys(is).some((k) => !PLAIN_KEYS.includes(k) && Object.hasOwn(late, k) && losesSize(late[k], is[k], changed));
+  return Object.keys(is).some((k) => !isPlain(k, is[k]) && Object.hasOwn(late, k) && losesSize(late[k], is[k], changed));
 }
 
 // Which of the lines held back since the part was `was` still go onto the part as it is `now`, as `wanted`: none that
@@ -4675,11 +4712,12 @@ function otherWay(j, { ties = [], motion }) {
   const tie = ties.find((t) => t.joints?.[1] === j.id);
   const inMotion = motion?.moves.flatMap((m) => m.together ?? [m]).some((m) => m.joint === j.id);
   if (tie && j.min === -j.max && !inMotion) return { tie: tie.id, line: { tie: { ...tie, ratio: negative(tie.ratio) } } };
-  const axis = j.axis.startsWith('-') ? `+${j.axis.slice(1)}` : `-${j.axis.replace('+', '')}`;
+  const axis = Array.isArray(j.axis) ? j.axis.map((v) => (v === 0 ? 0 : negative(v)))
+    : j.axis.startsWith('-') ? `+${j.axis.slice(1)}` : `-${j.axis.replace('+', '')}`;
   return { tie: tie?.id, line: { joint: { ...asWritten(j), axis } } };
 }
 
-const negative = (ratio) => (typeof ratio === 'number' ? -ratio : /^-\(([^()]*)\)$/.exec(ratio)?.[1] ?? `-(${ratio})`);
+const negative = (size) => (typeof size === 'number' ? -size : /^-\(([^()]*)\)$/.exec(size)?.[1] ?? `-(${size})`);
 
 const GOES = '(?:opens?|swings?(?: open)?|(?:slides?|pulls?|comes?)(?: out)?|turns?|rotates?)';
 const AT_MOST = 'at (?:the )?most|max(?:imum)?|and no (?:more|further)';

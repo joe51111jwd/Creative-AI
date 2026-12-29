@@ -395,3 +395,55 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
 - Evidence: the script's own lines, `front (215 to 222 s): caught` and `inside (111 to 125 s): caught`, and every kept picture was looked at in overview sheets. The temporary pictures were deleted, and nothing was written into the recordings
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: measure which 40 pictures are left at the end of a session of over 200, with the sides named as Claude names them
+
+### Entry 017
+- Date: 2026-12-29 00:56 PST
+- Agent: Claude Code
+- Goal: score the open case and the forked lever again, three runs each, T-009c (C-009a, card #921)
+- What changed: nothing in the code, the prompts, the kernel or the test things. Measured at commit 776ad6ba, Sonnet at low effort with `--check low`
+
+  **Is every run above 90%? No, not one of the six.** After the check the open case has 84.6 and 75.8, and the third run has no score after the check (85.8 before it). The forked lever has 82.8, 80.3 and 84.4. The other cases were not run, so whether one of them dropped is not known either.
+
+  | thing | run | shape before the check | shape after | form before | form after | outline side | outline front | outline above | read off the mesh |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | shape-open-case | 1 | 86.5 | 84.6 | 97.9 | 96.1 | 93.2 | 92.7 | 97.6 | none |
+  | shape-open-case | 2 | 75.8 | 75.8 | 93.1 | 93.1 | 93.2 | 95 | 96.2 | none |
+  | shape-open-case | 3 † | 85.8 | missing | 94.3 | missing | 98.2 | 100 | 97.5 | none |
+  | shape-clevis-lever | 1 | 76.2 | 82.8 | 78.4 | 86.6 | 97.2 | 95.1 | 93.6 | none |
+  | shape-clevis-lever | 2 | 80.3 | 80.3 | 80.3 | 80.3 | 98.1 | 90.5 | 88.9 | none |
+  | shape-clevis-lever | 3 ‡ | 83.8 | 84.4 | 87.9 | 88.9 | 100 | 95.6 | 94.9 | none |
+
+  - the session ended while both third runs were going, and they were not started again, as the card allows the Claude calls once
+  - † stopped before the check was answered. The scores and outlines are of the model before it
+  - ‡ Claude had answered everything, only the scoring was cut off. The saved model was scored afterwards with `shapeScore()` and `outlineScores()`. "Before" is that model with the one size that the check changed (`pin_d`) put back. The same way gives exactly the recorded scores for the four finished runs
+  - against entry 010 the open case is no better: 84.5, 83.7 and 96.9 there. The outlines are of the last model
+
+- The sizes, each in % of the longest length of its own part, measured with straight lines through the built solids:
+
+  | open case | true | run 1 | run 2 | run 3 † |
+  | --- | --- | --- | --- | --- |
+  | wall thickness | 3.1 | 3.1 | 3.0 | 3.0 |
+  | floor thickness | 3.1 | 3.1 | 3.0 | 3.0 |
+  | top of the posts above the underside | 22.5 | 24.2 | 24.1 | 26.3 |
+  | width of the case | 70.0 | 68.9 | 67.8 | 68.9 |
+  | height of the case | 30.0 | 31.7 | 31.1 | 30.0 |
+
+  | forked lever | true | run 1 | run 2 | run 3 |
+  | --- | --- | --- | --- | --- |
+  | width of the fork gap | 6.2 | 6.0 | 7.4 | 6.4 |
+  | thickness of each prong | 5.2 | 5.2 | 6.3 | 5.3 |
+  | depth of the upper pocket | 2.6 | 2.2 | 2.2 | 2.1 |
+  | depth of the lower pocket | 2.6 | no pocket | no pocket | no pocket |
+  | thickness of the arm | 8.2 | 8.2 | 8.2 | 8.5 |
+  | height of the round end | 20.6 | 19.4 | 20.8 | 21.3 |
+
+- The one fault that costs most in each, found by putting one size right at a time in the final models and scoring them again:
+  - **open case: the footprint of a thin-walled thing is a little too narrow for its length.** It is short by only 1 to 2 % of the length, but the walls are 3 % thick, so a long wall that stands that little off covers much less of the true one. Putting only the width right gives 94.1, 92.6 and 93.5, a gain of 9.5, 16.8 and 7.7. Right wall thickness gives -0.1, -1.5 and 0.2, right posts 0.6, 0.6 and 1.6, right height 1.9, 1.3 and 0. The walls are no longer too thick. The posts still come out too tall, but that costs little
+  - **forked lever: what is only on the underside is left out, because the photo of the underside is taken for one more of the top when both look alike.** The lower pocket is missing in all three runs. In all three the underside photo was named "top", in run 1 even as sure, and the notes say that the underside was not seen or that it is unclear. Adding the pocket gives 84.3, 82.6 and 86.1, a gain of 1.5, 2.3 and 1.7, the highest mean of the single corrections tried. Mending it alone does not reach 90: the rest is many small errors of a point or two each. In run 2 the too wide fork cost more, 4.8, but nothing in the other two
+- Decisions (and why):
+  - run as one process for each thing with `--at-once 1`, not as one command for both. It gives each run 10 minutes instead of 5, for the Mac had a load of 60 to 150 and entry 011 ran into the shorter limit. Requests and scoring are the same
+- Problems:
+  - three runs are few: the open case differs by 11 points from run to run before the check
+- Evidence: the pictures, answers, models and scripts are in `/tmp/t009c.vsSl`, which macOS clears after a while
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: have the width against the length of a thin-walled thing measured from the photo that looks straight at the opening, instead of guessed. That is worth 8 to 17 points here

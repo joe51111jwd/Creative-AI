@@ -136,7 +136,7 @@ Before you say "done", "finished", or "complete", all of these are true:
 - [ ] C-008c A failing test for each problem, then the fix
 
 ### T-009: Thin walls, post heights and forked parts
-- [ ] C-009a Raise `shape-open-case` above 90% and `shape-clevis-lever` above 90%, at least 3 runs each, with no other case dropping beyond its usual spread
+- [ ] C-009a Raise `shape-open-case` above 90% and `shape-clevis-lever` above 90%, at least 3 runs each, with no other case dropping beyond its usual spread. Not yet, measured at 776ad6ba (LEDGER entry 017): after the check the open case has 84.6 and 75.8 (run 3 stopped at 85.8 before the check), the lever 82.8, 80.3 and 84.4. Still missing: the right width for the length on the open case, the pocket on the underside of the lever and several small sizes there, a full third run of the open case, and the other cases, which were not run
 
 ### T-010: Split `src/app.js`
 - [ ] C-010a No behavior change, all tests still pass

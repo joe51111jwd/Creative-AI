@@ -69,6 +69,7 @@ main { flex: 1; min-height: 0; display: grid; gap: 0 14px; padding: 0 12px 12px;
 #model { grid-area: model } #bar { grid-area: bar } aside { grid-area: sizes }
 main:has(#stage[data-mode=measure]) { grid-template: "side model" minmax(0, 1fr) "side bar" auto / minmax(0, 1.25fr) minmax(0, 1fr) }
 main:has(#stage[data-mode=measure]) :is(aside, #sayings, #log, #record) { display: none }
+#side:has(#stage[data-mode=measure]) { padding-bottom: 0 } /* no sizes stand under it then, so the picture gets their room */
 /* Too narrow for the sizes beside the model, so they go under what is said. */
 @media (max-width: 1080px) {
   main { grid-template: "side model" minmax(0, 1fr) "side bar" auto / minmax(320px, 38vw) minmax(0, 1fr) }
@@ -153,6 +154,7 @@ main:has(#stage[data-mode=measure]) :is(aside, #sayings, #log, #record) { displa
 #known-problem, #name-problem { color: #ffb698 }
 #measured-name { flex: 1 1 200px }
 #orange-line { display: grid; align-content: center; min-height: 48px } /* as high with the hint as with the reading, or the picture would shift under the finger */
+#ruler-note { font-size: 14px; color: var(--pale) }
 #marks-todo:empty { display: none }
 #reading { white-space: nowrap; font: 600 24px var(--head); color: #ffb698 }
 

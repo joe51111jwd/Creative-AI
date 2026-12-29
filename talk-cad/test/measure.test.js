@@ -31,6 +31,26 @@ test('Measure offers only lengths', async () => {
   assert.deepEqual(await page.locator('#size-names option').evaluateAll((all) => all.map((o) => o.value)), ['Ramp width']);
 });
 
+test('it says where the ruler must lie, with the buttons still in view', async () => {
+  const { page } = bench;
+  const full = page.viewportSize();
+  for (const [width, height] of [[full.width, full.height], [1024, 600], [800, 600]]) {
+    await page.setViewportSize({ width, height });
+    assert.match(await text('#ruler-note'), /ruler lies right beside what you measure, at the same height/);
+    // In view means that nothing lies over it either.
+    const hidden = () => page.evaluate(() => ['#ruler-note', '#use-reading', '#measure-close'].filter((sel) => {
+      const el = document.querySelector(sel);
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const [x0, y0] = [(left + right) / 2, (top + bottom) / 2]; // the middle of each edge, as corners are round
+      return ![[left + 1, y0], [right - 1, y0], [x0, top + 1], [x0, bottom - 1]].every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+    }));
+    assert.deepEqual(await hidden(), [], `${width} x ${height}`);
+    const picture = await page.locator('#measure-canvas').boundingBox();
+    assert.ok(picture.height > 120, `the picture is ${picture.height} px high at ${width} x ${height}`);
+  }
+  await page.setViewportSize(full);
+});
+
 test('nothing is measured until a mark of each pair was dragged', async () => {
   const { page } = bench;
   const waits = async (todo) => {

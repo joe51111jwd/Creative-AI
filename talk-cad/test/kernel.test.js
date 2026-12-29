@@ -3465,10 +3465,61 @@ test('a round spout is a pipe open at both ends, also where the shell fails', (t
   near(out.volume, PI * 14 * 20 * PI, 0.03); // the ring in the middle, along 20 pi mm
 });
 
+// The body of a sweep that is hollow and closed all round: its outside and the one space inside.
+const shutSweep = (path, shapes, t, more = {}) => {
+  const { box } = swept(path, shapes, more);
+  const out = swept(path, shapes, { ...more, hollow: { t, open: [] } });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  boxIs(out, box);
+  const shells = [...r.iterTopo(kernel.body().wrapped, 'shell')].map((s) => r.cast(s));
+  assert.equal(shells.length, 2);
+  return shells;
+};
+/** The least and the most wall between the space inside and the outside, over spots on every face around that space. */
+const wallOf = ([outside, inside]) => {
+  const walls = inside.faces.flatMap((face) => [0, 0.25, 0.5, 0.75, 1].flatMap((u) => [0, 0.25, 0.5, 0.75, 1].map((v) => makeVertex(face.pointOnSurface(u, v).toTuple())))
+    .filter((p) => measureDistanceBetween(p, inside) < 1e-3).map((p) => measureDistanceBetween(p, outside)));
+  return [Math.min(...walls), Math.max(...walls)];
+};
+const neck = [[0, 0, 0], [0, 0, 40], [0, 30, 70]];
+
+test('a sweep can be hollow and closed at both ends', () => {
+  for (const [path, shapes, t] of [[neck, [round(30), round(16)], 2], [quarter, [{ kind: 'rect', w: 24, h: 16 }], 2], [hump, [taper(12), taper(18)], 1.5]]) {
+    const shells = shutSweep(path, shapes, t);
+    const [least, most] = wallOf(shells);
+    assert.ok(least > t - 0.01 && most < t * 1.03, `${least} to ${most}, wanted ${t}`);
+    // Both flat ends of the space inside lie one wall before those of the body.
+    const ends = shells[1].faces.filter((f) => f.geomType === 'PLANE');
+    assert.equal(ends.length, 2);
+    for (const end of ends) near(measureDistanceBetween(end, shells[0]), t, 1e-3);
+  }
+});
+
+test('a closed hollow sweep can have rounded edges, thinner or thicker than its wall', () => {
+  for (const [path, shapes, rad] of [[neck, [round(30), round(16)], 3], [quarter, [{ kind: 'rect', w: 24, h: 16 }], 1]]) {
+    const [least, most] = wallOf(shutSweep(path, shapes, 2, { round: rad }));
+    assert.ok(least > 1.7 && most < 2.1, `${least} to ${most}`);
+  }
+});
+
+test('a sweep that comes back to its start still needs a side to open', () => {
+  const out = swept(closedPath(), [round(8)], { hollow: { t: 1, open: [] } });
+  assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: a sweep needs a side to open: a flat end, or a flat side along its length']);
+});
+
+test('a later cut opens a closed hollow sweep', () => {
+  const s = { id: 's', type: 'sweep', path: neck, sections: [{ t: 0, shape: round(30) }, { t: 1, shape: round(16) }], hollow: { t: 2, open: [] } };
+  clean(kernel.build(part([s, { ...block(60, 60, 10), id: 'c', op: 'cut', at: [0, 0, -5] }])));
+  assert.deepEqual(filled([[0, 0, 5.5], [0, 0, 20]]), [0, 0]);
+  assert.equal([...r.iterTopo(kernel.body().wrapped, 'shell')].length, 1);
+});
+
 test('a sweep that cannot be hollow stays solid and says so', () => {
   const solid = swept(hump, [taper(12), taper(18)]).volume;
   for (const [hollow, text] of [
     [{ t: 5, open: ['+X'] }, 'it was left solid: a wall of 5 mm does not fit'],
+    [{ t: 5, open: [] }, 'it was left solid: a wall of 5 mm does not fit'],
     [{ t: 1.5, open: ['+Y'] }, 'it was left solid: its flat side is too narrow to open with a wall of 1.5 mm'],
   ]) {
     const out = swept(hump, [taper(12), taper(18)], { hollow });

@@ -3341,7 +3341,8 @@ export function createKernel(r) {
   // Leaves a space inside that no side opens, which OpenCascade's shell cannot do. The step's own
   // outlines give it, or else the faces of the body moved inwards. Null when neither fits.
   function carveClosed(body, step, at, t, num) {
-    const own = { extrude: carveOutline, loft: carveLoft }[step.type] ?? carveTurned;
+    const alongPath = (...args) => carveSweep(...args, sweepLayout(step, num), null);
+    const own = { extrude: carveOutline, loft: carveLoft, sweep: alongPath }[step.type] ?? carveTurned;
     try {
       const made = own(body, step, at, t, num);
       if (made) return made;
@@ -3368,7 +3369,7 @@ export function createKernel(r) {
     if (outline && !isClosed(f) && !body.faces.some(opening(body, f.open))) throw new Error('no flat face to open on that side');
     // An open side that is not flat has no level to run the space out through: that is for the shell.
     const spun = outline && pointed(outline) && !opensCurved(body, f.open);
-    const closed = isClosed(f) && step.type !== 'sweep';
+    const closed = isClosed(f) && !(step.type === 'sweep' && comesBack(sweepPath(step, num)));
     if (spun || closed) {
       const made = (spun && carveSpun(body, outline, step, at, t)) || (closed ? carveClosed : carveTurned)(body, step, at, t, num);
       if (!made) throw tooThick(t);

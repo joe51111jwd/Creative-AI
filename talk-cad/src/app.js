@@ -21,7 +21,7 @@ import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether } from './choose.js';
 import { driversOf, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
-import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMentioned, viewAsked, viewFrom } from './sides.js';
+import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { sayingsFor } from './sayings.js';
@@ -1168,6 +1168,7 @@ function drawSayings() {
   const inches = bareUnit() === 'in';
   const now = {
     joints: hinged(),
+    still: meansView(),
     several: jointsNamed('everything', s.part).length > 1,
     slides: workingJoints(s.part).some((j) => j.type === 'slide'),
     playable: Boolean(round) && !player,
@@ -1276,6 +1277,7 @@ const COMMANDS = [
     stopPlay(); // the angle is added to where the pieces are on screen
     swingPartly(turnedTo(words, s.part));
   }],
+  [{ exec: turnAsked }, viewOnly(({ around, down }) => viewer.turnBy(around, down)), meansView], // after "turn it to the left", which is a side, and after the joints
   [/^(show (me )?how it works|how does it work|play (it|the animation)|animate it|make it move|let it run)$/, () => player || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0]))],
   [/^(stop( it| the animation)?|pause|hold it there)$/, stopPlay, isPlaying],
   [/^((play it )?slower|slow (it )?down)$/, () => changePace(1 / 2), isPlaying],
@@ -1366,11 +1368,14 @@ function splitCommand(text) {
 // After a change these may take it back, or "go back" may mean the back of the real part, so Claude gets the whole sentence.
 const UNCLEAR_AFTER = /^(never ?mind|(forget|ignore) (about )?(it|that)|cancel( it)?|go back)$/;
 
+// "Move the hole 5 mm and rotate it 90 degrees" is all about the hole.
+const mayTurnPiece = (words) => Boolean(turnAsked(words)) && !/\bthe (?:model|view|part)\b/.test(words);
+
 // "Make the wall 4 mm and save it as an STL" as what comes before the command and the command, or null.
 function commandAfter(text) {
   const [first, rest] = splitSentence(text) || [];
   const command = first ? wholeCommand(rest) : null;
-  if (!command || UNCLEAR_AFTER.test(command.words)) return null;
+  if (!command || UNCLEAR_AFTER.test(command.words) || mayTurnPiece(command.words)) return null;
   return [text.includes(`${first}?`) ? `${first}?` : first, rest]; // some changes don't count as a question
 }
 

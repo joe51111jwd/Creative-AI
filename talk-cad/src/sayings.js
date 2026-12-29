@@ -6,7 +6,7 @@ export const SAYINGS = [
   { group: 'Units', examples: [{ words: 'show it in inches', when: 'metric' }, { words: 'use millimetres', when: 'inches' }] },
   { group: 'Undo', examples: ['undo the last two changes', { words: 'never mind', when: 'waiting' }] },
   { group: 'Trying again', examples: ['try again'], when: 'retry' },
-  { group: 'View', examples: ['show me the back', 'show me the inside', { words: 'close the cut', when: 'cut' }, 'zoom in'] },
+  { group: 'View', examples: ['show me the back', 'show me the inside', { words: 'turn it a bit to the right', when: 'still' }, { words: 'close the cut', when: 'cut' }, 'zoom in'] },
   { group: 'Moving pieces', examples: ['open it halfway', 'close it', { words: 'open everything', when: 'several' }, { words: 'pull it out 10 mm', when: 'slides' }, { words: 'show me how it works', when: 'playable' }], when: 'joints' },
   { group: 'Playing', examples: ['slower', 'stop'], when: 'playing' },
   { group: 'Pieces', examples: [{ words: 'take it apart', when: 'pieces' }, { words: 'put it together', when: 'pieces' }, { words: 'put it back', when: 'out' }] },

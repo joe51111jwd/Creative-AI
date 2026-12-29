@@ -23,7 +23,7 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     camera: { live },
     turnView: (view) => called.push(`turn ${view}`),
     stage: { dataset: { mode } },
-    viewer: { pieces, out, inside, turn: () => called.push('turn') },
+    viewer: { pieces, out, inside, turn: () => called.push('turn'), turnBy: () => called.push('turnBy') },
     rec: { mark: () => called.push('mark') },
     recorder: { on: recording },
     mode,
@@ -42,7 +42,7 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     has: (_, name) => typeof name === 'string' && !(name in globalThis),
     get: (_, name) => (typeof name === 'symbol' ? undefined : name in known ? known[name] : () => called.push(name)),
   });
-  const { commandIn, splitCommand, all, now } = new Function('env', `with (env) { ${app.slice(from, to)}; ${conditions} return { commandIn, splitCommand, now, all: [...COMMANDS, ...WHOLE_COMMANDS, ...(${recording} ? REC_COMMANDS : [])] }; }`)(env);
+  const { commandIn, splitCommand, commandAfter, all, now } = new Function('env', `with (env) { ${app.slice(from, to)}; ${conditions} return { commandIn, splitCommand, commandAfter, now, all: [...COMMANDS, ...WHOLE_COMMANDS, ...(${recording} ? REC_COMMANDS : [])] }; }`)(env);
   // What the words call, or false.
   const runs = (words, via = 'typed') => {
     called.length = 0;
@@ -55,7 +55,7 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     const { command, rest } = splitCommand(words);
     return command && [command.words, rest];
   };
-  return { runs, splits, listed: sayingsFor(now) };
+  return { runs, splits, commandAfter, listed: sayingsFor(now) };
 }
 const commandsWith = (state) => appWith(state).runs;
 
@@ -443,4 +443,23 @@ test('a question about the size of the whole model is answered on the page, also
     for (const words of ['How big is it?', 'how long is it', 'what are the measurements']) assert.equal(commandsWith(now)(words), 'sayWholeSize', words);
     assert.equal(commandsWith(now)('how big is the lid'), false);
   }
+});
+
+test('a turn by some degrees turns the view, but not a crank, what the camera shows or what Claude asked about', () => {
+  const crank = { part: partWith([body, { ...body, id: 'crank', group: 'crank' }], [{ ...joint, id: 'crank_hinge', group: 'crank', type: 'hinge', max: 360 }]), pieces: 2 };
+  const { runs, splits, commandAfter } = appWith(crank);
+  const turns = ['rotate it 90 degrees', 'turn it a bit to the right', 'rotate left', 'tilt it up', 'spin it around'];
+  for (const words of turns) {
+    assert.equal(runs(words), 'turnBy', words);
+    assert.equal(commandsWith({ ...crank, live: true })(words), false, `${words}, in front of the camera`);
+    assert.equal(commandsWith({ ...crank, asks: 'Which way does it turn?' })(words), false, `${words}, as an answer`);
+  }
+  assert.match(runs('turn the crank 90 degrees'), /swingPartly/);
+  assert.equal(runs('turn it to the left'), 'turn left');
+  assert.equal(runs('rotate the model to the right'), 'turn right');
+  assert.equal(runs('turn the model around'), 'turn other');
+  assert.deepEqual(splits('turn it a bit to the right and make the wall 3 mm'), ['turn it a bit to the right', 'make the wall 3 mm']);
+  // After a change "it" may be the piece that was changed.
+  assert.equal(commandAfter('make the wall 3 mm and rotate it 90 degrees'), null);
+  assert.deepEqual(commandAfter('make the wall 3 mm and rotate the view 90 degrees'), ['make the wall 3 mm', 'rotate the view 90 degrees']);
 });

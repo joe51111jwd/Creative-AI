@@ -13,7 +13,7 @@ import { restBox, sweptBox } from './sweep.js';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const GLIDE = 450;
 const ZOOM_ENDS = [1 / 4, 16]; // how far a spoken zoom goes, against the zoom that shows the whole part
-const KEY_TURN = Math.PI / 18; // how far one press of an arrow key turns the view
+const KEY_TURN = 10; // how many degrees one press of an arrow key turns the view
 const KEY_ZOOM = 1.2;
 const HOLD = 20000; // how long the view stays the way the person turned it
 const PAST = 30; // how many pixels past its end a slide comes free
@@ -132,6 +132,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
       const e = 1 - (1 - k) ** 3;
       camera.position.lerpVectors(glide.from.pos, glide.to.pos, e);
       controls.target.lerpVectors(glide.from.target, glide.to.target, e);
+      if (glide.arc) camera.position.copy(controls.target).add(eyeAt(...glide.arc.from.map((v, i) => v + (glide.arc.to[i] - v) * e)));
       camera.zoom = glide.from.zoom + (glide.to.zoom - glide.from.zoom) * e;
       camera.updateProjectionMatrix();
       controls.update();
@@ -437,16 +438,21 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     hold();
   }
 
+  // An eye as seen from the middle of the view, as its angle around the upright axis, its angle from the top and how far off it is, and back.
+  const placeOf = (eye) => [Math.atan2(eye.y, eye.x), Math.acos(eye.z / eye.length()), eye.length()];
+  const eyeAt = (angle, tilt, far) => new T.Vector3(Math.sin(tilt) * Math.cos(angle), Math.sin(tilt) * Math.sin(angle), Math.cos(tilt)).multiplyScalar(far);
+
   // Moves the eye around the middle of the view: `around` the upright axis, and `down` from the top
-  // to the bottom, where it stops just short of upright as the top and bottom views do.
+  // to the bottom, where it stops just short of upright as the top and bottom views do. Both in degrees.
   function turnBy(around, down) {
+    if (!box) return;
     const from = heading();
-    const eye = from.pos.clone().sub(from.target);
-    const far = eye.length();
-    const angle = Math.atan2(eye.y, eye.x) + around;
-    const tilt = Math.min(Math.max(Math.acos(eye.z / far) + down, 1e-4), Math.PI - 1e-4);
-    eye.set(Math.sin(tilt) * Math.cos(angle), Math.sin(tilt) * Math.sin(angle), Math.cos(tilt)).multiplyScalar(far);
-    glideTo({ ...from, pos: eye.add(from.target) });
+    const [angle, tilt, far] = placeOf(from.pos.clone().sub(from.target));
+    const to = [angle + (around * Math.PI) / 180, Math.min(Math.max(tilt + (down * Math.PI) / 180, 1e-4), Math.PI - 1e-4), far];
+    // It goes round, because straight on to the opposite side is through the middle. What is left of a turn under way goes the short way.
+    const now = placeOf(camera.position.clone().sub(controls.target));
+    now[0] += 2 * Math.PI * Math.round((angle - now[0]) / (2 * Math.PI));
+    glideTo({ ...from, pos: eyeAt(...to).add(from.target) }, false, { from: now, to });
     hold();
   }
 
@@ -456,7 +462,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     if (box) hold();
   }
 
-  function glideTo(to, instant = false) {
+  function glideTo(to, instant = false, arc = null) {
     if (instant || calm.matches) {
       camera.position.copy(to.pos);
       controls.target.copy(to.target);
@@ -465,7 +471,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
       controls.update();
       faceCut();
     } else {
-      glide = { t0: performance.now(), ms: GLIDE, from: { pos: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom }, to };
+      glide = { t0: performance.now(), ms: GLIDE, from: { pos: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom }, to, arc };
     }
     draw();
   }
@@ -937,7 +943,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   }
 
   return {
-    show, pose, flash, look, lookAtMoves, turn, zoomBy, sheet, movie, setInside, setApart, putBack,
+    show, pose, flash, look, lookAtMoves, turn, turnBy, zoomBy, sheet, movie, setInside, setApart, putBack,
     get apart() {
       return apart;
     },

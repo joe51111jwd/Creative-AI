@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { plainWords } from '../src/model.js';
-import { VIEWS, insideAsked, movementShown, movementWords, nearestView, sideShown, sidesMentioned, viewAsked, viewFrom } from '../src/sides.js';
+import { VIEWS, insideAsked, movementShown, movementWords, nearestView, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from '../src/sides.js';
 
 const check = (cases) => {
   for (const [sentence, side] of cases) assert.equal(sideShown(sentence), side, sentence);
@@ -330,4 +330,17 @@ test('a movement is also known when a pause cut its sentence in two', () => {
     ['it does not open', 'like this', ''], ['It does not open.', 'Like this.', ''], ["you can't slide it", 'that way', ''],
     ['', 'like this', ''], ['the front looks', 'like this', ''], ['when I open it', 'it looks like this', ''], ['it is a block', 'like this', ''],
   ]) assert.equal(movementWords(text, before), words, `${before} | ${text}`);
+});
+
+test('how far a sentence turns the view on', () => {
+  for (const [sentence, around, down] of [
+    ['Rotate it 90 degrees.', -90, 0], ['Turn it a bit to the right.', -15, 0], ['Rotate left.', 45, 0], ['Turn it left 45 degrees.', 45, 0],
+    ['Tilt it up.', 0, 45], ['Tilt it down a bit.', 0, -15], ['Spin it around.', -180, 0], ['Spin it round.', -180, 0],
+    ['Okay, turn the model 30° to the left, please.', 30, 0], ['Rotate the view to the right by twenty degrees.', -20, 0], ['Turn the part a little bit more left.', 15, 0],
+    ['Tilt the view 20 degrees down.', 0, -20], ['Turn right.', -45, 0], ['Rotate 90 degrees.', -90, 0], ['Turn the view to the left.', 45, 0],
+  ]) assert.deepEqual(turnAsked(plainWords(sentence)), { around, down }, sentence);
+  for (const sentence of [
+    'Turn the crank 90 degrees.', 'Rotate the lid a bit to the right.', 'Turn it.', 'Rotate the model.', 'Rotate it to 45 degrees.', 'Turn it 5 mm to the left.', 'Turn it a bit to the right 20 degrees.',
+    'Tilt it to the left.', 'Tilt it 45 degrees.', 'Turn it over.', 'Turn it into a box.', 'Rotate the hole 90 degrees.', 'Right.', 'Turn it left and right.', 'It should rotate 90 degrees.',
+  ]) assert.equal(turnAsked(plainWords(sentence)), null, sentence);
 });

@@ -1,5 +1,6 @@
 // The sides of a part as people name them: which one a sentence shows, and which it talks about.
 // Also whether a sentence shows a movement.
+import { readSizes } from './model.js';
 
 const WORDS = {
   front: /front/,
@@ -122,6 +123,25 @@ export function viewAsked(plain, name = '') {
     return VIEW_OF[side] ?? side;
   }
   return null;
+}
+
+const FAR = '(?:(?:by )?#|a (?:little bit|bit|little)(?: more| further)?)'; // with # for an angle
+const TURN_ASKED = new RegExp(`^(?<verb>turn|rotate|spin|tilt)(?: (?:it|the (?:model|view|part)))?(?: (?<before>${FAR}))?(?: (?:(?:to the )?(?<side>left|right)|(?<rise>up|down)|(?<round>a?round)))?(?: (?<after>${FAR}))?$`);
+
+// How far a whole sentence, in plain words, asks to turn the view on from where it is: "rotate it 90 degrees", "turn it a bit to the right",
+// "tilt it up" or "spin it around". In degrees, `around` the upright axis with the front going left, and `down` for the eye, which brings the front up.
+// Null for anything else. "Turn it to the left" is here too, but viewAsked() takes it for the left side.
+export function turnAsked(plain) {
+  const { words, sizes } = readSizes(tidy(plain));
+  const angle = sizes.find(({ unit }) => unit === 'deg');
+  const said = TURN_ASKED.exec((angle ? [...words.slice(0, angle.from), '#', ...words.slice(angle.to)] : words).join(' '))?.groups;
+  if (!said) return null;
+  const { verb, before, side, rise, round, after } = said;
+  if ((before && after) || !(before || after || side || rise || round)) return null;
+  if (verb === 'tilt' && !rise) return null; // to a side it would lean over
+  const far = angle ? angle.value : before || after ? 15 : round ? 180 : 45;
+  if (rise) return { around: 0, down: rise === 'up' ? far : -far };
+  return { around: side === 'left' ? far : -far, down: 0 };
 }
 
 // Whether a whole sentence, in plain words, asks to see the model cut open.

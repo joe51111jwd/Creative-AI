@@ -294,6 +294,124 @@ function panTilt() {
   });
 }
 
+// The entry 'Gyroscope, gimbal rings or joystick' in numbers. A bar or hole along an axis is measured from the centre.
+const corner = (r, h) => Math.hypot(r, h / 2);
+const around = (centre) => (id, group, op, axis, d, [from, to]) => ({
+  id, type: 'cylinder', op, ...(group && { group }), axis: `+${axis}`, at: centre.map((c, k) => (k === 'XYZ'.indexOf(axis) ? c + from : c)), d, h: to - from,
+});
+const bothSides = (between, id, group, op, axis, d, [from, to]) => [[from, to], [-to, -from]].map((ends, i) => between(`${id}_${i}`, group, op, axis, d, ends));
+
+function gyroscope(D, h = 0.13 * D, reach = corner) {
+  const [room, thick, wide, pin] = [1, 0.18 * D, Math.max(0.1 * D, 4), Math.max(0.05 * D, 3)];
+  const r1 = reach(D / 2, thick) + room;
+  const o1 = r1 + wide;
+  const r2 = reach(o1, h) + room;
+  const o2 = r2 + wide;
+  const post = reach(o2, h) + room;
+  const centre = [0, 0, 5 + post];
+  const between = around(centre);
+  const both = (...args) => bothSides(between, ...args);
+  const hub = Math.sqrt(r1 ** 2 - pin ** 2) - 0.3;
+  const ring = (id, axis, r, o) => [between(id, id, 'add', axis, 2 * o, [-h / 2, h / 2]), between(`${id}_inside`, id, 'cut', axis, 2 * r, [-h, h])];
+  const turn = (group, axis, on) => ({ id: `${group}_turn`, group, ...(on && { on }), type: 'hinge', axis, at: centre, min: -360, max: 360 });
+  return made({
+    features: [
+      box('base', '', 'add', [-0.4 * D, 0.4 * D], [-post - 6, post + 6], [0, 5]),
+      ...[[-post - 6, -post], [post, post + 6]].map((y, i) => box(`post_${i}`, '', 'add', [-pin * 1.5, pin * 1.5], y, [4, centre[2] + pin * 1.5])),
+      ...both('post_boss', '', 'add', 'Y', 2 * pin, [o2 + 0.3, post + 1]),
+      ...both('post_pin', '', 'add', 'Y', pin, [r2 + 0.5, post + 6]),
+      ...ring('outer', 'Z', r2, o2),
+      ...both('outer_boss', 'outer', 'add', 'X', 2 * pin, [o1 + 0.3, r2 + 1]),
+      ...both('outer_pin', 'outer', 'add', 'X', pin, [r1 + 0.5, o2]),
+      between('outer_holes', 'outer', 'cut', 'Y', pin + 0.4, [-o2 - 1, o2 + 1]),
+      ...ring('inner', 'Y', r1, o1),
+      between('inner_holes', 'inner', 'cut', 'X', pin + 0.4, [-o1 - 1, o1 + 1]),
+      between('axle_holes', 'inner', 'cut', 'Z', pin + 0.4, [-o1 - 1, o1 + 1]),
+      between('wheel', 'wheel', 'add', 'Z', D, [-thick / 2, thick / 2]),
+      between('hub', 'wheel', 'add', 'Z', 2 * pin, [-hub, hub]),
+      between('axle', 'wheel', 'add', 'Z', pin, [-o1, o1]),
+    ],
+    joints: [turn('outer', '+Y'), turn('inner', '+X', 'outer'), turn('wheel', '+Z', 'inner')],
+    motions: [{ id: 'tumble', moves: [['outer', 50], ['inner', 360], ['wheel', 90], ['outer', 360]].map(([group, to]) => ({ joint: `${group}_turn`, to, s: 1 })) }],
+  });
+}
+
+for (const D of [40, 60, 100]) {
+  test.slow(`machine_gyroscope_built_as_told_turns_every_ring_all_the_way_round_with_a_wheel_of_${D}`, async () => {
+    const result = await machineCheck(gyroscope(D), [{ joints: 3 }]);
+    assert.deepEqual(failed(result), [], describe(result));
+    const ways = result.lines.filter((l) => l.check === 'reaches both its ends').map((l) => l.reason);
+    assert.deepEqual(ways, Array(3).fill('goes from -360 to 360 degrees'));
+  });
+}
+
+test.slow('machine_gyroscope_with_high_rings_needs_room_for_their_corners', async () => {
+  assert.deepEqual(failed(await machineCheck(gyroscope(60, 24))), []);
+});
+
+test.slow('machine_gyroscope_with_room_for_the_width_of_its_rings_alone_hits', async () => {
+  const result = await machineCheck(gyroscope(60, 24, (r) => r));
+  assert.ok(failed(result).includes('outer_turn hits nothing on its way'), describe(result));
+});
+
+function joystick() {
+  const rad = (deg) => (deg * Math.PI) / 180;
+  const [lean, s, h, r, pin] = [rad(35), 3, 6, 8, 3];
+  const o = r + 4;
+  const near = corner(o, h) + 1; // the inner face of a post
+  const S = (Math.hypot(near + 4, 4) + 1) / Math.cos(lean) + 2;
+  const under = 0.7 * S;
+  const T = under + 2.5;
+  const opening = T * Math.tan(lean) + s / Math.cos(lean) + 1;
+  assert.ok(Math.hypot(opening, under) >= S + 0.5);
+  const knob = (T + 1 + 10 * Math.sin(lean)) / Math.cos(lean);
+  const c = 4 + 0.65 * S;
+  const centre = [0, 0, c];
+  const between = around(centre);
+  const both = (...args) => bothSides(between, ...args);
+  const wall = S + 1;
+  const ball = (id, op, d) => ({ id, type: 'sphere', op, group: 'stick', at: centre, d });
+  return made({
+    features: [
+      box('housing', '', 'add', [-wall - 3, wall + 3], [-wall - 3, wall + 3], [0, c + T]),
+      box('inside', '', 'cut', [-wall, wall], [-wall, wall], [4, c + under]),
+      between('opening', '', 'cut', 'Z', 2 * opening, [under - 1, T + 1]),
+      ...[[-near - 4, -near], [near, near + 4]].map((x, i) => box(`post_${i}`, '', 'add', x, [-4, 4], [3, c + 4])),
+      ...both('post_boss', '', 'add', 'X', 2 * pin, [o + 0.3, near + 1]),
+      ...both('post_pin', '', 'add', 'X', pin, [r + 0.5, near + 4]),
+      between('ring', 'ring', 'add', 'Z', 2 * o, [-h / 2, h / 2]),
+      between('ring_inside', 'ring', 'cut', 'Z', 2 * r, [-h, h]),
+      between('ring_holes_x', 'ring', 'cut', 'X', pin + 0.4, [-o - 1, o + 1]),
+      between('ring_holes_y', 'ring', 'cut', 'Y', pin + 0.4, [-o - 1, o + 1]),
+      ball('dome', 'add', 2 * S), ball('dome_inside', 'cut', 2 * S - 4),
+      box('dome_half', 'stick', 'cut', [-S - 1, S + 1], [-S - 1, S + 1], [c - S - 1, c]),
+      between('stick', 'stick', 'add', 'Z', 2 * s, [-4, knob + 1]),
+      between('stick_hub', 'stick', 'add', 'Y', 2 * pin, [-Math.sqrt(r ** 2 - pin ** 2) + 0.3, Math.sqrt(r ** 2 - pin ** 2) - 0.3]),
+      between('stick_pin', 'stick', 'add', 'Y', pin, [-o, o]),
+      between('knob', 'stick', 'add', 'Z', 20, [knob, knob + 8]),
+    ],
+    joints: [
+      { id: 'ring_turn', group: 'ring', type: 'hinge', axis: '+X', at: centre, min: -25, max: 25 },
+      { id: 'stick_turn', group: 'stick', on: 'ring', type: 'hinge', axis: '+Y', at: centre, min: -25, max: 25 },
+    ],
+    motions: [{ id: 'corners', moves: [['ring', 25], ['stick', 25], ['ring', -25], ['stick', -25], ['ring', 25]].map(([group, to]) => ({ joint: `${group}_turn`, to, s: 1 })) }],
+  });
+}
+
+test.slow('machine_joystick_built_as_told_leans_both_ways_at_once_and_its_dome_clears_the_cover', async () => {
+  const part = joystick();
+  const result = await machineCheck(part, [{ joints: 2 }]);
+  assert.deepEqual(failed(result), [], describe(result));
+});
+
+test.slow('machine_joystick_with_a_knob_that_clears_the_cover_on_one_axis_only_hits', async () => {
+  const part = joystick();
+  part.features.find((f) => f.id === 'knob').at[2] -= 4;
+  assert.match(failed(await machineCheck(part)).join(), /hits nothing on its way/);
+  part.motion.moves = [];
+  assert.deepEqual(failed(await machineCheck(part)), []);
+});
+
 // The names are those of the entry: the arm's hinge is H, the tube's pin A and the rod's eye P when the cylinder is shut.
 const CYLINDER = { D: 12, a: 36, shut: 82, stroke: 47, swing: 34.4 };
 function cylinderArm() {

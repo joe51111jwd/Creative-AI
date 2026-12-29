@@ -549,6 +549,29 @@ Ties: one pin, groups cross and second yoke, at the middle of one Y end of the c
 Moves: one full turn of the first shaft gives one full turn of the second, the same way round. In between the second runs up to 2 degrees ahead or behind at a bend of 20, 3 at 25 and 4 at 30, and the cross rocks in the first yoke by the bend to each side.`,
   },
   {
+    name: 'Gyroscope, gimbal rings or joystick',
+    words: [
+      'gyroscope', 'gyro', 'gimbal ring', 'nested ring', 'concentric ring', 'rings inside each other', 'rings that turn inside each other', 'ring in a ring',
+      ...['joy', 'thumb', 'analog', 'analogue'].flatMap((kind) => [`${kind}stick`, `${kind} stick`]), 'joystick gimbal',
+    ],
+    about: `Bodies: a gyroscope is a wheel fixed on an axle, an inner ring, an outer ring and a stand. A joystick is a stick with a dome fixed on it, one ring, and a housing with two posts and a cover. Make only the one they ask for.
+Centre: all axes meet in one point, the middle of the wheel or of the joystick's ring. Measure everything from there. Each axis is square to the one before. Two axes in one line give two pieces the same turn, and one way to turn is lost.
+Room: a ring must clear the corners of what turns inside it, not only its width. For a round wheel or ring the furthest corner is at sqrt(r^2 + (h/2)^2) from the centre, with r its outer radius and h its size along its own middle line; for a square frame it is half the diagonal through the whole frame. The next ring's inner radius is that plus 1 mm. Work outward from the wheel, one ring after the other, with params, so all follow when one changes. Nothing but bosses and pins stands in that gap.
+Gyroscope: D is the wheel's width across. Wheel 0.15 to 0.2 * D thick, heavy at the rim. Each ring 0.1 * D from inside to outside, at least 4 mm, and 0.13 * D high. Axle and pins 0.05 * D across, at least 3 mm.
+Places: model the axes along Z, X and Y. The axle stands along Z. The inner ring is upright in the XZ plane and holds the axle at its top and bottom. The outer ring lies flat in the XY plane and holds the inner ring by two pins along X. The stand has two posts on a base and holds the outer ring by two pins along Y. The posts' inner faces and the base are 1 mm beyond the outer ring's furthest corner too, so the centre is high enough for the ring to pass over the base.
+Pins: two short pins, one on each side, never one long bar, which would run through what turns inside. A pin is fixed in the outer of its two pieces and turns in a hole of the inner one, 0.2 mm wider all round. It ends 0.5 mm short of that piece's inner face. The axle is fixed in the wheel and turns in two such holes of the inner ring, its ends level with the ring's outside.
+Bosses: a round boss, twice the pin across, stands on the inside of the outer piece round each pin and ends 0.3 mm before the ring inside, so that ring stays in the middle. The wheel has a hub on both sides for this, which ends 0.3 mm before the inner ring, measured at the hub's rim as the ring curves toward it.
+Put together: from the inside out. A closed ring does not go over pins that already stand out, so the holes go right through the outer piece: hold the smaller ring in the larger one, then push each pin in from outside until it is level, tight or glued in the outer piece. The axle is pushed through ring, wheel and ring in the same way.
+Joystick ring: it lies flat round the stick, with its two pins along X in the posts, which stand on the floor. The stick's own pin is along Y, fixed right through the stick's hub, and its two ends turn in the ring. The ring's inner radius is at least s / cos(25) + h/2 * tan(25) + 1, with s the stick's radius and h the ring's height. The stick ends just below the ring.
+Limits: 25 degrees each way on both axes. Both at once lean the stick acos(cos(25)^2) = 35 degrees, so all room is worked out for 35.
+Dome: a hollow half sphere round the centre, fixed on the stick, that closes the opening from below at every lean. Its inner radius is (q + 1) / cos(35), with q the distance from the upright middle line to the furthest corner of a post; S is its outer radius, with a wall of 2 mm. It turns round its own centre, so its gap never changes. A flat plate fixed on the stick would dig into the cover on one side and gape on the other.
+Cover: its underside is 0.7 * S above the centre and its top T. The round opening has radius T * tan(35) + s / cos(35) + 1, and its lower edge is at least 0.5 mm outside the dome: sqrt(opening^2 + underside^2) >= S + 0.5. Raise the cover a little when it is not. The floor is 0.65 * S below the centre and the walls are 1 mm outside S.
+Knob: radius k, its underside K above the centre, with K * cos(35) - k * sin(35) at least T + 1, so its rim clears the cover. Put on last: first the ring between the posts, then the stick, the dome down over it, the cover, the knob.
+Joints: a gyroscope has three hinges through the centre, each -360 to 360: the outer ring about "+Y", on the fixed stand; the inner ring about "+X", "on" the outer ring; the wheel about "+Z", "on" the inner ring. A joystick has two, each -25 to 25: the ring about "+X", on the fixed housing; the stick with dome, pin and knob about "+Y", "on" the ring. Each pin and boss is in the group of the piece it is fixed in. More rings go on in the same way, each axis square to the last.
+Ties: none. Each ring turns by itself.
+Moves: the outer ring takes the inner ring and the wheel along, the inner ring takes the wheel along, and the wheel spins alone. The joystick's ring tips one way and takes the stick along; the stick tips the other way in the ring.`,
+  },
+  {
     name: 'Ratchet',
     words: ['ratchet', 'ratchet wheel', 'ratchet gear', 'ratchet and pawl', 'pawl', 'pawl and ratchet'],
     about: `Bodies: a frame, a wheel with slanted teeth on its shaft, a pawl on its own pin, and a small spring.
@@ -1199,6 +1222,7 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // A paper crane is a bird, and to crane a neck or hoist the sails takes no machine.
 // The hand of a humanoid robot is a robot hand, and a stand for a robot dog has no legs that walk.
 // A gimbal joint is a universal joint.
+// A gyro sensor is a chip, and a stand for a joystick is no joystick.
 // Car steering is not a car steering wheel, and a Land Rover is only the name of a car.
 // A robot with differential drive has a motor for each wheel and no such gears.
 // A post hole digger is a hand tool.
@@ -1234,6 +1258,7 @@ const ONLY = {
   robot: '(?<=^ )robot(?=s? $)',
   ...Object.fromEntries(LEGGED.map((word) => [word, legged(word)])),
   gimbal: 'gimbal(?! joint)',
+  ...Object.fromEntries(MECHANISMS.find((mechanism) => mechanism.name === 'Gyroscope, gimbal rings or joystick').words.map((word) => [word, `${shade(word)}(?!s? (?:sensor|chip|module|board|port|button)s? )`])),
   gantry: 'gantry(?! cranes? )',
   crane: '(?<! (?:paper|origami) )crane(?! (?:my|your|his|her|their|the|fly|flies) )',
   hoist: 'hoist(?! (?:it|them|the|this|that|my|your) )',

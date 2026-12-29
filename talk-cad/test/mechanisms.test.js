@@ -1411,6 +1411,15 @@ test('no two mechanisms share a name or a word', () => {
   assert.deepEqual(twice(MECHANISMS.flatMap((m) => m.words)), []);
 });
 
+test('gyroscopes, rings in each other and joysticks are found, and a camera gimbal stays a pan and tilt mount', () => {
+  for (const said of [
+    'make me a gyroscope', 'two gyroscopes', 'a gyro with a stand', 'gimbal rings', 'three nested rings', 'rings inside each other', 'rings that turn inside each other', 'a ring in a ring',
+    'joystick', 'a joystick with a round knob', 'a joy stick', 'a thumbstick', 'two thumb sticks', 'an analog stick', 'a joystick gimbal',
+  ]) assert.deepEqual(findAll('', said), ['Gyroscope, gimbal rings or joystick'], said);
+  for (const said of ['camera gimbal', 'a gimbal', 'a three axis gimbal']) assert.deepEqual(findAll('', said), ['Pan and tilt mount or turntable'], said);
+  for (const said of ['a stand for my joystick', 'a joystick holder', 'a gyro sensor', 'a box for a joystick module', 'a ring', 'a key ring', 'a stick']) assert.deepEqual(findAll('', said), [], said);
+});
+
 test('a robot arm with a turntable is still a robot arm', () => {
   for (const said of ['a robot arm with a turntable', 'a turntable with a robot arm on it', 'a turntable, this turntable\nthe turntable of the robot arm', 'a 5-axis arm on a rotating base']) {
     assert.deepEqual(findAll('', said), ['Robot arm'], said);

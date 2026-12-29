@@ -112,7 +112,7 @@ test('Claude may end a joint where pieces meet only when it guessed the limit, a
 });
 
 test('the rules about pieces that move go along only when something can move', () => {
-  const has = (input) => buildPrompt({ part: emptyPart(), ...input }).includes(MOVING);
+  const has = (input) => buildPrompt({ part: emptyPart(), ...input }).includes(input.real === false ? WORDS_MOVING : MOVING);
   const said = (text, who = 'person') => ({ task: 'words', talk: [{ who, text, fresh: who === 'person' }] });
   assert.match(stepsText(), /\{"joint":\{"id","group",.*"type":"slide"/, 'the short form is always there');
   for (const text of [
@@ -478,6 +478,17 @@ test('Claude is told to model a detail the person points out, and to leave chat 
   assert.match(now, /simplest likely form and \{"ask"\} for a closer look/);
   assert.match(now, /only chat, praise or are cut off mid-sentence, send just \{"say"\}/);
   assert.match(now, /moving piece the newest picture shows at another angle: send its \{"joint"\} line/);
+});
+
+test('a first rough sketch is told nothing about pieces that move, and still has the limits', () => {
+  const limits = GUIDE.slice(GUIDE.indexOf('\nLIMITS\n'));
+  assert.match(limits, /firearms/);
+  for (const [real, moving] of [[true, MOVING], [false, WORDS_MOVING]]) {
+    const made = (task) => buildPrompt({ part: emptyPart(), talk: [{ who: 'person', text: 'a box with a hinged lid', fresh: true }], task, real });
+    assert.ok(!made('rough').includes(moving.split('\n')[0]));
+    assert.ok(made('rough').includes(limits));
+    for (const task of ['words', 'fill']) assert.ok(made(task).includes(moving), task);
+  }
 });
 
 test('Claude is told not to model what is said about the app', () => {

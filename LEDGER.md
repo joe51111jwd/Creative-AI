@@ -702,3 +702,41 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
 - Evidence: the pictures, answers, models, both prompts, the scripts and the change itself (`change.patch`) are in `/tmp/t009d.ojHR`, which macOS clears after a while
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: let the app measure width against length in the squarest photo, where it already finds the part to cut it out, and send Claude that number, instead of asking Claude to measure more carefully. Not tried yet
+
+### Entry 025
+- Date: 2026-12-29 02:01 PST
+- Agent: Claude Code
+- Goal: T-040b-5 (C-040b, card #1031), short instructions for the first rough sketch, so that the first shape shows sooner
+- What changed:
+  - talk-cad/src/prompt.js: `canMove()` says no when the task is `rough`, so `MOVING` never goes along with it, for a real part or for one made from words alone. "A box with a hinged lid" sends 30,462 letters instead of 37,299, and 27,119 instead of 32,210 from words alone. All other tasks are the same letter for letter
+  - talk-cad/test/prompt.test.js: a test for this. The test "the rules about pieces that move go along only when something can move" already failed before, as it looked for `MOVING` in requests from words alone, which carry `WORDS_MOVING`. It now looks for the right one
+- Tried and **taken out again: a short guide of its own for `rough`** (step 2). It shared its text with `GUIDE` and `QUICK_GUIDE`, had `LIMITS` word for word and made that request 4,957 letters long. scripts/ask.mjs kept a process ready with it, so it did not start cold
+- Result of `scripts/eval.mjs bracket-spoken shape-hinged-box --runs 3 --at-once 2`, Sonnet at low effort. Old prompt and new prompt with both steps ran at the same time, with a load of 120 to 180
+
+  | Case, run | First shape before (s) | after (s) | Score before | after |
+  | --- | --- | --- | --- | --- |
+  | bracket-spoken 1 | 3.7 | 4.9 | 100 | 100 |
+  | bracket-spoken 2 | 4.4 | 4.3 | 100 | 100 |
+  | bracket-spoken 3 | 2.2 | 2.6 | 100 | 100 |
+  | shape-hinged-box 1 | 4.6 | 3.1 | 86.0 | 18.4, no hinge |
+  | shape-hinged-box 2 | 2.7 | 2.0 | 68.5 | 80.8 |
+  | shape-hinged-box 3 | 2.3 | 2.6 | 84.6 | 73.2 |
+  | mean | 3.32 | 3.25 | bracket 100, box 79.7 | bracket 100, box 57.5 |
+
+- Six runs say little about seconds, so the first request alone was also sent 12 times per case and version, with the photo of the eval, the versions at the same moment. Seconds until the first shape, mean (lowest to highest):
+
+  | Case | Before | Step 1 alone | Both steps |
+  | --- | --- | --- | --- |
+  | bracket-spoken | 1.97 (1.8 to 2.6) | 1.98 (1.8 to 2.9) | 2.27 (1.9 to 2.9) |
+  | shape-hinged-box | 2.40 (2.0 to 4.0) | 2.38 (1.9 to 3.1) | 2.35 (1.9 to 3.1) |
+
+  From words alone, five sentences three times each: 2.84 (1.8 to 5.5) before and 2.59 (1.9 to 4.4) with both steps, medians 2.24 and 2.35
+- Decisions (and why):
+  - only step 1 stays, as the card asks: with the short guide the first shape did not come clearly sooner, and the box lost 22 points in the mean while the runs before differ by 17.5. That loss hangs on one run whose hinge is missing; without it the box has 77.0
+  - step 1 stays because a rough sketch may send no joints. Before, 3 of 15 sketches from words alone sent one all the same
+- Problems:
+  - **step 1 makes the first shape no sooner either**: 2.38 against 2.40 s. The 2 s that entry 020 put down to `MOVING` did not show here
+  - the finished score was not measured for step 1 alone
+- Evidence: answers, pictures, rows, the change that was tried (`tried.patch`) and the scripts `both.mjs`, `photo.mjs` and `words.mjs` are in `/tmp/t040b5.old`, `/tmp/t040b5.step1` and `/tmp/t040b5.new`, which macOS clears after a while
+- Brief conflicts or change requests: none
+- Next step: do not shorten this request any further. The first words come after 0.7 to 0.9 s and the first shape 1.2 to 1.4 s later, while Claude writes the {"say"}, the name and the sizes. Try having it send the main body before the name and the sizes it does not need yet

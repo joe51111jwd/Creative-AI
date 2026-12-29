@@ -402,6 +402,7 @@ const SIDES_SHOWN = ['fill', 'look', 'check', 'piece'];
 
 // Whether anything about the part, the words or the pictures says that a piece of it can move.
 function canMove({ part, talk, unfinished, pictures, task }) {
+  if (task === 'rough') return false; // it may send no joints
   const said = [...theirWords(talk), ...unfinished].join('\n');
   return Boolean(part.joints?.length || part.ties?.length || part.motion)
     || new Set(part.features.map((f) => f.group)).size > 1

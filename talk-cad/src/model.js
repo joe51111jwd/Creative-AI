@@ -3023,7 +3023,8 @@ export function guessesConfirmed(spoken, part) {
 
 // The sentences that change the size of the whole part, where # is a number and % a percentage. Each gives
 // the factor for a number n, or null when it may mean something else, as "scale it by 10 percent" does.
-const THE_SIZE = '(?:of )?(?:(?:the|its) )?(?:(?:current|present|original) )?size';
+const WHICH_SIZE = '(?:(?:current|present|original|overall) )?size';
+const THE_SIZE = `(?:of )?(?:(?:the|its) )?${WHICH_SIZE}`;
 const IS = "(?: is| should be|'s)?";
 const less = (n) => 1 - n / 100;
 const more = (n) => 1 + n / 100;
@@ -3040,7 +3041,10 @@ const WHOLE_BY = [
   [/^scale (?<piece>.+?) down (?:by #(?: times)?|# times)$/, (n) => (n > 1 ? 1 / n : n === 0.5 ? n : null)],
   [/^(?:scale (?<piece>.+?)(?: down)? to|(?:shrink|reduce) (?<other>.+?) (?:by|to)) #$/, (n) => (n === 0.5 ? n : null)],
 ];
-const WHOLE_TIMES = /^(?<verb>double|triple|halve) (?:the size of )?(?<piece>.+)$/;
+const WHOLE_TIMES = new RegExp(`^(?<verb>double|triple|halve) (?:(?<size>(?:the|its) ${WHICH_SIZE})|(?:the ${WHICH_SIZE} of )?(?<piece>.+))$`);
+// The end of "make it 10% bigger all round". It goes before the sizes are read, as the "in" of "by two in every direction" would be inches.
+const EVERYWHERE = /[\s,]+(?:all[\s-]+(?:a?round|over)|overall|in\s+(?:every\s+direction|all\s+directions))(?=[\s,.!?]*$)/i;
+const withoutEverywhere = (spoken) => withoutExtras(withoutExtras(spoken).replace(EVERYWHERE, ''));
 // Those without a number, besides the ones in BY_SOME_MORE: "scale it up a bit", "shrink it".
 const WHOLE_BY_SOME = [
   new RegExp(`^scale (?<piece>.+?) ${A_BIT} (?<way>up|down)$`),
@@ -3069,13 +3073,14 @@ function wholeBySome(sentence, part) {
 // 2 for "the whole thing is twice as big", 0.8 for "make it 20 percent smaller" and for "make it smaller".
 export function wholeFactor(spoken, part) {
   if (spoken.includes('?') || !part.features.length) return null;
-  const { words: w, sizes } = readSizes(asStatement(withoutExtras(spoken)).replace(/\btwice\b/gi, 'two times').replace(/\bby a factor of\b/gi, 'by'));
+  const { words: w, sizes } = readSizes(asStatement(withoutEverywhere(spoken)).replace(/\btwice\b/gi, 'two times').replace(/\bby a factor of\b/gi, 'by'));
   const [size] = sizes;
   if (sizes.length > 1 || size?.unit) return null;
   if (!size) {
     const sentence = bareSentence(w);
-    const { verb, piece } = WHOLE_TIMES.exec(sentence)?.groups ?? {};
-    return verb && isWhole(piece, part) ? TIMES[verb] : wholeBySome(sentence, part);
+    const { verb, size: theSize, piece } = WHOLE_TIMES.exec(sentence)?.groups ?? {};
+    const isOneSize = theSize === 'the size' && labelled(part).some(([, , label]) => label.join(' ') === 'size');
+    return verb && (theSize ? !isOneSize : isWhole(piece, part)) ? TIMES[verb] : wholeBySome(sentence, part);
   }
   const percent = w[size.to] === 'percent';
   const said = bareSentence([...w.slice(0, size.from), percent ? '%' : '#', ...w.slice(size.to + (percent ? 1 : 0))]);
@@ -3086,6 +3091,37 @@ export function wholeFactor(spoken, part) {
     return factor > 0 && Math.abs(factor - 1) > 1e-6 ? +factor.toPrecision(12) : null;
   }
   return null;
+}
+
+// Whether a sentence that wholeFactor() reads may be about one piece just as well, as it only says "double the size" or "halve its size".
+export function saysOnlySize(spoken) {
+  const { size } = WHOLE_TIMES.exec(bareSentence(words(asStatement(withoutEverywhere(spoken)))))?.groups ?? {};
+  return Boolean(size) && !words(spoken).includes('overall');
+}
+
+// Whether a sentence named or changed just one size or piece. `was` is the part from when it was said, and `part` as it is now.
+// What the first words about a part made is no change, and neither is the only step there is a piece of it.
+// Not for a sentence that resized the whole part on the spot, as that may have changed the only size there is.
+export function aboutOne(spoken, was, part) {
+  if (!was.features.length) return false;
+  const said = words(spoken);
+  const found = new Map(); // the steps that each word means, by the last word of their names: "the hole" for a "Mounting hole"
+  for (const t of said) {
+    const isNamed = (name) => sameButPlural(words(String(name ?? '').replaceAll('_', ' ')).findLast((other) => !/^\d+$/.test(other)), t);
+    const steps = was.features.filter((f) => [f.id, f.label, f.group].some(isNamed)).map((f) => f.id);
+    if (steps.length && steps.length < was.features.length) found.set(t, steps);
+  }
+  // "The hole in the lid" is the hole, when that is a step of the lid.
+  const lists = new Map([...found.values()].map((steps) => [steps.join(), steps]));
+  const pieces = [...lists.values()].filter((steps) => ![...lists.values()].some((other) => other.length < steps.length && other.every((id) => steps.includes(id))));
+  const sizes = labelled(was).filter(([, , label]) => {
+    const kept = label.filter((t) => !GENERAL.has(t));
+    const name = kept.length ? kept : label.filter((t) => !isOverall(t));
+    return name.length > 0 && name.every((t) => said.some((other) => sameButPlural(other, t))) && !name.some((t) => [...found.keys()].some((other) => sameButPlural(other, t)));
+  });
+  if (pieces.length + sizes.length === 1) return true;
+  const changed = changedNames(was, part);
+  return changed.steps.length ? changed.steps.length === 1 && part.features.length > 1 : changed.sizes.length === 1;
 }
 
 // The wish to keep the shape, before or after the size: "and keep the proportions", "with the same proportions", "but keep it in proportion".

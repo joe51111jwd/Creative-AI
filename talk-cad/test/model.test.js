@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -4845,6 +4845,18 @@ test('a sentence that makes the whole part bigger or smaller gives the factor', 
     'scale it down by two': 0.5,
     'double everything': 2,
     'halve the size of the part': 0.5,
+    'double the size': 2,
+    'Triple the size, please.': 3,
+    'can you halve the size': 0.5,
+    'double its size': 2,
+    'double the overall size': 2,
+    'double the overall size of the part': 2,
+    'make it 10% bigger all round': 1.1,
+    'make it 10% bigger, all around please': 1.1,
+    'make it 20 percent smaller overall': 0.8,
+    'make it twice as big all over': 2,
+    'scale it by two in every direction': 2,
+    'double the size in all directions': 2,
   };
   for (const [said, factor] of Object.entries(factors)) assert.equal(wholeFactor(said, p), factor, said);
   const not = [
@@ -4854,10 +4866,35 @@ test('a sentence that makes the whole part bigger or smaller gives the factor', 
     'scale it', 'twice as big', '10 percent bigger',
     'make it 10 mm bigger', 'scale it to 50 mm', 'scale it by 10 percent', 'scale it to two', "it's 10 percent too big", 'make it two times bigger',
     'make it 100 percent smaller', 'scale it by one', 'scale it by zero', "don't make it twice as big", 'make it twice as big and the hole 5 mm',
+    'double the size of the hole', 'double the size of the hole all round', 'make the hole 10% bigger all round', 'make it 2 times bigger', 'make it 2 times bigger all round',
+    'double the size?', 'make it 10% bigger all round?', 'double the length overall', 'make it 10 mm bigger all round', 'double the hole size',
   ];
   for (const said of not) assert.equal(wholeFactor(said, p), null, said);
   assert.equal(wholeFactor('make the hole twice as big', { ...p, name: 'Hole' }), null, 'a step has the name of the part');
   assert.equal(wholeFactor('make it twice as big', { ...p, features: [] }), null, 'nothing is there to scale');
+});
+
+test('"double the size" names no piece, and the sentence before tells whether it was about just one', () => {
+  for (const said of ['double the size', 'Okay, halve its size please', 'triple the size all round']) assert.equal(saysOnlySize(said), true, said);
+  for (const said of ['double the overall size', 'double the size overall', 'double it', 'double the size of the part', 'make it twice as big']) assert.equal(saysOnlySize(said), false, said);
+
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
+  const step = (id, label, group) => ({ id, type: 'extrude', label, group });
+  const p = { ...withParams({ l: size('Overall length', 100), t: size('Wall thickness', 2), d: size('Hole diameter', 6) }), features: [step('base', 'Base plate'), step('hole_1', 'Mounting hole', 'lid'), step('top', 'Lid', 'lid')] };
+  for (const said of ['make the hole 8 mm', 'the holes look wrong', 'make the hole in the lid bigger', 'hide the lid', 'is the wall right?', 'the length is off']) assert.equal(aboutOne(said, p, p), true, said);
+  for (const said of ['looks good', 'zoom in', 'make the lid and the base plate red', 'make the wall and the hole 4 mm', 'make it twice as big']) assert.equal(aboutOne(said, p, p), false, said);
+
+  const now = (change) => {
+    const part = clone(p);
+    change(part);
+    return part;
+  };
+  assert.equal(aboutOne('no, 4 mm', p, now((q) => (q.params.t.value = 4))), true, 'one size changed');
+  assert.equal(aboutOne('a bit more', p, now((q) => (q.features[0].depth = 4))), true, 'one step changed');
+  assert.equal(aboutOne('a bit more', p, now((q) => (q.params.t.value = q.params.d.value = 4))), false, 'two sizes changed');
+  assert.equal(aboutOne('make it twice as big', p, now((q) => scaleWhole(q, 2))), false);
+  for (const said of ['double the size', 'halve its size', 'make it twice as big']) assert.equal(aboutOne(said, p, now((q) => (q.params.d.value = 12))), true, `${said}, which Claude did to one size`);
+  assert.equal(aboutOne('it is a box with a hole', { ...withParams({}), features: [] }, p), false, 'the first words about a part');
 });
 
 test('the whole part is made bigger or smaller without a number, by the same shares as a single size', () => {

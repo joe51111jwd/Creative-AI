@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -163,6 +163,7 @@ let whichFile = 0; // until when a kind of file alone answers which one to save:
 let whichPiece = null; // the piece that question is about, or null for the whole part
 let toSave = []; // the files asked for along with a change that Claude makes: the kind, the piece if only one, the words of that change, and the request that answered them
 let lastNamed = { name: null, of: null }; // the piece they named last, and the `s` it is in
+let justSaid = null; // the last sentence, with the part from when it was said, the `s` that is in, and whether it resized the `whole` part on the spot or was `unclear` about that
 let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
 const CORRECTING = 20000; // ms in which "no, 4 mm" or "a bit more" is about the size changed last
 let resized = null; // the one size the last sentence changed on the spot, which way and by how much, and the model and undo step from then
@@ -1517,7 +1518,7 @@ function correction(text, last) {
   return (last.unit && correctedSize(text, s.part, last.unit, last.name)) || steppedSize(text, s.part, last);
 }
 
-function heard(text, { picture = null, via = 'voice', cause = why, retry = retryOffered() } = {}) {
+function heard(text, { picture = null, via = 'voice', cause = why, retry = retryOffered(), previous = justSaid } = {}) {
   mayRetry = retry; // before anything below hides the button
   why = trace('heard', { text, via }, cause);
   const piece = pieceNamed(text, s.part);
@@ -1530,6 +1531,7 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   const before = via === 'voice' && cutOff && Date.now() - cutOff.at <= JOIN ? cutOff.text : '';
   const last = resized;
   if (!filler) resized = null;
+  if (!filler) justSaid = { text, part: clone(s.part), of: s };
   if (!filler) cutOff = null; // an "um" does not come between two halves of a sentence
   if (!filler) problem(''); // an "um" must not take the Try again button away
   if (!filler && !asksSayings) showSayings(false); // with both hands on the part, going on talking puts it away
@@ -1546,7 +1548,7 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
     command.run(via);
     if (rest === null) return;
     phrase = pictures;
-    return heard(rest, { picture, via, cause, retry });
+    return heard(rest, { picture, via, cause, retry, previous });
   }
   if (recorder?.on && WRONG.test(plain)) rec.mark(why);
   if (!filler) passJudge();
@@ -1554,12 +1556,12 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   const now = side && camera.live ? camera.grab() : null;
   if (now) nameSide(side, now);
   const clicked = pointsOnly(`${before} ${text}`, s.part) ? clickedStep() : null;
-  if (changeNow(text, last, clicked)) return;
+  if (changeNow(text, last, clicked, previous)) return;
   const withFile = splitBefore(text, (rest) => commandIn(rest, SAVE_COMMANDS));
   const halves = commandAfter(text) ?? withFile;
-  if (halves && changeNow(halves[0], last, clicked)) {
+  if (halves && changeNow(halves[0], last, clicked, previous)) {
     phrase = pictures;
-    return heard(halves[1], { picture, via, cause, retry });
+    return heard(halves[1], { picture, via, cause, retry, previous });
   }
   if (filler) {
     // They are still thinking, so the next phrase may yet finish the one before.
@@ -1598,14 +1600,28 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   schedule();
 }
 
+// Whether "double the size" may be about one size or piece after this sentence. It may after an unclear one that has no answer yet.
+function mayMeanOne(previous) {
+  if (previous?.of !== s || previous.whole) return false;
+  const { text, part, unclear } = previous;
+  return aboutOne(text, part, s.part) || Boolean(unclear && JSON.stringify([part.params, part.features]) === modelNow());
+}
+
 // A plain change to known sizes happens on the spot, without waiting for Claude. Returns whether the words were one.
 // `last` is the size that the sentence before changed, which these words may correct or go on with.
 // `clicked` is the step they point at, which "make this twice as big" is about then, and not the whole part.
-function changeNow(text, last, clicked) {
+// `previous` is the sentence before. When it was about one size or piece, "double the size" may be about that one, so Claude gets it.
+function changeNow(text, last, clicked, previous) {
   if (turn && !canOvertake()) return false;
   const toSize = clicked ? null : wholeToSize(text, s.part, bareUnit());
   const factor = clicked ? null : toSize?.factor ?? wholeFactor(text, s.part);
+  // Not on the example, which Claude does not get.
+  if (factor && !s.example && saysOnlySize(text) && (last || mayMeanOne(previous))) {
+    justSaid.unclear = true;
+    return false;
+  }
   if (factor) {
+    justSaid.whole = true;
     const mending = turn?.repairing;
     makeWay();
     why = trace('edit', { line: { factor, ...toSize?.line } }, why);

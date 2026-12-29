@@ -203,6 +203,52 @@ test('the whole part is made bigger without a request, and one undo brings it ba
   await dimsAre('170 mm', '20 mm', '10 mm');
 });
 
+test('"double the size" is about the whole part, but goes to Claude right after one size was changed', async () => {
+  await idle();
+  await speak('new part');
+  const plate = [{ say: 'A plate with a hole.' }, { param: 'w', value: 60, source: 'said', label: 'Overall length' }, { param: 'd', value: 6, source: 'said', label: 'Hole diameter' },
+    { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }, { feature: { id: 'hole', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 'd' } }];
+  bench.answers = [plate];
+  bench.looks = [];
+  await speak('It is a plate with a hole.');
+  await dimsAre('60 mm', '20 mm', '10 mm');
+  await until(() => document.querySelector('#rough-tag').hidden);
+  await idle();
+  const type = async (words) => {
+    await bench.page.fill('#words', words);
+    await bench.page.press('#words', 'Enter');
+  };
+  await type('double the size');
+  await caption('Everything is twice as big.');
+  await dimsAre('120 mm', '40 mm', '20 mm');
+  await wait(1500); // longer than it waits before asking about words
+  await type('double the size');
+  await dimsAre('240 mm', '80 mm', '40 mm');
+  await wait(1500);
+  assert.equal(sentAsNew('double the size'), 0);
+  await bench.page.click('#undo');
+  await dimsAre('120 mm', '40 mm', '20 mm');
+  await bench.page.click('#undo');
+  await dimsAre('60 mm', '20 mm', '10 mm');
+
+  await type('make the hole 8 mm');
+  await caption('Hole diameter is 8 mm.');
+  bench.answers = [[{ say: 'A 16 mm hole.' }, { param: 'd', value: 16, source: 'said' }]];
+  await type('double the size');
+  await caption('A 16 mm hole.');
+  await idle();
+  assert.equal(sentAsNew('double the size'), 1);
+  await dimsAre('60 mm', '20 mm', '10 mm');
+
+  // Claude changed only the hole, so this may be about the hole as well.
+  bench.answers = [[{ say: 'Back to 8 mm.' }, { param: 'd', value: 8, source: 'said' }]];
+  await type('halve the size');
+  await caption('Back to 8 mm.');
+  await idle();
+  assert.equal(sentAsNew('halve the size'), 1);
+  await dimsAre('60 mm', '20 mm', '10 mm');
+});
+
 test('a slow look at the old scale does not land once the whole part is scaled', async () => {
   await slowLook();
   await speak('Make it twice as big.');

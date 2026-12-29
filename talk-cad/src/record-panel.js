@@ -94,7 +94,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.picture.replaceChildren(live.camera, live.select, (live.tip = el('p', { className: 'where' })));
     live.sides = SHOW.map(sideItem);
     box.replaceChildren(
-      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), el('span', { className: 'grow' }), live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
+      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), (live.unheard = el('span', { className: 'unheard', role: 'status' })), el('span', { className: 'grow' }), live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
       el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), (live.list = el('ul', { className: 'sides' }, ...live.sides)),
         el('h2', {}, 'Being recorded'), facts));
     const [track] = stream.getVideoTracks();
@@ -132,6 +132,8 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.level.style.width = `${Math.min(100, Math.sqrt(loud) * 200)}%`;
     live.silent = loud < 0.002 ? (live.silent ?? 0) + 1 : 0;
     live.soundText.textContent = m.mic === null ? 'No microphone' : live.silent > 4 ? 'Nothing heard. Is the right mic on?' : '';
+    const warning = m.mic === null || live.silent >= 10 ? live.soundText.textContent : '';
+    if (live.unheard.textContent !== warning) live.unheard.textContent = warning; // each write may be read aloud again
     live.saved.textContent = `${bytes(m.written)}, ${bytes(m.free)} free${m.waiting > 60e6 ? `, ${bytes(m.waiting)} still to write` : ''}`;
   }
 

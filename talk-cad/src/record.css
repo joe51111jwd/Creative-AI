@@ -28,7 +28,9 @@
 .dot { width: 14px; height: 14px; border-radius: 50%; background: #c8190a; flex: none }
 .clock { font: 600 30px/1 var(--head); font-variant-numeric: tabular-nums }
 #record .bar-rec button { background: #14171a; color: #fff; white-space: nowrap } #record .bar-rec #mark { background: #fff; color: #14171a } #record .bar-rec button:disabled { opacity: .6; cursor: default }
-.brief { font: 600 17px var(--head); margin-left: 14px; font-variant-numeric: tabular-nums } [data-record=only] .brief { display: none }
+.brief { font: 600 17px var(--head); margin-left: 14px; font-variant-numeric: tabular-nums } [data-record=only] :is(.brief, .unheard) { display: none }
+[data-record=live] .bar-rec { flex-wrap: wrap }
+.unheard:not(:empty) { padding: 4px 10px; border-radius: 6px; background: var(--guess); color: #190600; font: 600 17px var(--head) }
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
 .sides li { position: relative; padding: 6px 0 6px 28px; color: #ced8f5 }
 .sides li::before { content: ''; position: absolute; left: 0; top: 9px; width: 18px; height: 18px; border: 2px solid #ffffff80; border-radius: 50% }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -5448,6 +5448,37 @@ test('a question about one known size or count finds it by name', () => {
   assert.equal(two('what is the hole diameter'), 'd');
   assert.equal(two('how wide is the large hole'), 'l');
   assert.equal(two('how many left ribs are there'), 'a');
+});
+
+test('a question about how far a piece goes finds its joint and says its ends', () => {
+  const p = emptyPart();
+  const lines = [{ param: 'reach', value: 80, unit: 'mm', label: 'Drawer reach', source: 'said' }];
+  for (const group of ['lid', 'drawer', 'crank', 'gear', 'left_door', 'right_door', 'flap']) lines.push({ feature: { id: `${group}_body`, group, type: 'cylinder', d: 5, h: 5 } });
+  const hinge = (group, min, max) => ({ joint: { id: `${group}_hinge`, group, axis: '+X', at: [0, 0, 0], min, max } });
+  lines.push(
+    hinge('lid', 0, 110), { joint: { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '-Y', min: 0, max: 'reach/2' } }, hinge('crank', -360, 360), hinge('gear', -360, 360),
+    hinge('left_door', 0, 90), hinge('right_door', -360, 360), hinge('flap', -45, 30),
+    { tie: { id: 'mesh', joints: ['crank_hinge', 'gear_hinge'], ratio: 0.5 } }, { tie: { id: 'doors', joints: ['left_door_hinge', 'right_door_hinge'], ratio: -1 } },
+  );
+  for (const line of lines) assert.ok(applyLine(p, line), JSON.stringify(line));
+  p.joints[0].now = 45;
+  const before = clone(p);
+  const told = (words, unit = 'mm') => {
+    const asked = howFarAsked(plainWords(words), p);
+    return asked && howFarSaid(asked, p, unit);
+  };
+  for (const words of ['How far does the lid open?', 'how far can the lid open', 'how far is the lid open now', 'how far does the lid swing open']) assert.equal(told(words), 'The lid opens to 110 degrees. It is at 45 now.', words);
+  for (const words of ['how far does the drawer slide out', 'how far can the drawer come out', 'how far is the drawer out']) assert.equal(told(words), 'The drawer slides out to 40 mm. It is at 0 mm now.', words);
+  assert.equal(told('how far does the drawer open', 'in'), 'The drawer opens to 1.575 in. It is at 0 in now.');
+  assert.equal(told('how far does the crank turn'), 'The crank goes all the way round. It is at 0 degrees now.');
+  assert.equal(told('how far does the gear turn'), 'The gear moves along with another piece. It is at 0 degrees now.');
+  assert.equal(told('how far does the flap move'), 'The flap goes from -45 to 30 degrees. It is at 0 now.');
+  assert.equal(told('how far does the left door open'), 'The left door opens to 90 degrees. It is at 0 now.');
+  for (const words of [
+    'how far does the door open', 'how far can the doors open', 'how far can both doors open', 'how far does the box open', 'how far does the lid slide out', 'how far does the drawer turn',
+    'how far should the lid open', 'how far is the lid from the edge', 'how far does the lid open and close it', 'the lid opens 90 degrees', 'open the lid', '',
+  ]) assert.equal(told(words), null, words);
+  assert.deepEqual(p, before);
 });
 
 test('a question about the guesses is told from other sentences', () => {

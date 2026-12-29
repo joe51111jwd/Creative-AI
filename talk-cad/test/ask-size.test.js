@@ -99,6 +99,40 @@ test('the size of the whole model is answered with no request, also right after 
   assert.equal(bench.asked.length + bench.quick.length, before);
 });
 
+test('how far a piece goes is answered with no request, and a name that fits two pieces goes to Claude', async () => {
+  const groups = ['lid', 'drawer', 'crank', 'gear', 'left_door', 'right_door'];
+  const hinge = (group, max, now, min = 0) => ({ id: `${group}_hinge`, group, axis: '+X', at: [0, 0, 0], min, max, now });
+  const joints = [
+    hinge('lid', 110, 45), { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '-Y', min: 0, max: 101.6, now: 25.4 },
+    hinge('crank', 360, 90, -360), hinge('gear', 360, 45, -360), hinge('left_door', 90, 0), hinge('right_door', 90, 0),
+  ];
+  const features = [{ ...block, depth: 3 }, ...groups.map((group, i) => ({ id: `${group}_body`, group, type: 'cylinder', d: 5, h: 5, at: [100 * (i + 1), 0, 0] }))];
+  const part = { name: 'Case', named: true, params: {}, features, joints, ties: [{ id: 'mesh', joints: ['crank_hinge', 'gear_hinge'], ratio: 0.5 }], notes: [] };
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await until(() => document.querySelectorAll('#joints input').length > 0);
+  await type('show it in inches');
+  const state = () => bench.page.evaluate(() => [document.querySelector('#undo').outerHTML, ...[...document.querySelectorAll('#joints input')].map((i) => i.value)]);
+  const shown = await state();
+  const before = bench.asked.length + bench.quick.length;
+  for (const [words, answer] of [
+    ['How far does the lid open?', 'The lid opens to 110 degrees. It is at 45 now.'],
+    ['how far does the drawer slide out', 'The drawer slides out to 4 in. It is at 1 in now.'],
+    ['how far does the crank turn', 'The crank goes all the way round. It is at 90 degrees now.'],
+    ['how far does the gear turn', 'The gear moves along with another piece. It is at 45 degrees now.'],
+  ]) {
+    await type(words);
+    await said(answer);
+  }
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length + bench.quick.length, before);
+  assert.deepEqual(await state(), shown);
+  bench.answers = [[{ say: 'Both open to 90 degrees.' }]];
+  await type('how far does the door open');
+  await said('Both open to 90 degrees.');
+  assert.ok(bench.asked.length + bench.quick.length > before);
+  await idle();
+});
+
 test('on the example it leaves the example in place', async () => {
   await bench.page.evaluate(() => localStorage.clear());
   await bench.page.reload();

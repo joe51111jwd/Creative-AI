@@ -4278,6 +4278,42 @@ export function sizeAsked(plain, part) {
   return inFull || !hasOthers(meant[0], part) ? meant[0] : null;
 }
 
+// How the answer says that a piece moves, the ways to ask it after "does" or "can", those after "is", and the only kind of joint they fit, if any.
+const WAYS_TO_GO = [
+  { goes: 'opens', does: '(?:swing |slide )?open(?: up)?', is: 'open(?:ed)?(?: up)?' },
+  { goes: 'slides out', does: 'slide(?: out)?|(?:pull|come) out', is: '(?:(?:slid|pulled) )?out', type: 'slide' },
+  { goes: 'turns', does: '(?:turn|rotate|spin)(?: a?round)?', is: '(?:turned|rotated)(?: a?round)?', type: 'hinge' },
+  { goes: 'goes', does: 'go|move|swing|lift|tilt', is: 'moved|lifted|tilted' },
+].map(({ does, is, ...way }) => ({ ...way, asked: new RegExp(`^how far (?:(?:does|can) ${THE}(?<piece>.+?) (?:${does})|is ${THE}(?<moved>.+?) (?:${is}))$`) }));
+
+// What a whole sentence in plain words such as "how far does the lid open" or "how far is the drawer out" asks about: the `name` it
+// gives the piece, how that `goes`, and its placed `joint`. Null for anything else, and when the name fits no joint or several.
+export function howFarAsked(plain, part) {
+  for (const { goes, type, asked } of WAYS_TO_GO) {
+    const said = asked.exec(plain)?.groups;
+    if (!said) continue;
+    const name = said.piece ?? said.moved;
+    const joints = jointsNamed(name, part);
+    if (joints.length !== 1 || severalNamed(name, part)) continue; // "both doors" may be one joint that takes the other along
+    const joint = placedJoints(part).find((j) => j.id === joints[0].id);
+    if (joint && (!type || (type === 'slide') === (joint.type === 'slide'))) return { name, goes, joint };
+  }
+  return null;
+}
+
+// The answer to howFarAsked(), with lengths in `unit`: "The lid opens to 110 degrees. It is at 45 now."
+// The ends of a piece that a tie moves are only wide limits, so they are left out.
+export function howFarSaid({ name, goes, joint }, { ties }, unit) {
+  const { min, max, now } = joint;
+  const slides = joint.type === 'slide';
+  const number = (v) => String(+v.toFixed(1) || 0); // no "-0"
+  const size = (v) => (slides ? inUnit(v, unit) : `${number(v)} ${number(v) === '1' ? 'degree' : 'degrees'}`);
+  if (movedByTie(joint, ties)) return `The ${name} moves along with another piece. It is at ${size(now)} now.`;
+  if (!slides && max - min >= 360) return `The ${name} goes all the way round. It is at ${size(now)} now.`;
+  const way = min === 0 ? `${goes} to` : `goes from ${slides ? size(min) : number(min)} to`;
+  return `The ${name} ${way} ${size(max)}. It is at ${slides ? size(now) : number(now)} now.`;
+}
+
 const SIZES = '(?:sizes?|measurements?|dimensions?|ones?|numbers?)';
 const ASKS_GUESSES = [
   new RegExp(`^(?:what|which)(?: of the)?(?: ${SIZES})?(?:'s|'re| is| are) (?:still )?(?:(?:a |the |your )?guess(?:es)?|guessed)$`),

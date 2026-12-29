@@ -651,6 +651,15 @@ test('a question about the size of the whole model is answered on the page, also
   }
 });
 
+test('a question about how far a piece goes is answered on the page, also on the example', () => {
+  const state = STATES[12];
+  for (const now of [state, { ...state, example: true }, { ...state, asks: 'How far should it open?' }]) {
+    for (const words of ['How far does the lid open?', 'how far does the drawer slide out']) assert.equal(commandsWith(now)(words), 'sayHowFar', words);
+  }
+  assert.equal(commandsWith(state)('how far does the lid open and make it 90 degrees'), false);
+  assert.equal(commandsWith(STATES[0])('how far does the lid open'), false, 'nothing moves');
+});
+
 test('a turn by some degrees turns the view, but not a crank, what the camera shows or what Claude asked about', () => {
   const crank = { part: partWith([body, { ...body, id: 'crank', group: 'crank' }], [{ ...joint, id: 'crank_hinge', group: 'crank', type: 'hinge', max: 360 }]), pieces: 2 };
   const { runs, splits, commandAfter } = appWith(crank);

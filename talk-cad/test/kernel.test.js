@@ -4978,6 +4978,26 @@ test('a bent handle of ellipses that change size opens underneath at its widest 
   assert.deepEqual(filled([[0.8, 0, 3], [4, 0, 3], [99.2, 0, 3], [96, 0, 3]]), [1, 0, 1, 0]);
 });
 
+test('a bent grip of round sections that change size opens along its length with few cuts, rounded and with its whole wall', async () => {
+  let cuts = 0;
+  const watched = await loadKernel((all) => ({ getOC: () => new Proxy(all.getOC(), { get: (oc, name) => {
+    if (name === 'BRepAlgoAPI_Cut') cuts++;
+    return oc[name];
+  } }) }));
+  const path = [[0, 0, 0], [40, 0, 20], [80, 0, 10], [120, 0, 30]];
+  for (const [shapes, volume] of [[[oval(20, 14), oval(34, 20)], 9156], [[round(16), round(28)], 8996]]) {
+    cuts = 0;
+    const sections = shapes.map((shape, t) => ({ t, shape }));
+    const out = watched.build(part([{ id: 's', type: 'sweep', path, sections, round: 2, hollow: { t: 2, open: ['-Z'] } }]));
+    clean(out);
+    assert.equal(out.pieces, 1);
+    near(out.volume, volume, 0.01);
+    assert.equal(cuts, 2); // the ends of the space inside, and that space
+    const [outside, inside] = watched.body().faces.filter((face) => face.geomType !== 'PLANE').sort((a, b) => measureArea(b) - measureArea(a));
+    near(measureDistanceBetween(outside, inside), 2, 1e-3);
+  }
+});
+
 test('a round pipe along a bend opens to a trough that turns along, also at an end it names', () => {
   // It starts out upwards with its open side to -X, which is on top at the end.
   const spots = (rad) => [10, 45, 80].map((deg) => [40 - rad * Math.cos((deg * PI) / 180), 0, 5 + rad * Math.sin((deg * PI) / 180)]);

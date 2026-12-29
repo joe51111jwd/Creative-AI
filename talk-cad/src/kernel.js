@@ -876,6 +876,7 @@ export function createKernel(r) {
     const far = by + Math.sign(by) * moved;
     const free = loops(smooth)[0]?.curves.some(({ geomType }) => geomType !== 'LINE' && geomType !== 'CIRCLE');
     const ways = [() => offsetBy(smooth, far), ...(free ? [() => new r.Drawing(movedOutline(readyToMove(loops(smooth)[0]), far))] : [])];
+    if (free && isRound(smooth)) ways.reverse(); // on one smooth curve all round, such as an ellipse, that is as good and far quicker
     for (const way of ways) {
       try {
         const made = way();
@@ -2098,6 +2099,7 @@ export function createKernel(r) {
 
   // Where a sweep has its sections, square to one smooth curve: each place with its outline `d`, drawn at `at` along `u` and `v`.
   function sweepLayout(f, num, warn) {
+    if (f.halfOn?.layout) return f.halfOn.layout;
     const pts = sweepPath(f, num);
     if (pts.length < 2) throw new Error('a sweep needs at least 2 different path points');
     const given = f.sections ?? [];
@@ -2121,16 +2123,22 @@ export function createKernel(r) {
       const n = way.map((v) => v * sign);
       return { at, way, u, n, v: cross(n, u), d: given ? drawShape(given.shape, num, warn) : drawShape(shapeAt(t), num) };
     });
+    if (f.halfOn) {
+      const side = wayInSections(places, f.halfOn.side);
+      for (const place of places) Object.assign(place, inHalves(place.d, side));
+      f.halfOn.layout = { curve, closed, spots, sign, chosen, places, beyond: side };
+      return f.halfOn.layout;
+    }
     return { curve, closed, spots, sign, chosen, places };
   }
 
   // A solid along one smooth curve, with sections that change on the way: those of the layout, or `drawings` in their place.
   function sweepSolid({ curve, closed, spots, sign, chosen, places }, drawings = places.map(({ d }) => d)) {
     const draw = (i) => drawings[i].sketchOnPlane(new r.Plane(places[i].at, places[i].u, places[i].n));
-    const sections = places.map(({ at, u, v }, i) => {
+    const sections = places.map(({ at }, i) => {
       const sketch = draw(i);
       if (!sketch.wire) throw new Error('each section of a sweep must be one outline without holes');
-      const outline = sketch.wire.edges.flatMap((e) => Array.from({ length: 24 }, (_, j) => add(e.pointAt(j / 24).toTuple(), at, -1))).map((p) => [dot(p, u), dot(p, v)]);
+      const outline = loops(drawings[i])[0].curves.flatMap((curve) => Array.from({ length: 24 }, (_, j) => curve.value(curve.firstParameter + ((curve.lastParameter - curve.firstParameter) * j) / 24)));
       const face = sketch.face();
       const { area, centerOfMass } = r.measureShapeSurfaceProperties(face);
       const middle = add(centerOfMass, at, -1);
@@ -2293,7 +2301,8 @@ export function createKernel(r) {
       return f.at === undefined ? [solid] : spots.map((at) => solid.clone().translate(at));
     }
     if (f.type === 'sweep') {
-      const solid = sweepSolid(sweepLayout(f, num, warnOnce));
+      const layout = sweepLayout(f, num, warnOnce);
+      const solid = f.halfOn ? sweptHalf(layout) : sweepSolid(layout);
       return points(f.at, num).map((at) => solid.clone().translate(at));
     }
     if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
@@ -5780,8 +5789,8 @@ export function createKernel(r) {
       const [x, y] = curve.value((curve.firstParameter + curve.lastParameter) / 2);
       return add(at, add(add(o, u, x), v, y));
     }));
-    // The ends may be rounded off, and a straight sweep has no other sections: so also between them.
-    const spots = lines.flatMap(withMiddles).map((p) => r.makeVertex(p));
+    // Each side is one face from end to end. The ends may be rounded off, so it is looked up halfway.
+    const spots = lines.map((line) => r.makeVertex(line.length > 2 ? line[line.length >> 1] : between(...line)));
     faces.push(...body.faces.filter((face) => !isEnd(face) && spots.some((p) => r.measureDistanceBetween(p, face) < TOL)));
     return { faces, runs };
   }
@@ -5805,8 +5814,8 @@ export function createKernel(r) {
   function carveSweep(body, step, at, t, num, layout, runs) {
     const isOpen = opening(body, step.hollow.open);
     const { places } = layout;
-    const outer = (by) => places.map(({ d }, i) => (runs ? withHoles(runs[i].reduce((curves, { out, level }) => (
-      runOut(curves, flatSide(curves, out).onOpen, out, level + 2 * by)), loops(d)[0].curves), []) : d));
+    const outer = (by) => places.map(({ d, round }, i) => (round ?? (runs ? withHoles(runs[i].reduce((curves, { out, level }) => (
+      runOut(curves, flatSide(curves, out).onOpen, out, level + 2 * by)), loops(d)[0].curves), []) : d)));
     const spaceFor = (by) => sweepSolid(layout, outer(by).map((d, i) => {
       const inner = inwards(d, by);
       if (!inner) throw tooThick(t);
@@ -5828,16 +5837,16 @@ export function createKernel(r) {
     });
     const closed = body.faces.filter((face) => !isOpen(face));
     const open = body.faces.filter(isOpen);
-    const [shut, sides] = [true, false].map((atEnd) => closed.filter((face) => ends.some((end) => end.isSame(face)) === atEnd));
+    const sides = closed.filter((face) => !ends.some((end) => end.isSame(face)));
     // Where the body widens, its walls slant and come out thinner than asked: move the sections further.
-    // The lids are as thick as the wall whatever the sections do, so they are cut off only once the sides fit.
+    // The lids are as thick as the wall whatever the sections do, so they are cut off only once the sides fit, and not measured.
     const gauge = wallGauge(sides, t - TOL);
     try {
       let by = t;
       for (let i = 0; i < 5; i++) {
         const whole = spaceFor(by);
         const caps = sweepEnds(whole, step, at, num); // their edges are those of the other faces
-        const beside = gauge.gap(whole.faces.filter((face) => !caps.some((cap) => cap.isSame(face))), true);
+        const beside = gauge.gap(whole.faces.filter((face) => !caps.some((cap) => cap.isSame(face)) && !(step.halfOn && isBeyond(face, layout, at))), true);
         if (!(beside > TOL)) return null;
         if (beside < t - TOL) {
           by *= t / beside;
@@ -5846,15 +5855,12 @@ export function createKernel(r) {
         const lids = lidsFor(by);
         const space = lids.length ? takeOut(whole, lids) : whole;
         const parts = insideOf(body, space, open);
-        const lidGauge = wallGauge(shut, t - TOL);
-        const gap = Math.min(beside, shut.length ? lidGauge.gap(parts.inner) : Infinity);
-        lidGauge.done();
         const out = takeOut(body, space);
         if (!sound(out)) return null;
         if (runs) parts.within = leavesWhole(closed, out);
         // A space that comes out through a wall takes away less than its volume.
         else parts.within &&= Math.abs(volumeOf(body) - volumeOf(out) - volumeOf(space)) < volumeOf(space) * 1e-5;
-        if (!keepsWall(body, out, parts, () => space, isOpen, t, gap)) return null;
+        if (!keepsWall(body, out, parts, () => space, isOpen, t, beside)) return null;
         return { out, space: () => space, parts: parts.within ? partsOf(body, out, closed) : undefined };
       }
       return null;
@@ -6262,9 +6268,56 @@ export function createKernel(r) {
     return { d: polyline(corners), middle: between(corners[0], corners.at(-1)) };
   }
 
+  // The half `d` of a round outline that stays when what lies beyond its widest line along `way` goes, and all of it as
+  // `round`, drawn so that one curve goes over into the next where that line meets it.
+  function inHalves(outline, way) {
+    const { d: beyond } = halfBeyond(outline, way);
+    const d = outline.cut(beyond);
+    const arcs = [d, outline.intersect(beyond)].flatMap((part) => {
+      const { curves } = loops(part)[0];
+      const line = curves.findIndex(({ geomType }) => geomType === 'LINE');
+      return [...curves.slice(line + 1), ...curves.slice(0, line)];
+    });
+    return { d, round: new r.Drawing(new r.Blueprint(arcs)) };
+  }
+
+  // Whether a side of such a sweep, whole and drawn with those seams, lies on the half that goes. `at` is where the sweep is.
+  function isBeyond(face, { places, beyond }, at = [0, 0, 0]) {
+    const p = add(face.pointOnSurface(0.5, 0.5).toTuple(), at, -1);
+    const near = places.reduce((a, b) => (dist(p, b.at) < dist(p, a.at) ? b : a));
+    const off = add(p, near.at, -1);
+    return dot(off, near.u) * beyond[0] + dot(off, near.v) * beyond[1] > widestAt(near.round, beyond);
+  }
+
+  // The half of a sweep of round sections that stays when it opens along its length. Its rim goes straight across between
+  // the seams of the whole one, which run along its widest line, so nothing has to be cut.
+  function sweptHalf(layout) {
+    const whole = sweepSolid(layout, layout.places.map(({ round }) => round));
+    const sides = whole.faces.filter((face) => face.geomType !== 'PLANE');
+    const kept = sides.filter((face) => !isBeyond(face, layout));
+    const others = sides.filter((face) => !kept.includes(face)).flatMap((face) => face.edges);
+    const ends = whole.faces.filter((face) => face.geomType === 'PLANE').map((face) => face.edges);
+    const edges = kept.flatMap((face) => face.edges);
+    const seams = edges.filter((e) => others.some((x) => x.isSame(e)));
+    if (seams.length !== 2) throw new Error('the rim is not between two seams');
+    const maker = new (r.getOC().BRepOffsetAPI_ThruSections)(false, true, 1e-6);
+    for (const seam of seams) maker.AddWire(r.assembleWire([seam]).wrapped);
+    maker.Build();
+    const [rim] = r.cast(maker.Shape()).faces;
+    maker.delete();
+    const lids = ends.map((own) => {
+      const arc = edges.filter((e) => own.some((x) => x.isSame(e)));
+      const line = rim.edges.find((e) => [0, 1].every((k) => arc.some((a) => [0, 1].some((j) => dist(a.pointAt(j).toTuple(), e.pointAt(k).toTuple()) < TOL))));
+      return r.makeFace(r.assembleWire([...arc, line]));
+    });
+    const half = r.makeSolid([...kept, rim, ...lids]);
+    if (!sound(half) || !(volumeOf(half) > 0)) throw new Error('the half is not possible');
+    return half;
+  }
+
   // halved() for a sweep. Its rim turns along with the path, so opening() is told where it is.
   function halvedSweep(step, num, body, at) {
-    if (!step.sections.every(({ shape }) => isRound(drawShape(shape, num)))) return null;
+    if (step.halfOn || !step.sections.every(({ shape }) => isRound(drawShape(shape, num)))) return null;
     const { long } = sweepSides(body, step, at, num);
     if (!long.length) return null;
     const names = long.map(nameOf);
@@ -8645,12 +8698,38 @@ export function createKernel(r) {
     return own.made;
   }
 
+  // A hollow sweep of round sections that is open along its length, made at once from the halves of its sections that
+  // stay: their flat side opens like that of any other sweep. That is far quicker than cutting the other half off a
+  // whole one. Null for any other step, and where it does not come out just as asked.
+  function thinHalf(f, num, box, warn) {
+    if (f.type !== 'sweep' || !isGiven(f.hollow) || !takes(f, 'hollow', () => {})) return null;
+    if (isGiven(f.round?.edges) && f.round.edges !== 'all') return null; // the half has other edges to pick from
+    try {
+      if (!f.sections.every(({ shape }) => isRound(drawShape(shape, num)))) return null;
+      const pts = sweepPath(f, num);
+      const curve = sweepCurve(pts);
+      const ends = comesBack(pts) ? [] : [0, 1].map((k) => unit(curve.tangentAt(k).toTuple()).map((v) => (k ? v : -v)));
+      const sides = [f.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
+      // With an open end as well OpenCascade's shell does it, which leaves a more even wall.
+      if (new Set(sides.map(nameOf)).size !== 1 || ends.some((out) => dot(out, sides[0].dir) > 0.7)) return null;
+      const half = { ...f, halfOn: { side: sides[0] } };
+      const said = [];
+      const sharp = tools(half, num, box, (text) => said.push(text));
+      const amiss = () => { throw new Error('the whole sweep may do better'); };
+      const thinned = thin(soften(sharp, half, num, amiss), sharp, half, num, amiss, box);
+      said.forEach((text) => warn(text));
+      return { sharp, thinned };
+    } catch {
+      return null;
+    }
+  }
+
   // The solids of a step where they go, and what the checks need to know of them. `earlier` has the steps of the
   // group so far when these solids have to stay out of the space inside one of them, and is null otherwise.
   function placedSolids(f, num, box, warn, source, body, earlier) {
-    const sharp = f.type === 'pocket' ? grown(source, f, num) : isGroove(f) ? grooves(f, num, body, warn) : tools(f, num, box, warn);
-    const soft = soften(sharp, f, num, warn);
-    const thinned = thin(soft, sharp, f, num, warn, box);
+    const half = thinHalf(f, num, box, warn);
+    const sharp = half?.sharp ?? (f.type === 'pocket' ? grown(source, f, num) : isGroove(f) ? grooves(f, num, body, warn) : tools(f, num, box, warn));
+    const thinned = half?.thinned ?? thin(soften(sharp, f, num, warn), sharp, f, num, warn, box);
     const walls = thinned.map(({ made }) => made);
     const whole = thinned.map((s) => s.whole);
     const placed = place(walls, f, num);

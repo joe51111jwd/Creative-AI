@@ -42,7 +42,7 @@ function rimOf(color) {
   return { material, fit };
 }
 
-export function createViewer({ canvas, ruler, labels, onTurn, onLift, onRest = () => {} }) {
+export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = () => {}, onRest = () => {} }) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.toneMapping = T.NeutralToneMapping;
   const scene = new T.Scene();
@@ -255,6 +255,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onRest = (
     const piece = pieceAt(e);
     if (!piece || (piece.joint && e.shiftKey)) return;
     const { group, joint, point } = piece;
+    onGrab();
     controls.enabled = false;
     glide = null;
     moved = false;

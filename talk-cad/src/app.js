@@ -19,6 +19,7 @@ import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether } from './choose.js';
+import { driversOf, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
 import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
@@ -156,14 +157,19 @@ let spoken = []; // what was read aloud lately: its words, and until when the mi
 
 let built = null; // the part as the view last got it from the engine
 const REST = 150; // ms without a step after which a movement rests
+const TO_START = 400; // ms in which the pieces glide to where a round begins
+let round = null; // one full round of how the model on show works, or null when nothing of it moves
+let roundOfWhat = ''; // all that decides how that goes
+let player = null; // while the round plays: where the joints stand on screen, and since when it does. The part stays as it is.
 
-const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onTurn: turnJoint, onRest: () => engine.hurry(), onLift: () => drawLooks() });
+const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onGrab: stopPlay, onTurn: turnJoint, onRest: () => engine.hurry(), onLift: () => drawLooks() });
 
 const engine = createEngine({
   limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one
   onBuilt(out, part, still, theirs) {
-    viewer.show(out, still || viewer.pulling || Boolean(document.querySelector('#joints input:active')), part.joints, placedJoints(part));
+    viewer.show(out, still || Boolean(player) || viewer.pulling || Boolean(document.querySelector('#joints input:active')), part.joints, placedJoints(part));
     built = part;
+    findRound();
     poseJoints(); // they may have moved on since it was asked for
     for (const [id, meshes] of Object.entries(out.ghosts ?? {})) {
       const f = part.features.find((x) => x.id === id);
@@ -279,6 +285,7 @@ const panel = createPanel({
     // Cancelling or undoing the answer goes back to these.
     for (const r of inFlight()) if (r.notes) r.notes = r.notes.filter((n) => n !== text);
   }),
+  onGrab: stopPlay,
   onTurn: turnJoint,
   onRest: () => engine.hurry(),
 });
@@ -289,6 +296,10 @@ const panel = createPanel({
 function turnJoint(id, angle, first) {
   const joint = s.part.joints?.find((j) => j.id === id);
   if (!joint) return; // an answer took it away during the drag
+  if (player) {
+    stopPlay();
+    first = true;
+  }
   edits++;
   if (first) remember(clone(s.part));
   standAt(moveTied(s.part, id, angle), [id]);
@@ -298,10 +309,10 @@ function turnJoint(id, angle, first) {
   save();
 }
 
-// Stands the pieces of the model on show where the joints are now, without the engine.
+// Stands the pieces of the model on show where the joints are now, or where playing has them, without the engine.
 function poseJoints() {
   if (!built) return;
-  const joints = built.joints?.map((j) => ({ ...j, now: s.part.joints?.find((x) => x.id === j.id && x.type === j.type)?.now ?? j.now }));
+  const joints = built.joints?.map((j) => ({ ...j, now: player?.values[j.id] ?? s.part.joints?.find((x) => x.id === j.id && x.type === j.type)?.now ?? j.now }));
   const part = { ...built, joints };
   viewer.pose(jointsOf(part), Object.fromEntries((joints ?? []).map((j) => [j.id, j.now])), placedJoints(part));
 }
@@ -330,6 +341,87 @@ function rebuild(ghosts = [], cause = why, still = false, theirs = false) {
   const pose = poseOf(s.part);
   for (const j of s.part.joints ?? []) j.now = pose[j.id];
   engine.build(s.part, ghosts, cause, still, theirs);
+}
+
+// Works out the round of the model on show when it may go another way than before.
+function findRound() {
+  const { joints = [], ties, params, motion, features } = built;
+  const what = JSON.stringify([joints.map(({ now: _, ...joint }) => joint), ties, params, motion, features.map((f) => [f.group, f.off])]);
+  if (what === roundOfWhat) return;
+  roundOfWhat = what;
+  const before = JSON.stringify(round);
+  try {
+    round = roundOf(built);
+  } catch {
+    round = null; // such as a size that is missing, which the build report tells
+  }
+  if (!player || JSON.stringify(round) === before) return;
+  if (round) beginRound();
+  else endPlay();
+}
+
+// Sets off to the start of the round from where the pieces stand on screen.
+function beginRound() {
+  const from = Object.fromEntries(built.joints.map((j) => [j.id, player?.values[j.id] ?? s.part.joints?.find((x) => x.id === j.id)?.now ?? j.now]));
+  player = { from, values: from, began: null, drivers: driversOf(built), frame: player?.frame };
+}
+
+function startPlay() {
+  beginRound();
+  player.frame = requestAnimationFrame(playFrame);
+  drawLooks();
+}
+
+function playFrame(now) {
+  player.frame = requestAnimationFrame(playFrame);
+  player.began ??= now;
+  const ms = now - player.began;
+  player.values = ms < TO_START ? onTheWay(ms / TO_START) : withinEnds(valuesAt(round, (ms - TO_START) / 1000));
+  poseJoints();
+  panel.pose(player.values);
+}
+
+// Where the joints stand `k` of the way to the start of the round, with tied pieces kept together.
+function onTheWay(k) {
+  const { from, drivers } = player;
+  const to = round.moments[0].values;
+  const part = { ...built, joints: built.joints.map((j) => ({ ...j, now: from[j.id] })) };
+  return moveInTurn(part, drivers.map(({ id }) => [id, from[id] + (to[id] - from[id]) * k * k * (3 - 2 * k)])).values;
+}
+
+// A round may leave a hinge whole turns past its end, which looks the same as before them.
+function withinEnds(values) {
+  const near = { ...values };
+  for (const { id, type, min, max } of built.joints) {
+    if (type === 'slide') continue;
+    const past = values[id] > max ? values[id] - max : Math.min(values[id] - min, 0);
+    const back = values[id] - Math.sign(past) * Math.ceil((Math.abs(past) - 1e-6) / 360) * 360;
+    if (back >= min - 1e-6 && back <= max + 1e-6) near[id] = back;
+  }
+  return near;
+}
+
+function endPlay() {
+  cancelAnimationFrame(player?.frame);
+  player = null;
+}
+
+// Leaves the pieces where they are on screen, as one undo step.
+function stopPlay() {
+  if (!player) return;
+  const { values } = player;
+  endPlay();
+  const joints = s.part.joints ?? [];
+  const stand = Object.fromEntries(joints.map((j) => [j.id, Math.min(Math.max(+(values[j.id] ?? j.now).toFixed(4), j.min), j.max)]));
+  if (joints.some((j) => stand[j.id] !== j.now)) {
+    edits++;
+    remember(clone(s.part));
+    standAt({ values: stand }, []);
+    rebuild([], why, true, null);
+    save();
+  }
+  poseJoints();
+  draw();
 }
 
 const isError = (p) => p.level === 'error';
@@ -618,6 +710,7 @@ function keepPart() {
 const newPart = () => startPart();
 
 function startPart(opened = false) {
+  endPlay();
   stopTurn();
   keepPart();
   const units = s.units;
@@ -668,6 +761,7 @@ function leaveExample() {
 }
 
 function unshelve() {
+  endPlay();
   ({ s, past, future, cleared } = shelved);
   shelved = null;
   good.clear();
@@ -696,6 +790,7 @@ function placesText(joints, places) {
 }
 
 function moveJoints(joints, places, it, where) {
+  stopPlay();
   if (joints.every((j, i) => arrived(j.now, places[i]))) return say(`${it} is already ${where}.`);
   const ids = joints.map((j) => j.id);
   const move = moveInTurn(s.part, ids.map((id, i) => [id, places[i]]));
@@ -740,6 +835,8 @@ function drawLooks() {
   $('apart').setAttribute('aria-pressed', String(viewer.apart));
   $('apart').textContent = viewer.apart ? 'Put together' : 'Take apart';
   $('apart').hidden = viewer.pieces < 2;
+  $('play').hidden = !round;
+  $('play').textContent = player ? 'Stop' : 'Play';
   $('put-back').hidden = !viewer.out.length;
   drawSayings();
 }
@@ -788,9 +885,15 @@ const COMMANDS = [
   [/^(close|shut) it$/, () => showInside(false), () => viewer.inside], // nothing on the part moves, so the cut is meant
   [/^(?:open the (.+)|swing the (.+) open)$/, (m) => swing('max', m[1] ?? m[2]), moves],
   [/^(?:(?:close|shut) the (.+)|swing the (.+) (?:closed|shut))$/, (m) => swing('min', m[1] ?? m[2]), moves],
-  [/^(open|close|shut|swing) (it|the) .+$/, (m) => swingPartly(openedPartly(m[0], s.part)), (m) => openedPartly(m[0], s.part)],
+  [/^(open|close|shut|swing) (it|the) .+$/, (m) => {
+    stopPlay(); // "a bit more" goes on from where the pieces are on screen
+    swingPartly(openedPartly(m[0], s.part));
+  }, (m) => openedPartly(m[0], s.part)],
   [{ exec: (words) => slidTo(words, s.part) }, swingPartly],
-  [{ exec: (words) => turnedTo(words, s.part) }, swingPartly],
+  [{ exec: (words) => turnedTo(words, s.part) && words }, (words) => {
+    stopPlay(); // the angle is added to where the pieces are on screen
+    swingPartly(turnedTo(words, s.part));
+  }],
 ];
 
 const ASKS_SAYINGS = /^(what can i say|what can you do|show me the commands)$/;
@@ -1823,7 +1926,7 @@ async function landPiece(mine) {
 // The model is held the way they hold the part, unless they turned it themselves just now.
 // A side they name goes before that, but not while they are dragging.
 function turnTo(side, named = false) {
-  if (!building || viewer.dragging || ['edge', 'details', 'inside'].includes(side)) return;
+  if (!building || player || viewer.dragging || ['edge', 'details', 'inside'].includes(side)) return;
   if (named) viewer.letGo();
   if (!viewer.held) viewer.look(side);
 }
@@ -2985,6 +3088,7 @@ $('part-name').onchange = (e) => {
 $('part-name').onblur = showName;
 $('inside').onclick = () => showInside(!viewer.inside);
 $('apart').onclick = () => showApart(!viewer.apart);
+$('play').onclick = () => (player ? stopPlay() : startPlay());
 $('put-back').onclick = () => putPiecesBack();
 $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.turn(b.dataset.view);

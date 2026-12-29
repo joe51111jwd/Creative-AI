@@ -24,7 +24,7 @@ function drawSwatch(swatch, group = '', shades) {
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
-export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, onHide, onRemove, onForget, onTurn, onRest }) {
+export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, onHide, onRemove, onForget, onGrab, onTurn, onRest }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -178,6 +178,20 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     return el('li', {}, el('span', { textContent: text }), remove);
   }
 
+  // Sets a slider and its number to where the joint stands.
+  function standJoint(row, j, now, units) {
+    const [, , input, out] = row.children;
+    const slides = j.type === 'slide';
+    input.value = now;
+    out.textContent = slides ? inUnit(now, units) : `${Math.round(now)}°`;
+    input.setAttribute('aria-valuetext', slides ? out.textContent : `${Math.round(now)} degrees`);
+  }
+
+  // Moves the sliders alone, with the joints at `values`, by id, until the next draw().
+  function pose(values) {
+    workingJoints(last.part).forEach((j, i) => Object.hasOwn(values, j.id) && standJoint($('joints').children[i], j, values[j.id], last.units));
+  }
+
   // Kept in place while the same joints are there, so a drag is never cut short.
   function drawJoints(joints, problems, units, shades) {
     const list = $('joints');
@@ -186,11 +200,9 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     joints.forEach((j, i) => {
       const [swatch, , input, out] = list.children[i].children;
       drawSwatch(swatch, j.group, shades);
-      const slides = j.type === 'slide';
-      list.children[i].className = slides ? 'slide' : '';
-      Object.assign(input, { min: j.min, max: j.max, step: jointStep(j), value: j.now });
-      out.textContent = slides ? inUnit(j.now, units) : `${Math.round(j.now)}°`;
-      input.setAttribute('aria-valuetext', slides ? out.textContent : `${Math.round(j.now)} degrees`);
+      list.children[i].className = j.type === 'slide' ? 'slide' : '';
+      Object.assign(input, { min: j.min, max: j.max, step: jointStep(j) });
+      standJoint(list.children[i], j, j.now, units);
       while (out.nextSibling) out.nextSibling.remove();
       list.children[i].append(...problems.filter((p) => p.id === j.id).map((p) => el('em', { textContent: p.text })));
     });
@@ -207,6 +219,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
       begun = false;
     };
     input.onpointerdown = () => {
+      onGrab();
       begun = false;
       dragged = true;
     };
@@ -253,7 +266,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
   // The box they leave shows its size again.
   $('sizes').addEventListener('focusout', () => setTimeout(() => draw(last)));
 
-  return { draw };
+  return { draw, pose };
 }
 
 export const stepsUsing = (part, name) => part.features.filter((f) => paramsUsed(f, part).has(name)).map((f) => f.id);

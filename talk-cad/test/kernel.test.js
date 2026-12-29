@@ -461,10 +461,11 @@ test('edges are listed again only after one could be taken', async () => {
   near(out.volume, 11408);
   // The part as it was is listed before it is first measured. Each of the 6 that
   // follow is read once to check it and at most once to list its edges.
+  // The last one is the finished body, read once more to find its size.
   const [before, ...after] = reads.values();
   assert.equal(before, 0);
   assert.equal(after.length, 6);
-  assert.ok(after.every((n) => n <= 2), `faces read ${after} times`);
+  assert.ok(after.every((n, i) => n <= (i === 5 ? 3 : 2)), `faces read ${after} times`);
 });
 
 test('a cut measures only the body it leaves, not again the one it started from', async () => {
@@ -1808,13 +1809,13 @@ test('copies just outside a body with rounded edges are counted, and its exact b
     exact = 0;
     return [watched.build(part([...rounded, ...steps])).problems.map((p) => p.text), exact];
   };
-  looks(); // the rounding is kept from here on, and each new body is measured once to show its size
+  looks(); // the rounding is kept from here on. The size shown comes from the faces, not from the whole body
   for (const count of [2, 21]) {
     const [texts, more] = looks(grooves(30.8, count));
     assert.deepEqual(texts, [`1 of ${count} copies do not touch the part, the first one with its centre at [30.8, 0, 20]`]);
-    assert.equal(more, 2);
+    assert.equal(more, 1);
   }
-  assert.deepEqual(looks(grooves(20, 2)), [[], 1]);
+  assert.deepEqual(looks(grooves(20, 2)), [[], 0]);
 });
 
 test('a moved row of holes also says which ones still miss', () => {
@@ -2046,7 +2047,7 @@ test('after only a joint angle changed, the STEP file has the turned pose', asyn
   near(Math.min(...points.map((v) => v[0])), -24);
 });
 
-// A kernel that counts how often a shape is measured the slow way.
+// A kernel that counts how often a shape is measured the slow way, or only those `which` picks.
 async function measured() {
   const count = { slow: 0 };
   const kernel = await loadKernel();
@@ -2054,10 +2055,10 @@ async function measured() {
   const slow = Object.getOwnPropertyDescriptor(shapeOf(kernel.body()), 'boundingBox');
   return {
     kernel,
-    count(run) {
+    count(run, which = () => true) {
       count.slow = 0;
       const proto = shapeOf(kernel.body());
-      Object.defineProperty(proto, 'boundingBox', { ...slow, get() { count.slow++; return slow.get.call(this); } });
+      Object.defineProperty(proto, 'boundingBox', { ...slow, get() { if (which(this)) count.slow++; return slow.get.call(this); } });
       try { run(); } finally { Object.defineProperty(proto, 'boundingBox', slow); }
       return count.slow;
     },
@@ -2079,7 +2080,8 @@ test('the outer box is measured again only for a body that changed or turned', a
   p.joints[0].at = [-30, 0, 5];
   assert.equal(count(() => boxIs(k.build(p), [[-34, -10, 0], [20, 10, 45]])), 0);
   p.features[1].depth = 6;
-  assert.equal(count(() => boxIs(k.build(p), [[-36, -10, 0], [20, 10, 45]])), 1);
+  const n = count(() => boxIs(k.build(p), [[-36, -10, 0], [20, 10, 45]]));
+  assert.ok(n > 0 && n <= 6, `${n} measured, and the arm has 6 faces`);
 });
 
 test('the outer box follows a group that slides, without measuring it again', async () => {
@@ -2100,9 +2102,10 @@ test('the outer box follows a group that slides, without measuring it again', as
 test('only a hole that goes through measures the body, once for all its positions', async () => {
   const { kernel: k, count } = await measured();
   const row = (depth) => part([block(40, 40, 10), { id: 'h', type: 'hole', at: [[-10, 0, 10], [0, 0, 10], [10, 0, 10]], d: 4, depth }]);
-  const blind = count(() => clean(k.build(row(5))));
+  const whole = (s) => s.faces.length > 1; // the size shown is found from single faces
+  const blind = count(() => clean(k.build(row(5))), whole);
   k.build(part([block(1, 1, 1)]));
-  assert.equal(count(() => clean(k.build(row('through')))), blind + 1);
+  assert.equal(count(() => clean(k.build(row('through'))), whole), blind + 1);
 });
 
 test('the outer box of a turned round body is exact, from only a few of its faces', async () => {
@@ -2118,6 +2121,24 @@ test('the outer box of a turned round body is exact, from only a few of its face
     const n = count(() => { out = k.build(p); });
     assert.ok(n > 0 && n < faces / 2, `${n} of ${faces} faces measured at ${now} degrees`);
     boxIs(out, k.body().boundingBox.bounds);
+  }
+});
+
+test('the outer box of a rounded, a curved and a turned body is that of the whole body, without measuring a rounded corner', async () => {
+  const { kernel: k, count } = await measured();
+  const rounded = [block(40, 30, 20), { id: 'v', type: 'fillet', r: 6, edges: { dir: 'Z' } }, { id: 'a', type: 'fillet', r: 2, edges: 'all' }];
+  const curved = [
+    { id: 'c', type: 'cylinder', axis: '+Z', at: [3, 0, 0], d: 30, h: 12 },
+    { id: 'n', type: 'cylinder', axis: '+Y', at: [18, -8, 6], d: 7, h: 16 },
+  ];
+  const turned = { ...part(rounded.map((f) => ({ ...f, group: 'arm' }))), joints: [{ id: 'j', group: 'arm', axis: '+Y', at: [-20, 0, 0], min: 0, max: 90, now: 33 }] };
+  for (const [p, want] of [[part(rounded), [[-20, -15, 0], [20, 15, 20]]], [part(curved), [[-12, -15, 0], [21.5, 15, 12]]], [turned]]) {
+    let out;
+    assert.equal(count(() => { out = k.build(p); }, (s) => s.geomType === 'TORUS'), 0);
+    clean(out);
+    const exact = k.body().boundingBox.bounds;
+    out.box.flat().forEach((v, i) => assert.ok(Math.abs(v - exact.flat()[i]) < 1e-5, `box ${JSON.stringify([out.box, exact])}`));
+    if (want) boxIs(out, want);
   }
 });
 

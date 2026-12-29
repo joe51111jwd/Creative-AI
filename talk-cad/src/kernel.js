@@ -1526,6 +1526,7 @@ export function createKernel(r) {
   // ---------- outer box ----------
 
   const join = (a, b) => [a[0].map((v, k) => Math.min(v, b[0][k])), a[1].map((v, k) => Math.max(v, b[1][k]))];
+  const meet = (a, b) => [a[0].map((v, k) => Math.max(v, b[0][k])), a[1].map((v, k) => Math.min(v, b[1][k]))];
   const holds = (a, b) => [0, 1, 2].every((k) => a[0][k] <= b[0][k] && b[1][k] <= a[1][k]);
 
   // A box that is quick to find and never too small, but may be too large.
@@ -1537,17 +1538,17 @@ export function createKernel(r) {
 
   const NONE = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
 
-  // What the box around a group is made from, before its joint moves it.
-  function restBoxes(made) {
+  // What the box around a group is made from, before its joint moves it. Needs the mesh.
+  function restBoxes(made, margin) {
     return made.rest ??= {
-      solid: made.solid?.boundingBox.bounds,
+      solid: made.solid && boxOfFaces(outerFaces(made.solid, made.mesh, Object.values(AXES), margin), [0, 1, 2]),
       springs: made.springs.map((s) => ({ loose: looseBox(s), exact: once(() => s.boundingBox.bounds) })),
     };
   }
 
   // The same where the joint puts it, kept until it moves again.
   function movedBoxes(made, turn, margin) {
-    const rest = restBoxes(made);
+    const rest = restBoxes(made, margin);
     if (!turn) return rest;
     if (made.moved?.stand !== turn.stand) {
       made.moved = {
@@ -1569,8 +1570,8 @@ export function createKernel(r) {
     const straight = turn.rows.map((row) => row.filter((v) => Math.abs(v) > 1e-12).length === 1);
     const ends = turn.rows.map((row, k) => rest.solid.map((p) => dot(row, p) + turn.shift[k]).sort((a, b) => a - b));
     if (!straight.every(Boolean)) {
-      const box = outerFaces(solid, mesh, turn.rows.filter((row, k) => !straight[k]), margin)
-        .reduce((all, face) => join(all, turn.move(face).boundingBox.bounds), NONE);
+      const askew = [0, 1, 2].filter((k) => !straight[k]);
+      const box = boxOfFaces(outerFaces(solid, mesh, askew.map((k) => turn.rows[k]), margin), askew, turn.move);
       straight.forEach((is, k) => { if (!is) ends[k] = [box[0][k], box[1][k]]; });
     }
     return [0, 1].map((side) => ends.map((e) => e[side]));
@@ -1601,6 +1602,37 @@ export function createKernel(r) {
     }
     const found = mesh.faces.filter((face) => outer.has(face.hashCode));
     return faceGroups.length === mesh.faces.length && found.length >= outer.size ? found : [solid];
+  }
+
+  // The box around the whole ring that a rounded corner is a piece of, worked out from four
+  // points on it. Along a flat side it ends where the side is, and the quick box goes past.
+  function ringBox(face) {
+    const surface = new face.oc.BRepAdaptor_Surface(face.wrapped, false);
+    const at = (u, v) => {
+      const p = surface.Value(u, v);
+      const out = [p.X(), p.Y(), p.Z()];
+      p.delete();
+      return out;
+    };
+    const [outer, across, side, inner] = [at(0, 0), at(Math.PI, 0), at(Math.PI / 2, 0), at(0, Math.PI)];
+    surface.delete();
+    const center = between(outer, across);
+    const axis = unit(cross(add(outer, center, -1), add(side, center, -1)));
+    const [ring, tube] = [dist(between(outer, inner), center), dist(outer, inner) / 2];
+    const reach = axis.map((v) => ring * Math.sqrt(Math.max(0, 1 - v * v)) + tube);
+    return [add(center, reach, -1), add(center, reach)];
+  }
+
+  // The exact box around faces, along the axes `along`. Simple faces go first: they take no
+  // time, and a slow rounded one often only touches the plane that one of them lies in.
+  function boxOfFaces(faces, along, move = (s) => s) {
+    const simple = (face) => ['PLANE', 'CYLINDRE', 'CONE'].includes(face.geomType);
+    return [...faces].sort((a, b) => simple(b) - simple(a)).reduce((box, face) => {
+      const there = move(face);
+      const loose = face.geomType === 'TORUS' ? meet(looseBox(there), ringBox(there)) : looseBox(there);
+      const inside = along.every((k) => box[0][k] < loose[0][k] + 1e-6 && loose[1][k] - 1e-6 < box[1][k]);
+      return inside ? box : join(box, there.boundingBox.bounds);
+    }, NONE);
   }
 
   // The box around everything. A spring is the slowest to measure, so that is only
@@ -2031,8 +2063,9 @@ export function createKernel(r) {
       const shapes = [...(made.solid ? [made.solid] : []), ...made.springs];
       made.volume ??= shapes.reduce((sum, s) => sum + volumeOf(s), 0);
     }
-    // Sized by the unturned part, so that turning a joint keeps the meshes.
-    const diag = dist(...boxAround(full.map(([, made]) => restBoxes(made))));
+    // Sized by the unturned part, so that turning a joint keeps the meshes. The quick box
+    // will do for that; the exact one is found with the help of the mesh.
+    const diag = dist(...full.map(([, made]) => made.loose ??= [...(made.solid ? [made.solid] : []), ...made.springs].map(looseBox).reduce(join)).reduce(join));
     const tolerance = fine ? Math.min(0.02, diag / 4000) : Math.max(diag / 1500, 0.01);
     const meshKey = `${tolerance} ${fine}`;
     for (const [, made] of full) {

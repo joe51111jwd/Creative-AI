@@ -1,6 +1,7 @@
 // Turns the part data into a real B-rep solid with replicad / OpenCascade.
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
+import { findBallLimits } from './ball-check.js';
 import { beltLengths, beltOutline } from './belt.js';
 import { keepsAway } from './clear.js';
 import { boughtPart, boxAround as boxOfBought, hasLength, isPressedIn, openingFor, withoutGrip } from './bought.js';
@@ -11198,7 +11199,7 @@ export function createKernel(r) {
     });
   }
 
-  // Finds the hinges that turn about a line outside their pieces, and those that nothing holds. With a step that `failed`,
+  // Finds the hinges that turn about a line outside their pieces, those that nothing holds, and ball joints that swing too far. With a step that `failed`,
   // what holds a piece may be missing.
   function* findBadPivots(groups, part, failed) {
     if (!part.joints?.length) return [];
@@ -11208,6 +11209,7 @@ export function createKernel(r) {
       found.push(...yield* findPivots(part, pieces));
       const near = (a, b) => comeNear(groups.get(a), groups.get(b), LOOSE.least);
       if (!failed) found.push(...yield* findUnheld(part, pieces, near, new Set(found.map((p) => p.id))));
+      found.push(...yield* findBallLimits(part, pieces));
     } catch {
       // the pieces cannot be meshed or compared, and the part itself is fine
     }

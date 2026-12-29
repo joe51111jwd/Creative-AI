@@ -116,7 +116,7 @@ function cornerNear(meshes, p) {
 }
 
 // The joints that a tie moves together. What carries both sides of a pin is not a part of its loop.
-function tiedIn({ ties = [] }, joints) {
+export function tiedIn({ ties = [] }, joints) {
   return new Set(ties.flatMap((t) => {
     if (t.joints) return t.joints;
     const [a, b] = t.groups.map((group) => chainOf(joints, group).map((j) => j.id));

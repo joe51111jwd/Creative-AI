@@ -119,6 +119,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/rack-check.js` | tells when a gear and the rack it is tied to do not fit: their distance, ratio, direction or module is wrong, or the gear runs off the end of the rack |
 | `src/cam-check.js` | tells when the roller of a follower does not rest on its cam: it hovers, cuts in, stands off to the side or lies beside it |
 | `src/pivot.js` | tells when the axis of a hinge lies outside the pieces it joins, and where it may belong |
+| `src/ball-check.js` | tells when a ball joint may swing further than its neck and socket allow, and which limits fit |
 | `src/fit.js` | tells when a pin that a hinge turns has no room in its hole |
 | `src/load.js` | tells when a servo or stepper motor is too weak to hold up what its hinge carries, from the weight and the furthest reach of that, and answers "how much can it lift" |
 | `src/ring-check.js` | tells when a gear does not fit the ring with teeth inside that it lies in: its distance or module, or the teeth of the ring with a sun and planets |

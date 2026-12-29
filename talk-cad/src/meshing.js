@@ -16,7 +16,7 @@ const mm = (v) => formatSize(v, 'mm');
 const short = (v) => +v.toPrecision(4);
 
 // How far a point is from the line through `at` along the unit vector `dir`.
-function fromAxis(p, { at, dir }) {
+export function fromAxis(p, { at, dir }) {
   const way = minus(p, at);
   const along = dot(way, dir);
   return Math.hypot(...way.map((v, k) => v - along * dir[k]));

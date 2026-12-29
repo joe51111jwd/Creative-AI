@@ -494,12 +494,11 @@ export function createKernel(r) {
   // knots are spaced by the root of the distance, because replicad's own
   // drawPointsInterpolation bulges far out between points at uneven distances.
   // The points are in the plane or in space, and so is the curve. One that closes
-  // without a corner runs on smoothly there too, and so does every `loop`.
-  function smoothCurve(points, way, loop = !way && closesSmoothly(points)) {
+  // without a corner runs on smoothly there too, and so does every `loop`. `t` are other knots for it.
+  function smoothCurve(points, way, loop = !way && closesSmoothly(points), t = knotsOf(points)) {
     const m = points.length - 1;
     const flat = points[0].length === 2;
     const chord = (i) => Math.hypot(...points[i + 1].map((v, k) => v - points[i][k]));
-    const t = knotsOf(points);
     const step = (i) => t[i + 1] - t[i];
     const bend = points[0].map((_, k) => { // the second derivative at each point
       const slope = (i) => (points[i + 1][k] - points[i][k]) / step(i);
@@ -2118,13 +2117,17 @@ export function createKernel(r) {
       const counts = all.map((list) => list.length - 1);
       throw new Error(`all sections of a loft need the same number of holes, but these have ${counts.slice(0, -1).join(', ')} and ${counts.at(-1)}: make one loft of the outlines without holes and one of the space inside, and cut the second from the first`);
     }
-    const [body, ...holes] = all[0].map((_, k) => loftOutlines(sections.map(({ h }, i) => ({ d: new r.Drawing(all[i][k]), h })), f, at, k ? undefined : domes, more));
+    const [body, ...holes] = all[0].map((_, k) => loftOutlines(sections.map(({ h, poses }, i) => ({ d: new r.Drawing(all[i][k]), h, pose: poses?.[k] })), f, at, k ? undefined : domes, more));
     return holes.reduce((rest, hole) => rest.cut(hole), body);
   }
 
-  // The outlines cut into equally many pieces that belong together, in order and all the same way round. Places
-  // belong together that are equally far along their outlines, from where these lie best on one another.
-  function matched(sections) {
+  // How far each outline of a section is turned, in degrees, and around which point: its own one and those of its holes.
+  // Null for a circle, which can be turned any way. Only the points of a `free` one may tell that it is turned.
+  const posesOf = (shape, num) => [shape, ...(shape.band ? [shape] : []), ...(shape.holes ?? [])]
+    .map(({ kind, angle, c }) => (kind === 'circle' ? null : { turn: num(angle ?? 0), c: (c ?? [0, 0]).map(num), free: kind === 'path' }));
+
+  // The outlines all the same way round, with their lengths, and for each a ring of points at even distances around its middle.
+  function traced(sections) {
     const outlines = sections.map(({ d }) => {
       const trace = (curves) => {
         let far = 0;
@@ -2135,10 +2138,10 @@ export function createKernel(r) {
         return { sides, whole: far };
       };
       const { curves } = loops(d)[0];
-      const traced = trace(curves);
-      const pts = traced.sides.flatMap(({ spots }) => spots.map(({ p }) => p));
+      const whole = trace(curves);
+      const pts = whole.sides.flatMap(({ spots }) => spots.map(({ p }) => p));
       const area = pts.reduce((sum, [x, y], i) => sum + pts.at(i - 1)[0] * y - x * pts.at(i - 1)[1], 0);
-      if (area > 0) return traced;
+      if (area > 0) return whole;
       return trace(curves.toReversed().map((curve) => {
         const back = curve.clone();
         back.reverse();
@@ -2163,6 +2166,14 @@ export function createKernel(r) {
         return [p[0] - x, p[1] - y];
       });
     });
+    return { outlines, spotAt, rings };
+  }
+
+  // The outlines cut into equally many pieces that belong together, in order and all the same way round. Places
+  // belong together that are equally far along their outlines, from where these lie best on one another.
+  function matched(sections) {
+    const { outlines, spotAt, rings } = traced(sections);
+    const count = rings[0].length;
     const starts = [0];
     rings.slice(1).forEach((ring, i) => {
       const before = Math.round(starts[i] * count);
@@ -2218,6 +2229,122 @@ export function createKernel(r) {
     }
   }
 
+  // How far each section is turned and around which point, counted on from one to the next, or null where they do not
+  // twist or have corners to go by. OpenCascade cuts smooth outlines without regard to that, and squeezes the loft flat.
+  function twistOf(sections, ruled) {
+    const all = sections.map(({ d }) => loops(d)[0].curves);
+    const flows = (curves) => curves.length < 3 || curves.some(({ geomType }) => geomType !== 'LINE' && geomType !== 'CIRCLE');
+    const known = sections.map(({ pose }) => pose).filter(Boolean);
+    if (!known.length || sections.some(({ pose }) => pose === undefined) || !all.some(flows) || !all.every(runsOn)) return null;
+    const given = known.some(({ turn }) => Math.abs(turn - known[0].turn) > 1e-6);
+    if (!given && !known.every(({ free }) => free)) return null;
+    const middles = sections.map(({ d }) => d.boundingBox.center);
+    const twist = [];
+    if (given) {
+      sections.forEach(({ pose }, i) => {
+        const before = twist.at(-1)?.turn;
+        const turn = pose?.turn ?? before ?? known[0].turn;
+        const by = (turn - (before ?? turn)) % 360;
+        twist.push({ turn: (before ?? turn) + (Math.abs(by) > 180 ? by - 360 * Math.sign(by) : by), c: pose?.c ?? middles[i] });
+      });
+    } else {
+      const rings = traced(sections).rings.map((ring, i) => {
+        const c = [0, 1].map((k) => ring.reduce((sum, p) => sum + p[k], 0) / ring.length);
+        return { c: c.map((v, k) => v + middles[i][k]), ring: ring.map(([x, y]) => [x - c[0], y - c[1]]) };
+      });
+      rings.forEach(({ c, ring }, i) => {
+        if (!i) return twist.push({ turn: 0, c });
+        const from = rings[i - 1].ring;
+        // The turn that lays the points best on those before, for each point to begin at.
+        const fits = ring.map((_, by) => {
+          const [x, y] = from.reduce(([p, q], a, j) => {
+            const b = ring[(j + by) % ring.length];
+            return [p + a[0] * b[0] + a[1] * b[1], q + a[0] * b[1] - a[1] * b[0]];
+          }, [0, 0]);
+          return { fit: Math.hypot(x, y), turn: Math.atan2(y, x) * (180 / Math.PI) };
+        });
+        const best = Math.max(...fits.map(({ fit }) => fit));
+        const { turn } = fits.filter(({ fit }) => fit > best * 0.999).reduce((a, b) => (Math.abs(b.turn) < Math.abs(a.turn) ? b : a));
+        const alike = best / Math.sqrt([from, ring].map((list) => list.reduce((sum, [x, y]) => sum + x * x + y * y, 0)).reduce((a, b) => a * b));
+        return twist.push({ turn: twist[i - 1].turn + (alike > 0.98 ? turn : 0), c });
+      });
+    }
+    const steps = twist.slice(1).map(({ turn }, i) => Math.abs(turn - twist[i].turn));
+    // Straight from point to point there is nothing left in the middle of half a turn.
+    return Math.max(...steps) > (given ? 1e-6 : 1) && !(ruled && Math.max(...steps) > 90 + 1e-6) ? twist : null;
+  }
+
+  // The sections of a loft that twists as twistOf() tells, cut into pieces that belong together: matched as they are
+  // before they are turned. `caps` tells how many at the start and end are for its domes. Smooth sides get sections in
+  // between, as from one to the next they run nearly straight and so too close to the middle.
+  function twisted(sections, twist, caps, ruled) {
+    const level = matched(sections.map(({ d, h }, i) => ({ h, d: d.rotate(-twist[i].turn, twist[i].c) })));
+    const [from, to] = [caps[0], sections.length - 1 - caps[1]];
+    const stops = level.flatMap(({ h }, i) => {
+      if (ruled || i < from || i >= to) return [{ h, i }];
+      const by = Math.abs(twist[i + 1].turn - twist[i].turn);
+      const parts = Math.max(Math.ceil(by / 30 - 1e-6), to - from === 1 && by > 1e-6 ? 2 : 1);
+      return Array.from({ length: parts }, (_, k) => (k ? { h: h + ((level[i + 1].h - h) * k) / parts, i, v: k / parts } : { h, i }));
+    });
+    const lists = (all) => [all.slice(0, caps[0]), all.slice(caps[0], all.length - caps[1]), all.slice(all.length - caps[1])];
+    if (stops.length === level.length) return lists(level.map(({ d, h }, i) => ({ h, d: d.rotate(twist[i].turn, twist[i].c) })));
+    // All go through equally many points then, at the same places along their curves.
+    const outlines = level.map(({ d }) => loops(d)[0].curves);
+    const heights = level.map(({ h }) => h).slice(from, to + 1);
+    // How much of each section is in one at `h` after section i: it follows the curve through those next to it.
+    const sharesAt = ({ h, i, v }) => {
+      const near = (k) => {
+        const first = Math.max(0, k - 1);
+        const shares = mixAt(heights.slice(first, k + 2), h);
+        return heights.map((_, j) => shares[j - first] ?? 0);
+      };
+      const [a, b] = [near(i - from), near(i - from + 1)];
+      return a.map((share, j) => share * (1 - v) + b[j] * v);
+    };
+    const drawn = (steps) => {
+      const rings = outlines.map((curves) => curves.flatMap((curve) => {
+        const [start, end] = [curve.firstParameter, curve.lastParameter];
+        return Array.from({ length: steps }, (_, k) => curve.value(start + ((end - start) * k) / steps));
+      }));
+      const all = rings.map((ring) => knotsOf([...ring, ring[0]]));
+      const knots = all[0].map((_, k) => all.reduce((sum, t) => sum + t[k] / t.at(-1), 0));
+      const through = (ring) => smoothCurve([...ring, ring[0]], undefined, true, knots);
+      const off = Math.max(...rings.map((ring, i) => {
+        const curve = through(ring);
+        return Math.max(...ring.map((_, k) => {
+          const side = outlines[i][Math.floor(k / steps)];
+          const p = side.value(side.firstParameter + ((side.lastParameter - side.firstParameter) * ((k % steps) + 0.5)) / steps);
+          const [a, b] = [0.45, 0.55].map((x) => curve.value(knots[k] + (knots[k + 1] - knots[k]) * x));
+          return Math.abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / Math.hypot(b[0] - a[0], b[1] - a[1]);
+        }));
+      }));
+      return { rings, knots, through, off };
+    };
+    let made = drawn(16);
+    for (let steps = 32; made.off > 2e-3 && steps <= 128; steps *= 2) made = drawn(steps);
+    const { rings, knots, through } = made;
+    const half = knots[rings[0].length / 2];
+    return lists(stops.map((stop) => {
+      const shares = stop.v ? [...Array(from).fill(0), ...sharesAt(stop)] : level.map((_, j) => (j === stop.i ? 1 : 0));
+      const mix = (of) => shares.reduce((sum, share, j) => (share ? sum + share * of(j) : sum), 0);
+      const turn = mix((j) => twist[j].turn);
+      const c = [0, 1].map((k) => mix((j) => twist[j].c[k]));
+      const curve = through(rings[0].map((_, n) => [0, 1].map((k) => mix((j) => rings[j][n][k]))));
+      // In two halves, as OpenCascade cannot cut through a face that closes on itself smoothly.
+      return { h: stop.h, d: new r.Drawing(new r.Blueprint(curve.splitAt([half]))).rotate(turn, c) };
+    }));
+  }
+
+  // About the volume of a loft, from its sections and the way from each to the next.
+  function loftedVolume(sections) {
+    const areas = sections.map(({ d }) => {
+      const pts = loops(d)[0].curves.flatMap((curve) => alongCurve(curve, 1).slice(1));
+      const turned = pts.reduce((sum, [x, y], i) => sum + pts.at(i - 1)[0] * y - x * pts.at(i - 1)[1], 0);
+      return Math.abs(turned) / 2;
+    });
+    return areas.slice(1).reduce((sum, area, i) => sum + ((area + areas[i]) / 2) * Math.abs(sections[i + 1].h - sections[i].h), 0);
+  }
+
   function loftOutlines(sections, f, at, [start, end] = [0, 0], more = 0) {
     const ax = axisOf(f.axis);
     const { u, n } = SKETCH[ax.letter];
@@ -2248,15 +2375,26 @@ export function createKernel(r) {
         ...(above.length ? without(loft([last, ...above], false), last.h) : []),
       ]);
     };
+    const least = loftedVolume(sections) * 0.1;
+    const filled = (solid) => {
+      if (!(volumeOf(solid) > least)) throw new Error('the loft comes out squeezed flat, with next to no volume: let the heights of its sections go on one way, and turn them less from one to the next or give it more in between');
+      return solid;
+    };
+    const twist = twistOf(sections, f.ruled !== false);
+    if (twist) {
+      const lists = twisted([...before, ...sides, ...after], [...before.map(() => twist[0]), ...twist, ...after.map(() => twist.at(-1))], [before.length, after.length], f.ruled !== false);
+      const solid = filled(build((list, ruled) => (ruled ? loftPieces(sketched(list), true) : smoothLoft(sketched(list), true, true)), ...lists));
+      if (sound(solid)) return solid;
+    }
     try {
-      return build(direct, before, sides, after);
+      return filled(build(direct, before, sides, after));
     } catch (err) {
       // OpenCascade cuts outlines with different corners to match, and often fails at it, more so on flat ones.
       const all = matched([...before, ...sides, ...after]);
       const from = before.length;
       const to = from + sides.length;
       const solid = build((list, ruled) => loftPieces(sketched(list), ruled), all.slice(0, from), all.slice(from, to), all.slice(to));
-      if (!sound(solid)) throw err;
+      if (!sound(solid) || !(volumeOf(solid) > least)) throw err;
       return solid;
     }
   }
@@ -2608,7 +2746,7 @@ export function createKernel(r) {
         case 'loft': {
           const secs = f.sections ?? [];
           if (secs.length < 2) throw new Error('a loft needs at least 2 sections');
-          return loftThrough(secs.map((s) => ({ d: drawShape(s.shape, num, warnOnce), h: num(s.h) })), f, at, domes);
+          return loftThrough(secs.map((s) => ({ d: drawShape(s.shape, num, warnOnce), h: num(s.h), poses: posesOf(s.shape, num) })), f, at, domes);
         }
         case 'revolve':
           return spin(turnedProfile(f, num, warnOnce), at, ax.dir, f.angle === undefined ? 360 : num(f.angle));
@@ -6113,7 +6251,7 @@ export function createKernel(r) {
   // With `even` it gives null for a twisted loft whose walls would be thicker in some places than they have to be.
   function carveLoft(body, step, at, t, num, even = false) {
     const ax = axisOf(step.axis);
-    const secs = step.sections.map(({ h, shape }) => ({ h: num(h), shape, d: drawShape(shape, num) }));
+    const secs = step.sections.map(({ h, shape }) => ({ h: num(h), shape, d: drawShape(shape, num), poses: posesOf(shape, num) }));
     const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
     const isOpenEnd = opening(body, sides.filter(({ letter }) => letter === ax.letter).map(nameOf));
     const long = sides.filter(({ letter }) => letter !== ax.letter);
@@ -6146,7 +6284,7 @@ export function createKernel(r) {
     const stops = long.length ? lidsAt(ends.filter((end) => end.domed)) : [];
     const heightOf = (p) => dot(add(p, at, -1), ax.dir);
     const spaceFor = (moves) => {
-      const inner = secs.map(({ d, h }, i) => ({ d: inwards((!domed && runs[i]?.out(2 * moves[i].by)) || d, moves[i].by), h: h + moves[i].up }));
+      const inner = secs.map(({ d, h, poses }, i) => ({ d: inwards((!domed && runs[i]?.out(2 * moves[i].by)) || d, moves[i].by), h: h + moves[i].up, poses }));
       const upright = inner.every(({ h }, i) => !i || (h - inner[i - 1].h) * (secs[i].h - secs[i - 1].h) > 0);
       if (!upright || inner.some(({ d }) => !d) || !sameLoops(inner)) return null;
       const within = domes.map((height, i) => height && height - moves.at(-i).by);
@@ -6160,7 +6298,7 @@ export function createKernel(r) {
     // The space between domes is closed all round, and a second one opens it. That one is a little
     // narrower, so that no two faces nearly lie in one another, and stops a wall before a dome.
     const openedBy = (space, by) => {
-      const way = secs.map(({ d, h }, i) => ({ d: inwards(runs[i].out(2 * by), by * 1.05), h }));
+      const way = secs.map(({ d, h, poses }, i) => ({ d: inwards(runs[i].out(2 * by), by * 1.05), h, poses }));
       if (way.some(({ d }) => !d) || !sameLoops(way)) return null;
       return space.fuse([...stops, ...lids].reduce((rest, lid) => rest.cut(lid), loftThrough(way, step, at)));
     };
@@ -7110,11 +7248,11 @@ export function createKernel(r) {
   // Whether an outline is one smooth curve all round, like a circle or an ellipse, which is drawn as two halves.
   function isRound(d) {
     const curves = loops(d)[0]?.curves ?? [];
-    return curves.length > 0 && curves.length < 3 && curves.every((curve, i) => {
-      const [[x, y], [x2, y2]] = [curve.tangentAt(1), curves[(i + 1) % curves.length].tangentAt(0)];
-      return Math.abs(Math.atan2(x * y2 - y * x2, x * x2 + y * y2)) < 0.01;
-    });
+    return curves.length > 0 && curves.length < 3 && runsOn(curves);
   }
+
+  // Whether the sides of a closed outline run into one another without a corner.
+  const runsOn = (curves) => curves.every((curve, i) => turnAt(curve, curves[(i + 1) % curves.length]) < 0.01);
 
   // How far along `way` a round outline is widest: halfway between the tips of its two sides.
   function widestAt(d, way) {
@@ -8443,7 +8581,7 @@ export function createKernel(r) {
   function largerDomes(f, gap, num) {
     const domes = f.type === 'loft' ? domesOf(f, num) : [];
     if (!domes.some(Boolean)) return null;
-    const secs = f.sections.map(({ h, shape }) => ({ h: num(h), d: smoothed(drawShape(shape, num)).d }));
+    const secs = f.sections.map(({ h, shape }) => ({ h: num(h), d: smoothed(drawShape(shape, num)).d, poses: posesOf(shape, num) }));
     if (secs.some(({ d }) => loops(d).length !== 1)) return null;
     try {
       const piece = loftThrough(secs, f, [0, 0, 0], domes);

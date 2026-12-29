@@ -2734,6 +2734,58 @@ test('a loft can run smoothly through its sections', () => {
   boxIs(smooth, [[-20, -10, 0], [20, 10, 60]]);
 });
 
+const thinOval = (angle, more) => ({ kind: 'ellipse', w: 24, h: 3, angle, ...more });
+// A loft over a height of 60 with its volume, and how wide and thick it is halfway up, where it is turned by `middle` degrees.
+const turnedLoft = (shapes, middle, more = {}) => {
+  const f = { id: 'l', type: 'loft', axis: '+Z', at: [0, 0, 0], ruled: false, sections: shapes.map((shape, i) => ({ h: (60 * i) / (shapes.length - 1), shape })), ...more };
+  const across = (angle) => {
+    const slit = { id: 'slit', type: 'extrude', op: 'intersect', at: [0, 0, 29.99], depth: 0.02, shape: { kind: 'rect', w: 100, h: 0.02, angle } };
+    const { box: [low, high] } = kernel.build(part([f, slit]));
+    return Math.hypot(high[0] - low[0], high[1] - low[1]);
+  };
+  const [wide, thick] = [across(middle), across(middle + 90)];
+  const out = kernel.build(part([f]));
+  clean(out);
+  assert.equal(out.pieces, 1);
+  return { volume: out.volume, wide, thick };
+};
+
+test.slow('a smooth loft of ovals keeps its full thickness however it twists', () => {
+  for (const [angles, middle] of [[[14, 50], 32], [[14, 32, 50], 32], [[0, 30, 60, 90], 45], [[0, -90], -45], [[350, 10], 0], [[0, 180], 90]]) {
+    const { volume, wide, thick } = turnedLoft(angles.map((angle) => thinOval(angle)), middle);
+    near(volume, PI * 12 * 1.5 * 60, 0.05);
+    near(wide, 24, 0.03);
+    near(thick, 3, 0.05);
+  }
+  const { wide, thick } = turnedLoft([thinOval(50, { w: 28, h: 4 }), thinOval(14, { w: 20, h: 2 })], 32);
+  near(wide, 24, 0.03);
+  near(thick, 3, 0.05);
+});
+
+test.slow('any smooth outline keeps its thickness in a twisted loft, also when only its points are turned', () => {
+  const points = [[-12, 0], [-4, -3], [8, -2], [12, 0], [6, 3], [-4, 3], [-12, 0]];
+  const egg = (deg, angle) => {
+    const [cos, sin] = [Math.cos((deg * PI) / 180), Math.sin((deg * PI) / 180)];
+    return { kind: 'path', points: [{ curve: points.map(([x, y]) => [x * cos - y * sin, x * sin + y * cos]) }], angle };
+  };
+  const { volume } = turnedLoft([egg(0), egg(0)], 0);
+  for (const shapes of [[egg(0), egg(40)], [egg(0, 10), egg(0, 100)], [egg(0), egg(50), egg(100)]]) near(turnedLoft(shapes, 0).volume, volume, 0.01);
+});
+
+test('straight lofts of turned ovals and those of rounded bars pair the points that belong together', () => {
+  // Between two sections every point goes straight, which leaves 1 - (1 - cos(turn)) / 3 of the volume.
+  const left = 1 - (1 - Math.cos(PI / 5)) / 3;
+  near(turnedLoft([thinOval(14), thinOval(50)], 32, { ruled: true }).volume, PI * 12 * 1.5 * 60 * left, 0.01);
+  const bar = (angle) => ({ kind: 'rect', w: 24, h: 3, r: 1.2, angle });
+  for (const ruled of [true, false]) near(turnedLoft([bar(14), bar(50)], 32, { ruled }).volume, (72 - (4 - PI) * 1.44) * 60 * left, 0.01);
+});
+
+test('a loft that comes out with next to no volume is an error on its step', () => {
+  const out = kernel.build(part([block(5, 5, 5), { id: 'l', type: 'loft', ruled: false, sections: [0, 10, 0].map((h) => ({ h, shape: thinOval(0) })) }]));
+  assert.match(out.problems.find(({ id }) => id === 'l')?.text ?? '', /next to no volume/);
+  near(out.volume, 125);
+});
+
 const soft = (w, h, r) => ({ kind: 'rect', w, h, r });
 const mouthOf = (w, h, r) => ({ kind: 'rect', w, h, ...(r && { r }) });
 const mouths = [[60, 100, 20, 4], [60, 100, 20, 2], [60, 100, 20, 8], [40, 120, 15, 3]];

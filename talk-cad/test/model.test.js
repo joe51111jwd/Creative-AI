@@ -4876,7 +4876,7 @@ test('"save the design" means a piece only when that is its whole name', () => {
 });
 
 test('every kind of file can be asked for as "the file", by its format, or with "give me"', () => {
-  const kinds = { step: ['STEP', 'S.T.E.P.', 's t e p'], stl: ['STL', 's-t-l'], glb: ['GLB', 'g l b'], json: ['project'], film: ['video', 'MP4', 'animation'] };
+  const kinds = { step: ['STEP', 'S.T.E.P.', 's t e p'], stl: ['STL', 's-t-l'], '3mf': ['3MF', '.3mf', '3 M F', '3 mf', 'three mf', 'three m f', '3-m-f'], glb: ['GLB', 'g l b'], json: ['project'], film: ['video', 'MP4', 'animation'] };
   for (const [format, names] of Object.entries(kinds)) for (const name of names) {
     const sentences = [`Save the file as ${name}`, `Export this file as an ${name}`, `Save it in ${name} format`, `Okay, download my file in the ${name} format, please.`, `Save it as ${name} format`, `Export to ${name} file format`, `Give me the ${name} file`, `Can you give me an ${name} file?`, `I need the ${name} file`];
     if (format !== 'step') sentences.push(`Give me the ${name}`, `I need the ${name}`);
@@ -4888,13 +4888,13 @@ test('every kind of file can be asked for as "the file", by its format, or with 
 
 test('a file can be asked for in the words people use for a finished part', () => {
   const plain = (said) => withoutStart(plainWords(said));
-  const kinds = { step: 'STEP', stl: 'STL', glb: 'GLB', json: 'project', film: 'movie' };
+  const kinds = { step: 'STEP', stl: 'STL', '3mf': '3MF', glb: 'GLB', json: 'project', film: 'movie' };
   for (const [format, name] of Object.entries(kinds)) {
     for (const start of ['I want', "I'd like", 'I would like', 'Can I get', 'Can I have', 'Could I get', 'Get', 'Get me', 'Send me', 'Okay, can you send me', 'Make', 'Create', 'Generate']) {
       const makes = /^(?:Make|Create|Generate)$/.test(start);
       for (const which of ['', 'a ', 'the ', 'my ', 'this ']) {
         assert.equal(fileAsked(plain(`${start} ${which}${name} file`)), format, `${start} ${which}${name} file`);
-        const bare = format === 'stl' || format === 'glb' || (format !== 'step' && !makes);
+        const bare = ['stl', '3mf', 'glb'].includes(format) || (format !== 'step' && !makes);
         assert.equal(fileAsked(plain(`${start} ${which}${name}`)), bare ? format : null, `${start} ${which}${name}`);
       }
     }
@@ -4912,12 +4912,12 @@ test('a file can be asked for with the model named first', () => {
   const plain = (said) => withoutStart(plainWords(said));
   const asks = ['Can I get this as', 'Can I have it as', 'Can you give me this as', 'I need this as', 'I want it as', "I'd like the part as", 'Send me this as', 'Okay, send me my model as'];
   const starts = [...asks, 'Convert it to', 'Can you convert the model into', 'Turn it into', 'Turn this part into'];
-  const kinds = { step: ['STEP', 'S.T.E.P.'], stl: ['STL', 's t l'], glb: ['GLB'], json: ['project'], film: ['video', 'MP4'] };
+  const kinds = { step: ['STEP', 'S.T.E.P.'], stl: ['STL', 's t l'], '3mf': ['3MF'], glb: ['GLB'], json: ['project'], film: ['video', 'MP4'] };
   for (const [format, names] of Object.entries(kinds)) for (const name of names) for (const start of starts) {
     for (const end of [`a ${name} file`, `an ${name} file, please`, `${name} file`]) assert.equal(fileAsked(plain(`${start} ${end}`)), format, `${start} ${end}`);
     for (const end of [`a ${name}`, `an ${name}`]) assert.equal(fileAsked(plain(`${start} ${end}`)), format === 'step' ? null : format, `${start} ${end}`);
   }
-  for (const [format, name] of [['step', 'STEP'], ['stl', 'STL'], ['glb', 'GLB']]) {
+  for (const [format, name] of [['step', 'STEP'], ['stl', 'STL'], ['3mf', '3MF'], ['glb', 'GLB']]) {
     for (const said of [`Convert it to ${name}`, `Can I get this in ${name} format?`, `I need the model in ${name} format`]) assert.equal(fileAsked(plain(said)), format, said);
   }
   for (const start of starts) for (const end of ['an OBJ', 'an OBJ file']) {
@@ -4985,6 +4985,7 @@ test('two or more kinds of file in one sentence are read in the order said', () 
     'step stl': ['save it as STEP and STL', 'save both the STEP and the STL', 'Save the step and the STL', 'Save the STEP, and the STL'],
     'stl json': ['export the STL and the project', 'Export the STL and save my work'],
     'step stl glb': ['Save it as STEP, STL and GLB', 'save it as STEP, STL, and GLB', 'save it as step stl and glb', 'Save the STEP, the STL and the GLB'],
+    'stl 3mf': ['Save it as STL and 3MF', 'save it as stl 3mf', 'save it as an STL and a three m f'],
     'json film stl': ['Save the project, the animation and the STL', 'save the project, film and STL'],
     'pieces step': ['Save the pieces side by side and the STEP'],
   };
@@ -5033,13 +5034,14 @@ test('a kind of file that cannot be made is answered with the closest one that c
       assert.equal(fileAsked(plain), null, said);
     }
   }
-  for (const said of ['Add a picture frame', 'Save the drawing area for later', 'Save it as a picture frame', 'Save a picture of the lid on the left', 'Save room for a picture', 'Save the image on the lid', 'Put an image on it', 'A picture', '3MF', "Don't save a picture", 'Save it as a 3MF and make it wider', 'Save 3 mm', 'Save it', 'Save it as an STL', 'Save the project', 'Make a drawing', 'Create an image on the lid', 'I want a picture frame', 'I want the drawing bigger', 'Get the picture off the lid']) assert.equal(fileRefused(withoutStart(plainWords(said))), null, said);
+  for (const said of ['Add a picture frame', 'Save the drawing area for later', 'Save it as a picture frame', 'Save a picture of the lid on the left', 'Save room for a picture', 'Save the image on the lid', 'Put an image on it', 'A picture', '3MF', "Don't save a picture", 'Save it as a 3MF', 'Save it as an OBJ and make it wider', 'Save 3 mm', 'Save it', 'Save it as an STL', 'Save the project', 'Make a drawing', 'Create an image on the lid', 'I want a picture frame', 'I want the drawing bigger', 'Get the picture off the lid']) assert.equal(fileRefused(withoutStart(plainWords(said))), null, said);
 });
 
 test('a kind of file is read from a sentence that names nothing else', () => {
   const cases = {
     step: ['STEP', 'step please', 'as STEP', 'STEP file', 'The step.', 'S.T.E.P.', 's t e p'],
     stl: ['STL', 'the STL', 'an STL please', 'as an STL file', 's t l', 'S-T-L', 'S. T. L.', 'Um, STL', 'No, the STL', 'No, wait, STL'],
+    '3mf': ['3MF', 'the 3MF', 'three mf', 'as a 3-m-f file'],
     json: ['project', 'The project.', 'the project file', 'as a project'],
   };
   for (const [format, sentences] of Object.entries(cases)) for (const said of sentences) assert.equal(fileNamed(withoutStart(plainWords(said))), format, said);
@@ -5336,6 +5338,7 @@ test('one piece to save is read from the whole sentence, with the kind of file i
     stl: ['Save the lid as an STL', 'save only the lid as STL', 'Okay, can you export just the lid as an S.T.L. file, please?', 'download the lid in STL format', 'save the lid for 3D printing'],
     step: ['Export only the lid as STEP', 'export the lid to STEP', 'save the lid for Fusion', 'save the lid as a CAD file'],
     glb: ['Save the lid as a GLB'],
+    '3mf': ['Save the lid as a 3MF', 'export only the lid as a three m f'],
     null: ['Save the lid', 'export only the lid'],
   };
   for (const [format, sentences] of Object.entries(cases)) for (const said of sentences) assert.deepEqual(asked(said), { piece: 'lid', format: format === 'null' ? null : format }, said);

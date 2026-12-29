@@ -369,6 +369,7 @@ test('a part with two pieces is saved with the pieces side by side, also to prin
   for (const [words, name, more] of [
     ['Save the pieces side by side', 'block-pieces.stl', together],
     ['Save it as a GLB', 'block.glb', ''],
+    ['Save it as a 3MF', 'block.3mf', ''],
     ['save each piece as an STL', 'block-pieces.stl', together],
     ['save each piece as a 3MF', 'block.3mf', ''],
     ['print it as a 3MF', 'block.3mf', " To print it, open this file in your printer's own program."],

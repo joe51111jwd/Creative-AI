@@ -164,6 +164,17 @@ test('the pieces can be saved apart when there are two', async () => {
   await saidSaved('Saved box-pieces.stl.');
 });
 
+test('the 3MF button saves a file for a printer, in which each piece has its name', async () => {
+  const saved = bench.page.waitForEvent('download');
+  await save('3mf');
+  const file = await saved;
+  assert.equal(file.suggestedFilename(), 'box.3mf');
+  const data = readFileSync(await file.path(), 'latin1');
+  assert.match(data, /^PK/);
+  assert.match(data, /<object [^>]*name="arm"/);
+  await saidSaved('Saved box.3mf.');
+});
+
 const fillet = (id, more) => ({ id, type: 'fillet', r: 500, ...more });
 async function openWith(...steps) {
   const project = { part: { ...part, features: [...part.features, ...steps] } };

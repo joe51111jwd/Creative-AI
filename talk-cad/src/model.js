@@ -4842,7 +4842,7 @@ function stepsAsked(plain, one, all, many) {
   return many.test([...w.slice(0, from), '#', ...w.slice(to)].join(' ')) ? value : null;
 }
 
-// Speech recognition also writes the letters apart: "s t l", "s-t-l", "mp 4".
+// Speech recognition also writes the letters apart: "s t l", "s-t-l", "three m f", "mp 4".
 export const FILE_KINDS = { step: 'step|stp|s[ -]t[ -]e[ -]p', stl: 'stl|s[ -]t[ -]l', '3mf': '\\.?(?:3|three)[ -]?m[ -]?f', glb: 'glb|g[ -]l[ -]b', json: 'project', film: 'animation|film|movie|video|m[ -]?p[ -]?(?:4|four)' };
 const THE_MODEL = '(?:it|this|that|(?:the|this|my) (?:model|part|file))';
 const SAVE_IT = `(?:save|export|download)(?: ${THE_MODEL})?`;

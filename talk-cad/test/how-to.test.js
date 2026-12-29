@@ -18,7 +18,7 @@ const CAMERA_OFF = ['how do I turn off the camera', 'how do I stop the camera', 
 const CAMERA_FLIP = ['how do I flip the camera', 'how do I switch cameras', 'can I use the other camera', 'how do I switch to the front camera', 'where is the flip button'];
 
 const ASKED = {
-  save: ['How do I save this?', 'can I download it', 'where do I export the model', 'where is the save button', 'how can I save it as a STEP', 'how to save my work', 'okay, how do I save it to my computer', 'is there a way to save the animation', 'what do I press to save'],
+  save: ['How do I save this?', 'can I download it', 'where do I export the model', 'where is the save button', 'how can I save it as a STEP', 'can I save it as a 3MF', 'how to save my work', 'okay, how do I save it to my computer', 'is there a way to save the animation', 'what do I press to save'],
   print: ['how do I print it', 'can I 3D print this', 'how can I print the part on my 3D printer', 'how do I print', 'where is the print button', 'how do I get it ready for printing'],
   undo: ['how do I undo', 'can I undo that', "where's the undo button", 'how do I undo the last two changes'],
   redo: ['How do I redo?', 'how do I redo that', 'where is the redo button', 'can I redo that', 'can I redo the last two changes'],

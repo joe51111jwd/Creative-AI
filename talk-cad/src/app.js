@@ -6872,7 +6872,8 @@ async function saveAloud(asked, piece = null, toPrint = false) {
   await saveFile(format, true, piece, toPrint);
 }
 
-const TO_PRINT = ['stl', '3mf', 'pieces']; // the kinds of file that leave out what is bought
+const TO_PRINT = ['stl', 'pieces', '3mf']; // the kinds of file that leave out what is bought
+const EACH_APART = ['pieces', '3mf']; // those that hold each piece by itself
 
 // What to say when all that a file for printing would hold is bought, or nothing.
 function allBought(format, piece = null) {
@@ -6967,7 +6968,7 @@ function fileNow(format, aloud, piece = null, toPrint = false) {
     // The menu shows the guesses, but it is closed when a file is asked for in words.
     guesses: aloud && !s.invented && !['json', 'film'].includes(format) ? guessesText(alone ? withoutHidden(part) : part) : '',
     later: notInYet(),
-    check: ['json', 'film', 'glb'].includes(format) ? [] : toCheck(alone?.steps, TO_PRINT.includes(format), ['pieces', '3mf'].includes(format)),
+    check: ['json', 'film', 'glb'].includes(format) ? [] : toCheck(alone?.steps, TO_PRINT.includes(format), EACH_APART.includes(format)),
     ...(format === 'json' && { project: { ...snapshot(), part }, views: [...camera.views] }),
   };
 }

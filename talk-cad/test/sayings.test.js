@@ -552,6 +552,7 @@ test('saving under a name counts only as the whole sentence, and a kind of file 
   const runs = commandsWith(STATES[0]);
   assert.equal(runs('Okay, save it as Phone Stand.'), 'saveNamed');
   assert.equal(runs('save it as an STL'), 'saveAloud');
+  assert.equal(runs('save it as a 3MF'), 'saveAloud');
   assert.equal(runs('save it as an OBJ'), 'refuseFile');
   for (const words of ['save it as something smaller', 'save it as phone stand and make it wider']) assert.equal(runs(words), false, words);
 });
@@ -991,7 +992,7 @@ test('a recording is stopped or marked only while it runs, and only by the whole
 
 test('one piece is saved by its name, and other sentences about saving keep their meaning', () => {
   const [one, two] = [0, 7].map((i) => appWith(STATES[i]));
-  for (const words of ['Save the lid as an STL.', 'export only the top lid', 'print the lid', 'I want to 3D print only the top lid', 'save the project', 'save the pieces side by side', 'save the animation']) assert.equal(two.runs(words), 'saveAloud', words);
+  for (const words of ['Save the lid as an STL.', 'save the lid as a 3MF', 'export only the top lid', 'print the lid', 'I want to 3D print only the top lid', 'save the project', 'save the pieces side by side', 'save the animation']) assert.equal(two.runs(words), 'saveAloud', words);
   for (const words of ['save the handle as an STL', 'save the lid to my computer', 'save the lid from breaking', 'print the handle', 'print the name on the lid', 'print the lid in red', 'can I print the lid?']) assert.equal(two.runs(words), false, words);
   assert.equal(one.runs('save the lid as an STL'), false);
   assert.deepEqual(two.commandAfter('make the wall 4 mm and save the lid as an STL'), ['make the wall 4 mm', 'save the lid as an STL']);

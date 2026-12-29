@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, slidTo, splitSentence, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
+import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, slidTo, splitSentence, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -203,6 +204,107 @@ test('a part saved before joints existed still takes one', () => {
   assert.equal(applyLine(p, { remove: 'w' }).changed, true);
   applyLine(p, { joint: { id: 'lid', group: 'arm', axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 30 } });
   assert.equal(p.joints[0].now, 30);
+});
+
+const linkage = (name) => JSON.parse(readFileSync(new URL(`linkages/${name}.json`, import.meta.url), 'utf8'));
+// The part as Claude's lines make it, one after the other.
+function sent({ params, features, joints, ties }) {
+  const p = emptyPart();
+  const lines = [...Object.entries(params).map(([param, size]) => ({ param, ...size })), ...features.map((feature) => ({ feature })), ...joints.map((joint) => ({ joint })), ...ties.map((tie) => ({ tie }))];
+  for (const line of lines) assert.equal(applyLine(p, line).changed, true, JSON.stringify(line));
+  return p;
+}
+
+test('ties are kept with the part, and move what they join', () => {
+  for (const [name, id, to, moved] of [['engine', 'crank_turn', 90, 'piston_slide'], ['gears', 'small_turn', 90, 'big_turn'], ['lamp', 'lower_hinge', 30, 'head_hinge']]) {
+    const given = linkage(name);
+    const p = sent(given);
+    assert.deepEqual(p.ties, given.ties, name);
+    const { values, stuck } = drive(mechanismOf(p), Object.fromEntries(p.joints.map((j) => [j.id, j.now])), id, to);
+    assert.equal(stuck, null, name);
+    assert.ok(Math.abs(values[id] - to) < 1e-6 && Math.abs(values[moved]) > 1, `${name}: ${JSON.stringify(values)}`);
+  }
+});
+
+test('a tie is replaced by id, and removed by itself or with the joints it needs', () => {
+  const p = sent(linkage('engine'));
+  const [pin] = clone(p.ties);
+  assert.deepEqual(applyLine(p, { tie: clone(pin) }), { kind: 'tie', id: 'wrist_pin', changed: false });
+  assert.deepEqual(applyLine(p, { tie: { ...pin, along: '-X' } }), { kind: 'tie', id: 'wrist_pin', changed: true, isNew: false });
+  assert.deepEqual(p.ties, [{ ...pin, along: '-X' }]);
+  assert.deepEqual(applyLine(p, { tie: { id: 'mesh', joints: ['crank_turn', 'rod_swing'], ratio: 'throw/rod_len' } }), { kind: 'tie', id: 'mesh', changed: true, isNew: true });
+  assert.deepEqual(applyLine(p, { remove: 'mesh' }), { kind: 'remove', id: 'mesh', changed: true });
+  applyLine(p, { tie: { id: 'mesh', joints: ['crank_turn', 'rod_swing'], ratio: 2 } });
+  applyLine(p, { remove: 'rod_swing' });
+  assert.deepEqual(p.ties.map((t) => t.id), ['wrist_pin'], 'the piston still has its joint');
+  applyLine(p, { remove: 'piston_slide' });
+  assert.equal(Object.hasOwn(p, 'ties'), false);
+  assert.equal(applyLine(p, { remove: 'wrist_pin' }).kind, 'ignored');
+});
+
+test('ties that make no sense are refused, and the error names what is missing', () => {
+  const p = sent({ ...linkage('engine'), ties: [] });
+  applyLine(p, { feature: { id: 'foot', type: 'sphere', d: 4, group: 'foot' } });
+  applyLine(p, { feature: { id: 'cap', type: 'sphere', d: 4, group: 'cap' } });
+  const before = clone(p);
+  const pin = { id: 'pin', groups: ['rod', 'piston'], at: [0, 0, 0] };
+  const mesh = { id: 'mesh', joints: ['crank_turn', 'rod_swing'], ratio: 2 };
+  for (const [tie, text] of [
+    [{ ...pin, id: '1' }, /no usable id/], [[], /no usable id/],
+    [{ id: 'pin' }, /needs "groups"/], [{ ...pin, groups: ['rod'] }, /needs "groups"/], [{ ...pin, joints: mesh.joints }, /both/],
+    [{ ...pin, groups: ['rod', 'rod'] }, /"rod" twice/], [{ ...pin, groups: ['rod', 'arm'] }, /group "arm", which is not in the part/],
+    [{ ...pin, groups: ['foot', 'cap'] }, /joint that moves "foot" or "cap"/],
+    [{ ...pin, at: undefined }, /needs "at"/], [{ ...pin, at: [0, 0] }, /needs "at"/], [{ ...pin, at: [0, null, 0] }, /mistake in "at"/], [{ ...pin, at: ['nope', 0, 0] }, /"at".*unknown size "nope"/],
+    [{ ...pin, along: 'Q' }, /unknown axis "Q"/],
+    [{ ...mesh, joints: ['crank_turn'] }, /needs "joints"/], [{ ...mesh, joints: ['crank_turn', 'crank_turn'] }, /"crank_turn" twice/],
+    [{ ...mesh, joints: ['crank_turn', 'lid'] }, /joint "lid", which is not in the part/],
+    [{ ...mesh, ratio: undefined }, /needs "ratio"/], [{ ...mesh, ratio: 'nope/2' }, /"ratio".*unknown size "nope"/],
+  ]) {
+    const res = applyLine(p, { tie });
+    assert.equal(res.kind, 'error', JSON.stringify(tie));
+    assert.match(res.text, text);
+  }
+  assert.deepEqual(p, before);
+  assert.equal(applyLine(p, { tie: { ...pin, groups: ['foot', 'rod'] } }).isNew, true, 'one of the two may stand still');
+});
+
+test('a size that only a tie uses is kept, and the names in a tie are not sizes', () => {
+  const p = sent({ ...linkage('gears'), ties: [] });
+  applyLine(p, { param: 'teeth', value: 2, unit: '' });
+  applyLine(p, { param: 'big_turn', value: 2 });
+  applyLine(p, { tie: { id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: '-1/teeth' } });
+  assert.equal(applyLine(p, { remove: 'teeth' }).kind, 'error');
+  assert.deepEqual(dropGuesses(p, ['teeth', 'big_turn']), ['big_turn']);
+});
+
+test('the first real length scales a pin, and a ratio only between a turn and a slide', () => {
+  const p = sent({
+    params: { length: { value: 100, unit: 'mm', source: 'guess' } },
+    features: [],
+    joints: [...['gear', 'wheel'].map((id) => ({ id, group: id, axis: 'Z', at: [0, 0, 0] })), { id: 'rack', type: 'slide', group: 'rack', axis: 'X', max: 30 }],
+    ties: [
+      { id: 'pin', groups: ['gear', 'rack'], at: [10, 'length/2', 0] },
+      { id: 'mesh', joints: ['gear', 'wheel'], ratio: -0.5 },
+      { id: 'out', joints: ['gear', 'rack'], ratio: 0.2 },
+      { id: 'back', joints: ['rack', 'gear'], ratio: '10/2' },
+      { id: 'kept', joints: ['gear', 'rack'], ratio: 0.2 },
+    ],
+  });
+  const old = p.params.length;
+  applyLine(p, { param: 'length', value: 200, source: 'said' });
+  scaleGuesses(p, 'length', old, 100, new Set(), new Set(['kept']));
+  assert.deepEqual(p.ties.map((t) => t.at ?? t.ratio), [[20, 'length/2', 0], -0.5, 0.4, 2.5, 0.2]);
+});
+
+test('an answer about one piece may only send and remove the ties of that piece', () => {
+  const p = sent(linkage('engine'));
+  const [pin] = p.ties;
+  const ask = (line, group) => lineForPiece(line, { steps: [], shared: [], group }, p, {});
+  assert.deepEqual(ask({ tie: pin }, 'rod').line, { tie: pin });
+  assert.match(ask({ tie: pin }, 'wheel').reason, /does not hold this piece/);
+  assert.match(ask({ tie: { ...pin, groups: ['wheel', 'rod'] } }, 'wheel').reason, /belongs to other pieces/);
+  assert.deepEqual(ask({ remove: 'wrist_pin' }, 'piston').line, { remove: 'wrist_pin' });
+  assert.match(ask({ remove: 'wrist_pin' }, 'wheel').reason, /belongs to other pieces/);
 });
 
 test('a note that is already there changes nothing', () => {
@@ -1460,6 +1562,11 @@ test('a slower answer leaves alone what has changed since it was asked for', () 
   assert.deepEqual(now.features.map((f) => [f.id, f.depth]), [['base', 8], ['top', 5], ['extra', 3], ['new', 4]]);
   assert.equal(now.params.w.value, 50);
 
+  const tie = { id: 'pin', groups: ['lid', 'arm'], at: [0, 0, 0] };
+  assert.deepEqual(stillWanted([{ tie }, { remove: 'pin' }], was, now), [{ tie }, { remove: 'pin' }]);
+  applyLine(now, { tie });
+  assert.deepEqual(stillWanted([{ tie }, { remove: 'pin' }], was, now), []);
+
   now.name = 'My clamp';
   assert.deepEqual(stillWanted([{ rename: 'Clamp' }, { say: 'Done.' }], was, now), [{ say: 'Done.' }]);
 });
@@ -1628,11 +1735,13 @@ test('a sliding piece goes out, in, halfway or to a length, and a hinge or a lon
 test('what differs between two versions of a part is named', () => {
   const was = { ...withParams({ wall: { label: 'Wall', value: 2 }, w: { label: 'Width', value: 9 } }), features: [{ id: 'base', depth: 1 }, { id: 'rim', depth: 1 }] };
   const now = clone(was);
-  assert.deepEqual(changedNames(was, now), { steps: [], joints: [], sizes: [] });
+  assert.deepEqual(changedNames(was, now), { steps: [], joints: [], ties: [], sizes: [] });
   now.features = [{ id: 'base', depth: 2 }, { id: 'lid', depth: 1 }];
   now.joints.push({ id: 'pivot', now: 0 });
   delete now.params.wall;
-  assert.deepEqual(changedNames(was, now), { steps: ['base', 'rim', 'lid'], joints: ['pivot'], sizes: ['Wall'] });
+  assert.deepEqual(changedNames(was, now), { steps: ['base', 'rim', 'lid'], joints: ['pivot'], ties: [], sizes: ['Wall'] });
+  now.ties = [{ id: 'pin' }];
+  assert.deepEqual(changedNames(was, now).ties, ['pin']);
   delete was.joints; // saved before there were joints
   assert.deepEqual(changedNames(was, now).joints, ['pivot']);
 });

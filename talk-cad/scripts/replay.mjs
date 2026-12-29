@@ -90,7 +90,7 @@ export async function takeAnswer({ part: before, ask, prompt, images, effort, on
     if (stopped) return;
     const res = applyLine(part, line);
     if (res.kind === 'error') errors.push(res.text);
-    if (res.changed && ['feature', 'joint'].includes(res.kind)) touched.add(res.id);
+    if (res.changed && ['feature', 'joint', 'tie'].includes(res.kind)) touched.add(res.id);
     onLine(res);
     if (res.kind === 'stop') {
       stopped = true;
@@ -172,7 +172,7 @@ export async function makePieces({ shots, now, land, ask, promptFor, sheet, kern
       if (!line || !stillWanted([line], was, part).length) continue;
       const res = applyLine(draft, line);
       if (res.kind === 'error' && !line.remove) errors.push(res.text);
-      if (res.changed && ['feature', 'joint'].includes(res.kind)) touched.add(res.id);
+      if (res.changed && ['feature', 'joint', 'tie'].includes(res.kind)) touched.add(res.id);
     }
     if (errors.length) return errors.join('; ');
     const report = kernel.build(draft, { fine: true });

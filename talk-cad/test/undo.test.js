@@ -60,6 +60,21 @@ test('a redo says so, and undos in a row share one line', async () => {
   assert.deepEqual(await told('the back is flat', [{ say: 'Again.' }]), [...back, 'Person: I took back the last 2 changes (steps: peg, knob). Do not make them again unless I ask.']);
 });
 
+test('a line that only ties two pieces together is a change of its own, which Undo takes back and Redo brings again', async () => {
+  const ties = (want) => until((n) => (JSON.parse(localStorage.getItem('talk-cad')).part.ties ?? []).map((t) => t.id).join() === n, want);
+  const turn = (id, x) => ({ joint: { id: `${id}_turn`, group: id, axis: 'Z', at: [x, 0, 0], min: 0, max: 90, now: 0 } });
+  const wheel = (id, x) => ({ feature: { ...cylinder(id, x).feature, group: id } });
+  await told('there are two gears on it', [{ say: 'Two gears.' }, wheel('small', 0), wheel('big', 9), turn('small', 0), turn('big', 9)]);
+  await told('one gear turns the other', [{ say: 'Tied.' }, { tie: { id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: 0.5 } }]);
+  await ties('mesh');
+  await bench.page.click('#undo');
+  await ties('');
+  await count(2);
+  assert.match((await told('the rim is flat', [{ say: 'Noted.' }])).at(-1), /\(ties: mesh\)/);
+  await bench.page.click('#redo');
+  await ties('mesh');
+});
+
 test('undoing "New part" is not told as a change taken back', async () => {
   await bench.page.click('#new'); // what the tests above took back would rightly come back too
   await told('there is a rib on it', [{ say: 'A rib.' }, cylinder('rib', 0)]);

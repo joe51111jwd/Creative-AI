@@ -1,5 +1,5 @@
-// The part as data: named sizes, an ordered list of CAD steps, and the joints
-// that groups of steps turn on.
+// The part as data: named sizes, an ordered list of CAD steps, the joints
+// that groups of steps turn on, and the ties that make joints move together.
 // Everything here is plain logic with no DOM and no CAD kernel, so the page,
 // the worker and the tests share it.
 
@@ -157,6 +157,7 @@ export function applyLine(part, line) {
   if (typeof line.param === 'string') return applyParam(part, line);
   if (line.feature && typeof line.feature === 'object') return applyFeature(part, line);
   if (line.joint && typeof line.joint === 'object') return applyJoint(part, line.joint);
+  if (line.tie && typeof line.tie === 'object') return applyTie(part, line.tie);
   if (line.motion && typeof line.motion === 'object') return applyMotion(part, line.motion);
   if (typeof line.remove === 'string') return applyRemove(part, line.remove);
   if (typeof line.rename === 'string') {
@@ -283,7 +284,8 @@ function scaleTie(part, t, ratio, lengths) {
   // Not rounded to a fixed place: a fine thread moves a few thousandths of a mm for each degree.
   const exact = (v) => +v.toPrecision(9);
   const by = second ? ratio : 1 / ratio;
-  return { ...t, ratio: typeof t.ratio === 'number' ? exact(t.ratio * by) : `(${t.ratio})*${exact(by)}` };
+  if (typeof t.ratio === 'number') return { ...t, ratio: exact(t.ratio * by) };
+  return { ...t, ratio: paramsUsed(t, part).size ? `(${t.ratio})*${exact(by)}` : evaluate(t.ratio) * by };
 }
 
 // A step, or a value in it, with its plain lengths times `ratio`. `lengths` names the sizes that are lengths.
@@ -397,6 +399,57 @@ function applyJoint(part, j) {
   return { kind: 'joint', id: j.id, changed: true, isNew: at < 0 };
 }
 
+// What makes joints depend on each other, in one of two forms. A pin holds the point `at` of
+// two groups together; with `along`, an axis, it may slide that way in a slot of the first group.
+// A ratio: the second joint moves `ratio` times as far as the first, such as two gears.
+function applyTie(part, t) {
+  if (!isName(t.id)) return { kind: 'error', text: 'a tie has no usable id' };
+  const bad = (text) => ({ kind: 'error', text: `tie "${t.id}" ${text}` });
+  const isPair = (v) => Array.isArray(v) && v.length === 2 && v.every(isName);
+  const joints = part.joints ?? [];
+  const scope = scopeOf(part);
+  let tie;
+  try {
+    if (t.joints) {
+      if (t.groups) return bad('has both "groups" and "joints": send a pin with "groups" and "at", or a ratio with "joints" and "ratio"');
+      if (!isPair(t.joints)) return bad('needs "joints" as the ids of two joints');
+      if (t.joints[0] === t.joints[1]) return bad(`names joint "${t.joints[0]}" twice: it ties two different joints`);
+      const lost = t.joints.find((id) => !joints.some((j) => j.id === id));
+      if (lost) return bad(`names joint "${lost}", which is not in the part`);
+      if (t.ratio === undefined || t.ratio === null) return bad('needs "ratio": how far the second joint moves for each degree or mm of the first');
+      evaluate(t.ratio, scope);
+      tie = { id: t.id, joints: t.joints, ratio: t.ratio };
+    } else {
+      if (!isPair(t.groups)) return bad('needs "groups" as the names of two groups, or "joints" as the ids of two joints');
+      if (t.groups[0] === t.groups[1]) return bad(`names group "${t.groups[0]}" twice: it ties two different groups`);
+      const lost = t.groups.find((g) => !hasJoint(joints, g) && !part.features.some((f) => f.group === g));
+      if (lost) return bad(`names group "${lost}", which is not in the part`);
+      if (!t.groups.some((g) => hasJoint(joints, g))) return bad(`needs a joint that moves "${t.groups[0]}" or "${t.groups[1]}": neither has one`);
+      if (!Array.isArray(t.at) || t.at.length !== 3) return bad('needs "at" as [x, y, z]');
+      t.at.forEach((v) => evaluate(v, scope));
+      const along = t.along ?? undefined;
+      if (along !== undefined && !/^[+-]?[XYZ]$/i.test(along)) return bad(`has unknown axis "${along}" in "along"`);
+      tie = { id: t.id, groups: t.groups, at: t.at, ...(along && { along }) };
+    }
+  } catch (err) {
+    return bad(`has a mistake in "${t.joints ? 'ratio' : 'at'}": ${err.message}`);
+  }
+  const ties = (part.ties ??= []); // most parts have none
+  const at = ties.findIndex((x) => x.id === t.id);
+  if (at < 0) ties.push(tie);
+  else if (JSON.stringify(ties[at]) === JSON.stringify(tie)) return { kind: 'tie', id: t.id, changed: false };
+  else ties[at] = tie;
+  return { kind: 'tie', id: t.id, changed: true, isNew: at < 0 };
+}
+
+const hasJoint = (joints, group) => joints.some((j) => j.group === group);
+
+// Keeps the ties for which `keep` holds. Without any the part is as it was before its first one.
+function keepTies(part, keep) {
+  part.ties = part.ties?.filter(keep);
+  if (!part.ties?.length) delete part.ties;
+}
+
 const SECONDS = { min: 0.2, max: 10, usual: 1 }; // how long one move of a motion takes
 
 // The order in which joints move: each to `to`, in degrees or mm, in `s` seconds. An entry
@@ -448,7 +501,12 @@ function applyRemove(part, id) {
   const hinge = joints.findIndex((x) => x.id === id);
   if (hinge >= 0) {
     joints.splice(hinge, 1);
+    keepTies(part, (t) => (t.joints ? !t.joints.includes(id) : t.groups.some((g) => hasJoint(joints, g))));
     fitMotion(part);
+    return { kind: 'remove', id, changed: true };
+  }
+  if (part.ties?.some((t) => t.id === id)) {
+    keepTies(part, (t) => t.id !== id);
     return { kind: 'remove', id, changed: true };
   }
   if (part.motion?.id === id) {
@@ -666,7 +724,7 @@ export function stillWanted(lines, was, now) {
 }
 
 // The names of what was added, removed or changed between two versions of a part, with
-// `ties` and `motions` only when one of the two has any.
+// `motions` only when one of the two has one.
 export function changedNames(a, b) {
   const differing = (x, y, name) => [...new Set([...Object.keys(x), ...Object.keys(y)])]
     .filter((id) => JSON.stringify(x[id]) !== JSON.stringify(y[id])).map(name);
@@ -674,7 +732,7 @@ export function changedNames(a, b) {
   return {
     steps: differing(byId(a.features), byId(b.features), (id) => id),
     joints: differing(byId(a.joints), byId(b.joints), (id) => id),
-    ...((a.ties ?? b.ties) && { ties: differing(byId(a.ties), byId(b.ties), (id) => id) }),
+    ties: differing(byId(a.ties), byId(b.ties), (id) => id),
     ...((a.motion ?? b.motion) && { motions: differing(byId([a.motion ?? []].flat()), byId([b.motion ?? []].flat()), (id) => id) }),
     sizes: differing(a.params, b.params, (id) => (b.params[id] ?? a.params[id]).label ?? id),
   };

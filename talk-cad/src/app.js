@@ -1431,7 +1431,7 @@ async function land(mine) {
   if (!aside.includes(mine)) return;
   if (!replaces(mine)) return resume(mine);
   comeBack(mine);
-  if (!mine.held.some((l) => l.param || l.feature || l.joint || l.remove)) return;
+  if (!mine.held.some((l) => l.param || l.feature || l.joint || l.tie || l.remove)) return;
   const now = s.part;
   remember((mine.before = clone(now)));
   s.part = clone(mine.part);
@@ -1830,18 +1830,18 @@ function take(given, mine) {
     draw();
   }
   if (res.kind === 'param') mine.sized.add(res.name); // chosen knowing the new scale, also when it stays the same
-  if (res.kind === 'joint' || res.kind === 'motion') mine.slid.add(res.id);
+  if (res.kind === 'joint' || res.kind === 'tie' || res.kind === 'motion') mine.slid.add(res.id);
   if (!res.changed) return;
   if (mine.task !== 'check') { // what a check mends needs no check of its own
     const isStep = res.kind === 'feature' || (res.kind === 'remove' && s.part.features.length < had);
     if (isStep) auto.steps++;
     if (isStep || res.kind === 'param') auto.changed = true;
   }
-  if (['param', 'feature', 'joint', 'motion', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
-  if (res.kind === 'feature' || res.kind === 'joint') mine.touched.add(res.id);
+  if (['param', 'feature', 'joint', 'tie', 'motion', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
+  if (['feature', 'joint', 'tie'].includes(res.kind)) mine.touched.add(res.id);
   const resized = res.kind === 'param' && !res.isNew && mine.task !== 'piece' ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized, new Set([...mine.touched, ...mine.slid]))] : [];
   const ghosts = res.kind === 'feature' ? [res.id] : [...new Set(resized.flatMap((name) => stepsUsing(s.part, name)))];
-  if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) {
+  if (['param', 'feature', 'joint', 'tie', 'remove'].includes(res.kind)) {
     auto.idle = 0;
     if (mine.task !== 'piece') rebuild(ghosts); // a piece is shown whole, by landPiece()
   }

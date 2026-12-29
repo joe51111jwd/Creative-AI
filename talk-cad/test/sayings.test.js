@@ -63,10 +63,10 @@ test('every listed example is a command or a change of size', () => {
 
 test('pieces, joints, a picture and recording are listed only when they are there', () => {
   const groups = (i) => listed(STATES[i]).map(({ group }) => group);
-  const always = ['Sizes', 'Undo', 'View', 'Checking'];
+  const always = ['Sizes', 'Undo', 'View', 'Checking', 'Reading aloud'];
   assert.deepEqual(groups(0), always);
-  assert.deepEqual(groups(1), ['Sizes', 'Undo', 'View', 'Measuring', 'Checking', 'Recording']);
-  assert.deepEqual(groups(2), ['Sizes', 'Undo', 'View', 'Pieces', 'Checking']);
+  assert.deepEqual(groups(1), ['Sizes', 'Undo', 'View', 'Measuring', 'Checking', 'Reading aloud', 'Recording']);
+  assert.deepEqual(groups(2), ['Sizes', 'Undo', 'View', 'Pieces', 'Checking', 'Reading aloud']);
   assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group));
 });
 

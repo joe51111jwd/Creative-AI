@@ -14,8 +14,8 @@ test('the README says each thing you can do once', () => {
   assert.deepEqual(names, [...new Set(names)]);
 });
 
-test('what the README says you can say to the 3D view, and to save a file, is matched by the code', () => {
-  const table = /^const COMMANDS = \[\n([\s\S]*?)^\];/m.exec(read('src/app.js'))[1];
+test('what the README says you can say to the 3D view, about reading aloud, and to save a file, is matched by the code', () => {
+  const table = [...read('src/app.js').matchAll(/^const (?:WHOLE_)?COMMANDS = \[\n([\s\S]*?)^\];/gm)].map(([, rows]) => rows).join('');
   const patterns = [...table.matchAll(/^ {2}\[\/(\^.+?\$)\/, /gm)].map(([, source]) => new RegExp(source));
   assert.ok(patterns.length > 5);
   const part = { name: 'Box', params: {}, features: [], joints: [{ id: 'lid', group: 'lid', type: 'hinge', axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 0 }] };
@@ -23,7 +23,7 @@ test('what the README says you can say to the 3D view, and to save a file, is ma
   const turning = { ...part, features: [{ id: 'crank', group: 'crank' }], joints: [{ ...part.joints[0], id: 'crank_hinge', group: 'crank' }] };
   const known = (words) => fileAsked(words) || viewAsked(words) || insideAsked(words) || sideShown(words) || openedPartly(words, part) || slidTo(words, sliding) || turnedTo(words, turning) || patterns.some((p) => p.test(words));
   assert.ok(!known('open sesame'));
-  for (const name of ['Turn it', 'Open it', 'Look inside', 'Take it apart', 'Save it']) {
+  for (const name of ['Turn it', 'Open it', 'Look inside', 'Take it apart', 'Hear it', 'Save it']) {
     const said = [...entries.find((e) => e.name === name).text.matchAll(/"([^"]+)"/g)].map(([, words]) => words);
     assert.ok(said.length > 1, name);
     for (const words of said) assert.ok(known(plainWords(words)), `${name}: "${words}"`);

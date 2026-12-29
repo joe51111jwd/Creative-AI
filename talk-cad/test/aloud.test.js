@@ -99,4 +99,40 @@ test('switching Read aloud off in the middle of a sentence does the same', async
   await goesThrough(FIRST);
 });
 
+const pressed = (on) => until((w) => document.querySelector('#aloud').getAttribute('aria-pressed') === w, String(on));
+const reload = async () => {
+  await bench.page.reload();
+  await until((w) => document.querySelector('#ask-text').textContent === w, FIRST);
+};
+
+test('typing "read aloud" switches it on without asking Claude', async () => {
+  const from = sent().length;
+  await pressed(false);
+  await type('read aloud');
+  await pressed(true);
+  await reads(FIRST);
+  await wait(500); // a request would go out after 100 ms
+  assert.equal(sent().length, from);
+});
+
+test('it is still on after a reload, which reads nothing out by itself', async () => {
+  await reload();
+  await pressed(true);
+  assert.deepEqual(await bench.page.evaluate(() => window.voiced), []);
+});
+
+test('"stop reading" cuts the sentence off, and it stays off after a reload', async () => {
+  const from = sent().length;
+  await type('read it to me');
+  await reads(FIRST);
+  await type('stop reading');
+  await pressed(false);
+  await cuts(1);
+  await wait(500);
+  assert.equal(sent().length, from);
+  await reload();
+  await wait(500);
+  await pressed(false);
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

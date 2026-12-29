@@ -952,6 +952,8 @@ const WHOLE_COMMANDS = [
   [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
   [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
+  [/^(read (it )?aloud|read it to me|turn on read aloud)$/, () => setAloud(true)],
+  [/^(stop reading( aloud)?|turn off read aloud)$/, () => setAloud(false)],
   [/^(use|switch to|change to) (inches|inch)$/, () => setUnits('in')],
   [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, () => setUnits('mm')],
 ];
@@ -2413,8 +2415,17 @@ function drawViews(views, back = false) {
 
 const wordsOf = (t) => t.toLowerCase().match(/[a-z0-9]+/g) ?? [];
 
+const readsAloud = () => $('aloud').getAttribute('aria-pressed') === 'true';
+const showAloud = (on) => $('aloud').setAttribute('aria-pressed', String(on));
+function setAloud(on) {
+  showAloud(on);
+  store.set(`${STORE}-aloud`, on);
+  if (on) speak(s.ask.text || 'I will read out what to measure next.');
+  else hush();
+}
+
 function speak(text) {
-  if ($('aloud').getAttribute('aria-pressed') !== 'true' || !globalThis.speechSynthesis) return;
+  if (!readsAloud() || !globalThis.speechSynthesis) return;
   hush();
   const u = new SpeechSynthesisUtterance(text);
   const mine = { words: new Set(wordsOf(text)), until: Infinity };
@@ -3164,12 +3175,7 @@ $('look').onclick = () => ask('look');
 $('compare').onclick = () => ask('check');
 $('freeze').onclick = freezePicture;
 $('flip').onclick = () => camera.flip().catch(() => say('There is no other camera to switch to.'));
-$('aloud').onclick = (e) => {
-  const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
-  e.currentTarget.setAttribute('aria-pressed', String(on));
-  if (on) speak(s.ask.text || 'I will read out what to measure next.');
-  else hush();
-};
+$('aloud').onclick = () => setAloud(!readsAloud());
 $('light').onclick = () => setLight(!lit());
 $('retry').onclick = tryAgain;
 $('known').oninput = readKnown;
@@ -3285,3 +3291,4 @@ if (justAsked() && !store.get(`${STORE}-camera-ok`)) $('idle-note').textContent 
 const asked = new URLSearchParams(location.search);
 if (asked.get('build')) await buildRecording(asked.get('build'));
 else if (asked.get('open')) await openRecording(asked.get('open'), asked.get('part'));
+showAloud(store.get(`${STORE}-aloud`) === true); // last, or the question that was kept is read out at every reload

@@ -8,6 +8,7 @@ export const SAYINGS = [
   { group: 'Pieces', examples: ['take it apart', 'put it together'], when: 'pieces' },
   { group: 'Measuring', examples: ['freeze the picture'], when: 'picture' },
   { group: 'Checking', examples: ['check it'] },
+  { group: 'Reading aloud', examples: ['read aloud', 'stop reading'] },
   { group: 'Recording', examples: ['mark that', 'stop and save'], when: 'recording' },
 ];
 

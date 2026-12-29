@@ -85,6 +85,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/order.js` | which lines of an answer still count when answers come back in any order: the later sentence wins |
 | `src/fields.js` | the fields each step may have, to report one that does nothing |
 | `src/prompt.js` | everything Claude is told |
+| `src/questions.js` | which of the waiting sentences go to Claude in one question; not used by the app yet |
 | `src/mechanisms.js` | how common mechanisms are usually built, looked up by name |
 | `src/sayings.js` | the examples in the list of what you can say, and when each is shown |
 | `src/sides.js` | which side a sentence shows or talks about, and whether it shows a movement |

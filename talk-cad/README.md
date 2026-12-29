@@ -146,6 +146,8 @@ A thing with joints is scored with the joints of the model in the pose of the tr
 
 Three cases show a piece while it is being moved, as one picture of six frames: `moving-pebble-case`, `moving-bottle` and `moving-clip`. Each is an older case with only that turn changed, so compare it with `shape-pebble-case`, `shape-bottle` or `shape-clip`. What is said never tells how the piece moves.
 
+`turned-over-plate` looks the same from above and below, but one pocket is deeper underneath. It is turned over before the camera without a word, so its movement goes out as the app sends one that nobody spoke about. Use it to judge changes to how the underside is told from the top.
+
 Two parts test other surfaces than the usual grey metal: `shape-white-cover` in glossy white plastic and `shape-polished-knob` in polished metal. The `look` of a case in `scripts/eval-cases.mjs` sets its color, metalness and roughness.
 
 Two parts have tied pieces: `shape-rack-knob`, a knob that pushes out a toothed bar, and `shape-lift-shelf`, a shelf on two arms on each side. They are blind: only scored, never tuned on, so name them after `--blind`.

@@ -27,7 +27,8 @@
 // --whole sends the photos uncut and as drawn, also those of one piece, to compare before and after.
 // Its files have "whole" in their names, and its results are in rows-whole.json.
 // A movement goes out as the app sends it, too: six frames in one picture, <case>-<run>-<turn>-movement.jpg, with
-// the words said with it, or after a rough sketch with the request that follows. "limits" gives how far each
+// the words said with it, or after a rough sketch with the request that follows. One in a turn without words goes
+// last in its request, with the text for a movement shown without a word, also with --silent. "limits" gives how far each
 // joint goes, the true one first and then Claude's. "axis" gives how many degrees the axis of each joint is
 // off the true one, whichever way it points, once the model is laid on the truth, and for a hinge also how
 // far its line is from the true one, in % of the longest length of the part. It says "none" for a joint that
@@ -150,7 +151,7 @@ async function runAll() {
 }
 
 async function runCase(c, run) {
-  const { buildPrompt } = await import(pathToFileURL(resolve(opt.prompt)).href);
+  const { buildPrompt, UNSAID_MOVEMENT } = await import(pathToFileURL(resolve(opt.prompt)).href);
   const kernel = await loadKernel();
   const { chromium } = createRequire(import.meta.url)('playwright');
   const server = await serve(0);
@@ -197,13 +198,13 @@ async function runCase(c, run) {
       }
       if (opt.shots) await ready('look', photos);
       let movement = null;
-      if (turn.movement && !opt.silent) { // the words are what makes the app send it
+      if (turn.movement && !(opt.silent && turn.say)) { // one said with words is sent because of them
         const frames = [];
         for (const { at, shot } of framesOf(turn.movement)) {
           await show(standing(c.truth, shot));
           frames.push({ at, data: await page.evaluate((s) => window.shoot(s), shot) });
         }
-        movement = { data: await movementPicture(page, frames), file: `${base}-${i}-movement`, text: movementText(turn.say.slice(0, 60)) };
+        movement = { data: await movementPicture(page, frames), file: `${base}-${i}-movement`, unsaid: !turn.say, text: turn.say ? movementText(turn.say.slice(0, 60)) : UNSAID_MOVEMENT };
         writeFileSync(`${movement.file}.jpg`, Buffer.from(movement.data, 'base64'));
       }
       turns.push({ say: opt.silent ? undefined : turn.say, photos, movement });
@@ -241,9 +242,12 @@ async function runCase(c, run) {
     let [checkModel] = checkers;
     const send = async (task, pictures, photos, effort) => {
       const model = task === 'check' ? checkModel : opt.model;
+      let unsaid = []; // as in the app these go last, after the model
       if (!['rough', 'repair'].includes(task)) { // a rough sketch has no joints
-        photos = photos.toSpliced(1, 0, ...moved);
-        pictures = pictures.toSpliced(1, 0, ...moved.map((m) => m.text));
+        const said = moved.filter((m) => !m.unsaid);
+        unsaid = moved.filter((m) => m.unsaid);
+        photos = photos.toSpliced(1, 0, ...said);
+        pictures = pictures.toSpliced(1, 0, ...said.map((m) => m.text));
         moved = [];
       }
       const sent = await ready(task, photos);
@@ -258,6 +262,8 @@ async function runCase(c, run) {
         pictures = [...pictures, modelText(part)];
         writeFileSync(`${base}${tag}-sheet-${sends}.jpg`, Buffer.from(images.at(-1), 'base64'));
       }
+      images = [...images, ...(await ready(task, unsaid)).map((p) => p.data)];
+      pictures = [...pictures, ...unsaid.map((m) => m.text)];
       const prompt = buildPrompt({ part, talk, pictures, report, task, lastAsk, asks: asks.slice(-8), units: c.units, real: !wordsOnly });
       const t0 = Date.now();
       let first = 0;

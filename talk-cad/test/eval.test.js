@@ -15,7 +15,7 @@ import { limitedRun } from '../scripts/limited-run.mjs';
 import { TRUE_POSE, WORDS_ALONE } from '../scripts/verdict.mjs';
 import { emptyPart } from '../src/model.js';
 import { movementText } from '../src/movement.js';
-import { buildPrompt } from '../src/prompt.js';
+import { UNSAID_MOVEMENT, buildPrompt } from '../src/prompt.js';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-eval-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -261,16 +261,25 @@ test('a movement goes along once, with the words said with it, in the words of t
   assert.equal(row('rows.json')['as posed'], row('rows.json').shape, 'a model without joints stands as it was left');
 });
 
+test('a thing turned over without a word goes along once, last, in the words of the app', async () => {
+  const runs = await Promise.all([[], ['--silent']].map((options) => run('turned-over-plate', ...options)));
+  for (const { requests } of runs) {
+    assert.deepEqual(requests.map((r) => r.pictures.indexOf(UNSAID_MOVEMENT)), requests.map((r, i) => (i === requests.length - 1 ? r.pictures.length - 1 : -1)));
+    assert.ok(isModel(requests.at(-1).pictures.at(-2)));
+    assert.ok(requests.every((r) => r.images === r.pictures.length));
+  }
+});
+
 test('with --shots a movement is one picture of six frames, each a step further than the last', async () => {
   const requests = path.join(dir, 'requests-shots');
   const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, REQUESTS: requests };
   const shots = path.join(dir, 'shots');
-  await promisify(execFile)(process.execPath, [script, 'moving-', '--shots', '--out', shots], { env });
+  await promisify(execFile)(process.execPath, [script, 'moving-', 'turned-over-', '--shots', '--out', shots], { env });
   assert.ok(!existsSync(requests), 'Claude is not asked');
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    for (const c of CASES.filter((o) => o.name.startsWith('moving-'))) {
+    for (const c of CASES.filter((o) => o.turns.some((t) => t.movement))) {
       const at = c.turns.findIndex((t) => t.movement);
       const got = await page.evaluate(async (data) => {
         const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${data}` });

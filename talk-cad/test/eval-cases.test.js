@@ -1,5 +1,6 @@
 // The cases of the accuracy check: what they model, and which side of the part each shot looks at and in which pose.
 import assert from 'node:assert/strict';
+import { measureVolume } from 'replicad';
 import { test } from './part.js';
 import { CASES, framesOf, posed, sideOf, standing, wordTurns } from '../scripts/eval-cases.mjs';
 import { shapeScore } from '../scripts/shape-score.mjs';
@@ -218,7 +219,7 @@ test('a shot that names an unknown joint or group is refused', () => {
 });
 
 test('three things are shown while they move, step by step, and nothing said tells how', () => {
-  const moving = CASES.filter((c) => c.turns.some((t) => t.movement));
+  const moving = CASES.filter((c) => c.turns.some((t) => t.movement?.joint));
   const types = moving.map((c) => {
     const turn = c.turns.find((t) => t.movement);
     const joint = c.truth.joints.find((j) => j.id === turn.movement.joint);
@@ -239,6 +240,49 @@ test('three things are shown while they move, step by step, and nothing said tel
     return joint.type ?? 'hinge';
   });
   assert.deepEqual(types.toSorted(), ['hinge', 'hinge', 'slide']);
+});
+
+test('the frames of a moved joint are the shot with only the joint going on', () => {
+  const steps = { 'moving-pebble-case': [0, 22, 44, 66, 88, 110], 'moving-bottle': [0, 8, 16, 24, 32, 40], 'moving-clip': [0, 8, 16, 24, 32, 40] };
+  for (const [name, places] of Object.entries(steps)) {
+    const { movement } = CASES.find((c) => c.name === name).turns.find((t) => t.movement);
+    const { joint, from, to, seconds, ...shot } = movement;
+    const frames = framesOf(movement);
+    assert.deepEqual(frames.map((f) => Math.round(f.at)), [0, 1, 2, 3, 4, 5].map((i) => i * seconds * 200), name);
+    assert.deepEqual(frames.map((f) => ({ ...f.shot, pose: { [joint]: +f.shot.pose[joint].toFixed(6) } })), places.map((now) => ({ ...shot, pose: { [joint]: now } })), name);
+  }
+});
+
+const plate = CASES.find((c) => c.name === 'turned-over-plate');
+
+test('the plate is turned over without a word, from its top to its underside', () => {
+  const turn = plate.turns.find((t) => t.movement);
+  assert.equal(turn.say, undefined);
+  assert.equal(plate.turns[0].shots[0].rot, undefined);
+  assert.equal(sideOf(plate.turns[0].shots[0]), 'top');
+  const frames = framesOf(turn.movement);
+  assert.deepEqual(frames.map((f) => Math.round(f.at)), [0, 400, 800, 1200, 1600, 2000]);
+  assert.deepEqual(frames.map((f) => f.shot.rot.map(Math.round)), [0, 36, 72, 108, 144, 180].map((deg) => [deg, 0, 0]));
+  assert.ok(frames.every((f) => !f.shot.pose), 'no joint moves');
+  assert.equal(sideOf(frames[0].shot), 'top');
+  assert.equal(sideOf(frames.at(-1).shot), 'bottom');
+  assert.deepEqual(turn.shots, [frames.at(-1).shot], 'the camera sees where it stopped');
+  for (const { say = '' } of plate.turns) assert.doesNotMatch(say, /\d|pocket|deep|under|bottom|turn|flip|same|side/i);
+});
+
+test('the two faces of the plate differ only in how deep one pocket is', () => {
+  // How much of the part is not shared with the part turned over, in mm3.
+  const apart = (part) => {
+    assert.deepEqual(kernel.build(part).problems, []);
+    const body = kernel.body();
+    const over = body.clone().rotate(180, [0, 0, 9], [1, 0, 0]);
+    return measureVolume(body) - measureVolume(body.clone().intersect(over));
+  };
+  const pocket = 36 * 28 - (4 - Math.PI) * 4 ** 2; // its area, with the round corners
+  assert.ok(Math.abs(apart(plate.truth) - pocket * 6) < 1, `${apart(plate.truth)}`);
+  const alike = clone(plate.truth);
+  alike.features.find((f) => f.id === 'under_pocket').depth = 3;
+  assert.ok(Math.abs(apart(alike)) < 1, `${apart(alike)}`);
 });
 
 test('a movement beyond what the joint can do is refused', () => {

@@ -26,7 +26,8 @@ export function sideOf({ rot = [0, 0, 0], eye, look = [0, 0, 10] }) {
 //   hide   groups that are left out, such as pieces lifted out, with '' for the steps without a group
 //   light  1 is a bright room, as when left out, and about 0.15 a dark one
 // A turn may have a `movement`: its `joint` goes from `from` to `to`, in degrees or mm, in so many `seconds`,
-// seen by one shot, whose `eye`, `look` and the rest stand beside them. It goes along with what is said.
+// seen by one shot, whose `eye`, `look` and the rest stand beside them. Without a `joint` the whole thing is turned,
+// from one `rot` to another. It goes along with what is said, or as one shown without a word when the turn has no `say`.
 // A case may also have `told`: a few plain sentences that describe the closed thing with its sizes, enough to model it
 // without a picture (--no-pictures). They are one text, said in one go, or a list with one text for each turn.
 // A case may have a `look`, what it is made of: `color`, `metalness` and `roughness`, the last two
@@ -75,13 +76,17 @@ export function standing(truth, { pose, hide = [] }) {
 /** The frames that show a movement, evenly spread: `at`, the time in ms, and the shot. */
 export const framesOf = ({ joint, from, to, seconds, ...shot }) => Array.from({ length: MOST }, (_, i) => {
   const done = i / (MOST - 1);
-  return { at: done * seconds * 1000, shot: { ...shot, pose: { ...shot.pose, [joint]: from + (to - from) * done } } };
+  const between = (a, b) => a + (b - a) * done;
+  const place = joint ? { pose: { ...shot.pose, [joint]: between(from, to) } } : { rot: from.map((deg, k) => between(deg, to[k])) };
+  return { at: done * seconds * 1000, shot: { ...shot, ...place } };
 });
 
 /** The turns of a run without pictures: what the case has in `told`, or else the words of its turns. */
 export function wordTurns({ told, turns }) {
   return (told ? [told].flat() : turns.map((t) => t.say).filter(Boolean)).map((say) => ({ say }));
 }
+
+const TURNED_OVER = { from: [0, 0, 0], to: [180, 0, 0], seconds: 2, eye: [50, -120, 210], look: [0, 0, 14] };
 
 export const CASES = [
   {
@@ -420,6 +425,22 @@ export const CASES = [
     turns: [
       { say: 'this is a metal knob, model it', shots: [{ eye: [70, -120, 80], look: [0, 0, 13] }, { eye: [0, -150, 20], look: [0, 0, 14], fov: 26 }] },
       { shots: [{ eye: [0, -30, 150], look: [0, 0, 14], fov: 28 }, { eye: [150, 0, 30], look: [0, 0, 14], fov: 26 }, { rot: [180, 0, 0], eye: [50, -80, 120], look: [0, 0, 14], fov: 28 }] },
+    ],
+  },
+  {
+    // A plate with the same outline, hole and pockets on both faces, but the big pocket is three times as
+    // deep underneath. It is turned over before the camera without a word, and then lies on its top.
+    name: 'turned-over-plate',
+    truth: P([
+      { id: 'plate', type: 'extrude', depth: 18, shape: { kind: 'path', start: [-48, -28, 6], to: [[48, -18, 6], [48, 18, 6], [-48, 28, 6]] } },
+      { id: 'hole', type: 'hole', at: [36, 0, 18], d: 10 },
+      { id: 'round_pockets', type: 'extrude', op: 'cut', at: [[14, 0, 0], [14, 0, 14]], depth: 4, shape: { kind: 'circle', d: 18 } },
+      { id: 'top_pocket', type: 'extrude', op: 'cut', at: [-20, 0, 15], depth: 3, shape: { kind: 'rect', w: 36, h: 28, r: 4 } },
+      { id: 'under_pocket', type: 'extrude', op: 'cut', depth: 9, shape: { kind: 'rect', w: 36, h: 28, r: 4, c: [-20, 0] } },
+    ]),
+    turns: [
+      { say: 'can you model this', shots: [{ eye: [0, -30, 240], look: [0, 0, 9], fov: 28 }, { eye: [100, -160, 130], look: [0, 0, 9] }] },
+      { movement: TURNED_OVER, shots: [framesOf(TURNED_OVER).at(-1).shot] },
     ],
   },
   // The next two have tied pieces, which move together. They are blind: they are only scored, and nothing,

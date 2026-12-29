@@ -24,6 +24,21 @@ test('the box with a hinged lid has two moving pieces, and the score tells a cha
   assert.ok(shapeScore(real, built(closed)).shape < 0.8);
 });
 
+test('the bottle, the spoon and the clip build without problems, closed and in every pose', async () => {
+  const kernel = await loadKernel();
+  for (const [name, pieces] of [['shape-bottle', 2], ['shape-spoon', 1], ['shape-clip', 2]]) {
+    const { truth, turns, told } = CASES.find((c) => c.name === name);
+    assert.ok(told, `${name} is described in words`);
+    const shots = turns.flatMap((t) => t.shots);
+    const poses = new Map([{}, ...shots.map((s) => s.pose ?? {})].map((pose) => [JSON.stringify(pose), pose]));
+    for (const pose of poses.values()) {
+      const out = kernel.build(posed(truth, pose));
+      assert.deepEqual(out.problems, [], `${name} at ${JSON.stringify(pose)}`);
+      assert.equal(out.pieces, pieces, name);
+    }
+  }
+});
+
 test('the side comes from where the camera stands and looks', () => {
   assert.equal(sideOf({ eye: [0, -230, 14], look: [0, 0, 13] }), 'front');
   assert.equal(sideOf({ eye: [0, -30, 290], look: [0, 0, 5] }), 'top');

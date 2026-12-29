@@ -21,6 +21,7 @@ export function sideOf({ rot = [0, 0, 0], eye, look = [0, 0, 10] }) {
 //   pose   where joints stand, in degrees or mm by id, such as { lid_hinge: 80 }; the others stay as in the true part
 //   hide   groups that are left out, such as pieces lifted out, with '' for the steps without a group
 //   light  1 is a bright room, as when left out, and about 0.15 a dark one
+// A case may have `told`, which describes the closed thing in words alone, with its sizes.
 const P = (features, joints = []) => ({ name: 'truth', params: {}, notes: [], features, joints: joints.map((j) => ({ min: 0, now: 0, ...j })) });
 const ovals = (...list) => list.map(([h, w, d]) => ({ h, shape: { kind: 'ellipse', w, h: d } }));
 
@@ -226,6 +227,53 @@ export const CASES = [
     turns: [
       { say: "here's a small box with a hinged lid, go ahead and model this", shots: [{ eye: [120, -190, 130], look: [0, 5, 28] }, { eye: [0, -110, 230], look: [0, 5, 20] }] },
       { shots: [{ eye: [240, -20, 60], look: [0, 10, 30], fov: 28 }, { eye: [-120, 190, 110], look: [0, 10, 28] }] },
+    ],
+  },
+  {
+    // A thin bottle with a curved shoulder, and a cap that pulls off upwards.
+    name: 'shape-bottle',
+    told: 'This is a small round bottle, 44 mm across and 86 mm tall, hollow, with walls 1.5 mm thick and open at the top. The sides go straight up for 45 mm, then the shoulder curves in smoothly to a straight neck 18 mm across that starts 72 mm up. A round cap, 22 mm across and 14 mm tall, sits over the neck and reaches 2 mm above it. The cap is a separate piece, hollow and open underneath, and it slides straight up to come off.',
+    truth: P([
+      { id: 'bottle', type: 'revolve', profile: [[0, 0], [22, 0, 3], [22, 45], { curve: [[19, 58], [11.5, 66], [9, 72]], smooth: true }, [9, 86], [0, 86]], hollow: { t: 1.5, open: ['+Z'] } },
+      { id: 'cap', type: 'cylinder', group: 'cap', at: [0, 0, 74], d: 22, h: 14, hollow: { t: 1.8, open: ['-Z'] } },
+    ], [{ id: 'cap_slide', type: 'slide', group: 'cap', axis: '+Z', max: 40 }]),
+    turns: [
+      { say: 'okay model this bottle', shots: [{ eye: [130, -240, 130], look: [0, 0, 44] }, { eye: [0, -290, 46], look: [0, 0, 44], fov: 26 }] },
+      { say: 'the cap comes off', shots: [{ eye: [130, -250, 150], look: [0, 0, 62], pose: { cap_slide: 36 } }, { eye: [-110, -150, 250], look: [0, 0, 60], pose: { cap_slide: 40 } }] },
+      { shots: [{ rot: [60, 0, 25], eye: [60, -260, 130], look: [15, -30, 25], pose: { cap_slide: 30 } }, { rot: [180, 0, 0], eye: [90, -210, 190], look: [0, 0, 44] }, { eye: [-150, 220, 90], look: [0, 0, 44], light: 0.15 }] },
+    ],
+  },
+  {
+    // A thin round bowl on a wire handle that bends up and then over.
+    name: 'shape-spoon',
+    told: 'This is a spoon with a round, shallow bowl, 36 mm across and 9 mm deep, like a piece of a ball. The bowl is open at the top and only 1.4 mm thick. The handle is a solid round rod, 4 mm thick, that starts at the rim of the bowl and goes straight away from it for 88 mm. Seen from the side it is one smooth bend: it rises to about 32 mm above the bottom of the bowl and dips by 3 mm at its end.',
+    truth: P([
+      { id: 'bowl', type: 'revolve', profile: [[0, 0], { arc: [18, 9], via: [10.062, 2.375] }, [16.216, 9], { arc: [0, 1.4], via: [8.954, 3.394] }] },
+      { id: 'handle', type: 'tube', d: 4, smooth: true, path: [[17, 0, 7], [35, 0, 12], [60, 0, 26], [85, 0, 32], [105, 0, 29]] },
+    ]),
+    turns: [
+      { say: 'can you model this spoon', shots: [{ eye: [110, -190, 130], look: [42, 0, 14] }, { eye: [44, -250, 18], look: [44, 0, 16], fov: 28 }] },
+      { shots: [{ eye: [44, -40, 260], look: [44, 0, 10], fov: 28 }, { eye: [-110, -120, 100], look: [35, 0, 12] }] },
+      { shots: [{ rot: [180, 0, 0], eye: [110, -180, 140], look: [42, 0, 14] }, { rot: [35, 0, 20], eye: [60, -220, 120], look: [40, 10, 20], light: 0.15 }] },
+    ],
+  },
+  {
+    // Two arms on a pin at one end, with a coil spring between them.
+    name: 'shape-clip',
+    told: 'This is a clip made of two flat arms, one above the other, 74 mm long, 16 mm wide and 16 mm tall when shut. Each arm is 4 mm thick, and at the front end each has a jaw 8 mm long that reaches towards the other until they meet. At the back the lower arm has two round ears, and the upper arm turns up between them on a 3 mm pin that runs across the width. A coil spring stands upright between the arms, about halfway along, 9 mm across with five turns of 0.8 mm wire. The upper arm is a separate piece and swings up by 40 degrees, and the spring stays on the lower arm.',
+    truth: P([
+      { id: 'lower', type: 'extrude', axis: '+Y', both: true, depth: 16, shape: { kind: 'path', start: [-4, 0], to: [[70, 0], [70, 9], [62, 9], [62, 4], [-4, 4]] } },
+      { id: 'ears', type: 'extrude', axis: '+Y', both: true, at: [0, 6.2, 0], depth: 3.6, shape: { kind: 'path', start: [-4, 0], to: [[4, 0], [4, 12], { arc: [-4, 12], via: [0, 16] }] }, repeat: { mirror: 'Y' } },
+      { id: 'pin', type: 'cylinder', axis: '+Y', at: [0, -9, 12], d: 3, h: 18 },
+      { id: 'coil', type: 'spring', at: [34, 0, 3.6], d: 9, wire: 0.8, h: 8.8, turns: 5 },
+      { id: 'upper', type: 'extrude', group: 'upper', axis: '+Y', both: true, depth: 16, shape: { kind: 'path', start: [5, 12], to: [[62, 12], [62, 9], [70, 9], [70, 16], [5, 16]] } },
+      { id: 'knuckle', type: 'extrude', group: 'upper', axis: '+Y', both: true, depth: 8, shape: { kind: 'path', start: [0, 16], to: [{ arc: [0, 8], via: [-4, 12] }, { arc: [4, 12], via: [2.828, 9.172] }, [8, 12], [8, 16]] } },
+      { id: 'eye', type: 'hole', group: 'upper', axis: '+Y', at: [0, -4, 12], d: 3.4, depth: 8 },
+    ], [{ id: 'arm_hinge', group: 'upper', axis: '-Y', at: [0, 0, 12], max: 40 }]),
+    turns: [
+      { say: "here's a clip, model this", shots: [{ eye: [110, -150, 90], look: [33, 0, 8] }, { eye: [33, -190, 12], look: [33, 0, 10], fov: 28 }] },
+      { say: 'it opens like this', shots: [{ eye: [130, -150, 80], look: [30, 0, 22], pose: { arm_hinge: 35 } }, { eye: [33, -210, 24], look: [30, 0, 24], fov: 30, pose: { arm_hinge: 40 } }] },
+      { shots: [{ eye: [-90, -130, 90], look: [28, 0, 10] }, { rot: [180, 0, 0], eye: [100, -130, 120], look: [33, 0, 8] }, { rot: [0, 0, -30], eye: [170, -70, 70], look: [30, -12, 18], pose: { arm_hinge: 30 }, light: 0.15 }] },
     ],
   },
 ];

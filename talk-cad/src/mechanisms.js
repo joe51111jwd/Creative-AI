@@ -219,7 +219,10 @@ Moves: the shaft with the pinion has a hinge about its own axis, the rack a slid
   },
   {
     name: 'Crank and piston',
-    words: ['crank and piston', 'crank with piston', 'piston and crank', 'piston engine', 'crank slider', 'slider crank', 'crankshaft', 'crank shaft'],
+    words: [
+      'crank and piston', 'crank with piston', 'piston and crank', 'piston engine', 'crank slider', 'slider crank', 'crankshaft', 'crank shaft',
+      'crank and slider', 'engine piston', 'steam engine', 'combustion engine',
+    ],
     about: `Bodies: a fixed block with a cylinder, a crankshaft, a connecting rod and a piston with its wrist pin.
 Block: holds the crankshaft in a round bearing at each end and has a round bore, open toward the shaft. The middle line of the bore crosses the shaft's axis at a right angle.
 Crankshaft: one body. Two round journals on the axis turn in the bearings; between them one or two flat webs carry the crank pin, parallel to the axis and off it by the crank radius.
@@ -229,7 +232,7 @@ Sizes: the stroke is twice the crank radius. The rod, from pin to pin, is at lea
 Model it with the crank pin at the top, in line with the bore, and the piston at its highest.
 Joints: the crank turns about the shaft's axis, 0 to 360. The rod turns about the crank pin, "on" the crank. The piston slides along the bore. Rod and piston get wide limits.
 Ties: one pin, groups rod and piston, at the wrist pin.
-Moves: turning the crank carries the big eye round and the piston goes down and up once in each turn. Each further cylinder has its own crank pin on the same shaft, and its own rod, piston, joints and tie.`,
+Moves: turning the crank carries the big eye round and the piston goes down and up once in each turn. Each further cylinder has its own crank pin on the same shaft, and its own rod, piston, joints and tie. A flywheel, a disc with a heavy rim outside the block, is fixed to the shaft and in its group. An older steam engine also has a piston rod that leaves the cylinder through its end cover, to a crosshead sliding in a guide of its own, where the connecting rod begins.`,
   },
   {
     name: 'Four-bar linkage',
@@ -288,7 +291,7 @@ Moves: the wheel turns the free way, and the pawl rises and drops once for each 
   },
   {
     name: 'Scissor lift',
-    words: ['scissor lift', 'scissors lift', 'lift table', 'lifting table'],
+    words: ['scissor lift', 'scissors lift', 'scissor lift table', 'scissor table', 'lift table', 'lifting table'],
     about: `Bodies: a base, a table, two crossed bars on each side, a sliding foot, and pins. A screw or a cylinder often pushes the foot.
 Bars: all equally long from pin to pin, 0.7 to 0.9, each pinned in its exact middle to the one it crosses. The two of a pair lie side by side, not in one plane. The bars on the left and right sides that move alike are one group, joined by cross rods.
 Fixed end: at one end of the base a pin through two ears holds the lower end of the first bar. Straight above it, a pin in ears under the table holds the upper end of the second bar.
@@ -302,7 +305,7 @@ Moves: pulling the foot in turns the two bars by equal angles in opposite direct
   {
     name: 'Robot arm',
     words: [
-      'robot arm', 'robotic arm', 'robotics arm', 'mechanical arm', 'robot', 'industrial robot', 'pick and place arm', 'pick and place robot',
+      'robot arm', 'robotic arm', 'robotics arm', 'robot manipulator', 'robotic manipulator', 'mechanical arm', 'robot', 'industrial robot', 'pick and place arm', 'pick and place robot',
       ...['four', 'five', 'six', '4', '5', '6'].flatMap((n) => [`${n} axis arm`, `${n} axis robot`]),
     ],
     about: `Bodies: a fixed base, a turning shoulder, an upper arm, a forearm, a wrist of one to three short pieces, and a tool. Model it with the upper arm upright and the forearm level to the front.

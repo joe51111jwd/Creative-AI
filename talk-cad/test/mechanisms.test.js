@@ -34,14 +34,14 @@ test('things with linked pieces are found by the names people say', () => {
     'Planetary gears': ['a planetary gearbox', 'planetary gears', 'an epicyclic gear train', 'a planetary reduction gearbox'],
     'Worm drive': ['a worm gear', 'a worm drive', 'a worm gearbox'],
     'Rack and pinion': ['a rack and pinion', 'a rack-and-pinion'],
-    'Crank and piston': ['a piston engine', 'a crank slider', 'a slider-crank', 'the crankshaft'],
+    'Crank and piston': ['a piston engine', 'a crank slider', 'a slider-crank', 'the crankshaft', 'a small piston engine', 'a model steam engine'],
     'Four-bar linkage': ['a four bar linkage', 'a 4-bar linkage', 'a rocker linkage', 'some kind of linkage'],
     'Cam and follower': ['a cam and follower', 'a cam follower', 'the camshaft'],
+    'Scissor lift': ['a scissor lift', 'a scissors lift', 'a lift table', 'a small scissor table'],
     'Universal joint': ['a universal joint', 'a U-joint', 'two u joints', 'a cardan joint', 'the cardan shaft'],
     Ratchet: ['a ratchet', 'the pawl', 'a ratchet wheel', 'a ratchet and pawl', 'a pawl and a ratchet wheel'],
-    'Scissor lift': ['a scissor lift', 'a scissors lift', 'a lift table'],
     'Scissors or pliers': ['scissors'],
-    'Robot arm': ['can we make a robotic arm', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
+    'Robot arm': ['can we make a robotic arm', 'a robot manipulator', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
     Gripper: ['a gripper with two fingers that close together', 'a robot claw', 'a robotic arm gripper', 'a gripper for a robot arm'],
     'Steering and suspension': [
       'a steering linkage', 'the car steering', 'a car with steering', 'an RC car that steers', 'two steering knuckles', 'wheel suspension', 'a double wishbone', 'a double-wishbone suspension', 'an RC car chassis', 'a Mars rover',
@@ -60,7 +60,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'the light from the lamp is bad', 'a headphone jack', 'put it in high gear', 'crank it up', 'vice versa',
     'toggle that off', 'clamp it to the bench', 'my arm is in the way', 'a cork and a screw',
     'a rack for spices', 'a box of worms', 'the planet Mars', 'a train',
-    'lift the table', 'a web cam', 'link the two', 'four bars of soap',
+    'lift the table', 'the engine is loud', 'a web cam', 'link the two', 'four bars of soap',
     'snap a picture', 'it snaps',
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a toy car', 'a key fob for my Land Rover', 'a suspension bridge',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross',
@@ -72,6 +72,8 @@ test('an everyday word that is only part of a name sets nothing off', () => {
 
 test('a longer name is not also a mention of the shorter one inside it', () => {
   assert.equal(find('Scissors jack'), 'Scissor jack');
+  assert.equal(find('Scissor lift'), 'Scissor lift');
+  assert.equal(find('Scissors'), 'Scissors or pliers');
   assert.equal(find('Vise grips'), 'Scissors or pliers');
   assert.equal(find('', 'a hinge joint'), 'Hinge');
   assert.equal(find('', 'a scissors jack\nand these scissors, my scissors'), 'Scissors or pliers');

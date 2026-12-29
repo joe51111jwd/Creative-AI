@@ -791,7 +791,7 @@ export function answersYesNo(text, question) {
 // A sentence without the polite words around it: "Okay, can you undo that please?" is "undo that".
 // "Start again" keeps its last word, which is the command itself.
 export function plainWords(text) {
-  return text.toLowerCase().replace(/’/g, "'").replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim()
+  return text.toLowerCase().replace(/’/g, "'").replace(/[!?]|[.,](?!\d)/g, '').replace(/\s+/g, ' ').trim()
     .replace(/^(?:(?:okay|ok|um|uh|now|please|so|can you|could you|let's) )+/, '')
     .replace(/(?: (?:please|now|for me)|(?<!^start) again)+$/, '');
 }
@@ -814,6 +814,22 @@ export function jointsNamed(name, part) {
   const plain = (text) => text.toLowerCase().replace(/[.,!?]/g, '').replace(/[-_\s]+/g, ' ').trim();
   const named = workingJoints(part).filter((j) => [j.id, j.group].some((n) => plain(n) === plain(name)));
   return named.length || plain(name) !== plain(part.name) ? named : jointsOpened(part);
+}
+
+// "Open the lid halfway", "open it to 45 degrees": which piece it names, if any, its joints and where each is to stand, held between its ends.
+// Null for anything else, also when the unit does not fit a joint: degrees are for a hinge and lengths for a slide.
+export function openedPartly(plain, part) {
+  const half = /^open (.+?) half[ -]?way$/.exec(plain);
+  const { words: w, sizes } = readSizes(plain);
+  const size = sizes.at(-1);
+  if (!half && (!size?.unit || size.to < w.length || w[0] !== 'open')) return null;
+  const piece = half ? half[1] : w.slice(1, size.from).join(' ').replace(/ to$/, '');
+  const [, name] = /^(?:it(?: up)?|the (.+))$/.exec(piece) ?? [null, null];
+  if (name === null) return null;
+  const joints = name ? jointsNamed(name, part) : jointsOpened(part);
+  if (!joints.length || (!half && joints.some((j) => (j.type === 'slide') !== Object.hasOwn(MM, size.unit)))) return null;
+  const stand = (j) => (half ? (j.min + j.max) / 2 : Math.min(Math.max(toBase(size.value, size.unit), j.min), j.max));
+  return { name, joints, places: joints.map(stand) };
 }
 
 // Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".

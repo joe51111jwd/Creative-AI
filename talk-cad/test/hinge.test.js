@@ -394,6 +394,39 @@ test('a slide reads as a length in the unit of the page, and opens, closes and u
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 
+test('"open it halfway" and "open the lid to 45 degrees" act at once, each as one undo step', async () => {
+  await idle();
+  await bench.page.click('#new');
+  await sent('A base with a lid and a drawer.', [
+    block('base', 40, 20, 5), block('top', 30, 10, 4, { group: 'lid', at: [-5, 0, 5] }), { joint: { ...lid, group: 'lid', max: 110 } },
+    block('tray', 4, 4, 4, { group: 'drawer', at: [15, 0, 5] }),
+    { joint: { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '+X', min: 0, max: 40, now: 0 } },
+  ]);
+  const places = (...want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => i.value).join() === w, want.join());
+  const said = (want) => until((w) => document.querySelector('#said').textContent === w, want);
+  await places(0, 0);
+  await idle();
+  const from = wordsSent();
+  await speak('Open it halfway.');
+  await places(55, 0);
+  await said('It is at 55°.');
+  await speak('Open the lid to 45 degrees.');
+  await places(45, 0);
+  await said('The lid is at 45°.');
+  await undo();
+  await places(55, 0);
+  await speak('Open it 300 degrees.');
+  await places(110, 0);
+  await speak('Open the drawer 20 millimeters.');
+  await places(110, 20);
+  await said('The drawer is at 20 mm.');
+  await speak('Close it.');
+  await places(0, 20);
+  await speak('Open it.');
+  await places(110, 20);
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+});
+
 const pin = { axis: '-Y', at: [-20, 0, 5], min: 0, max: 90, now: 0 };
 const trayIn = (group) => [
   block('tray', 30, 10, 4, { group, at: [-5, 0, 5] }),

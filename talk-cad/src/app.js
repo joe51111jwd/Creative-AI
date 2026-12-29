@@ -1,8 +1,8 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, inUnit, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
 import { createEngine } from './engine.js';
@@ -458,10 +458,20 @@ function swing(end, name) {
   const joints = name ? jointsNamed(name, s.part) : jointsOpened(s.part);
   const word = end === 'max' ? 'open' : 'closed';
   const it = name ? `The ${name}` : 'It';
-  if (joints.every((j) => j.now === j[end])) return say(`${it} is already ${word}.`);
-  edit(() => joints.forEach((j) => (j.now = j[end])));
+  moveJoints(joints, joints.map((j) => j[end]), it, word);
+}
+
+// Moves joints to a place in between, as openedPartly() read it, and says where they stand.
+function swingPartly({ name, joints, places }) {
+  const stands = joints.map((j, i) => (j.type === 'slide' ? inUnit(places[i], bareUnit()) : formatSize(places[i], 'deg')));
+  moveJoints(joints, places, name ? `The ${name}` : 'It', `at ${[...new Set(stands)].join(' and ')}`);
+}
+
+function moveJoints(joints, places, it, where) {
+  if (joints.every((j, i) => j.now === places[i])) return say(`${it} is already ${where}.`);
+  edit(() => joints.forEach((j, i) => (j.now = places[i])));
   for (const r of inFlight()) joints.forEach((j) => r.turned.add(j.id));
-  say(`${it} is ${word}.`);
+  say(`${it} is ${where}.`);
 }
 
 function showInside(on) {
@@ -493,6 +503,7 @@ const COMMANDS = [
   [/^close it( up)?$/, () => swing('min'), hinged],
   [/^open the (.+)$/, (m) => swing('max', m[1]), moves],
   [/^close the (.+)$/, (m) => swing('min', m[1]), moves],
+  [/^open (it|the) .+$/, (m) => swingPartly(openedPartly(m[0], s.part)), (m) => openedPartly(m[0], s.part)],
 ];
 
 const REC_COMMANDS = [

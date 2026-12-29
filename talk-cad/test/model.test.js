@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
+import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -677,6 +677,21 @@ test('"open it" means the hinges, or the slides when there is no hinge, and a na
   assert.deepEqual(ids(jointsNamed('stapler', p)), ['pusher_slide']);
   p.joints = [];
   assert.deepEqual(jointsOpened(p), []);
+});
+
+test('a piece opens halfway or to an angle or distance, held between its ends, when the unit fits', () => {
+  const p = { ...emptyPart(), name: 'Box', features: [{ id: 'cover', group: 'lid' }, { id: 'tray', group: 'drawer' }], joints: [{ id: 'lid_hinge', group: 'lid', min: 0, max: 110, now: 0 }, { id: 'drawer_slide', type: 'slide', group: 'drawer', min: 10, max: 60, now: 10 }] };
+  const opened = (said) => {
+    const to = openedPartly(plainWords(said), p);
+    return to && [to.joints.map((j) => j.group).join(), ...to.places];
+  };
+  const cases = {
+    'Open it halfway.': ['lid', 55], 'Open it half way': ['lid', 55], 'Can you open the lid half-way, please?': ['lid', 55], 'Open the drawer halfway': ['drawer', 35],
+    'Open it 45 degrees': ['lid', 45], 'Open it up to 45°.': ['lid', 45], 'Open the lid to forty five degrees': ['lid', 45], 'Open the box to 22.5 degrees.': ['lid', 22.5], 'Open it 300 degrees': ['lid', 110],
+    'Open the drawer 20 millimeters': ['drawer', 20], 'Open the drawer to 2.5 cm': ['drawer', 25], 'Open the drawer half an inch': ['drawer', 12.7], 'Open the drawer 2 mm': ['drawer', 10],
+  };
+  for (const [said, want] of Object.entries(cases)) assert.deepEqual(opened(said), want, said);
+  for (const said of ['Open it', 'Open it 45', 'Open it half', 'Open it 20 mm', 'Open the drawer 45 degrees', 'Open the door halfway', 'Open it by 10 degrees', 'Open it 10 degrees more', 'Open it 12,5 degrees', 'Close it halfway', 'It opens 45 degrees']) assert.equal(opened(said), null, said);
 });
 
 test('what differs between two versions of a part is named', () => {

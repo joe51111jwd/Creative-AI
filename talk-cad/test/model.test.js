@@ -2943,6 +2943,50 @@ test('"160 by 40 by 30" sets the overall sizes, in the order that suits the part
   assert.equal(quickEdits('160 by 40 by 30', p, 'mm', ['al']), null, 'it may be the arm that Claude asked about');
 });
 
+test('"the slot is 6 by 40" sets the width and length of that one thing', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const whole = { l: size('Overall length', 150), w: size('Overall width', 90), h: size('Overall height', 45) };
+  // Every size is used by a step, but those named as unused.
+  const made = (params, ...unused) => {
+    const all = { ...whole, ...params };
+    return { ...withParams(all), features: Object.keys(all).filter((name) => !unused.includes(name)).map((name) => ({ id: `step_${name}`, type: 'cylinder', d: name, h: 5 })) };
+  };
+  const slot = { sl: size('Slot length', 30), sw: size('Slot width', 5) };
+  const p = made({ ...slot, pl: size('Pocket length', 25), pw: size('Pocket width', 40) });
+  const edits = (said, part = p, ...more) => quickEdits(said, part, ...more)?.map((l) => [l.param, l.value, l.unit]) ?? null;
+  const slotIs = (length, width, unit = 'mm') => [['sl', length, unit], ['sw', width, unit]];
+
+  const same = [
+    'make the slot 6 by 40 mm', 'the slot is 40 by 6 mm', 'make the slot 6 by 40', 'the slot is 6 x 40 mm', 'the slot should be 6x40', 'the slot is 6 mm by 40', 'can you make the slot 6 by 40 mm',
+    'no, the slot is 40 by 6', 'okay, make the slot six by forty millimetres please', 'the slots are 6 by 40', 'make both slots 6 by 40', 'the slot is 6 by 30, no, 40',
+  ];
+  for (const said of same) assert.deepEqual(edits(said), slotIs(40, 6), said);
+  assert.deepEqual(quickEdits('make the slot 6 by 40 mm', p)[1], { param: 'sw', value: 6, unit: 'mm', source: 'said', label: 'Slot width' });
+  assert.deepEqual(edits('make the slot 1 by 4 cm'), slotIs(4, 1, 'cm'));
+  assert.deepEqual(edits('make the slot 1 by 4', p, 'in'), slotIs(4, 1, 'in'));
+  assert.deepEqual(edits('the slot is 1 inch by 20 mm'), [['sl', 1, 'in'], ['sw', 20, 'mm']], 'the larger one, not the larger number');
+  assert.deepEqual(edits('the pocket should be 20 by 30'), [['pl', 20, 'mm'], ['pw', 30, 'mm']], 'the length is not the larger one now');
+  assert.deepEqual(edits('the pocket should be 30 by 20'), [['pl', 30, 'mm'], ['pw', 20, 'mm']]);
+  assert.deepEqual(edits('make it 120 by 80 by 40'), [['l', 120, 'mm'], ['w', 80, 'mm'], ['h', 40, 'mm']]);
+
+  const toClaude = [
+    'make the slot 6 by 40 by 3', 'make the slot 6 by 40 mm?', 'is the slot 6 by 40', "the slot isn't 6 by 40", "don't make the slot 6 by 40", 'make a slot 6 by 40', 'make another slot 6 by 40', 'add a 6 by 40 slot',
+    'make the slot 6 by 40 at the back', 'make the slot on the left 6 by 40', 'the slot width is 6 by 40', 'the slot is 6 by 40 degrees', 'the slot is 6 by 0', 'the slot and the pocket are 6 by 40', 'the arm is 6 by 40',
+  ];
+  for (const said of toClaude) assert.equal(edits(said), null, said);
+  const said = 'make the slot 6 by 40 mm';
+  const unclear = {
+    'no length': made({ sw: slot.sw }),
+    'two widths': made({ ...slot, s2: size('Slot inner width', 4) }),
+    'the 6 may be the depth': made({ sl: slot.sl, sw: size('Slot width', 12), sd: size('Slot depth', 6) }),
+    'there may be a right one': made({ a: size('Left slot length', 30), b: size('Left slot width', 5) }),
+    'the width changes nothing': made(slot, 'sw'),
+  };
+  for (const [why, part] of Object.entries(unclear)) assert.equal(edits(said, part), null, why);
+  assert.deepEqual(edits(said, made({ ...slot, sd: size('Slot depth', 15) })), slotIs(40, 6), 'neither number is near the depth');
+  assert.deepEqual(edits(said, made({ ...slot, s2: size('Slot inner width', 4) }, 's2')), slotIs(40, 6), 'one that is not used is not meant');
+});
+
 test('one number for several named sizes sets each of them', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ l: size('Length', 80), w: size('Width', 40), h: size('Height', 30) });

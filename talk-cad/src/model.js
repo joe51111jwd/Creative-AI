@@ -2640,20 +2640,14 @@ function aboutWhole(before, part) {
   return isWhole(before.slice(0, end).join(' ').replace(LEAD, '').replace(/^(?:make|set|change) /, ''), part);
 }
 
-// "It is 160 by 40 by 30" as the lines for the overall length, width and height, or "160 by 40" for two of them.
-// Another order than the spoken one counts only when it is the only one that suits the present proportions.
-// Two sizes are the length and width, unless they are a close match to another pair the part has now.
-// Null when that is not clear, or when the sentence is about anything but the whole part.
-function overallSizes(spoken, part, fallbackUnit, asked) {
+// The two or three sizes joined by "by" or "x", when nothing but filler follows them: the words before them, and how each
+// reads with its unit. Null when anything else is said, or when it is not clear what unit a number is in.
+function sizesByEachOther(spoken, fallbackUnit) {
   if (spoken.includes('?')) return null;
   const { words: w, sizes } = readSizes(asStatement(spoken.replace(TIMES_SIGN, ' by ')));
   if (sizes.length < 2 || sizes.length > 3 || !sizes.every(({ value }) => value > 0) || QUESTION.test(w.join(' '))) return null;
   if (sizes.slice(1).some(({ from }, i) => w.slice(sizes[i].to, from).join(' ') !== 'by')) return null;
-  if (!aboutWhole(w.slice(0, sizes[0].from), part) || !w.slice(sizes.at(-1).to).every((t) => FILLER.has(t))) return null;
-
-  const labels = labelled(part).filter(([, p]) => isLength(p) && p.value > 0);
-  const fits = SPOKEN_ORDER.map((kind) => labels.filter(([, , label]) => label.includes(kind) && label.every((t) => t === kind || isOverall(t))));
-  if (fits.some((found, i) => found.length > 1 || (!found.length && i < sizes.length))) return null;
+  if (!w.slice(sizes.at(-1).to).every((t) => FILLER.has(t))) return null;
 
   // A unit given once counts for all the numbers, as it was said: "2 by 1 feet".
   const said = sizes.map(({ from, to }) => w.slice(from, to));
@@ -2664,9 +2658,23 @@ function overallSizes(spoken, part, fallbackUnit, asked) {
   }
   const read = sizes.map(({ unit }, i) => readSizes([...said[i], ...(unit ? [] : units)].join(' ')));
   if (read.some((r) => r.sizes.length !== 1)) return null; // "one sixty by 40 inches"
+  return { before: w.slice(0, sizes[0].from), read };
+}
+
+// "It is 160 by 40 by 30" as the lines for the overall length, width and height, or "160 by 40" for two of them.
+// Another order than the spoken one counts only when it is the only one that suits the present proportions.
+// Two sizes are the length and width, unless they are a close match to another pair the part has now.
+// Null when that is not clear, or when the sentence is about anything but the whole part.
+function overallSizes(spoken, part, fallbackUnit, asked) {
+  const { before, read } = sizesByEachOther(spoken, fallbackUnit) ?? {};
+  if (!read || !aboutWhole(before, part)) return null;
+
+  const labels = labelled(part).filter(([, p]) => isLength(p) && p.value > 0);
+  const fits = SPOKEN_ORDER.map((kind) => labels.filter(([, , label]) => label.includes(kind) && label.every((t) => t === kind || isOverall(t))));
+  if (fits.some((found, i) => found.length > 1 || (!found.length && i < read.length))) return null;
 
   const change = (l) => toBase(l.value, l.unit) / toBase(part.params[l.param].value, part.params[l.param].unit);
-  const suits = ordersOf(fits.flat().map(([name]) => name), sizes.length)
+  const suits = ordersOf(fits.flat().map(([name]) => name), read.length)
     .map((names) => names.map((name, i) => saidLine(name, read[i].sizes[0], read[i].words, part, fallbackUnit)))
     .filter((lines) => {
       if (!lines.every(Boolean)) return false;
@@ -2681,8 +2689,38 @@ function overallSizes(spoken, part, fallbackUnit, asked) {
   if (!inOrder && suits.some((other) => result(other) !== result(lines))) return null;
   const [height] = fits[2][0] ?? [];
   const withHeight = lines.some((l) => l.param === height);
-  if (sizes.length === 2 && withHeight && lines.some((l) => Math.abs(change(l) - 1) > CLOSE + 1e-9)) return null;
+  if (read.length === 2 && withHeight && lines.some((l) => Math.abs(change(l) - 1) > CLOSE + 1e-9)) return null;
   return !asked.length || lines.some((l) => asked.includes(l.param)) ? lines : null;
+}
+
+// "The slot is 6 by 40 mm" as the lines for the length and width of that one thing, or null when it is not clear which sizes are meant.
+// The larger number is the length when the length is the larger one now. Otherwise the length comes first, as for the whole part.
+function sizesOfThing(spoken, part, fallbackUnit) {
+  const { before, read } = sizesByEachOther(spoken.replace(EVERY, 'the '), fallbackUnit) ?? {};
+  if (read?.length !== 2 || before.some((t) => /^an?$/.test(t))) return null; // "make a slot 6 by 40" asks for a new one
+  const named = before.filter((t) => !FILLER.has(t));
+  if (!named.length || named.some((t) => NAMES_SIZE.has(t))) return null;
+
+  const isNamed = (t) => named.some((other) => sameButPlural(other, t));
+  const own = labelled(part).filter(([name, p, label]) => isLength(p) && p.value > 0 && isUsed(part, name) && named.every((t) => label.some((other) => sameButPlural(other, t))));
+  const [lengths, widths] = ['length', 'width'].map((kind) => own.filter(([, , label]) => label.includes(kind)));
+  if (lengths.length !== 1 || widths.length !== 1 || lengths[0] === widths[0]) return null;
+  const pair = [lengths[0], widths[0]];
+  // The length of a "Left slot" may not be that of "the slot".
+  if (!pair.every(([, , label]) => label.every((t) => t === 'length' || t === 'width' || isOverall(t) || isNamed(t)))) return null;
+
+  const now = ([, p]) => toBase(p.value, p.unit);
+  const linesFor = (order) => pair.map(([name], i) => saidLine(name, order[i].sizes[0], order[i].words, part, fallbackUnit));
+  const inOrder = linesFor(read);
+  if (!inOrder.every(Boolean)) return null;
+  const [first, second] = inOrder.map((l) => toBase(l.value, l.unit));
+  const lines = now(pair[0]) > now(pair[1]) && first < second ? linesFor([...read].reverse()) : inOrder;
+  if (!lines.every(Boolean)) return null;
+
+  // In "the slot is 6 by 40" the 6 may be a depth of 6 mm, when the width is far from it now.
+  const isClose = (l, size) => Math.abs(toBase(l.value, l.unit) / now(size) - 1) <= CLOSE + 1e-9;
+  const others = own.filter((size) => !pair.includes(size));
+  return lines.some((l, i) => !isClose(l, pair[i]) && others.some((size) => isClose(l, size))) ? null : lines;
 }
 
 // The sentences that give a size by another one, with # for a number: "make the width the same as the height",
@@ -2904,7 +2942,7 @@ function withoutOwnName(spoken, part) {
 }
 
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
-// "160 by 40 by 30" is read by overallSizes().
+// "160 by 40 by 30" is read by overallSizes(), and "the slot is 6 by 40" by sizesOfThing().
 // "Make the width half the length" and "make it as wide as it is long" are read by sizeByOther().
 // "Swap the length and the width" is read by swappedSizes().
 // "The width and height are both 50" is read by sameForEach().
@@ -2928,6 +2966,8 @@ function editsAsSaid(spoken, part, fallbackUnit, asked) {
   if (one) return [one];
   const overall = overallSizes(text, part, fallbackUnit, asked);
   if (overall) return overall;
+  const ofThing = sizesOfThing(text, part, fallbackUnit);
+  if (ofThing) return ofThing;
   const byOther = sizeByOther(said, part, asked); // a typed "length = width" may be meant to hold from then on
   if (byOther) return [byOther];
   const swapped = swappedSizes(said, part);

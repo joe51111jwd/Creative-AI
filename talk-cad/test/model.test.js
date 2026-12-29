@@ -6021,6 +6021,29 @@ test('a question about one known size or count finds it by name', () => {
   assert.equal(two('how many left ribs are there'), 'a');
 });
 
+test('a size is also found when someone says "tell me" or asks what was made', () => {
+  const size = (label, unit = 'mm') => ({ label, value: 4, unit, source: 'guess' });
+  const asks = (params) => (words) => sizeAsked(plainWords(words), withParams(params));
+  const p = asks({ t: size('Wall thickness'), d: size('Hole diameter'), w: size('Slot width'), h: size('Shelf height'), l: size('Handle length'), s: size('Hole spacing') });
+  const cases = {
+    t: ['Tell me the wall thickness.', 'can you tell me the wall thickness', "tell me the wall's thickness", 'tell me the thickness of the wall', 'tell me how thick the wall is', 'tell me how thick the walls are', 'How thick did you make the wall?', 'tell me how thick you made the wall'],
+    d: ['tell me the hole diameter', 'tell me how big the hole is', 'how big did you make the holes'],
+    w: ['tell me the slot width', 'tell me how wide the slot is', 'how wide did you make the slot'],
+    h: ['tell me how tall the shelf is', 'how tall did you make the shelf'],
+    l: ['tell me how long the handle is', 'how long did you make the handle'],
+    s: ['tell me how far apart the holes are', 'tell me the distance between the holes'],
+  };
+  for (const [name, said] of Object.entries(cases)) for (const words of said) assert.equal(p(words), name, words);
+  for (const words of [
+    'tell me about the wall', 'tell me the wall', 'tell me how the wall is', 'tell me how thick the wall should be', 'tell me how thick the lid is', 'tell me the wall thickness and make it 4 mm',
+    'tell me why the wall is thick', 'how did you make the wall', 'why did you make the wall thick', 'how thick did you make the lid', 'how thick did you make it', 'how thick did you make the wall and the lid',
+  ]) assert.equal(p(words), null, words);
+
+  const two = asks({ a: size('Left wall thickness'), b: size('Right wall thickness') });
+  for (const words of ['tell me the wall thickness', 'tell me how thick the wall is', 'how thick did you make the wall']) assert.equal(two(words), null, words);
+  assert.equal(two('how thick did you make the left wall'), 'a');
+});
+
 test('a question about how far a piece goes finds its joint and says its ends', () => {
   const p = emptyPart();
   const lines = [{ param: 'reach', value: 80, unit: 'mm', label: 'Drawer reach', source: 'said' }];

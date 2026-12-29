@@ -4572,11 +4572,18 @@ const HOW_FAR_FROM_EDGE = [
   new RegExp(`^how far(?: away)? from ${THE_EDGE} (?:is|are) ${THE}(?<thing>.+)$`),
 ];
 const HOW_MANY_ARE = /^how many (?<piece>.+) are there$/;
+// Other ways to ask the same, each with the question above that it stands for. "Tell me about the wall" asks for more than a size.
+const ASKED_AS = [
+  [new RegExp(`^tell me (how .+?) (${THE}.+) (is|are)$`), '$1 $3 $2'], // "tell me how thick the wall is"
+  [new RegExp(`^tell me (?=${THE})`), 'what is '],
+  [new RegExp(`^(?:tell me )?(how \\w+) (?:did you make|you made) (?=${THE})`), '$1 is '],
+];
 
 // The name of the one size or count that a whole sentence in plain words asks for: that of the "Wall thickness" for
 // "how thick is the wall". Null for anything else, and when no size fits or more than one.
 export function sizeAsked(plain, part) {
-  const said = plain.replace(/'s(?= )/g, (s, at) => (at === 'what'.length ? s : '')); // "the wall's thickness"
+  const asked = ASKED_AS.reduce((words, [way, question]) => words.replace(way, question), plain);
+  const said = asked.replace(/'s(?= )/g, (s, at) => (at === 'what'.length ? s : '')); // "the wall's thickness"
   const many = HOW_MANY_ARE.exec(said)?.groups;
   if (many) {
     const counts = countsOf(many.piece, part);

@@ -21,6 +21,15 @@ test('the answer appears in the unit of the page, with no request, change or und
   const before = await undo();
   await type('How thick is the wall?');
   await said('The wall thickness is 3 mm, still a guess.');
+  for (const [words, answer] of [
+    ['Tell me the slot width.', 'The slot width is 25.4 mm.'],
+    ['tell me the wall thickness', 'The wall thickness is 3 mm, still a guess.'],
+    ['tell me how tall the peg is', 'The peg height is 8 mm, read from the ruler.'],
+    ['how thick did you make the wall?', 'The wall thickness is 3 mm, still a guess.'],
+  ]) {
+    await type(words);
+    await said(answer);
+  }
   await type('how many ribs are there');
   await said('The rib count is 5.');
   await type('how high is the peg');

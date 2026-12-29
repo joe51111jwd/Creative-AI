@@ -221,3 +221,8 @@ James asked for something like a ring light. The part is black, and the ribs ins
 From 3:48 James swung the arm up away from the metal channel (requests/033-2.jpg) and said "It separates this part". In the model both are in the group "top", so they can only move together.
 - [ ] C-024a When a picture shows two pieces of one group apart, they become two groups, each with its own joint. Both may turn about the same pin
 - [ ] C-024b Each has its own slider, and "open" and "close" by voice still work
+
+### T-025: Make the CAD engine tests run again
+Since 7ed37e6 (T-013) `talk-cad/test/kernel.test.js` stops with "Identifier 'arm' has already been declared", so none of its 65 tests run. T-008g already had a `const arm` near line 370, and T-013 added another near line 435. With the second one renamed, all 65 pass.
+- [ ] C-025a One of the two has another name, and all tests in the file run and pass
+- [ ] C-025b In `talk-cad/test/live.test.js`, "what the pictures show goes in line by line, also after they spoke" (T-008ai) failed 3 times out of 3 at d75293b, and the 12 tests after it are skipped. It waits for a third look, but the test film had shown only two different sides and both were already sent. It gets its new side in a way that does not depend on the film

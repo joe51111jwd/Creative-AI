@@ -1442,6 +1442,54 @@ test('a shell after one rounded step makes it hollow and spares the rim', () => 
   }
 });
 
+// A shell on a rounded body with something joined to it: one hollow solid as large as before, soon enough.
+const hollowsJoined = (features, wall, volume, box) => {
+  kernel.build(part(features));
+  const from = now();
+  const out = kernel.build(part([...features, { id: 's', type: 'shell', t: 2, ...wall }]));
+  const took = minus(now(), from).processor / 1000;
+  clean(out);
+  boxIs(out, box);
+  near(out.volume, volume, 0.01);
+  const { solids } = kernel.body();
+  assert.equal(solids.length, 1);
+  assert.ok(took < 3, `it took ${took} s`);
+  return (at) => measureDistanceBetween(makeVertex(at), solids[0]) < 1e-6; // to a compound, a point enclosed in it seems to be away
+};
+
+test.slow('a rounded box with a boss on it is hollowed by a shell, boss and all', () => {
+  const box = block(80, 50, 30, { shape: { kind: 'rect', w: 80, h: 50, r: 6 }, round: 5 });
+  const boss = (more) => ({ id: 'boss', type: 'cylinder', d: 20, h: 20, at: [0, 0, 28], ...more });
+  const size = [[-40, -25, 0], [40, 25, 48]];
+  for (const [more, volume] of [[{}, 22753], [{ blend: 4 }, 22988]]) {
+    const isSolid = hollowsJoined([box, boss(more)], { open: ['-Z'] }, volume, size);
+    for (const at of [[0, 0, 1], [0, 0, 29], [0, 0, 45.9], [7.9, 0, 40], [37.9, 0, 15]]) assert.ok(!isSolid(at), `${at} is in the space`);
+    for (const at of [[0, 0, 46.1], [8.1, 0, 40], [38.1, 0, 15], [25, 0, 28.1]]) assert.ok(isSolid(at), `${at} is in the wall`);
+  }
+  hollowsJoined([box, boss({ at: [[-20, 0, 30], [20, 0, 30]] })], { open: ['-Z'] }, 25241, [[-40, -25, 0], [40, 25, 50]]);
+  const hole = { id: 'h', type: 'hole', axis: '-Z', at: [25, 0, 30], d: 6, depth: 'through' };
+  const isSolid = hollowsJoined([box, boss(), hole], { open: ['-Z'] }, 24104, size);
+  assert.ok(isSolid([29, 0, 15]) && !isSolid([31, 0, 15]), 'a wall around the hole');
+});
+
+test.slow('a rounded round body with a block on it or at its side is hollowed by a shell', () => {
+  const round = { id: 'base', type: 'cylinder', d: 70, h: 30, round: 4 };
+  const lump = (w, d, h, at) => block(w, d, h, { id: 'lump', at });
+  const isSolid = hollowsJoined([round, lump(24, 16, 20, [0, 0, 28])], { open: ['-Z'] }, 21692, [[-35, -35, 0], [35, 35, 48]]);
+  assert.ok(!isSolid([9.9, 0, 40]) && isSolid([10.1, 0, 40]) && !isSolid([0, 0, 29]));
+  hollowsJoined([round, lump(30, 20, 15, [35, 0, 8])], { open: ['-Z'] }, 21047, [[-35, -35, 0], [50, 35, 30]]);
+});
+
+test.slow('a joined rounded body that no even wall fits in stays as it was, and that is reported', () => {
+  const box = block(80, 50, 30, { shape: { kind: 'rect', w: 80, h: 50, r: 6 }, round: 5 });
+  const features = [box, { id: 'boss', type: 'cylinder', d: 20, h: 20, at: [0, 0, 28] }];
+  const { volume } = kernel.build(part(features));
+  const out = kernel.build(part([...features, { id: 's', type: 'shell', t: 26, open: ['-Z'] }]));
+  assert.deepEqual(out.problems.map(({ id, level }) => [id, level]), [['s', 'error']]);
+  assert.match(out.problems[0].text, /^a shell does not work on this body with its rounded edges/);
+  near(out.volume, volume);
+});
+
 const can = (more) => ({ id: 'base', type: 'cylinder', d: 50, h: 40, ...more });
 const allSoft = (type, r, edges = 'all') => ({ id: 'soft', type, r, edges });
 

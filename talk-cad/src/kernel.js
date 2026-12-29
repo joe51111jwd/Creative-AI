@@ -7097,6 +7097,92 @@ export function createKernel(r) {
     return body;
   }
 
+  // Hollows a body of joined steps where one shell for all of it fails: every step is made again with "hollow", which
+  // also spares a rounded rim, and the spaces inside are joined and cut out at once. Null when no even wall comes of it.
+  function hollowJoined(body, f, num, earlier) {
+    const t = num(f.t);
+    const steps = earlier.filter((e) => softens(e) || (e.solid && e.tools?.length));
+    if (!(t > 0) || steps.reduce((sum, e) => sum + (e.tools?.length ?? 0), 0) < 2) return null;
+    if (steps.some(({ f: own, solid }) => own.type === 'spring' || own.outside || solid?.bodies || solid?.op === 'intersect') || earlier.some((e) => e.f.type === 'shell')) return null;
+    const ends = [f.open ?? '+Z'].flat().map((side) => ({ side, ax: axisOf(side) }));
+    const reach = (shape, { letter, sign }) => boxOf(shape)[sign > 0 ? 1 : 0]['XYZ'.indexOf(letter)] * sign;
+    const levels = ends.map(({ ax }) => reach(body, ax));
+    const made = steps.map((entry) => {
+      if (entry.solid?.op !== 'add') return { entry, rooms: [] };
+      const open = ends.filter(({ ax }, i) => entry.tools.some((s) => reach(s, ax) > levels[i] - TOL)).map(({ side }) => side);
+      const rooms = roomsOf(entry, open, t, num, body);
+      return { entry: { ...entry, tools: rooms.map(({ outer }) => outer) }, rooms };
+    });
+    const whole = madeAgain(made.map(({ entry }) => entry), true, num);
+    const isOpen = opening(whole, f.open);
+    const openings = whole.faces.filter(isOpen);
+    if (!openings.length && !isClosed(f)) return null;
+    const space = made.reduce((all, { entry: { tools: list, solid }, rooms }) => {
+      if (solid?.op === 'cut') return all && combine(all, list.map((tool) => largerSolid(tool, t)), 'cut');
+      return rooms.flatMap(({ outer, room }) => (room ? [room, ...waysOn(outer, room, whole, t)] : [])).reduce((a, s) => (a ? joinTo(a, [s]) : s), all);
+    }, null);
+    if (!space) return null;
+    const parts = pieces(space);
+    const isReached = (s) => openings.some((face) => r.measureDistanceBetween(s, face) < TOL);
+    if (!parts.length || (isClosed(f) ? parts.length > 1 : !parts.every(isReached))) return null;
+    const out = takeOut(whole, space, false);
+    if (out.solids.length !== 1 || !sound(out) || !(volumeOf(out) < volumeOf(whole) - 1e-6)) return null;
+    const around = insideOf(whole, space, openings);
+    return keepsWall(whole, out, around, () => space, isOpen, t) && wallIsEven(whole.faces.filter((face) => !isOpen(face)), around.inner, t) ? out : null;
+  }
+
+  // The solids of a step as they are when it is hollow and open on these sides, each with the `room` inside, or
+  // null for one with no room for the wall. Where the step cannot be hollow, its faces are moved in instead.
+  function roomsOf({ f, tools: list }, open, t, num, body) {
+    const sides = f.rot ? beforeRot(open, f.rot, num) : open;
+    if (sides && HOLLOWS.includes(f.type)) {
+      try {
+        const amiss = () => { throw new Error('its faces are moved in instead'); };
+        const { more } = placedSolids({ ...f, hollow: { t, open: sides } }, num, once(() => boxOf(body)), amiss, null, body, null);
+        const bodies = more.bodies?.() ?? [];
+        if (bodies.length === list.length) return bodies.map(({ outer, space }) => ({ outer, room: space() }));
+      } catch {
+        // see below
+      }
+    }
+    return list.map((outer) => {
+      const room = offsetSolid(outer, -t);
+      if (!room && volumeOf(outer) / r.measureArea(outer) > t) throw new Error('its inside could not be made');
+      const mouths = room ? open.flatMap((side) => outer.faces.filter(opening(outer, side))) : [];
+      return { outer, room: mouths.reduce((all, mouth) => onwards(mouth, room, t, t).reduce((a, s) => joinTo(a, [s]), all), room) };
+    });
+  }
+
+  // The space inside a solid pushed on by `far` from where it lies one wall behind this flat face.
+  function onwards(face, room, t, far) {
+    if (face.geomType !== 'PLANE') return [];
+    const [at, way] = [face.center.toTuple(), unit(face.normalAt().toTuple())];
+    return room.faces.filter((x) => x.geomType === 'PLANE' && dot(unit(x.normalAt().toTuple()), way) > 0.9999 && Math.abs(dot(add(x.center.toTuple(), at, -1), way) + t) < TOL)
+      .map((x) => goingOn(x, 0, far));
+  }
+
+  // How the space inside a solid goes on through its flat faces, where the rest of the body is all behind them: that
+  // leads it into the space of the solid it stands on.
+  function waysOn(outer, room, body, t) {
+    return outer.faces.flatMap((face) => {
+      const ways = onwards(face, room, t, 2 * t);
+      if (!ways.length) return [];
+      // A point past each edge quickly tells most faces that lie free. Solid by solid: measured to a compound, a
+      // point enclosed in it seems to be away from it.
+      const way = unit(face.normalAt().toTuple());
+      const isIn = (e) => body.solids.some((solid) => r.measureDistanceBetween(r.makeVertex(add(e.pointAt(0.5).toTuple(), way, t)), solid) < TOL);
+      return face.edges.every(isIn) && !pieces(goingOn(face, 0, 2 * t).cut(body)).length ? ways : [];
+    });
+  }
+
+  // Whether most of the space inside lies about the wall away from the outside, by the middle of each of its faces.
+  function wallIsEven(outside, inner, t) {
+    const skin = r.makeCompound(outside.map((face) => face.clone()));
+    const faces = inner.map((face) => ({ area: r.measureArea(face), away: r.measureDistanceBetween(r.makeVertex(face.pointOnSurface(0.5, 0.5).toTuple()), skin) }));
+    const sum = (list) => list.reduce((all, { area }) => all + area, 0);
+    return sum(faces.filter(({ away }) => away < t * 1.5)) > sum(faces) / 2;
+  }
+
   // `earlier` has the steps of the group so far. A rounded rim cannot be opened, so
   // a body that is one rounded step is made again with "hollow", which spares the rim. So is a curved
   // revolve, as nothing can be joined to what OpenCascade's shell makes of it.
@@ -7117,6 +7203,12 @@ export function createKernel(r) {
         if (softened) return softened;
       } catch {
         // what was wrong first is reported
+      }
+      try {
+        const joined = hollowJoined(body, f, num, earlier);
+        if (joined) return joined;
+      } catch {
+        // the same
       }
       const rounded = earlier.some((e) => onlyRounded(e.f, num));
       if (!rounded || !(num(f.t) > 0) || !body.faces.some(opening(body, f.open))) throw err;

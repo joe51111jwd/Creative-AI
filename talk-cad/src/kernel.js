@@ -39,6 +39,59 @@ const reason = (err) => {
   return 'the shape is not possible with these sizes';
 };
 
+// Where two straight lines [a, b] in the plane cross or touch, or null.
+function meet([a, b], [c, d]) {
+  const on = (p, [q, e]) => {
+    const [x, y] = [e[0] - q[0], e[1] - q[1]];
+    const k = Math.max(0, Math.min(1, ((p[0] - q[0]) * x + (p[1] - q[1]) * y) / (x * x + y * y || 1)));
+    return Math.hypot(q[0] + x * k - p[0], q[1] + y * k - p[1]) < 1e-6;
+  };
+  const touch = [a, b].find((p) => on(p, [c, d])) ?? [c, d].find((p) => on(p, [a, b]));
+  if (touch) return touch;
+  const [ux, uy, vx, vy] = [b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]];
+  const turn = ux * vy - uy * vx;
+  if (!turn) return null;
+  const t = ((c[0] - a[0]) * vy - (c[1] - a[1]) * vx) / turn;
+  const k = ((c[0] - a[0]) * uy - (c[1] - a[1]) * ux) / turn;
+  return t >= 0 && t <= 1 && k >= 0 && k <= 1 ? [a[0] + ux * t, a[1] + uy * t] : null;
+}
+
+// A row of points along the arc from a over via to b.
+function alongArc(a, via, b) {
+  const [px, py, qx, qy] = [via[0] - a[0], via[1] - a[1], b[0] - a[0], b[1] - a[1]];
+  const turn = 2 * (px * qy - py * qx);
+  if (Math.abs(turn) < 1e-9) return [a, via, b];
+  const [p2, q2] = [px * px + py * py, qx * qx + qy * qy];
+  const [x, y] = [(qy * p2 - py * q2) / turn, (px * q2 - qx * p2) / turn]; // the centre, seen from a
+  const from = Math.atan2(-y, -x);
+  const full = Math.sign(turn) * 2 * Math.PI;
+  const sweep = (Math.atan2(qy - y, qx - x) - from + full) % full;
+  const steps = 90; // fine enough that a thin wall between two arcs is not taken for a touch
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    if (i === 0 || i === steps) return i ? b : a;
+    const angle = from + (sweep * i) / steps;
+    return [a[0] + x + Math.hypot(x, y) * Math.cos(angle), a[1] + y + Math.hypot(x, y) * Math.sin(angle)];
+  });
+}
+
+// Refuses an outline whose sides, [{ n, pts }] in order, meet anywhere but at the corner two neighbours share.
+function checkCrossing(sides) {
+  const boxes = sides.map(({ pts }) => [0, 1].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]));
+  const apart = (a, b) => [0, 1].some((k) => a[k][0] > b[k][1] + 1e-6 || b[k][0] > a[k][1] + 1e-6);
+  for (let i = 0; i < sides.length; i++) {
+    for (let j = i + 2; j < sides.length; j++) {
+      if ((i === 0 && j === sides.length - 1) || apart(boxes[i], boxes[j])) continue;
+      const [a, b] = [sides[i].pts, sides[j].pts];
+      for (let m = 1; m < a.length; m++) {
+        for (let n = 1; n < b.length; n++) {
+          const p = meet([a[m - 1], a[m]], [b[n - 1], b[n]]);
+          if (p) throw new Error(`its outline crosses itself near [${p.map((v) => +v.toFixed(2)).join(', ')}], between side ${sides[i].n} and side ${sides[j].n}`);
+        }
+      }
+    }
+  }
+}
+
 export function createKernel(r) {
   // group -> [{ key, made, problems, tools, solid }] after each of its steps in the last build.
   // `made` is the group's body and springs, `tools` the step's own shapes to light up,
@@ -129,6 +182,8 @@ export function createKernel(r) {
         const start = (s.start ?? (Array.isArray(pts[0]) ? pts[0] : pts[0].line)).slice(0, 2).map(num);
         const pen = r.draw(start);
         let here = start;
+        let closing = list.length + 1;
+        const sides = []; // numbered as in the list: side 1 runs from the start to the first point
         const moved = (p) => Math.hypot(p[0] - here[0], p[1] - here[1]) > 1e-6;
         let first = s.start?.[2] ? num(s.start[2]) : 0; // the radius on the corner it starts and ends at
         list.forEach((seg, i) => {
@@ -138,14 +193,19 @@ export function createKernel(r) {
           // The path closes itself, so a repeated first point is dropped.
           if (i === list.length - 1 && !seg.arc && Math.hypot(end[0] - start[0], end[1] - start[1]) < 1e-6) {
             first ||= round;
+            closing = i + 1;
             return;
           }
           if (!moved(end)) return;
-          if (seg.arc) pen.threePointsArcTo(end, seg.via.map(num));
+          const via = seg.arc && seg.via.map(num);
+          if (via) pen.threePointsArcTo(end, via);
           else pen.lineTo(end);
+          sides.push({ n: i + 1, pts: via ? alongArc(here, via, end) : [here, end] });
           here = end;
           if (round > 0 && (i < list.length - 1 || moved(start))) pen.customCorner(round);
         });
+        if (moved(start)) sides.push({ n: closing, pts: [here, start] });
+        checkCrossing(sides);
         d = !moved(start) ? pen.done() : first > 0 ? pen.closeWithCustomCorner(first) : pen.close();
         if (s.r !== undefined && num(s.r) > 0) d = d.fillet(num(s.r));
         break;

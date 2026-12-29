@@ -109,6 +109,48 @@ test('profiles: slot, hexagon, ring, path with arc and corner radius', () => {
   near(vol({ kind: 'rect', w: 10, h: 10, r: 50 }), PI * 25, 1e-2);
 });
 
+test('an outline that crosses itself is refused, and the rest is still built', () => {
+  const refused = (shape, says, more = {}) => {
+    const out = kernel.build(part([block(20, 20, 5), { id: 'a', type: 'extrude', depth: 4, shape, ...more }]));
+    assert.deepEqual(out.problems.map((p) => p.id), ['a']);
+    assert.ok(out.problems[0].text.includes(says), out.problems[0].text);
+    near(out.volume, 2000);
+  };
+  const path = (start, ...to) => ({ kind: 'path', start, to });
+  const bow = path([0, 0], [10, 10], [10, 0], [0, 10]);
+  const says = 'its outline crosses itself near [5, 5], between side 1 and side 3';
+  refused(bow, says);
+  refused(path([0, 0], [10, 10], [10, 0], [0, 10], [0, 0]), says);
+  refused({ kind: 'path', points: [[0, 0], [10, 10], [10, 0], [0, 10]] }, says);
+  refused(path([0, 0], [10, 10, 1], [10, 0, 1], [0, 10]), says);
+  // The side that closes it, with and without the first point repeated.
+  refused(path([0, 0], [10, 0], [0, 10], [10, 10]), 'near [5, 5], between side 2 and side 4');
+  refused(path([0, 0], [10, 0], [0, 10], [10, 10], [0, 0]), 'near [5, 5], between side 2 and side 4');
+  // A corner that only touches another side, and two sides on top of each other.
+  refused(path([0, 0], [10, 0], [10, 10], [5, 0], [0, 10]), 'near [5, 0], between side 1 and side 3');
+  refused(path([0, 0], [10, 0], [10, 5], [8, 5], [8, 0], [4, 0], [4, 5], [0, 5]), 'near [8, 0], between side 1 and side 4');
+  // An arc that dips through the side across from it.
+  refused(path([-10, 0], [10, 0], [10, 5], { arc: [-10, 5], via: [0, -5] }), 'between side 1 and side 3');
+  refused({ kind: 'rect', w: 10, h: 10, also: [bow] }, says);
+  refused({ kind: 'rect', w: 40, h: 40, holes: [bow] }, says);
+  refused(undefined, says, { type: 'revolve', profile: bow });
+  refused(undefined, says, { type: 'loft', sections: [{ h: 0, shape: bow }, { h: 5, shape: bow }] });
+});
+
+test('outlines that only come close to themselves are built', () => {
+  const vol = (start, ...to) => {
+    const out = kernel.build(part([{ id: 'a', type: 'extrude', depth: 1, shape: { kind: 'path', start, to } }]));
+    clean(out);
+    return out.volume;
+  };
+  near(vol([0, 0], [4, 0], [4, 10], [10, 10], [10, 14], [-6, 14], [-6, 10], [0, 10]), 40 + 64); // T
+  near(vol([0, 0], [20, 0], [20, 10], [18, 10], [18, 2], [2, 2], [2, 10], [0, 10], [0, 0]), 40 + 32); // U
+  near(vol([0, 0], [10, 0], [10, 8], [18, 8], [18, 10], [8, 10], [8, 2], [0, 2]), 20 + 16 + 16); // Z
+  // A thin curved wall between two arcs, and an arc of more than half a circle.
+  near(vol([-50, 0], { arc: [50, 0], via: [0, 50] }, [49.8, 0], { arc: [-49.8, 0], via: [0, 49.8] }), (PI * (50 ** 2 - 49.8 ** 2)) / 2);
+  near(vol([-3, -10], [3, -10], [3, -4], { arc: [-3, -4], via: [0, 5] }), 6 * 6 + 12 + 25 * (PI - Math.asin(0.6)));
+});
+
 const groove = (shape, band, more = {}) => ({ id: 'groove', type: 'extrude', op: 'cut', axis: '-Z', at: [0, 0, 10], depth: 0.5, shape: { ...shape, band }, ...more });
 const rounded = (w, h, r) => w * h - (4 - PI) * r * r;
 

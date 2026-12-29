@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { bench, dimsAre, gate, idle, openPage, speak, steadyCamera, steps, test, until, wait } from './page.js';
+import { bench, dimsAre, gate, idle, openPage, size, speak, steadyCamera, steps, test, until, wait } from './page.js';
 
 openPage(`(${steadyCamera})()`);
 const HOME = process.env.TALK_CAD_RECORDINGS;
@@ -11,6 +11,7 @@ const box = (id, w, x = 0) => ({ feature: { id, type: 'extrude', depth: 10, at: 
 const sketch = [{ say: 'Three blocks.' }, box('one', 30), box('two', 30, 30), box('three', 30, 60)];
 const hole = { feature: { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 5 } };
 const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt)).length;
+const names = () => bench.page.locator('#steps li').evaluateAll((all) => all.map((li) => li.dataset.step).sort());
 const roughTag = () => bench.page.locator('#rough-tag').isVisible();
 
 // A sketch of three blocks, with a fill under way that finds a hole once `pictures` is opened, and then words that are answered with `answer`.
@@ -65,6 +66,38 @@ test('a fill still lands after words that changed one step of three', async () =
   assert.deepEqual(bench.errors, []);
 });
 
+test('a fill still lands after a sentence that only sets the wall of both steps of a sketch, and has that wall', async () => {
+  await idle();
+  await speak('new part');
+  await until(() => !document.querySelectorAll('#steps li').length);
+  const from = events().length;
+  const [pictures, again] = [gate(), gate()];
+  const wall = (value, source) => ({ param: 'wall', label: 'Wall', value, source });
+  const tray = (t) => ({ feature: { ...box('tray', 60).feature, hollow: { t, open: ['+Z'] } } });
+  const lid = (t) => ({ feature: { id: 'lid', type: 'cylinder', group: 'lid', at: [0, 0, 10], d: 20, h: 5, hollow: { t, open: ['-Z'] } } });
+  const thicker = [{ say: 'Thicker walls.' }, wall(2.5, 'said'), tray('wall'), lid('wall')];
+  bench.answers = [[{ say: 'A tray with a lid.' }, tray(2), lid(2)], thicker, [{ wait: again.opened }, ...thicker]];
+  bench.looks = [[{ wait: pictures.opened }, { say: 'There is a hole.' }, wall(2, 'guess'), tray('wall'), lid('wall'), { feature: { ...hole.feature, at: [25, 0, 10], depth: 'through' } }]];
+  const before = looks();
+  await speak('It is a tray with a round lid.');
+  for (let i = 0; i < 100 && looks() === before; i++) await wait(50);
+  await speak('The walls are 2.5 mm thick.');
+  await until(() => document.querySelector('#said').textContent === 'Thicker walls.');
+  await idle();
+  assert.equal(await steps(), 2);
+
+  pictures.open();
+  await until(() => document.querySelectorAll('#steps li').length === 3 && document.querySelector('#rough-tag').hidden);
+  assert.equal(await size('Wall').inputValue(), '2.5 mm', 'before the sentence is answered again');
+  again.open();
+  await idle();
+  assert.deepEqual(await names(), ['h', 'lid', 'tray']);
+  assert.equal(await size('Wall').inputValue(), '2.5 mm');
+  await wait(800); // until it is on disk
+  assert.ok(!events().slice(from).some((e) => e.type === 'dropped'));
+  assert.deepEqual(bench.errors, []);
+});
+
 // Three blocks whose fill ends while words that redesign them are being answered, with `post` in that answer.
 // `meanwhile` comes before the answer. Returns what was recorded from the moment the fill was dropped.
 async function fillEndsDuringWords(post, answers, meanwhile, shown) {
@@ -91,7 +124,6 @@ async function fillEndsDuringWords(post, answers, meanwhile, shown) {
   assert.equal(await roughTag(), false);
   return all.slice(dropped);
 }
-const names = () => bench.page.locator('#steps li').evaluateAll((all) => all.map((li) => li.dataset.step).sort());
 
 test('words that wait are sent when a fill that ended during an answer is dropped', async () => {
   const after = await fillEndsDuringWords(box('post', 10, 65), [[{ say: 'A knob.' }, box('knob', 5, -70)]], async () => {

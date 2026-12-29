@@ -1328,12 +1328,26 @@ export function remade(was, now, ids) {
   return ['features', 'joints'].some((key) => stepsRedone(bare(now[key]), bare(was[key])).some((id) => ids.has(id))); // a step and a joint may have the same id
 }
 
+// A step without its sizes: what kind of thing it is, in which piece, with what outline. Where it stands is a size too, as
+// a lid goes up with its box, but how many places or points it has is not, nor are directions, counts and angles.
+function builtAs({ label, op = 'add', group = '', at = [0, 0, 0], ...step }) {
+  const bare = (v) => {
+    if (Array.isArray(v)) return v.map(bare);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || NOT_LENGTHS.includes(k) || namesOther(k, x) ? x : bare(x)]));
+    return typeof v === 'number' || (typeof v === 'string' && !PLAIN_VALUES.includes(v)) ? 'size' : v;
+  };
+  return bare({ ...step, op, group, at });
+}
+
 // Whether words have made something else of a rough sketch, so that a late answer that was to fill it in no longer fits:
-// more than half of its steps are gone or redefined. `byWords` has the ids of the steps that answers to words have redone,
-// and `apart` those that do not count, such as the stand-ins of quick answers.
+// more than half of its steps are gone or built in another way. Other sizes are no other way, nor is a wall for what was
+// solid. `byWords` has the ids of the steps that answers to words have redone, and `apart` those that do not count, such
+// as the stand-ins of quick answers.
 export function redesigned(sketch, now, byWords, apart = new Set()) {
   const steps = sketch.features.filter((f) => !apart.has(f.id));
-  const redone = stepsRedone({ features: steps }, now).filter((id) => byWords.has(id));
+  const solid = new Set(steps.filter((f) => !f.hollow).map((f) => f.id));
+  const made = now.features.map((f) => builtAs(solid.has(f.id) ? { ...f, hollow: undefined } : f));
+  const redone = stepsRedone({ features: steps.map(builtAs) }, { features: made }).filter((id) => byWords.has(id));
   return redone.length > steps.length / 2;
 }
 

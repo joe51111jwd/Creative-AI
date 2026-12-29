@@ -4475,20 +4475,51 @@ test('a sketch is redesigned once words have removed or redefined more than half
   const now = (...features) => ({ ...sketch, features });
   const [base, post, lid, standIn] = sketch.features;
   const all = new Set(sketch.features.map((f) => f.id));
-  const wide = (id) => step(id, { depth: 9 });
+  const round = (id) => step(id, { shape: { kind: 'circle', d: 20 } });
 
-  assert.deepEqual(stepsRedone(sketch, now(base, wide('post'), standIn, step('knob'))), ['post', 'lid']);
+  assert.deepEqual(stepsRedone(sketch, now(base, round('post'), standIn, step('knob'))), ['post', 'lid']);
   assert.deepEqual(stepsRedone(sketch, now({ shape: { h: 20, w: 'w', kind: 'rect' }, depth: 5, type: 'extrude', id: 'base' }, step('post', { off: true }), lid, standIn)), [], 'the same steps, one of them hidden');
 
-  assert.equal(redesigned(sketch, now(wide('base'), wide('post'), lid, standIn), all), false, 'half is not more than half');
-  assert.equal(redesigned(sketch, now(wide('base'), wide('post'), standIn), all), true);
+  assert.equal(redesigned(sketch, now(round('base'), round('post'), lid, standIn), all), false, 'half is not more than half');
+  assert.equal(redesigned(sketch, now(round('base'), round('post'), standIn), all), true);
   assert.equal(redesigned(sketch, now(step('arm')), all), true, 'all are gone');
   assert.equal(redesigned(sketch, now(...sketch.features, step('arm'), step('hand'), step('claw'), step('foot')), all), false, 'only more was added');
   assert.equal(redesigned({ ...sketch, params: { w: { value: 40 } } }, { ...sketch, params: { w: { value: 90 } } }, all), false, 'only a size changed');
-  assert.equal(redesigned(sketch, now(wide('base'), wide('post')), new Set(['base'])), false, 'the rest was changed by hand');
-  assert.equal(redesigned(sketch, now(wide('base'), post, lid), all, new Set(['new_1'])), false, 'a stand-in that is gone does not count');
-  assert.equal(redesigned(sketch, now(wide('base'), wide('post'), lid), all, new Set(['new_1'])), true, 'nor one among the rest');
+  assert.equal(redesigned(sketch, now(round('base'), round('post')), new Set(['base'])), false, 'the rest was changed by hand');
+  assert.equal(redesigned(sketch, now(round('base'), post, lid), all, new Set(['new_1'])), false, 'a stand-in that is gone does not count');
+  assert.equal(redesigned(sketch, now(round('base'), round('post'), lid), all, new Set(['new_1'])), true, 'nor one among the rest');
   assert.equal(redesigned(emptyPart(), now(base), all), false, 'there was nothing to redesign');
+});
+
+test('a sketch is not redesigned by words that only change sizes, whatever its steps are', () => {
+  const box = { id: 'box', type: 'extrude', depth: 30, shape: { kind: 'rect', w: 60, h: 40 }, hollow: { t: 2, open: ['+Z'] } };
+  const can = { id: 'can', type: 'cylinder', group: 'can', at: [0, 0, 30], d: 40, h: 60, hollow: { t: 2, open: ['+Z'] } };
+  const knob = { id: 'knob', type: 'revolve', group: 'knob', at: [0, 0, 90], profile: [[0, 0], [10, 0], [6, 12], [0, 12]] };
+  const rib = { id: 'rib', type: 'extrude', depth: 3, shape: { kind: 'path', start: [0, 0], to: [[9, 0], [0, 9]] } };
+  const both = (was, now) => redesigned({ ...emptyPart(), features: [was, { ...was, id: 'twin' }] }, { ...emptyPart(), features: [now, { ...now, id: 'twin' }] }, new Set([was.id, 'twin']));
+
+  const same = [
+    ['a wall', box, { ...box, hollow: { t: 'wall', open: ['+Z'] } }],
+    ['a wall for what was solid', knob, { ...knob, hollow: { t: 2.5, open: ['-Z'] } }],
+    ['a size and its name', box, { ...box, label: 'Box', op: 'add', at: [0, 0, 0], shape: { h: 'deep', w: 'wide - 2', kind: 'rect' } }],
+    ['a cylinder', can, { ...can, at: [0, 0, 'tall'], d: 'can_d', h: 80, hollow: { t: 2.5, open: ['+Z'] } }],
+    ['a revolve', knob, { ...knob, profile: [[0, 0], ['knob_d/2', 0], [7, 15], [0, 15]] }],
+    ['a drawn outline', rib, { ...rib, shape: { ...rib.shape, to: [['rib', 0], [0, 12]] } }],
+  ];
+  for (const [what, was, now] of same) assert.equal(both(was, now), false, what);
+
+  const other = [
+    ['another type', box, { ...can, id: 'box', group: undefined }],
+    ['another outline', box, { ...box, shape: { kind: 'circle', d: 40 } }],
+    ['a profile with more points', knob, { ...knob, profile: [...knob.profile, [0, 6]] }],
+    ['another piece', can, { ...can, group: 'lid' }],
+    ['a cut', can, { ...can, op: 'cut' }],
+    ['another direction', can, { ...can, axis: '+X' }],
+    ['open on another side', box, { ...box, hollow: { t: 2, open: ['-Z'] } }],
+    ['no longer hollow', box, { ...box, hollow: undefined }],
+    ['more of them', can, { ...can, at: [[0, 0, 30], [50, 0, 30]] }],
+  ];
+  for (const [what, was, now] of other) assert.equal(both(was, now), true, what);
 });
 
 test('a new size of a slower answer waits for the line that uses it', () => {

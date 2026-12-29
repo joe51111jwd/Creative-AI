@@ -5,12 +5,16 @@
 // The rows are those `npm run eval -- --runs 3` leaves in .eval/rows.json. Copy that file before the
 // second round, which writes over it. Rows with a `score` in place of a `shape` count the same.
 // --blind names the things that are only scored, never looked at or tuned on. All others are practice.
+// Rows of one thing that were asked for with different instructions, as `npm run eval` notes in them, give no verdict.
 // --log adds one line to a Markdown table of what was tried.
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const RUNS = 3; // with fewer runs of a thing, chance can't be told from a change
+/** The `instructions` of a row whose model was designed from words alone. A row without any was asked for as a copy of a real part. */
+export const WORDS_ALONE = 'made from words alone';
+const REAL_PART = 'as for a real part';
 const HEAD = '| Date | What was tried | Practice | Blind | Verdict |\n| --- | --- | --- | --- | --- |\n';
 const WORDS = { keep: 'kept', drop: 'dropped', unknown: 'cannot tell' };
 
@@ -25,6 +29,8 @@ function scoreOf(row) {
   if (!Number.isFinite(score)) throw new Error(`Run ${row.run} of ${row.case} has no score and does not say that it failed`);
   return score;
 }
+
+const waysOf = (rows, name) => [...new Set(rows.filter((r) => r.case === name).map((r) => r.instructions ?? REAL_PART))];
 
 function side(rows, name) {
   const scores = rows.filter((r) => r.case === name).map(scoreOf);
@@ -50,6 +56,10 @@ export function judge(beforeRows, afterRows, blindNames) {
 
   if (!practice.things.length) return say('unknown', 'There is no practice thing to compare.');
   if (!blind.things.length) return say('unknown', 'No blind thing was named, so nothing shows whether it helps other objects.');
+  for (const { name } of things) {
+    const [before, after] = [beforeRows, afterRows].map((rows) => waysOf(rows, name));
+    if (new Set([...before, ...after]).size > 1) return say('unknown', `${name} was asked for with different instructions, so its scores can't be compared: ${before.join(' and ') || 'no rows'} before the change, ${after.join(' and ') || 'no rows'} after it.`);
+  }
   for (const { name, ...t } of things) {
     for (const when of ['before', 'after']) {
       if (!t[when]) return say('unknown', `${name} is missing from the rows ${when} the change.`);

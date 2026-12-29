@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { addLine, describe, judge } from '../scripts/verdict.mjs';
+import { WORDS_ALONE, addLine, describe, judge } from '../scripts/verdict.mjs';
 
 const rows = (things, key = 'shape') => Object.entries(things).flatMap(([name, scores]) => scores.map((s, i) => ({ case: name, run: String(i + 1), ...(s === null ? { failed: 'timed out' } : { [key]: s }) })));
 const before = { lever: [60, 62, 61], clamp: [70, 71, 72], bottle: [80, 82, 81] };
@@ -67,6 +67,18 @@ test('rows with a score count like rows with a shape, and a row with neither is 
   const after = { lever: [90, 91, 92], clamp: [90, 91, 92], bottle: [80, 82, 81] };
   assert.deepEqual(judge(rows(before, 'score'), rows(after, 'score'), ['bottle']), verdict(after));
   assert.throws(() => judge([{ case: 'lever', run: '1' }], [], []), /Run 1 of lever has no score/);
+});
+
+test('rows asked for in two ways are not compared', () => {
+  const after = { lever: [90, 91, 92], clamp: [90, 91, 92], bottle: [80, 82, 81] };
+  const designed = (things) => rows(things).map((row) => ({ ...row, given: 'words only', instructions: WORDS_ALONE }));
+  const old = rows(before).map((row) => ({ ...row, given: 'words only' })); // from before the rows said which way it was
+  const r = judge(old, designed(after), ['bottle']);
+  assert.equal(r.verdict, 'unknown');
+  assert.match(r.reason, /^lever was asked for with different instructions.*: as for a real part before the change, made from words alone after it\.$/);
+  assert.equal(judge(designed(before), designed(after), ['bottle']).verdict, 'keep');
+  const mixed = [...rows(after).slice(0, -1), ...designed(after).slice(-1)];
+  assert.match(judge(rows(before), mixed, ['bottle']).reason, /^bottle .* as for a real part and made from words alone after it/);
 });
 
 test('the log gains one line each time', (t) => {

@@ -46,9 +46,9 @@
 // work on the computer, such as the other cases, makes the clock time longer.
 // --no-pictures sends the words alone, as from someone without a camera: what the
 // case has "told", or else the words of its turns. Its files have "words" in their names.
-// It asks as the app does for a part made from words alone, and "given" says "words only, as a design".
-// Rows with just "words only", from before 2026-12-29, were made with another request, the one for a
-// real part, and cannot be compared with newer ones.
+// It asks as the app does for a part made from words alone: "given" says "words only, as a design", and
+// "instructions" says so for verdict.mjs. Rows with just "words only", from before 2026-12-29, were made with
+// another request, the one for a real part, and cannot be compared with newer ones.
 // A run may model for 5 minutes, or 10 with --pieces, --at-once 1 or --check-model. Scoring does not count
 // towards that and has 15 minutes of its own. "failed" says which of the two took too long. The
 // model is saved as <case>-<run>.json each time before it is scored.
@@ -64,6 +64,7 @@ import { serve } from './serve.mjs';
 import { makePieces, sheetsOn } from './replay.mjs';
 import { KEPT, afterCheck } from './take-back.mjs';
 import { minus, now, plus } from './stopwatch.mjs';
+import { WORDS_ALONE } from './verdict.mjs';
 import { findPart, movementPicture, plainMesh, readyPicture } from './sheet.mjs';
 import { outlineScores } from './outline-overlap.mjs';
 import { axisText, limitsText, pieceScore, shapeScore, throughHoles, turnMesh } from './shape-score.mjs';
@@ -104,7 +105,7 @@ const asDrawn = opt.whole && !wordsOnly;
 const kind = wordsOnly ? '-words' : asDrawn ? '-whole' : '';
 const WITH_SIDES = ['fill', 'look', 'check']; // the tasks that ask for the sides, and get photos cut to the part
 const baseOf = (name, run) => join(opt.out, `${name}${kind}${opt.silent ? '-silent' : ''}-${run}`);
-const given = wordsOnly ? { given: 'words only, as a design' } : asDrawn ? { given: 'whole pictures' } : {};
+const given = wordsOnly ? { given: 'words only, as a design', instructions: WORDS_ALONE } : asDrawn ? { given: 'whole pictures' } : {};
 mkdirSync(opt.out, { recursive: true });
 const chosen = CASES.filter((c) => !only.length || only.some((o) => c.name.startsWith(o)));
 if (opt.child) await runCase(chosen[0], opt.child);

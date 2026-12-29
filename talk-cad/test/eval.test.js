@@ -12,6 +12,7 @@ import { chromium } from 'playwright';
 import { checkPictures } from '../scripts/check-pictures.mjs';
 import { CASES } from '../scripts/eval-cases.mjs';
 import { limitedRun } from '../scripts/limited-run.mjs';
+import { WORDS_ALONE } from '../scripts/verdict.mjs';
 import { emptyPart } from '../src/model.js';
 import { movementText } from '../src/movement.js';
 import { buildPrompt } from '../src/prompt.js';
@@ -150,6 +151,7 @@ test('with --no-pictures all the words go in order, with no picture but the mode
     assert.match(stdout, /words only/);
     assert.ok(requests.every((r) => r.model === 'sonnet'), 'the check goes to the usual model, too');
     assert.equal(JSON.parse(readFileSync(path.join(out, `${names[i]}-words-1.row.json`), 'utf8'))['check by'], 'sonnet');
+    assert.equal(JSON.parse(readFileSync(path.join(out, `${names[i]}-words-1.row.json`), 'utf8')).instructions, WORDS_ALONE);
   }
 });
 
@@ -178,6 +180,7 @@ test('with pictures the photos go along, and the results of both are kept', asyn
   assert.deepEqual(requests.map((r) => r.images), [1, 3, 3]);
   assert.ok(requests.every((r) => !r.invented), 'there is a real part');
   assert.equal(row('rows.json').given, undefined);
+  assert.equal(row('rows.json').instructions, undefined);
   for (const from of ['side', 'front', 'above']) assert.ok(row('rows.json')[`outline ${from}`] > 0, from);
   assert.match(row('rows.json')['answers (clock)'], /^rough \d+\/\d+\/\d+s, fill /);
   for (const kind of ['processor', 'clock']) assert.ok(row('rows.json')[`rebuilds (${kind} s)`] > 0, kind);

@@ -315,3 +315,33 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
 - Evidence: `node --test test/choose.test.js`, 12 of 12 passed, and `node --test test/touch.test.js`, 24 of 24
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: when no other practice is going, copy practice-stapler twice outside the repo and give both `"requests"` in answer.json: `fill` with side, front, logo_side, under, inside, apart_side; `look` with base_open, back, apart_top, apart_front; `check` with the five or the six pictures in the second row above. Run `practice.mjs` on each with `--runs 3`, take the parts found from the set's `score.mjs`, and take the change out again if the mean does not go up by more than the runs differ
+
+### Entry 014
+- Date: 2026-12-29 00:42 PST
+- Agent: Claude Code
+- Goal: let the words-only accuracy check ask Claude the way the app does without a camera, T-031c-7 (card #839)
+- What changed:
+  - talk-cad/scripts/eval.mjs: with `--no-pictures`, every request that models something has `real: false`, as in the app since D-008. The question which of two models is better has not changed. Such rows now say `"instructions": "made from words alone"`
+  - talk-cad/scripts/verdict.mjs: gives no verdict ("cannot tell", with the reason) when rows of one thing were asked for in the two ways. Rows without `instructions` count as asked for a real part, so older words-only rows are told apart and rows with pictures compare as before
+- Evidence: 4 of 4 runs, measured on 5e0f1b39 with the change above, Sonnet at low effort, no `--check`, one at a time. Scores are out of 100. "As for a real part" is copied from Entry 011
+
+  | thing | how Claude was asked | run | shape | form | first shape (s) | last change (s) |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | spoon | words only, as for a real part (be4ea22) | 1 | 55.7 | 55.7 | 1.8 | 14.5 |
+  | spoon | words only, as for a real part (be4ea22) | 2 | 48.5 | 48.5 | 1.7 | 19.6 |
+  | spoon | words only, made from words alone | 1 | 56.3 | 58.8 | 4.4 | 25.5 |
+  | spoon | words only, made from words alone | 2 | 57.8 | 57.8 | 2.4 | 24.6 |
+  | stepped pulley | words only, made from words alone | 1 | 99.9 | 100 | 2.2 | 42.2 |
+  | stepped pulley | words only, made from words alone | 2 | 100 | 100 | 2.1 | 39.5 |
+
+  - the spoon is not lower: mean 57.1 against 52.1. The earlier runs differ by 7.2 and there are only two of each, so this is no proof of a gain either. Other changes to the prompt and the scorer came in between, so the gap is not from the instructions alone
+  - the stepped pulley had no earlier words-only score. It is at the top already, so it can show a loss but no gain
+  - seconds are Claude's answers added up, as in Entry 011. The pulley is told in six turns, so its last change comes later
+  - tests: `node --test test/verdict.test.js`, 9 of 9 passed; the two tests in test/eval.test.js on runs with and without pictures passed
+- Decisions (and why):
+  - the spoon and the stepped pulley were used because the bottle and the clip, which also have earlier words-only scores, are blind things (Entry 010)
+  - no prompt was changed, as the card asks
+  - the lock for practice runs was looked at before the round and was free. It was not taken, because it lies in James's own folder, where this card may change nothing
+- Problems: none new
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: score the bottle and the clip from words alone again before a change to the talk mode is judged, as their scores in Entry 011 are of the old way

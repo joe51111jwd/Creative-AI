@@ -1,0 +1,29 @@
+// The README's list of what you can do: each thing once, and every sentence it gives is one the app knows.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { openedPartly, plainWords } from '../src/model.js';
+import { insideAsked, sideShown, viewAsked } from '../src/sides.js';
+
+const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+const entries = [...read('README.md').matchAll(/^- \*\*(.+?):\*\* (.+)$/gm)].map(([, name, text]) => ({ name, text }));
+
+test('the README says each thing you can do once', () => {
+  const names = entries.map(({ name }) => name);
+  assert.ok(names.length > 5);
+  assert.deepEqual(names, [...new Set(names)]);
+});
+
+test('what the README says you can say to the 3D view is matched by the code', () => {
+  const table = /^const COMMANDS = \[\n([\s\S]*?)^\];/m.exec(read('src/app.js'))[1];
+  const patterns = [...table.matchAll(/^ {2}\[\/(\^.+?\$)\/, /gm)].map(([, source]) => new RegExp(source));
+  assert.ok(patterns.length > 5);
+  const part = { name: 'Box', params: {}, features: [], joints: [{ id: 'lid', group: 'lid', type: 'hinge', axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 0 }] };
+  const known = (words) => viewAsked(words) || insideAsked(words) || sideShown(words) || openedPartly(words, part) || patterns.some((p) => p.test(words));
+  assert.ok(!known('open sesame'));
+  for (const name of ['Turn it', 'Open it', 'Look inside', 'Take it apart']) {
+    const said = [...entries.find((e) => e.name === name).text.matchAll(/"([^"]+)"/g)].map(([, words]) => words);
+    assert.ok(said.length > 1, name);
+    for (const words of said) assert.ok(known(plainWords(words)), `${name}: "${words}"`);
+  }
+});

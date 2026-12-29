@@ -69,6 +69,57 @@ export function piecesOf(part) {
   return [...named, ...(groups.get('') ?? []).map((f) => f.id)].join(', ') || 'nothing';
 }
 
+// Asks Claude and hands on each line of the answer. Gives the whole answer, and `failed` says why there is none.
+async function askLines({ ask, prompt, images, effort, onLine, onBad }) {
+  const reader = lineReader(onLine, onBad);
+  try {
+    const raw = await ask({ prompt, images, effort, onText: (text) => reader.push(text) });
+    reader.push(raw, true);
+    return { raw, failed: null };
+  } catch (err) {
+    // Every other answer would fail the same way, and say nothing about the pictures.
+    if (['missing', 'signed_out', 'usage_limit'].includes(err.code)) throw err;
+    return { raw: '', failed: err.message };
+  }
+}
+
+// Asks Claude and puts the lines of the answer on a copy of the part. `onLine` is told what came
+// of each. Gives the new part, what could not be used, the steps it touched, whether
+// it was `stopped`, and `failed` when the answer did not come in whole.
+export async function takeAnswer({ part: before, ask, prompt, images, effort, onLine = () => {} }) {
+  let part = clone(before);
+  let errors = [];
+  const touched = new Set();
+  let stopped = false;
+  const { raw, failed } = await askLines({ ask, prompt, images, effort, onLine(line) {
+    if (stopped) return;
+    const res = applyLine(part, line);
+    if (res.kind === 'error') errors.push(res.text);
+    if (res.changed && ['feature', 'joint'].includes(res.kind)) touched.add(res.id);
+    onLine(res);
+    if (res.kind === 'stop') {
+      stopped = true;
+      part = clone(before);
+    }
+  }, onBad: (text) => errors.push(`this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`) });
+  if (stopped) errors = [];
+  return { part, errors, touched, stopped, raw, failed };
+}
+
+// As in the app: one go at mending what could not be built. Gives the report to send with it, or null when all is well.
+export function toRepair(report, { errors, touched }) {
+  const problems = [...report.problems.filter((p) => p.id === null || touched.has(p.id)), ...errors.map((text) => ({ id: null, level: 'error', text }))];
+  return errors.length || (touched.size && problems.length) ? { ...report, problems } : null;
+}
+
+// Does `count` jobs, at most four at a time.
+export async function fourAtATime(count, job) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, count) }, async () => {
+    while (next < count) await job(next++);
+  }));
+}
+
 const seenAs = ({ side, open, sure }) => `seen as the ${side}${open ? ', open' : ', closed'}${sure ? '' : ', but not sure'}`;
 
 // Where a picture shows a piece, as piecePictures in src/app.js looks it up.
@@ -91,55 +142,31 @@ async function replayOnce({ views, ask, sheet, kernel, byPiece }) {
   const known = new Set();
   const own = { asked: 0, whole: 0 }; // requests for one piece, and the pictures in them that were not cut though they have a box
 
-  // Gives the error when there is no whole answer.
-  async function request({ task, about, pics, effort, piece, onLine, onBad }) {
-    const reader = lineReader(onLine, onBad);
-    const prompt = buildPrompt({ part, talk, pictures: pics.map((p) => p.text), report, task, lastAsk: piece ? '' : asks.at(-1), asks: asks.slice(-ASKS), piece });
-    try {
-      const raw = await ask({ prompt, images: pics.map((p) => p.data), effort, onText: (text) => reader.push(text) });
-      reader.push(raw, true);
-      replies.push(`---- ${task} ${about}\n${raw}\n`);
-      return null;
-    } catch (err) {
-      // Every other answer would fail the same way, and say nothing about the pictures.
-      if (['missing', 'signed_out', 'usage_limit'].includes(err.code)) throw err;
-      return err;
-    }
-  }
+  const promptFor = (task, pics, piece) => buildPrompt({ part, talk, pictures: pics.map((p) => p.text), report, task, lastAsk: piece ? '' : asks.at(-1), asks: asks.slice(-ASKS), piece });
+  const keepReply = (task, about, { raw, failed }) => failed === null && replies.push(`---- ${task} ${about}\n${raw}\n`);
 
   // Gives what the answer could not do, and the steps it touched.
   async function send(task, sides, effort) {
     const pics = sides.map((view) => ({ view, data: readFileSync(view.file, 'base64'), text: 'A new side of the part, not studied yet.' }));
     if (task !== 'repair' && report && !report.empty) pics.unshift({ data: await sheet(report, part), text: modelText(part) });
-    const before = clone(part);
-    const errors = [];
-    const touched = new Set();
-    let stopped = false;
-    const onLine = (line) => {
-      if (stopped) return;
-      const res = applyLine(part, line);
-      if (res.kind === 'error') errors.push(res.text);
-      if (res.changed && ['feature', 'joint'].includes(res.kind)) touched.add(res.id);
-      if (res.kind === 'say') talk.push({ who: 'claude', text: res.text });
-      if (res.kind === 'ask') asks.push(res.text);
-      const name = (picture, side, shown = null) => {
-        const view = pics[picture - 1]?.view; // the MODEL picture has none
-        if (!view) return;
-        named[view.name] = side;
-        seen.set(view.name, shown);
-      };
-      if (res.kind === 'empty') res.numbers.forEach((n) => name(n, NONE));
-      if (res.kind === 'seen') res.pictures.forEach(({ picture, ...shown }) => name(picture, shown.side, shown));
-      if (res.kind === 'stop') {
-        stopped = true;
-        part = before;
-      }
+    const name = (picture, side, shown = null) => {
+      const view = pics[picture - 1]?.view; // the MODEL picture has none
+      if (!view) return;
+      named[view.name] = side;
+      seen.set(view.name, shown);
     };
     const about = sides.map((v) => v.name).join(' ');
-    const err = await request({ task, about, pics, effort, onLine, onBad: (text) => errors.push(`this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`) });
-    if (err) failed.push(`${task} ${about}`.trim() + `: ${err.message}`);
+    const answer = await takeAnswer({ part, ask, prompt: promptFor(task, pics), images: pics.map((p) => p.data), effort, onLine(res) {
+      if (res.kind === 'say') talk.push({ who: 'claude', text: res.text });
+      if (res.kind === 'ask') asks.push(res.text);
+      if (res.kind === 'empty') res.numbers.forEach((n) => name(n, NONE));
+      if (res.kind === 'seen') res.pictures.forEach(({ picture, ...shown }) => name(picture, shown.side, shown));
+    } });
+    keepReply(task, about, answer);
+    if (answer.failed !== null) failed.push(`${task} ${about}`.trim() + `: ${answer.failed}`);
+    part = answer.part;
     report = kernel.build(part, { fine: true });
-    return { errors: stopped ? [] : errors, touched, whole: !err && !stopped };
+    return { ...answer, whole: answer.failed === null && !answer.stopped };
   }
 
   // Of the sides sent so far, without those that do not show the part.
@@ -167,8 +194,9 @@ async function replayOnce({ views, ask, sheet, kernel, byPiece }) {
     const held = [];
     const errors = [];
     own.asked++;
-    const err = await request({ task: 'piece', about: id, pics, effort: 'low', piece, onLine: (line) => held.push(line), onBad: (text) => errors.push(`not readable as JSON: ${text.slice(0, 200)}`) });
-    if (err) return err.message;
+    const answer = await askLines({ ask, prompt: promptFor('piece', pics, piece), images: pics.map((p) => p.data), effort: 'low', onLine: (line) => held.push(line), onBad: (text) => errors.push(`not readable as JSON: ${text.slice(0, 200)}`) });
+    keepReply('piece', id, answer);
+    if (answer.failed !== null) return answer.failed;
     const draft = clone(part);
     const names = {};
     const touched = new Set();
@@ -210,11 +238,11 @@ async function replayOnce({ views, ask, sheet, kernel, byPiece }) {
   }
 
   for (let i = 0; i < views.length; i += LOOK) {
-    const { errors, touched, whole } = await send(i ? 'look' : 'fill', views.slice(i, i + LOOK), 'low');
-    // As in the app: one go at mending what could not be built.
-    const problems = [...report.problems.filter((p) => p.id === null || touched.has(p.id)), ...errors.map((text) => ({ id: null, level: 'error', text }))];
-    if (errors.length || (touched.size && problems.length)) {
-      report = { ...report, problems };
+    const answer = await send(i ? 'look' : 'fill', views.slice(i, i + LOOK), 'low');
+    const { whole } = answer;
+    const mend = toRepair(report, answer);
+    if (mend) {
+      report = mend;
       await send('repair', [], 'medium');
     }
     if (!i && whole) seconds.first = time();
@@ -273,30 +301,23 @@ export async function replay({ folder, runs = 3, truth = null, out = OUT, ask = 
   mkdirSync(out, { recursive: true });
   const base = path.join(out, path.basename(path.resolve(folder)) + (pieces ? '-pieces' : ''));
   const done = [];
-  let next = 0;
-  await Promise.all(Array.from({ length: pieces ? 1 : Math.min(AT_ONCE, runs) }, async () => {
-    while (next < runs) {
-      const i = next++;
-      const { replies, picture, ...run } = await replayOnce({ views, ask, sheet: await openSheet(), kernel: await loadKernel(), byPiece: pieces });
-      done[i] = run;
-      writeFileSync(`${base}-${i + 1}.json`, JSON.stringify(run, null, 1));
-      writeFileSync(`${base}-${i + 1}-replies.txt`, replies.join('\n'));
-      if (picture) writeFileSync(`${base}-${i + 1}.jpg`, picture, 'base64');
-      else rmSync(`${base}-${i + 1}.jpg`, { force: true }); // one of an earlier replay
-    }
-  }));
+  const job = async (i) => {
+    const { replies, picture, ...run } = await replayOnce({ views, ask, sheet: await openSheet(), kernel: await loadKernel(), byPiece: pieces });
+    done[i] = run;
+    writeFileSync(`${base}-${i + 1}.json`, JSON.stringify(run, null, 1));
+    writeFileSync(`${base}-${i + 1}-replies.txt`, replies.join('\n'));
+    if (picture) writeFileSync(`${base}-${i + 1}.jpg`, picture, 'base64');
+    else rmSync(`${base}-${i + 1}.jpg`, { force: true }); // one of an earlier replay
+  };
+  if (pieces) for (let i = 0; i < runs; i++) await job(i);
+  else await fourAtATime(runs, job);
   const text = describe(views, truth, done);
   writeFileSync(`${base}.txt`, `${text}\n`);
   return { text, runs: done };
 }
 
-async function main() {
-  const { values: opt, positionals: [folder] } = parseArgs({
-    allowPositionals: true,
-    options: { runs: { type: 'string', default: '3' }, truth: { type: 'string' }, pieces: { type: 'boolean', default: false }, out: { type: 'string', default: OUT } },
-  });
-  if (!folder) throw new Error('Say which recording: node scripts/replay.mjs <recording folder>');
-  const truth = opt.truth ? JSON.parse(readFileSync(opt.truth, 'utf8')) : null;
+// Opens a browser to draw models in, for as long as `work` takes.
+export async function withSheets(work) {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const server = await serve(0);
   const browser = await chromium.launch();
@@ -309,11 +330,21 @@ async function main() {
     return Object.assign(sheet, { cut: (data, box) => cutPicture(page, data, box) });
   };
   try {
-    console.log((await replay({ folder, runs: +opt.runs, truth, out: opt.out, openSheet, pieces: opt.pieces })).text);
+    return await work(openSheet);
   } finally {
     await browser.close();
     server.close();
   }
+}
+
+async function main() {
+  const { values: opt, positionals: [folder] } = parseArgs({
+    allowPositionals: true,
+    options: { runs: { type: 'string', default: '3' }, truth: { type: 'string' }, pieces: { type: 'boolean', default: false }, out: { type: 'string', default: OUT } },
+  });
+  if (!folder) throw new Error('Say which recording: node scripts/replay.mjs <recording folder>');
+  const truth = opt.truth ? JSON.parse(readFileSync(opt.truth, 'utf8')) : null;
+  console.log((await withSheets((openSheet) => replay({ folder, runs: +opt.runs, truth, out: opt.out, openSheet, pieces: opt.pieces }))).text);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

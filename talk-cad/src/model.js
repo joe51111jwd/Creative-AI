@@ -2069,7 +2069,7 @@ function editAsGiven(spoken, part, fallbackUnit, asked) {
   if (!unit && !saysKind) return null; // "use 2 walls"
   const line = editAsStated(said, said, part, fallbackUnit, asked);
   if (!line || saysKind) return line;
-  return words(part.params[line.param].label).includes('thickness') && !countsOf(name.join(' '), part) ? line : null;
+  return words(namesIn(part)(part.params[line.param])).includes('thickness') && !countsOf(name.join(' '), part) ? line : null;
 }
 
 // "Make it 10 mm longer instead" may count from the size before the last change, which is not known here.
@@ -2206,10 +2206,70 @@ function diametersAsWidth(labels, before) {
   return named.length && !hasWidth ? sizesNamed(labels, [...named, 'diameter'], isOverall, false) : [];
 }
 
-// Every size with the words of its label that count.
-const labelled = (part) => Object.entries(part.params).map(([name, p]) => [name, p, words(withoutScrew(p.label)).filter((t) => !FILLER.has(t))]);
-
 const isOverall = (t) => t === 'overall' || t === 'total';
+const wordsThatCount = (text) => words(text).filter((t) => !FILLER.has(t));
+
+// One or more notes in brackets at the end of a label. The last one may be cut off by LONGEST_LABEL.
+const NOTES = /^(?<name>.*?\S)(?<note>(?:\s*\((?:[^()]|\([^()]*(?:\)|$))*(?:\)|$))+)\s*$/;
+
+const withoutBrackets = (text) => text.replace(/[()]/g, ' ');
+
+// "Base height (houses servo)" as its name and the words of the note behind it, which nobody says. A label that is all note is its own name.
+function nameAndNote(label) {
+  const all = withoutScrew(label);
+  const { name, note } = NOTES.exec(all)?.groups ?? {};
+  return name && wordsThatCount(name).length ? { name, note: withoutBrackets(note) } : { name: all, note: '' };
+}
+
+// Gives the text that a size of this part goes by: its label without the note, unless the note was said, see readWithNotes(),
+// or is needed to know what the size is. That is so in "Hole (diameter)" and "Length (overall)", next to another size with
+// all the words of the rest, as an "Outer hole diameter" next to a "Hole diameter (inner)", and in "Height (lid)" when a piece is called that.
+function namesIn(part) {
+  const isKind = (t) => t !== 'size' && NAMES_SIZE.has(t);
+  const saysKind = (name, note) => onlyOverall(note) || (note.every((t) => isOverall(t) || isKind(t)) && !name.some(isKind));
+  const onlyOverall = (note) => note.length > 0 && note.every(isOverall);
+  const names = Object.values(part.params).map((p) => {
+    const { name, note } = nameAndNote(p.label);
+    return { p, theirs: wordsThatCount(name), hasNote: note !== '' && !onlyOverall(wordsThatCount(note)) };
+  });
+  // Two that differ only in their notes both go without, so that neither is meant by the name alone.
+  const isShared = (p, own) => names.some(({ p: other, theirs, hasNote }) => other !== p && !(hasNote && theirs.length === own.length) && own.every((t) => isOverall(t) || theirs.some((o) => sameButPlural(o, t))));
+  const pieces = new Set(part.features.flatMap((f) => [f.id, f.label, f.group]).flatMap((text) => words(String(text ?? '').replaceAll('_', ' '))));
+  return (p) => {
+    const { name, note } = nameAndNote(p.label);
+    if (!note) return name;
+    const [own, more] = [name, note].map(wordsThatCount);
+    const isOfPiece = own.every((t) => isOverall(t) || NAMES_SIZE.has(t)) && more.every((t) => pieces.has(t));
+    return p.noteSaid || isShared(p, own) || (more.length && (saysKind(own, more) || isOfPiece)) ? `${name} ${note}` : name;
+  };
+}
+
+// What `read` makes of the part, or else of the part in which the notes that were said count as words of the name:
+// "the inside wall height" is the "Wall height (inside)". It may also be typed with the brackets.
+function readWithNotes(said, part, read) {
+  const found = read(part, said);
+  if (found !== null) return found;
+  const plain = withoutBrackets(said);
+  const all = words(plain);
+  const isSaid = ({ label }) => {
+    const note = wordsThatCount(nameAndNote(label).note);
+    return note.length > 0 && note.every((t) => all.some((other) => sameButPlural(other, t)));
+  };
+  const params = Object.entries(part.params).map(([name, p]) => [name, isSaid(p) ? { ...p, noteSaid: true } : p]);
+  return params.some(([, p]) => p.noteSaid) ? read({ ...part, params: Object.fromEntries(params) }, plain) : null;
+}
+
+// Every size with the words of its label that count.
+function labelled(part) {
+  const nameOf = namesIn(part);
+  return Object.entries(part.params).map(([name, p]) => [name, p, wordsThatCount(nameOf(p))]);
+}
+
+// The label of a distance, with the note only when that may say from where it is: "Hole distance (from left edge)".
+function placeLabel(label) {
+  const { name, note } = nameAndNote(label);
+  return words(note).some((t) => JOINS.has(t) || EDGE_SIDES.has(t) || sameButPlural(t, 'edge')) ? `${name} ${note}` : name;
+}
 
 // A sentence without the polite words around it, for the patterns of a change.
 const bareSentence = (w) => w.join(' ').replace(/^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/, '').replace(/(?: (?:please|now))+$/, '');
@@ -2265,9 +2325,10 @@ function countsMeant(w, { unit, from, to }, part) {
 // The names of the counts of these things, or null when no count is of just that.
 function countsOf(piece, part) {
   const thing = pieceWords(piece);
+  const nameOf = namesIn(part);
   const counts = Object.entries(part.params)
     .filter(([, p]) => !p.unit)
-    .map(([name, p]) => [name, words(p.label).filter((t) => !COUNT_WORDS.has(t))])
+    .map(([name, p]) => [name, words(nameOf(p)).filter((t) => !COUNT_WORDS.has(t))])
     .filter(([, label]) => thing.every((t) => label.some((other) => sameButPlural(other, t))));
   return counts.some(([, label]) => label.length === thing.length) ? counts.map(([name]) => name) : null;
 }
@@ -2361,7 +2422,7 @@ function spacingsMeant(w, { from, to }, part) {
 function spacingsOf(thing, part, centers) {
   const named = pieceWords(thing.replaceAll('-', ' '));
   return Object.entries(part.params)
-    .filter(([, p]) => Object.hasOwn(MM, p.unit) && named.length && isBetween(p.label, named) && !(centers && /\bgap\b/i.test(p.label)))
+    .filter(([, p]) => Object.hasOwn(MM, p.unit) && named.length && isBetween(placeLabel(p.label), named) && !(centers && /\bgap\b/i.test(p.label)))
     .map(([name]) => name);
 }
 
@@ -2409,7 +2470,7 @@ function edgeDistanceOf({ thing, side = '' }, part) {
     });
   };
   const fits = Object.entries(part.params).flatMap(([name, p]) => {
-    const about = isLength(p) ? edgeOf(p.label) : null;
+    const about = isLength(p) ? edgeOf(placeLabel(p.label)) : null;
     if (!about || !sides.every((t) => about.side.includes(t))) return [];
     return (about.thing.length ? named.every((t) => has(about.thing, t)) : isOfThing(name)) ? [{ name, about }] : [];
   });
@@ -2442,7 +2503,7 @@ function isFromEdge(label, thing, sides) {
 function edgeDistancesOf(thing, sides, part) {
   const named = pieceWords(thing.replaceAll('-', ' '));
   return Object.entries(part.params)
-    .filter(([, p]) => Object.hasOwn(MM, p.unit) && named.length && isFromEdge(p.label, named, sides))
+    .filter(([, p]) => Object.hasOwn(MM, p.unit) && named.length && isFromEdge(placeLabel(p.label), named, sides))
     .map(([name]) => name);
 }
 
@@ -2898,29 +2959,11 @@ function editInWords(spoken, part, fallbackUnit, asked) {
   return line ?? editInOtherWord(spoken, part, fallbackUnit, asked) ?? editOfOutside(spoken, part, fallbackUnit, asked);
 }
 
-// The line for a sentence whose size goes by another name than its label, or null: without the remark in "Base height (houses servo)",
-// or by the piece that the size belongs to, when its label says something else.
+// The line for a sentence that names the size by the piece it belongs to, when its label says something else, or null.
 function editByOtherName(spoken, part, fallbackUnit, asked) {
-  for (const renamed of [withoutRemarks(part), withPieceSize(spoken, withoutRemarks(part) ?? part)]) {
-    const line = renamed && editInWords(spoken, renamed, fallbackUnit, asked);
-    if (line) return { ...line, label: withoutScrew(part.params[line.param].label) };
-  }
-  return null;
-}
-
-// The part with its labels as they are without a remark in brackets at the end, or null when none has one. It stays where it may
-// tell two sizes apart: "Diameter (inner)" next to an "Outer diameter".
-const REMARK = /\s*\([^()]*\)\s*$/;
-function withoutRemarks(part) {
-  const labels = labelled(part);
-  const found = Object.entries(part.params).flatMap(([name, p]) => {
-    const label = withoutScrew(p.label).replace(REMARK, '');
-    if (!label || label === withoutScrew(p.label)) return [];
-    const own = words(label).filter((t) => !FILLER.has(t));
-    const isShared = labels.some(([other, , theirs]) => other !== name && own.every((t) => theirs.some((o) => sameButPlural(o, t))));
-    return own.length && !isShared ? [[name, { ...p, label }]] : [];
-  });
-  return found.length ? { ...part, params: { ...part.params, ...Object.fromEntries(found) } } : null;
+  const renamed = withPieceSize(spoken, part);
+  const line = renamed && editInWords(spoken, renamed, fallbackUnit, asked);
+  return line && { ...line, label: withoutScrew(part.params[line.param].label) };
 }
 
 // The kinds of size that a piece has by the way it is drawn, and those that a sentence is about: "shorter" may be either of two.
@@ -2953,7 +2996,7 @@ function withPieceSize(spoken, part) {
   if (new Set(fits.map((fit) => fit.param)).size !== 1) return null;
   const [{ kind, param }] = fits;
   const p = part.params[param];
-  const says = words(p.label).filter((t) => LYING.includes(t));
+  const says = words(namesIn(part)(p)).filter((t) => LYING.includes(t));
   if (LYING.includes(kind) && says.length && !says.includes(kind)) return null; // the "Top depth" is not its width
   return { ...part, params: { ...part.params, [param]: { ...p, label: `${name.join(' ')} ${kind}` } } };
 }
@@ -3156,10 +3199,11 @@ const ROUND = { radius: { other: 'diameter', times: 2 }, diameter: { other: 'rad
 // Those that had the word already are still there, so a sentence that fits one of each is not clear.
 function inOtherWord(part, word) {
   const { other, times } = ROUND[word];
+  const nameOf = namesIn(part);
   const params = Object.fromEntries(Object.entries(part.params).map(([name, p]) => {
-    const label = words(withoutScrew(p.label));
+    const label = words(nameOf(p));
     if (!Object.hasOwn(MM, p.unit) || !label.includes(other) || label.includes(word)) return [name, p];
-    return [name, { ...p, value: p.value / times, label: label.map((t) => (t === other ? word : t)).join(' ') }];
+    return [name, { ...p, value: p.value / times, label: withoutScrew(p.label).replace(new RegExp(`\\b${other}\\b`, 'gi'), word) }];
   }));
   return { params, times };
 }
@@ -3174,7 +3218,7 @@ function editAsNamed(spoken, part, fallbackUnit, asked) {
   if (!line || !plain.bareChoice) return line;
   // "Use two for the lid" may be about two screws, so a bare number needs the kind of size.
   const said = words(plain.text);
-  return words(part.params[line.param].label).some((t) => (SIZE_KINDS.has(t) || t === 'angle') && !said.includes(t)) ? null : line;
+  return words(namesIn(part)(part.params[line.param])).some((t) => (SIZE_KINDS.has(t) || t === 'angle') && !said.includes(t)) ? null : line;
 }
 
 // The same for the sentence `spoken` with its plain statement `text`.
@@ -3687,7 +3731,7 @@ function ownNames(part) {
   const full = spokenWords(part.name);
   if (['the', 'this'].includes(full[0])) full.shift();
   const isClear = (name) => name.length > 1 || (/^\p{L}{2,}$/u.test(name[0] ?? '') && !NO_NOUN.has(name[0]));
-  const others = [...part.features.flatMap((f) => [f.id, f.label, f.group]), ...Object.values(part.params).map((p) => p.label)]
+  const others = [...part.features.flatMap((f) => [f.id, f.label, f.group]), ...Object.values(part.params).map(namesIn(part))]
     .map((text) => spokenWords(String(text ?? '').replaceAll('_', ' ')));
   const isTaken = (name) => others.some((other) => name.every((t) => other.some((o) => sameButPlural(o, t))));
   return [full, nameWords(part.name).slice(-1)].filter((name) => isClear(name) && !isTaken(name));
@@ -3744,6 +3788,7 @@ function editsPointed(spoken, part, fallbackUnit, asked) {
 // "160 by 40 by 30" is read by overallSizes(), and "the slot is 6 by 40" by sizesOfThing().
 // "Make the width half the length" and "make it as wide as it is long" are read by sizeByOther().
 // "Swap the length and the width" is read by swappedSizes().
+// "The inside wall height" is the "Wall height (inside)", see readWithNotes().
 // "The width and height are both 50" is read by sameForEach().
 // "Make it a bit longer and 5 mm wider" is read by changedBoth().
 // "I measured the width, it's 58" is read by editAsMeasured().
@@ -3756,6 +3801,10 @@ function editsPointed(spoken, part, fallbackUnit, asked) {
 // "How about 3 mm walls?" and the like are read once more as a clear wish, see withoutTrying(), and "that wall" as "the wall", see editsPointed().
 // After a yes or no `question` that is not about these sizes, "yeah" is its answer, so Claude gets that sentence too.
 export function quickEdits(said, part, fallbackUnit = 'mm', asked = [], question = '') {
+  return readWithNotes(said, part, (known, text) => quickEditsIn(text, known, fallbackUnit, asked, question));
+}
+
+function quickEditsIn(said, part, fallbackUnit, asked, question) {
   const start = reactingStart(said);
   const spoken = withFullIs(said.slice(start.length));
   const wish = withoutTrying(spoken);
@@ -3934,6 +3983,10 @@ const SIZE_BACK = new RegExp(`^(?:put|set|change|bring|make) (?<name>.+?) (?:(?:
 // The line that gives the size named in such a sentence the value it had before its last change, or null when it says
 // anything else, when the name fits no size or several, or when the size never changed. `past` holds the undo steps, the newest last.
 export function sizeBefore(spoken, part, past) {
+  return readWithNotes(spoken, part, (known, text) => sizeBeforeIn(text, known, past));
+}
+
+function sizeBeforeIn(spoken, part, past) {
   const said = words(withoutExtras(spoken.replace(CORRECTING_START, ''))).join(' ');
   const [start, asks] = PLEASE.exec(said);
   const { name, value } = SIZE_BACK.exec(said.slice(start.length))?.groups ?? {};
@@ -3955,6 +4008,10 @@ export function sizeBefore(spoken, part, past) {
 // "All the sizes are right" confirms every guess, unless a size is called just that.
 // Null when it says anything else, when a name fits no size or more than one, or when none of them is a guess.
 export function guessesConfirmed(spoken, part) {
+  return readWithNotes(spoken, part, (known, text) => guessesConfirmedIn(text, known));
+}
+
+function guessesConfirmedIn(spoken, part) {
   if (spoken.includes('?')) return null;
   const { both, names } = CONFIRMS.exec(words(spoken.replaceAll(',', ' and ')).join(' '))?.groups ?? {};
   if (!names) return null;
@@ -5872,6 +5929,10 @@ export const inConflict = (part) => Object.keys(part.params).filter((name) => pa
 // What plain words such as "use the ruler for the width" and "keep mine" decide about those: whether the ruler is right,
 // and the sizes that may be meant. Null when it is about something else, or when no such size is open.
 export function rulerSettled(plain, part) {
+  return readWithNotes(plain, part, (known, text) => rulerSettledIn(text, known));
+}
+
+function rulerSettledIn(plain, part) {
   const open = inConflict(part);
   const [use, pattern] = ON_RULER.find(([, p]) => p.test(plain)) ?? [];
   if (!open.length || !pattern) return null;
@@ -5931,6 +5992,10 @@ export function unitOfAnswer(plain) {
 // The name of the one size or count that a whole sentence in plain words asks for: that of the "Wall thickness" for
 // "how thick is the wall". Null for anything else, and when no size fits or more than one.
 export function sizeAsked(plain, part) {
+  return readWithNotes(plain, part, (known, text) => sizeAskedIn(text, known));
+}
+
+function sizeAskedIn(plain, part) {
   const asked = ASKED_AS.reduce((words, [way, question]) => words.replace(way, question), withoutAfter(plain));
   const said = asked.replace(/'s(?= )/g, (s, at) => (at === 'what'.length ? s : '')); // "the wall's thickness"
   const many = HOW_MANY_ARE.exec(said)?.groups;

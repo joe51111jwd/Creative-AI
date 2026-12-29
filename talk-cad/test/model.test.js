@@ -7758,6 +7758,70 @@ test('a word for open or an angle keeps the pose of a design, unless it clearly 
   ]) assert.equal(asksToSeeOpen(text), false, text);
 });
 
+test('a note in brackets behind the name of a size is not needed to change it or ask for it', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const say = (params, words) => quickEdits(words, withParams(params), 'mm', [], '')?.map((l) => [l.param, l.value, l.label]) ?? null;
+  const ask = (params, words) => sizeAsked(plainWords(words), withParams(params));
+
+  const arm = { h: size('Base height (houses servo)', 50), d: size('Base diameter', 100), len: size('Shoulder to elbow (arm length)', 120), n: size('Rib count (per side)', 3, '') };
+  const base = 'Base height (houses servo)';
+  assert.deepEqual(say(arm, 'change the base height to 60'), [['h', 60, base]]);
+  assert.deepEqual(say(arm, 'make the base taller'), [['h', 60, base]]);
+  assert.deepEqual(say(arm, 'make the base 10 mm taller'), [['h', 60, base]]);
+  assert.deepEqual(say(arm, 'make the base twice as tall'), [['h', 100, base]]);
+  assert.deepEqual(say(arm, 'change the base height (houses servo) to 60'), [['h', 60, base]], 'typed as it is on screen');
+  assert.deepEqual(say(arm, 'change the shoulder to elbow to 100'), [['len', 100, 'Shoulder to elbow (arm length)']]);
+  assert.deepEqual(say(arm, 'there are 5 ribs'), [['n', 5, 'Rib count (per side)']]);
+  for (const words of ['what is the base height', 'how tall is the base']) assert.equal(ask(arm, words), 'h', words);
+
+  const box = { t: size('Wall height (outside)', 40), w: size('Box width (without the lid (2 mm) and fee', 80), k: size('Lid diameter (snug) (M4)', 30) };
+  assert.deepEqual(say(box, 'set the wall height to 45'), [['t', 45, 'Wall height (outside)']]);
+  assert.deepEqual(say(box, 'make the wall 5 mm shorter'), [['t', 35, 'Wall height (outside)']]);
+  assert.deepEqual(say(box, 'change the box width to 90'), [['w', 90, box.w.label]], 'a note that was cut off');
+  assert.deepEqual(say(box, 'change the lid diameter to 32'), [['k', 32, 'Lid diameter (snug)']]);
+  assert.deepEqual(say(box, 'the lid radius is 20'), [['k', 40, 'Lid diameter (snug)']]);
+  assert.equal(ask(box, 'how high is the wall'), 't');
+
+  const bracket = { s: size('Hole spacing (centre to centre)', 45), e: size('Hole distance (from left edge)', 12), t: size('Plate thickness (steel)', 4) };
+  const spacing = 'Hole spacing (centre to centre)';
+  assert.deepEqual(say(bracket, 'change the hole spacing to 50'), [['s', 50, spacing]]);
+  assert.deepEqual(say(bracket, 'increase the hole spacing by 5 mm'), [['s', 50, spacing]]);
+  assert.deepEqual(say(bracket, 'the holes are 50 mm apart'), [['s', 50, spacing]]);
+  assert.deepEqual(say(bracket, 'put the holes 15 mm from the left edge'), [['e', 15, 'Hole distance (from left edge)']]);
+  assert.equal(ask(bracket, 'what is the hole spacing'), 's');
+  assert.equal(ask(bracket, 'how far apart are the holes'), 's');
+  assert.equal(ask(bracket, 'how thick is the plate'), 't');
+});
+
+test('sizes that differ only in their notes are left to Claude, unless the note is said', () => {
+  const size = (label, value = 40) => ({ label, value, unit: 'mm', source: 'said' });
+  const say = (part, words) => quickEdits(words, part, 'mm', [], '')?.map((l) => [l.param, l.value, l.label]) ?? null;
+  const walls = withParams({ i: size('Wall height (inside)'), o: size('Wall height (outside)', 50) });
+  for (const words of ['change the wall height to 60', 'make the wall taller', 'make the wall 5 mm taller']) assert.equal(say(walls, words), null, words);
+  for (const words of ['what is the wall height', 'how tall is the wall']) assert.equal(sizeAsked(words, walls), null, words);
+  assert.deepEqual(say(walls, 'change the inside wall height to 60'), [['i', 60, 'Wall height (inside)']]);
+  assert.deepEqual(say(walls, 'change the wall height (outside) to 60'), [['o', 60, 'Wall height (outside)']]);
+  assert.deepEqual(say(walls, 'make the outside wall 5 mm taller'), [['o', 55, 'Wall height (outside)']]);
+  assert.equal(sizeAsked('what is the inside wall height', walls), 'i');
+  assert.equal(sizeAsked('how tall is the outside wall', walls), 'o');
+
+  const measured = withParams({ i: size('Wall height (inside)'), m: size('Wall height (measured)', 50) });
+  assert.equal(say(measured, 'change the wall height to 60'), null, 'a note of filler words is a note too');
+
+  const without = withParams({ h: size('Box height (without lid)') });
+  assert.equal(say(without, 'change the box lid height to 60'), null, 'half a note is not that note');
+
+  const plain = withParams({ h: size('Wall height'), i: size('Wall height (inside)', 38) });
+  assert.deepEqual(say(plain, 'change the wall height to 60'), [['h', 60, 'Wall height']], 'one is called just that');
+  assert.equal(say(plain, 'make that wall taller'), null);
+
+  const lid = withParams({ h: size('Overall height'), l: size('Height (lid)', 8) });
+  assert.deepEqual(say(lid, 'set the height to 60'), [['h', 60, 'Overall height']], 'never the lid');
+  const pieces = { ...withParams({ b: size('Box height'), l: size('Height (lid)', 8) }), features: [{ id: 'lid', type: 'box' }] };
+  assert.equal(say(pieces, 'set the height to 60'), null, 'the note says which piece it is');
+  assert.deepEqual(say(withParams({ d: size('Hole (diameter)', 5) }), 'make the hole 1 mm wider'), [['d', 6, 'Hole (diameter)']]);
+});
+
 const guess = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
 const block = (id, at, w, h, depth, more) => ({ id, type: 'extrude', at, depth, shape: { kind: 'rect', w, h }, ...more });
 const editsOf = (part) => (said) => quickEdits(said, part)?.map((l) => [l.param, l.value]) ?? null;

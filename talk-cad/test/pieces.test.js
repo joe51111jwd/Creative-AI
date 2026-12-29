@@ -109,6 +109,16 @@ test('every kind of body is measured', () => {
   assert.deepEqual(piecesOf(build({}, [plate, ...large])).map((p) => p.id), ['plate', 'knob', 'handle', 'cone', 'ball', 'spout', 'pebble', 'cover', 'wheel', 'bar']);
 });
 
+test('a sheet is as large as its points and its thickness make it, and gets a picture of its own', () => {
+  const plate = { id: 'plate', type: 'extrude', depth: 2, shape: rect(100, 100) };
+  const cover = { id: 'cover', type: 'sheet', t: 't', corners: 0.5, rows: [[[0, 0, 0], ['w', 0, 5]], [[0, 'w', 0], ['w', 'w', 5]]] };
+  const part = (t) => build({ w: 36, t }, [plate, cover]);
+  assert.deepEqual(steps(piecesOf(part(1))), { plate: ['plate', 'cover'] });
+  assert.deepEqual(steps(piecesOf(part(4))), { plate: ['plate'], cover: ['cover'] });
+  const own = shot('top', ['cover']);
+  assert.equal(pictureNamed('cover', part(4), [own, shot('front', ['plate'])]).shot, own);
+});
+
 test('a thread goes with the neck it winds around', () => {
   const neck = { id: 'neck', type: 'cylinder', d: 60, h: 20 };
   const ridge = { id: 'ridge', type: 'thread', d: 63, pitch: 4, h: 12, depth: 1.5 };

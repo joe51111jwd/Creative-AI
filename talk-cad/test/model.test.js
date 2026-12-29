@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { typedPlace, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, volumeAsked, volumeSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizesAsked, sizesListed, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
+import { typedPlace, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, volumeAsked, volumeSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizesAsked, sizesListed, sizeBefore, slidTo, sortLate, spanOf, splitBefore, splitSentence, standsAt, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -621,6 +621,7 @@ test('plainSizes lists the main dimensions of a step that are plain numbers', ()
   assert.deepEqual(box[3], { path: ['hollow', 't'], label: 'wall thickness', value: 2 }, 'before the corner radius');
   assert.equal(told({ type: 'cylinder', d: 'base_d', h: 'base_h', hollow: { t: 'wall' } }), '');
   assert.equal(told({ type: 'shell', t: 2 }), 'wall thickness 2');
+  assert.equal(told({ type: 'sheet', t: 2, corners: 0.5, rows: [] }), 'thickness 2');
   assert.equal(told({ type: 'fillet', r: 3, edges: 'all' }), 'radius 3');
   assert.equal(told({ type: 'thread', d: 30, pitch: 4, h: 12, depth: 1.5 }), 'diameter 30, length 12, ridge height 1.5');
   const gear = { type: 'gear', teeth: 24, module: 2, h: 8, bore: 6, turn: 7.5 };
@@ -9223,4 +9224,50 @@ test('the wall of a box is not as wide as the box', () => {
   const hollow = { ...emptyPart(), name: 'Box', params, features: [block('box', [0, 0, 0], 60, 'w', 'h', { hollow: { t: 'wall', open: ['+Z'] } })] };
   const cut = { ...emptyPart(), name: 'Box', params, features: [block('box', [0, 0, 0], '54+2*wall', 'w', 'h'), block('room', [0, 0, 'wall'], 54, 'w-2*wall', 'h', { op: 'cut' })] };
   for (const part of [hollow, cut]) for (const mm of [2, 4, 7, 10]) assert.deepEqual(editsOf(part)(`make the wall ${mm} mm`), [['wall', mm]], `${mm} mm`);
+});
+
+const seat = { id: 'seat', type: 'sheet', at: [5, 0, 40], t: 't', corners: 0.5, rows: [
+  [[0, '-l/2', 0], ['w/2', '-l/2', 4], ['w', '-l/2', 0]],
+  [[0, 'l/2', 6], ['w/2', 'l/2', 10], ['w', 'l/2', 6]],
+] };
+const seated = (...features) => ({ ...emptyPart(), params: { w: { ...guess('Overall width', 80), source: 'said' }, l: guess('Overall length', 60), t: guess('Thickness', 2) }, features: [clone(seat), ...features] });
+
+test('a sheet reaches as far as its points, and half its thickness past them on each side', () => {
+  const scope = scopeOf(seated());
+  assert.deepEqual(spanOf(seat, scope), [82, 62, 12]);
+  assert.deepEqual(spanOf(seat, { ...scope, t: 4 }), [84, 64, 14]);
+  spanOf({ ...seat, rot: { axis: 'Z', deg: 90 } }, scope).forEach((v, k) => assert.ok(Math.abs(v - [62, 82, 12][k]) < 1e-9));
+  assert.deepEqual(standsAt(seat, scope), [{ mid: [45, 0, 45], dir: [0, 0, 1] }]);
+  assert.deepEqual(standsAt({ ...seat, repeat: { mirror: 'X' } }, scope).map(({ mid }) => mid), [[45, 0, 45], [-45, 0, 45]]);
+});
+
+test('half as big halves the points and the thickness of a sheet, not its corners, and undo and opening bring it back', () => {
+  const part = seated({ ...clone(seat), id: 'plain', t: 2, rows: [[[-20, -10, 0], [20, -10, 4]], [[-20, 10, 0], [20, 10, 4]]] });
+  const before = clone(part);
+  assert.deepEqual(scaleWhole(part, 0.5), ['w', 'l', 't']);
+  const [named, plain] = part.features;
+  assert.deepEqual([named.t, named.corners, named.at], ['t', 0.5, [2.5, 0, 20]]);
+  assert.deepEqual(spanOf(named, scopeOf(part)), [41, 31, 6]);
+  assert.deepEqual(named.rows[1], [[0, 'l/2', 3], ['w/2', 'l/2', 5], ['w', 'l/2', 3]]);
+  assert.deepEqual([plain.t, plain.corners, plain.rows], [1, 0.5, [[[-10, -5, 0], [10, -5, 2]], [[-10, 5, 0], [10, 5, 2]]]]);
+  assert.deepEqual(withoutChange(part, before, part), before);
+
+  const opened = emptyPart();
+  for (const [param, size] of Object.entries(before.params)) applyLine(opened, { param, ...size });
+  for (const feature of clone(before.features)) assert.equal(applyLine(opened, { feature }).kind, 'feature');
+  assert.deepEqual(opened.features, before.features);
+});
+
+test('a sheet is moved and centered, and "thicker" never means how deep it curves', () => {
+  const plate = { id: 'plate', type: 'extrude', at: [0, 0, 0], depth: 10, shape: { kind: 'rect', w: 200, h: 200 } };
+  const part = { ...seated(), features: [plate, clone(seat)] };
+  const after = (said) => {
+    const steps = stepsMoved(said, part)?.steps;
+    return steps && standsAt(steps[0], scopeOf(part))[0].mid;
+  };
+  assert.deepEqual(after('move the seat 5 mm to the left'), [40, 0, 45]);
+  assert.deepEqual(after('center the seat'), [0, 0, 45]);
+
+  const flat = { id: 'shade', type: 'sheet', t: 2, rows: [[[0, 0, 0], [50, 0, 0]], [[0, 50, 'rise'], [50, 50, 'rise']]] };
+  assert.equal(quickEdits('make the shade 12 mm thick', { ...emptyPart(), params: { rise: guess('Curve', 10) }, features: [flat] }), null);
 });

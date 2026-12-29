@@ -1,6 +1,6 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
-import { applyLine, emptyPart, scaleGuesses } from '../src/model.js';
+import { applyLine, clone, emptyPart, scaleGuesses, scaleWhole, scopeOf, spanOf } from '../src/model.js';
 import { patchesOf, sheetNet } from '../src/organic.js';
 import { loadKernel } from './load-kernel.js';
 
@@ -69,4 +69,26 @@ test('the first real length scales the points of a sheet, not how round its corn
   assert.equal(sheet.corners, 0.5);
   assert.equal(sheet.t, 4);
   assert.deepEqual(sheet.rows[1][1], ['width/2', 120, 10]);
+});
+
+test.slow('a sheet is as large as its points say, and is scaled, turned, moved and mirrored like any other step', async () => {
+  const kernel = await loadKernel();
+  const build = (part) => {
+    const out = kernel.build(part);
+    assert.deepEqual(out.problems.filter(({ kind }) => kind !== 'loose'), []);
+    return out;
+  };
+  const nearBox = (box, want, text) => box.flat().forEach((v, i) => near(v, want.flat()[i], 0.6, text));
+  const square = { ...curved, corners: 0 }; // rounded corners would take away its lowest points
+  const whole = build(partOf({ ...square, at: [60, 5, 0] }));
+  nearBox(whole.box, [[19, -26, -1], [101, 36, 17]], 'moved');
+  assert.deepEqual(spanOf(square, scopeOf(partOf())), [82, 62, 18]);
+
+  const rounded = partOf(curved);
+  const half = clone(rounded);
+  scaleWhole(half, 0.5);
+  near(build(half).volume / build(rounded).volume, 1 / 8, 1e-3, 'half as big');
+  const mirrored = build(partOf({ ...square, at: [60, 5, 0], rot: { axis: 'Z', deg: 90 }, repeat: { mirror: 'X' } }));
+  nearBox(mirrored.box, [[-91, -36, -1], [91, 46, 17]], 'turned and mirrored');
+  near(mirrored.volume / whole.volume, 2, 1e-3, 'mirrored');
 });

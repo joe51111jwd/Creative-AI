@@ -142,6 +142,7 @@ const OWN_LABELS = {
   gear: { teeth: 'number of teeth', module: 'module', od: 'outer diameter', bore: 'bore', play: 'play' },
   cam: { d: 'smallest diameter', h: 'thickness', roller: 'roller diameter' },
   rack: { teeth: 'number of teeth', module: 'module', w: 'width', back: 'back height', play: 'play' },
+  sheet: { t: 'thickness' },
   fillet: { d: 'radius' },
   chamfer: { r: 'width', d: 'width' },
 };
@@ -1205,7 +1206,8 @@ export function standsAt(f, scope) {
   const dir = axisVector(f.axis ?? (f.type === 'hole' ? '-Z' : '+Z'));
   const k = dir.findIndex(Boolean);
   const offset = [0, 0, 0];
-  if (f.path) offset.forEach((_, i) => (offset[i] = mid(pointsIn(f.path), i)));
+  const through = f.path ?? f.rows;
+  if (through) offset.forEach((_, i) => (offset[i] = mid(pointsIn(through), i)));
   else {
     const shape = f.shape ?? f.sections?.[0]?.shape;
     const drawn = shape?.kind === 'path' ? pointsIn([shape.start, shape.to]) : shape?.kind === 'belt' ? beltBox(shape, num) : [];
@@ -3248,7 +3250,7 @@ function stepsOfPiece(name, part) {
 }
 
 // How far the solid of a step reaches along X, Y and Z, each copy for itself, or null when that is not worked out here.
-const MEASURED = ['extrude', 'cylinder', 'sphere', 'hole', 'revolve', 'loft', 'gear', 'thread'];
+const MEASURED = ['extrude', 'cylinder', 'sphere', 'sheet', 'hole', 'revolve', 'loft', 'gear', 'thread'];
 export function spanOf(f, scope) {
   if (!MEASURED.includes(f.type) || f.within || f.wrap || shapesOf(f).some((shape) => shape.kind === 'text' || shape.also || shape.band)) return null;
   const num = (v) => evaluate(v, scope);
@@ -3294,8 +3296,8 @@ function sizesDrawing(kind, steps, part) {
   const own = new Set(steps);
   const groups = new Set(steps.map((f) => f.group));
   const inPiece = (f) => own.has(f) || (cutsAway(f) && groups.has(f.group));
-  // "Thicker" may be about the walls of something hollow.
-  const usesWall = (f) => f.hollow || [...paramsUsed(f, part)].some((name) => words(part.params[name].label).includes('wall'));
+  // "Thicker" may be about the walls of something hollow, and a curved sheet is thinner than the room it takes.
+  const usesWall = (f) => f.hollow || f.type === 'sheet' || [...paramsUsed(f, part)].some((name) => words(part.params[name].label).includes('wall'));
   if (kind === 'thickness' && part.features.some((f) => inPiece(f) && usesWall(f))) return [];
   // The four legs in "legs" are measured one by one, and the plates of an "upper" together.
   const isOne = (group) => group && steps.every((f) => f.group) && !isPlural(plain(group)) && part.features.filter((f) => f.group === group && isBody(f) && !f.off).every((f) => own.has(f));
@@ -5484,6 +5486,7 @@ function lengthwise(f, num) {
 // How far the middle of one solid of a step is from its "at" along axis `k`. Throws when that can't be read.
 function middleFrom(f, k, num) {
   if (f.type === 'sphere' && !f.hollow && !f.rot) return 0;
+  if (f.type === 'sheet' && !f.rot) return halfwayAmong(f.rows.flat().map((p) => p[k]), num);
   if (!['extrude', 'cylinder', 'hole', 'revolve', 'loft', 'spring', 'thread', 'gear'].includes(f.type) || f.within || f.wrap || f.dome) unread();
   if (f.type === 'revolve' && num(f.angle ?? 360) !== 360) unread();
   const dir = axisOfStep(f);
@@ -5511,6 +5514,10 @@ function rowMiddle(f, k, num) {
 // How far one solid of a step reaches from its middle along axis `k`, in mm.
 function reachOf(f, k, num) {
   if (f.type === 'sphere') return num(f.size?.[k] ?? f.d) / 2;
+  if (f.type === 'sheet') {
+    const [low, high] = endsAmong(f.rows.flat().map((p) => p[k]), num);
+    return (num(high) - num(low) + num(f.t)) / 2;
+  }
   const own = axisOfStep(f).findIndex(Boolean);
   if (k === own) {
     const [from, to] = lengthwise(f, num).map(num);

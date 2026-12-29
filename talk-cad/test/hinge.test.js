@@ -111,6 +111,67 @@ test('without its moving piece the slider goes, and comes back at the same angle
   }
 });
 
+test('undo, open and close said in an ordinary way act at once', async () => {
+  const from = wordsSent();
+  await speak('Can you close it please?');
+  await dimsAre(...CLOSED);
+  await speak('Undo that please');
+  await dimsAre(...OPEN);
+  await speak('Close it now');
+  await dimsAre(...CLOSED);
+  await speak('Can you undo that');
+  await dimsAre(...OPEN);
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+});
+
+test('"close the lid" moves only the lid, and the name of the part moves everything', async () => {
+  await idle();
+  bench.answers = [[
+    { rename: 'Tin' },
+    { joint: { ...lid, now: 90 } },
+    block('cover', 10, 10, 2, { group: 'lid', at: [10, 0, 5] }),
+    { joint: { id: 'lid_hinge', group: 'lid', axis: '-Y', at: [5, 0, 5], min: 0, max: 60, now: 60 } },
+    block('flap', 4, 4, 2, { group: 'top', at: [-10, 0, 9] }),
+    { joint: { id: 'top_hinge', group: 'top', axis: '-Y', at: [-12, 0, 9], min: 0, max: 45, now: 0 } },
+  ]];
+  await speak('There is a lid and a top on it as well.');
+  const angles = (...want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => i.value).join() === w, want.join());
+  await angles(90, 60, 0);
+  await idle();
+  const from = wordsSent();
+  await speak('Close the lid');
+  await angles(90, 0, 0);
+  await speak('Open the top');
+  await angles(90, 0, 45);
+  await speak('Close the tin, please.');
+  await angles(0, 0, 0);
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+});
+
+test('a sentence that says more than the command still goes to Claude', async () => {
+  for (const words of ['Close the gap by 2 mm', 'Open it up to this position', 'Undo the last hole and make it bigger']) {
+    await idle();
+    const from = wordsSent();
+    await speak(words);
+    for (let i = 0; i < 100 && wordsSent() === from; i++) await wait(50);
+    assert.equal(wordsSent(), from + 1, words);
+    assert.ok(bench.asked.at(-1).prompt.includes(words), words);
+  }
+});
+
+test('"turn off the mic" and "turn the mic off" do that', async () => {
+  const mic = (on) => until((want) => document.querySelector('#mic').getAttribute('aria-pressed') === want, String(on));
+  await idle();
+  const from = wordsSent();
+  for (const words of ['Turn off the mic', 'Turn the mic off please']) {
+    await speak(words);
+    await mic(false);
+    await bench.page.click('#mic');
+    await mic(true);
+  }
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+});
+
 test('a new part has no slider', async () => {
   await idle();
   await bench.page.click('#new');

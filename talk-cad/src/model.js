@@ -498,6 +498,24 @@ export function answersYesNo(text, question) {
   return yesNo && spokenWords(text).some((w) => /^(yeah|okay|ok|right)$/.test(w));
 }
 
+// ---------- commands ----------
+
+// A sentence without the polite words around it: "Okay, can you undo that please?" is "undo that".
+// "Start again" keeps its last word, which is the command itself.
+export function plainWords(text) {
+  return text.toLowerCase().replace(/’/g, "'").replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim()
+    .replace(/^(?:(?:okay|ok|um|uh|now|please|so|can you|could you|let's) )+/, '')
+    .replace(/(?: (?:please|now|for me)|(?<!^start) again)+$/, '');
+}
+
+// The working joints that "the lid" means: those with that name or turning a group with it, or all of them for the name of the whole part.
+export function jointsNamed(name, part) {
+  const plain = (text) => text.toLowerCase().replace(/[.,!?]/g, '').replace(/[-_\s]+/g, ' ').trim();
+  const joints = workingJoints(part);
+  const named = joints.filter((j) => [j.id, j.group].some((n) => plain(n) === plain(name)));
+  return named.length || plain(name) !== plain(part.name) ? named : joints;
+}
+
 // ---------- display ----------
 
 export function formatSize(value, unit) {

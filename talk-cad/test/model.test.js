@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, formatSize, lineReader, onlyFiller, paramsUsed, quickEdit, readSizes, stillWanted, typedSize, workingJoints } from '../src/model.js';
+import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, formatSize, jointsNamed, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, stillWanted, typedSize, workingJoints } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -320,6 +320,36 @@ test('a slower answer leaves alone what has changed since it was asked for', () 
 
   now.name = 'My clamp';
   assert.deepEqual(stillWanted([{ rename: 'Clamp' }, { say: 'Done.' }], was, now), [{ say: 'Done.' }]);
+});
+
+test('the polite words around a command are taken off', () => {
+  const cases = {
+    'Undo that please': 'undo that',
+    'Can you undo that?': 'undo that',
+    'Okay, so could you please close the lid for me now?': 'close the lid',
+    'Let’s open it again.': 'open it',
+    'Start again': 'start again',
+    'Okay, start again please.': 'start again',
+    'Turn off the mic': 'turn off the mic',
+    'Undo the last hole and make it bigger': 'undo the last hole and make it bigger',
+    'Open it up to this position.': 'open it up to this position',
+    'Please.': 'please',
+  };
+  for (const [said, plain] of Object.entries(cases)) assert.equal(plainWords(said), plain, said);
+});
+
+test('a moving piece is found by its joint, its group or the name of the whole part', () => {
+  const p = { ...emptyPart(), name: 'Desk Stapler', features: [{ id: 'cover', group: 'lid' }, { id: 'bar', group: 'push_lever' }], joints: [{ id: 'lid_hinge', group: 'lid' }, { id: 'lever_hinge', group: 'push_lever' }] };
+  const found = (name) => jointsNamed(name, p).map((j) => j.group);
+  assert.deepEqual(found('lid'), ['lid']);
+  assert.deepEqual(found('lid hinge'), ['lid']);
+  assert.deepEqual(found('push lever'), ['push_lever']);
+  assert.deepEqual(found('desk stapler'), ['lid', 'push_lever']);
+  assert.deepEqual(found('gap by 2 mm'), []);
+  p.features[0].off = true;
+  assert.deepEqual(found('lid'), [], 'a hidden piece does not move');
+  assert.deepEqual(found('desk stapler'), ['push_lever']);
+  assert.deepEqual(jointsNamed('lid', { name: 'Lid', params: {}, features: [] }), []);
 });
 
 test('what differs between two versions of a part is named', () => {

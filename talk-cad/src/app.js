@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
-import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, formatSize, lineReader, onlyFiller, quickEdit, readSizes, stillWanted, toBase, workingJoints } from './model.js';
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
+import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, formatSize, jointsNamed, lineReader, onlyFiller, plainWords, quickEdit, readSizes, stillWanted, toBase, workingJoints } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
@@ -306,17 +306,20 @@ function unshelve() {
   save();
 }
 
-// Turns every working joint as far as it goes: to its `max` to open, its `min` to close.
-function swing(end) {
+// Turns the working joints as far as they go, all of them unless a piece is named: to `max` to open, to `min` to close.
+function swing(end, name) {
+  const joints = name ? jointsNamed(name, s.part) : workingJoints(s.part);
   const word = end === 'max' ? 'open' : 'closed';
-  if (workingJoints(s.part).every((j) => j.now === j[end])) return say(`It is already ${word}.`);
-  edit(() => workingJoints(s.part).forEach((j) => (j.now = j[end])));
-  say(`It is ${word}.`);
+  const it = name ? `The ${name}` : 'It';
+  if (joints.every((j) => j.now === j[end])) return say(`${it} is already ${word}.`);
+  edit(() => joints.forEach((j) => (j.now = j[end])));
+  say(`${it} is ${word}.`);
 }
 
 // ---------- hearing ----------
 
 const hinged = () => workingJoints(s.part).length > 0;
+const moves = (m) => jointsNamed(m[1], s.part).length > 0;
 
 // What is said, what it does, and when it counts, if not always.
 const COMMANDS = [
@@ -324,7 +327,7 @@ const COMMANDS = [
   [/^(redo|redo (that|it)|put (that|it) back)$/, redo],
   [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
   [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
-  [/^(stop listening|mic off|microphone off)$/, () => voice.stop()],
+  [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],
   [/^(use|switch to|change to) (inches|inch)$/, () => setUnits('in')],
   [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, () => setUnits('mm')],
   [/^show me the (front|top|back|left|bottom)( side)?( view)?( of the model)?$/, (m) => viewer.look(m[1])],
@@ -332,6 +335,8 @@ const COMMANDS = [
   [/^show me the (right )?side( view)?( of the model)?$/, () => viewer.look('right')],
   [/^open it( up)?$/, () => swing('max'), hinged],
   [/^close it( up)?$/, () => swing('min'), hinged],
+  [/^open the (.+)$/, (m) => swing('max', m[1]), moves],
+  [/^close the (.+)$/, (m) => swing('min', m[1]), moves],
 ];
 
 const REC_COMMANDS = [
@@ -345,13 +350,13 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   const filler = via === 'voice' && onlyFiller(text) && !answersYesNo(text, s.ask.text);
   if (!filler) problem(''); // an "um" must not take the Try again button away
   caption(text);
-  const plain = text.toLowerCase().replace(/[.,!?]/g, '').replace(/^(okay|ok|um|uh|now|please|so) /, '').trim();
+  const plain = plainWords(text);
   const pictures = phrase;
   phrase = null;
   if (recorder?.on) rec.heard(plain, why);
   for (const [pattern, run, when] of [...COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]) {
     const m = pattern.exec(plain);
-    if (m && (!when || when())) {
+    if (m && (!when || when(m))) {
       why = trace('command', { text: plain }, why);
       return run(m, via);
     }

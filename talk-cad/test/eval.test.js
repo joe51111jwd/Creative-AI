@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright';
-import { checkPictures } from '../scripts/check-pictures.mjs';
+import { checkPictures, newSides } from '../scripts/check-pictures.mjs';
 import { CASES } from '../scripts/eval-cases.mjs';
 import { limitedRun } from '../scripts/limited-run.mjs';
 import { TRUE_POSE, WORDS_ALONE } from '../scripts/verdict.mjs';
@@ -37,15 +37,16 @@ process.stdin.on('data', (d) => { waited ??= Date.now() - began; sent += d; }).o
   const say = (event) => console.log(JSON.stringify({ type: 'stream_event', event }));
   const steps = [{ id: 'a', type: 'cylinder', d: 40, h: 10 }];
   if (model === 'opus') steps.push({ id: 'b', type: 'cylinder', d: 60, h: 10 }, { id: 'c', type: 'nonsense' });
-  const lines = text.includes('{"better":"before"}') ? [{ better: 'before' }] : [...(model === 'opus' ? [{ say: 'Opus was here' }, { seen: [{ picture: 1, side: 'top', open: false, sure: true }] }, { ask: 'Did Opus ask?' }] : []), ...steps.map((feature) => ({ feature }))];
+  const lines = text.includes('{"better":"before"}') ? [{ better: 'before' }] : [...(model === 'opus' ? [{ say: 'Opus was here' }, { seen: [{ picture: 1, side: 'top', open: false, pieces: [], sure: true }] }, { ask: 'Did Opus ask?' }] : []), ...steps.map((feature) => ({ feature }))];
   say({ delta: { type: 'text_delta', text: lines.map((line) => JSON.stringify(line)).join('\\n') } });
   say({ delta: { stop_reason: 'end_turn' } });
 });
 `);
 chmodSync(path.join(dir, 'claude'), 0o755);
 
+let started = 0;
 async function run(name, ...options) {
-  const file = path.join(dir, `requests-${name}-${options.length}`);
+  const file = path.join(dir, `requests-${name}-${++started}`); // its own, as a run adds to what is there
   const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, REQUESTS: file };
   const { stdout } = await promisify(execFile)(process.execPath, [script, name, '--out', out, ...options], { env });
   assert.ok(existsSync(file), stdout);
@@ -93,6 +94,25 @@ test('the check starts with the first photo of the last turn, which is its newes
   assert.match(sent[0].text, /^The camera right now\./);
   last.photos[0].named = null;
   assert.equal(ids(checkPictures([first, last]))[0], 'b1', 'the next newest when that one is empty');
+});
+
+const NEW = 'A new side of the part, not studied yet.';
+
+test('new sides without words go newest first, with the last side Claude was sure of', () => {
+  const kept = (id, seconds, side, more) => ({ ...photo(id, side, more), kept: seconds * 1000 });
+  const texts = (turns) => newSides(turns).map((p) => [p.photo.id, p.text]);
+  const first = { photos: [kept(2, 8), kept(1, 4)] };
+  const next = { photos: [kept(4, 16), kept(3, 12)] };
+  assert.deepEqual(texts([first]), [[2, `${NEW} Taken 4 s after the side kept before it.`], [1, `${NEW} Shown first: this side is the front.`]]);
+  first.photos = [kept(2, 8, 'left', { sure: false }), kept(1, 4, 'front')];
+  assert.deepEqual(texts([first, next]), [
+    [4, `${NEW} Taken 4 s after the side kept before it.`],
+    [3, `${NEW} Taken 4 s after the side kept before it.`],
+    [1, 'The picture before it, 12 s earlier, seen as the front.'],
+  ]);
+  first.photos = [kept(2, 8, null), kept(1, 4, null)];
+  assert.equal(texts([first, next])[1][1], `${NEW} Shown first: this side is the front.`, 'empty pictures do not count');
+  assert.deepEqual(newSides([{ photos: [] }]), []);
 });
 
 // A stand-in for one run of the check. It can wait, or compute without hearing anything, as scoring does.
@@ -188,6 +208,19 @@ test('with pictures the photos go along, and the results of both are kept', asyn
   for (const kind of ['processor', 'clock']) assert.ok(row('rows.json')[`rebuilds (${kind} s)`] > 0, kind);
   assert.equal(row('rows-words.json').given, 'words only, as a design');
   for (const file of [`${name}-1.row.json`, `${name}-words-1.row.json`]) assert.ok(existsSync(path.join(out, file)), file);
+});
+
+test('with --silent the photos go with the words of the app, and a run with words keeps its own', async () => {
+  const name = 'shape-stepped-pulley';
+  const photosOf = ({ requests }) => requests.map((r) => r.pictures.filter((p) => !isModel(p)).map((p) => p.replace(' Cut close around the part.', ''))).filter((p) => p.length);
+  const [silent, spoken] = await Promise.all([run(name, '--silent', '--model', 'opus'), run(name, '--model', 'opus')]); // Opus names the first picture of each request
+  const after = `${NEW} Taken 4 s after the side kept before it.`;
+  assert.deepEqual(photosOf(silent), [
+    [after, `${NEW} Shown first: this side is the front.`],
+    [after, after, 'The picture before it, 8 s earlier, seen as the top.'],
+  ]);
+  const another = 'Another view from the last few seconds.';
+  assert.deepEqual(photosOf(spoken), [['The camera as they spoke.'], ['The camera as they spoke.', another], ['The camera now.', another]]);
 });
 
 test('with --check-model only the check goes to the other model, and what it made worse is taken back', async () => {

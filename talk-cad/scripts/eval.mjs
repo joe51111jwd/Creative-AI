@@ -35,7 +35,10 @@
 // is missing, and for one of the wrong kind which kind it is.
 // --shots only renders the pictures, and those a look would send, without asking Claude anything.
 // --silent leaves out every word, as when nobody speaks: the first pictures go out as
-// "fill", the later ones as "look". Its files are named <case>-silent-<run>.
+// "fill", the later ones as "look". Its files are named <case>-silent-<run>. The photos count as kept a few seconds
+// apart in the order of the case, and go out as the app sends new sides: the newest first, with the words of
+// src/turned.js, and with the last side that was known. Silent rows from before 2026-12-30 had other words and
+// another order, and cannot be compared with newer ones.
 // --pieces makes each piece again from its own pictures after the first full pass, as byPiece in
 // src/app.js does, and adds the seconds until all are made and the shape score before and after.
 // The cases then go one by one, so that four calls stay the most at once.
@@ -68,7 +71,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ask } from './ask.mjs';
-import { checkPictures } from './check-pictures.mjs';
+import { checkPictures, newSides } from './check-pictures.mjs';
 import { enter, limitedRun } from './limited-run.mjs';
 import { serve } from './serve.mjs';
 import { makePieces, sheetsOn } from './replay.mjs';
@@ -119,6 +122,7 @@ const atOnce = opt.pieces ? 1 : +opt['at-once'];
 const wordsOnly = opt['no-pictures'];
 const asDrawn = opt.whole && !wordsOnly;
 const kind = wordsOnly ? '-words' : asDrawn ? '-whole' : '';
+const KEPT_EVERY = 4000; // milliseconds between two photos of a silent run
 const WITH_SIDES = ['fill', 'look', 'check']; // the tasks that ask for the sides, and get photos cut to the part
 const baseOf = (name, run) => join(opt.out, `${name}${kind}${opt.silent ? '-silent' : ''}-${run}`);
 const asked = wordsOnly ? { given: 'words only, as a design', instructions: WORDS_ALONE } : asDrawn ? { given: 'whole pictures' } : {};
@@ -180,6 +184,7 @@ async function runCase(c, run) {
       shown = at;
     };
     const turns = [];
+    let kept = 0;
     let tag = ''; // of the model that checks, in the names of its files, when there are several
     // The photos as they go to Claude, each kept beside the one that was drawn.
     const ready = (task, photos) => Promise.all(photos.map(async ({ data, box, named, file }) => {
@@ -194,8 +199,9 @@ async function runCase(c, run) {
         const [data, without] = await page.evaluate((s) => [window.shoot(s), window.shoot({ ...s, without: true })], shot);
         const file = `${base}-${i}-${k}`;
         writeFileSync(`${file}.jpg`, Buffer.from(data, 'base64'));
-        photos.push({ data, file, side: sideOf(shot), box: asDrawn ? null : await findPart(page, data, without) });
+        photos.push({ data, file, kept: (kept += KEPT_EVERY), side: sideOf(shot), box: asDrawn ? null : await findPart(page, data, without) });
       }
+      if (opt.silent) photos.reverse(); // the newest first, as in the app
       if (opt.shots) await ready('look', photos);
       let movement = null;
       if (turn.movement && !(opt.silent && turn.say)) { // one said with words is sent because of them
@@ -369,14 +375,18 @@ async function runCase(c, run) {
     };
 
     let pieceColumns = {};
-    for (const turn of turns) {
+    for (const [i, turn] of turns.entries()) {
       if (turn.movement) moved.push(turn.movement);
       if (turn.say) talk.push({ who: 'person', text: turn.say, fresh: true });
-      const names = turn.photos.map((_, k) => (k ? 'Another view from the last few seconds.' : turn.say ? 'The camera as they spoke.' : 'The camera now.'));
+      const pics = opt.silent
+        ? newSides(turns.slice(0, i + 1))
+        : turn.photos.map((photo, k) => ({ photo, text: k ? 'Another view from the last few seconds.' : turn.say ? 'The camera as they spoke.' : 'The camera now.' }));
+      const names = pics.map((p) => p.text);
+      const shots = pics.map((p) => p.photo);
       // As in the app: words are acted on at once with one picture, and what
       // the pictures show is worked in straight after.
-      if (turn.say) await send(part.features.length ? 'words' : 'rough', names.slice(0, 1), turn.photos.slice(0, 1), opt.effort);
-      if (!turn.say || turn.photos.length > 1 || turn === turns[0] || moved.length) await send(turn === turns[0] ? 'fill' : 'look', names, turn.photos, opt.effort);
+      if (turn.say) await send(part.features.length ? 'words' : 'rough', names.slice(0, 1), shots.slice(0, 1), opt.effort);
+      if (!turn.say || turn.photos.length > 1 || turn === turns[0] || moved.length) await send(turn === turns[0] ? 'fill' : 'look', names, shots, opt.effort);
       if (opt.pieces && turn === turns[0]) pieceColumns = await byPiece(turn.photos);
       turn.shape = scored('shape by turn', await score());
     }

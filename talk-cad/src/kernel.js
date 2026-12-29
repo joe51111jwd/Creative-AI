@@ -938,13 +938,13 @@ export function createKernel(r) {
     if (!isGiven(s.text)) throw new TypeError('text needs "text"');
     const h = num(s.h);
     if (!(h > 0)) throw new Error('text height must be more than 0');
-    const laid = layOut(s.text, h);
+    const laid = layOut(s.text, h, s.case);
     if (!laid.letters.length) throw new Error('its "text" has no letters or numbers that can be drawn');
     return { ...laid, h };
   }
 
-  // The texts in a shape, also in what is added to it or cut out of it.
-  const textsIn = (s) => (!s || typeof s !== 'object' ? [] : [...(s.kind === 'text' ? [String(s.text ?? '')] : []), ...[s.also ?? [], s.holes ?? []].flat().flatMap(textsIn)]);
+  // The text shapes in a shape, also in what is added to it or cut out of it.
+  const textsIn = (s) => (!s || typeof s !== 'object' ? [] : [...(s.kind === 'text' ? [s] : []), ...[s.also ?? [], s.holes ?? []].flat().flatMap(textsIn)]);
 
   function checkTexts(f, warn) {
     if (['loft', 'sweep'].includes(f.type)) {
@@ -954,7 +954,7 @@ export function createKernel(r) {
     if (f.type !== 'extrude') return;
     if (isGiven(f.wrap) && !wraps(f)) warn('"wrap" was left out: it only works on a shape of kind "text"');
     if (wraps(f) && f.both) warn('"both" was left out: it does not work with "wrap"');
-    const unknown = [...new Set([f.shape, f.within?.shape].flatMap(textsIn).flatMap(unknownChars))];
+    const unknown = [...new Set([f.shape, f.within?.shape].flatMap(textsIn).flatMap((s) => unknownChars(s.text ?? '', s.case)))];
     if (unknown.length) warn(`${unknown.map((char) => `"${char}"`).join(', ')} cannot be drawn, so ${unknown.length > 1 ? 'they were' : 'it was'} left out of the text`);
   }
 
@@ -10457,7 +10457,7 @@ export function createKernel(r) {
   // The solids of an extrude with another shape in place of its own, one for each copy, twins too.
   const alone = (f, shape, num, box) => copies(tools({ ...f, shape }, num, box, () => {}), f, num);
 
-  const lettersOf = (text, num) => layOut(text.text, num(text.h)).letters.map(({ char }, i) => ({ char, shape: { ...text, [ONLY]: i } }));
+  const lettersOf = (text, num) => layOut(text.text, num(text.h), text.case).letters.map(({ char }, i) => ({ char, shape: { ...text, [ONLY]: i } }));
 
   function sayMissed(chars) {
     const names = [...new Set(chars)].map((char) => `"${char}"`);
@@ -10502,13 +10502,13 @@ export function createKernel(r) {
     const fewest = ({ share, reach, ends }, best) => share <= (ends ? best : reach) / 2;
     if (sunk) {
       const solids = [...sunk.keys()];
-      const got = layOut(f.shape.text, num(f.shape.h)).letters.map(({ char, outer }) => ({ char, bits: solids.splice(0, outer.length).map((s) => filled(s, 0)) }));
+      const got = layOut(f.shape.text, num(f.shape.h), f.shape.case).letters.map(({ char, outer }) => ({ char, bits: solids.splice(0, outer.length).map((s) => filled(s, 0)) }));
       const best = Math.max(...got.flatMap(({ bits }) => bits.map(({ reach }) => reach)));
       return got.filter(({ bits }) => bits.every((bit) => fewest(bit, best))).map(({ char }) => char);
     }
     const whole = once(() => alone(f, f.shape, num, box));
     return textShapes(f.shape).flatMap((text) => {
-      const { width } = layOut(text.text, num(text.h));
+      const { width } = layOut(text.text, num(text.h), text.case);
       // The block around the text comes first: where the body fills it evenly, no letter is in doubt.
       // A flat block tells nothing of letters that go around a wall, so those are all looked at.
       const blocks = wraps(f) ? whole().map(() => ({ share: 0 })) : alone(f, { ...text, kind: 'rect', w: width }, num, box).map(filled);

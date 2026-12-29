@@ -54,6 +54,33 @@ const DRAWN = {
   ':': [2, ['0,1.5 2,1.5 2,3.5 0,3.5', '0,6.5 2,6.5 2,8.5 0,8.5']],
   '(': [4, ['2.5,0 4,0 4,2 3.2,2 2,3.2 2,6.8 3.2,8 4,8 4,10 2.5,10 0,7.5 0,2.5']],
   ')': [4, ['0,0 1.5,0 4,2.5 4,7.5 1.5,10 0,10 0,8 0.8,8 2,6.8 2,3.2 0.8,2 0,2']],
+  // Small letters, 7 high, with tails that go 3 below the line.
+  a: [7, ['2,0 7,0 7,7 2,7 0,5 0,2'], ['3,2 5,2 5,5 3,5 2,4 2,3']],
+  b: [7, ['0,0 5,0 7,2 7,5 5,7 2,7 2,10 0,10'], ['2,2 4,2 5,3 5,4 4,5 2,5']],
+  c: [6.5, ['2,0 4.5,0 6.5,2 6.5,2.5 4.5,2.5 4,2 3,2 2,3 2,4 3,5 4,5 4.5,4.5 6.5,4.5 6.5,5 4.5,7 2,7 0,5 0,2']],
+  d: [7, ['2,0 7,0 7,10 5,10 5,7 2,7 0,5 0,2'], ['3,2 5,2 5,5 3,5 2,4 2,3']],
+  e: [7, ['2,0 6.5,0 6.5,1.6 2.8,1.6 2,2.4 2,2.8 7,2.8 7,5 5,7 2,7 0,5 0,2'], ['2,4.2 5,4.2 5,4.6 4.2,5.4 2.8,5.4 2,4.6']],
+  f: [5.2, ['1.3,0 3.3,0 3.3,5 5,5 5,6.6 3.3,6.6 3.3,7.4 3.9,8 5.2,8 5.2,10 3.3,10 1.3,8 1.3,6.6 0,6.6 0,5 1.3,5']],
+  g: [7, ['1,-3 5,-3 7,-1 7,7 2,7 0,5 0,2 2,0 5,0 5,-0.4 4.2,-1.2 1,-1.2'], ['3,2 5,2 5,5 3,5 2,4 2,3']],
+  h: [7, ['0,0 2,0 2,4 3,5 4,5 5,4 5,0 7,0 7,5 5,7 2,7 2,10 0,10']],
+  i: [2, ['0,0 2,0 2,7 0,7', '0,8.2 2,8.2 2,10 0,10']],
+  j: [4, ['0,-3 2,-3 4,-1 4,7 2,7 2,-0.4 1.2,-1.2 0,-1.2', '2,8.2 4,8.2 4,10 2,10']],
+  k: [7, ['0,0 2,0 2,2 2.8,2.8 4.7,0 7,0 4.2,4.2 6.8,7 4.3,7 2,4.5 2,10 0,10']],
+  l: [3.6, ['2,0 3.6,0 3.6,1.8 2.6,1.8 2,2.4 2,10 0,10 0,2']],
+  m: [11, ['0,0 2,0 2,4 3,5 3.5,5 4.5,4 4.5,0 6.5,0 6.5,4 7.5,5 8,5 9,4 9,0 11,0 11,5 9,7 0,7']],
+  n: [7, ['0,0 2,0 2,4 3,5 4,5 5,4 5,0 7,0 7,5 5,7 0,7']],
+  o: [7, ['2,0 5,0 7,2 7,5 5,7 2,7 0,5 0,2'], ['3,2 4,2 5,3 5,4 4,5 3,5 2,4 2,3']],
+  p: [7, ['0,-3 2,-3 2,0 5,0 7,2 7,5 5,7 0,7'], ['2,2 4,2 5,3 5,4 4,5 2,5']],
+  q: [7, ['5,-3 7,-3 7,7 2,7 0,5 0,2 2,0 5,0'], ['3,2 5,2 5,5 3,5 2,4 2,3']],
+  r: [5, ['0,0 2,0 2,4 3,5 5,5 5,7 0,7']],
+  s: [6.5, ['0,0 5,0 6.5,1.5 6.5,2.9 5.2,4.2 2.3,4.2 1.8,4.6 1.8,5 2.3,5.4 6,5.4 6,7 1.5,7 0,5.5 0,4.1 1.3,2.8 4.2,2.8 4.7,2.4 4.7,2 4.2,1.6 0,1.6']],
+  t: [5, ['3.3,0 5,0 5,1.8 3.9,1.8 3.3,2.4 3.3,5 5,5 5,7 3.3,7 3.3,9 1.3,9 1.3,7 0,7 0,5 1.3,5 1.3,2']],
+  u: [7, ['2,0 7,0 7,7 5,7 5,3 4,2 3,2 2,3 2,7 0,7 0,2']],
+  v: [7, ['2.5,0 4.5,0 7,7 4.9,7 3.5,2.7 2.1,7 0,7']],
+  w: [10, ['2,0 4,0 5,3.6 6,0 8,0 10,7 7.9,7 6.9,3 5.8,7 4.2,7 3.1,3 2.1,7 0,7']],
+  x: [7, ['0,0 2.4,0 3.5,1.8 4.6,0 7,0 4.8,3.5 7,7 4.6,7 3.5,5.2 2.4,7 0,7 2.2,3.5']],
+  y: [7, ['1,-3 5,-3 7,-1 7,7 5,7 5,2 3,2 2,3 2,7 0,7 0,2 2,0 5,0 5,-0.4 4.2,-1.2 1,-1.2']],
+  z: [6.5, ['0,0 6.5,0 6.5,1.9 2.8,1.9 6.5,5.3 6.5,7 0,7 0,5.1 3.7,5.1 0,1.7']],
   '!': [2, ['0,0 2,0 2,2 0,2', '0,3.5 2,3.5 2,10 0,10']],
   '?': [7, ['2.5,0 4.5,0 4.5,2 2.5,2', '2.5,3.5 4.5,3.5 4.5,4.2 7,6.2 7,8 5,10 2,10 0,8 0,6.8 2,6.8 2,7.2 2.8,8 4.2,8 5,7.2 5,6.9 2.5,5']],
   "'": [2, ['0,6.2 2,6.2 2,10 0,10']],
@@ -105,7 +132,11 @@ const [LETTERS, OVER, UNDER] = [DRAWN, ABOVE, BELOW].map(read);
 const plainSigns = (text) => text.replace(/[‘’‚‛ʼ′]/g, "'").replace(/[“”„‟″]/g, '"').replace(/[‐‑‒–—―−]/g, '-');
 
 // Each with the marks that belong to it, in whichever way it was typed.
-const charsOf = (text) => plainSigns(String(text).toUpperCase()).trim().replace(/\s+/g, ' ').replaceAll('ẞ', 'SS').normalize('NFC').match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
+const split = (text) => plainSigns(text).trim().replace(/\s+/g, ' ').normalize('NFC').match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
+const capitals = (text) => split(text.toUpperCase().replaceAll('ẞ', 'SS'));
+
+// All in capitals, unless `how` is "as written", the "case" of a text shape. A small letter that is not drawn, such as one with a mark, becomes a capital then too.
+const charsOf = (text, how) => (how === 'as written' ? split(String(text)).flatMap((char) => (LETTERS.has(char) ? char : capitals(char))) : capitals(String(text)));
 
 const moved = (loops, x, y) => loops.map((loop) => loop.map(([u, v]) => [u + x, v + y]));
 
@@ -133,15 +164,15 @@ export const isWithin = ([x, y], loop) => loop.reduce((odd, [ax, ay], i) => {
 }, false);
 
 /** The characters of a text that are not drawn, each once. */
-export const unknownChars = (text) => [...new Set(charsOf(text).filter((char) => !drawn(char)))];
+export const unknownChars = (text, how) => [...new Set(charsOf(text, how).filter((char) => !drawn(char)))];
 
 /**
- * A text in capitals `h` high, centred on [0, 0]: { width, letters }, with each letter and its loops as
+ * A text with capitals `h` high, centred on [0, 0]: { width, letters }, with each letter and its loops as
  * { char, outer, inner }. Marks reach out above and below the capitals. Letters never overlap. What is not drawn is left out.
  */
-export function layOut(text, h) {
+export function layOut(text, h, how) {
   const k = h / HIGH;
-  const known = charsOf(text).flatMap((char) => {
+  const known = charsOf(text, how).flatMap((char) => {
     const letter = drawn(char);
     return letter ? { char, ...letter } : [];
   });

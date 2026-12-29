@@ -28,7 +28,7 @@ function outline(s, num) {
     case 'circle': return [num(s.d), num(s.d)];
     case 'slot': return [num(s.len), num(s.w)];
     case 'polygon': return [num(s.af ?? s.d), num(s.af ?? s.d)];
-    case 'text': return [layOut(s.text, num(s.h)).width, num(s.h)];
+    case 'text': return [layOut(s.text, num(s.h), s.case).width, num(s.h)];
     case 'path': return [0, 1].map((k) => extent(pathPoints(s).map((p) => num(p[k]))));
     default: return [num(s.w), num(s.h)];
   }

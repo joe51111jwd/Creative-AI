@@ -122,7 +122,7 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'text'].includes(k) && !namesGroup(k, x)) walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'text', 'case'].includes(k) && !namesGroup(k, x)) walk(x);
   };
   walk(feature);
   return used;
@@ -783,7 +783,7 @@ function applyRemove(part, id) {
 }
 
 // Words in a step, joint or tie that are never sizes: what is under these keys, and these values.
-const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'text'];
+const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'text', 'case'];
 const PLAIN_VALUES = ['all', 'through'];
 // The axis of a joint may also be a direction, with sizes in it.
 const isPlain = (key, value) => PLAIN_KEYS.includes(key) && !(key === 'axis' && Array.isArray(value));

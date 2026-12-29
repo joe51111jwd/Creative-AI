@@ -36,7 +36,7 @@ const SHAPES = table({
   slot: 'len! w!',
   polygon: 'sides af/d!',
   path: 'start to/points! r',
-  text: 'text! h!',
+  text: 'text! h! case',
 });
 
 // The fields that hold a SHAPE, or a list of them.
@@ -57,7 +57,7 @@ const INSIDE = table({
 });
 
 // Fields that never hold a size: they are true or false, or words.
-const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'text', 'outside'];
+const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'text', 'case', 'outside'];
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isGiven = (v) => (v ?? null) !== null;

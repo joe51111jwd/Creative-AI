@@ -39,6 +39,39 @@ test('every character is drawn with its holes open', () => {
   assert.deepEqual(unknownChars(`${EVERY} ${EVERY.toLowerCase()}`), []);
 });
 
+const small = (text, more = {}, h = 10) => words(text, { ...more, shape: { kind: 'text', text, h, case: 'as written' } });
+const inkAsWritten = (text, h = 10) => layOut(text, h, 'as written').letters.flatMap(({ outer, inner }) => [...outer.map(areaOf), ...inner.map((l) => -areaOf(l))]).reduce((a, b) => a + b, 0);
+
+test('a name has small letters only when its shape asks for them', () => {
+  const heights = (how) => layOut('James', 10, how).letters.map(({ char, outer }) => [char, Math.max(...outer.flat().map(([, y]) => y)) + 5]);
+  assert.deepEqual(heights('as written'), [['J', 10], ['a', 7], ['m', 7], ['e', 7], ['s', 7]]);
+  assert.deepEqual(heights(), [...'JAMES'].map((char) => [char, 10]));
+  assert.deepEqual(layOut('James', 10), layOut('JAMES', 10));
+
+  const { volume, box } = build(small('James', { at: [0, 0, 0] }));
+  near(volume, inkAsWritten('James'));
+  near(box[1][0] - box[0][0], layOut('James', 10, 'as written').width);
+  near(build(plate, small('James')).volume, 80 * 30 * 5 + inkAsWritten('James'));
+  near(build(plate, small('James', { op: 'cut', axis: '-Z' })).volume, 80 * 30 * 5 - inkAsWritten('James'));
+  near(build(plate, words('James')).volume, 80 * 30 * 5 + inkOf('JAMES'));
+});
+
+test('every small letter is drawn, with its holes open and tails below the line', () => {
+  const every = 'abcdefghijklmnopqrstuvwxyz';
+  for (const char of every) near(build(small(char)).volume, inkAsWritten(char));
+  const { letters } = layOut(every, 10, 'as written');
+  assert.deepEqual(letters.map(({ char }) => char).join(''), every);
+  assert.deepEqual(letters.filter(({ inner }) => inner.length).map(({ char }) => char).join(''), 'abdegopq');
+  assert.deepEqual(letters.filter(({ outer }) => outer.flat().some(([, y]) => y < -5)).map(({ char }) => char).join(''), 'gjpqy');
+});
+
+test('an accented small letter does what it does in capitals', () => {
+  for (const text of ['José', 'Jose\u0301']) assert.deepEqual(layOut(text, 10, 'as written').letters.map(({ char }) => char), ['J', 'o', 's', 'É']);
+  for (const char of ['é', 'ß', 'ø']) assert.deepEqual(layOut(char, 10, 'as written'), layOut(char, 10));
+  assert.deepEqual(unknownChars('José 한', 'as written'), unknownChars('José 한'));
+  near(build(plate, small('José')).volume, 80 * 30 * 5 + inkAsWritten('José'));
+});
+
 // The least distance between two loops that do not cross: from a corner of one to a side of the other.
 const apart = (a, b) => Math.min(...[[a, b], [b, a]].flatMap(([from, to]) => from.flatMap(([x, y]) => to.map(([x1, y1], i) => {
   const [x2, y2] = to[(i + 1) % to.length];
@@ -166,6 +199,7 @@ test('words are not taken for sizes when a part is scaled or its sizes are looke
   assert.equal(p.features[1].shape.h, 16);
   assert.equal(p.params.length.value, 80);
   assert.deepEqual([...paramsUsed(words('length'), p)], []);
+  assert.deepEqual([...paramsUsed(small('x'), part([], { written: { label: 'Written', value: 4, unit: 'mm', source: 'said' } }))], []);
   assert.equal(wrongFields(words('x', {}, true), true), '"h" in "shape" is not a size: true');
   assert.equal(piecesOf(p).length, 1);
 });
@@ -224,6 +258,15 @@ test('a text with "wrap" reads the right way round from every side', () => {
     const got = all(cylinder(), name({ axis, at: [...at, 50] }, 'I-'), half).volume - Math.PI * 40 ** 2 * 95 / 2;
     const [whole, dash] = [inkOf('I-', 12) * 2, inkOf('-', 12) * 2];
     assert.ok(got > 0 && got < whole / 2 && Math.abs(got - dash) < dash / 2, `${axis}: ${got} of ${whole}`);
+  }
+});
+
+test('a name in small letters goes around a cylinder, raised and cut in', () => {
+  const ink = inkAsWritten('Jimmy', 12) * 2;
+  for (const op of ['add', 'cut']) {
+    const step = name({ op, at: [0, -40, 50], shape: { kind: 'text', text: 'Jimmy', h: 12, case: 'as written' } });
+    const change = Math.abs(all(cylinder(), step).volume - Math.PI * 40 ** 2 * 95);
+    assert.ok(Math.abs(change / ink - 1) < 0.05, `${op}: ${change}, letters ${ink}`);
   }
 });
 

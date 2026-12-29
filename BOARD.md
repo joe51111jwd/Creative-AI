@@ -25,6 +25,7 @@ Kanban board. The work queue for every agent.
 <!-- Ideas and later work. Not yet committed. -->
 Talk CAD, from James (D-007 in `DECISIONS.md`): only what makes the model better or faster from words and pictures alone, or fixes a fault that spoils a session. Everything else waits.
 
+- T-043 | P0 | unassigned | CHECKLIST.md#t-043 | Talk CAD: ask the full question for each sentence by itself and side by side, so that they no longer pile up (no milestone yet, needs the brief)
 - T-042 | P0 | unassigned | CHECKLIST.md#t-042 | Talk CAD: ask the quick question the moment a sentence ends, and keep lettering out of the room for moving pieces (no milestone yet, needs the brief)
 - T-040 | P0 | unassigned | CHECKLIST.md#t-040 | Talk CAD: show something on the model within a few seconds of every sentence (no milestone yet, needs the brief)
 - T-035 | P0 | unassigned | CHECKLIST.md#t-035 | Talk CAD: pieces that move each other, with rods, linkages, gears and slots (no milestone yet, needs the brief)

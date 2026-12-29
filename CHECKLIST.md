@@ -444,3 +444,24 @@ James's second stapler session was played again into e4ace555, with most of T-04
 - [ ] C-042b When the words name something that is not in the model yet, the quick answer puts a stand-in there instead of only saying that it is coming. In this session 6 of 19 did ("here's our spring" did, "you can see the grooves" did not). When the words may have been misheard it does not announce that something is removed: "and cancel those grooves I'm talking about" was "and can see those grooves"
 - [ ] C-042c The room for a moving piece (`pocket` with `for`) is made from the piece without its lettering and other shallow marks on the surface, and is not made again when a change to the piece lies inside the room it already has. Tried on a lid, a drawer and a lever with text on them
 - [ ] C-042d Measured with `scripts/play-again.mjs` and `scripts/delay.mjs` on this session and one that is not a stapler. The goal of C-040e stays: 6 s in the middle, 15 s at worst, and the model scores no lower
+
+### T-043: One full question for each sentence, side by side
+James's second stapler session was played again at 60ea0c3c, with T-042 in it. The quick question now goes out at once, and what it puts on the model is there after 3 to 7 s. But only 14 of the 47 sentences that changed the model got their first change that way. The other 33 waited for the full `words` answer: 17.9 s in the middle over all sentences, 55 s at worst. Of those 33, in the middle: 9.0 s waiting in line, 13.2 s until Claude's first word, 1.4 s from there to the change (worst 35, 35 and 2.4 s). One run on a busy Mac, so the seconds are rough.
+
+**Why: the questions pile up.** Only one full question is in flight at a time. While it is answered, more sentences come in, and they all go into the next one with all their pictures. That one takes longer, so still more pile up. How long Claude takes until its first word goes with how much there is to do, not with how long the prompt is: prompts of 68,000 and 79,000 letters with one short sentence were answered after 2.6 to 2.8 s, one of 60,000 with six sentences and six pictures after 24.5 s. Over the 23 full questions the first word goes with the number of pictures (0.78) and the length of the answer (0.71) much more than with the letters asked (0.40). So C-040b, fewer rules in a request, is not what helps most here.
+
+**Tried once by hand**, with the same saved questions and Sonnet at low effort. Seconds until the first change:
+
+| Question | All sentences at once | Each sentence by itself, all sent together |
+| --- | --- | --- |
+| six sentences, six pictures | 25.7 | 5.9, 9.8, 17.1; three answered in words only, after 5 to 10 s |
+| five sentences, six pictures | 21.0 | 8.2, 8.8; three answered in words only, after 2 to 3 s |
+
+Not tried: whether the finished model is as good. Two of the five answers sent the same joint, so what happens then has to be settled.
+
+- [ ] C-043a A sentence gets its full question as soon as it has ended, with its own pictures and its own stand-in, also while others are being answered. A sentence that was cut off goes together with its other half, and sentences right after each other that belong together may share one. There is a limit to how many run at once, chosen by measuring
+- [ ] C-043b Answers may come back in any order. When two change the same step, size or joint, the one for the later sentence stays, as C-040c does for late answers. Undo takes back one sentence at a time
+- [ ] C-043c A question knows which sentences others are working on right now, so that nothing is made twice
+- [ ] C-043d A sentence about how a piece moves ("the lid opens about 100 degrees") changes the model within 10 s too. Today the quick answer only announces it
+- [ ] C-043e `scripts/delay.mjs` shows sentences that ask for no change ("Like this", "Okay") apart from the others, so that the goal is measured on those that do
+- [ ] C-043f Measured before and after with `scripts/play-again.mjs` on this session and on two things that are not a stapler, two runs each, as one run can be off by 6 points. The goal of C-040e stays: 6 s in the middle, 15 s at worst, and the models score no lower

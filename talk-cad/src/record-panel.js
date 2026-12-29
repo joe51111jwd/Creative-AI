@@ -131,7 +131,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
 
   // The model is catching up with the last words before the recording ends.
   function finishing() {
-    live.stop.textContent = 'Finishing the model. Press to stop now';
+    live.stop.textContent = `Finishing${building() ? ' the model' : ''}. Press to stop now`;
   }
 
   function stats(m) {

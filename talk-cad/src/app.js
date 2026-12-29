@@ -301,7 +301,7 @@ const COMMANDS = [
 
 const REC_COMMANDS = [
   [/^(mark (it|that|this)|mark a problem|that'?s wrong|that is wrong)$/, () => rec.mark(why)],
-  [/^(stop|end|finish) recording$/, () => stopCamera()],
+  [/^(stop|end|finish) recording$/, (m, via) => (finishing && via === 'voice') || stopCamera()], // said just before pressing Stop, it is not a second press
 ];
 
 function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
@@ -318,7 +318,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     const m = pattern.exec(plain);
     if (m && (!when || when())) {
       why = trace('command', { text: plain }, why);
-      return run(m);
+      return run(m, via);
     }
   }
   // A plain change to one known size happens on the spot, without waiting for Claude.
@@ -1019,11 +1019,13 @@ async function finishRecording() {
 let finishing = false;
 const behind = () => building && !failedTask && (turn || aside || owed || s.talk.some((t) => t.fresh));
 const unseen = () => building && claude && !failedTask && s.part.features.length > 0 && camera.views.some((v) => !v.sent);
-async function catchUp() {
-  if (finishing || !(behind() || unseen())) return (finishing = false);
+async function catchUp(lastWords) {
+  if (finishing) return (finishing = false);
   finishing = true;
+  if (!owed) clearTimeout(auto.timer);
   auto.over = auto.checked = true; // nothing new is started
   rec.finishing();
+  await lastWords;
   const end = Date.now() + 90000;
   const settled = async () => {
     while (finishing && behind() && Date.now() < end) await wait(150);
@@ -1038,8 +1040,8 @@ async function catchUp() {
 }
 
 async function stopCamera() {
-  voice.stop();
-  if (recorder?.on && (await catchUp())) return;
+  const lastWords = voice.stop();
+  if (recorder?.on && (await catchUp(lastWords))) return;
   if (recorder?.on) finishRecording();
   camera.stop();
   $('still').src = 'example/1.jpg';

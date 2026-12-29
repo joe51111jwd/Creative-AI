@@ -53,6 +53,7 @@ const SHALLOW = 1; // mm, a groove or an engraved shape no deeper than this does
 const DENT = 1 / 6; // a blind cut that opens this part of a piece, as seen from there, or more makes a tray or cup of it
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
 const INTO_WALL = 0.05; // what is cut off at the inner face of a wall ends this far inside it, in mm
+const HAIR = 0.01; // mm, a rod that meets another one just as thick gets this much less in diameter when its blend fails
 // Directions spread evenly all round, about 10 degrees apart.
 const ALL_ROUND = Array.from({ length: 400 }, (_, i) => {
   const z = 1 - (2 * i + 1) / 400;
@@ -8707,6 +8708,72 @@ export function createKernel(r) {
     return solid;
   }
 
+  // The round wall that a face is a part of: { at, dir, rad }, with `low` and `high` along `dir` from `at`, whether it goes
+  // all the way `round`, and whether it is the wall of a `bore`. Null for any other face.
+  function roundWall(face) {
+    if (face.geomType !== 'CYLINDRE') return null;
+    const made = [];
+    const keep = (x) => {
+      made.push(x);
+      return x;
+    };
+    try {
+      const cylinder = keep(keep(new (r.getOC().BRepAdaptor_Surface)(face.wrapped, false)).Cylinder());
+      const axis = keep(cylinder.Axis());
+      const [at, dir] = [keep(axis.Location()), keep(axis.Direction())].map((v) => [v.X(), v.Y(), v.Z()]);
+      const { uMin, uMax, vMin, vMax } = face.UVBounds;
+      const spot = face.pointOnSurface(0.5, 0.5);
+      const off = add(spot.toTuple(), at, -1);
+      const bore = dot(face.normalAt(spot).toTuple(), add(off, dir, -dot(off, dir))) < 0;
+      return { at, dir, rad: cylinder.Radius(), low: vMin, high: vMax, round: uMax - uMin > 2 * Math.PI - 1e-6, bore };
+    } finally {
+      for (const x of made) x.delete();
+    }
+  }
+
+  const sameAxis = (a, b) => size(cross(a.dir, b.dir)) < 1e-6 && size(cross(add(b.at, a.at, -1), a.dir)) < TOL;
+
+  // Where two equally thick rods or pipes meet, the line between them runs out to nothing at both sides, and no fillet goes
+  // on past there. This makes the added ones thinner by a hair, too little to see or measure, and only on the
+  // round wall itself: how long they are and how wide inside stays. Null when no two are equally thick at the joint.
+  function thinByHair(body, list, shared) {
+    const pairs = shared.map((e) => e.faces.map(roundWall))
+      .filter(([a, b]) => a && b && !a.bore && !b.bore && Math.abs(a.rad - b.rad) < HAIR / 2 && size(cross(a.dir, b.dir)) > 1e-3);
+    if (!pairs.length) return null;
+    const walls = [];
+    const thinner = list.map((solid) => solid.faces.map(roundWall).filter((wall) => wall?.round && !wall.bore).reduce((left, wall) => {
+      const pair = pairs.find((two) => two.some((x) => sameAxis(x, wall) && Math.abs(x.rad - wall.rad) < 1e-6));
+      if (!pair) return left;
+      walls.push(wall);
+      const { at, dir, rad, low, high } = wall;
+      const rod = (by, more) => r.makeCylinder(rad + by, high - low + 2 * more, add(at, dir, low - more), dir);
+      // Past the ends of the wall there may be a wider part, such as a flange, and that stays as it is.
+      const alone = r.measureVolume(left.cut(rod(TOL, 0))) < 1e-6;
+      const more = alone ? 1 : 0;
+      return left.cut(rod(1, more).cut(rod(Math.min(...pair.map((x) => x.rad)) - rad - HAIR / 2, more + 1)));
+    }, solid));
+    if (!walls.length) return null;
+    const joined = joinTo(body, thinner);
+    const lines = sharedEdges(joined, body, thinner);
+    const inBore = lines.filter((e) => e.faces.map(roundWall).some((x) => x?.bore && walls.some((wall) => sameAxis(x, wall))));
+    return { joined, shared: lines, inBore };
+  }
+
+  // Blends the joint of equally thick rods or pipes by all of the radius asked for, or gives null. Only at the closed foot
+  // of the bore of an added pipe, where nobody sees it, the curve may be smaller: a thin wall often takes less there.
+  function blendEqual(body, list, shared, asked, num, warn) {
+    const on = thinByHair(body, list, shared);
+    if (!on) return null;
+    const all = (edges) => blend(on.joined, { type: 'fillet', r: asked, skip: (e) => !edges.some((x) => x.edge.isSame(e)) }, num, warn, true);
+    try {
+      return all(on.shared);
+    } catch (err) {
+      const seen = on.shared.filter((e) => !on.inBore.includes(e));
+      if (!on.inBore.length || !seen.length) throw err;
+      return blendApart(all(seen), on.inBore, asked, num, () => {});
+    }
+  }
+
   // Joins the added solids to the body with a soft hollow curve along the line where they meet.
   function blendInto(joined, body, list, f, num, warn) {
     try {
@@ -8731,6 +8798,12 @@ export function createKernel(r) {
       } catch (err) {
         if (!(asked > 0)) throw err;
         first = err;
+      }
+      try {
+        const equal = blendEqual(body, list, shared, asked, num, warn);
+        if (equal) return equal;
+      } catch {
+        // as with any other joint, then
       }
       const deeper = carried ? null : sinkEnds(joined, body, list, shared, asked);
       if (deeper) {

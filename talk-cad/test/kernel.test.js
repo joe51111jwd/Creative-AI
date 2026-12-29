@@ -1334,6 +1334,46 @@ test('a blend that does not fit is made smaller, or else left sharp, with one wa
   clean(made(0));
 });
 
+// A rod or a pipe along X with one that stands on it, or goes right through it.
+const rodAcross = (more = {}) => ({ id: 'b', type: 'cylinder', axis: '+X', at: [-50, 0, 0], d: 30, h: 100, ...more });
+const rodUp = (more = {}) => ({ id: 'c', type: 'cylinder', at: [0, 0, 0], d: 30, h: 50, ...more });
+const pipeWall = (...open) => ({ t: 2, open });
+for (const [name, body, f, by] of [
+  ['a T of two rods', rodAcross(), rodUp(), 5],
+  ['a cross of two rods', rodAcross(), rodUp({ at: [0, 0, -50], h: 100 }), 3],
+  ['a T of two pipes', rodAcross({ hollow: pipeWall('+X', '-X') }), rodUp({ hollow: pipeWall('+Z'), outside: 'b' }), 3],
+]) {
+  test(`${name} that are equally thick gets all of the blend`, (t) => {
+    const from = now();
+    const out = kernel.build(part([body, { ...f, blend: by }]));
+    const { processor } = minus(now(), from);
+    t.diagnostic(`${(processor / 1000).toFixed(2)} s of processor time`);
+    clean(out);
+    assert.equal(out.pieces, 1);
+    boxIs(out, [[-50, -15, f.at[2] || -15], [50, 15, 50]]);
+    assert.ok(processor < 3000, `${processor} ms`);
+    const solid = kernel.body();
+    const check = new (r.getOC().BRepCheck_Analyzer)(solid.wrapped, true);
+    assert.ok(check.IsValid());
+    check.delete();
+    const [[x0, y0], [x1, y1]] = solid.intersect(makeBox([-20, -20, 35], [20, 20, 45])).boundingBox.bounds;
+    const [[, v0, w0], [, v1, w1]] = solid.intersect(makeBox([35, -20, -20], [45, 20, 20])).boundingBox.bounds;
+    for (const wide of [x1 - x0, y1 - y0, v1 - v0, w1 - w0]) assert.ok(Math.abs(wide - 30) < 0.02, `${wide} wide`);
+    // The middle of the curve lies this far from the axis of either rod.
+    const deep = 15 + by * (1 - Math.SQRT1_2);
+    const off = measureDistanceBetween(makeVertex([deep, 0, deep]), solid);
+    assert.ok(off < 0.01, `the curve is ${off} mm off`);
+  });
+}
+
+test('rods that are not equally thick blend as they always did', () => {
+  for (const [d, volume] of [[29, 95370.071], [28, 93599.537]]) {
+    const out = kernel.build(part([rodAcross(), rodUp({ d, blend: 5 })]));
+    clean(out);
+    near(out.volume, volume, 1e-6);
+  }
+});
+
 test('a blend with nothing to blend into, or on a cut, is reported', () => {
   const nothing = /^there was nothing to blend into/;
   for (const [steps, id, text] of [

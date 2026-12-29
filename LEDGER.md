@@ -584,3 +584,40 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
   - the Mac was very busy (load above 100), so the seconds are rough
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: let the page say at the start of a session that there is no camera, so that the right guide already waits for the first words
+
+### Entry 022
+- Date: 2026-12-29 01:32 PST
+- Agent: Claude Code
+- Goal: have the underside noticed when it looks much like the top, T-009e (C-009a, card #978)
+- What changed: only this entry. A rule was tried in `TASKS.fill` and `TASKS.look` of talk-cad/src/prompt.js and **taken out again: the underside was not named right in any run, before or after**
+- The rule that was tried: "When a new photo looks much like a side that is already known, do not take it for that side straight away: compare which features stand up on one and are flush or missing on the other, how deep the recesses are, and whether the order of the features around the outline runs the other way, as it does when a part is turned over. If any of these differs, it is the opposite side; if you cannot tell the two apart, send "sure":false and not "sure":true. Model a recess or hole seen there on that opposite side, also when the known side has one just like it."
+- Result, from `npm run eval -- <case> --runs 3 --check low --at-once 1`, Sonnet at low effort, at commit 0f762ec5. Old and new prompt ran at the same time. "Underside named" is from the "look" answer, the first that gets that photo; "?" means it said it was not sure
+
+  | thing | prompt | run | underside named | lower pocket | sides right | shape before the check | shape after | form after |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | shape-clevis-lever | before | 1 | top | no | 2/3 | 75.6 | 75.5 | 83.5 |
+  | shape-clevis-lever | before | 2 | top? | no | 2/3 | 81.4 | 81.4 | 83.0 |
+  | shape-clevis-lever | before | 3 | top? | no | 2/3 | 74.7 | 84.5 | 85.4 |
+  | shape-clevis-lever | after | 1 | top | no | 2/3 | 73.4 | 72.6 | 82.4 |
+  | shape-clevis-lever | after | 2 | top? | no | 2/3 | 84.3 | 84.3 | 86.0 |
+  | shape-clevis-lever | after | 3 | top? | no | 2/3 | 78.0 | 78.0 | 83.9 |
+  | shape-open-case | before | 1 | bottom | none on the part | 2/2 | 84.8 | 84.8 | 93.7 |
+  | shape-open-case | before | 2 | bottom | none on the part | 2/2 | 79.9 | 79.9 | 81.6 |
+  | shape-open-case | before | 3 | bottom | none on the part | 2/2 | 86.1 | 86.1 | 96.0 |
+  | shape-open-case | after | 1 | bottom | none on the part | 2/2 | 83.6 | 83.7 | 92.4 |
+  | shape-open-case | after | 2 | bottom | none on the part | 2/2 | 79.0 | 79.0 | 80.0 |
+  | shape-open-case | after | 3 | bottom | none on the part | 2/2 | 86.4 | 86.4 | 94.8 |
+
+  - means after the check: lever 80.5 before and 78.3 after, open case 83.6 and 83.0. Both gaps are smaller than the runs differ among themselves
+  - **Why no such rule can work on this lever: its underside is exactly its top.** Turned over by 180 degrees about its length, the true part shares 100.00 % of its volume with itself (the open case 62.76 %). Nothing stands up, lies deeper or runs the other way on one side only, so the photo alone cannot say which side it is. This corrects entry 017, which took "top" for a mistake that better looking could avoid. The most that can be asked of Claude there is "sure":false
+  - one small difference: in the two runs that were unsure, the check made "top" sure again with the old prompt (runs 2 and 3) and left it unsure with the new one (runs 2 and 3). That is two runs, and it changed neither the model nor a score
+  - when unsure, Claude writes a note such as "underside recess still unconfirmed" and leaves the recess out, although the rule says to model it on the opposite side: it does so only for a side it has recognised as the opposite one
+- Decisions (and why):
+  - taken out, as the card asks when the underside is not named right more often
+  - no second wording was tried: on this part it could only be tuned to guess "bottom", which would name real second photos of a top wrong
+- Problems:
+  - the four rounds waited about ten minutes for a turn, and the Mac had a load of 150 to 300. No run was cut off
+  - the rule was not measured on a part whose two sides look alike but do differ, for which it was written. Neither case is one
+- Evidence: pictures, answers, models, the tried change (`tried.patch`) and the scripts `read.mjs` and `sym.mjs` are in `/tmp/t009e.ed90`, which macOS clears after a while. `node --test test/prompt.test.js`: 70 of 70 passed
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: tell Claude that the part was turned over from what the camera saw between the photos, as a photo alone cannot show it on such a part. In the practice cases that means a word or a movement with the turn. To judge a rule like this one, first add a case whose top and underside look alike but differ in one feature

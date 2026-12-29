@@ -469,7 +469,7 @@ test.slow('machine_joint_that_is_stopped_short_or_cannot_be_worked_out_fails', a
 test('machine_without_joints_or_with_a_step_that_fails_does_not_pass', async () => {
   assert.deepEqual(failed(await machineCheck(made({ features: [block('base', '', [0, 0, 0])] }))), ['it moves']);
   const mount = { id: 'mount', type: 'fixed', group: 'motor', on: 'slider' };
-  assert.deepEqual(failed(await machineCheck(made({ features: [block('base', '', [0, 0, 0]), block('motor', 'motor', [30, 0, 0])], joints: [mount] }))), ['it moves']);
+  assert.deepEqual(failed(await machineCheck(made({ features: [block('base', '', [0, 0, 0]), block('motor', 'motor', [30, 0, 0])], joints: [mount] }))), ['every joint is carried by a piece that exists', 'it moves']); // there is no slider
   const part = made({ features: [block('base', '', [0, 0, 0], 100), block('cart', 'slider', [0, 0, 10.5]), block('knob', 'slider', [0, 0, 20.5])], joints: [slider] });
   assert.equal((await machineCheck(part)).passed, true);
   part.features[2].depth = 'no_such_size';
@@ -521,6 +521,67 @@ test('machine_with_tied_gears_fails_when_their_ratio_is_not_that_of_their_teeth'
   assert.match(wrong.reason, /ratio of -1 but 12 and 24 teeth turn at -0\.5/);
   assert.equal((await line(-0.5)).passed, true);
   assert.equal(await line(), undefined); // nothing is tied
+});
+
+// Each part is right with the first value and wrong with the second.
+const turning = (group, at, more) => ({ id: `${group}_turn`, group, axis: '+Z', at, min: -90, max: 90, ...more });
+const sliding = (group, axis) => ({ id: `${group}_slide`, group, type: 'slide', axis, min: -5, max: 5 });
+const tied = (a, b, ratio) => [{ id: 'drive', joints: [a, b], ratio }];
+const thread = (group, more) => ({ id: `${group}_thread`, type: 'thread', group, axis: '+Z', at: [0, 0, 10], d: 20, pitch: 2, h: 20, depth: 1, ...more });
+const FITS = [
+  ['belts turn their pulleys at the right ratio', [0.5, 2], /ratio of 2 but the belt in "band" .* at 0\.5$/, (ratio) => ({
+    features: [
+      { id: 'a_disc', type: 'cylinder', group: 'a', at: [0, 0, 0], d: 20, h: 8 },
+      { id: 'b_disc', type: 'cylinder', group: 'b', at: [80, 0, 0], d: 40, h: 8 },
+      { id: 'band', type: 'extrude', group: 'band', depth: 6, shape: { kind: 'belt', around: [{ c: [0, 0], d: 20 }, { c: [80, 0], d: 40 }], t: 2 } },
+    ],
+    joints: [turning('a', [0, 0, 0]), turning('b', [80, 0, 0])],
+    ties: tied('a_turn', 'b_turn', ratio),
+  })],
+  ['racks fit their gears', [(Math.PI * 40) / 360, 3], /ratio of 3 but 20 teeth of module 2 need 0\.3491 mm per degree$/, (ratio) => ({
+    features: [
+      { id: 'wheel', type: 'gear', group: 'pinion', at: [0, 20, 0], teeth: 20, module: 2, h: 8, bore: 5 },
+      { id: 'bar', type: 'extrude', group: 'rack', at: [0, 0, 0], depth: 8, shape: { kind: 'rack', teeth: 11, module: 2, h: 8 } },
+    ],
+    joints: [turning('pinion', [0, 20, 0]), sliding('rack', '+X')],
+    ties: tied('pinion_turn', 'rack_slide', ratio),
+  })],
+  ['ring gears fit the gears inside', [10, 11], /11 mm from the axis of ring gear "ring" but the teeth mesh at 10 mm$/, (apart) => ({
+    features: [
+      { id: 'ring', type: 'gear', at: [0, 0, 0], teeth: 30, module: 1, h: 8, od: 42, inside: true },
+      { id: 'sun_gear', type: 'gear', group: 'sun', at: [0, 0, 0], teeth: 10, module: 1, h: 8, bore: 3 },
+      { id: 'planet_gear', type: 'gear', group: 'planet', at: [apart, 0, 0], teeth: 10, module: 1, h: 8, bore: 3 },
+    ],
+    joints: [turning('sun', [0, 0, 0]), turning('planet', [apart, 0, 0])],
+    ties: tied('sun_turn', 'planet_turn', -1),
+  })],
+  ['screws move as their thread does', ['-2/360', -0.1], /36 mm for each turn, .* pitch of 2 mm: send "ratio":"-2\/360"$/, (ratio) => ({
+    features: [thread('screw'), thread('nut', { op: 'cut', gap: 0.3 })],
+    joints: [turning('screw', [0, 0, 0]), sliding('nut', '+Z')],
+    ties: tied('screw_turn', 'nut_slide', ratio),
+  })],
+];
+
+for (const [check, [right, wrong], reason, partWith] of FITS) {
+  test(`machine_fails_unless_${check.replaceAll(' ', '_')}`, async () => {
+    const line = async (value, more) => (await machineCheck(made({ ...partWith(value), ...more }))).lines.find((l) => l.check === check);
+    assert.equal((await line(right)).passed, true);
+    const bad = await line(wrong);
+    assert.equal(bad.passed, false);
+    assert.match(bad.reason, reason);
+    assert.equal(await line(right, { ties: [] }), undefined); // nothing is tied
+  });
+}
+
+test('machine_with_a_joint_on_a_piece_that_is_missing_fails', async () => {
+  const check = 'every joint is carried by a piece that exists';
+  const features = [block('base', '', [0, 0, 0], 100), block('lower', 'upper', [0, 0, 10]), block('end', 'hand', [0, 0, 20])];
+  const line = async (on) => (await machineCheck(made({ features, joints: on ? [turning('upper', [0, 0, 0]), turning('hand', [0, 0, 0], { on })] : [] }))).lines.find((l) => l.check === check);
+  assert.equal((await line('upper')).passed, true);
+  const wrong = await line('uper');
+  assert.equal(wrong.passed, false);
+  assert.match(wrong.reason, /^hand_turn: joint "hand_turn" is on "uper", but there is no such piece/);
+  assert.equal(await line(), undefined); // it has no joints
 });
 
 // A crank of 20, a rod of 80 and a rocker of 40, with the two pivots on the base 80 apart. Discs carry the pins.

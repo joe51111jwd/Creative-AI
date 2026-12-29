@@ -1038,12 +1038,15 @@ const isPart = (part) => hasSteps(part) || Object.keys(part?.params ?? {}).lengt
 const hasWork = (part) => isPart(part) || Boolean(part?.named) || past.length > 0 || future.length > 0;
 
 // The person asked for a new part. Pressed by accident or misheard, it would look as if their own were lost.
+// Returns whether it was begun.
 function newPartAsked() {
+  if (keepsRecorded('start the new part')) return false;
   const theirs = !s.example && isPart(s.part);
   newPart();
-  if (!theirs) return;
+  if (!theirs) return true;
   say('Started a new part. Undo brings the last one back.');
   showTalk(); // that line is about the last part, and would stand in the place of the example sentences
+  return true;
 }
 
 // The example is a demonstration: the first real thing someone does replaces it.
@@ -1418,6 +1421,8 @@ const sayUnitsShown = () => say('I can show sizes in millimetres or inches. You 
 const UNITS_OR_ANSWER = /^(?:in |(?:use|(?:switch|change) to) feet$)/;
 const meansUnits = (words) => !UNITS_OR_ANSWER.test(words) || (!claudeAsks() && !canCancel());
 
+const NEW_PART = [/^((new|next) part|start (over|again|from (scratch|zero))|(start|start on|begin|make|do) a new part|start the next part|(clear|delete|remove) everything|clear it all|throw it all away|delete the whole (thing|model|part))$/, nextPart];
+
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
   [/^put it back (to )?(the way|how) it was( before)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // like "put it back"
@@ -1435,7 +1440,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (_, text) => nameGiven(text) }, nameAloud],
   // "Make a new part for the lid", "start a new one" and "delete it" may mean a piece of the model, so those go to Claude.
   // Before removing a piece, so that no step with a similar name is taken for "the whole thing".
-  [/^((new|next) part|start (over|again|from (scratch|zero))|(start|start on|begin|make|do) a new part|start the next part|(clear|delete|remove) everything|clear it all|throw it all away|delete the whole (thing|model|part))$/, nextPart],
+  NEW_PART,
   [pieces(/^(?:remove|delete|get rid of) the /, (names) => removalNamed(names, s.part) !== null), (names) => removeNamed(names)],
   [pieces(/^take out the /, (names) => removalNamed(names, s.part) !== null && !anySlides(names)), (names) => removeNamed(names)], // "take out the drawer" may mean sliding it
   [pieces(/^(?:remove|delete|get rid of|take out) all (?:of )?the /, (names) => removalNamed(names, s.part, true) !== null), (names) => removeNamed(names, true)],
@@ -1495,6 +1500,12 @@ function splitCommand(text) {
   // In "hide the lid and handle" the handle is one more piece, that was not found. So nothing is hidden or moved, and Claude gets all of it.
   const listing = command && LISTS_PIECES.test(command.words) && mayStartWithName(rest);
   return { command: listing && !splitCommand(rest).command ? null : command, rest };
+}
+
+// "Make the wall 4 mm. New part. It is a round lid" as what comes before the new part, or '' when it comes first. Null when none is asked for.
+function beforeNewPart(text) {
+  const begins = (words) => commandIn(splitBefore(words, () => true)?.[0] ?? words, [NEW_PART]) !== null;
+  return begins(text) ? '' : splitBefore(text, begins)?.[0] ?? null;
 }
 
 // After a change these may take it back, or "go back" may mean the back of the real part, so Claude gets the whole sentence.
@@ -1565,6 +1576,15 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
     if (rest === null) return;
     phrase = pictures;
     return heard(rest, { picture, via, cause, retry, previous });
+  }
+  // Claude gets such a sentence whole, and would make the next part out of the one the recording is about to get.
+  const ending = partHeld() ? beforeNewPart(text) : null;
+  if (ending !== null) {
+    if (ending) {
+      phrase = pictures;
+      heard(ending, { picture, via, cause, retry, previous });
+    }
+    return nextPart();
   }
   if (recorder?.on && WRONG.test(plain)) rec.mark(why);
   if (!filler) passJudge();
@@ -3484,7 +3504,10 @@ async function startCamera({ carryOn = false } = {}) {
 
 async function usePhotos(files, fromStart) {
   leaveExample();
-  if (fromStart && s.filed) newPart(); // as Start does
+  if (fromStart && s.filed) { // as Start does
+    if (keepsRecorded('add the photo')) return;
+    newPart();
+  }
   s.invented = false;
   const unread = [];
   adding++;
@@ -3649,12 +3672,14 @@ async function finishRecording() {
   notSaved(); // Stop was pressed twice, or Claude cannot be asked
   stopTurn();
   rec.saving();
+  forgetKept(); // Stop can't be pressed again
   const project = projectFile();
   const files = s.part.features.length ? { 'model.step': engine.export(s.part, 'step'), 'model.stl': engine.export(s.part, 'stl') } : {};
   s.filed = asFiled(s.part);
   save();
   const done = await recorder.stop(project, files);
   saving = false;
+  forgetKept();
   starting(false);
   if (trouble) problem((trouble = ''));
   setAsk('');
@@ -3672,6 +3697,24 @@ async function keepSafe() {
 // not studied yet get one look together. Then the model is compared with the pictures
 // once, if it has changed since the last time. Pressing again stops at once.
 let finishing = false;
+
+// After Stop the part on screen is the one the recording gets, so no other part may take its place until it is saved.
+const partHeld = () => finishing || saving;
+let keptSaid = '';
+// Whether that is so now. Then the page says when they can do what they asked for.
+function keepsRecorded(wish) {
+  if (!partHeld()) return false;
+  keptSaid = finishing
+    ? `The recording is still being finished. Press Stop again to end it now, then ${wish}.`
+    : `The recording is still being saved. Wait a moment, then ${wish}.`;
+  say(keptSaid);
+  return true;
+}
+function forgetKept() {
+  if (keptSaid && $('said').textContent === keptSaid) say('');
+  keptSaid = '';
+}
+
 const behind = () => building && (!failedTask || againTimer) && (turn || aside.length || judging || crew.length || owed || s.talk.some((t) => t.fresh));
 const unseen = () => building && claude && !failedTask && s.part.features.length > 0 && camera.views.some((v) => !v.sent);
 async function catchUp(lastWords) {
@@ -3735,7 +3778,7 @@ function leavePhoto() {
 
 // Said out loud. Without a recording the photo's own screen stays.
 function nextPart() {
-  newPartAsked();
+  if (!newPartAsked()) return;
   if (taping() && mode === 'photo') leavePhoto();
 }
 
@@ -4187,6 +4230,7 @@ function openProject({ pictures, ...data }) { // the pictures would fill the bro
   const before = shelved?.s ?? s;
   const theirs = !before.example && isPart(before.part);
   if (mode === 'playing') endExample();
+  if (keepsRecorded('open the other part')) return;
   leaveExample();
   startPart(true);
   s = { ...fresh(), ...data, part: { ...emptyPart(), ...data.part }, example: false, filed: false };
@@ -4393,7 +4437,7 @@ $('undo').onclick = () => undo();
 $('redo').onclick = () => redo();
 $('new').onclick = () => {
   if (mode === 'playing') endExample();
-  newPartAsked();
+  if (!newPartAsked()) return;
   if (recorder && mode === 'photo') leavePhoto();
 };
 $('part-name').onchange = (e) => {
@@ -4426,7 +4470,7 @@ $('open').onchange = $('open-here').onchange = (e) => {
 // Files dropped anywhere on the page. Left to itself the browser opens them in place of the app.
 const OWN_DRAG = 'application/x-talk-cad'; // a picture dragged from this page looks like a file too
 const holdsFiles = ({ dataTransfer }) => dataTransfer?.types.includes('Files') && !dataTransfer.types.includes(OWN_DRAG);
-const takesFiles = () => building && !saving && !finishing && stage.dataset.mode !== 'measure';
+const takesFiles = () => building && !partHeld() && stage.dataset.mode !== 'measure';
 const isPhoto = (file) => file.type.startsWith('image/') || /\.hei[cf]$/i.test(file.name); // the browser may not know those two
 const showDrop = (on) => stage.toggleAttribute('data-drop', on);
 document.addEventListener('dragstart', (e) => e.dataTransfer?.setData(OWN_DRAG, '1'));

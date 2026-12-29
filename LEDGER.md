@@ -1291,3 +1291,18 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: before it was taken out, `test/proportion.test.js` passed 12 of 12, and the two tests in `test/eval-pictures.test.js` that touch it passed. Rows, answers, logs and the change (`tried.patch`) are in `/tmp/t009i2`, which macOS clears after a while
 - Brief conflicts or change requests: none
 - Next step: `src/proportion.js` is still not used by the app. Worth another try only when it is nearer to the true width, and with more than three runs, as it is the spread that seems to change
+
+### Entry 042
+- Date: 2026-12-29 12:15 PST
+- Agent: Claude Code
+- Goal: try having the app settle which side is shown after the whole part was turned over, T-009h-2 (C-027c, C-009a, card #1210). The next step of entry 037
+- What changed:
+  - no code: `turnedOver()` in talk-cad/src/turned.js, `settledSide()` in talk-cad/scripts/check-pictures.mjs and `--settle-turned` in talk-cad/scripts/eval.mjs were built, measured and **taken out again, because the mean shape score fell from 84.5 to 82.2**
+  - talk-cad/TRIED.md: one line with the side, pockets and score of every run
+- Decisions (and why):
+  - the other half of the rule was met: the underside was named right and both pockets underneath were modelled in 3 of 3 runs, against 0 of 3 without. The card asks for both, so it went out, and no second wording or extra runs were tried
+  - detecting the turn is not worth building yet. Unlike in entry 037 the reason is the score, not that Claude ignores what it is told
+- Problems: the fall of 2.3 is smaller than the spread with the option (7.1), so it may be chance. In runs 2 and 3 with it Claude gave the big pockets on both faces one shared depth, 5 and 6 mm where 3 and 9 are true. That this is why the score fell was not tested
+- Evidence: pictures, captions, answers, models and `tried.patch` are in `/tmp/t009h2`, which macOS clears after a while. `moving-pebble-case`, once with the option: none of its 7 requests had the new words, so nothing changed there. Shape 41.7, lid moved the right way (100).
+- Brief conflicts or change requests: none
+- Next step: for the owner to decide whether the pockets being there counts for more than 2.3 points. If so, run it again with more runs before building a detector

@@ -991,6 +991,24 @@ test('a rounded corner on the open side does not let through a wall that is too 
   }
 });
 
+test('the wall of a hollow body with a smooth curve is checked in one go, and a thin spot is not let through', async () => {
+  const f = armOf(outline([-85, 28], [-83, 52], { curve: [[-60, 58], [0, 60], [50, 54], [83, 40]] }, [86, 28]), { hollow: { t: 2, open: ['-Z'] } });
+  // `move` shifts the space inside towards a wall just before it is measured.
+  const make = async (move) => {
+    let looks = 0;
+    const watched = await loadKernel((r) => ({ measureDistanceBetween: (a, b) => (looks++, r.measureDistanceBetween(a, b.clone().translate(move))) }));
+    return { ...watched.build(part([f])), looks };
+  };
+  const out = await make([0, 0, 0]);
+  clean(out);
+  near(out.volume, 31935.7566);
+  assert.equal(out.looks, 1);
+  for (const move of [[0, 0, 0.1], [0, 0.1, 0], [0, -0.1, 0]]) {
+    const thin = await make(move);
+    assert.deepEqual(thin.problems.map((p) => p.text), ['it was left solid: a wall of 2 mm does not fit'], `moved ${move}`);
+  }
+});
+
 test('hollow on a cut is reported and the cut still made', () => {
   const out = kernel.build(part([block(40, 30, 10), { id: 'c', type: 'cylinder', op: 'cut', d: 10, h: 10, hollow: { t: 1, open: ['+Z'] } }]));
   assert.deepEqual(out.problems.map((p) => [p.id, p.level]), [['c', 'warning']]);
@@ -1205,7 +1223,7 @@ test('a check that is cut short keeps what it and the ones before it worked out'
 
 test('a wall is trimmed once for all the parts next to it, and not at all for one further off', async () => {
   let rows = 0; // holes that are cut in one go, as the two drilled here are
-  const watched = await loadKernel((r) => ({ makeCompound: (list) => (rows++, r.makeCompound(list)) }));
+  const watched = await loadKernel((r) => ({ makeCompound: (list) => (rows += list.every((s) => s instanceof _3DShape), r.makeCompound(list)) }));
   const arm = [openArm, { id: 'h', type: 'hole', axis: '+Y', at: [[-60, -18, 40], [60, -18, 40]], d: 4 }];
   const post = (id, x, z = 30) => ({ id, type: 'cylinder', group: id, at: [x, 0, z], d: 6, h: 28 });
   const looks = (...posts) => {

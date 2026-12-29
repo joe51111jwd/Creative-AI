@@ -1133,9 +1133,22 @@ export function createKernel(r) {
 
   const tooThick = (t) => new Error(`a wall of ${+t.toFixed(2)} mm does not fit`);
 
+  // Whether two lists of shapes stay at least `limit` apart. Two points at just that distance,
+  // far beyond `size` from the origin, go along: OpenCascade then skips every face and edge
+  // whose quick boxes are not nearer than that, instead of measuring all of them exactly.
+  function staysClear(some, others, limit, size) {
+    if (!(limit > 0)) return true;
+    const withPoint = (list, x) => r.makeCompound([...list, r.makeVertex([x, 0, 0])]);
+    const far = 3 * (size + limit);
+    return r.measureDistanceBetween(withPoint(some, far), withPoint(others, far + limit)) > limit - 1e-6;
+  }
+
   // Whether the space inside keeps its distance from every closed face.
-  const keepsWall = (body, out, space, isOpen, t) => sound(out) && r.measureVolume(space) > 1e-6
-    && body.faces.every((face) => isOpen(face) || r.measureDistanceBetween(face, space) > t - TOL);
+  function keepsWall(body, out, space, isOpen, t) {
+    if (!sound(out) || !(r.measureVolume(space) > 1e-6)) return false;
+    const size = Math.max(...body.boundingBox.bounds.flat().map(Math.abs));
+    return staysClear(body.faces.filter((face) => !isOpen(face)), [space.clone()], t - TOL, size);
+  }
 
   // A wall that is too thick can come back solid, broken or inside out instead
   // of failing, so check the result.

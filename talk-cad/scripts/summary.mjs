@@ -85,6 +85,7 @@ export const describe = (e, replaced = null, views = new Map()) => ({
   check: () => `Looked for parts that stick out in ${Math.round(e.ms)} ms${e.problems.length ? `, PROBLEMS: ${short(JSON.stringify(e.problems))}` : ''}`,
   model: () => `Model after this answer (${e.file})${replaced === null ? '' : `, but this picture was replaced at \`${clock(replaced)}\``}`,
   kept: () => `Kept the earlier model: ${e.before.errors} errors and ${e.before.warnings} warnings before the check, ${e.after.errors} and ${e.after.warnings} after`,
+  judged: () => `Claude judged which model matches the pictures better: ${e.better}${e.kept ? ', so the earlier one was kept' : ''}`,
   overtaken: () => `Put aside for new words: ${e.task}`,
   edit: () => `Changed on the spot: ${short(JSON.stringify(e.line))}`,
   command: () => `Command: ${e.text}`,

@@ -104,6 +104,7 @@ const TASKS = {
   check: 'They asked whether the model matches the real part. If a moving piece is held at another angle than its joint, send the {"joint"} line with the new "now", and do not count the angle as a difference in shape. ' + APART + ' Compare the pictures with the MODEL picture, side by side, one feature at a time: outline, holes and their positions, steps, edges. Then take the pictures that show the part most squarely and compare at least five lengths as fractions of the longest one, photo against model, including the thinnest walls. They turn the part between pictures, so do not turn a pattern of holes only because one picture shows it from another side. Fix every difference you are sure of. ' + OPENED + ' ' + MISFIT + ' Steps pile up during a session, so also remove every step that is not on the real part, and where several small patches sit on a body of the wrong shape, send a better body under the same id and remove the patches it makes needless. Keep every size that is "said", "ruler", "tap" or "typed" with its value, and use it in the better body too. Leave what the person hid or removed by hand as it is. In {"say"} name the biggest thing you changed, or say it matches. If the part cannot be seen in some of the photos, list their numbers in an {"empty"} line. For every photo that shows the part, say which side it shows in a {"seen"} line right after {"say"}.',
   piece: 'Work on one piece of the part only, the one named below, and send it back whole. Its steps so far may be wrong, so work it out from its pictures and all they have said, as if you were starting afresh: the outline from each side, proportions, every hole, rib and slot, which edges are soft, and which edges bend gradually and need a smooth curve. Decide for each of its bodies whether it is a shell, bent sheet or solid, and send it that way at once (see SHAPE FIRST). ' + OPENED + ' Use the id of a step again where that step still fits, and {"remove"} those of its steps that were only patches or are not on the real piece. Give new steps the "group" this piece has, if any, and ids and size names that nothing else uses. Keep every size that is "said", "ruler", "tap" or "typed" with its value. Leave every other piece alone: do not send, move or remove its steps, change its sizes or send a {"joint"} line. The other pieces are in the list of steps only so that you can see what this one has to fit. When a picture shows this piece turned or slid, still model it in its closed position. Ask the person nothing and do not name the part: send no {"ask"} and no {"rename"}.',
   repair: 'The CAD kernel could not build some of what you just sent. Fix those steps, changing as little as possible, and keep every measured size. Send {"say"} only if the person needs to know.',
+  judge: 'The photos show a real part. The last two pictures show a CAD model of it from several sides, BEFORE and AFTER a change. Which of the two looks more like the part in the photos? Judge the outline first, then the features, such as holes, slots, ribs and steps, and then the proportions. Leave out colour, light, background, hands, and the angle at which a moving piece is held. Answer with one line of JSON and nothing else: {"better":"before"}, {"better":"after"}, or {"better":"same"} when neither is clearly closer.',
 };
 
 function sizesTable(part, report) {
@@ -257,6 +258,8 @@ export function talkToKeep(talk) {
 }
 
 export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null }) {
+  const pictureList = pictures.map((p, i) => `${i + 1}. ${p}`).join('\n');
+  if (task === 'judge') return [TASKS.judge, `The part: ${part.name}`, `The pictures:\n${pictureList}`].join('\n\n'); // nothing is modelled, so no guide
   const old = earlierText(talk);
   const fresh = talk.filter((t) => t.fresh);
   return [
@@ -279,7 +282,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     `If they say a bare number without a unit, they mean ${units === 'in' ? 'inches' : 'millimetres'} unless the ruler or the size of the part says otherwise.`,
     mechanismText(part, talk, task),
     '---- PICTURES ----',
-    pictures.length ? pictures.map((p, i) => `${i + 1}. ${p}`).join('\n') : 'No pictures this time. Go by the words.',
+    pictureList || 'No pictures this time. Go by the words.',
     '---- NOW ----',
     TASKS[task],
     task === 'piece' ? pieceText(piece) : '',

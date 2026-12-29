@@ -462,3 +462,11 @@ test('the other requests say nothing about a single piece', () => {
     assert.doesNotMatch(prompt, /The piece to work on|Leave every other piece alone/, task);
   }
 });
+
+test('Claude judges two models by outline, features and proportions, without the modelling guide', () => {
+  const prompt = buildPrompt({ part: twoPieces(), task: 'judge', pictures: ['A photo.', 'BEFORE.', 'AFTER.'] });
+  assert.ok(!prompt.includes(GUIDE.slice(0, 80)));
+  assert.match(prompt, /outline first, then the features, .* and then the proportions/);
+  for (const answer of ['before', 'after', 'same']) assert.ok(prompt.includes(`{"better":"${answer}"}`));
+  assert.match(prompt, /1\. A photo\.\n2\. BEFORE\.\n3\. AFTER\.$/);
+});

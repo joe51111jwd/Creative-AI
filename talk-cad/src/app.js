@@ -36,6 +36,7 @@ const JOIN = 5000; // how soon the next phrase must be heard to finish the one b
 const GLIMPSE = 300; // longest that words without a camera wait for the model's own picture
 const RETRY = 200; // how soon to try again when something is in the way
 const LATELY = 8; // pictures taken with the last sentences, kept for when the part goes out of view
+const JUDGED_SIDES = 3; // most photos, each of another side, that two models are judged by
 const SIDE_PICTURES = 3; // kept of each side, of those they named and of those Claude did, as the newest may turn out not to show the part
 const REMINDERS = 2; // most pictures of sides and pieces shown earlier that go with one request
 const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.';
@@ -100,6 +101,7 @@ let failedTask = null;
 let latest = null; // the newest picture Claude was given
 let aside = null; // a look at the pictures that words have overtaken, still being thought through
 let crew = []; // the pieces being worked out side by side, each with a request of its own
+let judging = null; // the question whether a check made the model better, which nothing they say waits for
 let checkWanted = false; // they asked for a comparison while a request was running
 const good = new Map(); // step id -> its last version that built
 let owed = null; // while the part is only roughed out: what was there before
@@ -278,7 +280,7 @@ function remember(before) {
 }
 
 // The requests that were sent before what the person does by hand now, so their answers do not know of it.
-const inFlight = () => [turn, aside, ...crew].filter(Boolean);
+const inFlight = () => [turn, aside, judging, ...crew].filter(Boolean);
 const going = (mine) => inFlight().includes(mine);
 
 // Not `fresh`, so it goes along with the next request instead of causing one.
@@ -518,6 +520,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     }
   }
   if (recorder?.on && WRONG.test(plain)) rec.mark(why);
+  if (!filler) dropJudge();
   const side = sideShown(text);
   const now = side && camera.live ? camera.grab() : null;
   if (now) nameSide(side, now);
@@ -631,7 +634,7 @@ function sawSomething() {
   if (!fresh && !due && (auto.checked || !comparable())) return;
   auto.timer = setTimeout(() => {
     const since = Date.now() - auto.last;
-    if (turn || aside || crew.length || (adding && !camera.stream) || (!owed && (s.talk.some((t) => t.fresh) || since < (fresh || due ? BETWEEN : 9000)))) return sawSomething();
+    if (turn || aside || judging || crew.length || (adding && !camera.stream) || (!owed && (s.talk.some((t) => t.fresh) || since < (fresh || due ? BETWEEN : 9000)))) return sawSomething();
     if (!fresh && !due && midPhrase()) return sawSomething();
     auto.last = Date.now();
     if (fresh) {
@@ -731,7 +734,7 @@ async function pictures(task, said) {
   const model = s.part.features.length && !engine.busy() ? await viewer.sheet(hasInside(s.part)) : null;
   // Whole photos come before any closer cut; those that do not fit go in the next look.
   for (const v of photos) if (out.length < Math.max(1, room - (model ? 1 : 0))) add(v, 'A new side of the part, not studied yet.');
-  if (model) out.push({ blob: model, text: modelText(s.part) });
+  if (model) out.push({ blob: model, text: modelText(s.part), model: true });
   if (photos.length) {
     for (const [i, { shot }] of [...out].entries()) {
       if (shot?.close && (shot === main?.shot || photos.includes(shot))) out.push({ blob: shot.close, text: `A closer cut of picture ${i + 1}, for small details and for reading a ruler.` });
@@ -788,7 +791,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   let first = null;
   const gone = () => !going(mine);
   const lineIn = lineReader((line) => {
-    if (crew.includes(mine)) mine.held.push(line); // it goes in whole, once it is all there
+    if (crew.includes(mine) || mine === judging) mine.held.push(line); // it counts as a whole, once it is all there
     else if (mine === aside && !line.stop && !line.empty && !line.seen) { // what a picture shows holds whatever was said since
       mine.held.push(line);
       freeAside();
@@ -813,7 +816,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
 // Working in everything the pictures show takes far longer, so that is asked
 // for apart from them.
 async function ask(task, unprompted = false) {
-  if (task === 'check' && !unprompted && building && (turn || aside || crew.length)) {
+  if (task === 'check' && !unprompted && building && (turn || aside || judging || crew.length)) {
     checkWanted = true;
     return say('I will compare it after this.');
   }
@@ -824,6 +827,7 @@ async function ask(task, unprompted = false) {
   if (building && blocked && Date.now() < nextTry) return tryLater(task);
   if (!unprompted) auto.idle = 0;
   if (task !== 'talk') dropAside();
+  dropJudge();
   leaveExample();
   problem('');
   const { steps, changed } = auto;
@@ -860,6 +864,7 @@ async function ask(task, unprompted = false) {
   if (task === 'check') await engine.checked(); // its answer is held against this report, so that needs every warning
   if (gone()) return;
   mine.report = report; // the pictures waited for the last build
+  mine.given = pics;
   let ok = false;
   try {
     const causes = [...said.map((t) => t.event), ...pics.map((p) => p.shot?.event)].filter(Boolean);
@@ -941,6 +946,7 @@ async function ask(task, unprompted = false) {
   busy(false);
   save();
   draw();
+  if (ok) judge(mine);
   if (ok && auto.pieces === 'due' && byPiece() && !finishing) makePieces();
   const more = ok && (s.talk.some((t) => t.fresh) || shots.length);
   if (more) schedule();
@@ -951,7 +957,7 @@ async function ask(task, unprompted = false) {
 
 // The comparison they asked for meanwhile. Waiting sentences, and filling in a rough sketch, go first.
 function checkIfWanted() {
-  if (checkWanted && !turn && !aside && !crew.length && !owed && !blocked && !s.talk.some((t) => t.fresh)) ask('check');
+  if (checkWanted && !turn && !aside && !judging && !crew.length && !owed && !blocked && !s.talk.some((t) => t.fresh)) ask('check');
 }
 
 // Puts the model as this request left it in the recording.
@@ -1295,19 +1301,83 @@ function turnTo(side, named = false) {
 // back, with its undo point. Not when the person changed the part meanwhile, or had words in
 // the same request: that would be lost.
 function keepEarlier(mine) {
-  const { before } = mine;
-  if (mine.task !== 'check' || mine.stopped || !before?.features.length || !gotWorse(mine.report, report)) return false;
-  if (mine.said.length || mine.edits !== edits || JSON.stringify(before) !== JSON.stringify(mine.part)) return false;
+  if (!onlyChecked(mine) || !gotWorse(mine.report, report)) return false;
   why = trace('kept', { before: faults(mine.report), after: faults(report) }, mine.first) ?? why;
+  takeBack(mine.before, 'I kept the earlier model, the new one did not hold together.');
+  return true;
+}
+
+// Whether all that is different since this request was sent is what a check nobody had words in has changed.
+function onlyChecked({ task, stopped, before, said, edits: had, part }) {
+  return task === 'check' && !stopped && before?.features.length > 0 && !said.length && had === edits && JSON.stringify(before) === JSON.stringify(part);
+}
+
+function takeBack(before, text) {
   s.part = before;
   good.clear();
   past = past.filter((p) => p !== before);
-  const text = 'I kept the earlier model, the new one did not hold together.';
   say(text);
   s.talk.push({ who: 'claude', text });
   rebuild();
   draw();
-  return true;
+}
+
+// A model can build well and still look less like the part. So Claude is asked once which of the two
+// matches the photos better, and the check is taken back when that is the earlier one.
+async function judge(check) {
+  const { before, given } = check;
+  if (!onlyChecked(check) || aside || crew.length) return;
+  if (s.talk.some((t) => t.who === 'person' && !check.talk.includes(t))) return;
+  const { steps, sizes } = changedNames(before, s.part);
+  const old = given.find((p) => p.model);
+  const photos = photosToJudge(given);
+  if (!old || !photos.length || !(steps.length || sizes.length)) return;
+  const after = JSON.stringify(s.part);
+  const mine = (judging = { task: 'judge', stop: new AbortController(), held: [], errors: [], turned: new Set(), removed: new Set() });
+  try {
+    const sheet = await viewer.sheet(hasInside(s.part));
+    if (mine !== judging) return;
+    if (sheet) {
+      const pics = [
+        ...photos.map((shot) => ({ shot, blob: shot.blob, text: `A photo of the real part${shot.seen ? `, ${seenAs(shot.seen)}` : ''}.` })),
+        { blob: old.blob, text: `BEFORE. ${modelText(before)}` },
+        { blob: sheet, text: `AFTER. ${modelText(s.part)}` },
+      ];
+      await send({ task: 'judge', pics, effort: 'low', mine, causes: [check.first].filter(Boolean) });
+    }
+  } catch (e) {
+    if (mine !== judging) return;
+    trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
+    mine.held = [];
+  }
+  if (mine !== judging) return;
+  const better = mine.held.find((l) => ['before', 'after', 'same'].includes(l.better))?.better;
+  const back = better === 'before' && !midPhrase() && onlyChecked(check) && JSON.stringify(s.part) === after;
+  if (better) why = trace('judged', { better, kept: back }, mine.event) ?? why;
+  if (back) {
+    takeBack(before, 'I kept the earlier model, it matched the pictures better.');
+    setAsk(''); // it was about the model that is gone
+    save();
+    await engine.settled();
+    if (mine !== judging) return;
+    keepModel(mine, s.part);
+  }
+  judging = null;
+  sawSomething(); // looks and checks have waited for it
+  checkIfWanted();
+}
+
+// The best photo of each side, as many as fit beside the two models.
+function photosToJudge(given) {
+  const views = camera.views.length ? camera.views : given.filter((p) => p.shot).map((p) => p.shot);
+  const { others } = picturesToCheck(views);
+  const sides = others.filter((v, i) => !v.seen || others.findIndex((o) => o.seen?.side === v.seen.side) === i);
+  return sides.slice(0, Math.max(0, Math.min(JUDGED_SIDES, (claude.maxImages ?? MOST_PICTURES) - 2)));
+}
+
+function dropJudge() {
+  judging?.stop.abort();
+  judging = null;
 }
 
 // The line without what would undo a change made by hand since its request was sent, or null if nothing is left of it.
@@ -1414,6 +1484,7 @@ function stopTurn() {
   notCompared(turn);
   turn = null;
   dropAside();
+  dropJudge();
   dropPieces();
   s.talk.forEach((t) => delete t.fresh);
   shots = [];
@@ -1791,7 +1862,7 @@ async function finishRecording() {
 // not studied yet get one look together. Then the model is compared with the pictures
 // once, if it has changed since the last time. Pressing again stops at once.
 let finishing = false;
-const behind = () => building && !failedTask && (turn || aside || crew.length || owed || s.talk.some((t) => t.fresh));
+const behind = () => building && !failedTask && (turn || aside || judging || crew.length || owed || s.talk.some((t) => t.fresh));
 const unseen = () => building && claude && !failedTask && s.part.features.length > 0 && camera.views.some((v) => !v.sent);
 async function catchUp(lastWords) {
   if (finishing) return (finishing = false);

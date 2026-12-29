@@ -9,7 +9,7 @@ const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms / 1000) % 60).toFixed(1)
 
 const LANES = [
   ['Words', ['heard']], ['You pressed or showed', ['press', 'side', 'mark']], ['Stills, taller is sharper', ['still']], ['New sides kept', ['view', 'seen']],
-  ['Asked of Claude', ['request', 'reply']], ['Claude’s lines', ['line', 'edit']], ['Model rebuilt', ['build', 'check', 'model', 'kept']], ['Errors', ['error']],
+  ['Asked of Claude', ['request', 'reply']], ['Claude’s lines', ['line', 'edit']], ['Model rebuilt', ['build', 'check', 'model', 'kept', 'judged']], ['Errors', ['error']],
 ];
 const WORDS = {
   words: (e) => `Speech recognised: ${e.text}`,
@@ -19,7 +19,7 @@ const WORDS = {
   press: (e) => `Pressed ${e.label || e.control}`,
   view: (e) => `New side kept, ${e.width} × ${e.height}`,
   seen: (e) => `Claude saw the ${e.side} in picture ${e.picture}${views.has(e.view) ? ` (${views.get(e.view)})` : ''}, ${e.open ? 'open' : 'closed'}${e.sure ? '' : ', not sure'}`,
-  request: (e) => `${e.sent ? 'Asked Claude' : 'Would have asked Claude'} to ${{ rough: 'rough out a first shape', words: 'act on the words', fill: 'work the pictures in', look: 'model what it sees', talk: 'act on the words', check: 'compare with the part', repair: 'repair a step', piece: `work out one piece (${e.piece})` }[e.task] ?? e.task}, ${e.pictures} pictures`,
+  request: (e) => `${e.sent ? 'Asked Claude' : 'Would have asked Claude'} to ${{ rough: 'rough out a first shape', words: 'act on the words', fill: 'work the pictures in', look: 'model what it sees', talk: 'act on the words', check: 'compare with the part', repair: 'repair a step', judge: 'say which model matches better', piece: `work out one piece (${e.piece})` }[e.task] ?? e.task}, ${e.pictures} pictures`,
   reply: (e) => `Claude finished in ${(e.ms / 1000).toFixed(1)} s`,
   line: (e) => `Claude: ${JSON.stringify(e.line)}`,
   edit: (e) => `Changed on the spot: ${JSON.stringify(e.line)}`,
@@ -32,6 +32,7 @@ const WORDS = {
     return `Model after this answer${later ? `, but this picture was replaced at ${clock(later.t)}` : ''}`;
   },
   kept: (e) => `Kept the earlier model: ${e.before.errors} errors and ${e.before.warnings} warnings before the check, ${e.after.errors} and ${e.after.warnings} after`,
+  judged: (e) => `Claude judged which model matches the pictures better: ${e.better}${e.kept ? ', so the earlier one was kept' : ''}`,
   overtaken: (e) => `Put aside for new words: ${e.task}`,
   shown: (e) => `Page showed: ${e.text}`,
   error: (e) => `Error in ${e.where}: ${e.text}`,

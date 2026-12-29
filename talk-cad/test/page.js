@@ -29,6 +29,8 @@ export const bench = {
   answers: [], // what "Claude" says next to words, a check or a repair; an Error in it fails there
   looks: [], // what it says to pictures on their own
   pieces: {}, // what it says about one piece, by the name of that piece
+  judged: [], // every question which of two models matches the photos better
+  verdicts: [], // what it says to those
   begun: [], // the quick first request made when a part is shown without a word
   down: null, // the error every request fails with, while there is one
   state: 'ready', // whether this computer can reach it
@@ -57,9 +59,10 @@ export function openPage(setUp, { build = true } = {}) {
     const answer = async ({ prompt, images, onText, signal }) => {
       const piece = /The piece to work on: (.*)/.exec(prompt)?.[1];
       const silent = /They have just begun/.test(prompt) && !/NEW words:\n/.test(prompt);
-      (silent ? bench.begun : bench.asked).push({ prompt, piece, images: images.length, pictures: images, at: Date.now() });
+      const judge = /\{"better":"before"\}/.test(prompt);
+      (silent ? bench.begun : judge ? bench.judged : bench.asked).push({ prompt, piece, images: images.length, pictures: images, at: Date.now() });
       if (bench.down) throw bench.down;
-      const next = (silent ? [] : piece ? [bench.pieces[piece]] : /No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
+      const next = (silent ? [] : judge ? bench.verdicts : piece ? [bench.pieces[piece]] : /No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
       if (next instanceof Error) throw next;
       let text = '';
       for (const line of next) {

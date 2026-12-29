@@ -91,13 +91,15 @@ test('the summary names the sides Claude saw and the pictures it named no side f
     { t: 7000, type: 'seen', cause: 50, picture: 3, view: null, side: 'inside', open: true, pieces: [], sure: false },
     { t: 8000, type: 'overtaken', cause: 50, task: 'look' },
     { t: 9000, type: 'kept', cause: 50, before: { errors: 0, warnings: 1 }, after: { errors: 2, warnings: 3 } },
+    { t: 9500, type: 'judged', cause: 50, better: 'before', kept: true },
   ]);
-  assert.deepEqual(story.slice(-5), [
+  assert.deepEqual(story.slice(-6), [
     '  - `0:05.0` #5 Claude saw the front in picture 2 (views/014.jpg), closed, not sure',
     '  - `0:06.0` #6 Claude saw the front in picture 2 (views/014.jpg), closed',
     '  - `0:07.0` #7 Claude saw the inside in picture 3, open, not sure',
     '  - `0:08.0` #8 Put aside for new words: look',
     '  - `0:09.0` #9 Kept the earlier model: 0 errors and 1 warnings before the check, 2 and 3 after',
+    '  - `0:09.5` #10 Claude judged which model matches the pictures better: before, so the earlier one was kept',
   ]);
   assert.deepEqual(sidesIn(md), [
     '- front: first seen for sure at `0:06.0` in views/014.jpg',

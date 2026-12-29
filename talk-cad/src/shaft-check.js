@@ -1,9 +1,9 @@
-// Tells when the hole in a gear does not fit the shaft of the motor it sits on, worked out from their sizes and places
-// alone: no DOM and no kernel.
+// Tells when the hole in a gear does not fit the shaft of the motor or the smooth rod it sits on, worked out from their sizes
+// and places alone: no DOM and no kernel.
 
 import { boughtPart } from './bought.js';
 import { PARALLEL, THIN, dot, fromAxis, minus, mm } from './meshing.js';
-import { evaluate, isBody, isBought, scopeOf, spanOf, standsAt } from './model.js';
+import { evaluate, fastenedTo, isBody, isBought, scopeOf, spanOf, standsAt } from './model.js';
 
 const ROOM = 0.2; // mm that a printed hole is made wider than its shaft
 export const LOOSE = 0.5; // mm that it may be wider before the gear spins on the shaft
@@ -46,15 +46,19 @@ export function around(f, shaft, scope, widths = widthsOf) {
   }
 }
 
-// The shafts of a motor, each as { id, d, at, dir, spans }. None for a servo, whose shaft carries a horn.
-// `thick` gives the diameter of the shaft in a bought part, and nothing when it has none.
-export function shaftsOf(f, scope, thick = (part) => part.shaft) {
+// The shafts of a motor, or a smooth rod as one, each as { id, group, name, rod, d, at, dir, spans }, with `rod` true for a rod.
+// None for a servo, whose shaft carries a horn. `thick` gives the diameter in a bought part for a check that looks at other
+// shafts too, and nothing when it has none.
+export function shaftsOf(f, scope, thick) {
   try {
     const part = partOf(f, scope);
-    const d = thick(part);
+    const rod = f.part.startsWith('rod ');
+    const own = rod ? part.solids[0].d : part.shaft;
+    const d = thick ? thick(part) : own;
     if (!d || f.part.startsWith('servo')) return [];
+    const name = rod ? `the rod "${f.id}"` : `the shaft of "${f.id}"`;
     const spans = roundsOf(part).filter(({ across }) => across === d).map(({ from, to }) => [from, to]);
-    return (standsAt(f, scope) ?? []).map(({ mid, dir }) => ({ id: f.id, d, at: mid, dir, spans }));
+    return (standsAt(f, scope) ?? []).map(({ mid, dir }) => ({ id: f.id, group: f.group, name, rod, d, at: mid, dir, spans }));
   } catch {
     return [];
   }
@@ -79,23 +83,25 @@ function isBare(gear, bore, shaft, stretch, steps, scope) {
   return !widened(gear) && !steps.some((f) => isOther(f) && fills(f) && !(sameGroup(f, gear) && widened(f)));
 }
 
-// What to say in the build report about gears that do not go onto the shaft of their motor or spin loose on it, once for each.
+// What to say in the build report about gears that do not go onto their shaft or spin loose on it, once for each.
+// A gear may turn freely on a rod, so there a wide hole is wrong only when both move as one.
 export function shaftProblems(part) {
   const steps = part.features.filter((f) => !f.off);
-  const motors = steps.filter(isBought);
+  const bought = steps.filter(isBought);
   const gears = steps.filter((f) => f.type === 'gear' && isBody(f) && f.bore);
-  if (!motors.length || !gears.length) return [];
+  if (!bought.length || !gears.length) return [];
   const scope = scopeOf(part);
-  const shafts = motors.flatMap((f) => shaftsOf(f, scope));
+  const shafts = bought.flatMap((f) => shaftsOf(f, scope));
+  const carrier = ({ group }) => fastenedTo(part.joints ?? [], group) ?? '';
   return gears.flatMap((gear) => {
     for (const shaft of shafts) {
       const stretch = around(gear, shaft, scope).flatMap(({ span }) => shaft.spans.map((s) => shared(s, span))).find(isLong);
       if (!stretch) continue;
       const bore = boreOf(gear, scope);
-      const [tight, loose] = [bore < shaft.d - HAIR, bore > shaft.d + LOOSE + HAIR];
+      const [tight, loose] = [bore < shaft.d - HAIR, bore > shaft.d + LOOSE + HAIR && (!shaft.rod || carrier(gear) === carrier(shaft))];
       if (!(bore > 0) || !(tight || loose) || !isBare(gear, bore, shaft, stretch, steps, scope)) continue;
       const why = tight ? 'so it does not go on' : 'so it spins loose';
-      return [{ id: gear.id, level: 'warning', text: `gear "${gear.id}" has a bore of ${mm(bore)} but sits on the shaft of "${shaft.id}", which is ${mm(shaft.d)} across, ${why}: send "bore":${+(shaft.d + ROOM).toFixed(2)}` }];
+      return [{ id: gear.id, level: 'warning', text: `gear "${gear.id}" has a bore of ${mm(bore)} but sits on ${shaft.name}, which is ${mm(shaft.d)} across, ${why}: send "bore":${+(shaft.d + ROOM).toFixed(2)}` }];
     }
     return [];
   });

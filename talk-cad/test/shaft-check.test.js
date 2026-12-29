@@ -1,4 +1,4 @@
-// What the build report says of a gear whose hole does not fit the shaft of the motor it sits on.
+// What the build report says of a gear whose hole does not fit the shaft of the motor or the smooth rod it sits on.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { shaftProblems } from '../src/shaft-check.js';
@@ -73,4 +73,43 @@ test('a later cut that widens the whole hole is not judged, and any other is no 
   one(partOf(motor(), gear(3), drill(8, { depth: 2 })), /3 mm/);
   one(partOf(motor(), gear(8), drill(5)), /8 mm/);
   one(partOf(motor(), drill(5.2), gear(3)), /3 mm/);
+});
+
+const axle = (more) => ({ id: 'axle', type: 'bought', group: 'axle', part: 'rod 8mm', len: 60, axis: '+Z', at: [0, 0, -10], ...more });
+const fixed = (group, on) => ({ id: `${group}_on`, type: 'fixed', group, on });
+const hinge = (group) => ({ id: `${group}_turn`, type: 'hinge', group, axis: '+Z', at: [0, 0, 0], min: -360, max: 360, now: 0 });
+const joined = (joints, ...features) => ({ ...partOf(...features), joints });
+
+test('a bore that is smaller than a smooth rod tells the one to send', () => {
+  one(partOf(axle(), gear(3)), /^gear "pinion" has a bore of 3 mm but sits on the rod "axle", which is 8 mm across, so it does not go on: send "bore":8\.2$/);
+  one(joined([hinge('pinion')], axle(), gear(3)), /3 mm/);
+  for (const d of [3, 4, 5, 6, 8, 10, 12]) one(partOf(axle({ part: `rod ${d}mm` }), gear(d - 1)), new RegExp(`${d} mm across.*"bore":${d}\\.2$`));
+  quiet(partOf(axle(), gear(8.2)));
+});
+
+test('a rod counts only along its length', () => {
+  quiet(partOf(axle({ len: 18 }), gear(3)), 'it ends where the gear starts');
+  one(partOf(axle({ len: 'b*3' }), gear(3)), /3 mm/);
+  one(partOf(axle({ axis: '-X', at: [30, 0, 8] }), gear(3, { axis: '+X', at: [0, 0, 8] })), /3 mm/);
+  quiet(partOf(axle({ len: undefined }), gear(3)), 'no length');
+  quiet(partOf(axle({ op: 'cut', gap: 0.1 }), gear(3)), 'an opening for a rod');
+});
+
+test('a hole that is wider than the rod is wrong only when the gear turns with it', () => {
+  quiet(partOf(axle(), gear(12)), 'nothing joins them');
+  quiet(joined([hinge('pinion')], axle(), gear(12)), 'it turns on the rod');
+  quiet(joined([hinge('pinion'), hinge('axle')], axle(), gear(12)), 'both turn by themselves');
+  const loose = /bore of 12 mm .*rod "axle".* so it spins loose: send "bore":8\.2$/;
+  one(partOf(axle({ group: 'pinion' }), gear(12)), loose);
+  one(partOf(axle({ group: undefined }), gear(12, { group: undefined })), loose);
+  one(joined([hinge('pinion'), fixed('axle', 'pinion')], axle(), gear(12)), loose);
+  one(joined([hinge('axle'), fixed('pinion', 'axle')], axle(), gear(12)), loose);
+  one(joined([hinge('hub'), fixed('pinion', 'hub'), fixed('axle', 'hub')], axle(), gear(12)), loose);
+});
+
+test('a gear on a bearing or a sleeve around the rod is fine', () => {
+  const bearing = axle({ id: 'bearing', group: 'bearing', part: 'bearing 608', len: undefined, at: [0, 0, 8] });
+  const joints = [hinge('axle'), fixed('pinion', 'axle')];
+  quiet(joined(joints, axle(), bearing, gear(22.2, { teeth: 40 })));
+  quiet(joined(joints, axle(), rod(12, { group: 'sleeve' }), gear(12.2)));
 });

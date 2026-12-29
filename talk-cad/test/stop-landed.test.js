@@ -94,7 +94,7 @@ test('one that fills in a rough sketch leaves what words have changed on it sinc
   bench.answers = [
     [{ say: 'Three blocks.' }, box('one', 30), box('two', 30, 30), box('three', 30, 60)],
     [{ say: 'The last one is longer.' }, box('three', 50, 70)],
-    [{ say: 'Let me see.' }, { wait: gate().opened }],
+    [{ say: 'A flap.' }, box('flap', 10, 60, { group: 'flap', at: [60, 0, 10], depth: 2 }), { joint: { id: 'flap_hinge', group: 'flap', axis: '-X', at: [60, 10, 10], max: 70 } }, { wait: gate().opened }],
   ];
   bench.looks = [[{ wait: fill.opened }, { say: 'Filled in.' }, box('one', 32), box('three', 40, 65), peg('fromfill', 0, 6)]];
   const from = looks();
@@ -105,11 +105,14 @@ test('one that fills in a rough sketch leaves what words have changed on it sinc
   await dimsAre('110 mm', '20 mm', '10 mm');
   await idle();
   await speak('And there is something on the back');
-  await until(() => document.querySelector('#said').textContent.includes('Let me see.'));
+  // They turn a joint of the answer that is still running, so that can't be taken out for the fill to go in beneath it.
+  const joint = bench.page.locator('#joints input');
+  await joint.waitFor();
+  await joint.fill('5');
   await ends(fill, 'fromfill');
   await press();
   await lastPress();
-  assert.deepEqual(ids(), ['fromfill', 'one', 'three', 'two']);
+  assert.deepEqual(ids(), ['flap', 'fromfill', 'one', 'three', 'two']);
   const width = (id) => part().features.find((f) => f.id === id).shape.w;
   assert.deepEqual([width('one'), width('three')], [32, 50]);
   assert.equal(top(), 16);

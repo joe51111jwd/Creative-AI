@@ -10,7 +10,7 @@ const table = (rows) => Object.fromEntries(Object.entries(rows).map(([name, row]
 const COMMON = 'id type op at axis rot repeat group label off round hollow blend outside'.split(' ');
 
 const STEPS = table({
-  extrude: 'depth! shape! both within',
+  extrude: 'depth! shape! both within wrap',
   hole: 'd! depth cbore csink tip thread',
   cylinder: 'd! h/depth! d2',
   revolve: 'profile! angle',

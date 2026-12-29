@@ -105,6 +105,114 @@ test('words are not taken for sizes when a part is scaled or its sizes are looke
   assert.equal(piecesOf(p).length, 1);
 });
 
+// A cup, and the name around it: along Z, and lying along X with the open end at +X.
+const cup = (more) => ({ id: 'cup', type: 'cylinder', d: 80, h: 95, hollow: { t: 3, open: ['+Z'] }, ...more });
+const name = (more, text = 'JAMES 24') => ({ id: 'name', type: 'extrude', axis: '-Y', at: [0, -39, 50], depth: 2, wrap: 80, shape: { kind: 'text', text, h: 12 }, ...more });
+const lying = { shape: { kind: 'text', text: 'JAMES 24', h: 12, angle: 90 }, at: [50, -39, 0] };
+const cylinder = (more) => ({ id: 'body', type: 'cylinder', d: 80, h: 95, ...more });
+const all = (...features) => {
+  const out = kernel.build(part(features));
+  assert.deepEqual(out.problems, []);
+  return out;
+};
+
+test.slow('a name with "wrap" stands on the wall of a cup with all its letters', () => {
+  for (const [body, words] of [[cup(), name()], [cup({ axis: '+X', hollow: { t: 3, open: ['+X'] } }), name(lying)]]) {
+    const { volume, box } = all(body, words);
+    const added = volume - all(body).volume;
+    assert.ok(Math.abs(added / (inkOf('JAMES 24', 12) * 2) - 1) < 0.05, `${added}`);
+    near(box[0][1], -42);
+    // Every letter reaches just as far from the axis: beyond 41.9 lies the last 0.1 mm of all of them, and no more.
+    const inner = { id: 'inner', type: 'cylinder', op: 'intersect', axis: body.axis, at: [0, 0, 0], d: 83.8, h: 95 };
+    const top = volume - all(body, words, inner).volume;
+    assert.ok(Math.abs(top / (inkOf('JAMES 24', 12) * 0.1) - 1) < 0.05, `${top}`);
+  }
+});
+
+test.slow('a name with "wrap" is cut into a round body on each axis', () => {
+  const ink = inkOf('JAMES 24', 12) * 2;
+  const ways = [
+    [cylinder(), name()],
+    [cylinder(), name({ axis: '+Y', at: [0, -40, 50] })], // the way a cut points
+    [cylinder({ axis: '+Y' }), name({ axis: '+Z', at: [0, 50, 40] })],
+    [cylinder({ axis: '+X' }), name(lying)],
+    [cylinder({ axis: '+X', at: [0, 200, 30] }), name({ ...lying, axis: '+Z', at: [50, 200, 70] })],
+  ];
+  for (const [body, words] of ways) {
+    const { volume } = all(body, { ...words, op: 'cut' });
+    const gone = Math.PI * 40 ** 2 * 95 - volume;
+    assert.ok(Math.abs(gone / ink - 1) < 0.05, `${JSON.stringify(words)}: ${gone}, letters ${ink}`);
+  }
+});
+
+test('a text with "wrap" reads the right way round from every side', () => {
+  // The "I" is on the left and has twice the material of the "-" on the right.
+  const right = { '-Y': [1, 0], '+Y': [-1, 0], '+X': [0, 1], '-X': [0, -1] };
+  for (const [axis, [x, y]] of Object.entries(right)) {
+    const at = ['X', 'Y'].map((letter) => (letter === axis[1] ? Number(`${axis[0]}40`) : 0));
+    const half = { id: 'half', type: 'extrude', op: 'intersect', at: [x * 50, y * 50, 0], depth: 95, shape: { kind: 'rect', w: 100, h: 100 } };
+    const got = all(cylinder(), name({ axis, at: [...at, 50] }, 'I-'), half).volume - Math.PI * 40 ** 2 * 95 / 2;
+    const [whole, dash] = [inkOf('I-', 12) * 2, inkOf('-', 12) * 2];
+    assert.ok(got > 0 && got < whole / 2 && Math.abs(got - dash) < dash / 2, `${axis}: ${got} of ${whole}`);
+  }
+});
+
+test.slow('the wall is found on a neck, and beside a handle', () => {
+  const neck = { id: 'neck', type: 'cylinder', at: [0, 0, 95], d: 40, h: 30 };
+  const { volume } = all(cylinder(), neck);
+  const onNeck = all(cylinder(), neck, name({ at: [0, -19, 110], wrap: 40 }, 'JAMES'));
+  assert.ok(Math.abs((onNeck.volume - volume) / (inkOf('JAMES', 12) * 2) - 1) < 0.08);
+  const handle = { id: 'handle', type: 'extrude', axis: '+Y', at: [0, 30, 50], depth: 40, shape: { kind: 'rect', w: 10, h: 40 } };
+  near(all(cylinder(), handle, name()).box[0][1], -42);
+});
+
+// The handle and the foot make the box around the cup tell nothing of where its wall is.
+const opposite = { id: 'handle', type: 'extrude', axis: '+Y', at: [0, 38, 50], depth: 30, shape: { kind: 'rect', w: 10, h: 40 } };
+const reaches = (y, before, words, op) => {
+  const plain = kernel.build(part(before));
+  const { box, volume, problems } = kernel.build(part([...before, ...words]));
+  assert.deepEqual(problems, plain.problems); // a foot is said to stick out of the cup, with or without a text
+  const change = Math.abs(volume - plain.volume);
+  const ink = inkOf('JAMES', 12) * 2 * words.length;
+  assert.ok(Math.abs(change / ink - 1) < 0.05, `${op}: ${change}, letters ${ink}`);
+  near(box[0][1], y);
+};
+
+test.slow('two lines of text opposite a handle go around the same wall, raised and cut in', () => {
+  // One of them starts on the wall, and the other 1 mm in.
+  const [first, second] = [[-40, 65], [-39, 35]].map(([y, z]) => name({ id: `line${z}`, at: [0, y, z] }, 'JAMES'));
+  reaches(-42, [cup(), opposite], [first, second], 'add');
+  reaches(-42, [cup(), opposite, first], [{ ...second, op: 'cut' }], 'cut');
+});
+
+test.slow('a text goes around the wall of a cup that has a foot and a handle', () => {
+  for (const [y, d] of [[-40, 84], [-39, 86]]) {
+    const foot = { id: 'foot', type: 'cylinder', d, h: 5 };
+    reaches(-Math.max(42, d / 2), [cup(), foot, opposite], [name({ at: [0, y, 50] }, 'JAMES')], 'add');
+  }
+});
+
+test.slow('a text on a cone and on a body without circles stays where "at" says', () => {
+  const cone = { id: 'cone', type: 'cylinder', d: 84, d2: 76, h: 100 };
+  near(all(cone, opposite, name({ at: [0, -39, 50] }, 'I')).box[0][1], -42);
+  const block = { id: 'block', type: 'extrude', at: [0, 5, 0], depth: 95, shape: { kind: 'rect', w: 80, h: 90 } };
+  near(all(block, name({ at: [0, -40, 50] }, 'I')).box[0][1], -42);
+});
+
+test('a "wrap" that cannot work is refused or left out with the reason', () => {
+  const texts = (step) => kernel.build(part([cylinder(), step])).problems.map((p) => p.text);
+  const [long] = texts(name({}, 'JAMES 24 JAMES 24 JAMES 24 JAMES 24'));
+  assert.match(long, /^the text is [\d.]+ mm long and does not fit around a round wall 80 mm across, which is 251\.33 mm around: make its "h" at most [\d.]+ mm or the text shorter$/);
+  const h = Number(/at most ([\d.]+)/.exec(long)[1]);
+  assert.ok(layOut('JAMES 24 JAMES 24 JAMES 24 JAMES 24', h).width <= Math.PI * 80);
+  assert.match(texts(name({ op: 'cut', depth: 40 }))[0], /goes past the middle/);
+  assert.match(texts(name({ shape: { ...name().shape, angle: 30 } }))[0], /"angle"/);
+  assert.match(texts(name({ wrap: 0 }))[0], /"wrap" must be more than 0/);
+  assert.match(texts(name({ wrap: 8, at: [0, -39, 50] }, 'W'))[0], /too large|does not fit/);
+  assert.deepEqual(texts(name({ hollow: { t: 1 } })), ['"hollow" was left out: it does not work with "wrap"']);
+  assert.deepEqual(texts(name({ shape: { kind: 'rect', w: 10, h: 10 } })), ['"wrap" was left out: it only works on a shape of kind "text"']);
+});
+
 test('twenty letters are put on a plate in under a second', () => {
   // The best of three, as the first is slower and other work on the machine counts too.
   const times = ['ABDOPQR8960ABDOPQR89', 'QUICK BROWN FOX 1234', 'AAAAABBBBB8888800000'].map((text) => {

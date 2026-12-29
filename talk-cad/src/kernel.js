@@ -100,6 +100,8 @@ export function finish(steps) {
 }
 
 const isCut = (f) => f.type === 'hole' || f.type === 'pocket';
+/** Whether a step is a text that follows a round wall. */
+const wraps = (f) => f.type === 'extrude' && isGiven(f.wrap) && f.shape?.kind === 'text';
 const isGroove = (f) => f.type === 'thread' && f.op === 'cut';
 // The group that a step is made from.
 const sourceOf = (f) => (f.type === 'copy' ? f.of : f.type === 'pocket' ? f.for : undefined);
@@ -719,13 +721,18 @@ export function createKernel(r) {
   }
 
   // Letters side by side never overlap, so their loops go into one drawing as they are.
-  function drawText(text, h, only) {
-    const drawn = layOut(text, h).letters.filter((_, i) => only === undefined || i === only).flatMap(({ outer, inner }) => {
-      const [first, ...rest] = [...outer, ...inner].map((loop) => polyline(loop).innerShape);
-      return inner.length ? [new r.CompoundBlueprint([first, ...rest])] : [first, ...rest];
-    });
-    if (!drawn.length) throw new Error('its "text" has no letters or numbers that can be drawn');
-    return new r.Drawing(new r.Blueprints(drawn));
+  const drawLetters = (letters) => new r.Drawing(new r.Blueprints(letters.flatMap(({ outer, inner }) => {
+    const [first, ...rest] = [...outer, ...inner].map((loop) => polyline(loop).innerShape);
+    return inner.length ? [new r.CompoundBlueprint([first, ...rest])] : [first, ...rest];
+  })));
+
+  function laidOut(s, num) {
+    if (!isGiven(s.text)) throw new TypeError('text needs "text"');
+    const h = num(s.h);
+    if (!(h > 0)) throw new Error('text height must be more than 0');
+    const laid = layOut(s.text, h);
+    if (!laid.letters.length) throw new Error('its "text" has no letters or numbers that can be drawn');
+    return { ...laid, h };
   }
 
   // The texts in a shape, also in what is added to it or cut out of it.
@@ -737,6 +744,8 @@ export function createKernel(r) {
       return;
     }
     if (f.type !== 'extrude') return;
+    if (isGiven(f.wrap) && !wraps(f)) warn('"wrap" was left out: it only works on a shape of kind "text"');
+    if (wraps(f) && f.both) warn('"both" was left out: it does not work with "wrap"');
     const unknown = [...new Set([f.shape, f.within?.shape].flatMap(textsIn).flatMap(unknownChars))];
     if (unknown.length) warn(`${unknown.map((char) => `"${char}"`).join(', ')} cannot be drawn, so ${unknown.length > 1 ? 'they were' : 'it was'} left out of the text`);
   }
@@ -762,6 +771,104 @@ export function createKernel(r) {
     const depth = num(f.depth);
     const o = f.both ? add(at, ax.dir, -depth / 2) : at;
     return { ...f, shape: { ...f.shape, [FLIP]: readsBackwards(f, ax, o, depth, box?.()) } };
+  }
+
+  // What of a body tells where its round walls stand: its box, and as { letter, center, rad } the circles around it that
+  // lie square to X, Y or Z, each once for all heights.
+  function roundsOf(body) {
+    const rounds = new Map();
+    for (const edge of body.edges) {
+      if (edge.geomType !== 'CIRCLE') continue;
+      const [a, b, c] = [0, 0.3, 0.6].map((t) => edge.pointAt(t).toTuple());
+      const [ab, ac] = [add(b, a, -1), add(c, a, -1)];
+      const normal = cross(ab, ac);
+      const k = normal.findIndex((v) => Math.abs(v) > size(normal) * (1 - 1e-9));
+      if (k < 0 || size(normal) < 1e-6) continue;
+      const to = add(cross(normal, ab).map((v) => v * dot(ac, ac)), cross(ac, normal), dot(ab, ab)).map((v) => v / (2 * dot(normal, normal)));
+      const center = add(a, to).map((v, i) => (i === k ? 0 : +v.toFixed(5)));
+      const one = { letter: 'XYZ'[k], center, rad: +size(to).toFixed(5) };
+      rounds.set(JSON.stringify(one), one);
+    }
+    return { box: body.boundingBox.bounds, rounds: [...rounds.values()] };
+  }
+
+  // Where the axis of the round wall that a text goes around lies along the axis of its extrude, and the side of it
+  // that the text is on. "at" is near the wall and not always exactly on it, so the body so far, if there is one, tells
+  // where the wall is: best by a circle as wide as the wall, or else by another one around the same axis, as on a cone.
+  // Its box tells only when it is just as wide: otherwise a handle or a foot is in it too, and "at" is taken as it is.
+  function wallBehind(at, ax, up, rad, slack, body) {
+    const k = 'XYZ'.indexOf(ax.letter);
+    const level = at[k];
+    const off = (middle) => Math.abs(Math.abs(level - middle) - rad);
+    const behind = (middle) => ({ middle, side: Math.abs(level - middle) < rad / 2 ? ax.sign : Math.sign(level - middle) }); // "at" may be on the axis
+    if (!body) return { middle: level - ax.sign * rad, side: ax.sign };
+    const across = [0, 1, 2].find((i) => i !== k && !up[i]);
+    const facing = body.rounds.filter(({ letter, center }) => up['XYZ'.indexOf(letter)] && Math.abs(center[across] - at[across]) <= slack);
+    const miss = ({ center }) => Math.min(off(center[k]), Math.abs(level - center[k]));
+    const [wall] = facing.filter((one) => Math.abs(one.rad - rad) < TOL && miss(one) < rad / 2).sort((a, b) => miss(a) - miss(b));
+    const [other] = facing.filter((one) => miss(one) <= slack).sort((a, b) => b.rad - a.rad);
+    if (wall ?? other) return behind((wall ?? other).center[k]);
+    const [low, high] = body.box.map((p) => p[k]);
+    const center = (low + high) / 2;
+    if (Math.abs(level - center) < rad / 2 || (Math.abs(high - low - 2 * rad) < TOL && off(center) <= slack)) return behind(center);
+    const side = Math.sign(level - center);
+    return { middle: level - side * rad, side };
+  }
+
+  // The letters of a text around a round wall "wrap" across, each facing straight out from the axis that the text
+  // stands up along. They are cut to a ring, so that their feet and tops follow the wall.
+  // `around` gives what roundsOf() tells of the body so far, if there is one.
+  function wrappedText(f, at, num, around) {
+    const { shape } = f;
+    if (['also', 'holes', 'band'].some((name) => isGiven(shape[name]))) throw new Error('a text with "wrap" takes no "also", "holes" or "band": give each line of text a step of its own');
+    const rad = num(f.wrap) / 2;
+    if (!(rad > 0)) throw new Error('"wrap" must be more than 0');
+    const quarters = num(shape.angle ?? 0) / 90;
+    if (Math.abs(quarters - Math.round(quarters)) > 1e-6) throw new Error('the "angle" of a text with "wrap" must be 0, 90, 180 or -90');
+    const { letters, width, h } = laidOut(shape, num);
+    const wall = `a round wall ${mm(2 * rad)} across`;
+    const length = 2 * Math.PI * rad;
+    if (width > length) throw new Error(`the text is ${mm(width)} long and does not fit around ${wall}, which is ${mm(length)} around: make its "h" at most ${mm(Math.floor(h * length / width * 10) / 10)} or the text shorter`);
+
+    const depth = Math.abs(num(f.depth));
+    const sunk = Math.min(0.4, rad / 10);
+    const [low, high] = f.op === 'cut' ? [rad - depth, rad + sunk] : [rad - sunk, rad + depth];
+    if (!(low > 0)) throw new Error(`its depth of ${mm(depth)} goes past the middle of ${wall}`);
+
+    const ax = axisOf(f.axis);
+    const { u, n } = SKETCH[ax.letter];
+    const v = cross(n, u);
+    const k = 'XYZ'.indexOf(ax.letter);
+    const turn = Math.round(quarters) * Math.PI / 2;
+    const up = add(v.map((x) => x * Math.round(Math.cos(turn))), u, -Math.round(Math.sin(turn)));
+    const { middle, side } = wallBehind(at, ax, up, rad, depth + 1, f.rot ? null : around?.()); // "rot" takes the text elsewhere
+    const out = AXES[ax.letter].map((x) => x * side);
+    const right = cross(up, out);
+    const [cu, cv] = (shape.c ?? [0, 0]).map(num);
+    const moved = add(u.map((x) => x * cu), v, cv);
+    const center = add(at.map((x, i) => (i === k ? middle : x)), up, dot(moved, up));
+
+    const spots = letters.map(({ outer, inner }) => {
+      const xs = outer.flat().map(([x]) => x);
+      const mid = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const half = Math.max(...xs) - mid;
+      const placed = (loops) => loops.map((loop) => loop.map(([x, y]) => [x - mid, y]));
+      return { letter: { outer: placed(outer), inner: placed(inner) }, half, angle: (mid + dot(moved, right)) / rad, reach: Math.asin(Math.min(1, half / low)) };
+    });
+    const meets = (a, b, more = 0) => a.angle + a.reach > b.angle + more - b.reach;
+    if (spots.some(({ half }) => half > low * 0.9) || spots.some((s, i) => (i ? meets(spots[i - 1], s) : meets(spots.at(-1), s, 2 * Math.PI)))) {
+      throw new Error(`its letters are too large for ${wall}: make its "h" smaller${f.op === 'cut' ? ' or cut less deep' : ''}`);
+    }
+
+    const ys = letters.flatMap(({ outer }) => outer.flat().map(([, y]) => y));
+    const [foot, tall] = [Math.min(...ys) - 1, Math.max(...ys) - Math.min(...ys) + 2];
+    const [whole, core] = [high, low].map((radius) => r.makeCylinder(radius, tall, add(center, up, foot), up));
+    const ring = whole.cut(core);
+    return r.makeCompound(spots.filter((_, i) => shape[ONLY] === undefined || i === shape[ONLY]).map(({ letter, half, angle }) => {
+      const way = add(out.map((x) => x * Math.cos(angle)), right, Math.sin(angle));
+      const from = Math.sqrt(low ** 2 - half ** 2) * 0.99; // just below where its sides meet the ring
+      return drawLetters([letter]).sketchOnPlane(new r.Plane(add(center, way, from), cross(up, way), way)).extrude(high + 1 - from).intersect(ring);
+    }));
   }
 
   // With `flip`, texts are mirrored in place and all else stays as it is.
@@ -887,8 +994,7 @@ export function createKernel(r) {
         break;
       }
       case 'text':
-        if (!isGiven(s.text)) throw new TypeError('text needs "text"');
-        d = drawText(s.text, pos(s.h, 'text height'), s[ONLY]);
+        d = drawLetters(laidOut(s, num).letters.filter((_, i) => s[ONLY] === undefined || i === s[ONLY]));
         if (flip) d = d.mirror([0, 1], [0, 0], 'plane');
         break;
       default:
@@ -1671,7 +1777,7 @@ export function createKernel(r) {
     return shared;
   }
 
-  // One solid per position. `box` gives the outer box of the body so far.
+  // One solid per position. `box` gives the outer box of the body so far, or for a text with "wrap" what roundsOf() does.
   function tools(f, num, box, warn, early = EARLY) {
     checkTexts(f, warn);
     const said = new Set();
@@ -1698,7 +1804,7 @@ export function createKernel(r) {
           const depth = num(f.depth);
           if (!(Math.abs(depth) > 1e-6)) throw new Error('depth must not be 0');
           const o = f.both ? add(at, ax.dir, -depth / 2) : at;
-          const solid = prism(drawShape(readable(f, at, num, box).shape, num, warnOnce), ax, o, depth);
+          const solid = wraps(f) ? wrappedText(f, at, num, box) : prism(drawShape(readable(f, at, num, box).shape, num, warnOnce), ax, o, depth);
           return trimmedWithin(f) ? keepWithin(solid, f.within, num, warnOnce) : solid;
         }
         case 'loft': {
@@ -2096,7 +2202,7 @@ export function createKernel(r) {
   // Such steps in a row can go in at once, and that costs little more than a single one.
   function howJoined(f) {
     if (isCut(f)) return 'cut';
-    if (isGroove(f)) return null; // it has to know the body it is cut into
+    if (isGroove(f) || wraps(f)) return null; // it has to know the body it is cut into, or goes around
     if (['fillet', 'chamfer', 'shell', 'copy', 'spring'].includes(f.type) || (f.blend ?? null) !== null) return null;
     return { add: 'fuse', cut: 'cut' }[f.op ?? 'add'] ?? null;
   }
@@ -2538,6 +2644,10 @@ export function createKernel(r) {
   // "round" and "hollow" change a step's own solids, not the part. A cut can only be rounded.
   function takes(f, what, warn) {
     if (f[what] === undefined || f[what] === null) return false;
+    if (wraps(f)) {
+      warn(`"${what}" was left out: it does not work with "wrap"`);
+      return false;
+    }
     const op = f.op ?? 'add';
     const types = what === 'round' ? OWN : HOLLOWS;
     if (types.includes(f.type) && (op === 'add' || (op === 'cut' && what === 'round'))) return true;
@@ -5380,7 +5490,7 @@ export function createKernel(r) {
   }
 
   // What a step makes by itself, from `make`, or the very same shapes as the last time with the same key. `said` are the
-  // warnings that came with them, and `box` is the one around the body when they were made to fit that, and otherwise null.
+  // warnings that came with them, and `box` is the one around the body, or what else they look at of it, when they were made to fit that, and otherwise null.
   function ownOf(key, box, warn, make) {
     const old = owns.get(key);
     if (old && (!old.box || old.box === JSON.stringify(box() ?? null))) {
@@ -5448,7 +5558,7 @@ export function createKernel(r) {
     if (f.type === 'extrude' && f.within && !trimmedWithin(f)) warn('"within" was left out: it only works when adding an extrude');
     const make = (seen, say) => placedSolids(f, num, seen, say, source, body, staysOut ? earlier : null);
     // A groove hangs on the walls it is cut into, and not just on the box around them.
-    const own = isGroove(f) ? make(box, warn) : ownOf(key, box, warn, make);
+    const own = isGroove(f) ? make(box, warn) : ownOf(key, wraps(f) ? once(() => (body ? roundsOf(body) : undefined)) : box, warn, make);
     let { list } = own;
     keepTool(list, own.more);
     if (op === 'add' && f.type === 'spring') {
@@ -6710,7 +6820,8 @@ export function createKernel(r) {
     return textShapes(f.shape).flatMap((text) => {
       const { width } = layOut(text.text, num(text.h));
       // The block around the text comes first: where the body fills it evenly, no letter is in doubt.
-      const blocks = alone(f, { ...text, kind: 'rect', w: width }, num, box).map(filled);
+      // A flat block tells nothing of letters that go around a wall, so those are all looked at.
+      const blocks = wraps(f) ? whole().map(() => ({ share: 0 })) : alone(f, { ...text, kind: 'rect', w: width }, num, box).map(filled);
       const doubt = blocks.flatMap(({ share, reach }, i) => {
         if (share > 0) return share < reach * 0.99 ? [i] : [];
         return blocks.length > 1 && !filled(whole()[i], i).share ? [] : [i]; // a whole copy that misses is told by findMisses()
@@ -6919,7 +7030,7 @@ export function createKernel(r) {
         }, chains.get(group), source, wait);
         entry.made = madeOf(body === from.body ? next : held(body), springs);
         if (f.type === 'extrude' && textShapes(f.shape).length) {
-          const box = once(() => from.body?.boundingBox.bounds);
+          const box = once(() => (wraps(f) && from.body ? roundsOf(from.body) : from.body?.boundingBox.bounds));
           if (f.op === 'cut') entry.letters = { found: null, look: () => missedText(f, num, () => bodyOf(last.held), box) };
           else if ((f.op ?? 'add') === 'add') entry.letters = { added: { num, box } };
         }

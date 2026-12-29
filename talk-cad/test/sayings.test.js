@@ -774,19 +774,19 @@ test('a question about a known size is answered on the page, also right after Cl
 test('asking for units switches them, or says which there are, unless the words may be an answer or belong to a size', () => {
   const [state] = STATES;
   const { runs, commandAfter } = appWith(state);
-  for (const words of ['in inches please', 'in inches', 'can I see it in inches', 'use inches']) assert.equal(runs(words), 'units', words);
+  for (const words of ['in inches please', 'in inches', 'can I see it in inches', 'use inches', 'show inches', 'I want inches', 'work in inches', 'Inches, please.', 'put it in inches', 'convert it to inches']) assert.equal(runs(words), 'units', words);
   assert.equal(commandsWith({ ...state, units: 'in' })('in millimetres'), 'units');
-  for (const words of ['use cm', 'show it in centimetres', 'in centimetres please', 'switch to feet']) assert.equal(runs(words), 'sayAloud', words);
-  for (const words of ['make it 5 cm', 'make it 5 inches', 'use 5 cm']) assert.equal(runs(words), false, words);
+  for (const words of ['use cm', 'show it in centimetres', 'in centimetres please', 'switch to feet', 'I want centimetres', 'cm please']) assert.equal(runs(words), 'sayAloud', words);
+  for (const words of ['make it 5 cm', 'make it 5 inches', 'use 5 cm', 'I want 5 inches', '5 inches please', 'inches', 'I want feet', 'feet please']) assert.equal(runs(words), false, words);
 
   for (const other of [{ asks: 'What is the 5 in?' }, { waiting: [{ who: 'person', text: 'a box 5 by 3', fresh: true }] }]) {
     const unsure = commandsWith({ ...state, ...other });
-    for (const words of ['in inches please', 'in centimetres', 'use feet']) assert.equal(unsure(words), false, words);
-    assert.equal(unsure('show it in inches'), 'units');
+    for (const words of ['in inches please', 'in centimetres', 'use feet', 'inches please', 'I want inches', 'I want it in inches', 'cm please', 'I want cm', 'go to feet']) assert.equal(unsure(words), false, words);
+    for (const words of ['show it in inches', 'work in inches', 'I want to see it in inches']) assert.equal(unsure(words), 'units', words);
     assert.equal(unsure('show it in centimetres'), 'sayAloud');
   }
 
-  for (const words of ['make it 5 by 3, in inches', 'make it 5 wide and use cm']) assert.equal(commandAfter(words), null, words);
+  for (const words of ['make it 5 by 3, in inches', 'make it 5 by 3, inches please', 'make it 5 by 3, I want inches', 'make it 5 wide and use cm', 'make it 5 wide, cm please']) assert.equal(commandAfter(words), null, words);
   assert.deepEqual(commandAfter('make the wall 4 mm and show it in inches'), ['make the wall 4 mm', 'show it in inches']);
 });
 

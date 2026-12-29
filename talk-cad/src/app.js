@@ -1548,8 +1548,8 @@ const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check
 const retryAsked = (words, text) => words === 'retry' || (/^try( that)?$/.test(words) && /\bagain\b/i.test(text));
 
 const sayUnitsShown = () => sayAloud('I can show sizes in millimetres or inches. You can say sizes in centimetres too.');
-// "In inches" may answer Claude or belong to a size just said, and "use feet" may answer "feet or a flat base?".
-const UNITS_OR_ANSWER = /^(?:in |(?:use|(?:switch|change) to) feet$)/;
+// "In inches", "I want inches" and "inches please" may answer Claude or belong to a size just said, and "use feet" may answer "feet or a flat base?".
+const UNITS_OR_ANSWER = /^(?:in |i want (?!to )|\w+$|(?:i want to )?(?:use|(?:switch|change|go) to) feet$)/;
 const meansUnits = (words) => !UNITS_OR_ANSWER.test(words) || (!claudeAsks() && !canCancel());
 
 const NEW_PART = [/^((new|next) part|start (over|again|from (scratch|zero))|(start|start on|begin|make|do) a new part|start the next part|(clear|delete|remove) everything|clear it all|throw it all away|delete the whole (thing|model|part))$/, nextPart];
@@ -1599,12 +1599,12 @@ const WHOLE_COMMANDS = [
   [/^(freeze( (it|that|this|the picture))?|(let me )?measure (it|that|this)|measure on the picture)$/, freezePicture, pictureOn],
   [/^(stop listening|(don't|do not) listen|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off|mute( (yourself|the (mic|microphone)))?)$/, viewOnly(() => turnMicOff())],
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
+  [{ exec: (words, text) => (meansUnits(words) ? unitsAsked(words, text) : null) }, viewOnly((unit) => setUnits(unit))],
+  [{ exec: (words, text) => (otherUnitsAsked(words, text) && meansUnits(words)) || null }, viewOnly(sayUnitsShown)],
   [/^(read ((it|the answers) )?(aloud|out loud)|read it to me|turn on read aloud|turn read aloud on)$/, () => setAloud(true)],
   [/^talk to me$/, () => setAloud(true), () => !readsAloud()],
   [/^(stop reading( aloud| out loud)?|(don't|do not) read ((it|the answers) )?(aloud|out loud)|turn off read aloud|turn read aloud off)$/, () => setAloud(false)],
   [/^(stop talking|(be )?quiet|shush)$/, () => setAloud(false), () => readsAloud()], // else there is no voice to stop
-  [{ exec: (words) => (meansUnits(words) ? unitsAsked(words) : null) }, viewOnly((unit) => setUnits(unit))],
-  [{ exec: (words) => (otherUnitsAsked(words) && meansUnits(words)) || null }, viewOnly(sayUnitsShown)],
   [{ exec: retryAsked }, viewOnly(() => tryAgain()), () => mayRetry], // like the button, it leaves the example only when it asks Claude something
 ];
 
@@ -1659,14 +1659,14 @@ const UNCLEAR_AFTER = /^(never ?mind|bring (it|that|them) back|(forget|ignore) (
 // "Move the hole 5 mm and rotate it 90 degrees" is all about the hole, and so is "and flip it over".
 const mayTurnPiece = (words) => Boolean(turnAsked(words) || overAsked(words)) && !/\bthe (?:model|view|part)\b/.test(words);
 
-// "Make it 5 by 3, in inches" and "make it 5 wide and use cm" say what the numbers are in.
-const mayBeUnitOfSize = (words) => (words.startsWith('in ') && unitsAsked(words) !== null) || otherUnitsAsked(words);
+// "Make it 5 by 3, in inches", "make it 5 by 3, inches please" and "make it 5 wide and use cm" say what the numbers are in.
+const mayBeUnitOfSize = (words, text) => (UNITS_OR_ANSWER.test(words) && unitsAsked(words, text) !== null) || otherUnitsAsked(words, text);
 
 // "Make the wall 4 mm and save it as an STL" as what comes before the command and the command, or null.
 function commandAfter(text) {
   const [first, rest] = splitSentence(text) || [];
   const command = first ? wholeCommand(rest) : null;
-  if (!command || UNCLEAR_AFTER.test(command.words) || rejectsLast(command.words) || mayBeUnitOfSize(command.words) || mayTurnPiece(command.words)) return null;
+  if (!command || UNCLEAR_AFTER.test(command.words) || rejectsLast(command.words) || mayBeUnitOfSize(command.words, rest) || mayTurnPiece(command.words)) return null;
   return [text.includes(`${first}?`) ? `${first}?` : first, rest]; // some changes don't count as a question
 }
 

@@ -3827,18 +3827,24 @@ export function fileNamed(plain) {
   return ONLY_KIND.find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 
-const SHOW_UNITS = '(?:in|(?:(?:can|could) (?:i|we) |let me )?(?:use|(?:switch|change|go back|(?:change|switch) the units) to|(?:show|see) (?:it|(?:me )?the sizes) in))';
+const SHOW_UNITS = '(?:in|(?:(?:can|could) (?:i|we) |let me |i want to )?(?:use|work in|(?:switch|change|go(?: back)?|(?:change|switch) the units|convert (?:it|the sizes)) to|(?:show|see|put|display) (?:it|(?:me )?the sizes) in))';
+// These name the unit like a thing, so "feet" after them is what the part stands on: "I want feet".
+const WANT_UNITS = "(?:i want(?: it in)?|(?:(?:can|could) (?:i|we) |let me |i want to )?(?:show(?: me)?|see))";
 const UNITS_ASKED = { in: 'inch(?:es)?|imperial', mm: 'millimet(?:er|re)s?|mm|metric' };
-const UNITS_NOT_SHOWN = new RegExp(`^${SHOW_UNITS} (?:centimet(?:er|re)s?|cms?|met(?:er|re)s?|feet|foot)$`);
+const UNITS_NOT_SHOWN = 'centimet(?:er|re)s?|cms?|met(?:er|re)s?';
 
-// The unit a whole sentence in plain words asks to see the sizes in: 'in' for "show it in inches".
+// Whether plain words ask for one of the `units`. A unit alone answers a question, so it counts only when the `text` they come from has a "please".
+// "No, inches please" corrects a size.
+const asksUnits = (plain, text, units) => new RegExp(`^(?:${SHOW_UNITS} |${WANT_UNITS} ${/^(?!\s*no\b).*\bplease\b/i.test(text) ? '|' : ''})(?:${units})$`).test(plain);
+
+// The unit a whole sentence in plain words asks to see the sizes in: 'in' for "show it in inches", and for "inches" when the `text` is "inches please".
 // Null for anything else, such as "make it 5 inches", which is a size.
-export function unitsAsked(plain) {
-  return Object.keys(UNITS_ASKED).find((unit) => new RegExp(`^${SHOW_UNITS} (?:${UNITS_ASKED[unit]})$`).test(plain)) ?? null;
+export function unitsAsked(plain, text = '') {
+  return Object.keys(UNITS_ASKED).find((unit) => asksUnits(plain, text, UNITS_ASKED[unit])) ?? null;
 }
 
 // Whether a whole sentence in plain words asks to see the sizes in a unit that the page does not show: "show it in centimetres".
-export const otherUnitsAsked = (plain) => UNITS_NOT_SHOWN.test(plain);
+export const otherUnitsAsked = (plain, text = '') => asksUnits(plain, text, UNITS_NOT_SHOWN) || new RegExp(`^${SHOW_UNITS} (?:feet|foot)$`).test(plain);
 
 // Whether a sentence says that something came out wrong: "the top is wrong", "that doesn't look right".
 // "Not right at the edge" and "not the right side" are about a place.

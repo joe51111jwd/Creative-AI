@@ -40,6 +40,10 @@ test('typing "show it in inches" changes the size boxes, asks Claude nothing and
   await closes();
   await type('use mm');
   await width('60 mm');
+  await type('inches please');
+  await width('2.362 in');
+  await type('I want millimetres');
+  await width('60 mm');
   await bench.page.waitForTimeout(500);
   assert.equal(bench.asked.length, 0);
   assert.equal(await bench.page.locator('#sample-tag').isVisible(), true);

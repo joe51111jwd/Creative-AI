@@ -489,6 +489,26 @@ function give(name, value, unit = 'mm', change = {}) {
   return { scaled, params: p.params, values: Object.values(p.params).map((x) => x.value) };
 }
 
+test('a size used only in the second outline of a step counts as used, and is scaled and renamed there', () => {
+  const guess = (value) => ({ label: 'x', value, unit: 'mm', source: 'guess' });
+  const p = withParams({ length: guess(100), tip: guess(14) });
+  const within = { axis: '+Z', at: [5, 0, 0], shape: { kind: 'rect', w: 'length', h: 'tip' } };
+  const feature = { id: 'arm', type: 'extrude', axis: '+Y', depth: 30, shape: { kind: 'rect', w: 'length', h: 20 }, within };
+  assert.equal(applyLine(p, { feature }).changed, true);
+  assert.deepEqual(p.features[0].within, within);
+  assert.deepEqual([...paramsUsed(p.features[0], p)].sort(), ['length', 'tip']);
+  assert.deepEqual(openGuesses(p).map(([name]) => name), ['length', 'tip']);
+  assert.deepEqual(dropGuesses(p, ['tip']), []);
+  assert.equal(applyLine(p, { remove: 'tip' }).kind, 'error');
+  const names = { sizes: new Map([['tip', 'tip_2']]) };
+  assert.equal(lineForPiece({ feature }, { steps: ['arm'], shared: [] }, p, names).line.feature.within.shape.h, 'tip_2');
+  const old = clone(p.params.length);
+  Object.assign(p.params.length, { value: 200, source: 'said' });
+  scaleGuesses(p, 'length', old, 100);
+  assert.equal(p.params.tip.value, 28);
+  assert.deepEqual(p.features[0].within.at, [10, 0, 0]);
+});
+
 test('the first real length scales the other guessed lengths, not counts and angles', () => {
   const { scaled, params, values } = give('length', 85);
   assert.deepEqual(scaled, ['width', 'wall']);

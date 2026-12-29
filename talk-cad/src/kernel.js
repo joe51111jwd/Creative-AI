@@ -635,6 +635,28 @@ export function createKernel(r) {
     return first.loftWith(rest, { ruled: f.ruled !== false });
   }
 
+  // Whether a step's own solid is cut down to a second outline too.
+  const trimmedWithin = (f) => Boolean(f.within) && f.type === 'extrude' && (f.op ?? 'add') === 'add';
+
+  // What of a step's solid also lies inside its second outline, which runs right through it.
+  function keepWithin(solid, { axis, at, shape }, num) {
+    const ax = axisOf(axis);
+    const { u, n, sign } = SKETCH[ax.letter];
+    const k = 'XYZ'.indexOf(ax.letter);
+    const [low, high] = solid.boundingBox.bounds;
+    const from = points(at, num)[0].map((v, i) => (i === k ? low[k] - 1 : v));
+    let outline;
+    try {
+      outline = drawShape(shape, num);
+    } catch (err) {
+      throw new Error(`its "within" outline cannot be drawn: ${reason(err)}`);
+    }
+    const second = outline.sketchOnPlane(new r.Plane(from, u, n)).extrude((high[k] - low[k] + 2) * sign);
+    const shared = solid.intersect(second);
+    if (volumeOf(shared) < 1e-6) throw new Error('it leaves nothing: its "within" outline does not overlap its own outline');
+    return shared;
+  }
+
   // One solid per position. `box` gives the outer box of the body so far.
   function tools(f, num, box, warn, early = EARLY) {
     if (f.type === 'tube') {
@@ -651,7 +673,8 @@ export function createKernel(r) {
           if (!(Math.abs(depth) > 1e-6)) throw new Error('depth must not be 0');
           const o = f.both ? add(at, ax.dir, -depth / 2) : at;
           const plane = new r.Plane(o, frame.u, frame.n);
-          return drawShape(f.shape, num).sketchOnPlane(plane).extrude(depth * ax.sign * frame.sign);
+          const solid = drawShape(f.shape, num).sketchOnPlane(plane).extrude(depth * ax.sign * frame.sign);
+          return trimmedWithin(f) ? keepWithin(solid, f.within, num) : solid;
         }
         case 'loft': {
           const secs = f.sections ?? [];
@@ -1337,6 +1360,7 @@ export function createKernel(r) {
     const op = f.type === 'hole' ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
     const box = once(() => body.boundingBox.bounds); // slow, and few steps need it
+    if (f.within && !trimmedWithin(f)) warn('"within" was left out: it only works when adding an extrude');
     const sharp = tools(f, num, box, warn);
     const soft = soften(sharp, f, num, warn);
     const thinned = thin(soft, sharp, f, num, warn);

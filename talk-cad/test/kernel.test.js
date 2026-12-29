@@ -937,6 +937,67 @@ test('hollow on a cut is reported and the cut still made', () => {
   near(out.volume, 12000 - PI * 250);
 });
 
+// An arched arm seen from the side, and its outline from above: 24 wide at the back, `tip` at the front.
+const archedArm = (more = {}) => ({ id: 'arm', type: 'extrude', axis: '+Y', both: true, depth: 30, shape: { kind: 'path', start: [0, 0], to: [[100, 0], [100, 10], { arc: [0, 14], via: [50, 24] }] }, ...more });
+const fromAbove = { axis: '+Z', shape: { kind: 'path', start: [0, -12], to: [[100, '-tip/2'], [100, 'tip/2'], [0, 12]] } };
+const tip = (value) => ({ tip: { value, unit: 'mm' } });
+
+test('an extrude takes its outline from two sides, and its walls follow both', () => {
+  const hollow = { t: 2, open: ['-Z'] };
+  const above = { ...fromAbove, id: 'above', type: 'extrude', op: 'intersect', at: [0, 0, -50], depth: 100 };
+  const solid = kernel.build(part([archedArm({ within: fromAbove })], tip(14)));
+  clean(solid);
+  near(solid.volume, kernel.build(part([archedArm(), above], tip(14))).volume);
+  const out = kernel.build(part([archedArm({ within: fromAbove, hollow })], tip(14)));
+  clean(out);
+  boxIs(out, solid.box);
+  const after = kernel.build(part([archedArm(), above, { id: 'thin', type: 'shell', ...hollow }], tip(14)));
+  clean(after);
+  near(out.volume, after.volume);
+  // A thin rod straight across meets both side walls, and one along the arm both end walls.
+  const met = (axis, at) => kernel.build(part([archedArm({ within: fromAbove, hollow }), { id: 'rod', type: 'cylinder', op: 'intersect', axis, at, d: 0.02, h: 200 }], tip(14))).volume / (PI * 1e-4);
+  near(met('+Y', [50, -100, 5]), 2 * 2 * Math.hypot(1, 0.05), 0.01);
+  near(met('+X', [-50, 0, 5]), 4, 0.01);
+});
+
+test('changing a size used only in "within" rebuilds the step', () => {
+  const steps = [archedArm({ within: fromAbove })];
+  const narrow = kernel.build(part(steps, tip(8)));
+  const wide = kernel.build(part(steps, tip(20)));
+  clean(wide);
+  assert.ok(wide.volume > narrow.volume * 1.1, `${narrow.volume} and ${wide.volume}`);
+});
+
+test('"within" works along every axis, can be moved, and goes before round, rot and repeat', () => {
+  const square = { kind: 'rect', w: 8, h: 8 };
+  for (const [axis, at, want] of [
+    ['+Z', [15, 0, 500], [[11, -4, 0], [19, 4, 6]]], ['-Z', [15, 0, 0], [[11, -4, 0], [19, 4, 6]]],
+    ['+Y', [15, 0, 0], [[11, -10, 0], [19, 10, 4]]], ['-X', [0, 5, 0], [[-20, 1, 0], [20, 9, 4]]],
+    ['+Z', undefined, [[-4, -4, 0], [4, 4, 6]]],
+  ]) {
+    const out = kernel.build(part([block(40, 20, 6, { within: { axis, at, shape: square } })]));
+    clean(out);
+    boxIs(out, want);
+  }
+  const within = { shape: { kind: 'rect', w: 30, h: 12 } };
+  const round = { r: 2, edges: { dir: 'Z' } };
+  const out = kernel.build(part([block(40, 20, 6, { within, round, rot: { axis: '+Z', deg: 90 }, repeat: { linear: { count: 2, step: [50, 0, 0] } } })]));
+  near(out.volume, 2 * 6 * (30 * 12 - (4 - PI) * 4));
+  boxIs(out, [[-6, -15, 0], [56, 15, 6]]);
+});
+
+test('a "within" that misses, cannot be drawn or is on another step is reported', () => {
+  const shape = { kind: 'rect', w: 8, h: 8 };
+  const said = (...steps) => kernel.build(part(steps)).problems.map((p) => [p.id, p.level, p.text]);
+  assert.deepEqual(said(block(40, 20, 6), block(40, 20, 6, { id: 'far', within: { at: [100, 0, 0], shape } })),
+    [['far', 'error', 'it leaves nothing: its "within" outline does not overlap its own outline']]);
+  assert.deepEqual(said(block(40, 20, 6), block(40, 20, 6, { id: 'bare', within: {} })),
+    [['bare', 'error', 'its "within" outline cannot be drawn: has no "shape"']]);
+  const cut = kernel.build(part([block(40, 20, 6), block(10, 10, 6, { id: 'cut', op: 'cut', within: { shape } })]));
+  near(cut.volume, 40 * 20 * 6 - 600);
+  assert.deepEqual(cut.problems, [{ id: 'cut', level: 'warning', text: '"within" was left out: it only works when adding an extrude' }]);
+});
+
 test('changing the wall a hollow uses rebuilds the step', () => {
   const p = part([plate, cover({ hollow: { t: 'wall', open: ['-Z'] } })], { wall: { value: 2, unit: 'mm' } });
   near(kernel.build(p).volume, 6000 + walls(2));

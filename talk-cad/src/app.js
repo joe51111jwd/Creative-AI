@@ -21,7 +21,7 @@ import { picturesToCheck, sidesTogether } from './choose.js';
 import { movementText } from './movement.js';
 import { REMEMBERED, SIDE_NAMES, insideAsked, movementShown, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
-import { arrived, moveInTurn, moveTied, poseOf } from './linkage.js';
+import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { hasSteps, keptViews, newestModel, readEvents, recordingFile } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
@@ -1183,19 +1183,23 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     trace('line', { line: text, result: 'error', error: 'not readable as JSON' }, mine.event);
     mine.errors.push(`this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`);
   });
-  const full = await claude.ask({
-    prompt, images: blobs, effort, model, signal: mine.stop.signal,
-    onModel(which) {
-      answeredBy = which ?? model;
-      if (serverGone) unblock(); // it is back
-    },
-    onText(t) {
-      first ??= performance.now() - began;
-      lineIn.push(t);
-    },
-  });
-  trace('reply', { ms: Math.round(performance.now() - began), first_ms: Math.round(first ?? 0), model: answeredBy, text: full }, mine.event);
-  if (!gone()) lineIn.push(full, true);
+  try {
+    const full = await claude.ask({
+      prompt, images: blobs, effort, model, signal: mine.stop.signal,
+      onModel(which) {
+        answeredBy = which ?? model;
+        if (serverGone) unblock(); // it is back
+      },
+      onText(t) {
+        first ??= performance.now() - began;
+        lineIn.push(t);
+      },
+    });
+    trace('reply', { ms: Math.round(performance.now() - began), first_ms: Math.round(first ?? 0), model: answeredBy, text: full }, mine.event);
+    if (!gone()) lineIn.push(full, true);
+  } finally {
+    settleJoints(mine); // also what came before it broke off
+  }
 }
 
 // Words are acted on at once, with just the picture each sentence ended on.
@@ -1245,6 +1249,7 @@ async function ask(task, unprompted = false, beside = false) {
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
+    sent: new Map(), // the joints in its lines, until settleJoints()
   };
   if (beside) aside.push(mine);
   else turn = mine;
@@ -1426,7 +1431,7 @@ function stopAgain() {
 // A repair that has changed nothing yet is dropped: the next request is told
 // about the refused step, or that its earlier version was kept. An answer that is all
 // in, with only the rebuild still running, is done: what is left of it is handed on.
-const canWait = (mine) => mine.unprompted && !mine.ended && !mine.before && !mine.notes;
+const canWait = (mine) => mine.unprompted && !mine.ended && !mine.before && !mine.notes && !mine.sent.size;
 const canOvertake = () => turn.settling || turn.repairing || canWait(turn);
 function overtake(by) {
   if (!canOvertake()) return false;
@@ -1499,7 +1504,10 @@ function comeBack(mine) {
 async function land(mine) {
   while (turn && aside.includes(mine)) await new Promise((free) => (mine.free = free));
   if (!aside.includes(mine)) return;
-  if (!replaces(mine)) return resume(mine);
+  if (!replaces(mine)) {
+    resume(mine);
+    return settleJoints(mine);
+  }
   comeBack(mine);
   if (!mine.held.some((l) => l.param || l.feature || l.joint || l.tie || l.remove)) return;
   const now = s.part;
@@ -1517,8 +1525,12 @@ async function land(mine) {
   }
   for (const { id, now: angle } of now.joints ?? []) {
     const joint = s.part.joints?.find((j) => j.id === id);
-    if (joint && (mine.turned.has(id) || angle !== mine.part.joints?.find((j) => j.id === id)?.now)) joint.now = Math.min(Math.max(angle, joint.min), joint.max);
+    if (joint && (mine.turned.has(id) || angle !== mine.part.joints?.find((j) => j.id === id)?.now)) {
+      joint.now = Math.min(Math.max(angle, joint.min), joint.max);
+      mine.turned.add(id);
+    }
   }
+  settleJoints(mine);
   const madeLonger = (name) => now.params[name]?.source === 'guess' && now.params[name].value !== mine.part.params[name]?.value;
   for (const t of s.talk) {
     if (t.who !== 'person' || mine.talk.includes(t)) continue;
@@ -1628,7 +1640,7 @@ function makePieces() {
   auto.pieces = 'done';
   const found = piecesOf(s.part, camera.views);
   if (found.length < 2) return;
-  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), removed: new Set() }));
+  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), removed: new Set(), sent: new Map() }));
   const queue = [...crew];
   const next = async () => {
     for (let mine = queue.shift(); mine; mine = queue.shift()) {
@@ -1703,6 +1715,7 @@ async function landPiece(mine) {
   }
   if (mine.errors.length) return pieceFailed(mine, mine.errors.join('; '));
   for (const line of lines) if (!mine.stopped) take(line, mine);
+  settleJoints(mine);
   if (!mine.before || mine.stopped) return save();
   rebuild([...mine.touched]);
   const landed = JSON.stringify(s.part); // with the joints where rebuild() has put them
@@ -1768,7 +1781,7 @@ async function judge(check) {
   const photos = photosToJudge(given);
   if (!old || !photos.length || !(steps.length || sizes.length)) return;
   const after = JSON.stringify(s.part);
-  const mine = (judging = { task: 'judge', stop: new AbortController(), held: [], errors: [], turned: new Set(), removed: new Set() });
+  const mine = (judging = { task: 'judge', stop: new AbortController(), held: [], errors: [], turned: new Set(), removed: new Set(), sent: new Map() });
   try {
     const sheet = await viewer.sheet(hasInside(s.part));
     const real = await cutToPart(photos.map((shot) => ({ shot, blob: shot.blob, text: `A photo of the real part${shot.seen ? `, ${seenAs(shot.seen)}` : ''}.` })));
@@ -1833,13 +1846,13 @@ function take(given, mine) {
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   const had = s.part.features.length;
   const old = s.part.params[line.param];
-  const res = applyLine(s.part, line);
-  why = trace('line', { line, result: res.kind, changed: Boolean(res.changed), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
+  const res = applySent(s.part, line, mine.sent);
+  why = trace('line', { line, result: res.kind, changed: Boolean(res.changed || res.moves), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
   const visible = res.changed && res.kind !== 'note';
   if (visible && !mine.before) remember((mine.before = before));
   else if (res.changed) mine.notes ??= before.notes;
   if (visible || res.kind === 'stop') loose = [];
-  if (res.changed) mine.repairing = false; // never cut off half applied
+  if (res.changed || res.moves) mine.repairing = false; // never cut off half applied
   if (res.kind === 'error') mine.errors.push(res.text);
   if (res.kind === 'say') {
     say(res.text);
@@ -1915,6 +1928,21 @@ function take(given, mine) {
     auto.idle = 0;
     if (mine.task !== 'piece') rebuild(ghosts); // a piece is shown whole, by landPiece()
   }
+  draw();
+}
+
+// Moves the joints that an answer turned, once it is all in, with everything tied to them.
+function settleJoints(mine) {
+  if (!going(mine) || mine.stopped || !(mine.before || mine.sent.size)) return;
+  const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
+  const moved = settleSent(s.part, mine.sent, mine.turned);
+  mine.sent.clear();
+  if (!moved) return;
+  if (!mine.before) remember((mine.before = before));
+  loose = [];
+  mine.said.forEach((t) => (t.changed = true));
+  auto.idle = 0;
+  if (mine.task !== 'piece') rebuild();
   draw();
 }
 

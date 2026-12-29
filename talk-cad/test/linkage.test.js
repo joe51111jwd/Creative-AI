@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf } from '../src/linkage.js';
+import { applySent, drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent } from '../src/linkage.js';
 
 const hinge = (group, at, more) => ({ id: group, group, type: 'hinge', dir: [0, -1, 0], at, min: -720, max: 720, ...more });
 const slide = (group, dir, more) => ({ id: group, group, type: 'slide', dir, min: -500, max: 500, ...more });
@@ -232,6 +232,86 @@ test('move_in_turn_forgets_a_stop_that_a_later_joint_moved_away_from', () => {
   short.joints.find((j) => j.id === 'piston_slide').min = -5;
   assert.equal(moveInTurn(short, [['crank_turn', 90]]).stuck, 'piston_slide');
   assert.equal(moveInTurn(short, [['crank_turn', 90], ['piston_slide', -2]]).stuck, null);
+});
+
+// What an answer with these places for the joints makes of the part.
+function answered(part, places, kept) {
+  const sent = new Map();
+  for (const [id, now] of Object.entries(places)) applySent(part, { joint: { ...part.joints.find((j) => j.id === id), now } }, sent);
+  const moved = settleSent(part, sent, kept);
+  return { moved, values: Object.fromEntries(part.joints.map((j) => [j.id, j.now])) };
+}
+function wristGap(part) {
+  const { joints, ties: [pin] } = mechanismOf(part);
+  const values = Object.fromEntries(joints.map((j) => [j.id, j.now]));
+  const [a, b] = pin.groups.map((g) => pointAt(joints, values, g, pin.at));
+  return Math.hypot(...a.map((v, k) => v - b[k]));
+}
+
+test('an_answer_that_turns_the_crank_takes_the_rest_along_whatever_it_sent_for_them', () => {
+  const want = moveTied(partSaid('engine'), 'crank_turn', 60).values;
+  for (const places of [{ crank_turn: 60, piston_slide: 9 }, { piston_slide: 9, rod_swing: 80, crank_turn: 60 }]) {
+    const part = partSaid('engine');
+    const { values } = answered(part, places);
+    assert.equal(values.crank_turn, 60);
+    near(values.piston_slide, want.piston_slide);
+    assert.ok(wristGap(part) < 0.01);
+  }
+});
+
+test('an_answer_without_the_crank_drives_the_first_joint_it_sent', () => {
+  const part = partSaid('engine');
+  const { values } = answered(part, { piston_slide: -8, rod_swing: 5 });
+  assert.equal(values.piston_slide, -8);
+  assert.ok(wristGap(part) < 0.01);
+});
+
+test('an_answer_goes_on_from_where_the_joints_stand', () => {
+  const part = partSaid('engine');
+  answered(part, { crank_turn: 200 });
+  const { values } = answered(part, { crank_turn: 220 });
+  const { rod_swing: rod } = moveTied(partSaid('engine'), 'crank_turn', 220).values;
+  near(values.rod_swing, rod);
+});
+
+test('a_joint_moved_by_hand_wins_over_the_answer', () => {
+  const part = partSaid('engine');
+  answered(part, { crank_turn: 30 });
+  const { moved, values } = answered(part, { crank_turn: 60, piston_slide: 3 }, new Set(['crank_turn', 'rod_swing', 'piston_slide']));
+  assert.equal(moved, false);
+  assert.equal(values.crank_turn, 30);
+});
+
+test('a_new_tie_brings_the_pieces_together_with_the_crank_where_it_stands', () => {
+  const part = partSaid('engine');
+  const { ties } = part;
+  delete part.ties;
+  const sent = new Map();
+  for (const [id, now] of [['piston_slide', 9], ['crank_turn', 60]]) applySent(part, { joint: { ...part.joints.find((j) => j.id === id), now } }, sent);
+  assert.equal(part.joints.find((j) => j.id === 'piston_slide').now, 9, 'nothing is tied yet');
+  part.ties = ties;
+  for (const order of [sent, new Map()]) {
+    const one = structuredClone(part);
+    assert.equal(settleSent(one, order), true);
+    assert.equal(one.joints[0].now, 60);
+    assert.ok(wristGap(one) < 0.01);
+  }
+});
+
+test('an_answer_that_asks_too_much_stops_at_the_last_place_within_reach', () => {
+  const part = partSaid('engine');
+  part.joints.find((j) => j.id === 'piston_slide').min = -5;
+  const { values } = answered(part, { crank_turn: 90 });
+  near(values.piston_slide, -5, 0.1);
+  assert.ok(values.crank_turn > 10 && values.crank_turn < 90);
+  assert.ok(wristGap(part) < 0.01);
+});
+
+test('an_answer_turns_joints_as_sent_when_ties_are_missing_or_cannot_be_worked_out', () => {
+  const [untied, sizeless] = [partSaid('engine'), partSaid('engine')];
+  delete untied.ties;
+  delete sizeless.params.rod_len;
+  for (const part of [untied, sizeless]) assert.deepEqual(answered(part, { crank_turn: 60, piston_slide: 9 }).values, { crank_turn: 60, rod_swing: 0, piston_slide: 9 });
 });
 
 // The part with a joint moved, with all that is tied to it, and then with other sizes.

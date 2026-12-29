@@ -8,7 +8,7 @@
 //                                      `along`, a unit vector, it may slide that way in a slot of group a.
 //   { id, joints: [a, b], ratio }      b moves `ratio` times as far as a, such as two gears.
 
-import { evaluate, formatSize, paramsUsed, scopeOf } from './model.js';
+import { applyLine, evaluate, formatSize, paramsUsed, scopeOf } from './model.js';
 
 const RAD = Math.PI / 180;
 const NEAR = 1e-6; // of the size of the mechanism: closer than this counts as together
@@ -249,11 +249,11 @@ function linkagesOf(part) {
   return found.map((one) => ({ ...one, joints: joints.filter((j) => one.joints.has(j)) })).filter((one) => one.joints.length);
 }
 
-// The joints that a person or a motor would move: those that no tie moves, or else the first one.
-function driversOf({ joints, ties }) {
+// Those of `some` joints of a linkage that a person or a motor would move: the ones that no tie moves, or else the first one.
+function driversOf({ joints, ties }, some = joints) {
   const moved = (j) => ties.some((t) => (t.joints ? t.joints[1] === j.id : t.groups.includes(j.group)));
-  const free = joints.filter((j) => !moved(j));
-  return free.length ? free : joints.slice(0, 1);
+  const free = some.filter((j) => !moved(j));
+  return free.length ? free : some.slice(0, 1);
 }
 
 // The joints and ties of one linkage of a part with their sizes worked out.
@@ -338,4 +338,59 @@ export function linkageProblems(part) {
   const key = JSON.stringify([joints, part.ties, [...new Set(sizes)].map((name) => [name, part.params[name].value, part.params[name].unit])]);
   if (key !== last.key) last = { key, problems: linkagesOf(part).flatMap((one) => problemsOf(part, one)) };
   return last.problems;
+}
+
+// ---------- joints turned by an answer ----------
+
+const TOGETHER = 1e-4; // of the size of the mechanism: a saved pose is rounded, so it is this near at best
+
+const within = (j, value) => Math.min(Math.max(value, j.min), j.max);
+
+// Applies a line of an answer. One that turns a joint with ties leaves it where it stands for now, as each `now` of an
+// answer is read from a picture and they rarely fit together. `sent` keeps the joints of the answer in their order, with
+// where such a joint is to go, for settleSent(). The result has `moves` when that is another place.
+export function applySent(part, line, sent) {
+  const { id, now } = line?.joint ?? {};
+  const to = Number(now ?? 0);
+  const joint = part.joints?.find((j) => j.id === id);
+  const held = joint && Number.isFinite(to) && part.ties?.length && linkagesOf(part).some((one) => one.joints.includes(joint));
+  const res = applyLine(part, held ? { ...line, joint: { ...line.joint, now: joint.now } } : line);
+  if (res.kind !== 'joint') return res;
+  sent.set(id, held ? to : null);
+  const own = part.joints.find((j) => j.id === id);
+  return { ...res, moves: Boolean(held) && within(own, to) !== own.now };
+}
+
+// Once an answer is in: moves the joints in `sent` to their places and everything tied to them along, as far as the pieces
+// can go. Joints in `kept` were moved by hand since, and win. Pieces that the answer left apart, such as by a new tie, are
+// brought together from where every joint stands at 0. Changes the part, and gives whether any joint moved.
+export function settleSent(part, sent, kept = new Set()) {
+  const joints = part.joints ?? [];
+  const goal = (j) => (kept.has(j.id) ? j.now : within(j, sent.get(j.id) ?? j.now));
+  const values = Object.fromEntries(joints.map((j) => [j.id, goal(j)]));
+  for (const one of part.ties?.length ? linkagesOf(part) : []) {
+    try {
+      Object.assign(values, settleLinkage({ ...part, ...one }, [...sent.keys()], kept, goal));
+    } catch {
+      // Such as a size that is missing: each joint goes to its own place.
+    }
+  }
+  const moved = joints.filter((j) => values[j.id] !== j.now);
+  for (const j of moved) j.now = values[j.id];
+  return moved.length > 0;
+}
+
+function settleLinkage(one, sent, kept, goal) {
+  const mechanism = mechanismOf(one);
+  const size = sizeOf(mechanism);
+  let values = standing(one);
+  const apart = gaps(mechanism, values, size).some((row) => Math.abs(row.gap) > TOGETHER * size);
+  const byHand = one.joints.filter((j) => kept.has(j.id));
+  if (byHand.length && !apart) return values;
+  const asked = sent.map((id) => one.joints.find((j) => j.id === id)).filter(Boolean);
+  const turned = apart ? one.joints.filter((j) => j.now) : [];
+  const drivers = driversOf(one, [byHand, asked, turned].find((list) => list.length) ?? []);
+  if (apart) values = Object.fromEntries(one.joints.map((j) => [j.id, 0]));
+  for (const j of drivers) values = drive(mechanism, values, j.id, goal(j)).values;
+  return values;
 }

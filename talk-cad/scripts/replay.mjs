@@ -15,7 +15,8 @@ import { refuseInside } from './read-only.mjs';
 import { serve } from './serve.mjs';
 import { cutPicture, drawSheet } from './sheet.mjs';
 import { loadKernel } from '../test/load-kernel.js';
-import { applyLine, clone, emptyPart, hasInside, lineForPiece, lineReader, modelText, plainWords, stillWanted } from '../src/model.js';
+import { clone, emptyPart, hasInside, lineForPiece, lineReader, modelText, plainWords, stillWanted } from '../src/model.js';
+import { applySent, settleSent } from '../src/linkage.js';
 import { piecesOf as findPieces } from '../src/pieces.js';
 import { buildPrompt } from '../src/prompt.js';
 import { knownBefore, newSide, seenAs } from '../src/turned.js';
@@ -85,10 +86,11 @@ export async function takeAnswer({ part: before, ask, prompt, images, effort, on
   let part = clone(before);
   let errors = [];
   const touched = new Set();
+  const sent = new Map();
   let stopped = false;
   const { raw, failed } = await askLines({ ask, prompt, images, effort, onLine(line) {
     if (stopped) return;
-    const res = applyLine(part, line);
+    const res = applySent(part, line, sent);
     if (res.kind === 'error') errors.push(res.text);
     if (res.changed && ['feature', 'joint', 'tie'].includes(res.kind)) touched.add(res.id);
     onLine(res);
@@ -98,6 +100,7 @@ export async function takeAnswer({ part: before, ask, prompt, images, effort, on
     }
   }, onBad: (text) => errors.push(`this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`) });
   if (stopped) errors = [];
+  else settleSent(part, sent);
   return { part, errors, touched, stopped, raw, failed };
 }
 
@@ -165,16 +168,18 @@ export async function makePieces({ shots, now, land, ask, promptFor, sheet, kern
     const draft = clone(part);
     const names = {};
     const touched = new Set();
+    const sent = new Map();
     for (const given of held) {
       if (given.say || given.ask || given.seen || given.empty) continue;
       if (given.stop) return 'the answer stopped';
       const { line } = lineForPiece(given, piece, draft, names);
       if (!line || !stillWanted([line], was, part).length) continue;
-      const res = applyLine(draft, line);
+      const res = applySent(draft, line, sent);
       if (res.kind === 'error' && !line.remove) errors.push(res.text);
       if (res.changed && ['feature', 'joint', 'tie'].includes(res.kind)) touched.add(res.id);
     }
     if (errors.length) return errors.join('; ');
+    settleSent(draft, sent);
     const report = kernel.build(draft, { fine: true });
     if (report.problems.some((p) => p.level === 'error' && touched.has(p.id))) return 'the new version could not be built, so the earlier one was kept';
     land({ part: draft, report });

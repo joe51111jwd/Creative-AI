@@ -56,8 +56,9 @@ import { limitsText, pieceScore, shapeScore, throughHoles, turnMesh } from './sh
 import { tieScore } from './tie-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { inWhole } from '../src/camera.js';
+import { applySent, settleSent } from '../src/linkage.js';
 import { movementText } from '../src/movement.js';
-import { applyLine, clone, emptyPart, lineReader, modelText } from '../src/model.js';
+import { clone, emptyPart, lineReader, modelText } from '../src/model.js';
 import { CASES, framesOf, sideOf, standing, wordTurns } from './eval-cases.mjs';
 
 const { values: opt, positionals: only } = parseArgs({
@@ -226,8 +227,9 @@ async function runCase(c, run) {
       let first = 0;
       let shapeAt = 0; // when there was first something to see
       const errors = [];
+      const joints = new Map();
       const reader = lineReader((line) => {
-        const res = applyLine(part, line);
+        const res = applySent(part, line, joints);
         if (res.kind === 'error') errors.push(res.text);
         if (res.kind === 'feature') shapeAt ||= Date.now() - t0;
         if (res.kind === 'ask') asks.push((lastAsk = res.text));
@@ -252,6 +254,7 @@ async function runCase(c, run) {
         },
       });
       reader.push(raw, true);
+      settleSent(part, joints);
       const took = (Date.now() - t0) / 1000;
       times.push(`${task} ${(first / 1000).toFixed(0)}/${(shapeAt / 1000).toFixed(0)}/${took.toFixed(0)}s`);
       talk.forEach((t) => delete t.fresh);

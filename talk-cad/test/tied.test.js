@@ -1,7 +1,7 @@
-// Pieces that are tied together move together: by slider and by voice.
+// Pieces that are tied together move together: by slider, by voice and by Claude.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bench, openPage, speak, test, text, until } from './page.js';
+import { bench, gate, idle, openPage, speak, test, text, until } from './page.js';
 
 openPage();
 const engine = () => JSON.parse(readFileSync('test/linkages/engine.json', 'utf8'));
@@ -96,5 +96,40 @@ test('by voice it says where the pieces really stand', async () => {
   await near('crank_turn', 10);
   await speak('Open the wheel 5 degrees.');
   await until(() => document.querySelector('#said').textContent === 'The wheel is at 5°.');
+  assert.deepEqual(bench.errors, []);
+});
+
+// Says it, and lets Claude answer with these lines.
+const turned = (id, now) => ({ joint: { ...engine().joints.find((j) => j.id === id), now } });
+async function answer(words, ...lines) {
+  bench.answers.push(lines);
+  const before = bench.asked.length;
+  await speak(words);
+  while (bench.asked.length === before) await new Promise((ok) => setTimeout(ok, 50));
+}
+
+test('the piston follows the crank that Claude turned, and one undo brings both back', async () => {
+  await open(engine());
+  await until(() => document.querySelector('#joint-piston_slide')?.min === '-20');
+  await answer('I am holding it like this at the moment.', turned('crank_turn', 90), turned('piston_slide', 9), { say: 'Like that.' });
+  await until(() => Number(document.querySelector('#joint-crank_turn').value) === 90);
+  await idle();
+  await near('piston_slide', -12.34);
+  await near('rod_swing', -76.5, 1);
+  await bench.page.click('#undo');
+  for (const id of ['crank_turn', 'piston_slide', 'rod_swing']) await near(id, 0, 0);
+});
+
+test('a joint moved by hand while Claude answers stays, and so does what is tied to it', async () => {
+  const { opened, open: go } = gate();
+  await answer('And now I am holding it like this instead.', turned('crank_turn', 90), { say: 'One moment.' }, { wait: opened }, turned('piston_slide', 9), { say: 'There it is.' });
+  await until(() => document.querySelector('#said').textContent === 'One moment.');
+  await slideTo('crank_turn', 30);
+  const piston = await now('piston_slide');
+  go();
+  await until(() => document.querySelector('#said').textContent === 'There it is.');
+  await idle();
+  await near('crank_turn', 30, 0);
+  await near('piston_slide', piston, 0);
   assert.deepEqual(bench.errors, []);
 });

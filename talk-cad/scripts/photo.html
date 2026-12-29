@@ -32,10 +32,10 @@ function ruler(len) { // len in mm, printed 0..len with 1 mm ticks
   m.geometry.translate(len / 2, -13, 0.6); m.castShadow = true; return m; // origin: the zero mark on the ticked edge
 }
 let part, scale;
-window.setPart = ({ vertices, normals, triangles, color = '#9aa3aa' }) => {
+window.setPart = ({ vertices, normals, triangles, color = '#9aa3aa', metalness = 0.55, roughness = 0.42 }) => {
   if (part) scene.remove(part);
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3)); g.setIndex(triangles);
-  part = new T.Mesh(g, new T.MeshStandardMaterial({ color, metalness: 0.55, roughness: 0.42 })); part.castShadow = part.receiveShadow = true; scene.add(part);
+  part = new T.Mesh(g, new T.MeshStandardMaterial({ color, metalness, roughness })); part.castShadow = part.receiveShadow = true; scene.add(part);
 };
 window.shoot = ({ rot = [0, 0, 0], eye, look = [0, 0, 10], fov = 32, rule, light = 1 }) => {
   sun.intensity = 2 * light; scene.environmentIntensity = light; scene.background.copy(wall).multiplyScalar(light);

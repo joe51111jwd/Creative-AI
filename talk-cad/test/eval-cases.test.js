@@ -85,6 +85,26 @@ test('every shot of every case has a pose and a light that work', () => {
   }
 });
 
+test('what a case is made of is something the pictures can show', () => {
+  for (const { name, look } of CASES.filter((c) => c.look)) {
+    assert.deepEqual(Object.keys(look).filter((k) => !['color', 'metalness', 'roughness'].includes(k)), [], name);
+    assert.match(look.color ?? '#000000', /^#[0-9a-f]{6}$/, name);
+    for (const v of [look.metalness ?? 0, look.roughness ?? 0]) assert.ok(v >= 0 && v <= 1, `${name}: ${v}`);
+  }
+});
+
+test('the white cover and the polished knob are one piece each, shown from below too, and no detail is said', () => {
+  for (const name of ['shape-white-cover', 'shape-polished-knob']) {
+    const c = CASES.find((o) => o.name === name);
+    assert.ok(c.look, name);
+    const out = kernel.build(c.truth);
+    assert.deepEqual(out.problems, [], name);
+    assert.equal(out.pieces, 1, name);
+    assert.ok(shotsOf(c).length >= 4 && shotsOf(c).some((s) => s.rot?.[0] === 180), name);
+    for (const { say = '' } of c.turns) assert.doesNotMatch(say, /\d|groove|seam|recess|dent|step|flat|bore|hole|white|shiny|polish/, name);
+  }
+});
+
 const shotsOf = (c) => c.turns.flatMap((t) => t.shots ?? []);
 const pebble = CASES.find((c) => c.name === 'shape-pebble-case');
 

@@ -105,7 +105,7 @@ async function runCase(c, run) {
         if (out.problems.length) throw new Error(`part standing at ${at}: ${JSON.stringify(out.problems)}`);
         meshes.set(at, plainMesh(out));
       }
-      await page.evaluate((m) => window.setPart(m), meshes.get(at));
+      await page.evaluate((m) => window.setPart(m), { ...meshes.get(at), ...c.look });
       shown = at;
     };
     const told = c.told ?? c.turns.map((t) => t.say).filter(Boolean);

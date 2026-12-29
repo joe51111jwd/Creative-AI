@@ -21,6 +21,8 @@ export function sideOf({ rot = [0, 0, 0], eye, look = [0, 0, 10] }) {
 //   pose   where joints stand, in degrees or mm by id, such as { lid_hinge: 80 }; the others stay as in the true part
 //   hide   groups that are left out, such as pieces lifted out, with '' for the steps without a group
 //   light  1 is a bright room, as when left out, and about 0.15 a dark one
+// A case may have a `look`, what it is made of: `color`, `metalness` and `roughness`, the last two
+// from 0 to 1. What is left out is as in scripts/photo.html, a grey metal.
 // A case may have `told`, which describes the closed thing in words alone, with its sizes.
 const P = (features, joints = []) => ({ name: 'truth', params: {}, notes: [], features, joints: joints.map((j) => ({ min: 0, now: 0, ...j })) });
 const ovals = (...list) => list.map(([h, w, d]) => ({ h, shape: { kind: 'ellipse', w, h: d } }));
@@ -291,6 +293,38 @@ export const CASES = [
       { say: "here's a clip, model this", shots: [{ eye: [110, -150, 90], look: [33, 0, 8] }, { eye: [33, -190, 12], look: [33, 0, 10], fov: 28 }] },
       { say: 'it opens like this', shots: [{ eye: [130, -150, 80], look: [30, 0, 22], pose: { arm_hinge: 35 } }, { eye: [33, -210, 24], look: [30, 0, 24], fov: 30, pose: { arm_hinge: 40 } }] },
       { shots: [{ eye: [-90, -130, 90], look: [28, 0, 10] }, { rot: [180, 0, 0], eye: [100, -130, 120], look: [33, 0, 8] }, { rot: [0, 0, -30], eye: [170, -70, 70], look: [30, -12, 18], pose: { arm_hinge: 30 }, light: 0.15 }] },
+    ],
+  },
+  {
+    // Glossy white plastic, where only faint shading shows the shallow details:
+    // a seam groove around the sides and an oval dent in the top. Hollow, with two posts inside.
+    name: 'shape-white-cover',
+    look: { color: '#f3f3f0', metalness: 0, roughness: 0.18 },
+    truth: P([
+      { id: 'shell', type: 'extrude', depth: 20, shape: { kind: 'rect', w: 84, h: 54, r: 14 }, round: { r: 4, edges: { face: '+Z' } }, hollow: { t: 2.4, open: ['-Z'] } },
+      { id: 'seam', type: 'extrude', op: 'cut', at: [0, 0, 6], depth: 1.2, shape: { kind: 'rect', w: 84, h: 54, r: 14, band: { w: 0.8 } } },
+      { id: 'dent', type: 'extrude', op: 'cut', axis: '-Z', at: [20, 0, 20], depth: 1.2, shape: { kind: 'slot', len: 26, w: 14, angle: 90 } },
+      { id: 'posts', type: 'cylinder', at: [28, 0, 3], d: 7, h: 15, repeat: { mirror: 'X' } },
+      { id: 'screws', type: 'hole', axis: '+Z', at: [28, 0, 3], d: 3, depth: 10, repeat: { mirror: 'X' } },
+    ]),
+    turns: [
+      { say: "here's a plastic cover, model this", shots: [{ eye: [110, -180, 120], look: [0, 0, 8] }, { eye: [0, -220, 24], look: [0, 0, 10], fov: 26 }] },
+      { shots: [{ eye: [0, -50, 230], look: [0, 0, 10], fov: 28 }, { eye: [-210, 50, 50], look: [0, 0, 10], fov: 26 }, { rot: [180, 0, 0], eye: [80, -130, 190], look: [0, 0, 8], fov: 28 }] },
+    ],
+  },
+  {
+    // Polished metal, which mirrors the room: a turned knob with a step, a flat
+    // on one side of the grip and a blind bore from below.
+    name: 'shape-polished-knob',
+    look: { color: '#d9dbdd', metalness: 1, roughness: 0.12 },
+    truth: P([
+      { id: 'body', type: 'revolve', profile: [[0, 0], [22, 0, 1], [22, 8, 1.5], [15, 8], [15, 30, 2], [0, 30]] },
+      { id: 'flat', type: 'extrude', op: 'cut', at: [0, -16, 12], depth: 20, shape: { kind: 'rect', w: 40, h: 10 } },
+      { id: 'bore', type: 'hole', axis: '+Z', at: [0, 0, 0], d: 10, depth: 18 },
+    ]),
+    turns: [
+      { say: 'this is a metal knob, model it', shots: [{ eye: [70, -120, 80], look: [0, 0, 13] }, { eye: [0, -150, 20], look: [0, 0, 14], fov: 26 }] },
+      { shots: [{ eye: [0, -30, 150], look: [0, 0, 14], fov: 28 }, { eye: [150, 0, 30], look: [0, 0, 14], fov: 26 }, { rot: [180, 0, 0], eye: [50, -80, 120], look: [0, 0, 14], fov: 28 }] },
     ],
   },
 ];

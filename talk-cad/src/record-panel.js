@@ -10,9 +10,9 @@ const SHOW = [
   ['right', 'Right side'],
   ['top', 'Top'],
   ['bottom', 'Bottom'],
-  ['edge', 'Edge-on'],
-  ['details', 'Holes, slots, steps'],
 ];
+// Listed only once seen or named: not every part opens, and no picture is ever answered with the other two.
+const LATER = { inside: 'Inside', edge: 'Edge-on', details: 'Holes, slots, steps' };
 // While the model builds there is room for one line, so only the short names are in it.
 const GLANCE = FACES.map((id) => [id, id[0].toUpperCase() + id.slice(1)]);
 const GUIDE = 'Turn it slowly all the way round, then bring holes and small details up close.';
@@ -61,8 +61,8 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     if (live.seen.has(id)) return;
     live.seen.add(id);
     for (const list of [live.list, live.glance]) {
-      // Not every part opens, so the inside is listed only once it has been seen.
-      if (id === 'inside') list.append(sideItem(['inside', 'Inside']));
+      // The row has no room for the two that are not sides.
+      if (LATER[id] && (list === live.list || id === 'inside')) list.append(sideItem([id, LATER[id]]));
       const entry = [...list.children].find((li) => li.dataset.side === id);
       entry?.classList.add('seen');
       entry?.append(el('span', { className: 'aloud-only' }, ', seen'));

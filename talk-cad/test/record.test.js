@@ -15,7 +15,7 @@ const recording = () => until(() => document.querySelector('.clock')?.textConten
 
 // The list may name the sides. Nothing else may, and none of them can be pressed.
 async function namesNoSide() {
-  assert.equal(await bench.page.locator('.sides li').count(), 8);
+  assert.equal(await bench.page.locator('.sides li').count(), 6);
   assert.equal(await bench.page.locator('#record :is(button, a, [role=button])').filter({ hasText: /front|back|left|right|top|bottom|edge|next/i }).filter({ hasNotText: 'Stop' }).count(), 0);
   assert.doesNotMatch(await text('#ask-text'), /\b(front|back|left|right|top|bottom|edge)\b/i);
 }

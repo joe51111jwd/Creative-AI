@@ -82,7 +82,7 @@ const facesBack = () => {
 
 test('a side seen in the newest picture is ticked, and the model turns to it, without a word', async () => {
   assert.deepEqual(await ticked(), ['front'], 'the inside it was not sure of is not listed');
-  assert.equal(await bench.page.locator('.sides li').count(), 8);
+  assert.equal(await bench.page.locator('.sides li').count(), 6);
   assert.deepEqual(await glance(), ['Front, seen', 'Back', 'Left', 'Right', 'Top', 'Bottom'], 'the row on screen while the model builds');
   assert.equal(await bench.page.evaluate(facesBack), false);
   const [from, words] = [looks().length, of('heard').length];
@@ -124,14 +124,36 @@ test('a side a picture ticked is not counted again when they name it, and their 
   assert.deepEqual(bench.errors, []);
 });
 
+test('pictures alone tick the whole list, and a side profile or holes join it once named', async () => {
+  const open = () => bench.page.locator('.sides li:not(.seen)').allTextContents();
+  assert.deepEqual(await open(), ['Right side', 'Top', 'Bottom']);
+  const count = of('seen').length;
+  bench.answers = [[{ say: 'It matches.' }, { seen: ['right', 'top', 'bottom'].map((side) => ({ ...front, picture: 3, side })) }]];
+  await bench.page.click('#compare');
+  await written('seen', count + 3);
+  await until(() => !document.querySelector('.sides li:not(.seen)'));
+  await idle();
+  assert.deepEqual(await ticked(), ['front', 'back', 'left', 'right', 'top', 'bottom', 'inside']);
+  assert.ok(sides().every(([, by]) => by === 'picture'), 'no tick needed a word');
+  await speak('this is the side profile');
+  await until(() => document.querySelector('.sides .seen[data-side=edge]')?.textContent === 'Edge-on, seen');
+  await speak('look at the holes');
+  await until(() => document.querySelector('.sides .seen[data-side=details]')?.textContent === 'Holes, slots, steps, seen');
+  await written('side', 9);
+  assert.deepEqual(sides().slice(-2), [['edge', 'said'], ['details', 'said']]);
+  assert.deepEqual(await open(), []);
+  await idle();
+  assert.deepEqual(bench.errors, []);
+});
+
 test('New part clears the ticks in the row and in the list, and a side can be ticked again', async () => {
-  assert.deepEqual(await glance(), ['Front, seen', 'Back, seen', 'Left, seen', 'Right', 'Top', 'Bottom', 'Inside, seen']);
+  assert.deepEqual(await glance(), ['Front, seen', 'Back, seen', 'Left, seen', 'Right, seen', 'Top, seen', 'Bottom, seen', 'Inside, seen']);
   assert.ok((await bench.page.locator('.glance').boundingBox()).height <= 32, 'one line');
   assert.equal(await bench.page.locator('.glance :is(button, a, input)').count(), 0);
   await bench.page.click('#new');
   assert.deepEqual(await glance(), ['Front', 'Back', 'Left', 'Right', 'Top', 'Bottom']);
   assert.deepEqual(await ticked(), []);
-  assert.equal(await bench.page.locator('.sides li').count(), 8);
+  assert.equal(await bench.page.locator('.sides li').count(), 6);
   assert.doesNotMatch(await bench.page.locator('#ask-text').textContent(), /\b(front|back|left|right|top|bottom|inside)\b/i);
   await speak('this is the front');
   await until(() => document.querySelector('.glance .seen')?.textContent === 'Front, seen');

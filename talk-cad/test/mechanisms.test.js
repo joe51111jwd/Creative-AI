@@ -177,6 +177,32 @@ test('the notes on engines tell where the crank pins of several cylinders stand'
   says('Crank and piston', '180 degrees apart for 2 cylinders, 120 for 3', '0, 180, 180 and 0 for 4', '0, 120, 240, 240, 120 and 0 for 6', 'In a V two rods', 'one shared pin');
 });
 
+test('the stated room for a connecting rod is what the rod needs over the whole turn', () => {
+  says('Crank and piston', 'b = asin(r * sin(a) / L)', 'y = r * cos(a) + L * cos(b)', '(y - h) * tan(b)', 'W / (2 * cos(b)) further', 'a = 60, 70 and 80', 's * tan(b) + W / (2 * cos(b)), largest at a = 90', 'h = L - r - s');
+  const rad = Math.PI / 180;
+  const whole = Array.from({ length: 361 }, (_, a) => a);
+  for (const [r, L, W, s] of [[20, 60, 8, 8], [20, 70, 10, 10], [5, 25, 3, 4], [50, 160, 20, 0]]) {
+    const lean = (a) => Math.asin((r * Math.sin(a * rad)) / L);
+    const wrist = (a) => r * Math.cos(a * rad) + L * Math.cos(lean(a));
+    const stated = (a, h) => (wrist(a) - h) * Math.tan(lean(a)) + W / (2 * Math.cos(lean(a)));
+    // The same from the rod's two pins: where its outer edge, a line beside the one through them, crosses the height.
+    const edge = (a, h) => {
+      const [x, y] = [r * Math.sin(a * rad), r * Math.cos(a * rad)];
+      const [ux, uy] = [-x / L, (wrist(a) - y) / L];
+      const [ex, ey] = [x + (uy * W) / 2, y - (ux * W) / 2];
+      return ex + ((h - ey) * ux) / uy;
+    };
+    const h = L - r - s;
+    near(Math.min(...whole.map(wrist)) - s, h);
+    for (const low of [h, (h + r) / 2]) {
+      whole.forEach((a) => near(stated(a, low), edge(a, low)));
+      const most = Math.max(...whole.map((a) => edge(a, low)));
+      assert.ok(most - Math.max(...[60, 70, 80].map((a) => stated(a, low))) < 0.01 * most, `${r}, ${L}, ${low}`);
+    }
+    near(Math.max(...whole.map((a) => edge(a, wrist(a) - s))), s * Math.tan(Math.asin(r / L)) + W / (2 * Math.cos(Math.asin(r / L))));
+  }
+});
+
 test('a longer name is not also a mention of the shorter one inside it', () => {
   assert.equal(find('Scissors jack'), 'Scissor jack');
   assert.equal(find('Scissor lift'), 'Scissor lift');

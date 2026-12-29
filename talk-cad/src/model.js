@@ -1831,7 +1831,9 @@ const verbInLabel = (labels, verb) => labels.some(([, , label]) => label.some((t
 // The sentences that say how many there are in total, which is the # in them: "there are 5 ribs". "Add 5 ribs" does not.
 // So does a wish: "give it 6 ribs", "I want 6 ribs", "use 6 ribs". "Make 6 ribs" may ask for new ones.
 const WISHES = "(?:no )*(?:(?:(?:(?:can|could|would) you|let's) )?(?:(?:just|please|now) )*(?:give it|use|go with)|(?:i|we) (?:(?:just|now|actually) )*(?:want|need)|(?:i|we)(?:'d| would) like)";
-const HOW_MANY = new RegExp(`^(?:(?:there are|there should be|it has|make it|make that|i count|${WISHES}) )?# (?<thing>.+)$`);
+// A wrong count is often corrected with one more word: "there are only 3 ribs", "it just has 3 ribs".
+const ONLY = '(?:(?:only|just|actually) )*';
+const HOW_MANY = new RegExp(`^(?:(?:(?:there are|there should ${ONLY}be|it ${ONLY}has|i count) ${ONLY}|(?:make it|make that|${WISHES}) ))?# (?<thing>.+)$`);
 const COUNT_WORDS = new Set(['number', 'count', 'how', 'many', 'of', 'the']);
 
 // The one size in degrees that "the tilt" means when it is called "Tilt angle", or that "the angle" means when the part

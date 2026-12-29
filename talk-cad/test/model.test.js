@@ -1192,12 +1192,22 @@ test('a count is changed at once when the total is said with the thing that is c
     const line = (value) => ({ param: 'n', value, unit: '', source: 'said', label });
     const accepted = [`5 ${many}`, `five ${many}`, `There are 5 ${many}.`, `there should be five ${many}`, `it has 5 ${many}`, `make it five ${many}`, `make that 5 ${many}`, `I count 5 ${many}`, `Okay, so there are 5 ${many} now`];
     for (const said of accepted) assert.deepEqual(quickEdit(said, p), line(5), `${said}: ${label}`);
+    const corrected = [
+      `there are only five ${many}`, `there are just 5 ${many}`, `There are actually five ${many}.`, `there are actually only 5 ${many}`, `there should only be 5 ${many}`,
+      `there should be only 5 ${many}`, `it has only five ${many}`, `it has just 5 ${many}`, `it has actually 5 ${many}`, `it only has five ${many}`, `it just has 5 ${many}`, `I count only 5 ${many}`,
+    ];
+    for (const said of corrected) {
+      assert.deepEqual(quickEdit(said, p), line(5), `${said}: ${label}`);
+      assert.deepEqual(quickEdits(said, p), [line(5)], `${said}: ${label}`);
+    }
     assert.deepEqual(quickEdit(`make it one ${one}`, p), line(1), label);
     assert.deepEqual(quickEdit(`there are twenty four ${many}`, p), line(24), label);
     const toClaude = [
       `add 5 ${many}`, `there are 5 more ${many}`, `5 ${many} on the left`, `5 mm ${many}`, `make it 5 mm ${many}`, `5 of the ${many}`, `remove 5 ${many}`,
       `2.5 ${many}`, `half ${many}`, `two and a half ${many}`, `1/2 ${many}`, `0 ${many}`, `there are zero ${many}`,
       `5 ${many}?`, `there are 5 ${many}?`, `are there 5 ${many}`, `should there be 5 ${many}`, `5 or 6 ${many}`, `there are 5 knobs`, `5 left ${many}`,
+      `are there only 5 ${many}?`, `are there only 5 ${many}`, `there are only 5 ${many}?`, `does it only have 5 ${many}?`, `there are only 5 knobs`, `there are only 5 ${many} and a knob`,
+      `there are only 5 ${many} on the left`, `it only has 5 mm ${many}`, `there are only 5 more ${many}`,
     ];
     for (const said of toClaude) assert.equal(quickEdit(said, p), null, `${said}: ${label}`);
     for (const other of [`Number of ${many}`, `Left ${one} count`]) {

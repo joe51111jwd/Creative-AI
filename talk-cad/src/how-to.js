@@ -1,6 +1,9 @@
 // Answers questions about using the page, such as "how do I save this" or "where is the undo button", with where to press and what to say.
 
-import { FILE_KINDS, fileAsked, printAsked, stepsNamed, stepsToUndo, workingJoints } from './model.js';
+import { jointsByHand } from './linkage.js';
+import { FILE_KINDS, fileAsked, jointsNamed, movedName, piecesListed, plainWords, printAsked, removalNamed, stepsMoved, stepsNamed, stepsToUndo, turnedTo, workingJoints } from './model.js';
+import { insideAsked } from './sides.js';
+import { TO_TRY, pieceNames, stepNames } from './sayings.js';
 
 const WHO = '(?:i|we|you)';
 const WAYS = [
@@ -38,8 +41,54 @@ const ASKS_FILE = whole(...[
   `(?:where|how) (?:do|can) ${WHO} find ${FILE}`,
 ].map((way) => `${way}(?: (?:to|in))?${ON_COMPUTER}`));
 
+// A piece or step in general, as in "how do I hide a piece" or "how do I delete something".
+const KIND = '(?:piece|part|step|component|feature|bit|thing|object)s?';
+const ANY_PIECE = whole(
+  'something|anything|one|some|some of (?:it|them)',
+  `(?:(?:a|an|one|some|any|single|moving|hidden|of the|of its|of my) )*${KIND}(?: (?:of|on|in|from) ${IT})?`,
+  '(?:the|this|that|these|those|its) (?:(?:moving|hidden) )?(?:piece|step|component|feature)s?',
+);
+const POINTED = /^(?:it|this|that|them)$/;
+const ON_PAGE = /\b(?:app|page|window|tab|screen|browser|camera|mic|mike|microphone|light|picture|photo|image|video|film|recording|file|download|project|list|menu|button|example|ruler|background|sound|voice)s?\b/;
+
+// What "hide a piece" or "hide the lid" is about, after one of these verbs: { name }, or {} for no piece in particular.
+// Null when it is nothing on the part. Before there is a model, any name may be that of a piece, unless it is something of the page.
+function pieceAsked(verbs, words, part, onScreen = true) {
+  const [, thing] = new RegExp(`^(?:${verbs}) (.+)$`).exec(words) ?? [];
+  if (!thing) return null;
+  if (ANY_PIECE.test(thing) || (onScreen && POINTED.test(thing))) return {};
+  const [, article, name] = /^((?:one of |all )?(?:the|my|its|this|that|an?) )?(.+)$/.exec(thing);
+  if (stepsNamed(name, part).length || jointsNamed(name, part).length) return { name };
+  return article && !part.features.length && !ON_PAGE.test(name) ? {} : null;
+}
+
+const HIDES = 'hide';
+const SHOWS = 'show|unhide|bring back';
+const REMOVES = 'remove|delete|get rid of|erase|take away';
+const MOVES = 'move|shift|nudge|reposition';
+const SWINGS = 'open|open up|close|shut';
+const NUDGED = /(?: (?:a (?:little|tiny|bit|little bit|tiny bit)|slightly|around|over|up|down|left|right|somewhere else|to (?:the (?:side|left|right)|another (?:place|spot))))+$/;
+const isOff = (f) => Boolean(f.off);
+
+// The first of these sentences whose piece or step the command itself would find, so that what the answer says works.
+const working = (start, sentences, fits) => sentences.find((said) => piecesListed(start, plainWords(said), said, fits));
+const orSay = (words) => (words ? `, or say "${words}"` : '');
+const inSteps = (button, words) => `Open Steps beside the model and press ${button}${orSay(words)}.`;
+
+// The piece with a slider that was asked about, or else the first one.
+function pieceMoved(name, part) {
+  const sliders = jointsByHand(part).filter((j) => workingJoints(part).some(({ id }) => id === j.id));
+  const meant = name ? jointsNamed(name, part) : [];
+  const asked = meant.find(({ id }) => sliders.some((j) => j.id === id));
+  if (asked) return { joint: asked, called: meant.length > 1 || sameName(part.name, name) ? movedName(asked, part) : name };
+  const joint = sliders.find((j) => jointsNamed(movedName(j, part), part).length) ?? sliders[0];
+  return joint && { joint, called: movedName(joint, part) };
+}
+
 // `asks` tells whether plain words, without "how do I", are about the topic. `button` is what its button may be called.
 // `answer` gets what was asked and how the page is now: whether it is `empty`, on its start screen (`idle`), has an `earlier` part to open, and the name of the file `saved` last.
+// Those marked `pieces` are about working with the model. Their answers also get the `part`, whether it is their `own` or the example, how many `pieces` are drawn, whether they are spread
+// `apart` or some are lifted `out`, whether the model is cut open (`inside`), and whether it has a movement that `plays` or is `playing` now.
 const TOPICS = {
   file: {
     asks: () => false, // ASKS_FILE finds it, in the whole sentence
@@ -93,6 +142,105 @@ const TOPICS = {
     button: whole('mic', 'mike', 'microphone', 'mute'),
     answer: () => 'Press Mic beside the box for typing to turn it on or off, or say "mute" to turn it off.',
   },
+  hide: {
+    pieces: true,
+    asks: (words, part, onScreen) => pieceAsked(HIDES, words, part, onScreen) !== null,
+    button: whole('hide'),
+    answer: (words, { empty, part }) => {
+      if (empty) return 'There is no model yet, so there is nothing to hide.';
+      const names = [pieceAsked(HIDES, words, part)?.name, ...pieceNames(part), ...stepNames(part)].filter(Boolean);
+      return inSteps('Hide', working(/^hide the /, names.map((name) => `hide the ${name}`), (said) => said.every((name) => stepsNamed(name, part).some((f) => !f.off))));
+    },
+  },
+  show: {
+    pieces: true,
+    // "Show a part" may be about the camera, and "show the lid" about a closer look, so something has to be hidden or be called so.
+    asks: (words, part) => whole(`(?:${SHOWS}) (?:everything|(?:(?:a|the|my) )?hidden ${KIND})`, `unhide ${KIND}`).test(words)
+      || (part.features.some(isOff) && whole(`(?:${SHOWS}) (?:a|the) (?:piece|step)s?`).test(words))
+      || stepsNamed(pieceAsked(SHOWS, words, part)?.name ?? '', part).some(isOff),
+    button: whole('show', 'unhide'),
+    answer: (words, { empty, part }) => {
+      if (empty) return 'There is no model yet, so nothing is hidden.';
+      if (!part.features.some(isOff)) return 'Nothing is hidden now.';
+      const name = pieceAsked(SHOWS, words, part)?.name;
+      return inSteps('Show', working(/^show the /, name ? [`show the ${name}`] : [], (said) => said.every((one) => stepsNamed(one, part).some(isOff))) ?? 'show everything');
+    },
+  },
+  remove: {
+    pieces: true,
+    asks: (words, part, onScreen) => pieceAsked(REMOVES, words, part, onScreen) !== null,
+    button: whole('remove', 'delete'),
+    answer: (words, { empty, part, own }) => {
+      if (empty) return 'There is no model yet, so there is nothing to remove.';
+      const name = pieceAsked(REMOVES, words, part)?.name;
+      return inSteps('Remove', own && working(/^remove the /, name ? [`remove the ${name}`] : TO_TRY.remove(part), (said) => removalNamed(said, part) !== null));
+    },
+  },
+  inside: {
+    pieces: true,
+    asks: (words, part) => insideAsked(words, part.name)
+      || whole(`(?:look|see|peek|view)(?: (?:at|what's|what is))? (?:the )?(?:inside|into)(?: of)?(?: (?:${IT}|(?:a|the) (?:piece|step)))?`).test(words)
+      || Boolean(pieceAsked('(?:look|see|peek) (?:inside|into)(?: of)?|(?:see|look at|view) the inside of', words, part)),
+    button: whole('inside'),
+    answer: (_, { empty, inside }) => {
+      if (empty) return 'There is no model to look inside yet.';
+      return inside ? 'You see the inside now: press Inside under the model again, or say "close the cut", to close it.' : 'Press Inside under the model, or say "show me the inside".';
+    },
+  },
+  apart: {
+    pieces: true,
+    asks: (words, part) => {
+      const [, thing] = /^(?:take|pull) (.+) apart$/.exec(words) ?? /^(?:disassemble|explode) (.+)$/.exec(words) ?? /^put (.+?) (?:back )?together$/.exec(words) ?? [];
+      return whole('(?:see|spread(?: out)?) (?:all )?the pieces(?: (?:apart|out))?').test(words)
+        || (Boolean(thing) && (whole(IT, 'everything', '(?:all )?the pieces').test(thing) || sameName(part.name, thing.replace(/^(?:the|my) /, '')) || (!part.features.length && /^the /.test(thing) && !ON_PAGE.test(thing))));
+    },
+    button: whole('take apart', 'put together'),
+    answer: (words, { empty, pieces, apart, out }) => {
+      if (empty) return 'There is no model to take apart yet.';
+      if (pieces < 2) return 'The model is only one piece now, so there is nothing to take apart.';
+      const joins = /together/.test(words);
+      if (apart) return `${joins ? '' : 'The pieces are apart now: to join them, '}${joins ? 'P' : 'p'}ress Put together under the model, or say "put it together".`;
+      if (joins && out) return 'Press Put it back on the model, or say "put it back".';
+      return `${joins ? 'The pieces are together now: to spread them, p' : 'P'}ress Take apart under the model, or say "take it apart".`;
+    },
+  },
+  move: {
+    pieces: true,
+    asks: (words, part) => pieceAsked(MOVES, words.replace(NUDGED, ''), part, false) !== null,
+    answer: (words, { empty, part }) => {
+      if (empty) return 'There is no model yet, so there is nothing to move.';
+      const name = pieceAsked(MOVES, words.replace(NUDGED, ''), part)?.name;
+      if (name && jointsNamed(name, part).length) {
+        const { joint, called } = pieceMoved(name, part) ?? {};
+        const turn = joint && TO_TRY.angle({ ...part, joints: [joint] }).find((said) => turnedTo(said, part)?.joints.length === 1);
+        if (joint) return `Drag the ${called} or its slider under the model${orSay(turn ?? `open the ${called}`)}.`;
+      }
+      const example = (name ? [`move the ${name} 5 mm to the left`] : TO_TRY.move(part)).find((said) => stepsMoved(said, part));
+      return `Say how far and which way${example ? `, as in "${example}"` : ''}.`;
+    },
+  },
+  swing: {
+    pieces: true,
+    // "How do I open it" may be about a file when nothing on the part moves, and "open a part" about an earlier one.
+    asks: (words, part, onScreen) => !whole(`(?:${SWINGS}) (?:something|anything|(?:(?:a|an|one|some|any) )?(?:part|step|thing|object)s?)`).test(words)
+      && pieceAsked(SWINGS, words, part, onScreen && workingJoints(part).length > 0) !== null,
+    answer: (words, { empty, part }) => {
+      if (empty) return 'There is no model yet, so there is nothing to open or close.';
+      const { called } = pieceMoved(pieceAsked(SWINGS, words, part)?.name, part) ?? {};
+      if (!called) return 'No piece on show moves, so there is nothing to open or close.';
+      return `Drag the ${called} or its slider under the model, or say "${/^open/.test(words) ? 'open' : 'close'} the ${called}".`;
+    },
+  },
+  play: {
+    pieces: true,
+    asks: whole(`(?:play|animate) ${IT}`, '(?:play|start) the (?:movement|motion|animation)', `(?:see|watch) (?:${IT} (?:move|moving|work|working)|how ${IT} (?:moves|works)|the (?:movement|motion|animation))`),
+    button: whole('play'),
+    answer: (_, { empty, plays, playing }) => {
+      if (empty) return 'There is no model yet, so there is nothing to play.';
+      if (!plays) return 'Nothing on this model moves, so there is nothing to play.';
+      return playing ? 'It plays now: press Stop under the model, or say "stop", to end it.' : 'Press Play under the model, or say "play it".';
+    },
+  },
 };
 
 const NOUNS = /\b(?:model|part|thing|design|project|file|view|size|dimension|measurement|mic|mike|microphone)(?=s?\b)/g;
@@ -111,9 +259,14 @@ export function howToAsked(plain, part, onScreen = true) {
   const [, button] = /^(.+) (?:button|menu)$/.exec(where ?? '') ?? [];
   const words = how ?? (button ? where : where && `open my ${where}`); // "where are my earlier parts"
   if (!words) return null;
-  const fits = ({ asks, button: called }) => (button ? called?.test(button) : asks.test?.(words) ?? asks(words, part));
+  // "Can I hide the lid" asks to do it, "show me how to open the lid" may ask to see it move, and "can I hide a piece" asks how.
+  const wantsIt = /^(?:(?:can|could) i|show me how) /.test(plain) && !/ (?:something|(?:a|an|one|any) (?:moving )?(?:piece|part|step))$/.test(words);
+  const fits = ({ asks, button: called, pieces }) => {
+    if (button) return called?.test(button);
+    return !(pieces && (wantsIt || !how)) && (asks.test?.(words) ?? asks(words, part, onScreen));
+  };
   const topic = Object.keys(TOPICS).find((name) => fits(TOPICS[name]));
-  if (!topic || (button ? isOnPart(where, part) : named(words, NOUNS))) return null;
+  if (!topic || (button ? isOnPart(where, part) : !TOPICS[topic].pieces && named(words, NOUNS))) return null;
   // "Turn it" may mean the crank, or the real part in front of the camera.
   if (topic === 'turn' && !/\b(?:model|view)\b/.test(words) && (!onScreen || workingJoints(part).length)) return null;
   return { topic, words };

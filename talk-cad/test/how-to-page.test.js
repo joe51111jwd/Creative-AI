@@ -23,6 +23,12 @@ const ANSWERS = {
   'Press “Open a project”': ['how do I open an earlier part', 'can I open a project', 'where are my old projects'],
   'Type over the number under Sizes': ['how do I change a size', 'can I change the size', 'where do I edit the dimensions'],
   'Drag the model': ['how do I turn the model', 'can I rotate it', 'how can I see it from the other side'],
+  'Open Steps beside the model and press Hide': ['how do I hide a piece', 'how do I hide the back hole'],
+  'Open Steps beside the model and press Remove': ['how do I delete something', 'where is the remove button'],
+  'Press Inside under the model': ['how do I look inside'],
+  'The model is only one piece now': ['how do I take it apart'],
+  'Say how far and which way': ['how do I move a piece'],
+  'Nothing on this model moves': ['how do I play it'],
   'Press Mic beside the box': ['how do I turn the mic on', 'can I turn the mic off', 'where is the mic button'],
 };
 
@@ -58,7 +64,7 @@ test('questions about the part still go to Claude', async () => {
   await type('a box with a lid');
   await dimsAre('60 mm', '40 mm', '34 mm');
   bench.checks = [];
-  for (const words of ['how do I open the lid', 'can I make it wider']) {
+  for (const words of ['how do I make the lid thinner', 'can I make it wider']) {
     bench.answers.push([{ say: `Answer to: ${words}` }]);
     await type(words);
     await says(`Answer to: ${words}`);

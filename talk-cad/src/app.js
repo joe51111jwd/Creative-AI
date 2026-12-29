@@ -2048,7 +2048,10 @@ const meansEarlier = (words) => building && !(asksLastAlone(words) && claudeAsks
 
 // "How do I turn it" may answer Claude, or be about a step they clicked on.
 const howTo = (words) => howToAsked(words, s.part, meansView() && clickedStep() === null);
-const sayHowTo = (asked) => sayAloud(howToSaid(asked, { empty: !hasSteps(s.part), idle: mode === 'idle', earlier: partsToOpen().length > 0, saved: lastSaved }));
+const sayHowTo = (asked) => sayAloud(howToSaid(asked, {
+  empty: !hasSteps(s.part), idle: mode === 'idle', earlier: partsToOpen().length > 0, saved: lastSaved,
+  part: s.part, own: ownModel(), pieces: viewer.pieces, apart: viewer.apart, out: viewer.out.length > 0, inside: viewer.inside, plays: Boolean(round), playing: Boolean(player),
+}));
 
 const ASKS_SAYINGS = /^(help( me)?|what (else )?can i (say|do)( (here|now))*|what can you do|show me what i can say|(show( me)?|list) the commands)$/;
 const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/;

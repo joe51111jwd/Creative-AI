@@ -58,8 +58,8 @@ export const APP_DOES = [
 
 const spoken = (name) => name.replaceAll('_', ' ').toLowerCase();
 const onScreen = (part) => part.features.filter((f) => !f.off).reverse(); // the last ones first, as the first is mostly the body that holds the rest
-const stepNames = (part) => onScreen(part).map((f) => spoken(f.label || f.id));
-const pieceNames = (part) => [...new Set(part.features.filter((f) => f.group && !f.off).map((f) => spoken(f.group)))].reverse();
+export const stepNames = (part) => onScreen(part).map((f) => spoken(f.label || f.id));
+export const pieceNames = (part) => [...new Set(part.features.filter((f) => f.group && !f.off).map((f) => spoken(f.group)))].reverse();
 
 // A limit that is less than how far the joint goes now, so that saying it changes something.
 function limitWords({ type, group, min, max }) {

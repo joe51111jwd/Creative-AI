@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asksLast } from '../src/earlier-parts.js';
 import { howToAsked, howToSaid } from '../src/how-to.js';
-import { emptyPart, fileAsked, plainWords, printAsked, quickEdits, stepsToUndo } from '../src/model.js';
+import { emptyPart, fileAsked, plainWords, printAsked, quickEdits, stepsMoved, stepsToUndo, workingJoints } from '../src/model.js';
 import { viewAsked } from '../src/sides.js';
+import { appWith } from './commands.js';
 
 const body = { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 20, h: 20 } };
 const partWith = (features, params = {}, joints = []) => ({ ...emptyPart(), features, params, joints });
@@ -44,7 +45,7 @@ test('a step, piece or size of that name comes first', () => {
   const named = (group) => partWith([body, { ...body, id: 'other', group }]);
   assert.equal(topic('where is the save button', named('save_button')), null);
   assert.equal(topic('how do I turn the mic on', named('mic')), null);
-  assert.equal(topic('how do I open the lid', named('lid')), null);
+  assert.equal(topic('how do I open the lid', named('lid')), 'swing');
   assert.equal(topic('how do I change the size', partWith([body], { size: { value: 2, unit: 'mm', label: 'Size', source: 'said' } })), null);
   assert.equal(topic('how do I save this', named('save_button')), 'save');
   assert.equal(topic('where is the file', named('file')), null);
@@ -84,4 +85,96 @@ test('every answer is one sentence with buttons that are on the page and words t
   assert.equal(said('where did you save it', { saved: 'box.stl' }), "box.stl is in your browser's downloads folder, usually Downloads, unless the browser asked you for another place.");
   assert.equal(said('where is my file'), 'No file has been saved yet: press Save at the top, or say "save it as an STL".');
   assert.equal(said('where is my file', { empty: true }), 'No file has been saved yet, and there is nothing to save.');
+});
+
+// ---------- working with pieces ----------
+
+const hinge = { id: 'lid_hinge', group: 'lid', type: 'hinge', at: [0, 0, 10], axis: '+X', min: 0, max: 90, now: 0 };
+const hole = { id: 'vent', label: 'Vent hole', type: 'hole', axis: '-Z', at: [5, 5, 10], d: 3, depth: 'through' };
+const box = { ...partWith([body, hole, { ...body, id: 'cover', group: 'lid' }], {}, [hinge]), name: 'Box' };
+const arm = { ...partWith([{ ...body, id: 'base', group: 'stand' }, { ...body, id: 'upper', group: 'swing_arm' }, { ...body, id: 'peg', label: 'Peg' }], {}, [{ ...hinge, id: 'shoulder', group: 'swing_arm', min: -90 }]), name: 'Desk lamp' };
+const fixedBox = { ...box, joints: [] };
+const stateOf = (part, now) => ({ empty: !part.features.length, idle: false, earlier: false, part, own: true, pieces: new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? '')).size, apart: false, out: false, inside: false, plays: workingJoints(part).length > 0, playing: false, ...now });
+const answer = (words, part, now) => {
+  const asked = howToAsked(plainWords(words), part);
+  return asked && howToSaid(asked, stateOf(part, now));
+};
+
+const WORKING = {
+  'how do I hide a piece': ['Open Steps beside the model and press Hide, or say "hide the lid".', 'Open Steps beside the model and press Hide, or say "hide the swing arm".'],
+  'how do I delete a piece': ['Open Steps beside the model and press Remove, or say "remove the lid".', 'Open Steps beside the model and press Remove, or say "remove the swing arm".'],
+  'how do I look inside': Array(2).fill('Press Inside under the model, or say "show me the inside".'),
+  'how do I take it apart': Array(2).fill('Press Take apart under the model, or say "take it apart".'),
+  'how do I play it': Array(2).fill('Press Play under the model, or say "play it".'),
+  'how do I open a piece': ['Drag the lid or its slider under the model, or say "open the lid".', 'Drag the swing arm or its slider under the model, or say "open the swing arm".'],
+  'how do I move a piece': ['Say how far and which way, as in "move the vent hole 5 mm to the left".', 'Say how far and which way, as in "move the peg 5 mm to the left".'],
+};
+
+test('how to work with pieces is told with a piece of the model on screen, in words that work', () => {
+  for (const [words, wanted] of Object.entries(WORKING)) {
+    [box, arm].forEach((part, i) => {
+      const said = answer(words, part);
+      assert.equal(said, wanted[i], words);
+      const [, quoted] = /"(.+)"/.exec(said);
+      const app = appWith({ part, pieces: 2, round: {} });
+      assert.ok(app.runs(quoted) || stepsMoved(quoted, part), quoted);
+      assert.equal(app.runs(words), 'howToSaid,sayAloud', words);
+    });
+  }
+});
+
+test('other words for the same, and the name of a piece', () => {
+  const same = {
+    'how do I hide a piece': ['how do I hide something', 'how can I hide a part of it', 'can I hide a piece', 'how do I hide the lid', 'where is the hide button'],
+    'how do I delete a piece': ['how do I delete something', 'how do I remove a step', 'how do I get rid of the lid', 'is there a way to remove a piece'],
+    'how do I look inside': ['how do I see the inside', 'how can I look inside it', 'how do I look inside the box', 'how do I see what is inside', 'where is the inside button'],
+    'how do I take it apart': ['how do I take the model apart', 'how do I take the box apart', 'how do I see the pieces'],
+    'how do I open a piece': ['how do I open the lid', 'how do I open it', 'how do I open the box'],
+    'how do I move a piece': ['how do I move a step a little', 'how do I nudge something to the left', 'how do I move the vent hole'],
+    'how do I play it': ['how do I play the movement', 'how can I see it move', 'where is the play button'],
+  };
+  for (const [first, others] of Object.entries(same)) for (const words of others) assert.equal(answer(words, box), WORKING[first][0], words);
+  assert.match(answer('how do I hide the vent hole', box), /"hide the vent hole"/);
+  assert.match(answer('how do I close the lid', box), /"close the lid"/);
+  assert.equal(answer('how do I move the lid', box), 'Drag the lid or its slider under the model, or say "open the lid".');
+  assert.equal(answer('how do I move the swing arm', arm), 'Drag the swing arm or its slider under the model, or say "turn the swing arm 30 degrees".');
+});
+
+test('it tells when that cannot work now', () => {
+  for (const words of [...Object.keys(WORKING), 'how do I open the lid', 'how do I hide the lid']) assert.match(answer(words, emptyPart()), /^There is no model /, words);
+  assert.equal(answer('how do I open the lid', fixedBox), 'No piece on show moves, so there is nothing to open or close.');
+  assert.equal(answer('how do I play it', fixedBox), 'Nothing on this model moves, so there is nothing to play.');
+  assert.equal(answer('how do I take it apart', block), 'The model is only one piece now, so there is nothing to take apart.');
+  assert.equal(answer('how do I show hidden pieces', box), 'Nothing is hidden now.');
+});
+
+test('it goes by how the model is shown now', () => {
+  const hidden = { ...box, features: box.features.map((f) => (f.group ? { ...f, off: true } : f)) };
+  assert.equal(answer('how do I show the lid again', hidden), 'Open Steps beside the model and press Show, or say "show the lid".');
+  assert.match(answer('how do I show a hidden piece', hidden), /"show everything"/);
+  assert.match(answer('how do I look inside', box, { inside: true }), /"close the cut"/);
+  assert.equal(answer('how do I put it back together', box, { apart: true }), 'Press Put together under the model, or say "put it together".');
+  assert.equal(answer('how do I put it together', box, { out: true }), 'Press Put it back on the model, or say "put it back".');
+  assert.match(answer('how do I play it', box, { playing: true }), /press Stop/);
+  assert.equal(answer('how do I delete a piece', box, { own: false }), 'Open Steps beside the model and press Remove.'); // saying it would leave the example
+});
+
+test('a command is done and not explained', () => {
+  const app = appWith({ part: box, pieces: 2, round: {} });
+  for (const words of ['hide the lid', 'can you hide the lid', 'can I hide the lid', 'remove the lid', 'can I remove the lid', 'open the lid', 'can I open it', 'can I look inside', 'take it apart', 'can I take it apart', 'play it', 'could you play it']) {
+    assert.equal(answer(words, box), null, words);
+    assert.doesNotMatch(String(app.runs(words)), /^false$|howToSaid/, words);
+  }
+});
+
+test('what is no piece of the model goes on as before', () => {
+  for (const words of ['how do I hide the handle', 'how do I delete a picture', 'how do I open a part', 'how do I show a part', 'how do I show the lid', 'where is the lid', 'how do I move the hinge pin', 'how do I make it move', 'how do I hide the lid and the knob']) assert.equal(answer(words, box), null, words);
+  for (const words of ['how do I move the camera', 'how do I delete a picture', 'how do I show a part', 'how do I open it']) assert.equal(answer(words, emptyPart()), null, words);
+});
+
+test('the buttons and lists that these answers name are on the page', () => {
+  const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  for (const name of ['Steps', 'Inside', 'Take apart', 'Play', 'Put it back']) assert.match(read('../index.html'), new RegExp(`>${name}\\b`), name);
+  for (const name of ['Hide', 'Show', 'Remove']) assert.ok(read('../src/panel.js').includes(`'${name}'`), name);
+  for (const name of ['Put together', 'Stop']) assert.ok(read('../src/app.js').includes(`'${name}'`), name);
 });

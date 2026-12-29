@@ -88,11 +88,11 @@ test('the check starts with the first photo of the last turn, which is its newes
 });
 
 test('with --no-pictures all the words go in order, with no picture but the model', async () => {
-  const names = ['shape-stepped-pulley', 'bracket-spoken']; // one with a "told", one without
+  const names = ['shape-stepped-pulley', 'shape-spoon', 'bracket-spoken']; // "told" in a list, "told" in one text, and none
   const runs = await Promise.all(names.map((name) => run(name, '--no-pictures', '--check', 'low')));
   for (const [i, { requests, stdout }] of runs.entries()) {
     const c = CASES.find((o) => o.name === names[i]);
-    const words = c.told ?? c.turns.map((t) => t.say);
+    const words = [c.told ?? c.turns.map((t) => t.say)].flat();
     assert.deepEqual(requests.map((r) => r.words).filter(Boolean), words);
     assert.equal(requests.length, words.length + 2, 'the words, filling in the sketch, and the check');
     assert.equal(requests[0].images, 0);

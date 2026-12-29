@@ -231,3 +231,47 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
   - the shape score of the clip is under 1 while its form is about 99, also when shut. The exact overlap seems to fail on that model, so the clip says nothing here about shape
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: fix those two in the accuracy check before measuring T-034 again
+
+### Entry 011
+- Date: 2026-12-28 23:13 PST
+- Agent: Claude Code
+- Goal: score the bottle, the spoon and the clip from pictures, from words and from both, T-031 (C-031c, C-031d)
+- What changed:
+  - talk-cad/scripts/eval.mjs: `--no-pictures` crashed on all three things, for their words are one text and the script took only a list. It takes both now
+  - talk-cad/test/eval.test.js: the test of `--no-pictures` has a thing of each kind
+- Evidence: 18 of 18 runs, measured at commit be4ea22 (the words-only runs with the fix above), Sonnet at low effort, no `--check`. Scores are out of 100
+
+  | thing | way of running | run | shape | shape off the mesh | form | each piece | the way it moves | first shape (s) | last change (s) |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | bottle | pictures and words | 1 | 0.9† | 80.7 | 74.6 | fixed 85.5, cap 52.6 | cap 100 | 1.8 | 58.7 |
+  | bottle | pictures and words | 2 | 80.7 | 79.4 | 85.2 | fixed 81.6, cap 72.8 | cap 100 | 2.0 | 52.4 |
+  | bottle | pictures only | 1 | 84.9 | 86.3 | 86.3 | fixed 88.2, cap 60.7 | cap 100 | 19.8 | 65.3 |
+  | bottle | pictures only | 2 | 63.8 | 63.2 | 63.8 | fixed 76.3, cap 0.3 | cap 100 | 16.6 | 56.6 |
+  | bottle | words only | 1 | 9.3† | 82.1 | 82.1 | fixed 81.1, cap 84.9 | cap 100 | 1.9 | 11.1 |
+  | bottle | words only | 2 | 84.1 | 84.0 | 84.1 | fixed 83.8, cap 86.9 | cap 100 | 2.0 | 16.2 |
+  | spoon | pictures and words | 1 | 10.1† | 75.0 | 75.6 | one piece | - | 2.5 | 54.8 |
+  | spoon | pictures and words | 2 | 55.1 | 55.1 | 57.1 | one piece | - | 2.1 | 45.4 |
+  | spoon | pictures only | 1 | 8† | 80.1 | 81.9 | one piece | - | 16.2 | 31.9 |
+  | spoon | pictures only | 2 | 84.9 | 83.9 | 85.9 | one piece | - | 23.0 | 44.3 |
+  | spoon | words only | 1 | 55.7 | 52.3 | 55.7 | one piece | - | 1.8 | 14.5 |
+  | spoon | words only | 2 | 48.5 | 46.8 | 48.5 | one piece | - | 1.7 | 19.6 |
+  | clip | pictures and words | 1 | 0.5† | 90.6 | 98.6 | fixed 0.2†, upper 90.8 | upper 100 | 1.9 | 77.8 |
+  | clip | pictures and words | 2 | 0.7† | 90.4 | 98.9 | fixed 0†, upper 89 | upper 100 | 2.4 | 73.6 |
+  | clip | pictures only | 1 | 20.3† | 90.7 | 98.8 | fixed 0.1†, upper 88.8 | upper 100 | 35.6 | 87.6 |
+  | clip | pictures only | 2 | 24.7† | 71.3 | 97.2 | fixed 0.1†, upper 71.5 | upper 100 | 36.0 | 72.8 |
+  | clip | words only | 1 | 0.6† | 97.2 | 97.3 | fixed 95.5, upper 96.6 | upper 100 | 1.8 | 34.3 |
+  | clip | words only | 2 | 1.1† | 93.9 | 94 | fixed 90.9, upper 91.1 | upper 100 | 2.0 | 27.5 |
+
+  - † not to be trusted: the exact comparison of the two solids found little or nothing in common, though their meshes overlap well. "Shape off the mesh" is the same score without that step, read from the display meshes with a changed copy of `shape-score.mjs` outside the repo. "Each piece" uses the exact step too and has no such second reading
+  - seconds are Claude's answers added up, up to the first step and up to the end of the last answer that changed the model. Waiting between turns and building are left out. The Mac was very busy (load 50 to 140), so they are on the slow side
+  - the runs were started one by one with `--child`, three or four at a time, and not with `npm run eval`, whose limit of 5 minutes for a run is too short on so busy a Mac
+- What is most wrong in the final pictures:
+  - bottle: a piece that lifts off is left standing apart from the other, so the thing looks open for good (pictures only, run 2, the worst of them). The last picture named "The camera now" did show it lifted and the two sent with it showed it closed, so the pose was followed, but the score is against the closed thing. In the other runs it sits in place, but its wall is too thick, by about a quarter with pictures and words, for it is made to fill the whole gap
+  - spoon: a gently bent rod loses one of its bends. With pictures and words its end levels off where it should dip, in both runs. In run 1 the straight side view had shown the dip, and a later slanted view overwrote it. With words only it rises in one hump, without the flat start. With pictures only the bend is right
+  - clip: the whole is too narrow for its length in all four runs with pictures, by about a tenth, and once by a quarter (pictures only, run 2). No picture shows the width straight on, only at a slant. With words only the width is right
+- Decisions (and why):
+  - no prompt, kernel or test thing was changed, as the card asks. The scorer was left as it is too, since it does not crash
+- Problems:
+  - `exact()` in talk-cad/scripts/shape-score.mjs can give about 0 for two solids that overlap by 75 to 90 %, on thin walls, springs and bent tubes. Until that is mended, shape and piece scores of such things can't be compared from run to run
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: have `exact()` notice when it is far below the overlap read off the mesh, and use the mesh reading then

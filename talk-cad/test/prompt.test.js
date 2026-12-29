@@ -65,7 +65,7 @@ test('Claude is told to sweep a handle, stem or spout that changes on the way', 
   const sweep = stepsText().split('\n').find((l) => l.startsWith('sweep '));
   assert.match(sweep, /"path":\[\[x,y,z\],\.\.\.\],"sections":\[\{"t":0,"shape":SHAPE\}/);
   assert.match(sweep, /spoon handles, curved grips, stems and spouts/);
-  assert.match(sweep, /goes with "round" and "hollow", open at one or both of its ends or along a flat side/);
+  assert.match(sweep, /goes with "round" and "hollow", open at one or both of its ends or along one side/);
   assert.match(stepsText(), /opens all along its length on the flat side of its sections/);
   assert.match(stepsText(), /^round +Optional on an extrude, cylinder, revolve, loft or sweep that adds or cuts/m);
 });
@@ -266,6 +266,7 @@ test('Claude is told to make one body hollow, and to model an inside it was show
   assert.match(steps, /On an extrude, cylinder, revolve, loft or sweep "open":\[\] keeps the walls closed all round/);
   assert.match(steps, /from the first step for housings, covers, channels and arms that are hollow on the real thing/);
   assert.match(steps, /all circles or ellipses opens on a long side at the widest line of each section/);
+  assert.match(steps, /A sweep whose sections are all circles or ellipses opens there at the widest line of each section/);
   assert.match(steps, /the open rim stays sharp\. Corners of the outline along the open side may keep their cornerRadius/);
   assert.match(steps, /shown the inside of something, model it.*\n?.*A note about it is not enough/);
 });

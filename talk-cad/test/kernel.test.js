@@ -3601,12 +3601,65 @@ test('a sweep open along its length can open at an end, change its size and have
   }
 });
 
+test('a bent handle of ellipses that change size opens underneath at its widest line', () => {
+  const [path, shapes] = [[[0, 0, 0], [50, 0, 8], [100, 0, 0]], [oval(30, 20), oval(24, 14)]];
+  const solid = swept(path, shapes);
+  const out = swept(path, shapes, { hollow: { t: 2, open: ['-Z'] } });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  assert.ok(out.volume > solid.volume * 0.12 && out.volume < solid.volume * 0.25, `${out.volume} of ${solid.volume}`);
+  near(out.box[1][2], solid.box[1][2], 1e-3);
+  // The path is at 8 in the middle, where the section is 27 by 17.
+  near(lastMetBy([50, 0, 9], [50, 0, -20]), 0);
+  isWall(lastMetBy([50, 0, 8], [50, 0, 30]), 1);
+  isWall(lastMetBy([50, -30, 8.6], [50, 30, 8.6]), 2);
+  assert.deepEqual(filled([[50, 13, 7.7], [50, 13, 8.3], [50, -13, 7.7], [50, -13, 8.3]]), [0, 1, 0, 1]);
+  // Both ends are closed: square to the path, which starts and ends at a slant.
+  assert.deepEqual(filled([[0.8, 0, 3], [4, 0, 3], [99.2, 0, 3], [96, 0, 3]]), [1, 0, 1, 0]);
+});
+
+test('a round pipe along a bend opens to a trough that turns along, also at an end it names', () => {
+  // It starts out upwards with its open side to -X, which is on top at the end.
+  const spots = (rad) => [10, 45, 80].map((deg) => [40 - rad * Math.cos((deg * PI) / 180), 0, 5 + rad * Math.sin((deg * PI) / 180)]);
+  for (const [open, atEnd] of [[['-X'], 1], [['-X', '+X'], 0]]) {
+    const out = swept(quarter, [round(16)], { at: [0, 0, 5], hollow: { t: 1.5, open } });
+    clean(out);
+    assert.equal(out.pieces, 1);
+    // The half that stays is on the inside of the bend, where its middle goes a shorter way.
+    const [area, moment] = [(PI * (8 ** 2 - 6.5 ** 2)) / 2, (2 * (8 ** 3 - 6.5 ** 3)) / 3];
+    near(out.volume, (area * 40 - moment) * (PI / 2) + (1 + atEnd) * 1.5 * (PI / 2) * 6.5 ** 2, 0.05);
+    assert.deepEqual(filled([...spots(47), ...spots(41), ...spots(36), ...spots(32.7)]), [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1]);
+    assert.deepEqual(filled([[39.3, 0, 42], [3, 0, 5.7]]), [atEnd, 1]);
+  }
+});
+
+test('a ring of round sections opens to a gutter all the way round', () => {
+  const out = swept(closedPath(), [round(10)], { hollow: { t: 1, open: ['+Z'] } });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, ((PI * (25 - 16)) / 2) * 2 * PI * 30, 0.03);
+  assert.deepEqual(filled([[30, 0, 3], [30, 0, -3], [30, 0, -4.5], [0, -30, -4.5]]), [0, 0, 1, 1]);
+});
+
+test('a trough from a sweep of round sections can have soft ends', () => {
+  const hollow = { t: 1.5, open: ['-X'] };
+  const [sharp, soft] = [0, 1].map((rad) => swept(quarter, [round(16)], { round: rad, hollow }));
+  clean(soft);
+  assert.equal(soft.pieces, 1);
+  assert.ok(soft.volume < sharp.volume - 1 && soft.volume > sharp.volume * 0.95, `${soft.volume} of ${sharp.volume}`);
+});
+
+test('a sweep that is round only on part of its way does not open along its length', () => {
+  const out = swept(grip, [round(16), box20], { hollow: { t: 1.5, open: ['-Z'] } });
+  assert.match(out.problems[0].text, /^it was left solid: a sweep of both round and other sections cannot open on a long side/);
+});
+
 test('a sweep without a flat side to open stays solid and says why', () => {
   for (const [shape, open, text] of [
-    [round(12), '+Z', /^it was left solid: a round section has no side of its own to open/],
-    [{ kind: 'slot', len: 20, w: 10 }, '+Y', /^it was left solid: a sweep only opens at its flat ends or along a flat side/],
+    [round(12), ['+Z', '-Z'], /^it was left solid: a sweep of round sections cannot be open on two opposite sides/],
+    [{ kind: 'slot', len: 20, w: 10 }, ['+Y'], /^it was left solid: a sweep only opens at its flat ends or along a flat side/],
   ]) {
-    const out = swept(grip, [shape], { hollow: { t: 1.5, open: [open] } });
+    const out = swept(grip, [shape], { hollow: { t: 1.5, open } });
     assert.equal(out.problems.length, 1);
     assert.match(out.problems[0].text, text);
     near(out.volume, swept(grip, [shape]).volume);

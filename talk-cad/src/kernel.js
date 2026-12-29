@@ -2303,7 +2303,7 @@ export function createKernel(r) {
           if ((edges ?? 'all') !== 'all') return () => false;
           if (f.op === 'cut') return mouth(f, points(f.at, num)[i], num);
           if (!f.hollow) return () => false;
-          const half = halved(f, num);
+          const half = halved(f, num, solid, points(f.at, num)[i]);
           return half ? opening(solid, half.ends) : openingOf(solid, f, points(f.at, num)[i], num);
         };
         const skip = (solid) => {
@@ -3295,17 +3295,21 @@ export function createKernel(r) {
     return { ...best, onOpen };
   }
 
+  // Where a named side lies in the sections of a sweep, as it faces at the start of the path.
+  function wayInSections([{ u, v }], side) {
+    const start = [dot(u, side.dir), dot(v, side.dir)];
+    const long = Math.hypot(...start);
+    if (long < 0.5) throw new Error(`${nameOf(side)} lies along the start of its path, and no flat end faces that side: name a side as it faces at the start of the path`);
+    return start.map((x) => x / long);
+  }
+
   // The flat sides of a sweep that face the named ways at the start of its path, followed from section to
   // section as they turn: for each place a list with one flatSide for each name.
   function longSides(places, sides) {
     const outlines = places.map(({ d }) => loops(d)[0]?.curves ?? []);
-    if (places.some(({ d }) => isRound(d))) throw new Error('a round section has no side of its own to open; open an end, or cut the body open with a later step');
-    const [{ u, v }] = places;
+    if (places.some(({ d }) => isRound(d))) throw new Error('a sweep of both round and other sections cannot open on a long side; open an end, or cut the body open with a later step');
     const found = sides.map((side) => {
-      const start = [dot(u, side.dir), dot(v, side.dir)];
-      const long = Math.hypot(...start);
-      if (long < 0.5) throw new Error(`${nameOf(side)} lies along the start of its path, and no flat end faces that side: name a side as it faces at the start of the path`);
-      let way = start.map((x) => x / long);
+      let way = wayInSections(places, side);
       return outlines.map((curves) => {
         const flat = flatSide(curves, way);
         if (!flat) throw new Error(`a sweep only opens at its flat ends or along a flat side, and its sections are not flat all along on ${nameOf(side)}`);
@@ -3318,8 +3322,10 @@ export function createKernel(r) {
     return places.map((_, i) => found.map((list) => list[i]));
   }
 
-  // What of a sweep's own solid is open: `faces`, and in `runs` the open long sides at each place, if there are any.
-  function sweepOpening(body, step, at, num, layout) {
+  const withMiddles = (line) => line.flatMap((p, i) => (i ? [between(line[i - 1], p), p] : [p]));
+
+  // The open sides of a sweep: the `faces` at its flat ends, and in `long` the sides without an end that faces them.
+  function sweepSides(body, step, at, num) {
     const ends = sweepEnds(body, step, at, num);
     const isEnd = (face) => ends.some((end) => end.isSame(face));
     const faces = [];
@@ -3329,6 +3335,12 @@ export function createKernel(r) {
       if (own.length && own.every(isEnd)) faces.push(...own);
       else long.push(axisOf(side));
     }
+    return { faces, long, isEnd };
+  }
+
+  // What of a sweep's own solid is open: `faces`, and in `runs` the open long sides at each place, if there are any.
+  function sweepOpening(body, step, at, num, layout) {
+    const { faces, long, isEnd } = sweepSides(body, step, at, num);
     if (!long.length) return { faces, runs: null };
     const { places } = layout();
     const runs = longSides(places, long);
@@ -3338,7 +3350,7 @@ export function createKernel(r) {
       return add(at, add(add(o, u, x), v, y));
     }));
     // The ends may be rounded off, and a straight sweep has no other sections: so also between them.
-    const spots = lines.flatMap((line) => line.flatMap((p, i) => (i ? [between(line[i - 1], p), p] : [p]))).map((p) => r.makeVertex(p));
+    const spots = lines.flatMap(withMiddles).map((p) => r.makeVertex(p));
     faces.push(...body.faces.filter((face) => !isEnd(face) && spots.some((p) => r.measureDistanceBetween(p, face) < TOL)));
     return { faces, runs };
   }
@@ -3388,7 +3400,7 @@ export function createKernel(r) {
     const gauge = wallGauge(closed, t - TOL);
     let by = t;
     for (let i = 0; i < 5; i++) {
-      const space = lidsFor(by).reduce((acc, lid) => acc.cut(lid), spaceFor(by));
+      const space = lidsFor(by).reduce((acc, lid) => takeOut(acc, lid), spaceFor(by));
       const parts = insideOf(body, space, open);
       const gap = gauge.gap(parts.inner, true);
       if (!(gap > TOL)) break;
@@ -3612,9 +3624,9 @@ export function createKernel(r) {
     if (step.type === 'sweep') {
       const layout = once(() => sweepLayout(step, num));
       const { faces, runs } = sweepOpening(body, step, at, num, layout);
-      if (!faces.length) throw new Error('a sweep needs a side to open: a flat end, or a flat side along its length');
+      if (!faces.length && !isClosed(f)) throw new Error('a sweep needs a side to open: a flat end, or a flat side along its length');
       if (runs) keepOpening(body, f.open, faces);
-      else {
+      else if (faces.length) {
         try {
           return carveShell(body, f, t, num);
         } catch {
@@ -3698,9 +3710,61 @@ export function createKernel(r) {
     return ((a[0] + b[0]) * way[0] + (a[1] + b[1]) * way[1]) / 2;
   }
 
-  // A loft of round sections has no side of its own to open along its length. It is hollowed with only its open
-  // `ends`, and `away` then gives what lies beyond the widest line of its sections. Null for any other step.
-  function halved(step, num) {
+  // What lies beyond the widest line of a round outline along `way`, with a little room around it. Drawn close to
+  // the outline, in lines that touch it all round, because it has to go through the same bends.
+  function halfBeyond(d, way) {
+    const spots = loops(d)[0].curves.flatMap((curve) => alongCurve(curve, 32));
+    const turned = ([x, y], deg) => {
+      const [c, s] = [Math.cos, Math.sin].map((f) => f((deg * Math.PI) / 180));
+      return [x * c - y * s, y * c + x * s];
+    };
+    const room = 0.05 * Math.min(d.boundingBox.width, d.boundingBox.height);
+    const sides = [-90, -45, 0, 45, 90].map((deg) => {
+      const out = turned(way, deg);
+      return { out, level: Math.max(...spots.map((p) => p[0] * out[0] + p[1] * out[1])) + room };
+    });
+    const line = { out: way.map((v) => -v), level: -widestAt(d, way) };
+    const meet = (a, b) => {
+      const k = a.out[0] * b.out[1] - a.out[1] * b.out[0];
+      return [(a.level * b.out[1] - b.level * a.out[1]) / k, (b.level * a.out[0] - a.level * b.out[0]) / k];
+    };
+    const corners = [line, ...sides].map((side, i, all) => meet(side, all[(i + 1) % all.length]));
+    return { d: polyline(corners), middle: between(corners[0], corners.at(-1)) };
+  }
+
+  // halved() for a sweep. Its rim turns along with the path, so opening() is told where it is.
+  function halvedSweep(step, num, body, at) {
+    if (!step.sections.every(({ shape }) => isRound(drawShape(shape, num)))) return null;
+    const { long } = sweepSides(body, step, at, num);
+    if (!long.length) return null;
+    const names = long.map(nameOf);
+    const ends = [step.hollow.open ?? '+Z'].flat().filter((side) => !names.includes(nameOf(axisOf(side))));
+    const halves = once(() => {
+      const layout = sweepLayout(step, num);
+      const along = (a, b) => a[0] * b[0] + a[1] * b[1];
+      const ways = long.map((side) => wayInSections(layout.places, side)).filter((way, i, all) => all.findIndex((other) => along(way, other) > 0.999) === i);
+      if (ways.some((a) => ways.some((b) => along(a, b) < -0.7))) throw new Error('a sweep of round sections cannot be open on two opposite sides');
+      return ways.map((way) => {
+        const drawn = layout.places.map(({ d }) => halfBeyond(d, way));
+        const rim = layout.places.map(({ at: o, u, v }, i) => add(at, add(add(o, u, drawn[i].middle[0]), v, drawn[i].middle[1])));
+        return { rim, tool: sweepSolid(layout, drawn.map(({ d }) => d)).translate(at) };
+      });
+    });
+    const keep = (whole) => {
+      const spots = halves().flatMap(({ rim }) => withMiddles(rim)).map((p) => r.makeVertex(p));
+      const flat = sweepEnds(whole, step, at, num);
+      const isOpen = opening(whole, ends);
+      keepOpening(whole, step.hollow.open, whole.faces.filter((face) => (
+        flat.some((end) => end.isSame(face)) ? isOpen(face) : spots.some((p) => r.measureDistanceBetween(p, face) < TOL))));
+    };
+    return { ends, away: () => halves().map(({ tool }) => tool), keep };
+  }
+
+  // A loft or sweep of round sections has no side of its own to open along its length. It is hollowed with only its
+  // open `ends`, and `away` then gives what lies beyond the widest line of its sections. Null for any other step.
+  // `body` is the step's own solid at `at`.
+  function halved(step, num, body, at) {
+    if (step.type === 'sweep') return halvedSweep(step, num, body, at);
     if (step.type !== 'loft') return null;
     const ax = axisOf(step.axis);
     const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
@@ -4024,12 +4088,13 @@ export function createKernel(r) {
   // Gives the hollow solid as `made`, what it was before as `whole`, and in `less`
   // what to report when the wall made its rounding smaller or left its edges sharp.
   function thinOne(soft, sharp, at, f, num) {
-    const half = halved(f, num);
+    const half = halved(f, num, sharp, at);
     if (half) {
       const beyond = half.away(at);
       const all = thinOne(soft, sharp, at, { ...f, hollow: { ...f.hollow, open: half.ends } }, num);
-      const [whole, made] = [all.whole, all.made].map((solid) => beyond.reduce((rest, tool) => rest.cut(tool), solid));
+      const [whole, made] = [all.whole, all.made].map((solid) => beyond.reduce((rest, tool) => takeOut(rest, tool), solid));
       if (!sound(made) || !(volumeOf(made) > 1e-6)) throw tooThick(num(f.hollow.t));
+      half.keep?.(whole);
       return { ...all, whole, made };
     }
     const across = sidesAcross(f, num);

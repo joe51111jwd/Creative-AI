@@ -5,6 +5,9 @@ import { tally, trace } from './trace.js';
 
 const LAST_WORDS = 1500; // longest wait after stopping for the final version of the last phrase
 const REALLY_LISTENED = 1000; // a session that ran longer than this did work, and only ended after a silence
+const MARKS = /(?:\s*<\/?[a-z]{1,10}>)+\s*/gi; // the recogniser's own, such as </S> or <unk>, with the spaces around them
+
+const words = (text) => text.replace(MARKS, ' ').trim();
 
 // `local` keeps speech on this computer: the browser's own recogniser or none.
 export function createVoice({ onStart, onPartial, onFinal, onState, local = () => false }) {
@@ -17,7 +20,9 @@ export function createVoice({ onStart, onPartial, onFinal, onState, local = () =
   let guess = ''; // the phrase so far, until its final version comes
   let restarts = 0; // sessions in a row that ended at once or with a network error
 
-  const partial = (text) => {
+  const partial = (raw) => {
+    const text = words(raw);
+    if (raw && !text) return; // nothing heard, so the last guess stands
     tally('guesses at the words');
     guess = text;
     if (text) trace('partial', { text });
@@ -28,7 +33,7 @@ export function createVoice({ onStart, onPartial, onFinal, onState, local = () =
     onPartial(text);
   };
   const final = (text) => {
-    const t = text.trim();
+    const t = words(text);
     if (!t) return;
     if (!speaking) onStart();
     speaking = false;

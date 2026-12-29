@@ -7,6 +7,7 @@ import { createAwake } from './awake.js';
 import { buySaid, toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, SIG_LENGTH } from './camera.js';
+import { NO_COLOURS, colourAsked } from './colours.js';
 import { asksLast, asksLastAlone, createEarlierParts, earlierAsked, MOST as MOST_EARLIER } from './earlier-parts.js';
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
@@ -2180,6 +2181,7 @@ const WHOLE_COMMANDS = [
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
   [{ exec: (words, text) => (meansUnits(words) ? unitsAsked(words, text) : null) }, viewOnly((unit) => setUnits(unit))],
   [{ exec: (words, text) => (otherUnitsAsked(words, text) && meansUnits(words)) || null }, viewOnly(sayUnitsShown)],
+  [{ exec: (words) => colourAsked(words, s.part) }, viewOnly(() => sayAloud(NO_COLOURS)), () => building && !claudeAsks()], // else it may be an answer
   [/^(read ((it|the answers) )?(aloud|out loud)|read it to me|turn on read aloud|turn read aloud on)$/, () => setAloud(true)],
   [/^talk to me$/, () => setAloud(true), () => !readsAloud()],
   [/^(stop reading( aloud| out loud)?|(don't|do not) read ((it|the answers) )?(aloud|out loud)|turn off read aloud|turn read aloud off)$/, () => setAloud(false)],
@@ -2260,7 +2262,7 @@ const mayBeUnitOfSize = (words, text) => (UNITS_OR_ANSWER.test(words) && unitsAs
 function commandAfter(text) {
   const [first, rest] = splitSentence(text) || [];
   const command = first ? wholeCommand(rest) : null;
-  if (!command || UNCLEAR_AFTER.test(command.words) || asksLastAlone(command.words) || rejectsLast(command.words) || findsFault(command.words) || ASKS_FIX.test(command.words) || mayBeUnitOfSize(command.words, rest) || mayTurnPiece(command.words)) return null;
+  if (!command || UNCLEAR_AFTER.test(command.words) || asksLastAlone(command.words) || rejectsLast(command.words) || findsFault(command.words) || ASKS_FIX.test(command.words) || mayBeUnitOfSize(command.words, rest) || mayTurnPiece(command.words) || colourAsked(command.words, s.part)) return null;
   return [text.includes(`${first}?`) ? `${first}?` : first, rest]; // some changes don't count as a question
 }
 

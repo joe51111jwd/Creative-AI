@@ -678,6 +678,10 @@ test('Claude is told not to model what is said about the app', () => {
   }
 });
 
+test('Claude is told that the app has no colours, for a part in the hand and one made from words', () => {
+  for (const guide of [GUIDE, WORDS_GUIDE]) assert.match(guide, /\nThe app has no colours, .* \{"say"\} says that you cannot set one .* you change nothing for it/);
+});
+
 test('Claude is told the words that work for what the page does by itself, and only a wish for something new is noted', () => {
   const list = APP_DOES.map(([does, words]) => `${does}: "${words}"`).join('; ');
   assert.ok(list.split(/\s+/).length <= 120, `${list.split(/\s+/).length} words`);

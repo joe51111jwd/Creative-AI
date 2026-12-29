@@ -1,6 +1,7 @@
 // The commands of the page, for tests that need no browser.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { NO_COLOURS, colourAsked } from '../src/colours.js';
 import { asksLast, asksLastAlone, earlierAsked } from '../src/earlier-parts.js';
 import { howToAsked } from '../src/how-to.js';
 import * as model from '../src/model.js';
@@ -22,7 +23,7 @@ assert.ok(filming.every(Boolean));
 export function appWith({ part, pieces, inFlight = [], recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], past = [], future = [], invented = false, filmInMaking = false }) {
   const called = [];
   const known = {
-    ...model, ...sides, reachAsked, asksLast, asksLastAlone, earlierAsked, howToAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
+    ...model, ...sides, reachAsked, asksLast, asksLastAlone, earlierAsked, howToAsked, colourAsked, NO_COLOURS, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example, invented, units },
     camera: { live, views },
     inFlight: () => inFlight,

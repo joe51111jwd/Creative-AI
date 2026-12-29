@@ -1,0 +1,76 @@
+// A change of a size and a command in one sentence: both happen, and Claude is not asked.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { bench, dimsAre, openPage, test, until, wait } from './page.js';
+
+openPage();
+
+const part = {
+  name: 'Block',
+  named: true,
+  params: { thick: { value: 3, unit: 'mm', label: 'Wall thickness', source: 'said' } },
+  features: [{ id: 'body', type: 'extrude', depth: 'thick', shape: { kind: 'rect', w: 60, h: 20 } }],
+};
+const wallIs = (mm) => dimsAre('60 mm', '20 mm', `${mm} mm`);
+async function type(words) {
+  await bench.page.fill('#words', words);
+  await bench.page.press('#words', 'Enter');
+}
+async function undone() {
+  await type('undo');
+  await wallIs(3);
+}
+const labels = () => bench.page.locator('.dim').evaluateAll((all) => all.map((el) => (el.hidden ? null : Math.round(el.getBoundingClientRect().left))));
+// Where the labels are once the view has stopped moving. They shift when it turns or zooms.
+async function settled() {
+  for (let last = null, now; ; last = now) {
+    now = JSON.stringify(await labels());
+    if (now === last) return now;
+    await wait(300);
+  }
+}
+
+test('a part with a wall size is opened', async () => {
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await wallIs(3);
+});
+
+for (const [words, what] of [['make the wall 4 mm and show me the back', 'turns'], ['make the wall 4 mm then zoom in', 'zooms']]) {
+  test(`"${words}" changes the wall and ${what} the view`, async () => {
+    await type('make the wall 4 mm');
+    await wallIs(4);
+    const alone = await settled();
+    await undone();
+    await type(words);
+    await wallIs(4);
+    assert.notEqual(await settled(), alone, 'the view stayed');
+    await undone();
+  });
+}
+
+test('"make the wall 4 mm and save it as an STL" saves the new wall', async () => {
+  const saved = bench.page.waitForEvent('download');
+  await type('make the wall 4 mm and save it as an STL');
+  const file = await saved;
+  assert.equal(file.suggestedFilename(), 'block.stl');
+  const data = readFileSync(await file.path());
+  const heights = [];
+  for (let at = 84; at < data.length; at += 50) for (const corner of [12, 24, 36]) heights.push(data.readFloatLE(at + corner + 8));
+  assert.ok(Math.abs(Math.max(...heights) - Math.min(...heights) - 4) < 1e-3);
+  await wallIs(4);
+  await undone();
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length, 0);
+});
+
+test('a condition, a question or second thoughts after the size go to Claude whole', async () => {
+  for (const words of ['make the wall 4 mm but keep the back', 'increase the wall by 1 mm? Zoom in', 'make the wall 4 mm, never mind']) {
+    const asked = bench.asked.length;
+    await type(words);
+    for (let i = 0; i < 90 && bench.asked.length === asked; i++) await wait(100);
+    assert.ok(bench.asked.at(-1)?.prompt.split('NEW words:\n')[1]?.split('\n').includes(words), words);
+    await until(() => document.querySelector('#said').textContent === 'Nothing new.');
+    await wallIs(3);
+  }
+  assert.deepEqual(bench.errors, []);
+});

@@ -1156,12 +1156,25 @@ function commandIn(text, commands, alone = true) {
   return null;
 }
 
+const wholeCommand = (text) => commandIn(text, [...COMMANDS, ...WHOLE_COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]);
+
 // The command in a sentence, and what is said after it: null when the command is all of it.
 function splitCommand(text) {
-  const whole = commandIn(text, [...COMMANDS, ...WHOLE_COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]);
+  const whole = wholeCommand(text);
   if (whole) return { command: whole, rest: null };
   const [first, rest] = splitSentence(text) || [];
   return { command: first ? commandIn(first, COMMANDS, false) : null, rest };
+}
+
+// After a change these may take it back, or "go back" may mean the back of the real part, so Claude gets the whole sentence.
+const UNCLEAR_AFTER = /^(never ?mind|(forget|ignore) (about )?(it|that)|cancel( it)?|go back)$/;
+
+// "Make the wall 4 mm and save it as an STL" as what comes before the command and the command, or null.
+function commandAfter(text) {
+  const [first, rest] = splitSentence(text) || [];
+  const command = first ? wholeCommand(rest) : null;
+  if (!command || UNCLEAR_AFTER.test(command.words)) return null;
+  return [text.includes(`${first}?`) ? `${first}?` : first, rest]; // some changes don't count as a question
 }
 
 // Whether all of a sentence is about the example on screen, as in "show me the back and zoom in" or "undo".
@@ -1209,45 +1222,11 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   const side = sideShown(text);
   const now = side && camera.live ? camera.grab() : null;
   if (now) nameSide(side, now);
-  // A plain change to known sizes happens on the spot, without waiting for Claude.
-  const free = !turn || canOvertake();
-  const factor = free ? wholeFactor(text, s.part) : null;
-  if (factor) {
-    const mending = turn?.repairing;
-    makeWay();
-    why = trace('edit', { line: { factor } }, why);
-    let names;
-    edit(() => (names = scaleWhole(s.part, factor)), [], SIZED);
-    const dropped = mending || aside.length || crew.length;
-    // What is still being answered, and the versions kept to fall back on, have the old scale.
-    outOfScale();
-    dropAside();
-    dropPieces();
-    good.clear();
-    s.talk.push({ who: 'person', text, event: why, size: names });
-    say(factorSaid(factor));
-    if (dropped) sawSomething(); // the sides they were about still need their look
-    checkIfWanted();
-    return save();
-  }
-  const lines = free ? (quickEdits(text, s.part, bareUnit(), s.ask.params) ?? guessesConfirmed(text, s.part)) : null;
-  if (lines) {
-    const dropped = turn?.repairing;
-    makeWay();
-    for (const line of lines) why = trace('edit', { line }, why);
-    const names = lines.map((l) => l.param);
-    const scaled = setSizes(names, () => applySizes(s.part, lines, scaleSide()));
-    s.talk.push({ who: 'person', text, event: why, size: names });
-    say(`${sizesSaid(lines)}${scaled}`);
-    const answered = lines.find((l) => l.source !== 'guess' && s.ask.params.includes(l.param)); // a guess made longer is still to be measured
-    if (answered) settleAsk(answered.param);
-    if (dropped) {
-      // No request follows to pick up what was waiting for the repair to end.
-      sawSomething();
-      freeAside();
-    }
-    checkIfWanted();
-    return save();
+  if (changeNow(text)) return;
+  const halves = commandAfter(text);
+  if (halves && changeNow(halves[0])) {
+    phrase = pictures;
+    return heard(halves[1], { picture, via, cause });
   }
   if (filler) {
     // They are still thinking, so the next phrase may yet finish the one before.
@@ -1271,6 +1250,51 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   drawUndo();
   save();
   schedule();
+}
+
+// A plain change to known sizes happens on the spot, without waiting for Claude. Returns whether the words were one.
+function changeNow(text) {
+  if (turn && !canOvertake()) return false;
+  const factor = wholeFactor(text, s.part);
+  if (factor) {
+    const mending = turn?.repairing;
+    makeWay();
+    why = trace('edit', { line: { factor } }, why);
+    let names;
+    edit(() => (names = scaleWhole(s.part, factor)), [], SIZED);
+    const dropped = mending || aside.length || crew.length;
+    // What is still being answered, and the versions kept to fall back on, have the old scale.
+    outOfScale();
+    dropAside();
+    dropPieces();
+    good.clear();
+    s.talk.push({ who: 'person', text, event: why, size: names });
+    say(factorSaid(factor));
+    if (dropped) sawSomething(); // the sides they were about still need their look
+    checkIfWanted();
+    save();
+    return true;
+  }
+  const lines = quickEdits(text, s.part, bareUnit(), s.ask.params) ?? guessesConfirmed(text, s.part);
+  if (!lines) return false;
+
+  const dropped = turn?.repairing;
+  makeWay();
+  for (const line of lines) why = trace('edit', { line }, why);
+  const names = lines.map((l) => l.param);
+  const scaled = setSizes(names, () => applySizes(s.part, lines, scaleSide()));
+  s.talk.push({ who: 'person', text, event: why, size: names });
+  say(`${sizesSaid(lines)}${scaled}`);
+  const answered = lines.find((l) => l.source !== 'guess' && s.ask.params.includes(l.param)); // a guess made longer is still to be measured
+  if (answered) settleAsk(answered.param);
+  if (dropped) {
+    // No request follows to pick up what was waiting for the repair to end.
+    sawSomething();
+    freeAside();
+  }
+  checkIfWanted();
+  save();
+  return true;
 }
 
 // Clears the way for a change made on the spot. One that is all in stays, to mend its own steps, as no request follows.

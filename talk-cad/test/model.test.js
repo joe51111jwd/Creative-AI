@@ -7784,3 +7784,50 @@ test('the lid of a box changes at once only in a size that is its own', () => {
   const walls = { ...box, params: { ...box.params, across: guess('Lid width', 120) }, features: box.features.slice(1) };
   assert.equal(editsOf(walls)('make the lid longer'), null, 'its label calls that the width');
 });
+
+test('a thing and a number change its thickness at once only when no other size of it is nearer', () => {
+  const stapler = {
+    ...emptyPart(),
+    name: 'Stapler',
+    params: { length: guess('Overall length', 170), base_w: guess('Base width', 42), base_h: guess('Base thickness', 13), support_w: guess('Rear block width', 26) },
+    features: [
+      { id: 'base', type: 'extrude', axis: '+Y', both: true, depth: 'base_w', at: [0, 0, 0], round: 1.5, shape: { kind: 'path', start: ['-0.5*length', 0], to: [['0.5*length', 0], ['0.5*length', 'base_h*0.7'], ['-0.5*length', 'base_h']] } },
+      block('support', [50, 0, 'base_h-1'], 40, 'support_w', '30-base_h'),
+    ],
+  };
+  const shelf = {
+    ...emptyPart(),
+    name: 'Shelf with a lip',
+    params: { long: guess('Left to right', 100), front: guess('Front to back', 60), t: guess('Shelf thickness', 8), lip: guess('Lip', 16) },
+    features: [block('shelf', [0, 0, 0], 'long', 'front', 't'), block('lip', [0, 30, 0], 'long', 3, 'lip')],
+  };
+  const lamp = { // the size of its foot across is a plain number, and the foot has another name than its thickness
+    ...emptyPart(),
+    name: 'Lamp',
+    params: { disc: guess('Foot thickness', 0.4) },
+    features: [{ id: 'bottom', type: 'cylinder', at: [0, 0, 0], d: 90, h: 'disc' }, { id: 'pole', type: 'cylinder', at: [0, 0, 'disc'], d: 9, h: 200 }],
+  };
+  lamp.params.disc.unit = 'in';
+
+  for (const [part, name, thickness, near, far] of [
+    [stapler, 'base', 'base_h', [10, 15, 20], [26, 40, 60, 120, 200]],
+    [shelf, 'shelf', 't', [6, 10, 16], [30, 55, 70, 100]],
+    [lamp, 'foot', 'disc', [8, 12, 20], [40, 80, 100]],
+  ]) {
+    const edit = editsOf(part);
+    const sayings = (mm) => [`make the ${name} ${mm} mm`, `set the ${name} to ${mm} mm`, `change the ${name} to ${mm} mm`, `the ${name} should be ${mm} mm`, `the ${name} is ${mm} mm`];
+    for (const mm of near) for (const said of sayings(mm)) assert.deepEqual(edit(said), [[thickness, mm]], said);
+    for (const mm of far) for (const said of [...sayings(mm), `increase the ${name} to ${mm} mm`]) assert.equal(edit(said), null, said);
+    for (const said of [`make the ${name} 40 mm thick`, `make the ${name} thickness 40 mm`]) assert.deepEqual(edit(said), [[thickness, 40]], said);
+  }
+  assert.deepEqual(editsOf(stapler)('make the base 60 mm wide'), [['base_w', 60]]);
+  assert.deepEqual(quickEdits('the base is 25 mm', stapler, 'mm', ['base_h'])?.map((l) => [l.param, l.value]), [['base_h', 25]], 'Claude asked for the thickness');
+});
+
+test('the wall of a box is not as wide as the box', () => {
+  const wall = { ...guess('Wall thickness', 3) };
+  const params = { w: guess('Overall width', 40), h: guess('Overall height', 12), wall };
+  const hollow = { ...emptyPart(), name: 'Box', params, features: [block('box', [0, 0, 0], 60, 'w', 'h', { hollow: { t: 'wall', open: ['+Z'] } })] };
+  const cut = { ...emptyPart(), name: 'Box', params, features: [block('box', [0, 0, 0], '54+2*wall', 'w', 'h'), block('room', [0, 0, 'wall'], 54, 'w-2*wall', 'h', { op: 'cut' })] };
+  for (const part of [hollow, cut]) for (const mm of [2, 4, 7, 10]) assert.deepEqual(editsOf(part)(`make the wall ${mm} mm`), [['wall', mm]], `${mm} mm`);
+});

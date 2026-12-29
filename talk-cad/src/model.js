@@ -2557,6 +2557,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
     if (how === 'to') {
       const line = saidLine(name, size, w, part, fallbackUnit);
       if (!line || !(p.value > 0)) return null;
+      if (near.length && isNearerToOther(line, p, sizesBesideThickness(meant, named, part))) return null;
       const [now, next] = [toBase(p.value, p.unit), toBase(line.value, line.unit)];
       return (grows ? next > now : next < now) ? clear(line) : null;
     }
@@ -2851,7 +2852,8 @@ function holeSizeNamed(named, part) {
 // "make the wall thickness 4 mm" can be applied on the spot when it names
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
-// that is near the present size or corrects a guess, see correctsGuess(), and so will "the wall is 4 mm thick" or "the walls are 4 mm thick",
+// that is near the present size or corrects a guess, see correctsGuess(), and is not nearer to another size of the thing,
+// see sizesBesideThickness(), and so will "the wall is 4 mm thick" or "the walls are 4 mm thick",
 // or "4 mm in thickness". A change by an amount is worked out by changedBy(), and one by a factor by
 // changedByFactor(). "A little thicker" and "too thin" are worked out by changedBySome(), and "too thick, make it 2 mm" by changedAsWrong(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
 // "two more ribs" and "add a rib" change it, see countChangedBy() and countWithOneMore(), and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
@@ -3241,7 +3243,9 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
     // "It is 8 mm wide" may answer Claude's question about another width.
     if (kind && said.length === 1 && asked.length && !asked.includes(near[0][0])) return null;
     const saysName = !kind && said.some((t) => KINDS.has(t)); // "the height is 200 mm"
-    const clear = !text.includes('?') && (saysName || isOrder(w) || (SAYS_IS.test(spoken) && statesOnly(near[0], w, sizes[0], kind, all)));
+    const others = kind || asked.includes(near[0][0]) ? [] : sizesBesideThickness(near[0], said, part);
+    if (isNearerToOther(saidLine(near[0][0], sizes[0], w, part, fallbackUnit), near[0][1], others)) return null;
+    const clear = !text.includes('?') && !others.length && (saysName || isOrder(w) || (SAYS_IS.test(spoken) && statesOnly(near[0], w, sizes[0], kind, all)));
     return answer(near[0][0], sizes[0], w, part, fallbackUnit, clear);
   }
   if (hits.length > 1) return null;
@@ -4189,6 +4193,35 @@ function answer(name, size, w, part, fallbackUnit, clear = false) {
   const p = Object.hasOwn(part.params, name) ? part.params[name] : null;
   const line = p && saidLine(name, size, w, part, fallbackUnit);
   return line && (isNear(line, p) || (clear && correctsGuess(line, p, size.unit))) ? line : null;
+}
+
+// The other lengths, in mm, that draw a thing whose thickness is this size, when `said` names the thing and not its thickness:
+// "make the base 60 mm" may be about how wide it is. None when no step is that thing: the wall of a box is not as wide as the box.
+function sizesBesideThickness([name, , label], said, part) {
+  if (!label.includes('thickness') || said.includes('thickness')) return [];
+  // Rounded corners and the wall of something hollow are no width, length, height or diameter of it.
+  const drawn = ({ at, rot, repeat, round, hollow, shape, ...f }) => {
+    const { r, ...outline } = shape ?? {};
+    return { ...f, shape: outline };
+  };
+  const uses = (f) => paramsUsed(drawn(f), part).has(name);
+  const isAsThick = (f) => [f, f.shape ?? {}].some((fields) => Object.values(fields).includes(name));
+  const called = stepsOfPiece(said, part);
+  const using = called.filter(uses);
+  const steps = using.length ? using : called.length ? called : part.features.filter((f) => isBody(f) && !f.off && isAsThick(f));
+  const scope = scopeOf(part);
+  return steps.flatMap((f) => [
+    ...[...paramsUsed(drawn(f), part)].filter((other) => other !== name && isLength(part.params[other])).map((other) => scope[other]),
+    ...plainSizes(drawn(f)).filter((size) => size.unit === undefined).map((size) => size.value),
+  ]).filter((value) => value > 0);
+}
+
+// Whether the new size in `line` is nearer to one of the `others`, by ratio, than to the present size.
+function isNearerToOther(line, p, others) {
+  if (!line) return false;
+  const next = toBase(line.value, line.unit);
+  const awayFrom = (value) => Math.abs(Math.log(next / value));
+  return others.some((other) => awayFrom(other) < awayFrom(toBase(p.value, p.unit)) - 1e-9);
 }
 
 const timesPresent = (line, p) => toBase(line.value, line.unit) / toBase(p.value, p.unit);

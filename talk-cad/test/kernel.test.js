@@ -1194,6 +1194,65 @@ test('a step can be hollow on its own, and joining does not fill it', () => {
   near(out.volume, 30000 + 3 * walls(2));
 });
 
+// The volume of an extruded polygon with every corner rounded by `rad`, hollow with a wall of `t` that is
+// no less than `rad` and open at one end. The space has sharp corners, but rounded ones where the outline turns back.
+const walled = (pts, rad, t, depth) => {
+  const area = (by, atTurn, atNotch) => pts.reduce((sum, p, i) => {
+    const [a, b] = [pts.at(i - 1), pts[(i + 1) % pts.length]];
+    const [x, y, x2, y2] = [p[0] - a[0], p[1] - a[1], b[0] - p[0], b[1] - p[1]];
+    const turn = Math.atan2(x * y2 - y * x2, x * x2 + y * y2);
+    const cut = 2 * (Math.tan(turn / 2) - turn / 2);
+    return sum + (p[0] * b[1] - b[0] * p[1]) / 2 - by * Math.hypot(x2, y2) + by * by * Math.tan(turn / 2) - (cut * (turn > 0 ? atTurn : atNotch) ** 2) / 2;
+  }, 0);
+  return area(0, rad, rad) * depth - area(t, 0, rad + t) * (depth - t);
+};
+const corners = (n, ...radii) => Array.from({ length: n }, (_, i) => [Math.cos, Math.sin].map((f) => radii[i % radii.length] * f((2 * PI * i) / n)));
+const outlines = {
+  box: [[-30, -20], [30, -20], [30, 20], [-30, 20]],
+  L: [[0, 0], [60, 0], [60, 20], [20, 20], [20, 50], [0, 50]],
+  hexagon: corners(6, 30),
+  star: corners(10, 40, 20),
+};
+const roundCornered = (pts, rad, more) => ({ id: 'b', type: 'extrude', depth: 30, shape: { kind: 'path', start: [...pts[0], rad], to: pts.slice(1).map((p) => [...p, rad]) }, ...more });
+
+test('a body whose corner radius is no larger than its wall is hollow, with sharp corners inside', () => {
+  const tray = (rad, t, open) => kernel.build(part([block(60, 40, 30, { shape: { kind: 'rect', w: 60, h: 40, r: rad }, hollow: { t, open: [open] } })]));
+  for (const [rad, t, open] of [[2, 2, '+Z'], [1, 2, '+Z'], [3, 3, '+Z'], [5, 5, '+Z'], [2, 2, '-Z'], [2, 19, '+Z']]) {
+    const out = tray(rad, t, open);
+    clean(out);
+    near(out.volume, walled(outlines.box, rad, t, 30));
+  }
+  for (const [name, pts] of Object.entries(outlines)) {
+    const out = kernel.build(part([roundCornered(pts, 2, { hollow: { t: 2, open: ['+Z'] } })]));
+    assert.deepEqual(out.problems, [], name);
+    near(out.volume, walled(pts, 2, 2, 30));
+  }
+  const thick = tray(2, 25, '+Z');
+  assert.deepEqual(thick.problems.map((p) => p.text), ['it was left solid: the shape is not possible with these sizes']);
+  near(thick.volume, (2400 - (4 - PI) * 4) * 30);
+});
+
+test('a body whose corner radius is no larger than its wall can have rounded edges too, or a shell', () => {
+  const wall = { t: 2, open: ['+Z'] };
+  const { box, star } = outlines;
+  for (const pts of [box, star]) {
+    const out = kernel.build(part([roundCornered(pts, 2), { id: 's', type: 'shell', ...wall }]));
+    clean(out);
+    near(out.volume, walled(pts, 2, 2, 30));
+  }
+  const make = (more) => {
+    const out = kernel.build(part([roundCornered(box, 2, more)]));
+    clean(out);
+    return out.volume;
+  };
+  const soft = make({ round: 1, hollow: wall });
+  near(soft, make({ round: { r: 1, edges: { z: 0 } } }) - 56 * 36 * 28); // the open rim stays sharp
+  const solid = roundCornered(box, 2);
+  const thick = kernel.build(part([solid, { id: 's', type: 'shell', t: 25, open: ['+Z'] }]));
+  assert.deepEqual(thick.problems.map((p) => [p.level, p.text]), [['error', 'the shape is not possible with these sizes']]);
+  near(thick.volume, kernel.build(part([solid])).volume);
+});
+
 test('hollow goes before rot', () => {
   const out = kernel.build(part([block(40, 30, 20, { hollow: { t: 2, open: ['+Z'] }, rot: { axis: 'X', deg: 180 } }), { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 0], d: 6 }]));
   clean(out);

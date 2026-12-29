@@ -4450,7 +4450,7 @@ export function createKernel(r) {
     try {
       return carveShell(body, f, t, num);
     } catch (err) {
-      const made = step.type === 'extrude' && needsOutline(body, step, f.open) && carveOutline(body, step, at, t, num);
+      const made = step.type === 'extrude' && carveOutline(body, step, at, t, num);
       if (!made) throw err;
       return made;
     }
@@ -4459,15 +4459,6 @@ export function createKernel(r) {
   function opensCurved(body, sides) {
     const isOpen = opening(body, sides);
     return body.faces.some((face) => face.geomType !== 'PLANE' && isOpen(face));
-  }
-
-  // Whether a flat side to open runs into a round one without an edge between them.
-  function opensSmoothly(body, sides) {
-    const isOpen = opening(body, sides);
-    const round = body.faces.filter((face) => face.geomType !== 'PLANE' && !isOpen(face)).map((face) => ({ face, edges: face.edges }));
-    return body.faces.some((face) => face.geomType === 'PLANE' && isOpen(face) && face.edges.some((e) => (
-      round.some((o) => o.edges.some((x) => x.isSame(e)) && tangent(face, o.face, e.pointAt(0.5)))
-    )));
   }
 
   // Whether every flat side to open has a real opening in `out`, and not just a slit or none at all.
@@ -4780,11 +4771,6 @@ export function createKernel(r) {
     return { spots, out, rims };
   }
 
-  // Whether OpenCascade's shell often fails on an extrude: to open a side that is a smooth
-  // curve or runs smoothly into one, or where the faces of two outlines meet at a slant, in a
-  // point or in one plane.
-  const needsOutline = (body, step, sides) => trimmedWithin(step) || opensCurved(body, sides) || opensSmoothly(body, sides);
-
   // An outline run straight out through the open sides it reaches, and then moved inwards.
   // `o` is where it is drawn and `ends` how far the body goes from there along its axis.
   // Adds each side it opens to `opened`. Null when no space is left.
@@ -4860,7 +4846,9 @@ export function createKernel(r) {
     return { ax, o, fill };
   }
 
-  // Extrudes the space inside, where the shell fails.
+  // Extrudes the space inside, where OpenCascade's shell fails: to open a side that is a smooth
+  // curve or runs smoothly into one, where the faces of two outlines meet at a slant, in a point
+  // or in one plane, and where a rounded corner is no larger than the wall, so it shrinks to nothing.
   function carveOutline(body, step, at, t, num) {
     const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
     const { ax, o, fill } = betweenLids(step, at, sides, t, num);
@@ -4879,7 +4867,9 @@ export function createKernel(r) {
     const space = body.intersect(second ? cutTo(full, second, within, num) : full);
     if (!(volumeOf(space) > 1e-6)) return null;
     const out = body.cut(space);
-    if (!sound(out) || !opensAll(body, out, sides, t)) return null;
+    // The space always comes out whole through an end that nothing trims, however narrow it is.
+    const unsure = within ? sides : sides.filter(({ letter }) => letter !== ax.letter);
+    if (!sound(out) || !opensAll(body, out, unsure, t)) return null;
     const isOpen = opening(body, step.hollow.open);
     const parts = insideOf(body, out, body.faces.filter(isOpen));
     return keepsWall(body, out, parts, () => space, isOpen, t) ? { out, space: () => space } : null;
@@ -5143,7 +5133,7 @@ export function createKernel(r) {
     } catch (err) {
       // The outlines of a single extrude help where the shell fails.
       const plain = earlier.length === 1 && first.f.type === 'extrude' && !first.f.hollow;
-      const again = plain && num(f.t) > 0 && needsOutline(body, first.f, f.open) && madeHollow(first, f, num, warn);
+      const again = plain && num(f.t) > 0 && madeHollow(first, f, num, warn);
       if (again) return again;
       const rounded = earlier.some((e) => onlyRounded(e.f, num));
       if (!rounded || !(num(f.t) > 0) || !body.faces.some(opening(body, f.open))) throw err;

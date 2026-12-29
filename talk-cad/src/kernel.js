@@ -1687,11 +1687,108 @@ export function createKernel(r) {
     return holes.reduce((rest, hole) => rest.cut(hole), body);
   }
 
+  // The outlines cut into equally many pieces that belong together, in order and all the same way round. Places
+  // belong together that are equally far along their outlines, from where these lie best on one another.
+  function matched(sections) {
+    const outlines = sections.map(({ d }) => {
+      const trace = (curves) => {
+        let far = 0;
+        const sides = curves.map((curve) => {
+          const pts = alongCurve(curve, 4);
+          return { curve, spots: pts.map((p, i) => ({ p, far: (far += i ? Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0) })) };
+        });
+        return { sides, whole: far };
+      };
+      const { curves } = loops(d)[0];
+      const traced = trace(curves);
+      const pts = traced.sides.flatMap(({ spots }) => spots.map(({ p }) => p));
+      const area = pts.reduce((sum, [x, y], i) => sum + pts.at(i - 1)[0] * y - x * pts.at(i - 1)[1], 0);
+      if (area > 0) return traced;
+      return trace(curves.toReversed().map((curve) => {
+        const back = curve.clone();
+        back.reverse();
+        return back;
+      }));
+    });
+    // The curve at a place from 0 to 1 along an outline, and its parameter there.
+    const spotAt = ({ sides, whole }, place) => {
+      const far = place * whole;
+      const { curve, spots } = sides.find((side) => far <= side.spots.at(-1).far) ?? sides.at(-1);
+      const i = Math.max(1, spots.findIndex((spot) => far <= spot.far));
+      const [a, b] = [spots.at(i - 1), spots.at(i)];
+      const k = (i - 1 + (far - a.far) / (b.far - a.far)) / (spots.length - 1);
+      return { curve, at: curve.firstParameter + (curve.lastParameter - curve.firstParameter) * k };
+    };
+    const count = 120;
+    const rings = outlines.map((outline, i) => {
+      const [x, y] = sections[i].d.boundingBox.center;
+      return Array.from({ length: count }, (_, j) => {
+        const { curve, at } = spotAt(outline, j / count);
+        const p = curve.value(at);
+        return [p[0] - x, p[1] - y];
+      });
+    });
+    const starts = [0];
+    rings.slice(1).forEach((ring, i) => {
+      const before = Math.round(starts[i] * count);
+      const fit = ring.map((_, by) => ring.reduce((sum, __, j) => {
+        const [a, b] = [rings[i][(j + before) % count], ring[(j + by) % count]];
+        return sum + a[0] * b[0] + a[1] * b[1];
+      }, 0));
+      const best = fit.indexOf(Math.max(...fit));
+      const [low, top, high] = [-1, 0, 1].map((k) => fit.at((best + k) % count));
+      const bend = low - 2 * top + high;
+      starts.push((best + (bend ? (low - high) / (2 * bend) : 0)) / count + starts[i] - before / count);
+    });
+    // Corners that nearly belong together do, so that no slivers come between them.
+    const near = 0.01;
+    const wrap = (v) => v - Math.floor(v);
+    const corners = outlines.flatMap(({ sides, whole }, i) => sides.map(({ spots }) => {
+      const own = spots[0].far / whole;
+      const place = wrap(own - starts[i]);
+      return { i, own, place: place > 1 - near / 2 ? place - 1 : place };
+    })).sort((a, b) => a.place - b.place);
+    const groups = [];
+    for (const corner of corners) {
+      const last = groups.at(-1);
+      if (last && corner.place - last[0].place < near && last.every(({ i }) => i !== corner.i)) last.push(corner);
+      else groups.push([corner]);
+    }
+    return sections.map(({ h }, i) => {
+      const { sides, whole } = outlines[i];
+      const cuts = groups.map((group) => group.find((corner) => corner.i === i)?.own
+        ?? wrap(starts[i] + group.reduce((sum, { place }) => sum + place, 0) / group.length));
+      const pieces = sides.flatMap(({ curve, spots }) => {
+        const [from, to] = [spots[0].far / whole, spots.at(-1).far / whole];
+        const inside = cuts.filter((cut) => cut > from && cut < to).sort((a, b) => a - b);
+        const parts = inside.length ? curve.splitAt(inside.map((cut) => spotAt(outlines[i], cut).at)) : [curve];
+        return parts.map((part, k) => ({ part, from: k ? inside[k - 1] : from }));
+      });
+      const first = pieces.findIndex(({ from }) => from === cuts[0]);
+      return { h, d: new r.Drawing(new r.Blueprint([...pieces.slice(first), ...pieces.slice(0, first)].map(({ part }) => part))) };
+    });
+  }
+
+  // A loft through outlines from matched(), piece to piece.
+  function loftPieces(sketches, ruled) {
+    const maker = new (r.getOC().BRepOffsetAPI_ThruSections)(true, ruled, 1e-6);
+    try {
+      maker.CheckCompatibility(false);
+      for (const { wire } of sketches) maker.AddWire(wire.wrapped);
+      maker.Build();
+      return r.cast(maker.Shape());
+    } finally {
+      maker.delete();
+      for (const sketch of sketches) sketch.delete();
+    }
+  }
+
   function loftOutlines(sections, f, at, [start, end] = [0, 0], more = 0) {
     const ax = axisOf(f.axis);
     const { u, n } = SKETCH[ax.letter];
-    const loft = (list, ruled) => {
-      const [first, ...rest] = list.map(({ d, h }) => d.sketchOnPlane(new r.Plane(add(at, ax.dir, h), u, n)));
+    const sketched = (list) => list.map(({ d, h }) => d.sketchOnPlane(new r.Plane(add(at, ax.dir, h), u, n)));
+    const direct = (list, ruled) => {
+      const [first, ...rest] = sketched(list);
       return first.loftWith(rest, { ruled });
     };
     const capOn = (section, next, height) => {
@@ -1702,18 +1799,31 @@ export function createKernel(r) {
     const before = capOn(sections[0], sections[1], start).reverse();
     const after = capOn(sections.at(-1), sections.at(-2), end);
     const sides = more ? sections.map(({ d, h }) => ({ d: d.offset(more), h })) : sections;
-    const [first, last] = [sides[0], sides.at(-1)];
-    // Each cap is a surface of its own: one smooth surface through body and caps swings far outside its sections.
-    const body = loft(sides, f.ruled !== false);
-    if (!before.length && !after.length) return body;
-    // The caps meet the body in the very same outline, so sewing the faces does, and is far quicker than a fuse.
     const without = (solid, ...levels) => solid.faces.filter((face) => face.geomType !== 'PLANE' || Math.abs(dot(unit(face.normalAt().toTuple()), ax.dir)) < 0.999
       || !levels.some((h) => Math.abs(dot(add(face.center.toTuple(), at, -1), ax.dir) - h) < TOL));
-    return r.makeSolid([
-      ...without(body, ...(before.length ? [first.h] : []), ...(after.length ? [last.h] : [])),
-      ...(before.length ? without(loft([...before, first], false), first.h) : []),
-      ...(after.length ? without(loft([last, ...after], false), last.h) : []),
-    ]);
+    const build = (loft, below, middle, above) => {
+      const [first, last] = [middle[0], middle.at(-1)];
+      // Each cap is a surface of its own: one smooth surface through body and caps swings far outside its sections.
+      const body = loft(middle, f.ruled !== false);
+      if (!below.length && !above.length) return body;
+      // The caps meet the body in the very same outline, so sewing the faces does, and is far quicker than a fuse.
+      return r.makeSolid([
+        ...without(body, ...(below.length ? [first.h] : []), ...(above.length ? [last.h] : [])),
+        ...(below.length ? without(loft([...below, first], false), first.h) : []),
+        ...(above.length ? without(loft([last, ...above], false), last.h) : []),
+      ]);
+    };
+    try {
+      return build(direct, before, sides, after);
+    } catch (err) {
+      // OpenCascade cuts outlines with different corners to match, and often fails at it, more so on flat ones.
+      const all = matched([...before, ...sides, ...after]);
+      const from = before.length;
+      const to = from + sides.length;
+      const solid = build((list, ruled) => loftPieces(sketched(list), ruled), all.slice(0, from), all.slice(from, to), all.slice(to));
+      if (!sound(solid)) throw err;
+      return solid;
+    }
   }
 
   // An outline drawn at `o`, extruded along an axis.

@@ -1947,6 +1947,57 @@ test('a loft can run smoothly through its sections', () => {
 });
 
 const soft = (w, h, r) => ({ kind: 'rect', w, h, r });
+const mouthOf = (w, h, r) => ({ kind: 'rect', w, h, ...(r && { r }) });
+const mouths = [[60, 100, 20, 4], [60, 100, 20, 2], [60, 100, 20, 8], [40, 120, 15, 3]];
+for (const ruled of [true, false]) {
+  test(`a loft goes from a circle to a wide, flat end with rounded corners, ${ruled ? 'straight' : 'smooth'}`, () => {
+    for (const [d, w, h, corner] of mouths) {
+      const [x, y] = [w / 2, d / 2];
+      for (const [axis, box] of [['+Z', [[-x, -y, 0], [x, y, 50]]], ['+X', [[0, -x, -y], [50, x, y]]]]) {
+        for (const flip of [false, true]) {
+          const make = (rad) => {
+            const shapes = [{ kind: 'circle', d }, mouthOf(w, h, rad)];
+            return kernel.build(part([{ id: 'l', type: 'loft', axis, ruled, sections: (flip ? shapes.reverse() : shapes).map((shape, i) => ({ h: i * 50, shape })) }]));
+          };
+          const out = make(corner);
+          clean(out);
+          boxIs(out, box);
+          assert.ok(new (r.getOC().BRepCheck_Analyzer)(kernel.body().wrapped, true, false).IsValid());
+          near(out.volume, make().volume, 0.05);
+        }
+      }
+    }
+  });
+}
+
+test('a loft goes between outlines of any kind, drawn either way round, through more sections and under a dome', () => {
+  const path = (points) => ({ kind: 'path', points });
+  const circle = { kind: 'circle', d: 60 };
+  const ell = [[-30, -30], [30, -30], [30, -10], [-10, -10], [-10, 30], [-30, 30]];
+  const volume = (shapes, more) => {
+    const out = kernel.build(part([{ id: 'l', type: 'loft', sections: shapes.map((shape, i) => ({ h: i * 30, shape })), ...more }]));
+    clean(out);
+    return out.volume;
+  };
+  const there = volume([circle, path(ell)]);
+  near(volume([path(ell), circle]), there, 0.02);
+  near(volume([circle, path(ell.toReversed())]), there, 0.02);
+  const one = volume([circle, mouthOf(100, 20, 4)]);
+  near(volume([circle, mouthOf(100, 20, 4), circle]), 2 * one, 1e-3);
+  const smooth = volume([circle, mouthOf(100, 20, 4), circle], { ruled: false });
+  assert.ok(smooth > one && smooth < 3 * one, `${smooth}`);
+  const domed = volume([circle, mouthOf(100, 20, 4)], { dome: { start: 10, end: 5 } });
+  near(domed - one, (2 / 3) * (10 * PI * 900 + 5 * (2000 - (4 - PI) * 16)), 0.02); // as under an ellipse
+});
+
+test('a nozzle from a round to a wide, flat end is hollow, open at both ends', () => {
+  const nozzle = (more) => kernel.build(part([{ id: 'l', type: 'loft', sections: [{ h: 0, shape: { kind: 'circle', d: 60 } }, { h: 50, shape: mouthOf(100, 20, 4) }], ...more }]));
+  const out = nozzle({ hollow: { t: 2, open: ['+Z', '-Z'] } });
+  clean(out);
+  boxIs(out, [[-50, -30, 0], [50, 30, 50]]);
+  assert.ok(out.volume > 15000 && out.volume < 25000, `${out.volume}`);
+});
+
 const domed = (more, sections = [[0, soft(60, 40, 8)], [30, soft(50, 32, 8)]]) => kernel.build(part([{ id: 'l', type: 'loft', sections: sections.map(([h, shape]) => ({ h, shape })), ...more }]));
 // The area of the flat face furthest out along an axis.
 const tipArea = (k, way) => {

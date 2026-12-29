@@ -234,3 +234,19 @@ James expects the app to take pictures often. Today `watch` in `talk-cad/src/cam
 - [ ] C-026c Enough are kept to cover a whole session (at least 40), without the page slowing down or the camera film losing frames
 - [ ] C-026d Each request still carries only the few that fit what is being modelled, so answers do not get slower. This feeds T-019 (each piece from its own pictures) and T-021 (the right picture for the words)
 - [ ] C-026e Measured on the camera films of both stapler recordings: how many sides and details are caught before and after, and that views/102 (the front) and the open inside are among them
+
+### T-027: Showing a side is enough, without saying which one it is
+James: "I shouldn't have to say, 'Oh, this is the front,' 'Oh, this is the back.' I should just be able to show it to you, and it should understand." This goes before T-022 to T-026.
+
+Why he has to say it today:
+- `SHOW` in `talk-cad/src/record-panel.js` asks for one side after the other, and a side is ticked only when he says its name (`sideShown`) or presses it. The app never looks at the picture for that
+- while he talks, his pictures go out with the task `words`, which says to use the picture only where the words point at something. At 2:55 and 3:41 in recording 20261228-191812 he showed the front, and nothing was modelled
+- cards #387 and #423 build further on spoken names. That is fine as an extra, but it must never be needed
+
+Claude can already do it. All 14 kept sides of that recording were sent without any words, twice each, with the picture of the model beside them (Sonnet, low effort). It saw every time when no part was in view (4 pictures), and got the front (014, 102), the bottom (022) and the opened stapler (058, 085) right both times. It also said by itself what the model lacked: the hollow cap, the metal channel with two round holes, the short wide spring. Two weak spots: it mixed up left and right on 077, and took the lit inside (095) for the bottom both times.
+- [ ] C-027a Nothing on screen and nothing Claude says asks the person to name a side or press one. The list shows what the app has seen, and ticks itself from the pictures
+- [ ] C-027b For each new picture the app knows which side or inside it shows, which pieces, whether it is open, and whether the part is in view at all, all in the frame of the model. Claude says so in an answer line of its own
+- [ ] C-027c It uses how the part was turned since the picture before to tell left from right, and an opened inside from the bottom. When it is still not sure it goes on and settles it with the next picture. It does not ask
+- [ ] C-027d A side shown while the person says nothing, or talks about something else, is modelled just as well as one they name. Pictures are studied next to the words, not after them (builds on T-021b and T-026)
+- [ ] C-027e A name the person does say still counts, and wins over what the app thought
+- [ ] C-027f Shown on both stapler recordings and one other object, with every word left out, at least 3 times each: the sides are named right in 9 of 10 pictures that show the part, and the model has the same pieces as with the words

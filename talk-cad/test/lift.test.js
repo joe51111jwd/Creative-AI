@@ -96,6 +96,11 @@ test('the button and the words bring it back, and only the piece that is named',
   await speak('Put the insert back.');
   await until(() => window.stage.children.find((o) => o.name === 'foam_insert').position.length() === 0);
   assert.ok((await stands()).key.at[2] > 5);
+  await speak('Bring the key back');
+  await button().waitFor({ state: 'hidden' });
+  assert.deepEqual(await stands(), {});
+  await drag(spot(50, 10), 0, -100);
+  await button().waitFor();
   await speak('Put it back');
   await button().waitFor({ state: 'hidden' });
   assert.deepEqual(await stands(), {});

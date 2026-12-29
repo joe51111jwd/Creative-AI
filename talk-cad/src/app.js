@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1112,6 +1112,12 @@ function putPiecesBack(names) {
   drawLooks();
 }
 
+// Shows hidden pieces again and puts those lifted out by hand back in their place. `names` as for hideSteps().
+function returnPieces(steps, lifted, names) {
+  if (lifted.length) putPiecesBack(lifted);
+  if (steps.some((f) => f.off)) hideSteps(steps, false, names);
+}
+
 const theNames = (names) => names.map((name) => `the ${name}`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
 
 // Hides or shows steps as one edit. `names` is what they said the pieces are called, or left out for everything.
@@ -1252,6 +1258,8 @@ const asList = (names) => names.join(' and the ');
 const allMove = (names) => jointsNamed(asList(names), s.part).length > 0;
 const allNamed = (names) => [...new Set(names.flatMap((name) => stepsNamed(name, s.part)))];
 const eachNamed = (names) => names.every((name) => stepsNamed(name, s.part).length > 0);
+const liftedNamed = (names) => names.flatMap((name) => outNamed(name, s.part, viewer.out));
+const canReturn = (names) => eachNamed(names) && (allNamed(names).some((f) => f.off) || names.every((name) => liftedNamed([name]).length > 0));
 // A pattern for the table of commands that finds the pieces listed after `start`.
 const pieces = (start, fits) => ({ exec: (words, text) => piecesListed(start, words, text, fits) });
 const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
@@ -1291,6 +1299,8 @@ const COMMANDS = [
   [/^(?:show|unhide) everything$/, onScreen(() => hideSteps(s.part.features, false)), () => s.part.features.some((f) => f.off)],
   [{ exec: aloneAsked }, onScreen(showAlone)],
   [pieces(/^(?:show|unhide) the /, (names) => eachNamed(names) && allNamed(names).some((f) => f.off)), onScreen((names) => hideSteps(allNamed(names), false, names))], // else "show the back" turns the view
+  [/^bring (?:everything back|back everything)$/, onScreen(() => returnPieces(s.part.features, viewer.out)), () => viewer.out.length > 0 || s.part.features.some((f) => f.off)],
+  [{ exec: (words, text) => piecesBrought(words, text, canReturn) }, onScreen((names) => returnPieces(allNamed(names), liftedNamed(names), names))],
   [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, viewOnly(turnView)],
   [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, viewOnly((m) => zoomView(m[0]))],
   [{ exec: (words) => insideAsked(words, s.part.name) }, viewOnly(() => showInside(true))],

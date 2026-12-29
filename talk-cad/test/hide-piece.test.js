@@ -47,7 +47,7 @@ test('"hide the lid" hides all its steps, and one Undo brings them back', async 
 });
 
 test('each way to show it gives the same part as before', async () => {
-  for (const [words, answer] of [['Show the lid', 'The lid is back.'], ['Show the lid again.', 'The lid is back.'], ['Unhide the lid', 'The lid is back.'], ['Show everything', 'Everything is back.']]) {
+  for (const [words, answer] of [['Show the lid', 'The lid is back.'], ['Show the lid again.', 'The lid is back.'], ['Unhide the lid', 'The lid is back.'], ['Bring back the lid', 'The lid is back.'], ['Bring the lid back.', 'The lid is back.'], ['Show everything', 'Everything is back.'], ['Bring everything back', 'Everything is back.'], ['Bring back everything', 'Everything is back.']]) {
     await speak('Hide the lid');
     await hiddenAre('cover', 'knob');
     await speak(words);
@@ -99,6 +99,14 @@ test('two pieces are hidden in one sentence, and one Undo brings both back', asy
   await said('The body and the knob are back.');
   await hiddenAre();
   assert.equal(wordsSent(), sent, 'none of it went to Claude');
+  for (const words of ['Bring back the body and the knob.', 'Bring the body and the knob back.']) {
+    await speak('Hide the body and the knob.');
+    await hiddenAre('body', 'knob');
+    await speak(words);
+    await said('The body and the knob are back.');
+    await hiddenAre();
+  }
+  assert.equal(wordsSent(), sent, 'none of this went to Claude either');
   await speak('Hide the lid and show me the back');
   await hiddenAre('cover', 'knob');
   assert.equal(wordsSent(), sent, 'and neither did this');
@@ -114,6 +122,26 @@ test('a name that fits nothing and "hide it" go to Claude, who knows what is hid
     assert.equal(wordsSent(), from + 1);
   }
   assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /I hid the lid myself, which is these steps: "cover", "knob"/);
+});
+
+test('"bring back the lid" is done at once in a longer sentence, and goes to Claude when nothing of it is hidden', async () => {
+  await speak('Show everything');
+  await hiddenAre();
+  await speak('Hide the lid');
+  await hiddenAre('cover', 'knob');
+  const from = wordsSent();
+  bench.answers = [[{ say: 'It has a grip now.' }], [{ say: 'It is there already.' }]];
+  await speak('Bring back the lid and make it nicer to hold');
+  await said('The lid is back.');
+  await hiddenAre();
+  await said('It has a grip now.');
+  await idle();
+  assert.equal(wordsSent(), from + 1);
+  assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /NEW words:\n.*make it nicer to hold/);
+  await speak('Bring back the lid');
+  await said('It is there already.');
+  await idle();
+  assert.equal(wordsSent(), from + 2);
 });
 
 test('"show only the lid" leaves one of three pieces, and one Undo or "show everything" brings the others back', async () => {

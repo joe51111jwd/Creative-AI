@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3518,6 +3518,9 @@ test('a longer sentence is split where its first half ends', () => {
     'Open the lid and the drawer and show me the back': ['Open the lid and the drawer', 'show me the back'],
     'Close both the lid and the drawer, then make the wall 3 mm': ['Close both the lid and the drawer', 'make the wall 3 mm'],
     'Open the lid and make the wall 3 mm': ['Open the lid', 'make the wall 3 mm'],
+    'Bring back the lid and make it 3 mm thick': ['Bring back the lid', 'make it 3 mm thick'],
+    'Bring back the lid and the spring and show me the back': ['Bring back the lid and the spring', 'show me the back'],
+    'Bring the lid, the spring and the base back and make the wall 3 mm': ['Bring the lid, the spring and the base back', 'make the wall 3 mm'],
     'Hide the lid, the spring and the base and show me the back': ['Hide the lid, the spring and the base', 'show me the back'],
   };
   for (const [said, halves] of Object.entries(cases)) assert.deepEqual(splitSentence(said), halves, said);
@@ -3540,12 +3543,32 @@ test('an ending that fits is cut off, whatever comes before it', () => {
 test('a sentence whose halves belong together is not split', () => {
   for (const said of [
     'Undo that.', 'Undo that and', 'Make the wall 3.5 mm', 'Undo one and a half steps', 'Open the drawer an inch and a half', 'Undo the two holes and the slot',
-    'Go back and make it wider', 'No, go back, and make it wider', 'Open the lid and the drawer', 'Open the lid, the drawer and the box',
+    'Go back and make it wider', 'No, go back, and make it wider', 'Open the lid and the drawer', 'Open the lid, the drawer and the box', 'Bring back the lid and the spring', 'Bring the lid and the spring back',
     'Show me the front and back of the model', 'Show me the front and then the back', 'Undo that and the hole on the left',
     'Undo that, but keep the hole', 'Open the lid and make it 5 mm thick', 'Shut the lid and make it 5 mm thick', 'Swing the lid open and make it 5 mm thick',
     'Slide the tray out and make it longer', 'Pull out the tray and make it longer', 'Slide the tray in and out', 'Pull it out and back in', 'Turn the crank 90 degrees and make it longer',
     'Lift up the lid and make it 5 mm thick', 'Lower the lid and make it 5 mm thick', 'Flip the lid open and make it 5 mm thick', 'Close up the lid and make it 5 mm thick',
   ]) assert.equal(splitSentence(said), null, said);
+});
+
+test('the pieces to bring back are found with "back" before or after them', () => {
+  const known = ['lid', 'spring', 'base', 'seat back', 'nut and bolt'];
+  const brought = (text) => piecesBrought(plainWords(text), text, (names) => names.every((name) => known.includes(name)));
+  const cases = {
+    'Bring back the lid.': ['lid'],
+    'Okay, bring the lid back again, please.': ['lid'],
+    'Bring back the lid and the spring': ['lid', 'spring'],
+    'Bring the lid, the spring and base back, please.': ['lid', 'spring', 'base'],
+    'Bring the seat back back': ['seat back'],
+    'Bring back the seat back': ['seat back'],
+    'Bring the nut and bolt back': ['nut and bolt'],
+    'Bring back the handle': null,
+    'Bring the lid and the handle back': null,
+    'Bring the lid': null,
+    'Bring the lid back to 3 mm': null,
+    'Bring it back': null,
+  };
+  for (const [said, names] of Object.entries(cases)) assert.deepEqual(brought(said), names, said);
 });
 
 test('a moving piece is found by its joint, its group or the name of the whole part', () => {

@@ -2883,7 +2883,7 @@ const PIECE = "(?:(?:the|a|an|both|its|my|these|those) [\\w'-]+(?: [\\w'-]+)?|(?
 const NO_SENTENCE = new RegExp(`^(?:${PIECE}(?: (?:and )?${PIECE})*|(?:but|except|apart from|only|not|unless|until|if|or|without)\\b.*|(?:back )?(?:in|out))$`);
 
 // The start of a command that may name several pieces.
-export const LISTS_PIECES = /^(?:(?:hide|show|unhide) the|(?:open|close|shut)(?: up)? (?:the|both))\b/;
+export const LISTS_PIECES = /^(?:(?:hide|show|unhide|bring(?: back)?) the|(?:open|close|shut)(?: up)? (?:the|both))\b/;
 
 const afterGap = (said, gap) => said.slice(gap.index + gap[0].length).replace(/^(?:(?:and|then)\b[\s,]*)+/i, '');
 
@@ -3070,6 +3070,12 @@ export function piecesListed(start, words, text, fits) {
   if (at < 0) return null;
   const names = said.slice(at + verb.length).split(/,(?!\s*(?:please|now|for me|again)\b)|\band\b/).map((name) => plainWords(name).replace(/^the /, '')).filter(Boolean);
   return names.length > 1 && fits(names) ? [...new Set(names)] : null;
+}
+
+// The same for "bring back the lid and the spring" and "bring the lid and the spring back".
+export function piecesBrought(words, text, fits) {
+  const backFirst = (said) => said.replace(/\bbring\s+(the\b.*)\sback\b/is, 'bring back $1');
+  return piecesListed(/^bring back the /, /^bring the .+ back$/.test(words) ? backFirst(words) : words, backFirst(text), fits);
 }
 
 const ONE_NAME = /^(?!.*\b(?:it|that|them)$)(?:[\w'-]+(?: [\w'-]+)?|the(?: (?!(?:is|are|was|were|has|have|should|must|needs?|can|goes|looks?)\b)[\w'-]+){1,4})$/;

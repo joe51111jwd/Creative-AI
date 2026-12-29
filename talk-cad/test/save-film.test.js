@@ -86,6 +86,65 @@ test('the film shows the part as it was, while a typed sentence changes the mode
   assert.ok(film.opened > 10000 && film.back < film.opened / 5, `the lid opens (${film.opened}) and closes again (${film.back})`);
 });
 
+const cancel = () => bench.page.locator('#cancel-film');
+const making = (where) => bench.page.waitForFunction((sel) => /^Making the film: \d+%$/.test(document.querySelector(sel).textContent), where, { timeout: 40000 });
+const freed = () => until(() => !document.querySelector('[data-save=film]').disabled);
+async function type(words) {
+  await bench.page.fill('#words', words);
+  await bench.page.press('#words', 'Enter');
+}
+async function filesFrom(run) {
+  const files = [];
+  const count = (file) => files.push(file.suggestedFilename());
+  bench.page.on('download', count);
+  await run();
+  bench.page.off('download', count);
+  return files;
+}
+
+test('a film cancelled with the button or in words is not saved, and the next one is', async () => {
+  const { page } = bench;
+  await page.locator('#part-name').blur(); // while it is being typed in, it keeps its name
+  await open(box);
+  assert.equal(await cancel().isVisible(), false);
+  assert.deepEqual(await filesFrom(async () => {
+    await button().click();
+    await making('#save-result');
+    await cancel().click();
+    await freed();
+    assert.equal(await text('#save-result'), 'The film was not saved.');
+    assert.equal(await text('#said'), 'The film was not saved.');
+    assert.equal(await cancel().isVisible(), false);
+
+    await page.locator('#save').evaluate((d) => (d.open = false));
+    await type('save the animation');
+    await making('#said');
+    await type('cancel the film');
+    await freed();
+    assert.equal(await text('#said'), 'The film was not saved.');
+  }), []);
+
+  await openMenu();
+  const saved = page.waitForEvent('download', { timeout: 60000 });
+  await button().click();
+  assert.match((await saved).suggestedFilename(), /^pencil-box\.(mp4|webm)$/);
+  await freed();
+  assert.match(await text('#save-result'), /^Saved pencil-box\./);
+  assert.equal(await cancel().isVisible(), false);
+  assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []);
+});
+
+test('cancelling a film that was asked for with an STL leaves the STL', async () => {
+  const files = await filesFrom(async () => {
+    await type('save it as an animation and STL');
+    await making('#said');
+    await type('stop the film');
+    await until(() => document.querySelector('#said').textContent === 'Saved pencil-box.stl, but did not save the film.');
+  });
+  assert.deepEqual(files, ['pencil-box.stl']);
+  assert.equal(await button().isDisabled(), false);
+});
+
 test('a film that fails says so, and its drawing is freed', async () => {
   const { page } = bench;
   await page.evaluate(() => {

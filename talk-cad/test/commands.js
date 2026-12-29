@@ -29,7 +29,7 @@ export function appWith({ part, pieces, inFlight = [], recording = false, mode =
   const called = [];
   let answer = '';
   const known = {
-    ...model, ...sides, groupsPlayed, aimAsked, liftAsked, reachAsked, asksLast, asksLastAlone, asksList, earlierAsked, howToAsked, pressNeeded, pictureToRemove, howToSaid: (...asked) => called.push('howToSaid') && howToSaid(...asked), colourAsked, NO_COLOURS, earlierParts: { besides: () => earlier, list: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
+    ...model, ...sides, groupsPlayed, aimAsked, liftAsked, reachAsked, asksLast, asksLastAlone, asksList, earlierAsked, howToAsked, pressNeeded, pictureToRemove, howToSaid: (...asked) => called.push('howToSaid') && howToSaid(...asked), colourAsked, NO_COLOURS, earlierParts: { besides: () => earlier, list: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), filmStop: filmInMaking, allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
     standAsked,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example, invented, units },
     camera: { live, views },

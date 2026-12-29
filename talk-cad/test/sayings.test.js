@@ -241,6 +241,23 @@ test('the light, the units, a sliding piece and "never mind" are listed only whe
   assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 });
 
+test('the words that cancel a film count only while one is made, and not when a step or piece has that name', () => {
+  const state = { ...STATES[3], recording: false };
+  const making = appWith({ ...state, filmInMaking: true });
+  for (const words of ['cancel the film', 'Stop the film.', 'okay, cancel the animation please']) {
+    assert.equal(making.runs(words), 'cancelFilm', words);
+    assert.notEqual(appWith(state).runs(words), 'cancelFilm', words);
+  }
+  assert.deepEqual(making.splits('cancel the film and make the wall 3 mm'), ['cancel the film', 'make the wall 3 mm']);
+  for (const words of ['stop', 'stop it', 'never mind', 'cancel', 'stop the animation']) {
+    assert.equal(making.runs(words), appWith(state).runs(words), words);
+    assert.equal(appWith({ ...state, filmInMaking: true, player: {} }).runs(words), appWith({ ...state, player: {} }).runs(words), words);
+  }
+  const named = appWith({ ...state, filmInMaking: true, part: partWith([body, { ...lid, group: 'film' }], [{ ...joint, group: 'film', type: 'hinge' }]) });
+  assert.notEqual(named.runs('stop the film'), 'cancelFilm');
+  assert.equal(named.runs('cancel the animation'), 'cancelFilm');
+});
+
 test('confirming the guesses, "redo" and saving a film are listed only when they do something', () => {
   const lists = (words, state) => appWith(state).listed.some(({ examples }) => examples.includes(words));
   const guessing = STATES[13];

@@ -2267,6 +2267,7 @@ const centersView = () => Date.now() - viewMoved <= CORRECTING && meansView() &&
 // What is said, what it does, and when it counts, if not always. `alone` is false at the start of a longer sentence.
 // These also count at the start of a longer sentence.
 const COMMANDS = [
+  [/^(?:(?:cancel|stop) the (film)|cancel the (animation))$/, viewOnly(cancelFilm), (m) => Boolean(filmStop) && !isNameIn(m[1] ?? m[2], { ...s.part, name: '' })],
   [/^(cancel( (it|that|measuring))?|never ?mind|go back|back to the camera|stop measuring|unfreeze)$/, viewOnly(closeMeasure), (_, alone) => alone && measuring()], // else some of these are undo
   [{ exec: (words) => (rejectsLast(words) ? null : stepsToUndo(words)) }, onScreen((steps) => undo(steps))],
   [/^(never ?mind|(forget|ignore) (about )?(it|that))$/, onScreen(cancelUnanswered), (_, alone) => !alone || canCancel() || !claudeAsks()], // else it is an answer
@@ -6822,19 +6823,36 @@ const allHidden = (format) => format !== 'json' && hasSteps(s.part) && s.part.fe
 
 const filmButton = () => document.querySelector('[data-save=film]');
 const canFilm = () => placedJoints(s.part).some((j) => j.max > j.min);
-function holdFilm(on) {
-  filmButton().disabled = on;
+let filmStop = null; // the AbortController of the film that is being made, while it can still be cancelled
+function holdFilm(stop) {
+  filmButton().disabled = Boolean(stop);
+  mayCancel(stop);
   drawSayings();
+}
+function mayCancel(stop) {
+  filmStop = stop;
+  $('cancel-film').hidden = !stop;
+}
+
+// The Animation button comes back when the film has really stopped, a moment later.
+const FILM_CANCELLED = 'The film was not saved.';
+function cancelFilm() {
+  filmStop.abort(Object.assign(new Error(FILM_CANCELLED), { code: 'cancelled' }));
+  mayCancel(null);
+  say(FILM_CANCELLED);
 }
 
 // Films one full round of everything that moves in the part, seen from where the 3D view looks now.
-async function filmPart(part, onProgress) {
-  const { pieces, springs, mechanism, moments } = await engine.export(part, 'moving');
+async function filmPart(part, onProgress, signal) {
+  signal.throwIfAborted();
+  const cancelled = new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
+  cancelled.catch(() => {}); // once the film is begun, filmOf() tells it
+  const { pieces, springs, mechanism, moments } = await Promise.race([engine.export(part, 'moving'), cancelled]);
   const seconds = moments.at(-1).t;
   if (!seconds) throw new Error('no piece of it can move');
   const movie = viewer.movie(pieces, mechanism, moments, { width: 1280, height: 720, springs });
   try {
-    return await filmOf(movie.canvas, movie.drawAt, seconds, { fps: 30, onProgress });
+    return await filmOf(movie.canvas, movie.drawAt, seconds, { fps: 30, onProgress, signal });
   } finally {
     movie.dispose();
   }
@@ -6932,7 +6950,8 @@ async function saveAllAloud(formats) {
   const reasons = new Set(formats.map((format) => whyNoFile(format)).filter(Boolean));
   const files = formats.filter((format) => !whyNoFile(format)).map((format) => fileNow(format, true));
   if (!files.length) return say([...reasons].join(' '));
-  if (files.some(({ format }) => format === 'film')) holdFilm(true); // no second one while the other files are made
+  const film = files.find(({ format }) => format === 'film');
+  if (film) holdFilm((film.stop = new AbortController())); // no second one while the other files are made
   const note = $('save-result');
   note.hidden = false;
   note.textContent = 'Preparing the files';
@@ -6945,7 +6964,7 @@ async function saveAllAloud(formats) {
       saved.push({ ...file, ...(await writeFile(file, PREPARING_FILES)) });
     } catch (e) {
       const title = FILE_TITLES[file.format];
-      failed.push(e.code === 'declined' ? `did not save ${title}` : `could not save ${title}: ${e.message || e.code}`);
+      failed.push(['declined', 'cancelled'].includes(e.code) ? `did not save ${title}` : `could not save ${title}: ${e.message || e.code}`);
     }
   }
   const alike = Map.groupBy(saved, ({ what }) => what); // a project lacks nothing, while the other files may
@@ -6986,7 +7005,7 @@ function fileNow(format, aloud, piece = null, toPrint = false) {
 }
 
 // Makes the file and hands it to the browser. `line` is what the page said when it began, which the progress of a film may replace.
-async function writeFile({ format, piece, toPrint, part, steps, unseen, without, project, views }, line = '') {
+async function writeFile({ format, piece, toPrint, part, steps, unseen, without, project, views, stop = new AbortController() }, line = '') {
   const note = $('save-result');
   let told = note.textContent;
   let toldAloud = line;
@@ -6996,15 +7015,17 @@ async function writeFile({ format, piece, toPrint, part, steps, unseen, without,
     if (note.textContent === told) note.textContent = told = text;
     if (line && $('said').textContent === toldAloud) $('said').textContent = toldAloud = text; // not say(), which would log every step
   };
-  if (format === 'film') holdFilm(true);
+  if (format === 'film' && !stop.signal.aborted) holdFilm(stop);
   try {
     let data;
     let extension = format;
     let printed = {};
     if (format === 'json') {
       data = new Blob([JSON.stringify({ ...project, pictures: await picturesToText(views) }, null, 2)], { type: 'application/json' });
-    } else if (format === 'film') ({ blob: data, extension } = await filmPart(part, progress));
-    else if (TO_PRINT.includes(format)) ({ data, ...printed } = await engine.toPrint(part, toPrint && format === 'stl' ? 'flat' : format));
+    } else if (format === 'film') {
+      ({ blob: data, extension } = await filmPart(part, progress, stop.signal));
+      mayCancel(null);
+    } else if (TO_PRINT.includes(format)) ({ data, ...printed } = await engine.toPrint(part, toPrint && format === 'stl' ? 'flat' : format));
     else data = await engine.export(part, format);
     const lacks = unseen ? lacking(steps, [], (await engine.unseen(part)).problems) : without;
     const what = piece?.except ? `, without ${theNames(piece.except)}${lacks && ` and${lacks}`}` : piece ? `, with only ${theNames(namesSaid(piece))}${lacks && ` but${lacks}`}` : lacks;
@@ -7021,7 +7042,7 @@ async function writeFile({ format, piece, toPrint, part, steps, unseen, without,
     lastSaved = filename;
     return { ...printed, filename, what, other: format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '' };
   } finally {
-    if (format === 'film') holdFilm(false);
+    if (format === 'film') holdFilm(null);
   }
 }
 
@@ -7055,7 +7076,8 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
     const next = toPrint ? ` ${OPEN_TO_PRINT}` : '';
     tell(`Saved ${filename}${what}.${other}${together}${leftOutText(bought)}${next}${file.guesses && ` ${file.guesses}`}${file.later}${checkText(file.check)}`, say);
   } catch (e) {
-    if (e.code === 'declined') tell('Not saved.');
+    if (e.code === 'cancelled') note.textContent = FILM_CANCELLED; // cancelFilm() has said it
+    else if (e.code === 'declined') tell('Not saved.');
     else tell(`Could not save: ${e.message || e.code}.`, problem);
   } finally {
     filesInMaking--;
@@ -7326,6 +7348,7 @@ $('put-back').onclick = () => putPiecesBack();
 $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.turn(b.dataset.view);
 for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);
+$('cancel-film').onclick = cancelFilm;
 let beforeSave = null; // what had the focus before Cmd+S, until the menu is closed
 $('save').addEventListener('toggle', () => {
   hideOldResult();

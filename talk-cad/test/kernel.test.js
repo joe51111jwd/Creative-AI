@@ -101,7 +101,7 @@ test('a hole that cuts very little is not turned round', () => {
   cuts({ axis: '-Z', at: [32.98, 0, 20], depth: 5 }, sliver * 5);
 });
 
-test('hole patterns: mirror, circle, grid, list of points', () => {
+test.slow('hole patterns: mirror, circle, grid, list of points', () => {
   const hole = (h) => kernel.build(part([block(100, 100, 5), { id: 'h', type: 'hole', axis: '-Z', d: 4, depth: 'through', ...h }]));
   const one = PI * 4 * 5;
   const count = (out) => Math.round(((50000 - out.volume) / one) * 1000) / 1000;
@@ -112,7 +112,7 @@ test('hole patterns: mirror, circle, grid, list of points', () => {
   assert.equal(count(hole({ at: [[-10, 0, 5], [10, 0, 5]] })), 2);
 });
 
-test('repeat keeps copies that only share their outer box, and drops real twins', () => {
+test.slow('repeat keeps copies that only share their outer box, and drops real twins', () => {
   const vol = (f, repeat) => {
     const out = kernel.build(part([{ id: 'a', type: 'extrude', depth: 5, ...f, repeat }]));
     clean(out);
@@ -232,7 +232,7 @@ test('a band is made before angle, c, also and holes', () => {
   boxIs(out, [[40, -20, 0], [60, 20, 1]]);
 });
 
-test('a band that does not fit is reported and leaves the part whole', () => {
+test.slow('a band that does not fit is reported and leaves the part whole', () => {
   const shapes = [{ kind: 'rect', w: 40, h: 6 }, { kind: 'slot', len: 40, w: 6 }, { kind: 'circle', d: 6 }, { kind: 'ellipse', w: 40, h: 6 }];
   for (const shape of shapes) {
     for (const [band, text] of [
@@ -322,7 +322,7 @@ const stapler = {
   ],
 };
 
-test('rounding never adds a lump outside the part, and says how to round it whole', () => {
+test.slow('rounding never adds a lump outside the part, and says how to round it whole', () => {
   const { params, solids, fillets } = stapler;
   const before = kernel.build(part(solids, params));
   clean(before);
@@ -405,7 +405,7 @@ test('cylinder, revolve and loft can be rounded too', () => {
   }
 });
 
-test('a round that does not fit is made smaller, with one warning', () => {
+test.slow('a round that does not fit is made smaller, with one warning', () => {
   const thinPlate = kernel.build(part([{ ...block(40, 20, 1.5), round: 1 }]));
   assert.deepEqual(thinPlate.problems, [{ id: 'base', level: 'warning', text: 'rounded by 0.5 mm, because 1 mm does not fit' }]);
   near(thinPlate.volume, softBlock(40, 20, 1.5, 0.5));
@@ -519,7 +519,7 @@ test('a rounded body can be hollow, with walls thinner or thicker than its radiu
   }
 });
 
-test('a wall is measured against the radius that was really used', () => {
+test.slow('a wall is measured against the radius that was really used', () => {
   // 16 mm does not fit and becomes 8 mm, 40 mm becomes 10 mm.
   for (const [round, used] of [[16, 8], [40, 10]]) {
     const solid = kernel.build(part([block(40, 30, 20, { round: { r: used, edges: [{ dir: 'Z' }, { face: '+Z' }] } })])).volume;
@@ -622,7 +622,7 @@ const pokesOut = (steps, id = 'blade', body = 'arm') => {
 };
 const staysIn = (steps) => assert.deepEqual(kernel.build(part(steps)).problems.filter((p) => p.id), []);
 
-test('a part inside that comes out through the wall around it is reported', () => {
+test.slow('a part inside that comes out through the wall around it is reported', () => {
   pokesOut([openArm, blade(58)]);
   pokesOut([blade(58), openArm]);
   pokesOut([openArm, blade(58, { group: 'magazine' })]);
@@ -852,7 +852,7 @@ test('a bend can use up the whole last leg', () => {
 const coil = { id: 's', type: 'spring', d: 10, wire: 1, h: 20, turns: 6 };
 const coilVolume = ({ d, wire, h, turns }) => (PI / 4) * wire ** 2 * Math.hypot(PI * (d - wire) * turns, h - wire);
 
-test('spring has the volume of its wire and fills d by h on every axis', () => {
+test.slow('spring has the volume of its wire and fills d by h on every axis', () => {
   for (const axis of ['X', 'Y', 'Z', '-X', '-Y', '-Z']) {
     const out = kernel.build(part([{ ...coil, axis, at: [1, 2, 3] }]));
     clean(out);
@@ -872,7 +872,7 @@ test('a spring of 60 turns is still a true coil', () => {
   near(out.volume, coilVolume(long), 0.03);
 });
 
-test('springs take part turns, rot and repeat', () => {
+test.slow('springs take part turns, rot and repeat', () => {
   const half = { ...coil, turns: 5.5 };
   near(kernel.build(part([half])).volume, coilVolume(half), 0.03);
   const turned = kernel.build(part([{ ...coil, rot: { axis: 'X', deg: 90 } }]));
@@ -939,7 +939,7 @@ test('a spring is meshed coarsely next to its body and turns with its hinge', ()
   }
 });
 
-test('a spring that floats free is a separate piece, and one between two pieces joins them', () => {
+test.slow('a spring that floats free is a separate piece, and one between two pieces joins them', () => {
   const out = kernel.build(boxed(0, { at: [-30, 0, 30] }));
   assert.equal(out.pieces, 2);
   assert.match(out.problems[0].text, /group "arm" is in 2 separate pieces/);
@@ -950,7 +950,7 @@ test('a spring that floats free is a separate piece, and one between two pieces 
   assert.equal(joined.pieces, 1);
 });
 
-test('a spring that cuts or intersects works on the body', () => {
+test.slow('a spring that cuts or intersects works on the body', () => {
   const wire = coilVolume(coil);
   const base = block(20, 20, 30);
   const at = [0, 0, 5];
@@ -1174,7 +1174,7 @@ test('only a hole that goes through measures the body, once for all its position
   assert.equal(count(() => clean(k.build(row('through')))), blind + 1);
 });
 
-test('the outer box takes in a spring that reaches out of the bodies, at every angle', () => {
+test.slow('the outer box takes in a spring that reaches out of the bodies, at every angle', () => {
   for (const now of [0, 40, 40]) {
     const out = kernel.build(boxed(now, { at: [-30, 0, 30], h: 20, turns: 3 }));
     boxIs(out, kernel.body().boundingBox.bounds);
@@ -1376,7 +1376,7 @@ async function readSTL(blob) {
   return { count, bytes: file.byteLength, box, volume, badNormals };
 }
 
-test('a part with a 25-turn spring gives a small STL, in its pose', async () => {
+test.slow('a part with a 25-turn spring gives a small STL, in its pose', async () => {
   for (const now of [0, 90]) {
     const out = kernel.build(boxed(now, { at: [-30, 0, 10] })); // stands out above the box
     const stl = await readSTL(kernel.stl());
@@ -1434,7 +1434,7 @@ const fromLine = ([x, z], [a, b]) => {
   return Math.hypot(a[0] + dx * k - x, a[2] + dz * k - z);
 };
 
-test('a curve in a path is one smooth face through all its points', () => {
+test.slow('a curve in a path is one smooth face through all its points', () => {
   const out = archOf(archShape, {}, { fine: true });
   clean(out);
   const all = segments(out);

@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { affected, readProject } from './affected.mjs';
 
 const BASE = 'refs/heads/claude/talk-cad';
-const PARTS = 4;
+const PARTS = 2; // each one spends about 6 s of processor time on warming up the engine
 const SPLIT = 'test/kernel.test.js'; // the CAD engine: more work than all the others together
 
 const call = promisify(execFile);

@@ -10,6 +10,16 @@ const nowIs = (want) => until((w) => document.querySelector('#joints input').val
 const undo = () => bench.page.click('#undo');
 // Where the labels sit: elsewhere once the view is turned or framed again.
 const place = () => bench.page.evaluate(() => [...document.querySelectorAll('.dim')].map((d) => d.style.transform).join());
+// The same once the view has come to rest, which takes a slow computer longer.
+async function placeAtRest() {
+  let was;
+  let is = await place();
+  for (let i = 0; i < 20 && is !== was; i++) {
+    await wait(500);
+    [was, is] = [is, await place()];
+  }
+  return is;
+}
 const cursor = () => bench.page.evaluate(() => getComputedStyle(document.querySelector('#view')).cursor);
 
 // The middle of the view, where the top of the part is seen, or a place beside the part.
@@ -37,7 +47,7 @@ test('a box with a lid is built', async () => {
 });
 
 test('dragging the lid upwards opens it without moving the view, and one undo closes it', async () => {
-  const before = await place();
+  const before = await placeAtRest();
   const to = await press(await spot());
   await to(0, -120);
   await until(() => Number(document.querySelector('#joints input').value) > 10);
@@ -45,8 +55,7 @@ test('dragging the lid upwards opens it without moving the view, and one undo cl
   await to(0, 0);
   await nowIs(0);
   await dimsAre('40 mm', '40 mm', '20 mm');
-  await wait(600);
-  assert.equal(await place(), before, 'the view stayed where it was');
+  assert.equal(await placeAtRest(), before, 'the view stayed where it was');
   await to(0, -120);
   await until(() => Number(document.querySelector('#joints input').value) > 10);
   await bench.page.mouse.up();

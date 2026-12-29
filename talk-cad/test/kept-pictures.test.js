@@ -84,18 +84,23 @@ test('a picture that is taken out stays out, and one that Claude has not had is 
   assert.equal(asked(), from);
 });
 
-test('after New part and a reload none comes back', async () => {
+test('undoing New part brings them back, also after a reload, and without that none comes back', async () => {
   const { page } = bench;
   await page.click('#new');
   await pictures(0);
   await page.click('#undo');
   await until(() => document.querySelectorAll('#steps li').length === 1);
-  await page.reload(); // at once, before the store is cleared
+  await pictures(2);
+  await wait(1500); // until that is written too
+  await page.reload();
   await until(() => document.querySelectorAll('#steps li').length === 1);
-  await wait(1000);
-  await pictures(0);
+  await pictures(2);
   await page.click('#new');
   await storedAre([]);
+  await page.reload();
+  await until(() => !document.querySelector('#undo').disabled);
+  await wait(1000);
+  await pictures(0);
 });
 
 test('without that storage the page works as before', async () => {

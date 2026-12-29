@@ -319,7 +319,7 @@ test('the example is never kept, not even through New part and Undo', async () =
 
 test('a step keeps its row, so a press and the keyboard focus outlast a change', async () => {
   const { page } = bench;
-  const block = (id, x, depth = 10) => ({ id, type: 'extrude', depth, shape: { kind: 'rect', w: 10, h: 10, at: [x, 0] } });
+  const block = (id, x, depth = 10) => ({ id, type: 'extrude', depth, at: [x, 0, 0], shape: { kind: 'rect', w: 10, h: 10 } });
   const names = (...want) => until((w) => [...document.querySelectorAll('#steps li span')].map((n) => n.textContent).join() === w, want.join());
   const part = { name: 'Blocks', params: {}, features: [block('one', 0), block('two', 5), block('three', 10, 0)], joints: [], notes: [] };
   await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });

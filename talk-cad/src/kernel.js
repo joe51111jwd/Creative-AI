@@ -1424,7 +1424,7 @@ export function createKernel(r) {
     const known = listed.flatMap((e) => e.pts).reduce((all, p) => join(all, [p, p]), NONE);
     const box = () => boxOf(body);
     const inside = (pieces) => pieces.every((piece) => {
-      const loose = looseBox(piece);
+      const loose = quickBox(piece);
       return within(loose, known) || within(loose, box()) || within(boxOf(piece), box());
     });
     const ok = (s) => {
@@ -3227,13 +3227,16 @@ export function createKernel(r) {
     return [add(center, reach, -1), add(center, reach)];
   }
 
+  // The loose box, drawn closer for a rounded corner, whose own sticks out so far that it would be measured each time.
+  const quickBox = (s) => (s.geomType === 'TORUS' ? meet(looseBox(s), ringBox(s)) : looseBox(s));
+
   // The exact box around faces, along the axes `along`. Simple faces go first: they take no
   // time, and a slow rounded one often only touches the plane that one of them lies in.
   function boxOfFaces(faces, along, move = (s) => s) {
     const simple = (face) => ['PLANE', 'CYLINDRE', 'CONE'].includes(face.geomType);
     return [...faces].sort((a, b) => simple(b) - simple(a)).reduce((box, face) => {
       const there = move(face);
-      const loose = face.geomType === 'TORUS' ? meet(looseBox(there), ringBox(there)) : looseBox(there);
+      const loose = quickBox(there);
       const inside = along.every((k) => box[0][k] < loose[0][k] + 1e-6 && loose[1][k] - 1e-6 < box[1][k]);
       return inside ? box : join(box, there.boundingBox.bounds);
     }, NONE);

@@ -23,6 +23,11 @@ openPage(() => {
         [0, 0, 450, 1400], [490, 0, 450, 1400], [980, 0, 450, 1400], [1470, 0, 450, 1400], [0, 0, 1400, 450], [0, 990, 1400, 450],
       ][window.side] ?? [0, 0];
       g.fillRect(x, y, w, h);
+      // Lines all over that change with the side: with movement everywhere the camera cannot tell
+      // where the part is, and does not cut the pictures to it.
+      g.fillStyle = !window.side ? '#000' : window.side % 2 ? '#969696' : '#3c3c3c';
+      for (const at of [0, 936, 1872]) g.fillRect(at, 0, 48, 1440);
+      for (const at of [0, 696, 1392]) g.fillRect(0, at, 1920, 48);
     }, 50);
     const stream = canvas.captureStream(20);
     Object.defineProperty(stream.getVideoTracks()[0], 'muted', { get: () => window.side === null });

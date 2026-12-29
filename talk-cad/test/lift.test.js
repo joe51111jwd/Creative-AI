@@ -152,8 +152,12 @@ test('a drawer pulled past its end comes free, and pushed against its other end 
   await drag(spot(0, 15), 5 * scale + 10, 0);
   await until(() => document.querySelector('#joints input').value === '5');
   assert.equal(await button().isVisible(), false, 'a little past its end is still its end');
+  // The model follows the slider once it is built again, and the next drag starts from where it stands.
+  const wide = (want) => until((w) => document.querySelector('.dim').textContent === w, want);
+  await wide('45 mm');
   await bench.page.click('#undo');
   await until(() => document.querySelector('#joints input').value === '0');
+  await wide('40 mm');
   await drag(spot(0, 15), 5 * scale + 80, -60);
   await button().waitFor();
   await until(() => document.querySelector('#joints input').value === '5');

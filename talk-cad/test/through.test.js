@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { meshed, surelyThrough, surfacesApart } from '../src/through.js';
+
+// A box from one corner to the other, as twelve triangles.
+function box([x, y, z], [X, Y, Z], inwards = false) {
+  const p = [[x, y, z], [X, y, z], [X, Y, z], [x, Y, z], [x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z]];
+  const sides = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+  return sides.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]).map((abc) => (inwards ? abc.toReversed() : abc).map((i) => p[i]));
+}
+const solid = (...ends) => meshed(box(...ends));
+const outer = solid([0, 0, 0], [40, 30, 20]);
+const walls = meshed([...box([0, 0, 0], [40, 30, 20]), ...box([2, 2, 2], [38, 28, 18], true)]);
+const through = (body, more = {}) => surelyThrough({ solid: body, outer, walls, gone: [], only: [], kept: [], ...more });
+const bar = solid([10, 11, 7], [50, 17, 12]);
+
+test('a bar from the space through the wall to the outside is found', () => {
+  assert.equal(through(bar), true);
+  assert.equal(through(solid([50, 11, 7], [10, 17, 12])), true, 'also when its triangles face inwards');
+});
+
+test('a bar that ends in the wall, comes from outside or only just sticks out is not', () => {
+  assert.equal(through(solid([10, 11, 7], [39, 17, 12])), false);
+  assert.equal(through(solid([39, 11, 7], [50, 17, 12])), false);
+  assert.equal(through(solid([10, 11, 7], [40.1, 17, 12])), false);
+  assert.equal(through(solid([-9, 11, 7], [40.1, 17, 12])), true, 'but it does on the other side');
+  assert.equal(through(solid([2.5, 2.5, 7], [37.5, 27.5, 20.1])), false, 'also when a slanted line sees more of it');
+});
+
+test('what later cuts take away does not count, nor a wall that does not', () => {
+  const hole = solid([36, 9, 5], [42, 19, 14]);
+  assert.equal(through(bar, { gone: [hole] }), false);
+  assert.equal(through(bar, { kept: [hole] }), false);
+  assert.equal(through(bar, { only: [solid([-1, -1, -1], [39, 31, 21])] }), false);
+  assert.equal(through(bar, { gone: [solid([36, 9, 5], [42, 12, 14])] }), true, 'part of it is left');
+  assert.equal(through(bar, { gone: [solid([37, 11.01, 7.01], [41, 16.99, 11.99])] }), false, 'the sliver around a hole made for it');
+});
+
+test('surfaces are apart only where they surely do not meet', () => {
+  assert.equal(surfacesApart(solid([5, 5, 5], [30, 20, 15]), outer), true);
+  assert.equal(surfacesApart(solid([5, 5, 0.1], [30, 20, 15]), outer), false);
+  assert.equal(surfacesApart(bar, outer), false);
+  assert.equal(surfacesApart(solid([-5, -5, -5], [50, 40, 30]), outer), false, 'it goes around the other');
+});

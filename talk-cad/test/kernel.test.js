@@ -2025,12 +2025,39 @@ test('copies and turned bodies are compared where they end up', () => {
   pokesOut([box, { ...block(10, 10, 20), id: 'tray', at: [0, 0, 5], hollow: { t: 1, open: ['+Z'] } }], 'tray', 'box');
 });
 
+test('a step that clearly comes out through a curved wall, or clearly stays inside, is told without exact measuring', async (t) => {
+  let looks = 0;
+  const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
+  const [cuts, meets] = ['cut', 'intersect'].map((how) => t.mock.method(_3DShape.prototype, how).mock);
+  const found = (body, at, shape, ...more) => {
+    watched.build(part([body, { id: 'step', type: 'extrude', at, depth: 10, shape }, ...more]), { later: true });
+    looks = 0;
+    [cuts, meets].forEach((mock) => mock.resetCalls());
+    const texts = look(watched).map((p) => p.text);
+    assert.deepEqual([looks, meets.callCount()], [0, 0]);
+    // Only the rim of an open side may take a cut or two.
+    assert.ok(cuts.callCount() <= 1, `${cuts.callCount()} cuts`);
+    return texts;
+  };
+  const egg = { id: 'egg', type: 'sphere', size: [60, 45, 30], at: [0, 0, 15], hollow: { t: 2, open: ['+Z'] } };
+  const tube = { id: 'egg', type: 'extrude', depth: 30, shape: { kind: 'ellipse', w: 60, h: 40 }, hollow: { t: 2, open: ['+Z'] } };
+  const out = ['"step" sticks out through the wall of "egg"'];
+  assert.deepEqual(found(egg, [0, 0, 3], { kind: 'ellipse', w: 44, h: 30 }), out);
+  assert.deepEqual(found(egg, [0, 0, 3], { kind: 'circle', d: 30 }), out);
+  assert.deepEqual(found(egg, [0, 0, 3], { kind: 'rect', w: 30, h: 20 }), out);
+  assert.deepEqual(found(egg, [0, 0, 3], { kind: 'ellipse', w: 30, h: 20 }), []);
+  assert.deepEqual(found(tube, [0, 0, 8], { kind: 'rect', w: 70, h: 8 }), out);
+  assert.deepEqual(found(tube, [0, 0, 8], { kind: 'rect', w: 40, h: 8 }), []);
+});
+
+const JUST = 52.1; // so little out of the arm that only the exact shapes tell
+
 test('looking for parts that poke out costs nothing without a hollow step or a change', async () => {
   let looks = 0;
   const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
-  watched.build(part([{ ...openArm, hollow: undefined }, blade(58)]));
+  watched.build(part([{ ...openArm, hollow: undefined }, blade(JUST)]));
   assert.equal(looks, 0);
-  const p = { ...part([openArm, blade(58, { group: 'magazine' })]), joints: [{ id: 'j', group: 'magazine', axis: '-Y', at: [-80, 0, 30], min: 0, max: 90, now: 0 }] };
+  const p = { ...part([openArm, blade(JUST, { group: 'magazine' })]), joints: [{ id: 'j', group: 'magazine', axis: '-Y', at: [-80, 0, 30], min: 0, max: 90, now: 0 }] };
   watched.build(p);
   assert.ok(looks > 0);
   looks = 0;
@@ -2049,7 +2076,7 @@ test('a build can leave the look for parts that stick out to a check of its own'
   const counted = (r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) });
   const [first, whole] = [await loadKernel(counted), await loadKernel()];
   assert.deepEqual(look(first), []);
-  const p = part([openArm, blade(58), channel({ at: [0, 60, 0] }), lying({ at: [-30, 60, 6] })]);
+  const p = part([openArm, blade(JUST), channel({ at: [0, 60, 0] }), lying({ at: [-30, 60, 6] })]);
   const out = first.build(p, { later: true });
   const before = looks;
   const all = whole.build(p);
@@ -2070,7 +2097,8 @@ test('a check that is cut short keeps what it and the ones before it worked out'
     return r.measureDistanceBetween(a, b);
   } });
   const k = await loadKernel(counted);
-  const post = (id, x) => ({ id, type: 'cylinder', at: [x, 0, 30], d: 6, h: 28 });
+  // Each in a group of its own, so that only the look for parts that stick out measures them.
+  const post = (id, x) => ({ id, type: 'cylinder', group: id, at: [x, 0, 30], d: 6, h: JUST - 30 });
   const spring = [channel({ at: [0, 60, 0] }), lying({ at: [-30, 60, 6] })];
   const seen = () => [...new Set(measured.splice(0).map(Math.round))];
   const built = (steps) => {
@@ -2099,7 +2127,7 @@ test('a wall is trimmed once for all the parts next to it, and not at all for on
   let rows = 0; // holes that are cut in one go, as the two drilled here are
   const watched = await loadKernel((r) => ({ makeCompound: (list) => (rows += list.every((s) => s instanceof _3DShape), r.makeCompound(list)) }));
   const arm = [openArm, { id: 'h', type: 'hole', axis: '+Y', at: [[-60, -18, 40], [60, -18, 40]], d: 4 }];
-  const post = (id, x, z = 30) => ({ id, type: 'cylinder', group: id, at: [x, 0, z], d: 6, h: 28 });
+  const post = (id, x, z = 30) => ({ id, type: 'cylinder', group: id, at: [x, 0, z], d: 6, h: JUST - 30 });
   const looks = (...posts) => {
     rows = 0;
     const out = watched.build(part([...arm, ...posts]));
@@ -2121,7 +2149,7 @@ test('a part that is only inside or only outside a wall is ruled out before anyt
     return [look(watched).map((p) => p.text), rows];
   };
   assert.deepEqual(looks(post('inside', -30, 30, 15), post('below', 0, 10, 35), post('on_top', 30, 52, 20)), [[], 0]);
-  assert.deepEqual(looks(post('through', 0, 30, 28)), [['"through" sticks out through the wall of "arm"'], 1]);
+  assert.deepEqual(looks(post('through', 0, 30, JUST - 30)), [['"through" sticks out through the wall of "arm"'], 1]);
 });
 
 test('the exact box of a wall and a part is not worked out again for every later cut', async (t) => {
@@ -2131,7 +2159,7 @@ test('the exact box of a wall and a part is not worked out again for every later
   const k = await loadKernel();
   const slot = (x) => ({ id: `slot${x}`, type: 'extrude', op: 'cut', at: [x, 0, 45], depth: 20, shape: { kind: 'rect', w: 6, h: 4 } });
   const boxes = (...xs) => {
-    k.build(part([openArm, blade(58), ...xs.map(slot)]), { later: true });
+    k.build(part([openArm, blade(JUST), ...xs.map(slot)]), { later: true });
     mock.resetCalls();
     assert.deepEqual(look(k).map((p) => p.id), ['blade']);
     return mock.callCount();
@@ -2146,7 +2174,7 @@ test('parts that may poke out are compared again only after a cut that touches o
   let looks = 0;
   const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
   const cut = (id, at, w, d) => ({ id, type: 'extrude', op: 'cut', at, depth: 20, shape: { kind: 'rect', w, h: d } });
-  const steps = [block(300, 10, 5, { at: [0, 100, 0] }), openArm, blade(58)];
+  const steps = [block(300, 10, 5, { at: [0, 100, 0] }), openArm, blade(JUST)];
   const warnings = (step) => {
     steps.push(step);
     looks = 0;

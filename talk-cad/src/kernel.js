@@ -8,6 +8,7 @@ import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, limitFault, paramsUsed, scopeOf } from './model.js';
 import { driversIn, restOf, roundOf } from './motion.js';
 import { shadesOf } from './shades.js';
+import { meshed, OFF, surelyThrough, surfacesApart } from './through.js';
 import { findTouch, SLIVER } from './touch.js';
 
 const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
@@ -1763,7 +1764,7 @@ export function createKernel(r) {
     return Array.from({ length: n + 1 }, (_, i) => e.pointAt(i / n).toTuple());
   });
 
-  // The triangles of a face, each as its three corners, at most `off` from it.
+  // The triangles of a face or a body, each as its three corners, at most `off` from it.
   function trianglesOf(face, off) {
     const { vertices, triangles } = face.mesh({ tolerance: off, angularTolerance: 0.5 });
     r.getOC().BRepTools.Clean(face.wrapped, false); // a coarse mesh would make the boxes of the body inexact
@@ -4041,6 +4042,8 @@ export function createKernel(r) {
     const kept = distinct(wall, f);
     return wall.flatMap((w, i) => (kept.includes(w) ? [{
       outer: outer[i],
+      walls: w,
+      rim: closed ? null : edge[i],
       wall: once(() => (closed ? w : w.cut(edge[i]))),
       space: once(() => outer[i].cut(w)),
     }] : []));
@@ -4058,6 +4061,33 @@ export function createKernel(r) {
   };
 
   const pieces = (shape) => shape.solids.filter((s) => r.measureVolume(s) > 1e-3);
+
+  const meshes = new WeakMap(); // shape -> its triangles, for through.js
+  function meshOf(shape) {
+    if (!meshes.has(shape)) meshes.set(shape, meshed(trianglesOf(shape, OFF)));
+    return meshes.get(shape);
+  }
+
+  // What sticksOut() says, as far as boxes and meshes tell it for sure, and otherwise null.
+  function clearlyOut({ solid, box, later }, body) {
+    // Any solid in the wall lies in both boxes, and one too small for pieces() does not count.
+    const common = meet(box, body.box);
+    if (common[1].reduce((all, v, k) => all * Math.max(0, v - common[0][k]), 1) < 1e-3) return false;
+    // Without a place where the surfaces meet it is all inside, all outside or all within the wall.
+    const [mine, outer, walls] = [solid, body.outer, body.walls].map(meshOf);
+    if (body.outer.solids.length === 1 && [outer, walls].some((other) => surfacesApart(mine, other))) return false;
+    const tools = (list, op) => list.filter((m) => (m.op === 'intersect') === (op === 'intersect'))
+      .flatMap((m) => m.solids().filter((_, i) => op === 'intersect' || overlap(box, boxesOf(m)[i]) || overlap(body.box, boxesOf(m)[i])).map(meshOf));
+    const through = surelyThrough({
+      solid: mine,
+      outer,
+      walls,
+      gone: [...tools(later, 'cut'), ...tools(body.later, 'cut')],
+      only: [...tools(later, 'intersect'), ...tools(body.later, 'intersect')],
+      kept: body.rim ? [meshOf(body.rim)] : [],
+    });
+    return through || null;
+  }
 
   // It sticks out where a stretch of it inside the wall joins what is in the
   // space inside to what is outside. The later steps only take material away: what is
@@ -4095,7 +4125,7 @@ export function createKernel(r) {
   // What the pairs of one check share of a step, each made when the first pair needs it.
   function sharedOf(m, made) {
     const later = laterCuts(m, made);
-    const bodies = once(() => m.bodies().map((b) => ({ ...b, box: b.outer.boundingBox.bounds, trimmed: once(() => trim(b.wall(), later)) })));
+    const bodies = once(() => m.bodies().map((b) => ({ ...b, box: b.outer.boundingBox.bounds, later, trimmed: once(() => trim(b.wall(), later)) })));
     return {
       later,
       solids: once(() => m.solids().map((s, i) => ({ solid: s, box: boxesOf(m)[i], later, trimmed: once(() => trim(s, later)) }))),
@@ -4128,7 +4158,7 @@ export function createKernel(r) {
           try {
             const near = mine.solids().flatMap((s) => its.bodies().filter((b) => overlap(s.box, b.box)).map((b) => [s, b]));
             // Of two hollow steps, the smaller one is the part inside.
-            out = near.length > 0 && !(m.bodies && mine.bulk() > its.bulk()) && near.some((two) => sticksOut(...two));
+            out = near.length > 0 && !(m.bodies && mine.bulk() > its.bulk()) && near.some((two) => clearlyOut(...two) ?? sticksOut(...two));
           } catch {
             out = false; // the shapes cannot be compared, and the part itself is fine
           }

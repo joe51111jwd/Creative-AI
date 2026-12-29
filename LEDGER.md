@@ -1381,3 +1381,46 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: answers, models, logs and the scripts `first.mjs` and `match.mjs` are in `/tmp/t1206`, which macOS clears after a while
 - Brief conflicts or change requests: none
 - Next step: find out why the score of an unchanged model can jump in eval.mjs
+
+### Entry 046
+- Date: 2026-12-29 13:00 PST
+- Agent: Claude Code
+- Goal: score the pebble case (`shape-pebble-case`) three times with pictures cut to the part and three times with whole ones, now that a piece held apart stays in the cut picture, T-041b (card #1096, part of #1037)
+- What changed: nothing in the app, the prompt, the tests or the test things. This entry only
+- Commands, run in talk-cad, all at commit 62448fd8 (62448fd86b1a4e1d05c12a4b201c07e3b27084b8), which contains 8138f2fa. Sonnet at low effort, no `--check`:
+  - `npm run eval -- shape-pebble-case --runs 3 --at-once 1 --out /tmp/t041b2.qeUV/cut`, 03:31 to 03:49
+  - `npm run eval -- shape-pebble-case --runs 3 --at-once 1 --whole --out /tmp/t041b2.qeUV/whole`, from 03:50, stopped from outside at about 04:00, after run 1 had been modelled
+  - `npm run eval -- shape-pebble-case --runs 2 --at-once 1 --whole --out /tmp/t041b2.qeUV/whole-rest`, for the two runs still missing, from 12:13, stopped from outside at about 12:41, after its second run had been modelled
+- Result, 6 of 6 models finished. The body is "fixed" in the rows of `eval.mjs`, left and right are the two pieces that lift out. The true case is 66.4 mm long, 46.4 wide and 39.4 high
+
+  | pictures | run | shape | body | lid | left | right | size (mm) | failed |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | cut | 1 | 46.3 | 38.0 | 41.6 | 58.5 | 59.4 | 60 x 44 x 37.8 | - |
+  | cut | 2 | 28.9 | 42.9 | 20.4 | 71.7 | 71.7 | 60 x 45 x 43 | - |
+  | cut | 3 | 47.8 | 44.4 | 40.0 | 72.6 | 72.6 | 60.1 x 45 x 41 | - |
+  | whole | 1 | 59.2 | 51.5 | 66.2 | 80.0 | 80.0 | 60 x 42 x 37.7 | stopped while scoring, scored afterwards |
+  | whole | 2 | 50.4 | 38.7 | 60.0 | 78.7 | 78.7 | 60.1 x 43.1 x 39.5 | - |
+  | whole | 3 | 71.0 | 67.4 | 76.5 | 77.1 | 77.1 | 60.1 x 42.1 x 37.5 | stopped while scoring, scored afterwards |
+
+  | mean (spread, highest minus lowest) | cut | whole | cut loses | larger spread | loses more than the runs differ |
+  | --- | --- | --- | --- | --- | --- |
+  | shape | 41.0 (18.9) | 60.2 (20.6) | 19.2 | 20.6 | no |
+  | body | 41.8 (6.4) | 52.5 (28.7) | 10.8 | 28.7 | no |
+  | lid | 34.0 (21.2) | 67.6 (16.5) | 33.6 | 21.2 | **yes** |
+  | left | 67.6 (14.1) | 78.6 (2.9) | 11.0 | 14.1 | no |
+  | right | 67.9 (13.2) | 78.6 (2.9) | 10.7 | 13.2 | no |
+
+- What it shows:
+  - **shape: no, but only just.** Cut pictures lose 19.2 on average and the runs differ by up to 20.6. Still, every whole run scored higher than every cut one, so this does not show that cutting is harmless here
+  - **lid: yes.** It loses 33.6, more than the 21.2 its runs differ, and here too every whole run is above every cut one. The body and the two loose pieces lose about 11 each, less than their runs differ
+  - no model was left with its lid open: `lid_hinge` stands at 0 in all six, and "as posed" equals the shape score, so none of the loss comes from that
+- Decisions (and why):
+  - the whole round was stopped twice for a technical reason, each time while a finished model was being scored. `eval.mjs` saves the model after Claude's last answer and before it scores, so whole runs 1 and 3 were kept and scored from `whole/shape-pebble-case-whole-1.json` and `whole-rest/shape-pebble-case-whole-2.json`. No model was made again and none was thrown away: exactly three each way
+  - they were scored by `score-pieces.mjs`, which calls the same functions as `eval.mjs`. On whole run 2, which has a row from `eval.mjs`, it gives the same shape and piece scores to the decimal
+- Problems:
+  - **four of the six runs were not alone the whole time.** Checks of other agents started after ours and ran beside the cut round from 03:34 and beside whole run 1 from 03:53. Nothing was noted beside whole runs 2 and 3, looked at every 20 s. No run was ended by its time limit
+  - whole runs 2 and 3 were made more than eight hours after the others, on the same commit
+  - the load of the Mac was between 12 and 75 at the starts and the end that were noted, so the seconds cannot be compared
+- Evidence: pictures, answers, models, rows, logs and the scripts are in `/tmp/t041b2.qeUV`, which macOS clears after a while
+- Brief conflicts or change requests: none
+- Next step: the verdict on both things in talk-cad/TRIED.md, a later part of #1037

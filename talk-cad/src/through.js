@@ -7,6 +7,8 @@ const SLOPE = 0.35; // a line that meets a face flatter than this does not tell 
 const LONG = (2.1 * OFF) / SLOPE; // a line between two such faces may only seem to run shorter stretches
 const STEPS = 12; // the lines start about so far apart, as a part of the size of the body they look for
 const MOST = 600; // lines to try
+const FEW = 8; // triangles that are looked at one by one
+const PAD = 1e-3; // mm around a box of triangles, far more than a line that just touches one can be off
 const PLACES = 40; // of those where two surfaces cross, so many are looked at
 const STRIDES = 60; // a line along the material of a body is followed for so many steps each way
 
@@ -82,23 +84,55 @@ export function surfacesApart(a, b) {
   return !goesAround && listsApart(a.triangles, b.triangles, CLEAR);
 }
 
-// Where a line runs inside a body, as [from, to] stretches, or null when the mesh does not tell well.
-function stretches({ triangles, box }, from, way) {
+// Whether a line runs through a box that is `pad` larger on every side.
+function crosses([low, high], from, way, pad = 0) {
   let [near, far] = [-Infinity, Infinity];
   for (let k = 0; k < 3; k++) {
     if (Math.abs(way[k]) < 1e-12) {
-      if (from[k] < box[0][k] || from[k] > box[1][k]) return [];
+      if (from[k] < low[k] - pad || from[k] > high[k] + pad) return false;
     } else {
-      const [p, q] = [(box[0][k] - from[k]) / way[k], (box[1][k] - from[k]) / way[k]];
+      const [p, q] = [(low[k] - pad - from[k]) / way[k], (high[k] + pad - from[k]) / way[k]];
       near = Math.max(near, Math.min(p, q));
       far = Math.min(far, Math.max(p, q));
     }
   }
-  if (near > far + 1e-9) return [];
+  return near <= far + 1e-9;
+}
+
+// Triangles in halves of halves, each with the box around it, so that a line meets few of them.
+function treeOf(triangles) {
+  const box = boxOf(triangles);
+  if (triangles.length <= FEW) return { box, triangles };
+  const sides = minus(box[1], box[0]);
+  const k = sides.indexOf(Math.max(...sides));
+  const sorted = triangles.toSorted((a, b) => a[0][k] + a[1][k] + a[2][k] - b[0][k] - b[1][k] - b[2][k]);
+  const half = sorted.length >> 1;
+  return { box, halves: [treeOf(sorted.slice(0, half)), treeOf(sorted.slice(half))] };
+}
+
+const trees = new WeakMap(); // body -> its tree, made for the first line
+
+// The triangles that a line may meet.
+function alongLine(body, from, way) {
+  if (!trees.has(body)) trees.set(body, treeOf(body.triangles));
+  const found = [];
+  const left = [trees.get(body)];
+  while (left.length) {
+    const { box, triangles, halves } = left.pop();
+    if (!crosses(box, from, way, PAD)) continue;
+    if (halves) left.push(...halves);
+    else found.push(...triangles);
+  }
+  return found;
+}
+
+// Where a line runs inside a body, as [from, to] stretches, or null when the mesh does not tell well.
+function stretches(body, from, way) {
+  if (!crosses(body.box, from, way)) return [];
   const hits = [];
   const [ox, oy, oz] = from;
   const [dx, dy, dz] = way;
-  for (const [a, b, c] of triangles) {
+  for (const [a, b, c] of alongLine(body, from, way)) {
     const [ex, ey, ez] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const [fx, fy, fz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const [px, py, pz] = [dy * fz - dz * fy, dz * fx - dx * fz, dx * fy - dy * fx];
@@ -114,7 +148,7 @@ function stretches({ triangles, box }, from, way) {
     if (Math.abs(det) < SLOPE * Math.hypot(ey * fz - ez * fy, ez * fx - ex * fz, ex * fy - ey * fx)) return null;
     hits.push([(fx * qx + fy * qy + fz * qz) / det, Math.sign(det)]);
   }
-  hits.sort((x, y) => x[0] - y[0]);
+  hits.sort((x, y) => x[0] - y[0] || y[1] - x[1]); // in before out
   const found = [];
   let depth = 0;
   for (const [at, turn] of hits) {

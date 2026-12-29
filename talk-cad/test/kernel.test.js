@@ -3133,7 +3133,7 @@ test('a check that is cut short keeps what it and the ones before it worked out'
   assert.deepEqual(seen(), [50, 0], 'only the changed step is compared, and the group with the spring counted');
 });
 
-test('a wall is trimmed once for all the parts next to it, and not at all for one further off', async () => {
+test('a whole wall is never trimmed to look at the parts next to it', async () => {
   let rows = 0; // holes that are cut in one go, as the two drilled here are
   const watched = await loadKernel((r) => ({ makeCompound: (list) => (rows += list.every((s) => s instanceof _3DShape), r.makeCompound(list)) }));
   const arm = [openArm, { id: 'h', type: 'hole', axis: '+Y', at: [[-60, -18, 40], [60, -18, 40]], d: 4 }];
@@ -3145,21 +3145,43 @@ test('a wall is trimmed once for all the parts next to it, and not at all for on
   };
   const text = (id) => `"${id}" sticks out through the wall of "arm"`;
   assert.deepEqual(looks(post('far', 0, 200)), [[], 1]); // only the arm itself was drilled
-  assert.deepEqual(looks(post('a', -30), post('b', 0), post('c', 30)), [['a', 'b', 'c'].map(text), 1]); // the arm is kept, and its wall drilled
+  assert.deepEqual(looks(post('a', -30), post('b', 0), post('c', 30)), [['a', 'b', 'c'].map(text), 0]); // the arm is kept
 });
 
-test('a part that is only inside or only outside a wall is ruled out before anything is trimmed', async () => {
-  let rows = 0; // holes that are cut in one go, as the two drilled here are
-  const watched = await loadKernel((r) => ({ makeCompound: (list) => (rows += list.every((s) => s instanceof _3DShape), r.makeCompound(list)) }));
-  const arm = [openArm, { id: 'h', type: 'hole', axis: '+Y', at: [[-60, -18, 40], [60, -18, 40]], d: 4 }];
+test('a part that is only inside or only outside a wall is ruled out before anything is measured', async () => {
+  let measured = 0;
+  const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (measured++, r.measureDistanceBetween(...a)) }));
   const post = (id, x, z, h) => ({ id, type: 'cylinder', group: id, at: [x, 0, z], d: 6, h });
   const looks = (...posts) => {
-    watched.build(part([...arm, ...posts]), { later: true });
-    rows = 0;
-    return [look(watched).map((p) => p.text), rows];
+    watched.build(part([openArm, ...posts]), { later: true });
+    measured = 0;
+    return [look(watched).map((p) => p.text), measured > 0];
   };
-  assert.deepEqual(looks(post('inside', -30, 30, 15), post('below', 0, 10, 35), post('on_top', 30, 52, 20)), [[], 0]);
-  assert.deepEqual(looks(post('through', 0, 30, JUST - 30)), [['"through" sticks out through the wall of "arm"'], 1]);
+  assert.deepEqual(looks(post('inside', -30, 30, 15), post('below', 0, 10, 35), post('on_top', 30, 52, 20)), [[], false]);
+  assert.deepEqual(looks(post('through', 0, 30, JUST - 30)), [['"through" sticks out through the wall of "arm"'], true]);
+});
+
+test('the space inside a hollow body is not cut out of it to look for parts that stick out', async (t) => {
+  const { mock } = t.mock.method(_3DShape.prototype, 'cut');
+  const k = await loadKernel();
+  const curved = { kind: 'path', start: [-30, 0], to: [[30, 0], [30, 15], { curve: [[10, 28], [-15, 30], [-30, 14]] }] };
+  const box = { ...block(60, 40, 30), id: 'box', hollow: { t: 2, open: ['-Z'] } };
+  const arch = { ...box, axis: '+Y', both: true, depth: 40, shape: curved };
+  // Bars that end so little outside, or in the wall, that only the exact shapes tell.
+  const bar = (x, y, l) => ({ id: 'bar', type: 'cylinder', axis: '+Y', group: 'bar', at: [x, y, 10], d: 4, h: l });
+  const found = (body, x, y = 0) => [20.1, 20].map((l) => {
+    k.build(part([body, bar(x, y, l)]), { later: true });
+    mock.resetCalls();
+    const said = look(k).filter((p) => p.id).map((p) => p.text);
+    assert.ok(mock.callCount() <= 1, `${mock.callCount()} cuts`); // the rim, once
+    return said.length;
+  });
+  const row = { linear: { count: 3, step: [80, 0, 0] } };
+  for (const body of [box, { ...box, round: 3 }, { ...box, round: 1.5 }, { ...box, hollow: { t: 2, open: [] } }, arch, { ...arch, round: 2.5 }]) {
+    assert.deepEqual(found(body, 0), [1, 0]);
+  }
+  assert.deepEqual(found({ ...box, repeat: row }, 160), [1, 0]);
+  assert.deepEqual(found({ ...arch, at: [[0, 0, 0], [0, 100, 0]], rot: { axis: 'Z', deg: 180 }, repeat: { mirror: 'X', at: 50 } }, 100, 100), [1, 0]);
 });
 
 test('the exact box of a wall and a part is not worked out again for every later cut', async (t) => {

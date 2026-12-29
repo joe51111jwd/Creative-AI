@@ -36,6 +36,18 @@ test('what later cuts take away does not count, nor a wall that does not', () =>
   assert.equal(through(bar, { gone: [solid([37, 11.01, 7.01], [41, 16.99, 11.99])] }), false, 'the sliver around a hole made for it');
 });
 
+test('a body of many triangles tells the same as one of few', () => {
+  const finer = (list) => list.flatMap(([a, b, c]) => {
+    const [ab, bc, ca] = [[a, b], [b, c], [c, a]].map(([p, q]) => p.map((v, k) => (v + q[k]) / 2));
+    return [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]];
+  });
+  const fine = (body) => meshed(finer(finer(finer(body.triangles))));
+  const more = { outer: fine(outer), walls: fine(walls) };
+  assert.equal(through(fine(bar), more), true);
+  assert.equal(through(fine(solid([10, 11, 7], [39, 17, 12])), more), false);
+  assert.equal(through(bar, { ...more, gone: [fine(solid([36, 9, 5], [42, 19, 14]))] }), false);
+});
+
 test('surfaces are apart only where they surely do not meet', () => {
   assert.equal(surfacesApart(solid([5, 5, 5], [30, 20, 15]), outer), true);
   assert.equal(surfacesApart(solid([5, 5, 0.1], [30, 20, 15]), outer), false);

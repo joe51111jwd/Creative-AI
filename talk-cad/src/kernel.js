@@ -3198,11 +3198,17 @@ export function createKernel(r) {
     }, volumeOf(solid) - parts.volume, volumeOf(solid))) ?? takeOut(solid, plain.space());
   }
 
-  // Cuts the space inside, or a list of solids at once, out of a body. Its walls run close to each other all over, so the boxes
-  // along the axes of most faces meet. Boxes that lie along the faces rule out far more pairs.
-  function takeOut(body, space, simplify = true) {
+  // Cuts the space inside, or a list of solids at once, out of a body, or one body out of another close to it. Hollow walls run close
+  // to each other all over, so the boxes along the axes of most faces meet. Boxes that lie along the
+  // faces rule out far more pairs.
+  const takeOut = (body, space, simplify) => alongFaces('BRepAlgoAPI_Cut', body, space, simplify);
+
+  // What two such bodies share.
+  const sharedPart = (a, b) => alongFaces('BRepAlgoAPI_Common', a, b, false);
+
+  function alongFaces(how, body, space, simplify = true) {
     const oc = r.getOC();
-    const [from, tools, cutter] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape(), new oc.BRepAlgoAPI_Cut()];
+    const [from, tools, cutter] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape(), new oc[how]()];
     try {
       from.Append(body.wrapped);
       for (const { wrapped } of [space].flat()) tools.Append(wrapped);
@@ -3271,8 +3277,28 @@ export function createKernel(r) {
     const parts = insideOf(body, out, body.faces.filter(isOpen));
     if (!sound(out) || !keepsWall(body, out, parts, cut, isOpen, t)) throw tooThick(t);
     const volume = volumeOf(body) - volumeOf(out);
-    const space = once(() => sewn(() => [...parts.inner, ...mouths(parts).map((w) => r.makeFace(w))], volume) ?? cut());
+    const space = once(() => sewnSpace(parts, volume) ?? cut());
     return { out, space, parts: { ...parts, volume } };
+  }
+
+  // The space inside a hollow body, sewn from the faces around it. `parts` comes from insideOf.
+  const sewnSpace = (parts, volume) => sewn(() => [...parts.inner, ...mouths(parts).map((w) => r.makeFace(w))], volume);
+
+  // What hollowing took out of `whole` to leave `made`. Cutting those from each other is slow, as their
+  // faces lie on each other all over. The `space` that the hollowing used is only the same when
+  // none of it is outside the body, and then it has the volume that was taken.
+  function takenOut({ whole, made, space }, open) {
+    const volume = volumeOf(whole) - volumeOf(made);
+    try {
+      const known = space?.();
+      if (known && Math.abs(volumeOf(known) - volume) < volume * 1e-5) return known;
+      if (isClosed({ open })) return enclosed(made);
+      const sewed = sewnSpace(insideOf(whole, made, whole.faces.filter(opening(whole, open))), volume);
+      if (sewed) return sewed;
+    } catch {
+      // the walls alone tell it
+    }
+    return spaceIn(whole, made);
   }
 
   // Straight cones on one axis: how far each section moves in and along the axis
@@ -4739,7 +4765,8 @@ export function createKernel(r) {
 
   // Hollows a step's own solids before they are placed and joined. `soft` comes
   // from soften, `sharp` has them unrounded. One that cannot take the wall stays solid.
-  // Gives each solid as `made`, and as `whole` what it was before it was hollow.
+  // Gives each solid as `made`, and as `whole` what it was before it was hollow. `space` gives
+  // what was taken out, where that is known, but it may run on out of an open side.
   function thin(soft, sharp, f, num, warn, box) {
     if (!takes(f, 'hollow', warn)) return soft.map(({ solid }) => ({ whole: solid, made: solid }));
     let failed = null;
@@ -4819,7 +4846,7 @@ export function createKernel(r) {
       if (openings.every((face) => face.geomType === 'PLANE')) walls.within &&= Math.abs(volumeOf(whole) - volumeOf(made) - volume) < volume * 1e-4;
       else walls.within = leavesWhole(closed, made);
       if (!sound(made) || !keepsWall(whole, made, walls, deep, isOpen, t * 0.85 + TOL, gap)) throw misfit();
-      return { whole, made };
+      return { whole, made, space: () => inner };
     };
     const round = (solid, rad, edges, skip) => blend(solid, { type: 'fillet', r: rad, edges, skip }, num, () => {}, true);
     if (lip) {
@@ -4856,17 +4883,17 @@ export function createKernel(r) {
       const [whole, made] = [[all.whole, beyond], [all.made, [...through, ...beyond]]].map(([solid, tools]) => tools.reduce((rest, tool) => takeOut(rest, tool), solid));
       if (!sound(made) || !(volumeOf(made) > 1e-6) || (through.length && made.solids.length !== 1)) throw tooThick(num(f.hollow.t));
       half.keep?.(whole);
-      return { ...all, whole, made };
+      return { less: all.less, whole, made };
     }
     const across = sidesAcross(f, num);
     const ways = across.map((side) => nameOf(axisOf(side)));
     if (ways.some((way) => ways.includes(`${way[0] === '+' ? '-' : '+'}${way[1]}`))) throw new Error('a turned body cannot be open on two opposite sides of its axis');
     const ends = [f.hollow.open ?? '+Z'].flat().filter((side) => !across.includes(side));
     const step = across.length ? { ...f, hollow: { ...f.hollow, open: ends } } : f;
-    const opened = (one) => (across.length ? { ...one, whole: withoutHalves(one.whole, across, at), made: withoutHalves(one.made, across, at) } : one);
+    const opened = (one) => (across.length ? { ...one, space: null, whole: withoutHalves(one.whole, across, at), made: withoutHalves(one.made, across, at) } : one);
     // Whether the wall fits is far quicker to tell without the rounding.
     const plain = carve(sharp, step, at, num);
-    const bare = () => opened({ whole: plain.whole ?? sharp, made: plain.out });
+    const bare = () => opened({ whole: plain.whole ?? sharp, made: plain.out, space: plain.space });
     if (soft.solid === sharp) return bare();
     try {
       return opened(thinSoft(soft, sharp, at, plain, step, num));
@@ -4898,7 +4925,7 @@ export function createKernel(r) {
     if (t >= used) {
       const made = plain.turned ? carveRounded(s, plain.turned, f.hollow.open, t, used) : without(s, plain, openingOf(s, f, at, num), isClosed(f.hollow));
       if (!fits(made)) throw new Error('the wall does not fit its rounded edges');
-      return { whole: s, made };
+      return { whole: s, made, space: plain.turned ? null : plain.space };
     }
     const roundSpace = once(() => thinRounded(s, sharp, at, plain, used, f, num));
     if (plain.moved) { // the shell rarely works on the rounding of such a body, and is slow to fail
@@ -4916,7 +4943,10 @@ export function createKernel(r) {
       const open = s.faces.map(openingOf(s, f, at, num)); // the copy has its faces in the same order
       const isOpen = (face) => copy.faces.some((x, i) => open[i] && x.isSame(face));
       const made = hollow(copy, f.hollow, num, isOpen);
-      if (fits(made)) return { whole: s, made };
+      if (fits(made)) {
+        const space = () => sewnSpace(insideOf(copy, made, copy.faces.filter(isOpen)), volumeOf(copy) - volumeOf(made));
+        return { whole: s, made, space };
+      }
     } catch {
       // the space inside is rounded instead
     }
@@ -5569,7 +5599,7 @@ export function createKernel(r) {
       list,
       more: {
         solids: coil ? once(() => place(sleeves(f, num), f, num)) : () => list,
-        bodies: anyHollow ? once(() => hollowBodies(whole, walls, f, num)) : null,
+        bodies: anyHollow ? once(() => hollowBodies(thinned, f, num)) : null,
         core: added ? once(() => place(sleeves(f, num, true), f, num)) : null,
         threads: added ? once(() => place(threads(f, num), f, num)) : null,
       },
@@ -6408,19 +6438,26 @@ export function createKernel(r) {
   }
 
   // Where a step's hollow solids end up: the outer solid, the walls and the space inside.
-  function hollowBodies(whole, walls, f, num) {
+  function hollowBodies(thinned, f, num) {
+    const [whole, walls] = ['whole', 'made'].map((key) => thinned.map((s) => s[key]));
     const closed = isClosed(f.hollow);
     const rims = whole.map((s, i) => (closed || s === walls[i] ? s : rim(s, f.hollow, num)));
     const [outer, wall, edge] = [whole, walls, rims].map((list) => copies(list, f, num));
     const kept = distinct(wall, f);
-    const spaces = wall.map((w, i) => once(() => (closed ? enclosed(w) : spaceIn(outer[i], w))));
+    // Found once for each solid of the step, and then placed like that solid. The copies of one follow each other.
+    const each = wall.length / walls.length;
+    const spaces = thinned.map((one, i) => once(() => {
+      const list = whole.map((s, j) => (i === j ? takenOut(one, f.hollow.open) : s));
+      return copies(list, f, num).slice(i * each, (i + 1) * each);
+    }));
+    const spaceAt = (i) => () => spaces[Math.floor(i / each)]()[i % each];
     return wall.flatMap((w, i) => (kept.includes(w) ? [{
       outer: outer[i],
       walls: w,
       rim: closed ? null : edge[i],
       wall: once(() => (closed ? w : w.cut(edge[i]))),
-      space: spaces[i],
-      rooms: once(() => spaces[i]().solids),
+      space: spaceAt(i),
+      rooms: once(() => spaceAt(i)().solids),
     }] : []));
   }
 
@@ -6488,23 +6525,22 @@ export function createKernel(r) {
 
   // It sticks out where a stretch of it inside the wall joins what is in the
   // space inside to what is outside. The later steps only take material away: what is
-  // not in all three places before them is not after them either. Trimming a whole
-  // wall takes longest, so that comes last.
-  function sticksOut({ solid, later, trimmed }, body) {
-    const outside = pieces(solid.cut(body.outer));
+  // not in all three places before them is not after them either. What was found in each
+  // is small, so that is trimmed, and never a whole wall.
+  function sticksOut({ solid, later }, body) {
+    const outside = pieces(takeOut(solid, body.outer, false));
     if (!outside.length) return false;
-    const sunk = pieces(body.wall().intersect(solid));
+    const sunk = pieces(sharedPart(solid, body.wall()));
     if (!sunk.length) return false;
-    const inside = pieces(solid.intersect(body.space()));
+    const inside = pieces(sharedPart(solid, body.space()));
     if (!inside.length) return false;
-    const [wall, mine] = [body.trimmed(), trimmed()];
-    const within = wall === body.wall() && mine === solid ? sunk : pieces(wall.intersect(mine));
+    const left = (list, cuts) => list.flatMap((s) => {
+      const rest = trim(s, cuts);
+      return rest === s ? [s] : pieces(rest);
+    });
+    const within = left(left(sunk, body.later), later);
     if (!within.length) return false;
-    // What was found on each side is small, so that is trimmed instead of compared anew.
-    const sides = [outside, inside].map((list) => list.flatMap((s) => {
-      const left = trim(s, later);
-      return left === s ? [s] : pieces(left);
-    }));
+    const sides = [outside, inside].map((list) => left(list, later));
     return within.some((w) => sides.every((list) => list.some((s) => r.measureDistanceBetween(w, s) < TOL)));
   }
 
@@ -6522,10 +6558,10 @@ export function createKernel(r) {
   // What the pairs of one check share of a step, each made when the first pair needs it.
   function sharedOf(m, made) {
     const later = laterCuts(m, made);
-    const bodies = once(() => m.bodies().map((b) => ({ ...b, box: b.outer.boundingBox.bounds, later, trimmed: once(() => trim(b.wall(), later)) })));
+    const bodies = once(() => m.bodies().map((b) => ({ ...b, box: b.outer.boundingBox.bounds, later })));
     return {
       later,
-      solids: once(() => m.solids().map((s, i) => ({ solid: s, box: boxesOf(m)[i], later, trimmed: once(() => trim(s, later)) }))),
+      solids: once(() => m.solids().map((s, i) => ({ solid: s, box: boxesOf(m)[i], later }))),
       bodies,
       bulk: once(() => bodies().reduce((sum, b) => sum + r.measureVolume(b.outer), 0)),
     };

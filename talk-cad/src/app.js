@@ -406,6 +406,12 @@ function turnMicOff() {
   voice.stop();
   say(MIC_OFF[rec?.keepsVoice ? 1 : 0]);
 }
+// Like a press on Mic while it is off. Has to run inside the click or the submit.
+function turnMicOn() {
+  if (micOn) return say('The mic is on already.');
+  if (mode === 'idle' || mode === 'playing') startTalk({ carryOn: true });
+  else voice.start();
+}
 
 const panel = createPanel({
   unit: () => s.units,
@@ -2204,6 +2210,16 @@ const meansPlaying = (words) => {
 // Not when the part has a screen of its own, or Claude has just asked about one: then "fit the screen" may be about that.
 const meansScreen = (words) => !words.includes('screen') || (!isNameIn('screen', s.part) && !(claudeAsks() && /\bscreen/i.test(s.ask.text)));
 
+// Not when a step, piece or size has the word in its name, or Claude has just asked about sound, or about something that such words may be on.
+const MIC_WORDS = [['mic', 'mike', 'microphone'], ['mute', 'unmute'], ['listen', 'listening']];
+const ASKS_SOUND = /\b(?:mic|mike|microphone|(?:un)?mute|listen(?:ing)?|audio|sound|voice|button|switch|key|label|text|words?|letters|say|called|name)s?\b/i;
+const meansMic = ([words]) => {
+  const names = MIC_WORDS.find((alike) => alike.some((word) => words.split(' ').includes(word)));
+  const sizes = Object.entries(s.part.params).map(([id, { label }]) => ({ id, label }));
+  const named = { name: '', features: [...s.part.features, ...sizes] };
+  return !names.some((name) => isNameIn(name, named) || isNameIn(`${name}s`, named)) && !(claudeAsks() && ASKS_SOUND.test(s.ask.text));
+};
+
 // "Center it" may also mean a hole, or the spot they clicked on.
 const centersView = () => Date.now() - viewMoved <= CORRECTING && meansView() && clickedStep() === null;
 
@@ -2424,6 +2440,7 @@ const WHOLE_COMMANDS = [
   [/^(model|study) this (view|side)$/, lookAloud, canLook], // "look at this side" mostly belongs to what is said about the part
   [/^(freeze( (it|that|this|the picture))?|(let me )?measure (it|that|this)|measure on the picture)$/, freezePicture, pictureOn],
   [/^(stop listening|(don't|do not) listen|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off|mute( (yourself|the (mic|microphone)))?)$/, viewOnly(() => turnMicOff())],
+  [/^(unmute( (yourself|the (mic|microphone)))?|(mic|microphone) (back )?on|turn (back )?on the (mic|microphone)|turn the (mic|microphone) (back )?on|start listening( to me)?|listen to me)$/, viewOnly(() => turnMicOn()), meansMic],
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
   [{ exec: (words, text) => (meansUnits(words) ? unitsAsked(words, text) : null) }, viewOnly((unit) => setUnits(unit))],
   [{ exec: (words, text) => (otherUnitsAsked(words, text) && meansUnits(words)) || null }, viewOnly(sayUnitsShown)],

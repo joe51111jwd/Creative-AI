@@ -419,4 +419,37 @@ test('it leaves the camera and the model in sight, and the next sentence closes 
   await closes();
 });
 
+test('after "mute", typing "unmute" turns the mic on again and asks Claude nothing', async () => {
+  const { page } = bench;
+  const pressed = (want) => until((w) => document.querySelector('#mic').getAttribute('aria-pressed') === w, want);
+  const before = bench.asked.length + bench.quick.length;
+  await type('mute');
+  await pressed('false');
+  await type('unmute');
+  await pressed('true');
+  await type('unmute');
+  await until(() => document.querySelector('#said').textContent === 'The mic is on already.');
+  await page.waitForTimeout(500); // a request would go out after 100 ms
+  assert.equal(bench.asked.length + bench.quick.length, before);
+});
+
+test('typing "turn on the mic" on the start screen begins to listen, and with a step called "mic" it goes to Claude', async () => {
+  const { page } = bench;
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  const before = bench.asked.length;
+  await type('turn on the mic');
+  await until(() => document.querySelector('#mic').getAttribute('aria-pressed') === 'true' && document.querySelector('#stage').dataset.mode === 'talk');
+  await page.waitForTimeout(500); // a request would go out after 100 ms
+  assert.equal(bench.asked.length, before);
+
+  bench.answers = [[{ say: 'A mic.' }, { feature: { id: 'mic', type: 'extrude', depth: 30, shape: { kind: 'circle', d: 20 } } }], [{ say: 'It has no switch.' }]];
+  await type('a round mic, 20 mm wide');
+  await until(() => document.querySelectorAll('#steps li').length === 1);
+  await idle();
+  await type('turn on the mic');
+  await until(() => document.querySelector('#said').textContent === 'It has no switch.');
+  assert.match(bench.asked.at(-1).prompt, /turn on the mic/);
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

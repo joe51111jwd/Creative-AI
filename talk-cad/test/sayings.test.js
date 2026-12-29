@@ -148,6 +148,28 @@ test('"mute" and the like turn the mic off, only as the whole sentence', () => {
   }
 });
 
+test('"unmute" and the like turn the mic on, only as the whole sentence and when nothing on the part has such a name', () => {
+  const ways = ['unmute', 'Unmute the mic', 'mic on', 'turn on the mic', 'turn the microphone on', 'Okay, turn the mic back on please', 'start listening', 'start listening again', 'listen to me'];
+  for (const state of STATES) for (const words of ways) assert.equal(appWith(state).runs(words), 'turnMicOn', words);
+  const { runs, splits } = appWith(STATES[0]);
+  for (const words of ['unmute button on the left side', 'put the mic on the lid', 'listen to me, the lid is too thin']) {
+    assert.equal(runs(words), false, words);
+    assert.equal(splits(words), null, words);
+  }
+
+  const named = [{ ...body, id: 'mic' }, { ...body, label: 'Mic hole' }, { ...body, group: 'microphone' }, { ...body, id: 'mics' }].map((step) => partWith([body, step]));
+  const sized = { ...partWith([body]), params: { mic_d: { value: 9, unit: 'mm', label: 'Mic diameter', source: 'said' } } };
+  for (const part of [...named, sized]) {
+    assert.equal(appWith({ part, pieces: 1 }).runs('turn on the mic'), false);
+    assert.equal(appWith({ part, pieces: 1 }).runs('unmute'), 'turnMicOn');
+  }
+  assert.equal(appWith({ part: partWith([{ ...body, id: 'mute_button' }]), pieces: 1 }).runs('unmute'), false);
+
+  const asked = (asks) => appWith({ part: partWith([body]), pieces: 1, asks }).runs('mic on');
+  assert.equal(asked('What should the label say?'), false);
+  assert.equal(asked('How thick is the wall?'), 'turnMicOn');
+});
+
 const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.some(({ examples }) => examples.includes(words)) ? [i] : []));
 
 const sizesOf = (all) => Object.fromEntries(Object.entries(all).map(([name, [label, value, unit = 'mm']]) => [name, { label, value, unit, source: 'said' }]));

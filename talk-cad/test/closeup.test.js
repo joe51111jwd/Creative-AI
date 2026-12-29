@@ -81,6 +81,8 @@ test('a new side is studied with its close-up, though the camera shows something
   await show(0);
   await speak('It is a small flat block.');
   await soon(async () => (await steps()) === 1, 'the rough shape is there');
+  // The tag is hidden before the rough answer has ended too, so wait for the look that fills it in.
+  await soon(() => looks().length === 1, 'the rough shape is filled in');
   await until(() => document.querySelector('#rough-tag').hidden);
   const from = await whileBusy('that corner is a bit rounder', async () => {
     await show(1);

@@ -4676,6 +4676,19 @@ function lacking(steps = s.part.features.filter((f) => !f.off), hidden = hiddenT
   return reasons.length ? ` without ${reasons.join(', and ')}` : '';
 }
 
+const TO_CHECK = {
+  overlap: ' Some pieces run into each other, so check them before you print.',
+  loose: ' Part of it does not touch the rest, so check it before you print.',
+};
+
+// What to check before printing a file made now. One with only the `steps` of a piece has just the faults of groups that are wholly in it.
+function toCheck(steps = null) {
+  if (engine.busy()) return ''; // the report is still on the part before the last change
+  const inFile = (group) => !steps || s.part.features.every((f) => (f.group ?? '') !== group || (!f.off && steps.some(({ id }) => id === f.id)));
+  const found = (kind) => report?.problems.some((p) => p.kind === kind && p.groups.every(inFile));
+  return Object.keys(TO_CHECK).filter(found).map((kind) => TO_CHECK[kind]).join('');
+}
+
 // The part without its hidden steps and the joints of hidden pieces, to tell which guesses are in what is left.
 function withoutHidden(part) {
   const features = part.features.filter((f) => !f.off);
@@ -4789,7 +4802,8 @@ async function saveAllAloud(formats) {
   const guesses = saved.find((file) => file.guesses)?.guesses;
   const other = saved.map((file) => `${file.other}${file.format === 'pieces' ? PIECES_TOGETHER : ''}`).join('');
   const later = saved[0]?.later ?? '';
-  const text = `${went[0].toUpperCase()}${went.slice(1)}.${other}${[...reasons, guesses].filter(Boolean).map((more) => ` ${more}`).join('')}${later}`;
+  const check = saved.find((file) => file.check)?.check ?? '';
+  const text = `${went[0].toUpperCase()}${went.slice(1)}.${other}${[...reasons, guesses].filter(Boolean).map((more) => ` ${more}`).join('')}${later}${check}`;
   note.textContent = text;
   say(text);
   filesInMaking--;
@@ -4810,6 +4824,7 @@ function fileNow(format, aloud, piece = null) {
     // The menu shows the guesses, but it is closed when a file is asked for in words.
     guesses: aloud && !s.invented && !['json', 'film'].includes(format) ? guessesText(alone ? withoutHidden(part) : part) : '',
     later: notInYet(),
+    check: ['json', 'film', 'glb'].includes(format) ? '' : toCheck(alone?.steps),
     ...(format === 'json' && { project: { ...snapshot(), part }, views: [...camera.views] }),
   };
 }
@@ -4874,7 +4889,7 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
     const { filename, what, other } = await writeFile(file, aloud ? PREPARING_FILM : '');
     const together = aloud && format === 'pieces' ? PIECES_TOGETHER : '';
     const next = toPrint ? ` ${OPEN_TO_PRINT}` : '';
-    tell(`Saved ${filename}${what}.${other}${together}${next}${file.guesses && ` ${file.guesses}`}${file.later}`, say);
+    tell(`Saved ${filename}${what}.${other}${together}${next}${file.guesses && ` ${file.guesses}`}${file.later}${file.check}`, say);
   } catch (e) {
     if (e.code === 'declined') tell('Not saved.');
     else tell(`Could not save: ${e.message || e.code}.`, problem);

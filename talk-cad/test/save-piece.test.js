@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { bench, dimsAre, openPage, test, text, until, wait } from './page.js';
 
-openPage();
+// Counts the checks of a built part that are done, as their warnings come after the model shows.
+openPage(() => {
+  window.checks = 0;
+  const send = Worker.prototype.postMessage;
+  Worker.prototype.postMessage = function (msg, ...rest) {
+    if (msg.type === 'check') this.addEventListener('message', ({ data }) => (window.checks += data.type === 'reply' && data.id === msg.id && !data.out?.stopped));
+    return send.call(this, msg, ...rest);
+  };
+});
 
 const plate = (id, depth, more) => ({ id, type: 'extrude', depth, shape: { kind: 'rect', w: 60, h: 40 }, ...more });
 const size = (label, value, source) => ({ label, value, unit: 'mm', source });
@@ -73,4 +81,43 @@ test('a change in the same sentence is in the file', async () => {
   assert.equal(project.part.params.wall.value, 14);
   await wait(2700); // longer than the page waits before it sends words
   assert.ok(!bench.asked.some((a) => /save (the|my)/.test(a.prompt)));
+});
+
+const OVERLAP = ' Some pieces run into each other, so check them before you print.';
+const LOOSE = ' Part of it does not touch the rest, so check it before you print.';
+async function openCrate(...features) {
+  await bench.page.evaluate(() => (window.checks = 0));
+  const crate = { name: 'Crate', named: true, params: {}, features: [plate('body', 20), ...features] };
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: crate })) });
+  await until((n) => document.querySelectorAll('#steps li').length === n && window.checks > 0, crate.features.length);
+}
+async function savesFromMenu(format, want) {
+  await bench.page.locator('#save').evaluate((d) => (d.open = true));
+  const saved = bench.page.waitForEvent('download');
+  await bench.page.click(`[data-save=${format}]`);
+  await saved;
+  await until((t) => document.querySelector('#save-result').textContent === t, want).catch(async () => assert.equal(await text('#save-result'), want));
+  await bench.page.locator('#save').evaluate((d) => (d.open = false));
+}
+
+test('pieces that overlap or hang loose are told once with a file to print, and only when they are in it', async () => {
+  const post = (id, x) => ({ id, type: 'cylinder', group: id, d: 5, h: 10, at: [x, 0, -5] });
+  await openCrate(plate('cover', 6, { group: 'lid', at: [0, 0, 30] }), { id: 'knob', type: 'cylinder', group: 'lid', d: 8, h: 4, at: [0, 0, 60] }, post('peg', -20), post('foot', 20));
+  await savesFromMenu('stl', `Saved crate.stl.${OVERLAP}${LOOSE}`);
+  await savesFromMenu('pieces', `Saved crate-pieces.stl.${OVERLAP}${LOOSE}`);
+  await savesFromMenu('json', 'Saved crate.json.');
+  await savesFromMenu('glb', 'Saved crate.glb.');
+  await saves('save it as a STEP file', 'crate.step');
+  await said(`Saved crate.step.${OVERLAP}${LOOSE}`);
+  await type('save it as STL and STEP');
+  await said(`Saved crate.stl and crate.step.${OVERLAP}${LOOSE}`);
+  await saves('save the lid as an STL', 'crate-lid.stl');
+  await said(`Saved crate-lid.stl, with only the lid.${LOOSE}`);
+  await saves('save the peg as an STL', 'crate-peg.stl');
+  await said('Saved crate-peg.stl, with only the peg.');
+});
+
+test('nothing is said to check for a sound part', async () => {
+  await openCrate(plate('cover', 6, { group: 'lid', at: [0, 0, 20] }));
+  await savesFromMenu('stl', 'Saved crate.stl.');
 });

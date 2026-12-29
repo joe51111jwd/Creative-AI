@@ -2,7 +2,7 @@
 // runtime that follows the documented calls.
 import assert from 'node:assert/strict';
 import { EXAMPLE } from '../src/example.js';
-import { bench, dimsAre, idle, openPage, steps, test, text, until } from './page.js';
+import { bench, dimsAre, idle, openPage, steps, test, until } from './page.js';
 
 openPage(() => {
   const seen = (window.seen = { samples: [], saved: [], startedInClick: null });
@@ -12,11 +12,12 @@ openPage(() => {
     on.final({ text: t });
   };
   window.replies = [];
+  window.refusal = null; // what every request fails with, while there is one
   const sample = async (prompt, o) => {
     seen.samples.push({ prompt, blobs: (o.images ?? []).map((b) => b.type), effort: o.effort, cache: o.cache });
     const quick = prompt.startsWith('You are the quick hand'); // it goes out beside the words, and the reply is for those
+    if (window.refusal) throw window.refusal;
     const reply = (!quick && window.replies.shift()) || [{ say: 'Nothing new.' }];
-    if (reply.code) throw reply;
     let out = '';
     for (const line of reply) {
       const delta = `${JSON.stringify(line)}\n`;
@@ -73,9 +74,11 @@ test('files go out through the viewer', async () => {
 });
 
 test('declining Claude is explained and nothing is lost', async () => {
-  await say('there is a slot in the side as well', { code: 'not_granted', message: '' });
-  await until(() => !document.querySelector('#problem').hidden);
-  assert.match(await text('#problem'), /not allowed for this page/);
+  await bench.page.evaluate(() => (window.refusal = { code: 'not_granted', message: '' }));
+  await say('there is a slot in the side as well');
+  // A look the page began by itself may be refused first, and the words then take that message away until they are refused too.
+  await until(() => window.seen.samples.some(({ prompt }) => !prompt.startsWith('You are the quick hand') && /NEW words:\nthere is a slot/i.test(prompt))
+    && /not allowed for this page/.test(document.querySelector('#problem span').textContent));
   assert.equal(await steps(), 1);
 });
 

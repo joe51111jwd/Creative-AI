@@ -2366,6 +2366,39 @@ export function createKernel(r) {
     return solid;
   }
 
+  // The faces of a shell, but each on a surface that runs smoothly. The surface of an egg is one
+  // of several stretches, and a face on more of it than one stretch cannot be offset.
+  function smoothFaces(shell) {
+    const oc = r.getOC();
+    return shell.faces.flatMap((face) => {
+      if (face.geomType !== 'BSPLINE_SURFACE') return [face];
+      const surface = oc.BRep_Tool.Surface(face.wrapped);
+      if (surface.IsCNu(1) && surface.IsCNv(1)) return [face];
+      const { uMin, uMax, vMin, vMax } = face.UVBounds;
+      const spans = (count, knot, low, high) => Array.from({ length: count - 1 }, (_, i) => i + 1)
+        .filter((i) => Math.min(knot(i + 1), high) - Math.max(knot(i), low) > 1e-6);
+      const us = spans(surface.NbUKnots(), (i) => surface.UKnot(i), uMin, uMax);
+      const vs = spans(surface.NbVKnots(), (i) => surface.VKnot(i), vMin, vMax);
+      return us.flatMap((u) => vs.flatMap((v) => {
+        const stretch = oc.GeomConvert.SplitBSplineSurface(surface, u, u + 1, v, v + 1, true, true);
+        const maker = new oc.BRepBuilderAPI_MakeFace(stretch, 1e-6);
+        const range = new oc.Message_ProgressRange();
+        const shared = new oc.BRepAlgoAPI_Common(maker.Face(), face.wrapped, range);
+        const { faces } = r.cast(shared.Shape());
+        [stretch, maker, range, shared].forEach((x) => x.delete());
+        return faces;
+      }));
+    });
+  }
+
+  // The same shell on smooth surfaces.
+  function smoothShell(shell) {
+    const solid = r.makeSolid(smoothFaces(shell));
+    const want = volumeOf(closed(shell));
+    if (Math.abs(volumeOf(solid) - want) > want * 1e-5) throw new Error('its surface could not be made smooth');
+    return r.cast([...r.iterTopo(solid.wrapped, 'shell')][0]);
+  }
+
   // The solids of a finished body, larger all round by the gap. Only the outside of each is
   // grown, so that a closed space inside the piece is not left standing in the pocket.
   function grown(source, f, num) {
@@ -2375,15 +2408,19 @@ export function createKernel(r) {
     const gap = num(f.gap);
     if (!(gap > 0)) throw new Error('gap must be more than 0');
     return body.solids.map((solid) => {
-      try {
+      const outside = once(() => {
         const shells = [...r.iterTopo(solid.wrapped, 'shell')].map((s) => r.cast(s));
         const across = new Map(shells.map((s) => [s, dist(...looseBox(s))]));
-        const outside = shells.reduce((a, b) => (across.get(b) > across.get(a) ? b : a));
-        // The offset of a joined or rounded body is only a shell, and cutting with that fails.
-        const out = closed(r.makeOffset(outside, gap));
-        if (sound(out) && volumeOf(out) > volumeOf(solid)) return out;
-      } catch {
-        // reported below
+        return shells.reduce((a, b) => (across.get(b) > across.get(a) ? b : a));
+      });
+      for (const shell of [outside, () => smoothShell(outside())]) {
+        try {
+          // The offset of a joined or rounded body is only a shell, and cutting with that fails.
+          const out = closed(r.makeOffset(shell(), gap));
+          if (sound(out) && volumeOf(out) > volumeOf(solid)) return out;
+        } catch {
+          // the next way, or reported below
+        }
       }
       throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
     });

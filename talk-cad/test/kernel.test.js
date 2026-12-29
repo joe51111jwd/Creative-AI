@@ -3912,6 +3912,38 @@ test('a pocket follows loose balls too, and is made for the closed position', ()
   near(out.volume, 27000 - 2 * (4 / 3) * PI * (4.3 ** 3 - 4 ** 3));
 });
 
+// Checks the gap at places all over the pocket, as the least distance alone could hide a wide spot.
+const gapAllRound = (steps, gap) => {
+  const out = kernel.build(part([block(60, 40, 20), ...steps, pocketFor('egg', { gap })]));
+  clean(out);
+  const [base, egg] = kernel.body().solids.sort((a, b) => b.boundingBox.width - a.boundingBox.width);
+  assert.ok(measureVolume(base) < 48000 - 500, `the block still has ${measureVolume(base)}`);
+  near(measureDistanceBetween(base, egg), gap, 0.1);
+  const walls = base.faces.filter((face) => face.geomType !== 'PLANE');
+  assert.ok(walls.length);
+  for (const wall of walls) {
+    for (const [u, v] of [[0.5, 0.5], [0.1, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9]]) {
+      const spot = makeVertex(wall.pointOnSurface(u, v).toTuple());
+      // A place on the surface can lie beyond the edge of the wall, but keeps the same gap.
+      near(measureDistanceBetween(spot, egg), gap, 0.1);
+    }
+  }
+};
+const eggStep = (more = {}) => ({ id: 'egg', type: 'sphere', group: 'egg', at: [0, 0, 18], size: [30, 22, 20], ...more });
+
+test('a pocket for an egg leaves the gap all round it', () => {
+  for (const gap of [0.3, 1]) gapAllRound([eggStep()], gap);
+});
+
+test('a pocket for a flat pebble or a long bean leaves the gap all round it, turned or not', () => {
+  gapAllRound([eggStep({ size: [30, 24, 5], rot: { axis: 'X', deg: 25 } })], 1);
+  gapAllRound([eggStep({ size: [40, 8, 9], at: [3, -2, 17] })], 0.3);
+});
+
+test('a pocket for an egg that is joined to something else leaves the gap too', () => {
+  gapAllRound([eggStep(), { id: 'stem', type: 'cylinder', group: 'egg', at: [0, 0, 18], d: 4, h: 20 }], 0.3);
+});
+
 test('a pocket for a piece with a closed space inside leaves nothing standing in it', () => {
   const cube = (id, w, more) => ({ id, type: 'extrude', axis: '+Z', both: true, group: 'bud', at: [0, 0, 15], depth: w, shape: { kind: 'rect', w, h: w }, ...more });
   const out = kernel.build(caseWithBud(12, cube('box', 10), cube('space', 6, { op: 'cut' }), pocketFor('bud')));

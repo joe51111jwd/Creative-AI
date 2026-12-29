@@ -469,6 +469,34 @@ test('"how do I stop it" is about the movement only while it plays', () => {
   assert.ok(app({ values: {} }).runs('stop'));
 });
 
+test('how to change the playing speed is told in words that work while it plays', () => {
+  const slower = '"slower", or "half speed"';
+  const faster = '"faster", or "double speed"';
+  const app = (player, part = box) => appWith({ part, pieces: 2, round: {}, player });
+  for (const [say, asked] of [
+    [slower, ['how do I slow it down', 'how do I play it slower', 'how do I make it play slower', 'how can I slow down the animation', 'how do I slow it down a bit']],
+    [faster, ['how do I speed it up', 'how do I play it faster', 'how do I make it play faster', 'how do I speed up the movement']],
+    ['"slower" or "faster"', ['how do I change the speed', 'how do I change the playing speed']],
+  ]) {
+    for (const words of asked) {
+      assert.equal(app({ values: {} }).answers(words), `Say ${say}.`, words);
+      assert.equal(app(null).answers(words), `Press Play under the model, and then say ${say}.`, words);
+      assert.equal(answer(words, fixedBox), 'Nothing on this model can move yet: to change that, say for example "put the lid on a hinge".', words);
+      assert.equal(answer(words, emptyPart()), 'There is no model yet, so there is nothing to play.', words);
+    }
+    for (const [, quoted] of say.matchAll(/"(.+?)"/g)) assert.equal(app({ values: {} }).runs(quoted), 'changePace', quoted);
+  }
+});
+
+test('the speed of something real goes to Claude', () => {
+  for (const words of ['how do I slow the motor down', 'how do I speed up the gear', 'how do I make the motor play slower', 'how do I change the speed of the motor', 'how do I change the motor speed', 'how do I change the rpm', 'how do I slow it down to 20 rpm']) assert.equal(answer(words, box, { playing: true }), null, words);
+  const size = (id, label) => ({ ...box, params: { [id]: { value: 20, unit: '', label, source: 'said' } } });
+  const step = { ...box, features: [...box.features, { ...body, id: 'dial', label: 'Speed dial' }] };
+  for (const part of [size('speed', 'Speed'), size('rate', 'Motor speed'), size('fan_speed'), step]) {
+    for (const words of ['how do I change the speed', 'how do I slow it down']) assert.equal(answer(words, part, { playing: true }), null, words);
+  }
+});
+
 test('opening a project and turning the view stay as they are', () => {
   for (const part of [box, chest, fixedBox]) assert.match(answer('how do I open a project', part), /“Open a project”/);
   assert.match(answer('how do I turn it', fixedBox), /^Drag the model/);

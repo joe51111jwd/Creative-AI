@@ -1,7 +1,7 @@
 // Answers questions about using the page, such as "how do I save this" or "where is the undo button", with where to press and what to say.
 
 import { jointsByHand } from './linkage.js';
-import { FILE_KINDS, cutsAway, fileAsked, guessesConfirmed, isFixed, jointsNamed, movedName, piecesListed, plainWords, printAsked, removalNamed, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, workingJoints } from './model.js';
+import { FILE_KINDS, cutsAway, fileAsked, guessesConfirmed, isFixed, isNameIn, jointsNamed, movedName, piecesListed, plainWords, printAsked, removalNamed, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, workingJoints } from './model.js';
 import { fitAsked, insideAsked } from './sides.js';
 import { ALL_RIGHT, TO_TRY, pieceNames, stepNames } from './sayings.js';
 
@@ -154,6 +154,13 @@ const TAKES_OUT = whole(`(?:${REMOVES}|take out|throw away|throw out|discard) ${
 const MADE_TO = /^(?:make|get|let) (.+?) (?:to )?(move|open|close|shut)$/; // "how do I make the lid open"
 const MAKES_MOVE = whole(`(?:make|get|let) ${IT} (?:to )?(?:move|moving)`);
 const STOPS = whole(`(?:stop|end|pause) (?:${IT}(?: (?:from )?(?:moving|playing))?|moving|playing|the (?:movement|motion|animation))`, `make ${IT} stop`);
+const PLAYED = `(?:${IT}|the (?:movement|motion|animation))`;
+const CHANGES_PACE = whole(...[
+  `(?:slow|speed) (?:${PLAYED} )?(?:down|up)`,
+  `(?:slow down|speed up) ${PLAYED}`,
+  `(?:play ${PLAYED}|make ${PLAYED} play) (?:slower|faster)`,
+  `(?:change|set|adjust) the (?:(?:play(?:ing|back)?|animation) )?speed(?: of ${PLAYED})?`,
+].map((way) => `${way}(?: a (?:bit|little))?`));
 const WAY = /(?: (?:around|round|over|back|left|right|open|shut|closed|up|down|out|in))+$/;
 const NUDGED = /(?: (?:a (?:little|tiny|bit|little bit|tiny bit)|slightly|around|over|up|down|left|right|somewhere else|to (?:the (?:side|left|right)|another (?:place|spot))))+$/;
 const isOff = (f) => Boolean(f.off);
@@ -208,6 +215,13 @@ function nothingMoves({ part, own }, name) {
   const piece = name && stepsNamed(name, part).some((f) => solid.includes(f)) ? name : new Set(solid.map((f) => f.group)).size > 1 && pieces[0];
   const example = !piece ? 'add a lid on a hinge' : /\b(?:drawer|tray|slider)$/.test(piece) ? `let the ${piece} slide out` : `put the ${piece} on a hinge`;
   return `Nothing on this model can move yet${own ? `: to change that, say for example "${example}"` : ''}.`;
+}
+
+// Why there is no movement to play, or null when there is one.
+function cannotPlay(now) {
+  if (now.empty) return 'There is no model yet, so there is nothing to play.';
+  if (now.playing || now.plays) return null;
+  return workingJoints(now.part).length ? 'There is no movement to play now.' : nothingMoves(now);
 }
 
 // `asks` tells whether plain words, without "how do I", are about the topic. `button` is what its button may be called.
@@ -505,12 +519,24 @@ const TOPICS = {
     asks: (words, part, onScreen, playing) => MAKES_MOVE.test(words) || (playing && STOPS.test(words)) || whole(`(?:play|animate) ${IT}`, '(?:play|start) the (?:movement|motion|animation)', `(?:see|watch) (?:${IT} (?:move|moving|work|working)|how ${IT} (?:moves|works)|the (?:movement|motion|animation))`).test(words),
     button: whole('play'),
     answer: (words, now) => {
-      const { empty, part, plays, playing } = now;
-      if (empty) return 'There is no model yet, so there is nothing to play.';
+      const { part, playing } = now;
+      const why = cannotPlay(now);
+      if (why) return why;
       if (playing) return 'It plays now: press Stop under the model, or say "stop", to end it.';
       const { called } = (MAKES_MOVE.test(words) && pieceMoved(null, part)) || {};
-      if (!plays) return workingJoints(part).length ? 'There is no movement to play now.' : nothingMoves(now);
       return `Press Play under the model, or say "play it"${called ? `, or drag the ${called} or its slider` : ''}.`;
+    },
+  },
+  // Only how fast the page plays the movement. With a speed on the part, as of a motor, that one may be meant.
+  pace: {
+    pieces: true,
+    asks: (words, part) => CHANGES_PACE.test(words) && !isNameIn('speed', part)
+      && !Object.entries(part.params).some(([id, { label }]) => /\bspeed\b/i.test(`${id} ${label ?? ''}`.replace(/_/g, ' '))),
+    answer: (words, now) => {
+      const why = cannotPlay(now);
+      if (why) return why;
+      const say = /^(?:change|set|adjust) /.test(words) ? '"slower" or "faster"' : /\b(?:slow|slower|down)\b/.test(words) ? '"slower", or "half speed"' : '"faster", or "double speed"';
+      return now.playing ? `Say ${say}.` : `Press Play under the model, and then say ${say}.`;
     },
   },
 };

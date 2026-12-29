@@ -85,7 +85,8 @@ onmessage = async ({ data }) => {
     } else if (type === 'export') {
       kernel.build(data.part, { forFile: true });
       if (!kernel.body()) throw new Error('there is nothing to export yet');
-      postMessage({ type: 'reply', id, out: data.format === 'step' ? kernel.step(data.part.name) : kernel.stl() });
+      const write = { step: () => kernel.step(data.part.name), stl: () => kernel.stl(), glb: () => kernel.glb(data.part) }[data.format];
+      postMessage({ type: 'reply', id, out: write() });
     }
   } catch (err) {
     postMessage({ type: 'reply', id, error: err?.message || 'the CAD engine stopped' });

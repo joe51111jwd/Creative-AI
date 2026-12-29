@@ -2,7 +2,10 @@
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
 import { unknownFields } from './fields.js';
+import { writeGLB } from './glb.js';
+import { mechanismOf } from './linkage.js';
 import { evaluate, paramsUsed, scopeOf } from './model.js';
+import { roundOf } from './round.js';
 import { shadesOf } from './shades.js';
 
 const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
@@ -2897,14 +2900,30 @@ export function createKernel(r) {
     return new Blob([out.buffer], { type: 'application/sla' });
   }
 
-  // A spring's long round wire is meshed coarser: as finely as the rest it takes
-  // many seconds and tens of megabytes.
-  function stl() {
-    const { solid, springs } = shown();
-    return writeSTL([
-      ...(solid ? [solid.mesh({ tolerance: 0.02, angularTolerance: 0.1 })] : []),
-      ...springs.map((s) => s.mesh({ tolerance: 0.02, angularTolerance: 0.5 })),
-    ]);
+  // The meshes for a file. A spring's long round wire is meshed coarser: as finely as the
+  // rest it takes many seconds and tens of megabytes.
+  const fileMeshes = ({ solid, springs }) => [
+    ...(solid ? [solid.mesh({ tolerance: 0.02, angularTolerance: 0.1 })] : []),
+    ...springs.map((s) => s.mesh({ tolerance: 0.02, angularTolerance: 0.5 })),
+  ];
+
+  const stl = () => writeSTL(fileMeshes(shown()));
+
+  // The 3D file in which the pieces move, of the part as it was last built. Each piece is
+  // meshed as modelled, with every joint at 0.
+  function glb(part) {
+    const { rest, placed } = shown();
+    // A joint that could not be placed stands still, as in the other files.
+    const joints = part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, at: [0, 0, 0], min: 0, max: 0 }));
+    const mechanism = mechanismOf({ ...part, joints });
+    const shades = shadesOf(part);
+    const list = rest.map(({ group, made }) => ({
+      name: group,
+      color: shades.get(group).color,
+      mesh: joinMeshes([{ name: group, list: fileMeshes(made).map((m) => [{ ...m, lines: [] }]) }]),
+    }));
+    const moments = roundOf(mechanism, list.map(({ name }) => name));
+    return new Blob([writeGLB(list, mechanism, moments)], { type: 'model/gltf-binary' });
   }
 
   // ---------- parts that stick out ----------
@@ -3250,7 +3269,7 @@ export function createKernel(r) {
   // that stick out, groups that run through each other and springs without room are not looked
   // for: check() does that, and returns only those problems. It is a generator that pauses
   // after each comparison, and may be left there for a newer build.
-  // `forFile` makes only the bodies that step() and stl() write, without what the screen
+  // `forFile` makes only the bodies that step(), stl() and glb() write, without what the screen
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
     check = nothing;
@@ -3406,7 +3425,8 @@ export function createKernel(r) {
       }));
       const solids = bodies.flatMap((b) => b.solids);
       const springs = bodies.flatMap((b) => b.springs);
-      return { bodies, body: together([...solids, ...springs]), solid: together(solids), springs };
+      const rest = full.map(([group, made]) => ({ group, made }));
+      return { bodies, body: together([...solids, ...springs]), solid: together(solids), springs, rest, placed: joints };
     });
     if (!full.length) return { empty: true, problems, ghosts: {} };
     if (forFile) return { empty: false, problems };
@@ -3472,6 +3492,7 @@ export function createKernel(r) {
     check: () => check(),
     step: (name) => r.exportSTEP(named(name), { unit: 'MM', modelUnit: 'MM' }),
     stl,
+    glb,
     body: last,
     bodies,
   };

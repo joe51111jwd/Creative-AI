@@ -13,7 +13,7 @@ Hold a real part up to the camera, turn it around, put a ruler on it and say wha
 - **Look inside:** press Inside, or say "show me the inside", "look inside", "cut it open" or "cut it in half", and the half that faces you is cut away. Press it again or say "close the cut" to close the model. "Close it" does the same on a part with no moving piece.
 - **Take it apart:** when the part has several pieces, press Take apart, or say "take it apart", "pull it apart" or "show me the pieces", and they move away from each other so that you see each one whole. Press Put together, or say "put it together" or "put it back together", to bring them back. Only the view changes, not the part.
 - **Lift a piece out:** drag a piece that has no joint and it comes along on its own; hold Shift to turn it. A drawer comes free too when you pull it past its end. Press Put it back, or say "put it back" or "put the lid back", and it returns to its place. Only the view changes, not the part.
-- **Save it:** STEP for any CAD program, STL for printing, or a project file to open here again.
+- **Save it:** STEP for any CAD program, STL for printing, GLB for a 3D file that shows how the pieces move, or a project file to open here again.
 
 Sizes Claude has judged by eye are marked as guesses, and it asks for the one that matters most next. A size you said or measured is never replaced by a guess.
 
@@ -26,7 +26,7 @@ camera, mic ──> app.js ──> prompt.js ──> Claude ──> one JSON lin
               viewer.js <── kernel.js in worker.js <───────┘
 ```
 
-The part is a list of named sizes and a list of steps (extrude, hole, fillet and so on) that refer to them. Claude streams changes to that list, and each line is rebuilt the moment it arrives. The solid comes from OpenCascade through [replicad](https://replicad.xyz), so it is real CAD geometry and not a mesh. Simple edits such as "wall thickness four mil" never leave the page. STEP and STL files are made in a second worker, started only when a file is asked for, so the model keeps moving meanwhile (`engine.js`). If a step takes longer than 30 seconds, `engine.js` restarts the worker and leaves that step out, and says so beside it, until the step or one of its sizes changes.
+The part is a list of named sizes and a list of steps (extrude, hole, fillet and so on) that refer to them. Claude streams changes to that list, and each line is rebuilt the moment it arrives. The solid comes from OpenCascade through [replicad](https://replicad.xyz), so it is real CAD geometry and not a mesh. Simple edits such as "wall thickness four mil" never leave the page. STEP, STL and GLB files are made in a second worker, started only when a file is asked for, so the model keeps moving meanwhile (`engine.js`). If a step takes longer than 30 seconds, `engine.js` restarts the worker and leaves that step out, and says so beside it, until the step or one of its sizes changes.
 
 Claude is asked in different ways, because a careful answer takes 10 to 40 seconds and nobody wants to stare at an empty screen that long:
 
@@ -48,6 +48,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/app.js` | runs the session |
 | `src/model.js` | sizes, steps, expressions, numbers out of speech |
 | `src/kernel.js` | builds the solid from the steps |
+| `src/round.js` | works out what to show of how a part moves: one full round of every joint |
 | `src/coil.js` | draws a coil spring at any length without the CAD engine, fast enough for a moving part |
 | `src/glb.js` | writes a 3D file (GLB) in which the pieces move |
 | `src/fields.js` | the fields each step may have, to report one that does nothing |

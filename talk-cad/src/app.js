@@ -2471,7 +2471,7 @@ async function loadPictures(part) {
 }
 globalThis.claude?.hot?.snapshot?.(snapshot);
 
-// What a STEP or STL file made now will lack, as the end of the sentence that says it is saved.
+// What a STEP, STL or GLB file made now will lack, as the end of the sentence that says it is saved.
 function lacking() {
   const failed = s.part.features.filter((f) => !f.off && report?.problems.some((p) => isError(p) && p.id === f.id));
   if (!failed.length) return '';

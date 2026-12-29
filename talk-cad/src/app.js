@@ -2899,7 +2899,7 @@ async function ask(task, unprompted = false, beside = false) {
   settleTurn();
   const mine = {
     task, unprompted, asked: !unprompted && wanted !== 'talk', // what follows their words by itself, with pictures left over, they did not ask for
-    stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
+    askedAt: Date.now(), stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
     uncompared: task === 'check' && { steps, changed, together, mend },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
     alone: null, known: null, sealed: new Set(), // the part without and with what it has changed since it landed, the same for what is an undo point already, and the lines of that
@@ -3409,6 +3409,51 @@ async function land(mine) {
   beneath(() => replaceSketch(mine));
 }
 
+// Before a recording is saved: ends the running question, and puts in each answer that is all in and only waited for it, in the
+// order they were asked. Nothing is asked and nothing is waited for, so stopTurn() has to follow, which drops the others.
+function landAllEnded() {
+  const ended = aside.filter((mine) => mine.free).sort((a, b) => a.askedAt - b.askedAt);
+  if (!ended.length) return;
+  settleTurn();
+  if (turn?.task === 'rough' && turn.before && !turn.ended) { // what there is of the sketch is replaced like a whole one
+    tellAside(turn);
+    owed = turn.before;
+  }
+  const { mend } = auto;
+  turn?.stop.abort();
+  notCompared(turn);
+  turn = null;
+  for (const mine of ended) {
+    if (outdated(mine)) traceLate(mine);
+    else if (replaces(mine) && !wordsSince(mine)) {
+      comeBack(mine);
+      beneath(() => replaceSketch(mine));
+    } else {
+      if (replaces(mine)) fillAround(mine);
+      beneath(() => {
+        resume(mine);
+        settleJoints(mine);
+      });
+    }
+    if (!isCheck(mine)) countAsStudied(mine);
+    owed = turn = null;
+    mine.free();
+  }
+  auto.mend = mend;
+}
+
+// Whether something they said that it does not know of has changed the part. replaceSketch() has that asked again.
+const wordsSince = (mine) => s.talk.some((t) => t.who === 'person' && (t.changed || t.size) && !mine.talk.includes(t));
+
+// Makes its answer one that leaves alone what words have changed on the sketch, for when they can't be asked again. One that was
+// given an empty part does not know the sketch, so the steps it does not send go.
+function fillAround(mine) {
+  if (!mine.sketch || !changesModel(mine)) return;
+  const own = new Set(mine.held.map((l) => l.feature?.id));
+  mine.held.push(...mine.sketch.features.filter((f) => !own.has(f.id)).map(({ id }) => ({ remove: id })));
+  mine.part = mine.sketch;
+}
+
 const changesModel = (mine) => mine.held.some((l) => l.param || l.feature || l.joint || l.tie || l.remove);
 
 // Words that nothing has come back for yet. Each sentence is put off once at most, or it might never be answered.
@@ -3444,9 +3489,11 @@ function tellAside(mine) {
   }
 }
 
+const traceLate = (mine) => trace('dropped', { task: mine.task, lines: mine.held.length, why: 'words have redesigned the sketch since' }, mine.event);
+
 // The words have made another model of the sketch since, so theirs stays as it is and is no rough shape any more.
 function dropLate(mine) {
-  trace('dropped', { task: mine.task, lines: mine.held.length, why: 'words have redesigned the sketch since' }, mine.event);
+  traceLate(mine);
   dropAside([mine]);
   countAsStudied(mine);
   owed = null;
@@ -4672,6 +4719,7 @@ async function finishRecording() {
   saving = true;
   starting(true);
   notSaved(); // Stop was pressed twice, or Claude cannot be asked
+  landAllEnded();
   stopTurn();
   rec.saving();
   forgetKept(); // Stop can't be pressed again

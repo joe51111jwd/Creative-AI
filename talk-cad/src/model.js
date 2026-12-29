@@ -6870,17 +6870,63 @@ export function howFarAsked(plain, part) {
 // The ends of a piece that a tie moves are only wide limits, so they are left out. Its real `way` is what wayOf() in stroke.js gives.
 export function howFarSaid({ name, goes, joint, stands }, part, unit, way = null) {
   const { min, max, now } = joint;
-  const slides = joint.type === 'slide';
-  const number = (v) => String(+v.toFixed(1) || 0); // no "-0"
-  const size = (v) => (slides ? inUnit(v, unit) : `${number(v)} ${number(v) === '1' ? 'degree' : 'degrees'}`);
+  const slides = isSlide(joint);
+  const { size, start } = placeWords(joint, unit);
   if (way) {
     const told = `The ${name} ${slides ? 'moves' : 'swings'} ${size(way.far)} back and forth when the ${wheelName(way.by, part)} ${isSlide(way.by) ? 'slides' : 'turns'}.`;
     return stands ? `${told} It is at ${size(now)} now.` : told;
   }
   if (movedByTie(joint, part)) return `The ${name} moves along with another piece. It is at ${size(now)} now.`;
   if (!slides && goesRound({ ...joint, min, max })) return `The ${name} goes all the way round. It is at ${size(now)} now.`;
-  const ends = min === 0 ? `${goes} to` : `${goes === 'bends' ? goes : 'goes'} from ${slides ? size(min) : number(min)} to`;
-  return `The ${name} ${ends} ${size(max)}. It is at ${slides ? size(now) : number(now)} now.`;
+  const ends = min === 0 ? `${goes} to` : `${goes === 'bends' ? goes : 'goes'} from ${start(min)} to`;
+  return `The ${name} ${ends} ${size(max)}. It is at ${start(now)} now.`;
+}
+
+// How an answer writes the places of a joint: `size` in full, as "45 degrees" or "30 mm", and `start` for where the unit of a hinge is clear, as in "-45 to".
+function placeWords(joint, unit) {
+  const number = (v) => String(+v.toFixed(1) || 0); // no "-0"
+  const size = (v) => (isSlide(joint) ? inUnit(v, unit) : `${number(v)} ${number(v) === '1' ? 'degree' : 'degrees'}`);
+  return { size, start: isSlide(joint) ? size : number };
+}
+
+const EACH_JOINT = '(?:(?:all )?(?:of )?(?:the |its )?joints|(?:each|every)(?: of the)? joints?)';
+const ASKS_WHAT = "(?:what(?:'?s|'?re| is| are)|tell me)";
+// The ways to ask how far all joints go, and where they stand.
+const ASKS_EACH_JOINT = [
+  { stands: false, asked: new RegExp(`^${ASKS_WHAT} (?:(?:the |its )?joint (?:limits|ranges)|the (?:limits?|ranges?)(?: of (?:motion|movement))? (?:of|for) ${EACH_JOINT})$`) },
+  { stands: false, asked: new RegExp(`^how far (?:do|does|can) ${EACH_JOINT} (?:go|move|turn|rotate|bend|travel)$`) },
+  { stands: true, asked: new RegExp(`^${ASKS_WHAT} (?:(?:the |its )?joint (?:angles|positions)|the (?:angles?|positions?) of ${EACH_JOINT})$`) },
+  { stands: true, asked: new RegExp(`^(?:where|(?:at )?what angles?) (?:is|are) ${EACH_JOINT}(?: at)?$`) },
+];
+const JOINT_PLACES = '(?:limit|range|angle|position)s?';
+const OF_EACH_JOINT = new RegExp(`^(?:joints?|joints? ${JOINT_PLACES}|${JOINT_PLACES} of (?:the )?joints?)$`);
+
+// What a whole sentence in plain words such as "what are the joint limits" or "where are the joints" asks about: the `joints` that move by themselves,
+// and whether it asks where they stand (`stands`) or how far they go. Null for anything else, when nothing moves by itself, when a size or step goes by
+// such a name, and when a joint moves only a helper without steps, as in a ball joint: then no piece gives it a name.
+export function eachJointAsked(plainSaid, part) {
+  const said = withoutAfter(plainSaid);
+  const way = ASKS_EACH_JOINT.find(({ asked }) => asked.test(said));
+  if (!way) return null;
+  const isTaken = (name) => OF_EACH_JOINT.test(plain(name ?? '').replace(/ ?\b\d+\b/g, '').trim());
+  if (Object.values(part.params).some((p) => isTaken(p.label)) || part.features.some((f) => [f.id, f.label, f.group].some(isTaken))) return null;
+  if ((part.joints ?? []).some((j) => !isFixed(j) && !movedByTie(j, part) && !part.features.some((f) => f.group === j.group))) return null;
+  const joints = freeJoints(part);
+  return joints.length ? { joints, stands: way.stands } : null;
+}
+
+const MOST_JOINTS = 8;
+
+// The answer to eachJointAsked(), with lengths in `unit`: "Base from -90 to 90 degrees, drawer from 0 mm to 100 mm." or "Base at 20 degrees, drawer at 30 mm."
+export function eachJointSaid({ joints, stands }, part, unit) {
+  const told = joints.slice(0, MOST_JOINTS).map((j) => {
+    const { size, start } = placeWords(j, unit);
+    const name = wheelName(j, part);
+    if (stands) return `${name} at ${size(j.now)}`;
+    return !isSlide(j) && goesRound(j) ? `${name} all the way round` : `${name} from ${start(j.min)} to ${size(j.max)}`;
+  }).join(', ');
+  const more = joints.length - MOST_JOINTS;
+  return `${told[0].toUpperCase()}${told.slice(1)}${more > 0 ? `, and ${more} more` : ''}.`;
 }
 
 // The ways to ask how far one joint is from another. The second one may go without "the": "between the shoulder and elbow".

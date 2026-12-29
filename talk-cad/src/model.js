@@ -3078,6 +3078,47 @@ function withoutOwnName(spoken, part) {
   return names.length ? spoken.replace(new RegExp(`\\b(?:the|this)\\s+(?:${names.join('|')})(?=['’]s\\s|(?![\\p{L}\\p{N}'’-]))`, 'giu'), 'the part') : spoken;
 }
 
+// The openings of someone who is still deciding, ahead of a size: "how about 3 mm walls", "let's try a 3 mm wall", "what if the wall was 3 mm".
+// A question mark after those that ask is part of the wish. The other ones are no question by themselves, so there it stays.
+const STILL = '(?:(?:just|please|now|actually)\\s+)*';
+const TRYING = `^(?<lead>(?:(?:${POLITE}|no|oh|well)${GAP})*)`;
+const TRIES = new RegExp(`${TRYING}(?:(?<asks>(?:how|what)\\s+about|(?:can|could)\\s+we\\s+${STILL}(?:try|do))|(?:let['’]?s\\s+)?${STILL}(?:try|do|go\\s+for))[\\s,]+(?=\\S)`, 'i');
+const MAKES_SURE = new RegExp(`${TRYING}make\\s+sure\\s+(?:that\\s+(?=(?:the|its?|there|this|that|all|both)\\b))?`, 'i');
+const WHAT_IF = new RegExp(`${TRYING}what\\s+if\\s+(?=[^?]*\\b(?:was|were)\\b)`, 'i');
+const CAN_BE = new RegExp(`${TRYING}(?<name>(?:the|its?|this|that|these|those|all|both)\\b[^,.;:!?]*?)\\s+can\\s+be\\b`, 'i');
+// "How about 3 mm walls, would that hold?" does ask something.
+const ASKS_MORE = /[,.;:!?]\s*(?:(?:and|or|but|so)\s+)?(?:is|are|will|would|can|could|does|do|should|how|what|why)\b/i;
+
+// Such a sentence in the words of a clear wish, or as it was. What names no size there, or may be a new thing, is not clear after it either.
+function withoutTrying(spoken) {
+  const text = spoken.replace(CORRECTING_START, '');
+  const asWish = (rest) => (ASKS_MORE.test(rest) ? null : rest.replace(/[\s?]+$/, ''));
+  const tries = TRIES.exec(text);
+  if (tries) {
+    const said = text.slice(tries[0].length);
+    const rest = tries.groups.asks ? asWish(said) : said;
+    // A bare "do" is no opening: "do 3 mm walls fit".
+    return rest === null || /^\s*do\s/i.test(text.slice(tries.groups.lead.length)) ? spoken : `${tries.groups.lead}let's go with ${rest}`;
+  }
+  const whatIf = WHAT_IF.exec(text);
+  if (whatIf) {
+    const rest = asWish(text.slice(whatIf[0].length));
+    return rest === null ? spoken : whatIf.groups.lead + rest.replace(/\b(?:was|were)\b/gi, 'should be');
+  }
+  const plain = text.replace(MAKES_SURE, '$<lead>');
+  return plain.includes('?') ? spoken : plain.replace(CAN_BE, '$<lead>$<name> should be');
+}
+
+// "That wall", "this wall" and "those walls" as "the wall" and "the walls". In "that is" and "this 3 mm wall" no name follows.
+const POINTED_NAME = new RegExp(`\\b(?:this|that|these|those)\\s+(?=${NAMED})`, 'gi');
+
+// The lines for a sentence that points at a thing, or null when another size has the same name in it, as either may be meant.
+function editsPointed(spoken, part, fallbackUnit, asked) {
+  const plain = spoken.replace(POINTED_NAME, 'the ');
+  const lines = plain === spoken ? null : editsAsSaid(plain, part, fallbackUnit, asked);
+  return lines?.some((l) => hasOthers(l.param, part)) ? null : lines;
+}
+
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
 // "160 by 40 by 30" is read by overallSizes(), and "the slot is 6 by 40" by sizesOfThing().
 // "Make the width half the length" and "make it as wide as it is long" are read by sizeByOther().
@@ -3089,12 +3130,15 @@ function withoutOwnName(spoken, part) {
 // A start such as "sorry" or "no wait" is left out, and the "back" of "put the length back to 150" by withoutBack().
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
 // What is not clear as it was said is read once more with "the part" for the part's own name, see withoutOwnName().
+// "How about 3 mm walls?" and the like are read once more as a clear wish, see withoutTrying(), and "that wall" as "the wall", see editsPointed().
 // After a yes or no `question` that is not about these sizes, "yeah" is its answer, so Claude gets that sentence too.
 export function quickEdits(said, part, fallbackUnit = 'mm', asked = [], question = '') {
   const start = reactingStart(said);
   const spoken = withFullIs(said.slice(start.length));
-  const plain = withoutOwnName(spoken, part);
-  const lines = editsAsSaid(spoken, part, fallbackUnit, asked) ?? (plain === spoken ? null : editsAsSaid(plain, part, fallbackUnit, asked));
+  const wish = withoutTrying(spoken);
+  let lines = null;
+  for (const text of new Set([spoken, wish, withoutOwnName(wish, part)])) lines ??= editsAsSaid(text, part, fallbackUnit, asked);
+  lines ??= editsPointed(wish, part, fallbackUnit, asked);
   return lines && answersYesNo(start, question) && !lines.some((l) => asked.includes(l.param)) ? null : lines;
 }
 

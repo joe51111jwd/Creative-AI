@@ -2014,6 +2014,42 @@ test('a size is changed at once with "give it", "I want", "use" or "with" ahead 
   assert.equal(edits('give it 2 mm walls', two), null, 'two walls fit');
 });
 
+test('the openings of someone who is still deciding change a size at once', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ t: size('Wall thickness', 2), d: size('Hole diameter', 5), l: size('Overall length', 160), n: size('Rib count', 4, '') });
+  const edits = (said, part = p, asked = []) => quickEdits(said, part, 'mm', asked)?.map((x) => [x.param, x.value]) ?? null;
+
+  const asks = ['how about', 'what about', 'can we try', 'can we do', 'Okay, how about'];
+  for (const opening of ["let's do", 'let’s do', "let's try", 'try', 'go for', "let's go for", "no, let's do", "let's just try", ...asks]) {
+    for (const mark of asks.includes(opening) ? ['', '?'] : ['', '.']) {
+      const said = (rest) => `${opening} ${rest}${mark}`;
+      for (const wall of ['3 mm walls', 'a 3 mm wall', 'a wall thickness of 3 mm', '3 mm for the wall']) assert.deepEqual(edits(said(wall)), [['t', 3]], said(wall));
+      for (const hole of ['a hole diameter of 8 mm', '8 mm for the hole']) assert.deepEqual(edits(said(hole)), [['d', 8]], said(hole));
+      for (const length of ['an overall length of 170 mm', '170 for the length']) assert.deepEqual(edits(said(length)), [['l', 170]], said(length));
+      for (const other of ['a 5 mm hole', 'the lid', 'a 3 mm wall at the bottom', '3 mm screws for the lid', '5 mm taller']) assert.equal(edits(said(other)), null, said(other));
+    }
+  }
+  for (const [name, param, value] of [['the wall', 't', 3], ['the hole diameter', 'd', 8], ['the hole', 'd', 8], ['the overall length', 'l', 170]]) {
+    for (const said of [`make sure ${name} is ${value} mm`, `Make sure that ${name} is ${value} mm.`, `what if ${name} was ${value} mm`, `What if ${name} were ${value} mm?`, `${name} can be ${value} mm`, `okay, ${name} can be ${value} mm`]) {
+      assert.deepEqual(edits(said), [[param, value]], said);
+    }
+  }
+  assert.deepEqual(edits('how about 3 mm walls and a hole diameter of 8 mm?'), [['t', 3], ['d', 8]]);
+  assert.deepEqual(edits('what if the wall was 3 mm and the hole was 8 mm?'), [['t', 3], ['d', 8]]);
+  assert.deepEqual(edits('how about 5 ribs?'), [['n', 5]]);
+
+  for (const said of ['that wall is too thin, make it 3 mm', 'this wall is too thin, make it 3 mm', 'those walls are too thin, make them 3 mm', 'those walls are 3 mm', 'make sure that wall is 3 mm', 'that wall can be 3 mm']) assert.deepEqual(edits(said), [['t', 3]], said);
+  const two = withParams({ a: size('Left wall thickness', 2), b: size('Right wall thickness', 2) });
+  const inner = withParams({ a: size('Wall thickness', 2), b: size('Inner wall thickness', 2) });
+  for (const said of ['that wall is too thin, make it 3 mm', 'those walls are 3 mm']) for (const part of [two, inner]) assert.equal(edits(said, part), null, said);
+
+  for (const said of [
+    'How about the lid?', 'what about the wall?', 'what if the wall is 3 mm', 'what if the wall was 3 mm, would it break?', 'how about 3 mm walls, is that enough?', "let's do a 3 mm wall?", 'try a 3 mm wall?', 'can the wall be 3 mm?', 'the wall can be 3 mm?',
+    'do 3 mm walls fit', "don't try a 3 mm wall", "let's not do 3 mm walls", 'maybe try a 3 mm wall', 'how about 3 or 4 mm walls', 'make sure the wall is not 3 mm', 'make sure the wall is at least 3 mm', 'make sure a 3 mm screw fits',
+    'make sure there is a 5 mm hole', 'the wall can be 3 mm at the base', 'the wall can be up to 3 mm', 'the wall can be 3 mm or 4 mm', "the wall can't be 3 mm", 'how about the 5 mm hole', 'the wall was 3 mm', 'what if the wall was 3 mm at the base',
+  ]) assert.equal(edits(said), null, said);
+});
+
 test('"go with", "bump up to" and "wide" for a round thing change a size at once', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ t: size('Wall thickness', 2.5), d: size('Hole diameter', 5), k: size('Knob diameter', 25), s: size('Slot width', 5), sd: size('Slot diameter', 7), c: size('Corner radius', 2), n: size('Rib count', 4, '') });

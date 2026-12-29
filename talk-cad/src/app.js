@@ -2001,7 +2001,7 @@ const meansEarlier = (words) => building && !(asksLastAlone(words) && claudeAsks
 
 // "How do I turn it" may answer Claude, or be about a step they clicked on.
 const howTo = (words) => howToAsked(words, s.part, meansView() && clickedStep() === null);
-const sayHowTo = (asked) => sayAloud(howToSaid(asked, { empty: !hasSteps(s.part), idle: mode === 'idle', earlier: partsToOpen().length > 0 }));
+const sayHowTo = (asked) => sayAloud(howToSaid(asked, { empty: !hasSteps(s.part), idle: mode === 'idle', earlier: partsToOpen().length > 0, saved: lastSaved }));
 
 const ASKS_SAYINGS = /^(help( me)?|what (else )?can i (say|do)( (here|now))*|what can you do|show me what i can say|(show( me)?|list) the commands)$/;
 const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/;
@@ -6447,6 +6447,7 @@ const OPEN_TO_PRINT = "To print it, open this file in your printer's own program
 const FILE_LIST = new Intl.ListFormat('en-GB'); // "a, b and c"
 const PIECES_TOGETHER = ' The pieces are side by side in one file.'; // "separately" may suggest several files
 let filesInMaking = 0;
+let lastSaved = ''; // the name of the last file that the browser got from this page
 
 // Saves several kinds of file asked for in one sentence, one after the other, and says how all of them went at the end.
 async function saveAllAloud(formats) {
@@ -6545,6 +6546,7 @@ async function writeFile({ format, piece, toPrint, part, steps, unseen, without,
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
+    lastSaved = filename;
     return { ...printed, filename, what, other: format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '' };
   } finally {
     if (format === 'film') holdFilm(false);

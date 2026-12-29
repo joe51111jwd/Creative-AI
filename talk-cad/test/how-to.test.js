@@ -17,9 +17,13 @@ const ASKED = {
   print: ['how do I print it', 'can I 3D print this', 'how can I print the part on my 3D printer', 'how do I print', 'where is the print button', 'how do I get it ready for printing'],
   undo: ['how do I undo', 'can I undo that', "where's the undo button", 'how do I undo the last two changes'],
   new: ['how do I start a new part', 'can I start over', 'where is the new part button', 'how can I make a new project'],
-  open: ['how do I open an earlier part', 'can I open a project', 'where do I find my old projects', 'where are my earlier parts', 'how do I get back to my last part'],
+  open: ['how do I open an earlier part', 'can I open a project', 'where do I find my old projects', 'where are my earlier parts', 'where are my saved projects', 'where is my project', 'where are my old files', 'how do I get back to my last part'],
   size: ['how do I change a size', 'can I edit the dimensions', 'where do I change the size of it', 'how can I resize this'],
   turn: ['how do I turn the model', 'can I rotate it', 'how can I spin the view around', 'how do I see it from the other side'],
+  file: [
+    'where did you save it', 'Where did the file go?', 'where is the file', 'where is my file', 'where are my files', 'where is my STL', "where's my STL file", 'where is it saved', 'okay, where did you just save it to',
+    'where is the saved file', 'where is my step file', 'where did you save the animation', 'where did my download go', 'which folder did you save it in', 'where can I find the file', 'where did it get saved', 'where was the model saved', 'where is my file on my computer',
+  ],
   mic: ['how do I turn the mic on', 'can I turn off the microphone', 'where is the mic button', 'how do I mute it'],
 };
 
@@ -32,6 +36,7 @@ test('what is about the part, asks for more or is no question goes on as before'
     'can I make it wider', 'how do I open the lid', 'can I make the wall 3 mm', 'how do I change the wall thickness', 'how do I print the name on the lid', 'how do I save this and make it wider',
     'can I turn it on', 'how do I save weight', 'can I save the lid', 'where is the hole', 'where is the button', 'how do I start', 'save it', 'undo', 'can we undo that', 'how do I print it in PETG', 'can I save it as a 3MF',
     'how do I turn the crank', 'can I add a new part', 'can I open it', 'where is the lid',
+    'where did it go', 'where is it', 'where is my step', 'where is the film', 'where did you put the hole', 'where did you save weight', 'where is the file holder',
   ]) assert.equal(topic(words), null, words);
 });
 
@@ -42,6 +47,9 @@ test('a step, piece or size of that name comes first', () => {
   assert.equal(topic('how do I open the lid', named('lid')), null);
   assert.equal(topic('how do I change the size', partWith([body], { size: { value: 2, unit: 'mm', label: 'Size', source: 'said' } })), null);
   assert.equal(topic('how do I save this', named('save_button')), 'save');
+  assert.equal(topic('where is the file', named('file')), null);
+  assert.equal(topic('where is my file', partWith([body], { file: { value: 2, unit: 'mm', label: 'File', source: 'said' } })), null);
+  assert.equal(topic('where did you save it', named('file')), 'file');
 });
 
 test('"turn it" is about the view only when nothing else can be meant', () => {
@@ -73,4 +81,7 @@ test('every answer is one sentence with buttons that are on the page and words t
   assert.equal(said('how do i save this', { empty: true }), 'There is nothing to save yet.');
   assert.equal(said('how do i print it', { empty: true }), 'There is nothing to print yet.');
   assert.equal(said('how do i open a project', { earlier: false }), 'Press Save, then “Open a project”.');
+  assert.equal(said('where did you save it', { saved: 'box.stl' }), "box.stl is in your browser's downloads folder, usually Downloads, unless the browser asked you for another place.");
+  assert.equal(said('where is my file'), 'No file has been saved yet: press Save at the top, or say "save it as an STL".');
+  assert.equal(said('where is my file', { empty: true }), 'No file has been saved yet, and there is nothing to save.');
 });

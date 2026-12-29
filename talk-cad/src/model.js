@@ -4595,7 +4595,7 @@ function stepsAsked(plain, one, all, many) {
 }
 
 // Speech recognition also writes the letters apart: "s t l", "s-t-l", "mp 4".
-const FILE_KINDS = { step: 'step|stp|s[ -]t[ -]e[ -]p', stl: 'stl|s[ -]t[ -]l', glb: 'glb|g[ -]l[ -]b', json: 'project', film: 'animation|film|movie|video|m[ -]?p[ -]?(?:4|four)' };
+export const FILE_KINDS = { step: 'step|stp|s[ -]t[ -]e[ -]p', stl: 'stl|s[ -]t[ -]l', glb: 'glb|g[ -]l[ -]b', json: 'project', film: 'animation|film|movie|video|m[ -]?p[ -]?(?:4|four)' };
 const THE_MODEL = '(?:it|this|that|(?:the|this|my) (?:model|part|file))';
 const SAVE_IT = `(?:save|export|download)(?: ${THE_MODEL})?`;
 const asKind = (names) => `(?:(?:as|to)(?: (?:an?|the|my))? (?:${names})(?:[ -]file)?(?:[ -]format)?|in(?: (?:an?|the|my))? (?:${names})(?:[ -]file)?[ -]format)`;

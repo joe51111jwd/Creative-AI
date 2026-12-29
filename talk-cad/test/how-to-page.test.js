@@ -40,6 +40,19 @@ test('each question gets its answer on the page, without Claude and with the exa
   assert.equal(await bench.page.locator('#sample-tag').isVisible(), true);
 });
 
+test('asking where the file is names the last one saved, without Claude', async () => {
+  await type('where is my file');
+  await says('No file has been saved yet');
+  const saved = bench.page.waitForEvent('download');
+  await type('save it as an STL');
+  const name = (await saved).suggestedFilename();
+  await says(`Saved ${name}`);
+  await type('where did you save it');
+  await says(`${name} is in your browser's downloads folder`);
+  await bench.page.waitForTimeout(300); // a request would go out after 100 ms
+  assert.equal(bench.asked.length + bench.quick.length, 0);
+});
+
 test('questions about the part still go to Claude', async () => {
   bench.answers.push(LID);
   await type('a box with a lid');

@@ -8,6 +8,8 @@
 // before it, "shape checked" the one after it and any repair it needed.
 // --check-model has another model do that turn, and only that one: a repair after it goes to --model
 // again. "check by" and "check (s)" say which model did the check and how long its answer took.
+// "sides sent" lists the photos that went with the check, as Claude had named them until then: "?" is
+// one it was not sure of. They are chosen as in the app.
 // --shots only renders the pictures, without asking Claude anything.
 // --silent leaves out every word, as when nobody speaks: the first pictures go out as
 // "fill", the later ones as "look". Its files are named <case>-silent-<run>.
@@ -31,6 +33,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ask } from './ask.mjs';
+import { checkPictures } from './check-pictures.mjs';
 import { serve } from './serve.mjs';
 import { makePieces, sheetsOn } from './replay.mjs';
 import { minus, now, plus } from './stopwatch.mjs';
@@ -254,10 +257,10 @@ async function runCase(c, run) {
     let after = before;
     const row = { case: c.name, run, ...given, 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: pct(before.shape), form: pct(before.form), ...pieceColumns };
     if (opt.check) {
-      const views = turns.flatMap((t) => t.photos).slice(-5);
-      const took = await send('check', views.map((_, k) => (k ? 'Another side of the part, seen earlier.' : 'The camera now.')), views, opt.check);
+      const sent = checkPictures(turns, { model: !report.empty });
+      const took = await send('check', sent.map((p) => p.text), sent.map((p) => p.photo), opt.check);
       after = shape();
-      Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'shape checked': pct(after.shape), 'form checked': pct(after.form) });
+      Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'sides sent': sent.map((p) => p.side).join(', ') || '-', 'shape checked': pct(after.shape), 'form checked': pct(after.form) });
     }
     const outlines = report.empty ? { side: 0, front: 0, above: 0 } : outlineScores(truthOut, turnMesh(report, after.turn));
     for (const [from, score] of Object.entries(outlines)) row[`outline ${from}`] = pct(score);

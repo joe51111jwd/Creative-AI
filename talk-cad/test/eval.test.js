@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { checkPictures } from '../scripts/check-pictures.mjs';
 import { CASES } from '../scripts/eval-cases.mjs';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-eval-'));
@@ -53,6 +54,36 @@ async function run(name, ...options) {
 const isModel = (text) => text.startsWith('MODEL');
 const row = (file) => JSON.parse(readFileSync(path.join(out, file), 'utf8'))[0];
 
+const photo = (id, side, more) => ({ id, named: side && { side, open: false, sure: true, ...more } });
+const oneEach = (photos) => photos.map((p) => ({ photos: [p] }));
+const ids = (sent) => sent.map((p) => p.photo.id);
+
+test('the check gets every different side before any comes twice, and no empty picture', () => {
+  const photos = [photo(1, 'bottom'), photo(2, 'left'), photo(3, null), photo(4, 'top', { sure: false }), photo(5, 'front'), photo(6, 'front'), photo(7, null), photo(8, 'front')];
+  const sent = checkPictures(oneEach(photos));
+  assert.deepEqual(ids(sent), [8, 2, 1, 4, 6], 'five, as the MODEL picture is the sixth');
+  assert.deepEqual(sent.map((p) => p.side), ['front', 'left', 'bottom', 'top?', 'front']);
+  assert.equal(sent[0].text, 'The camera right now. This side was seen as the front, closed.');
+  assert.equal(sent[3].text, 'Another side of the part, seen as the top, closed, but not sure.');
+  assert.deepEqual(ids(checkPictures(oneEach(photos), { model: false })), [8, 2, 1, 4, 6, 5], 'without a model there is room for one more');
+});
+
+test('sides shown early on are not crowded out of the check by newer pictures of one side', () => {
+  const photos = [photo(1, 'back'), photo(2, 'inside', { open: true }), photo(3, undefined), ...[4, 5, 6, 7, 8].map((id) => photo(id, 'front'))];
+  assert.deepEqual(ids(checkPictures(oneEach(photos))), [8, 2, 1, 3, 7]);
+  assert.deepEqual(checkPictures(oneEach([photo(1, null)])), []);
+});
+
+test('the check starts with the first photo of the last turn, which is its newest', () => {
+  const first = { photos: [photo('a0', 'back'), photo('a1', 'back')] };
+  const last = { photos: [photo('b0', 'front'), photo('b1', 'left'), photo('b2', 'left')] };
+  const sent = checkPictures([first, last]);
+  assert.deepEqual(ids(sent), ['b0', 'b1', 'a0', 'b2', 'a1'], 'of two pictures of one side the newer goes first, too');
+  assert.match(sent[0].text, /^The camera right now\./);
+  last.photos[0].named = null;
+  assert.equal(ids(checkPictures([first, last]))[0], 'b1', 'the next newest when that one is empty');
+});
+
 test('with --no-pictures all the words go in order, with no picture but the model', async () => {
   const names = ['shape-stepped-pulley', 'bracket-spoken']; // one with a "told", one without
   const runs = await Promise.all(names.map((name) => run(name, '--no-pictures', '--check', 'low')));
@@ -90,10 +121,14 @@ test('with --check-model only the check goes to the other model', async () => {
   const name = 'shape-bottle';
   const { requests } = await run(name, '--silent', '--check', 'medium', '--check-model', 'opus');
   const result = row('rows.json');
-  const tasks = result.times.split(', ').map((t) => t.split(' ')[0]);
+  const tasks = result['answers (clock)'].split(', ').map((t) => t.split(' ')[0]);
   assert.deepEqual(tasks.map((task, i) => `${task} ${requests[i].model}`), ['fill sonnet', 'look sonnet', 'look sonnet', 'check opus', 'repair sonnet']);
   assert.equal(requests.length, tasks.length);
   for (const [i, r] of requests.entries()) assert.ok(r.waited > 500, `the process for ${tasks[i]} was started ahead`);
+  const [now, ...others] = requests[3].pictures.filter((p) => !isModel(p));
+  assert.equal(now, 'The camera right now.');
+  assert.ok(others.length && others.every((p) => p === 'Another side of the part, seen a little earlier.'), others.join());
+  assert.equal(result['sides sent'], [now, ...others].map(() => 'not named').join(', '));
   assert.equal(result['check by'], 'opus');
   assert.ok(result['check (s)'] >= 0);
   assert.ok(result.shape > 0 && result['shape checked'] > 0);

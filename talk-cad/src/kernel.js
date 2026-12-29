@@ -582,7 +582,9 @@ export function createKernel(r) {
 
   // ---------- one step ----------
 
-  function step(body, f, num, warn, keepTool) {
+  // Gives the new body. A spring that adds material goes to `keepSprings` instead:
+  // fused in, its long round wire would be meshed as finely as the rest every time.
+  function step(body, f, num, warn, keepTool, keepSprings) {
     if (f.type === 'fillet' || f.type === 'chamfer') {
       if (!body) throw new Error('there is no solid yet');
       return blend(body, f, num, warn);
@@ -596,6 +598,10 @@ export function createKernel(r) {
     const sharp = tools(f, num, body);
     let list = place(thin(soften(sharp, f, num, warn), sharp, f, num, warn), f, num);
     keepTool(list);
+    if (op === 'add' && f.type === 'spring') {
+      keepSprings(list);
+      return body;
+    }
     if (op === 'add') {
       if (!body) return list.length === 1 ? list[0] : list.slice(1).reduce((a, t) => a.fuse(t), list[0]);
       return combine(body, list, 'fuse');
@@ -643,6 +649,31 @@ export function createKernel(r) {
     return out;
   }
 
+  // ---------- springs ----------
+
+  // How many pieces a group is in. Springs join whatever they touch.
+  function countPieces({ body, springs }) {
+    let pieces = (body?.solids ?? []).map((s) => [s]);
+    for (const spring of springs) {
+      const touches = (piece) => piece.some((s) => r.measureDistanceBetween(s, spring) < TOL);
+      const held = pieces.filter(touches);
+      pieces = [...pieces.filter((piece) => !held.includes(piece)), [...held.flat(), spring]];
+    }
+    return pieces.length;
+  }
+
+  function joinMeshes(meshes) {
+    const out = { vertices: [], normals: [], triangles: [], lines: [] };
+    for (const m of meshes) {
+      const from = out.vertices.length / 3;
+      out.vertices = out.vertices.concat(m.vertices);
+      out.normals = out.normals.concat(m.normals);
+      out.triangles = out.triangles.concat(m.triangles.map((i) => i + from));
+      out.lines = out.lines.concat(m.lines);
+    }
+    return out;
+  }
+
   // ---------- public ----------
 
   // Rebuilds from the first step that changed. A step that fails is skipped
@@ -653,17 +684,17 @@ export function createKernel(r) {
     const chain = [];
     const problems = [];
     const toolShapes = {};
-    const bodies = new Map(); // one per group; steps without a group share the fixed body
+    const groups = new Map(); // the body and springs of each; steps without a group share the fixed one
     let fresh = false;
     part.features.forEach((f, i) => {
       if (f.off) return;
       const group = f.group ?? '';
-      let body = bodies.get(group) ?? null;
+      let made = groups.get(group) ?? { body: null, springs: [] };
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
       const key = JSON.stringify([f, uses]);
       const hit = !fresh && cache[chain.length]?.key === key ? cache[chain.length] : null;
       if (hit && !ghosts.includes(f.id)) {
-        bodies.set(group, hit.body);
+        groups.set(group, hit.made);
         problems.push(...hit.problems);
         chain.push(hit);
         return;
@@ -671,36 +702,48 @@ export function createKernel(r) {
       if (!hit) fresh = true;
       const mine = [];
       try {
-        const next = step(body, f, num, (text) => mine.push({ id: f.id, level: 'warning', text }), (list) => {
+        let { springs } = made;
+        const body = step(made.body, f, num, (text) => mine.push({ id: f.id, level: 'warning', text }), (list) => {
           toolShapes[f.id] = list;
+        }, (list) => {
+          springs = [...springs, ...list];
         });
-        body = next;
-        bodies.set(group, body);
+        made = { body, springs };
+        groups.set(group, made);
       } catch (err) {
         mine.push({ id: f.id, level: 'error', text: reason(err) });
       }
       problems.push(...mine);
-      chain.push({ key, body, problems: mine });
+      chain.push({ key, made, problems: mine });
       if (i > 400) throw new Error('too many steps');
     });
     cache = chain;
     const turn = turns(part, num, problems);
     const turned = (group, s) => turn.get(group)?.(s) ?? s;
-    const solid = [...bodies].filter(([, b]) => b);
-    // A compound takes over the shapes it is given, so the cached bodies go in as copies.
-    const body = solid.length > 1 ? r.makeCompound(solid.map(([group, b]) => turned(group, b.clone()))) : solid.length ? turned(...solid[0]) : null;
+    const solids = [...groups].flatMap(([group, { body: b }]) => (b ? [turned(group, b)] : []));
+    const springs = [...groups].flatMap(([group, { springs: list }]) => list.map((s) => turned(group, s)));
+    // A compound takes over the shapes it is given, so the cached ones go in as copies.
+    const together = (list) => (list.length > 1 ? r.makeCompound(list.map((s) => s.clone())) : list[0] ?? null);
+    const body = together([...solids, ...springs]);
     shown = body;
     if (!body) return { empty: true, problems, ghosts: {} };
 
     const box = body.boundingBox.bounds;
     const diag = dist(box[0], box[1]);
     const tolerance = fine ? Math.min(0.02, diag / 4000) : Math.max(diag / 1500, 0.01);
-    const mesh = body.mesh({ tolerance, angularTolerance: fine ? 0.1 : 0.25 });
-    const edges = body.meshEdges({ tolerance, angularTolerance: fine ? 0.1 : 0.2 });
-    const pieces = body.solids.length;
-    for (const [group, b] of solid) {
-      const n = b.solids.length;
-      if (n > 1) problems.push({ id: null, level: 'warning', text: `${group ? `group "${group}"` : 'the part'} is in ${n} separate pieces that do not touch` });
+    const meshOf = (shape, tol, angle, edgeAngle = angle) => ({
+      ...shape.mesh({ tolerance: tol, angularTolerance: angle }),
+      lines: shape.meshEdges({ tolerance: tol, angularTolerance: edgeAngle }).lines,
+    });
+    const mesh = joinMeshes([
+      ...(solids.length ? [meshOf(together(solids), tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2)] : []),
+      ...springs.map((s) => meshOf(s, tolerance * 2, fine ? 0.25 : 0.8)),
+    ]);
+    let pieces = 0;
+    for (const [group, made] of groups) {
+      made.pieces ??= countPieces(made);
+      pieces += made.pieces;
+      if (made.pieces > 1) problems.push({ id: null, level: 'warning', text: `${group ? `group "${group}"` : 'the part'} is in ${made.pieces} separate pieces that do not touch` });
     }
     const ghostMeshes = {};
     for (const id of ghosts) {
@@ -720,7 +763,7 @@ export function createKernel(r) {
       vertices: new Float32Array(mesh.vertices),
       normals: new Float32Array(mesh.normals),
       triangles: new Uint32Array(mesh.triangles),
-      lines: new Float32Array(edges.lines),
+      lines: new Float32Array(mesh.lines),
       box,
       volume: r.measureVolume(body),
       pieces,

@@ -416,6 +416,81 @@ test('a part with a spring exports to STEP', async () => {
   assert.match(step, /MANIFOLD_SOLID_BREP/);
 });
 
+// A hollow box on a hinge with a 25-turn spring lying on its floor.
+const boxed = (now, more = {}) => ({
+  ...part([
+    block(70, 16, 12, { group: 'arm', hollow: { t: 2, open: '+Z' } }),
+    { id: 's', type: 'spring', group: 'arm', axis: '+X', at: [-30, 0, 4.5], d: 6, wire: 0.6, h: 60, turns: 25, ...more },
+  ]),
+  joints: [{ id: 'lid', group: 'arm', axis: '-Y', at: [-35, 0, 0], min: 0, max: 90, now }],
+});
+
+test('a spring is meshed coarsely next to its body and turns with its hinge', () => {
+  const [box, spring] = boxed(0).features;
+  const hollow = kernel.build(part([box]));
+  for (const now of [0, 90]) {
+    const out = kernel.build(boxed(now));
+    clean(out);
+    assert.equal(out.pieces, 1);
+    assert.ok(out.triangles.length / 3 < 25000, `${out.triangles.length / 3} triangles`);
+    near(out.volume, hollow.volume + coilVolume(spring), 0.01);
+    assert.equal(out.normals.length, out.vertices.length);
+    assert.ok(out.triangles.every((i) => i < out.vertices.length / 3));
+    // The spring comes after the box, and stays inside it: closed along X, open along Z.
+    const [along, across] = now ? [2, 0] : [0, 2];
+    const mine = out.vertices.slice(hollow.vertices.length);
+    const span = (k) => {
+      const vs = mine.filter((v, i) => i % 3 === k);
+      return vs.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)], [Infinity, -Infinity]);
+    };
+    const size = (k) => span(k)[1] - span(k)[0];
+    near(size(along), 60, 0.01);
+    near(size(across), 6, 0.05);
+    near(span(along)[0], 5 - (now ? 0 : 35), 0.02);
+  }
+});
+
+test('a spring that floats free is a separate piece, and one between two pieces joins them', () => {
+  const out = kernel.build(boxed(0, { at: [-30, 0, 30] }));
+  assert.equal(out.pieces, 2);
+  assert.match(out.problems[0].text, /group "arm" is in 2 separate pieces/);
+  const plates = [block(20, 20, 2), block(20, 20, 2, { id: 'lid', at: [0, 0, 21] })];
+  assert.equal(kernel.build(part(plates)).pieces, 2);
+  const joined = kernel.build(part([...plates, { ...coil, at: [0, 0, 1.5] }]));
+  clean(joined);
+  assert.equal(joined.pieces, 1);
+});
+
+test('a spring that cuts or intersects works on the body', () => {
+  const wire = coilVolume(coil);
+  const base = block(20, 20, 30);
+  const at = [0, 0, 5];
+  let out = kernel.build(part([base, { ...coil, op: 'cut', at }]));
+  assert.deepEqual(out.problems.filter((p) => p.level === 'error'), []);
+  near(out.volume, 12000 - wire, 0.001);
+  out = kernel.build(part([base, { ...coil, op: 'intersect', at }]));
+  clean(out);
+  near(out.volume, wire, 0.03);
+});
+
+test('steps after a spring change the body and keep the spring', () => {
+  const steps = [{ ...coil, at: [0, 0, 1.5] }, block(20, 20, 2), { id: 'h', type: 'hole', at: [8, 8, 2], d: 2 }];
+  const out = kernel.build(part(steps));
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, 800 - PI * 2 + coilVolume(coil), 0.005);
+});
+
+test('exports hold a spring next to its body', async () => {
+  const out = kernel.build(part([block(20, 20, 2), { ...coil, h: 6, turns: 2, at: [0, 0, 1.5] }]));
+  near(out.box[1][2], 7.5, 0.01);
+  assert.equal((await kernel.step('sprung plate').text()).match(/MANIFOLD_SOLID_BREP\(/g).length, 2);
+  const stl = new DataView(await kernel.stl().arrayBuffer());
+  let top = 0;
+  for (let i = 0; i < stl.getUint32(80, true); i++) top = Math.max(top, stl.getFloat32(84 + i * 50 + 12 + 8, true));
+  near(top, 7.5, 0.01);
+});
+
 test('loft and rotated steps', () => {
   let out = kernel.build(part([{ id: 'l', type: 'loft', sections: [{ h: 0, shape: { kind: 'rect', w: 20, h: 20 } }, { h: 10, shape: { kind: 'rect', w: 10, h: 10 } }] }]));
   clean(out);

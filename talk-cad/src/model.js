@@ -3646,6 +3646,7 @@ const ordersOf = (items, n) => (n ? items.flatMap((x) => ordersOf(items.filter((
 
 const TIMES_SIGN = /×|\bx\b|x(?=\s*\.?\d)/gi; // "160 x 40" and "160x40"
 const SPOKEN_ORDER = ['length', 'width', 'height'];
+const ORDER_WITH_DEPTH = ['width', 'depth', 'height']; // of three sizes, when the part has no length
 const SAME_SHAPE = 1.6; // how far apart the changes of the sizes may be for the part to keep about its proportions
 const CLOSE = 0.25; // how much of its present value a size may change by to be a close match
 
@@ -3682,6 +3683,7 @@ function sizesByEachOther(spoken, fallbackUnit) {
 
 // "It is 160 by 40 by 30" as the lines for the overall length, width and height, or "160 by 40" for two of them.
 // Another order than the spoken one counts only when it is the only one that suits the present proportions.
+// Of a part without a length, three sizes are the width, depth and height. With a length and a depth it is not clear which three are meant.
 // Two sizes are the length and width, unless they are a close match to another pair the part has now.
 // Null when that is not clear, or when the sentence is about anything but the whole part.
 function overallSizes(spoken, part, fallbackUnit, asked) {
@@ -3689,7 +3691,10 @@ function overallSizes(spoken, part, fallbackUnit, asked) {
   if (!read || !aboutWhole(before, part)) return null;
 
   const labels = labelled(part).filter(([, p]) => isLength(p) && p.value > 0);
-  const fits = SPOKEN_ORDER.map((kind) => labels.filter(([, , label]) => label.includes(kind) && label.every((t) => t === kind || isOverall(t))));
+  const ofKind = (kind) => labels.filter(([, , label]) => label.includes(kind) && label.every((t) => t === kind || isOverall(t)));
+  const withDepth = read.length === 3 && ofKind('depth').length > 0;
+  if (withDepth && ofKind('length').length) return null;
+  const fits = (withDepth ? ORDER_WITH_DEPTH : SPOKEN_ORDER).map(ofKind);
   if (fits.some((found, i) => found.length > 1 || (!found.length && i < read.length))) return null;
 
   const change = (l) => toBase(l.value, l.unit) / toBase(part.params[l.param].value, part.params[l.param].unit);

@@ -3685,6 +3685,37 @@ test('"the dimensions are 90 by 60 by 30" sets the overall sizes, as "make it" d
   assert.equal(quickEdits('the dimensions are 90 by 60 by 30', withParams({ l: size('Length', 100), w: size('Width', 65) })), null, 'no height');
 });
 
+test('"make it 100 by 60 by 30" sets the width, depth and height of a part without a length', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
+  const box = { w: size('Width', 80), d: size('Depth', 50), h: size('Height', 30) };
+  const p = withParams({ ...box, sl: size('Slot length', 35), id: size('Inside depth', 46) });
+  const edits = (said, part = p, ...more) => quickEdits(said, part, ...more)?.map((l) => [l.param, l.value, l.unit]) ?? null;
+  const sizes = (w, d, h, unit = 'mm') => [['w', w, unit], ['d', d, unit], ['h', h, unit]];
+
+  const same = [
+    'make it 100 by 60 by 30', 'make it 100 x 60 x 30', '100x60x30', 'make it 100 by 60 by 30 mm', '100mm x 60mm x 30mm', 'the dimensions are 100 by 60 by 30', 'the outside dimensions are 100 x 60 x 30 mm',
+    'the part is 100 by 60 by 30', 'no, the size should be 100 by 60 by 30',
+  ];
+  for (const said of same) assert.deepEqual(edits(said), sizes(100, 60, 30), said);
+  assert.deepEqual(edits('make it 10 by 6 by 3 cm'), sizes(10, 6, 3, 'cm'));
+  assert.deepEqual(edits('make it 4 by 2 by 1 inches'), sizes(4, 2, 1, 'in'));
+  assert.deepEqual(edits('make it 4 by 2 by 1', p, 'in'), sizes(4, 2, 1, 'in'));
+  assert.deepEqual(edits('make it 100 by 60 by 30', withParams({ w: size('Overall width', 80), d: size('Overall depth', 50), h: size('Overall height', 30) })), sizes(100, 60, 30));
+  assert.deepEqual(edits('make it 30 by 100 by 60', withParams({ w: size('Width', 90), d: size('Depth', 55), h: size('Height', 28) })), [['h', 30, 'mm'], ['w', 100, 'mm'], ['d', 60, 'mm']], 'the one order that fits');
+
+  const toClaude = [
+    'the slot is 100 by 60 by 30', 'the inside dimensions are 100 by 60 by 30', 'is it 100 by 60 by 30', 'make it 100 by 60 by 30?', "it's not 100 by 60 by 30", 'make it 100 by 60',
+  ];
+  for (const said of toClaude) assert.equal(edits(said), null, said);
+  const said = 'make it 100 by 60 by 30';
+  assert.equal(edits('30 by 50 by 55', withParams({ w: size('Width', 52), d: size('Depth', 50), h: size('Height', 28) })), null, 'two orders fit');
+  assert.equal(edits(said, withParams({ ...box, d2: size('Total depth', 50) })), null, 'two depths');
+  assert.equal(edits(said, withParams({ w: box.w, d: box.d })), null, 'no height');
+  assert.equal(edits(said, withParams({ ...box, l: size('Length', 90) })), null, 'a length as well');
+  assert.equal(edits(said, p, 'mm', ['sl']), null, 'it may be the slot that Claude asked about');
+  assert.deepEqual(edits(said, withParams({ l: size('Length', 80), w: size('Width', 50), h: size('Height', 30), sd: size('Slot depth', 5) })), [['l', 100, 'mm'], ['w', 60, 'mm'], ['h', 30, 'mm']], 'the depth of a slot is not that of the part');
+});
+
 test('"the slot is 6 by 40" sets the width and length of that one thing', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
   const whole = { l: size('Overall length', 150), w: size('Overall width', 90), h: size('Overall height', 45) };

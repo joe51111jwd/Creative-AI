@@ -45,6 +45,7 @@ const FEW = 4; // edges to round that do not meet are tried at least so many at 
 const EDGES_TRIED = 11000; // tries of a blend that does not go on in one piece, times the edges of the body
 const LEAST_TRIES = 12; // however many edges the body has
 const RING = 8; // from so many copies all the way round, a cut in a round body is made in one sector and repeated
+const SMALL_CUT = 0.03; // cuts that take no more than this share of a piece leave its pocket as it is
 const ROWS = 20; // and from so many copies in all when they are rings of fewer, one above the other
 const DENT = 1 / 6; // a blind cut that opens this part of a piece, as seen from there, or more makes a tray or cup of it
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
@@ -7212,10 +7213,15 @@ export function createKernel(r) {
     const all = (box) => roomFor(chain.slice(0, i + 1), once(() => (made.held.body || made.held.row ? bodyOf(made.held) : null)), box);
     if (!room) return all();
     if (made.held === chain[i - 1].made.held) return room; // it failed, or is a spring
+    // The room is made without text. Only a piece of nothing but letters gets one for those, see withoutText().
+    const isText = (e) => e.f.type === 'extrude' && e.solid?.op !== 'intersect' && shapeWithoutText(e.f.shape) === null;
+    if (isText(chain[i]) && room.steps.some((e) => e.solid?.op === 'add' && !['copy', 'spring'].includes(e.f.type) && !isText(e))) return room;
     const how = f.type === 'pocket' || !solid || !list?.length ? null : howJoined(f);
     if (!how) return all();
     try {
       if (how === 'cut' ? staysClosed(list, room) : staysInRoom(list, room, gap, num)) return room;
+      const left = how === 'cut' ? leftBySmall(list, room, gap) : null;
+      if (left) return { ...room, left };
       const box = how === 'cut' ? room.box : once(() => list.map(looseBox).reduce(join, room.box()));
       if (room.steps.length === i) return all(box); // none was left out
       const body = combine(room.body(), list, how);
@@ -7270,6 +7276,18 @@ export function createKernel(r) {
       // What of it lies off the piece has to be in front of the opening, and not in a hollow further in.
       return opened < DENT && s.cut(body).solids.every((out) => open.some((face) => r.measureDistanceBetween(out, face) < TOL));
     });
+  }
+
+  // What small cuts leave of a piece, together with those before them that were left out as small, or null when they
+  // take a large share or a whole end of it.
+  function leftBySmall(list, room, gap) {
+    if (list.flatMap((s) => s.solids).length > MANY) return null;
+    const body = room.body();
+    const left = combine(room.left ?? body, list, 'cut');
+    if (!(volumeOf(left) >= volumeOf(body) * (1 - SMALL_CUT))) return null;
+    // The box of the room may still be that from before an end was cut off.
+    const [[low, high], [lower, upper]] = [body, left].map(looseBox);
+    return low.every((v, k) => lower[k] < v + gap && upper[k] > high[k] - gap) ? left : null;
   }
 
   // The solids that a pocket is cut with.

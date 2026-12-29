@@ -7680,6 +7680,83 @@ test('a peg that comes after the pocket stands up into the tray', () => {
   near(taken, inTray(boxTray(0)).taken - PI * 2.5 ** 2 * (35 - 19.7), 1e-3);
 });
 
+// Pieces with raised text on them, for a pocket, none of which runs straight from end to end, as those need no offset: the body with a size of it that can change, and where a cylinder goes that
+// ends just above a face of it.
+const label = (more) => ({ id: 'label', type: 'extrude', group: 'g', depth: 0.6, shape: { kind: 'text', text: 'L', h: 5 }, ...more });
+const movingPieces = {
+  lid: { body: (w) => [{ id: 'g', type: 'cylinder', group: 'g', at: [0, 0, 14], d: w, d2: w - 2, h: 6 }, label({ at: [0, 0, 20] })], w: 30, pin: { at: [10, 0, 16], h: 4.2 } },
+  drawer: {
+    body: (w) => [
+      { id: 'g', group: 'g', at: [0, 0, 6], ...block(w, 24, 14, { id: 'g' }), hollow: { t: 3, open: ['+Z'] } },
+      label({ axis: '-Y', at: [0, -12, 11] }),
+    ],
+    w: 40, pin: { axis: '-Y', at: [10, -10, 13], h: 2.2 },
+  },
+  lever: {
+    body: (w) => [
+      { id: 'g', group: 'g', at: [0, 0, 14], ...block(w, 10, 6, { id: 'g' }), rot: { axis: 'Z', deg: 20 } },
+      { id: 'hub', type: 'cylinder', group: 'g', at: [0, 0, 10], d: 8, h: 6 },
+      label({ at: [0, 0, 20] }),
+    ],
+    w: 44, pin: { at: [12, 4.4, 16], h: 4.2 },
+  },
+};
+const seconds = (run) => {
+  const from = process.cpuUsage();
+  const out = run();
+  const { user, system } = process.cpuUsage(from);
+  return [out, (user + system) / 1e6];
+};
+
+for (const [name, { body, w, pin }] of Object.entries(movingPieces)) {
+  test(`the pocket for a ${name} with text stays when what is added lies in the room it has`, async (t) => {
+    let offsets = 0;
+    const wrap = (lib) => ({ makeOffset: (...args) => (offsets++, lib.makeOffset(...args)) });
+    const own = await loadKernel(wrap);
+    const pinOf = (more) => ({ id: 'pin', type: 'cylinder', group: 'g', d: 3, ...pin, ...more });
+    const build = (k, wide, ...more) => {
+      const ids = [];
+      offsets = 0;
+      const [out, took] = seconds(() => k.build(part([block(80, 60, 30), ...body(wide), ...more, pocketFor('g', { gap: 0.4 })]), { later: true, onStep: (id) => ids.push(id) }));
+      clean(out);
+      const host = k.body().solids.toSorted((a, b) => b.boundingBox.width - a.boundingBox.width)[0];
+      return { ids, offsets, took, host: measureVolume(host) };
+    };
+    const first = build(own, w);
+    assert.ok(first.offsets > 0);
+    const inside = build(own, w, pinOf());
+    t.diagnostic(`${first.took.toFixed(2)} s, with the cylinder ${inside.took.toFixed(2)} s`);
+    assert.deepEqual([inside.ids, inside.offsets, inside.host], [['pin'], 0, first.host]);
+    assert.ok(inside.took < 1, `${inside.took} s`);
+    const hole = build(own, w, pinOf({ op: 'cut', d: 2 }));
+    assert.deepEqual([hole.ids, hole.offsets, hole.host], [['pin'], 0, first.host]);
+    const out = build(own, w, pinOf({ h: pin.h + 2 }));
+    assert.ok(out.offsets > 0 && out.host < first.host - 5, `${out.host} is not less than ${first.host}`);
+    const longer = build(own, w + 4, pinOf());
+    assert.ok(longer.offsets > 0 && longer.host < first.host - 50, `${longer.host} is not less than ${first.host}`);
+    assert.deepEqual(build(own, w).ids, []); // undone
+    near(build(await loadKernel(wrap), w, pinOf()).host, inside.host, 1e-9);
+  });
+}
+
+test('a pocket is made again when a cut takes an end or a large share of the piece, and not for the small holes before it', async () => {
+  const own = await loadKernel();
+  const bar = { ...block(40, 10, 6), id: 'g', group: 'g', at: [0, 0, 14] };
+  const hole = (id, x, d = 2) => ({ id, type: 'hole', group: 'g', axis: '-Z', at: [x, 0, 20], d, depth: 'through' });
+  const cut = (id, x, w) => ({ ...block(w, 12, 8), id, op: 'cut', group: 'g', at: [x, 0, 13] });
+  const host = (...steps) => {
+    clean(own.build(part([block(80, 60, 30), bar, ...steps, pocketFor('g', { gap: 0.4 })]), { later: true }));
+    return measureVolume(own.body().solids.toSorted((a, b) => b.boundingBox.width - a.boundingBox.width)[0]);
+  };
+  const whole = host();
+  const holes = [hole('a', -10), hole('b', 0), hole('c', 10)];
+  assert.equal(host(...holes), whole);
+  assert.ok(host(cut('end', 20, 2)) > whole + 50); // a fortieth of it, but its whole end
+  assert.ok(host(hole('wide', 0, 8)) > whole + 50);
+  // The small holes fall into what the pocket was made for last.
+  assert.equal(host(...holes, cut('end', 20, 8), hole('d', 5)), host(...holes, cut('end', 20, 8)));
+});
+
 test('a piece set aside shapes its pocket and is not in the file', () => {
   const p = caseWithBud(12, ...stemmedBud(), pocketFor('bud'));
   const wanted = kernel.build(p);

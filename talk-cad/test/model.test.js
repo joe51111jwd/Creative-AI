@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3178,6 +3178,20 @@ test('a longer sentence is split where its first half ends', () => {
     'Hide the lid, the spring and the base and show me the back': ['Hide the lid, the spring and the base', 'show me the back'],
   };
   for (const [said, halves] of Object.entries(cases)) assert.deepEqual(splitSentence(said), halves, said);
+});
+
+test('an ending that fits is cut off, whatever comes before it', () => {
+  const cases = {
+    'add a slot in the lid and save it': ['add a slot in the lid', 'save it'],
+    'Add a slot, round the edges, and then save it': ['Add a slot, round the edges', 'save it'],
+    'Make it red, except the lid, and save it': ['Make it red, except the lid', 'save it'],
+    'Can you add a slot? Then save it': ['Can you add a slot?', 'save it'],
+    'save it': null,
+    'Okay, save it': null,
+    'save it and add a slot': null,
+    'add a slot and save it for later': null,
+  };
+  for (const [said, halves] of Object.entries(cases)) assert.deepEqual(splitBefore(said, (rest) => rest === 'save it'), halves, said);
 });
 
 test('a sentence whose halves belong together is not split', () => {

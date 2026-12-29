@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -148,6 +148,7 @@ let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
 let lately = []; // the last pictures taken with a sentence, sent or not
 let whichFile = 0; // until when a kind of file alone answers which one to save: 0 while that is not asked
+let toSave = []; // the files asked for along with a change that Claude makes: the kind, the words of that change, and the request that answered them
 let lastNamed = { name: null, of: null }; // the piece they named last, and the `s` it is in
 let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
 const CORRECTING = 20000; // ms in which "no, 4 mm" is about the size changed last
@@ -685,10 +686,12 @@ function step(from, to, tell, times = 1) {
   if (!many) return 0;
   stopTurn();
   for (let i = 0; i < many; i++) stepOnce(from, to, tell);
+  toSave = toSave.filter(({ by }) => !by?.before || past.includes(by.before)); // the change it was for is taken back
   rebuild();
   draw();
   if (owed || auto.mend) sawSomething();
   save();
+  saveIfReady();
   return many;
 }
 
@@ -740,6 +743,7 @@ function cancel(words) {
   draw();
   if (owed || auto.mend) sawSomething();
   save();
+  saveIfReady();
 }
 
 // "Never mind" takes back nothing that is in the model already: people also say it when they mean nothing by it.
@@ -852,6 +856,7 @@ const newPart = () => startPart();
 function startPart(opened = false) {
   endPlay();
   stopTurn();
+  toSave = [];
   keepPart();
   const units = s.units;
   // Undo must not bring the example back as if it were their own part.
@@ -1328,7 +1333,8 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   const now = side && camera.live ? camera.grab() : null;
   if (now) nameSide(side, now);
   if (changeNow(text, last)) return;
-  const halves = commandAfter(text);
+  const withFile = splitBefore(text, (rest) => commandIn(rest, SAVE_COMMANDS));
+  const halves = commandAfter(text) ?? withFile;
   if (halves && changeNow(halves[0], last)) {
     phrase = pictures;
     return heard(halves[1], { picture, via, cause, retry });
@@ -1339,7 +1345,16 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
     for (const t of s.talk) if (at - t.at <= JOIN) t.at = at;
     return;
   }
-  s.talk.push({ who: 'person', text, fresh: true, event: why, ...(via === 'voice' && { at: Date.now() }) });
+  const saves = building && withFile; // when only recording, no answer comes to save after
+  if (saves) text = withFile[0]; // Claude cannot save files
+  const words = { who: 'person', text, fresh: true, event: why, ...(via === 'voice' && { at: Date.now() }) };
+  s.talk.push(words);
+  if (saves) {
+    const { words: command } = commandIn(withFile[1], SAVE_COMMANDS);
+    trace('command', { text: command }, why);
+    toSave.push({ format: fileAsked(command), words, by: null });
+    say('I will save it after this.');
+  }
   if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.', frozen: true });
   else {
     const quote = text.slice(0, 60);
@@ -1877,6 +1892,7 @@ async function ask(task, unprompted = false, beside = false) {
   if (!beside) clearTimeout(timer);
   stopAgain();
   if (building && !claude) await connecting;
+  if (building && !claude) notSaved();
   if (building && !claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
   if (!beside && turn && (blocked || !(task === 'talk' && overtake()))) return; // whatever was said meanwhile goes in the next one
   if (building && blocked && Date.now() < nextTry && !(serverGone && task === 'talk')) return tryLater(task);
@@ -1981,7 +1997,10 @@ async function ask(task, unprompted = false, beside = false) {
       if (mine === turn && again && !blocked && (['live', 'talk'].includes(mode) || taping()) && passes(e)) {
         triedLast = finishing;
         tryAgainSoon();
-      } else problem(errorCopy(e), true);
+      } else {
+        problem(errorCopy(e), true);
+        notSaved(({ words }) => said.includes(words) || (owed && !words.fresh));
+      }
     }
     if (blocked) {
       nextTry = Date.now() + Math.min(pause, resetTime(e.message)?.wait ?? pause);
@@ -1993,6 +2012,7 @@ async function ask(task, unprompted = false, beside = false) {
     misses = 0;
     if (blocked) unblock();
     said.forEach((t) => delete t.fresh);
+    for (const file of toSave) if (said.includes(file.words)) file.by = mine;
     if (building && said.length && !mine.before && !mine.stopped) loose = [...unfinished, ...said].slice(-2);
     shots = shots.filter((p) => !sent.includes(p));
     if (!quick) {
@@ -2046,6 +2066,7 @@ async function ask(task, unprompted = false, beside = false) {
   busy(false);
   save();
   draw();
+  saveIfReady(); // before anything else begins to change the part
   if (ok) judge(mine);
   if (ok && auto.pieces === 'due' && byPiece() && !finishing) makePieces();
   // Words that failed before this one was done keep their wait.
@@ -2056,8 +2077,26 @@ async function ask(task, unprompted = false, beside = false) {
   checkIfWanted();
 }
 
+// Saves the files whose change is in the model: answered, mended, and no longer a rough sketch.
+async function saveIfReady() {
+  const ready = () => (turn || owed ? [] : toSave.filter(({ words }) => !words.fresh));
+  if (ready().length && engine.busy()) await engine.settled(); // what could not be built is told with the file
+  const files = ready();
+  toSave = toSave.filter((file) => !files.includes(file));
+  for (const format of new Set(files.map((file) => file.format))) saveAloud(format);
+}
+
+// Forgets those files, as the change they were to come after failed.
+function notSaved(which = () => true) {
+  const lost = toSave.filter(which);
+  if (!lost.length) return;
+  toSave = toSave.filter((file) => !lost.includes(file));
+  say('The file was not saved.');
+}
+
 // The comparison they asked for meanwhile. Waiting sentences, and filling in a rough sketch, go first.
 function checkIfWanted() {
+  saveIfReady();
   if (checkWanted && !turn && !aside.length && !judging && !crew.length && !owed && !blocked && !s.talk.some((t) => t.fresh)) ask('check');
 }
 
@@ -2670,6 +2709,7 @@ function take(given, mine) {
     good.clear();
     past = past.includes(back) ? past.slice(0, past.indexOf(back)) : past;
     owed = null;
+    toSave = [];
     checkWanted = false;
     mine.stopped = true;
     setAsk('');
@@ -2730,6 +2770,7 @@ function stopTurn() {
   stopAgain();
   misses = 0;
   clearTimeout(auto.timer);
+  toSave = toSave.filter(({ words }) => !words.fresh && !turn?.said.includes(words));
   endQuick();
   standing = null;
   turn?.stop.abort();
@@ -3148,6 +3189,7 @@ const rec = recorder && createRecordPanel({
     store.set(`${STORE}-record-only`, !on);
     trace('build live', { on }, why);
     if (!on) unblock();
+    if (!on) notSaved();
     $('idle-note').textContent = '';
     layOut();
     drawStartNote();
@@ -3271,6 +3313,7 @@ const projectFile = () => ({ 'project.json': new Blob([JSON.stringify(snapshot()
 async function finishRecording() {
   saving = true;
   starting(true);
+  notSaved(); // Stop was pressed twice, or Claude cannot be asked
   stopTurn();
   rec.saving();
   const project = projectFile();
@@ -3484,6 +3527,7 @@ function showExample() {
 
 async function playExample() {
   stopTurn();
+  toSave = [];
   keepOut();
   if (!s.example && (hasWork(s.part) || s.talk.length)) shelved = { s, past, future, cleared };
   s = { ...fresh(), example: true };

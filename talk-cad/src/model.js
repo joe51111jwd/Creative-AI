@@ -2647,6 +2647,8 @@ const PIECE = "(?:(?:the|a|an|both|its|my|these|those) [\\w'-]+(?: [\\w'-]+)?|(?
 // What can't stand alone: "the drawer" in "open the lid and the drawer", "but keep the hole" in "undo that, but keep the hole", "out" in "slide the tray in and out".
 const NO_SENTENCE = new RegExp(`^(?:${PIECE}(?: (?:and )?${PIECE})*|(?:but|except|apart from|only|not|unless|until|if|or|without)\\b.*|(?:back )?(?:in|out))$`);
 
+const afterGap = (said, gap) => said.slice(gap.index + gap[0].length).replace(/^(?:(?:and|then)\b[\s,]*)+/i, '');
+
 // A longer sentence as its first half and the rest: "undo that and make the wall 3 mm" is ["undo that", "make the wall 3 mm"].
 // Null when there is no rest, or when the two halves only make sense together. Whether the first half is a command is not looked at.
 export function splitSentence(text) {
@@ -2654,7 +2656,7 @@ export function splitSentence(text) {
   const numbers = (part) => readSizes(part).sizes.length;
   for (const gap of said.matchAll(BREAK)) {
     const first = said.slice(0, gap.index);
-    const rest = said.slice(gap.index + gap[0].length).replace(/^(?:(?:and|then)\b[\s,]*)+/i, '');
+    const rest = afterGap(said, gap);
     if (!first || !rest) continue;
     if (numbers(first) + numbers(rest) > numbers(said)) continue; // inside "an inch and a half"
     const [plain, after] = [plainWords(first), plainWords(rest)];
@@ -2662,6 +2664,18 @@ export function splitSentence(text) {
     if (plain === 'go back' || NO_SENTENCE.test(after)) return null; // "go back" may mean the back of the real part
     if (/^(?:(?:(?:open|close|shut|lift|raise)(?: up)?|swing|lower|flip|fold|(?:slide|pull|push)(?:(?: back)? (?:out|in))?) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)/.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
     return [first, rest];
+  }
+  return null;
+}
+
+// A sentence as all that comes before its ending and that ending, however many things come before it, or null when no ending `fits`:
+// "add a slot, round the edges and save it" is ["add a slot, round the edges", "save it"] for one that fits "save it".
+export function splitBefore(text, fits) {
+  const said = text.trim().replace(START, '');
+  for (const gap of said.matchAll(BREAK)) {
+    const first = said.slice(0, gap.index);
+    const rest = afterGap(said, gap);
+    if (first && rest && fits(rest)) return [gap[0].includes('?') ? `${first}?` : first, rest];
   }
   return null;
 }

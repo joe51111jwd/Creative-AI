@@ -3400,6 +3400,34 @@ for (const [name, shape] of Object.entries(fromTop)) {
   });
 }
 
+// Solid bodies whose two outlines cross, where rounding every edge in one go gives a faulty solid.
+const path = (start, ...to) => ({ kind: 'path', start, to });
+const mouseAbove = path([-60, -24], { curve: [[0, -30], [60, -18]] }, [60, 18], { curve: [[0, 30], [-60, 24]] }, [-60, -24]);
+const crossing = {
+  'a computer mouse': [path([-60, 0], [60, 0], [60, 14], { curve: [[30, 34], [-20, 38], [-60, 18]] }), mouseAbove],
+  'a grip with a hollow back': [
+    path([-50, 0], [50, 0], [50, 22], { curve: [[10, 16], [-20, 26], [-50, 20]] }),
+    path([-50, -14], { curve: [[-10, -20], [20, -13], [50, -17]] }, [50, 17], { curve: [[20, 13], [-10, 20], [-50, 14]] }, [-50, -14]),
+  ],
+  'a handle curved below too': [path([-60, -8], { curve: [[0, -16], [60, -6]] }, [60, 8], { curve: [[0, 18], [-60, 10]] }, [-60, -8]), mouseAbove],
+};
+for (const [name, [shape, above]] of Object.entries(crossing)) {
+  test.slow(`a solid body from two curved outlines is rounded all round: ${name}`, () => {
+    const make = (more) => kernel.build(part([{ id: 'a', type: 'extrude', axis: '+Y', both: true, depth: 60, shape, within: { axis: '+Z', shape: above }, ...more }]));
+    const sharp = make();
+    const taken = [2, 5].map((round) => {
+      const out = make({ round });
+      clean(out);
+      assert.equal(out.pieces, 1);
+      boxIs(out, sharp.box);
+      return sharp.volume - out.volume;
+    });
+    assert.ok(taken[0] > 0 && taken[1] < sharp.volume * 0.05, `${taken} of ${sharp.volume}`);
+    // What goes at an edge grows with the square of the radius.
+    near(taken[1] / taken[0], 6.25, 0.1);
+  });
+}
+
 test('one closed curve runs on smoothly where it closes, unless it has a corner there', () => {
   const area = (shape) => kernel.build(part([{ id: 'a', type: 'extrude', axis: '+Z', depth: 1, shape }])).volume;
   const around = Array.from({ length: 8 }, (_, i) => [20 * Math.cos(i * PI / 4), 20 * Math.sin(i * PI / 4)]);

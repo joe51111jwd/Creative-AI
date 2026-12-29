@@ -3288,12 +3288,35 @@ export function createKernel(r) {
     return cut;
   }
 
+  // Fillets like blend() with `whole`, but leaves the rim of a flat side for a second go. All at once, the edges
+  // where two outlines cross often come out as a faulty solid.
+  function filletRimLast(body, f, num) {
+    const picked = pickEdges(body, edgeInfo(body), f.edges, num).filter((e) => !f.skip(e.edge)).map(({ edge }) => edge);
+    const flats = body.faces.filter((face) => face.geomType === 'PLANE').map((face) => ({ face, rim: face.edges, area: r.measureArea(face) }))
+      .filter(({ rim }) => rim.length < picked.length && rim.every(sameIn(picked)));
+    for (const { face, rim } of flats.sort((a, b) => b.area - a.area).slice(0, 2)) {
+      try {
+        const onRim = sameIn(rim);
+        const rest = blend(body, { ...f, skip: (e) => f.skip(e) || onRim(e) }, num, () => {}, true);
+        const [middle, up] = [face.center.toTuple(), unit(face.normalAt().toTuple())];
+        const left = rest.faces.filter((x) => x.geomType === 'PLANE' && dot(unit(x.normalAt().toTuple()), up) > 0.9999
+          && Math.abs(dot(add(x.center.toTuple(), middle, -1), up)) < TOL);
+        if (left.length !== 1) continue;
+        const isLeft = sameIn(left[0].edges);
+        return blend(rest, { type: 'fillet', r: f.r, skip: (e) => !isLeft(e) }, num, () => {}, true);
+      } catch {
+        // another side may do
+      }
+    }
+    return null;
+  }
+
   // Fillets with the radius asked for, or else a half, a quarter or an eighth of it.
   // Gives the radius used, and in `less` what to report when it is a smaller one.
   // `skip` tells for a solid which of its edges to leave. With `tipsOf`, which gives the tips that
   // may go, a body that thins out to nothing is cut off there first, and `from` is what was filleted.
-  // Radii above `most` are known not to fit.
-  function filletToFit(body, asked, { edges, skip, tipsOf = () => [], most = asked }, num, warn) {
+  // Radii above `most` are known not to fit. `crossed` tells that the body lies within two outlines.
+  function filletToFit(body, asked, { edges, skip, tipsOf = () => [], most = asked, crossed = false }, num, warn) {
     let first = null;
     const list = once(() => tipsOf(body));
     for (const used of [asked, asked / 2, asked / 4, asked / 8].filter((v) => !(v > most))) {
@@ -3303,7 +3326,14 @@ export function createKernel(r) {
           if (times && !list().length) break;
           const from = times ? blunted(body, list(), used, times) : body;
           if (!from) break;
-          const solid = blend(from, { type: 'fillet', r: used, edges, skip: skip(from) }, num, warn, true);
+          const step = { type: 'fillet', r: used, edges, skip: skip(from) };
+          let solid;
+          try {
+            solid = blend(from, step, num, warn, true);
+          } catch (err) {
+            solid = crossed ? filletRimLast(from, step, num) : null;
+            if (!solid) throw err;
+          }
           return { solid, used, less, from };
         } catch (err) {
           first ??= err;
@@ -3380,7 +3410,7 @@ export function createKernel(r) {
         // Cutting off a tip on an open side would change which face is opened.
         const sides = f.hollow ? [f.hollow.open ?? '+Z'].flat().map((o) => axisOf(o).dir) : [];
         const tipsOf = (solid) => (f.op === 'cut' ? [] : tips(solid).filter(({ out }) => sides.every((dir) => dot(dir, out) < 0.6)));
-        const fit = (skip) => filletToFit(s, asked, { edges, skip, tipsOf }, num, warn);
+        const fit = (skip) => filletToFit(s, asked, { edges, skip, tipsOf, crossed: trimmedWithin(f) }, num, warn);
         // Faint creases may not keep the other edges from being rounded, unless they were picked.
         const withoutFaint = () => {
           if ((edges ?? 'all') !== 'all' || !s.edges.some(faint(s))) return null;

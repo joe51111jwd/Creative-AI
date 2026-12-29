@@ -361,10 +361,10 @@ const voice = createVoice({
     if (!text || echo(text)) return;
     caption(text, true);
   },
-  onFinal(text) {
-    const said = trace('words', { text });
+  onFinal(text, { others }) {
+    const said = trace('words', { text, ...(others.length && { others }) });
     if (echo(text)) phrase = null;
-    else heard(text, { cause: said });
+    else heard(text, { cause: said, others });
   },
   onState(state, reason) {
     viewer.listen(state === 'on' ? loudness : null);
@@ -2609,7 +2609,8 @@ function correction(text, last) {
   return (last.unit && correctedSize(text, s.part, last.unit, last.name)) || steppedSize(text, s.part, last);
 }
 
-function heard(text, { picture = null, via = 'voice', cause = why, retry = retryOffered(), previous = justSaid } = {}) {
+// `others` is what else the whole sentence may have been, so a part of it goes on without them.
+function heard(text, { picture = null, via = 'voice', cause = why, others = [], retry = retryOffered(), previous = justSaid } = {}) {
   settleTurn();
   mayRetry = retry; // before anything below hides the button
   why = trace('heard', { text, via }, cause);
@@ -2673,7 +2674,7 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   }
   const saves = building && withFile; // when only recording, no answer comes to save after
   if (saves) text = withFile[0]; // Claude cannot save files
-  const words = { who: 'person', text, fresh: true, event: why, ...(via === 'voice' && { at: Date.now() }), ...(clicked && { clicked }) };
+  const words = { who: 'person', text, fresh: true, event: why, ...(via === 'voice' && { at: Date.now() }), ...(clicked && { clicked }), ...(others.length && !saves && { others }) };
   s.talk.push(words);
   if (saves) {
     const { words: command } = commandIn(withFile[1], SAVE_COMMANDS);
@@ -6630,7 +6631,7 @@ function keepPicture() {
 
 const snapshot = () => ({ ...s, talk: talkToKeep(s.talk).map(({ who, text, note }) => ({ who, text, note })) });
 // The same for this page after a reload, which still sends what was not answered. A file never holds that mark, or opening it would send old words.
-const linesForReload = (talk) => talkToKeep(talk).map((t) => ({ who: t.who, text: t.text, note: t.note, ...(t.fresh && !isIn(t) && { fresh: true, clicked: t.clicked }), ...(t.id && { id: t.id }) }));
+const linesForReload = (talk) => talkToKeep(talk).map((t) => ({ who: t.who, text: t.text, note: t.note, ...(t.fresh && !isIn(t) && { fresh: true, clicked: t.clicked, others: t.others }), ...(t.id && { id: t.id }) }));
 const forReload = () => ({ ...s, talk: linesForReload(s.talk), time: changedAt });
 
 // A part that another tab saved since is about to be replaced by this tab's, so it becomes an undo step.

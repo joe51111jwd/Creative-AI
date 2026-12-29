@@ -362,6 +362,14 @@ function stepsList(part) {
   return part.features.map((f) => JSON.stringify(f)).join('\n');
 }
 
+const MAY_HAVE_BEEN = 'Where a line says what a sentence may also have been, the speech recognition was unsure: go by the version that fits the part and what was said before.';
+
+// The new sentences, each with what else the speech recognition may have heard.
+function newWords(fresh) {
+  const lines = fresh.flatMap(({ text, others }) => (others?.length ? [text, `may also have been: ${others.map((t) => `"${t}"`).join(' / ')}`] : [text]));
+  return [...lines, ...(lines.length > fresh.length ? [MAY_HAVE_BEEN] : [])].join('\n');
+}
+
 // What each new sentence points at, when they had just clicked on a step of the model.
 function clickedText(part, fresh) {
   return fresh.map((t) => {
@@ -569,7 +577,7 @@ function quickPrompt({ part, talk, report, units, real, standIn = 'new_1' }) {
     '---- NOW ----',
     real ? 'They have the real part in front of them.' : 'There is no real part: they are making it up as they talk.',
     before.length ? `Said before, and answered already:\n${before.map((t) => t.text).join('\n')}` : '',
-    `NEW words, which may finish the sentence before them:\n${talk.filter((t) => t.fresh).map((t) => t.text).join('\n')}`,
+    `NEW words, which may finish the sentence before them:\n${newWords(talk.filter((t) => t.fresh))}`,
     clickedText(part, talk.filter((t) => t.fresh)),
     `A bare number is in ${units === 'in' ? 'inches' : 'millimetres'}.`,
     `The id of a new step is "${standIn}", and of a second and third "${standIn}_2" and "${standIn}_3". Use no other new id.`,
@@ -622,7 +630,7 @@ export function buildPrompt({ part, talk = [], others = [], unfinished = [], pic
     othersText(others),
     asksText(asks, lastAsk),
     fresh.length && unfinished.length ? `They had just said this and nothing was changed for it. The new words may finish that sentence, so read them together:\n${unfinished.join('\n')}` : '',
-    fresh.length ? `NEW words:\n${fresh.map((t) => t.text).join('\n')}` : '',
+    fresh.length ? `NEW words:\n${newWords(fresh)}` : '',
     clickedText(part, fresh),
     `If they say a bare number without a unit, they mean ${units === 'in' ? 'inches' : 'millimetres'} unless ${real ? 'the ruler or ' : ''}the size of the part says otherwise.`,
     mechanismText(part, talk, task),

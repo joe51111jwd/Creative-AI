@@ -1286,6 +1286,22 @@ test('Claude is told which step was clicked on just before the words that point 
   }
 });
 
+test('Claude is told what else a new sentence may have been, and nothing when there is no doubt', () => {
+  const made = (task, first = {}) => buildPrompt({ part: emptyPart(), task, talk: [{ who: 'person', text: 'add a whole', fresh: true, ...first }, { who: 'person', text: 'and make it round', fresh: true }] });
+  const line = 'may also have been: "add a hole" / "at a hole"';
+  for (const task of ['words', 'talk', 'quick']) {
+    const others = ['add a hole', 'at a hole'];
+    const without = made(task);
+    const unsure = made(task, { others });
+    assert.ok(unsure.includes(`add a whole\n${line}\nand make it round\n`), task);
+    const note = unsure.split('\n').find((l) => /go by the version that fits the part and what was said before/.test(l));
+    assert.equal(unsure.replace(`${line}\n`, '').replace(`\n${note}`, ''), without, task);
+    assert.doesNotMatch(without, /also have been/, task);
+    assert.equal(made(task, { others: [] }), without, task);
+    assert.doesNotMatch(made(task, { others, fresh: false }), /also have been/, 'answered already');
+  }
+});
+
 test('Claude gets the notes on every mechanism they ask for, each under its own heading', () => {
   const headings = (name, text, task = 'fill') =>
     [...buildPrompt({ part: { ...emptyPart(), name }, talk: [{ who: 'you', text }], task }).matchAll(/^-- (.+) --$/gm)].map(([, heading]) => heading);

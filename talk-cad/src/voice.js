@@ -7,6 +7,7 @@ const LAST_WORDS = 1500; // longest wait after stopping for the final version of
 const REALLY_LISTENED = 1000; // a session that ran longer than this did work, and only ended after a silence
 const MARKS = /(?:\s*<\/?[a-z]{1,10}>)+\s*/gi; // the recogniser's own, such as </S> or <unk>, with the spaces around them
 
+const VERSIONS = 4; // of a final phrase, the most likely one first
 const SENTENCE = 4; // words: a dropped guess this long is worth keeping
 
 const words = (text) => text.replace(MARKS, ' ').trim();
@@ -22,6 +23,13 @@ function holds(text, part) {
     return i >= 0;
   });
   return found.length > all.length / 2;
+}
+
+/** What else a final result may have been, each once. */
+function othersIn(result) {
+  const all = Array.from(result, ({ transcript }) => words(transcript));
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  return all.filter((text, i) => text && all.findIndex((t) => same(t, text)) === i).slice(1);
 }
 
 // `local` keeps speech on this computer: the browser's own recogniser or none.
@@ -51,20 +59,21 @@ export function createVoice({ onStart, onPartial, onFinal, onState, local = () =
     onPartial(text);
   };
   // Passes on the final text, after any dropped guess that is neither in it nor in what is still being guessed.
-  const settle = (text) => {
+  const settle = (text, others = []) => {
     const lost = dropped.filter((d) => !holds(`${text} ${guess}`, d));
     dropped = [];
     guess = '';
-    for (const t of [...lost, text].filter(Boolean)) {
+    for (const [t, more] of [...lost.map((d) => [d, []]), [text, others]]) {
+      if (!t) continue;
       if (!speaking) onStart();
       speaking = false;
       onPartial('');
-      onFinal(t);
+      onFinal(t, { others: more });
     }
   };
-  const final = (raw) => {
+  const final = (raw, others) => {
     const text = words(raw);
-    if (text) settle(text);
+    if (text) settle(text, others);
   };
   // The session has ended. A phrase that never got its final version goes on as
   // last guessed; whatever that session still sends is ignored, so it goes on once.
@@ -107,6 +116,7 @@ export function createVoice({ onStart, onPartial, onFinal, onState, local = () =
     let cutOff = false; // by the network
     recognizer.continuous = true;
     recognizer.interimResults = true;
+    recognizer.maxAlternatives = VERSIONS;
     recognizer.lang = language;
     if (local()) recognizer.processLocally = true;
     recognizer.onstart = () => {
@@ -118,7 +128,7 @@ export function createVoice({ onStart, onPartial, onFinal, onState, local = () =
       restarts = 0;
       let unsure = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) final(e.results[i][0].transcript);
+        if (e.results[i].isFinal) final(e.results[i][0].transcript, othersIn(e.results[i]));
         else unsure += e.results[i][0].transcript;
       }
       if (unsure) partial(unsure);

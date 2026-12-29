@@ -4105,6 +4105,27 @@ export function piecesBrought(words, text, fits) {
   return piecesListed(/^bring back the /, /^bring the .+ back$/.test(words) ? backFirst(words) : words, backFirst(text), fits);
 }
 
+const NAMES_PIECE = /^(?:(?<moves>open|close|shut)|hide|show|unhide|remove|delete|get rid of) (?=.)/;
+const BEFORE_NAME = /^(?:(this|that)|my|the) /;
+
+// "Open lid", "hide my lid" or "remove lid and spring" in plain words as "open the lid", "hide the lid" and "remove the lid and the spring", which the commands know.
+// Null unless all that follows the verb is names, each of one thing on the part. For what opens or closes that is what moves with it.
+// While they may be `pointing` at something, "this hole" counts only when nothing else is like it.
+export function withThe(words, text, part, pointing = false) {
+  const [verb] = NAMES_PIECE.exec(words) ?? [];
+  if (!verb) return null;
+  const { moves } = NAMES_PIECE.exec(words).groups;
+  const bare = (name) => name.replace(BEFORE_NAME, '');
+  const isKnown = (name) => {
+    if (moves) return movesOnePiece(bare(name), part);
+    const steps = stepsNamed(bare(name), part);
+    const isOne = steps.length === 1 || (steps.length > 1 && steps.every((f) => f.group && f.group === steps[0].group));
+    return isOne && !(pointing && BEFORE_NAME.exec(name)?.[1] && !isOnlyNamed(bare(name), part));
+  };
+  const names = piecesListed(new RegExp(`^${verb}`), words, text, (all) => all.every(isKnown));
+  return names && `${verb}the ${names.map(bare).join(' and the ')}`;
+}
+
 const ONE_NAME = /^(?!.*\b(?:it|that|them)$)(?:[\w'-]+(?: [\w'-]+)?|the(?: (?!(?:is|are|was|were|has|have|should|must|needs?|can|goes|looks?)\b)[\w'-]+){1,4})$/;
 
 // Whether what is said after "hide the lid and" may start with one more name, as in "handle" or "the big red handle".
@@ -4518,6 +4539,13 @@ export function jointsNamed(name, part) {
   const [both, two] = /^both(?: (?:of )?(?:the )?(.+))?$/.exec(said) ?? [];
   const pair = both && (two ? [several(two)] : [all, free]).find((joints) => joints.length === 2);
   return withoutTakenAlong(pair || several(said), part);
+}
+
+// Whether a name means one moving piece, all of the part, or in the plural every piece of a kind. "Door" is not clear with a left and a right one.
+function movesOnePiece(name, part) {
+  const joints = jointsOfOne(name, part);
+  if (!joints.length) return jointsOfPlural(name, part).length > 1;
+  return plain(name) === plain(part.name) || joints.every((j) => j.group === joints[0].group);
 }
 
 // The names of the pieces that a name means, to say what happened to them: ["lid", "drawer"] for "lid and the drawer". Null when it is that of one piece.

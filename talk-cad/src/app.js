@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1667,14 +1667,18 @@ const REC_COMMANDS = [
 // Marks the problem like "mark that", but it is also a correction, so it goes on to Claude.
 const WRONG = /^((no|hey) )*(that'?s|that is|this is) (wrong|not right)$/;
 
-// The command that all of the words are, or null.
+// The command that all of the words are, or null. As they are they go first, so "show back" is the view, and then "open lid" as "open the lid": such a command is `named`.
 function commandIn(text, commands, alone = true) {
   const plain = plainWords(text);
-  for (const words of new Set([plain, withoutStart(plain, claudeAsks() ? s.ask.text : '')])) {
+  const asSaid = [...new Set([plain, withoutStart(plain, claudeAsks() ? s.ask.text : '')])];
+  const pointing = camera.live || clickedStep() !== null;
+  const named = asSaid.map((words) => withThe(words, text, s.part, pointing)).filter((words) => words && !asSaid.includes(words));
+  for (const words of [...asSaid, ...named]) {
+    const isNamed = named.includes(words);
     const said = asOpenOrClose(words, s.part, bareUnit());
     for (const [pattern, run, when] of commands) {
-      const m = pattern.exec(said, text); // a name is taken from the text, with its capitals
-      if (m && (!when || when(m, alone))) return { words, viewOnly: Boolean(run?.viewOnly), movesView: Boolean(run?.movesView), onScreen: Boolean(run?.onScreen), run: (via) => run(m, via) };
+      const m = pattern.exec(said, isNamed ? words : text); // a name is taken from the text, with its capitals
+      if (m && (!when || when(m, alone))) return { words, named: isNamed, viewOnly: Boolean(run?.viewOnly), movesView: Boolean(run?.movesView), onScreen: Boolean(run?.onScreen), run: (via) => run(m, via) };
     }
   }
   return null;
@@ -1688,6 +1692,7 @@ function splitCommand(text) {
   if (whole) return { command: whole, rest: null };
   const [first, rest] = splitSentence(text) || [];
   const command = first ? commandIn(first, COMMANDS, false) : null;
+  if (command?.named) return splitCommand(`${command.words}, ${rest}`); // where "open the lid" ends and what "it" is after it is told by "the"
   if (command && rejectsLast(withoutStart(plainWords(rest)))) return { command, rest: null }; // the reason for "undo that", which must not undo twice
   // In "hide the lid and handle" the handle is one more piece, that was not found. So nothing is hidden or moved, and Claude gets all of it.
   // In "look at the lid and make it thicker" Claude has to hear what "it" is.

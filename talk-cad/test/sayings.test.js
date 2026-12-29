@@ -322,6 +322,49 @@ test('several pieces are hidden, shown or removed in one sentence, or none when 
   assert.deepEqual(splits('Hide the lid and the spring and show me the back'), ['hide the lid and the spring', 'show me the back']);
 });
 
+test('a piece is found by its name without "the", or after "my", "this" or "that"', () => {
+  const named = (group, more) => ({ ...body, id: `${group}_step`, group, ...more });
+  const hinge = { ...joint, type: 'hinge' };
+  const box = { part: partWith([named('case'), named('lid'), named('spring', { off: true })], [hinge]), pieces: 3 };
+  const { runs, splits, commandIn } = appWith(box);
+  const same = { 'open lid': 'swing', 'close lid': 'swing', 'shut lid': 'swing', 'hide lid': 'hideSteps', 'show spring': 'hideSteps', 'unhide spring': 'hideSteps', 'remove lid': 'removeNamed', 'delete lid': 'removeNamed', 'get rid of lid': 'removeNamed' };
+  for (const [words, called] of Object.entries(same)) {
+    const [, verb, name] = /^(.+) (\w+)$/.exec(words);
+    for (const said of [words, `Okay, ${words} please.`, ...['my', 'this', 'that'].map((own) => `${verb} ${own} ${name}`)]) {
+      assert.equal(runs(said), called, said);
+    }
+  }
+  assert.equal(commandIn('open lid').words, 'open the lid');
+  assert.equal(commandIn('Hide lid, my spring and case').words, 'hide the lid and the spring and the case');
+  assert.equal(runs('remove lid and spring'), 'removeNamed');
+  for (const words of ['open drawer', 'open case', 'hide handle', 'hide lid and handle', 'show lid', 'open lid hole', 'remove this', 'hide it', 'open']) assert.equal(runs(words), false, words);
+
+  assert.deepEqual(splits('Hide lid and show back'), ['hide the lid', 'show back']);
+  assert.deepEqual(splits('open my lid, zoom in'), ['open the lid', 'zoom in']);
+  assert.deepEqual(splits('hide lid and spring and zoom in'), splits('hide the lid and spring and zoom in'));
+  for (const words of ['hide lid and handle', 'hide lid, spring and handle', 'open lid and move its hinge', 'open lid and make it wider']) assert.equal(splits(words), null, words);
+});
+
+test('views and commands go before a piece without "the", and a name that fits several things goes to Claude', () => {
+  const named = (group, more) => ({ ...body, id: `${group}_step`, group, ...more });
+  const hinge = { ...joint, type: 'hinge' };
+  const sides = { part: partWith([body, named('back', { off: true }), named('inside', { off: true })]), pieces: 1 };
+  assert.equal(commandsWith(sides)('show back'), 'turn back');
+  assert.equal(commandsWith(sides)('show the back'), 'hideSteps');
+  assert.equal(commandsWith(STATES[3])('show back'), 'turn back');
+  assert.equal(commandsWith(sides)('show inside'), 'showInside');
+  assert.equal(commandsWith(sides)('open project'), false);
+  assert.equal(commandsWith({ ...sides, clicked: 'body' })('remove this'), commandsWith({ ...sides, clicked: 'body' })('delete this'));
+
+  const doors = commandsWith({ part: partWith([body, named('left_door'), named('right_door')], [{ ...hinge, group: 'left_door' }, { ...hinge, id: 'right', group: 'right_door' }]), pieces: 3 });
+  for (const words of ['open door', 'hide door', 'remove door', 'open door and left door']) assert.equal(doors(words), false, words);
+  for (const words of ['open left door', 'open doors', 'close left door and right door']) assert.equal(doors(words), 'swing', words);
+
+  const slots = { part: partWith([body, { ...body, id: 'slot', op: 'cut' }, { ...body, id: 'cable_slot', op: 'cut' }]), pieces: 1 };
+  assert.equal(commandsWith(slots)('hide that slot'), 'hideSteps');
+  for (const more of [{ mode: 'live', live: true }, { clicked: 'cable_slot' }]) assert.equal(commandsWith({ ...slots, ...more })('hide that slot'), false, 'they may point at the other one');
+});
+
 test('"zoom to fit" and its like show the whole model, and "center it" only right after the view was turned or zoomed', () => {
   const state = STATES[0];
   const { runs, commandIn } = appWith(state);

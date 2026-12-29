@@ -109,7 +109,8 @@ export function sideShown(sentence) {
 }
 
 const FACE = '(front|back|rear|left|right|top|bottom|under ?side|side)';
-const ONE = `the (?:${FACE}(?: side)?|(other) side)`;
+const SIDE = `(?:${FACE}(?: side)?|(other) side)`;
+const ONE = `the ${SIDE}`;
 const FROM = `from (?:${ONE}|(above|below|underneath|behind))`;
 const THING = '(?<thing>it|the .+)';
 // How people start when they ask to see something. "You can see" is not here: then they show it themselves.
@@ -117,7 +118,7 @@ const ASK = "(?:show(?: me)?|let me see|(?:can|could) i see|(?:i want|i'd like|i
 const NAMED = "(isometric|3[- ]?d|corner|normal|top ?down|bird'?s eye) view";
 const GO = '(?:(?:go|switch|change) (?:back )?|back )to';
 const VIEW_ASKED = [
-  `${ASK} (?:${ONE}(?: view)?|a ${FACE}(?: side)? view)(?: of ${THING})?`,
+  `${ASK} (?:(?:the )?${SIDE}(?: view)?|a ${FACE}(?: side)? view)(?: of ${THING})?`,
   `${ASK}(?: ${THING})? ${FROM}`,
   `${ASK} (underneath)(?: ${THING})?`,
   `look(?: at ${THING})? ${FROM}`,

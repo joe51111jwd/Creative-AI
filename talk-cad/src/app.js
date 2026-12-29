@@ -2933,10 +2933,10 @@ function lacking() {
 
 // Films one full round of everything that moves in the part, seen from where the 3D view looks now.
 async function filmPart(part, onProgress) {
-  const { pieces, mechanism, moments } = await engine.export(part, 'moving');
+  const { pieces, springs, mechanism, moments } = await engine.export(part, 'moving');
   const seconds = moments.at(-1).t;
   if (!seconds) throw new Error('no piece of it can move');
-  const movie = viewer.movie(pieces, mechanism, moments, { width: 1280, height: 720 });
+  const movie = viewer.movie(pieces, mechanism, moments, { width: 1280, height: 720, springs });
   try {
     return await filmOf(movie.canvas, movie.drawAt, seconds, { fps: 30, onProgress });
   } finally {

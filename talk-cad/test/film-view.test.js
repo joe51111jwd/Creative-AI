@@ -136,3 +136,66 @@ test('a lid is drawn all along its way, inside the picture, and the live view st
   assert.equal(got.lost, false, 'the live view keeps its context');
   assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []);
 });
+
+// A plate that slides up from a box, with a spring in between that is wider than both.
+const sprung = {
+  params: {},
+  features: [
+    { id: 'box', type: 'extrude', depth: 4.5, shape: { kind: 'rect', w: 20, h: 20 } },
+    { id: 'plate', type: 'extrude', depth: 3, shape: { kind: 'rect', w: 20, h: 20 }, group: 'plate', at: [0, 0, 20] },
+    { id: 'coil', type: 'spring', at: [0, 0, 4], d: 60, wire: 1, h: 16, turns: 5.5, to: 'plate' },
+  ],
+  joints: [{ id: 'lift', type: 'slide', group: 'plate', axis: '+Z', min: 0, max: 14, now: 0 }],
+};
+
+test('a spring between two pieces reaches from one to the other all along the movement', async () => {
+  const kernel = await loadKernel();
+  const out = kernel.build(sprung);
+  const { pieces, springs, mechanism } = kernel.moving(sprung);
+  const plain = (mesh) => Object.fromEntries(['vertices', 'normals', 'triangles', 'lines'].map((k) => [k, [...mesh[k]]]));
+  const shots = await bench.page.evaluate(async ([m, parts, springs, mechanism]) => {
+    const { createViewer } = await import('/src/viewer.js');
+    const typed = (mesh) => ({ ...mesh, ...Object.fromEntries(['vertices', 'normals', 'lines'].map((k) => [k, new Float32Array(mesh[k])])), triangles: new Uint32Array(mesh.triangles) });
+    const pane = document.body.appendChild(document.createElement('div'));
+    pane.style.cssText = 'position:relative;width:400px;height:300px';
+    const [canvas, ruler] = [0, 1].map(() => pane.appendChild(document.createElement('canvas')));
+    const viewer = createViewer({ canvas, ruler, labels: pane.appendChild(document.createElement('div')) });
+    viewer.show({ ...typed(m), empty: false });
+    viewer.look('front', true);
+    const [width, height] = [480, 270];
+    const pieces = parts.map(({ name, mesh }) => ({ name, color: name ? '#20c020' : '#3060ff', mesh: typed(mesh) }));
+    const movie = viewer.movie(pieces, mechanism, [{ t: 0, values: { lift: 0 } }, { t: 2, values: { lift: 14 } }], { width, height, springs: springs.map((s) => ({ ...s, color: '#ff2020' })) });
+    // The box around all that is drawn in the colour of each: [left, top, right, bottom].
+    const shots = [0, 1, 2, 0].map((t) => {
+      movie.drawAt(t);
+      const g = new OffscreenCanvas(width, height).getContext('2d');
+      g.drawImage(movie.canvas, 0, 0);
+      const { data } = g.getImageData(0, 0, width, height);
+      const found = ['spring', 'plate', 'box'].map(() => [width, height, 0, 0]);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const rgb = [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)];
+          const most = rgb.indexOf(Math.max(...rgb));
+          if (rgb[most] - Math.min(...rgb) < 90) continue;
+          const b = found[most];
+          found[most] = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)];
+        }
+      }
+      return found;
+    });
+    const picture = movie.canvas.toDataURL();
+    movie.dispose();
+    return { shots, picture };
+  }, [{ ...plain(out), groups: out.groups, box: out.box }, pieces.map(({ name, mesh }) => ({ name, mesh: plain(mesh) })), springs, mechanism]);
+  if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/film-spring.png`, shots.picture.split(',')[1], 'base64');
+
+  const perMm = (([, plate]) => (plate[2] - plate[0] + 1) / 20)(shots.shots[0]);
+  for (const [spring, plate, box] of shots.shots) {
+    assert.ok(Math.abs(spring[1] - plate[3]) < perMm, `its top at ${spring[1]} meets the plate at ${plate[3]}`);
+    assert.ok(Math.abs(spring[3] - box[1]) < perMm, `its foot at ${spring[3]} meets the box at ${box[1]}`);
+    assert.ok(spring[0] > 0 && spring[2] < 479, `all of it is in the picture: ${spring}`);
+  }
+  const tall = shots.shots.map(([spring]) => (spring[3] - spring[1]) / perMm);
+  assert.ok(Math.abs(tall[2] - tall[0] - 14) < 1, `it got ${tall[2] - tall[0]} mm longer`);
+  assert.deepEqual(shots.shots[3], shots.shots[0], 'and it comes back');
+});

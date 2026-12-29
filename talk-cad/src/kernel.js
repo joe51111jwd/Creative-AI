@@ -1,7 +1,7 @@
 // Turns the part data into a real B-rep solid with replicad / OpenCascade.
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
-import { coilMesh, shortestCoil, turnsOf, turnsWithLegs } from './coil.js';
+import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { unknownFields, wrongFields } from './fields.js';
 import { writeGLB } from './glb.js';
 import { chainOf, mechanismOf } from './linkage.js';
@@ -3426,20 +3426,6 @@ export function createKernel(r) {
     return why && `"to" was left out, so the spring keeps its length: ${why}`;
   }
 
-  // The turn that brings one unit vector onto another, as rows.
-  function turnOnto(a, b) {
-    const c = dot(a, b);
-    if (c < -1 + 1e-9) { // half a turn, about any line square to it
-      const w = unit(cross(a, Math.abs(a[0]) < 0.9 ? AXES.X : AXES.Y));
-      return w.map((v, i) => w.map((x, k) => 2 * v * x - (i === k ? 1 : 0)));
-    }
-    const w = cross(a, b);
-    const skew = [[0, -w[2], w[1]], [w[2], 0, -w[0]], [-w[1], w[0], 0]];
-    return skew.map((row, i) => row.map((v, k) => (i === k ? c : 0) + v + (w[i] * w[k]) / (1 + c)));
-  }
-
-  const timesRows = (a, b) => a.map((row) => [0, 1, 2].map((k) => dot(row, b.map((other) => other[k]))));
-
   // A copy of a shape, turned about the origin by `rows`, which may also mirror, and then shifted.
   function moveShape(shape, rows, shift) {
     const flips = dot(rows[0], cross(rows[1], rows[2])) < 0;
@@ -3458,24 +3444,18 @@ export function createKernel(r) {
 
   const putPoint = (t, p) => (t ? t.rows.map((row, k) => dot(row, p) + t.shift[k]) : p);
 
-  // Where a linked spring starts in the closed pose, and how it was turned or mirrored, as rows.
+  // Where a linked spring starts and ends in the closed pose, and how it was turned or mirrored, as rows.
   function placeOf(link) {
     const lines = link.frame().edges;
     const start = lines[0].startPoint.toTuple();
     const sides = lines.map((e) => add(e.endPoint.toTuple(), start, -1));
-    return { start, placed: [0, 1, 2].map((k) => sides.map((v) => v[k])) };
+    const placed = [0, 1, 2].map((k) => sides.map((v) => v[k]));
+    return { start, end: add(start, placed.map((row) => dot(row, link.dir)), link.h), placed };
   }
-
-  const handOf = (rows) => Math.sign(dot(rows[0], cross(rows[1], rows[2]))); // -1 when they mirror
 
   // A coil of this length along `dir`, turned by `rows` and with its start at `from`: { mesh, box, solid }.
   function drawnCoil(coil, dir, long, rows, from) {
-    const mesh = once(() => {
-      const made = coilMesh([0, 0, 0], dir.map((v) => v * long), coil);
-      for (const name of ['vertices', 'normals', 'lines']) putTurned(made[name], made[name], 0, { rows }, name === 'normals' ? undefined : from);
-      if (handOf(rows) < 0) made.triangles.reverse(); // mirrored, they would look inwards
-      return made;
-    });
+    const mesh = once(() => turnedCoil(coil, dir, long, rows, from));
     return {
       mesh,
       box: once(() => {
@@ -3568,17 +3548,11 @@ export function createKernel(r) {
     const link = links.get(spring);
     const [near, far] = [turn.get(group), turn.get(link.to)];
     if (near?.stand === far?.stand) return null;
-    const { dir, h, spring: coil } = link;
-    const { start, placed } = placeOf(link);
+    const { dir, spring: coil } = link;
+    const { start, end, placed } = placeOf(link);
     const from = putPoint(near, start);
-    const apart = add(putPoint(far, add(start, placed.map((row) => dot(row, dir)), h)), from, -1);
-    const carried = near ? timesRows(near.rows, placed) : placed;
-    const way = unit(carried.map((row) => dot(row, dir)));
-    const gap = size(apart);
-    const rows = gap > TOL ? timesRows(turnOnto(way, unit(apart)), carried) : carried;
-    const least = shortestCoil(coil);
-    const long = Math.max(gap, least * (1 + 1e-9)); // the kernel refuses turns that are a rounding error too close
-    return { id: link.id, to: link.to, least, close: least - gap, ...drawnCoil(coil, dir, long, rows, from) };
+    const { rows, long, least, close } = stretchCoil(coil, dir, near ? timesRows(near.rows, placed) : placed, from, putPoint(far, end));
+    return { id: link.id, to: link.to, least, close, ...drawnCoil(coil, dir, long, rows, from) };
   }
 
   // The stretched and opened ones among all springs, with one warning for each step that is pressed too short.
@@ -3727,19 +3701,6 @@ export function createKernel(r) {
     };
   }
 
-  // Writes points, or directions when there is no shift, into `to` from `at` on.
-  function putTurned(from, to, at, turn, shift = [0, 0, 0]) {
-    if (!turn) return to.set(from, at);
-    const [[a, b, c], [d, e, f], [g, h, i]] = turn.rows;
-    const [x0, y0, z0] = shift;
-    for (let k = 0; k < from.length; k += 3) {
-      const [x, y, z] = [from[k], from[k + 1], from[k + 2]];
-      to[at + k] = a * x + b * y + c * z + x0;
-      to[at + k + 1] = d * x + e * y + f * z + y0;
-      to[at + k + 2] = g * x + h * y + i * z + z0;
-    }
-  }
-
   // Joins the [mesh, turn] pairs of each { name, shade, list } into new arrays: the worker gives them away.
   // `groups` says what is whose: { name, shade, triangles: [start, count], lines: [start, count], box },
   // counted in whole triangles and in points of the edge lines, with the box where its joint has put it.
@@ -3823,22 +3784,38 @@ export function createKernel(r) {
   });
 
   // What a file that shows the movement is made from, of the part as it was last built. Each piece
-  // is meshed as modelled, with every joint at 0.
-  function moving(part) {
+  // is meshed as modelled, with every joint at 0, without the springs for which `apart` says so.
+  function inMotion(part, apart = () => false) {
     const { rest, placed } = shown();
     const mechanism = placedMechanism(part, placed);
     const shades = shadesOf(part);
     const pieces = rest.map(({ group, made }) => ({
       name: group,
       color: shades.get(group).color,
-      mesh: joinMeshes([{ name: group, list: fileMeshes(made).map((m) => [{ ...m, lines: [] }]) }]),
+      mesh: joinMeshes([{ name: group, list: fileMeshes({ ...made, springs: made.springs.filter((s) => !apart(s, group)) }).map((m) => [{ ...m, lines: [] }]) }]),
     }));
     const names = pieces.map(({ name }) => name);
     return { pieces, mechanism, moments: roundInOrder(mechanism, part.motion?.moves, names)?.moments ?? roundOf(mechanism, names) };
   }
 
+  // The same for a film, with the springs between two pieces in a list of their own, as each frame draws them
+  // anew: { near, far, from, to, coil, dir, rows, color }. `near` and `far` are the groups its ends `from` and `to`
+  // go along with, and `coil`, `dir` and `rows` are what stretchCoil() takes, all with every joint at 0.
+  function moving(part) {
+    const known = new Set(part.features.map((f) => f.group ?? ''));
+    const between = (s, group) => known.has(links.get(s)?.to) && links.get(s).to !== group;
+    const shades = shadesOf(part);
+    const springs = shown().rest.flatMap(({ group, made }) => made.springs.filter((s) => between(s, group)).map((s) => {
+      const link = links.get(s);
+      const { to: far, dir, spring: coil } = link;
+      const { start, end, placed } = placeOf(link);
+      return { near: group, far, from: start, to: end, coil, dir, rows: placed, color: shades.get(group).color };
+    }));
+    return { ...inMotion(part, between), springs };
+  }
+
   function glb(part) {
-    const { pieces, mechanism, moments } = moving(part);
+    const { pieces, mechanism, moments } = inMotion(part);
     return new Blob([writeGLB(pieces, mechanism, moments)], { type: 'model/gltf-binary' });
   }
 

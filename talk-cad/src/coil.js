@@ -148,3 +148,59 @@ export function coilMesh(from, to, spring) {
   }
   return { vertices, normals, triangles, lines };
 }
+
+// ---------- a coil that is turned, or stretched between two pieces ----------
+// A turn is given by its rows, and may mirror too.
+
+// The turn that brings one unit vector onto another, as rows.
+function turnOnto(a, b) {
+  const c = dot(a, b);
+  if (c < -1 + 1e-9) { // half a turn, about any line square to it
+    const w = unit(cross(a, Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+    return w.map((v, i) => w.map((x, k) => 2 * v * x - (i === k ? 1 : 0)));
+  }
+  const w = cross(a, b);
+  const skew = [[0, -w[2], w[1]], [w[2], 0, -w[0]], [-w[1], w[0], 0]];
+  return skew.map((row, i) => row.map((v, k) => (i === k ? c : 0) + v + (w[i] * w[k]) / (1 + c)));
+}
+
+export const timesRows = (a, b) => a.map((row) => [0, 1, 2].map((k) => dot(row, b.map((other) => other[k]))));
+
+export const handOf = (rows) => Math.sign(dot(rows[0], cross(rows[1], rows[2]))); // -1 when they mirror
+
+// Writes points, or directions when there is no shift, into `to` from `at` on.
+export function putTurned(from, to, at, turn, shift = [0, 0, 0]) {
+  if (!turn) return to.set(from, at);
+  const [[a, b, c], [d, e, f], [g, h, i]] = turn.rows;
+  const [x0, y0, z0] = shift;
+  for (let k = 0; k < from.length; k += 3) {
+    const [x, y, z] = [from[k], from[k + 1], from[k + 2]];
+    to[at + k] = a * x + b * y + c * z + x0;
+    to[at + k + 1] = d * x + e * y + f * z + y0;
+    to[at + k + 2] = g * x + h * y + i * z + z0;
+  }
+}
+
+// How a coil modelled along `dir` stands once its ends are at these two points: { rows, long, least, close }. `rows` is
+// how its near piece carries it; from there it only tilts, so that it does not twist. `close` is how much
+// too near the ends are for `least`, its shortest length.
+export function stretchCoil(coil, dir, rows, from, to) {
+  const apart = plus(to, from, -1);
+  const gap = Math.hypot(...apart);
+  const way = unit(rows.map((row) => dot(row, dir)));
+  const least = shortestCoil(coil);
+  return {
+    rows: gap > 1e-3 ? timesRows(turnOnto(way, unit(apart)), rows) : rows,
+    long: Math.max(gap, least * (1 + 1e-9)), // the kernel refuses turns that are a rounding error too close
+    least,
+    close: least - gap,
+  };
+}
+
+// The mesh of a coil of this length along `dir`, turned by `rows` and with its start at `from`.
+export function turnedCoil(coil, dir, long, rows, from) {
+  const made = coilMesh([0, 0, 0], dir.map((v) => v * long), coil);
+  for (const name of ['vertices', 'normals', 'lines']) putTurned(made[name], made[name], 0, { rows }, name === 'normals' ? undefined : from);
+  if (handOf(rows) < 0) made.triangles.reverse(); // mirrored, they would look inwards
+  return made;
+}

@@ -1,6 +1,7 @@
 // The live 3D view, its overall sizes and the steel rule along its top edge.
 import * as T from '../vendor/three.js';
 import { boxAround, fixedOf, shiftBox, spreadOut } from './apart.js';
+import { stretchCoil, timesRows, turnedCoil } from './coil.js';
 import { pivotOf, rotationAt, still } from './glb.js';
 import { pointAt, wayBetween } from './linkage.js';
 import { inUnit, jointStop } from './model.js';
@@ -790,9 +791,10 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   }
 
   // Draws the pieces as they stand at any moment of a movement, on a canvas of its own, from where the
-  // live view looks now. Takes what writeGLB() takes. drawAt(t) only moves the pieces, and the picture
+  // live view looks now. Takes what writeGLB() takes, and `springs` as moving() of kernel.js gives them. drawAt(t)
+  // only moves the pieces and draws the springs between them at their new length, and the picture
   // has room for all of their ways from the start, so that it stays still while they move.
-  function movie(parts, { joints }, moments, { width, height }) {
+  function movie(parts, { joints }, moments, { width, height, springs = [] }) {
     const stands = moments.length ? moments : [still(joints)];
     const film = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     film.setSize(width, height, false);
@@ -803,22 +805,62 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     set.add(sun, sun.target);
     const { material: dark, fit } = rimOf('#0b1a45');
     fit(width, height, 1);
-    const actors = parts.filter(({ mesh }) => mesh.triangles.length).map(({ name, color, mesh }) => {
-      const skin = geometry(mesh);
+    const cast = (skin, color) => {
       const object = new T.Group();
       object.add(new T.Mesh(skin, new T.MeshLambertMaterial({ color, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })), new T.Mesh(skin, dark));
       set.add(object);
+      return object;
+    };
+    // The way of a group, which `object` goes along.
+    const follow = (object, name) => {
       const pivot = pivotOf(joints, name);
       const way = stands.map(({ values }) => ({ at: new T.Vector3(...pointAt(joints, values, name, pivot)), turn: new T.Quaternion(...rotationAt(joints, values, name)) }));
+      object.matrix.makeScale(0, 0, 0); // nowhere yet, so that the first place counts as a move
       return { object, pivot: new T.Vector3(...pivot), way };
-    });
+    };
 
-    // Puts a piece `k` of the way from moment `i` to the next one.
+    // Puts a group `k` of the way from moment `i` to the next one, and gives whether that moved it.
     const place = ({ object, pivot, way }, i, k) => {
+      const was = object.matrix.clone();
       const [from, to] = [way[i], way[i + 1] ?? way[i]];
       object.quaternion.slerpQuaternions(from.turn, to.turn, k);
       object.position.copy(pivot).negate().applyQuaternion(object.quaternion).add(from.at.clone().lerp(to.at, k));
       object.updateMatrix();
+      return !object.matrix.equals(was);
+    };
+
+    // A spring hangs between the places of its two pieces as they are drawn, also in between two moments.
+    const coilActor = ({ near, far, from, to, coil, dir, rows, color }) => {
+      const ends = [near, far].map((name) => follow(new T.Object3D(), name));
+      const meshNow = () => {
+        const [a, b] = [from, to].map((p, end) => new T.Vector3(...p).applyMatrix4(ends[end].object.matrix).toArray());
+        const m = ends[0].object.matrix.elements;
+        const now = stretchCoil(coil, dir, timesRows([0, 1, 2].map((r) => [m[r], m[r + 4], m[r + 8]]), rows), a, b);
+        return turnedCoil(coil, dir, now.long, now.rows, a);
+      };
+      for (const end of ends) place(end, 0, 0);
+      const skin = geometry(meshNow());
+      const object = cast(skin, color);
+      for (const mesh of object.children) mesh.frustumCulled = false; // that goes by where its points were at first
+      const redraw = () => {
+        const { vertices, normals } = meshNow();
+        skin.attributes.position.copyArray(vertices).needsUpdate = true;
+        skin.attributes.normal.copyArray(normals).needsUpdate = true;
+      };
+      for (const end of ends) end.object.matrix.makeScale(0, 0, 0);
+      return { object, follows: ends, redraw };
+    };
+    const actors = [
+      ...parts.filter(({ mesh }) => mesh.triangles.length).map(({ name, color, mesh }) => {
+        const object = cast(geometry(mesh), color);
+        return { object, follows: [follow(object, name)] };
+      }),
+      ...springs.map(coilActor),
+    ];
+    const put = ({ follows, redraw }, i, k) => {
+      const moved = follows.map((one) => place(one, i, k)).some(Boolean);
+      if (moved) redraw?.();
+      return moved;
     };
 
     const live = glide?.to ?? { pos: camera.position, target: controls.target };
@@ -832,12 +874,9 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     const room = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
     for (const actor of actors) {
       const points = actor.object.children[0].geometry.attributes.position.array;
-      const last = new T.Matrix4().makeScale(0, 0, 0);
       const include = (i, k) => {
-        place(actor, i, k);
-        if (actor.object.matrix.equals(last)) return;
-        last.copy(actor.object.matrix);
-        const m = toEye.clone().multiply(last).elements;
+        if (!put(actor, i, k)) return;
+        const m = toEye.clone().multiply(actor.object.matrix).elements;
         for (let axis = 0; axis < 3; axis++) {
           const [a, b, c, d] = [m[axis], m[axis + 4], m[axis + 8], m[axis + 12]];
           let [low, high] = [room[0][axis], room[1][axis]];
@@ -852,7 +891,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
       };
       include(0, 0);
       for (let i = 1; i < stands.length; i++) {
-        const steps = Math.max(1, Math.ceil(actor.way[i - 1].turn.angleTo(actor.way[i].turn) / TURN));
+        const steps = Math.max(1, ...actor.follows.map(({ way }) => Math.ceil(way[i - 1].turn.angleTo(way[i].turn) / TURN)));
         for (let s = 1; s <= steps; s++) include(i - 1, s / steps);
       }
     }
@@ -871,7 +910,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
         const next = stands.findIndex((m) => m.t > t);
         const i = next < 0 ? stands.length - 1 : Math.max(0, next - 1);
         const k = next > 0 ? (t - stands[i].t) / (stands[next].t - stands[i].t) : 0;
-        for (const actor of actors) place(actor, i, k);
+        for (const actor of actors) put(actor, i, k);
         film.render(set, cam);
       },
       dispose() {

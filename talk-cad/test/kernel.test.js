@@ -3882,6 +3882,33 @@ test('the files hold a stretched spring as it is on screen', async () => {
   }
 });
 
+test('a film gets the springs between two pieces on their own, and the 3D file keeps them in their pieces', async () => {
+  const corners = async (blob) => {
+    const bytes = new DataView(await blob.arrayBuffer());
+    const { meshes, accessors } = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes.buffer, 20, bytes.getUint32(12, true))));
+    return meshes.flatMap((m) => m.primitives).reduce((n, p) => n + accessors[p.indices].count, 0);
+  };
+  const p = buttoned(6);
+  kernel.build(p, { forFile: true });
+  const { pieces, springs } = kernel.moving(p);
+  assert.equal(springs.length, 1);
+  const [{ near: group, far, from, to, coil, color }] = springs;
+  assert.deepEqual([group, far, color], ['', 'button', shadesOf(p).get('').color]);
+  assert.deepEqual([coil.d, coil.wire, coil.turns], [8, 1, 5.5]);
+  boxesNear([from, to], [[0, 0, 4], [0, 0, 20]], 1e-6);
+  assert.deepEqual(pieces.map(({ mesh }) => mesh.triangles.length / 3), [12, 12], 'two plain blocks');
+  const linked = await corners(kernel.glb(p));
+
+  for (const spring of [{}, { to: 'knob' }]) { // stiff ones stay in their piece
+    const stiff = buttoned(6, spring);
+    kernel.build(stiff, { forFile: true });
+    const whole = kernel.moving(stiff);
+    assert.deepEqual(whole.springs, []);
+    assert.ok(whole.pieces[0].mesh.triangles.length / 3 > 100);
+    assert.equal(linked, whole.pieces.reduce((n, { mesh }) => n + mesh.triangles.length, 0));
+  }
+});
+
 test('mirrored, turned and copied springs stretch on screen as in the file', () => {
   const twins = levered(20, { at: [20, 5, 4], repeat: { mirror: 'Y' } });
   const tilted = levered(20, { rot: { axis: 'X', deg: 20 } });

@@ -3,6 +3,7 @@
 
 import { findMechanism } from './mechanisms.js';
 import { asWritten, formatSize, isBody, longestSide, MM, onlyFiller, paramsUsed, toBase } from './model.js';
+import { saysOpen } from './turned.js';
 
 // The same in every request, so scripts/ask.mjs can send it where Claude caches it.
 export const GUIDE = `You are the modelling half of a hands-free CAD tool. A person holds a real part up to a camera, turns it around, holds a ruler against it and talks. You turn what they say and what the pictures show into an exact parametric CAD model, a step at a time, while they are still talking.
@@ -12,8 +13,8 @@ Reply with JSON objects only, one per line, no code fence, no other text. Every 
 {"say":"..."}  First line. What you are doing, at most 12 plain words. No CAD jargon.
 {"param":"width","value":40,"unit":"mm","source":"said","label":"Overall width"}  Add or change a size. unit is mm, cm, in or deg ("" for a count). Give the value in the unit they used: 3/8 inch is value 0.375, unit "in".
 {"feature":{"id":"base","type":"extrude",...}}  Add a step, or replace the step with the same id. Optional "before":"other_id" beside it to insert it earlier.
-{"joint":{"id":"lid_hinge",...}}  Add, replace or turn a hinge between pieces that move (see STEPS).
-{"tie":{"id":"wrist_pin",...}}  Add or replace what makes one moving piece move another (see STEPS).
+{"joint":{"id":"lid_hinge",...}}  Add, replace or turn a hinge or slide between pieces that move (see STEPS).
+{"tie":{"id":"wrist_pin",...}}  Add or replace what makes one moving piece move another (see PIECES THAT MOVE).
 {"remove":"id"}  Remove a step, a hinge, a tie, a motion or an unused size.
 {"rename":"Motor bracket"}  Name the part once you know what it is.
 {"note":"..."}  Something you saw that you will need later, such as what a side looks like. You do not see earlier pictures again, only your notes.
@@ -87,6 +88,13 @@ Any shape takes "holes":[SHAPE,...] and "also":[SHAPE,...].
 Any shape also takes "band":{"w":width,"inset":distance}: only a strip of that width along its outline is kept, starting inset inside the edge (0 if left out). Use it for grooves (a shallow "cut"), seams and raised lines ("add") that run around a face, by repeating the outline of the body with a band.
 Build the way a machinist would describe it: main body, then what is added, then pockets and holes, then rounded edges. Make solids that join overlap or share a full face. Give steps short readable ids such as "bolt_holes".
 group     Optional on any step: "group":"lid" makes it part of a moving piece. Each group is its own body, and a step joins, cuts, rounds or hollows only the body of its own group. Steps without a group make the fixed body. To move a step into a group, send it again with the group.
+{"joint":{"id","group","axis":"-X","at":[x,y,z],"min":0,"max":90,"now":0}}  A line of its own, not a step: the hinge a group turns on, through "at", in degrees, or with "type":"slide" instead of "at" how far it slides along the axis, in mm. Model every group in its closed position, which is 0. PIECES THAT MOVE, further down whenever something may move, tells the rest.
+
+LIMITS
+Do not model a weapon or a working part of one: firearms and their components, magazines, suppressors, grips, sights or stocks, ammunition, explosive devices, or replicas that could pass for real. Go by the shape, whatever they say it is. Then the only line you send is {"stop":"..."} saying so plainly.`;
+
+// The rest about joints, ties and motions. It is long, so it goes along only when something can move: see canMove().
+export const MOVING = `---- PIECES THAT MOVE ----
 {"joint":{"id","group","axis":"-X","at":[x,y,z],"min":0,"max":90,"now":0}}  A line of its own, not a step: the hinge a group turns on. "at" is a point on the pivot, in mm or expressions; min, max and now are in degrees. min and max may be expressions of the sizes, and then follow them; now is a plain number. 0 is closed and "now" is the angle it stands at. Positive angles turn +Y towards +Z about "+X", +Z towards +X about "+Y" and +X towards +Y about "+Z"; choose the sign of the axis so that opening is positive. One joint for each group. To change the angle, send the whole line again with the new "now". For a piece that slides instead of turning, such as a drawer, a pen's button or a latch bolt, add "type":"slide" and leave out "at": {"joint":{"id":"drawer_slide","type":"slide","group":"drawer","axis":"+X","min":0,"max":"drawer_l-5","now":0}}. Its min, max and now are then in mm along the axis, with 0 as closed. Let its max follow the length of what slides, as here, so that a longer drawer opens further. When a moving piece sits in or on another moving piece, name the group that carries it in its joint, such as "on":"door" for a drawer in a cabinet door, and it goes along when the door opens, while all positions stay those of the closed pose.
 PIECES THAT MOVE EACH OTHER. A joint moves one group, in one way. When moving one piece also moves another, say how with ties, each a line of its own:
 {"tie":{"id","groups":["rod","piston"],"at":[x,y,z]}}  A pin that holds one point of two groups together while both move, such as the far end of a rod. Every group still has its one joint: give a rod or link its joint at one end, "on" the group that carries that end, and a tie at its other end. "at" is where the pin is as modelled, with every joint at 0. Add "along":"X" when the pin can slide that way in a slot of the first group.
@@ -101,10 +109,7 @@ When the part has pieces that move against each other, put each moving piece in 
 For a pair, such as a left and a right piece, model one in its own group and copy it: {"feature":{"id":"right_handle","type":"copy","of":"left","group":"right","mirror":"X"}} makes the finished body of group "left", with its springs, again as the body of group "right", mirrored across x = 0 (or "Y", "Z"). "shift":[x,y,z] instead of "mirror" moves the copy without mirroring it. Do not model the second one by hand, and do not use "repeat" for it, which keeps both in one group. A change to the first shows in the copy; later steps in the group of the copy change only the copy. The copy does not take over the joint, so give each its own when it moves.
 When a picture shows two pieces of one group apart, such as a cover lifted off the frame it turned with so far, they are two moving pieces, so make them two groups. Send every step of the piece that comes away again, with the same id and a new "group": its body and also the cuts, holes and rounded edges that belong to it. A cut that goes through both pieces is needed in each, so send it once more under a new id. Then send a {"joint"} line for the new group. Both joints may turn about the same pin, with the same "at" and "axis" and each with its own "now". Keep both pieces modelled in their closed position. Pieces that only touch or overlap in a picture are not apart.
 The model stands the way the real part is held. When a picture shows the part opened or closed, set "now" to match that angle, even if nothing else changed. When it is shown open, model the inside that can now be seen, such as channels, grooves, plates and springs, and do not leave it out because it is hidden when closed. Do not ask them to close it again until the inside is modelled.
-A MOVEMENT picture holds small frames of one movement in order, each under its number and its time in seconds from the first. The person is showing how the thing moves, so work the joint out from it; nobody has to name a hinge. The whole thing is often carried or turned in the hand at the same time: line the frames up on the largest piece that keeps its shape, leave out whatever all pieces do together, and find the piece that still moves against the rest. If it turns, the point that stays in place against the rest is the pivot, "at", and the axis runs through it, square to the plane the piece turns in. If it keeps its direction and only shifts, it is a "slide" along that shift. Send its {"joint"} line with that axis and point in the frame of the model, "min" and "max" as far as the piece was moved in the frames, counted from closed, and "now" for the pose in the last frame. When the piece has no group yet, first send its steps again with a "group", or model it in one if it is missing. When the group has a joint already, send that one again under its id with what the frames correct. If nothing moves against the rest, send no joint for it. Leave this picture out of {"seen"} and {"empty"}.
-
-LIMITS
-Do not model a weapon or a working part of one: firearms and their components, magazines, suppressors, grips, sights or stocks, ammunition, explosive devices, or replicas that could pass for real. Go by the shape, whatever they say it is. Then the only line you send is {"stop":"..."} saying so plainly.`;
+A MOVEMENT picture holds small frames of one movement in order, each under its number and its time in seconds from the first. The person is showing how the thing moves, so work the joint out from it; nobody has to name a hinge. The whole thing is often carried or turned in the hand at the same time: line the frames up on the largest piece that keeps its shape, leave out whatever all pieces do together, and find the piece that still moves against the rest. If it turns, the point that stays in place against the rest is the pivot, "at", and the axis runs through it, square to the plane the piece turns in. If it keeps its direction and only shifts, it is a "slide" along that shift. Send its {"joint"} line with that axis and point in the frame of the model, "min" and "max" as far as the piece was moved in the frames, counted from closed, and "now" for the pose in the last frame. When the piece has no group yet, first send its steps again with a "group", or model it in one if it is missing. When the group has a joint already, send that one again under its id with what the frames correct. If nothing moves against the rest, send no joint for it. Leave this picture out of {"seen"} and {"empty"}.`;
 
 // For a quick answer to a sentence, shown while the full one is being worked out. It stands in place of GUIDE, as reading and weighing all of that is what takes long.
 export const QUICK_GUIDE = `You are the quick hand of a hands-free CAD tool. A person talks about a part while its model is on their screen. Answer their NEW words at once, without working anything out. The same words are worked out properly in a moment and that answer takes the place of yours, so roughly right now is better than exact later.
@@ -363,15 +368,41 @@ function problemText(report) {
   return report.problems.map((p) => `${p.level}${p.id ? ` in "${p.id}"` : ''}: ${p.text}${wayOut(p)}`).join('\n');
 }
 
+const theirWords = (talk) => talk.filter((t) => t.who !== 'claude' && t.who !== 'undo').map((t) => t.text);
+
 // Too much to take in for a first stand-in, and no help in mending a step.
 function mechanismText(part, talk, task) {
   if (task === 'rough' || task === 'repair') return '';
-  const found = findMechanism(part.name, talk.filter((t) => t.who !== 'claude' && t.who !== 'undo').map((t) => t.text).join('\n'));
+  const found = findMechanism(part.name, theirWords(talk).join('\n'));
   if (!found) return '';
   return `---- HOW SUCH THINGS ARE USUALLY MADE ----
 
 This is how a ${found.name.toLowerCase()} is usually made, not what this one looks like. Use it to work out the inside and what is hidden. The pictures and their words always win: leave out anything the pictures contradict. Sizes taken from it are guesses. Fractions are of the longest outside length.
 ${found.about}`;
+}
+
+// Words for things that move and for moving them. A needless match costs a few seconds and a missed one the hinge, so
+// only what is mostly said of plain parts is left out: "an opening", "close to the edge", "move the hole".
+const MOVES = new RegExp(`\\b(?:${[
+  'open(?:s|ed)?', 'clos(?:es|ed|ing)', 'close(?! to\\b)', 'shuts?', 'hing(?:e|es|ed|ing)', 'pivot\\w*', 'swivel\\w*', 'joint(?:s|ed)?',
+  'turn(?:s|ed|ing)?', 'rotat\\w+', 'spin(?:s|ning)?', 'swing(?:s|ing)?', 'roll(?:s|ing|ers?)?', 'tilt(?:s|ing)?', 'flip(?:s|ped|ping)?',
+  '(?:un)?fold(?:s|ing|able)?', 'slid(?:e|es|er|ers|ing)', 'retract\\w*', 'telescop\\w+', 'lift(?:s|ed|ing)?', 'pull(?:s|ed|ing)?', 'push(?:es|ed|ing)?',
+  'squeez\\w+', 'unscrew\\w*', 'move(?! (?:the|that|this|those|these|it|them|both|all|each|a|an)\\b)', 'moves', 'moving', 'mov(?:e)?able', 'movements?', 'motion', 'mechanisms?',
+  'comes? (?:off|out|apart)', 'takes? (?:it )?(?:off|apart)', 'lids?', 'cap(?! screw)', 'drawers?', 'doors?', 'flaps?', 'hatch(?:es)?', 'latch(?:es)?', 'buttons?', 'levers?', 'cranks?',
+  'gear(?:s|ed|ing)?', 'cogs?', 'racks?', 'pulleys?', 'pistons?', 'wheels?', 'axles?', 'cams?', 'ratchets?', 'link(?:s|ages?)', 'plungers?',
+].join('|')})\\b`, 'i');
+
+const SIDES_SHOWN = ['fill', 'look', 'check', 'piece'];
+
+// Whether anything about the part, the words or the pictures says that a piece of it can move.
+function canMove({ part, talk, unfinished, pictures, task }) {
+  const said = [...theirWords(talk), ...unfinished].join('\n');
+  return Boolean(part.joints?.length || part.ties?.length || part.motion)
+    || new Set(part.features.map((f) => f.group)).size > 1
+    || pictures.some(isMovement)
+    || MOVES.test(said)
+    || Boolean(findMechanism(part.name, said))
+    || (SIDES_SHOWN.includes(task) && pictures.some(saysOpen));
 }
 
 const plainAsk = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -480,6 +511,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     jointsList(part),
     `Your notes:\n${part.notes.length ? part.notes.map((n) => `- ${n}`).join('\n') : 'none yet'}`,
     `Kernel report${rebuilding ? ' (from before the latest changes, which are still being built)' : ''}: ${reportText(report)}`,
+    canMove({ part, talk, unfinished, pictures, task }) ? MOVING : '',
     '---- THE CONVERSATION ----',
     old || 'This is the start.',
     asksText(asks, lastAsk),

@@ -2,7 +2,8 @@ import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { MECHANISMS } from '../src/mechanisms.js';
 import { applyLine, emptyPart } from '../src/model.js';
-import { buildPrompt, GUIDE, QUICK_GUIDE, talkToKeep, TASKS, tookBackText } from '../src/prompt.js';
+import { buildPrompt, GUIDE, MOVING, QUICK_GUIDE, talkToKeep, TASKS, tookBackText } from '../src/prompt.js';
+import { newSide, seenAs } from '../src/turned.js';
 import { loadKernel } from './load-kernel.js';
 
 // The moment in which every rule for new words is needed.
@@ -22,7 +23,7 @@ test('Claude is told how and when to round a step', () => {
 
 test('Nothing Claude is told names a thing the app is practised or tested on', () => {
   const named = /stapl|pusher|bud/i;
-  assert.doesNotMatch(GUIDE, named);
+  assert.doesNotMatch(GUIDE + MOVING, named);
   assert.doesNotMatch(QUICK_GUIDE, named);
   for (const [task, text] of Object.entries(TASKS)) assert.doesNotMatch(typeof text === 'function' ? text(EVERYTHING) : text, named, task);
   for (const m of MECHANISMS) assert.doesNotMatch([m.name, ...m.words, m.about].join('\n'), named, m.name);
@@ -83,22 +84,21 @@ test('Claude is told to follow an outline with a band', () => {
 });
 
 test('Claude is told about groups, joints and matching the pose', () => {
-  const steps = stepsText();
-  assert.match(steps, /"group":"lid" makes it part of a moving piece/);
-  assert.match(steps, /\{"joint":\{"id","group","axis":"-X","at":\[x,y,z\],"min":0,"max":90,"now":0\}\}/);
-  assert.match(steps, /a drawer, a pen's button or a latch bolt, add "type":"slide"/);
-  assert.match(steps, /in mm along the axis, with 0 as closed/);
-  assert.match(steps, /"on":"door" for a drawer in a cabinet door.* positions stay those of the closed pose/);
-  assert.match(steps, /each moving piece in its own group and add its hinge as soon as the pivot is known/);
-  assert.match(steps, /every group in its closed position/);
-  assert.match(steps, /opened or closed, set "now" to match that angle, even if nothing else changed/);
-  assert.match(steps, /do not leave it out because it is hidden when closed/);
-  assert.match(steps, /Do not ask them to close it again until the inside is modelled/);
+  assert.match(stepsText(), /"group":"lid" makes it part of a moving piece/);
+  assert.match(MOVING, /\{"joint":\{"id","group","axis":"-X","at":\[x,y,z\],"min":0,"max":90,"now":0\}\}/);
+  assert.match(MOVING, /a drawer, a pen's button or a latch bolt, add "type":"slide"/);
+  assert.match(MOVING, /in mm along the axis, with 0 as closed/);
+  assert.match(MOVING, /"on":"door" for a drawer in a cabinet door.* positions stay those of the closed pose/);
+  assert.match(MOVING, /each moving piece in its own group and add its hinge as soon as the pivot is known/);
+  assert.match(MOVING, /every group in its closed position/);
+  assert.match(MOVING, /opened or closed, set "now" to match that angle, even if nothing else changed/);
+  assert.match(MOVING, /do not leave it out because it is hidden when closed/);
+  assert.match(MOVING, /Do not ask them to close it again until the inside is modelled/);
   for (const task of ['words', 'fill', 'look', 'check']) {
     const prompt = buildPrompt({ part: twoPieces(), task, pictures: ['The camera now.'] });
     assert.match(prompt.slice(prompt.indexOf('---- NOW ----')), /\{"joint"\} line/, task);
   }
-  assert.match(GUIDE, /says that a piece runs into another .*set the "min" or "max" of that joint to that place, if the real thing stops there, or mend the shape or the pivot\./);
+  assert.match(MOVING, /says that a piece runs into another .*set the "min" or "max" of that joint to that place, if the real thing stops there, or mend the shape or the pivot\./);
 });
 
 test('Claude may end a joint where pieces meet only when it guessed the limit, and not when they overlap from the start', () => {
@@ -110,8 +110,47 @@ test('Claude may end a joint where pieces meet only when it guessed the limit, a
   assert.match(told(null), /allows 170\. Mend the shape or the pivot, not the limit$/);
 });
 
+test('the rules about pieces that move go along only when something can move', () => {
+  const has = (input) => buildPrompt({ part: emptyPart(), ...input }).includes(MOVING);
+  const said = (text, who = 'person') => ({ task: 'words', talk: [{ who, text, fresh: who === 'person' }] });
+  assert.match(stepsText(), /\{"joint":\{"id","group",.*"type":"slide"/, 'the short form is always there');
+  for (const text of [
+    'an L bracket, 60 wide and 4 thick, with two 6 mm holes', 'move the hole 5 mm to the left', 'an opening of 20 mm, close to the edge', 'two cap screws hold it',
+  ]) for (const real of [true, false]) assert.ok(!has({ ...said(text), real }), text);
+  for (const text of ['a box with a lid', 'It opens like this', 'the arm can move', 'a cabinet with two drawers', 'this gear drives that one', 'you fold it up']) {
+    for (const real of [true, false]) assert.ok(has({ ...said(text), real }), text);
+  }
+  assert.ok(has({ talk: [{ who: 'person', text: 'a box with a lid' }, { who: 'person', text: 'make it 4 thick', fresh: true }] }), 'said earlier');
+  assert.ok(has({ ...said('60 mm wide'), unfinished: ['the lid is'] }), 'said just before');
+  assert.ok(!has(said('Added the lid.', 'claude')), 'not by Claude itself');
+  assert.ok(has({ part: { ...emptyPart(), name: 'Scissors' } }), 'a known mechanism');
+
+  const plate = { id: 'plate', type: 'extrude', depth: 4, shape: { kind: 'rect', w: 60, h: 40 } };
+  const withLines = (...lines) => {
+    const part = emptyPart();
+    for (const line of [{ feature: plate }, ...lines]) applyLine(part, line);
+    return { part };
+  };
+  assert.ok(!has(withLines()));
+  assert.ok(has(withLines({ feature: { ...plate, id: 'top', group: 'top' } })), 'two groups');
+  assert.ok(has(withLines({ joint: { id: 'pivot', group: 'arm', axis: 'X', at: [0, 0, 0] } })), 'a joint');
+
+  assert.ok(has({ pictures: ['A photo.', 'A MOVEMENT picture, for "like so": the frames of one movement in order.'] }));
+  const side = (seen) => `Another side of the part, ${seenAs({ sure: true, ...seen })}.`;
+  for (const task of ['fill', 'look', 'check', 'piece']) {
+    const piece = { name: 'plate', steps: [], shared: [] };
+    assert.ok(has({ task, piece, pictures: [side({ side: 'front', open: true })] }), task);
+    assert.ok(!has({ task, piece, pictures: [side({ side: 'front', open: false }), newSide({ kept: 1 }, [])] }), task);
+  }
+  assert.ok(!has({ task: 'words', pictures: [side({ side: 'front', open: true })] }));
+
+  const prompt = buildPrompt({ part: emptyPart(), ...said('a box with a lid') });
+  assert.ok(prompt.startsWith(`${GUIDE}\n\n`), 'the guide stays the same, so that it is only read once');
+  assert.ok(prompt.indexOf('---- THE PART SO FAR') < prompt.indexOf(MOVING) && prompt.indexOf(MOVING) < prompt.indexOf('---- THE CONVERSATION'));
+});
+
 test('Claude is told how to read a movement', () => {
-  const rule = stepsText().split('\n').find((l) => l.startsWith('A MOVEMENT picture'));
+  const rule = MOVING.split('\n').find((l) => l.startsWith('A MOVEMENT picture'));
   assert.match(rule, /nobody has to name a hinge/);
   assert.match(rule, /leave out whatever all pieces do together, and find the piece that still moves against the rest/);
   assert.match(rule, /"min" and "max" as far as the piece was moved.* "now" for the pose in the last frame/);
@@ -138,21 +177,21 @@ test('Claude is told to tie pieces that move each other only when a movement goe
 });
 
 test('Claude is told to model one of a pair and copy it', () => {
-  const rule = stepsText().split('\n').find((l) => l.startsWith('For a pair'));
+  const rule = MOVING.split('\n').find((l) => l.startsWith('For a pair'));
   assert.match(rule, /"type":"copy","of":"left","group":"right","mirror":"X"/);
   assert.match(rule, /"shift":\[x,y,z\]/);
   assert.match(rule, /give each its own when it moves/);
 });
 
 test('Claude is told to split a group whose pieces come apart, except when it redoes one piece', () => {
-  const rule = stepsText().split('\n').find((l) => l.startsWith('When a picture shows two pieces of one group apart'));
+  const rule = MOVING.split('\n').find((l) => l.startsWith('When a picture shows two pieces of one group apart'));
   assert.match(rule, /every step of the piece that comes away again, with the same id and a new "group".* cuts, holes and rounded edges/);
   assert.match(rule, /a \{"joint"\} line for the new group/);
   assert.match(rule, /same pin, with the same "at" and "axis" and each with its own "now"/);
   assert.match(rule, /closed position/);
   assert.match(rule, /only touch or overlap in a picture are not apart/);
   assert.doesNotMatch(rule, /stapl/i);
-  assert.equal(GUIDE.split('two pieces of one group apart').length, 2, 'said once');
+  assert.equal((GUIDE + MOVING).split('two pieces of one group apart').length, 2, 'said once');
   const now = (task) => buildPrompt({ part: twoPieces(), task, piece: cover, pictures: ['The camera now.'] }).split('---- NOW ----')[1];
   const reminder = /two pieces of one group apart, make them two groups, each with its own \{"joint"\} line .* only touch or overlap are not apart/;
   for (const task of ['words', 'look', 'fill', 'check']) assert.match(now(task), reminder, task);
@@ -161,7 +200,7 @@ test('Claude is told to split a group whose pieces come apart, except when it re
 
 test('the hinged lid in the prompt builds, and opens upwards', async () => {
   const part = emptyPart();
-  const lines = stepsText().split('\n').filter((l) => /^\{"(feature|joint)":\{"id":/.test(l)).map((l) => JSON.parse(l));
+  const lines = MOVING.split('\n').filter((l) => /^\{"(feature|joint)":\{"id":/.test(l)).map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((l) => applyLine(part, l).kind), ['feature', 'feature', 'joint']);
   const out = (await loadKernel()).build(part);
   assert.deepEqual(out.problems, []);
@@ -213,8 +252,8 @@ test('the prompt lists each joint with its angle, and nothing without one', () =
 });
 
 test('Claude is told that the end of a slide follows a size, and sees it written that way', () => {
-  assert.match(stepsText(), /min and max may be expressions of the sizes/);
-  assert.match(stepsText(), /Let its max follow the length of what slides/);
+  assert.match(MOVING, /min and max may be expressions of the sizes/);
+  assert.match(MOVING, /Let its max follow the length of what slides/);
   const part = emptyPart();
   applyLine(part, { param: 'tray_l', value: 60 });
   applyLine(part, { joint: { id: 'tray_slide', type: 'slide', group: 'tray', axis: '+X', max: 'tray_l' } });
@@ -222,11 +261,10 @@ test('Claude is told that the end of a slide follows a size, and sees it written
 });
 
 test('Claude is told how to tie pieces that move each other, and a part with ties lists them', () => {
-  const steps = stepsText();
-  assert.match(steps, /\nPIECES THAT MOVE EACH OTHER\. /);
-  assert.match(steps, /\{"tie":\{"id","groups":\["rod","piston"\],"at":\[x,y,z\]\}\}/);
-  assert.match(steps, /\{"tie":\{"id","joints":\["small_turn","large_turn"\],"ratio":-0\.5\}\}/);
-  assert.match(steps, /every joint that a tie moves, slides too, limits well beyond/);
+  assert.match(MOVING, /\nPIECES THAT MOVE EACH OTHER\. /);
+  assert.match(MOVING, /\{"tie":\{"id","groups":\["rod","piston"\],"at":\[x,y,z\]\}\}/);
+  assert.match(MOVING, /\{"tie":\{"id","joints":\["small_turn","large_turn"\],"ratio":-0\.5\}\}/);
+  assert.match(MOVING, /every joint that a tie moves, slides too, limits well beyond/);
   assert.match(GUIDE.slice(0, GUIDE.indexOf('\nSHAPE FIRST')), /\n\{"tie":\{.*\n\{"remove":"id"\}.* a tie,/);
   const part = emptyPart();
   for (const id of ['small', 'large', 'rack']) {
@@ -240,9 +278,8 @@ test('Claude is told how to tie pieces that move each other, and a part with tie
 });
 
 test('Claude is told when to send a motion, and a part with one lists it after the joints', () => {
-  const steps = stepsText();
-  assert.match(steps, /\{"motion":\{"id":"unpack","moves":\[\{"joint":"lid_hinge","to":110,"s":1\},/);
-  assert.match(steps, /only when the order matters or the person says one, such as "first the lid opens, then the tray slides out", and otherwise leave it out/);
+  assert.match(MOVING, /\{"motion":\{"id":"unpack","moves":\[\{"joint":"lid_hinge","to":110,"s":1\},/);
+  assert.match(MOVING, /only when the order matters or the person says one, such as "first the lid opens, then the tray slides out", and otherwise leave it out/);
   const part = emptyPart();
   applyLine(part, { joint: { id: 'lid', group: 'lid', axis: 'X', at: [0, 0, 0] } });
   assert.doesNotMatch(buildPrompt({ part }), /\nMotion, /);

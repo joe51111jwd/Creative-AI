@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CASES } from '../scripts/eval-cases.mjs';
 import { unknownFields } from '../src/fields.js';
 import { TYPES } from '../src/model.js';
-import { GUIDE } from '../src/prompt.js';
+import { GUIDE, MOVING } from '../src/prompt.js';
 import { loadKernel } from './load-kernel.js';
 
 const rect = { kind: 'rect', w: 20, h: 10 };
@@ -179,7 +179,7 @@ function example(text, from) {
 const examples = (text, start) => [...text.matchAll(start)].map((m) => example(text, m.index + m[0].length - 1));
 
 test('no step in the guide has a field that is reported', () => {
-  const steps = [...examples(GUIDE, /^[a-z, ]+\{(?="id")/gm), ...examples(GUIDE, /\{"feature":\{/g)];
+  const steps = [...examples(GUIDE, /^[a-z, ]+\{(?="id")/gm), ...examples(GUIDE + MOVING, /\{"feature":\{/g)];
   // The guide has one example for fillet and chamfer together.
   assert.deepEqual([...new Set(steps.map((f) => f.type))].sort(), TYPES.filter((t) => t !== 'chamfer').sort());
   steps.forEach(known);

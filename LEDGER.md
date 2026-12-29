@@ -512,3 +512,47 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
   - the Mac was very busy (load 125 to 330), which makes the seconds less certain
 - Brief conflicts or change requests: none
 - Next step: time a look at a part with one step, such as a plain plate, before more rules are split
+
+### Entry 020
+- Date: 2026-12-29 01:30 PST
+- Agent: Claude Code
+- Goal: measure T-040b-2 (C-040b), which sends the rules about hinges, ties and movements (`MOVING` in talk-cad/src/prompt.js) only when something can move
+- What changed:
+  - this entry only. The code and its tests are as they were checked
+- How it was measured: `node scripts/eval.mjs bracket-spoken hinged-box --runs 3`, on this change and on a separate copy of e5d44fef, side by side, with a load of 110 to 160. Seconds are all answers of a run added up
+- Results, all 12 runs. `GUIDE` went from 32,653 to 26,235 letters. The bracket was never sent `MOVING`, the box always:
+
+  | Case, run | Score before | Score after | Seconds before | Seconds after |
+  |---|---|---|---|---|
+  | bracket-spoken 1 | 100 | 100 | 42.4 | 42.6 |
+  | bracket-spoken 2 | 100 | 100 | 44.0 | 52.9 |
+  | bracket-spoken 3 | 100 | 100 | 47.0 | 43.1 |
+  | hinged-box 1 | 9.2, lid shut 85.4 | 9.2, lid shut 85.4 | 33.8 | 40.7 |
+  | hinged-box 2 | 9.2, lid shut 85.4 | 11.1, lid shut 94.1 | 36.7 | 52.9 |
+  | hinged-box 3 | 7.2, lid shut 93.9 | 8.9, lid shut 93.8 | 39.4 | 40.4 |
+
+  The bracket has no joint. The hinge of the box, true limits 0 to 110:
+
+  | Run | Before | After |
+  |---|---|---|
+  | 1 | 0° off, line 0.7 % off, 0 to 110 | 0° off, line 0.7 % off, 0 to 110 |
+  | 2 | 0° off, line 0.7 % off, 0 to 110 | 0° off, line 0 % off, 0 to 120 |
+  | 3 | 0° off, line 0 % off, 0 to 120 | 0° off, line 0.7 % off, 0 to 110 |
+
+- Six more runs of hinged-box on each version, as all three were slower after the change. Here the queue let "before" go first and "after" right behind it, with a load of 250 to 360, so these seconds are not from the same minutes:
+
+  | | Before | After |
+  |---|---|---|
+  | Seconds | 33.7, 34.0, 48.1, 36.7, 41.2, 38.0 | 42.2, 34.2, 38.8, 38.1, 40.5, 40.4 |
+  | Score, lid shut | 84.3, 82.4, 89.8, 82.4, 85.4, 89.8 | 89.8, 94.1, 97.5, 100, 94.1, 85.4 |
+  | Hinge | right in all 6 | right in all 6 |
+
+- Decisions (and why):
+  - keep the change. The bracket scores the same, and its mean of 46.2 s against 44.5 s is within its runs. Over all nine runs the box takes 40.9 s against 38.0 s, while the runs of one version differ by 14 to 19 s. Its score with the lid shut is 92.7 against 86.5, and the hinge was made in all 18 runs
+- Problems:
+  - no gain in total seconds shows for the bracket: its `fill` answer alone went from 16 to 31 s between runs
+  - the first rough sketch of the box is about 2 s slower: 7.1, 6.9, 8.2 s before and 9.0, 8.7, 9.4 s after, and 3.4 to 5.1 against 5.8 to 6.9 s in the second round. The likely reason is that `MOVING` is no longer in the part that Claude caches. A rough sketch may send no joints at all, so it has no use for `MOVING`
+  - the eval compares the box as Claude left it, with the lid open, with a true box that is shut. That gives the scores of about 9, and "axis none" in run 3 before, run 2 after and 8 of the 12 extra runs, although the hinge is in the saved model. "Lid shut" and the hinges above are from the same saved models with every joint set to 0, scored with `shapeScore` and `pieceScore`
+- Evidence: test/prompt.test.js 69 of 69 passed, test/fields.test.js 12 of 12
+- Brief conflicts or change requests: none
+- Next step: leave `MOVING` out when the task is `rough`, and have the eval shut the model's joints before it scores hinged-box

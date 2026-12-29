@@ -13,6 +13,8 @@ export function takenAfter(side, views) {
 }
 
 export const seenAs = ({ side, open, sure }) => `seen as the ${side}${open === undefined ? '' : open ? ', open' : ', closed'}${sure ? '' : ', but not sure'}`;
+// Whether the words about a picture say so, as above. An inside that nobody called open or closed counts too.
+export const saysOpen = (text) => /\bseen as the (?:\w+, open\b|inside(?!, closed))/.test(text);
 
 export const NEW_SIDE = 'A new side of the part, not studied yet.';
 export const newSide = (side, views) => `${NEW_SIDE}${takenAfter(side, views)}`;

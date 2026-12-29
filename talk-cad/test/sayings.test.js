@@ -24,7 +24,8 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     camera: { live },
     turnView: (view) => called.push(`turn ${view}`),
     stage: { dataset: { mode } },
-    viewer: { pieces, out, inside, turn: () => called.push('turn'), turnBy: () => called.push('turnBy'), fit: () => called.push('fit') },
+    viewer: { pieces, out, inside, turn: () => called.push('turn'), turnBy: () => called.push('turnBy') },
+    fitView: () => called.push('fit'),
     rec: { mark: () => called.push('mark') },
     recorder: { on: recording },
     mode,
@@ -892,4 +893,29 @@ test('"flip it over" turns the view over, but not what the camera shows or what 
   }
   assert.deepEqual(splits('flip it over and make the wall 3 mm'), ['flip it over', 'make the wall 3 mm']);
   assert.equal(commandsWith({ ...state, live: true })('flip the model over'), 'turn over');
+});
+
+test('"zoom in on the slot" and its like go closer to a step or piece on show, and to nothing else', () => {
+  const slot = { ...body, id: 'slot', op: 'cut', group: 'top_lid' };
+  const state = { part: partWith([body, { ...lid, group: 'top_lid' }, slot, { ...body, id: 'knob', group: 'knob', off: true }], [{ ...joint, group: 'top_lid', type: 'hinge' }]), pieces: 2 };
+  const { runs, splits, commandIn } = appWith(state);
+  const live = commandsWith({ ...state, mode: 'live', live: true });
+  for (const start of ['zoom in on', 'Where is', "where's", 'show me', 'Let me see', 'okay, look at']) {
+    for (const name of ['slot', 'lid', 'slot and the body']) {
+      const words = `${start} the ${name}`;
+      assert.equal(runs(words), 'lookCloser', words);
+      assert.ok(commandIn(words).viewOnly && commandIn(words).movesView, words);
+      assert.equal(live(words), /zoom|where/i.test(start) && 'lookCloser', `${words}, in front of the camera`);
+    }
+    for (const name of ['handle', 'slot and the handle', 'knob']) assert.equal(runs(`${start} the ${name}`), false, `${start} the ${name}`);
+  }
+  for (const words of ['zoom in on the top', 'look at the top', 'where is the top']) assert.equal(runs(words), false, `${words} is not the top_lid`);
+  assert.equal(runs('show me the top'), 'turn top');
+  assert.equal(runs('show me the back'), 'turn back');
+  assert.equal(runs('show the knob'), 'hideSteps');
+  assert.equal(runs('show me the pieces'), 'showApart');
+  assert.equal(commandsWith({ ...state, part: { ...state.part, features: [body, lid] } })('show me just the lid'), 'showAlone');
+  assert.deepEqual(splits('Zoom in on the slot and make the wall 3 mm'), ['zoom in on the slot', 'make the wall 3 mm']);
+  assert.deepEqual(splits('Look at the slot and zoom in'), ['look at the slot', 'zoom in']);
+  for (const words of ['look at the slot and make it wider', 'show me the slot and handle']) assert.equal(splits(words), null, `${words}: Claude gets it whole`);
 });

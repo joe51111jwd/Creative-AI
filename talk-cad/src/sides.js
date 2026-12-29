@@ -1,6 +1,6 @@
 // The sides of a part as people name them: which one a sentence shows, and which it talks about.
 // Also whether a sentence shows a movement.
-import { readSizes } from './model.js';
+import { hasNamed, piecesListed, readSizes, stepsNamed } from './model.js';
 
 const WORDS = {
   front: /front/,
@@ -216,6 +216,18 @@ export function insideAsked(plain, name = '') {
     const m = pattern.exec(words);
     return Boolean(m) && (!m.groups?.thing || isWhole(m.groups.thing, tidy(name)));
   });
+}
+
+const CLOSER = /^(?:zoom in on|show me|let me see|look at|where(?: is|'s| are)) the /;
+const ONLY_MODEL = /^(?:zoom in on|where(?: is|'s| are)) the /; // the others may be about the real part in front of the camera
+
+// The names of the steps or pieces that a sentence asks to see from closer by: "zoom in on the lid", "where is the slot".
+// `words` is the sentence in plain words, and `text` as it was said. Null when a name fits nothing that is on show, or is
+// that of a side: "look at the top" does not mean the "top_lid".
+export function closerAsked(words, text, part, onCamera = false) {
+  const isSide = (name) => !hasNamed(name, part) && Boolean(viewAsked(`show me the ${name}`) || insideAsked(`show me the ${name}`));
+  const isShown = (name) => !isSide(name) && stepsNamed(name, part).some((f) => !f.off);
+  return piecesListed(onCamera ? ONLY_MODEL : CLOSER, words, text, (names) => names.every(isShown));
 }
 
 // Whether that is asked as "what's inside", which in front of the camera may be about the real part.

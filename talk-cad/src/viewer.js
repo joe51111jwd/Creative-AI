@@ -399,18 +399,21 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
 
   const corners = (b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new T.Vector3(b[i & 1][0], b[(i >> 1) & 1][1], b[(i >> 2) & 1][2]));
 
+  // A box on a piece from where it was built to where that piece is shown, or on its way to.
+  const placedBox = (b, group) => {
+    const world = standOf(group);
+    const points = corners(b).map((c) => c.applyMatrix4(world).toArray());
+    return shiftBox(boxAround(points.map((c) => [c, c])), (apart && pieces?.find((p) => p.group === group)?.shift) || [0, 0, 0]);
+  };
+
   // The box around everything as it is shown, or on its way to.
-  const seen = () => (pieces && (apart || out.size) ? boxAround(pieces.map((p) => {
-    const world = standOf(p.group);
-    const points = corners(p.box).map((c) => c.applyMatrix4(world).toArray());
-    return shiftBox(boxAround(points.map((c) => [c, c])), apart ? p.shift : [0, 0, 0]);
-  })) : box);
+  const seen = () => (pieces && (apart || out.size) ? boxAround(pieces.map((p) => placedBox(p.box, p.group))) : box);
 
   // Where the view is, or where it is gliding to.
   const heading = () => glide?.to ?? { pos: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom };
 
-  // The view with a box filling the pane, from a named side or else from the direction it has or is turning to.
-  function framed(whole, name) {
+  // The view with a box filling this share of the pane, from a named side or else from the direction it has or is turning to.
+  function framed(whole, name, share = 0.7) {
     const target = new T.Vector3().addVectors(new T.Vector3(...whole[0]), new T.Vector3(...whole[1])).multiplyScalar(0.5);
     const held = heading();
     const dir = name ? new T.Vector3(...VIEWS[name]).normalize() : held.pos.clone().sub(held.target).normalize();
@@ -423,7 +426,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     const pts = corners(whole).map((p) => p.applyMatrix4(probe.matrixWorldInverse));
     const spanX = Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x));
     const spanY = Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y));
-    const zoom = Math.min((camera.right - camera.left) / Math.max(spanX, 1e-3), (camera.top - camera.bottom) / Math.max(spanY, 1e-3)) * 0.7;
+    const zoom = Math.min((camera.right - camera.left) / Math.max(spanX, 1e-3), (camera.top - camera.bottom) / Math.max(spanY, 1e-3)) * share;
     return { pos: probe.position, target, zoom };
   }
 
@@ -485,6 +488,25 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   function fit() {
     if (!box) return;
     fitTo(room ?? seen(), null, false);
+    hold();
+  }
+
+  // Goes closer to some steps, from the direction the model is seen from, until they fill about half of the pane.
+  // Each has the `meshes` of its solid as flash() gets them, and its `piece`. What a cutting solid reaches
+  // past its piece does not count, and a step without a solid, such as a rounding, counts as all of its piece.
+  function closeUp(steps) {
+    const boxes = steps.flatMap(({ meshes = [], piece = '' }) => {
+      const whole = groups.find((g) => g.name === piece)?.box;
+      if (!whole) return [];
+      const own = new T.Box3();
+      for (const { vertices } of meshes) own.union(new T.Box3().setFromArray(vertices));
+      const within = own.intersect(new T.Box3(new T.Vector3(...whole[0]), new T.Vector3(...whole[1])));
+      return [placedBox(within.isEmpty() ? whole : [within.min.toArray(), within.max.toArray()], piece)];
+    });
+    if (!box || !boxes.length) return;
+    const to = framed(boxAround(boxes), null, 0.5);
+    const all = framed(seen()).zoom;
+    glideTo({ ...to, zoom: Math.min(Math.max(to.zoom, all), all * ZOOM_ENDS[1]) });
     hold();
   }
 
@@ -975,7 +997,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   }
 
   return {
-    show, pose, flash, look, lookAtMoves, turn, turnBy, zoomBy, fit, sheet, movie, setInside, setApart, putBack,
+    show, pose, flash, look, lookAtMoves, turn, turnBy, zoomBy, closeUp, fit, sheet, movie, setInside, setApart, putBack,
     get apart() {
       return apart;
     },

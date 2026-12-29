@@ -23,7 +23,7 @@ import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether, toStudy } from './choose.js';
 import { driversOf, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
-import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, fitAsked, insideAsked, movementWords, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
+import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, closerAsked, fitAsked, insideAsked, movementWords, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, closeSent, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { TO_TRY, sayingsFor } from './sayings.js';
@@ -117,7 +117,7 @@ let inStore = null; // the part in the browser's storage as this tab last read o
 let otherPart = null; // that other one, from when its tab saved it until this tab saves
 let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
-let picked = null; // the step last clicked on in the model and when, its sizes, what was said of it, and the steps and sizes that it is true for
+let picked = null; // the step last clicked on in the model, or named to see it closer, and when, its sizes, what was said of it, and the steps and sizes that it is true for
 let stopped = null; // what stopped the pieces where they stand, and the joints and sizes that it is true for
 let refused = null; // the step their own change broke, and the sentence that says so
 let claude = null;
@@ -172,6 +172,7 @@ let justSaid = null; // the last sentence, with the part from when it was said, 
 let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
 const CORRECTING = 20000; // ms in which "no, 4 mm" or "a bit more" is about the size changed last
 let resized = null; // the one size the last sentence changed on the spot, which way and by how much, and the model and undo step from then
+let closer = null; // the steps to go closer to once the engine has their solids
 let viewMoved = 0; // when the last sentence turned or zoomed the view, or 0 when it did not
 const takenOut = new WeakSet(); // pictures they took out, which a request in flight may still hold
 let removed = null; // the last of those, while it can be brought back, and what was known of it
@@ -214,6 +215,8 @@ const engine = createEngine({
       const f = part.features.find((x) => x.id === id);
       viewer.flash(meshes, ['hole', 'pocket', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut', f?.group);
     }
+    if (closer) viewer.closeUp(part.features.filter((f) => closer.includes(f.id)).map((f) => ({ meshes: out.ghosts?.[f.id], piece: f.group })));
+    closer = null;
     const before = report?.problems ?? [];
     report = { empty: out.empty, box: out.box, volume: out.volume, bodies: out.bodies, problems: out.problems };
     for (const f of part.features) if (!f.off && !out.problems.some((p) => isError(p) && p.id === f.id)) good.set(f.id, clone(f));
@@ -361,7 +364,12 @@ async function pickStep(spot) {
   const id = await engine.pick(spot.group, spot.point);
   const f = s.part.features.find((x) => x.id === id);
   if (!f || mine !== picked || mine.by !== stepsAndSizes() || stood !== JSON.stringify(built.joints)) return;
-  mine.id = id;
+  markStep(mine, f);
+  rebuild([id], cause, false, null);
+}
+
+function markStep(mine, f) {
+  mine.id = f.id;
   mine.sizes = [...paramsUsed(f, s.part)];
   const sizes = mine.sizes.map((name) => {
     const { value, unit } = shownSize(s.part.params[name], s.units);
@@ -371,7 +379,6 @@ async function pickStep(spot) {
   mine.text = `${name[0].toUpperCase()}${name.slice(1)}${sizes.length ? `: ${sizes.join(', ')}` : ''}`;
   say(mine.text);
   draw();
-  rebuild([id], cause, false, null);
 }
 
 // A joint moved by hand, with its slider or by the piece itself. `first` begins a new undo step.
@@ -1191,6 +1198,21 @@ function zoomView(words) {
   viewer.zoomBy(/\bout\b/.test(words) ? 1 / step : step);
 }
 
+// Goes closer to the steps with these names and marks them, as a click on one does.
+function lookCloser(names) {
+  const steps = allNamed(names).filter((f) => !f.off);
+  picked = { id: null, at: Date.now(), sizes: [...new Set(steps.flatMap((f) => [...paramsUsed(f, s.part)]))], text: '', by: stepsAndSizes() };
+  if (steps.length === 1) markStep(picked, steps[0]);
+  else draw();
+  closer = steps.map((f) => f.id);
+  rebuild(closer, why, false, null);
+}
+
+function fitView() {
+  closer = null;
+  viewer.fit();
+}
+
 function showInside(on) {
   if (on) {
     viewer.putBack();
@@ -1369,6 +1391,7 @@ function drawSayings() {
     out: viewer.out.length > 0,
     cut: viewer.inside,
     piece: pieceToHide(s.part),
+    closer: firstOf('closer', (words) => closerNamed(words, words)),
     move: firstOf('move', (words) => stepsMoved(words, s.part, bareUnit()) && (own || resizesExample(words))),
     remove: own && firstOf('remove', (words) => removalNamed([words.replace('remove the ', '')], s.part)),
     limit: own && firstOf('limit', (words) => limitSaid(words, s.part)),
@@ -1438,6 +1461,8 @@ const ANY_MORE = /,?\s+any\s?more(?=(?:[\s,.!]+(?:please|now|for me|again))*[\s,
 const notWanted = (words, text) => (text.includes('?') ? null : NOT_WANTED.exec(words.replace(ANY_MORE, ''), text.replace(ANY_MORE, '')));
 const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
 
+const closerNamed = (words, text) => closerAsked(words, text, s.part, camera.live);
+
 // The piece that "show only the lid" names, or for "hide everything else" the one named last, if that is on screen.
 function aloneAsked(words) {
   const m = /^(?:show (?:me )?(?:(?:only|just) the (.+)|the (.+) (?:only|alone|on its own))|hide everything (?:(?:except(?: for)?|but) the (.+)|else))$/.exec(words);
@@ -1499,7 +1524,7 @@ const COMMANDS = [
   [{ exec: (words, text) => piecesBrought(words, text, (names) => removedBefore(names) !== null) }, onScreen((names) => returnNamed(names))],
   [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, movesView(turnView)],
   [/^(?:zoom (?:way )?(?:in|out)|(?:zoom in )?(?:(?:a (?:little bit|bit|little|lot)|way) )?closer)(?: (?:(?:way )?(?:more|further)|a (?:little bit|bit|little|lot)(?: more)?))?$/, movesView((m) => zoomView(m[0]))],
-  [{ exec: (words) => fitAsked(words) && words }, movesView(() => viewer.fit()), meansScreen],
+  [{ exec: (words) => fitAsked(words) && words }, movesView(fitView), meansScreen],
   [{ exec: (words) => insideAsked(words, s.part.name) && words }, viewOnly(() => showInside(true)), (words) => !asksWhatsInside(words) || meansView()],
   [/^close the cut$/, viewOnly(() => showInside(false)), () => viewer.inside],
   [/^((take|pull) (it )?apart|show me the pieces)$/, viewOnly(() => showApart(true)), () => viewer.pieces > 1],
@@ -1530,6 +1555,7 @@ const COMMANDS = [
   [{ exec: overAsked }, movesView(turnView), meansView],
   [/^(show (me )?(how it (works|moves)|it moving|the animation)|how does it (work|move)|play (it|the (animation|movement))|start the (animation|movement)|animate (it|the model)|make it move|let it run)$/, () => (player && !player.groups) || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0]))],
   [{ exec: playAsked }, playAlone, () => Boolean(round)],
+  [{ exec: closerNamed }, movesView(lookCloser)], // after all that shows something else, such as "show me the pieces"
   [/^(stop( it| playing| moving)?|pause( it)?|(stop|pause) the (animation|movement)|hold it there)$/, stopPlay, isPlaying],
   [/^((play it )?slower|(play it at )?half speed|slow (it )?down)$/, () => changePace(1 / 2), isPlaying],
   [/^((play it )?faster|(play it at )?double speed|speed (it )?up)$/, () => changePace(2), isPlaying],
@@ -1603,7 +1629,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, movesView(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
   // The names on the buttons under the 3D view. "Right" is on none of them, and mostly means yes.
   [{ exec: (words) => (/^(front|back|top|bottom|left|side|3[- ]?d)$/.test(words) ? viewAsked(`${words} view`) : null) }, movesView(turnView), meansView],
-  [{ exec: (words) => centerAsked(words) && words }, movesView(() => viewer.fit()), centersView],
+  [{ exec: (words) => centerAsked(words) && words }, movesView(fitView), centersView],
   [/^(the )?inside$/, viewOnly(() => showInside(true)), meansView],
   [ASKS_SAYINGS, () => showSayings(true)],
   [ASKS_CHECK, () => ask('check'), ownModel],
@@ -1655,8 +1681,11 @@ function splitCommand(text) {
   const command = first ? commandIn(first, COMMANDS, false) : null;
   if (command && rejectsLast(withoutStart(plainWords(rest)))) return { command, rest: null }; // the reason for "undo that", which must not undo twice
   // In "hide the lid and handle" the handle is one more piece, that was not found. So nothing is hidden or moved, and Claude gets all of it.
-  const listing = command && LISTS_PIECES.test(command.words) && mayStartWithName(rest);
-  return { command: listing && !splitCommand(rest).command ? null : command, rest };
+  // In "look at the lid and make it thicker" Claude has to hear what "it" is.
+  const near = command && closerNamed(command.words, command.words);
+  const listing = command && (near || LISTS_PIECES.test(command.words)) && mayStartWithName(rest);
+  const goesOn = near && /\b(?:it|its|them|they|their)\b/i.test(rest);
+  return { command: (listing || goesOn) && !splitCommand(rest).command ? null : command, rest };
 }
 
 // "Make the wall 4 mm. New part. It is a round lid" as what comes before the new part, or '' when it comes first. Null when none is asked for.

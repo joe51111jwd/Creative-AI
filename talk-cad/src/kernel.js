@@ -27,7 +27,7 @@ const CHECKS = 48; // a free curve of an outline that was moved inwards is measu
 const MANY = 20; // of more copies than this only the boxes are compared with the body
 const OWN = ['extrude', 'cylinder', 'revolve', 'loft', 'sweep']; // steps that take "round"
 const HOLLOWS = [...OWN, 'sphere']; // steps that take "hollow"
-const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend"
+const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend" and "outside"
 const NOTHING = 'it removes nothing: it does not touch the solid';
 const DOME = [16.6, 33.2, 49.8, 66.4, 83]; // where along the quarter turn of a dome its sections lie, in degrees; uneven steps make it bulge
 const HIDDEN = 'it adds nothing: it lies wholly inside the body, so remove it or move it to where it shows';
@@ -35,6 +35,7 @@ const NO_BLEND = 'there was nothing to blend into: it does not meet the body of 
 const FEW = 4; // edges to round that do not meet are tried at least so many at once, as long as that goes
 const RING = 8; // from so many copies all the way round, a cut in a round body is made in one sector and repeated
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
+const INTO_WALL = 0.05; // what is cut off at the inner face of a wall ends this far inside it, in mm
 // Directions spread evenly all round, about 10 degrees apart.
 const ALL_ROUND = Array.from({ length: 400 }, (_, i) => {
   const z = 1 - (2 * i + 1) / 400;
@@ -4794,11 +4795,63 @@ export function createKernel(r) {
     return before - volumeOf(beyond) < Math.max(before * 1e-7, 1e-6);
   }
 
-  function takesBlend(f, warn) {
-    if (f.blend === undefined || f.blend === null) return false;
+  function takesWhenAdding(f, what, warn) {
+    if (!isGiven(f[what])) return false;
     if (BLENDS.includes(f.type) && (f.op ?? 'add') === 'add') return true;
-    warn(`"blend" was left out: it only works when adding ${BLENDS.join(', ')}`);
+    warn(`"${what}" was left out: it only works when adding ${BLENDS.join(', ')}`);
     return false;
+  }
+
+  const takesBlend = (f, warn) => takesWhenAdding(f, 'blend', warn);
+
+  // The solids of a step without what lies in the space of the hollow step it names, or beyond it.
+  // `earlier` has the steps of the group so far.
+  function keptOutside(list, f, num, warn, earlier) {
+    const leftOut = (why) => {
+      warn(`"outside" was left out: ${why}`);
+      return list;
+    };
+    const named = earlier.find((e) => e.f.id === f.outside);
+    if (!named) return leftOut(`there is no earlier step "${f.outside}" in its group`);
+    if (!named.solid?.bodies) return leftOut(`"${f.outside}" is not a step with "hollow"`);
+    let kept;
+    try {
+      const into = Math.min(INTO_WALL, num(named.f.hollow.t) / 4);
+      const bodies = named.solid.bodies().map((b) => ({ box: looseBox(b.outer), space: once(() => intoWall(b.space(), into)) }));
+      kept = list.map((shape) => {
+        const near = bodies.filter(({ box }) => overlap(box, looseBox(shape)));
+        return near.length ? shape.solids.flatMap((solid) => near.reduce((left, { space }) => left.flatMap((s) => nearSide(s, space())), [solid])) : [shape];
+      });
+    } catch (err) {
+      return leftOut(reason(err));
+    }
+    const gone = kept.filter((solids) => !solids.length).length;
+    if (gone === list.length) throw new Error(`all of it lies in the space inside "${f.outside}": leave out "outside", or move it to the wall`);
+    if (gone) warn(`${gone} of ${list.length} copies lie wholly in the space inside "${f.outside}" and were left out`);
+    return kept.flat();
+  }
+
+  // The space inside a hollow body, reaching a hair into its walls all round. A solid cut off right at the wall
+  // shares a face with it, and seams that lie in line, as on a ball, also make a join go wrong. So it is turned
+  // too, by so little that it still covers all of the space.
+  function intoWall(space, by) {
+    const larger = offsetSolid(space, by);
+    if (!larger) return space;
+    const [low, high] = looseBox(larger);
+    return larger.rotate((by / dist(low, high)) * (180 / Math.PI), between(low, high), unit([1, 2, 3]));
+  }
+
+  // What is left of a solid on its own side of a space: the largest piece, as those past the space
+  // are cut off from it. A bar that comes out evenly on both sides keeps both its ends.
+  function nearSide(solid, space) {
+    const cut = solid.cut(space);
+    const [before, after] = [solid, cut].map((s) => r.measureVolume(s));
+    if (before - after < Math.max(before * 1e-7, 1e-6)) return [solid];
+    const left = pieces(cut);
+    if (!left.every(sound)) throw new Error('it could not be cut off at the wall');
+    const sizes = left.map((s) => r.measureVolume(s));
+    const most = Math.max(...sizes);
+    return left.filter((_, i) => sizes[i] > most * 0.99);
   }
 
   // The edges of the joined body where the old body and the added solids meet: those
@@ -4974,14 +5027,16 @@ export function createKernel(r) {
     return own.made;
   }
 
-  // The solids of a step where they go, and what the checks need to know of them.
-  function placedSolids(f, num, box, warn, source, body) {
+  // The solids of a step where they go, and what the checks need to know of them. `earlier` has the steps of the
+  // group so far when these solids have to stay out of the space inside one of them, and is null otherwise.
+  function placedSolids(f, num, box, warn, source, body, earlier) {
     const sharp = f.type === 'pocket' ? grown(source, f, num) : isGroove(f) ? grooves(f, num, body, warn) : tools(f, num, box, warn);
     const soft = soften(sharp, f, num, warn);
     const thinned = thin(soft, sharp, f, num, warn, box);
     const walls = thinned.map(({ made }) => made);
     const whole = thinned.map((s) => s.whole);
-    const list = place(walls, f, num);
+    const placed = place(walls, f, num);
+    const list = earlier ? keptOutside(placed, f, num, warn, earlier) : placed;
     const anyHollow = walls.some((s, i) => s !== whole[i]);
     const coil = f.type === 'spring';
     const added = coil && (f.op ?? 'add') === 'add';
@@ -5004,6 +5059,7 @@ export function createKernel(r) {
   // `key` holds the step, the sizes it uses and the steps of its source.
   function step(body, f, key, num, warn, keepTool, keepSprings, keepCopies, earlier, source, wait) {
     const blends = takesBlend(f, warn);
+    const staysOut = takesWhenAdding(f, 'outside', warn);
     if (f.type === 'copy') return copyGroup(body, f, key, num, source, keepTool, keepSprings);
     if (f.type === 'fillet' || f.type === 'chamfer') {
       if (!body) throw new Error('there is no solid yet');
@@ -5017,7 +5073,7 @@ export function createKernel(r) {
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
     const box = once(() => body?.boundingBox.bounds); // slow, and few steps need it
     if (f.type === 'extrude' && f.within && !trimmedWithin(f)) warn('"within" was left out: it only works when adding an extrude');
-    const make = (seen, say) => placedSolids(f, num, seen, say, source, body);
+    const make = (seen, say) => placedSolids(f, num, seen, say, source, body, staysOut ? earlier : null);
     // A groove hangs on the walls it is cut into, and not just on the box around them.
     const own = isGroove(f) ? make(box, warn) : ownOf(key, box, warn, make);
     let { list } = own;
@@ -5805,6 +5861,17 @@ export function createKernel(r) {
     }).reduce((a, b) => a.fuse(b));
   }
 
+  // The space between a solid and the walls left of it. Its faces are those of the walls that lie off the
+  // outside, with a lid on each opening: the cut can take forever on an egg, whose whole outside is the same in both.
+  function spaceIn(outer, walls) {
+    return sewn(() => {
+      const skin = outerShell(outer);
+      const off = (face) => face.edges.some((e) => r.measureDistanceBetween(r.makeVertex(e.pointAt(0.5).toTuple()), skin) > TOL);
+      const { true: inner = [], false: rims = [] } = Object.groupBy(walls.faces, off);
+      return [...inner, ...mouths({ inner, rims }).map((w) => r.makeFace(w))];
+    }, volumeOf(outer) - volumeOf(walls)) ?? outer.cut(walls);
+  }
+
   // The space inside walls that are closed all round. Cutting them out of the outer solid is slow, and
   // for an egg it gives a wrong shape, but their inner shells are just what is around the space.
   function enclosed(walls) {
@@ -5821,7 +5888,7 @@ export function createKernel(r) {
     const rims = whole.map((s, i) => (closed || s === walls[i] ? s : rim(s, f.hollow, num)));
     const [outer, wall, edge] = [whole, walls, rims].map((list) => copies(list, f, num));
     const kept = distinct(wall, f);
-    const spaces = wall.map((w, i) => once(() => (closed ? enclosed(w) : outer[i].cut(w))));
+    const spaces = wall.map((w, i) => once(() => (closed ? enclosed(w) : spaceIn(outer[i], w))));
     return wall.flatMap((w, i) => (kept.includes(w) ? [{
       outer: outer[i],
       walls: w,
@@ -6356,7 +6423,8 @@ export function createKernel(r) {
       const chain = chains.get(group);
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
       const source = sourceFor(f);
-      const key = JSON.stringify([f, uses, source && [source.wrong, chains.get(sourceOf(f))?.map((e) => e.key)]]);
+      const beside = isGiven(f.outside) ? chain.find((e) => e.f.id === f.outside)?.key : undefined; // its solids end at the wall of that step
+      const key = JSON.stringify([f, uses, source && [source.wrong, chains.get(sourceOf(f))?.map((e) => e.key)], beside]);
       // Only good while every earlier step of the group came from the same chain. An entry is
       // only ever reused after the very entries it was built on, so the one before tells.
       const at = chain.length;

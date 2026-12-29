@@ -7,7 +7,7 @@ const fieldsOf = (row) => {
 };
 const table = (rows) => Object.fromEntries(Object.entries(rows).map(([name, row]) => [name, fieldsOf(row)]));
 
-const COMMON = 'id type op at axis rot repeat group label off round hollow blend'.split(' ');
+const COMMON = 'id type op at axis rot repeat group label off round hollow blend outside'.split(' ');
 
 const STEPS = table({
   extrude: 'depth! shape! both within',
@@ -57,7 +57,7 @@ const INSIDE = table({
 });
 
 // Fields that never hold a size: they are true or false, or words.
-const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'text'];
+const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'text', 'outside'];
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isGiven = (v) => (v ?? null) !== null;

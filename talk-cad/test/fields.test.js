@@ -29,7 +29,7 @@ test('a step that is refused reports only why', async () => {
 test('a field that only works on other steps is reported once', async () => {
   const kernel = await loadKernel();
   for (const step of [{ type: 'hole', d: 2 }, { type: 'fillet', r: 1 }, { type: 'shell', t: 1 }]) {
-    for (const [name, value] of [['within', { shape: rect }], ['blend', 1]]) {
+    for (const [name, value] of [['within', { shape: rect }], ['blend', 1], ['outside', 'base']]) {
       const { problems } = kernel.build({ name: 't', params: {}, notes: [], features: [
         { id: 'base', type: 'extrude', depth: 5, shape: rect },
         { id: 'a', ...step, [name]: value },

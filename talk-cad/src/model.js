@@ -122,7 +122,7 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'text'].includes(k) && !namesGroup(k, x)) walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'text'].includes(k) && !namesGroup(k, x)) walk(x);
   };
   walk(feature);
   return used;
@@ -688,7 +688,7 @@ function applyRemove(part, id) {
 }
 
 // Words in a step, joint or tie that are never sizes: what is under these keys, and these values.
-const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'text'];
+const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'text'];
 const PLAIN_VALUES = ['all', 'through'];
 // Keys in a step whose numbers are counts or degrees.
 const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg'];
@@ -760,7 +760,8 @@ export function lineForPiece(line, piece, part, names) {
       stepIds.set(f.id, other ? freeName(f.id) : f.id);
     }
     const before = typeof line.before === 'string' ? { before: stepIds.get(line.before) ?? line.before } : {};
-    return pass({ ...line, feature: { ...renameSizes(f, sizes), id: stepIds.get(f.id) }, ...before });
+    const outside = isName(f.outside) ? { outside: stepIds.get(f.outside) ?? f.outside } : {};
+    return pass({ ...line, feature: { ...renameSizes(f, sizes), id: stepIds.get(f.id), ...outside }, ...before });
   }
 
   if (line.joint && typeof line.joint === 'object') {
@@ -1005,11 +1006,12 @@ export function sortLate(lines, was, now) {
     const joints = new Set([...(was.joints ?? []), ...out.map((l) => l.joint).filter(Boolean)].map((j) => j.id).filter((id) => !joint(now, id) && !still.some((l) => l.joint?.id === id)));
     const names = [...Object.keys(was.params), ...out.map((l) => l.param).filter((n) => typeof n === 'string')].filter((n) => !size(now, n) && !still.some((l) => l.param === n));
     const params = Object.fromEntries(names.map((n) => [n, true]));
+    const steps = new Set([...was.features, ...out.map((l) => l.feature).filter(Boolean)].map((f) => f.id).filter((id) => !step(now, id) && !still.some((l) => l.feature?.id === id)));
     for (const line of still) {
       const late = thing(line);
       if (!late) continue;
       const moved = [late.joints ?? [], [late.moves ?? []].flat().flatMap((m) => m?.together ?? [m]).map((m) => m?.joint)].flat();
-      if (groupsIn(late).some((g) => groups.has(g)) || moved.some((id) => joints.has(id)) || paramsUsed(late, { params }).size) dropped.add(line);
+      if (groupsIn(late).some((g) => groups.has(g)) || moved.some((id) => joints.has(id)) || steps.has(late.outside) || paramsUsed(late, { params }).size) dropped.add(line);
     }
   }
   const uses = (line, name) => Boolean(thing(line)) && paramsUsed(thing(line), { params: { [name]: true } }).has(name);
@@ -1083,9 +1085,11 @@ function holdsTogether(part, now, params) {
   const joints = part.joints ?? [];
   const isJoint = (id) => joints.some((j) => j.id === id);
   const hasGroup = (from, group) => from.features.some((f) => f.group === group);
+  const isStep = (from, id) => from.features.some((f) => f.id === id);
   const moves = part.motion?.moves.flatMap((m) => m.together ?? [m]) ?? [];
   return [...part.features, ...joints, ...(part.ties ?? [])].every((v) => [...paramsUsed(v, { params })].every((name) => Object.hasOwn(part.params, name))) &&
     part.features.every((f) => f.type !== 'copy' || hasGroup(part, f.of) || !hasGroup(now, f.of)) &&
+    part.features.every((f) => !f.outside || isStep(part, f.outside) || !isStep(now, f.outside)) &&
     new Set(joints.map((j) => j.group)).size === joints.length &&
     (part.ties ?? []).every((t) => (t.joints ? t.joints.every(isJoint) : t.groups.some((g) => hasJoint(joints, g)))) &&
     moves.every((m) => isJoint(m.joint));
@@ -3056,6 +3060,7 @@ export function removalNamed(names, part) {
   if (leavesRest(steps, part)) return null;
   const joints = (part.joints ?? []).filter((j) => !emptied.includes(groupOf(j)));
   if ([...stay, ...joints].some((v) => groupsIn(v).some((group) => emptied.includes(group)))) return null;
+  if (stay.some((v) => steps.some((f) => f.id === v.outside))) return null;
   return { steps: steps.map((f) => f.id), groups: emptied.filter(Boolean) };
 }
 

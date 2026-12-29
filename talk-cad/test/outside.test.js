@@ -1,0 +1,134 @@
+import { test } from './part.js';
+import assert from 'node:assert/strict';
+import { getOC, measureVolume } from 'replicad';
+import { applyLine, clone, emptyPart, lineForPiece, paramsUsed, removalNamed, sortLate, withoutChange } from '../src/model.js';
+import { GUIDE } from '../src/prompt.js';
+import { loadKernel } from './load-kernel.js';
+
+const kernel = await loadKernel();
+const part = (features, params = {}) => ({ name: 't', params, features, notes: [] });
+const oval = (w, h) => ({ kind: 'ellipse', w, h });
+const handle = (path, more = {}) => ({ id: 'h', type: 'sweep', path, sections: [{ t: 0, shape: oval(16, 8) }], ...more });
+const spout = (more = {}) => ({ id: 'h', type: 'cylinder', axis: '+X', at: [26, 0, 0], d: 12, h: 25, ...more });
+
+const mug = { id: 'b', type: 'cylinder', d: 80, h: 90, hollow: { t: 3, open: ['+Z'] } };
+const mugHandle = handle([[37, 0, 75], [65, 0, 70], [65, 0, 30], [37, 0, 20]]);
+const pan = { id: 'b', type: 'cylinder', d: 160, d2: 200, h: 60, hollow: { t: 3, open: ['+Z'] } };
+const panHandle = handle([[90, 0, 40], [130, 0, 50], [170, 0, 48], [210, 0, 40]]);
+const egg = { id: 'b', type: 'sphere', size: [60, 45, 40], hollow: { t: 3, open: [] } };
+
+const ball = { ...egg, size: undefined, d: 50 };
+const bowl = { ...egg, hollow: { t: 3, open: ['+Z'] } };
+
+const build = (...steps) => kernel.build(part(steps));
+const volume = (...steps) => build(...steps).volume;
+const texts = (out) => out.problems.map((p) => p.text);
+const STICKS = '"h" sticks out through the wall of "b"';
+
+// The space inside a body with a wall `t` thick, made by itself. It is a hair smaller, so that no face of it lies in the wall.
+function spaceOf(b) {
+  const t = b.hollow.t + 0.01;
+  const plain = { ...b, hollow: undefined };
+  if (b.type === 'sphere') return b.d ? { ...plain, d: b.d - 2 * t } : { ...plain, size: b.size.map((v) => v - 2 * t) };
+  const grows = ((b.d2 ?? b.d) - b.d) / b.h;
+  const across = 2 * t * Math.hypot(1, grows / 2);
+  return { ...plain, at: [0, 0, t], h: b.h - t, d: b.d + grows * t - across, d2: (b.d2 ?? b.d) - across };
+}
+
+// How much of the finished part lies there.
+function inSpace(b, ...steps) {
+  build(b, ...steps);
+  const made = kernel.body().clone();
+  build(spaceOf(b));
+  return made.intersect(kernel.body()).solids.reduce((sum, s) => sum + measureVolume(s), 0);
+}
+
+const isSound = (solid) => {
+  const check = new (getOC().BRepCheck_Analyzer)(solid.wrapped, true);
+  const valid = check.IsValid();
+  check.delete();
+  return valid;
+};
+
+for (const [name, b, h] of [['the handle of a mug', mug, mugHandle], ['the handle of a pan with a conical wall', pan, panHandle], ['the solid spout of a hollow egg', egg, spout()], ['the spout of a hollow ball', ball, spout({ at: [21, 0, 0] })], ['the handle of half an egg', bowl, spout({ at: [24, 0, -8], d: 8 })]]) {
+  test(`${name} ends at the wall with "outside"`, () => {
+    assert.deepEqual(texts(build(b, h)), [STICKS], 'without it nothing changes');
+    const lump = inSpace(b, h);
+    assert.ok(lump > 1, `${lump} mm3 in the space`);
+    const plain = volume(b, h);
+    for (const more of [{}, { blend: 2 }]) {
+      const out = build(b, { ...h, outside: 'b', ...more });
+      assert.deepEqual(texts(out), []);
+      assert.equal(out.pieces, 1);
+      assert.ok(isSound(kernel.body()));
+      if (more.blend) assert.ok(out.volume > plain - lump + 1, 'the joint is still blended');
+      else assert.ok(Math.abs(out.volume - (plain - lump)) < Math.max(lump * 0.05, 0.5), `${plain} - ${lump} is not ${out.volume}`);
+      const left = inSpace(b, { ...h, outside: 'b', ...more });
+      assert.ok(left < 1e-3, `${left} mm3 in the space`);
+    }
+  });
+}
+
+test('"outside" goes with "repeat", and what comes out past the space is taken away', () => {
+  const ring = { repeat: { circle: { count: 3, axis: 'Z' } } };
+  const one = volume(mug, { ...mugHandle, outside: 'b' }) - volume(mug);
+  const three = build(mug, { ...mugHandle, ...ring, outside: 'b' });
+  assert.deepEqual(texts(three), []);
+  assert.ok(Math.abs(three.volume - volume(mug) - 3 * one) < one * 1e-3);
+
+  const bar = (more) => ({ id: 'h', type: 'cylinder', axis: '-X', at: [60, 0, 45], d: 10, h: 110, outside: 'b', ...more });
+  const out = build(mug, bar());
+  assert.deepEqual(texts(out), []);
+  assert.ok(Math.abs(out.box[0][0] + 40) < 1e-3 && Math.abs(out.box[1][0] - 60) < 1e-3, JSON.stringify(out.box));
+  const even = build(mug, bar({ h: 120 }));
+  assert.ok(Math.abs(even.box[0][0] + 60) < 1e-3 && Math.abs(even.box[1][0] - 60) < 1e-3, 'one that is even keeps both ends');
+});
+
+test('a step whose "outside" cannot be followed is built as usual and reported', () => {
+  const plain = volume(mug, mugHandle);
+  const solid = { ...mug, hollow: undefined };
+  const h = { ...mugHandle, outside: 'b' };
+  const why = (steps, id = 'h') => build(...steps).problems.filter((p) => p.id === id && p.text.includes('"outside"')).map((p) => [p.level, p.text]);
+  const missing = [['warning', '"outside" was left out: there is no earlier step "cup" in its group']];
+  assert.deepEqual(why([mug, { ...h, outside: 'cup' }]), missing);
+  assert.ok(Math.abs(volume(mug, { ...h, outside: 'cup' }) - plain) < 1e-3);
+  assert.deepEqual(why([{ ...mug, id: 'cup', group: 'other' }, mug, { ...h, outside: 'cup' }]), missing);
+  assert.deepEqual(why([solid, h]), [['warning', '"outside" was left out: "b" is not a step with "hollow"']]);
+  assert.ok(Math.abs(volume(solid, h) - volume(solid, mugHandle)) < 1e-3);
+  assert.match(why([mug, { id: 'h', type: 'hole', at: [0, 0, 3], d: 5, outside: 'b' }])[0][1], /it only works when adding/);
+  assert.deepEqual(why([mug, { id: 'h', type: 'sphere', d: 10, at: [0, 0, 40], outside: 'b' }]), [['error', 'all of it lies in the space inside "b": leave out "outside", or move it to the wall']]);
+});
+
+test('the end follows the wall when only the hollow step changes', () => {
+  const h = { ...mugHandle, outside: 'b' };
+  build(mug, h);
+  for (const t of [2, 5]) {
+    const b = { ...mug, hollow: { ...mug.hollow, t } };
+    assert.deepEqual(texts(build(b, h)), []);
+    assert.ok(inSpace(b, h) < 1e-3);
+  }
+});
+
+test('the name in "outside" is that of a step, never of a size', () => {
+  const f = { ...mugHandle, outside: 'b' };
+  assert.equal(paramsUsed(f, { params: { b: {} } }).size, 0);
+  const now = { ...emptyPart(), features: [{ ...mug, group: 'other' }] };
+  const [names, piece] = [{}, { steps: [], shared: [], group: 'cup' }];
+  for (const feature of [mug, f]) applyLine(now, lineForPiece({ feature: { ...feature, group: 'cup' } }, piece, now, names).line);
+  assert.deepEqual(now.features.map((x) => [x.id, x.outside]), [['b', undefined], ['b_2', undefined], ['h', 'b_2']], 'it follows a step that got another name');
+});
+
+test('a hollow step is not taken out from under one that names it in "outside"', () => {
+  const block = { id: 'base', type: 'extrude', depth: 5, shape: { kind: 'rect', w: 200, h: 200 } };
+  const h = { ...mugHandle, outside: 'b' };
+  const [before, after, now] = [[block], [block, mug], [block, mug, h]].map((features) => ({ ...emptyPart(), features }));
+  assert.equal(removalNamed(['b'], now), null);
+  assert.deepEqual(removalNamed(['b'], { ...now, features: [block, mug, mugHandle] })?.steps, ['b']);
+  assert.equal(withoutChange(clone(now), before, after), null);
+  assert.deepEqual(sortLate([{ feature: h }], after, before).wanted, [], 'a late handle does not come without it');
+  assert.equal(sortLate([{ feature: h }], after, after).wanted.length, 1);
+});
+
+test('the guide tells when to use "outside"', () => {
+  assert.match(GUIDE, /\noutside .*every handle, spout, foot or bracket that joins a hollow body, and start it a little inside the wall/);
+});

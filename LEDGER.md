@@ -556,3 +556,31 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
 - Evidence: test/prompt.test.js 69 of 69 passed, test/fields.test.js 12 of 12
 - Brief conflicts or change requests: none
 - Next step: leave `MOVING` out when the task is `rough`, and have the eval shut the model's joints before it scores hinged-box
+
+### Entry 021
+- Date: 2026-12-29 01:28 PST
+- Agent: Claude Code
+- Goal: T-040b-3, leave the rules about pictures, rulers and filmed movements out when a part is made from words alone (C-040b, card #968)
+- What changed:
+  - talk-cad/src/prompt.js: `GUIDE` and the new `WORDS_GUIDE` come from one text, `guideFor()`. `WORDS_GUIDE` has 27,569 letters instead of 34,014. Requests for a real part are the same letter for letter. `DESIGN` no longer cancels rules
+  - talk-cad/scripts/ask.mjs: knows `WORDS_GUIDE` and keeps processes ready for the long guide asked for last
+- Evidence: `npm run eval -- shape-stepped-pulley shape-spoon --no-pictures --runs 3 --at-once 3`, Sonnet at low effort, old and new side by side on 417b12ac. Averages of three runs, with lowest to highest
+
+  | | stepped pulley, before | after | spoon, before | after |
+  | --- | --- | --- | --- | --- |
+  | final shape | 99.9 (99.9 to 100) | 99.9 (99.9 to 100) | 64.4 (59.1 to 71.0) | 67.3 (54.7 to 78.1) |
+  | shape after the first sentence | 88.1 (83.8 to 91.7) | 75.4 (72.4 to 77.9) | as final | as final |
+  | shape after the second | 84.6 (83.4 to 86.1) | 70.0 (69.1 to 71.3) | - | - |
+  | all answers of a run added up | 46.9 s (43.2 to 50.0) | 46.1 s (43.9 to 50.2) | 23.9 s (18.1 to 29.1) | 24.4 s (23.1 to 26.5) |
+  | `rough`, whole answer | 5.2 s | 7.0 s | 4.7 s | 7.1 s |
+  | `fill`, first word | 11.9 s | 8.0 s | 14.0 s | 13.0 s |
+  | `fill`, whole answer | 17.3 s | 12.6 s | 19.3 s | 17.4 s |
+  | `words`, whole answer | 4.7 s | 5.3 s | - | - |
+
+- Decisions (and why): kept, as no final score dropped by more than its runs differ. In total no time was gained: `fill` is faster, and the first answer is slower by about as much
+- Problems:
+  - the first answer (`rough`) is about 2 s slower. The processes that wait before anyone has asked hold the guide for a real part, so the first one with `WORDS_GUIDE` is started on demand. That is so once after the server starts, and after each change between a real part and a design
+  - the pulley scores lower after its first two sentences in all three runs, by more than the runs differ. Its grooves had not been described yet: the new guide guessed an A belt (about 13 wide), the old one a Z belt (about 10), and the true one is 9. With the sizes said, both end the same
+  - the Mac was very busy (load above 100), so the seconds are rough
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: let the page say at the start of a session that there is no camera, so that the right guide already waits for the first words

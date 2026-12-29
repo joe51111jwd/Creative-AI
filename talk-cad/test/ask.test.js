@@ -6,7 +6,7 @@ import path from 'node:path';
 import { ask } from '../scripts/ask.mjs';
 import { errorCopy, resetTime } from '../src/claude.js';
 import { emptyPart } from '../src/model.js';
-import { buildPrompt, GUIDE, QUICK_GUIDE } from '../src/prompt.js';
+import { buildPrompt, GUIDE, QUICK_GUIDE, WORDS_GUIDE } from '../src/prompt.js';
 
 // A stand-in 'claude' that writes down what it was started with and sent. Like
 // the real one, it reads its sign-in once, when it starts.
@@ -18,7 +18,7 @@ writeFileSync(starts, '');
 writeFileSync(path.join(dir, 'claude'), `#!${process.execPath}
 const fs = require('node:fs');
 const signedIn = fs.readFileSync(${JSON.stringify(signIn)}, 'utf8') === 'in';
-fs.appendFileSync(${JSON.stringify(starts)}, process.argv.some((arg) => arg.includes(${JSON.stringify(QUICK_GUIDE)})) ? 'q' : 'x'); // 'q' for the quick guide
+fs.appendFileSync(${JSON.stringify(starts)}, [${JSON.stringify(QUICK_GUIDE)}, ${JSON.stringify(WORDS_GUIDE)}].map((guide, i) => process.argv.some((arg) => arg.includes(guide)) && 'qw'[i]).find(Boolean) || 'x'); // 'q' for the quick guide, 'w' for the one for words alone
 let sent = '';
 process.stdin.on('data', (d) => (sent += d)).on('end', () => {
   if (!sent) return;
@@ -120,6 +120,26 @@ test('a quick and a normal prompt each take the process that waits with their ow
     ask.warm();
     assert.equal(await startedNow(1), letter, 'only the one taken is started again');
   }
+});
+
+test('a part made from words alone is answered by a process that waits with its own guide', async () => {
+  await startedAhead(2);
+  const alone = buildPrompt({ part: emptyPart(), talk: [{ who: 'you', text: 'a hook for a rail', fresh: true }], real: false });
+  await sentBy({ prompt: alone });
+  assert.equal(await startedNow(1), 'w', 'the first one is started for it');
+  ask.warm();
+  assert.equal(await startedNow(2), 'ww', 'they take the place of those with the other guide');
+  await sentBy({ prompt: quick });
+  ask.warm();
+  assert.equal(await startedNow(1), 'q', 'a quick answer in between changes nothing');
+  const { system, content } = await sentBy({ prompt: alone });
+  assert.ok(system.endsWith(`\n\n${WORDS_GUIDE}`));
+  assert.equal(`${WORDS_GUIDE}\n\n${content[0].text}`, alone, 'the rest arrives whole');
+  assert.equal(await startedNow(0), '', 'none was started for it');
+  await sentBy({ prompt });
+  assert.equal(await startedNow(1), 'x');
+  ask.warm();
+  assert.equal(await startedNow(2), 'xx', 'and back again for a real part');
 });
 
 test('a quick prompt does not take a process with the long guide', async () => {

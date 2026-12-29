@@ -2,7 +2,7 @@ import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { MECHANISMS } from '../src/mechanisms.js';
 import { applyLine, emptyPart } from '../src/model.js';
-import { buildPrompt, GUIDE, MOVING, QUICK_GUIDE, talkToKeep, TASKS, tookBackText } from '../src/prompt.js';
+import { buildPrompt, GUIDE, MOVING, QUICK_GUIDE, talkToKeep, TASKS, tookBackText, WORDS_GUIDE, WORDS_MOVING } from '../src/prompt.js';
 import { newSide, seenAs } from '../src/turned.js';
 import { loadKernel } from './load-kernel.js';
 
@@ -25,6 +25,7 @@ test('Nothing Claude is told names a thing the app is practised or tested on', (
   const named = /stapl|pusher|bud/i;
   assert.doesNotMatch(GUIDE + MOVING, named);
   assert.doesNotMatch(QUICK_GUIDE, named);
+  assert.doesNotMatch(WORDS_GUIDE + WORDS_MOVING, named);
   for (const [task, text] of Object.entries(TASKS)) assert.doesNotMatch(typeof text === 'function' ? text(EVERYTHING) : text, named, task);
   for (const m of MECHANISMS) assert.doesNotMatch([m.name, ...m.words, m.about].join('\n'), named, m.name);
 });
@@ -720,12 +721,35 @@ test('something made from words alone is designed, and nothing is asked of a cam
   const made = (task) => buildPrompt({ part: emptyPart(), talk: [{ who: 'person', text: 'a hook for a rail', fresh: true }], task, real: false });
   for (const task of ['rough', 'words', 'fill', 'look', 'check']) {
     const [guide, now] = [made(task), made(task).split('---- NOW ----')[1]];
-    assert.ok(guide.startsWith(GUIDE), 'the guide stays the same, so that it is only read once');
-    assert.match(guide, /There is no real part, no camera and no ruler/);
-    assert.match(guide, /never ask them to show, turn or measure anything/);
+    assert.ok(guide.startsWith(WORDS_GUIDE), 'the guide stays the same, so that it is only read once');
+    assert.match(guide, /There is no real part this time/);
+    assert.match(guide, /Never ask them to show, turn or measure anything/);
     assert.doesNotMatch(now, /photo|camera is|\{"seen"\}|\{"empty"\}|showing/, task);
   }
   assert.doesNotMatch(buildPrompt({ part: emptyPart(), task: 'words' }), /MADE FROM WORDS ALONE/);
+});
+
+test('the guide for words alone leaves out what is about photos and rulers, and nothing else', () => {
+  const [real, alone] = [true, false].map((real) => buildPrompt({ part: emptyPart(), real }));
+  assert.ok(real.startsWith(`${GUIDE}\n\n---- THE PART SO FAR ----`));
+  const aboutPhotos = /\{"seen"|\{"empty"|"?\bruler\b|\bphotos?\b|MOVEMENT picture|picture shows/;
+  assert.match(GUIDE, aboutPhotos);
+  assert.doesNotMatch(alone.split('---- NOW ----')[0], aboutPhotos);
+  assert.doesNotMatch(WORDS_MOVING, aboutPhotos);
+  const [whole, words] = [GUIDE + MOVING, WORDS_GUIDE + WORDS_MOVING];
+  assert.ok(words.length < whole.length - 5000, `${words.length} letters instead of ${whole.length}`);
+
+  const limits = GUIDE.slice(GUIDE.indexOf('\nLIMITS\n'));
+  assert.ok(limits.length > 300 && WORDS_GUIDE.endsWith(limits));
+  const rows = (guide) => guide.slice(guide.indexOf('\nSTEPS')).split('\n').flatMap((l) => /^(?:[a-z, ]+(?= {2,}\S)|\{"\w+":)/.exec(l)?.[0].trim() ?? []);
+  assert.ok(rows(whole).length > 25);
+  assert.deepEqual(rows(words), rows(whole), 'every step, shape, joint and tie');
+  for (const kept of ['Speech is transcribed by machine', 'Wishes and remarks about the app', 'PIECES THAT MOVE EACH OTHER', 'SELECT is ', 'Its views cut through the middle']) {
+    const rule = (guide) => guide.slice(guide.indexOf(kept)).split('\n')[0];
+    assert.ok(whole.includes(kept));
+    assert.equal(rule(words), rule(whole));
+  }
+  assert.doesNotMatch(words, /undefined|\n\n\n/);
 });
 
 test('a check of something made from words alone looks at screws and small gaps, and adds nothing for looks', () => {

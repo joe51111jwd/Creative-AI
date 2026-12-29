@@ -992,7 +992,7 @@ export function createKernel(r) {
       const one = { letter: 'XYZ'[k], center, rad: +size(to).toFixed(5) };
       rounds.set(JSON.stringify(one), one);
     }
-    return { box: body.boundingBox.bounds, rounds: [...rounds.values()] };
+    return { box: boxOf(body), rounds: [...rounds.values()] };
   }
 
   // Where the axis of the round wall that a text goes around lies along the axis of its extrude, and the side of it
@@ -1018,7 +1018,7 @@ export function createKernel(r) {
     return { middle: level - side * rad, side };
   }
 
-  const wallOf = new WeakMap(); // wrapped text -> the axis of its wall, and the radius of the ends of its letters that are not seen
+  const wallOf = new WeakMap(); // wrapped text -> the axis of its wall, the radii its letters reach between, and which of those is not seen
 
   // The letters of a text around a round wall "wrap" across, each facing straight out from the axis that the text
   // stands up along. They are cut to a ring, so that their feet and tops follow the wall.
@@ -1076,14 +1076,21 @@ export function createKernel(r) {
       return spin(profile, center, up, Math.min(360, (to - from) * 180 / Math.PI)).rotate(turned * 180 / Math.PI, center, up);
     }
     const [foot, tall] = [Math.min(...ys) - 1, Math.max(...ys) - Math.min(...ys) + 2];
-    const [whole, core] = [high, low].map((radius) => r.makeCylinder(radius, tall, add(center, up, foot), up));
-    const ring = whole.cut(core);
-    const wrapped = r.makeCompound(spots.filter((_, i) => shape[ONLY] === undefined || i === shape[ONLY]).map(({ letter, half, angle }) => {
+    // The bit of the ring that a letter is cut to.
+    const ringAt = (way, reach) => {
+      const side = cross(up, way);
+      const spot = (radius, angle) => add(add(add(center, up, foot), way, radius * Math.cos(angle)), side, radius * Math.sin(angle));
+      const arc = (radius, angle) => r.makeThreePointArc(spot(radius, -angle), spot(radius, 0), spot(radius, angle));
+      const end = (angle) => r.makeLine(spot(low, angle), spot(high, angle));
+      return r.basicFaceExtrusion(r.makeFace(r.assembleWire([arc(low, reach), end(reach), arc(high, -reach), end(-reach)])), new r.Vector(up.map((x) => x * tall)));
+    };
+    const wrapped = r.makeCompound(spots.filter((_, i) => shape[ONLY] === undefined || i === shape[ONLY]).map(({ letter, half, angle, reach }) => {
       const way = add(out.map((x) => x * Math.cos(angle)), right, Math.sin(angle));
       const from = Math.sqrt(low ** 2 - half ** 2) * 0.99; // just below where its sides meet the ring
-      return drawLetters([letter]).sketchOnPlane(new r.Plane(add(center, way, from), cross(up, way), way)).extrude(high + 1 - from).intersect(ring);
+      const block = drawLetters([letter]).sketchOnPlane(new r.Plane(add(center, way, from), cross(up, way), way)).extrude(high + 1 - from);
+      return alongFaces('BRepAlgoAPI_Common', block, ringAt(way, reach + 0.05), false, false); // replicad's own works everything out twice
     }));
-    wallOf.set(wrapped, { center, up, hidden: f.op === 'cut' ? high : low });
+    wallOf.set(wrapped, { center, up, low, high, hidden: f.op === 'cut' ? high : low });
     return wrapped;
   }
 
@@ -2565,13 +2572,17 @@ export function createKernel(r) {
   // Whether a body is round and has faces that are slow to cut: a cut through flat and straight ones is quick anyway.
   const slowAndRound = (body, ring) => body.faces.some((face) => !['PLANE', 'CYLINDRE'].includes(face.geomType)) && sameAllRound(body, ring);
 
+  const FEW_SPOTS = [[0.13, 0.21], [0.38, 0.83], [0.59, 0.47], [0.91, 0.66]];
+  const MANY_SPOTS = Array.from({ length: 96 }, (_, i) => [((i % 16) + 0.37) / 16, (Math.floor(i / 16) + 0.41) / 6]);
+
   // Whether a body is the same all round an axis: nowhere does a face look sideways, seen from there.
   // A few points tell for these kinds of face, taken unevenly so that they don't all lie on a mirror plane.
-  function sameAllRound(body, { dir, center }) {
+  // With `splines` a free surface may be round too, as a rounded rim is, and is looked at in many more places.
+  function sameAllRound(body, { dir, center }, splines = false) {
     if (body.solids.length !== 1) return false;
-    if (!body.faces.every((face) => ['PLANE', 'CYLINDRE', 'CONE', 'SPHERE', 'TORUS', 'REVOLUTION_SURFACE'].includes(face.geomType))) return false;
+    if (!body.faces.every((face) => ['PLANE', 'CYLINDRE', 'CONE', 'SPHERE', 'TORUS', 'REVOLUTION_SURFACE'].includes(face.geomType) || (splines && face.geomType === 'BSPLINE_SURFACE'))) return false;
     try {
-      return body.faces.every((face) => [[0.13, 0.21], [0.38, 0.83], [0.59, 0.47], [0.91, 0.66]].every(([u, v]) => {
+      return body.faces.every((face) => (face.geomType === 'BSPLINE_SURFACE' ? MANY_SPOTS : FEW_SPOTS).every(([u, v]) => {
         const on = face.pointOnSurface(u, v);
         const aside = cross(dir, add(on.toTuple(), center, -1));
         return Math.abs(dot(unit(face.normalAt(on).toTuple()), aside)) < 1e-5 * Math.max(1, size(aside));
@@ -2806,6 +2817,8 @@ export function createKernel(r) {
   // Cuts or fuses copies. Each time works through the whole body, so copies that lie apart go in at once.
   // `ring` tells that the copies are spread all the way round, see ringOf(), and `turns` how they are turned, see copyTurnsOf().
   const combine = (body, list, how, ring = null, turns = null) => {
+    const lettered = list.length === 1 && wallOf.has(list[0]) && firstGood([() => onWall(body, list[0], how), () => onTurnedWall(body, list[0], how)], Boolean);
+    if (lettered) return lettered;
     const round = how === 'cut'
       ? (turns && firstGood([() => cutTurned(body, list, turns)], Boolean)) || (ring && cutRing(body, list, ring))
       : joinRidges(body, list);
@@ -2829,6 +2842,196 @@ export function createKernel(r) {
     const fusedFirst = () => body.cut(list.slice(1).reduce((a, t) => a.fuse(t), list[0]));
     return firstGood([atOnce, oneByOne, fusedFirst], (out) => cutsWell(body, list, out)) ?? plain();
   };
+
+  const TURNED = new Set(['CYLINDRE', 'CONE', 'SPHERE', 'TORUS', 'REVOLUTION_SURFACE']); // surfaces that can go round an axis
+  const lettering = new WeakMap(); // wrapped text -> { body, face, sunk }: the only face of the body it meets, and what of each letter is inside
+
+  // Joins the letters of a text with "wrap" to the round wall they stand on, or cuts them into it. Crossing each side of
+  // a letter with a curved face all round the body is what takes long, so each letter is only crossed with a small patch
+  // of it. Null when they meet anything but the inside of one face, or it does not give one good solid.
+  function onWall(body, text, how) {
+    if (body.solids.length !== 1) return null;
+    const wall = wallOf.get(text);
+    const letters = text.solids.map((solid) => ({ solid, box: looseBox(solid) }));
+    const met = new Map();
+    for (const face of body.faces) {
+      const own = looseBox(face);
+      const near = letters.filter(({ box }) => overlap(own, box));
+      const line = near.length ? lineAround(face, wall) : null;
+      if (near.length && !line) return null;
+      if (near.some(({ box }) => line.within(box))) met.set(face, line);
+    }
+    if (met.size !== 1) return null;
+    const [[face, line]] = met;
+    const rims = face.edges.map(looseBox);
+    if (letters.some(({ box }) => rims.some((rim) => overlap(rim, box)))) return null;
+
+    const oc = r.getOC();
+    const builder = new oc.TopoDS_Builder();
+    try {
+      const drawn = r.cast(face.wrapped.EmptyCopied());
+      for (const wire of face.wires) builder.Add(drawn.wrapped, wire.wrapped);
+      const parts = letters.map(({ solid, box }) => splitAt(line.patch(box), face, solid, wall));
+      if (parts.includes(null)) return null;
+      const added = parts.flatMap(({ outside, sunk, holes, islands }) => {
+        for (const hole of holes) builder.Add(drawn.wrapped, hole.wrapped);
+        const kept = how === 'cut' ? sunk : outside;
+        const other = sameIn((how === 'cut' ? outside : sunk).flatMap((piece) => piece.faces));
+        const walls = kept.flatMap((piece) => piece.faces).filter((x) => !other(x));
+        return [...islands.map((x) => x.wrapped), ...walls.map((x) => (how === 'cut' ? x.wrapped.Reversed() : x.wrapped))];
+      });
+      const whole = new oc.TopoDS_Solid();
+      builder.MakeSolid(whole);
+      for (const old of shellsOf(body)) {
+        const shell = new oc.TopoDS_Shell();
+        builder.MakeShell(shell);
+        const faces = old.faces;
+        const here = faces.some((x) => x.isSame(face));
+        for (const x of faces) builder.Add(shell, x.isSame(face) ? drawn.wrapped : x.wrapped);
+        if (here) for (const x of added) builder.Add(shell, x);
+        shell.Closed(true);
+        builder.Add(whole, shell);
+      }
+      const out = r.cast(whole);
+      const change = parts.flatMap((part) => (how === 'cut' ? part.sunk : part.outside)).reduce((sum, s) => sum + r.measureVolume(s), 0);
+      const want = volumeOf(body) + (how === 'cut' ? -change : change);
+      if (Math.abs(volumeOf(out) - want) > Math.max(change * 0.01, volumeOf(body) * 1e-6) || !sound(out)) return null;
+      lettering.set(text, { body, face, sunk: parts.map(({ sunk }) => sunk) });
+      return out;
+    } finally {
+      builder.delete();
+    }
+  }
+
+  // The same where a letter lies over the line at which the wall closes: a body that is the same all round is turned
+  // first, so that this line comes to lie elsewhere.
+  function onTurnedWall(body, text, how) {
+    const { center, up } = wallOf.get(text);
+        const seams = body.edges.filter((e) => Math.abs(dot(e.tangentAt(0.5).toTuple(), up)) > TOL).map(looseBox);
+    if (!text.solids.map(looseBox).some((box) => seams.some((seam) => overlap(seam, box)))) return null;
+    if (!sameAllRound(body, { dir: up, center }, true)) return null;
+    for (const deg of [180, 90]) {
+      const turned = body.clone().rotate(deg, center, up);
+      const out = onWall(turned, text, how);
+      if (!out) continue;
+      const known = lettering.get(text);
+      lettering.set(text, { ...known, body, face: body.faces[turned.faces.findIndex((face) => face.isSame(known.face))] });
+      return out;
+    }
+    return null;
+  }
+
+  // The line that gives a face when it is turned around the axis of a wall, or null when it is no such face. `within` tells
+  // whether that line may come into the ring that a letter with this box is in, and `patch` gives the face around that letter.
+  function lineAround(face, { center, up, low, high }) {
+    if (!TURNED.has(face.geomType)) return null;
+    const oc = r.getOC();
+    const surface = oc.BRep_Tool.Surface(face.wrapped);
+    const { uMin, uMax, vMin, vMax } = face.UVBounds;
+    const [x, y] = [AXES[up[2] ? 'X' : 'Z'], cross(up, AXES[up[2] ? 'X' : 'Z'])];
+    const spot = (p) => {
+      const out = add(p, center, -1);
+      return { far: Math.hypot(dot(out, x), dot(out, y)), angle: Math.atan2(dot(out, y), dot(out, x)), h: dot(out, up) };
+    };
+    const at = (u, v) => {
+      const p = surface.Value(u, v);
+      const found = spot([p.X(), p.Y(), p.Z()]);
+      p.delete();
+      return found;
+    };
+    const turn = (angle) => angle - 2 * Math.PI * Math.floor(angle / (2 * Math.PI));
+    const STEPS = 200;
+    const vs = Array.from({ length: STEPS + 1 }, (_, i) => vMin + ((vMax - vMin) * i) / STEPS);
+    const line = vs.map((v) => at(uMin, v));
+    const first = line.find(({ far }) => far > TOL);
+    if (!first) return null;
+    const way = Math.sign(Math.sin(at(uMin + 0.1, vs[line.indexOf(first)]).angle - first.angle));
+    const isTurned = [0, 71, 133, STEPS].every((i) => [0.7, 2.9].every((u) => {
+      const p = at(uMin + u, vs[i]);
+      return Math.abs(p.far - line[i].far) < 1e-6 && Math.abs(p.h - line[i].h) < 1e-6
+        && (p.far < TOL || Math.abs(Math.sin((p.angle - line[i].angle - way * u) / 2)) < 1e-6);
+    }));
+    if (!isTurned) return null;
+    const heights = (box) => box.map((p) => dot(add(p, center, -1), up)).sort((a, b) => a - b);
+    // The bits of the line in reach. Between two of its points it may bend by less than they are apart.
+    const bits = (box) => {
+      const [bottom, top] = heights(box);
+      return line.slice(1).flatMap((b, i) => {
+        const a = line[i];
+        const slack = Math.hypot(b.far - a.far, b.h - a.h) / 2 + TOL;
+        const meets = (one, two, from, to) => Math.min(one, two) - slack < to && Math.max(one, two) + slack > from;
+        return meets(a.far, b.far, low, high) && meets(a.h, b.h, bottom, top) ? [i] : [];
+      });
+    };
+    const patch = (box) => {
+      const found = bits(box);
+      const corners = [0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].map((k) => spot([box[i][0], box[j][1], box[k][2]]))));
+      const { angle: middle } = spot(between(...box));
+      const half = Math.max(...corners.map(({ angle }) => Math.abs(Math.atan2(Math.sin(angle - middle), Math.cos(angle - middle))))) * 1.1;
+      const u = uMin + turn(way * (middle - first.angle));
+      if (!found.length || half > 1.5 || u - half < uMin || u + half > uMax) return null;
+      const maker = new oc.BRepBuilderAPI_MakeFace(surface, u - half, u + half, vs[Math.max(0, found[0] - 1)], vs[Math.min(STEPS, found.at(-1) + 2)], 1e-6);
+      try {
+        return r.cast(maker.Face());
+      } finally {
+        maker.delete();
+      }
+    };
+    return { within: (box) => bits(box).length > 0, patch };
+  }
+
+  // A letter split where a patch of a round wall runs through it: what is `outside` the wall and what is `sunk` in it, the
+  // `holes` that it makes in the wall, and the `islands` of the wall within the letter, as in an "O". Or null.
+  function splitAt(patch, face, letter, { center, up, low, high }) {
+    if (!patch) return null;
+    const oc = r.getOC();
+    const { TopAbs_REVERSED } = oc.TopAbs_Orientation;
+    const list = new oc.NCollection_List_TopoDS_Shape();
+    const maker = new oc.BRepAlgoAPI_BuilderAlgo();
+    try {
+      const cover = face.wrapped.Orientation() === TopAbs_REVERSED ? r.cast(patch.wrapped.Reversed()) : patch;
+      for (const s of [cover, letter]) list.Append(s.wrapped);
+      maker.SetNonDestructive(true);
+      maker.SetArguments(list);
+      maker.SetCheckInverted(false);
+      maker.SetUseOBB(true); // the ends of a letter lie close to the wall and never meet it
+      maker.Build();
+      if (maker.HasErrors() || !maker.IsDone()) return null;
+      const farOf = (p) => size(cross(add(p, center, -1), up));
+      const pieces = r.cast(maker.Shape()).solids.map((piece) => {
+        const ends = piece.edges.map((edge) => farOf(edge.startPoint.toTuple()));
+        const [isOut, isIn] = [high, low].map((far) => ends.some((x) => Math.abs(x - far) < TOL));
+        return { piece, side: isOut === isIn ? null : isOut ? 'outside' : 'sunk' };
+      });
+      const { outside = [], sunk = [], null: unsure } = Object.groupBy(pieces, ({ side }) => side);
+      if (unsure || !outside.length || !sunk.length) return null;
+      const covered = sameIn(pieces.flatMap(({ piece }) => piece.faces));
+      const rest = facesLeft(maker, cover).filter((x) => !covered(x));
+      const border = rest.filter((x) => reachesRim(x, cover));
+      if (border.length !== 1) return null;
+      const [around] = border;
+      const holes = around.clone().innerWires(); // deletes the face it is asked of
+      if (!holes.length) return null;
+      // The letter has to be on the face itself, and not in a hole of it. One that goes all round without a hole has it for sure.
+      const { uMin, uMax } = face.UVBounds;
+      const isWhole = face.wires.length === 1 && uMax - uMin > 2 * Math.PI - 1e-6;
+      if (!isWhole && holes.some((wire) => r.measureDistanceBetween(r.makeVertex(wire.edges[0].startPoint.toTuple()), face) > TOL)) return null;
+      // And it has to come out of the body there.
+      const out = add(cover.pointOnSurface(0.5, 0.5).toTuple(), center, -1);
+      if (!(dot(cover.normalAt().toTuple(), add(out, up, -dot(out, up))) > 0)) return null;
+      return {
+        outside: outside.map(({ piece }) => piece),
+        sunk: sunk.map(({ piece }) => piece),
+        holes,
+        islands: rest.filter((x) => x !== around),
+      };
+    } finally {
+      for (const x of [maker, list]) x.delete();
+    }
+  }
+
+  // Whether a bit of a patch has an edge on the outline of that patch.
+  const reachesRim = (bit, patch) => bit.edges.some(sameIn(patch.edges));
 
   // What the first of these ways gives that is good, or null.
   function firstGood(ways, isGood) {
@@ -4023,6 +4226,7 @@ export function createKernel(r) {
             || blend(kind.solid, { type: 'fillet', r: used, skip: (e) => !takes(e) }, num, () => {}, true);
         }
         const solid = r.makeCompound(letters.map(({ kind, start }) => (start === kind.start ? kind.made : move(kind.made, kind.start, start))));
+        if (wallOf.has(text)) wallOf.set(solid, wallOf.get(text));
         return { solid, used, less: used < asked ? smaller(used, asked) : null, from: text };
       } catch {
         // smaller
@@ -4507,13 +4711,13 @@ export function createKernel(r) {
 
   // Cuts the space inside, or a list of solids at once, out of a body, or one body out of another close to it. Hollow walls run close
   // to each other all over, so the boxes along the axes of most faces meet. Boxes that lie along the
-  // faces rule out far more pairs.
+  // faces rule out far more pairs. For a small simple tool they cost more than they save: then `boxes` is false.
   const takeOut = (body, space, simplify) => alongFaces('BRepAlgoAPI_Cut', body, space, simplify);
 
   // What two such bodies share.
   const sharedPart = (a, b) => alongFaces('BRepAlgoAPI_Common', a, b, false);
 
-  function alongFaces(how, body, space, simplify = true) {
+  function alongFaces(how, body, space, simplify = true, boxes = true) {
     const oc = r.getOC();
     const [from, tools, cutter] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape(), new oc[how]()];
     try {
@@ -4521,7 +4725,7 @@ export function createKernel(r) {
       for (const { wrapped } of [space].flat()) tools.Append(wrapped);
       cutter.SetArguments(from);
       cutter.SetTools(tools);
-      cutter.SetUseOBB(true);
+      cutter.SetUseOBB(boxes);
       cutter.Build();
       if (simplify) cutter.SimplifyResult(true, true, 1e-3);
       return r.cast(cutter.Shape());
@@ -9374,8 +9578,15 @@ export function createKernel(r) {
     return { body: meshOf(solid), planes: planesAround(meshOf(solid), { gone: tools(cuts), only: [flatTool(solid), ...tools(whole)] }) };
   }
 
+  // Whether a text is known to meet these walls only at an outer face, see onWall().
+  function staysOnWall(text, { outer, walls }) {
+    const known = lettering.get(text);
+    return Boolean(known) && walls.faces.every(sameIn(known.body.faces)) && outer.faces.some((face) => face.isSame(known.face));
+  }
+
   // What sticksOut() says, as far as boxes and meshes tell it for sure, and otherwise null.
   function clearlyOut({ solid, box, later, left }, body) {
+    if (staysOnWall(solid, body)) return false;
     // Any solid in the wall lies in both boxes, and one too small for pieces() does not count.
     const common = meet(box, body.box);
     if (common[1].reduce((all, v, k) => all * Math.max(0, v - common[0][k]), 1) < 1e-3) return false;
@@ -9822,23 +10033,34 @@ export function createKernel(r) {
 
   // The letters of a cut that take away nothing, or less than half of what they would where the body is flat.
   // `box` gives the box that the texts were turned by, see readable().
-  function missedLetters(f, num, body, box) {
+  // `list` has the solids that were cut out.
+  function missedLetters(f, num, body, box, list) {
     const around = looseBox(body);
     const { dir } = axisOf(f.axis);
     const depth = Math.sign(num(f.depth));
     // The way each copy goes in, as turning and repeating leave it.
     const ways = copies(points(f.at, num).map((at) => r.makeLine(at, add(at, dir, depth))), f, num)
       .map((line) => unit(add(line.endPoint.toTuple(), line.startPoint.toTuple(), -1)));
+    const known = lettering.get(list[0]);
+    const sunk = known?.body === body ? new Map(list[0].solids.map((solid, i) => [solid, r.makeCompound(known.sunk[i].map((s) => s.clone()))])) : null;
     // How much of a solid the body fills, along how much of its depth, and whether that goes on to its end.
     const filled = (solid, i) => {
       const none = { share: 0, reach: 0, ends: false };
       if (!overlap(around, looseBox(solid))) return none;
-      const shared = solid.intersect(body);
+      const shared = sunk?.get(solid) ?? solid.intersect(body);
       const share = r.measureVolume(shared) / r.measureVolume(solid);
       if (!(share > 1e-6)) return none;
       const [[from, to], [low, high]] = [solid, shared].map((s) => reachAlong(s, ways[i]));
       return { share, reach: (high - low) / (to - from), ends: high > to - TOL };
     };
+    // Whether a letter takes less than half of what it would where the body is flat.
+    const fewest = ({ share, reach, ends }, best) => share <= (ends ? best : reach) / 2;
+    if (sunk) {
+      const solids = [...sunk.keys()];
+      const got = layOut(f.shape.text, num(f.shape.h)).letters.map(({ char, outer }) => ({ char, bits: solids.splice(0, outer.length).map((s) => filled(s, 0)) }));
+      const best = Math.max(...got.flatMap(({ bits }) => bits.map(({ reach }) => reach)));
+      return got.filter(({ bits }) => bits.every((bit) => fewest(bit, best))).map(({ char }) => char);
+    }
     const whole = once(() => alone(f, f.shape, num, box));
     return textShapes(f.shape).flatMap((text) => {
       const { width } = layOut(text.text, num(text.h));
@@ -9855,14 +10077,14 @@ export function createKernel(r) {
         const got = letters.map(({ char, solids }) => ({ char, ...filled(solids[i], i) }));
         const best = Math.max(...got.map(({ reach }) => reach));
         // One that is cut right through takes less where the body is thinner, and is there all the same.
-        return got.filter(({ share, reach, ends }) => share <= (ends ? best : reach) / 2).map(({ char }) => char);
+        return got.filter((one) => fewest(one, best)).map(({ char }) => char);
       });
     });
   }
 
-  function missedText(f, num, body, box) {
+  function missedText(f, num, body, box, list) {
     try {
-      const chars = missedLetters(f, num, body(), box);
+      const chars = missedLetters(f, num, body(), box, list);
       return chars.length ? [{ id: f.id, level: 'warning', text: sayMissed(chars) }] : [];
     } catch {
       return []; // the shapes cannot be compared, and the cut itself is fine
@@ -10068,7 +10290,7 @@ export function createKernel(r) {
         entry.made = madeOf(body === from.body ? next : held(body), springs);
         if (f.type === 'extrude' && textShapes(f.shape).length) {
           const box = once(() => (wraps(f) && from.body ? roundsOf(from.body) : from.body?.boundingBox.bounds));
-          if (f.op === 'cut') entry.letters = { found: null, look: () => missedText(f, num, () => bodyOf(last.held), box) };
+          if (f.op === 'cut') entry.letters = { found: null, look: () => missedText(f, num, () => bodyOf(last.held), box, entry.tools) };
           else if ((f.op ?? 'add') === 'add') entry.letters = { added: { num, box } };
         }
         const unknown = unknownFields(f, entry.problems.map((p) => p.text));

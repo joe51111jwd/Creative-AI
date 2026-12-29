@@ -200,6 +200,48 @@ test.slow('a text on a cone and on a body without circles stays where "at" says'
   near(all(block, name({ at: [0, -40, 50] }, 'I')).box[0][1], -42);
 });
 
+// A bottle: its wall bulges, narrows to a neck, and has a space inside.
+const bottle = (more) => ({
+  id: 'bottle', type: 'revolve', profile: [[0, 0], [30, 0], { curve: [[34, 30], [28, 70], [14, 95]] }, [14, 110], [0, 110]], round: 1.5, hollow: { t: 2, open: ['+Z'] }, ...more,
+});
+const WATER = { depth: 1, shape: { kind: 'text', text: 'WATER', h: 10 } };
+const raised = name({ ...WATER, at: [0, -34, 35], wrap: 68 });
+const engraved = name({ ...WATER, op: 'cut', at: [0, -34.2, 35], wrap: 68.4 });
+
+test.slow('a name goes on the bulging wall of a hollow bottle, and costs less than twice what the bottle does', () => {
+  const timed = (...features) => {
+    const start = process.cpuUsage();
+    const { volume } = all(...features);
+    const { user, system } = process.cpuUsage(start);
+    return { volume, time: user + system };
+  };
+  const plain = timed(bottle());
+  for (const [text, want] of [[raised, 42917], [engraved, 42449]]) {
+    const { volume, time } = timed(bottle(), text);
+    near(volume, want);
+    assert.ok(time < plain.time * 2, `${time / 1e6} s, and the bottle ${plain.time / 1e6} s`);
+    assert.ok(new (getOC().BRepCheck_Analyzer)(kernel.body().wrapped, true).IsValid());
+  }
+});
+
+test.slow('a name on a bulging wall is the same on every side, also where the wall closes', () => {
+  for (const text of [raised, engraved]) {
+    const far = -text.at[1];
+    const [front, right, left] = [['-Y', [0, -far, 35]], ['+X', [far, 0, 35]], ['-X', [-far, 0, 35]]].map(([axis, at]) => all(bottle(), { ...text, axis, at }).volume);
+    for (const side of [right, left]) assert.ok(Math.abs(side - front) < 0.01, `${side}, in front ${front}`);
+  }
+});
+
+test.slow('letters that miss a bulging wall are named, and the others are put on it', () => {
+  // The wall leans in, so these start in the air in front of it.
+  const high = [0, -34, 60];
+  const texts = (...features) => kernel.build(part(features)).problems.map((p) => p.text);
+  assert.ok(texts(bottle(), { ...raised, at: high }).includes(missing('"W", "A", "T", "E" and "R"')));
+  assert.ok(texts(bottle(), { ...engraved, at: high }).includes('it removes nothing: it does not touch the solid'));
+  const window = { id: 'window', type: 'extrude', op: 'cut', axis: '-Y', at: [-18.3, 0, 35], depth: 50, shape: { kind: 'rect', w: 11.5, h: 20 } };
+  assert.deepEqual(texts(bottle(), window, engraved), [missing('"W"', false)]);
+});
+
 test('a "wrap" that cannot work is refused or left out with the reason', () => {
   const texts = (step) => kernel.build(part([cylinder(), step])).problems.map((p) => p.text);
   const [long] = texts(name({}, 'JAMES 24 JAMES 24 JAMES 24 JAMES 24'));

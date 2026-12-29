@@ -6905,6 +6905,76 @@ test('a pocket for an egg that is joined to something else leaves the gap too', 
   gapAllRound([eggStep(), { id: 'stem', type: 'cylinder', group: 'egg', at: [0, 0, 18], d: 4, h: 20 }], 0.3);
 });
 
+const wideBlock = () => block(120, 60, 20, { shape: { kind: 'rect', w: 120, h: 60, r: 8 } });
+const leftEgg = (size, more = {}) => [eggStep({ at: [-30, 0, 18], size, ...more }), pocketFor('egg', { gap: 0.3 })];
+const eggCopy = (more) => [{ id: 'twin', type: 'copy', of: 'egg', group: 'twin', ...more }, pocketFor('twin', { gap: 0.3 })];
+
+test('a pocket for an egg takes under a second and a half, and two with a mirrored copy under two and a half', (t) => {
+  kernel.build(part([wideBlock(), ...leftEgg([28, 20, 17])])); // the engine warms up
+  for (const [name, long, more, most] of [['one', 30, [], 1.5], ['two', 32, eggCopy({ mirror: 'X' }), 2.5]]) {
+    let best = Infinity;
+    for (const k of [0, 0.3, 0.6]) {
+      const from = now();
+      const out = kernel.build(part([wideBlock(), ...leftEgg([long + k, 20, 18 - k]), ...more]));
+      best = Math.min(best, minus(now(), from).processor / 1000);
+      clean(out);
+    }
+    t.diagnostic(`${name}: ${best.toFixed(2)} s of processor time`);
+    assert.ok(best < most, `${name}: ${best} s`);
+  }
+});
+
+test('a piece that is too large for the pocket of an egg is still reported', () => {
+  const steps = [wideBlock(), ...leftEgg([30, 20, 18])];
+  clean(kernel.build(part(steps)));
+  const { problems } = kernel.build(part([...steps, { ...steps[1], id: 'big', group: 'big', size: [34, 24, 22] }]));
+  assert.ok(problems.some(({ text }) => /"big" and the fixed body run through each other/.test(text)), JSON.stringify(problems));
+});
+
+test('a pocket for a copy is that of the first piece put where the copy is, with the gap all round', async () => {
+  let offsets = 0;
+  const own = await loadKernel((all) => ({ makeOffset: (...args) => {
+    offsets++;
+    return all.makeOffset(...args);
+  } }));
+  for (const [size, turn, put] of [
+    [[30, 20, 18], undefined, { mirror: 'X' }],
+    [[30, 24, 7], { axis: 'X', deg: 25 }, { rot: { axis: 'Z', deg: 40, about: [-30, 0, 0] }, move: [55, 3, 0] }],
+  ]) {
+    offsets = 0;
+    clean(own.build(part([wideBlock(), ...leftEgg(size, { rot: turn }), ...eggCopy(put)])));
+    assert.equal(offsets, 1);
+    const [base, ...eggs] = own.body().solids.toSorted((a, b) => b.boundingBox.width - a.boundingBox.width);
+    assert.equal(eggs.length, 2);
+    const walls = base.faces.filter((face) => face.geomType === 'OFFSET_SURFACE');
+    for (const egg of eggs) {
+      const mine = walls.filter((wall) => (wall.boundingBox.center[0] > 0) === (egg.boundingBox.center[0] > 0));
+      assert.ok(mine.length);
+      for (const wall of mine) {
+        const { vertices } = wall.mesh({ tolerance: 0.1, angularTolerance: 0.4 });
+        const every = 3 * Math.ceil(vertices.length / 3 / 8);
+        for (let i = 0; i < vertices.length; i += every) {
+          const gap = measureDistanceBetween(makeVertex(vertices.slice(i, i + 3)), egg);
+          assert.ok(gap > 0.3 * 0.95 && gap < 0.3 * 2, `the gap is ${gap}`);
+        }
+      }
+    }
+  }
+});
+
+test('a pocket for a copy changes with the first piece, and also fits a copy with more on it', () => {
+  const build = (size, ...more) => {
+    const out = kernel.build(part([wideBlock(), ...leftEgg(size), ...eggCopy({ mirror: 'X' }), ...more]));
+    clean(out);
+    const [base] = kernel.body().solids.toSorted((a, b) => b.boundingBox.width - a.boundingBox.width);
+    return measureVolume(base);
+  };
+  const [small, large] = [build([20, 16, 14]), build([26, 20, 16])];
+  assert.ok(large < small - 1000, `${large} is not much less than ${small}`);
+  const stemmed = build([20, 16, 14], { id: 'stem', type: 'cylinder', group: 'twin', axis: '-Z', at: [30, 0, 18], d: 4, h: 14 });
+  assert.ok(stemmed < small - 30, `${stemmed} leaves no room for the stem, next to ${small}`);
+});
+
 const softStem = (more = {}) => ({ id: 'stem', type: 'cylinder', group: 'egg', axis: '-Z', at: [4, 0, 18], d: 6, h: 12, blend: 1.5, ...more });
 
 test.slow('a pocket for an egg joined softly to a stem leaves the gap all round it', () => {

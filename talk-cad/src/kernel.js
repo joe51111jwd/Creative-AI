@@ -6241,14 +6241,32 @@ export function createKernel(r) {
     return { body: madeAgain(steps, true, num), chain: steps };
   }
 
-  // The solids of a finished body, larger all round by the gap. Only the outside of each is
-  // grown, so that a closed space inside the piece is not left standing in the pocket.
+  const grownOf = new WeakMap(); // body -> gap -> its solids larger by that, or null when that failed
+
+  // The solids that a pocket is cut with. A plain copy of another group gets those of that one, put where the copy is.
   function grown(source, f, num) {
     if (source.wrong) throw new Error(source.wrong);
     if (!source.made.body?.solids.length) throw new Error(`"${f.for}" has no solid body to make a pocket for`);
     const gap = num(f.gap);
     if (!(gap > 0)) throw new Error('gap must be more than 0');
-    const piece = withoutThreads(source.made.body, source.chain, num);
+    const larger = ({ made: { body }, chain }) => {
+      if (!grownOf.has(body)) grownOf.set(body, new Map());
+      const known = grownOf.get(body);
+      if (!known.has(gap)) {
+        const copy = copiedFrom.get(body);
+        known.set(gap, copy ? larger(copy.source)?.map(copy.put) ?? null : growAll(body, chain, gap, num));
+      }
+      return known.get(gap);
+    };
+    const out = larger(source);
+    if (!out) throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
+    return out;
+  }
+
+  // The solids of a finished body, larger all round by the gap, or null. Only the outside of each is
+  // grown, so that a closed space inside the piece is not left standing in the pocket.
+  function growAll(finished, steps, gap, num) {
+    const piece = withoutThreads(finished, steps, num);
     for (const { body, chain } of pocketShapes(piece.body, piece.chain, num)) {
       const whole = [];
       for (const solid of body.solids) {
@@ -6265,7 +6283,7 @@ export function createKernel(r) {
       const out = whole.length === body.solids.length ? whole : chain && grownSteps(body, chain, gap, num);
       if (out) return out;
     }
-    throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
+    return null;
   }
 
   // Whether a solid lies within what a tight wrap around another one would hold: it reaches no further than that one,
@@ -6298,6 +6316,8 @@ export function createKernel(r) {
 
   // ---------- copies of a group ----------
 
+  const copiedFrom = new WeakMap(); // body of a copied group -> { source, put }: what it is a copy of, and what puts a shape of that where the copy is
+
   // Adds what another group is made of: mirrored first, then turned, then moved. `source` is
   // { made } with the body and springs of that group, and { wrong } with why it cannot be copied. "shift" is another name for "move".
   function copyGroup(body, f, key, num, source, keepTool, keepSprings) {
@@ -6311,8 +6331,13 @@ export function createKernel(r) {
       if (f.rot) out = out.rotate(num(f.rot.deg), points(f.rot.about, num)[0], axisOf(f.rot.axis).dir);
       return by ? out.translate(by.map(num)) : out;
     };
+    const putBody = () => {
+      const copy = put(source.made.body);
+      copiedFrom.set(copy, { source: { made: source.made, chain: source.chain }, put });
+      return copy;
+    };
     const { solids, springs } = ownOf(key, null, null, () => ({
-      solids: source.made.body?.solids.length ? [put(source.made.body)] : [],
+      solids: source.made.body?.solids.length ? [putBody()] : [],
       springs: source.made.springs.map((s) => {
         const copy = put(s);
         sleeveOf.set(copy, once(() => put(sleeveOf.get(s)())));
@@ -7771,7 +7796,8 @@ export function createKernel(r) {
     return outOf(a, q) && outOf(b, p);
   }
 
-  const isFreeform = (body) => body.faces.some((face) => /BSPLINE|BEZIER|OTHER/.test(face.geomType));
+  // The walls of a pocket for an egg are offsets of its surface, and as slow to cut as that.
+  const isFreeform = (body) => body.faces.some((face) => /BSPLINE|BEZIER|OFFSET|OTHER/.test(face.geomType));
 
   // How deep two bodies run through each other, along which axis and with what volume, or null.
   function sharedBy(a, b) {

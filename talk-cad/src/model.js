@@ -367,10 +367,24 @@ function scaleExactly(expr, ratio, lengths, before, after) {
   return `(${expr.replace(WORDS, (word) => (lengths.has(word) ? `(${word}/${by})` : word))})*${by}`;
 }
 
+// Whether these lines give each of two sizes just what the other one has now, as swappedSizes() does.
+function isSwap(params, lines) {
+  if (lines.length !== 2) return false;
+  const [a, b] = lines;
+  const takes = (line, other) => ['value', 'unit', 'source'].every((k) => line[k] === params[other.param]?.[k]);
+  return a.param !== b.param && takes(a, b) && takes(b, a);
+}
+
 // Sets all the sizes of one sentence, and then scales the other guesses once, by the longest
 // of the guesses that it settled. Returns the names of the sizes that were scaled.
 export function applySizes(part, lines, longest) {
   const old = { ...part.params };
+  if (isSwap(old, lines)) {
+    // Neither size is newly measured, so a guess may take the place of a size they gave, and the other guesses keep their scale.
+    for (const { param, value, unit, source, label } of lines) part.params[param] = { label, value, unit, source };
+    fitLimits(part);
+    return [];
+  }
   for (const line of lines) applyParam(part, line);
   const names = lines.map((l) => l.param);
   const guessed = names.filter((n) => old[n].source === 'guess');
@@ -1491,7 +1505,7 @@ const BY_AMOUNT = [
 
 // The polite and the corrective ways to say it: "can you make the wall 3 mm", "no, the wall needs to be 3 mm".
 // "Can you" and "no" count only before a sentence that gives a size, as "no wall" denies one.
-const VERB = `(?:round(?= the )|make|set|change|bring|bump|add|take|remove|scale|enlarge|shrink|double|triple|halve|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
+const VERB = `(?:round(?= the )|make|set|change|bring|bump|add|take|remove|scale|enlarge|shrink|double|triple|halve|swap|switch|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
 const POLITE = 'okay|ok|so|um|uh|and|now|actually|just|please';
 const LEAD = new RegExp(`^(?:(?:${POLITE}) )+`);
 // "Sorry", "no wait", "oh wait, I mean" ahead of a sentence. "No" counts only before one of these, as in "no holes" it matters.
@@ -2684,9 +2698,45 @@ function kindsCompared({ word, kind }) {
   return KINDS.has(kind) ? [kind] : [];
 }
 
+// "It is long", as in "make it as wide as it is long".
+const IT_IS = /^(?<whole>.+?)(?: is|'s) (?<word>\w+)$/;
+
+// The two overall sizes in "make it as wide as it is long", or null when it is about anything but the whole part.
+function overallCompared(labels, { made, told, other, word }, asked) {
+  const than = IT_IS.exec(other)?.groups;
+  if (!word || !than || !WHOLE_PART.has(made ?? told) || !WHOLE_PART.has(than.whole)) return null;
+  const [first, second] = [[word, asked], [than.word, []]].map(([w, of]) => overallMeant(labels, kindsCompared({ word: w }), of));
+  return first && second && [{ named: [], meant: first }, { named: [], meant: second }];
+}
+
+const sameKind = (p, other) => (isLength(p) ? isLength(other) : p.unit === other.unit);
+
+// "The arm width" and then "the length" may mean the length of the arm, when that is known too.
+function mayShareThing(labels, first, second) {
+  const piece = first.named.filter((t) => !SIZE_KINDS.has(t) && !isOverall(t));
+  const own = [...piece, ...second.named];
+  return piece.length > 0 && labels.some((l) => l !== first.meant && l !== second.meant && own.every((t) => l[2].some((o) => sameButPlural(o, t))));
+}
+
+const SWAPS = /^(?<verb>swap|switch) (?<one>.+?) (?:and|with) (?<other>.+?)(?: a?round)?$/;
+
+// "Swap the length and the width" as a line for each, with the value, unit and source of the other, or null when
+// either name does not fit exactly one size or they are not of the same kind.
+function swappedSizes(text, part) {
+  if (text.includes('?')) return null;
+  const said = SWAPS.exec(bareSentence(words(asStatement(text))))?.groups;
+  const labels = labelled(part);
+  if (!said || verbInLabel(labels, said.verb)) return null;
+  const [first, second] = [said.one, said.other].map((name) => sizeCalled(labels, name));
+  if (!first || !second || first.meant === second.meant || !sameKind(first.meant[1], second.meant[1])) return null;
+  if (mayShareThing(labels, first, second) || mayShareThing(labels, second, first)) return null;
+  const line = ([param, p], [, { value, unit, source }]) => ({ param, value, unit, source, label: withoutScrew(p.label) });
+  return [line(first.meant, second.meant), line(second.meant, first.meant)];
+}
+
 // "Make the width half the length" as the line for the width, worked out once from the length as it is now, or null when
 // either name does not fit exactly one size or they are not of the same kind.
-function sizeByOther(text, part) {
+function sizeByOther(text, part, asked) {
   if (text.includes('?')) return null;
   const { words: w, sizes } = readSizes(asStatement(text).replace(/\btwice\b/g, 'two times').replace(/\b(double|triple)(?= (?:the|its) )/g, (verb) => `${TIMES[verb]} times`));
   const [size] = sizes;
@@ -2696,16 +2746,14 @@ function sizeByOther(text, part) {
   const kinds = found.word || found.kind ? kindsCompared(found) : null;
   if (kinds && (size || !kinds.length)) return null; // "twice as thick as the base"
   const labels = labelled(part);
-  const first = sizeCalled(labels, found.made ?? found.told ?? found.equal, kinds);
   // "As wide as the length" says itself which size of the other thing it is.
-  const second = sizeCalled(labels, found.other, found.other.split(' ').some((t) => SIZE_KINDS.has(t)) ? null : kinds);
+  const [first, second] = overallCompared(labels, found, asked) ?? [
+    sizeCalled(labels, found.made ?? found.told ?? found.equal, kinds),
+    sizeCalled(labels, found.other, found.other.split(' ').some((t) => SIZE_KINDS.has(t)) ? null : kinds),
+  ];
   if (!first || !second || first.meant === second.meant) return null;
   const [[, p], [, other]] = [first.meant, second.meant];
-  if (isLength(p) ? !isLength(other) : p.unit !== other.unit) return null;
-  // "Make the arm width half the length" may mean the length of the arm.
-  const piece = first.named.filter((t) => !SIZE_KINDS.has(t) && !isOverall(t));
-  const own = [...piece, ...second.named];
-  if (piece.length && labels.some((l) => l !== first.meant && l !== second.meant && own.every((t) => l[2].some((o) => sameButPlural(o, t))))) return null;
+  if (!sameKind(p, other) || mayShareThing(labels, first, second)) return null;
   const factor = size ? size.value / (found.percent ? 100 : 1) : 1;
   const line = changedLine(first.meant, (toBase(other.value, other.unit) * factor) / toBase(1, p.unit));
   // Worked out from a guess it is no measurement, and as one it would scale the other guesses, also the one it came from.
@@ -2845,7 +2893,8 @@ function withoutOwnName(spoken, part) {
 
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
 // "160 by 40 by 30" is read by overallSizes().
-// "Make the width half the length" is read by sizeByOther().
+// "Make the width half the length" and "make it as wide as it is long" are read by sizeByOther().
+// "Swap the length and the width" is read by swappedSizes().
 // "The width and height are both 50" is read by sameForEach().
 // Words such as "roughly" and "I think" are read by withoutDoubt(), and those that add nothing are dropped by withoutExtras().
 // "170, no, 180" is read by withLastSize(), ahead of all of these.
@@ -2867,8 +2916,10 @@ function editsAsSaid(spoken, part, fallbackUnit, asked) {
   if (one) return [one];
   const overall = overallSizes(text, part, fallbackUnit, asked);
   if (overall) return overall;
-  const byOther = sizeByOther(said, part); // a typed "length = width" may be meant to hold from then on
+  const byOther = sizeByOther(said, part, asked); // a typed "length = width" may be meant to hold from then on
   if (byOther) return [byOther];
+  const swapped = swappedSizes(said, part);
+  if (swapped) return swapped;
   const same = sameForEach(text, part, fallbackUnit, asked);
   if (same) return same;
   const pieces = text.includes('?') ? null : splitSizes(text);

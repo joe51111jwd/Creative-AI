@@ -167,6 +167,29 @@ test('all the sizes in one sentence change at once, and one undo takes them back
   await dimsAre('150 mm', '50 mm', '27 mm');
 });
 
+test('two sizes are swapped at once without a request, and one undo takes the swap back', async () => {
+  await bench.page.click('#new');
+  await count(0);
+  const param = (name, value, source, label) => ({ param: name, value, unit: 'mm', source, label });
+  await told('there is a block', [
+    { say: 'A block.' }, param('l', 150, 'said', 'Overall length'), param('w', 80, 'guess', 'Overall width'), param('h', 40, 'guess', 'Overall height'),
+    { feature: { id: 'block', type: 'extrude', depth: 'h', shape: { kind: 'rect', w: 'l', h: 'w' } } },
+  ]);
+  await dimsAre('150 mm', '80 mm', '40 mm');
+  const asked = spoken().length;
+  await speak('swap the length and the width');
+  await saidIs('Overall length is 80 mm and overall width is 150 mm.');
+  await dimsAre('80 mm', '150 mm', '40 mm');
+  await bench.page.click('#undo');
+  await dimsAre('150 mm', '80 mm', '40 mm');
+  await speak('make it as wide as it is long');
+  await dimsAre('150 mm', '150 mm', '40 mm');
+  await bench.page.click('#undo');
+  await dimsAre('150 mm', '80 mm', '40 mm');
+  await wait(1500); // longer than it waits before asking about words
+  assert.equal(spoken().length, asked, 'nothing was sent');
+});
+
 test('several sizes in one sentence change at once without a request, and one undo takes them all back', async () => {
   await bench.page.click('#new');
   await count(0);

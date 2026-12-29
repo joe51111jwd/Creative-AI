@@ -2143,6 +2143,73 @@ test('a size is set at once from another one of the same kind', () => {
   assert.equal(quickEdits('make the lid as wide as the length', long), null, 'the length of the lid or of the part');
 });
 
+test('one overall size is set at once from another on "make it as wide as it is long"', () => {
+  const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 150), w: size('Overall width', 80), h: size('Height', 40), b: size('Lid width', 30), c: size('Lid length', 60) });
+  const cases = [
+    ['make it as wide as it is long', 'w', 150],
+    ['Okay, can you make it as wide as it is long please.', 'w', 150],
+    ["make it just as wide as it's long", 'w', 150],
+    ['make it as tall as it is wide', 'h', 80],
+    ['the part should be as high as it is long', 'h', 150],
+    ['make the whole thing as long as it is tall', 'l', 40],
+  ];
+  for (const [said, param, value] of cases) {
+    const { label } = p.params[param];
+    for (const shown of ['mm', 'in']) assert.deepEqual(quickEdits(said, p, shown), [{ param, value, unit: 'mm', source: 'said', label }], said);
+  }
+  const toClaude = ['make it as wide as it is long?', 'is it as wide as it is long', 'it is not as wide as it is long', "don't make it as wide as it is long", 'make it twice as wide as it is long', 'make it almost as wide as it is long',
+    'make it as wide as it is wide', 'make it as wide as it is now', 'make it as wide as it is deep', 'make it as big as it is long', 'make it as wide as it is heavy', 'make it as wide as it is long and tall',
+    'make it as wide as the lid is long', 'make the lid as wide as it is long', 'make it as wide as it is long plus 5 mm'];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  assert.equal(quickEdits('make it as wide as it is long', p, 'mm', ['h']), null, 'Claude asked about another size');
+
+  const round = withParams({ d: size('Diameter', 50), h: size('Height', 20, 'mm', 'guess') });
+  assert.equal(quickEdits('make it as tall as it is wide', round)[0].value, 50);
+  const two = withParams({ l: size('Length', 150), a: size('Width', 80), b: size('Overall width', 90) });
+  for (const said of ['make it as wide as it is long', 'make it as long as it is wide']) assert.equal(quickEdits(said, two), null, `${said}: two widths fit`);
+});
+
+test('two sizes are swapped at once', () => {
+  const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
+  const part = () => withParams({ l: size('Overall length', 150), w: size('Overall width', 80, 'mm', 'guess'), h: size('Height', 4, 'cm', 'ruler'), t: size('Wall thickness', 2, 'mm', 'guess'), a: size('Tilt angle', 30, 'deg'), n: size('Hole count', 3, ''), r: size('Rib count', 5, '') });
+  const p = part();
+  const cases = [
+    ['Swap the length and the width.', 'l', 'w'],
+    ['swap length and width', 'l', 'w'],
+    ['okay, can you swap the length with the width please', 'l', 'w'],
+    ['no, swap the width and the length around', 'w', 'l'],
+    ['switch the width and the height', 'w', 'h'],
+    ['swap the hole count and the rib count', 'n', 'r'],
+  ];
+  for (const [said, one, other] of cases) {
+    const line = (to, from) => ({ ...p.params[from], param: to, label: p.params[to].label });
+    for (const shown of ['mm', 'in']) assert.deepEqual(quickEdits(said, p, shown), [line(one, other), line(other, one)], said);
+  }
+  const toClaude = ['swap the length and the width?', "don't swap the length and the width", 'swap the length', 'swap the length and the length', 'swap the length and the depth', 'swap the length and the tilt angle', 'swap the hole count and the length',
+    'swap the length and the width and the height', 'swap the length and the width and make the wall 3 mm', 'swap the front and the back', 'switch to inches', 'switch the length to the width'];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+
+  // A guess takes the place of a size they gave, the other guesses keep their scale, and swapping again puts all back.
+  for (const said of ['swap the length and the width', 'switch the width and the height']) {
+    const q = part();
+    assert.deepEqual(applySizes(q, quickEdits(said, q), 150), []);
+    assert.notDeepEqual(q, part());
+    assert.equal(q.params.t.value, 2);
+    applySizes(q, quickEdits(said, q), 150);
+    assert.deepEqual(q, part());
+  }
+  const q = part();
+  applySizes(q, quickEdits('swap the length and the width', q), 150);
+  assert.deepEqual([q.params.l, q.params.w], [size('Overall length', 80, 'mm', 'guess'), size('Overall width', 150)]);
+
+  const two = withParams({ l: size('Length', 150), a: size('Total width', 80), b: size('Overall width', 90) });
+  assert.equal(quickEdits('swap the length and the width', two), null, 'two widths fit');
+  const arm = withParams({ l: size('Overall length', 150), w: size('Overall width', 80), a: size('Arm length', 60), b: size('Arm width', 20) });
+  for (const said of ['swap the arm length and the width', 'swap the width and the length of the arm']) assert.equal(quickEdits(said, arm), null, `${said}: the width of the arm or of the part`);
+  assert.deepEqual(quickEdits('swap the arm length and the arm width', arm).map((l) => [l.param, l.value]), [['a', 20], ['b', 60]]);
+});
+
 test('a size is changed at once by a factor or a percentage', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'said'), t: size('Wall thickness', 2), s: size('Slot width', 0.5, 'in', 'measured'), a: size('Tilt angle', 30, 'deg'), h: size('Base height', 8), d: size('Hole diameter', 6), n: size('Hole count', 3, '') });

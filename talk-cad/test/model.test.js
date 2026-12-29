@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, readSizes, saysWrong, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
+import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, readSizes, saysWrong, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -209,6 +209,19 @@ test('a note that is already there changes nothing', () => {
   assert.equal(applyLine(p, { note: 'It is a stapler.' }).changed, true);
   assert.equal(applyLine(p, { note: 'It is a stapler.' }).changed, false);
   assert.deepEqual(p.notes, ['It is a stapler.']);
+});
+
+test('a removed note stays out, and other notes still come in', () => {
+  const p = emptyPart();
+  const long = 'x'.repeat(400);
+  for (const note of ['It is brass.', 'It has a slot.', long]) applyLine(p, { note });
+  forgetNotes(p, ['It is brass.']);
+  forgetNotes(p, [p.notes[1]]);
+  assert.deepEqual(p.notes, ['It has a slot.']);
+  assert.equal(applyLine(p, { note: 'It is brass.' }).changed, false);
+  assert.equal(applyLine(p, { note: long }).changed, false);
+  assert.equal(applyLine(p, { note: 'It is steel.' }).changed, true);
+  assert.deepEqual(p.notes, ['It has a slot.', 'It is steel.']);
 });
 
 test('paramsUsed finds names inside nested expressions', () => {

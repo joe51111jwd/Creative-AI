@@ -14,7 +14,7 @@ export const stepName = (f) => f.label ?? f.id.replaceAll('_', ' ');
 const guesses = (part) => Object.values(part.params).filter((p) => p.source === 'guess');
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
-export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemove, onTurn }) {
+export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemove, onForget, onTurn }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -125,6 +125,23 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     return row;
   }
 
+  // Rows are kept by note, for the same reason.
+  function drawNotes(notes) {
+    const list = $('notes');
+    const kept = new Map([...list.children].map((row) => [row.firstChild.textContent, row]));
+    for (const [text, row] of kept) if (!notes.includes(text)) row.remove();
+    notes.forEach((text, i) => {
+      const row = kept.get(text) ?? noteRow(text);
+      if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
+    });
+  }
+
+  function noteRow(text) {
+    const remove = el('button', { textContent: 'Remove' });
+    remove.onclick = () => onForget(text);
+    return el('li', {}, el('span', { textContent: text }), remove);
+  }
+
   // Kept in place while the same joints are there, so a drag is never cut short.
   function drawJoints(joints, units) {
     const list = $('joints');
@@ -172,7 +189,7 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     drawSizes(part.params, order, asked);
     const n = guesses(part).length;
     $('guess-count').textContent = n ? `${n} still ${n === 1 ? 'a guess' : 'guesses'}` : '';
-    $('notes').replaceChildren(...part.notes.map((n) => el('li', { textContent: n })));
+    drawNotes(part.notes);
     $('notes-box').hidden = !part.notes.length;
     $('size-names').replaceChildren(...order.filter((name) => isLength(part.params[name])).map((name) => el('option', { value: part.params[name].label })));
   }

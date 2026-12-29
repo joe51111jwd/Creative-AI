@@ -134,6 +134,13 @@ export function dropGuesses(part, names) {
 const NAME = /^[a-z][a-z0-9_]{0,39}$/i;
 const isName = (v) => typeof v === 'string' && NAME.test(v);
 
+// Takes out notes the person says are wrong. Their text is kept, so that no answer can put them back.
+export function forgetNotes(part, texts = []) {
+  if (!texts.length) return;
+  part.forgotten = [...new Set([...(part.forgotten ?? []), ...texts])];
+  part.notes = part.notes.filter((n) => !texts.includes(n));
+}
+
 export function applyLine(part, line) {
   if (!line || typeof line !== 'object' || Array.isArray(line)) return { kind: 'ignored' };
   if (typeof line.param === 'string') return applyParam(part, line);
@@ -146,7 +153,7 @@ export function applyLine(part, line) {
   }
   if (typeof line.note === 'string') {
     const text = line.note.slice(0, 300);
-    if (part.notes.includes(text)) return { kind: 'note', changed: false };
+    if (part.notes.includes(text) || part.forgotten?.includes(text)) return { kind: 'note', changed: false };
     part.notes.push(text);
     if (part.notes.length > 24) part.notes.splice(0, part.notes.length - 24);
     return { kind: 'note', changed: true };

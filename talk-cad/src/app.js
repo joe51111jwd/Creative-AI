@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, saysWrong, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, saysWrong, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
@@ -245,6 +245,12 @@ const panel = createPanel({
     draw();
     save();
   },
+  onForget: (text) => edit(() => {
+    forgetNotes(s.part, [text]);
+    byHand(removedNote(text));
+    // Cancelling or undoing the answer goes back to these.
+    for (const r of inFlight()) if (r.notes) r.notes = r.notes.filter((n) => n !== text);
+  }),
   onTurn(id, angle, first) {
     edits++;
     if (first) remember(clone(s.part));
@@ -296,6 +302,7 @@ const going = (mine) => inFlight().includes(mine);
 
 // Not `fresh`, so it goes along with the next request instead of causing one.
 const byHand = (text) => s.talk.push({ who: 'person', text });
+const removedNote = (text) => `I removed your note "${text}" because it is wrong. Do not note it again unless I say so.`;
 
 const SIZED = 'with that size';
 function edit(change, ghosts = [], theirs = 'after that change') {
@@ -330,7 +337,11 @@ function typeSize(name, value, unit) {
 const PUT_BACK = 'I put that change back.';
 const isBlank = (part) => JSON.stringify(part) === JSON.stringify(emptyPart());
 
+// The notes the person has removed in `a` but not in `b`.
+const forgottenOnlyIn = (a, b) => (a.forgotten ?? []).filter((n) => !b.forgotten?.includes(n));
+
 function tookBack(before, after) {
+  if (!isBlank(before)) for (const n of forgottenOnlyIn(before, after)) s.talk.push({ who: 'undo', text: `I put your note "${n}" back. You may use it again.` });
   const names = changedNames(before, after);
   if (isBlank(before) || !Object.values(names).flat().length) return; // blank: "New part" was undone, which Claude never made
   let line = s.talk.at(-1);
@@ -340,6 +351,7 @@ function tookBack(before, after) {
 }
 
 function putBack(before, after) {
+  if (!isBlank(after)) forgottenOnlyIn(after, before).forEach((n) => byHand(removedNote(n)));
   if (isBlank(after) || !Object.values(changedNames(before, after)).flat().length) return;
   const line = s.talk.at(-1);
   if (!line?.undone?.length) return s.talk.push({ who: 'undo', text: PUT_BACK });
@@ -1157,6 +1169,7 @@ async function land(mine) {
   const now = s.part;
   remember((mine.before = clone(now)));
   s.part = clone(mine.part);
+  forgetNotes(s.part, now.forgotten);
   s.part.features = s.part.features.filter((f) => !mine.removed.has(f.id));
   if (now.name !== mine.part.name) s.part.name = now.name;
   if (now.named) s.part.named = true;
@@ -1527,8 +1540,10 @@ function take(given, mine) {
     dropPieces();
     // The rough shape was of the same thing, so it goes as well.
     const back = owed ?? mine.before;
-    if (back) s.part = back;
-    else if (mine.notes) s.part.notes = mine.notes;
+    if (back) {
+      forgetNotes(back, s.part.forgotten);
+      s.part = back;
+    } else if (mine.notes) s.part.notes = mine.notes;
     good.clear();
     past = past.includes(back) ? past.slice(0, past.indexOf(back)) : past;
     owed = null;

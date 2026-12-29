@@ -200,8 +200,9 @@ export const longestSide = (report) => (report?.box ? Math.max(...report.box[1].
 // The first real length sets the scale: the lengths that are still guesses keep
 // their proportion to it. `old` is what that size was before, `longest` is in mm.
 // Only a guess that was a good part of the longest side counts, never a thin wall.
-// Sizes in `keep` stay as they are. Returns the names of the sizes it changed.
-export function scaleGuesses(part, name, old, longest, keep = new Set()) {
+// Slides go along, as their distances are plain mm. Sizes in `keep` and slides in
+// `keepSlides` stay as they are. Returns the names of the sizes it changed.
+export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSlides = new Set()) {
   const isLength = (p) => Object.hasOwn(MM, p.unit);
   const given = part.params[name];
   if (old?.source !== 'guess' || !given || given.source === 'guess' || !isLength(old) || !isLength(given)) return [];
@@ -211,7 +212,11 @@ export function scaleGuesses(part, name, old, longest, keep = new Set()) {
   const others = Object.entries(part.params).filter(([n, p]) => n !== name && isLength(p));
   if (others.some(([, p]) => p.source !== 'guess')) return [];
   const scaled = others.filter(([n]) => !keep.has(n));
-  for (const [, p] of scaled) p.value = +(p.value * ratio).toFixed(3);
+  const scale = (v) => +(v * ratio).toFixed(3);
+  for (const [, p] of scaled) p.value = scale(p.value);
+  for (const j of part.joints ?? []) {
+    if (j.type === 'slide' && !keepSlides.has(j.id)) Object.assign(j, { min: scale(j.min), max: scale(j.max), now: scale(j.now) });
+  }
   return scaled.map(([n]) => n);
 }
 

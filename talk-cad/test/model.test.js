@@ -414,6 +414,23 @@ test('nothing is scaled by a second real size, a thin wall, or a size that was n
   assert.deepEqual(give('length', 85, 'mm', { holes: real(4, '') }).values, [85, 20, 1.5, 30, 4], 'a known count says nothing about the scale');
 });
 
+test('slides are scaled along with the guesses, hinges are not', () => {
+  const guess = (value) => ({ label: 'x', value, unit: 'mm', source: 'guess' });
+  const slide = { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '+X', min: -5, max: 30, now: 10 };
+  const hinge = { id: 'lid_hinge', group: 'lid', axis: '-Y', at: [0, 0, 0], min: 0, max: 90, now: 45 };
+  const lengthIs = (value, ...keep) => {
+    const p = { ...withParams({ length: guess(80), wall: guess(2) }), joints: clone([slide, hinge]) };
+    const old = p.params.length;
+    applyLine(p, { param: 'length', value, unit: 'mm', source: 'said' });
+    return { scaled: scaleGuesses(p, 'length', old, 80, ...keep), joints: p.joints };
+  };
+  assert.deepEqual(lengthIs(160), { scaled: ['wall'], joints: [{ ...slide, min: -10, max: 60, now: 20 }, hinge] });
+  assert.deepEqual(lengthIs(100.001).joints[0], { ...slide, min: -6.25, max: 37.5, now: 12.5 }, 'rounded to 3 decimals');
+  assert.deepEqual(lengthIs(80), { scaled: [], joints: [slide, hinge] });
+  assert.deepEqual(lengthIs(160, new Set(), new Set(['drawer_slide'])), { scaled: ['wall'], joints: [slide, hinge] }, 'just sent by Claude');
+  assert.deepEqual(lengthIs(160, new Set(['drawer_slide'])).joints[0].max, 60, 'a size with the same name does not count');
+});
+
 test('display', () => {
   assert.equal(formatSize(0.375, 'in'), '3/8 in');
   assert.equal(formatSize(1.5, 'in'), '1 1/2 in');

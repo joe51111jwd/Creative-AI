@@ -813,7 +813,7 @@ async function ask(task, unprompted = false) {
   if (task === 'look' || task === 'fill') auto.sideFirst = false;
   const quick = task === 'rough' || task === 'words';
   const mine = (turn = {
-    task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), errors: [], ask: null, said, edits, report: null,
+    task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
     uncompared: task === 'check' && { steps, changed },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
@@ -1224,6 +1224,7 @@ function take(given, mine) {
     draw();
   }
   if (res.kind === 'param') mine.sized.add(res.name); // chosen knowing the new scale, also when it stays the same
+  if (res.kind === 'joint') mine.slid.add(res.id);
   if (!res.changed) return;
   if (mine.task !== 'check') { // what a check mends needs no check of its own
     const isStep = res.kind === 'feature' || (res.kind === 'remove' && s.part.features.length < had);
@@ -1232,7 +1233,7 @@ function take(given, mine) {
   }
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
   if (res.kind === 'feature' || res.kind === 'joint') mine.touched.add(res.id);
-  const resized = res.kind === 'param' && !res.isNew ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized)] : [];
+  const resized = res.kind === 'param' && !res.isNew ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized, mine.slid)] : [];
   const ghosts = res.kind === 'feature' ? [res.id] : [...new Set(resized.flatMap((name) => stepsUsing(s.part, name)))];
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) {
     auto.idle = 0;

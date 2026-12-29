@@ -19,7 +19,7 @@ import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
 import { judgeOrder, newOrder, noteOrder } from './order.js';
 import { questionsFrom } from './questions.js';
-import { createPanel, stepName, stepsUsing } from './panel.js';
+import { createPanel, stepName, stepsOfPieces, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
 import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
@@ -410,6 +410,7 @@ const panel = createPanel({
   onKeep: keepMine,
   onFocus: (name) => rebuild(stepsUsing(s.part, name), why, false, null),
   onPoint: (id) => rebuild([id], why, false, null),
+  onPointPieces: (groups) => rebuild(stepsOfPieces(s.part, groups), why, false, null),
   onHide: (id) => edit(() => {
     const f = s.part.features.find((x) => x.id === id);
     if (f.off) delete f.off;

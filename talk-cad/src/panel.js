@@ -1,5 +1,5 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
-import { formatSize, inUnit, isLength, jointStep, paramsUsed, shownSize, typedSize, workingJoints } from './model.js';
+import { formatSize, inUnit, isBody, isLength, jointStep, paramsUsed, shownSize, typedSize, workingJoints } from './model.js';
 import { shadesOf } from './shades.js';
 
 const FROM = { guess: 'guess', chosen: 'chosen for you', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
@@ -38,7 +38,7 @@ const piecesOf = ({ overlap, loose, floating }) => overlap?.groups ?? (loose ? [
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
-export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, onFocus, onPoint, onHide, onRemove, onForget, onGrab, onTurn, onStop, onFix, onRest }) {
+export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, onFocus, onPoint, onPointPieces, onHide, onRemove, onForget, onGrab, onTurn, onStop, onFix, onRest }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -154,13 +154,16 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     return { row, input, update };
   }
 
-  // Rows are kept by what they say.
-  function drawFaults(texts) {
+  // Rows are kept by what is wrong with which pieces, so the keyboard focus outlasts another unit or depth in the text.
+  function drawFaults(faults, units) {
     const list = $('faults');
-    const kept = new Map([...list.children].map((row) => [row.textContent, row]));
-    for (const [text, row] of kept) if (!texts.includes(text)) row.remove();
-    texts.forEach((text, i) => {
-      const row = kept.get(text) ?? el('li', { textContent: text });
+    const kept = new Map([...list.children].map((row) => [row.dataset.fault, row]));
+    const keys = faults.map((fault) => JSON.stringify([fault.kind, piecesOf(fault)]));
+    for (const [key, row] of kept) if (!keys.includes(key)) row.remove();
+    faults.forEach((fault, i) => {
+      const row = kept.get(keys[i]) ?? el('li', {}, el('button', { title: 'Light it up in the model', onclick: () => onPointPieces(piecesOf(fault)) }));
+      row.dataset.fault = keys[i];
+      row.firstChild.textContent = faultText(fault, units);
       if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
     });
   }
@@ -318,7 +321,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     drawJoints(workingJoints(part), all, units, shades);
     const shown = new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? ''));
     const wrong = faults.filter((fault) => piecesOf(fault).every((group) => shown.has(group)));
-    drawFaults(wrong.map((fault) => faultText(fault, units)));
+    drawFaults(wrong, units);
     $('fix').hidden = !fixable || !wrong.length;
     const bad = wrong.length + part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
@@ -343,3 +346,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
 }
 
 export const stepsUsing = (part, name) => part.features.filter((f) => paramsUsed(f, part).has(name)).map((f) => f.id);
+
+// The steps that make up the pieces in `groups`, where '' is the fixed body. Hidden steps, cuts and roundings are left out.
+export const stepsOfPieces = (part, groups) => part.features
+  .filter((f) => !f.off && (isBody(f) || f.type === 'spring') && groups.includes(f.group ?? '')).map((f) => f.id);

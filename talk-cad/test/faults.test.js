@@ -53,6 +53,50 @@ test('a hidden piece runs into nothing', async () => {
   await told(0);
 });
 
+const line = (text) => bench.page.locator('#faults').getByRole('button', { name: text, exact: true });
+const kept = () => bench.page.evaluate(() => [localStorage.getItem('talk-cad'), localStorage.getItem('talk-cad-undo'), document.querySelector('#undo').disabled, document.querySelector('#redo')?.disabled]);
+const litBy = async (press) => {
+  const n = await bench.page.evaluate(() => window.lit.length);
+  await press();
+  await until((had) => window.lit.length > had, n);
+  return bench.page.evaluate(() => window.lit.at(-1));
+};
+
+test('pressing a line lights up all steps of the pieces it names, and changes nothing', async () => {
+  await bench.page.evaluate(() => {
+    window.lit = [];
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (msg, ...rest) {
+      if (msg.type === 'build') window.lit.push({ ghosts: msg.ghosts, features: msg.part.features });
+      return post.call(this, msg, ...rest);
+    };
+  });
+  const hole = { id: 'hole', type: 'hole', axis: '-Z', d: 4, at: [-10, 0, 20] };
+  const lid = block('lid', [0, 0, 20], { depth: 5 });
+  const spare = block('spare', [0, 0, 25], { off: true });
+  const features = [base, hole, lid, spare, roll('roll_x'), ...arm('tip_x')];
+  params.tip_x.value = 60;
+  await open(...features);
+  await told(2, OVERLAP, LOOSE);
+  await idle();
+  const before = await kept();
+  assert.deepEqual(await litBy(() => line(OVERLAP).click()), { ghosts: ['base', 'lid', 'roll'], features });
+  assert.deepEqual(await litBy(() => line(LOOSE).press('Enter')), { ghosts: ['arm', 'tip'], features });
+  await told(2, OVERLAP, LOOSE);
+  assert.deepEqual(await kept(), before);
+});
+
+test('a line keeps the focus when the unit changes, and still lights up its own pieces', async () => {
+  await line(OVERLAP).focus();
+  await bench.page.evaluate(() => document.querySelector('#units').click());
+  const inches = OVERLAP.replace('10 mm', '0.394 in');
+  await told(2, inches, LOOSE);
+  assert.equal(await bench.page.evaluate(() => document.activeElement.textContent), inches);
+  assert.deepEqual((await litBy(() => bench.page.keyboard.press('Enter'))).ghosts, ['base', 'lid', 'roll']);
+  await bench.page.evaluate(() => document.querySelector('#units').click());
+  await told(2, OVERLAP, LOOSE);
+});
+
 const fix = () => bench.page.locator('#fix');
 const lone = [{ say: 'A block.' }, { feature: base }];
 const slab = (x) => ({ feature: block('slab', [x, 0, 0], { group: 'slab' }) });

@@ -75,8 +75,11 @@ async function makeFilm() {
   }
 }
 
+let made;
+const scenesOf = () => (made ??= makeFilm());
+
 test('three scenes give three pictures at their times, also when a scene is cut in two', async () => {
-  const scenes = await makeFilm();
+  const scenes = await scenesOf();
   const before = files();
   const out = path.join(dir, 'out');
   const { text, times, end, pictures } = await catchSides({ folder, out, pages: 2 });
@@ -91,6 +94,24 @@ test('three scenes give three pictures at their times, also when a scene is cut 
   const names = readdirSync(pictures).sort();
   assert.deepEqual(names, fileNames(times));
   for (const name of names) assert.deepEqual([...readFileSync(path.join(pictures, name)).subarray(0, 2)], [0xff, 0xd8]);
+  assert.deepEqual(files(), before, 'the recording is as it was');
+});
+
+test('asked for movements, it lists when the scene changed, with a picture beside those of the sides', async () => {
+  const scenes = await scenesOf();
+  const before = files();
+  const out = path.join(dir, 'moved');
+  const old = path.join(out, path.basename(folder), 'movement-59-59.0.jpg');
+  mkdirSync(path.dirname(old), { recursive: true });
+  writeFileSync(old, 'from the run before');
+  const { text, times, end, pictures, movements } = await catchSides({ folder, out, pages: 1, movements: true });
+  for (const began of scenes.slice(1).map((s) => end - s)) {
+    assert.ok(movements.some((m) => m.start > began - 8 && m.start < began + 0.3 && m.end > began - 0.3), `nothing moved at ${began} s\n${text}`);
+  }
+  assert.ok(movements.every((m) => m.frames >= 2 && m.end > m.start && m.end <= end + 0.5), text);
+  assert.match(text, /Movements: \d+\n {2}0:\d\d\.\d to 0:\d\d\.\d, \d frames, movement-/);
+  assert.deepEqual(readdirSync(pictures).sort(), [...fileNames(times), ...movements.map((m) => m.name)].sort());
+  for (const { name } of movements) assert.deepEqual([...readFileSync(path.join(pictures, name)).subarray(0, 2)], [0xff, 0xd8]);
   assert.deepEqual(files(), before, 'the recording is as it was');
 });
 

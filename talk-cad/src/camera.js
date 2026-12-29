@@ -618,9 +618,10 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     },
     grab,
     // What moved in the last seconds, as one JPEG of up to 6 numbered frames. Null when nothing did.
+    // Its `at` holds when each frame was taken.
     async movement() {
       const shown = pickMovement(lately());
-      return shown && drawMovement(shown);
+      return shown && Object.assign(await drawMovement(shown), { at: shown.map((f) => f.at) });
     },
     async addPhoto(file) {
       const bitmap = await openPhoto(file);

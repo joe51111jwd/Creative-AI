@@ -30,6 +30,7 @@ const HOLLOWS = [...OWN, 'sphere']; // steps that take "hollow"
 const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend" and "outside"
 const NOTHING = 'it removes nothing: it does not touch the solid';
 const DOME = [16.6, 33.2, 49.8, 66.4, 83]; // where along the quarter turn of a dome its sections lie, in degrees; uneven steps make it bulge
+const BROKEN = 'the part would vanish with it, so it was left out: move it or change its sizes a little, or leave out its "round", "blend" or "repeat"';
 const HIDDEN = 'it adds nothing: it lies wholly inside the body, so remove it or move it to where it shows';
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
 const SPOTS = 60; // on so many points of a copy it is looked at whether it lies on another one
@@ -337,6 +338,16 @@ export function createKernel(r) {
     }
     if (!boxes.has(shape)) boxes.set(shape, boxFrom.get(shape)?.() ?? shape.boundingBox.bounds);
     return boxes.get(shape);
+  }
+
+  // Whether a body can be measured. OpenCascade can give one without a volume or with nothing in it, and not say so.
+  // The loose box is quick. The volume is not, so unless `measure` is set it only counts when it is known already.
+  function isReal(body, measure = false) {
+    try {
+      return (!(measure || volumes.has(body)) || Number.isFinite(volumeOf(body))) && looseBox(body).flat().every(Number.isFinite);
+    } catch {
+      return false; // there is no box around nothing
+    }
   }
 
   const ridges = new WeakMap(); // solid of a thread -> { ridge, frame }, see joinRidges()
@@ -2138,6 +2149,16 @@ export function createKernel(r) {
     }
   }
 
+  // Tells whether a point lies on one of these faces. Boxes are compared first, as measuring takes longer.
+  function onFaces(faces) {
+    const side = faces.map((face) => ({ face, box: looseBox(face) }));
+    return (p) => {
+      const around = [p.map((v) => v - 0.01), p.map((v) => v + 0.01)];
+      const vertex = once(() => r.makeVertex(p));
+      return side.some(({ face, box }) => overlap(box, around) && r.measureDistanceBetween(vertex(), face) < 0.01);
+    };
+  }
+
   const overlap = (a, b) => [0, 1, 2].every((k) => a[0][k] < b[1][k] + TOL && b[0][k] < a[1][k] + TOL);
 
   function apart(list) {
@@ -2367,7 +2388,10 @@ export function createKernel(r) {
   // when that fails, or it is not certain that this gives the same without a word about any step.
   function rowBody({ from, how, parts }) {
     try {
-      if (how === 'fuse' && parts.length === 1) return combine(from.body, parts[0].list, how);
+      if (how === 'fuse' && parts.length === 1) {
+        const joined = combine(from.body, parts[0].list, how);
+        return isReal(joined) ? joined : null;
+      }
       const before = volumeOf(from.body);
       const least = Math.max(before * 1e-7, 1e-6);
       const all = parts.flatMap(({ list }) => list);
@@ -5536,17 +5560,12 @@ export function createKernel(r) {
   }
 
   // The edges of the joined body where the old body and the added solids meet: those
-  // that lie on both. Boxes are compared first, as measuring takes longer, and only faces are
-  // measured: a whole solid takes longer still, and no edge of the joined body lies inside one.
+  // that lie on both. Only faces are measured: a whole solid takes longer, and no edge of the
+  // joined body lies inside one.
   // `known` are some already found.
   function sharedEdges(joined, body, list, known = []) {
-    const sides = [body.solids, list].map((solids) => solids.flatMap((solid) => solid.faces.map((face) => ({ face, box: looseBox(face) }))));
-    const on = (side) => (p) => {
-      const around = [p.map((v) => v - 0.01), p.map((v) => v + 0.01)];
-      const vertex = once(() => r.makeVertex(p));
-      return side.some(({ face, box }) => overlap(box, around) && r.measureDistanceBetween(vertex(), face) < 0.01);
-    };
-    return edgeInfo(joined).filter((e) => known.some((x) => x.edge.isSame(e.edge)) || sides.every((side) => e.pts.every(on(side))));
+    const sides = [body.solids, list].map((solids) => onFaces(solids.flatMap((solid) => solid.faces)));
+    return edgeInfo(joined).filter((e) => known.some((x) => x.edge.isSame(e.edge)) || sides.every((on) => e.pts.every(on)));
   }
 
   // Edges that meet end to end, as one list for each line they make.
@@ -7202,9 +7221,11 @@ export function createKernel(r) {
       const refused = { copy: () => copyRefused(f, part.features), pocket: () => noPocket(f, part, chains) }[f.type];
       if (!refused) return null;
       const wrong = refused();
-      if (groups.has(sourceOf(f))) settle(sourceOf(f));
+      if (groups.has(sourceOf(f))) mend(sourceOf(f));
       return { wrong, made: groups.get(sourceOf(f)), chain: chains.get(sourceOf(f)) };
     };
+
+    let strict = false; // whether each new body is measured at once, see mend()
 
     // Makes a step on what its group is so far. With `how` its solids wait for the ones after it.
     function make(f, key, source, how = null) {
@@ -7234,6 +7255,7 @@ export function createKernel(r) {
         }, (before, box, list) => {
           if (list.length > 1) entry.misses = { found: null, look: () => missed(f, () => before, box, list) };
         }, chains.get(group), source, wait);
+        if (body && body !== from.body && !isReal(body, strict)) throw new Error(BROKEN);
         entry.made = madeOf(body === from.body ? next : held(body), springs);
         if (f.type === 'extrude' && textShapes(f.shape).length) {
           const box = once(() => (wraps(f) && from.body ? roundsOf(from.body) : from.body?.boundingBox.bounds));
@@ -7267,6 +7289,27 @@ export function createKernel(r) {
       const mine = order.filter((f) => groupOf(f) === group).slice(start);
       groups.set(group, chain.at(-1).made);
       again.forEach(({ key }, i) => put(mine[i], make(mine[i], key, sourceFor(mine[i]))));
+    }
+
+    // Settles a finished group and makes sure that its body has a volume. That is measured for the screen anyway, so the
+    // bodies in between are only measured when it, or one that a step had to measure, has none. Then the
+    // steps from the first such body on are made again, and the one that breaks it is refused.
+    function mend(group) {
+      settle(group);
+      const chain = chains.get(group) ?? [];
+      const isBad = ({ made: { body } }, measure) => Boolean(body) && !isReal(body, measure);
+      if (!chain.some((e, i) => isBad(e, i === chain.length - 1))) return;
+      changed = true;
+      const start = chain.findIndex((e) => isBad(e, true));
+      const again = chain.splice(start);
+      const mine = order.filter((f) => groupOf(f) === group).slice(start);
+      groups.set(group, chain.at(-1)?.made ?? madeOf(held(null), []));
+      strict = true;
+      again.forEach(({ key }, i) => {
+        if (groups.get(group).held.row) settle(group);
+        put(mine[i], make(mine[i], key, sourceFor(mine[i])));
+      });
+      strict = false;
     }
 
     for (const [i, f] of order.entries()) {
@@ -7306,7 +7349,7 @@ export function createKernel(r) {
       }
       put(f, entry);
     }
-    for (const group of groups.keys()) settle(group);
+    for (const group of groups.keys()) mend(group);
     for (const f of steps) {
       const entry = built.get(f);
       problems.push(...entry.problems);

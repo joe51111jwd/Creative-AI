@@ -294,6 +294,63 @@ test.slow('repeat keeps copies that only share their outer box, and drops real t
   assert.equal(made({ ...coil, at: [0, 0, 4.5] }, both), 1);
 });
 
+test.slow('a rounded loft mirrored onto itself counts once and keeps the part', () => {
+  const rect = (w, h, r) => ({ kind: 'rect', w, h, r });
+  const peg = (more) => {
+    const sections = [{ h: 0, shape: rect(14, 12, 3) }, { h: 10, shape: rect(10, 10, 3) }, { h: 20, shape: rect(8, 6, 2) }];
+    const out = kernel.build(part([block(100, 60, 20), { id: 'peg', type: 'loft', ruled: false, at: [15, 0, 20], sections, round: 1, ...more }]), { ghosts: ['peg'] });
+    clean(out);
+    return out;
+  };
+  const one = peg();
+  const twin = peg({ repeat: { mirror: 'Y' } });
+  assert.equal(twin.ghosts.peg.length, 1);
+  assert.ok(twin.volume > 120000);
+  near(twin.volume, one.volume);
+  boxIs(twin, one.box);
+  assert.equal(peg({ repeat: { mirror: 'X' } }).ghosts.peg.length, 2);
+});
+
+test('a step that would leave a body without a volume or a box is refused with a word', async () => {
+  const base = block(20, 20, 10);
+  const plain = kernel.build(part([base])).volume;
+  const knob = { id: 'knob', type: 'cylinder', at: [0, 0, 5], d: 8, h: 10 };
+  const kept = (out, id = 'knob') => {
+    near(out.volume, plain);
+    boxIs(out, [[-10, -10, 0], [10, 10, 10]]);
+    assert.deepEqual(out.problems.map((p) => [p.id, p.level]), [[id, 'error']]);
+    assert.match(out.problems[0].text, /left out/);
+  };
+  const made = new WeakSet();
+  let Shape = r.Solid.prototype;
+  while (!Object.hasOwn(Shape, 'fuse')) Shape = Object.getPrototypeOf(Shape);
+  const { fuse, cut, intersect } = Shape;
+  const fresh = () => loadKernel((all) => ({ measureVolume: (s) => (made.has(s) ? NaN : all.measureVolume(s)) }));
+  try {
+    for (const [name, how] of Object.entries({ fuse, cut, intersect })) {
+      Shape[name] = function (...a) {
+        const out = how.apply(this, a);
+        made.add(out);
+        return out;
+      };
+    }
+    for (const op of ['add', 'cut', 'intersect']) kept((await fresh()).build(part([base, { ...knob, op }])));
+    // The steps after it go on from the body that stayed.
+    const goesOn = async () => {
+      const on = (await fresh()).build(part([base, knob, { id: 'hole', type: 'hole', axis: '-Z', d: 4, depth: 'through', at: [0, 0, 10] }]));
+      near(on.volume, plain - PI * 4 * 10);
+      assert.deepEqual(on.problems.map((p) => p.id), ['knob']);
+    };
+    Object.assign(Shape, { cut, intersect });
+    await goesOn();
+    Shape.fuse = () => makeCompound([]);
+    kept((await fresh()).build(part([base, knob])));
+    await goesOn();
+  } finally {
+    Object.assign(Shape, { fuse, cut, intersect });
+  }
+});
+
 test('twins and mirror images are told apart without cutting them with each other', (t) => {
   const spy = t.mock.method(_3DShape.prototype, 'intersect');
   const made = (f, repeat = { mirror: 'Y' }) => {

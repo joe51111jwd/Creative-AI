@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { bench, dimsAre, idle, openPage, speak, steadyCamera, test, text, until, wait } from './page.js';
+import { bench, dimsAre, gate, idle, openPage, size, speak, steadyCamera, test, text, until, wait } from './page.js';
 
 openPage(steadyCamera);
 const HOME = process.env.TALK_CAD_RECORDINGS;
@@ -23,7 +23,7 @@ async function show(side) {
   await until((n) => document.querySelectorAll('#views button').length > n, before);
 }
 // Records a block, and returns with words being worked on that change it, and another side kept but not studied.
-async function keepOneMore() {
+async function keepOneMore(answer = [{ wait: 5000 }, { say: 'A hole.' }, hole('h', 0)]) {
   const again = bench.page.getByRole('button', { name: 'All recordings' });
   if (await again.count()) await again.click();
   await bench.page.evaluate(() => (window.side = 0));
@@ -36,7 +36,7 @@ async function keepOneMore() {
   await dimsAre('60 mm', '20 mm', '10 mm');
   await until(() => document.querySelector('#rough-tag').hidden);
   await idle();
-  bench.answers = [[{ wait: 5000 }, { say: 'A hole.' }, hole('h', 0)]];
+  bench.answers = [answer];
   const from = bench.asked.length;
   await speak('there is a hole in the middle');
   for (let i = 0; i < 100 && bench.asked.length === from; i++) await wait(50);
@@ -84,4 +84,68 @@ test('with enough time both are asked for, the seconds go down, and a second pre
   await saved();
   assert.ok(Date.now() - pressed < 5000, `${Date.now() - pressed} ms`);
   assert.deepEqual(kept(), ['body', 'h', 'side']);
+});
+
+const asking = () => bench.page.locator('#ask').isVisible();
+const carryOn = async () => {
+  await bench.page.getByRole('button', { name: 'Carry on with this part' }).click();
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+};
+const shownAsk = (want) => until((t) => !document.querySelector('#ask').hidden && document.querySelector('#ask-text').textContent === t, want);
+
+test('a question that comes after Stop is not shown or read, and is there after carrying on', async () => {
+  const QUESTION = 'How wide is the hole?';
+  const width = { param: 'd', value: 5, source: 'guess', label: 'Hole width' };
+  const wide = { feature: { ...hole('h', 0).feature, d: 'd' } };
+  const answer = gate();
+  const look = gate();
+  await keepOneMore([{ wait: answer.opened }, { say: 'A hole.' }, width, wide, { ask: QUESTION, params: ['d'] }]);
+  await bench.page.evaluate(() => {
+    window.voiced = [];
+    speechSynthesis.speak = (u) => window.voiced.push(u.text);
+    document.querySelector('#aloud').click();
+  });
+  bench.looks = [[{ wait: look.opened }, { say: 'Seen.' }]];
+  const from = looks();
+  await bench.page.click('#stop-recording');
+  answer.open();
+  await asked(looks, from); // so that answer has ended
+  assert.equal(await asking(), false);
+  look.open();
+  await saved();
+  assert.equal(await asking(), false);
+  assert.ok(!(await bench.page.evaluate(() => window.voiced)).includes(QUESTION));
+
+  await carryOn();
+  await shownAsk(QUESTION);
+  assert.ok((await bench.page.evaluate(() => window.voiced)).includes(QUESTION));
+
+  // The one on screen goes with Stop, and does not come back once its size is known.
+  await idle();
+  await bench.page.click('#stop-recording');
+  await until(() => document.querySelector('#ask').hidden);
+  await saved();
+  await size('Hole width').fill('6 mm');
+  await size('Hole width').press('Enter');
+  await carryOn();
+  await wait(300);
+  assert.equal(await asking(), false);
+  await bench.page.click('#aloud');
+  await bench.page.click('#stop-recording');
+  await saved();
+});
+
+test('whether a body is hollow or solid is still asked after Stop', async () => {
+  const answer = gate();
+  const look = gate();
+  const hollow = { feature: { ...block[1].feature, hollow: { t: 2, open: ['-Z'] } } };
+  await keepOneMore([{ wait: answer.opened }, { say: 'Hollow.' }, hollow]);
+  bench.looks = [[{ wait: look.opened }, { say: 'Seen.' }]];
+  await bench.page.click('#stop-recording');
+  answer.open();
+  await shownAsk('I made the body hollow without seeing inside. Is it hollow, or solid?');
+  assert.match(await text('#stop-recording'), /Finishing the model/);
+  look.open();
+  await saved();
+  assert.deepEqual(bench.errors, []);
 });

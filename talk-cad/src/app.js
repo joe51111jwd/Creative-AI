@@ -107,7 +107,7 @@ let mayRetry = false; // whether the Try again button was on offer when the sent
 const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem((trouble = text)), onCamera: (track) => rec.camera(track) });
 
 const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, asks: [], units: null, example: false, invented: false });
-let s = fresh(); // everything worth keeping over a reload; `filed` is the part as the last recording saved it, `invented` whether it is made from words alone, `hollowAsk` the one question whether a body is really hollow, once it was asked
+let s = fresh(); // everything worth keeping over a reload; `filed` is the part as the last recording saved it, `invented` whether it is made from words alone, `hollowAsk` the one question whether a body is really hollow, once it was asked, `later` the question kept for when they carry on
 let past = [];
 let future = [];
 let stored = []; // the undo and redo steps as last written to the browser's storage
@@ -996,7 +996,7 @@ function redo(steps = 1) {
 
 // What belongs to the part on screen besides the part itself.
 const conversation = () => ({
-  talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, units: s.units, invented: s.invented, hollowAsk: s.hollowAsk, shown, named,
+  talk: s.talk, asks: s.asks, ask: s.ask, later: s.later, filed: s.filed, units: s.units, invented: s.invented, hollowAsk: s.hollowAsk, shown, named,
   picturesOf, pictures: camera.views.map((shot) => ({ shot, seen: shot.seen })), // forgetSides() takes `seen` off them
 });
 
@@ -1018,10 +1018,10 @@ function showNewest() {
 
 // "New part" was undone: `blank` is what it had made, and `since` what was said and shown after it.
 function bringBack(c, blank) {
-  const { talk, asks, ask, filed, invented, hollowAsk } = c;
+  const { talk, asks, ask, later, filed, invented, hollowAsk } = c;
   for (const t of s.talk) t.id ??= newMark(); // tells after a reload which lines the redo leaves
   Object.assign(c, { blank, since: { talk: s.talk, invented: s.invented, hollowAsk: s.hollowAsk, views: camera.views, picturesOf } });
-  Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), filed, invented, hollowAsk });
+  Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), later, filed, invented, hollowAsk });
   showTalk();
   shown = new Map([...shown, ...c.shown]);
   named = [...named, ...c.named];
@@ -1035,7 +1035,7 @@ function clearAgain(c, part, left) {
   const later = new Set(since.views.map(current));
   const stay = left.pictures.filter((p) => later.has(p.shot));
   Object.assign(c, left, { part, talk: s.talk.filter((t) => !since.talk.includes(t)), pictures: left.pictures.filter((p) => !stay.includes(p)) });
-  Object.assign(s, { talk: since.talk, asks: [], filed: false, invented: since.invented, hollowAsk: since.hollowAsk });
+  Object.assign(s, { talk: since.talk, asks: [], later: null, filed: false, invented: since.invented, hollowAsk: since.hollowAsk });
   showTalk();
   lately = [];
   cutOff = null;
@@ -1046,9 +1046,9 @@ function clearAgain(c, part, left) {
 
 // Opening a project was undone or redone. What was said about the one is not about the other, so nothing is mixed.
 function swapTalk(c, parts, left) {
-  const { talk, asks, ask, filed, units, invented, hollowAsk, shown: sides, named: names, pictures, picturesOf: of } = c;
+  const { talk, asks, ask, later, filed, units, invented, hollowAsk, shown: sides, named: names, pictures, picturesOf: of } = c;
   Object.assign(c, left, parts);
-  Object.assign(s, { talk, asks, filed, units, invented, hollowAsk });
+  Object.assign(s, { talk, asks, later, filed, units, invented, hollowAsk });
   showTalk();
   owed = null;
   lately = [];
@@ -2802,6 +2802,7 @@ async function ask(task, unprompted = false, beside = false) {
     const kept = await keepEarlier(mine);
     if (kept) await engine.settled();
     if (mine !== turn) return;
+    if (kept) dropLater(mine.ask);
     if (!kept) mine.showAsk();
     else if (!hollowWaits()) setAsk(''); // it was about the model that is gone
     askHollow(mine);
@@ -3403,6 +3404,7 @@ async function judge(check) {
     if (better) why = trace('judged', { better, kept: Boolean(kept) }, mine.event) ?? why;
     if (!kept) return false;
     takeBack(kept, check, 'I kept the earlier model, it matched the pictures better.', mixed);
+    dropLater(check.ask);
     if (!hollowWaits() && (!mixed || s.ask.params.some((name) => !s.part.params[name]))) setAsk(''); // it was about the model that is gone
     return true;
   });
@@ -3535,6 +3537,7 @@ function takeOn(given, mine) {
     toSave = [];
     checkWanted = false;
     mine.stopped = true;
+    s.later = null;
     setAsk('');
     say(res.text);
     s.talk.push({ who: 'claude', text: res.text });
@@ -3680,7 +3683,7 @@ function draw() {
   $('units').textContent = bareUnit();
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
   viewer.setUnits(bareUnit());
-  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: s.ask.params, picked: picked?.sizes.length && picked.by === stepsAndSizes() ? picked.sizes : [], designed: s.invented });
+  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: askHidden() ? [] : s.ask.params, picked: picked?.sizes.length && picked.by === stepsAndSizes() ? picked.sizes : [], designed: s.invented });
   if (player) panel.pose(playedValues());
   const open = s.invented ? [] : openGuesses(s.part);
   $('save-note').hidden = !open.length;
@@ -3797,11 +3800,45 @@ function drawOther() {
   $('other-tab').hidden = !shown;
 }
 
+// Nothing they show counts after Stop, so in a session with a camera no question is put to them then.
+// Whether a body is hollow they can say in words, so that one is.
+const asksLater = () => filming && (finishing || saving);
+const askHidden = () => asksLater() && !hollowShown();
+
+// Keeps a question with the part, and the steps it names, for when they carry on.
+function keepForLater(text, params) {
+  if (!s.part.features.length) return; // it asks what the part is
+  const spaced = (t) => ` ${wordsOf(t).join(' ')} `;
+  const steps = s.part.features.filter((f) => spaced(text).includes(spaced(stepName(f)))).map((f) => f.id);
+  s.later = { text, params, steps };
+}
+
+// The check that asked it was taken back.
+function dropLater(ask) {
+  if (ask && s.later?.text === ask.text) s.later = null;
+}
+
+function askKept() {
+  const { later } = s;
+  s.later = null;
+  if (!later) return;
+  const open = openGuesses(s.part).map(([name]) => name);
+  if (later.params.length && !later.params.some((name) => open.includes(name))) return;
+  if (later.steps.every((id) => s.part.features.some((f) => f.id === id))) setAsk(later.text, later.params);
+}
+
 function setAsk(text, params = [], fromClaude = false) {
-  s.ask = { text, params };
+  const held = Boolean(text) && asksLater() && text !== s.hollowAsk?.text;
+  if (held) keepForLater(text, params);
+  else if (text && !asksLater()) s.later = null; // this one is newer
+  if (!held || !hollowShown()) s.ask = { text, params };
   if (fromClaude && text) {
     s.asks = [...s.asks, text].slice(-ASKS);
     resized = null; // a number may be the answer now
+  }
+  if (held) {
+    $('ask').hidden = !hollowShown();
+    return;
   }
   if (text) trace('shown', { where: 'ask', text, params }, why);
   $('ask').hidden = !text;
@@ -3869,7 +3906,7 @@ const showAloud = (on) => $('aloud').setAttribute('aria-pressed', String(on));
 function setAloud(on) {
   showAloud(on);
   store.set(`${STORE}-aloud`, on);
-  if (on) speak(s.ask.text || 'I will read out what to measure next.');
+  if (on) speak((!askHidden() && s.ask.text) || 'I will read out what to measure next.');
   else hush();
 }
 
@@ -3964,6 +4001,7 @@ async function startTalk({ carryOn = false } = {}) {
   } finally {
     starting(false);
   }
+  filming = false;
   awake.hold();
   $('idle-note').textContent = '';
   setMode('talk');
@@ -4171,6 +4209,7 @@ async function startRecording(carryOn) {
   } finally {
     starting(false);
   }
+  filming = true;
   $('still').hidden = true;
   $('idle-note').textContent = '';
   setMode('live');
@@ -4178,9 +4217,11 @@ async function startRecording(carryOn) {
   tickSides();
   voice.start();
   if (building && !s.part.features.length) setAsk('Hold the part up and tell me what it is.');
+  else if (building) askKept();
   draw();
 }
 
+let filming = false; // whether the last recording has a camera
 let saving = false; // from the last press of Stop until everything is on disk
 const taping = () => Boolean(recorder?.on) && !saving;
 const projectFile = () => ({ 'project.json': new Blob([JSON.stringify(snapshot(), null, 2)]) });
@@ -4191,6 +4232,7 @@ async function finishRecording() {
   stopTurn();
   rec.saving();
   forgetKept(); // Stop can't be pressed again
+  if (askHidden()) s.ask = { text: '', params: [] }; // or it would show after a reload
   const project = projectFile();
   const files = s.part.features.length ? { 'model.step': engine.export(s.part, 'step'), 'model.stl': engine.export(s.part, 'stl') } : {};
   s.filed = asFiled(s.part);
@@ -4250,6 +4292,11 @@ async function catchUp(lastWords) {
   if (!owed) clearTimeout(auto.timer);
   auto.over = auto.checked = true; // nothing new is started
   rec.finishing();
+  if (askHidden() && s.ask.text) {
+    hush();
+    setAsk(s.ask.text, s.ask.params);
+    draw();
+  }
   const end = Date.now() + LONGEST_WAIT;
   const left = () => end - Date.now();
   const showWait = () => finishing && behind() && rec.waiting(lastWork(), left());
@@ -4550,9 +4597,9 @@ function clearedForReload(steps) {
     const undone = steps.future.includes(c.blank);
     const at = undone ? steps.future.indexOf(c.blank) : steps.past.indexOf(c.part);
     if (at < 0) return [];
-    const { opened, talk, asks, ask, filed, units, invented, hollowAsk, since } = c;
+    const { opened, talk, asks, ask, later, filed, units, invented, hollowAsk, since } = c;
     const after = undone && since && { talk: linesForReload(since.talk), invented: since.invented, hollowAsk: since.hollowAsk };
-    return { at, undone, opened, talk: linesForReload(talk), asks, ask, filed, units, invented, hollowAsk, ...(after && { since: after }) };
+    return { at, undone, opened, talk: linesForReload(talk), asks, ask, later, filed, units, invented, hollowAsk, ...(after && { since: after }) };
   });
 }
 

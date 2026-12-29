@@ -586,6 +586,60 @@ test('a chamfer that takes only some edges does not suggest "round"', () => {
   assert.deepEqual(out.problems.map((p) => p.text), ['only 6 of 8 edges could take the chamfer']);
 });
 
+// Two ribs with room for a radius of 2 mm, and a post of 3 mm thick that has it on only one side of each end.
+const ribbed = (h) => part([
+  block(80, 60, 'h'),
+  { id: 'ribs', type: 'extrude', at: [0, 0, 'h'], depth: 6, shape: { kind: 'rect', w: 20, h: 8 }, repeat: { linear: { count: 2, step: [0, 11, 0] } } },
+  { id: 'post', type: 'extrude', at: [-28, 0, 'h'], depth: 9, shape: { kind: 'rect', w: 3, h: 30 } },
+  { id: 'f', type: 'fillet', r: 2, edges: { dir: 'Z' } },
+], { h: { value: h } });
+
+test('a fillet that fits on some edges takes all of those in a few tries, also after a size change', async () => {
+  let tries = 0;
+  const watched = await loadKernel((r) => ({
+    getOC: () => new Proxy(r.getOC(), { get: (oc, name) => (tries += name === 'BRepFilletAPI_MakeFillet', oc[name]) }),
+  }));
+  for (const h of [10, 10.5, 14]) {
+    tries = 0;
+    const out = watched.build(ribbed(h));
+    assert.deepEqual(out.problems.map((p) => p.text), ['only 14 of 16 edges could take the fillet; to round a whole body, put "round" on the step that makes it instead of a later fillet']);
+    const corner = (4 - PI) * 4 / 4; // what a radius of 2 takes off an upright edge, by its height
+    near(out.volume, 80 * 60 * h + 2 * 20 * 8 * 6 + 3 * 30 * 9 - corner * (4 * h + 8 * 6 + 2 * 9));
+    boxIs(out, [[-40, -30, 0], [40, 30, h + 9]]);
+    const check = new (r.getOC().BRepCheck_Analyzer)(watched.body().wrapped, true);
+    assert.ok(check.IsValid(), 'the body is sound');
+    check.delete();
+    assert.ok(tries <= 12, `${tries} tries`); // 17 when each edge goes by itself
+  }
+});
+
+test('edges that run on smoothly into each other are rounded and counted together', () => {
+  const slot = { id: 'slot', type: 'extrude', at: [0, 0, 10], depth: 6, shape: { kind: 'slot', len: 20, w: 10 } }; // its 4 edges on top make one line
+  const thin = { id: 'thin', type: 'extrude', at: [25, 0, 10], depth: 6, shape: { kind: 'rect', w: 1, h: 10 } };
+  const out = kernel.build(part([block(80, 60, 10), slot, thin, { id: 'f', type: 'fillet', r: 1.5, edges: { z: 16 } }]));
+  assert.match(out.problems[0].text, /^only 6 of 8 edges could take the fillet;/);
+});
+
+// The volumes are those of taking the edges one after another. A corner with two of its three edges round has no room for the third.
+for (const [name, more, rad, volume, sharp] of [
+  ['a post', { id: 'post', type: 'extrude', at: [0, 0, 10], depth: 2, shape: { kind: 'rect', w: 10, h: 10 } }, 1, 28105.9, 4],
+  ['a round post', { id: 'post', type: 'cylinder', at: [20, 0, 10], d: 8, h: 6 }, 4.5, 26420.1, 0],
+]) {
+  test(`a fillet that does not fit all round ${name} still rounds every edge of the block below`, () => {
+    const solids = [block(70, 40, 10), more];
+    clean(kernel.build(part(solids)));
+    const middles = kernel.body().edges.map((e) => e.pointAt(0.5).toTuple());
+    const out = kernel.build(part([...solids, { id: 'f', type: 'fillet', r: rad, edges: 'all' }]));
+    near(out.volume, volume, 1e-3);
+    const { edges } = kernel.body();
+    const left = middles.filter((p) => edges.some((e) => measureDistanceBetween(makeVertex(p), e) < 1e-3));
+    assert.ok(left.every((p) => p[2] === 12), `still sharp: ${left.join(' and ')}`); // only on top of the post
+    assert.equal(left.length, sharp);
+    if (sharp) assert.match(out.problems[0].text, new RegExp(`^only ${24 - sharp} of 24 edges could take the fillet;`));
+    else clean(out);
+  });
+}
+
 test('edges are listed again only after one could be taken', async () => {
   const reads = new Map();
   const watched = await loadKernel((r) => ({
@@ -4902,6 +4956,8 @@ async function counting() {
   };
   seen.kernel = await loadKernel((r) => ({
     drawRoundedRectangle: (...a) => (drawn.push(a[0]), r.drawRoundedRectangle(...a)),
+    // A fillet step asks OpenCascade itself, and "round" the body.
+    getOC: () => new Proxy(r.getOC(), { get: (oc, name) => (seen.fillets += name === 'BRepFilletAPI_MakeFillet', oc[name]) }),
     // Every blend measures its body first.
     measureVolume: (s) => r.measureVolume(Object.hasOwn(s, 'fillet') ? s : watch(s)),
   }));

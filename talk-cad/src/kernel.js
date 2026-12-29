@@ -32,6 +32,7 @@ const NOTHING = 'it removes nothing: it does not touch the solid';
 const DOME = [16.6, 33.2, 49.8, 66.4, 83]; // where along the quarter turn of a dome its sections lie, in degrees; uneven steps make it bulge
 const HIDDEN = 'it adds nothing: it lies wholly inside the body, so remove it or move it to where it shows';
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
+const FEW = 4; // edges to round that do not meet are tried at least so many at once, as long as that goes
 const RING = 8; // from so many copies all the way round, a cut in a round body is made in one sector and repeated
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
 // Directions spread evenly all round, about 10 degrees apart.
@@ -2103,11 +2104,23 @@ export function createKernel(r) {
 
   // ---------- edges ----------
 
-  function edgeInfo(body) {
+  // Tells whether an edge or face is one of these.
+  function sameIn(pieces) {
+    const byHash = Map.groupBy(pieces, (piece) => piece.hashCode);
+    return (piece) => (byHash.get(piece.hashCode) ?? []).some((x) => x.isSame(piece));
+  }
+
+  const leftOut = (pieces, others) => {
+    const among = sameIn(others);
+    return pieces.filter((piece) => !among(piece));
+  };
+
+  // The edges of these faces, each with those of the faces it is on.
+  function ownersOf(faces) {
     const owners = [];
     const byHash = new Map();
     const find = (e) => (byHash.get(e.hashCode) ?? []).find((o) => o.edge.isSame(e));
-    for (const face of body.faces) {
+    for (const face of faces) {
       for (const e of face.edges) {
         let o = find(e);
         if (!o) {
@@ -2119,6 +2132,22 @@ export function createKernel(r) {
         o.faces.push(face);
       }
     }
+    return { owners, find };
+  }
+
+  const edgeInfo = (body) => describe(ownersOf(body.faces).owners);
+
+  // What edgeInfo() gives for a body made from one with these `faces` and `listed` edges. Only what changed is
+  // looked at, as a face that is still the same has the same edges.
+  function edgeInfoAfter(faces, listed, now) {
+    const stays = sameIn(now);
+    const { owners, find } = ownersOf(leftOut(now, faces));
+    const known = sameIn(leftOut(faces, now).flatMap((face) => face.edges));
+    const kept = listed.map((e) => ({ ...e, faces: [...e.faces.filter(stays), ...(find(e.edge)?.faces ?? [])] }));
+    return [...kept.filter((e) => e.faces.length), ...describe(owners.filter((o) => !known(o.edge)))];
+  }
+
+  function describe(owners) {
     const out = [];
     for (const o of owners) {
       const pts = [0, 0.25, 0.5, 0.75, 1].map((t) => o.edge.pointAt(t).toTuple());
@@ -2224,13 +2253,46 @@ export function createKernel(r) {
     return valid.get(solid);
   }
 
+  // Fillets or chamfers these edges in one go. `made` is what comes of it, or null, and `long` how long all of
+  // it is. For each edge, `lines` tells which of the smooth lines it is on, as those go in as one, and whether
+  // that is where it went `wrong`. OpenCascade tells that only of fillets, and not always.
+  function blendOnce(body, how, rad, edges) {
+    const oc = r.getOC();
+    const maker = how === 'fillet'
+      ? new oc.BRepFilletAPI_MakeFillet(body.wrapped, oc.ChFi3d_FilletShape.ChFi3d_Rational)
+      : new oc.BRepFilletAPI_MakeChamfer(body.wrapped);
+    try {
+      let made = null;
+      let long = 0;
+      try {
+        for (const e of edges) maker.Add(rad, e.wrapped);
+        for (let i = 1; i <= maker.NbContours(); i++) long += maker.Length(i);
+        maker.Build();
+        if (maker.IsDone()) made = r.cast(maker.Shape());
+      } catch {
+        // `made` stays null
+      }
+      const count = (name) => (made || how !== 'fillet' ? [] : Array.from({ length: maker[name]() }, (_, i) => i + 1));
+      const bad = count('NbFaultyContours').map((i) => maker.FaultyContour(i));
+      const corners = count('NbFaultyVertices').map((i) => new r.Vertex(maker.FaultyVertex(i)).asTuple());
+      const lines = edges.map((e) => {
+        const at = maker.Contour(e.wrapped);
+        return { at, wrong: bad.includes(at) || corners.some((p) => [e.startPoint, e.endPoint].some((q) => dist(q.toTuple(), p) < TOL)) };
+      });
+      return { made, lines, long };
+    } finally {
+      maker.delete();
+    }
+  }
+
   // `whole` takes every edge or none, instead of as many as will go. OpenCascade
   // can return a lump outside the part, which taking off edges never makes.
   function blend(body, f, num, warn, whole = false) {
     const rad = num(f.r ?? f.d ?? f.size);
     if (!(rad > 0)) throw new Error('radius must be more than 0');
     const how = f.type;
-    let listed = edgeInfo(body); // the edges of `out` below, until it changes
+    const before = body.faces;
+    let listed = describe(ownersOf(before).owners);
     const picked = pickEdges(body, listed, f.edges, num);
     if (!picked.length) throw new Error('no edge matches its "edges" selection');
     const edges = picked.filter((e) => !f.skip?.(e.edge));
@@ -2252,32 +2314,86 @@ export function createKernel(r) {
       const v = volumeOf(s);
       if (!(v > 0 && Math.abs(v - volume) < volume * 0.9)) return false;
       const { faces } = s;
-      if (!faces.length || !inside(s.edges) || !inside(faces)) return false;
+      // A face that the body had already needs no look, nor do its edges. On a detailed body those are nearly all.
+      const fresh = leftOut(faces, before);
+      if (!faces.length || !inside(ownersOf(fresh).owners.map(({ edge }) => edge)) || !inside(fresh)) return false;
       return !whole || sound(s);
     };
-    try {
-      const out = body[how]((e) => (edges.some((x) => x.edge.isSame(e)) ? rad : null));
-      if (ok(out)) return out;
-    } catch {
-      // fall through and take the edges one at a time
-    }
-    let done = 0;
-    let out = body;
-    for (const e of whole ? [] : edges) {
+    if (whole) {
       try {
-        listed ??= edgeInfo(out);
-        const now = listed.filter((x) => x.type === e.type).sort((a, b) => dist(a.mid, e.mid) - dist(b.mid, e.mid))[0];
-        if (!now || dist(now.mid, e.mid) > rad * 2) continue;
-        const next = out[how]((x) => (now.edge.isSame(x) ? rad : null));
-        if (ok(next)) {
-          out = next;
-          listed = null;
-          done++;
-        }
+        const out = body[how]((e) => (edges.some((x) => x.edge.isSame(e)) ? rad : null));
+        if (ok(out)) return out;
       } catch {
-        // this edge cannot take the radius
+        // it is reported below
       }
     }
+    let out = body;
+    let last = { body, faces: before }; // whose edges are `listed`
+    // What is left of this edge on `out`, or null when it is rounded. It can be shorter by now, or be
+    // gone without a try of its own when a smooth line next to it ran on into it.
+    const now = (e) => {
+      if (last.body !== out) {
+        const { faces } = out;
+        listed = edgeInfoAfter(last.faces, listed, faces);
+        last = { body: out, faces };
+      }
+      const same = listed.find((x) => dist(x.mid, e.mid) < 1e-4);
+      if (same) return same.edge;
+      const room = looseBox(e.edge);
+      return listed.find((x) => x.type === e.type && overlap(room, [x.mid, x.mid])
+        && r.measureDistanceBetween(r.makeVertex(x.mid), e.edge) < 1e-4)?.edge ?? null;
+    };
+    // OpenCascade can also lose a piece of the part without a word. The most that goes at an edge, or is
+    // added there, is this much even where its faces meet at only 12 degrees.
+    const wasSound = once(() => sound(body));
+    const keeps = (made, long) => Math.abs(volumeOf(made) - volumeOf(out)) < 10 * rad * rad * long
+      && made.solids.length === out.solids.length;
+    const failedOn = new Map(); // edge -> the body on which its line did not go by itself
+    // Does these edges in one go. When that fails, those that OpenCascade names as wrong go apart from the rest,
+    // so one try often settles many edges. Each smooth line is tried by itself last. A damaged
+    // body is not taken: a later step can lose most of it.
+    const take = (list) => {
+      const there = list.map((e) => ({ e, edge: now(e) })).filter(({ edge }) => edge);
+      if (!there.length) return;
+      const { made, lines, long } = blendOnce(out, how, rad, there.map(({ edge }) => edge));
+      const parts = Map.groupBy(there, (_, i) => lines[i].at);
+      if (made && ok(made) && (list === edges || (keeps(made, long) && (sound(made) || !wasSound())))) {
+        out = made;
+        return;
+      }
+      if (parts.size < 2) {
+        there.forEach(({ e }) => failedOn.set(e, out));
+        return;
+      }
+      const groups = [...parts.values()].map((some) => some.map(({ e }) => e));
+      const wrong = new Set(there.filter((_, i) => lines[i].wrong).map(({ e }) => e));
+      const [bad, good] = [true, false].map((is) => groups.filter((some) => some.some((e) => wrong.has(e)) === is));
+      // With only a few named, OpenCascade most likely stopped there and more would follow. Edges that meet stay
+      // together then: at a corner where two of three are round, the third often no longer fits.
+      const meeting = linesOf(there.map(({ e }) => e));
+      const bundles = meeting.reduce((all, some) => {
+        if (all.length && all.at(-1).length < FEW) all.at(-1).push(...some);
+        else all.push([...some]);
+        return all;
+      }, []);
+      let next = groups;
+      if (how === 'fillet' && good.length) {
+        if (bad.length * 4 >= groups.length) next = [good.flat(), bad.flat()];
+        else if (bundles.length > 1) next = bundles;
+        else if (meeting.length > 1) next = meeting;
+      }
+      next.forEach((some) => take(some));
+    };
+    if (!whole) {
+      take(edges);
+      // Some fit only once the ones next to them are done.
+      for (let was = null; was !== out && out !== body;) {
+        was = out;
+        for (const e of edges) if (failedOn.get(e) !== out) take([e]);
+      }
+    }
+    const done = out === body ? 0 : edges.filter((e) => !now(e)).length;
+    if (done === edges.length) return out;
     if (!done) throw new Error(`${how} of ${+rad.toFixed(2)} mm does not fit on those edges`);
     const hint = how === 'fillet' ? '; to round a whole body, put "round" on the step that makes it instead of a later fillet' : '';
     warn(`only ${done} of ${edges.length} edges could take the ${how}${hint}`);

@@ -4,8 +4,10 @@ import * as r from 'replicad';
 import { _3DShape, importSTEP, makeBox, makeVertex, measureArea, measureDistanceBetween, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 import { finish, groupOrder } from '../src/kernel.js';
+import { mechanismOf } from '../src/linkage.js';
 import { clone, longestSide, scaleGuesses, scaleWhole } from '../src/model.js';
 import { shadesOf } from '../src/shades.js';
+import { findTouch } from '../src/touch.js';
 
 const kernel = await loadKernel();
 const PI = Math.PI;
@@ -1879,6 +1881,44 @@ test('groups are compared with every joint closed', () => {
   });
   clean(kernel.build(lid(20, '+Y'))); // turned down, it would run through the box
   assert.deepEqual(warned(kernel.build(lid(18, '-Y'))), [[null, 'warning', '"lid" and the fixed body run through each other by about 2 mm along Z, 2,400 mm3']]);
+});
+
+// Where the one joint of a model first makes two of its groups run into each other, or null.
+function touchOf(features, joint) {
+  const p = { ...part(features), joints: [{ id: 'j', at: [0, 0, 0], now: 0, ...joint }] };
+  const out = kernel.build(p);
+  clean(out);
+  const meshes = out.groups.map(({ name, triangles: [from, count] }) => ({ name, vertices: out.vertices, triangles: out.triangles.slice(from * 3, (from + count) * 3) }));
+  return finish(findTouch(meshes, mechanismOf(p), 'j'));
+}
+
+test('pieces that only touch or slide do not run into each other on their way', () => {
+  for (const k of [1, 20]) {
+    const drill = (d) => ({ id: 'bore', type: 'hole', axis: '-Z', at: [0, 0, 30 * k], d: d * k, depth: 'through' });
+    const body = block(40 * k, 40 * k, 30 * k);
+    const rod = (d, z, h) => ({ id: 'rod', type: 'cylinder', group: 'rod', at: [0, 0, z * k], d: d * k, h: h * k });
+    const rail = (y) => block(100 * k, 5 * k, 5 * k, { id: `rail${y}`, at: [0, y * k, 0] });
+    const floor = block(100 * k, 40 * k, 2 * k, { at: [0, 0, -2 * k] });
+    const drawer = block(60 * k, 40 * k, 15 * k, { id: 'drawer', group: 'drawer', at: [0, 0, 5 * k] });
+    const slide = { group: 'rod', type: 'slide', axis: '+Z' };
+    assert.equal(touchOf([floor, rail(-17.5), rail(17.5), drawer], { group: 'drawer', type: 'slide', axis: '+X', min: 0, max: 90 * k }), null, `drawer x${k}`);
+    assert.equal(touchOf([body, drill(10), rod(10, 0, 50)], { group: 'rod', type: 'hinge', axis: '+Z', min: 0, max: 360 }), null, `pin x${k}`);
+    assert.equal(touchOf([body, drill(20), rod(20, 5, 20)], { ...slide, min: -20 * k, max: 40 * k }), null, `piston x${k}`);
+    assert.equal(touchOf([body, drill(20), rod(20, 40, 20)], { ...slide, min: -40 * k, max: 0 }), null, `piston that enters x${k}`);
+  }
+});
+
+test('a lid that swings into a post and a drawer that meets a wall are found where they do', () => {
+  const lid = block(80, 40, 3, { id: 'cover', group: 'lid', at: [40, 0, 0] });
+  const post = block(30, 10, 40, { id: 'post', at: [-45, 0, 0] });
+  const swung = touchOf([block(80, 40, 30, { at: [40, 0, -30] }), block(140, 40, 5, { id: 'foot', at: [10, 0, -30] }), block(30, 10, 30, { id: 'leg', at: [-45, 0, -30] }), post, lid], { group: 'lid', type: 'hinge', axis: '-Y', min: 0, max: 180 });
+  const angle = (Math.atan2(40, -30) - Math.asin(3 / 50)) * (180 / PI);
+  assert.ok(Math.abs(swung.at - angle) <= 0.5, `${swung.at} is not ${angle}`);
+  assert.deepEqual(swung.groups.sort(), ['', 'lid']);
+
+  const wall = block(2, 40, 20, { id: 'wall', at: [59, 0, 0] });
+  const met = touchOf([block(120, 40, 5), wall, block(60, 40, 15, { id: 'drawer', group: 'drawer', at: [0, 0, 5] })], { group: 'drawer', type: 'slide', axis: '+X', min: 0, max: 90 });
+  assert.ok(Math.abs(met.at - 28) <= 0.2, `${met.at} is not 28`);
 });
 
 test('two groups are compared again only when one of them changes, and after the model shows', async (t) => {

@@ -6,6 +6,14 @@
 
 import { drive, pointAt } from './linkage.js';
 
+// Bodies that only touch may still share a sliver: less deep than this in mm, or smaller in mm3.
+export const SLIVER = { deep: 0.05, volume: 1 };
+// An overlap that comes on the way is a fit, not a hit, while it slides along the surface and stays
+// thinner than `deep` in mm, and than this share of the material there: a pin through a sheet is half
+// of it deep. Where a face is round its flat facets may go in further, up to `facets` of the smaller piece.
+const THIN = { deep: 0.5, material: 0.4, facets: 1 / 200 };
+const ROUND = 0.3; // radians: faces that meet at less than this are the facets of a round one
+const ALONG = 0.2; // sine of the angle between the way and the surface: up to this it slides along it
 const DEEP = 0.3; // mm: pieces that go into each other by more than this run into each other
 const FIRST = 0.1; // mm: from this deep on they are said to have met, once they are known to go in DEEP
 const MORE = 1.25; // times as deep as at the start is still the same fit
@@ -40,12 +48,17 @@ function meshOf({ name, vertices, triangles }) {
   const edges = [];
   const own = new Int32Array(tris.length).fill(-1);
   const around = Array.from({ length: places.size }, () => []); // the edges at each corner
-  const known = new Set();
+  const known = new Map();
+  const pairs = []; // the two triangles at each edge, by the corner that the edge starts from
   tris.forEach((a, i) => {
     const b = tris[i % 3 === 2 ? i - 2 : i + 1];
     const key = Math.min(a, b) * places.size + Math.max(a, b);
-    if (a === b || known.has(key)) return;
-    known.add(key);
+    if (a === b) return;
+    if (known.has(key)) {
+      pairs.push([known.get(key), i]);
+      return;
+    }
+    known.set(key, i);
     own[i] = edges.length;
     around[a].push(edges.length);
     around[b].push(edges.length);
@@ -74,7 +87,25 @@ function meshOf({ name, vertices, triangles }) {
   // Room for depth() to note where the edges cross another mesh, see noteCrossings(), and a triangle near each corner inside.
   const crossings = { last: new Int32Array(edges.length).fill(-1), edges: [], far: [], out: [], triangle: [], before: [] };
   const guesses = new Int32Array(places.size);
-  return { name, at, tris, ends, own, around, part, parts, crossings, guesses, ...outlinesOf(at, tris), ...treeOf(at, tris) };
+  const outlines = outlinesOf(at, tris);
+  const sags = sagsOf(at, tris, outlines.normals, pairs);
+  return { name, at, tris, ends, own, around, part, parts, crossings, guesses, sags, ...outlines, ...treeOf(at, tris) };
+}
+
+// How far the facets around each corner may be from the round face that they stand for, or 0 where all is flat.
+function sagsOf(at, tris, normals, pairs) {
+  const sags = new Float64Array(at.length / 3);
+  for (const [i, j] of pairs) {
+    const [n, m] = [i, j].map((c) => normals.subarray(c - (c % 3), c - (c % 3) + 3));
+    const [long, wide] = [Math.hypot(...n), Math.hypot(...m)];
+    const turn = Math.acos(Math.min(1, (n[0] * m[0] + n[1] * m[1] + n[2] * m[2]) / (long * wide)));
+    if (!(turn > 1e-3 && turn < ROUND)) continue;
+    const [a, b] = [tris[i], tris[i % 3 === 2 ? i - 2 : i + 1]];
+    const edge = Math.hypot(...[0, 1, 2].map((k) => at[a * 3 + k] - at[b * 3 + k]));
+    const sag = (Math.min(long, wide) / edge / 2) * Math.tan(turn / 4); // of an arc over the narrower facet
+    for (const v of [a, b]) sags[v] = Math.max(sags[v], sag);
+  }
+  return sags;
 }
 
 // The boxes, six numbers each: the lowest corner and the highest. Box n holds the triangles
@@ -379,6 +410,10 @@ function forgetCrossings({ last, edges, far, out, triangle, before }) {
   for (const list of [edges, far, out, triangle, before]) list.length = 0;
 }
 
+// Where the last depth() found the deepest point and in which mesh, the direction of the surface
+// nearest to it, and how much of the depth may come from the facets there.
+const deepest = { at: null, other: null, normal: null, sag: 0 };
+
 // How deep two pieces are in each other when `turn` puts a in the place of b. Anything no
 // deeper than `least` counts as that, and it stops looking as soon as it finds more than `enough`.
 function depth(a, b, turn, least, enough) {
@@ -393,19 +428,27 @@ function depth(a, b, turn, least, enough) {
   });
   let most = least;
   for (const [mesh, other] of [[moved, b], [b, moved]]) {
-    const { at, ends, around, guesses, crossings: { last, edges, far, out, triangle, before } } = mesh;
+    const { at, ends, around, guesses, sags, crossings: { last, edges, far, out, triangle, before } } = mesh;
     const on = (e, far) => {
       const p = ends[e * 2], q = ends[e * 2 + 1];
       const mix = (k) => at[p * 3 + k] + (at[q * 3 + k] - at[p * 3 + k]) * far;
       return [mix(0), mix(1), mix(2)];
     };
     const corner = (v) => [at[v * 3], at[v * 3 + 1], at[v * 3 + 2]];
+    const sagOn = (e) => Math.max(sags[ends[e * 2]], sags[ends[e * 2 + 1]]);
     // False when the point turns out not to be in the other piece at all.
-    const look = (p, guess) => {
+    const look = (p, guess, sag) => {
       // How far exactly comes last, as that is a long search for a point in the middle of a hole.
       if (offSurface(other, p, most, guess, most + EPS) <= most) return true;
       if (!isInside(other, p)) return false;
-      most = Math.max(most, offSurface(other, p, most, guess));
+      const off = offSurface(other, p, most, guess);
+      if (off > most) {
+        most = off;
+        deepest.at = p;
+        deepest.other = other;
+        deepest.normal = [0, 1, 2].map((k) => other.normals[nearest.triangle + k]);
+        deepest.sag = Math.max(sag, ...[0, 1, 2].map((k) => other.sags[other.tris[nearest.triangle + k]]));
+      }
       return true;
     };
 
@@ -435,7 +478,7 @@ function depth(a, b, turn, least, enough) {
         for (let share = 0.25; share < 1; share += 0.25) {
           // No point is further from the surface than from an end where the edge crosses that.
           const deepest = Math.min(starts ? share * span : Infinity, stops ? (1 - share) * span : Infinity);
-          if (deepest > most) look(on(e, from + (to - from) * share), near);
+          if (deepest > most) look(on(e, from + (to - from) * share), near, sagOn(e));
         }
         if (most > enough) return most;
         if (!starts) inside(p, near);
@@ -448,7 +491,7 @@ function depth(a, b, turn, least, enough) {
     // From the corners inside on to all that are joined to them without a crossing.
     while (todo.length) {
       const v = todo.pop();
-      const within = look(corner(v), guesses[v]);
+      const within = look(corner(v), guesses[v], sags[v]);
       const near = nearest.triangle;
       if (most > enough) return most;
       if (!within) continue;
@@ -457,7 +500,7 @@ function depth(a, b, turn, least, enough) {
         const next = ends[e * 2] === v ? ends[e * 2 + 1] : ends[e * 2];
         if (guesses[next] >= 0) continue;
         // Both corners of a long edge may lie on the surface with only its middle inside.
-        if (Math.hypot(at[next * 3] - at[v * 3], at[next * 3 + 1] - at[v * 3 + 1], at[next * 3 + 2] - at[v * 3 + 2]) > LONG) look(on(e, 0.5), near);
+        if (Math.hypot(at[next * 3] - at[v * 3], at[next * 3 + 1] - at[v * 3 + 1], at[next * 3 + 2] - at[v * 3 + 2]) > LONG) look(on(e, 0.5), near, sagOn(e));
         inside(next, near);
       }
     }
@@ -482,6 +525,27 @@ function between(a, b) {
   return { r: [0, 1, 2].flatMap((k) => columns.map((v) => v[k])), t: back(b, a.t) };
 }
 
+// How far the deepest point came from one turn to the next, and whether that was along the surface there.
+function wayIn(from, to) {
+  const { at, normal } = deepest;
+  const old = put(from, ...back(to, at));
+  const move = at.map((v, k) => v - old[k]);
+  const far = Math.hypot(...move);
+  return { far, along: Math.abs(move.reduce((sum, v, k) => sum + v * normal[k], 0)) <= ALONG * far * Math.hypot(...normal) };
+}
+
+// How thick the material is around the deepest point, straight through from the surface nearest to it.
+function thickness(deep) {
+  const { at: p, other: { at, tris }, normal } = deepest;
+  const d = normal.map((v) => -v / Math.hypot(...normal));
+  let through = Infinity;
+  for (let t = 0; t < tris.length; t += 3) {
+    const far = meets(...p, ...d, at, tris[t] * 3, tris[t + 1] * 3, tris[t + 2] * 3);
+    if (far > 0 && far < through && way.out) through = far;
+  }
+  return deep + through;
+}
+
 const same = (p, q) => p.r.every((v, i) => Math.abs(v - q.r[i]) < EPS) && p.t.every((v, i) => Math.abs(v - q.t[i]) < 1e-6);
 
 // Whether a tie joins two groups: a pin in its hole, or two gears.
@@ -495,7 +559,7 @@ const tied = ({ joints, ties }, a, b) => ties.some((tie) => {
 // run into each other, or null. `meshes` are the pieces as modelled, { name, vertices,
 // triangles }, where the fixed body has no name. `at` is the last value found where they are
 // still free of each other, on the way to `end`. `off` is how far the meshes may be from the real
-// faces, as round pieces that fit go that much into each other when they turn. A generator that pauses after each step, so that it can be stopped.
+// faces, as round pieces that fit go that much into each other when they turn: it only counts where a face is round. A generator that pauses after each step, so that it can be stopped.
 export function* findTouch(meshes, mechanism, id, off = 0) {
   const { joints } = mechanism;
   const joint = joints.find((j) => j.id === id);
@@ -506,18 +570,23 @@ export function* findTouch(meshes, mechanism, id, off = 0) {
   const modelled = Object.fromEntries(joints.map((j) => [j.id, 0]));
   const still = turnsAt(modelled);
   const pairs = full.flatMap((a, i) => full.slice(i + 1).flatMap((b, k) => (tied(mechanism, a.name, b.name) ? [] : [{ a: i, b: i + 1 + k }])));
+  const sizes = full.map(({ boxes }) => Math.hypot(...[0, 1, 2].map((k) => boxes[k + 3] - boxes[k])));
+  // How deep a fit may be at the deepest point, which is `deep` in the other piece.
+  const thinAt = ({ a, b }, deep) => Math.min(
+    THIN.deep + (deepest.sag && Math.max(off, Math.min(deepest.sag, THIN.facets * Math.min(sizes[a], sizes[b])))),
+    THIN.material * thickness(deep),
+  );
   const deepIn = ({ a, b }, turn, limit) => depth(full[a], full[b], turn, limit, limit) > limit;
 
   // How deep a pair was at the start is only worked out once the two move against each other.
   const limitOf = (pair, more) => {
     pair.start ??= depth(full[pair.a], full[pair.b], between(still[pair.a], still[pair.b]), 0, Infinity);
-    return pair.start * MORE + more + off;
+    return pair.start * MORE + more;
   };
 
-  // The last value between two places, given as the values of all joints, where a pair is still free.
-  function* narrow(pair, free, hit) {
+  // The last value between two places, given as the values of all joints, where a pair is still no deeper than `limit`.
+  function* narrow(pair, { free, hit, limit }) {
     let [low, high] = [free, hit[id]];
-    const limit = limitOf(pair, FIRST);
     while (Math.abs(high - low[id]) > CLOSE[joint.type === 'slide' ? 'slide' : 'hinge']) {
       const { values } = drive(mechanism, low, id, (low[id] + high) / 2);
       if (values[id] === low[id]) break;
@@ -529,16 +598,49 @@ export function* findTouch(meshes, mechanism, id, off = 0) {
     return low[id];
   }
 
-  function* walk(begin, end) {
+  // Looks at a pair that has moved from one turn to another, and tells whether it has surely run into
+  // each other. `seen` has the overlap it is in: where that began, how deep it is and how far it went
+  // where it slides along the surface, and how far it went into it before that. What slides and stays thin is a fit.
+  function runsIn(pair, seen, from, to, free, hit) {
+    const old = seen.get(pair);
+    const limit = (more) => Math.max(limitOf(pair, more), old ? old.fit * MORE + more : 0);
+    const least = limitOf(pair, DEEP);
+    const deep = depth(full[pair.a], full[pair.b], to, least, Infinity);
+    if (deep <= least) {
+      if (old && !old.slides) return true; // it went right through something thin
+      seen.delete(pair);
+      return false;
+    }
+    const thin = thinAt(pair, deep);
+    const { far, along } = wayIn(from, to);
+    let now = old;
+    if (!old || (!along && deep > limit(DEEP))) {
+      // Until it has slid further than it is deep it is still on its way into the same thing, and that began earlier.
+      if (!old || old.slid > 2 * old.fit) now = { free, hit, limit: limit(FIRST), fit: 0, slides: false, slid: 0, into: 0 };
+      seen.set(pair, now);
+    }
+    if (along) {
+      now.slides = true;
+      now.slid += far;
+      now.fit = Math.max(now.fit, deep);
+    } else if (!now.slides) now.into += far;
+    return deep > thin || now.into > 2 * thin;
+  }
+
+  // Goes on beyond `end`, up to `last`, only to find out about an overlap that began before it.
+  function* walk(begin, end, last = end) {
     const longest = (joint.max - joint.min) / FEWEST;
     const shortest = (joint.max - joint.min) / MOST;
     let step = shortest;
     let [before, now] = [begin, begin];
     let turns = turnsAt(now);
-    const last = new Map(pairs.map((pair) => [pair, between(still[pair.a], still[pair.b])]));
+    const placed = new Map(pairs.map((pair) => [pair, between(still[pair.a], still[pair.b])]));
+    const seen = new Map();
+    let found = null;
     for (let first = true, stuck = null; ; first = false) {
       if (!first) {
-        if (stuck || Math.abs(end - now[id]) < EPS) return null;
+        if (!stuck && seen.size && Math.abs(end - now[id]) < EPS) end = last;
+        if (stuck || Math.abs(end - now[id]) < EPS) break;
         const to = now[id] + Math.sign(end - now[id]) * Math.min(step, Math.abs(end - now[id]));
         const next = drive(mechanism, now, id, to);
         const then = turnsAt(next.values);
@@ -551,25 +653,33 @@ export function* findTouch(meshes, mechanism, id, off = 0) {
         step = Math.max(step, shortest);
         [before, now, turns, stuck] = [now, next.values, then, next.stuck];
       }
-      const hits = pairs.filter((pair) => {
+      const hits = [];
+      for (const pair of pairs) {
+        if (found && !seen.has(pair)) continue; // only what began earlier can still be nearer
         const turn = between(turns[pair.a], turns[pair.b]);
-        if (same(turn, last.get(pair))) return false;
-        last.set(pair, turn);
-        return deepIn(pair, turn, limitOf(pair, DEEP));
-      });
-      yield;
-      let found = null;
-      for (const pair of hits) {
-        const at = yield* narrow(pair, before, now);
-        if (!found || Math.abs(at) < Math.abs(found.at)) found = { joint: id, at, end, groups: [full[pair.a].name, full[pair.b].name] };
+        const old = placed.get(pair);
+        if (same(turn, old)) continue;
+        placed.set(pair, turn);
+        if (runsIn(pair, seen, old, turn, before, now)) hits.push(pair);
       }
-      if (found) return found;
+      yield;
+      for (const pair of hits) found = yield* nearer(found, pair, seen, last);
+      if (found && !seen.size) return found;
     }
+    // What was still on its way in when the joint came to its end.
+    for (const [pair, { slides }] of [...seen]) if (!slides) found = yield* nearer(found, pair, seen, last);
+    return found;
+  }
+
+  function* nearer(found, pair, seen, end) {
+    const at = yield* narrow(pair, seen.get(pair));
+    seen.delete(pair);
+    return found && Math.abs(found.at) <= Math.abs(at) ? found : { joint: id, at, end, groups: [full[pair.a].name, full[pair.b].name] };
   }
 
   const begin = drive(mechanism, modelled, id, 0).values; // the nearest to 0 that its way allows
   const up = yield* walk(begin, joint.max);
   // The other way only matters as far as it is nearer.
-  const down = yield* walk(begin, up ? Math.max(joint.min, -Math.abs(up.at)) : joint.min);
-  return down ?? up;
+  const down = yield* walk(begin, up ? Math.max(joint.min, -Math.abs(up.at)) : joint.min, joint.min);
+  return down && !(up && Math.abs(up.at) < Math.abs(down.at)) ? down : up;
 }

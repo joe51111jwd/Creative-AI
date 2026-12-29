@@ -9,7 +9,7 @@ import { evaluate, paramsUsed, scopeOf } from './model.js';
 import { roundInOrder } from './motion.js';
 import { leadersOf, roundOf } from './round.js';
 import { shadesOf } from './shades.js';
-import { findTouch } from './touch.js';
+import { findTouch, SLIVER } from './touch.js';
 
 const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
 // Sketch axes per normal: always X,Y / X,Z / Y,Z whichever way the step points.
@@ -3696,9 +3696,6 @@ export function createKernel(r) {
   }
 
   // ---------- groups that run through each other ----------
-
-  // Bodies that only touch may still share a sliver: less deep than this in mm, or smaller in mm3.
-  const SLIVER = { deep: 0.05, volume: 1 };
 
   const sidesOf = ([from, to]) => add(to, from, -1);
 

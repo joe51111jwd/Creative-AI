@@ -17,10 +17,13 @@ function lathe(name, outline, round, [y, z] = [0, 0]) {
   const triangles = outline.flatMap((_, k) => Array.from({ length: round }, (_, i) => {
     const [a, b] = [k * round, ((k + 1) % outline.length) * round];
     const n = (i + 1) % round;
-    return [a + i, b + i, b + n, a + i, b + n, a + n];
+    return [a + i, b + n, b + i, a + i, a + n, b + n];
   }).flat());
   return { name, vertices, triangles };
 }
+
+// The same piece with its X axis pointing up, moved along X.
+const upright = (m, x) => ({ ...m, vertices: m.vertices.map((_, i, v) => (i % 3 === 0 ? v[i + 1] + x : i % 3 === 1 ? v[i + 1] : v[i - 2])) });
 
 const join = (name, ...list) => list.reduce((sum, m) => ({
   name, vertices: [...sum.vertices, ...m.vertices], triangles: [...sum.triangles, ...m.triangles.map((i) => i + sum.vertices.length / 3)],
@@ -29,8 +32,8 @@ const join = (name, ...list) => list.reduce((sum, m) => ({
 const hinge = (group, more) => ({ id: `${group}_turn`, group, type: 'hinge', dir: [0, -1, 0], at: [0, 0, 0], min: 0, max: 180, ...more });
 const slide = (group, more) => ({ id: `${group}_slide`, group, type: 'slide', dir: [1, 0, 0], min: 0, max: 100, ...more });
 
-function find(meshes, joints, ties = [], id = joints[0].id) {
-  const steps = findTouch(meshes, { joints, ties }, id);
+function find(meshes, joints, ties = [], id = joints[0].id, off = 0) {
+  const steps = findTouch(meshes, { joints, ties }, id, off);
   for (;;) {
     const { done, value } = steps.next();
     if (done) return value;
@@ -115,6 +118,79 @@ test('touch_tied_gears_are_left_out', () => {
   const joints = [hinge('small', { max: 360 }), hinge('large', { at: [16, 0, 0], min: -360, max: 360 })];
   assert.equal(find(wheels, joints, [{ id: 'teeth', joints: ['small_turn', 'large_turn'], ratio: -0.5 }]), null);
   assert.ok(find(wheels, joints));
+});
+
+// A drawer 20 above the floor that slides onto rails which are `over` too high.
+const drawer = box('drawer', [0, -20, 0], [50, 20, 20]);
+const rails = (over) => [box('', [60, -20, -5], [200, -15, over]), box('', [60, 15, -5], [200, 20, over])];
+
+test('touch_drawer_that_slides_onto_tight_rails_is_not_reported', () => {
+  assert.equal(find([drawer, join('', ...rails(0.4))], [slide('drawer')]), null);
+  near(find([drawer, join('', ...rails(2))], [slide('drawer')]), 10, 0.2, ['', 'drawer']);
+});
+
+test('touch_wall_at_the_end_of_tight_rails_is_found_at_the_wall', () => {
+  for (const thick of [30, 5]) {
+    near(find([drawer, join('', ...rails(0.4), box('', [120, -25, -5], [120 + thick, 25, 30]))], [slide('drawer')]), 70, 1, ['', 'drawer']);
+  }
+});
+
+test('touch_sheet_too_thin_to_go_deep_into_is_still_found', () => {
+  near(find([drawer, box('', [80, -30, -30], [81, 30, 30])], [slide('drawer')]), 30, 0.2, ['', 'drawer']);
+});
+
+test('touch_sheet_that_runs_into_a_pin_is_found_at_the_pin', () => {
+  // [length, width, thickness] of the sheet and the width of the pin, which goes right through it.
+  for (const [long, wide, thick, pin] of [[80, 20, 1, 1], [150, 30, 1, 1.5], [200, 40, 2, 2], [300, 100, 3, 3], [600, 400, 5, 8]]) {
+    const sheet = box('sheet', [0, -wide / 2, 0], [long, wide / 2, thick]);
+    const plate = box('', [-50, -wide, -35], [long + 150, wide, -30]);
+    const x = long + 20;
+    const pins = [box('', [x, -pin / 2, -30], [x + pin, pin / 2, 30]), upright(lathe('', [[0.01, -30], [pin / 2, -30], [pin / 2, 30], [0.01, 30]], 24), x + pin / 2)];
+    for (const post of pins) {
+      // `off` as the app gives it, for the whole model: it is no reason to miss what is flat.
+      for (const off of [0, Math.hypot(long + 200, 2 * wide, 65) / 1500]) near(find([sheet, join('', post, plate)], [slide('sheet')], [], undefined, off), 20, 0.25, ['', 'sheet']);
+    }
+  }
+});
+
+test('touch_sheet_with_a_large_round_hole_that_runs_into_a_pin_is_found', () => {
+  const [r, round] = [100, 24];
+  const disc = upright(lathe('sheet', [[r, 0], [r + 50, 0], [r + 50, 1], [r, 1]], round), 0);
+  near(find([disc, box('', [170, -1, -30], [172, 1, 30])], [slide('sheet')]), 20, 0.5, ['', 'sheet']);
+});
+
+test('touch_block_that_runs_into_a_low_step_is_found_at_the_step', () => {
+  for (const k of [1, 5]) {
+    const block = box('block', [0, -50 * k, 0], [200 * k, 50 * k, 50 * k]);
+    const step = box('', [200 * k + 20, -60 * k, -20], [400 * k, 60 * k, 1]);
+    near(find([block, step], [slide('block')]), 20, 0.25, ['', 'block']);
+  }
+});
+
+test('touch_wall_just_before_the_end_of_the_way_is_found', () => {
+  near(find([drawer, box('', [80, -30, -30], [90, 30, 30])], [slide('drawer', { max: 30.4 })]), 30, 0.2, ['', 'drawer']);
+});
+
+test('touch_flat_slope_is_found_where_it_first_goes_in', () => {
+  // Rises 1 in 10 from below the drawer, which it meets at 80.
+  const ramp = box('', [60, -30, -20], [160, 30, 8]);
+  for (const i of [4, 6]) ramp.vertices[i * 3 + 2] = -2;
+  const { at } = find([drawer, ramp], [slide('drawer')]);
+  assert.ok(at >= 30 && at <= 34, `${at}`);
+});
+
+test('touch_large_round_piston_that_enters_its_guide_is_not_reported', () => {
+  // The corners of one lie halfway between those of the other, so that the facets go into each other.
+  const [r, round] = [200, 32];
+  const PIECE = (360 / round) * RAD;
+  const turned = (m) => {
+    const [c, s] = [Math.cos(PIECE / 2), Math.sin(PIECE / 2)];
+    return { ...m, vertices: m.vertices.map((v, i, all) => (i % 3 === 0 ? v : i % 3 === 1 ? v * c - all[i + 1] * s : all[i - 1] * s + v * c)) };
+  };
+  const wide = lathe('', [[r, 0], [r, 300], [r + 50, 300], [r + 50, 0]].reverse(), round);
+  const wheel = turned(lathe('piston', [[0.01, -260], [0.01, -10], [r, -10], [r, -260]].reverse(), round));
+  assert.ok(r * (1 - Math.cos(PIECE / 2)) > 0.9);
+  assert.equal(find([wide, wheel], [slide('piston', { max: 250 })]), null);
 });
 
 test('touch_can_be_stopped_after_any_step', () => {

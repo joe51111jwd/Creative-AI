@@ -1167,6 +1167,54 @@ test.slow('machine_cycloidal_drive_built_as_told_turns_at_10_and_its_disc_hits_n
   assert.ok(failed(await machineCheck(part)).includes('disc_turn hits nothing on its way'), 'a disc that turns at a wrong ratio runs into the pins');
 });
 
+// Drawn from the text of its entry, with the sizes of the example there. `turned` is how far the middle dial is out of line.
+function combinationLock(turned = 0) {
+  const { about } = MECHANISMS.find((m) => m.name === 'Combination lock');
+  const sizes = Object.fromEntries([...about.match(/^Example: (.*)\.$/m)[1].matchAll(/(\w) = ([\d.]+)/g)].map(([, name, value]) => [name, Number(value)]));
+  const { N, L, G, E, D, R, A, K, B, W, T, P, S } = sizes;
+  for (const [told, right] of [[T, (L - 2 * E - (N + 1) * G) / N], [P, T + G], [S, P - G - B]]) assert.ok(Math.abs(told - right) < 1e-9, `${told} is ${right}`);
+  const rod = (id, group, op, from, to, d) => ({ id, type: 'cylinder', op, ...(group && { group }), axis: '+X', at: [from, 0, 0], d, h: to - from });
+  const across = (w) => [-w / 2, w / 2];
+  const rail = -D / 2 - 1;
+  const dials = Array.from({ length: N }, (_, k) => ({ group: `dial_${k + 1}`, x: E + G + k * P, out: k === 1 ? turned : 0 }));
+  return made({
+    features: [
+      ...[[0, E], [L - E, L]].map((x, i) => box(`plate_${i + 1}`, '', 'add', x, across(D), [rail - 5, D / 2])),
+      box('rail', '', 'add', [0, L], across(0.4 * D), [rail - 5, rail]),
+      rod('tube', '', 'add', E - 1, L - E + 1, A),
+      rod('tube_bore', '', 'cut', -1, L + 1, R + 2 * G),
+      box('slot', '', 'cut', [E, L - E], across(W + 2 * G), [0, A / 2 + 1]),
+      ...dials.flatMap(({ group, x, out }) => [
+        rod(`${group}_ring`, group, 'add', x, x + T, D),
+        rod(`${group}_bore`, group, 'cut', x - 1, x + T + 1, A + 2 * G),
+        rod(`${group}_space`, group, 'cut', x - 1, x + B + G, 2 * (K + G)),
+        { ...box(`${group}_gap`, group, 'cut', [x + B, x + T + 1], across(W + 1), [0, K + G]), rot: { axis: 'X', deg: out, about: [x, 0, 0] } },
+      ]),
+      rod('rod', 'bar', 'add', -S, L + G + 1, R),
+      rod('knob', 'bar', 'add', L + G, L + G + 6, 0.3 * L),
+      ...dials.map(({ x }, k) => box(`tooth_${k + 1}`, 'bar', 'add', [x, x + B], across(W), [0, K])),
+    ],
+    joints: [
+      ...dials.map(({ group }) => ({ id: `${group}_turn`, group, axis: '+X', at: [0, 0, 0], min: 0, max: 360 })),
+      { id: 'bar_slide', group: 'bar', type: 'slide', axis: '+X', min: 0, max: S },
+    ],
+  });
+}
+
+test.slow('machine_combination_lock_built_as_told_opens_only_with_all_its_dials_in_line', async () => {
+  const open = await machineCheck(combinationLock(), [{ joints: 4 }]);
+  assert.deepEqual(failed(open), [], describe(open));
+  const reach = (id) => open.lines.find((l) => l.joint === id).reason;
+  for (const k of [1, 2, 3]) assert.match(reach(`dial_${k}_turn`), /^goes from 0 to 360 degrees/);
+  assert.match(reach('bar_slide'), /^goes from 0 to 10\.6 mm/);
+  for (const turned of [36, 180]) { // one number off, and the other way round
+    const locked = await machineCheck(combinationLock(turned));
+    assert.deepEqual(failed(locked), ['bar_slide hits nothing on its way'], describe(locked));
+    assert.match(locked.lines.find((l) => !l.passed).reason, /runs into the dial 2 at 0\.5 mm/);
+  }
+});
+
+
 // Drawn from the text of its entry, with the sizes of the example there. `slips` is how much deeper each cut is than its key pin was made for.
 function lockWithKey(slips = [0, 0, 0, 0]) {
   const { about } = MECHANISMS.find((m) => m.name === 'Lock with a key');

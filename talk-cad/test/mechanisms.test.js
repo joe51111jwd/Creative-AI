@@ -143,9 +143,13 @@ test('things with linked pieces are found by the names people say', () => {
     'Iris that opens and closes': ['an iris', 'a mechanical iris', 'an iris diaphragm', 'an iris box', 'two irises', 'aperture blades', 'a box with an iris that opens and closes'],
     'Box with a hinged lid': ['a pill box with a hinged lid', 'a hinged box', 'a lid with a hinge', 'two jewelry boxes', 'a jewellery box', 'a pill box\nthe hinge goes here\nmake the hinge stronger'],
     'Box with a snap-on lid': ['a small box with a snap on lid', 'a snap-on lid', 'a snap-fit lid', 'a press fit lid', 'a box with a lid that snaps shut'],
+    'Combination lock': [
+      'make me a combination lock', 'a combo lock', 'a 4-digit number lock', 'two dial locks', 'a puzzle box lock', 'a code lock for my drawer', 'a cryptex', 'a lock with number dials', 'a combination padlock',
+    ],
     Hinge: ['two door hinges', 'a door hinge'],
   };
   for (const [name, all] of Object.entries(said)) for (const text of all) assert.equal(find('', text), name, text);
+  for (const name of ['Combination lock', 'Padlock', 'Door latch']) for (const text of said[name]) assert.deepEqual(findAll('', text), [name], text);
 });
 
 test('an everyday word that is only part of a name sets nothing off', () => {
@@ -155,7 +159,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a rack for spices', 'a box of worms', 'the planet Mars', 'a train',
     'a table with four legs', 'this leg is too short', 'a walking stick', 'legs for the robot vacuum',
     'lift the table', 'the engine is loud', 'a web cam', 'link the two', 'four bars of soap',
-    'a key chain', 'a belt', 'a chain', 'a key', 'a lock', 'lock it', 'keep it under lock and key', 'a combination lock',
+    'a key chain', 'a belt', 'a chain', 'a key', 'a lock', 'lock it', 'keep it under lock and key',
     'a toy train on tracks', 'a race track', 'a curtain track', 'keep track of it', 'a water tank', 'a robot that tracks my face',
     'snap a picture', 'it snaps',
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a key fob for my Land Rover', 'a suspension bridge',
@@ -186,6 +190,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a bird house', 'a bird feeder', 'an action figure', 'a stand for an action figure', 'a figure', 'a wing nut', 'a box with a flap', 'a toy',
     'an umbrella stand', 'umbrella holders', 'a stand for my umbrella', 'a base for a big parasol', 'a parasol base', 'a hook for umbrellas', 'an antenna', 'a clothes dryer', 'ribs under the shelf',
     'a train pantograph', 'the pantograph of a model train', 'a copy of this', 'copy the arm', 'trace the drawing',
+    'make the dial lock in place', 'the dial locks at each number', 'a lock', 'a dial', 'a combination of both',
     'a platform', 'a platform with four legs', 'a table on six legs', 'platform shoes', 'a train platform', 'the motion of the platform', 'a hexagon platform',
     'a different gear', 'different gears', 'a robot with differential drive', 'a differential equation',
   ]) assert.equal(find('', text), undefined, text);

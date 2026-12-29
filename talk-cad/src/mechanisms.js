@@ -127,6 +127,35 @@ Face plate: a thin flat plate at the front, 0.3 to 0.4 wide and about 0.9 tall, 
 Moves: the bolt slides along the case; the cam turns about the spindle, square to the bolt, and draws it back.`,
   },
   {
+    name: 'Combination lock',
+    words: [
+      'combination lock', 'combo lock', 'number lock', 'dial lock', 'puzzle box lock', 'code lock', 'letter lock', 'cryptex', 'combination padlock', 'combo padlock',
+      'lock with a combination', 'lock with a code', 'lock with numbers', 'lock with dials', 'lock with number dials',
+    ],
+    // Built from these sizes in test/machine-check.test.js.
+    about: `Bodies: a housing, 3 or 4 dials in a row on one axis, and a bar that slides along that axis with one tooth for each dial. The housing is the fixed body, each dial is a group and the bar with its teeth, nose and knob is one group.
+How it locks: each dial has an inner ring with one gap in it. A tooth of the bar gets through only where that gap is, so one dial that is turned away holds the bar.
+Sizes: L is the length of the housing along the axis, its longest outside length, without nose and knob. N is the number of dials and G the gap between moving pieces, 0.2 to 0.4 mm printed. Make them params, and the axis X, with the housing from x = 0 to L.
+Example: N = 3, L = 60, G = 0.3, E = 6, D = 36, R = 8, A = 14, K = 10, B = 5, W = 4, T = 15.6, P = 15.9, S = 10.6.
+Housing: an end plate E = 0.1*L thick at each end, about D wide, joined by a rail about 0.4*D wide along the underside, 1 mm clear of the dials, and by a tube on the axis, A = 0.23*L across, that the dials turn on. The rest stays open, so that fingers reach the dials. Tube and both plates have a bore of R + 2*G for the bar.
+Slot: a slot W + 2*G wide through the wall of the tube on its +Z side only, from plate to plate. The teeth stand out through it.
+Dials: rings D = 0.6*L across and T = (L - 2*E - (N+1)*G)/N thick, G apart and G from the plates. From one to the next it is P = T + G, and dial k, counted from 0, begins at x = E + G + k*P.
+Inside a dial: two parts, one behind the other. First the free space, B + G long and 2*(K + G) across, in which its tooth stands while locked, so that the dial can turn. Then the inner ring for the rest of T, with a bore of A + 2*G that runs on the tube, and one gap W + 1 wide, cut from the bore out to K + G, through the whole ring on the +Z side.
+Bar: a round rod R = 0.13*L across. Each tooth is a block B = 0.08*L long and W = 0.07*L wide that reaches from inside the rod to K = 0.17*L from the axis, through the slot. Tooth k begins where dial k begins. K is at least 2 mm more than A/2 + G, or the tooth has little to push against, and W + 1 is less than the way from one number to the next at that radius, or the number beside the right one opens it too.
+Slide: S = P - G - B, which is T - B. The tooth goes from the free space right into the gap of its own dial and stops level with the far side of that dial. So the dials cannot turn while it is open. The thicker the dials, the longer the slide.
+Nose and knob: the rod sticks out S at x = 0 as the bolt, and is level with the plate when open. At the other end it goes through the plate to a knob, 0.3*L across, that starts G outside it.
+Shackle in place of a knob: the rod is the long leg of a U. Its short leg goes S - 1 deep into a blind hole in the plate, beside the dials, and comes free when the bar slides out.
+Kept from turning: the teeth lie in the slot of the tube, G free on each side. Without that the bar turns along with the dials and the lock opens at any number.
+Stops: the plate at x = 0 stops the first tooth when it shuts, and the other plate stops the last tooth when it opens, each with G left. So the bar cannot be pulled out.
+Assembly: the plate at x = L is a piece of its own, screwed to the rail. The dials go on the tube, then the bar goes in with its teeth through all gaps, then this plate, then the knob. Model that plate in the fixed body.
+Numbers: n on each dial, evenly round its rim, 360/n degrees apart, 10 as a rule. An index line on top of both plates, at +Z, shows which one counts. The right number of a dial stands at +Z when its gap does, right above it. The number that is j higher goes -j*360/n degrees round "+X" from there, and comes to the line when the dial turns by j*360/n. Engrave each with its own "text" step, 0.8 mm deep into the rim, turned with "rot" about the axis. Pick a right number for each dial if none is told, and say which.
+Model it with all gaps in line at +Z, so the right numbers show, and the bar in the locked place. From there the bar can slide and each dial can turn. With a dial drawn turned away the bar would run into it.
+Joints: each dial has a hinge about "+X" on the axis, 0 to 360. The bar has a slide along "+X" from 0 to S. None is "on" another.
+Ties: none, neither between dials nor between dials and bar. It is the shape that locks: say that the app lets each move by itself, and that the bar only gets through with all dials at 0.
+Other design: a stack of discs on one shaft, each with one gap in its outer edge, and a side bar along the stack that drops into the gaps when all are in line. The dial turns the last disc, and a pin on each disc takes the next one along. The side bar has a slide straight towards the shaft, as far as the gaps are deep, and the bolt is free once it is in.
+Moves: the dials turn one by one until the right numbers are at the line, then the bar slides along the axis and its nose comes in. Pushed back, it locks once a dial is turned.`,
+  },
+  {
     name: 'Box with a sliding lid',
     words: [
       ...['lid', 'cover'].flatMap((top) => [
@@ -1235,6 +1264,7 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // A water pump with a piston is a piston pump, not a gear pump.
 // A head for a tripod is no tripod, nor is a tripod mount. A telescopic sight is an optic.
 // A stand for an umbrella has no ribs.
+// To make the dial lock in place is to stop it, and takes no combination.
 // A nutcracker is also a wooden soldier and a ballet, and a holder for a garlic press presses nothing.
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
 const TRIPOD = '(?<! (?:(?:for|on|onto|to) (?:an?|the|any)(?: \\w+)?|my|your) )tripod(?! (?:head|mount|adapter|plate|screw|thread|socket))';
@@ -1253,6 +1283,7 @@ const ONLY = {
   'clicks into place': `${SNAPS}clicks into place`, 'that clicks into place': `${SNAPS}that clicks into place`,
   'click stop': '(?<! (?:i|you|we|they|to|and|then|just|please) )click stop(?! (?:button|recording|sharing) )',
   'ball catch': 'ball catch(?! (?:game|toy)s? )',
+  'dial lock': 'dial lock(?!s? (?:(?:in|into) (?:place|position|each|its|any|one)|at|when|once|against) )',
   ...Object.fromEntries(['umbrella', 'parasol', 'sunshade', 'sun shade'].map((word) => [word, shade(word)])),
   'lock and key': '(?<! under )lock and key',
   robot: '(?<=^ )robot(?=s? $)',

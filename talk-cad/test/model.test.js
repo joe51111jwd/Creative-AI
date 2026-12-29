@@ -1261,6 +1261,54 @@ test('an amount is taken off a size at once', () => {
   for (const said of toClaude) assert.equal(edit(said), null, said);
 });
 
+test('"trim", "plus" and "minus" change a size at once by an amount', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 120), h: size('Overall height', 40, 'mm', 'said'), t: size('Wall thickness', 3), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });
+  const edit = (said, ...more) => quickEdits(said, p, ...more)?.map((l) => [l.param, l.value]) ?? null;
+  const cases = [
+    ['trim 5 mm off the length', ['l', 115]],
+    ['Can you trim 5 mm from the length, please.', ['l', 115]],
+    ['trim 5 off the length', ['l', 115]],
+    ['trim 5 mm off the length and 2 mm off the height', ['l', 115], ['h', 38]],
+    ['the length minus 5', ['l', 115]],
+    ['The length minus 5 mm.', ['l', 115]],
+    ['length plus one centimeter', ['l', 130]],
+    ['okay, the overall height plus 5', ['h', 45]],
+    ['minus 5 on the height', ['h', 35]],
+    ['minus 5 mm on the height', ['h', 35]],
+    ['plus 5 on the length', ['l', 125]],
+    ['plus 5 mm on the length', ['l', 125]],
+    ['the wall thickness plus half a millimeter', ['t', 3.5]],
+    ['the length minus 10 percent', ['l', 108]],
+    ['the tilt angle minus 5 degrees', ['a', 25]],
+    ['the rib count plus 1', ['n', 5]],
+    ['the length minus 5 and the height plus 3', ['l', 115], ['h', 43]],
+  ];
+  for (const [said, ...want] of cases) assert.deepEqual(edit(said), want, said);
+  assert.deepEqual(edit('the length minus 1', 'in'), [['l', 94.6]], 'the unit of the page');
+  assert.equal(quickEdit('the length minus 5', p).source, 'guess');
+  assert.equal(quickEdit('plus 5 on the height', p).source, 'said');
+
+  const toClaude = [
+    'trim the edge to 2 mm', 'trim 5 mm off the edge', 'trim 5 mm off the length?', "don't trim 5 mm off the length",
+    'the length minus the wall', 'the length minus the wall thickness', 'the length minus 2 walls', 'the length minus the 3 mm wall', 'the height plus the length minus 5', 'the length and height minus 5', 'minus 5 on the length and height',
+    'the height minus 40', 'minus 50 mm on the height', 'trim 40 mm off the height', // nothing left
+    'the length minus 5?', 'is the length minus 5', 'the length minus 5 plus 3', 'the length minus 5 degrees', 'the length minus 5 at the end', 'plus 5 mm on the length at the end', 'the rib count minus half a millimeter',
+    'the tilt angle is minus 5 degrees', 'set the tilt angle to minus 5 degrees', 'make the length minus 5', 'the height is the length minus 5', 'the length minus 5 instead', 'minus 5', 'plus 5 mm on the top',
+  ];
+  for (const said of toClaude) {
+    assert.equal(edit(said), null, said);
+    if (said !== 'minus 5') assert.equal(edit(said, 'mm', ['h']), null, `${said}: asked for the height`);
+  }
+
+  for (const said of ['trim 5 mm off the length', 'the length minus 5', 'minus 5 on the length']) {
+    const lines = quickEdits(said, p);
+    assert.equal(stepMade(said, lines[0], p.params.l, null).unclear, false, `${said}: "a bit more" goes on`);
+    assert.equal(correctable(said, lines, 'mm'), null, said);
+  }
+  assert.deepEqual(correctable('trim the length to 100', quickEdits('trim the length to 100', p), 'mm'), { name: 'l', unit: 'mm' });
+});
+
 test('a count is changed at once by a whole number', () => {
   const size = (label, value, unit = '', source = 'said') => ({ label, value, unit, source });
   const things = [['Rib count', 'rib', 'ribs'], ['Number of teeth', 'tooth', 'teeth'], ['Set screw count', 'set screw', 'set screws']];

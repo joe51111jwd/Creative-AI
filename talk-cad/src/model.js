@@ -1501,7 +1501,9 @@ const BY_AMOUNT = [
   [/^(?<piece>.+)(?: is| are|'s) # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH], // "it's 10 mm too long"
   [/^(?<piece>.+)(?: is| are|'s) too (?<word>\w+) by #$/, TOO_LITTLE, TOO_MUCH], // "it's too long by 10 mm"
   [/^(?<adds>add) # to (?<piece>.+)$/, { undefined: [] }, {}],
-  [/^(?:take|(?<cuts>remove|cut|shave)) # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
+  [/^(?:take|trim|(?<cuts>remove|cut|shave)) # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
+  [/^(?<signed>.+) (?<word>plus|minus) #$/, { plus: [] }, { minus: [] }], // "the height minus 5"
+  [/^(?<word>plus|minus) # on (?<signed>.+)$/, { plus: [] }, { minus: [] }], // "plus 5 mm on the height"
   [/^(?<verb>(?<word>\w+))(?: down)? (?<piece>.+?)(?: down)? (?<how>by|to) #$/, {}, REDUCE], // "reduce the width by 5 mm", "drop the width to 40 mm"
   [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, {}],
   [/^(?<brings>(?<verb>bring|bump|take)) (?<piece>.+?) (?<word>up|down) (?<how>by|to) #$/, { up: [] }, { down: [] }], // "bring the length down to 150 mm", "bump the height up to 60"
@@ -1681,11 +1683,13 @@ function editAsGiven(spoken, part, fallbackUnit, asked) {
 }
 
 // "Make it 10 mm longer instead" may count from the size before the last change, which is not known here.
-const BY_SOME = new Set(['by', 'add', 'take', 'remove', 'cut', 'shave', 'too', 'as', 'percent', 'times', 'twice', 'fewer', 'double', 'triple', 'halve', 'further', 'farther', 'together', ...Object.keys(GROWS_BY), ...Object.keys(SHRINKS)]);
+const BY_SOME = new Set(['by', 'add', 'take', 'remove', 'cut', 'shave', 'plus', 'minus', 'too', 'as', 'percent', 'times', 'twice', 'fewer', 'double', 'triple', 'halve', 'further', 'farther', 'together', ...Object.keys(GROWS_BY), ...Object.keys(SHRINKS)]);
 const BY_VERB = new Set(['bring', 'bump', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
+// "Trim 5 mm off the length" gives an amount, "trim the length to 100" the size itself.
+const saysAmount = (w) => w.some((t) => BY_SOME.has(t) || (t === 'trim' && !w.includes('to')));
 function changesInstead(text) {
   const w = words(text);
-  return w.includes('instead') && w.some((t) => BY_SOME.has(t));
+  return w.includes('instead') && saysAmount(w);
 }
 
 // "Change the wall from 2 mm to 3 mm" as "change the wall 3 mm", or null when the wall is not 2 mm now.
@@ -2136,9 +2140,11 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
   if (fraction && value === 0.5 && /# (?:less )?\w+$/.test(sentence)) return null; // "half longer" may be half as long, or half a millimetre
   const said = percent && sentence.startsWith('#') ? `it ${sentence}` : sentence; // "10 percent longer"
   for (const [pattern, up, down] of BY_AMOUNT) {
-    const { piece, word, verb, how, cuts, adds, brings } = pattern.exec(said)?.groups ?? {};
+    const { signed, piece = signed, word, verb, how, cuts, adds, brings } = pattern.exec(said)?.groups ?? {};
     const kinds = piece && (Object.hasOwn(up, word) ? up[word] : Object.hasOwn(down, word) ? down[word] : null);
     if (!kinds) continue;
+    // "The tilt is minus 5 degrees" and "set the height to plus 5" give the size itself.
+    if (signed && words(signed.replace(/^(?:the|its) /, '')).some((t) => FILLER.has(t))) return null;
     // "10 percent too short" may be of the present size or of the right one, and "to 80 percent" is no size.
     if (percent && (how === 'to' || up === TOO_LITTLE)) return null;
     if (word === 'steeper' && unit !== 'deg') return null;
@@ -3109,7 +3115,7 @@ export function correctable(spoken, lines, fallbackUnit) {
   const { words: w, sizes } = readSizes(spoken);
   if (!sizes.length && w.includes('add')) return null;
   const isNew = sizes.length === 1 && wrongBefore(w, sizes[0]);
-  if (sizes.length && ((!isNew && w.some((t) => BY_SOME.has(t))) || !sizes.some((size) => size.value === value))) return null;
+  if (sizes.length && ((!isNew && saysAmount(w)) || !sizes.some((size) => size.value === value))) return null;
   return { name, unit: sizes.length && unit ? unit : fallbackUnit };
 }
 
@@ -3147,7 +3153,7 @@ export function stepMade(spoken, line, was, last) {
   if (Math.abs(moved) < 1e-6) return null;
   const on = last?.name === line.param && stepSaid(spoken);
   const { words: w, sizes } = readSizes(spoken);
-  const unclear = !on && moved < 0 && sizes.length > 0 && !w.some((t) => BY_SOME.has(t));
+  const unclear = !on && moved < 0 && sizes.length > 0 && !saysAmount(w);
   return { name: line.param, way: on ? last.way : Math.sign(moved), by: Math.abs(moved), unclear };
 }
 

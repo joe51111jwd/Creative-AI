@@ -2373,6 +2373,29 @@ test('a size that is named with a word of doubt changes at once, as it does with
   assert.equal(edits("I think it's 55 mm wide", ['bw']), null, 'it may be what Claude asked about');
 });
 
+test('a guessed size is corrected at once with "more like", "closer to", "try" and "we want"', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ l: size('Overall length', 160), w: size('Overall width', 45), t: size('Wall thickness', 2.5), d: size('Hole diameter', 6), a: size('Tilt angle', 30, 'deg') });
+  const [about] = quickEdits('the length is about 170', p);
+  const length = ['the length is more like 170', "it's more like 170 long", 'It’s more like 170 mm long.', 'the length is closer to 170 mm', 'I think the length is more like 170', 'no, the length is more like 170', 'make the length more like 170', 'the length is more like one seventy',
+    'try 170 for the length', "let's try 170 for the length", 'Okay, let’s try 170 mm for the length.', 'can you try 170 for the length', 'try 170 for the length instead', 'we want 170 for the length', 'I want 170 for the length', "we'd like 170 for the length", 'we want more like 170 for the length'];
+  for (const said of length) assert.deepEqual(quickEdits(said, p), [about], said);
+  const edits = (said, asked = []) => quickEdits(said, p, 'mm', asked)?.map((x) => [x.param, x.value, x.unit]) ?? null;
+  assert.deepEqual(edits('the wall is closer to 3 mm'), [['t', 3, 'mm']]);
+  assert.deepEqual(edits('try 3 mm for the wall'), [['t', 3, 'mm']]);
+  assert.deepEqual(edits('the tilt is more like 45 degrees'), [['a', 45, 'deg']]);
+  assert.deepEqual(edits('the length is more like 170 and the width is closer to 50'), [['l', 170, 'mm'], ['w', 50, 'mm']]);
+  assert.deepEqual(edits('try 170 for the length and 50 for the width'), [['l', 170, 'mm'], ['w', 50, 'mm']]);
+  assert.deepEqual(edits("it's more like 170", ['l']), [['l', 170, 'mm']], 'the answer to a question');
+  assert.deepEqual(edits('I think I want the length 170'), [['l', 170, 'mm']]);
+
+  const toClaude = ['the hole is closer to the edge', 'move it closer to 20 mm from the end', 'it looks more like a 170 mm bracket', 'is it more like 170?', 'is it more like 170', 'the length is not more like 170',
+    "it's more like 170", 'the hole is closer to 5 mm from the edge', 'the hole is closer to one side', 'the length is closer to 170 than 160', 'the length is more like 170 or 180', 'make the length a bit closer to 170', 'the length is more than 170',
+    'maybe try 170 for the length', 'maybe we want 170 for the length', "we don't want 170 for the length", 'do we want 170 for the length', 'what if we try 170 for the length', 'try 170 for the length?', 'we want two for the lid', 'try 3 for the wall', 'try 3 mm for a wall', 'we want 3 mm screws for the lid'];
+  for (const said of toClaude) assert.equal(edits(said), null, said);
+  for (const said of ['is it more like 170?', 'the length is not more like 170', 'move it closer to 170 mm from the end']) assert.equal(edits(said, ['l']), null, `${said}, with the length asked for`);
+});
+
 test('a size read off a ruler answers Claude in everyday words', () => {
   const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
   const p = withParams({ length: size('Overall length', 100), d: size('Hole diameter', 50) });

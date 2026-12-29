@@ -1260,7 +1260,7 @@ const REPLY = /^(?:(?:okay|ok|so|um|uh|and|now|actually|please|no|yeah|yes) )+/;
 const ROUGHLY = 'roughly|approximately';
 const TENTATIVE = "i think|i guess|i'd say|maybe|probably";
 const UNSURE = `${TENTATIVE}|${ROUGHLY}`;
-const AROUND = '(?:somewhere )?(?:around|about|close to)';
+const AROUND = '(?:somewhere )?(?:around|about|close to|closer to|more like)';
 const HEDGES = new RegExp(`(?<=^| )(?:${UNSURE}|looks like|comes to|just over|just under|nearly|almost|${AROUND}) `, 'g');
 const TOOL = '(?:the|my) (?:ruler|tape measure|tape|callipers?|calipers?)';
 const SPAN = new RegExp(`(?: (?:(?:from )?(?:end to end|edge to edge)|across|in total|or so|on ${TOOL}|${UNSURE}))+$`);
@@ -1367,7 +1367,7 @@ const equalsAsWord = (text) => (text.includes('?') ? text : text.replace(EQUALS_
 const anyCase = (choices) => new RegExp(`\\b(?:${choices.replaceAll("'", "['’]")})\\b`, 'gi');
 const [ROUGHLY_SAID, AROUND_SAID, TENTATIVE_SAID, OR_SO] = [ROUGHLY, AROUND, TENTATIVE, 'or so'].map(anyCase);
 const SUGGESTS = new RegExp(`^(?:${VERB}|(?:an?|go|use|let's|can|could|would) )`);
-const CHOOSES = /\b(?:go with|use)\b/i;
+const CHOOSES = /\b(?:go with|use|try|(?:want|would like|['’]d like)\b.* for)\b/i;
 function withoutDoubt(text) {
   if (text.includes('?')) return text;
   let suggests = false;
@@ -1390,9 +1390,10 @@ function withoutDoubt(text) {
   return drops && words(plain).some((t) => t !== 'by' && (BY_SOME.has(t) || BY_VERB.has(t))) ? text : plain;
 }
 
-// The clear ways to choose a size, which is the # in them, before its name: "let's go with 165 for the length".
+// The clear ways to choose a size, which is the # in them, before its name: "let's go with 165 for the length",
+// "try 165 for the length", "we want 165 for the length".
 // "For a wall" may be about a new one.
-const CHOICE = /^(?:no )*(?:(?:let's|i'll|we'll|(?:can|could|would) you) )?(?:(?:just|please|now|actually) )*(?:go with|use) (?<about>(?:about|exactly) )?# for (?!an? )(?<name>.+)$/;
+const CHOICE = /^(?:no )*(?:(?:(?:let's|i'll|we'll|(?:can|could|would) you) )?(?:(?:just|please|now|actually) )*(?:go with|use|try)|(?:i|we) (?:(?:just|now|actually) )*want|(?:i|we)(?:'d| would) like) (?<about>(?:about|exactly) )?# for (?!an? )(?<name>.+)$/;
 
 // "Go with 165 for the length instead" as "the length is 165". `bareChoice` tells that a number without a unit was
 // chosen. Null when more than a kind of size comes before "instead": "make a 5 mm hole instead" is about another hole.

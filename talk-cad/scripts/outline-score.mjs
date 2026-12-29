@@ -7,6 +7,7 @@
 //     "tilt_deg": 1.5,
 //     "outlines": { "box": [[100, 300], [500, 300], [500, 420], [100, 420]], "lid": [[100, 260], ...] },
 //     "width_over_length": { "box": 0.5, "lid": 0.5 },
+//     "views": { "front": { "outline": [[80, 90], [280, 90], [300, 250], [60, 250]], "tilt_deg": 0 }, "top": { ... } },
 //     "parts": [
 //       { "label": "hollow lid", "hollow": true, "moving": true },
 //       { "label": "lid on a hinge", "joint": "hinge" },
@@ -18,6 +19,9 @@
 // tilt_deg           How far the thing slopes down to the right in that picture. 0 when left out.
 // width_over_length  For any of those pieces, its size across the view divided by the length of the whole outline.
 //                    The model is seen across its longer horizontal side, or its shorter one when a width is over 1.
+// views              The whole thing from the front, from above ("top"), or both, each traced in a picture of its own and
+//                    with a tilt_deg of its own. Front is along the length seen from the side, from either end. From above
+//                    the length runs from left to right, whichever long side is at the bottom. May be left out.
 // parts              What a good model has. An entry is found when at least `at_least` steps (1 when left out) pass
 //                    all its tests. Hidden steps don't count, and a repeated step counts once. The tests:
 //   type, op   as in the step, or a list of which one will do; a hole and a pocket have the op "cut"
@@ -29,7 +33,7 @@
 // The model is built with its joints at rest, seen from both directions, scaled to the length of the outline and set
 // on the same ground. Hinged groups may turn a little, as the real thing rarely rests exactly as drawn. Each piece is
 // compared with one group of the model, whatever the names. The total is the mean of the whole outline (twice), each
-// piece, each width, and the share of parts found (twice, or not at all without `parts`).
+// piece, each width, each of the views, and the share of parts found (twice, or not at all without `parts`).
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { workingJoints } from '../src/model.js';
@@ -43,19 +47,30 @@ const ROUNDS = 3; // over all hinges, as turning one can change what is best for
 
 const mean = (list) => list.reduce((sum, x) => sum + x, 0) / list.length;
 const isPoints = (v) => Array.isArray(v) && v.length > 2 && v.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+const VIEWS = ['front', 'top'];
 const TESTS = ['type', 'op', 'axis', 'hollow', 'moving', 'joint'];
 
 /** The answer with its outlines in one place, checked, so that a slip in it doesn't pass for a bad model. */
 export function readAnswer(data) {
   const outlines = data.outlines ?? Object.fromEntries(Object.entries(data).filter(([, v]) => isPoints(v)));
-  const { tilt_deg: tilt = 0, width_over_length: widths = {}, parts = [] } = data;
+  const { tilt_deg: tilt = 0, width_over_length: widths = {}, views = {}, parts = [] } = data;
   if (!Object.keys(outlines).length) throw new Error('The answer has no outlines');
   for (const [name, points] of Object.entries(outlines)) if (!isPoints(points)) throw new Error(`The outline "${name}" is not a list of at least three [x, y] points`);
   if (!Number.isFinite(tilt)) throw new Error('tilt_deg is not a number');
   for (const [name, width] of Object.entries(widths)) {
     if (!Object.hasOwn(outlines, name)) throw new Error(`width_over_length names "${name}", which has no outline`);
     if (!(width > 0)) throw new Error(`The width of "${name}" is not a number above 0`);
+  }
+  if (!isObject(views)) throw new Error('views is not an object with "front" or "top"');
+  for (const [name, view] of Object.entries(views)) {
+    if (!VIEWS.includes(name)) throw new Error(`views has an unknown view "${name}"; it takes "front" and "top"`);
+    if (!isObject(view)) throw new Error(`The view "${name}" is not an object with an "outline"`);
+    const unknown = Object.keys(view).find((key) => !['outline', 'tilt_deg'].includes(key));
+    if (unknown) throw new Error(`The view "${name}" has an unknown field "${unknown}"`);
+    if (!isPoints(view.outline)) throw new Error(`The outline of the view "${name}" is not a list of at least three [x, y] points`);
+    if (!Number.isFinite(view.tilt_deg ?? 0)) throw new Error(`tilt_deg of the view "${name}" is not a number`);
   }
   for (const { label, at_least: least = 1, ...tests } of parts) {
     if (!label) throw new Error('An entry of parts has no label');
@@ -64,17 +79,17 @@ export function readAnswer(data) {
     if (!Object.keys(tests).length) throw new Error(`The part "${label}" has no test`);
     if (!(least >= 1)) throw new Error(`"at_least" of the part "${label}" is not a number from 1`);
   }
-  return { outlines, tilt, widths, parts };
+  return { outlines, tilt, widths, views, parts };
 }
 
 // The outlines turned level, y upwards, with length 1 and standing on 0.
-function level({ outlines, tilt }) {
+function level({ outlines, tilt }, what = 'The outlines have') {
   const [c, s] = [Math.cos(tilt * Math.PI / 180), Math.sin(tilt * Math.PI / 180)];
   const turned = Object.entries(outlines).map(([name, points]) => [name, points.map(([x, y]) => [x * c + y * s, x * s - y * c])]);
   const all = turned.flatMap(([, points]) => points);
   const [left, right] = [Math.min(...all.map((p) => p[0])), Math.max(...all.map((p) => p[0]))];
   const [low, high] = [Math.min(...all.map((p) => p[1])), Math.max(...all.map((p) => p[1]))];
-  if (!(right > left && high > low)) throw new Error('The outlines have no area');
+  if (!(right > left && high > low)) throw new Error(`${what} no area`);
   const length = right - left;
   return { height: (high - low) / length, pieces: turned.map(([name, points]) => [name, points.map(([x, y]) => [(x - left) / length, (y - low) / length])]) };
 }
@@ -129,11 +144,13 @@ function poser(kernel, part) {
   };
 }
 
-// Draws a model seen across the axis `along`, or only one of its groups, to the length of the real thing.
-function draw(sheet, { vertices, triangles, box }, along, flip, group) {
+// Draws a model, or only one of its groups, with the axis `along` from left to right and the axis `up` upwards, to the
+// length of the real thing. `flip` swaps left and right, `over` top and bottom.
+function draw(sheet, { vertices, triangles, box }, { along, up = 2, flip = false, over = false }, group) {
   const length = box[1][along] - box[0][along];
   const x = (i) => (vertices[i * 3 + along] - box[0][along]) / length;
-  const corner = (i) => [flip ? 1 - x(i) : x(i), (vertices[i * 3 + 2] - box[0][2]) / length];
+  const y = (i) => (over ? box[1][up] - vertices[i * 3 + up] : vertices[i * 3 + up] - box[0][up]) / length;
+  const corner = (i) => [flip ? 1 - x(i) : x(i), y(i)];
   const [first, count] = group?.triangles ?? [0, triangles.length / 3];
   const grid = sheet.blank();
   for (let t = first * 3; t < (first + count) * 3; t += 3) sheet.fill(grid, [corner(triangles[t]), corner(triangles[t + 1]), corner(triangles[t + 2])]);
@@ -152,7 +169,7 @@ function bestView(sheet, real, pose, hinges, along) {
   for (const flip of [false, true]) {
     const look = (angles) => {
       const model = tight(pose(angles));
-      return { whole: overlap(draw(sheet, model, along, flip), real), flip, angles, model };
+      return { whole: overlap(draw(sheet, model, { along, flip }), real), flip, angles, model };
     };
     let here = look(Array(hinges).fill(0));
     for (let round = 0, moved = hinges > 0; moved && round < ROUNDS; round++) {
@@ -168,6 +185,17 @@ function bestView(sheet, real, pose, hinges, along) {
     if (here.whole > best.whole) best = here;
   }
   return best;
+}
+
+// How well the model fits the outline of one view, whichever end or long side of the thing the picture shows.
+function viewScore({ outline, tilt_deg: tilt = 0 }, name, model, along) {
+  const { height, pieces: [[, polygon]] } = level({ outlines: { [name]: outline }, tilt }, `The view "${name}" has`);
+  if (!model) return 0;
+  const sheet = canvas(height);
+  const real = sheet.fill(sheet.blank(), polygon);
+  const axes = name === 'front' ? { along: 1 - along, up: 2 } : { along, up: 1 - along };
+  const ways = [false, true].flatMap((flip) => (name === 'front' ? [false] : [false, true]).map((over) => ({ ...axes, flip, over })));
+  return Math.max(...ways.map((way) => overlap(draw(sheet, model, way), real)));
 }
 
 // The best pairs first, and every group for one piece only: { piece: { score, group } }.
@@ -211,12 +239,13 @@ export function hasPart(part, { type, op, axis, hollow, moving, joint, at_least:
 
 /**
  * Scores a part against an answer, everything from 0 to 1 but the total:
- * { total, whole, pieces, widths, parts, missing, angles }. `parts` is null when the answer has none, `missing`
+ * { total, whole, pieces, widths, views, parts, missing, angles }. `views` holds only the views the answer gives,
+ * `parts` is null when the answer has none, `missing`
  * holds the pieces that no group stands for and the labels of the parts not found, and `angles` how far the
  * hinges were turned to fit, by joint.
  */
 export function outlineScore(kernel, answer, part) {
-  const { widths: realWidths, parts, ...outlines } = readAnswer(answer);
+  const { widths: realWidths, views: realViews, parts, ...outlines } = readAnswer(answer);
   const { height, pieces: polygons } = level(outlines);
   const sheet = canvas(height);
   const drawn = polygons.map(([name, polygon]) => [name, sheet.fill(sheet.blank(), polygon)]);
@@ -232,7 +261,7 @@ export function outlineScore(kernel, answer, part) {
     best = bestView(sheet, real, pose, hinges.length, along);
     const { model, flip } = best;
     length = model.box[1][along] - model.box[0][along];
-    pairs = pairUp(drawn, model.groups.map((g) => ({ ...g, grid: draw(sheet, model, along, flip, g) })));
+    pairs = pairUp(drawn, model.groups.map((g) => ({ ...g, grid: draw(sheet, model, { along, flip }, g) })));
   }
   const pieces = Object.fromEntries(drawn.map(([name]) => [name, pairs[name]?.score ?? 0]));
   const widths = Object.fromEntries(Object.entries(realWidths).map(([name, wanted]) => {
@@ -240,21 +269,23 @@ export function outlineScore(kernel, answer, part) {
     const width = box ? (box[1][1 - along] - box[0][1 - along]) / length : 0;
     return [name, Math.min(width / wanted, wanted / width)];
   }));
+  const views = Object.fromEntries(Object.entries(realViews).map(([name, view]) => [name, viewScore(view, name, best.model, along)]));
   const lost = parts.filter((p) => !hasPart(part, p, 'XY'[along])).map((p) => p.label);
   const found = parts.length ? 1 - lost.length / parts.length : null;
-  const marks = [best.whole, best.whole, ...Object.values(pieces), ...Object.values(widths), ...(parts.length ? [found, found] : [])];
+  const marks = [best.whole, best.whole, ...Object.values(pieces), ...Object.values(widths), ...Object.values(views), ...(parts.length ? [found, found] : [])];
   return {
     total: 100 * mean(marks),
     whole: best.whole,
     pieces,
     widths,
+    views,
     parts: found,
     missing: [...drawn.map(([name]) => name).filter((name) => !pairs[name]), ...lost],
     angles: Object.fromEntries(hinges.map((j, i) => [j.id, best.angles[i] ?? 0])),
   };
 }
 
-export function describe(name, { total, whole, pieces, widths, parts, missing, angles }) {
+export function describe(name, { total, whole, pieces, widths, views, parts, missing, angles }) {
   const of100 = (x) => Math.round(100 * x);
   const list = (scores) => Object.entries(scores).map(([key, x]) => `${key} ${of100(x)}`).join(', ');
   const turned = Object.entries(angles).filter(([, a]) => a).map(([id, a]) => `${id} by ${a}°`);
@@ -263,6 +294,7 @@ export function describe(name, { total, whole, pieces, widths, parts, missing, a
     `  whole outline ${of100(whole)}`,
     `  pieces: ${list(pieces)}`,
     ...(Object.keys(widths).length ? [`  widths: ${list(widths)}`] : []),
+    ...(Object.keys(views).length ? [`  views: ${list(views)}`] : []),
     ...(parts === null ? [] : [`  parts found: ${of100(parts)}`]),
     ...(turned.length ? [`  turned to fit: ${turned.join(', ')}`] : []),
     `  missing: ${missing.join(', ') || 'nothing'}`,

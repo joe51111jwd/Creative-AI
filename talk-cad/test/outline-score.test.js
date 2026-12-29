@@ -50,7 +50,8 @@ test('an answer without parts, and with its outlines at the top level, works', (
   assert.ok(plain.total > 98);
   assert.equal(plain.parts, null);
   assert.deepEqual(plain.widths, {});
-  assert.doesNotMatch(describe('box', plain), /parts|widths/);
+  assert.deepEqual(plain.views, {});
+  assert.doesNotMatch(describe('box', plain), /parts|widths|views/);
 });
 
 test('size, direction, a tilted picture and a lid that rests a little open make no difference', () => {
@@ -74,9 +75,42 @@ test('a width over 1 shows that the thing is seen across its short side', () => 
   assert.ok(score(part([box()]), end).total > 98);
 });
 
+// A bar along `axis` with this outline across it: points to the side and upwards.
+const bar = (points, axis = '+X') => part([{ id: 'bar', type: 'extrude', axis, both: true, depth: 100, shape: { kind: 'path', start: points[0], to: points.slice(1) } }]);
+const side = { outlines: { bar: [[0, 0], [400, 0], [400, 160], [0, 160]] } };
+
+test('a front view that narrows to the top tells a tapered body from a block, at any size, tilt and direction', () => {
+  const block = bar([[-30, 0], [30, 0], [30, 40], [-30, 40]]);
+  const tapered = [[-30, 0], [30, 0], [20, 40], [-5, 40]];
+  const seen = [[0, 80], [120, 80], [100, 0], [50, 0]];
+  const to = { ...side, views: { front: { outline: turn(seen, 7, [0, 0]), tilt_deg: 7 } } };
+  assert.ok(Math.abs(score(block, side).total - score(bar(tapered), side).total) < 1e-9);
+  for (const model of [bar(tapered), bar(tapered.map(([x, y]) => [-x, y])), bar(tapered, '+Y')]) {
+    const good = score(model, to);
+    assert.ok(good.views.front > 0.97, `${good.views.front}`);
+    assert.ok(good.total > score(block, to).total + 5);
+  }
+  const plain = score(block, to);
+  assert.ok(Math.abs(plain.total - 100 * (2 * plain.whole + plain.pieces.bar + plain.views.front) / 4) < 1e-9);
+  assert.match(describe('block', plain), /\n  views: front \d\d\n/);
+});
+
+test('a view from above tells an L from a block, whichever way round it lies', () => {
+  const corners = [[-50, -30], [50, -30], [50, 0], [-20, 0], [-20, 30], [-50, 30]];
+  const flat = (points) => part([{ id: 'bar', type: 'extrude', depth: 40, shape: { kind: 'path', start: points[0], to: points.slice(1) } }]);
+  const to = { ...side, views: { top: { outline: corners.map(([x, y]) => [2 * x, -2 * y]) } } };
+  for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+    const { top } = score(flat(corners.map(([x, y]) => [a * x, b * y])), to).views;
+    assert.ok(top > 0.97, `${a} ${b}: ${top}`);
+  }
+  assert.ok(score(flat(corners.map(([x, y]) => [-y, x])), to).views.top > 0.97);
+  assert.ok(score(part([{ ...box(40), hollow: undefined }]), to).views.top < 0.7);
+});
+
 test('a model of which nothing can be built scores nothing for its shape', () => {
   const none = score(part([{ ...box(), depth: 'nowhere' }]));
   assert.equal(none.whole, 0);
+  assert.deepEqual(score(part([{ ...box(), depth: 'nowhere' }]), { ...side, views: { top: { outline: side.outlines.bar } } }).views, { top: 0 });
   assert.deepEqual(none.missing, ['box', 'lid', 'lid on a hinge']);
   assert.ok(none.total < 20);
 });
@@ -115,6 +149,14 @@ test('a slip in the answer is named', () => {
   assert.throws(() => readAnswer({ outlines, width_over_length: { foot: 1 } }), /"foot", which has no outline/);
   assert.throws(() => readAnswer({ outlines, parts: [{ label: 'lid', holow: true }] }), /unknown test "holow"/);
   assert.throws(() => readAnswer({ outlines, parts: [{ label: 'lid' }] }), /has no test/);
+  const views = (given) => () => readAnswer({ outlines, views: given });
+  assert.throws(views([]), /views is not an object/);
+  assert.throws(views({ back: { outline: outlines.box } }), /unknown view "back"/);
+  assert.throws(views({ front: outlines.box }), /"front" is not an object with an "outline"/);
+  assert.throws(views({ front: { outline: outlines.box, tilt: 2 } }), /"front" has an unknown field "tilt"/);
+  assert.throws(views({ top: { outline: [[0, 0]] } }), /view "top" is not a list/);
+  assert.throws(views({ top: { outline: outlines.box, tilt_deg: '2' } }), /tilt_deg of the view "top" is not a number/);
+  assert.throws(() => score(right, { outlines, views: { top: { outline: [[0, 0], [1, 0], [2, 0]] } } }), /view "top" has no area/);
 });
 
 test('the command line prints a score for each file', (t) => {

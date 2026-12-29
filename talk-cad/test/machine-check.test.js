@@ -487,6 +487,25 @@ test('machine_with_an_arm_in_the_air_fails_until_a_post_holds_it', async () => {
   assert.deepEqual(failed(await machineCheck(made({ features: [plate, post, arm], joints }))), []);
 });
 
+test('machine_with_a_pin_as_wide_as_its_hole_fails_until_the_hole_is_wider', async () => {
+  const check = 'moving pieces have room';
+  const arm = (d) => made({
+    features: [
+      { ...block('base', '', [0, 0, 0], 40), depth: 5 }, { id: 'pin', type: 'cylinder', at: [0, 0, 5], d: 8, h: 12 },
+      { ...block('bar', 'arm', [20, 0, 5.5], 60), depth: 8, shape: { kind: 'rect', w: 60, h: 16 } },
+      { id: 'bore', type: 'hole', group: 'arm', axis: '-Z', at: [0, 0, 13.5], d, depth: 'through' },
+    ],
+    joints: [{ id: 'arm_turn', group: 'arm', axis: '+Z', at: [0, 0, 0], min: 0, max: 90 }],
+  });
+  const jammed = await machineCheck(arm(8));
+  assert.deepEqual(failed(jammed), [check]);
+  assert.match(jammed.lines.find((l) => l.check === check).reason, /pin of the fixed body, 8 mm across, has no room to turn in the hole of "arm", 8 mm across/);
+  assert.match(describe(jammed), /^FAILED {2}moving pieces have room +the round pin/m);
+  const free = await machineCheck(arm(8.3));
+  assert.deepEqual(failed(free), [], describe(free));
+  assert.equal(free.lines.find((l) => l.check === check).passed, true);
+});
+
 const wheel = (group, teeth, x) => ({ id: `${group}_gear`, type: 'gear', group, at: [x, 0, 5.5], teeth, module: 2, h: 8 });
 const geared = (ratio, reach = 360) => made({
   features: [{ ...block('base', '', [0, 0, 0], 100), depth: 5 }, wheel('small', 12, 0), wheel('big', 24, 36)],

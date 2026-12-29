@@ -211,6 +211,7 @@ export async function machineCheck(project, wants = []) {
     allOf('every step is built', empty && !broken.length ? [{ text: 'there is nothing to see of it' }] : broken, `${steps.length} steps`),
     allOf('every group is in one piece', problems.filter((p) => p.kind === 'loose'), 'nothing is loose'),
     allOf('nothing floats in the air', problems.filter((p) => p.kind === 'floating'), 'everything is held'),
+    allOf('moving pieces have room', problems.filter((p) => p.kind === 'tight'), 'nothing is too tight to move'),
     allOf('no groups run through each other', problems.filter((p) => p.kind === 'overlap' || p.through), 'as modelled'),
     ...(part.ties?.some((t) => t.joints) ? [allOf('gears that are tied fit each other', [...meshingProblems(part), ...wormProblems(part)], 'no gears that miss each other or turn at a wrong ratio')] : []),
     ...(joints.some((j) => !isFixed(j)) ? [] : [line('it moves', false, 'it has no joints that move')]),

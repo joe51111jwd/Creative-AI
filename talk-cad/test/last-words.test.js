@@ -14,12 +14,15 @@ const hear = (words, isFinal) => bench.page.evaluate(([t, f]) => window.mic.onre
 const listening = () => until(() => document.querySelector('#mic').textContent === 'Mic on');
 const saved = () => until(() => /Watch it back/.test(document.querySelector('#record').textContent));
 
-async function record() {
+async function start() {
   const again = bench.page.getByRole('button', { name: 'All recordings' });
   if (await again.count()) await again.click();
   await bench.page.click('#start');
   await until(() => document.querySelector('.clock')?.textContent === '0:01');
   await listening();
+}
+async function record() {
+  await start();
   bench.answers = [block];
   await speak('It is a small flat block.');
   await dimsAre('60 mm', '20 mm', '10 mm');
@@ -104,6 +107,36 @@ test('saying "stop recording" and pressing Stop is not a second press', async ()
   await bench.page.click('#stop-recording');
   await saved();
   assert.equal(kept().part.features.length, 2);
+});
+
+test('each way of saying it ends the recording once, and is not sent to Claude', async () => {
+  const ways = ['Stop and save.', 'save and stop', ...['stop', 'end', 'finish'].flatMap((verb) => [`${verb} the recording`, `${verb} this recording`])];
+  for (const words of ways) {
+    const before = readdirSync(HOME).length;
+    await start();
+    await speak(words);
+    await saved();
+    assert.equal(readdirSync(HOME).length, before + 1, words);
+    assert.equal(sentAsNew(words), 0, words);
+  }
+});
+
+test('a stop on the part is talk, and "stop and save" said twice is not a second press', async () => {
+  await record();
+  const slide = 'the slide has a stop and save some room';
+  await speak(slide);
+  for (const end = Date.now() + 9000; !sentAsNew(slide) && Date.now() < end;) await wait(50);
+  assert.equal(sentAsNew(slide), 1);
+  await idle();
+  assert.equal(await bench.page.locator('#stop-recording').innerText(), 'Stop and save');
+  bench.answers = [[{ wait: 1500 }, ...hole]];
+  await speak('one more hole in it');
+  await until(() => document.querySelector('#said').classList.contains('busy'));
+  await onStop('stop and save');
+  await speak('stop and save');
+  await saved();
+  assert.equal(kept().part.features.length, 2);
+  assert.ok(!bench.asked.some((a) => a.prompt.split('NEW words:\n')[1]?.split('\n').includes('stop and save')));
 });
 
 test('a second press stops at once', async () => {

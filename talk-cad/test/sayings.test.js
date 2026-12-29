@@ -1368,6 +1368,15 @@ test('a question about the weight is answered on the page, unless it is about a 
   assert.equal(commandsWith(BUYS)('how much plastic does the motor need'), false);
 });
 
+test('a question about whether the model stands is answered on the page, and a wish for it to stand better is not', () => {
+  const state = STATES[3];
+  for (const now of [state, { ...state, example: true }, { ...state, part: model.emptyPart() }]) {
+    for (const words of ['Will it tip over?', 'does it tip over', 'will it fall over', 'does it stand on its own', 'does it stand by itself', 'is it stable']) assert.equal(commandsWith(now)(words), 'sayStanding', words);
+  }
+  for (const words of ['make it more stable', 'will it tip over and make the base wider']) assert.equal(appWith(state).splits(words), null, words);
+});
+
+
 test('a question whether it fits on a printer or in a box is answered on the page, unless it is about something else', () => {
   const state = STATES[3];
   for (const now of [state, { ...state, example: true }, { ...state, units: 'in' }, { ...state, asks: 'How wide is the slot?' }]) {

@@ -33,6 +33,7 @@ import { driversOf, groupsPlayed, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
 import { wayOf } from './stroke.js';
 import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, closerAsked, fitAsked, insideAsked, movementWords, overAsked, sideAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
+import { standAsked, standSaid } from './stand.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, chainOf, closeSent, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { liftAsked, liftSaid } from './load.js';
@@ -1252,6 +1253,17 @@ async function sayFromMasses(asked, answer, unit, done) {
   sayAloud((masses && answer(asked, built, masses, unit)) ?? `${asked.name ? `The ${asked.name}` : 'It'} could not be ${done}.`);
 }
 
+// The answer to "will it tip over", once a change made just before is built.
+async function sayStanding() {
+  const about = s;
+  await engine.caughtUp();
+  if (s !== about) return;
+  if (!report?.box) return sayAloud(NO_MODEL);
+  const masses = await engine.masses();
+  if (s !== about) return;
+  sayAloud((masses && standSaid(built, builtMesh, masses, bareUnit())) ?? 'I could not work out whether it stands.');
+}
+
 // The answer to "how much can it lift", once a change made just before is built.
 async function sayLift() {
   const about = s;
@@ -2426,6 +2438,7 @@ const WHOLE_COMMANDS = [
   [sizeQuestion(wholeSizeAsked), viewOnly(sayWholeSize)],
   [sizeQuestion((words, part) => fitsAsked(words, part, bareUnit())), viewOnly(sayFits)],
   [{ exec: (words) => weightAsked(words, s.part) }, viewOnly(sayWeight)],
+  [{ exec: (words) => standAsked(words, s.part) }, viewOnly(sayStanding)],
   [{ exec: faultsAsked }, viewOnly(sayFaults), () => hasSteps(s.part) && !claudeAsks()], // else Claude answers
   [{ exec: (words) => liftAsked(words, s.part) || null }, viewOnly(sayLift)],
   [sizeQuestion(volumeAsked), viewOnly(sayVolume)],

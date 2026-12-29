@@ -1524,7 +1524,7 @@ const COMMANDS = [
 ];
 
 const SAVE_COMMANDS = [
-  [{ exec: printAsked }, () => saveAloud('stl', null, true)],
+  [{ exec: (words) => printAsked(words) && fileAsked(words, s.part) }, (format) => saveAloud(format, null, true)],
   [{ exec: (words) => fileAsked(words, s.part) }, (format) => saveAloud(format)],
   [{ exec: fileRefused }, refuseFile],
   [{ exec: fileNamed }, (format) => saveAloud(format, whichPiece), () => Date.now() < whichFile],
@@ -4572,8 +4572,9 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
     const other = format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '';
-    const next = toPrint ? `${format === 'pieces' ? ' The pieces are side by side in it.' : ''} ${OPEN_TO_PRINT}` : '';
-    tell(`Saved ${filename}${what}.${other}${next}${guesses && ` ${guesses}`}${later}`, say);
+    const together = aloud && format === 'pieces' ? ' The pieces are side by side in one file.' : ''; // "separately" may suggest several files
+    const next = toPrint ? ` ${OPEN_TO_PRINT}` : '';
+    tell(`Saved ${filename}${what}.${other}${together}${next}${guesses && ` ${guesses}`}${later}`, say);
   } catch (e) {
     if (e.code === 'declined') tell('Not saved.');
     else tell(`Could not save: ${e.message || e.code}.`, problem);

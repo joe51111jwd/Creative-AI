@@ -4094,6 +4094,25 @@ test('asking to print the model asks for an STL, and words about the part or a q
   for (const said of ['Save it as an STL', 'Save it for 3D printing']) assert.equal(printAsked(plain(said)), false, said);
 });
 
+test('asking for each piece, or for the pieces separately, saves them apart, and to print them too', () => {
+  const plain = (said) => withoutStart(plainWords(said));
+  for (const verb of ['Save', 'Export', 'Download']) {
+    for (const which of ['each piece', 'every piece', 'each piece as an STL', 'every piece as an S.T.L. file', 'each piece separately', 'each piece on its own', 'each piece separately as an STL', 'the pieces separately', 'the pieces on their own', 'all the pieces', 'all of the pieces', 'all the pieces separately']) {
+      const said = `${verb} ${which}`;
+      assert.equal(fileAsked(plain(said)), 'pieces', said);
+      assert.equal(printAsked(plain(said)), false, said);
+    }
+  }
+  for (const said of ['Print the pieces', 'Print all the pieces.', 'Print each piece', 'print every piece separately', '3D print the pieces', 'Okay, can you print all the pieces, please?', 'I want to print each piece']) {
+    assert.equal(fileAsked(plain(said)), 'pieces', said);
+    assert.equal(printAsked(plain(said)), true, said);
+  }
+  for (const said of ['Save each piece as a STEP', 'Save every piece as a GLB', 'Save the pieces separately as a STEP', 'Export all the pieces as a STEP file', 'Save each piece as a 3MF', 'Save each piece and make it wider', 'Save all the pieces on the left', 'Print each piece in red', 'Print the name on each piece', 'Print the pieces and make them wider', "Don't print the pieces", 'Can I print the pieces?']) {
+    assert.equal(fileAsked(plain(said)), null, said);
+    assert.equal(printAsked(plain(said)), false, said);
+  }
+});
+
 test('a kind of file that cannot be made is answered with the closest one that can', () => {
   const [printing, cad, all] = ['Say "save it as an STL" for 3D printing.', 'Say "save it as a STEP" for CAD programs.', 'I can save STEP, STL, GLB or a project.'];
   const kinds = {

@@ -279,21 +279,30 @@ test('a part with two pieces is saved with the pieces side by side, also to prin
   await page.click('#new');
   await until(() => document.querySelectorAll('#steps li').length === 0);
   bench.answers = [[...block, { feature: { id: 'lid', type: 'extrude', depth: 4, shape: { kind: 'rect', w: 60, h: 20 }, at: [0, 0, 20], group: 'lid' } }]];
+  const before = bench.asked.length;
   await type('A block with a loose lid above it.');
   await until(() => !document.querySelector('[data-save=pieces]').hidden);
+  for (let i = 0; i < 90 && bench.asked.length < before + 2; i++) await wait(100); // the tag of the rough shape comes a moment after the shape
+  assert.equal(bench.asked.length, before + 2);
   await detailed();
   await idle();
   const asked = bench.asked.length;
   await type('Save the lid');
   await said('Say which: STEP, STL or GLB.');
-  for (const [words, name] of [['Save the pieces side by side', 'block-pieces.stl'], ['Save it as a GLB', 'block.glb']]) {
+  const together = ' The pieces are side by side in one file.';
+  for (const [words, name, more] of [
+    ['Save the pieces side by side', 'block-pieces.stl', together],
+    ['Save it as a GLB', 'block.glb', ''],
+    ['save each piece as an STL', 'block-pieces.stl', together],
+    ['print all the pieces', 'block-pieces.stl', `${together} To print it, open this file in your printer's own program.`],
+  ]) {
     const saved = page.waitForEvent('download');
     await type(words);
     assert.equal((await saved).suggestedFilename(), name);
-    await result(`Saved ${name}.`);
+    await result(`Saved ${name}.${more}`);
   }
   for (const [words, name, want] of [
-    ['print it', 'block-pieces.stl', "Saved block-pieces.stl. The pieces are side by side in it. To print it, open this file in your printer's own program."],
+    ['print it', 'block-pieces.stl', "Saved block-pieces.stl. The pieces are side by side in one file. To print it, open this file in your printer's own program."],
     ['Save it as an STL', 'block.stl', 'Saved block.stl.'],
   ]) {
     const saved = page.waitForEvent('download');
@@ -301,6 +310,7 @@ test('a part with two pieces is saved with the pieces side by side, also to prin
     assert.equal((await saved).suggestedFilename(), name);
     await result(want);
   }
+  await wait(2700); // longer than the page waits before it sends words
   assert.equal(bench.asked.length, asked);
 });
 

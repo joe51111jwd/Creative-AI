@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until, wait } from './page.js';
+import { bench, dimsAre, gate, idle, openPage, size, speak, steps, test, text, until, wait } from './page.js';
 
 openPage();
 const spoken = () => bench.asked.filter((a) => /NEW words/.test(a.prompt));
@@ -540,6 +540,69 @@ test('"never mind" cancels only words without an answer, and is an answer itself
   await told('Never mind', [{ say: 'Leaving it out.' }]);
   assert.ok(spoken().at(-1).prompt.includes('NEW words:\nNever mind\n'));
   assert.equal(spoken().length, asked + 4);
+});
+
+test('"never mind", "cancel that" and Undo stop a check they asked for, and keep the last change', async () => {
+  const { page } = bench;
+  const kept = () => page.evaluate(() => {
+    const [{ part }, { past }] = ['talk-cad', 'talk-cad-undo'].map((key) => JSON.parse(localStorage.getItem(key)));
+    return JSON.stringify({ part, past });
+  });
+  // Looks at what the camera shows go on by themselves meanwhile.
+  const checks = () => bench.asked.filter((a) => /whether the model matches the real part/.test(a.prompt));
+  const sent = async (n, which = checks) => {
+    for (let i = 0; i < 100 && which().length < n; i++) await wait(50);
+    assert.equal(which().length, n);
+  };
+  await page.click('#new');
+  await count(0);
+  await told('there is a plate with a wall', [
+    { say: 'A plate.' }, { param: 'wall', value: 2, unit: 'mm', source: 'said', label: 'Wall' },
+    { feature: { id: 'plate', type: 'extrude', depth: 'wall', shape: { kind: 'rect', w: 40, h: 20 } } },
+  ]);
+  await speak('Make the wall 5 mm');
+  await saidIs('Wall is 5 mm.');
+  await wait(1000);
+  await idle();
+  const before = await kept();
+  const stops = [() => speak('Never mind'), () => speak('Cancel that'), () => page.click('#undo')];
+
+  for (const stop of stops) {
+    const from = checks().length;
+    const { opened, open } = gate();
+    bench.answers = [[{ wait: opened }, { say: 'A peg is missing.' }, cylinder('peg', 4)]];
+    await speak('Check it');
+    await sent(from + 1);
+    await page.click('#what-to-say');
+    assert.match(await text('#sayings'), /never mind/);
+    await stop();
+    await saidIs('Cancelled that.');
+    open();
+    await wait(1500);
+    assert.equal(await kept(), before);
+    await sent(from + 1);
+  }
+
+  for (const stop of stops) {
+    const from = checks().length;
+    const words = spoken().length;
+    const { opened, open } = gate();
+    bench.answers = [[{ wait: opened }, { say: 'Noted.' }]];
+    await speak('it is painted blue');
+    await sent(words + 1, spoken);
+    await speak('Check it');
+    await until(() => /^I will (check|compare) it after this\.$/.test(document.querySelector('#said').textContent));
+    await stop();
+    await saidIs('Cancelled that.');
+    open();
+    await wait(1500);
+    assert.equal(await kept(), before);
+    await sent(from);
+  }
+
+  await speak('Cancel that');
+  await saidIs('Took that back.');
+  await dimsAre('40 mm', '20 mm', '2 mm');
 });
 
 test('"undo everything" stops at the start of this part, also in an opened project', async () => {

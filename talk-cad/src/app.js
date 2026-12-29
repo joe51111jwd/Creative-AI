@@ -746,40 +746,67 @@ function unanswered() {
   return turn?.before && !onlyStandIn() ? waiting : [...sent, ...waiting];
 }
 
-// Claude is told, or its next look would do what they asked for anyway.
-function cancel(words) {
-  if (turn?.said.length && !turn.before && turn.notes) s.part.notes = turn.notes;
-  const stand = onlyStandIn();
-  stopTurn();
-  if (stand) {
-    if (past.at(-1) === stand.before) s.part = past.pop();
-    else dropStandIns(s.part, stand.id, new Set(), stand.sizes);
-    rebuild();
+// A check or a look they asked for themselves, which has no words of theirs, while it has changed nothing yet.
+const askedFor = () => [turn, ...aside].filter((mine) => mine?.asked && !mine.said.length && !mine.before);
+const canCancel = () => unanswered().length > 0 || checkWanted || askedFor().length > 0;
+
+// Stops one of those and leaves what the app began by itself alone. It does not come back by itself either.
+function dropAsked(mine) {
+  if (mine.notes) s.part.notes = mine.notes;
+  if (isCheck(mine)) {
+    auto.changed ||= mine.uncompared?.changed; // it is still compared when Stop is pressed
+    mine.uncompared = null;
+    if (bestSides()) auto.together = true;
+  } else {
+    for (const v of camera.views) if (mine.given?.some((p) => p.shot && shows(p.shot, v))) v.sent = true;
+    keptPictures.changed();
   }
-  s.talk.push({ who: 'undo', text: `I cancelled what I just asked for ("${words.map((t) => t.text).join(' ')}"). Do not do it unless I ask again.` });
+  if (mine !== turn) return dropAside([mine]);
+  mine.stop.abort();
+  turn = null;
+  shots = [];
+  busy(false);
+}
+
+// Cancels all they asked for that has changed nothing yet, and returns whether there was any.
+function cancel() {
+  if (!canCancel()) return false;
+  const words = unanswered();
+  const asked = askedFor();
+  checkWanted = false;
+  asked.forEach(dropAsked);
+  if (words.length) {
+    if (turn?.said.length && !turn.before && turn.notes) s.part.notes = turn.notes;
+    const stand = onlyStandIn();
+    stopTurn();
+    if (stand) {
+      if (past.at(-1) === stand.before) s.part = past.pop();
+      else dropStandIns(s.part, stand.id, new Set(), stand.sizes);
+      rebuild();
+    }
+    // Claude is told, or its next look would do what they asked for anyway.
+    s.talk.push({ who: 'undo', text: `I cancelled what I just asked for ("${words.map((t) => t.text).join(' ')}"). Do not do it unless I ask again.` });
+  }
   draw();
-  if (owed || auto.mend) sawSomething();
+  if (asked.length || owed || auto.mend) sawSomething();
+  if (asked.length) freeAside();
   save();
   saveIfReady();
+  return true;
 }
 
 // "Never mind" takes back nothing that is in the model already: people also say it when they mean nothing by it.
 function cancelUnanswered() {
-  const words = unanswered();
-  if (!words.length) return;
-  cancel(words);
-  say('Cancelled that.');
+  if (cancel()) say('Cancelled that.');
 }
 
 // How many of the versions to go back or forward to are of the part on screen, before the way crosses a "New part".
 const changesHere = (versions) => versions.length - 1 - versions.findLastIndex((p) => p.partEnds);
 const changesText = (n) => (n === 1 ? '1 change' : `${n} changes`);
 
-// Words without an answer yet count as the first step. Infinity is everything, back to the start of this part.
+// Words without an answer yet, or a check or look they asked for, count as the first step. Infinity is everything, back to the start of this part.
 function undo(steps = 1) {
-  const words = unanswered();
-  if (words.length) cancel(words);
-  const cancelled = words.length ? 1 : 0;
+  const cancelled = cancel() ? 1 : 0;
   const done = cancelled + step(past, future, tookBack, steps === Infinity ? changesHere(past) : steps - cancelled);
   const changes = changesText(done);
   if (!done) say('Nothing to undo.');
@@ -1124,7 +1151,7 @@ function drawSayings() {
     inches,
     metric: !inches,
     disagrees: inConflict(s.part).length > 0,
-    waiting: unanswered().length > 0,
+    waiting: canCancel(),
     steps: hasSteps(s.part),
     model: ownModel(),
     retry: retryOffered(),
@@ -1181,7 +1208,7 @@ const isPlaying = (m, alone) => Boolean(player) && (alone || !ONLY_ALONE.test(m[
 const COMMANDS = [
   [/^(cancel( (it|that|measuring))?|never ?mind|go back|back to the camera|stop measuring|unfreeze)$/, viewOnly(closeMeasure), (_, alone) => alone && measuring()], // else some of these are undo
   [{ exec: stepsToUndo }, onScreen((steps) => undo(steps))],
-  [/^(never ?mind|(forget|ignore) (about )?(it|that))$/, onScreen(cancelUnanswered), (_, alone) => !alone || unanswered().length > 0 || !claudeAsks()], // else it is an answer
+  [/^(never ?mind|(forget|ignore) (about )?(it|that))$/, onScreen(cancelUnanswered), (_, alone) => !alone || canCancel() || !claudeAsks()], // else it is an answer
   [/^put (it|that|them( all)?|everything|(all )?the pieces?) back( in( its| their)? place)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // else it is redo
   [/^put (?:the (.+?) back(?: (?:on|in|in place|in its place))?|back the (.+))$/, (m) => putPiecesBack(outNamed(m[1] ?? m[2], s.part, viewer.out)), (m) => outNamed(m[1] ?? m[2], s.part, viewer.out).length > 0],
   [{ exec: stepsToRedo }, onScreen((steps) => redo(steps))],
@@ -1943,6 +1970,7 @@ function settleStandIn(mine) {
 async function ask(task, unprompted = false, beside = false) {
   if (task === 'check' && !unprompted && building && (turn || aside.length || judging || crew.length)) {
     checkWanted = true;
+    drawUndo();
     return say(`I will ${s.invented ? 'check' : 'compare'} it after this.`);
   }
   if (!beside) clearTimeout(timer);
@@ -1981,7 +2009,8 @@ async function ask(task, unprompted = false, beside = false) {
   if (task === 'fill' && !auto.pieces && byPiece()) claude?.ahead?.(TOGETHER + 1); // and one for words
   const quick = task === 'rough' || task === 'words';
   const mine = {
-    task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
+    task, unprompted, asked: !unprompted && wanted !== 'talk', // what follows their words by itself, with pictures left over, they did not ask for
+    stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
     uncompared: task === 'check' && { steps, changed, together, mend },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
@@ -2859,7 +2888,8 @@ function showName() {
 }
 
 function drawUndo() {
-  $('undo').disabled = !past.length && !unanswered().length;
+  $('undo').disabled = !past.length && !canCancel();
+  drawSayings();
 }
 
 // The part as a recording saves it. How far a joint is turned is only a way to look at it.
@@ -3439,6 +3469,7 @@ async function stopCamera() {
   else if (owed) sawSomething();
   if (checkWanted) say('');
   checkWanted = false;
+  drawUndo();
   const lastWords = voice.stop();
   if (recorder?.on && (await catchUp(lastWords))) return;
   if (recorder?.on) finishRecording();

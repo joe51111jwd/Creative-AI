@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, machineCheck } from '../scripts/machine-check.mjs';
-import { mechanismOf, pointAt } from '../src/linkage.js';
+import { drive, mechanismOf, pointAt } from '../src/linkage.js';
 import { applyLine, emptyPart } from '../src/model.js';
 import { test } from './part.js';
 
@@ -137,6 +137,74 @@ test.slow('machine_folding_stand_built_as_told_opens_and_lies_flat', async () =>
   part.features.find((f) => f.id === 'window').at[1] += 5; // starts too close to the strut's pin
   part.features.find((f) => f.id === 'window').shape.h -= 10;
   assert.ok(failed(await machineCheck(part)).includes('strut_turn hits nothing on its way'));
+});
+
+// Every size follows from M, S and P as the entry says, with the shafts along X and the pin along Z.
+function differential() {
+  const [M, S, P] = [2, 16, 10];
+  const tips = (teeth, partner) => (M * teeth) / 2 + 1.3 * M * Math.hypot(1, teeth / partner);
+  const [x, z, A, B, thick, wide] = [(M * P) / 2, (M * S) / 2, tips(P, S) + 0.5, tips(S, P) + 0.5, 2 * M, 0.5 * M * S];
+  const [shaft, pin, tube, wall] = [0.2 * M * S, 0.2 * M * P, 0.2 * M * S + 5, A + thick + 0.5];
+  const under = -Math.hypot(B + thick, wide / 2) - 1;
+  const box = (id, group, op, [x1, x2], y, [z1, z2]) => ({ id, type: 'extrude', op, ...(group && { group }), at: [(x1 + x2) / 2, 0, z1], depth: z2 - z1, shape: { kind: 'rect', w: x2 - x1, h: y } });
+  const rod = (id, group, op, axis, from, to, d) => ({ id, type: 'cylinder', op, ...(group && { group }), axis, at: axis[1] === 'X' ? [from, 0, 0] : [0, 0, from], d, h: Math.abs(to - from) });
+  const gear = (id, group, axis, at, teeth, partner, more) => ({ id, type: 'gear', op: 'add', group, axis, at, teeth, partner, module: M, h: 0.35 * Math.hypot(...at), bore: 0, ...more });
+  const sides = [['left', -1, '-X', '+X'], ['right', 1, '+X', '-X']];
+  const planets = [['upper', 1, '+Z', '-Z'], ['lower', -1, '-Z', '+Z']];
+  return made({
+    features: [
+      box('base', '', 'add', [-wall - 5, wall + 5], 30, [under - 4, under]),
+      ...sides.flatMap(([side, k, out]) => [
+        box(`${side}_wall`, '', 'add', [k * wall, k * (wall + 5)].toSorted((a, b) => a - b), 30, [under - 1, 12]),
+        rod(`${side}_bearing`, '', 'cut', out, k * (wall - 1), k * (wall + 6), tube + 0.4),
+      ]),
+      box('frame', 'carrier', 'add', [-A - thick, A + thick], wide, [-B - thick, B + thick]),
+      box('opening', 'carrier', 'cut', [-A, A], wide + 2, [-B, B]),
+      ...sides.map(([side, k, out]) => rod(`${side}_tube`, 'carrier', 'add', out, k * (A + 1), k * (wall + 5), tube)),
+      ...sides.map(([side, k, out]) => rod(`${side}_bore`, 'carrier', 'cut', out, k * (A - 1), k * (wall + 6), shaft + 0.4)),
+      rod('cross_pin', 'carrier', 'add', '+Z', -B - thick, B + thick, pin),
+      ...sides.flatMap(([side, k, out, inwards]) => [
+        gear(`${side}_gear`, side, inwards, [k * x, 0, 0], S, P, { turn: 90 + 180 / S }),
+        rod(`${side}_collar`, side, 'add', out, k * (x - 1), k * (A - 0.3), (M * S) / 2),
+        rod(`${side}_shaft`, side, 'add', out, k * (x - 1), k * (wall + 16), shaft),
+        rod(`${side}_wheel`, side, 'add', out, k * (wall + 6), k * (wall + 14), 50),
+      ]),
+      ...planets.flatMap(([planet, k, out, inwards]) => [
+        gear(`${planet}_gear`, planet, inwards, [0, 0, k * z], P, S),
+        rod(`${planet}_collar`, planet, 'add', out, k * (z - 1), k * (B - 0.3), (M * P) / 2),
+        rod(`${planet}_bore`, planet, 'cut', out, 0, k * B, pin + 0.4),
+      ]),
+    ],
+    joints: [
+      ...['carrier', 'left', 'right'].map((group) => ({ id: `${group}_turn`, group, type: 'hinge', axis: '+X', at: [0, 0, 0], min: -360, max: 360 })),
+      ...planets.map(([group, , axis]) => ({ id: `${group}_turn`, group, on: 'carrier', type: 'hinge', axis, at: [0, 0, 0], min: (-360 * S) / P, max: (360 * S) / P })),
+    ],
+    ties: [
+      { id: 'half', joints: ['left_turn', 'right_turn', 'carrier_turn'], ratios: [0.5, 0.5] },
+      ...planets.map(([planet]) => ({ id: `${planet}_mesh`, joints: ['left_turn', 'right_turn', `${planet}_turn`], ratios: [S / P / 2, -S / P / 2] })),
+    ],
+  });
+}
+
+test('machine_differential_built_as_told_shares_the_turn_of_its_carrier', () => {
+  const mechanism = mechanismOf(differential());
+  const rest = Object.fromEntries(mechanism.joints.map((j) => [j.id, 0]));
+  const goes = (values, id, to, held) => {
+    const moved = drive(mechanism, values, id, to, held);
+    assert.equal(moved.stuck, null, id);
+    return moved.values;
+  };
+  const stands = (values, wanted) => Object.entries(wanted).forEach(([id, to]) => assert.ok(Math.abs(values[`${id}_turn`] - to) < 0.01, `${id} is at ${values[`${id}_turn`]}, not ${to}`));
+  stands(goes(rest, 'carrier_turn', 90), { left: 90, right: 90, upper: 0, lower: 0 });
+  stands(goes(goes(rest, 'left_turn', 90), 'right_turn', 90), { left: 90, carrier: 90, upper: 0, lower: 0 });
+  stands(goes(rest, 'carrier_turn', 90, ['right_turn']), { left: 180, right: 0, upper: 144, lower: 144 });
+  stands(goes(rest, 'right_turn', 90), { left: 0, carrier: 45, upper: -72, lower: -72 });
+  stands(goes(rest, 'upper_turn', 144), { left: 90, right: -90, carrier: 0, lower: 144 });
+});
+
+test.slow('machine_differential_built_as_told_turns_without_running_into_itself', async () => {
+  const result = await machineCheck(differential(), [{ joints: 5 }, { ratio: 2 }]);
+  assert.deepEqual(failed(result), [], describe(result));
 });
 
 // Three stages, fully out 300 long, with T = 2, G = 0.3, H = 1, E = 8 and V = 36.

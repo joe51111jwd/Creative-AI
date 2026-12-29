@@ -196,6 +196,22 @@ Ratio: with the ring fixed and the carrier as output, sun to carrier is 1 + ring
 Moves: sun and carrier each have a hinge about the main axis. Each planet has its own hinge about its pin, "on" the carrier, so that it is carried round. All axes point the same way. Ties: sun to carrier, ratio sun / (sun + ring); carrier to each planet, ratio -ring / planet. The ring has no joint.`,
   },
   {
+    name: 'Differential',
+    words: ['differential', 'differential gear', 'differential gearbox', 'differential gear box', 'diff gear', 'car differential'],
+    about: `Bodies: a housing, a carrier with a cross pin, two equal side gears, each on its own half shaft, and one or two equal small planet gears on the cross pin. Two are balanced, one is enough for a toy.
+Teeth: all four gears are cones with one M, side teeth S and planet teeth P, both even, such as 16 and 10. Each side gear gets "partner" P and each planet "partner" S.
+Places: everything is measured from the centre, where the shafts and the cross pin meet, with the half shafts along X and the pin along Z. The wide ends of the side gears are at X = -M * P / 2 and +M * P / 2, those of the planets at Z = -M * S / 2 and +M * S / 2, and all four narrow towards the centre: gear axis "-X" for the one at +X, "-Z" for the one at +Z. "h" is 0.35 of that distance. Side gears get "turn" "90 + 180/S", planets 0, so that a gap faces each tooth.
+Sizes: M * S is 0.25 to 0.35. Half shafts are 0.2 * M * S across, the pin 0.2 * M * P.
+Room: the tips of a gear reach M * teeth / 2 + 1.3 * M * sqrt(1 + (teeth / partner)^2) from its axis. A is that for a planet plus 0.5 mm, B that for a side gear plus 0.5 mm.
+Carrier: an open frame, 0.5 * M * S wide along Y and 2 * M thick, whose two end plates start at A to each side along X and whose two bars start at B to each side along Z. The gears go in through its open sides. Each end plate has a tube on its outside, round the half shaft, that turns in the housing. The cross pin goes through both planets and is held tight in both bars.
+Held: each half shaft starts in its side gear, never reaches the pin, and turns in the bore of the end plate and tube, 0.2 mm wider all round. The planets turn on the pin with the same room. A collar half as wide as M * teeth on the wide end of each gear reaches to 0.3 mm from the plate or bar and keeps the gear in mesh.
+Housing: a base and two end walls with a bore for each tube, 0.2 mm wider all round, 0.5 mm outside the end plates. The carrier's corners sweep a circle about X, so the base stays 1 mm clear of it. A wheel or other output is fixed to the outer end of each half shaft, outside the walls.
+Input: when a motor or drive shaft turns it, a large gear of G teeth is fixed round one tube or end plate of the carrier, and a pinion of N teeth on its own shaft meshes with it. The pinion and its shaft stay clear of the turning carrier. On a parallel shaft, also about "+X", the tie from pinion to carrier has ratio -N / G. On a square shaft both are cones: ratio N / G when the large one narrows towards +X and the pinion's axis points away from the carrier, -N / G when it narrows towards -X.
+Joints: model it as placed, all joints at 0. Carrier and both half shafts each have a hinge about "+X" through the centre, -360 to 360, and none of the three is "on" another. Each planet is a group of its own, "on" the carrier, with a hinge through the centre that points outwards along the pin, "+Z" for the upper and "-Z" for the lower, and limits of 360 * S / P each way.
+Ties: joints left (at -X), right (at +X) and carrier, "ratios" [0.5, 0.5]. For each planet joints left, right and planet, "ratios" ["S/P/2", "-S/P/2"], the same for both as each points outwards. No tie with one "ratio" between the half shafts, which would lock them together.
+Moves: the carrier turns at half the sum of the two half shafts. When both turn alike the whole inside goes round as one and the planets do not spin. When one stands still the other turns twice as far as the carrier. When the carrier stands still they turn opposite ways.`,
+  },
+  {
     name: 'Worm drive',
     words: ['worm gear', 'worm drive', 'worm wheel', 'worm gearbox', 'worm gear box', 'worm reducer', 'worm and wheel', 'worm and gear'],
     about: `Bodies: a housing with a cover, a worm on the input shaft, and a worm wheel on the output shaft.
@@ -541,9 +557,13 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // is one mention and not two, and "scissors jack" is no mention of scissors.
 // "Robot" has to be all there is: a robot vacuum or a mowing robot has no arm. A gantry crane is no table.
 // Car steering is not a car steering wheel, and a Land Rover is only the name of a car.
+// A robot with differential drive has a motor for each wheel and no such gears.
 // A toy car that steers is a car that steers.
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
-const ONLY = { robot: '(?<=^ )robot(?=s? $)', gantry: 'gantry(?! cranes? )', rover: '(?<! (?:land|range) )rover', 'toy car': `toy car${STEERS}`, 'model car': `model car${STEERS}` };
+const ONLY = {
+  robot: '(?<=^ )robot(?=s? $)', gantry: 'gantry(?! cranes? )', rover: '(?<! (?:land|range) )rover', 'toy car': `toy car${STEERS}`, 'model car': `model car${STEERS}`,
+  differential: 'differential(?! (?:drives?|equations?|pressures?) )',
+};
 const pattern = (word) => ONLY[word] ?? word.replace(/steering$/, '$&(?! wheel)');
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
 

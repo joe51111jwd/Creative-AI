@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { beltOutline } from '../src/belt.js';
 import { drive, linkageProblems, mechanismOf, pointAt } from '../src/linkage.js';
 import { MECHANISMS, findMechanism, findMechanisms } from '../src/mechanisms.js';
-import { emptyPart, tableOf } from '../src/model.js';
+import { gearAcross } from '../src/gear.js';
+import { emptyPart, evaluate, tableOf } from '../src/model.js';
 import { buildPrompt } from '../src/prompt.js';
 
 const HEADING = /HOW SUCH THINGS ARE USUALLY MADE/;
@@ -33,6 +34,7 @@ test('things with linked pieces are found by the names people say', () => {
     'Hand crank with gears': ['hand crank', 'a crank and gears', 'a hand crank with gears'],
     'Gearbox or gear train': ['a gear train', 'a gearbox', 'two gearboxes', 'a reduction gear'],
     'Planetary gears': ['a planetary gearbox', 'planetary gears', 'an epicyclic gear train', 'a planetary reduction gearbox'],
+    Differential: ['a differential for a toy car', 'a differential', 'two differential gears', 'a diff gear', 'the car differential', 'a differential gearbox'],
     'Worm drive': ['a worm gear', 'a worm drive', 'a worm gearbox'],
     'Rack and pinion': ['a rack and pinion', 'a rack-and-pinion'],
     'Belt or chain drive': [
@@ -84,6 +86,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a car phone holder', 'a steering wheel', 'a cartridge', 'a wheel', 'a car',
     'a pole', 'a tube', 'a telescope', 'an extension cord', 'extend the arm',
     'a lamp stand', "I can't stand it", 'stand it up', 'fold it flat',
+    'a different gear', 'different gears', 'a robot with differential drive', 'a differential equation',
   ]) assert.equal(find('', text), undefined, text);
 });
 
@@ -137,6 +140,34 @@ test('the stated ties of a gear train and a rack move the teeth that touch toget
   says('Rack and pinion', 'ratio pi * M * teeth / 360: minus', '"+Y"', '"+X"', '(-Z)');
   const rack = [turns('pinion', [0, 1, 0], [0, 0, 0]), { id: 'rack', group: 'rack', type: 'slide', dir: [1, 0, 0], min: -500, max: 500 }];
   assert.ok(meshes(rack, [{ id: 'mesh', joints: ['pinion', 'rack'], ratio: (-Math.PI * M * 20) / 360 }], 'pinion', 'pinion', 'rack', [0, 0, -M * 10], 0) < -0.01);
+});
+
+test('the stated ties of a differential split the turn of the carrier and move the teeth that touch together', () => {
+  says('Differential', '"ratios" [0.5, 0.5]', '["S/P/2", "-S/P/2"]', '"on" the carrier', '"+Z" for the upper and "-Z" for the lower', 'M * P / 2', 'M * S / 2', 'M * teeth / 2 + 1.3 * M * sqrt(1 + (teeth / partner)^2)', 'ratio N / G when the large one narrows towards +X');
+  for (const [S, P] of [[16, 10], [12, 12], [20, 10], [14, 8]]) {
+    for (const [teeth, partner] of [[S, P], [P, S]]) {
+      assert.ok(evaluate(gearAcross({ teeth, partner, module: M }), {}) / 2 < (M * teeth) / 2 + 1.3 * M * Math.hypot(1, teeth / partner) + 0.5);
+    }
+    const [x, z] = [(M * P) / 2, (M * S) / 2];
+    const joints = [...['left', 'right', 'carrier'].map((group) => turns(group, [1, 0, 0], [0, 0, 0])), ...[['upper', 1], ['lower', -1]].map(([group, up]) => turns(group, [0, 0, up], [0, 0, 0], { on: 'carrier' }))];
+    const ties = [
+      { id: 'half', joints: ['left', 'right', 'carrier'], ratios: [0.5, 0.5] },
+      ...['upper', 'lower'].map((planet) => ({ id: planet, joints: ['left', 'right', planet], ratios: [S / P / 2, -S / P / 2] })),
+    ];
+    for (const id of ['left', 'right']) {
+      for (const [planet, up] of [['upper', z], ['lower', -z]]) {
+        for (const [side, out] of [['left', -x], ['right', x]]) {
+          const far = Math.abs(meshes(joints, ties, id, side, planet, [out, 0, up], 1));
+          assert.ok(side === id ? far > 0.01 : far < 1e-3);
+        }
+      }
+    }
+  }
+  const [N, G] = [10, 30];
+  for (const [way, sign] of [[1, 1], [-1, -1]]) { // the pinion comes from -Y, and the large gear narrows this way along X
+    const joints = [turns('pinion', [0, -1, 0], [0, 0, 0]), turns('carrier', [1, 0, 0], [0, 0, 0])];
+    assert.ok(Math.abs(meshes(joints, [{ id: 'input', joints: ['pinion', 'carrier'], ratio: (sign * N) / G }], 'pinion', 'pinion', 'carrier', [(-way * M * N) / 2, (-M * G) / 2, 0], 2)) > 0.01);
+  }
 });
 
 test('the stated ties of a belt drive move every pulley as fast as the belt', () => {

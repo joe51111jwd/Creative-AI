@@ -2165,14 +2165,24 @@ const UNDO_MANY = /^((undo|revert|take back) ((the )?(last|previous) )?#( (chang
 
 // How many steps a whole sentence in plain words asks to undo: 2 for "undo the last two changes", Infinity for "undo everything".
 // Null for anything else, such as "undo the two holes on the left".
-export function stepsToUndo(plain) {
-  if (UNDO_ONE.test(plain)) return 1;
-  if (UNDO_ALL.test(plain)) return Infinity;
+export const stepsToUndo = (plain) => stepsAsked(plain, UNDO_ONE, UNDO_ALL, UNDO_MANY);
+
+const REDO_ONE = /^(redo( once)?|redo (it|that)|redo ((the|that|this|my) )?((last|next|previous) )?(change|step)|redo (the )?(last|next) (one|thing)|put (it|that( change)?) back)$/;
+const REDO_ALL = /^redo (everything|it all|all(( of)? (it|that|this))?|all( of)?( the| my| your)? changes)$/;
+const REDO_MANY = /^redo (((the )?(last|next|previous) )?#( (changes?|things?|steps?|edits?))?( you( just)? (made|did))?|((it|that) )?# times?)$/;
+
+// The same for redo: 2 for "redo the last two changes". Null for "redo the lid", which asks to make it anew.
+export const stepsToRedo = (plain) => stepsAsked(plain, REDO_ONE, REDO_ALL, REDO_MANY);
+
+// `many` is matched with # in place of the number.
+function stepsAsked(plain, one, all, many) {
+  if (one.test(plain)) return 1;
+  if (all.test(plain)) return Infinity;
   const { words: w, sizes } = readSizes(plain.replace(/\btwice$/, 'two times'));
   if (sizes.length !== 1) return null;
   const [{ value, unit, from, to }] = sizes;
   if (unit || !Number.isInteger(value) || value < 1) return null;
-  return UNDO_MANY.test([...w.slice(0, from), '#', ...w.slice(to)].join(' ')) ? value : null;
+  return many.test([...w.slice(0, from), '#', ...w.slice(to)].join(' ')) ? value : null;
 }
 
 // Speech recognition also writes the letters apart: "s t l", "s-t-l", "mp 4".

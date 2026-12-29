@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -2357,6 +2357,16 @@ test('how many steps a sentence asks to undo is read from the whole of it', () =
   };
   for (const [said, steps] of Object.entries(cases)) assert.equal(stepsToUndo(plainWords(said)), steps, said);
   for (const said of ['Undo the hole', 'Undo that last hole', 'Take back the lid', 'Undo the change to the lid', 'Undo that one on the left', 'Undo all the holes', 'Undo the two holes on the left', 'Undo the last two holes', 'Undo the two steps on the left', 'Undo step 2', 'Undo the last two changes and make it wider', 'Undo everything on the left', 'Undo the last zero changes', 'Undo one and a half steps', 'Go back 5 mm', 'Go back to the front', 'Go back to the two holes', 'Two changes']) assert.equal(stepsToUndo(plainWords(said)), null, said);
+});
+
+test('how many steps a sentence asks to redo is read from the whole of it', () => {
+  const cases = {
+    'Redo': 1, 'Redo that, please.': 1, 'Redo it': 1, 'Redo the change': 1, 'Redo that change': 1, 'Redo the last change': 1, 'Redo the last one': 1, 'Redo once': 1, 'Put it back': 1, 'Put that change back': 1,
+    'Redo two steps': 2, 'Redo twice': 2, 'Redo that twice': 2, 'Redo three times': 3, 'Redo the last two changes': 2, 'Can you redo the last 3 changes?': 3, 'Redo the next two steps': 2, 'Redo the last twenty-one steps': 21,
+    'Redo everything': Infinity, 'Redo it all': Infinity, 'Redo all': Infinity, 'Redo all the changes.': Infinity,
+  };
+  for (const [said, steps] of Object.entries(cases)) assert.equal(stepsToRedo(plainWords(said)), steps, said);
+  for (const said of ['Redo the hole', 'Redo the lid', 'Redo that last hole', 'Redo the change to the lid', 'Redo all the holes', 'Redo the two holes on the left', 'Redo the last two holes', 'Redo step 2', 'Redo everything on the left', 'Redo the last zero changes', 'Redo one and a half steps', 'Redo it 5 mm', 'Put the lid back', 'Undo twice', 'Two changes']) assert.equal(stepsToRedo(plainWords(said)), null, said);
 });
 
 test('the kind of file a sentence asks for is read from the whole of it', () => {

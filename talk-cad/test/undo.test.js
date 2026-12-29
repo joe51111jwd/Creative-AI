@@ -378,6 +378,43 @@ test('several changes are undone at once, and Redo brings them back one by one',
   await undone('Undo twice', 2, 'Took back the last 2 changes.'); // the words without an answer are the first
 });
 
+test('several changes are redone at once, and "redo everything" stops before it crosses into another part', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  await count(0);
+  for (const [i, id] of ['knob', 'peg', 'rod'].entries()) {
+    await told(`there is a ${id} on it`, [{ say: `A ${id}.` }, cylinder(id, i * 10)]);
+    await count(i + 1);
+  }
+  const asked = spoken().length;
+  await undone('Undo everything', 0, 'Took back the last 3 changes.');
+  await undone('Redo the last two changes', 2, 'Put back 2 changes.');
+  await undone('Redo everything', 3, 'Put it back.');
+  await undone('Redo everything', 3, 'Nothing to redo.');
+  await undone('Undo twice', 1, 'Took back the last 2 changes.');
+  await undone('Redo the last 5 changes', 3, 'Put back 2 changes, there was nothing more to redo.');
+
+  await page.click('#new');
+  await count(0);
+  await page.click('#undo');
+  await count(3);
+  await undone('Undo everything', 0, 'Took back the last 3 changes.');
+  await undone('Redo everything', 3, 'Put back 3 changes.');
+  await undone('Redo it all', 3, 'Nothing to redo.');
+  await undone('Redo', 0, 'Put it back.'); // one at a time, "New part" itself can still be redone
+  await page.click('#undo');
+  await count(3);
+  await wait(2000);
+  assert.equal(spoken().length, asked);
+
+  for (const words of ['Redo the hole', 'Redo the lid']) {
+    await told(words, [{ say: `Heard: ${words}.` }]);
+    assert.ok(spoken().at(-1).prompt.includes(`NEW words:\n${words}\n`), words);
+  }
+  assert.equal(spoken().length, asked + 2);
+  await count(3);
+});
+
 test('a command at the start of a longer sentence is carried out, and the rest is a sentence of its own', async () => {
   const { page } = bench;
   await page.click('#new');

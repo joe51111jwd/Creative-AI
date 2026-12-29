@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -698,22 +698,30 @@ function cancelUnanswered() {
   say('Cancelled that.');
 }
 
-// The changes made since the last "New part".
-const changesHere = () => past.length - 1 - past.findLastIndex((p) => p.partEnds);
+// How many of the versions to go back or forward to are of the part on screen, before the way crosses a "New part".
+const changesHere = (versions) => versions.length - 1 - versions.findLastIndex((p) => p.partEnds);
+const changesText = (n) => (n === 1 ? '1 change' : `${n} changes`);
 
 // Words without an answer yet count as the first step. Infinity is everything, back to the start of this part.
 function undo(steps = 1) {
   const words = unanswered();
   if (words.length) cancel(words);
   const cancelled = words.length ? 1 : 0;
-  const done = cancelled + step(past, future, tookBack, steps === Infinity ? changesHere() : steps - cancelled);
-  const changes = done === 1 ? '1 change' : `${done} changes`;
+  const done = cancelled + step(past, future, tookBack, steps === Infinity ? changesHere(past) : steps - cancelled);
+  const changes = changesText(done);
   if (!done) say('Nothing to undo.');
   else if (Number.isFinite(steps) && done < steps) say(`Took back ${changes}, there was nothing more to undo.`);
   else if (done > 1) say(`Took back the last ${changes}.`);
   else say(cancelled ? 'Cancelled that.' : 'Took that back.');
 }
-const redo = () => say(step(future, past, putBack) ? 'Put it back.' : 'Nothing to redo.');
+
+// Infinity is everything that was taken back in this part.
+function redo(steps = 1) {
+  const done = step(future, past, putBack, steps === Infinity ? changesHere(future) : steps);
+  if (!done) say('Nothing to redo.');
+  else if (Number.isFinite(steps) && done < steps) say(`Put back ${changesText(done)}, there was nothing more to redo.`);
+  else say(done > 1 ? `Put back ${changesText(done)}.` : 'Put it back.');
+}
 
 // What belongs to the part on screen besides the part itself.
 const conversation = () => ({
@@ -1006,7 +1014,7 @@ const COMMANDS = [
   [/^(never ?mind|(forget|ignore) (about )?(it|that))$/, cancelUnanswered, (_, alone) => !alone || unanswered().length > 0 || !claudeAsks()], // else it is an answer
   [/^put (it|that|them( all)?|everything|(all )?the pieces?) back( in( its| their)? place)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // else it is redo
   [/^put (?:the (.+?) back(?: (?:on|in|in place|in its place))?|back the (.+))$/, (m) => putPiecesBack(outNamed(m[1] ?? m[2], s.part, viewer.out)), (m) => outNamed(m[1] ?? m[2], s.part, viewer.out).length > 0],
-  [/^(redo|redo (it|that( change)?|the last one)|put (it|that( change)?) back)$/, redo],
+  [{ exec: stepsToRedo }, (steps) => redo(steps)],
   [/^hide the (.+)$/, (m) => hideSteps(stepsNamed(m[1], s.part), true, m[1]), (m) => stepsNamed(m[1], s.part).length > 0],
   [/^(?:show|unhide) everything$/, () => hideSteps(s.part.features, false), () => s.part.features.some((f) => f.off)],
   [/^(?:show|unhide) the (.+)$/, (m) => hideSteps(hiddenNamed(m[1]), false, m[1]), (m) => hiddenNamed(m[1]).length > 0], // else "show the back" turns the view
@@ -3435,7 +3443,7 @@ $('type').onsubmit = (e) => {
 $('what-to-say').onclick = () => showSayings($('sayings').hidden);
 for (const b of document.querySelectorAll('#hints button')) b.onclick = () => heard(b.textContent, { via: 'typed' });
 $('undo').onclick = () => undo();
-$('redo').onclick = redo;
+$('redo').onclick = () => redo();
 $('new').onclick = () => {
   if (mode === 'playing') endExample();
   newPart();

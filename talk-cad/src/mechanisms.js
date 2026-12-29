@@ -248,6 +248,27 @@ Ties: one pin, groups coupler and rocker, at the pin that joins them.
 Moves: the crank goes round, the rocker swings to and fro and the coupler does some of both. With opposite bars equally long, the coupler stays parallel to the base.`,
   },
   {
+    name: 'Walking leg',
+    words: [
+      'walking robot', 'walking mechanism', 'walking machine', 'walking leg', 'robot leg', 'robotic leg', 'hexapod', 'quadruped robot',
+      'strandbeest', 'strand beest', 'strandbeast', 'strand beast', 'klann linkage', 'klann mechanism', 'jansen linkage', 'jansen s linkage', 'jansen mechanism',
+    ],
+    // The pins are the example leg of US patent 6,260,862 (Klann), its two poses divided by the crank's 0.268.
+    about: `Bodies: a frame, one crankshaft and, for each leg, four flat bars: a connecting rod, a lower rocker, an upper rocker and the leg itself. This is the Klann linkage. The Jansen linkage of a strandbeest does the same with more bars; use these proportions unless they ask for that one.
+Bars: the rod has three holes, crank pin, elbow and knee. The lower rocker joins its frame pin to the elbow, the upper rocker its frame pin to the hip. The leg is one stiff bar, bent at the knee, from the hip over the knee to the foot.
+Sizes: fractions of the crank, from the shaft's axis to the crank pin, as (along, up) from that axis, for a leg on the minus side. Never guess or round them further: other lengths lock or drag the foot. The whole leg is about 6.5 cranks high.
+Fixed to the frame: shaft (0, 0), lower rocker (-2.2, -0.66), upper rocker (-0.87, 2.3).
+Pose A: crank pin (-1, 0), elbow (-3.2, 0), knee (-5.1, 0.43), hip (-2.74, 2.8), foot (-5.97, -2.8).
+Pose B, half a turn on: crank pin (1, 0), elbow (-1.2, 0), knee (-3.1, 0.43), hip (-2.24, 3.66), foot (-2.24, -2.8).
+Model each leg exactly in pose A or B, whichever has its crank pin where the shaft has it. For a leg on the plus side change the sign of every "along", also of the frame pins and the crank pin.
+Layers: all pins are parallel to the shaft. Bars that cross lie side by side along the pins with a small gap. The rod sweeps across the shaft's axis, so the shaft stops at the web of the crank there, and a further crank goes on from the other end of the pin.
+Joints: the shaft with all its cranks is one group and turns about its axis, 0 to 360. Each rod turns about its crank pin, "on" the shaft. Each leg turns about its knee, "on" its rod. The rockers turn about their frame pins. All but the shaft get -360 to 360.
+Ties: two pins for each leg. Groups rod and lower rocker, at the elbow. Groups leg and upper rocker, at the hip.
+Moves: while the crank pin passes above the shaft, the foot goes along the ground in a nearly flat line 3.7 long, within 0.2; while it passes below, the foot is lifted by up to 1.9 and brought back.
+Several legs: spread the cranks evenly round the shaft, two of them half a turn apart, one leg in pose A and one in pose B, so that one foot lands as the other lifts. Two legs on one crank pin, one on each side of the shaft, step at the same time: one is then in pose A and the other in pose B. Eight legs stand firmly: at each end of the shaft two cranks half a turn apart, each with a leg on both sides. With four, each has its own crank, front left and back right step together and the other two half a turn later; only two feet are down then, so make them wide.
+Motor in each joint: such a robot leg has no crank or ties but three hinges, each "on" the piece before it: a hip block turns on the body about an upright axis, 45 each way, the thigh lifts on that block about a level axis, 45 each way, and the shin bends at the knee about an axis parallel to that, 0 to 120. Thigh and shin are about equally long, modelled with the thigh level and the shin straight down; six legs step three at a time, front and back of one side with the middle one of the other, and four legs one at a time.`,
+  },
+  {
     name: 'Cam and follower',
     words: ['cam and follower', 'cam follower', 'camshaft', 'cam shaft'],
     about: `Bodies: a frame, a camshaft with one or more cams, a follower for each cam and often a return spring.

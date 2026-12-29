@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drive, pointAt } from '../src/linkage.js';
+import { drive, linkageProblems, mechanismOf, pointAt } from '../src/linkage.js';
 import { MECHANISMS, findMechanism, findMechanisms } from '../src/mechanisms.js';
 import { emptyPart } from '../src/model.js';
 import { buildPrompt } from '../src/prompt.js';
@@ -36,6 +36,7 @@ test('things with linked pieces are found by the names people say', () => {
     'Rack and pinion': ['a rack and pinion', 'a rack-and-pinion'],
     'Crank and piston': ['a piston engine', 'a crank slider', 'a slider-crank', 'the crankshaft', 'a small piston engine', 'a model steam engine'],
     'Four-bar linkage': ['a four bar linkage', 'a 4-bar linkage', 'a rocker linkage', 'some kind of linkage'],
+    'Walking leg': ['a walking robot with four legs', 'a hexapod', 'a walking mechanism', 'one robot leg', 'a Strandbeest', 'the Klann linkage', "Jansen's linkage", 'a Jansen linkage', 'a quadruped robot', 'two walking robots'],
     'Cam and follower': ['a cam and follower', 'a cam follower', 'the camshaft'],
     'Scissor lift': ['a scissor lift', 'a scissors lift', 'a lift table', 'a small scissor table'],
     'Universal joint': ['a universal joint', 'a U-joint', 'two u joints', 'a cardan joint', 'the cardan shaft'],
@@ -60,6 +61,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'the light from the lamp is bad', 'a headphone jack', 'put it in high gear', 'crank it up', 'vice versa',
     'toggle that off', 'clamp it to the bench', 'my arm is in the way', 'a cork and a screw',
     'a rack for spices', 'a box of worms', 'the planet Mars', 'a train',
+    'a table with four legs', 'this leg is too short', 'a walking stick', 'legs for the robot vacuum',
     'lift the table', 'the engine is loud', 'a web cam', 'link the two', 'four bars of soap',
     'snap a picture', 'it snaps',
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a toy car', 'a key fob for my Land Rover', 'a suspension bridge',
@@ -129,6 +131,43 @@ test('the stated tie of a worm drive moves the wheel as the thread does', () => 
   const values = ride(joints, [{ id: 'mesh', joints: ['worm', 'wheel'], ratio: -starts / teeth }], 'worm', 10);
   // A right-handed thread that turns in place moves back along its axis, by all its starts in one turn.
   near(pointAt(joints, values, 'wheel', [0, 0, 0])[0], (-starts * Math.PI * M * 10) / 360);
+});
+
+// Two legs on one shaft, half a turn apart, with every pin read from the entry.
+test('walking legs with the stated pins go all the way round, and one foot is always on the ground', () => {
+  const { about } = MECHANISMS.find((m) => m.name === 'Walking leg');
+  const pins = (line) => Object.fromEntries([...about.match(new RegExp(`\\n${line}.*: (.*)`))[1].matchAll(/([a-z ]+) \((\S+), (\S+)\)/g)].map(([, pin, along, up]) => [pin.trim(), [10 * along, 0, 10 * up]]));
+  const frame = pins('Fixed to the frame');
+  says('Walking leg', 'Groups rod and lower rocker, at the elbow', 'Groups leg and upper rocker, at the hip', 'get -360 to 360');
+  const poses = { a: pins('Pose A'), b: pins('Pose B') };
+  const hinge = (group, at, on) => ({ id: group, group, on, type: 'hinge', axis: '+Y', at, min: -360, max: 360, now: 0 });
+  const part = { ...emptyPart(), joints: [{ ...hinge('shaft', frame.shaft), min: 0 }], ties: [] };
+  for (const [k, pose] of Object.entries(poses)) {
+    part.joints.push(hinge(`rod_${k}`, pose['crank pin'], 'shaft'), hinge(`leg_${k}`, pose.knee, `rod_${k}`), hinge(`lower_${k}`, frame['lower rocker']), hinge(`upper_${k}`, frame['upper rocker']));
+    part.ties.push({ id: `elbow_${k}`, groups: [`rod_${k}`, `lower_${k}`], at: pose.elbow }, { id: `hip_${k}`, groups: [`leg_${k}`, `upper_${k}`], at: pose.hip });
+  }
+  assert.deepEqual(linkageProblems(part), []);
+
+  const mechanism = mechanismOf(part);
+  let values = Object.fromEntries(part.joints.map((j) => [j.id, 0]));
+  const feet = { a: [], b: [] };
+  for (let turn = 0; turn < 360; turn += 5) {
+    const moved = drive(mechanism, values, 'shaft', turn + 5);
+    assert.equal(moved.stuck, null, `at ${turn}`);
+    values = moved.values;
+    for (const k of ['a', 'b']) feet[k].push(pointAt(mechanism.joints, values, `leg_${k}`, poses[k].foot));
+  }
+  const ground = Math.min(...feet.a.map((p) => p[2]));
+  const down = (p) => p[2] < ground + 2.1; // 0.2 of the crank, which is 10 here
+  for (const path of Object.values(feet)) {
+    const starts = path.filter((p, i) => down(p) && !down(path.at(i - 1)));
+    assert.equal(starts.length, 1, 'the foot comes down once in a turn');
+    const flat = path.filter(down);
+    assert.ok(flat.length >= path.length / 3, `down for ${flat.length} of ${path.length}`);
+    assert.ok(Math.max(...flat.map((p) => p[0])) - Math.min(...flat.map((p) => p[0])) > 35);
+    assert.ok(Math.max(...path.map((p) => p[2])) - ground > 18);
+  }
+  feet.a.forEach((p, i) => assert.ok(down(p) || down(feet.b[i]), `no foot is down at ${5 * i + 5}`));
 });
 
 // A car that points to +X, 100 between its axles, with the pins and lengths that the entry gives. Left is +Y.

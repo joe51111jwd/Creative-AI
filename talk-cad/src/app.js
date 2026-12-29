@@ -29,6 +29,8 @@ const ASKS = 8; // how many of its own questions Claude is reminded of
 const JOIN = 5000; // how soon the next phrase must be heard to finish the one before
 const GLIMPSE = 300; // longest that words without a camera wait for the model's own picture
 const RETRY = 200; // how soon to try again when something is in the way
+const LATELY = 8; // pictures taken with the last sentences, kept for when the part goes out of view
+const SIDE_PICTURES = 3; // kept of each named side, as the newest may turn out not to show the part
 const REMINDERS = 2; // most pictures of sides shown earlier that go with one request
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
 
@@ -81,8 +83,9 @@ let unmended = { touched: [], errors: [] }; // steps and errors of answers that 
 let loose = []; // the last phrases that were answered but changed nothing: the next may finish them
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
+let lately = []; // the last pictures taken with a sentence, sent or not
 let adding = 0; // photos still being opened, which are asked about together
-let shown = new Map(); // the last picture of each side they named while showing it
+let shown = new Map(); // the last pictures of each side they named while showing it
 const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0 });
 let auto = noLooks();
 let playing = 0;
@@ -130,7 +133,7 @@ const measure = createMeasure({ canvas: $('measure-canvas'), onChange: drawReadi
 const voice = createVoice({
   local: () => Boolean(recorder) && !building,
   onStart() {
-    phrase = { start: camera.live ? camera.grab() : null, at: Date.now() };
+    phrase = { start: camera.live ? camera.grab() : null, began: Date.now(), at: Date.now() };
   },
   onPartial(text) {
     if (phrase) phrase.at = Date.now();
@@ -301,6 +304,7 @@ function newPart() {
   else if (s.part.features.length || Object.keys(s.part.params).length) remember(clone(s.part));
   s = { ...fresh(), units };
   shots = [];
+  lately = [];
   shown = new Map();
   owed = null;
   auto = noLooks();
@@ -390,7 +394,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   }
   const side = sideShown(text);
   const now = side && camera.live ? camera.grab() : null;
-  if (now) shown.set(side, now);
+  if (now) rememberSide(side, now);
   // A plain change to one known size happens on the spot, without waiting for Claude.
   const line = turn && !canOvertake() ? null : quickEdit(text, s.part, bareUnit(), s.ask.params);
   if (line) {
@@ -411,10 +415,14 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   }
   if (filler) return;
   s.talk.push({ who: 'person', text, fresh: true, event: why, ...(via === 'voice' && { at: Date.now() }) });
-  if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.' });
+  if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.', frozen: true });
   else {
-    if (pictures?.start) shots.push({ shot: pictures.start, text: `The camera as they began saying "${text.slice(0, 60)}".` });
-    if (camera.live) shots.push({ shot: now ?? camera.grab(), text: `The camera as they finished saying "${text.slice(0, 60)}".`, main: true });
+    const quote = text.slice(0, 60);
+    const taken = [];
+    if (pictures?.start) taken.push({ shot: pictures.start, text: `The camera as they began saying "${quote}".`, at: pictures.began, quote });
+    if (camera.live) taken.push({ shot: now ?? camera.grab(), text: `The camera as they finished saying "${quote}".`, at: Date.now(), quote, main: true });
+    shots.push(...taken);
+    lately = [...lately, ...taken].slice(-LATELY);
   }
   save();
   schedule();
@@ -472,6 +480,32 @@ function sawSomething() {
   }, owed ? RETRY : fresh ? Math.max(RETRY, side.kept + SETTLE - Date.now()) : 4000);
 }
 
+async function rememberSide(side, picture) {
+  const sides = shown; // a new part starts with none
+  const shot = await picture.catch(() => null);
+  if (shot && camera.shows(shot)) sides.set(side, [...(sides.get(side) ?? []), shot].slice(-SIDE_PICTURES));
+}
+
+// A sentence whose picture is known not to show the part gets the last one before it that does.
+async function withPart(taken) {
+  const lost = taken.filter((p) => p.main && p.shot && !camera.shows(p.shot));
+  if (!lost.length) return taken;
+  const spoken = await Promise.all(lately.map(async (p) => ({ shot: await Promise.resolve(p.shot).catch(() => null), at: p.at })));
+  const earlier = [...spoken, ...camera.views.map((v) => ({ shot: v, at: v.kept }))]
+    .filter((p) => p.shot && camera.shows(p.shot)).sort((a, b) => a.at - b.at);
+  const found = new Map();
+  for (const p of lost) {
+    const last = earlier.findLast((o) => o.at <= p.at);
+    if (!last) continue;
+    const ago = Math.round((p.at - last.at) / 1000);
+    const when = ago > 10 ? `${ago} seconds` : 'a moment';
+    found.set(p, { ...p, shot: last.shot, instead: true, text: `The part ${when} before they said "${p.quote}". It was out of view while they spoke.` });
+  }
+  // Nor does the picture they began on go along when it is empty too.
+  const useless = new Set([...found.keys()].map((p) => p.quote));
+  return taken.filter((p) => p.main || !p.shot || !useless.has(p.quote) || camera.shows(p.shot)).map((p) => found.get(p) ?? p);
+}
+
 async function pictures(task, said) {
   const out = [];
   const room = claude?.maxImages ?? 6;
@@ -479,7 +513,13 @@ async function pictures(task, said) {
     if (!shot || out.some((o) => o.shot && shows(o.shot, shot))) return false;
     return out.push({ shot, blob: shot.blob, text });
   };
-  const taken = await Promise.all(shots.map(async (p) => ({ ...p, shot: await p.shot })));
+  const addTaken = ({ shot, text, instead }) => {
+    if (add(shot, text) || !shot) return;
+    // One picture standing in for a sentence may belong to another one too: it goes once and says both.
+    const twin = out.find((o) => o.shot && shows(o.shot, shot));
+    if ((instead || twin.instead) && !twin.text.includes(text)) twin.text += ` ${text}`;
+  };
+  const taken = await withPart(await Promise.all(shots.map(async (p) => ({ ...p, shot: await p.shot }))));
   let main = taken.findLast((p) => p.main && p.shot) ?? taken.at(-1);
   // Whoever has pressed Stop is no longer showing the part: that room goes to the sides still waiting.
   if (!main && camera.live && !(finishing && unseen())) main = { shot: await camera.grab(), text: 'The camera right now.' };
@@ -487,19 +527,20 @@ async function pictures(task, said) {
   const cut = main?.shot?.close && task !== 'rough' && (task === 'words' || !photos.length) && { blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' };
   if (main?.shot) {
     add(main.shot, main.text);
+    out[0].instead = main.instead;
     if (cut) out.push(cut);
   }
   if (task === 'words' && said.length > 1) {
     // Each sentence may point at something else, so it keeps its own picture.
     const most = Math.min(room, out.length + 2);
-    for (const p of taken.toReversed()) if (p.main && out.length < most) add(p.shot, p.text);
+    for (const p of [...taken.filter((o) => o.frozen), ...taken.toReversed().filter((o) => o.main)]) if (out.length < most) addTaken(p);
   }
   // Words go at once, also when the camera has dropped out and there is no picture.
   const enough = (task === 'rough' && out.length) || (task === 'words' && (out.length || camera.stream));
   let reminders = 0;
   for (const side of new Set(said.flatMap((t) => sidesMentioned(t.text)))) {
     if (reminders === REMINDERS || out.length >= room) break;
-    if (add(await shown.get(side), `${SIDE_NAMES[side]}, as they showed it earlier.`)) reminders++;
+    if (add(shown.get(side)?.findLast(camera.shows), `${SIDE_NAMES[side]}, as they showed it earlier.`)) reminders++;
   }
   if (enough) return out;
   const quick = task === 'rough' || task === 'words';
@@ -522,7 +563,7 @@ async function pictures(task, said) {
     // Another whole side tells more than a closer cut of the camera, unless that cut shows the newest side.
     if (cut && out.length > room && !camera.same(main.shot, newest)) out.splice(out.indexOf(cut), 1);
   }
-  for (const p of taken.toReversed()) add(p.shot, p.text);
+  for (const p of taken.toReversed()) addTaken(p);
   // Without a live camera the photos are all there is, so they go every time.
   for (const v of camera.views.toReversed()) {
     if (task === 'check' || !v.sent || !camera.live) add(v, 'Another side of the part, seen a little earlier.');

@@ -242,6 +242,8 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
       return shot;
     },
     same,
+    // As far as is known: only scenes Claude found no part in count as empty.
+    shows: (shot) => !empty.some((sig) => differ(sig, shot.sig) < SAME),
     // The picture shows no part: its side goes, and the same scene is not kept again.
     // An added photo that only looks like it stays until Claude has seen it.
     drop(shot) {

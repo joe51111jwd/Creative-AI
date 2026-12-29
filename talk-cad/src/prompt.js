@@ -13,7 +13,7 @@ Reply with JSON objects only, one per line, no code fence, no other text. Every 
 {"param":"width","value":40,"unit":"mm","source":"said","label":"Overall width"}  Add or change a size. unit is mm, cm, in or deg ("" for a count). Give the value in the unit they used: 3/8 inch is value 0.375, unit "in".
 {"feature":{"id":"base","type":"extrude",...}}  Add a step, or replace the step with the same id. Optional "before":"other_id" beside it to insert it earlier.
 {"joint":{"id":"lid_hinge",...}}  Add, replace or turn a hinge between pieces that move (see STEPS).
-{"remove":"id"}  Remove a step, a hinge or an unused size.
+{"remove":"id"}  Remove a step, a hinge, a motion or an unused size.
 {"rename":"Motor bracket"}  Name the part once you know what it is.
 {"note":"..."}  Something you saw that you will need later, such as what a side looks like. You do not see earlier pictures again, only your notes.
 {"empty":[3,4]}  The numbers, from the list under PICTURES, of the photos in which no part can be seen, such as only the person or the room. They are not sent again. Leave out the MODEL picture, and any photo where even a piece of the part shows or you are not sure.
@@ -80,6 +80,7 @@ Any shape also takes "band":{"w":width,"inset":distance}: only a strip of that w
 Build the way a machinist would describe it: main body, then what is added, then pockets and holes, then rounded edges. Make solids that join overlap or share a full face. Give steps short readable ids such as "bolt_holes".
 group     Optional on any step: "group":"lid" makes it part of a moving piece. Each group is its own body, and a step joins, cuts, rounds or hollows only the body of its own group. Steps without a group make the fixed body. To move a step into a group, send it again with the group.
 {"joint":{"id","group","axis":"-X","at":[x,y,z],"min":0,"max":90,"now":0}}  A line of its own, not a step: the hinge a group turns on. "at" is a point on the pivot, in mm or expressions; min, max and now are plain numbers in degrees. 0 is closed and "now" is the angle it stands at. Positive angles turn +Y towards +Z about "+X", +Z towards +X about "+Y" and +X towards +Y about "+Z"; choose the sign of the axis so that opening is positive. One joint for each group. To change the angle, send the whole line again with the new "now". For a piece that slides instead of turning, such as a drawer, a pen's button or a latch bolt, add "type":"slide" and leave out "at": {"joint":{"id":"drawer_slide","type":"slide","group":"drawer","axis":"+X","min":0,"max":30,"now":0}}. Its min, max and now are then plain numbers in mm along the axis, with 0 as closed. When a moving piece sits in or on another moving piece, name the group that carries it in its joint, such as "on":"door" for a drawer in a cabinet door, and it goes along when the door opens, while all positions stay those of the closed pose.
+{"motion":{"id":"unpack","moves":[{"joint":"lid_hinge","to":110,"s":1},{"joint":"tray_slide","to":40,"s":1}]}}  A line of its own, after the joints: the order in which they move, each to "to" (degrees, or mm for a slide) in "s" seconds, with moves that go at the same time as one entry {"together":[{"joint","to","s"},...]}. Send it only when the order matters or the person says one, such as "first the lid opens, then the tray slides out", and otherwise leave it out, as the app finds a movement by itself. There is one motion, so send it again whole to change it.
 A box with a lid hinged along its back edge, shown half open:
 {"feature":{"id":"box","type":"extrude","at":[0,0,0],"depth":20,"shape":{"kind":"rect","w":60,"h":40}}}
 {"feature":{"id":"lid","type":"extrude","group":"lid","at":[0,0,20],"depth":4,"shape":{"kind":"rect","w":60,"h":40}}}
@@ -180,7 +181,7 @@ function jointsList(part) {
   if (!part.joints?.length) return '';
   // A hidden step still counts: showing it again needs the joint.
   const empty = (j) => !part.features.some((f) => f.group === j.group);
-  return `Joints, "now" being the angle, or for a slide the mm, each stands at:\n${part.joints.map((j) => `${JSON.stringify(j)}${empty(j) ? ' (nothing is in its group now)' : ''}`).join('\n')}`;
+  return `Joints, "now" being the angle, or for a slide the mm, each stands at:\n${part.joints.map((j) => `${JSON.stringify(j)}${empty(j) ? ' (nothing is in its group now)' : ''}`).join('\n')}${part.motion ? `\nMotion, the order in which they move:\n${JSON.stringify(part.motion)}` : ''}`;
 }
 
 // What the kernel measured, so Claude can see the effect of its own steps.
@@ -233,7 +234,7 @@ const NAMED = 6; // more names than this say little
 export function tookBackText(changes) {
   let left = NAMED;
   let others = '';
-  const shown = ['steps', 'joints', 'ties', 'sizes'].flatMap((kind) => {
+  const shown = ['steps', 'joints', 'ties', 'motions', 'sizes'].flatMap((kind) => {
     const names = [...new Set(changes.flatMap((c) => c[kind] ?? []))];
     const some = names.slice(0, left);
     left -= some.length;

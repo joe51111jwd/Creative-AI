@@ -178,6 +178,18 @@ test('the prompt lists each joint with its angle, and nothing without one', () =
   assert.match(buildPrompt({ part }), /\nJoints, .*\n\{"id":"pivot","group":"arm",.*"now":35\}\n/, 'a hidden step is still in its group');
 });
 
+test('Claude is told when to send a motion, and a part with one lists it after the joints', () => {
+  const steps = stepsText();
+  assert.match(steps, /\{"motion":\{"id":"unpack","moves":\[\{"joint":"lid_hinge","to":110,"s":1\},/);
+  assert.match(steps, /only when the order matters or the person says one, such as "first the lid opens, then the tray slides out", and otherwise leave it out/);
+  const part = emptyPart();
+  applyLine(part, { joint: { id: 'lid', group: 'lid', axis: 'X', at: [0, 0, 0] } });
+  assert.doesNotMatch(buildPrompt({ part }), /\nMotion, /);
+  applyLine(part, { motion: { id: 'show', moves: [{ joint: 'lid', to: 80 }] } });
+  assert.match(buildPrompt({ part }), /\n\{"id":"lid",.*\nMotion, .*\n\{"id":"show","moves":\[\{"joint":"lid","to":80,"s":1\}\]\}\n/);
+  assert.match(tookBackText([{ ...touched(['rod']), motions: ['show'] }]), /\(steps: rod; motions: show\)/);
+});
+
 test('hidden steps are explained only when there are some', () => {
   const part = emptyPart();
   applyLine(part, { feature: { id: 'rear_pin', type: 'cylinder', d: 4, h: 10 } });

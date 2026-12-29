@@ -157,6 +157,7 @@ export function applyLine(part, line) {
   if (typeof line.param === 'string') return applyParam(part, line);
   if (line.feature && typeof line.feature === 'object') return applyFeature(part, line);
   if (line.joint && typeof line.joint === 'object') return applyJoint(part, line.joint);
+  if (line.motion && typeof line.motion === 'object') return applyMotion(part, line.motion);
   if (typeof line.remove === 'string') return applyRemove(part, line.remove);
   if (typeof line.rename === 'string') {
     part.name = line.rename.slice(0, 80);
@@ -233,8 +234,8 @@ export const longestSide = (report) => (report?.box ? Math.max(...report.box[1].
 // The first real length sets the scale: the lengths that are still guesses keep
 // their proportion to it. `old` is what that size was before, `longest` is in mm.
 // Only a guess that was a good part of the longest side counts, never a thin wall.
-// The plain lengths in the steps, joints and ties go along, also how far a slide moves. Sizes
-// in `keep`, and steps, joints and ties in `keepSteps`, stay as they are. Returns the names of
+// The plain lengths in the steps, joints and ties go along, also how far a slide moves, by itself
+// and in the motion. Sizes in `keep`, and what is named in `keepSteps`, stay as they are. Returns the names of
 // the sizes it changed. `together` holds the guesses that got their size in the same breath.
 export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSteps = new Set(), together = new Set()) {
   const given = part.params[name];
@@ -249,11 +250,14 @@ export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSte
   for (const [, p] of scaled) p.value = scale(p.value);
   const lengths = new Set(Object.keys(part.params).filter((n) => isLength(part.params[n])));
   part.features = part.features.map((f) => (keepSteps.has(f.id) ? f : scalePlain(f, ratio, lengths)));
+  const longer = new Set((part.joints ?? []).filter((j) => j.type === 'slide' && !keepSteps.has(j.id)).map((j) => j.id));
   part.joints = part.joints?.map((j) => {
     if (keepSteps.has(j.id)) return j;
     if (j.type === 'slide') return { ...j, min: scale(j.min), max: scale(j.max), now: scale(j.now) };
     return { ...j, at: scalePlain(j.at, ratio, lengths) }; // a hinge turns in degrees, so only its pivot
   });
+  if (part.motion && !keepSteps.has(part.motion.id)) part.motion = mapMoves(part.motion, (m) => (longer.has(m.joint) ? [{ ...m, to: scale(m.to) }] : [m]));
+  fitMotion(part);
   if (part.ties) part.ties = part.ties.map((t) => (keepSteps.has(t.id) ? t : scaleTie(part, t, ratio, lengths)));
   return scaled.map(([n]) => n);
 }
@@ -389,7 +393,49 @@ function applyJoint(part, j) {
   if (at < 0) joints.push(joint);
   else if (JSON.stringify(joints[at]) === JSON.stringify(joint)) return { kind: 'joint', id: j.id, changed: false };
   else joints[at] = joint;
+  fitMotion(part);
   return { kind: 'joint', id: j.id, changed: true, isNew: at < 0 };
+}
+
+const SECONDS = { min: 0.2, max: 10, usual: 1 }; // how long one move of a motion takes
+
+// The order in which joints move: each to `to`, in degrees or mm, in `s` seconds. An entry
+// { together: [...] } holds moves that go at the same time. A part has one motion.
+function applyMotion(part, motion) {
+  if (!isName(motion.id)) return { kind: 'error', text: 'a motion has no usable id' };
+  const bad = (text) => ({ kind: 'error', text: `motion "${motion.id}" ${text}` });
+  const filled = (list) => Array.isArray(list) && list.length > 0;
+  if (!filled(motion.moves)) return bad('needs "moves", a list with at least one move');
+  if (motion.moves.some((m) => m?.together !== undefined && !filled(m.together))) return bad('needs at least one move in "together"');
+  for (const m of motion.moves.flatMap((entry) => entry?.together ?? [entry])) {
+    if (!part.joints?.some((j) => j.id === m?.joint)) return bad(`moves joint "${m?.joint}", which is not in the part`);
+    if (!Number.isFinite(m.to)) return bad(`needs a plain number in "to" for joint "${m.joint}"`);
+  }
+  const seconds = (s) => (Number.isFinite(s) ? Math.min(Math.max(s, SECONDS.min), SECONDS.max) : SECONDS.usual);
+  const was = JSON.stringify(part.motion);
+  part.motion = mapMoves({ id: motion.id, moves: motion.moves }, ({ joint, to, s }) => [{ joint, to, s: seconds(s) }]);
+  fitMotion(part);
+  return { kind: 'motion', id: motion.id, changed: JSON.stringify(part.motion) !== was };
+}
+
+// The motion with each move replaced by those in the list that `change` returns for it.
+function mapMoves(motion, change) {
+  const moves = motion.moves.flatMap((entry) => {
+    if (!entry.together) return change(entry);
+    const together = entry.together.flatMap(change);
+    return together.length > 1 ? [{ together }] : together;
+  });
+  return { ...motion, moves };
+}
+
+// Holds the motion to the joints as they are now: no move past an end, and none of a joint that is gone.
+function fitMotion(part) {
+  if (!part.motion) return;
+  part.motion = mapMoves(part.motion, (m) => {
+    const joint = part.joints.find((j) => j.id === m.joint);
+    return joint ? [{ ...m, to: Math.min(Math.max(m.to, joint.min), joint.max) }] : [];
+  });
+  if (!part.motion.moves.length) delete part.motion;
 }
 
 function applyRemove(part, id) {
@@ -402,7 +448,12 @@ function applyRemove(part, id) {
   const hinge = joints.findIndex((x) => x.id === id);
   if (hinge >= 0) {
     joints.splice(hinge, 1);
+    fitMotion(part);
     return { kind: 'remove', id, changed: true };
+  }
+  if (part.motion?.id === id) {
+    delete part.motion;
+    return { kind: 'motion', id, changed: true };
   }
   if (Object.hasOwn(part.params, id)) {
     if (isUsed(part, id)) {
@@ -504,6 +555,8 @@ export function lineForPiece(line, piece, part, names) {
     return pass({ ...line, tie: renameSizes(t, sizes) });
   }
 
+  if (line.motion) return refuse('the motion is of the whole part');
+
   if (typeof line.remove === 'string') {
     const id = line.remove;
     // In the order in which applyLine looks for what to remove.
@@ -519,6 +572,7 @@ export function lineForPiece(line, piece, part, names) {
     if (joint) return ownJoint(joint) ? pass() : refuse(`joint "${target}" belongs to another piece`);
     const tie = ties.find((t) => t.id === target);
     if (tie) return ownTie(tie) ? pass() : refuse(`tie "${target}" belongs to other pieces`);
+    if (part.motion?.id === target) return refuse('the motion is of the whole part');
     if (!hasSize(target)) return pass();
     if (size === undefined || isShared(target)) return refuse(`size "${target}" is not only of this piece`);
     if (!usedBy(target, true)) sizes.delete(id);
@@ -597,6 +651,7 @@ export function stillWanted(lines, was, now) {
   const step = (part, id) => part.features.find((f) => f.id === id);
   const joint = (part, id) => part.joints?.find((j) => j.id === id);
   const tie = (part, id) => part.ties?.find((t) => t.id === id);
+  const motion = (part, id) => (part.motion?.id === id ? part.motion : undefined);
   const size = (part, id) => (Object.hasOwn(part.params, id) ? part.params[id] : undefined);
   const changed = (id, ...finds) => finds.some((find) => JSON.stringify(find(was, id)) !== JSON.stringify(find(now, id)));
   return lines.filter((line) => {
@@ -604,13 +659,14 @@ export function stillWanted(lines, was, now) {
     if (line.feature) return !changed(line.feature.id, step);
     if (line.joint) return !changed(line.joint.id, joint);
     if (line.tie) return !changed(line.tie.id, tie);
-    if (typeof line.remove === 'string') return !changed(line.remove, step, joint, tie, size);
+    if (line.motion) return JSON.stringify(was.motion) === JSON.stringify(now.motion); // there is only one, whatever its id
+    if (typeof line.remove === 'string') return !changed(line.remove, step, joint, tie, motion, size);
     return typeof line.rename !== 'string' || was.name === now.name;
   });
 }
 
 // The names of what was added, removed or changed between two versions of a part, with
-// `ties` only when one of the two has any.
+// `ties` and `motions` only when one of the two has any.
 export function changedNames(a, b) {
   const differing = (x, y, name) => [...new Set([...Object.keys(x), ...Object.keys(y)])]
     .filter((id) => JSON.stringify(x[id]) !== JSON.stringify(y[id])).map(name);
@@ -619,6 +675,7 @@ export function changedNames(a, b) {
     steps: differing(byId(a.features), byId(b.features), (id) => id),
     joints: differing(byId(a.joints), byId(b.joints), (id) => id),
     ...((a.ties ?? b.ties) && { ties: differing(byId(a.ties), byId(b.ties), (id) => id) }),
+    ...((a.motion ?? b.motion) && { motions: differing(byId([a.motion ?? []].flat()), byId([b.motion ?? []].flat()), (id) => id) }),
     sizes: differing(a.params, b.params, (id) => (b.params[id] ?? a.params[id]).label ?? id),
   };
 }

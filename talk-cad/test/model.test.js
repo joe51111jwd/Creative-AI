@@ -1876,3 +1876,89 @@ test('an answer about one piece sends and removes only the ties that hold it, wi
   assert.match(ask({ param: 'pin_x', value: 95 }, 'rack').line.param, /^pin_x_2$/, 'the pin of other pieces stays');
   assert.deepEqual(ask({ param: 'pin_x', value: 95 }, 'rod').line, { param: 'pin_x', value: 95 });
 });
+
+// A box with a lid that turns and a tray that slides.
+function moving() {
+  const p = emptyPart();
+  applyLine(p, { joint: { id: 'lid', group: 'lid', axis: 'X', at: [0, 0, 0], min: 0, max: 110 } });
+  applyLine(p, { joint: { id: 'tray', type: 'slide', group: 'tray', axis: 'X', min: 0, max: 40 } });
+  return p;
+}
+const motion = (id, ...moves) => ({ motion: { id, moves } });
+
+test('a motion is kept, replaced and removed, one for each part', () => {
+  const p = moving();
+  const first = motion('unpack', { joint: 'lid', to: 90, s: 2 }, { joint: 'tray', to: 30 });
+  assert.deepEqual(applyLine(p, first), { kind: 'motion', id: 'unpack', changed: true });
+  assert.deepEqual(p.motion, { id: 'unpack', moves: [{ joint: 'lid', to: 90, s: 2 }, { joint: 'tray', to: 30, s: 1 }] });
+  assert.equal(applyLine(p, first).changed, false);
+  assert.deepEqual(applyLine(p, motion('both', { together: [{ joint: 'lid', to: 90 }, { joint: 'tray', to: 30 }] })), { kind: 'motion', id: 'both', changed: true });
+  assert.deepEqual(p.motion, { id: 'both', moves: [{ together: [{ joint: 'lid', to: 90, s: 1 }, { joint: 'tray', to: 30, s: 1 }] }] });
+  assert.equal(applyLine(p, { remove: 'unpack' }).kind, 'ignored');
+  assert.deepEqual(applyLine(p, { remove: 'both' }), { kind: 'motion', id: 'both', changed: true });
+  assert.equal(Object.hasOwn(p, 'motion'), false);
+});
+
+test('a motion stays between the ends of its joints, also when these change', () => {
+  const p = moving();
+  applyLine(p, motion('unpack', { joint: 'lid', to: 200, s: 60 }, { together: [{ joint: 'tray', to: -5, s: 0 }, { joint: 'lid', to: 50 }] }));
+  assert.deepEqual(p.motion.moves, [{ joint: 'lid', to: 110, s: 10 }, { together: [{ joint: 'tray', to: 0, s: 0.2 }, { joint: 'lid', to: 50, s: 1 }] }]);
+  applyLine(p, { joint: { ...p.joints[0], max: 70 } });
+  assert.equal(p.motion.moves[0].to, 70);
+  assert.equal(p.motion.moves[1].together[1].to, 50);
+});
+
+test('a motion that makes no sense is refused with the reason, and the present one stays', () => {
+  const p = moving();
+  applyLine(p, motion('unpack', { joint: 'lid', to: 90 }));
+  const kept = clone(p.motion);
+  const refused = (line, reason) => {
+    const res = applyLine(p, line);
+    assert.equal(res.kind, 'error');
+    assert.match(res.text, reason);
+  };
+  refused(motion('b', { joint: 'door', to: 5 }), /motion "b" moves joint "door", which is not in the part/);
+  refused(motion('b', { together: [{ joint: 'lid', to: 5 }, { joint: 'door', to: 5 }] }), /"door"/);
+  refused(motion('b', null), /not in the part/);
+  refused(motion('b'), /at least one move/);
+  refused({ motion: { id: 'b' } }, /at least one move/);
+  refused(motion('b', { together: [] }), /at least one move in "together"/);
+  for (const to of [undefined, null, 'open', NaN]) refused(motion('b', { joint: 'lid', to }), /plain number in "to" for joint "lid"/);
+  refused(motion('no name', { joint: 'lid', to: 5 }), /no usable id/);
+  assert.deepEqual(p.motion, kept);
+  assert.equal(applyLine({ params: {}, features: [], notes: [] }, motion('b', { joint: 'lid', to: 5 })).kind, 'error', 'a part without joints');
+});
+
+test('the moves of a joint go with it, and an empty motion too', () => {
+  const p = moving();
+  applyLine(p, motion('unpack', { joint: 'lid', to: 90 }, { together: [{ joint: 'lid', to: 20 }, { joint: 'tray', to: 30 }] }));
+  applyLine(p, { remove: 'lid' });
+  assert.deepEqual(p.motion, { id: 'unpack', moves: [{ joint: 'tray', to: 30, s: 1 }] });
+  applyLine(p, { remove: 'tray' });
+  assert.equal(Object.hasOwn(p, 'motion'), false);
+});
+
+test('a slide in a motion goes as far in proportion when the first real length scales the part', () => {
+  const scaled = (...keep) => {
+    const p = { ...moving(), params: { length: { label: 'x', value: 80, unit: 'mm', source: 'guess' } } };
+    applyLine(p, motion('unpack', { joint: 'lid', to: 90 }, { joint: 'tray', to: 30 }));
+    return lengthOf(p, 160, ...keep).motion.moves.map((m) => m.to);
+  };
+  assert.deepEqual(scaled(), [90, 60]);
+  assert.deepEqual(scaled(new Set(), new Set(['tray'])), [90, 30]);
+  assert.deepEqual(scaled(new Set(), new Set(['unpack'])), [90, 30], 'just sent by Claude');
+});
+
+test('a motion that changed since is left alone by a slower answer, named when undone, and not up to one piece', () => {
+  const was = moving();
+  applyLine(was, motion('unpack', { joint: 'lid', to: 90 }));
+  const now = clone(was);
+  const late = [motion('other', { joint: 'tray', to: 5 }), { remove: 'unpack' }];
+  assert.deepEqual(stillWanted(late, was, now), late);
+  assert.deepEqual(changedNames(was, now).motions, []);
+  applyLine(now, motion('unpack', { joint: 'lid', to: 40 }));
+  assert.deepEqual(stillWanted(late, was, now), []);
+  assert.deepEqual(changedNames(was, now).motions, ['unpack']);
+  assert.equal(changedNames(moving(), moving()).motions, undefined);
+  for (const line of late) assert.match(lineForPiece(line, { steps: [], shared: [], group: 'lid' }, now, {}).reason, /of the whole part/);
+});

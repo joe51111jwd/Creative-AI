@@ -1800,14 +1800,14 @@ function take(given, mine) {
     draw();
   }
   if (res.kind === 'param') mine.sized.add(res.name); // chosen knowing the new scale, also when it stays the same
-  if (res.kind === 'joint') mine.slid.add(res.id);
+  if (res.kind === 'joint' || res.kind === 'motion') mine.slid.add(res.id);
   if (!res.changed) return;
   if (mine.task !== 'check') { // what a check mends needs no check of its own
     const isStep = res.kind === 'feature' || (res.kind === 'remove' && s.part.features.length < had);
     if (isStep) auto.steps++;
     if (isStep || res.kind === 'param') auto.changed = true;
   }
-  if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
+  if (['param', 'feature', 'joint', 'motion', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
   if (res.kind === 'feature' || res.kind === 'joint') mine.touched.add(res.id);
   const resized = res.kind === 'param' && !res.isNew && mine.task !== 'piece' ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized, new Set([...mine.touched, ...mine.slid]))] : [];
   const ghosts = res.kind === 'feature' ? [res.id] : [...new Set(resized.flatMap((name) => stepsUsing(s.part, name)))];

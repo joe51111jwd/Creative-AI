@@ -394,6 +394,72 @@ test('a slide reads as a length in the unit of the page, and opens, closes and u
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 
+const pin = { axis: '-Y', at: [-20, 0, 5], min: 0, max: 90, now: 0 };
+const trayIn = (group) => [
+  block('tray', 30, 10, 4, { group, at: [-5, 0, 5] }),
+  { feature: { id: 'tray_hole', type: 'hole', group, axis: '-Z', at: [0, 0, 9], d: 4, depth: 'through' } },
+];
+const angles = (want) => until((w) => JSON.stringify([...document.querySelectorAll('#joints li')].map((row) => [row.dataset.joint, row.querySelector('input').value])) === JSON.stringify(w), Object.entries(want));
+
+test('a piece that comes away from its group gets its own slider, and one undo joins them again', async () => {
+  await idle();
+  await bench.page.click('#new');
+  await sent('A base with a top on a hinge.', [
+    block('base', 40, 20, 5), ...trayIn('top'), block('lid', 20, 10, 4, { group: 'top', at: [-10, 0, 9] }),
+    { joint: { id: 'top_hinge', group: 'top', ...pin } },
+  ]);
+  await angles({ top_hinge: '0' });
+  await dimsAre('40 mm', '20 mm', '13 mm');
+  await idle();
+
+  await sent('It separates this part.', [
+    ...trayIn('channel'),
+    { joint: { id: 'channel_hinge', group: 'channel', ...pin } },
+    { joint: { id: 'top_hinge', group: 'top', ...pin, now: 90 } },
+  ]);
+  await angles({ top_hinge: '90', channel_hinge: '0' });
+  await dimsAre('48 mm', '20 mm', '25 mm'); // only the lid stands up
+  await idle();
+  assert.equal(await bench.page.locator('#steps-count').textContent(), '', 'every step built');
+  const top = bench.page.getByLabel('top hinge', { exact: true });
+  await top.fill('0');
+  await dimsAre('40 mm', '20 mm', '13 mm');
+  await bench.page.getByLabel('channel hinge', { exact: true }).fill('90');
+  await dimsAre('44 mm', '20 mm', '35 mm'); // only the tray stands up
+  await undo();
+  await undo();
+  await angles({ top_hinge: '90', channel_hinge: '0' });
+
+  await undo();
+  await angles({ top_hinge: '0' });
+  await dimsAre('40 mm', '20 mm', '13 mm');
+  await top.fill('90');
+  await dimsAre('48 mm', '20 mm', '35 mm'); // both stand up
+});
+
+test('a step that cannot be built in its new group stays with its piece in the version before', async () => {
+  await idle();
+  await bench.page.click('#new');
+  await sent('A base with a top on a hinge.', [
+    block('base', 40, 20, 5), ...trayIn('top'), block('lid', 20, 10, 4, { group: 'top', at: [-10, 0, 9] }),
+    { joint: { id: 'top_hinge', group: 'top', ...pin } },
+  ]);
+  await dimsAre('40 mm', '20 mm', '13 mm');
+  await idle();
+  const [tray, hole] = trayIn('channel');
+  await sent('It separates this part.', [
+    tray, { feature: { ...hole.feature, d: 'no_such_size' } },
+    { joint: { id: 'channel_hinge', group: 'channel', ...pin } },
+  ]);
+  await until(() => /^I kept the earlier /.test(document.querySelector('#said').textContent));
+  await idle();
+  await sent('What is it now?', [{ say: 'A top and a tray.' }]);
+  const steps = bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt.split('Steps, in order:')[1].split('\n');
+  const now = JSON.parse(steps.find((l) => l.startsWith('{"id":"tray_hole"')));
+  assert.deepEqual([now.group, now.d], ['channel', 4]);
+  assert.equal(await bench.page.locator('#steps-count').textContent(), '', 'every step built');
+});
+
 test('a slide moves its group along the axis, and a hinge still turns', async () => {
   const kernel = await loadKernel();
   const build = (joint, ...steps) => {

@@ -229,6 +229,7 @@ const panel = createPanel({
 const rebuild = (ghosts = [], cause = why, still = false, theirs = false) => engine.build(s.part, ghosts, cause, still, theirs);
 
 const isError = (p) => p.level === 'error';
+const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'fillet', 'chamfer', 'shell', 'spring'].includes(f.type);
 
 // A step's name as it reads inside a sentence, after "the".
 const nameInside = (f) => stepName(f).replace(/^(the|an?) /i, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
@@ -1064,6 +1065,14 @@ function dropAside() {
   was?.free?.();
 }
 
+// A step that went along with its body to another group stays there, or it would change the piece it has left.
+function inItsGroup(step, group, part) {
+  if (step.group === group) return step;
+  const failed = (f) => report.problems.some((p) => isError(p) && p.id === f.id);
+  const hasBody = part.features.some((f) => f.id !== step.id && f.group === group && !f.off && isBody(f) && !failed(f));
+  return hasBody ? { ...step, group } : step;
+}
+
 // Puts back the last version that built of each step the answer left broken, with the sizes
 // only that version used. Part of the same answer, so it is no undo point of its own, and
 // the undo points since then get it too, or Undo would bring the broken step back.
@@ -1080,7 +1089,7 @@ function keepGood(mine) {
     for (const part of parts) {
       const i = part.features.findIndex((f) => f.id === id);
       if (i < 0) continue;
-      part.features[i] = clone(was);
+      part.features[i] = inItsGroup(clone(was), part.features[i].group, part);
       for (const name of paramsUsed(was, { params })) if (!Object.hasOwn(part.params, name)) part.params[name] = clone(params[name]);
     }
     kept.push(nameInside(was));

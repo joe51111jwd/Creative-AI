@@ -51,6 +51,21 @@ test('Claude is told about groups, joints and matching the pose', () => {
   }
 });
 
+test('Claude is told to split a group whose pieces come apart, except when it redoes one piece', () => {
+  const rule = stepsText().split('\n').find((l) => l.startsWith('When a picture shows two pieces of one group apart'));
+  assert.match(rule, /every step of the piece that comes away again, with the same id and a new "group".* cuts, holes and rounded edges/);
+  assert.match(rule, /a \{"joint"\} line for the new group/);
+  assert.match(rule, /same pin, with the same "at" and "axis" and each with its own "now"/);
+  assert.match(rule, /closed position/);
+  assert.match(rule, /only touch or overlap in a picture are not apart/);
+  assert.doesNotMatch(rule, /stapl/i);
+  assert.equal(GUIDE.split('two pieces of one group apart').length, 2, 'said once');
+  const now = (task) => buildPrompt({ part: twoPieces(), task, piece: cover }).split('---- NOW ----')[1];
+  const reminder = /two pieces of one group apart, make them two groups, each with its own \{"joint"\} line .* only touch or overlap are not apart/;
+  for (const task of ['words', 'look', 'fill', 'check']) assert.match(now(task), reminder, task);
+  for (const task of ['rough', 'piece', 'repair']) assert.doesNotMatch(now(task), /of one group apart/, task);
+});
+
 test('the hinged lid in the prompt builds, and opens upwards', async () => {
   const part = emptyPart();
   const lines = stepsText().split('\n').filter((l) => /^\{"(feature|joint)":\{"id":/.test(l)).map((l) => JSON.parse(l));

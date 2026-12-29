@@ -55,7 +55,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
   let timer = 0;
   let views = [];
   let previous = null;
-  let change = new Float32Array(SIG_W * SIG_H); // how much each cell changed lately
+  const change = new Float32Array(SIG_W * SIG_H); // how much each cell changed lately
   let still = 0;
   let serial = 0;
   const small = document.createElement('canvas');
@@ -108,7 +108,12 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     return { id: ++serial, blob, close, sig, width: canvas.width, height: canvas.height, sent: false };
   }
 
-  const live = () => Boolean(stream) && video.readyState >= 2 && video.videoWidth > 0;
+  // The video keeps its last frame when the camera drops out, so ask the track too.
+  // A phone used as the camera mutes its track when it pauses.
+  const live = () => {
+    const track = stream?.getVideoTracks()[0];
+    return track?.readyState === 'live' && !track.muted && video.readyState >= 2 && video.videoWidth > 0;
+  };
   const grab = async () => {
     if (!live()) return null;
     tally('pictures taken for modelling');
@@ -124,8 +129,15 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     onViews(views);
   }
 
+  function forgetMovement() {
+    previous = null;
+    still = 0;
+    change.fill(0);
+  }
+
   async function watch() {
-    if (!live() || document.hidden) return;
+    if (!live()) return forgetMovement();
+    if (document.hidden) return;
     tally('looks for a new side');
     const now = signature(video);
     if (previous) {
@@ -155,8 +167,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
       stream?.getTracks().forEach((t) => t.stop());
       facing = wanted;
       stream = next;
-      previous = null;
-      change = new Float32Array(SIG_W * SIG_H);
+      forgetMovement();
       video.srcObject = stream;
       await video.play();
       clearInterval(timer);

@@ -377,7 +377,7 @@ const waiting = () => camera.views.find((v) => !v.sent);
 // Looks that keep changing nothing stop until the person asks for something.
 function sawSomething() {
   clearTimeout(auto.timer);
-  if (failedTask || !(camera.live || owed)) return;
+  if (failedTask || !(camera.stream || owed)) return; // sides kept before the camera dropped out still count
   const side = waiting();
   const fresh = owed || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
   if (!fresh && (auto.checked || !s.part.features.length || camera.views.length < 3)) return;
@@ -409,7 +409,8 @@ async function pictures(task) {
     add(main.shot, main.text);
     if (main.shot.close && task !== 'rough') out.push({ blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' });
   }
-  if ((task === 'rough' || task === 'words') && out.length) return out;
+  // Words go at once, also when the camera has dropped out and there is no picture.
+  if ((task === 'rough' && out.length) || (task === 'words' && (out.length || camera.stream))) return out;
   await engine.settled();
   const model = s.part.features.length ? await viewer.sheet() : null;
   if (model) out.push({ blob: model, text: 'MODEL: the current CAD model from six sides. Not a photo.' });
@@ -897,7 +898,7 @@ async function usePhotos(files) {
   for (const file of files) {
     try {
       const shot = await camera.addPhoto(file);
-      if (!camera.live) {
+      if (!camera.stream) {
         $('still').src = shot.url;
         $('still').hidden = false;
         setMode('photo');
@@ -929,6 +930,7 @@ const rec = recorder && createRecordPanel({
       await camera.start();
       await recorder.camera(camera.stream);
       problem((trouble = ''));
+      draw();
     } catch (e) {
       problem(`That camera could not start (${e.message}).`);
     }

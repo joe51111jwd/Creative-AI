@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeWindow, leastNeeded } from '../src/camera.js';
+import { closeWindow, createCamera, leastNeeded } from '../src/camera.js';
 
 const COLS = 40;
 const ROWS = 30;
@@ -56,4 +56,53 @@ test('the oldest picture Claude has seen goes first', () => {
 
 test('when Claude has seen none of them, the oldest goes', () => {
   assert.equal(leastNeeded(views(false, false, false)), 0);
+});
+
+test('a camera that drops out gives no picture, and what moved before is forgotten', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let shown = moving(0, 0, 0, 0);
+  let drawn = [];
+  const canvas = () => ({
+    getContext: () => ({
+      drawImage: (...a) => drawn.push(a),
+      getImageData: () => ({ data: Float32Array.from({ length: COLS * ROWS * 4 }, (_, i) => shown[i >> 2]) }),
+    }),
+    toBlob: (ok) => ok(new Blob(['x'])),
+  });
+  const track = { readyState: 'live', muted: false, stop() {} };
+  const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+  const video = { readyState: 4, videoWidth: 2560, videoHeight: 1440, play: async () => {} };
+  const before = ['document', 'navigator'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { hidden: false, createElement: canvas } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia: async () => stream } } });
+
+  const camera = createCamera(video);
+  await camera.start();
+  const look = () => t.mock.timers.tick(260);
+  // Where the close-up was cut from, as fractions of the frame.
+  const cutAt = async () => {
+    drawn = [];
+    assert.ok(await camera.grab());
+    const [, x, y] = drawn.find((a) => a.length === 9);
+    return { x: x / 2560, y: y / 1440 };
+  };
+  look();
+  shown = moving(32, 0, 8, 6);
+  look();
+  assert.deepEqual(await cutAt(), { x: 0.5, y: 0 });
+
+  track.muted = true;
+  assert.equal(camera.live, false);
+  assert.equal(await camera.grab(), null);
+  look();
+  shown = moving(0, 24, 8, 6);
+  track.muted = false;
+  look();
+  assert.deepEqual(await cutAt(), MIDDLE);
+
+  track.readyState = 'ended';
+  assert.equal(camera.live, false);
+  assert.equal(await camera.grab(), null);
+  camera.stop();
 });

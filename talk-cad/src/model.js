@@ -7485,13 +7485,13 @@ export function gearingSaid({ asks, pairs, rpm }, unit) {
 // What people call the parts that are bought, in the plural, with the word before the size in their names in bought.js.
 // boughtNames() calls a kind by the first name here that has it, and tells them in this order.
 const TO_BUY = {
-  motors: ['servo', 'stepper', 'gearmotor'], bearings: ['bearing'],
+  motors: ['servo', 'stepper', 'gearmotor', 'flange motor'], bearings: ['bearing'],
   screws: ['screw'], bolts: ['screw'], nuts: ['nut', 'lock nut'], 'lock nuts': ['lock nut'], locknuts: ['lock nut'], washers: ['washer'],
   inserts: ['insert'], 'heat-set inserts': ['insert'], 'heat set inserts': ['insert'],
   'threaded inserts': ['insert'], horns: ['horn'],
   profiles: ['profile'], extrusions: ['profile'],
   pulleys: ['pulley'], 'belt pulleys': ['pulley'], 'timing pulleys': ['pulley'],
-  servos: ['servo'], 'servo motors': ['servo'], steppers: ['stepper'], 'stepper motors': ['stepper'], belts: ['belt'],
+  servos: ['servo', 'flange motor'], 'servo motors': ['servo', 'flange motor'], 'flange motors': ['flange motor'], steppers: ['stepper'], 'stepper motors': ['stepper'], belts: ['belt'],
   'gear motors': ['gearmotor'], gearmotors: ['gearmotor'], horns: ['horn'], 'servo horns': ['horn'],
   rods: ['rod'], 'lead screws': ['lead screw'], leadscrews: ['lead screw'],
   couplings: ['coupling'], couplers: ['coupling'], 'shaft couplings': ['coupling'], 'shaft couplers': ['coupling'],

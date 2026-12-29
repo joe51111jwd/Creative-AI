@@ -6,7 +6,7 @@ import { PARALLEL, THIN, dot, fromAxis, minus } from './meshing.js';
 import { evaluate, isBody, isBought, isFixed, onlyBought, scopeOf, standsAt } from './model.js';
 import { shared } from './shaft-check.js';
 
-const MOTOR = /^(?:stepper|servo|gearmotor) /;
+const MOTOR = /^(?:stepper|servo|gearmotor|flange motor) /;
 const OFF = 0.5; // mm that a hole may lie beside its screw
 const ENOUGH = 2; // screws that hold a motor
 const GAP = 0.2; // mm, as the prompt asks for around a bought part

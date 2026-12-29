@@ -54,11 +54,25 @@ test('an upright hinge, a short light link, a strong servo and a hinge without a
 test('a stepper motor is held to its holding torque, and told as a motor', () => {
   const stepper = (size, more) => ({ part: `stepper ${size}`, at: [0, 10, 0], ...more });
   needs(arm({ motor: stepper('nema14') }), 0.992, /its "stepper nema14" holds at most 1\.4 kg cm .*: take a stronger motor, such as "stepper nema17", put a gear or belt between the motor and the hinge, make /);
-  needs(arm({ long: 400, motor: stepper('nema23') }), 3.97, /holds at most 4 kg cm .* stronger motor than any in the list, put a gear/);
+  needs(arm({ long: 400, motor: stepper('nema23') }), 3.97, /holds at most 4 kg cm .* such as "stepper nema34", put a gear/);
+  needs(arm({ long: 1200, motor: stepper('nema34') }), 35.7, /holds at most 46 kg cm .* stronger motor than any in the list, put a gear/);
   assert.doesNotMatch(said(arm({ motor: stepper('nema14') }))[0].text, /servo|stall/);
   quiet(arm({ long: 100, motor: stepper('nema14') }));
   quiet(arm({ turn: { axis: '+Z' }, motor: stepper('nema14', { axis: '+Z', at: [0, 0, -20] }) }));
   quiet(arm({ long: 400, motor: stepper('nema14', { at: [60, 10, -80] }) }), 'it drives the hinge through a gear or a belt');
+});
+
+test('the rated torque of a servo motor with a flange counts in full', () => {
+  const flange = (size, more) => ({ part: `flange motor ${size}mm`, at: [0, 10, 0], ...more });
+  const [ten, fourteen] = [10, 14].map((torque) => 200 * Math.sqrt(torque / 0.992)); // the torque goes with the square of the length
+  quiet(arm({ long: ten, motor: flange(60) }));
+  needs(arm({ long: fourteen, motor: flange(60) }), 14, /its "flange motor 60mm" can hold only 13 kg cm for long: take a stronger motor, such as "flange motor 80mm", put a gear/);
+  quiet(arm({ long: fourteen, motor: flange(80) }));
+  needs(arm({ long: 1200, motor: flange(80) }), 35.7, /can hold only 24 kg cm for long: take a stronger motor than any in the list, put a gear/);
+  needs(arm({ long: 800, motor: { part: 'servo strong' } }), 15.9, /stronger servo than any in the list, or a motor such as "stepper nema34" instead, make/);
+  const more = { extra: [servo([0, -14, 0], { id: 'second', axis: '+Y', part: 'stepper nema23' })] };
+  quiet(arm({ long: fourteen, motor: flange(60), ...more }), '12.9 and half of 4');
+  needs(arm({ long: 800, motor: flange(60), ...more }), 15.9, /its 2 motors, "flange motor 60mm" and "stepper nema23", can hold only 15 kg cm for long/);
 });
 
 test('several motors on one hinge count together, also of two kinds', () => {
@@ -122,6 +136,13 @@ test('what a servo can lift at the middle of its link is the weight worked out b
   assert.deepEqual([group, limit.id], ['arm', 'arm_turn']);
   assert.equal(liftSaid(...made, 'mm'), 'About 270 g at the arm, stretched out. The arm servo is the limit.');
   assert.equal(liftSaid(...made, 'in'), 'About 9.5 oz at the arm, stretched out. The arm servo is the limit.');
+});
+
+test('what a servo motor with a flange can lift is all of its rated torque', () => {
+  const made = arm({ motor: { part: 'flange motor 60mm', at: [0, 10, 0] } });
+  assert.ok(liftAsked('how much can it lift', made[0]));
+  near(liftOf(...made).grams, (129000 - 9920) / 100);
+  assert.equal(liftSaid(...made, 'mm'), 'About 1200 g at the arm, stretched out. The arm motor is the limit.');
 });
 
 test('of two hinges the one that gives out first is the limit', () => {

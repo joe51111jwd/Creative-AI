@@ -11,6 +11,8 @@
 //   weight: in g, where the maker gives it.    stall: the torque at which a servo stands still, in kgf cm, at the lowest voltage given.
 //   travel: how many degrees a servo turns from end to end, where the maker gives it. A motor without it that is no servo turns on and on.
 //   holds: the holding torque of a stepper motor, the most it can hold up at its full current, in kgf cm.
+//   rated: the torque that an industrial servo motor can give all the time without getting too hot, in kgf cm. All of it counts, where
+//     only half of `stall` or `holds` does.    watts: the power it is sold by.
 // A rod or a screw with `clear` is at least that wide in an opening. One with `hole` is pressed or melted into the plastic: its opening
 // is that wide whatever the gap, and what is wider than that sits in the material around it. One with `core` has a thread, which may bite
 // into the material around it down to that diameter. An entry that is a function takes the "len" of the step.
@@ -65,7 +67,7 @@ function horn({ sits, plate, t, hub, head, screws }) {
 
 // A stepper motor with its shaft along Z. "at" is the middle of its front face, where the boss and the shaft come out.
 //   flange: how thick the front is where nuts fit behind its corners, which are `notch` wide. Without it the body is a plain block.
-//   screws: { d, apart, deep }    shaft: { d, h: from the front face }
+//   screws: { d, apart, deep, clear: where `d` is no size of screw }    shaft: { d, h: from the front face }
 function stepper({ wide, long, flange = long, notch, boss, shaft, screws, weight, holds }) {
   const block = (x, y, from, to) => ({ box: [[-x, -y, from], [x, y, to]], seat: true });
   const half = wide / 2;
@@ -78,11 +80,20 @@ function stepper({ wide, long, flange = long, notch, boss, shaft, screws, weight
       { d: boss.d, at: [0, 0], from: 0, to: boss.h },
       { d: shaft.d, at: [0, 0], from: boss.h, to: shaft.h },
     ],
-    screws: { d: screws.d, clear: CLEAR[screws.d], at: apart.flatMap((x) => apart.map((y) => [x, y])), from: -screws.deep, to: shaft.h },
+    screws: { d: screws.d, clear: screws.clear ?? CLEAR[screws.d], at: apart.flatMap((x) => apart.map((y) => [x, y])), from: -screws.deep, to: shaft.h },
     shaft: shaft.d,
     weight,
     holds,
   };
+}
+
+// An industrial servo motor, which has the front of a stepper. The block its cables come out of stands on the -X side of the body.
+//   plug: { h: from the body, y: [from, to], z: [from, to] }
+function flangeMotor({ plug, rated, watts, ...sizes }) {
+  const motor = stepper(sizes);
+  const side = -sizes.wide / 2;
+  const block = { box: [[side - plug.h, plug.y[0], plug.z[0]], [side, plug.y[1], plug.z[1]]], seat: true };
+  return { ...motor, solids: motor.solids.toSpliced(-2, 0, block), rated, watts };
 }
 
 // A ball bearing. "at" is the centre of one face, and it lies from there the way "axis" points. The standard has no size for
@@ -325,6 +336,12 @@ const PARTS = {
     wide: 56.4, long: 41, flange: 5, notch: 10, boss: { d: 38.1, h: 1.6 }, shaft: { d: 6.35, h: 20.6 }, screws: { d: 5, apart: 47.1, deep: 5 },
     weight: 450, holds: 4,
   }),
+  // StepperOnline 34HS31-5504S. https://web.archive.org/web/2020/https://www.omc-stepperonline.com/download/34HS31-5504S.pdf
+  // It gives 2.3 kg and 4.5 Nm. The width of the notches is read off the drawing, and the key on the shaft is left out.
+  'stepper nema34': stepper({
+    wide: 85.8, long: 80, flange: 10, notch: 17, boss: { d: 73, h: 1.6 }, shaft: { d: 14, h: 35 }, screws: { d: 6.5, clear: CLEAR[6], apart: 69.6, deep: 10 },
+    weight: 2300, holds: 45.9,
+  }),
   // 28BYJ-48, the small stepper with a gearbox. "at" is the middle of the shaft in the face it is mounted by, as for the gear motors
   // below, and the middle of the round body is 8 from there towards -X, with an ear on either side and the box for the cable at the
   // far end. Kiatronics: https://components101.com/sites/default/files/component_datasheet/28byj48-step-motor-datasheet.pdf
@@ -347,6 +364,20 @@ const PARTS = {
     shaft: 5,
     weight: 37,
   },
+  // Industrial servo motors, AutomationDirect SureServo2 without a brake. Many makers have the same front, but other lengths and cables.
+  // SV2L-204N. https://cdn.automationdirect.com/static/drawings/2d/SV2L-204N.pdf. The weight and the rated torque, 1.27 Nm, are on page A-13 of
+  // https://cdn.automationdirect.com/static/manuals/sureservo2manual/sureservo2manual.pdf, for a motor on a metal plate that takes its heat away.
+  // Read off the drawing to scale: the thickness of the flange, the notches, and where the block for the cables is. The key is left out.
+  'flange motor 60mm': flangeMotor({
+    wide: 60, long: 106, flange: 7, notch: 10, boss: { d: 50, h: 3 }, shaft: { d: 14, h: 30 }, screws: { d: 5.5, clear: CLEAR[5], apart: 49.5, deep: 7 },
+    plug: { h: 13.3, y: [-12, 16.3], z: [-102, -52.2] }, weight: 1400, rated: 12.9, watts: 400,
+  }),
+  // SV2L-207N, 2.39 Nm. https://cdn.automationdirect.com/static/drawings/2d/SV2L-207N.pdf, and the same page of that manual.
+  // Read off as above, but for the notches, which are not to be seen there: they leave room for an M6 nut.
+  'flange motor 80mm': flangeMotor({
+    wide: 80, long: 115.8, flange: 8, notch: 14, boss: { d: 70, h: 3 }, shaft: { d: 19, h: 40 }, screws: { d: 6.6, clear: CLEAR[6], apart: 63.6, deep: 8 },
+    plug: { h: 13.5, y: [-12.3, 16], z: [-112.8, -64] }, weight: 2800, rated: 24.3, watts: 750,
+  }),
   // DC gear motors. "at" is the middle of the shaft in the face the motor is mounted by.
   // N20 micro metal gear motor, all ratios but 1000:1, which is 3.5 longer. The size without an encoder, page 8 of
   // https://www.pololu.com/file/0J1487/pololu-micro-metal-gearmotors_rev-6-2.pdf. The depth of the screw holes, which is the front plate,
@@ -560,16 +591,17 @@ export const toBuy = (list) => list.map(({ part, len, wide, wire, turns, legs, c
   const [, ball] = part.match(STUD) ?? [];
   if (ball) return `${count} ${ball} mm ball stud${plural} with an M${boughtPart(part).solids[0].d} thread`;
   const [, kind, size] = part.match(/^(.+) (.+)$/);
+  if (kind === 'flange motor') return `${count} ${boughtPart(part).watts} W servo motor${plural} with ${size.startsWith('8') ? 'an' : 'a'} ${size.replace('mm', ' mm')} flange`;
   if (HORNS[part]) return `${count} ${HORNS[part]} horn${plural} for a ${boughtPart(part).sits.on.map((name) => name.replace('servo ', '')).join(' or ')} servo`;
   const said = size.replace('nema', 'NEMA ').replace(/mm$/, ' mm').replace(/^([\d.]+)x([\d.]+)$/, '$1 to $2 mm');
   return `${count} ${said} ${kind}${plural}${len ? ` ${len} long` : ''}`;
 }).join(', ');
 
 /**
- * The kind of a part as TO_BUY in model.js has it: a lead screw is no screw to fasten with, and its nut is a nut, but a lock nut
- * and a ball stud are kinds of their own. A belt or a spring has no size in its name.
+ * The kind of a part as TO_BUY in model.js has it: a lead screw is no screw to fasten with, and its nut is a nut, but a lock nut,
+ * a flange motor and a ball stud are kinds of their own. A belt or a spring has no size in its name.
  */
-export const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|lock nut|ball stud|\S+) \S+$/)?.[1] ?? part);
+export const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|lock nut|flange motor|ball stud|\S+) \S+$/)?.[1] ?? part);
 
 /** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */
 export function buySaid(list, { kinds, named }) {

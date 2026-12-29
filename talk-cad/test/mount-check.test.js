@@ -31,7 +31,7 @@ test('a plate with only a hole for the shaft tells the cut to send, and that cut
 });
 
 test('a servo and a gear motor are told of in the same way', () => {
-  for (const name of ['servo micro', 'servo standard', 'gearmotor TT', 'gearmotor N20', 'stepper 28BYJ-48', 'stepper nema23']) {
+  for (const name of ['servo micro', 'servo standard', 'gearmotor TT', 'gearmotor N20', 'stepper 28BYJ-48', 'stepper nema23', 'stepper nema34', 'flange motor 60mm']) {
     for (const axis of ['+X', '-X', '-Y', '-Z']) {
       const features = [plate({ shape: { kind: 'rect', w: 120, h: 120 } }), bore, motor(name, { axis, at: [3, 4, 5], rot: { axis: 'Z', deg: 30 } })];
       const { step } = told(partOf(...features), `${name} ${axis}`);

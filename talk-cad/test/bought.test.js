@@ -36,7 +36,10 @@ const outside = { // from the data sheets and the standards; the screws, rods, p
   'stepper nema14': [35.2, 35.2, 57],
   'stepper nema17': [42.3, 42.3, 62],
   'stepper nema23': [56.4, 56.4, 61.6],
+  'stepper nema34': [85.8, 85.8, 115],
   'stepper 28BYJ-48': [31, 42, 29],
+  'flange motor 60mm': [73.3, 60, 136],
+  'flange motor 80mm': [93.5, 80, 155.8],
   'gearmotor N20': [12, 10, 35.2],
   'gearmotor TT': [69.2, 22.5, 37.6],
   'bearing 623': [10, 10, 4],
@@ -135,6 +138,7 @@ const block = { id: 'block', type: 'extrude', at: [0, 0, -60], depth: 100, shape
 
 test('every bought part is one sound solid of its real size and fits in its own opening', () => {
   assert.deepEqual(BOUGHT, Object.keys(outside));
+  const roomy = { ...block, at: [0, 0, -150], depth: 300, shape: { kind: 'rect', w: 300, h: 200 } }; // the largest motor leaves it in one piece
   for (const part of BOUGHT) {
     const solid = made(servo(part, lengthOf(part)));
     const [low, high] = solid.boundingBox.bounds;
@@ -142,7 +146,7 @@ test('every bought part is one sound solid of its real size and fits in its own 
     if (part in volumes) near(measureVolume(solid), volumes[part]);
     for (const [place, gap] of [[{}, 0], [{ axis: '+X' }, 0.2]]) {
       const own = made(servo(part, { ...lengthOf(part), ...place }));
-      const holed = made(block, servo(part, { ...lengthOf(part), ...place, op: 'cut', gap }));
+      const holed = made(roomy, servo(part, { ...lengthOf(part), ...place, op: 'cut', gap }));
       const grip = part in meltHoles ? (disc(outside[part][0]) - disc(meltHoles[part])) * outside[part][2] : 0;
       near(measureVolume(holed.intersect(own)), grip, 1e-6, `${part} ${JSON.stringify(place)} with a gap of ${gap}`);
     }
@@ -622,6 +626,21 @@ test('a strong servo has the size, screw holes, weight and torque of its data sh
   assert.deepEqual([weight, stall], [60, 18]);
 });
 
+for (const [part, { apart, d, clear, shaft, boss, weight, ...torque }] of Object.entries({
+  'stepper nema34': { apart: 69.6, d: 6.5, clear: 6.6, shaft: 14, boss: 73, weight: 2300, holds: 45.9 },
+  'flange motor 60mm': { apart: 49.5, d: 5.5, clear: 5.5, shaft: 14, boss: 50, weight: 1400, rated: 12.9 },
+  'flange motor 80mm': { apart: 63.6, d: 6.6, clear: 6.6, shaft: 19, boss: 70, weight: 2800, rated: 24.3 },
+})) {
+  test(`a ${part} has the screw square, shaft, weight and torque of its data sheet`, () => {
+    const { screws, solids, ...own } = boughtPart(part);
+    assert.deepEqual(screws.at, [-1, 1].flatMap((x) => [-1, 1].map((y) => [(x * apart) / 2, (y * apart) / 2])));
+    assert.deepEqual([screws.d, screws.clear, own.shaft, own.weight, own.holds, own.rated], [d, clear, shaft, weight, torque.holds, torque.rated]);
+    assert.ok(!own.stall && !own.travel);
+    const plate = { ...block, at: [0, 0, 0], depth: 1 };
+    near(measureVolume(made(plate, servo(part, { op: 'cut', gap: 0.1 }))), 120 * 80 - disc(boss + 0.2) - 4 * disc(clear));
+  });
+}
+
 for (const [part, holes] of [['horn standard', 4], ['horn micro', 6]]) {
   const { sits, screws } = boughtPart(part);
 
@@ -834,6 +853,10 @@ test('what to buy names every kind of part, and screws by their length', () => {
   assert.equal(buySaid([{ part: 'servo micro', count: 1 }, { part: 'horn micro', count: 1 }], buyAsked('what horns do i need')), 'To buy: 1 two-armed horn for a micro servo.');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 1 }, { part: 'gearmotor TT', count: 1 }]), '1 N20 gearmotor, 1 TT gearmotor');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 2 }, { part: 'gearmotor TT', count: 2 }]), '2 N20 gearmotors, 2 TT gearmotors');
+  assert.equal(toBuy([{ part: 'flange motor 60mm', count: 1 }, { part: 'flange motor 80mm', count: 2 }]), '1 400 W servo motor with a 60 mm flange, 2 750 W servo motors with an 80 mm flange');
+  const motors = [{ part: 'flange motor 60mm', count: 1 }, { part: 'stepper nema34', count: 1 }];
+  for (const words of ['what servo motors do i need', 'what flange motors do i need']) assert.equal(buySaid(motors, buyAsked(words)), 'To buy: 1 400 W servo motor with a 60 mm flange.');
+  assert.equal(buySaid(motors, buyAsked('which motors do i need')), 'To buy: 1 400 W servo motor with a 60 mm flange, 1 NEMA 34 stepper.');
   assert.equal(toBuy([{ part: 'lead screw nut T8', count: 1 }]), '1 T8 lead screw nut');
   const ballStuds = [{ part: 'ball stud 8mm', count: 1 }, { part: 'ball stud 10mm', count: 2 }, { part: 'ball stud 13mm', count: 1 }];
   assert.equal(toBuy(ballStuds), '1 8 mm ball stud with an M5 thread, 2 10 mm ball studs with an M6 thread, 1 13 mm ball stud with an M8 thread');

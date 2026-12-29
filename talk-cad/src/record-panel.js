@@ -30,20 +30,20 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
 
   async function before() {
     live = null;
-    const build = el('input', { type: 'checkbox', checked: building(), onchange: () => onBuild(build.checked) });
+    const only = el('input', { type: 'checkbox', checked: !building(), onchange: () => onBuild(!only.checked) });
     const list = el('ul', { className: 'sessions' });
     box.replaceChildren(
       el('div', { className: 'pad' },
-        el('label', { className: 'switch' }, build, el('span', {}, el('b', {}, 'Build the model live with Claude'), el('small', {}, 'Off: nothing is sent to Claude. The recording keeps exactly what it would have been sent.'))),
         el('h2', {}, 'Recordings'), list,
-        el('p', { className: 'where' }, `Saved in ${recorder.info.home}. ${bytes(recorder.info.free)} free.`)));
+        el('p', { className: 'where' }, `Saved in ${recorder.info.home}. ${bytes(recorder.info.free)} free.`),
+        el('label', { className: 'switch' }, only, el('span', {}, el('b', {}, 'Only record, do not build'), el('small', {}, 'Nothing is sent to Claude. The recording keeps exactly what it would have been sent.')))));
     const all = await recorder.list().catch(() => []);
     list.replaceChildren(...(all.length ? all.map((s) => {
       const when = new Date(s.started);
       return el('li', {}, el('a', { href: `review.html?id=${s.id}` },
         el('b', {}, s.name || when.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })),
         el('span', {}, s.seconds ? time(s.seconds) : 'cut off')));
-    }) : [el('li', { className: 'none' }, 'None yet. Press Start recording.')]));
+    }) : [el('li', { className: 'none' }, 'None yet.')]));
   }
 
   // ---------- during ----------
@@ -93,7 +93,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
       return b;
     });
     box.replaceChildren(
-      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), el('span', { className: 'grow' }), live.mark, el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save')),
+      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), el('span', { className: 'grow' }), live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
       el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), el('div', { className: 'sides' }, ...live.sides),
         el('h2', {}, 'Being recorded'), facts));
     const [track] = stream.getVideoTracks();
@@ -106,6 +106,11 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   function limits(track) {
     live.most = track.getCapabilities?.().frameRate?.max ?? track.getSettings().frameRate;
     live.tip.textContent = live.most && live.most < 50 ? `This camera tops out at ${Math.round(live.most)} frames a second. An iPhone chosen as the camera here may reach 60.` : '';
+  }
+
+  // The model is catching up with the last words before the recording ends.
+  function finishing() {
+    live.stop.textContent = 'Finishing the model. Press to stop now';
   }
 
   function stats(m) {
@@ -151,7 +156,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   before();
 
   return {
-    started, stats, stopped, mark,
+    started, stats, finishing, stopped, mark,
     heard(plain, cause) {
       if (!live) return;
       if (/^(next|next side|next one)$/.test(plain)) {

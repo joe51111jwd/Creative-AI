@@ -76,6 +76,10 @@ test('profiles: slot, hexagon, ring, path with arc and corner radius', () => {
   near(vol({ kind: 'path', start: [0, 0], to: [[30, 0], [30, 3], [3, 3], [3, 20], [0, 20], [0, 0]] }), 30 * 3 + 17 * 3);
   near(vol({ kind: 'path', start: [-5, 0], to: [[5, 0], { arc: [-5, 0], via: [0, 5] }] }), (PI * 25) / 2);
   near(vol({ kind: 'path', points: [[0, 0], [10, 0], [10, 10, 2], [0, 10]] }), 100 - (4 - PI));
+  // Also on the last corner, and on the one it starts and ends at.
+  near(vol({ kind: 'path', start: [0, 0], to: [[10, 0], [10, 10, 2], [0, 10, 2]] }), 100 - 2 * (4 - PI));
+  near(vol({ kind: 'path', start: [0, 0], to: [[10, 0, 2], [10, 10, 2], [0, 10, 2], [0, 0, 2]] }), 100 - 4 * (4 - PI));
+  near(vol({ kind: 'path', start: [0, 0, 2], to: [[10, 0], [10, 10], [0, 10]] }), 100 - (4 - PI));
   near(vol({ kind: 'rect', w: 10, h: 10, r: 50 }), PI * 25, 1e-2);
 });
 

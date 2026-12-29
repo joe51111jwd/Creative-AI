@@ -1,6 +1,6 @@
 # Recordings
 
-Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`; it is written for people and agents alike. Nothing here is ever committed to git or sent anywhere by the app.
+Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`; it is written for people and agents alike. Nothing here is ever committed to git. The app does not upload recordings; when it builds live, the words and pictures in `requests/` are what went to Claude.
 
 | File | What it is |
 |---|---|
@@ -37,7 +37,8 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 | `view` | the app decided this was a new side |
 | `side` | the person said or pressed which side they were showing |
 | `mark` | the person marked a problem. Look at the seconds before it |
-| `request` | Claude was asked, or would have been (`sent: false`). `causes` lists every phrase and picture behind it |
+| `request` | Claude was asked, or would have been (`sent: false`). `task` is what for: `rough`, `words`, `fill`, `look`, `check`, `repair`, or `talk` when only recording. `causes` lists every phrase and picture behind it |
+| `overtaken`, `landed` | the person spoke while the pictures were being worked out, so that went on to the side, and later its result went in |
 | `line` | one line of Claude's answer, and whether it was applied |
 | `reply` | the whole answer, with `first_ms` and `ms` |
 | `build` | the CAD engine rebuilt the part: time, volume, size, problems, and the whole part as data |

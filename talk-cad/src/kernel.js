@@ -90,18 +90,23 @@ export function createKernel(r) {
         const pen = r.draw(start);
         let here = start;
         const moved = (p) => Math.hypot(p[0] - here[0], p[1] - here[1]) > 1e-6;
+        let first = s.start?.[2] ? num(s.start[2]) : 0; // the radius on the corner it starts and ends at
         list.forEach((seg, i) => {
           const end = (Array.isArray(seg) ? seg : (seg.line ?? seg.arc)).slice(0, 2).map(num);
+          const rad = Array.isArray(seg) ? seg[2] : seg.r;
+          const round = rad === undefined ? 0 : num(rad);
           // The path closes itself, so a repeated first point is dropped.
-          if (i === list.length - 1 && !seg.arc && Math.hypot(end[0] - start[0], end[1] - start[1]) < 1e-6) return;
+          if (i === list.length - 1 && !seg.arc && Math.hypot(end[0] - start[0], end[1] - start[1]) < 1e-6) {
+            first ||= round;
+            return;
+          }
           if (!moved(end)) return;
           if (seg.arc) pen.threePointsArcTo(end, seg.via.map(num));
           else pen.lineTo(end);
           here = end;
-          const rad = Array.isArray(seg) ? seg[2] : seg.r;
-          if (rad !== undefined && num(rad) > 0 && i < list.length - 1) pen.customCorner(num(rad));
+          if (round > 0 && (i < list.length - 1 || moved(start))) pen.customCorner(round);
         });
-        d = moved(start) ? pen.close() : pen.done();
+        d = !moved(start) ? pen.done() : first > 0 ? pen.closeWithCustomCorner(first) : pen.close();
         if (s.r !== undefined && num(s.r) > 0) d = d.fillet(num(s.r));
         break;
       }

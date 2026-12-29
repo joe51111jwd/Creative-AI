@@ -2,7 +2,7 @@
 // Claude model them from talk and pictures, then compares the two. Costs a few
 // Claude calls per case. Every case runs in its own process, eight at a time.
 //   npm run eval -- [case ...] [--runs 2] [--effort low] [--check medium]
-//                   [--prompt path/to/prompt.js] [--out .eval] [--shots]
+//                   [--model sonnet] [--prompt path/to/prompt.js] [--out .eval] [--shots]
 // --check adds a closing "does it match?" turn at that effort, scored apart.
 // --shots only renders the pictures, without asking Claude anything.
 import { spawn } from 'node:child_process';
@@ -23,6 +23,7 @@ const { values: opt, positionals: only } = parseArgs({
   options: {
     runs: { type: 'string', default: '1' },
     effort: { type: 'string', default: 'low' },
+    model: { type: 'string', default: 'sonnet' },
     check: { type: 'string', default: '' },
     prompt: { type: 'string', default: fileURLToPath(new URL('../src/prompt.js', import.meta.url)) },
     out: { type: 'string', default: '.eval' },
@@ -42,7 +43,7 @@ async function runAll() {
     for (let job; (job = jobs.shift());) {
       const file = join(opt.out, `${job.name}-${job.run}.row.json`);
       rmSync(file, { force: true });
-      const args = [fileURLToPath(import.meta.url), job.name, '--child', job.run, '--effort', opt.effort, '--check', opt.check, '--prompt', opt.prompt, '--out', opt.out];
+      const args = [fileURLToPath(import.meta.url), job.name, '--child', job.run, '--effort', opt.effort, '--model', opt.model, '--check', opt.check, '--prompt', opt.prompt, '--out', opt.out];
       const child = spawn(process.execPath, opt.shots ? [...args, '--shots'] : args, { timeout: 300000 });
       let log = '';
       child.stdout.on('data', (d) => (log += d));
@@ -110,6 +111,8 @@ async function runCase(c, run) {
     let report = null;
     let sends = 0;
     const send = async (task, pictures, images, effort) => {
+      ask.warm({ model: opt.model, effort }); // the app has one waiting, too
+      await new Promise((ok) => setTimeout(ok, 3000));
       if (task !== 'repair' && report && !report.empty) {
         images = [...images, await sheet()];
         pictures = [...pictures, 'MODEL: the current CAD model from four sides. Not a photo.'];
@@ -118,16 +121,18 @@ async function runCase(c, run) {
       const prompt = buildPrompt({ part, talk, pictures, report, task, lastAsk, units: c.units });
       const t0 = Date.now();
       let first = 0;
+      let seen = 0; // when there was first something to see
       const errors = [];
       const reader = lineReader((line) => {
         const res = applyLine(part, line);
         if (res.kind === 'error') errors.push(res.text);
+        if (res.kind === 'feature') seen ||= Date.now() - t0;
         if (res.kind === 'ask') lastAsk = res.text;
         if (res.kind === 'say') talk.push({ who: 'claude', text: res.text });
         if (res.kind === 'stop') console.log('   STOP', res.text);
       });
       const raw = await ask({
-        prompt, images, effort,
+        prompt, images, effort, model: opt.model,
         onText: (text) => {
           first ||= Date.now() - t0;
           reader.push(text);
@@ -135,12 +140,12 @@ async function runCase(c, run) {
       });
       reader.push(raw, true);
       const took = (Date.now() - t0) / 1000;
-      times.push(`${task} ${(first / 1000).toFixed(0)}/${took.toFixed(0)}s`);
+      times.push(`${task} ${(first / 1000).toFixed(0)}/${(seen / 1000).toFixed(0)}/${took.toFixed(0)}s`);
       talk.forEach((t) => delete t.fresh);
       writeFileSync(`${base}-reply-${sends++}-${task}.txt`, `${raw}\n`);
       report = kernel.build(part, { fine: true });
       report.problems.push(...errors.map((text) => ({ id: null, level: 'error', text })));
-      console.log(`${c.name} ${run} ${task}: first words ${(first / 1000).toFixed(1)}s, all ${took.toFixed(1)}s, ${part.features.length} steps, asks "${lastAsk}"${report.problems.length ? ` PROBLEMS ${JSON.stringify(report.problems)}` : ''}`);
+      console.log(`${c.name} ${run} ${task}: first words ${(first / 1000).toFixed(1)}s, first shape ${(seen / 1000).toFixed(1)}s, all ${took.toFixed(1)}s, ${part.features.length} steps, asks "${lastAsk}"${report.problems.length ? ` PROBLEMS ${JSON.stringify(report.problems)}` : ''}`);
       if (task !== 'repair' && report.problems.some((p) => p.level === 'error')) await send('repair', [], [], effort);
     };
     const pct = (x) => +(x * 100).toFixed(1);
@@ -149,7 +154,10 @@ async function runCase(c, run) {
     for (const turn of turns) {
       if (turn.say) talk.push({ who: 'person', text: turn.say, fresh: true });
       const names = turn.images.map((_, k) => (k ? 'Another view from the last few seconds.' : turn.say ? 'The camera as they spoke.' : 'The camera now.'));
-      await send(turn.say ? 'talk' : 'look', names, turn.images, opt.effort);
+      // As in the app: words are acted on at once with one picture, and what
+      // the pictures show is worked in straight after.
+      if (turn.say) await send(part.features.length ? 'words' : 'rough', names.slice(0, 1), turn.images.slice(0, 1), opt.effort);
+      if (!turn.say || turn.images.length > 1 || turn === turns[0]) await send(turn === turns[0] ? 'fill' : 'look', names, turn.images, opt.effort);
       turn.shape = pct(shape().shape);
     }
     const before = shape();
@@ -178,5 +186,6 @@ async function runCase(c, run) {
   } finally {
     await browser.close();
     server.close();
+    ask.close();
   }
 }

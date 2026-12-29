@@ -26,10 +26,18 @@ export async function connectClaude() {
     r.onload = () => ok(r.result.split(',')[1]);
     r.readAsDataURL(blob);
   });
+  // 'ready', 'missing' or 'signed_out', and gets the next answer off to a quick start.
+  const check = () => fetch('/claude').then((r) => r.json()).then((r) => r.state, () => 'ready');
   return {
     maxImages: 6,
+    check,
+    state: await check(),
     ask: async ({ prompt, images, effort, signal, onText }) => {
       const res = await fetch('/ask', { method: 'POST', signal, body: JSON.stringify({ prompt, effort, images: await Promise.all(images.map(base64)) }) });
+      if (!res.ok) {
+        const { code, message } = await res.json().catch(() => ({}));
+        throw Object.assign(new Error(message), { code });
+      }
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let text = '';
       for (;;) {
@@ -43,6 +51,9 @@ export async function connectClaude() {
 }
 
 const COPY = {
+  missing: 'The model cannot build yet: Claude Code is not installed on this computer. In Terminal, run “curl -fsSL https://claude.ai/install.sh | bash”, then “claude” to sign in, then reload this page.',
+  signed_out: 'The model cannot build yet: Claude Code is signed out on this computer. In Terminal, run “claude” and sign in, then reload this page.',
+  usage_limit: 'You have reached your Claude usage limit for now. The recording carries on.',
   not_granted: 'Claude was not allowed for this page. Allow it from the page’s permissions to keep modelling.',
   sampling_disabled: 'Claude is not available on this account.',
   rate_limited: 'Too many requests just now. Wait a moment, then press Try again.',

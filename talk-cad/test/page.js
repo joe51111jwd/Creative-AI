@@ -27,7 +27,9 @@ export const bench = {
   page: null,
   asked: [], // every request the page made
   answers: [], // what "Claude" says next to words, a check or a repair
-  looks: [], // what it says to pictures shown without words
+  looks: [], // what it says to pictures on their own
+  begun: [], // the quick first request made when a part is shown without a word
+  state: 'ready', // whether this computer can reach it
   errors: [],
 };
 
@@ -36,18 +38,25 @@ export function openPage(setUp, { build = true } = {}) {
   let server;
   let browser;
   before(async () => {
-    server = await serve(0, async ({ prompt, images, onText, signal }) => {
-      bench.asked.push({ prompt, images: images.length });
-      const next = (/No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
+    const answer = async ({ prompt, images, onText, signal }) => {
+      const silent = /They have just begun/.test(prompt) && !/NEW words:\n/.test(prompt);
+      (silent ? bench.begun : bench.asked).push({ prompt, images: images.length });
+      const next = (silent ? [] : /No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
       if (next instanceof Error) throw next;
       let text = '';
       for (const line of next) {
         if (signal.aborted) return;
+        if (line.wait) {
+          await wait(line.wait);
+          continue;
+        }
         text += `${JSON.stringify(line)}\n`;
         onText(text);
         await wait(40);
       }
-    });
+    };
+    answer.status = async () => bench.state;
+    server = await serve(0, answer);
     // A motion-JPEG "camera": the four pictures, each held for a while.
     const clip = path.join(mkdtempSync(path.join(tmpdir(), 'talk-cad-')), 'camera.mjpeg');
     writeFileSync(clip, Buffer.concat([1, 2, 3, 4].flatMap((i) => Array(90).fill(readFileSync(`example/${i}.jpg`)))));
@@ -57,7 +66,7 @@ export function openPage(setUp, { build = true } = {}) {
     page.setDefaultTimeout(9000);
     page.on('pageerror', (e) => bench.errors.push(String(e)));
     page.on('console', (m) => m.type() === 'error' && bench.errors.push(m.text()));
-    await page.addInitScript((live) => localStorage.setItem('talk-cad-build', live), build);
+    if (!build) await page.addInitScript(() => localStorage.setItem('talk-cad-record-only', true));
     await page.addInitScript(() => {
       window.SpeechRecognition = window.webkitSpeechRecognition = class {
         static install = async () => true;

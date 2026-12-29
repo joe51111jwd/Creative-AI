@@ -94,4 +94,4 @@ test('showing sides without a word gets them modelled', async () => {
   assert.ok(bench.asked[from].images >= 1);
 });
 
-test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/ERR_INCOMPLETE_CHUNKED|fonts\./.test(e)), []));
+test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/ERR_INCOMPLETE_CHUNKED|status of 502|fonts\./.test(e)), []));

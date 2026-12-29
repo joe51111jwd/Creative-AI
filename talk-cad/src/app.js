@@ -18,7 +18,8 @@ const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const stage = $('stage');
 const STORE = 'talk-cad';
-const QUIET = 800; // pause after a phrase before Claude is asked
+const QUIET = 500; // pause after a phrase before Claude is asked
+const PATIENCE = 2500; // longest wait for someone who keeps talking
 const AUTO_LOOKS = 8; // sides modelled without a word, per part
 
 const store = {
@@ -38,7 +39,7 @@ const store = {
   },
 };
 
-// Served from this computer, the page records, and only builds live if asked to.
+// Served from this computer, the page also records. It builds as they talk unless told only to record.
 const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem(text) });
 
 const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, units: null, example: false });
@@ -50,14 +51,17 @@ let claude = null;
 const connecting = connectClaude().then((c) => {
   claude = c;
   draw();
+  if (building && ['missing', 'signed_out'].includes(c?.state)) problem(errorCopy({ code: c.state }));
 });
-let building = !recorder || store.get(`${STORE}-build`) === true;
+let building = !recorder || store.get(`${STORE}-record-only`) !== true;
 let why = null; // the event behind whatever happens next
 let requests = 0;
 let turn = null; // the request in flight
 let timer = 0;
 let waitingSince = 0;
 let failedTask = null;
+let aside = null; // a look at the pictures that words have overtaken, still being thought through
+let owed = null; // while the part is only roughed out: what was there before
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
 let auto = { count: 0, last: 0, timer: 0 };
@@ -171,9 +175,11 @@ function step(from, to) {
   stopTurn();
   to.push(clone(s.part));
   s.part = from.pop();
+  if (!s.part.features.length) owed = null;
   setAsk('');
   rebuild();
   draw();
+  if (owed) sawSomething();
   return true;
 }
 const undo = () => say(step(past, future) ? 'Took that back.' : 'Nothing to undo.');
@@ -185,6 +191,7 @@ function newPart() {
   if (s.part.features.length || Object.keys(s.part.params).length) remember(clone(s.part));
   s = { ...fresh(), units };
   shots = [];
+  owed = null;
   auto = { count: 0, last: 0, timer: 0 };
   camera.forget();
   $('still').hidden = true;
@@ -250,8 +257,9 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     }
   }
   // A plain change to one known size happens on the spot, without waiting for Claude.
-  const line = turn ? null : quickEdit(text, s.part, bareUnit(), s.ask.params);
+  const line = turn && !canOvertake() ? null : quickEdit(text, s.part, bareUnit(), s.ask.params);
   if (line) {
+    if (turn) overtake();
     why = trace('edit', { line }, why);
     edit(() => applyLine(s.part, line), stepsUsing(s.part, line.param));
     s.talk.push({ who: 'person', text });
@@ -281,7 +289,7 @@ function schedule() {
   clearTimeout(timer);
   timer = setTimeout(() => {
     // Let a sentence finish, but do not wait for ever on a fast talker.
-    if (midPhrase() && Date.now() - waitingSince < 7000) return schedule();
+    if (midPhrase() && Date.now() - waitingSince < PATIENCE) return schedule();
     ask('talk');
   }, QUIET);
 }
@@ -293,15 +301,15 @@ function schedule() {
 // all of them, one time per part.
 function sawSomething() {
   clearTimeout(auto.timer);
-  if (failedTask || !camera.live) return;
-  const fresh = auto.count < AUTO_LOOKS && camera.views.some((v) => !v.sent);
+  if (failedTask || !(camera.live || owed)) return;
+  const fresh = owed || (auto.count < AUTO_LOOKS && camera.views.some((v) => !v.sent));
   if (!fresh && (auto.checked || !s.part.features.length || camera.views.length < 3)) return;
   auto.timer = setTimeout(() => {
-    if (turn || midPhrase() || s.talk.some((t) => t.fresh) || Date.now() - auto.last < 9000) return sawSomething();
+    if (turn || aside || (!owed && (midPhrase() || s.talk.some((t) => t.fresh) || Date.now() - auto.last < 9000))) return sawSomething();
     auto.last = Date.now();
     if (fresh) auto.count++;
-    ask(fresh ? 'look' : 'check');
-  }, fresh ? 2600 : 4000);
+    ask(fresh ? 'look' : 'check', true);
+  }, owed ? 200 : fresh ? 2600 : 4000);
 }
 
 async function pictures(task) {
@@ -315,8 +323,9 @@ async function pictures(task) {
   if (!main && camera.live) main = { shot: await camera.grab(), text: 'The camera right now.' };
   if (main?.shot) {
     add(main.shot, main.text);
-    if (main.shot.close) out.push({ blob: main.shot.close, text: 'The middle of that same picture, closer, for reading the ruler.' });
+    if (main.shot.close && task !== 'rough') out.push({ blob: main.shot.close, text: 'The middle of that same picture, closer, for reading the ruler.' });
   }
+  if ((task === 'rough' || task === 'words') && out.length) return out;
   await engine.settled();
   const model = s.part.features.length ? await viewer.sheet() : null;
   if (model) out.push({ blob: model, text: 'MODEL: the current CAD model from four sides. Not a photo.' });
@@ -332,8 +341,8 @@ async function pictures(task) {
 
 // One request. When only recording, everything Claude would have been given is
 // written down exactly as it would have been sent, and goes nowhere.
-async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report }) {
-  const input = { part: s.part, talk: s.talk, pictures: pics.map((p) => p.text), report: seen, task, lastAsk, units: bareUnit() };
+async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk }) {
+  const input = { part, talk, pictures: pics.map((p) => p.text), report: seen, task, lastAsk, units: bareUnit() };
   const prompt = buildPrompt(input);
   if (recording()) {
     const n = String(++requests).padStart(3, '0');
@@ -344,8 +353,12 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   if (!building) return;
   const began = performance.now();
   let first = null;
-  const lineIn = lineReader((line) => mine === turn && take(line, mine), (text) => {
-    if (mine !== turn) return;
+  const gone = () => mine !== turn && mine !== aside;
+  const lineIn = lineReader((line) => {
+    if (mine === turn || (mine === aside && line.stop)) take(line, mine);
+    else if (mine === aside) mine.held.push(line);
+  }, (text) => {
+    if (gone()) return;
     trace('line', { line: text, result: 'error', error: 'not readable as JSON' }, mine.event);
     mine.errors.push(`this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`);
   });
@@ -357,47 +370,66 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     },
   });
   trace('reply', { ms: Math.round(performance.now() - began), first_ms: Math.round(first ?? 0), text: full }, mine.event);
-  if (mine === turn) lineIn.push(full, true);
+  if (!gone()) lineIn.push(full, true);
 }
 
-async function ask(task) {
+// Words are acted on at once, with one picture. Working in everything the
+// pictures show takes far longer, so that is asked for apart from them.
+async function ask(task, unprompted = false) {
   clearTimeout(timer);
   if (building && !claude) await connecting;
   if (building && !claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
-  if (turn) return; // whatever was said meanwhile goes in the next one
+  if (turn && !(task === 'talk' && overtake())) return; // whatever was said meanwhile goes in the next one
+  if (task !== 'talk') dropAside();
   leaveExample();
   problem('');
   if (task === 'check') auto.checked = true;
   waitingSince = 0;
   failedTask = null;
-  const mine = (turn = { stop: new AbortController(), before: null, touched: new Set(), errors: [], ask: null });
-  if (building) busy(true);
-  const said = s.talk.filter((t) => t.fresh);
+  const wanted = task;
+  const said = unprompted ? [] : s.talk.filter((t) => t.fresh);
+  const blank = !s.part.features.length;
   if (task === 'talk' && !said.length) task = 'look';
+  if (task === 'look' && owed) task = 'fill';
+  if (building && blank && (task === 'talk' || (task === 'look' && !auto.begun))) task = 'rough';
+  if (building && task === 'talk') task = 'words';
+  const quick = task === 'rough' || task === 'words';
+  const mine = (turn = {
+    task, unprompted, stop: new AbortController(), before: null, touched: new Set(), errors: [], ask: null,
+    part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], // what it was given, and what it says once overtaken
+  });
+  const gone = () => mine !== turn && mine !== aside;
+  if (building) busy(true);
   const pics = await pictures(task).catch(() => []);
-  const sentShots = shots.length;
+  if (gone()) return;
+  const sent = unprompted ? [] : [...shots];
   let ok = false;
   try {
     const causes = [...said.map((t) => t.event), ...pics.map((p) => p.shot?.event)].filter(Boolean);
-    await send({ task, pics, effort: task === 'check' ? 'medium' : 'low', lastAsk: s.ask.text, mine, causes: said.length ? causes : [...causes, why].filter(Boolean) });
+    await send({ task, pics, effort: task === 'check' ? 'medium' : 'low', lastAsk: s.ask.text, mine, part: mine.part, talk: mine.talk, causes: said.length ? causes : [...causes, why].filter(Boolean) });
+    if (mine === aside) await land(mine);
     if (mine !== turn) return;
     ok = true;
   } catch (e) {
-    if (mine !== turn) return;
-    failedTask = task;
+    if (gone()) return;
+    failedTask = wanted;
     trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
     problem(errorCopy(e), true);
+    if (mine === aside) return dropAside();
   }
   if (ok) {
     said.forEach((t) => delete t.fresh);
-    shots.splice(0, sentShots);
-    for (const v of camera.views) if (pics.some((p) => p.shot && camera.same(p.shot, v))) v.sent = true;
+    shots = shots.filter((p) => !sent.includes(p));
+    if (!quick) for (const v of camera.views) if (pics.some((p) => p.shot && camera.same(p.shot, v))) v.sent = true;
+    if (task === 'rough') auto.begun = true;
+    if (!mine.stopped && task !== 'words') owed = task === 'rough' && s.part.features.length ? mine.before : null;
     await engine.settled();
     if (mine !== turn) return;
-    await repair(mine);
+    if (task !== 'rough') await repair(mine);
     if (mine !== turn) return;
     why = mine.event ?? why;
-    if (building && !mine.stopped) setAsk(mine.ask?.text ?? '', mine.ask?.params ?? []);
+    // A look that found nothing to say leaves the last question standing.
+    if (building && !mine.stopped && (mine.ask || mine.before || !unprompted)) setAsk(mine.ask?.text ?? (task === 'rough' && camera.live ? 'Turn it slowly, so every side shows.' : ''), mine.ask?.params ?? []);
     if (building && recording() && s.part.features.length) {
       const name = `models/${String(requests).padStart(3, '0')}`;
       const data = new Blob([JSON.stringify(s.part, null, 2)]);
@@ -409,8 +441,57 @@ async function ask(task) {
   busy(false);
   save();
   draw();
-  if (ok && (s.talk.some((t) => t.fresh) || shots.length)) schedule();
-  else sawSomething();
+  const more = ok && (s.talk.some((t) => t.fresh) || shots.length);
+  if (more) schedule();
+  if (!more || owed) sawSomething();
+  aside?.free?.();
+}
+
+// Someone who talks without a break would never see their pictures worked in if
+// each sentence started that over. So words overtake it: it is thought through
+// to the end on the side. Once it is changing the part, it is let finish.
+const canOvertake = () => turn.unprompted && !turn.before;
+function overtake() {
+  if (!canOvertake()) return false;
+  trace('overtaken', { task: turn.task }, turn.event);
+  if (turn.task === 'rough') {
+    turn.stop.abort(); // the words get a rough shape of their own
+    auto.count--;
+  } else aside = turn;
+  turn = null;
+  busy(false);
+  return true;
+}
+
+// What it found goes onto the part it was given. Sizes they have set since are
+// kept, and what they said since is asked for again on top.
+async function land(mine) {
+  if (turn) await new Promise((free) => (mine.free = free));
+  if (mine !== aside) return;
+  aside = null;
+  turn = mine;
+  busy(true);
+  trace('landed', { task: mine.task, lines: mine.held.length }, mine.event);
+  if (!mine.held.some((l) => l.param || l.feature || l.remove)) return;
+  const now = s.part;
+  remember((mine.before = clone(now)));
+  s.part = clone(mine.part);
+  if (now.name !== mine.part.name) s.part.name = now.name;
+  for (const line of mine.held) take(line, mine);
+  for (const [name, p] of Object.entries(now.params)) {
+    const was = mine.part.params[name];
+    if (s.part.params[name] && p.source !== 'guess' && (p.value !== was?.value || p.unit !== was.unit || p.source !== was.source)) s.part.params[name] = p;
+  }
+  for (const t of s.talk) if (t.who === 'person' && !mine.talk.includes(t)) t.fresh = true;
+  rebuild([...mine.touched]);
+  draw();
+}
+
+function dropAside() {
+  const was = aside;
+  aside = null;
+  was?.stop.abort();
+  was?.free?.();
 }
 
 // One go at fixing steps the CAD kernel refused. No loops: what is still wrong
@@ -440,8 +521,13 @@ function take(line, mine) {
   }
   if (res.kind === 'ask') mine.ask = res;
   if (res.kind === 'stop') {
-    if (mine.before) s.part = mine.before;
-    past = past.filter((p) => p !== mine.before);
+    if (mine === aside) stopTurn();
+    else dropAside();
+    // The rough shape was of the same thing, so it goes as well.
+    const back = owed ?? mine.before;
+    if (back) s.part = back;
+    past = past.includes(back) ? past.slice(0, past.indexOf(back)) : past;
+    owed = null;
     mine.stopped = true;
     setAsk('');
     say(res.text);
@@ -461,6 +547,7 @@ function stopTurn() {
   clearTimeout(auto.timer);
   turn?.stop.abort();
   turn = null;
+  dropAside();
   s.talk.forEach((t) => delete t.fresh);
   shots = [];
   busy(false);
@@ -482,6 +569,7 @@ function draw() {
   $('undo').disabled = !past.length;
   $('redo').disabled = !future.length;
   $('sample-tag').hidden = !s.example;
+  $('rough-tag').hidden = !owed || !s.part.features.length;
   $('compare').hidden = !claude || !s.part.features.length || !(camera.live || camera.views.length);
   $('units').textContent = bareUnit();
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
@@ -629,7 +717,7 @@ const rec = recorder && createRecordPanel({
   building: () => building,
   onBuild(on) {
     building = on;
-    store.set(`${STORE}-build`, on);
+    store.set(`${STORE}-record-only`, !on);
     trace('build live', { on }, why);
     layOut();
   },
@@ -651,9 +739,9 @@ function layOut() {
   if (!recorder) return;
   document.body.dataset.record = building ? 'live' : 'only';
   $('words').placeholder = building ? 'Or type it: “the hole is 8 mm, 12 from the edge”' : 'Or type a note';
-  $('start').textContent = 'Start recording';
+  $('start').textContent = building ? 'Start' : 'Start recording';
   $('idle').querySelector('p').textContent = building
-    ? 'Turn the part around as you talk. The model builds as you go, and the whole session is recorded.'
+    ? 'Turn the part around and say what it is. The model builds as you talk, and the whole session is recorded.'
     : 'Turn the part around as you talk. The whole session is recorded on this computer, so the model can be worked out and fixed afterwards.';
 }
 
@@ -665,7 +753,9 @@ async function startRecording() {
     const screen = await recorder.askScreen();
     await camera.start();
     const mic = await recorder.askMic();
-    if (!building) newPart();
+    // Each recording is of one part: only an unfinished one is carried on.
+    if (!building || s.filed) newPart();
+    if (building) claude?.check?.();
     requests = 0;
     why = null;
     await recorder.start({
@@ -700,12 +790,30 @@ async function finishRecording() {
   const done = await recorder.stop({
     'project.json': new Blob([JSON.stringify(snapshot(), null, 2)]), 'model.step': await made('step'), 'model.stl': await made('stl'),
   });
+  s.filed = true;
+  save();
   setAsk('');
   rec.stopped(done);
 }
 
-function stopCamera() {
+// What they said last is still being modelled when they press Stop, so that is
+// let finish, and is in the recording. Pressing again stops at once.
+let finishing = false;
+const behind = () => building && !failedTask && (turn || aside || owed || s.talk.some((t) => t.fresh));
+async function catchUp() {
+  if (finishing || !behind()) return (finishing = false);
+  finishing = true;
+  auto.count = AUTO_LOOKS;
+  auto.checked = true; // nothing new is started
+  rec.finishing();
+  for (const end = Date.now() + 90000; finishing && behind() && Date.now() < end;) await new Promise((ok) => setTimeout(ok, 150));
+  if (!finishing) return true; // the second press is doing the rest
+  return (finishing = false);
+}
+
+async function stopCamera() {
   voice.stop();
+  if (recorder?.on && (await catchUp())) return;
   if (recorder?.on) finishRecording();
   camera.stop();
   $('still').src = 'example/1.jpg';
@@ -851,7 +959,7 @@ async function openFile(file) {
     if (!Array.isArray(data.part?.features) || !data.part.params) throw new Error();
     leaveExample();
     newPart();
-    s = { ...fresh(), ...data, part: { ...emptyPart(), ...data.part }, example: false };
+    s = { ...fresh(), ...data, part: { ...emptyPart(), ...data.part }, example: false, filed: false };
     setAsk(s.ask.text, s.ask.params);
     rebuild();
     draw();

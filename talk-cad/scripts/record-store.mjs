@@ -13,7 +13,7 @@ const TYPES = { mp4: 'video/mp4', webm: 'video/webm', jpg: 'image/jpeg', json: '
 const ID = /^\d{8}-\d{6}(-\d+)?$/;
 const FILE = /^([a-z]+\/)?[a-z0-9-]+\.[a-z0-9]+$/;
 
-const version = (() => {
+export const version = (() => {
   try {
     const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     return { commit: git('rev-parse', '--short', 'HEAD'), edited: Boolean(git('status', '--porcelain', '--', '.')) };

@@ -112,7 +112,7 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 .dim:empty { display: none }
 #engine { position: absolute; inset: 0; margin: auto; height: fit-content; padding: 0 24px 40px; text-align: center; font: 500 20px/1.3 var(--head); pointer-events: none }
 #engine:empty { display: none }
-#sample-tag { position: absolute; left: 14px; top: 10px; font: 600 17px var(--head) }
+#sample-tag, #rough-tag { position: absolute; left: 14px; top: 10px; font: 600 17px var(--head) }
 #angles { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 10px }
 #angles button { min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: #0b1a4580; color: #fff } #angles button:hover { background: #0b1a45c0 }
 #angles #compare { margin-left: auto; background: #fff; color: #0b1a45; font-weight: 600 }

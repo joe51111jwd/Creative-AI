@@ -1,12 +1,12 @@
 // Local server: the page on http://localhost:4747, recordings written to
-// recordings/, and Claude (when asked for) answered by the Claude Code CLI.
+// recordings/, and Claude answered by the Claude Code CLI.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ask } from './ask.mjs';
-import { HOME, record } from './record-store.mjs';
+import { HOME, record, version } from './record-store.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' };
@@ -19,6 +19,13 @@ export function serve(port = 4747, answer = ask) {
     const from = req.headers.origin;
     if (!own || (from && from !== `http://${req.headers.host}`)) return res.writeHead(403).end();
     if (url.pathname.startsWith('/rec/')) return record(req, res, url);
+    // The page asks this when it opens and when a session starts.
+    if (url.pathname === '/claude') {
+      const state = (await answer.status?.()) ?? 'ready';
+      if (state === 'ready') answer.warm?.();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ state }));
+    }
     if (req.method === 'POST' && url.pathname === '/ask') {
       let body = '';
       for await (const chunk of req) body += chunk;
@@ -26,20 +33,23 @@ export function serve(port = 4747, answer = ask) {
       res.on('close', () => stop.abort());
       let sent = 0;
       try {
-        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.flushHeaders(); // or Chrome quietly resends the request when it fails
         const { prompt, images, effort } = JSON.parse(body);
-        await answer({
+        const answering = answer({
           prompt, images, effort, signal: stop.signal,
           onText: (text) => {
+            if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
             res.write(text.slice(sent));
             sent = text.length;
           },
         });
+        answer.warm?.(); // for whatever is said next
+        await answering;
         res.end();
       } catch (err) {
         if (!stop.signal.aborted) console.error(err.message);
-        res.destroy();
+        if (res.headersSent || stop.signal.aborted) return res.destroy();
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ code: err.code ?? 'failed', message: err.message }));
       }
       return;
     }
@@ -65,9 +75,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     await serve(port);
   } catch (e) {
     if (e.code !== 'EADDRINUSE') throw e;
-    running = await fetch(`${address}/rec/info`).then((r) => r.ok, () => false);
+    running = await fetch(`${address}/rec/info`).then((r) => r.ok && r.json(), () => false);
     if (!running) {
       console.error(`Another program is using port ${port}. Start Talk CAD on another one: PORT=4848 ./start.command`);
+      process.exit(1);
+    }
+    // It would go on running the code it was started with.
+    if (running.commit !== version.commit) {
+      console.error('An older Talk CAD is still running in another Terminal window. Close that window, then start this again.');
       process.exit(1);
     }
   }

@@ -2,6 +2,7 @@
 
 Hold a real part up to the camera, turn it around, put a ruler on it and say what it is. An exact, editable CAD model builds itself beside the camera while you talk. No 3D scan.
 
+- **Watch it build:** a rough shape is up a few seconds after your first words. Each thing you say changes it at once, and the details from the pictures are worked in while you go on talking.
 - **Say it:** "It's a bracket, sixty millimetres wide, four mil plate, two six mil holes forty apart."
 - **Show it:** new sides are noticed and modelled as you turn the part, even if you say nothing. Once a few sides are in, the shape is checked against all of them.
 - **Measure it:** lay a ruler on the part and Claude reads it, or freeze the picture and drag marks for a more careful reading.
@@ -20,6 +21,17 @@ camera, mic ──> app.js ──> prompt.js ──> Claude ──> one JSON lin
 ```
 
 The part is a list of named sizes and a list of steps (extrude, hole, fillet and so on) that refer to them. Claude streams changes to that list, and each line is rebuilt the moment it arrives. The solid comes from OpenCascade through [replicad](https://replicad.xyz), so it is real CAD geometry and not a mesh. Simple edits such as "wall thickness four mil" never leave the page.
+
+Claude is asked in different ways, because a careful answer takes 10 to 40 seconds and nobody wants to stare at an empty screen that long:
+
+| Asked to | When | Takes about |
+|---|---|---|
+| `rough` out a stand-in from plain blocks | the first words | 3 s |
+| act on the `words`, nothing else | every sentence after that | 2 to 6 s |
+| `fill` the rough shape in from the pictures | straight after `rough` | 10 to 40 s |
+| `look` at new sides, `check` the shape, `repair` a step | as the part is turned | 5 to 20 s |
+
+Words never wait for the pictures. If you speak while the pictures are being worked out, that carries on to the side. When it is done it goes in, and what you said meanwhile is asked for again on top (`overtake` and `land` in `app.js`).
 
 | File | What it does |
 |---|---|
@@ -40,7 +52,14 @@ npm run vendor     # bundles the CAD kernel and three.js into vendor/
 npm run serve      # http://localhost:4747, in Chrome
 ```
 
-Run this way it **records**: the camera at up to 60 frames a second, your voice, the screen, stills, and every event with what caused it, into `recordings/`. [RECORDINGS.md](RECORDINGS.md) explains the files. Nothing is sent to Claude unless you tick "Build the model live with Claude", which uses the Claude Code CLI signed in on this computer. Pages under `review.html` play a recording back.
+Press Start and it **builds as you talk and records at the same time**.
+
+- **Building** uses the Claude Code CLI signed in on this computer, and counts toward that plan's usage. Your words and some of the pictures are sent to Claude. The page says so if Claude Code is missing or signed out.
+- **Recording** keeps the camera at up to 60 frames a second, your voice, the screen, stills, and every event with what caused it, in `recordings/`. The recording itself is not uploaded. [RECORDINGS.md](RECORDINGS.md) explains the files, and `review.html` plays one back.
+- **Stop and save** first lets the model finish what you said last. Press it again to stop at once.
+- Tick "Only record, do not build" to send nothing to Claude.
+
+To update, close the Terminal window it runs in, then `git pull` and start it again.
 
 The published page is a Claude artifact instead: it uses the viewer's own Claude account, needs no key, and never records.
 

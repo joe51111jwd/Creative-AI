@@ -1,20 +1,84 @@
 // Asks Claude through the Claude Code CLI already signed in on this machine.
 // Used by the local server and by the accuracy check; the published page uses
 // the artifact runtime instead.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import path from 'node:path';
+
+const IDLE = 10 * 60000; // a process started ahead is let go after this long unused
+
+// Where the installers put it, for a Terminal that does not have it on its path.
+function command() {
+  const places = [...(process.env.PATH ?? '').split(path.delimiter), path.join(homedir(), '.local/bin'), path.join(homedir(), '.claude/local'), '/opt/homebrew/bin', '/usr/local/bin'];
+  return places.filter(Boolean).map((dir) => path.join(dir, 'claude')).find((file) => existsSync(file)) ?? null;
+}
+
+const fail = (code, message) => Object.assign(new Error(message), { code });
+function reason(message) {
+  if (/log ?in|logged|authenticat|oauth|401/i.test(message)) return 'signed_out';
+  if (/limit/i.test(message)) return 'usage_limit';
+  return 'failed';
+}
+
+function start({ model, effort }) {
+  const file = command();
+  if (!file) throw fail('missing', 'Claude Code is not installed');
+  const args = [
+    '-p', '--model', model, '--effort', effort, '--tools', '', '--no-session-persistence',
+    // Only the page's own message counts: no project notes, settings or connectors.
+    '--setting-sources', '', '--strict-mcp-config',
+    '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
+    '--system-prompt', 'You answer inside a web page. Follow the instructions in the message exactly.',
+  ];
+  const child = spawn(file, args, { cwd: tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
+  child.log = '';
+  child.stderr.on('data', (d) => (child.log += d));
+  child.on('error', (e) => (child.log += e.message));
+  child.stdin.on('error', () => {}); // it ended early; 'close' says why
+  return child;
+}
+
+// Starting the CLI takes over a second, so some are started ahead of need: a
+// new part takes two at once, the rough shape and the full answer.
+const READY = 2;
+let ahead = [];
+const alive = (one) => one.child.exitCode === null && !one.child.killed;
+function drop(some) {
+  for (const one of some) {
+    clearTimeout(one.timer);
+    one.child.kill();
+  }
+  ahead = ahead.filter((one) => !some.includes(one));
+}
+function warm({ model = 'sonnet', effort = 'low' } = {}) {
+  const key = `${model} ${effort}`;
+  drop(ahead.filter((one) => one.key !== key || !alive(one)));
+  try {
+    while (ahead.length < READY) {
+      const one = { key, child: start({ model, effort }) };
+      one.timer = setTimeout(() => drop([one]), IDLE).unref();
+      ahead.push(one);
+    }
+  } catch {
+    /* status() tells the page what is missing */
+  }
+}
+function take({ model, effort }) {
+  const one = ahead.find((o) => o.key === `${model} ${effort}` && alive(o));
+  if (!one) return start({ model, effort });
+  clearTimeout(one.timer);
+  ahead = ahead.filter((o) => o !== one);
+  return one.child;
+}
 
 export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onText = () => {}, signal }) {
   return new Promise((resolve, reject) => {
-    const args = [
-      '-p', '--model', model, '--effort', effort, '--tools', '', '--no-session-persistence',
-      '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
-      '--system-prompt', 'You answer inside a web page. Follow the instructions in the message exactly.',
-    ];
-    const child = spawn('claude', args, { stdio: ['pipe', 'pipe', 'pipe'], signal });
+    const child = take({ model, effort });
+    const stop = () => child.kill();
+    signal?.addEventListener('abort', stop, { once: true });
     let text = '';
     let buf = '';
-    let err = '';
-    child.stderr.on('data', (d) => (err += d));
     child.stdout.on('data', (d) => {
       buf += d;
       const lines = buf.split('\n');
@@ -27,13 +91,41 @@ export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onT
           text += delta.text;
           onText(text);
         }
-        if (msg.type === 'result' && msg.is_error) err += msg.result;
+        // The answer is over here. The CLI goes on for seconds to sum the turn
+        // up for itself, which would only hold back the next change.
+        const ended = msg.type === 'stream_event' && msg.event?.delta?.stop_reason;
+        if (text && (ended === 'end_turn' || ended === 'max_tokens')) {
+          resolve(text);
+          child.kill();
+        }
+        if (msg.type === 'result') {
+          if (msg.is_error || !text) reject(fail(reason(String(msg.result)), String(msg.result || 'no answer')));
+          else resolve(text);
+        }
       }
     });
-    child.on('error', reject);
-    child.on('close', (code) => (code === 0 && text ? resolve(text) : reject(new Error(err || `claude exited with ${code}`))));
+    child.on('close', (code) => {
+      signal?.removeEventListener('abort', stop);
+      const why = child.log.trim() || `claude ended with ${code}`;
+      reject(fail(reason(why), why)); // does nothing once answered
+    });
     const content = images.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
     content.push({ type: 'text', text: prompt });
     child.stdin.end(`${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`);
   });
 }
+ask.warm = warm;
+ask.close = () => drop([...ahead]); // or they keep this program from ending
+
+// 'ready', 'missing' or 'signed_out'. A CLI too old to say counts as ready.
+ask.status = () => new Promise((resolve) => {
+  const file = command();
+  if (!file) return resolve('missing');
+  execFile(file, ['auth', 'status'], { cwd: tmpdir(), timeout: 8000 }, (_, out) => {
+    try {
+      resolve(JSON.parse(out).loggedIn === false ? 'signed_out' : 'ready');
+    } catch {
+      resolve('ready');
+    }
+  });
+});

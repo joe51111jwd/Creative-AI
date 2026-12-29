@@ -1,0 +1,103 @@
+// What a first-time user gets on their own computer: press Start, talk, and the
+// part builds there and then, with the whole session recorded alongside.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { bench, dimsAre, idle, openPage, speak, steps, test, text, until, wait } from './page.js';
+
+openPage();
+const HOME = process.env.TALK_CAD_RECORDINGS;
+const events = () => readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1), 'events.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const block = (w) => [{ say: 'A rough block.' }, { param: 'w', value: w, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
+
+const hole = { feature: { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 5 } };
+const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt)).length;
+
+test('the first words make a rough shape at once, and the pictures then fill it in', async () => {
+  bench.answers = [block(77)];
+  bench.looks = [[{ wait: 1500 }, { say: 'Adding the hole.' }, hole]];
+  await bench.page.click('#start');
+  await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  await speak('It is a small flat block with a hole in it.');
+  await dimsAre('77 mm', '20 mm', '10 mm');
+  assert.equal(await bench.page.locator('#rough-tag').isVisible(), true);
+  assert.equal(await steps(), 1);
+  await until(() => document.querySelectorAll('#steps li').length === 2);
+  await until(() => document.querySelector('#rough-tag').hidden);
+});
+
+test('what they say while it studies the pictures is done at once, and neither is lost', async () => {
+  await idle();
+  const second = { feature: { id: 'second', type: 'hole', axis: '-Z', at: [20, 0, 10], d: 4 } };
+  const longer = [{ say: 'Longer.' }, { param: 'w', value: 90, source: 'said' }];
+  bench.looks = [[{ wait: 5000 }, { say: 'There is another hole.' }, { param: 'w', value: 70, source: 'guess' }, second]];
+  bench.answers = [longer, longer];
+  const from = looks();
+  for (let i = 0; i < 100 && looks() === from; i++) await wait(100); // until a new side comes by
+  const began = Date.now();
+  await speak('Stretch the long way out to where my thumb is.');
+  await dimsAre('90 mm', '20 mm', '10 mm');
+  assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms`);
+  assert.equal(await steps(), 2);
+  await until(() => document.querySelectorAll('#steps li').length === 3);
+  await idle();
+  await dimsAre('90 mm', '20 mm', '10 mm');
+  assert.equal(looks(), from + 1, 'the pictures were not studied twice');
+  for (let i = 0; i < 20 && bench.answers.length; i++) await wait(200);
+  assert.equal(bench.answers.length, 0, 'the words were asked for again on top of what the pictures added');
+});
+
+test('it was recorded too, with what led to what', async () => {
+  await idle();
+  await wait(800);
+  await bench.page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  const all = events();
+  const sent = all.filter((e) => e.type === 'request');
+  assert.ok(['rough', 'fill', 'look', 'words'].every((task) => sent.some((e) => e.task === task)));
+  assert.ok(sent.every((e) => e.sent));
+  assert.equal(sent[0].cause, all.find((e) => e.type === 'heard').id);
+  assert.ok(all.some((e) => e.type === 'overtaken') && all.some((e) => e.type === 'landed') && all.some((e) => e.type === 'model'));
+});
+
+test('the next recording starts a new part', async () => {
+  await bench.page.getByRole('button', { name: 'All recordings' }).click();
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  assert.equal(await steps(), 0);
+});
+
+test('a refusal takes the rough shape away as well', async () => {
+  bench.answers = [block(66)];
+  bench.looks = [[{ wait: 1500 }, { stop: 'I will not model that.' }]];
+  await speak('something it must not model');
+  await dimsAre('66 mm', '20 mm', '10 mm');
+  await until(() => document.querySelector('#said').textContent === 'I will not model that.');
+  await dimsAre('', '', '');
+  assert.equal(await steps(), 0);
+  assert.equal(await bench.page.locator('#rough-tag').isVisible(), false);
+});
+
+test('pressing Stop lets the model finish first', async () => {
+  await bench.page.click('#stop-recording');
+  await bench.page.getByRole('button', { name: 'All recordings' }).click();
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  bench.answers = [block(55)];
+  bench.looks = [[{ wait: 2500 }, { say: 'Adding the hole.' }, hole]];
+  await speak('A small block with a hole.');
+  await dimsAre('55 mm', '20 mm', '10 mm');
+  await bench.page.click('#stop-recording');
+  await until(() => /Finishing the model/.test(document.querySelector('#stop-recording')?.textContent));
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  assert.equal(await steps(), 2);
+  const kept = JSON.parse(readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1), 'project.json'), 'utf8'));
+  assert.equal(kept.part.features.length, 2, 'the finished model is in the recording');
+});
+
+test('without Claude Code signed in, it says so before anything is recorded', async () => {
+  bench.state = 'missing';
+  await bench.page.reload();
+  await until(() => /Claude Code is not installed/.test(document.body.innerText));
+  assert.match(await text('#record'), /Only record/);
+});

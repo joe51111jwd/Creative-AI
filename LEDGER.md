@@ -1108,3 +1108,21 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: words, both recordings and models are in `/tmp/t042d2`, which macOS clears after a while. Commands: `say-case.mjs shape-egg-case --words <file> --out <folder>`, `play-again.mjs <folder>` in each copy, `delay.mjs` on both, `say-case.mjs shape-egg-case --score <recording>`
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: let the quick answer also set how a piece moves (a joint and how far it goes), or send the full request without waiting for the one before it. That is what stands between 30 s and the 15 s. Try it on more than one thing
+
+### Entry 036
+- Date: 2026-12-29 03:45 PST
+- Agent: Claude Code
+- Goal: compare the model with the picture of the open inside that shows the most pieces, not just the sharpest one, T-032i (C-033b, card #1136). The next step of Entry 030
+- What changed:
+  - talk-cad/src/choose.js: among the sure, open pictures of the inside, `sidesTogether()` takes the one that names the most different pieces, then the one whose boxes cover more of the picture, then the sharper one. The number of pictures, the other sides and the fallbacks are as before
+  - talk-cad/test/choose.test.js: five tests
+- Decisions (and why):
+  - a picture less than half as sharp as the sharpest sure, open inside can't win. `sharp` is a variance, so it goes with the square of how strong the edges are: at half, they are still about 70 percent as strong. The camera itself calls a picture blurred at a quarter (`CLEAR` in camera.js), which is too close to that for the one picture of the inside. Half is a judgement, not a measured value
+  - a picture without `sharp` was added by hand. It is never too blurred, and it does not set the limit for the others
+  - names that differ only in capitals, spaces, hyphens or underscores are one piece, as in pieces.js
+  - overlapping boxes count once, or a piece inside another would count double. The share is compared in whole percents, as the boxes are only estimates
+- Not measured, and no Claude calls spent: `practice.mjs` sends pictures that are named in advance and never runs choose.js, so its requests are the same before and after. The only set, practice-stapler, has one picture called inside. So there is no line in TRIED.md, and the change is kept on its unit tests
+- Problems: none of the three recordings has a `seen` line, so the new choice has not been seen at work on a real session either
+- Evidence: `node --test test/choose.test.js`, 18 of 18 passed
+- Brief conflicts or change requests: none
+- Next step: in the next recording where a thing is opened, look at which inside picture went into the big comparison, and whether half is the right limit

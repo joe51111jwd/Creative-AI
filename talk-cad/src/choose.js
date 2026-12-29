@@ -1,4 +1,5 @@
 // Which kept pictures the model is compared with. Plain logic with no DOM, like model.js.
+import { plain } from './pieces.js';
 
 const sideOf = (seen) => seen.side;
 const stateOf = (seen) => `${seen.side} ${seen.open ? 'open' : 'closed'}`;
@@ -47,6 +48,29 @@ export function picturesToCheck(views, covered = []) {
 const OPPOSITE = [['front', 'back'], ['left', 'right']];
 const ENOUGH = 4; // different sides that Claude saw for sure
 const TOGETHER = 6;
+const CLEAR = 0.5; // of the sharpest picture of the inside; less is too blurred to win by its pieces
+
+// The share of a picture that `boxes`, each [x, y, w, h], cover together. Where they overlap counts once.
+function shareCovered(boxes) {
+  const edges = (k) => [...new Set(boxes.flatMap((box) => [box[k], box[k] + box[k + 2]]))].sort((a, b) => a - b);
+  const [xs, ys] = [edges(0), edges(1)];
+  let area = 0;
+  for (const [i, x] of xs.slice(0, -1).entries()) {
+    for (const [j, y] of ys.slice(0, -1).entries()) {
+      if (boxes.some(([left, top, w, h]) => left <= x && x < left + w && top <= y && y < top + h)) area += (xs[i + 1] - x) * (ys[j + 1] - y);
+    }
+  }
+  return area;
+}
+
+// Of pictures of the open inside, the sharpest first, the one that shows the most different pieces, then the one
+// where they fill more of the picture, in whole percents, then the sharpest.
+function fullest(insides) {
+  const limit = CLEAR * Math.max(0, ...insides.map((v) => v.sharp ?? 0));
+  return insides.filter((v) => sharpness(v) >= limit)
+    .map((view) => ({ view, pieces: new Set((view.seen.pieces ?? []).map(plain)).size, share: Math.round(100 * shareCovered(Object.values(view.seen.boxes ?? {}))) }))
+    .sort((a, b) => b.pieces - a.pieces || b.share - a.share)[0]?.view;
+}
 
 // The best pictures of up to six different sides, for one comparison with all of them together, or null while
 // too few are known: it takes four sure ones, with the bottom and two opposite ones among them. `box` is that
@@ -63,7 +87,7 @@ export function sidesTogether(views, box) {
     .sort((a, b) => !!b.seen.sure - !!a.seen.sure || !!a.seen.open - !!b.seen.open || sharpness(b) - sharpness(a));
   const of = (side) => best.find((v) => v.seen.side === side);
   const insides = best.filter((v) => v.seen.side === 'inside');
-  const inside = insides.find((v) => v.seen.open && v.seen.sure) ?? insides[0] ?? best.find((v) => v.seen.open && v.seen.sure);
+  const inside = fullest(insides.filter((v) => v.seen.open && v.seen.sure)) ?? insides[0] ?? best.find((v) => v.seen.open && v.seen.sure);
   const [end, otherEnd] = best.filter((v) => ends.includes(v.seen.side) && v === of(v.seen.side));
   const chosen = new Set([...long.map(of), end, of('bottom'), inside, of('top'), otherEnd].filter(Boolean));
   return [...chosen].sort((a, b) => !!b.seen.sure - !!a.seen.sure).slice(0, TOGETHER);

@@ -92,6 +92,49 @@ test('the open inside goes before the top and the second end', () => {
   assert.deepEqual(ids(sidesTogether([...five, view(8, 'top', { open: true, sharp: 50 })])), [1, 2, 3, 4, 8, 5], 'a side seen open shows it too');
 });
 
+const inner = (id, sharp, pieces, boxes) => ({ id, sharp, seen: { side: 'inside', open: true, sure: true, pieces, boxes } });
+const insideOf = (...insides) => sidesTogether([...five, ...insides]).filter((v) => v.seen.side === 'inside').map((v) => v.id);
+
+test('of the open insides the one that shows the most pieces goes', () => {
+  const full = inner(7, 8, ['base', 'tray', 'spring', 'lid']);
+  assert.deepEqual(insideOf(full, inner(8, 9, ['base'])), [7]);
+  assert.deepEqual(insideOf(inner(8, 9, ['base']), full), [7], 'whichever came first');
+  assert.deepEqual(insideOf(full, inner(8, 9, ['Left clip', 'left_clip', 'left-clip', 'left clip', 'base'])), [7], 'one piece named twice is one');
+  assert.deepEqual(ids(sidesTogether([...five, full, inner(8, 9, ['base'])])), [1, 2, 3, 4, 7, 5], 'the other sides stay as they are');
+});
+
+test('a much more blurred inside does not win by its pieces', () => {
+  const sharp = inner(8, 100, ['base']);
+  assert.deepEqual(insideOf(inner(7, 49, ['base', 'tray', 'lid']), sharp), [8]);
+  assert.deepEqual(insideOf(inner(7, 50, ['base', 'tray', 'lid']), sharp), [7]);
+});
+
+test('with as many pieces the inside they fill more of goes, then the sharper one', () => {
+  const large = inner(7, 8, ['base', 'lid'], { base: [0.1, 0.1, 0.8, 0.4], lid: [0.1, 0.5, 0.8, 0.4] });
+  const small = inner(8, 9, ['base', 'lid'], { base: [0.4, 0.4, 0.2, 0.1], lid: [0.4, 0.5, 0.2, 0.1] });
+  assert.deepEqual(insideOf(large, small), [7]);
+  const nested = inner(9, 9, ['base', 'lid'], { base: [0.1, 0.1, 0.8, 0.5], lid: [0.1, 0.1, 0.8, 0.5] });
+  assert.deepEqual(insideOf(large, nested), [7], 'what lies in two boxes counts once');
+  assert.deepEqual(insideOf(large, { ...large, id: 9, sharp: 9 }), [9]);
+});
+
+test('an inside without pieces, boxes or sharpness is no trouble', () => {
+  const bare = { id: 7, seen: { side: 'inside', open: true, sure: true } };
+  const [full, one] = [inner(8, 8, ['base', 'tray']), inner(9, 9, ['base'])];
+  assert.deepEqual(insideOf(bare), [7]);
+  assert.deepEqual(insideOf(bare, full, one), [8], 'one added by hand does not make the others count as blurred');
+  assert.deepEqual(insideOf({ ...bare, seen: { ...bare.seen, pieces: ['base', 'tray', 'lid'] } }, full), [7]);
+  assert.deepEqual(insideOf({ ...bare, sharp: 9 }, { ...bare, id: 10 }), [10], 'one added by hand was picked as a good one');
+});
+
+test('an inside that is closed or in doubt goes only when no sure, open one is known', () => {
+  const doubtful = { ...inner(7, 90, ['base', 'tray', 'lid']), seen: { side: 'inside', open: true, sure: false, pieces: ['base', 'tray', 'lid'] } };
+  const closed = { id: 8, sharp: 90, seen: { side: 'inside', open: false, sure: true, pieces: ['base', 'tray'] } };
+  assert.deepEqual(insideOf(doubtful, closed, inner(9, 5, ['base'])), [9]);
+  assert.deepEqual(insideOf(doubtful, closed), [8]);
+  assert.deepEqual(insideOf(doubtful), [7]);
+});
+
 test('of two pictures of one side the sharpest goes', () => {
   assert.deepEqual(ids(sidesTogether([...five, view(6, 'front', { sharp: 20 }), view(7, 'bottom', { sharp: 5 })])), [6, 2, 3, 4, 5]);
 });

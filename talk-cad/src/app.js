@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1320,7 +1320,7 @@ function straighten(name, where) {
   moveJoints(joints, joints.map(closedPlace), name, where);
 }
 
-// Moves joints to a place, as openedPartly(), slidTo() or turnedTo() read it, and says where they stand.
+// Moves joints to a place, as openedPartly(), slidTo(), turnedTo() or turnedPartly() read it, and says where they stand.
 function swingPartly({ name, joints, places, where }) {
   moveJoints(joints, places, name, where ?? placesText(joints, places));
 }
@@ -1719,6 +1719,10 @@ const COMMANDS = [
   [{ exec: (words) => turnedTo(words, s.part) && words }, (words) => {
     stopPlay(); // the angle is added to where the pieces are on screen
     swingPartly(turnedTo(words, s.part));
+  }],
+  [{ exec: (words) => turnedPartly(words, s.part) && words }, (words) => {
+    stopPlay(); // as above
+    swingPartly(turnedPartly(words, s.part));
   }],
   [{ exec: turnAsked }, movesView(({ around, down }) => viewer.turnBy(around, down)), meansView], // after "turn it to the left", which is a side, and after the joints
   [{ exec: overAsked }, movesView(turnView), meansView],

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -5938,6 +5938,33 @@ test('bend, tilt, swing, move and set turn a hinge by or to an angle', () => {
     assert.deepEqual(turned(said, size('Wrist angle', 'deg')), [30], 'the angle of something else');
   }
   assert.deepEqual(turned('Turn the elbow 30 degrees', size('Elbow angle', 'deg')), [30]);
+});
+
+test('turn, rotate, bend, tilt and swing move a hinge a bit, halfway or all the way without a number', () => {
+  const joint = (id, group, min, max, now = 0, type = 'hinge') => ({ id, group, type, min, max, now });
+  const part = (name, joints, params = {}) => ({ ...emptyPart(), name, params, features: ['base', ...joints.map((j) => j.group)].map((group) => ({ id: `${group}_body`, group })), joints });
+  const arm = (elbow = 0, params = {}) => part('Robot arm', [joint('base_turn', 'turn', -90, 90), joint('elbow', 'fore', -60, 60, elbow), joint('wrist_tilt', 'hand', -70, 70), joint('wrist_twist', 'roll', -90, 90), joint('rail', 'tray', 0, 40, 0, 'slide')], params);
+  const crank = (now = 0) => part('Winch', [joint('crank_hinge', 'crank', 0, 360, now)]);
+  const lid = (now = 0) => part('Box', [joint('lid_hinge', 'lid', 0, 110, now)]);
+  const turned = (said, on) => {
+    const to = turnedPartly(plainWords(said), on);
+    return to && [to.name, to.joints.map((j) => j.id).join(), ...to.places];
+  };
+  for (const [on, said, want] of [
+    [arm(), 'Bend the elbow a bit.', ['elbow', 'elbow', 24]], [arm(24), 'Bend the elbow a bit more', ['elbow', 'elbow', 48]], [arm(48), 'Bend the elbow more', ['elbow', 'elbow', 60]],
+    [arm(), 'Can you bend the elbow just a little, please?', ['elbow', 'elbow', 24]], [arm(), 'Bend the elbow halfway', ['elbow', 'elbow', 30]], [arm(), 'Bend the elbow all the way', ['elbow', 'elbow', 60]],
+    [arm(), 'Turn the base a bit', ['base', 'base_turn', 36]], [arm(), 'Rotate the base all the way', ['base', 'base_turn', 90]], [arm(), 'Tilt the wrist tilt a bit', ['wrist tilt', 'wrist_tilt', 28]],
+    [crank(), 'Turn the crank a bit', ['crank', 'crank_hinge', 72]], [crank(72), 'Rotate the crank a little further', ['crank', 'crank_hinge', 144]], [crank(), 'Turn the crank halfway', ['crank', 'crank_hinge', 180]],
+    [lid(), 'Tilt the lid a bit', ['lid', 'lid_hinge', 22]], [lid(22), 'Swing the lid a bit more', ['lid', 'lid_hinge', 44]], [lid(), 'Swing the lid half way', ['lid', 'lid_hinge', 55]], [lid(), 'Tilt the lid fully', ['lid', 'lid_hinge', 110]],
+  ]) assert.deepEqual(turned(said, on), want, said);
+  for (const [on, ...sentences] of [
+    [arm(), 'Bend the elbow', 'Bend it a bit', 'Turn the wrist a bit', 'Tilt the rail a bit', 'Turn the shelf a bit', 'Turn the robot arm a bit', 'Turn the model a bit', 'Bend the elbow a bit and make it red', 'Bend the elbow a bit to the left', 'Bend the elbow back a bit'],
+    [crank(), 'Turn the crank', 'Turn the crank all the way', 'Rotate the crank completely'],
+    [lid(), 'Tilt the lid', 'Tilt the box a bit'],
+  ]) for (const said of sentences) assert.equal(turned(said, on), null, said);
+  const size = (label, unit) => arm(0, { bend: { label, value: 20, unit, source: 'said' } });
+  for (const said of ['Bend the elbow a bit', 'Turn the elbow all the way']) assert.equal(turned(said, size('Elbow angle', 'deg')), null, `${said}, with a size of that name`);
+  assert.deepEqual(turned('Bend the elbow a bit', size('Elbow', 'mm')), ['elbow', 'elbow', 24], 'a length is no angle');
 });
 
 test('a joint called after the piece it stands on and a movement is meant by the name of that piece, only to move it', () => {

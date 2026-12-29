@@ -5330,10 +5330,29 @@ export function turnedTo(plain, part) {
   if (!said) return null;
   const { maySize, name, back, way, minus } = said.groups;
   if (back && minus && way !== 'to') return null; // "back minus 30 degrees" may mean either way
-  const joints = (isPartName(name, part) ? jointsNamed : jointsMoved)(name, { ...part, name: '' });
-  if (!joints.length || joints.some((j) => j.type === 'slide') || (maySize && isAngleSize(name, part))) return null;
+  const joints = jointsTurned(name, part);
+  if (!joints.length || (maySize && isAngleSize(name, part))) return null;
   const angle = minus ? 0 - size.value : size.value;
   return { name, joints, places: joints.map((j) => within(j, way === 'to' ? angle : j.now + (back ? -angle : angle))) };
+}
+
+const TURN_FAR = new RegExp(`^(?:turn|rotate|bend|tilt|swing) the (?<name>.+?)(?: just)? (?<far>${FAR})$`);
+const goesRound = (j) => !j.rise && j.max - j.min >= 360; // one that rises as it turns has an end
+
+// "Bend the elbow a bit", "turn the base a bit more" or "tilt the wrist all the way": the same as openedPartly() gives, for hinges only and towards `max`.
+// Null for all that turnedTo() leaves alone, for a name that is also that of an angle, and for "all the way" on a joint that goes round without an end.
+export function turnedPartly(plain, part) {
+  const { name, far } = TURN_FAR.exec(plain)?.groups ?? {};
+  const joints = name ? jointsTurned(name, part) : [];
+  if (!joints.length || isAngleSize(name, part)) return null;
+  const { places, where } = movedFar(joints, far, true, ['at its end']);
+  return where && joints.some(goesRound) ? null : { name, joints, places };
+}
+
+// The hinges that a name means in a sentence about turning. None when a slide is among them, or for the name of the whole part.
+function jointsTurned(name, part) {
+  const joints = (isPartName(name, part) ? jointsNamed : jointsMoved)(name, { ...part, name: '' });
+  return joints.some((j) => j.type === 'slide') ? [] : joints;
 }
 
 // Whether a size in degrees has this name: "elbow" for an "Elbow angle".
@@ -5544,7 +5563,7 @@ export function howFarSaid({ name, goes, joint }, { ties }, unit) {
   const number = (v) => String(+v.toFixed(1) || 0); // no "-0"
   const size = (v) => (slides ? inUnit(v, unit) : `${number(v)} ${number(v) === '1' ? 'degree' : 'degrees'}`);
   if (movedByTie(joint, ties)) return `The ${name} moves along with another piece. It is at ${size(now)} now.`;
-  if (!slides && !joint.rise && max - min >= 360) return `The ${name} goes all the way round. It is at ${size(now)} now.`;
+  if (!slides && goesRound({ ...joint, min, max })) return `The ${name} goes all the way round. It is at ${size(now)} now.`;
   const way = min === 0 ? `${goes} to` : `${goes === 'bends' ? goes : 'goes'} from ${slides ? size(min) : number(min)} to`;
   return `The ${name} ${way} ${size(max)}. It is at ${slides ? size(now) : number(now)} now.`;
 }

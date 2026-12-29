@@ -1444,11 +1444,67 @@ function splitSizes(text) {
   return pieces.length > 1 ? pieces : null;
 }
 
+// Every way to put `n` of the items in a row. The first is the order they are in.
+const ordersOf = (items, n) => (n ? items.flatMap((x) => ordersOf(items.filter((y) => y !== x), n - 1).map((rest) => [x, ...rest])) : [[]]);
+
+const TIMES_SIGN = /×|\bx\b|x(?=\s*\.?\d)/gi; // "160 x 40" and "160x40"
+const SPOKEN_ORDER = ['length', 'width', 'height'];
+const SAME_SHAPE = 1.6; // how far apart the changes of the sizes may be for the part to keep about its proportions
+
+// Whether the words before a size are only filler, or name the whole part: "it is", "make the whole thing".
+function aboutWhole(before, part) {
+  if (before.every((t) => FILLER.has(t))) return true;
+  const end = before.findLastIndex((t) => !FILLER.has(t)) + 1;
+  return isWhole(before.slice(0, end).join(' ').replace(LEAD, '').replace(/^(?:make|set|change) /, ''), part);
+}
+
+// "It is 160 by 40 by 30" as the lines for the overall length, width and height, or "160 by 40" for two of them.
+// Another order than the spoken one counts only when it is the only one that suits the present proportions.
+// Null when that is not clear, or when the sentence is about anything but the whole part.
+function overallSizes(spoken, part, fallbackUnit, asked) {
+  if (spoken.includes('?')) return null;
+  const { words: w, sizes } = readSizes(asStatement(spoken.replace(TIMES_SIGN, ' by ')));
+  if (sizes.length < 2 || sizes.length > 3 || !sizes.every(({ value }) => value > 0) || QUESTION.test(w.join(' '))) return null;
+  if (sizes.slice(1).some(({ from }, i) => w.slice(sizes[i].to, from).join(' ') !== 'by')) return null;
+  if (!aboutWhole(w.slice(0, sizes[0].from), part) || !w.slice(sizes.at(-1).to).every((t) => FILLER.has(t))) return null;
+
+  const labels = labelled(part).filter(([, p]) => isLength(p) && p.value > 0);
+  const fits = SPOKEN_ORDER.map((kind) => labels.filter(([, , label]) => label.includes(kind) && label.every((t) => t === kind || isOverall(t))));
+  if (fits.some((found, i) => found.length > 1 || (!found.length && i < sizes.length))) return null;
+
+  // A unit given once counts for all the numbers, as it was said: "2 by 1 feet".
+  const said = sizes.map(({ from, to }) => w.slice(from, to));
+  const units = [...new Set(said.flat().filter((t) => Object.hasOwn(UNIT_WORDS, t)))];
+  if (sizes.some(({ unit }) => !unit)) {
+    if (new Set(units.map((t) => UNIT_WORDS[t])).size > 1 || UNIT_WORDS[units[0]] === 'thou') return null;
+    if (!units.length && fallbackUnit === 'mm' && said.some(workshopFraction)) return null; // inches or millimetres?
+  }
+  const read = sizes.map(({ unit }, i) => readSizes([...said[i], ...(unit ? [] : units)].join(' ')));
+
+  const suits = ordersOf(fits.flat().map(([name]) => name), sizes.length)
+    .map((names) => names.map((name, i) => saidLine(name, read[i].sizes[0], read[i].words, part, fallbackUnit)))
+    .filter((lines) => {
+      if (!lines.every(Boolean)) return false;
+      const ratios = lines.map((l) => toBase(l.value, l.unit) / toBase(part.params[l.param].value, part.params[l.param].unit));
+      return Math.max(...ratios) <= Math.min(...ratios) * SAME_SHAPE * (1 + 1e-9);
+    });
+  if (!suits.length) return null;
+  const [lines] = suits;
+  const inOrder = lines.every((l, i) => l.param === fits[i][0][0]);
+  // "30 by 50 by 50" gives the same sizes whichever 50 is the length.
+  const result = (all) => all.map((l) => `${l.param} ${toBase(l.value, l.unit)}`).sort().join();
+  if (!inOrder && suits.some((other) => result(other) !== result(lines))) return null;
+  return !asked.length || lines.some((l) => asked.includes(l.param)) ? lines : null;
+}
+
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
+// "160 by 40 by 30" is read by overallSizes().
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
 export function quickEdits(text, part, fallbackUnit = 'mm', asked = []) {
   const one = quickEdit(text, part, fallbackUnit, asked);
   if (one) return [one];
+  const overall = overallSizes(text, part, fallbackUnit, asked);
+  if (overall) return overall;
   const pieces = text.includes('?') ? null : splitSizes(text);
   if (!pieces) return null;
   // A unit given once counts for the bare numbers after it. With two units, or another one than

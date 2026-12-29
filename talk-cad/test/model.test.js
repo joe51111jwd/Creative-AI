@@ -1176,7 +1176,7 @@ test('sizes in one sentence are told apart without a comma too, and "it" is what
 
   const toClaude = [
     'the wall is 3 mm and add a hole 5 mm from the edge', 'it is 160 long, 40 wide and round at the end', 'it is 160 long, 40 wide and 30 tall at the back', 'it is 160 long at the base, 40 wide',
-    '160 by 40 by 30', 'it is 160 by 40 by 30', 'it is 160 by 40 wide and 30 tall', 'it is 160, 40 and 30',
+    'it is 160 by 40 wide and 30 tall', 'it is 160, 40 and 30',
     'the wall is 3 mm and the wall is 4 mm', 'the wall is 3 or 4', 'the wall is between 3 and 4', 'the length and width are 160 and 40',
     'is it 160 long and 40 wide', 'it is 160 long and is it 40 wide', 'it is 160 long and 40 wide?', 'it is 160 long and not 40 wide',
     'it is 16 long, 4 wide and 3 cm tall', 'the part is 16 cm long, 4 wide and 30 mm tall', 'the part is 2 long and 1 m wide', // which unit?
@@ -1189,6 +1189,47 @@ test('sizes in one sentence are told apart without a comma too, and "it" is what
   assert.deepEqual(edits('it is 160 long, 40 wide and 30 tall', p, 'mm', ['w']), whole, 'one of them answers the question');
   assert.deepEqual(edits('it is 160 long and 40 wide', p, 'mm', ['aw']), null, 'it may be the arm that Claude asked about');
   assert.deepEqual(edits("it's 11, and 60 long", p, 'mm', ['aw']), null, 'so may the second size');
+});
+
+test('"160 by 40 by 30" sets the overall sizes, in the order that suits the part', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const block = (l, w, h, more = {}) => withParams({ t: size('Wall thickness', 3), al: size('Arm length', 50), l: size('Overall length', l), w: size('Overall width', w), h: size('Overall height', h), ...more });
+  const p = { ...block(150, 45, 28), name: 'Phone stand' };
+  const edits = (...args) => quickEdits(...args)?.map((line) => [line.param, line.value, line.unit]) ?? null;
+  const mm = (sizes) => Object.entries(sizes).map(([name, value]) => [name, value, 'mm']);
+  const whole = mm({ l: 160, w: 40, h: 30 });
+  const same = [
+    '160 by 40 by 30', '160 by 40 by 30 mm', 'it is 160 x 40 x 30 mm', "It's 160 by 40 by 30 millimetres.", '160x40x30', '160mm x 40mm x 30mm', '160 × 40 × 30 mm', '160×40×30mm',
+    'the part is 160 by 40 by 30', 'okay, the whole thing is 160 by 40 by 30 now', 'make the whole thing 160 by 40 by 30', 'can you make it 160 by 40 by 30', 'no, it should be 160 by 40 by 30',
+    'the phone stand is 160 by 40 by 30', 'a hundred and sixty by forty by thirty', '160 mm by 40 by 30',
+  ];
+  for (const said of same) assert.deepEqual(edits(said, p), whole, said);
+  assert.deepEqual(quickEdits('160 by 40 by 30', p)[0], { param: 'l', value: 160, unit: 'mm', source: 'said', label: 'Overall length' });
+  assert.deepEqual(edits('it is 160 by 40', p), mm({ l: 160, w: 40 }));
+  assert.deepEqual(edits('it is 160 by 40', withParams({ l: size('Length', 150), w: size('Width', 45) })), mm({ l: 160, w: 40 }), 'a height is not needed');
+  assert.deepEqual(edits('160 by 30', block(150, 90, 28)), mm({ l: 160, h: 30 }), 'the front');
+
+  const inches = [['l', 6, 'in'], ['w', 1.5, 'in'], ['h', 1, 'in']];
+  for (const said of ['6 by 1.5 by 1 inches', '6 inches by one and a half by 1', '6" x 1 1/2" x 1"']) assert.deepEqual(edits(said, p), inches, said);
+  assert.deepEqual(edits('6 by 1 1/2 by 1', p, 'in'), inches);
+  assert.deepEqual(edits('2 by 1 feet', block(600, 300, 20)), [['l', 24, 'in'], ['w', 12, 'in']]);
+  assert.deepEqual(edits('16 cm by 40 mm by 30 mm', p), [['l', 16, 'cm'], ['w', 40, 'mm'], ['h', 30, 'mm']]);
+
+  assert.deepEqual(edits('40 by 160 by 30', p), mm({ w: 40, l: 160, h: 30 }), 'the one order that fits');
+  assert.deepEqual(new Map(quickEdits('30 by 50 by 50', block(52, 50, 28)).map((l) => [l.param, l.value])), new Map([['l', 50], ['w', 50], ['h', 30]]), 'either 50 is the length');
+  assert.deepEqual(edits('50 by 48 by 52', block(50, 50, 50)), mm({ l: 50, w: 48, h: 52 }), 'the spoken order goes first');
+
+  const toClaude = [
+    'the pocket is 20 by 10', 'the arm is 160 by 40 by 30', 'four by four holes', 'add a 160 by 40 by 30 block', 'it is 160 by 40 by 30 at the back',
+    'is it 160 by 40 by 30', 'it is 160 by 40 by 30?', "it's not 160 by 40 by 30", '160 by 40 by 30 by 20', '160 by 160 by 160', '0 by 0 by 0',
+    '160 by 40 by 30 degrees', '16 cm by 4 by 30 mm', '6 by 1 1/2 by 1', // in what unit?
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  assert.equal(quickEdits('30 by 50 by 55', block(52, 50, 28)), null, 'two orders fit');
+  assert.equal(quickEdits('160 by 40 by 30', withParams({ l: size('Length', 150), w: size('Width', 45) })), null, 'no height');
+  assert.equal(quickEdits('160 by 40 by 30', block(150, 45, 28, { l2: size('Total length', 150) })), null, 'two lengths');
+  assert.deepEqual(edits('160 by 40 by 30', p, 'mm', ['w']), whole, 'one of them answers the question');
+  assert.equal(quickEdits('160 by 40 by 30', p, 'mm', ['al']), null, 'it may be the arm that Claude asked about');
 });
 
 test('sizes given together are all kept, and the longest scales the other guesses', () => {
@@ -1227,7 +1268,7 @@ test('several sizes in one sentence are all changed at once, or none is', () => 
   assert.deepEqual(edit('the tilt angle is 45 degrees and the wall is 3', p), [['a', 45, 'deg'], ['t', 3, 'mm']]);
 
   const toClaude = [
-    'make the wall 3 mm and add a slot', '160 by 60 by 30', "it's 160 by 60 by 30", "it's 160, 60 and 30", 'the wall is 3 mm and the slot is 8 mm',
+    'make the wall 3 mm and add a slot', "it's 160, 60 and 30", 'the wall is 3 mm and the slot is 8 mm',
     'make the wall 3 mm and the hole 8 mm and add a slot', 'make the wall and the hole 8 mm', 'add a 3 mm wall and an 8 mm hole',
     'the wall is 3 mm and the wall is 4 mm', 'the wall is 3 mm and 4 mm', 'the wall is 3 mm thick and 160 long', // one size twice, or no known one
     'is it 160 mm long and 60 wide', 'the wall is 3 mm and is the hole 8 mm', 'the wall is 3 mm and the hole 8 mm?', 'the wall is not 3 mm and the hole 8 mm',

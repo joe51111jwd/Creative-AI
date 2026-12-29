@@ -294,3 +294,32 @@ The test parts in `talk-cad/scripts/eval-cases.mjs` are mostly plates and blocks
 - [ ] C-031b Their pictures are drawn from many sides, open and closed, some dark and some slanted, the way a person would turn them before a camera
 - [ ] C-031c Each is run with pictures only, with words only, and with both, at least twice, and scored with `scripts/shape-score.mjs`. Each piece also gets its own score, and so does the way it moves
 - [ ] C-031d The scores before and after T-029 and T-030 are in the notes, with the time until the first shape and until the last change
+
+### T-032: Send the best pictures, cut to the part and brightened
+James: "use all the frames" of his films, then "reverse engineer how you did that so we can do that for all other models". The app made his stapler again at 9e23735, from pictures only, without a word or a hint. Scored against the real outline (T-033), out of 100:
+
+| Pictures | Score |
+|---|---|
+| his live session | 75 |
+| the sides the app kept itself, one or two at a time (4 replays, two of them with words) | 74, 76, 80, 84 |
+| ten sides picked from both films, whole pictures, in three requests of 6, 4 and 6 | 86, 86 |
+| the same ten, cut to the part and brightened | 89, 92 |
+
+With the picked pictures it found the grooves and the label recess underneath, the anvil, both springs, the rod and the pusher without being told. The second row differs from the third in the pictures and also in how many go together, so which of the two helps more is not known yet. The last two rows differ only in the cutting and brightening.
+- [ ] C-032a The sharpness of a picture is judged on the part, not on the whole view. Judged on the whole view, a sharp room behind a blurred part wins
+- [ ] C-032b Every picture that goes to Claude is cut to the part with some room around it, and scaled so that its long side is about 1500 pixels. When the part cannot be found the whole picture is sent
+- [ ] C-032c A dark part is brightened until its details show: the darkest quarter of the cut comes to about a third of full brightness (gamma 0.4 to 0.9 in the test). The kept file stays as it was filmed. A pale or shiny part needs the opposite: its bright areas are brought down until edges show. The stapler is black, so this half is not tested yet, and the earbuds are white
+- [ ] C-032d As soon as enough sides are in, one full pass gets the best six different ones together: both long sides, an end, the underside, and the open inside. Later sides go in as they come
+- [ ] C-032e Each side keeps its best picture of the whole session, also one taken while the part moves (builds on T-026), and a later, better one takes its place
+- [ ] C-032f Measured with T-033, before and after
+
+### T-033: Practise on the recorded staplers and keep only what scores better
+James: "use those two videos as training data to just keep training off of it, to keep training whatever's working". The practice set is in `recordings/practice-stapler/` of the main checkout, with a README: ten pictures, the real outline and widths, a scorer that needs no Claude, and a runner. It is private, like all recordings: never commit or upload anything from it.
+- [ ] C-033a `scripts/practice.mjs` runs every practice set it finds in the recordings folder through the same code the app uses, three times, and prints each score, the time and what is missing. The scorer in it is general: it takes the outlines and the list of parts from the answer file of the set
+- [ ] C-033b A change to what Claude is told, to the pictures, or to the order of the requests is kept only when the mean of three runs goes up by more than the runs differ among themselves. The table of what was tried, kept and dropped is in the notes, so nobody tries the same thing twice
+- [ ] C-033c No fitting to the stapler. James: "make sure the stuff you're doing is generalized and you're not just overfitting on this one particular problem". The things are split in two: practice things, which may be looked at and tuned on, and blind things, which are only scored. A change is kept only when it helps the practice things on average and makes no blind thing worse. The blind score is the one that is reported
+- [ ] C-033d At least four blind things of different kinds before the first change is kept: something rounded, something pale or shiny, something with several loose pieces, and something plain such as a bracket (T-031, `scripts/eval-cases.mjs`). James's earbuds are blind the first time: score them before anybody looks at what went wrong
+- [ ] C-033e Nothing in the app or in `GUIDE` names, describes or measures a practice thing, and no rule is added that only makes sense for one of them. Each kept change says in one line why it should help for any object
+- [ ] C-033f It stays cheap: only cards that change one of those three things run it, at most two rounds each, and not while another card runs it
+- [ ] C-033g A new recording that James is happy with can become a practice set in a few steps, which are written down. The earbuds can become one after their blind score
+- [ ] C-033h First question to settle: the sides the app kept itself, sent in the same three requests as the picked ones

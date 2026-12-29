@@ -58,17 +58,19 @@ export function sideShown(sentence) {
 const FACE = '(front|back|left|right|top|bottom|under ?side|side)';
 const FROM = `from (?:the ${FACE}(?: side)?|(above|below|underneath))`;
 const THING = '(?<thing>it|the .+)';
+// How people start when they ask to see something. "You can see" is not here: then they show it themselves.
+const ASK = "(?:show(?: me)?|let me see|(?:can|could) i see|(?:i want|i'd like|i would like) to see)";
 const VIEW_ASKED = [
-  `show(?: me)? the ${FACE}(?: side)?(?: view)?(?: of ${THING})?`,
-  `show(?: me)?(?: ${THING})? ${FROM}`,
+  `${ASK} (?:the ${FACE}(?: side)?(?: view)?|a ${FACE}(?: side)? view)(?: of ${THING})?`,
+  `${ASK}(?: ${THING})? ${FROM}`,
   `view ${FROM}`,
-  `turn the model to the ${FACE}(?: side)?(?: view)?`,
-  `(?:go to the )?${FACE} view`,
-  'show me the (whole)(?: thing| model)',
+  `turn ${THING} to the ${FACE}(?: side)?(?: view)?`,
+  `(?:go to (?:the|a) )?${FACE} view`,
+  `${ASK} the (whole)(?: thing| model)`,
   'reset the (view)',
 ].map((words) => new RegExp(`^${words}$`));
 const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', whole: 'iso', view: 'iso' };
-const INSIDE_ASKED = new RegExp(`^(?:show(?: me)? the inside(?: of ${THING})?|look inside(?: it)?|cut it (?:open|in half))$`);
+const INSIDE_ASKED = new RegExp(`^(?:${ASK} (?:the )?inside(?:(?: of)? ${THING})?|(?:look|see) inside(?: it)?|cut it (?:open|in half))$`);
 
 // Whether "it" or "the ..." means the whole part, and not one piece of it.
 const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^the /, '');

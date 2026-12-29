@@ -167,6 +167,39 @@ test('a sentence that only has a side in it asks for no view', () => {
   ]) assert.equal(viewAsked(plainWords(sentence)), null, sentence);
 });
 
+test('asking to see a side works in other everyday words too', () => {
+  for (const lead of ['Show me', 'Let me see', 'Can I see', 'Could I see', 'I want to see', "I'd like to see", 'I’d like to see', 'Okay, I would like to see']) {
+    for (const [rest, view, inside = false] of [
+      ['the back', 'back'], ['the bottom', 'bottom'], ['the left side of the model', 'left'], ['the front of the stapler', 'front'],
+      ['it from above', 'top'], ['the stapler from the left', 'left'], ['a side view', 'right'], ['the top view', 'top'], ['a back view of it', 'back'],
+      ['the whole thing', 'iso'],
+      ['the inside', null, true], ['inside', null, true], ['inside it', null, true], ['the inside of the stapler', null, true],
+      ['the back of the hinge', null], ['the top hole', null], ['the hinge from above', null], ['a side', null], ['a side view of the hinge', null],
+      ['the inside of the hinge', null], ['inside the hinge', null], ['the inside edge', null], ['the back and make it longer', null],
+    ]) {
+      const sentence = `${lead} ${rest}`;
+      assert.equal(viewAsked(plainWords(sentence), 'Stapler'), view, sentence);
+      assert.equal(insideAsked(plainWords(sentence), 'Stapler'), inside, sentence);
+    }
+  }
+  for (const [sentence, view] of [
+    ['Turn it to the back.', 'back'], ['Turn it to the left side.', 'left'], ['Turn the stapler to the front.', 'front'], ['Go to a side view.', 'right'],
+    ['Turn the hinge to the back.', null], ['Turn it to the back hole.', null], ['Turn it.', null],
+  ]) assert.equal(viewAsked(plainWords(sentence), 'Stapler'), view, sentence);
+  for (const sentence of ['See inside.', 'See inside it.']) assert.ok(insideAsked(plainWords(sentence)), sentence);
+});
+
+test('showing a side yourself is not asking to see it', () => {
+  for (const [sentence, side] of [
+    ['You can see the back', 'back'], ['Now you can see the inside', 'inside'], ['This is the back', 'back'], ['the back view', 'back'],
+    ['I can see the back', null], ['You can see inside', null],
+  ]) {
+    assert.equal(viewAsked(plainWords(sentence)), null, sentence);
+    assert.equal(insideAsked(plainWords(sentence)), false, sentence);
+    assert.equal(sideShown(sentence), side, sentence);
+  }
+});
+
 test('the whole part can be called by its name, and a piece of it is not the whole', () => {
   for (const [name, called] of [['Stapler', 'stapler'], ['Tape-measure (small)', 'tape measure small']]) {
     for (const [sentence, view] of [
@@ -175,7 +208,7 @@ test('the whole part can be called by its name, and a piece of it is not the who
       ['Show me the front of the part.', 'front'], ['Show me the part from the top.', 'top'],
       ['Show me the front of the lid.', null], ['Show me the lid from the top.', null], [`Show me the front of the ${called} lid.`, null],
       [`Show me the ${called}.`, null], ['Show the bottom hinge.', null], ['Reset the view and make it longer.', null],
-      ['Here is the bottom.', null], ['Let me see the back.', null], ['Turn it over.', null], ['Look at the front.', null],
+      ['Here is the bottom.', null], ['Turn it over.', null], ['Look at the front.', null],
     ]) assert.equal(viewAsked(plainWords(sentence), name), view, `${name}: ${sentence}`);
     for (const [sentence, asked] of [
       ['Show me the inside.', true], ['Show me the inside of the model.', true], ['Cut it open.', true],

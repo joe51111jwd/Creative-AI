@@ -1,11 +1,11 @@
-// Ctrl+Z takes back what was typed where someone types, and a change to the model everywhere else.
+// Ctrl+Z takes back what was typed where someone types, and a change to the model everywhere else. Ctrl+Y puts it back.
 import assert from 'node:assert/strict';
 import { bench, dimsAre, idle, openPage, speak, test, until, wait } from './page.js';
 
 openPage();
 const FIRST = ['60 mm', '20 mm', '10 mm'];
 const CHANGED = ['60 mm', '20 mm', '15 mm'];
-const block = (depth) => [{ say: `${depth} mm high.` }, { feature: { id: 'body', type: 'extrude', depth, shape: { kind: 'rect', w: 60, h: 20 } } }];
+const block = (depth) => [{ say: `${depth} mm high.` }, { param: 'tall', label: 'Height', value: depth, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 'tall', shape: { kind: 'rect', w: 60, h: 20 } } }];
 const key = (name) => bench.page.keyboard.press(name);
 const words = () => bench.page.locator('#words');
 // Long enough for a change to the model to show.
@@ -32,6 +32,32 @@ test('after a typed change, the key in the empty word box takes it back and puts
   await dimsAre(...FIRST);
   await key('Control+Shift+z');
   await dimsAre(...CHANGED);
+});
+
+test('Ctrl+Y puts a changed size back, but not from a size box with typed text, and Cmd+Y does nothing', async () => {
+  const height = bench.page.getByLabel('Height', { exact: true });
+  await key('Control+z');
+  await dimsAre(...FIRST);
+  await height.fill('15');
+  await height.press('Enter');
+  await dimsAre(...CHANGED);
+  await key('Control+z');
+  await dimsAre(...FIRST);
+
+  await height.fill('12');
+  await key('Control+y');
+  await wait(700);
+  await dimsAre(...FIRST);
+  assert.equal(await bench.page.locator('#redo').isDisabled(), false);
+  await key('Escape');
+
+  await key('Meta+y');
+  await wait(700);
+  await dimsAre(...FIRST);
+  await bench.page.evaluate(() => addEventListener('keydown', (e) => (window.kept = e.defaultPrevented)));
+  await key('Control+y');
+  await dimsAre(...CHANGED);
+  assert.equal(await bench.page.evaluate(() => window.kept), true, 'the browser does nothing of its own');
 });
 
 test('with text in the word box the model stays', async () => {

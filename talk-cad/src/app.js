@@ -7361,7 +7361,7 @@ document.addEventListener('pointerdown', (e) => {
   if (!$('save').contains(e.target)) $('save').open = false;
   if (!$('sayings').contains(e.target) && e.target !== $('what-to-say')) showSayings(false);
 });
-// Where text is typed, Ctrl+Z and Cmd+Z are the browser's own. The word box is emptied when a sentence is sent
+// Where text is typed, Ctrl+Z, Cmd+Z and Ctrl+Y are the browser's own. The word box is emptied when a sentence is sent
 // and keeps the focus, so while it is empty they are for the model.
 const undoesTyping = (target) => target.matches('textarea, input:not([type=range], [type=checkbox])') && !(target === $('words') && !target.value);
 function openSaveByKey() {
@@ -7386,6 +7386,11 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !undoesTyping(e.target)) {
     e.preventDefault();
     (e.shiftKey ? redo : undo)();
+  }
+  // Not Cmd+Y: that opens the history in Chrome on a Mac.
+  if (e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'y' && !undoesTyping(e.target)) {
+    e.preventDefault();
+    redo();
   }
 });
 

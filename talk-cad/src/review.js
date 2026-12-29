@@ -8,7 +8,7 @@ const file = (name) => `/rec/${id}/file/${name}`;
 const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms / 1000) % 60).toFixed(1).padStart(4, '0')}`;
 
 const LANES = [
-  ['Words', ['heard']], ['You pressed or showed', ['press', 'side', 'mark']], ['Stills, taller is sharper', ['still']], ['New sides kept', ['view']],
+  ['Words', ['heard']], ['You pressed or showed', ['press', 'side', 'mark']], ['Stills, taller is sharper', ['still']], ['New sides kept', ['view', 'seen']],
   ['Asked of Claude', ['request', 'reply']], ['Claude’s lines', ['line', 'edit']], ['Model rebuilt', ['build', 'model', 'kept']], ['Errors', ['error']],
 ];
 const WORDS = {
@@ -18,6 +18,7 @@ const WORDS = {
   side: (e) => `Showing: ${e.side}`,
   press: (e) => `Pressed ${e.label || e.control}`,
   view: (e) => `New side kept, ${e.width} × ${e.height}`,
+  seen: (e) => `Claude saw the ${e.side} in picture ${e.picture}${views.has(e.view) ? ` (${views.get(e.view)})` : ''}, ${e.open ? 'open' : 'closed'}${e.sure ? '' : ', not sure'}`,
   request: (e) => `${e.sent ? 'Asked Claude' : 'Would have asked Claude'} to ${{ rough: 'rough out a first shape', words: 'act on the words', fill: 'work the pictures in', look: 'model what it sees', talk: 'act on the words', check: 'compare with the part', repair: 'repair a step' }[e.task] ?? e.task}, ${e.pictures} pictures`,
   reply: (e) => `Claude finished in ${(e.ms / 1000).toFixed(1)} s`,
   line: (e) => `Claude: ${JSON.stringify(e.line)}`,
@@ -30,6 +31,7 @@ const WORDS = {
     return `Model after this answer${later ? `, but this picture was replaced at ${clock(later.t)}` : ''}`;
   },
   kept: (e) => `Kept the earlier model: ${e.before.errors} errors and ${e.before.warnings} warnings before the check, ${e.after.errors} and ${e.after.warnings} after`,
+  overtaken: (e) => `Put aside for new words: ${e.task}`,
   shown: (e) => `Page showed: ${e.text}`,
   error: (e) => `Error in ${e.where}: ${e.text}`,
   mic: (e) => `Mic ${e.state}${e.reason ? ` (${e.reason})` : ''}`,
@@ -52,6 +54,7 @@ const [summary, events] = await Promise.all([
   })),
 ]);
 const byId = new Map(events.map((e) => [e.id, e]));
+const views = new Map(events.filter((e) => e.type === 'view').map((e) => [e.view, e.file]));
 const length = Math.max(1, summary.seconds * 1000);
 function entitle() {
   $('title').textContent = title(session);
@@ -253,6 +256,7 @@ async function detail(e) {
   const down = events.filter((x) => x.cause === e.id || x.causes?.includes(e.id) || x.also?.includes(e.id));
   if (down.length) out.push(make('h2', 'It led to'), ...down.slice(0, 40).map(link));
   if (e.file?.endsWith('.jpg')) out.push(picture(e.file, e.file));
+  if (e.type === 'seen' && views.has(e.view)) out.push(picture(views.get(e.view), views.get(e.view)));
   if (e.type === 'request') {
     const r = await fetch(file(e.file)).then((x) => x.json()).catch(() => null);
     if (shown !== e) return;

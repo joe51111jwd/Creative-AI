@@ -71,16 +71,20 @@ export const readEvents = async (dir) => (await readFile(path.join(dir, 'events.
   }
 });
 
-export const describe = (e, replaced = null) => ({
+// `views` has the file of each kept picture by its number.
+export const describe = (e, replaced = null, views = new Map()) => ({
   heard: () => `${e.via === 'typed' ? 'Typed' : 'Heard'} "${short(e.text)}"`,
   mark: () => 'PROBLEM MARKED',
   side: () => `Showing: ${e.side}`,
   view: () => `Kept a picture of a new side (${e.file})`,
+  seen: () => `Claude saw the ${e.side} in picture ${e.picture}${views.has(e.view) ? ` (${views.get(e.view)})` : ''}, ${e.open ? 'open' : 'closed'}${e.sure ? '' : ', not sure'}`,
   request: () => `${e.sent ? 'Asked Claude' : 'Would have asked Claude'} to ${e.task}, with ${e.pictures} pictures (${e.file})`,
   reply: () => `Claude finished in ${(e.ms / 1000).toFixed(1)} s`,
   line: () => `Claude: ${short(JSON.stringify(e.line))}${e.result === 'error' ? ` REJECTED: ${e.error}` : ''}`,
   build: () => `Model rebuilt in ${Math.round(e.ms)} ms: ${e.steps} steps${e.problems?.length ? `, PROBLEMS: ${short(JSON.stringify(e.problems))}` : ''}`,
   model: () => `Model after this answer (${e.file})${replaced === null ? '' : `, but this picture was replaced at \`${clock(replaced)}\``}`,
+  kept: () => `Kept the earlier model: ${e.before.errors} errors and ${e.before.warnings} warnings before the check, ${e.after.errors} and ${e.after.warnings} after`,
+  overtaken: () => `Put aside for new words: ${e.task}`,
   edit: () => `Changed on the spot: ${short(JSON.stringify(e.line))}`,
   command: () => `Command: ${e.text}`,
   shown: () => `Page ${e.where === 'ask' ? 'asked' : 'said'} "${short(e.text)}"`,
@@ -126,6 +130,14 @@ export async function summarize(dir) {
       problems: before('build')?.problems ?? [],
     };
   });
+  // Which sides Claude recognised, and which kept pictures it never named.
+  const views = new Map(of('view').map((e) => [e.view, e.file]));
+  const seen = of('seen').map((e) => ({ t: e.t, side: e.side, sure: e.sure, picture: e.picture, file: views.get(e.view) ?? null }));
+  const named = new Set(seen.map((e) => e.file));
+  const sides = {
+    seen: Object.values(Object.groupBy(seen, (e) => e.side)).map((all) => all.find((e) => e.sure) ?? all[0]),
+    unnamed: of('view').filter((e) => !named.has(e.file)).map((e) => ({ t: e.t, file: e.file, replaced_by: of('view').find((v) => v.replaces !== undefined && v.replaces === e.view)?.file ?? null })),
+  };
   const files = {};
   for (const f of await readdir(dir, { recursive: true })) {
     const s = await stat(path.join(dir, f)).catch(() => null); // session.json's stand-in may be gone again
@@ -144,6 +156,7 @@ export async function summarize(dir) {
     events: Object.fromEntries(Object.entries(Object.groupBy(events, (e) => e.type)).map(([k, v]) => [k, v.length])),
     films,
     marks,
+    sides,
     files,
   };
   await writeFile(path.join(dir, 'summary.json'), `${JSON.stringify(out, null, 2)}\n`);
@@ -153,7 +166,7 @@ export async function summarize(dir) {
   const known = new Set(events.map((e) => e.id));
   const story = [];
   const tell = (e, depth) => {
-    const text = describe(e, e.type === 'model' ? replaced(e.file, e.t) : null);
+    const text = describe(e, e.type === 'model' ? replaced(e.file, e.t) : null, views);
     if (text) story.push(`${'  '.repeat(depth)}- \`${clock(e.t)}\` #${e.id} ${text}`);
     for (const k of kids.get(e.id) ?? []) tell(k, depth + (text ? 1 : 0));
   };
@@ -178,6 +191,12 @@ ${films.map((f) => `- ${f.file}: ${f.size.join(' × ')}, ${f.seconds} s${f.frame
 ## Problems the person marked
 ${list(marks.map(aboutMark))}
 
+## Sides Claude saw
+${list(sides.seen.map((e) => `${e.side}: ${e.sure ? 'first seen for sure' : 'never for sure, first guessed'} at \`${clock(e.t)}\` in ${e.file ?? `picture ${e.picture}, which was not kept`}`))}
+
+Kept pictures it named no side for:
+${list(sides.unnamed.map((e) => `\`${clock(e.t)}\` ${e.file}${e.replaced_by ? `, replaced by ${e.replaced_by}` : ''}`))}
+${seen.length ? '' : '\nThis recording notes no side at all. Recordings from before the app noted them look the same.\n'}
 ## Errors
 ${list(of('error').map((e) => `\`${clock(e.t)}\` ${e.where}: ${short(e.text)}`))}
 

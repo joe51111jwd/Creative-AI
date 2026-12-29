@@ -13,11 +13,14 @@ async function summaryOf(t, events) {
   await summarize(dir);
   const md = readFileSync(path.join(dir, 'SUMMARY.md'), 'utf8');
   return {
+    md,
     marks: JSON.parse(readFileSync(path.join(dir, 'summary.json'), 'utf8')).marks,
     story: md.split('## What led to what\n')[1].split('\n\n## Files')[0].split('\n'),
-    lines: md.split('## Problems the person marked\n')[1].split('\n\n## Errors')[0].split('\n'),
+    lines: md.split('## Problems the person marked\n')[1].split('\n\n## Sides Claude saw')[0].split('\n'),
   };
 }
+
+const sidesIn = (md) => md.split('## Sides Claude saw\n')[1].split('\n\n## Errors')[0].split('\n');
 
 test('each mark says what was said, what the model was, and what was asked', async (t) => {
   const { marks, lines } = await summaryOf(t, [
@@ -74,6 +77,47 @@ test('a recording with no model events still summarises', async (t) => {
   ]);
   assert.deepEqual(lines, ['- `0:40.0` see no still', '  - Model: nothing built yet', '  - Last request: talk (requests/001.json), written down but not sent']);
   assert.equal(marks[0].model, null);
+});
+
+test('the summary names the sides Claude saw and the pictures it named no side for', async (t) => {
+  const { md, story } = await summaryOf(t, [
+    { t: 1000, type: 'view', view: 1, file: 'views/001.jpg' },
+    { t: 2000, type: 'view', view: 14, file: 'views/014.jpg' },
+    { t: 3000, type: 'view', view: 15, file: 'views/015.jpg', replaces: 1 },
+    { id: 50, t: 4000, type: 'request', task: 'look', pictures: 3, file: 'requests/001.json', sent: true },
+    { t: 5000, type: 'seen', cause: 50, picture: 2, view: 14, side: 'front', open: false, pieces: [], sure: false },
+    { t: 6000, type: 'seen', cause: 50, picture: 2, view: 14, side: 'front', open: false, pieces: [], sure: true },
+    { t: 7000, type: 'seen', cause: 50, picture: 3, view: null, side: 'inside', open: true, pieces: [], sure: false },
+    { t: 8000, type: 'overtaken', cause: 50, task: 'look' },
+    { t: 9000, type: 'kept', cause: 50, before: { errors: 0, warnings: 1 }, after: { errors: 2, warnings: 3 } },
+  ]);
+  assert.deepEqual(story.slice(-5), [
+    '  - `0:05.0` #5 Claude saw the front in picture 2 (views/014.jpg), closed, not sure',
+    '  - `0:06.0` #6 Claude saw the front in picture 2 (views/014.jpg), closed',
+    '  - `0:07.0` #7 Claude saw the inside in picture 3, open, not sure',
+    '  - `0:08.0` #8 Put aside for new words: look',
+    '  - `0:09.0` #9 Kept the earlier model: 0 errors and 1 warnings before the check, 2 and 3 after',
+  ]);
+  assert.deepEqual(sidesIn(md), [
+    '- front: first seen for sure at `0:06.0` in views/014.jpg',
+    '- inside: never for sure, first guessed at `0:07.0` in picture 3, which was not kept',
+    '',
+    'Kept pictures it named no side for:',
+    '- `0:01.0` views/001.jpg, replaced by views/015.jpg',
+    '- `0:03.0` views/015.jpg',
+  ]);
+});
+
+test('a recording from before sides were noted says so', async (t) => {
+  const { md } = await summaryOf(t, [{ t: 1000, type: 'view', view: 1, file: 'views/001.jpg' }]);
+  assert.deepEqual(sidesIn(md), [
+    '- none',
+    '',
+    'Kept pictures it named no side for:',
+    '- `0:01.0` views/001.jpg',
+    '',
+    'This recording notes no side at all. Recordings from before the app noted them look the same.',
+  ]);
 });
 
 // The least of an MP4 that still says how many pictures are in it.

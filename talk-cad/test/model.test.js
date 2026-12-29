@@ -685,14 +685,53 @@ test('a fraction said after millimetres or centimetres belongs to the size', () 
     ['make the wall a millimetre and a half thick', ['t', 1.5, 'mm']],
     ['make the wall a millimetre', ['t', 1, 'mm']],
     ['make the wall a millimetre thicker', ['t', 3, 'mm']],
+    ['make the wall a tenth of a millimetre thicker', ['t', 2.1, 'mm']],
     ['the wall is a millimetre and a half and the width is five centimetres and a half', ['t', 1.5, 'mm'], ['w', 5.5, 'cm']],
     ['the wall is a millimetre and a half, the width is 50 mm', ['t', 1.5, 'mm'], ['w', 50, 'mm']],
   ]) assert.deepEqual(edits(said), lines, said);
   for (const said of [
     'make the wall 2 mm and half the width', 'make the wall a millimetre or two', 'make the wall a millimetre or two thicker',
-    'make the wall a tenth of a millimetre', 'make the wall two tenths of a millimetre', 'make the wall a tenth of a millimetre thicker', 'make the wall a fraction of a millimetre thicker',
+    'make the wall a fraction of a millimetre thicker',
     'make the wall a thousandth of a millimetre', 'make the wall quarter of a millimetre',
   ]) assert.equal(edits(said), null, said);
+});
+
+test('a fraction in digits and tenths "of a" unit are one size', () => {
+  const read = (said) => readSizes(said).sizes.map((x) => [+x.value.toFixed(9), x.unit]);
+  for (const [said, value, unit] of [
+    ['3/8 of an inch', 0.375, 'in'],
+    ['1 3/8 of an inch', 1.375, 'in'],
+    ['1-3/8 of an inch', 1.375, 'in'],
+    ['one and 3/8 of an inch', 1.375, 'in'],
+    ['⅜ of an inch', 0.375, 'in'],
+    ['1/2 of a millimetre', 0.5, 'mm'],
+    ['1/2 of a foot', 6, 'in'],
+    ['a tenth of an inch', 0.1, 'in'],
+    ['three tenths inch', 0.3, 'in'],
+    ['two tenths of a millimetre', 0.2, 'mm'],
+    ['two tenths of a centimetre', 0.2, 'cm'],
+    ['five and two tenths millimetres', 5.2, 'mm'],
+    ['two and a tenth inches', 2.1, 'in'],
+    ['2 mm and a tenth of a millimetre', 2.1, 'mm'],
+    ['five thousandths of an inch', 0.005, 'in'],
+  ]) assert.deepEqual(read(said), [[value, unit]], said);
+  for (const said of ['a tenth', 'the tenth hole', 'a tenth hole', 'a tenth of the width']) assert.deepEqual(read(said), [], said);
+
+  const p = withParams({
+    d: { label: 'Hole diameter', value: 6, unit: 'mm', source: 'guess' },
+    t: { label: 'Wall thickness', value: 2, unit: 'mm', source: 'guess' },
+    c: { label: 'Lid clearance', value: 0.4, unit: 'mm', source: 'guess' },
+    w: { label: 'Overall width', value: 40, unit: 'mm', source: 'guess' },
+  });
+  const edits = (said, unit) => quickEdits(said, p, unit)?.map((x) => [x.param, x.value, x.unit]) ?? null;
+  for (const [said, line] of [
+    ['the hole is 3/8 of an inch', ['d', 0.375, 'in']],
+    ['the wall is a tenth of an inch', ['t', 0.1, 'in']],
+    ['the lid clearance is two tenths of a millimetre', ['c', 0.2, 'mm']],
+  ]) assert.deepEqual(edits(said), [line], said);
+  for (const said of ['the hole is 3/8 of the width', 'the wall is a tenth', 'the wall is two tenths', 'the wall is two and a tenth', 'the wall is a tenth of the width', 'the wall is a tenth thicker', 'the tenth hole is a tenth', 'the hole is a tenth in diameter']) {
+    for (const unit of ['mm', 'in']) assert.equal(edits(said, unit), null, `${said}, on a page in ${unit}`);
+  }
 });
 
 test('other words around such sizes still go to Claude', () => {
@@ -1972,7 +2011,8 @@ test('a bare number answers the size Claude just asked for', () => {
   const part = emptyPart();
   applyLine(part, { param: 'hole_d', value: 7, unit: 'mm', source: 'guess', label: 'Hole diameter' });
   assert.equal(quickEdit('eight millimeters', part, 'mm', ['hole_d']).value, 8);
-  assert.equal(quickEdit("it's 5/16 of an inch", part, 'mm', ['hole_d']), null, 'extra words go to Claude');
+  assert.equal(quickEdit("it's 5/16 of an inch", part, 'mm', ['hole_d']).value, 0.3125);
+  assert.equal(quickEdit("it's 5/16 of the inch", part, 'mm', ['hole_d']), null, 'extra words go to Claude');
   assert.deepEqual([quickEdit('5/16 inch', part, 'mm', ['hole_d'])].map((l) => [l.value, l.unit])[0], [0.3125, 'in']);
   assert.equal(quickEdit('60 mm', part, 'mm', ['hole_d']), null, 'too far from the estimate to be this hole');
   assert.equal(quickEdit('8 mm', part, 'mm', ['hole_d', 'width']), null);

@@ -1021,7 +1021,7 @@ export function lineReader(onObject, onBad = () => {}) {
 const ONES = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
 const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const SCALES = { hundred: 100, thousand: 1000 };
-const DENOM = { half: 2, halves: 2, third: 3, thirds: 3, quarter: 4, quarters: 4, fourth: 4, fourths: 4, eighth: 8, eighths: 8, sixteenth: 16, sixteenths: 16, 'thirty-second': 32, 'thirty-seconds': 32 };
+const DENOM = { half: 2, halves: 2, third: 3, thirds: 3, quarter: 4, quarters: 4, fourth: 4, fourths: 4, eighth: 8, eighths: 8, sixteenth: 16, sixteenths: 16, 'thirty-second': 32, 'thirty-seconds': 32, tenth: 10, tenths: 10 };
 const UNIT_WORDS = { mm: 'mm', millimeter: 'mm', millimeters: 'mm', millimetre: 'mm', millimetres: 'mm', mil: 'mm', mils: 'mm', cm: 'cm', centimeter: 'cm', centimeters: 'cm', centimetre: 'cm', centimetres: 'cm', in: 'in', inch: 'in', inches: 'in', '"': 'in', m: 'm', meter: 'm', meters: 'm', metre: 'm', metres: 'm', ft: 'ft', foot: 'ft', feet: 'ft', thou: 'thou', deg: 'deg', degree: 'deg', degrees: 'deg', '°': 'deg' };
 
 const isMetric = (t) => Object.hasOwn(UNIT_WORDS, t ?? '') && (UNIT_WORDS[t] === 'mm' || UNIT_WORDS[t] === 'cm');
@@ -1047,6 +1047,9 @@ function words(text) {
 // "of an" in "three sixteenths of an inch" belongs to the unit. Returns where the unit is.
 const skipOf = (w, i) => (w[i] === 'of' && (w[i + 1] === 'a' || w[i + 1] === 'an') && Object.hasOwn(UNIT_WORDS, w[i + 2] ?? '') ? i + 2 : i);
 
+// Whether w[i] is the "eighths" of a fraction. A tenth is one only before a unit, as "a tenth hole" is the one after the ninth.
+const isDenom = (w, i) => Object.hasOwn(DENOM, w[i] ?? '') && (DENOM[w[i]] !== 10 || Object.hasOwn(UNIT_WORDS, w[skipOf(w, i + 1)] ?? ''));
+
 // The digit that a word after "point" stands for, or null. "Oh" is a zero only there and in "oh point five".
 const isOh = (t) => t === 'oh' || t === 'o';
 const digitOf = (t) => (isOh(t) ? 0 : Object.hasOwn(ONES, t ?? '') && ONES[t] < 10 ? ONES[t] : null);
@@ -1067,7 +1070,7 @@ function readNumber(w, i) {
     const m = /^(\d+)\/(\d+)$/.exec(t ?? '');
     return m && Number(m[2]) ? Number(m[1]) / Number(m[2]) : null;
   };
-  if (frac(w[i]) !== null) return { value: frac(w[i]), next: i + 1 };
+  if (frac(w[i]) !== null) return { value: frac(w[i]), next: skipOf(w, i + 1) };
   const numeral = /^\d*\.?\d+$/.test(w[i] ?? '');
   if (numeral) value = parseFloat(w[i++]);
   else if (pointAt(w, i)) value = 0;
@@ -1100,15 +1103,15 @@ function readNumber(w, i) {
   }
   if (value === null) {
     if (w[start] === 'half') return { value: 0.5, next: w[start + 1] === 'an' || w[start + 1] === 'a' ? start + 2 : skipOf(w, start + 1) };
-    if ((w[start] === 'a' || w[start] === 'an') && Object.hasOwn(DENOM, w[start + 1] ?? '')) return { value: 1 / DENOM[w[start + 1]], next: skipOf(w, start + 2) };
+    if ((w[start] === 'a' || w[start] === 'an') && isDenom(w, start + 1)) return { value: 1 / DENOM[w[start + 1]], next: skipOf(w, start + 2) };
     if ((w[start] === 'an' || w[start] === 'a') && (w[start + 1] === 'inch' || w[start + 1] === 'thou' || isMetric(w[start + 1]))) return { value: 1, next: start + 1 };
     return null;
   }
   // "three eighths", then "two and three quarters", "2 1/2"
-  if (Object.hasOwn(DENOM, w[i] ?? '')) return { value: value / DENOM[w[i]], next: skipOf(w, i + 1) };
-  if (frac(w[i]) !== null) return { value: value + frac(w[i]), next: i + 1 };
+  if (isDenom(w, i)) return { value: value / DENOM[w[i]], next: skipOf(w, i + 1) };
+  if (frac(w[i]) !== null) return { value: value + frac(w[i]), next: skipOf(w, i + 1) };
   if (w[i] === 'and') {
-    const more = w[i + 1] === 'a' || w[i + 1] === 'an' || w[i + 1] === 'half' || frac(w[i + 1]) !== null || Object.hasOwn(DENOM, w[i + 2] ?? '') ? readNumber(w, i + 1) : null;
+    const more = w[i + 1] === 'a' || w[i + 1] === 'an' || w[i + 1] === 'half' || frac(w[i + 1]) !== null || isDenom(w, i + 2) ? readNumber(w, i + 1) : null;
     if (more && more.value < 1) return { value: value + more.value, next: more.next };
   }
   return { value, next: i };
@@ -1181,7 +1184,7 @@ export function readSizes(text) {
 }
 
 // "3/8", "1 1/4", "one and a quarter": in halves down to 64ths, as on an inch ruler.
-const workshopFraction = (said) => said.some((t) => /^\d+\/(?:2|4|8|16|32|64)$/.test(t) || (Object.hasOwn(DENOM, t) && DENOM[t] !== 3));
+const workshopFraction = (said) => said.some((t) => /^\d+\/(?:2|4|8|16|32|64)$/.test(t) || (Object.hasOwn(DENOM, t) && ![3, 10].includes(DENOM[t])));
 
 // The unit of a length `p` given as the words `said` without one, or null when that is not clear.
 // Workshop fractions are mostly inches, also on a page in millimetres, so there the present size decides.

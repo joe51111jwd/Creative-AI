@@ -98,6 +98,8 @@ onmessage = async ({ data }) => {
       postMessage({ type: 'reply', id, out: kernel.pick(data.group, data.point) });
     } else if (type === 'size') {
       postMessage({ type: 'reply', id, out: kernel.sizeOf(data.group) });
+    } else if (type === 'masses') {
+      postMessage({ type: 'reply', id, out: kernel.masses() });
     } else if (type === 'toBuy') {
       postMessage({ type: 'reply', id, out: kernel.toBuy(data.part) });
     } else if (type === 'export') {

@@ -382,6 +382,7 @@ export function createKernel(r) {
   let lastTouch = null; // the last such look, see touchLook()
   let sizeOf = () => null; // the box around a group before its joint moves it
   let pick = () => null; // tells which step made a spot of it, see stepAt()
+  let masses = () => ({}); // the material of each group, see massesOf()
 
   // The volume of a body, measured once: slow, and each step asks for what the one before it left.
   // Only for shapes that are never changed in place.
@@ -389,6 +390,17 @@ export function createKernel(r) {
   function volumeOf(shape) {
     if (!volumes.has(shape)) volumes.set(shape, r.measureVolume(shape));
     return volumes.get(shape);
+  }
+
+  // The same with the centre of the material.
+  const centred = new WeakMap();
+  function centredOf(shape) {
+    if (!centred.has(shape)) {
+      const mass = r.measureShapeVolumeProperties(shape);
+      centred.set(shape, { volume: mass.volume, centre: mass.centerOfMass });
+      mass.delete();
+    }
+    return centred.get(shape);
   }
 
   // The exact box around a body, measured once for the same reason.
@@ -11960,6 +11972,7 @@ export function createKernel(r) {
     faceBoxes.clear();
     pick = () => null;
     sizeOf = () => null;
+    masses = () => ({});
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const chains = new Map(); // the steps of each group in this build
@@ -12201,6 +12214,11 @@ export function createKernel(r) {
       const rest = full.map(([group, made]) => ({ group, made }));
       return { bodies, body: together([...solids, ...springs]), solid: together(solids), springs, rest, placed: joints };
     });
+    const printed = withoutBought(part);
+    masses = once(() => (printed === part ? massesOf(full) : besides(() => {
+      build(printed, { forFile: true });
+      return masses();
+    })));
     if (!full.length) return { empty: true, problems, ghosts: {} };
     if (forFile) return { empty: false, problems };
 
@@ -12275,6 +12293,25 @@ export function createKernel(r) {
     };
   }
 
+  // The volume of each group and the centre of its material, where it stands before its joint moves it: { group: { volume, centre } }.
+  function massesOf(full) {
+    return Object.fromEntries(full.map(([group, made]) => {
+      const all = [...(made.solid ? [made.solid] : []), ...made.springs].map(centredOf);
+      const volume = all.reduce((sum, one) => sum + one.volume, 0);
+      return [group, { volume, centre: [0, 1, 2].map((k) => all.reduce((sum, one) => sum + one.centre[k] * one.volume, 0) / volume) }];
+    }));
+  }
+
+  // Runs something that builds another part, and leaves what is known of the last built one as it was.
+  function besides(run) {
+    const before = [shown, check, touch, pick, sizeOf, masses];
+    try {
+      return run();
+    } finally {
+      [shown, check, touch, pick, sizeOf, masses] = before;
+    }
+  }
+
   // What to buy for a part, as a list of { part, count }, with the `len` of a part that comes in any length. Builds nothing that shows.
   function toBuy(part) {
     const scope = scopeOf(part);
@@ -12319,6 +12356,8 @@ export function createKernel(r) {
     touch: () => touch(),
     pick: (group, point) => pick(group, point),
     sizeOf: (group) => sizeOf(group),
+    // What is printed of each group of the last built part, as massesOf() gives it. Measured only when asked for, as that is slow.
+    masses: () => masses(),
     step: (name) => r.exportSTEP(named(name), { unit: 'MM', modelUnit: 'MM' }),
     stl,
     stlApart,

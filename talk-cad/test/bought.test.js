@@ -403,6 +403,37 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.deepEqual(kernel.toBuy(part), kernel.buildToPrint(part));
 });
 
+test('the volume and centre of each group leave out what is bought, and stand as before their joints move them', () => {
+  const plate = { id: 'plate', type: 'extrude', at: [10, 0, 0], depth: 10, shape: { kind: 'rect', w: 100, h: 100 } };
+  const lid = { ...bracket, id: 'lid', group: 'lid', at: [0, 0, 40], depth: 10 };
+  const hinge = { id: 'hinge', group: 'lid', axis: '-X', at: [0, 30, 40], min: 0, max: 110, now: 45 };
+  const plain = { ...partOf(plate, lid), joints: [hinge] };
+  const isRight = ({ '': body, lid: top, ...others }) => {
+    near(body.volume, 100000);
+    [10, 0, 5].forEach((v, k) => near(body.centre[k], v));
+    near(top.volume, 72000);
+    [0, 0, 45].forEach((v, k) => near(top.centre[k], v));
+    assert.deepEqual(others, {});
+  };
+  kernel.build(plain);
+  isRight(kernel.masses());
+
+  const more = [servo('servo standard', { at: [10, 0, 10] }), servo('stepper nema17', { id: 'stepper', group: 'motor', at: [200, 0, 0] })];
+  kernel.build({ ...plain, features: [...plain.features, ...more] });
+  const before = measureVolume(kernel.body());
+  const box = kernel.sizeOf('motor');
+  isRight(kernel.masses());
+  assert.equal(kernel.masses(), kernel.masses(), 'worked out once');
+  near(measureVolume(kernel.body()), before);
+  assert.deepEqual(kernel.sizeOf('motor'), box, 'the part that shows is still the one with the motors');
+  assert.equal(kernel.pick('motor', [200 + 42.3 / 2, 0, -5]), 'stepper');
+
+  build(servo('servo standard'));
+  assert.deepEqual(kernel.masses(), {});
+  build();
+  assert.deepEqual(kernel.masses(), {});
+});
+
 test.slow('a pocket for a piece with a servo in it keeps the shape of the servo', () => {
   const block = { ...bracket, at: [0, 0, -60], depth: 100 };
   const horn = { id: 'horn', type: 'cylinder', group: 'motor', at: [0, 0, 6], d: 20, h: 3 };

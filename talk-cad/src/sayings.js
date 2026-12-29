@@ -19,7 +19,7 @@ export const STARTS = [
 // which also tells whether the part takes those of `grows` and `toLength`.
 export const SAYINGS = [
   { group: 'Start with', examples: STARTS.slice(0, 3), when: ({ building, steps }) => building && !steps },
-  { group: 'Sizes', examples: [{ words: ({ size }) => size, when: 'size' }, { words: ({ askSize }) => askSize, when: 'askSize' }, { words: 'how big is it', when: 'steps' }, { words: 'which sizes are still guesses', when: 'guesses' }, { words: ALL_RIGHT, when: 'confirms' }, { words: 'use the ruler', when: 'disagrees' }, { words: 'keep mine', when: 'disagrees' }] },
+  { group: 'Sizes', examples: [{ words: ({ size }) => size, when: 'size' }, { words: ({ askSize }) => askSize, when: 'askSize' }, { words: 'how big is it', when: 'steps' }, { words: 'how heavy is it', when: 'steps' }, { words: 'which sizes are still guesses', when: 'guesses' }, { words: ALL_RIGHT, when: 'confirms' }, { words: 'use the ruler', when: 'disagrees' }, { words: 'keep mine', when: 'disagrees' }] },
   { group: 'All of it', examples: [{ words: GROW, when: 'grows' }, { words: lengthWords, when: 'toLength' }], when: 'model' },
   { group: 'Units', examples: [{ words: 'show it in inches', when: 'metric' }, { words: 'use millimetres', when: 'inches' }] },
   { group: 'Undo', examples: [{ words: 'undo that', when: ({ undos }) => undos === 1 }, { words: 'undo the last two changes', when: ({ undos }) => undos > 1 }, { words: 'redo', when: 'undone' }, { words: 'never mind', when: 'waiting' }] },

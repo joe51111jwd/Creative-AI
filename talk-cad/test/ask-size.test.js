@@ -137,6 +137,28 @@ test('the size of one piece is that of the closed piece, with no request', async
   assert.equal(bench.asked.length + bench.quick.length, before);
 });
 
+test('the weight is answered with no request, for all of it and for one piece, without the motor', async () => {
+  const slab = (id, w, z, more) => ({ id, type: 'extrude', depth: 10, shape: { kind: 'rect', w, h: 100 }, at: [0, 0, z], ...more });
+  const plate = slab('plate', 100, 0);
+  const open = async (features) => {
+    const part = { name: 'Holder', named: true, params: {}, features, joints: [], notes: [] };
+    await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+    await until((n) => document.querySelectorAll('#steps li').length === n, features.length);
+  };
+  const before = bench.asked.length + bench.quick.length;
+  await type('show it in millimetres');
+  await open([plate]);
+  await type('How heavy is it?');
+  await said('About 124 g, printed solid in PLA.');
+  await open([plate, slab('fore', 50, 10, { group: 'forearm' }), { id: 'motor', type: 'bought', part: 'stepper nema17', group: 'motor', at: [0, 0, 100] }]);
+  await type('how much does it weigh');
+  await said('About 186 g, printed solid in PLA. The motors come on top.');
+  await type('how much does the forearm weigh');
+  await said('The forearm is about 62 g, printed solid in PLA.');
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length + bench.quick.length, before);
+});
+
 test('how far a piece goes is answered with no request, and a name that fits two pieces goes to Claude', async () => {
   const groups = ['lid', 'drawer', 'crank', 'gear', 'left_door', 'right_door', 'piston'];
   const hinge = (group, max, now, min = 0) => ({ id: `${group}_hinge`, group, axis: '+X', at: [0, 0, 0], min, max, now });

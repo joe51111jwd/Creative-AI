@@ -276,6 +276,12 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
       while (running) await running;
       return builder.call({ type: 'size', group }, limit).catch(() => null);
     },
+    // The volume and centre of what is printed of each group of the part that shows, before its joints move it:
+    // { group: { volume, centre } }, or null. Any build goes first.
+    async masses() {
+      while (running) await running;
+      return builder.call({ type: 'masses' }, limit).catch(() => null);
+    },
     // What to buy for a part, as a list of { part, len, count }, or null. Any build goes first.
     async toBuy(part) {
       while (running) await running;

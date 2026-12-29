@@ -6668,6 +6668,55 @@ export function wholeSizeSaid(asked, part, box, unit, invented = false, piece = 
   return `${it} is ${first}, ${second} and ${third}.${guesses.length ? ` ${which} ${unsure}.` : ''}`;
 }
 
+const HOW_HEAVY = [
+  /^how heavy (?:is|are) (?<piece>.+)$/,
+  /^how much (?:does|do|will|would) (?<piece>.+) weigh$/,
+  /^what (?:does|do|will|would) (?<piece>.+) weigh$/,
+  /^what(?:'?s| is) the weight of (?<piece>.+)$/,
+  /^what(?:'?s| is) (?<piece>its) weight$/,
+  /^tell me how (?:heavy (?<piece>.+) (?:is|are)|much (?<other>.+) weighs?)$/,
+];
+
+// What a whole sentence in plain words asks the weight of: { name, group } for one piece, both null for the whole part.
+// Null for anything else, such as "how heavy is this", which may be what they hold, and for a piece that is bought: Claude may know that weight.
+export function weightAsked(plain, part) {
+  const said = HOW_HEAVY.map((pattern) => pattern.exec(withoutAfter(plain))?.groups).find(Boolean);
+  if (!said) return null;
+  const piece = said.piece ?? said.other;
+  if (['this', 'everything', 'its size'].includes(piece)) return null;
+  if (piece === 'its' || isWhole(piece, part) || isShortName(piece, part)) return { name: null, group: null };
+  const name = piece.replace(new RegExp(`^${THE}`), '');
+  const group = name === piece ? null : groupMeant(name, part);
+  if (group === null || onlyBought(part.features.filter((f) => (f.group ?? '') === group && !f.off), part)) return null;
+  return { name, group };
+}
+
+const PLA = 1.24 / 1000; // g per mm3
+const GRAMS_PER_OUNCE = 28.349523125;
+
+// What the bought parts in some steps, or in what those copy, are called together: "motors and screws". Empty when there are none.
+function boughtNames(steps, part) {
+  const all = new Set(steps); // grows while it is walked
+  for (const f of all) if (f.type === 'copy') for (const x of part.features) if (x.group === f.of && !x.off) all.add(x);
+  const kinds = new Set([...all].filter(isBought).map((f) => String(f.part).split(' ').at(-2)));
+  const names = ['motors', 'bearings', 'screws', 'nuts'].filter((name) => TO_BUY[name].some((kind) => kinds.has(kind)));
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? (kinds.size ? 'bought parts' : '');
+}
+
+// The answer to weightAsked(), from the `masses` that the kernel gives: "About 180 g, printed solid in PLA. The motors and screws come on top."
+// In ounces when the page shows inches. Null when that piece could not be measured.
+export function weightSaid({ name, group }, part, masses, unit) {
+  const printed = name === null ? Object.values(masses) : [masses[group]].filter(Boolean);
+  const steps = part.features.filter((f) => !f.off && (name === null || (f.group ?? '') === group));
+  const bought = boughtNames(steps, part);
+  if (!printed.length) return name === null && bought ? 'Nothing in it is printed, so there is no weight to work out.' : null;
+  const grams = printed.reduce((sum, { volume }) => sum + volume, 0) * PLA;
+  const [amount, shown] = unit === 'in' ? [grams / GRAMS_PER_OUNCE, 'oz'] : [grams, 'g'];
+  const about = amount < 0.1 ? 'less than 0.1' : `about ${+amount.toFixed(amount < 9.95 ? 1 : 0)}`;
+  const start = name === null ? about[0].toUpperCase() + about.slice(1) : `The ${name} is ${about}`;
+  return `${start} ${shown}, printed solid in PLA.${bought ? ` The ${bought} come on top.` : ''}`;
+}
+
 // Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".
 export const asksForName = (text) => /\b(re|file)?nam(e|ing)|\bcall/i.test(text);
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -7620,6 +7620,45 @@ test('the size of one piece is said with its name, and no overall size turns it 
   assert.equal(says('all', { h: size('Overall height', 40) }, [40, 100, 10], 'handle'), 'The handle is 100 mm long, 40 mm wide and 10 mm high.');
   assert.equal(says('all', { l: size('Overall length', 160) }, [150, 60, 3]), 'The lid is 150 mm long, 60 mm wide and 3 mm high.', 'the guess is about another size');
   assert.equal(says('all', { w: size('Overall width', 160, 'said') }, [160, 60, 3]), 'The lid is 160 mm wide, 60 mm deep and 3 mm high.');
+});
+
+test('a question about the weight is told from one that says more, and finds the piece', () => {
+  const step = (id, group, more) => ({ id, group, type: 'extrude', depth: 4, shape: { kind: 'rect', w: 9, h: 9 }, ...more });
+  const motor = { id: 'servo', type: 'bought', part: 'servo micro' };
+  const features = [step('base'), step('fore', 'forearm'), { ...motor, group: 'forearm' }, { ...motor, id: 'other', group: 'motor' }, step('left', 'left_door'), step('right', 'right_door')];
+  const part = { ...withParams({}), name: 'Robot arm', features };
+  const asks = (words) => weightAsked(plainWords(words), part);
+  for (const words of ['How heavy is it?', 'how much does it weigh', 'What does it weigh?', 'how heavy is the model', 'how much does the robot arm weigh', 'how much will it weigh', "what's its weight", 'what is the weight of the part', 'tell me how much it weighs', 'tell me how heavy it is', 'how heavy is it right now']) {
+    assert.deepEqual(asks(words), { name: null, group: null }, words);
+  }
+  for (const words of ['How much does the forearm weigh?', 'how heavy is the forearm', 'what does the forearm weigh', 'tell me how heavy the forearm is']) assert.deepEqual(asks(words), { name: 'forearm', group: 'forearm' }, words);
+  assert.deepEqual(asks('how heavy is the body'), { name: 'body', group: '' });
+  for (const words of ['how heavy is it and make it lighter', 'how heavy is it with the motors', 'how much does it weigh in steel', 'how heavy is this', 'how heavy is the motor', 'how heavy is the door', 'how heavy is the handle', 'how much weight does it hold', 'how heavy should it be', 'it is too heavy', 'make it weigh 100 g', '']) {
+    assert.equal(asks(words), null, words);
+  }
+});
+
+test('the weight is that of the printed pieces in grams or ounces, and tells what comes on top', () => {
+  const solid = (group) => ({ id: `${group}_body`, group, type: 'extrude', depth: 4, shape: { kind: 'rect', w: 9, h: 9 } });
+  const buy = (part, group, more) => ({ id: `${part} ${group}`, type: 'bought', part, group, ...more });
+  const whole = { name: null, group: null };
+  const says = (features, volumes, asked = whole, unit = 'mm') => weightSaid(asked, { ...withParams({}), features }, Object.fromEntries(Object.entries(volumes).map(([group, volume]) => [group, { volume, centre: [0, 0, 0] }])), unit);
+  const forearm = { name: 'forearm', group: 'fore' };
+  const arm = [solid('base'), solid('fore')];
+  assert.equal(says(arm, { base: 100000 }), 'About 124 g, printed solid in PLA.');
+  assert.equal(says(arm, { base: 100000 }, whole, 'in'), 'About 4.4 oz, printed solid in PLA.');
+  assert.equal(says(arm, { base: 100000, fore: 5000 }), 'About 130 g, printed solid in PLA.');
+  assert.equal(says(arm, { base: 100000, fore: 5000 }, forearm), 'The forearm is about 6.2 g, printed solid in PLA.');
+  assert.equal(says(arm, { fore: 10 }, forearm), 'The forearm is less than 0.1 g, printed solid in PLA.');
+  assert.equal(says(arm, { base: 10 }), 'Less than 0.1 g, printed solid in PLA.');
+  assert.equal(says(arm, { base: 100000 }, forearm), null);
+
+  const bought = [...arm, buy('servo micro', 'base'), buy('screw M3', 'fore'), buy('bearing 608', 'fore', { op: 'cut' }), buy('lead screw nut T8', 'fore', { off: true })];
+  assert.match(says(bought, { base: 1000, fore: 1000 }), /PLA\. The motors and screws come on top\.$/);
+  assert.match(says(bought, { fore: 1000 }, forearm), /PLA\. The screws come on top\.$/);
+  const copied = [...bought, { id: 'twin', type: 'copy', group: 'twin', of: 'fore' }];
+  assert.match(says(copied, { twin: 1000 }, { name: 'twin', group: 'twin' }), /The screws come on top\.$/);
+  assert.equal(says([buy('servo micro', 'motor')], {}), 'Nothing in it is printed, so there is no weight to work out.');
 });
 
 test('a size is shown in the unit that was picked', () => {

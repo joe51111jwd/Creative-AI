@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, rulerSettled, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -2772,6 +2772,56 @@ test('a name means all steps of a piece, or one step with just that name', () =>
   assert.deepEqual(found('screw hole in the lid'), [], 'this is about something else');
   p.features.push({ id: 'rim', group: 'lid' });
   assert.deepEqual(found('lid'), ['rim'], 'the whole name goes before a word of it');
+});
+
+test('a name to remove means one whole group or one step, and nothing that stays may need it', () => {
+  const body = { id: 'body', type: 'extrude' };
+  const hole = { id: 'hole', type: 'hole' };
+  const lid = [{ id: 'cover', type: 'extrude', group: 'top_lid' }, { id: 'knob', type: 'cylinder', group: 'top_lid' }];
+  const base = [body, hole, ...lid];
+  const found = (name, features = base, joints = []) => {
+    const all = removalNamed(name, { ...emptyPart(), features, joints });
+    return all && [...all.steps, ...all.groups.map((g) => `all of ${g}`)].join();
+  };
+  assert.equal(found('lid'), 'cover,knob,all of top_lid');
+  assert.equal(found('hole'), 'hole');
+  assert.equal(found('knob'), 'knob');
+  assert.equal(found('cover'), null, 'the knob is built on it');
+  assert.equal(found('body'), null, 'the hole is cut from it');
+  assert.equal(found('handle'), null);
+  assert.equal(found('top'), null, 'not the head word of "top lid"');
+  assert.equal(found('hole', [body, hole, { ...hole, id: 'hole_2', label: 'Hole' }]), null, 'two steps');
+  assert.equal(found('lid', [...base, { ...lid[0], id: 'low', group: 'low_lid' }]), null, 'two groups');
+  assert.equal(found('lid', [...base, { ...hole, id: 'lid' }]), null, 'a group and a step elsewhere');
+  assert.equal(found('body', [body]), 'body');
+  for (const needs of [{ type: 'copy', group: 'other', of: 'top_lid' }, { type: 'pocket', for: 'top_lid' }, { type: 'spring', to: 'top_lid' }]) {
+    assert.equal(found('lid', [...base, { id: 'more', ...needs }]), null, needs.type);
+  }
+  const joint = (id, group, on) => ({ id, group, on });
+  assert.ok(found('lid', base, [joint('lid_hinge', 'top_lid', 'arm')]), 'its own joint goes along');
+  assert.equal(found('lid', base, [joint('arm_hinge', 'arm', 'top_lid')]), null, 'it carries the arm');
+});
+
+test('a group is taken out with its joint, and the ties and moves that need them', () => {
+  const step = (id, group, h) => ({ id, group, type: 'cylinder', d: 5, h });
+  const joint = (id, group, max) => ({ id, group, axis: '+X', at: [0, 0, 0], min: 0, max, now: 0 });
+  const p = emptyPart();
+  for (const [param, value] of [['lid_h', 4], ['lid_max', 80], ['arm_h', 9]]) applyLine(p, { param, value, unit: param === 'lid_max' ? 'deg' : 'mm' });
+  for (const feature of [step('body'), step('cover', 'lid', 'lid_h'), step('arm', 'arm', 'arm_h'), step('leg', 'leg', 'arm_h')]) applyLine(p, { feature });
+  for (const j of [joint('lid_hinge', 'lid', 'lid_max'), joint('arm_hinge', 'arm', 90), joint('leg_hinge', 'leg', 90)]) applyLine(p, { joint: j });
+  applyLine(p, { tie: { id: 'pin', groups: ['lid', 'arm'], at: [0, 0, 5] } });
+  applyLine(p, { tie: { id: 'gears', joints: ['lid_hinge', 'arm_hinge'], ratio: 2 } });
+  applyLine(p, { tie: { id: 'legs', joints: ['arm_hinge', 'leg_hinge'], ratio: 1 } });
+  applyLine(p, { motion: { id: 'round', moves: [{ together: [{ joint: 'lid_hinge', to: 80 }, { joint: 'arm_hinge', to: 40 }] }, { joint: 'lid_hinge', to: 0 }] } });
+  assert.equal(p.ties.length, 3);
+  const only = clone(p);
+  takeOut(only, ['cover']);
+  assert.equal(only.joints.length, 3, 'one step alone leaves the joints');
+  assert.deepEqual([...takeOut(p, ['cover'], ['lid'])].sort(), ['lid_h', 'lid_max']);
+  assert.deepEqual(p.features.map((f) => f.id), ['body', 'arm', 'leg']);
+  assert.deepEqual(p.joints.map((j) => j.id), ['arm_hinge', 'leg_hinge']);
+  assert.deepEqual(p.ties.map((t) => t.id), ['legs']);
+  assert.deepEqual(p.motion.moves, [{ joint: 'arm_hinge', to: 40, s: 1 }]);
 });
 
 test('"open it" means the hinges, or the slides when there is no hinge, and a named slide always moves', () => {

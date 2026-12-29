@@ -2444,6 +2444,47 @@ export function stepsNamed(name, part) {
   return ways.map((fits) => part.features.filter(fits)).find((steps) => steps.length) ?? [];
 }
 
+// The groups that a step, joint or tie names, its own among them.
+export const groupsIn = (v) => [v.group, v.on, v.of, v.for, v.to, ...[v.groups ?? []].flat()].filter((name) => typeof name === 'string');
+
+// What "remove the lid" takes out: { steps: their ids, groups: those left empty, whose joints go too }. Null unless
+// the name means one whole group or one step, and nothing that stays needs it.
+export function removalNamed(name, part) {
+  const said = plain(name);
+  const steps = stepsNamed(name, part);
+  const [first] = steps;
+  if (!first) return null;
+  const inGroup = (f) => (f.group ?? '') === (first.group ?? '');
+  const stay = part.features.filter((f) => !steps.includes(f));
+  const whole = !stay.some(inGroup);
+  if (steps.length > 1 && !(whole && steps.every(inGroup))) return null;
+  // "The hole" is not all of "hole_plate", though "the lid" is all of "top_lid".
+  if (!(steps.length === 1 && isCalled(first, said)) && !plain(first.group ?? '').endsWith(said)) return null;
+  if (stay.some((f) => isCalled(f, said))) return null;
+  // The rest of a piece is built on its first body.
+  if (!whole) return part.features.find((f) => inGroup(f) && isBody(f)) === first ? null : { steps: [first.id], groups: [] };
+  const joints = (part.joints ?? []).filter((j) => !inGroup(j));
+  if ([...stay, ...joints].some((v) => groupsIn(v).includes(first.group ?? ''))) return null;
+  return { steps: steps.map((f) => f.id), groups: first.group ? [first.group] : [] };
+}
+
+// Takes out the steps `ids`, and the joints of `groups` with the ties and moves that need them.
+// Returns the names of the sizes that all of it used.
+export function takeOut(part, ids, groups = []) {
+  const all = () => [...part.features, ...(part.joints ?? []), ...(part.ties ?? [])];
+  const before = all();
+  part.features = part.features.filter((f) => !ids.includes(f.id));
+  if (groups.length && part.joints) {
+    part.joints = part.joints.filter((j) => !groups.includes(j.group));
+    const { joints } = part;
+    keepTies(part, (t) => (t.joints ? t.joints.every((id) => joints.some((j) => j.id === id)) : t.groups.some((g) => hasJoint(joints, g)) && !t.groups.some((g) => groups.includes(g))));
+    fitMotion(part);
+  }
+  const left = new Set(all());
+  return new Set(before.filter((v) => !left.has(v)).flatMap((v) => [...paramsUsed(v, part)]));
+}
+
+export const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'pocket', 'fillet', 'chamfer', 'shell', 'spring'].includes(f.type);
 const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
 
 // What to call a piece in "hide the ...", or null while fewer than two named pieces are to be seen.

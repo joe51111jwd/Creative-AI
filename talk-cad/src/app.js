@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, inConflict, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessRatio, guessesConfirmed, guessesText, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -281,21 +281,7 @@ const panel = createPanel({
     else f.off = true;
     byHand(f.off ? `I hid the step "${stepName(f)}" by hand. Keep it hidden unless I ask.` : `I showed the step "${stepName(f)}" again by hand. Do not hide it unless I ask.`);
   }),
-  onRemove(id) {
-    let gone;
-    edit(() => {
-      const step = s.part.features.find((x) => x.id === id);
-      byHand(`I removed the step "${stepName(step)}" by hand. Do not add it again unless I ask.`);
-      applyLine(s.part, { remove: id });
-      gone = dropGuesses(s.part, paramsUsed(step, s.part));
-      inFlight().forEach((r) => r.removed.add(id));
-    }, [], 'without that step');
-    const asked = gone.find((name) => s.ask.params.includes(name));
-    if (!asked) return;
-    settleAsk(asked);
-    draw();
-    save();
-  },
+  onRemove: (id) => removeSteps([id], `I removed the step "${stepName(s.part.features.find((f) => f.id === id))}" by hand. Do not add it again unless I ask.`),
   onForget: (text) => edit(() => {
     forgetNotes(s.part, [text]);
     byHand(removedNote(text));
@@ -496,7 +482,6 @@ function takeOver() {
 }
 
 const isError = (p) => p.level === 'error';
-const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'pocket', 'fillet', 'chamfer', 'shell', 'spring'].includes(f.type);
 
 // A step's name as it reads inside a sentence, after "the".
 const nameInside = (f) => stepName(f).replace(/^(the|an?) /i, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
@@ -971,6 +956,31 @@ function hideSteps(steps, off, name) {
   say(off ? `${it} is hidden. Saved files leave it out until you show it again.` : `${it} is back.`);
 }
 
+// Takes steps out as one edit, and with `groups` also the joints of those. `told` is what Claude hears of it.
+function removeSteps(ids, told, groups = []) {
+  let gone;
+  edit(() => {
+    byHand(told);
+    gone = dropGuesses(s.part, takeOut(s.part, ids, groups));
+    for (const r of inFlight()) {
+      ids.forEach((id) => r.removed.add(id));
+      groups.forEach((group) => r.emptied.add(group));
+    }
+  }, [], 'without that step');
+  const asked = gone.find((name) => s.ask.params.includes(name));
+  if (!asked) return;
+  settleAsk(asked);
+  draw();
+  save();
+}
+
+function removeNamed(name) {
+  const { steps, groups } = removalNamed(name, s.part);
+  const list = steps.map((id) => `"${stepName(s.part.features.find((f) => f.id === id))}"`).join(', ');
+  say(`The ${name} is removed. Say undo to bring it back.`);
+  removeSteps(steps, `I removed the ${name} myself, which is these steps: ${list}. Do not add it again unless I ask.`, groups);
+}
+
 function drawLooks() {
   $('inside').setAttribute('aria-pressed', String(viewer.inside));
   $('apart').setAttribute('aria-pressed', String(viewer.apart));
@@ -1102,6 +1112,7 @@ const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check
 const WHOLE_COMMANDS = [
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
   ...SAVE_COMMANDS,
+  [/^(?:remove|delete|get rid of) the (.+)$/, (m) => removeNamed(m[1]), (m) => removalNamed(m[1], s.part) !== null],
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, viewOnly(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
   // The names on the buttons under the 3D view. "Right" is on none of them, and mostly means yes.
@@ -1671,7 +1682,7 @@ async function ask(task, unprompted = false, beside = false) {
     uncompared: task === 'check' && { steps, changed, together },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
-    turned: new Set(), limited: new Set(), removed: new Set(), // joints moved, joints given an end and steps removed by hand since it was sent
+    turned: new Set(), limited: new Set(), removed: new Set(), emptied: new Set(), // joints moved, joints given an end, steps removed and groups removed whole by hand since it was sent
     sent: new Map(), // the joints in its lines, until settleJoints()
   };
   if (beside) aside.push(mine);
@@ -1944,11 +1955,11 @@ async function land(mine) {
   remember((mine.before = clone(now)));
   s.part = clone(mine.part);
   forgetNotes(s.part, now.forgotten);
-  s.part.features = s.part.features.filter((f) => !mine.removed.has(f.id));
+  const used = takeOut(s.part, [...mine.removed], [...mine.emptied]);
   if (now.name !== mine.part.name) s.part.name = now.name;
   if (now.named) s.part.named = true;
   for (const line of mine.held) take(line, mine);
-  for (const f of mine.part.features) if (mine.removed.has(f.id)) dropGuesses(s.part, paramsUsed(f, mine.part));
+  dropGuesses(s.part, used);
   for (const [name, p] of Object.entries(now.params)) {
     const was = mine.part.params[name];
     const decided = JSON.stringify(p.refused) !== JSON.stringify(was?.refused); // on what the ruler read
@@ -2052,6 +2063,7 @@ async function repair(mine) {
   mine.turned.clear(); // it is sent the part as they left it
   mine.limited.clear();
   mine.removed.clear();
+  mine.emptied.clear();
   mine.repairing = true;
   sendWaiting();
   try {
@@ -2079,7 +2091,7 @@ function makePieces() {
   auto.pieces = 'done';
   const found = piecesOf(s.part, camera.views);
   if (found.length < 2) return;
-  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), removed: new Set(), sent: new Map() }));
+  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), removed: new Set(), emptied: new Set(), sent: new Map() }));
   const queue = [...crew];
   const next = async () => {
     for (let mine = queue.shift(); mine; mine = queue.shift()) {
@@ -2127,6 +2139,7 @@ async function makePiece(mine) {
   mine.turned.clear();
   mine.limited.clear();
   mine.removed.clear();
+  mine.emptied.clear();
   const talk = s.talk.filter((t) => !t.fresh);
   const pics = await piecePictures(found);
   if (!going(mine)) return;
@@ -2147,7 +2160,7 @@ async function landPiece(mine) {
     if (given.seen || given.empty) continue; // the sides are known, and a cut is not the picture it came from
     const { line, reason } = lineForPiece(given, mine.piece, draft, names);
     if (!line) trace('line', { line: given, result: 'refused', changed: false, error: reason }, mine.event);
-    else if (stillWanted([line], mine.part, s.part).length) {
+    else if (asTheyLeftIt(line, mine) && stillWanted([line], mine.part, s.part).length) {
       const res = applyLine(draft, line);
       if (res.kind === 'error' && !line.remove) mine.errors.push(res.text);
       lines.push(line);
@@ -2240,7 +2253,7 @@ async function judge(check) {
   const sent = given.find((p) => p.model);
   const photos = photosToJudge(given);
   if (!(late || sent) || !photos.length || !(steps.length || sizes.length)) return;
-  const mine = (judging = { task: 'judge', late, stop: new AbortController(), held: [], errors: [], turned: new Set(), limited: new Set(), removed: new Set(), sent: new Map() });
+  const mine = (judging = { task: 'judge', late, stop: new AbortController(), held: [], errors: [], turned: new Set(), limited: new Set(), removed: new Set(), emptied: new Set(), sent: new Map() });
   try {
     const picture = async (part) => viewer.sheet(hasInside(part), await engine.unseen(part));
     const earlier = late ? await picture(old) : sent.blob;
@@ -2297,11 +2310,19 @@ function dropJudge() {
   judging = null;
 }
 
+// Whether a line adds to a group they have removed whole, or needs it or its joint.
+function needsRemoved({ feature, joint, tie, motion }, mine) {
+  const thing = feature ?? joint ?? tie;
+  if (thing && groupsIn(thing).some((group) => mine.emptied.has(group))) return true;
+  const moved = [motion?.moves ?? []].flat().flatMap((m) => m?.together ?? [m]).map((m) => m?.joint);
+  return [...[tie?.joints ?? []].flat(), ...moved].some((id) => !s.part.joints?.some((j) => j.id === id));
+}
+
 // The line without what would undo a change made by hand since its request was sent, or null if nothing is left of it.
 // A name they typed stays however long ago that was, unless what they said since asks for another.
 function asTheyLeftIt(line, mine) {
   if (typeof line.rename === 'string' && s.part.named && !(mine.naming && s.part.name === mine.part.name)) return null;
-  if (mine.removed.has(line.feature?.id)) return null;
+  if (mine.removed.has(line.feature?.id) || (mine.emptied.size && needsRemoved(line, mine))) return null;
   const joint = line.joint && s.part.joints?.find((j) => j.id === line.joint.id);
   if (!joint) return line;
   const { id, now, min, max } = asWritten(joint);

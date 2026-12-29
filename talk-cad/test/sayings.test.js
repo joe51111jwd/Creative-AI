@@ -267,6 +267,12 @@ test('the picture is frozen by a whole sentence, while there is one on screen th
   for (const words of ['the slot measures 8 mm', 'measure the slot', 'measure this 8 mm slot', 'freeze the lid']) assert.ok(!inMode('live')(words), words);
 });
 
+test('a piece is removed by a whole sentence, when its name leaves no doubt', () => {
+  const runs = commandsWith(STATES[3]);
+  for (const words of ['Remove the lid.', 'okay, delete the lid', 'get rid of the lid please']) assert.ok(runs(words), words);
+  for (const words of ['remove the handle', 'remove it', 'remove the lid and make the wall 3 mm', 'remove the lid from the picture', 'remove the edge of the lid']) assert.equal(runs(words), false, words);
+});
+
 const BUTTONS = { Front: 'front', Top: 'top', Side: 'right', Back: 'back', Left: 'left', Bottom: 'bottom', '3D': 'iso' };
 
 test('the name on a view button does what the button does, only as the whole sentence', () => {

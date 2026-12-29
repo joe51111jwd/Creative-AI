@@ -11,6 +11,7 @@ const SKETCH = {
   Z: { u: [1, 0, 0], n: [0, 0, 1], sign: 1 },
 };
 const TOL = 1e-3;
+const ROUNDS = ['extrude', 'cylinder', 'revolve', 'loft']; // steps that take "round"
 
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -395,7 +396,17 @@ export function createKernel(r) {
     return [...picked];
   }
 
-  function blend(body, f, num, warn) {
+  // Just past the largest radius that fits, the fillet comes back inside out or
+  // in pieces instead of failing.
+  function sound(solid) {
+    const check = new (r.getOC().BRepCheck_Analyzer)(solid.wrapped, true);
+    const valid = check.IsValid();
+    check.delete();
+    return valid;
+  }
+
+  // `whole` takes every edge or none, instead of as many as will go.
+  function blend(body, f, num, warn, whole = false) {
     const rad = num(f.r ?? f.d ?? f.size);
     if (!(rad > 0)) throw new Error('radius must be more than 0');
     const how = f.type;
@@ -404,7 +415,8 @@ export function createKernel(r) {
     const volume = r.measureVolume(body);
     const ok = (s) => {
       const v = r.measureVolume(s);
-      return v > 0 && Math.abs(v - volume) < volume * 0.9 && s.faces.length > 0;
+      if (!(v > 0 && Math.abs(v - volume) < volume * 0.9 && s.faces.length > 0)) return false;
+      return !whole || sound(s);
     };
     try {
       const out = body[how]((e) => (edges.some((x) => x.edge.isSame(e)) ? rad : null));
@@ -414,7 +426,7 @@ export function createKernel(r) {
     }
     let done = 0;
     let out = body;
-    for (const e of edges) {
+    for (const e of whole ? [] : edges) {
       try {
         const now = edgeInfo(out).filter((x) => x.type === e.type).sort((a, b) => dist(a.mid, e.mid) - dist(b.mid, e.mid))[0];
         if (!now || dist(now.mid, e.mid) > rad * 2) continue;
@@ -429,6 +441,28 @@ export function createKernel(r) {
     }
     if (!done) throw new Error(`${how} of ${+rad.toFixed(2)} mm does not fit on those edges`);
     warn(`only ${done} of ${edges.length} edges could take the ${how}`);
+    return out;
+  }
+
+  // Rounds a step's own solids before they are placed and joined, while their
+  // edges are still simple. One that cannot take it stays sharp.
+  function soften(list, f, num, warn) {
+    if (f.round === undefined || f.round === null) return list;
+    if (!ROUNDS.includes(f.type) || (f.op ?? 'add') !== 'add') {
+      warn(`"round" was left out: it only works when adding ${ROUNDS.join(', ')}`);
+      return list;
+    }
+    const { r: rad, edges } = typeof f.round === 'object' ? f.round : { r: f.round };
+    let failed = null;
+    const out = list.map((s) => {
+      try {
+        return num(rad) === 0 ? s : blend(s, { type: 'fillet', r: rad, edges }, num, warn, true);
+      } catch (err) {
+        failed = reason(err);
+        return s;
+      }
+    });
+    if (failed) warn(`its edges were left sharp: ${failed}`);
     return out;
   }
 
@@ -459,7 +493,7 @@ export function createKernel(r) {
     }
     const op = f.type === 'hole' ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
-    let list = place(tools(f, num, body), f, num);
+    let list = place(soften(tools(f, num, body), f, num, warn), f, num);
     keepTool(list);
     if (op === 'add') {
       if (!body) return list.length === 1 ? list[0] : list.slice(1).reduce((a, t) => a.fuse(t), list[0]);

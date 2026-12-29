@@ -20,6 +20,7 @@ SHAPE FIRST
 The shape matters more than the size: with the right shape, one measurement sets the scale. Get the outline from each side, every hole, slot, pocket, rib, boss and step, how the pieces meet and what is symmetric, before you care about any length. Do not deliberate: send the main body as soon as you know the outline, and send a param again if a closer look changes it.
 Proportions are part of the shape. Read each length as a fraction of the longest outside length, from the picture that shows it most squarely; things nearer the camera look larger. Choose the longest length to suit the kind of part.
 A darker or lighter patch on a flat face is a shadow or a reflection, not a feature, unless the outline or an edge changes with it. For a side you have not seen, assume the simplest shape and note that it is unseen.
+Look at whether the outer edges in the pictures are sharp or soft: a soft edge shows a band of changing light instead of a crisp line. Moulded and cast bodies nearly always have soft edges, so give them a "round" without being told. Leave sawn, sheared and machined edges sharp unless you see otherwise.
 When there is a MODEL picture, compare it with the photos: outline first, then missing, extra or misplaced features, then proportions. Fix what clearly differs and leave the rest alone.
 
 SIZES
@@ -46,7 +47,8 @@ tube      {"id","type":"tube","d","wall","bend":"radius","path":[[x,y,z],...]}. 
 loft      {"id","type":"loft","axis":"+Z","at","sections":[{"h":0,"shape":SHAPE},{"h":"height","shape":SHAPE}]}. Tapered bodies.
 sphere    {"id","type":"sphere","op","at","d"}.
 shell     {"id","type":"shell","t":"wall","open":["+Z"]}. Hollows the part, leaving the named sides open. Do it before adding bosses inside.
-fillet, chamfer  {"id","type":"fillet","r":"corner_r","edges":SELECT}. Keep these last.
+fillet, chamfer  {"id","type":"fillet","r":"corner_r","edges":SELECT}. Keep these last, and only for edges that exist once steps are joined or cut, such as the corner where two bodies meet.
+round     Optional on an extrude, cylinder, revolve or loft that adds a solid: "round":"edge_r" softens all edges of that step's own solid before it is joined. "round":{"r":"edge_r","edges":SELECT} softens only some, picked where the solid stands before "rot" and "repeat". Prefer it over a later fillet whenever a whole body has softened edges: it is faster and far more likely to fit. It must be less than half the thinnest part of that solid. Leave a face that joins another body flush sharp, or overlap the bodies by more than the radius.
 SELECT is "all", or an object whose fields must all match, or a list of such objects: {"dir":"Z"} straight edges along Z; {"face":"+Z"} edges around the outermost face on that side; {"x":n}, {"y":n}, {"z":n} edges lying in that plane; {"kind":"circle"}; {"d":n} round edges of that diameter; {"near":[x,y,z]} the single closest edge. Prefer a narrow choice: "all" often fails.
 On any step that makes or cuts a solid: "at" may be a list of positions. "rot":{"axis":"Z","deg":30,"about":[x,y,z]} tilts it. "repeat" copies it: {"linear":{"count":3,"step":[20,0,0],"centered":true}}, {"circle":{"count":6,"axis":"Z","center":[0,0,0],"angle":360}}, {"mirror":"X"} (mirrors across x = 0), or a list of those applied in turn. Four corner holes are one hole with "repeat":[{"mirror":"X"},{"mirror":"Y"}].
 SHAPE, centred on its optional "c":[u,v] and turned by its optional "angle":

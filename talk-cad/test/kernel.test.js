@@ -126,6 +126,74 @@ test('an impossible fillet is reported and the rest of the part survives', () =>
   near(out.volume, 12000 - PI * 16 * 10);
 });
 
+// A w x d x h block with every edge rounded: a smaller box grown by the radius.
+const softBlock = (w, d, h, r) => {
+  const [a, b, c] = [w, d, h].map((v) => v - 2 * r);
+  return a * b * c + 2 * r * (a * b + b * c + a * c) + PI * r * r * (a + b + c) + (4 / 3) * PI * r ** 3;
+};
+
+test('a step rounds its own edges before it is joined', () => {
+  const post = { id: 'post', type: 'extrude', at: [0, 0, 5], depth: 25, shape: { kind: 'rect', w: 10, h: 10 } };
+  const out = kernel.build(part([block(40, 30, 10, { round: 2 }), post]));
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, softBlock(40, 30, 10, 2) + 10 * 10 * 20);
+});
+
+test('round takes an edge selection, and goes before rot, repeat and every position', () => {
+  const corners = 4 * (16 - PI * 4) * 10;
+  const round = { r: 4, edges: { dir: 'Z' } };
+  let out = kernel.build(part([block(40, 30, 10, { round })]));
+  clean(out);
+  near(out.volume, 12000 - corners);
+  out = kernel.build(part([block(40, 30, 10, { round, rot: { axis: 'X', deg: 90 }, repeat: { linear: { count: 2, step: [40, 0, 0] } } })]));
+  clean(out);
+  near(out.volume, 2 * (12000 - corners));
+  out = kernel.build(part([block(40, 30, 10, { round, at: [[0, 0, 0], [40, 0, 0]] })]));
+  clean(out);
+  near(out.volume, 2 * (12000 - corners));
+});
+
+test('cylinder, revolve and loft can be rounded too', () => {
+  const rect = (w, h) => ({ kind: 'rect', w, h });
+  for (const f of [
+    { type: 'cylinder', d: 20, h: 10 },
+    { type: 'revolve', profile: [[5, 0], [10, 0], [10, 10], [5, 10]] },
+    { type: 'loft', sections: [{ h: 0, shape: rect(20, 20) }, { h: 10, shape: rect(14, 14) }] },
+  ]) {
+    const sharp = kernel.build(part([{ id: 'a', ...f }]));
+    const soft = kernel.build(part([{ id: 'a', ...f, round: 1 }]));
+    clean(soft);
+    assert.ok(soft.volume < sharp.volume && soft.volume > sharp.volume * 0.9, `${f.type}: ${soft.volume} of ${sharp.volume}`);
+  }
+});
+
+test('a round that does not fit leaves the solid sharp, with one warning', () => {
+  for (const r of [5, 6, 8, 14, 80, -1, 'nope']) {
+    const out = kernel.build(part([block(40, 30, 10, { round: r, at: [[0, 0, 0], [40, 0, 0]] })]));
+    assert.deepEqual(out.problems.map((p) => [p.id, p.level]), [['base', 'warning']], `round ${r}`);
+    near(out.volume, 24000);
+  }
+  const sharp = kernel.build(part([block(40, 30, 10, { round: 0 })]));
+  clean(sharp);
+  near(sharp.volume, 12000);
+});
+
+test('round on a cut is reported and the cut still made', () => {
+  const out = kernel.build(part([block(40, 30, 10), { id: 'c', type: 'cylinder', op: 'cut', d: 10, h: 10, round: 1 }]));
+  assert.deepEqual(out.problems.map((p) => [p.id, p.level]), [['c', 'warning']]);
+  near(out.volume, 12000 - PI * 250);
+});
+
+test('changing the size a round uses rebuilds the step', () => {
+  for (const round of ['soft', { r: 'soft', edges: 'all' }]) {
+    const p = part([block(40, 30, 10, { round })], { soft: { value: 1, unit: 'mm' } });
+    near(kernel.build(p).volume, softBlock(40, 30, 10, 1));
+    p.params.soft.value = 3;
+    near(kernel.build(p).volume, softBlock(40, 30, 10, 3));
+  }
+});
+
 test('shell leaves walls inside the outer size', () => {
   const out = kernel.build(part([block(40, 30, 20), { id: 's', type: 'shell', t: 2, open: ['+Z'] }]));
   clean(out);

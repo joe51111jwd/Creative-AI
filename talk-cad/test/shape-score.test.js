@@ -1,6 +1,7 @@
 // The score of each piece and of the way it moves, on parts built here instead of by Claude.
 import { test } from './part.js';
 import assert from 'node:assert/strict';
+import { measureVolume } from 'replicad';
 import { axisText, limitsText, pieceScore, posedScore, shapeScore } from '../scripts/shape-score.mjs';
 import { applyLine, clone, emptyPart } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
@@ -138,7 +139,8 @@ test('a tall piece that is missing does not pull the others out of their place',
 });
 
 test('the scores of the whole are what they were', () => {
-  const { size, shape, form } = shapeScore(truth, built(box));
+  const { size, shape, form, fromMesh } = shapeScore(truth, built(box));
+  assert.deepEqual(fromMesh, []);
   assert.deepEqual([size, shape, form].map((x) => +x.toFixed(4)), [0.2552, 0.6258, 0.6258]);
 });
 
@@ -168,6 +170,47 @@ for (const [what, intersect] of Object.entries(failures)) {
     assert.equal(moves[0].score, 1);
   });
 }
+
+// An engine that finds as much in common as makes the exact score `score`.
+const finding = (score) => function (other) {
+  const both = (score * (measureVolume(this) + measureVolume(other))) / (1 + score);
+  return other.clone().scale(Math.cbrt(both / measureVolume(other)), [0, 0, 0]);
+};
+const wholeOf = ({ size, shape, form, fromMesh }) => ({ size, shape, form, fromMesh });
+let meshed; // each model with what the meshes alone say of it
+const byMesh = () => (meshed ??= [truth, built(box)].map((model) => {
+  const none = failing(truth, failures.throws);
+  const whole = shapeScore(none, model);
+  const poses = whole.poses();
+  return { model, poses, whole: wholeOf(whole), pieces: pieceScore(none, model, poses).pieces };
+}));
+
+for (const score of [1.03, 1.25, -5]) {
+  test(`the meshes give the score when the exact one is ${score * 100}`, () => {
+    const bad = failing(truth, finding(score));
+    for (const { model, poses, whole, pieces } of byMesh()) {
+      const got = shapeScore(bad, model);
+      assert.deepEqual(wholeOf(got), whole);
+      assert.deepEqual(got.fromMesh, ['size', 'shape']);
+      assert.ok(Math.max(got.size, got.shape, got.form) <= 1, `${got.size}, ${got.shape}, ${got.form}`);
+      const its = pieceScore(bad, model, poses).pieces;
+      assert.deepEqual(its, pieces);
+      assert.ok(its[0].fromMesh && its.every((p) => p.score <= 1), JSON.stringify(its));
+    }
+  });
+}
+
+test('the meshes give the score when the exact one is possible but far above theirs', () => {
+  const { model, whole } = byMesh()[1];
+  assert.deepEqual(wholeOf(shapeScore(failing(truth, finding(0.95)), model)), whole);
+});
+
+test('an exact score that is above 100 by a rounding error is 100', () => {
+  const near = failing(truth, finding(1 + 1e-6));
+  const whole = shapeScore(near, truth);
+  assert.deepEqual(wholeOf(whole), { size: 1, shape: 1, form: 1, fromMesh: [] });
+  assert.deepEqual(pieceScore(near, truth, whole.poses()).pieces, [{ group: '', score: 1, fromMesh: false }, { group: 'lid', score: 1, fromMesh: false }]);
+});
 
 test('a score of the solids is not marked, also when pieces only touch or one is missing', () => {
   assert.deepEqual(shapeScore(truth, truth).fromMesh, []);

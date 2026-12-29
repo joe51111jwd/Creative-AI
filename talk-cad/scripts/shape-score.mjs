@@ -5,7 +5,8 @@ import * as r from 'replicad';
 
 const GRID = 160;
 const ALIKE = 0.02; // overlaps read off the mesh that differ less may be the same
-const OFF = 0.15; // an exact overlap this far below the one of the meshes is a failed one
+const OFF = 0.15; // an exact overlap this far from the one of the meshes is a failed one
+const ROUNDING = 1e-3; // an exact overlap this little above 1 is a perfect one
 const NONE = 0.05; // an exact overlap of two pieces that may be a failed one
 
 function boxOf(v) {
@@ -98,9 +99,9 @@ function exact(a, b) {
   return both / (r.measureVolume(a) + r.measureVolume(b) - both);
 }
 
-// The engine sometimes throws, or finds next to nothing in common between two solids that
-// overlap well. `solids` gives the exact overlap and `meshes` the one to hold it against, which
-// is only asked for when `doubt` says so.
+// The engine sometimes throws, finds next to nothing in common between two solids that overlap
+// well, or finds more than there is. `solids` gives the exact overlap and `meshes` the one to hold
+// it against, which is only asked for when the exact one cannot be or when `doubt` says so.
 function checked(solids, meshes, doubt = () => true) {
   let score = NaN;
   try {
@@ -108,10 +109,11 @@ function checked(solids, meshes, doubt = () => true) {
   } catch {
     // such as a boolean that failed: the meshes tell
   }
-  const failed = !Number.isFinite(score);
-  if (!failed && !doubt(score)) return { score, fromMesh: false };
-  const seen = meshes();
-  return failed || score < seen - OFF ? { score: seen, fromMesh: true } : { score, fromMesh: false };
+  const failed = !(score >= 0 && score <= 1 + ROUNDING);
+  const kept = { score: Math.min(1, score), fromMesh: false };
+  if (!failed && !doubt(score)) return kept;
+  const seen = Math.min(1, meshes()); // counted in points or cells, so it can end just above 1
+  return failed || Math.abs(score - seen) > OFF ? { score: seen, fromMesh: true } : kept;
 }
 
 const grids = new WeakMap(); // body -> its voxels, for a piece is held against several others

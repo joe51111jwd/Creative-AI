@@ -87,6 +87,7 @@ test('things with linked pieces are found by the names people say', () => {
       'a telescope tube that telescopes', 'a tripod', 'two tripods', 'a camera tripod', 'I want to make a small tripod', 'a telescoping stand', 'an extendable stand',
       'a stand with adjustable height', 'a height-adjustable stand', 'a table that is adjustable in height', 'a monopod', 'a selfie stick', 'a mic stand', 'tubes that slide into each other',
     ],
+    'Iris that opens and closes': ['an iris', 'a mechanical iris', 'an iris diaphragm', 'an iris box', 'two irises', 'aperture blades', 'a box with an iris that opens and closes'],
     'Box with a hinged lid': ['a pill box with a hinged lid', 'a hinged box', 'a lid with a hinge', 'two jewelry boxes', 'a jewellery box', 'a pill box\nthe hinge goes here\nmake the hinge stronger'],
     'Box with a snap-on lid': ['a small box with a snap on lid', 'a snap-on lid', 'a snap-fit lid', 'a press fit lid', 'a box with a lid that snaps shut'],
     Hinge: ['two door hinges', 'a door hinge'],
@@ -116,6 +117,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a pole', 'a tube', 'a telescope', 'an extension cord', 'extend the arm',
     'a lamp stand', "I can't stand it", 'stand it up', 'fold it flat',
     'a frying pan', 'tilt it a little', 'pan to the left', 'turn the table',
+    'the iris of an eye', 'an iris flower', 'an iris scanner', 'a vase for iris flowers', 'the aperture of the camera',
     'a search engine', 'a jet engine', 'a rocket engine', 'an engine cover', 'an engine mount', 'a toy fire engine', 'an engine',
     'a V8 engine cover', 'a V twin engine mount', 'an inline four engine cover', 'car engine mounts', 'a cover for my car engine', 'a mount for an old four cylinder engine', 'a cover for an engine with four cylinders',
     'an inline 4 pin header', 'a straight 4 mm rod', 'four cylinders', 'version V8',
@@ -675,6 +677,63 @@ test('telescoping tubes get an overlap, a stop, a lock and slides on each other'
   says('Tripod or stand with adjustable height', 'at least 1.5 times the outside of the smaller tube', 'Hollow: ', 'so the tubes cannot come apart', 'Clamp screw: ', 'Spring button: ', 'Split collar: ', '"on" the group of the next larger tube', 'an expression of the sizes');
   assert.deepEqual(findAll('', 'a scissor lift with adjustable height'), ['Scissor lift']);
   assert.deepEqual(findAll('', 'a phone stand with adjustable height'), ['Stand that folds flat', 'Tripod or stand with adjustable height']);
+});
+
+// Whether blades of the stated outline, all swung by `swing`, leave nothing open within the radius 1.
+function shuts(count, wide, pivot, swing) {
+  const blade = [turns('blade', [0, 0, 1], [pivot, 0, 0])];
+  for (let r = 0; r <= 1; r += 0.05) for (let a = 0; a < 360 / count; a += 2) {
+    const covered = Array.from({ length: count }, (_, k) => ((a + (k * 360) / count) * Math.PI) / 180).some((angle) => {
+      const [x, y] = pointAt(blade, { blade: -swing }, 'blade', [r * Math.cos(angle), r * Math.sin(angle), 0]);
+      const [far, round] = [Math.hypot(x, y), (Math.atan2(y, x) * 180) / Math.PI];
+      return far >= 1 && far <= 1 + wide && round >= 0 && round <= 130;
+    });
+    if (!covered) return false;
+  }
+  return true;
+}
+
+test('turning the ring of an iris swings every blade by the same stated angle and shuts it', () => {
+  const name = 'Iris that opens and closes';
+  says(name, 'from angle 0 to 130', 'P = R + W + 0.2 * R', 'no two share a height', 'groups turning ring and blade in this order', '0 when open to 20 when shut', "Send it before the blades' joints", '"at":["p*cos(A+a)","p*sin(A+a)",z] and "along":["cos(A+s)","sin(A+s)",0]');
+  const row = /N = (\d+) to (\d+): W = ([\d.]+) \* R, P = ([\d.]+) \* R\. Drive pin at radius ([\d.]+) \* R, angle ([\d.]+)\. Slot direction (-[\d.]+), its middle at radius ([\d.]+) \* R, angle ([\d.]+), travel ([\d.]+) \* R\. Each blade swings ([\d.]+)\./g;
+  const rows = [...MECHANISMS.find((m) => m.name === name).about.matchAll(row)].map((found) => found.slice(1).map(Number));
+  assert.deepEqual(rows.map(([from, to]) => [from, to]), [[5, 7], [8, 12]]);
+  const R = 30;
+  const round = (far, deg) => [far * R * Math.cos((deg * Math.PI) / 180), far * R * Math.sin((deg * Math.PI) / 180), 0];
+  for (const [from, to, wide, pivot, pin, pinAt, slot, middle, middleAt, travel, swing] of rows) {
+    near(pivot, 1 + wide + 0.2);
+    for (let count = from; count <= to; count++) {
+      const blades = Array.from({ length: count }, (_, k) => ({ id: `blade_${k + 1}`, A: (k * 360) / count }));
+      const part = {
+        ...emptyPart(),
+        joints: [
+          { id: 'ring', group: 'ring', axis: '+Z', at: [0, 0, 0], min: 0, max: 20, now: 0 },
+          ...blades.map(({ id, A }) => ({ id, group: id, axis: '+Z', at: round(pivot, A), min: -90, max: 90, now: 0 })),
+        ],
+        ties: blades.map(({ id, A }) => ({ id: `${id}_pin`, groups: ['ring', id], at: [`${pin * R}*cos(${A}+${pinAt})`, `${pin * R}*sin(${A}+${pinAt})`, 0], along: [`cos(${A}+${slot})`, `sin(${A}+${slot})`, 0] })),
+      };
+      assert.deepEqual(linkageProblems(part), []);
+      const { joints, ties } = mechanismOf(part);
+      let before = 0;
+      for (const turn of [5, 10, 15, 20]) {
+        const values = ride(joints, ties, 'ring', turn);
+        assert.ok(values.blade_1 > before + 3, `${count} blades, ring at ${turn}: ${values.blade_1}`);
+        for (const { id } of blades) near(values[id], values.blade_1);
+        before = values.blade_1;
+      }
+      near(before, swing, 0.2);
+      assert.ok(shuts(count, wide, pivot, before), `${count} blades leave a hole`);
+      assert.ok(!shuts(count, wide, pivot, before - 5));
+      // At both ends of its way the pin is as far from the middle of its slot as half the travel, and clear of the other blades.
+      for (const turn of [0, 20]) {
+        const at = pointAt(joints, ride(joints, ties, 'ring', turn), 'blade_1', round(pin, pinAt));
+        assert.ok(Math.hypot(...at) > (1 + wide + 0.05) * R);
+        const seen = round(Math.hypot(...at) / R, (Math.atan2(at[1], at[0]) * 180) / Math.PI - turn);
+        near(Math.hypot(...seen.map((v, i) => v - round(middle, middleAt)[i])), (travel * R) / 2, 0.1);
+      }
+    }
+  }
 });
 
 test('a snap-on lid comes straight off', () => {

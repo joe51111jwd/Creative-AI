@@ -408,6 +408,24 @@ Sign: crank and wheel turn in opposite directions. The tables are for axes that 
 Moves: the crank goes round evenly. Once in each turn the pin enters a slot along its middle line, takes the wheel on by one slot, slowly at first, fastest halfway and slowly at the end, and leaves; then the disc holds the wheel until the pin comes round again.`,
   },
   {
+    name: 'Iris that opens and closes',
+    words: ['iris', 'mechanical iris', 'iris diaphragm', 'iris mechanism', 'iris box', 'iris door', 'iris lid', 'iris aperture', 'aperture blade', 'mechanical aperture', 'camera aperture'],
+    about: `Bodies: a fixed ring with one pivot for each blade, N equal curved blades, 5 to 12 and usually 8, a turning ring with one slot for each blade, and a cover. On an iris box the fixed ring is the top of the box or sits on its rim.
+Sizes: R is the radius of the opening when fully open, a param; work out all else from it. The proportions below are for R of 20 mm or more. All middles and angles are seen from +Z round the middle of the opening, for the first blade, whose pivot is at angle 0. Every other blade is the same, turned by 360/N more.
+Blade: a flat strip, 1 to 1.5 mm thick, curved round the middle of the opening when open: from radius R to R + W and from angle 0 to 130. W follows from N, as few blades must be wider to close the middle. An ear at angle 0 joins it to its pivot, at radius P = R + W + 0.2 * R, and goes on from there to its drive pin. The ear is a bar 0.25 * R wide with round ends.
+N = 5 to 7: W = 0.8 * R, P = 2 * R. Drive pin at radius 2.138 * R, angle 10.4. Slot direction -105.6, its middle at radius 2.01 * R, angle 1.4, travel 0.7 * R. Each blade swings 29.8.
+N = 8 to 12: W = 0.55 * R, P = 1.75 * R. Drive pin at radius 1.906 * R, angle 11.6. Slot direction -109.3, its middle at radius 1.769 * R, angle 3, travel 0.616 * R. Each blade swings 34.2.
+Layers: all blades cross in the middle when shut, so no two share a height. Blade k, from 0 to N - 1, lies k * (blade thickness + 0.3 mm) above the first, and the stack is N such layers high. Blades drawn at one height run through each other.
+Pivots: posts on the fixed ring, 0.12 * R across, as high as the stack. Each blade has a hub round its post, 0.25 * R across and also as high as the stack, so that it cannot tip, with 0.2 mm of room round the post. Posts, hubs and drive pins all stand outside R + W, where no other blade comes.
+Drive pin: 0.1 * R across, on the blade's ear, from its layer up through the turning ring.
+Turning ring: a flat plate 2 to 3 mm thick, 0.3 mm above the stack, from radius R to 0.2 * R beyond the drive pins, with N slots right through it. Each is a "slot" shape as wide as the pin plus 0.4 mm, and as long as the travel plus that width, turned by "angle" to the slot direction. The slots slant: a slot straight to the middle would not swing the blades far enough. A tab on its rim, to push with a finger, reaches out through a gap in the wall that leaves it room for 20 degrees.
+Housing: a round wall on the fixed ring, 0.3 mm outside the turning ring, carries the cover, a flat ring open to radius R. The cover lies 0.3 mm above the turning ring and the ends of the pins and keeps everything in. The fixed ring is open to radius R too. So the whole is 4.5 to 5 times R across; say so when they ask for a wide opening in a small box.
+Model it fully open, all joints at 0. Give each blade steps of its own instead of a "copy" of the first, as the hubs are equally high but the blades are not: turn the first blade's outline by "rot" about "Z" with "about":[0,0,0].
+Joints: the turning ring has a hinge about "+Z" through the middle, 0 when open to 20 when shut. Send it before the blades' joints, as the first joint of tied pieces is the one that drives the rest. Each blade is a group of its own, such as "blade_1", with its own hinge about "+Z" through its own post, limits -90 to 90, "on" nothing.
+Ties: one pin for each blade, groups turning ring and blade in this order, "at" the middle of its drive pin, "along" its slot. For a blade at angle A, pin radius p, pin angle a and slot direction s: "at":["p*cos(A+a)","p*sin(A+a)",z] and "along":["cos(A+s)","sin(A+s)",0], with the numbers put in. Where ring and blades have gear teeth instead of slots, one tie of joints for each blade, from the ring's hinge to the blade's, with the same "ratio" in all.
+Moves: turning the ring by 20 degrees swings all blades inward together by the same angle, until their inner edges pass the middle and the opening is shut. Turned by b, the blades leave an opening of radius R - 2 * P * sin(b/2).`,
+  },
+  {
     name: 'Clockwork with a pendulum',
     words: ['escapement', 'anchor escapement', 'pendulum escapement', 'escape wheel', 'pendulum clock', 'clockwork', 'clock movement', 'clock mechanism', 'clock gear', 'clock hand'],
     // The pallets, the tooth and the table are tried against each other in test/mechanisms.test.js.
@@ -774,6 +792,7 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // Car steering is not a car steering wheel, and a Land Rover is only the name of a car.
 // A robot with differential drive has a motor for each wheel and no such gears.
 // A toy car that steers is a car that steers.
+// The iris of an eye and the flower are no mechanism.
 // A clockwork toy is wound up and has no pendulum, and a quartz movement is bought whole.
 // A holder for a pump is no pump.
 // A water pump with a piston is a piston pump, not a gear pump.
@@ -790,6 +809,7 @@ const ONLY = {
   'toy car': `toy car${STEERS}`,
   'model car': `model car${STEERS}`,
   differential: 'differential(?! (?:drives?|equations?|pressures?) )',
+  iris: '(?<! (?:eye|eyes|his|her) )iris(?! (?:flowers?|scanners?|recognition|of (?:an?|the|my|your) eyes?) )',
   clockwork: '(?<! like )clockwork(?! (?:toy|car|train|mouse|robot|motor)s? )', 'clock movement': '(?<! (?:quartz|battery) )clock movement',
   tripod: TRIPOD, telescopic: 'telescopic(?! (?:sight|lens))',
 };

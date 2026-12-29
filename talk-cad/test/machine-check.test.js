@@ -492,6 +492,108 @@ test.slow('machine_pan_and_tilt_mount_built_as_told_turns_and_tilts_all_the_way'
   assert.deepEqual(failed(await machineCheck(part)), ['tilt hits nothing on its way']);
 });
 
+// The presses below have their pins along Y. T is how thick lever and ram are; D, W, G, F and the rest are those of their entry.
+const T = 10;
+const sin = (deg) => Math.sin((deg * Math.PI) / 180);
+const cos = (deg) => Math.cos((deg * Math.PI) / 180);
+const [inner, outer] = [T / 2 + G, T / 2 + G + W]; // the layer of the links and cheeks, on both sides
+const across = (id, group, op, [x, z], d, y) => ({ id, type: 'cylinder', op, ...(group && { group }), axis: '+Y', at: [x, -y, z], d, h: 2 * y });
+const sideways = (id, group, x, z) => both.map((side) => box(`${id}_${side + 1}`, group, 'add', x, span(side * inner, side * outer), z));
+
+function leverPress(S, slotted) {
+  const a = Math.max(slotted ? S / (2 * Math.tan((25 * Math.PI) / 180)) : S, 3 * F);
+  const A = (slotted ? Math.atan(S / (2 * a)) : Math.asin(S / (2 * a))) * (180 / Math.PI);
+  const e = slotted ? 0 : (a * (1 - cos(A))) / 2;
+  const L = slotted ? 0 : Math.max(0.4 * a, 1.35 * (2 * F + G));
+  const [K, H, X] = [Math.max(4 * F, slotted ? S : S / 2), 4 * a, a - e];
+  const drop = Math.sqrt(L * L - e * e);
+  const under = slotted ? 2 * F + G + W : F; // how far the ram's wide top reaches below its pin
+  const reach = under + 4 * G + S + K; // from the ram's pin to its plate
+  const Z = Math.max(H * sin(A) + F + 30, drop + S / 2 + reach + 20);
+  const pinAt = Z - drop;
+  const top = pinAt - S / 2 - under - 2 * G;
+  const lean = (Math.atan2(e, drop) * 180) / Math.PI;
+  const half = F + G + W;
+  return made({
+    features: [
+      box('base', '', 'add', [-F - 10, X + 40], [-30, 30], [0, 8]),
+      box('column', '', 'add', [-F, F], [-outer, outer], [7, Z]),
+      across('cheek_ends', '', 'add', [0, Z], 2 * F, outer),
+      box('lever_room', '', 'cut', [-F - 1, F + 1], [-inner, inner], [Z - 2 * F - G, Z + F + 1]),
+      across('pivot', '', 'add', [0, Z], D, outer),
+      box('guide', '', 'add', [0, X + half], [-outer, outer], [top - K, top]),
+      box('guide_hole', '', 'cut', [X - F - G, X + F + G], [-inner, inner], [top - K - 1, top + 1]),
+      box('lever_bar', 'lever', 'add', [0, H], [-T / 2, T / 2], [Z - F, Z + F]),
+      across('lever_end', 'lever', 'add', [0, Z], 2 * F, T / 2),
+      across('pivot_hole', 'lever', 'cut', [0, Z], D + 2 * G, T),
+      box('ram_bar', 'ram', 'add', [X - F, X + F], [-T / 2, T / 2], [pinAt - reach - 1, slotted ? pinAt - 2 * F - G : pinAt]),
+      box('plate', 'ram', 'add', [X - F - 4, X + F + 4], [-15, 15], [pinAt - reach - 6, pinAt - reach]),
+      ...(slotted ? [
+        box('slot', 'lever', 'cut', [a - D / 2 - G, a / cos(A) + D / 2 + G], [-T, T], [Z - D / 2 - G, Z + D / 2 + G]),
+        ...sideways('prong', 'ram', [X - F, X + F], [Z - under, Z + F]),
+        box('fork', 'ram', 'add', [X - F, X + F], [-outer, outer], [Z - under, Z - 2 * F - G]),
+        across('ram_pin', 'ram', 'add', [X, Z], D, outer),
+      ] : [
+        across('links_hole', 'lever', 'cut', [a, Z], D + 2 * G, T),
+        across('ram_end', 'ram', 'add', [X, pinAt], 2 * F, T / 2),
+        across('ram_hole', 'ram', 'cut', [X, pinAt], D + 2 * G, T),
+        ...sideways('link', 'links', [a - F, a + F], [Z - L, Z]).map((f) => ({ ...f, rot: { axis: 'Y', deg: lean, about: [a, 0, Z] } })),
+        ...[[a, Z], [X, pinAt]].flatMap((at, i) => [
+          across(`link_ends_${i}`, 'links', 'add', at, 2 * F, outer),
+          across(`link_room_${i}`, 'links', 'cut', at, 2 * F + 1, inner),
+        ]),
+        ...[[a, Z], [X, pinAt]].map((at, i) => across(`link_pin_${i}`, 'links', 'add', at, D, outer)),
+      ]),
+    ],
+    joints: [
+      { id: 'lever_turn', group: 'lever', type: 'hinge', axis: '+Y', at: [0, 0, Z], min: -A, max: A },
+      ...(slotted ? [] : [{ id: 'links_turn', group: 'links', on: 'lever', type: 'hinge', axis: '+Y', at: [a, 0, Z], min: -90, max: 90 }]),
+      { id: 'ram_slide', group: 'ram', type: 'slide', axis: '-Z', min: -S, max: S },
+    ],
+    ties: [{ id: 'ram_pin_tie', groups: [slotted ? 'lever' : 'links', 'ram'], at: [X, 0, pinAt], ...(slotted && { along: 'X' }) }],
+  });
+}
+
+function nutcracker(N) {
+  const g = 0.4 * N;
+  const n = Math.max(1.5 * (N - g), 3 * F);
+  const [H, begin, open] = [4 * n, F + g + G, (Math.asin((N - g) / n) * 180) / Math.PI + 3];
+  const arm = (group, z) => box(`${group || 'lower'}_bar`, group, 'add', [begin, H], [-outer, outer], z);
+  return made({
+    features: [
+      arm('', [-g / 2 - 10, -g / 2]),
+      ...sideways('ear', '', [0, begin + 1], [-g / 2 - 10, 0]),
+      across('ear_ends', '', 'add', [0, 0], 2 * F, outer),
+      box('tongue_room', '', 'cut', [-F - 1, begin], [-inner, inner], [-F - 11, F + 1]),
+      across('pin', '', 'add', [0, 0], D, outer),
+      arm('upper_arm', [g / 2, g / 2 + 10]),
+      box('tongue', 'upper_arm', 'add', [0, begin + 1], [-T / 2, T / 2], [0, g / 2 + 10]),
+      across('tongue_end', 'upper_arm', 'add', [0, 0], 2 * F, T / 2),
+      across('tongue_hole', 'upper_arm', 'cut', [0, 0], D + 2 * G, T),
+    ],
+    joints: [{ id: 'arm_turn', group: 'upper_arm', type: 'hinge', axis: '-Y', at: [0, 0, 0], min: 0, max: open }],
+  });
+}
+
+test.slow('machine_lever_press_built_as_told_pushes_its_ram_the_wanted_stroke', async () => {
+  for (const [S, slotted] of [[20], [90], [20, true], [60, true]]) {
+    const result = await machineCheck(leverPress(S, slotted), [{ stroke: S }]);
+    assert.deepEqual(failed(result), [], `${S} mm${slotted ? ' with a slot' : ''}: ${describe(result)}`);
+    assert.match(result.lines.find((l) => l.joint === 'lever_turn').reason, /^goes from -/); // it is the one that is driven
+  }
+  const part = leverPress(90);
+  part.features.find((f) => f.id === 'lever_room').depth -= 2 * F; // open on top only, so the lever hits the column
+  part.features.find((f) => f.id === 'lever_room').at[2] += 2 * F;
+  assert.notDeepEqual(failed(await machineCheck(part)), []);
+});
+
+test.slow('machine_nutcracker_built_as_told_opens_for_its_nut', async () => {
+  for (const N of [25, 40]) {
+    const result = await machineCheck(nutcracker(N));
+    assert.deepEqual(failed(result), [], `${N} mm: ${describe(result)}`);
+  }
+});
+
 // Every size follows from M, S and P as the entry says, with the shafts along X and the pin along Z.
 function differential() {
   const [M, S, P] = [2, 16, 10];

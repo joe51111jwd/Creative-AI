@@ -1563,6 +1563,45 @@ test('a cradle at the stated height passes over the plate at every angle and goe
   assert.ok(front(90)[0] > 0 && Math.abs(front(90)[1]) < 1e-6);
 });
 
+const PRESS = 'Lever press or nutcracker';
+
+test('a press with a lever is found by the names people say, and leaves the others theirs', () => {
+  for (const said of [
+    'make me a can crusher', 'a lever press', 'a nutcracker', 'two nutcrackers', 'a garlic press', 'a juice press', 'a hand press with a lever', 'an arbor press', 'a press with a long lever',
+  ]) assert.deepEqual(findAll('', said), [PRESS], said);
+  assert.deepEqual(findAll('Can crusher'), [PRESS]);
+  assert.deepEqual(findAll('', 'a toggle clamp'), ['Toggle clamp']);
+  assert.deepEqual(findAll('', 'a rack and pinion'), ['Rack and pinion']);
+  for (const said of ['press the lever', 'a drill press', 'a holder for a garlic press', 'a nutcracker soldier', 'a press fit']) assert.ok(!findAll('', said).includes(PRESS), said);
+  says(PRESS, 'An arbor press has no link', 'build it as a rack and pinion');
+});
+
+test('the stated arms of a lever press give the wanted stroke and the stated force', () => {
+  says(PRESS, 'S = 2 * a * sin(A)', 'e = a * (1 - cos(A)) / 2', 'the larger of 0.4 * a and 1.35 * (2 * F + G)', 'about H / a times', 'c = S / (2 * tan(A))', 'H * cos(A)^2 / c');
+  const rad = Math.PI / 180;
+  const lever = (A) => ({ id: 'lever', group: 'lever', type: 'hinge', dir: [0, 1, 0], at: [0, 0, 0], min: -A, max: A });
+  const ram = { id: 'ram', group: 'ram', type: 'slide', dir: [0, 0, -1], min: -500, max: 500 };
+  const F = 11;
+  for (const S of [8, 40, 120]) {
+    const a = Math.max(S, 3 * F);
+    const A = Math.asin(S / (2 * a)) / rad;
+    const e = (a * (1 - Math.cos(A * rad))) / 2;
+    const L = Math.max(0.4 * a, 1.35 * (2 * F + 0.4));
+    const c = S / (2 * Math.tan(25 * rad));
+    const linked = [[lever(A), { id: 'links', group: 'links', on: 'lever', type: 'hinge', dir: [0, 1, 0], at: [a, 0, 0], min: -90, max: 90 }, ram], [{ id: 'pin', groups: ['links', 'ram'], at: [a - e, 0, -Math.sqrt(L * L - e * e)] }]];
+    const slotted = [[lever(25), ram], [{ id: 'pin', groups: ['lever', 'ram'], at: [c, 0, 0], along: [1, 0, 0] }]];
+    for (const [[joints, ties], end, gain] of [[linked, A, () => 1 / a], [slotted, 25, (t) => Math.cos(t * rad) ** 2 / c]]) {
+      const at = (t) => ride(joints, ties, 'lever', t).ram;
+      near(at(end) - at(-end), S);
+      near(at(end), S / 2);
+      for (const t of [-end + 0.1, 0, end - 0.1]) {
+        const got = (0.2 * rad) / (at(t + 0.1) - at(t - 0.1)); // for each mm of the lever's length
+        assert.ok(got > 0.88 * gain(t) && got < 1.3 * gain(t), `${S} mm at ${t} degrees: ${got / gain(t)}`);
+      }
+    }
+  }
+});
+
 test('linkage alone gives way to any more exact name', () => {
   assert.equal(find('', 'a linkage, this linkage\nthe linkage of a scissor lift'), 'Scissor lift');
   assert.equal(find('Toggle clamp linkage'), 'Toggle clamp');

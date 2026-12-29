@@ -172,6 +172,33 @@ Pins: all parallel, across the width, 0.02 to 0.04 across. The arm turns on one 
 Moves: the arm turns about its pin in the base, by about 90 degrees. Pulling the handle takes the arm and the links along together, so none of the three moves alone. It locks when the links' two pins and the handle's pin on the arm come into one line, or just past it, where a stop holds it: then pushing up on the arm cannot open it.`,
   },
   {
+    name: 'Lever press or nutcracker',
+    words: [
+      'lever press', 'lever operated press', 'press with a lever', 'press with a long lever', 'hand press', 'hand press with a lever', 'arbor press', 'arbour press',
+      'can crusher', 'can press', 'bottle crusher', 'nutcracker', 'nut cracker', 'garlic press', 'garlic crusher', 'juice press', 'citrus press', 'lemon squeezer', 'potato ricer',
+    ],
+    about: `Bodies: a frame with a guide, a long lever on a pin, a ram that slides in the guide, and a pair of short links between lever and ram. The lever's pin goes round in an arc and the ram goes straight, so the two are never pinned to each other directly: that locks. A nutcracker or garlic press is only two hinged arms, see TWO ARMS. An arbor press has no link: a gear on the handle's shaft moves teeth on the ram, so build it as a rack and pinion, one tie of pi * M * teeth / 360 mm per degree.
+Sizes: S is the wanted stroke, D the pins' diameter, 5 to 10 mm, G the gap around what moves, 0.3 to 0.5 mm, W the wall around a hole, at least 0.8 * D, and F = D / 2 + G + W half the width of lever, links and ram. Holes that turn on a pin are D + 2 * G wide.
+Short arm: a, from the lever's pivot to its pin for the links, and A, the angle the lever turns to each side of level, give S = 2 * a * sin(A). Take A = 30 and a = S. If that is less than 3 * F, the links run into the frame: take a = 3 * F and A = asin(S / (2 * a)).
+Place of the ram: the lever's pin moves sideways by a * (1 - cos(A)). Halve that: e = a * (1 - cos(A)) / 2, and put the ram's middle line at a - e from the pivot. The links then lean by the same small angle to both sides, and the stroke is exactly S.
+Links: L from pin to pin is the larger of 0.4 * a and 1.35 * (2 * F + G). A shorter one leans too far, or lets the lever run into the top of the ram.
+Force: the ram presses about H / a times as hard as the hand, H being the length from the pivot to the hand, and a little harder toward the ends. H is 4 to 6 * a. The hand moves as many times further.
+Guide: a block around the ram, G larger all round, W thick and K long, K at least 4 * F and at least S / 2, or the ram tilts and jams. Make ram and hole square or flat, not round, so that the ram cannot turn. Its top is F + 2 * G below the ram's pin at the lowest, so that the links stay above it.
+Ram: 2 * F wide with a round end about its pin at the top. A pressing plate, wider than the hole, sits on its lower end, F + 4 * G + S + K below the pin, so that it just clears the guide at the highest. At the lowest it stops above the base by the height that is left of what is pressed.
+Layers, along the pins: lever and ram lie in the middle, equally thick. The links lie on both sides of them, G away, and are one group with their two pins, which go through lever and ram. The frame has a cheek on both sides of the lever, G away, that hold the pivot pin.
+Frame: a base, a column under the pivot that carries the guide by an arm, and the cheeks on top, F to each side of the pivot. Between the cheeks it is open to 2 * F + G below the pivot, or the lever hits it when it is down. The plate and what it presses must fit in front of the column, within a - e - F - G of the ram's middle; for something wider, set the column back and let the cheeks reach forward. The pivot is higher above the base than H * sin(A) + F + 30 mm, so that the hand does not hit the table.
+Model it in the middle of the stroke with the lever level. With the pins along Y, the pivot at [0, 0, Z] and the ram on the +X side, the lever's pin is at [a, 0, Z] and the ram's at [a - e, 0, Z - sqrt(L^2 - e^2)].
+Joints: the lever is driven, a hinge at the pivot, axis "+Y", so that it presses as the angle grows, from -A to A. The links have a hinge at the lever's pin, "on" the lever, and the ram a slide along "-Z", which goes S / 2 to each side of 0. Give both wide limits.
+Ties: one pin, groups links and ram, at the ram's pin.
+SLOT INSTEAD OF LINKS: a pin in the ram slides in a slot along the lever. The ram's middle line is c from the pivot, S = 2 * c * tan(A), so c = S / (2 * tan(A)), with A at most 25, as the slot also pushes the ram sideways, and K at least S. If c is less than 3 * F, take c = 3 * F and A = atan(S / (2 * c)). The slot is D + 2 * G wide and goes from c - D / 2 - G to c / cos(A) + D / 2 + G from the pivot; a shorter one locks the lever. The ram's top is a fork with a prong on each side of the lever, open to 2 * F + G below its pin and closed by W below that. Count the guide's top and the plate from there, 2 * F + G + W below the pin instead of F. The gain is H / c with the lever level and falls to H * cos(A)^2 / c. Ties: one pin, groups lever and ram in that order, at the ram's pin, [c, 0, Z], "along":"X".
+TWO ARMS, for a nutcracker or a garlic press: two equal arms, H long, hinged at one end, with what is pressed between them at n from the pin. It is pressed H / n times as hard as the hand squeezes.
+Arms: shut, their inner faces are parallel and g apart, the pivot halfway between them. For something N thick, g is 0.3 to 0.5 * N, n at least 1.5 * (N - g), and they open by asin((N - g) / n) + 3 degrees. Shallow hollows with ridges at n keep a nut from slipping out.
+Hinge of the arms: one arm ends in two ears that hold the pin, the other in a tongue between them, G from each and round about the pin. Ears and tongue reach F from the pin, and the arms get their full width only from F + g + G on, or they run into the ears when they open.
+Garlic press: the lower arm carries an open box at n with many 1.5 to 2 mm holes in its floor. The upper arm carries a plunger, G smaller all round than the box, on a pin of its own, so that it goes in straight: a slide of its own and a pin tie as for the slot above.
+Joints of the arms: the lower one is the fixed body, the upper one has a hinge at the pin, from 0 shut to fully open. No ties, except for a plunger.
+Moves: pulling the lever down swings the links a little and pushes the ram straight down its whole stroke; lifting it draws the ram back up. The arms of a nutcracker turn about their one pin.`,
+  },
+  {
     name: 'Scissor jack',
     words: ['scissor jack', 'scissors jack', 'car jack'],
     about: `Bodies: a base plate, a top saddle, two lower and two upper arms, two side blocks, a long screw, and pins.
@@ -1157,6 +1184,7 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // A water pump with a piston is a piston pump, not a gear pump.
 // A head for a tripod is no tripod, nor is a tripod mount. A telescopic sight is an optic.
 // A stand for an umbrella has no ribs.
+// A nutcracker is also a wooden soldier and a ballet, and a holder for a garlic press presses nothing.
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
 const TRIPOD = '(?<! (?:(?:for|on|onto|to) (?:an?|the|any)(?: \\w+)?|my|your) )tripod(?! (?:head|mount|adapter|plate|screw|thread|socket))';
 // Most fans that are talked about are bought ones, to be held or covered, and "the fan" is often one that is running
@@ -1190,6 +1218,8 @@ const ONLY = {
   pantograph: '(?<! (?:train|tram|railway|locomotive|trolley|bus) )pantograph(?!s? (?:of|on|for|from) (?:an?|the|my) (?:\\w+ )?(?:train|tram|locomotive|trolley|bus)s? )',
   iris: '(?<! (?:eye|eyes|his|her) )iris(?! (?:flowers?|scanners?|recognition|of (?:an?|the|my|your) eyes?) )',
   clockwork: '(?<! like )clockwork(?! (?:toy|car|train|mouse|robot|motor)s? )', 'clock movement': '(?<! (?:quartz|battery) )clock movement',
+  ...Object.fromEntries(['can crusher', 'garlic press', 'juice press'].map((word) => [word, shade(word)])),
+  nutcracker: `${shade('nutcracker')}(?!s? (?:dolls?|soldiers?|figures?|ballet|suite|king|prince) )`,
   tripod: TRIPOD, telescopic: 'telescopic(?! (?:sight|lens))',
 };
 // An engine cover or a mount for a car engine is no engine. "Inline four" alone is one, "inline 4 pin header" is not.

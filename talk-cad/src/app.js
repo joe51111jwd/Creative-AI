@@ -338,13 +338,16 @@ function schedule() {
 
 // ---------- seeing ----------
 
+// The kept side that has waited longest to be studied.
+const waiting = () => camera.views.find((v) => !v.sent);
+
 // Showing a new side is enough: Claude models it unprompted, even mid-phrase,
 // since words can overtake it. Once a few sides are in and nothing new comes, it
 // waits for a quiet moment and checks the shape against all of them, one time per part.
 function sawSomething() {
   clearTimeout(auto.timer);
   if (failedTask || !(camera.live || owed)) return;
-  const side = camera.views.find((v) => !v.sent); // the one that has waited longest
+  const side = waiting();
   const fresh = owed || (auto.count < AUTO_LOOKS && side);
   if (!fresh && (auto.checked || !s.part.features.length || camera.views.length < 3)) return;
   auto.timer = setTimeout(() => {
@@ -361,7 +364,8 @@ async function pictures(task) {
   const out = [];
   const room = claude?.maxImages ?? 6;
   const add = (shot, text) => {
-    if (shot && !out.some((o) => o.shot && camera.same(o.shot, shot))) out.push({ shot, blob: shot.blob, text });
+    if (!shot || out.some((o) => o.shot && camera.same(o.shot, shot))) return false;
+    return out.push({ shot, blob: shot.blob, text });
   };
   const taken = await Promise.all(shots.map(async (p) => ({ ...p, shot: await p.shot })));
   let main = taken.findLast((p) => p.main && p.shot) ?? taken.at(-1);
@@ -374,6 +378,9 @@ async function pictures(task) {
   await engine.settled();
   const model = s.part.features.length ? await viewer.sheet() : null;
   if (model) out.push({ blob: model, text: 'MODEL: the current CAD model from four sides. Not a photo.' });
+  // The side this look is for goes before the others, so the limit never drops it.
+  const side = (task === 'look' || task === 'fill') && waiting();
+  if (side && add(side, 'A new side of the part, not studied yet.') && side.close) out.push({ blob: side.close, text: 'A closer cut of that same new side, for small details.' });
   for (const p of taken.toReversed()) add(p.shot, p.text);
   // Without a live camera the photos are all there is, so they go every time.
   for (const v of camera.views.toReversed()) {

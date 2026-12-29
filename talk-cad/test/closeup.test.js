@@ -1,0 +1,122 @@
+// Which pictures go along when a new side is studied. The camera is a canvas
+// large enough for close-ups, and every side has a colour of its own.
+import assert from 'node:assert/strict';
+import { bench, idle, openPage, speak, steps, test, until, wait } from './page.js';
+
+openPage(() => {
+  const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  const canvas = Object.assign(document.createElement('canvas'), { width: 1920, height: 1440 });
+  // Until a side is chosen the picture keeps moving, so none is kept before the session is under way.
+  window.side = null;
+  navigator.mediaDevices.getUserMedia = async (want) => {
+    if (!want.video) return real(want);
+    const g = canvas.getContext('2d');
+    setInterval(() => {
+      g.fillStyle = window.side === 6 ? '#fff' : `hsl(${window.side * 60} 100% 75%)`;
+      g.fillRect(0, 0, 1920, 1440);
+      g.fillStyle = '#000';
+      const at = [[0, 0], [510, 0], [1020, 0], [0, 740], [510, 740], [1020, 740], [510, 370]][window.side] ?? [Math.random() * 1020, Math.random() * 740];
+      g.fillRect(...at, 900, 700);
+    }, 50);
+    return canvas.captureStream(20);
+  };
+});
+
+const MAIN = 'The camera right now.';
+const CUT = 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.';
+const MODEL = 'MODEL: the current CAD model from four sides. Not a photo.';
+const NEW = 'A new side of the part, not studied yet.';
+const NEW_CUT = 'A closer cut of that same new side, for small details.';
+const OTHER = 'Another side of the part, seen a little earlier.';
+
+const block = [{ say: 'A rough block.' }, { param: 'w', value: 77, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
+const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt));
+const labels = (a) => a.prompt.split('---- PICTURES ----')[1].split('---- NOW ----')[0].trim().split('\n').map((l) => l.replace(/^\d+\. /, ''));
+const kept = () => bench.page.locator('#views button').count();
+
+async function soon(done, what) {
+  for (let i = 0; i < 500 && !(await done()); i++) await wait(20);
+  assert.ok(await done(), what);
+}
+async function show(side) {
+  const before = await kept();
+  await bench.page.evaluate((n) => (window.side = n), side);
+  await soon(async () => (await kept()) > before, `side ${side} is kept`);
+}
+async function nextLook(from) {
+  await soon(() => looks().length > from, 'the waiting side is studied');
+  return looks()[from];
+}
+// Keeps Claude busy with words for a while, so that sides pile up.
+async function whileBusy(words, run) {
+  await idle();
+  bench.answers = [[{ wait: 8000 }, { say: 'Done with that.' }]];
+  await speak(words);
+  await soon(() => bench.asked.at(-1).prompt.includes(words), 'the words are sent');
+  const from = looks().length;
+  await run();
+  assert.equal(looks().length, from, 'nothing is studied meanwhile');
+  return from;
+}
+// The width of each picture sent, and which side it shows, by its colour.
+const seen = (a, places) => bench.page.evaluate((list) => Promise.all(list.map(async (data) => {
+  const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${data}` });
+  await image.decode();
+  const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 30 });
+  const g = canvas.getContext('2d');
+  g.drawImage(image, 0, 0, 40, 30);
+  const { data: px } = g.getImageData(0, 0, 40, 30);
+  let best = [0, 0, 0];
+  for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > best[0] + best[1] + best[2]) best = [px[i], px[i + 1], px[i + 2]];
+  return { width: image.width, side: ['100', '110', '010', '011', '001', '101', '111'].indexOf(best.map((v) => (v > 190 ? 1 : 0)).join('')) };
+})), places.map((i) => a.pictures[i]));
+
+test('a new side is studied with its close-up, though the camera shows something else by then', async () => {
+  bench.answers = [block];
+  await bench.page.click('#start');
+  await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  await show(0);
+  await speak('It is a small flat block.');
+  await soon(async () => (await steps()) === 1, 'the rough shape is there');
+  await until(() => document.querySelector('#rough-tag').hidden);
+  const from = await whileBusy('that corner is a bit rounder', async () => {
+    await show(1);
+    await bench.page.evaluate(() => (window.side = 0));
+  });
+  const look = await nextLook(from);
+  assert.deepEqual(labels(look), [MAIN, CUT, MODEL, NEW, NEW_CUT]);
+  assert.equal(look.images, 5);
+  assert.deepEqual(await seen(look, [0, 1, 3, 4]), [{ width: 1920, side: 0 }, { width: 960, side: 0 }, { width: 1920, side: 1 }, { width: 960, side: 1 }]);
+});
+
+test('of several, the one that has waited longest gets the close-up, and the limit drops another', async () => {
+  const from = await whileBusy('and the edge is a bit sharper', async () => {
+    for (const side of [2, 3, 4, 5]) await show(side);
+  });
+  const look = await nextLook(from);
+  assert.deepEqual(labels(look), [MAIN, CUT, MODEL, NEW, NEW_CUT, OTHER]);
+  assert.equal(look.images, 6);
+  assert.deepEqual(await seen(look, [0, 3, 4, 5]), [{ width: 1920, side: 5 }, { width: 1920, side: 2 }, { width: 960, side: 2 }, { width: 1920, side: 4 }]);
+  // The one that did not fit is still waiting, and is next.
+  const next = await nextLook(from + 1);
+  assert.deepEqual(labels(next), [MAIN, CUT, MODEL, NEW, NEW_CUT]);
+  assert.deepEqual(await seen(next, [3, 4]), [{ width: 1920, side: 3 }, { width: 960, side: 3 }]);
+});
+
+test('a new side that is still in front of the camera is not sent twice', async () => {
+  await idle();
+  const from = looks().length;
+  await bench.page.evaluate(() => (window.side = 6));
+  const look = await nextLook(from);
+  assert.deepEqual(labels(look), [MAIN, CUT, MODEL]);
+  assert.deepEqual(await seen(look, [0, 1]), [{ width: 1920, side: 6 }, { width: 960, side: 6 }]);
+});
+
+test('a side without a close-up is sent once', async () => {
+  await idle();
+  const from = looks().length;
+  await bench.page.setInputFiles('#more', ['example/1.jpg', 'example/2.jpg']);
+  const look = await nextLook(from);
+  assert.deepEqual(labels(look), ['A photo they just added.', MODEL, NEW]);
+  assert.equal(look.images, 3);
+});

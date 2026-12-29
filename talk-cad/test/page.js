@@ -40,7 +40,7 @@ export function openPage(setUp, { build = true } = {}) {
   before(async () => {
     const answer = async ({ prompt, images, onText, signal }) => {
       const silent = /They have just begun/.test(prompt) && !/NEW words:\n/.test(prompt);
-      (silent ? bench.begun : bench.asked).push({ prompt, images: images.length });
+      (silent ? bench.begun : bench.asked).push({ prompt, images: images.length, pictures: images });
       const next = (silent ? [] : /No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
       if (next instanceof Error) throw next;
       let text = '';

@@ -116,6 +116,44 @@ test('Enter on a guess that is right confirms it, and leaving the box does not',
   assert.equal(await box.inputValue(), shown);
 });
 
+test("That's right beside a guess confirms it, and only a guess has the button", async () => {
+  const { page } = bench;
+  const part = emptyPart();
+  for (const beat of EXAMPLE) for (const line of beat.lines) applyLine(part, line);
+  part.params.back_up.value = 20.123456;
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  const left = (words) => until((w) => document.querySelector('#guess-count').textContent === w, words);
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part.params.back_up);
+  const right = page.getByRole('button', { name: "That's right: Back hole height", exact: true });
+  const from = page.locator('#sizes li', { has: page.locator('#size-back_up') }).locator('.from');
+  const buttons = () => page.locator('#sizes .right:visible').count();
+  await until(() => document.querySelector('#size-back_up').value.startsWith('20.1'));
+  await left('2 still guesses');
+  assert.equal(await buttons(), 2);
+  assert.notEqual(part.params.width.source, 'guess');
+  assert.equal(await page.getByRole('button', { name: `That's right: ${part.params.width.label}` }).count(), 0);
+  assert.ok((await right.boundingBox()).height >= 44);
+
+  await right.click();
+  await left('1 still a guess');
+  assert.equal(await from.textContent(), 'typed');
+  assert.equal(await right.count(), 0);
+  const { value, unit, source } = await kept();
+  assert.deepEqual({ value, unit, source }, { value: 20.123456, unit: 'mm', source: 'typed' });
+
+  await page.click('#undo');
+  await left('2 still guesses');
+  assert.equal(await from.textContent(), 'guess');
+  assert.equal(await buttons(), 2);
+
+  await size('Back hole height').fill('tall');
+  await size('Back hole height').press('Tab');
+  await until(() => document.querySelector('#size-back_up').getAttribute('aria-invalid') === 'true');
+  assert.equal(await right.count(), 0, 'the box does not show the size it would confirm');
+  await size('Back hole height').press('Escape');
+  await right.waitFor();
+});
+
 test('a step Claude gets wrong is counted, not said', async () => {
   const { page } = bench;
   bench.answers = [[{ say: 'A peg.' }, { feature: { id: 'peg', label: 'Peg', type: 'extrude', depth: 0, shape: { kind: 'rect', w: 5, h: 5 } } }], [{ say: 'Left as it is.' }]];

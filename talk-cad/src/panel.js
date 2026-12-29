@@ -91,7 +91,12 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     };
     const label = el('label', { htmlFor: input.id });
     const from = el('span', { className: 'from' });
-    const row = el('li', {}, label, input, from);
+    const right = el('button', { className: 'right', textContent: "That's right" });
+    right.onclick = () => {
+      const now = last.part.params[name]; // what was in the box may have changed the size, or Claude removed it
+      if (now?.source === 'guess') onSize(name, now.value, now.unit);
+    };
+    const row = el('li', {}, label, input, from, right);
     const ruler = el('span');
     const use = el('button', { textContent: 'Use that' });
     use.onclick = () => onConflict(name);
@@ -125,6 +130,8 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
       if (input !== document.activeElement && !isUnread()) input.value = text(p);
       input.title = p.source === 'guess' || p.conflict ? 'Press Enter if this is right' : '';
       from.textContent = FROM[p.source];
+      right.hidden = p.source !== 'guess';
+      right.setAttribute('aria-label', `That's right: ${p.label}`);
       if (p.conflict) ruler.textContent = `The ruler looked like ${formatSize(p.conflict.value, p.conflict.unit)}. `;
       if (!p.conflict) conflict.remove();
       else if (!conflict.parentNode) row.append(conflict);

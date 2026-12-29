@@ -19,7 +19,7 @@ Hold a real part up to the camera, turn it around, put a ruler on it and say wha
 - **Lift a piece out:** drag a piece that has no joint and it comes along on its own; hold Shift to turn it. A drawer comes free too when you pull it past its end. Press Put it back, or say "put it back" or "put the lid back", and it returns to its place. Only the view changes, not the part.
 - **Save it:** STEP for any CAD program, STL for printing, all in one or with the pieces side by side, GLB for a 3D file that shows how the pieces move, or a project file to open here again. The project file also holds the pictures of the part, which may show the room or a face, so think of that before you pass it on. When a piece can move, **Animation** saves a film of one full round, as MP4 where the browser can make one. By voice, say "save it as an STL", "export the STEP file" or "save the project".
 
-Sizes Claude has judged by eye are marked as guesses, and it asks for the one that matters most next. A size you said or measured is never replaced by a guess.
+Sizes Claude has judged by eye are marked as guesses, and it asks for the one that matters most next. Press **That's right** beside a guess to confirm it. A size you said or measured is never replaced by a guess.
 
 ## How it works
 

@@ -14,7 +14,10 @@ const part = {
 };
 
 const setUp = (part) => {
-  if (!localStorage.getItem('talk-cad')) localStorage.setItem('talk-cad', JSON.stringify({ part }));
+  if (!localStorage.getItem('talk-cad')) {
+    localStorage.setItem('talk-cad', JSON.stringify({ part }));
+    sessionStorage.setItem('talk-cad-here', 'true'); // as after a reload: a new tab only offers the last part
+  }
   window.count = { builds: 0, saves: 0 };
   const { postMessage } = Worker.prototype;
   Worker.prototype.postMessage = function (msg, ...more) {

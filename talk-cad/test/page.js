@@ -55,7 +55,7 @@ export function openPage(setUp, { build = true } = {}) {
   before(async () => {
     const answer = async ({ prompt, images, onText, signal }) => {
       const silent = /They have just begun/.test(prompt) && !/NEW words:\n/.test(prompt);
-      (silent ? bench.begun : bench.asked).push({ prompt, images: images.length, pictures: images });
+      (silent ? bench.begun : bench.asked).push({ prompt, images: images.length, pictures: images, at: Date.now() });
       if (bench.down) throw bench.down;
       const next = (silent ? [] : /No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
       if (next instanceof Error) throw next;
@@ -104,6 +104,7 @@ export function openPage(setUp, { build = true } = {}) {
         send(text.slice(0, 12), false);
         await new Promise((ok) => setTimeout(ok, 120));
         send(text, true);
+        return Date.now();
       };
     });
     if (setUp) await page.addInitScript(setUp);
@@ -115,7 +116,7 @@ export function openPage(setUp, { build = true } = {}) {
   });
   }
   export const steps = () => bench.page.locator('#steps li').count();
-  // Speaks a phrase into the stand-in microphone.
+  // Speaks a phrase into the stand-in microphone, and says when it was final.
   export const speak = (words) => bench.page.evaluate((t) => window.speakIn(t), words);
   export const idle = () => until(() => !document.querySelector('#said').classList.contains('busy'));
 

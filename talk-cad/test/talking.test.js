@@ -184,8 +184,10 @@ test('filler neither holds up nor joins the words before it', async () => {
   await idle();
   const from = bench.asked.length;
   bench.answers = [[{ ask: 'Is the hole all the way through?' }]];
-  await speak('the hole looks deep');
-  await speak('Um');
+  await bench.page.evaluate(async () => {
+    await window.speakIn('the hole looks deep');
+    await window.speakIn('Um'); // begun before the words have left
+  });
   await until(() => /all the way through/.test(document.querySelector('#ask').textContent));
   await idle();
   assert.equal(spoken(from).length, 1);
@@ -247,6 +249,39 @@ const answered = async (words, say) => {
   await idle();
   return spoken().at(-1).prompt;
 };
+
+test('a finished sentence is sent at once, spoken or typed', async () => {
+  await idle();
+  const from = bench.asked.length;
+  const sent = async (count) => {
+    for (let i = 0; i < 100 && spoken(from).length < count; i++) await wait(20);
+    assert.equal(spoken(from).length, count);
+    return spoken(from).at(-1).at;
+  };
+  const final = await speak('there is a scratch near the bend');
+  const spokenTook = (await sent(1)) - final;
+  assert.ok(spokenTook < 300, `${spokenTook} ms`);
+  await idle();
+  await bench.page.fill('#words', 'the scratch is a long one');
+  const typed = await bench.page.evaluate(() => {
+    document.querySelector('#type button').click();
+    return Date.now();
+  });
+  const typedTook = (await sent(2)) - typed;
+  assert.ok(typedTook < 300, `${typedTook} ms`);
+});
+
+test('two phrases back to back go out in one request', async () => {
+  await idle();
+  const from = bench.asked.length;
+  await bench.page.evaluate(async () => {
+    await window.speakIn('there is a dent on the left');
+    await window.speakIn('and a dent on the right');
+  });
+  await wait(1500);
+  assert.equal(spoken(from).length, 1);
+  assert.match(spoken(from)[0].prompt, /NEW words:\nthere is a dent on the left\nand a dent on the right\n/);
+});
 
 test('a sentence cut in two is read as one', async () => {
   await idle();

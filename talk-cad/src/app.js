@@ -18,7 +18,7 @@ const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const stage = $('stage');
 const STORE = 'talk-cad';
-const QUIET = 500; // pause after a phrase before Claude is asked
+const QUIET = 100; // pause after a phrase before Claude is asked: only finished phrases get here
 const PATIENCE = 2500; // longest wait for someone who keeps talking
 const IDLE_LOOKS = 4; // looks in a row that change nothing before waiting for the person
 const MOST_LOOKS = 60; // sides modelled without a word, per part

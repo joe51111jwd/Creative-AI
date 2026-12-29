@@ -195,8 +195,8 @@ const examples = (text, start) => [...text.matchAll(start)].map((m) => example(t
 
 test('no step in the guide has a field that is reported', () => {
   const steps = [...examples(GUIDE, /^[a-z, ]+\{(?="id")/gm), ...examples(GUIDE + MOVING, /\{"feature":\{/g)];
-  // The guide has one example for fillet and chamfer together. It may leave out the gear and the bought parts, which work without it.
-  assert.deepEqual([...new Set([...steps.map((f) => f.type), 'gear', 'bought'])].sort(), TYPES.filter((t) => t !== 'chamfer').sort());
+  // The guide has one example for fillet and chamfer together. It may leave out the gear, which works without it.
+  assert.deepEqual([...new Set([...steps.map((f) => f.type), 'gear'])].sort(), TYPES.filter((t) => t !== 'chamfer').sort());
   steps.forEach(known);
 
   const shapes = examples(GUIDE, /\{(?="kind":"(?!circle"\}))/g);

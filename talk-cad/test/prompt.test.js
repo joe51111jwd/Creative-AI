@@ -1,5 +1,6 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
+import { BOUGHT } from '../src/bought.js';
 import { MECHANISMS } from '../src/mechanisms.js';
 import { applyLine, emptyPart, firstJointLine } from '../src/model.js';
 import { buildPrompt, GUIDE, MOVING, QUICK_GUIDE, talkToKeep, TASKS, tookBackText, WORDS_GUIDE, WORDS_MOVING } from '../src/prompt.js';
@@ -39,6 +40,26 @@ test('Claude is told to make room for a piece with a pocket step', () => {
   const pocket = stepsText().split('\n').find((l) => l.startsWith('pocket '));
   assert.match(pocket, /\{"id":"tool_pocket","type":"pocket","for":"tool","gap":0\.3\}/);
   assert.match(pocket, /whenever one piece sits in another, instead of a pocket built by hand/);
+});
+
+const winch = () => GUIDE.split('A winch drum on the shaft of a motor behind a plate:\n')[1].split('\n').slice(0, 6).map((line) => JSON.parse(line));
+
+test('Claude is told every bought part by name, and how to put one into a machine', () => {
+  for (const guide of [GUIDE, WORDS_GUIDE]) {
+    const entry = guide.slice(guide.indexOf('\nbought '), guide.indexOf('\nshell '));
+    for (const name of BOUGHT) assert.ok(entry.includes(`"${name}"`), name);
+    assert.match(entry, /"stepper nema17" \(-21\.15 to 21\.15, -21\.15 to 21\.15, -38 to 24, shaft 5\)/);
+    assert.match(entry, /ears 6\.5 \("servo micro"\) or 10 \("servo standard"\) below/);
+    assert.match(entry, /"type":"fixed","group":"flap_motor","on":"flap"/);
+  }
+  assert.match(buildPrompt({ part: emptyPart(), real: false }), /has its motor in the model as a "bought" step/);
+  assert.doesNotMatch(buildPrompt({ part: emptyPart() }), /has its motor in the model/);
+});
+
+test('the winch in the prompt builds, and its drum turns freely on the shaft of the motor', async () => {
+  const part = emptyPart();
+  for (const line of winch()) assert.notEqual(applyLine(part, line).kind, 'error');
+  assert.deepEqual((await loadKernel()).build(part).problems, []);
 });
 
 test('Claude is told to use the gear step, and how two of them mesh when something can move', () => {

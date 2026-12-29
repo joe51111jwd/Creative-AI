@@ -54,9 +54,12 @@ const toClear = (box, dir, other, gap) => Math.min(...dir.map((d, k) => {
   return d > 0 ? (other[1][k] + gap - box[0][k]) / d : (other[0][k] - gap - box[1][k]) / d;
 }));
 
+// The group that the others are taken away from.
+export const fixedOf = (groups, joints = []) => groups.find((g) => !g.name) ?? groups.find((g) => !joints.some((j) => j.group === g.name)) ?? groups[0];
+
 // How far each group ({name, box}) moves, in the same order, so that no box touches another.
 export function spreadOut(groups, joints = []) {
-  const fixed = groups.find((g) => !g.name) ?? groups.find((g) => !joints.some((j) => j.group === g.name)) ?? groups[0];
+  const fixed = fixedOf(groups, joints);
   const gap = diagonal(boxAround(groups.map((g) => g.box))) * GAP;
   const placed = [fixed.box];
   const shifts = new Map([[fixed, [0, 0, 0]]]);

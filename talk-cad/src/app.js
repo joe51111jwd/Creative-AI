@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, placedJoints, plainWords, quickEdit, saysWrong, scaleGuesses, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, saysWrong, scaleGuesses, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
@@ -142,7 +142,7 @@ let spoken = []; // what was read aloud lately: its words, and until when the mi
 
 // ---------- pieces ----------
 
-const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onTurn: turnJoint });
+const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onTurn: turnJoint, onLift: () => drawLooks() });
 
 const engine = createEngine({
   limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one
@@ -571,14 +571,23 @@ function moveJoints(joints, places, it, where) {
 }
 
 function showInside(on) {
-  if (on) viewer.setApart(false);
+  if (on) {
+    viewer.putBack();
+    viewer.setApart(false);
+  }
   viewer.setInside(on);
   drawLooks();
 }
 
 // Only the view changes: the part and its undo steps stay as they are.
 function showApart(on) {
+  if (!on) viewer.putBack();
   viewer.setApart(on);
+  drawLooks();
+}
+
+function putPiecesBack(names) {
+  viewer.putBack(names);
   drawLooks();
 }
 
@@ -587,6 +596,7 @@ function drawLooks() {
   $('apart').setAttribute('aria-pressed', String(viewer.apart));
   $('apart').textContent = viewer.apart ? 'Put together' : 'Take apart';
   $('apart').hidden = viewer.pieces < 2;
+  $('put-back').hidden = !viewer.out.length;
 }
 
 // ---------- hearing ----------
@@ -597,6 +607,8 @@ const moves = (m) => jointsNamed(m[1], s.part).length > 0;
 // What is said, what it does, and when it counts, if not always.
 const COMMANDS = [
   [{ exec: stepsToUndo }, (steps) => undo(steps)],
+  [/^put (it|that|them( all)?|everything|(all )?the pieces?) back( in( its| their)? place)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // else it is redo
+  [/^put (?:the (.+?) back(?: (?:on|in|in place|in its place))?|back the (.+))$/, (m) => putPiecesBack(outNamed(m[1] ?? m[2], s.part, viewer.out)), (m) => outNamed(m[1] ?? m[2], s.part, viewer.out).length > 0],
   [/^(redo|redo (it|that( change)?|the last one)|put (it|that( change)?) back)$/, redo],
   [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
   [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
@@ -2491,6 +2503,7 @@ $('part-name').onchange = (e) => {
 $('part-name').onblur = showName;
 $('inside').onclick = () => showInside(!viewer.inside);
 $('apart').onclick = () => showApart(!viewer.apart);
+$('put-back').onclick = () => putPiecesBack();
 $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.turn(b.dataset.view);
 for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);

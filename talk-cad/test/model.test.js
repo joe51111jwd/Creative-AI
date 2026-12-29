@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, placedJoints, plainWords, quickEdit, readSizes, saysWrong, scaleGuesses, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, readSizes, saysWrong, scaleGuesses, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -1186,6 +1186,18 @@ test('a moving piece is found by its joint, its group or the name of the whole p
   assert.deepEqual(found('lid'), [], 'a hidden piece does not move');
   assert.deepEqual(found('desk stapler'), ['push_lever']);
   assert.deepEqual(jointsNamed('lid', { name: 'Lid', params: {}, features: [] }), []);
+});
+
+test('a piece that is out is found by its name, a word of it, or a step on it', () => {
+  const p = { ...emptyPart(), features: [{ id: 'cover', group: 'top_lid', label: 'Clear cover' }, { id: 'foam', group: 'insert' }] };
+  const found = (name, out = ['top_lid', 'insert']) => outNamed(name, p, out);
+  assert.deepEqual(found('top lid'), ['top_lid']);
+  assert.deepEqual(found('lid'), ['top_lid']);
+  assert.deepEqual(found('clear cover'), ['top_lid']);
+  assert.deepEqual(found('insert'), ['insert']);
+  assert.deepEqual(found('screw hole in the lid'), [], 'this is about something else');
+  assert.deepEqual(found('lid', ['insert']), [], 'it is in its place');
+  assert.deepEqual(found('lid', ['top_lid', 'lid']), ['lid']);
 });
 
 test('"open it" means the hinges, or the slides when there is no hinge, and a named slide always moves', () => {

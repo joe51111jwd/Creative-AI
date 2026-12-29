@@ -1,6 +1,6 @@
 // The live 3D view, its overall sizes and the steel rule along its top edge.
 import * as T from '../vendor/three.js';
-import { boxAround, shiftBox, spreadOut } from './apart.js';
+import { boxAround, fixedOf, shiftBox, spreadOut } from './apart.js';
 import { inUnit, jointStop } from './model.js';
 import { SHADES } from './shades.js';
 
@@ -8,6 +8,8 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], bottom: [0, 0.0001, -1] };
 const GLIDE = 450;
 const HOLD = 20000; // how long the view stays the way the person turned it
+const PAST = 30; // how many pixels past its end a slide comes free
+const SHAKE = 4; // a click that moves fewer pixels lifts nothing
 
 // Draws a dark rim, `width` pixels wide, around a body as it is seen from here, so that a round
 // one without any edge stands out too: its far side, a little larger, behind the near side.
@@ -35,7 +37,7 @@ function rimOf(color) {
   return { material, fit };
 }
 
-export function createViewer({ canvas, ruler, labels, onTurn }) {
+export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.toneMapping = T.NeutralToneMapping;
   const scene = new T.Scene();
@@ -83,7 +85,8 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
   let unframed = null; // the size last framed, while rebuilds since were left alone
   let queued = false;
   let placed = []; // the joints that can move, as placedJoints() gives them
-  let pull = null; // the piece being dragged along its joint
+  let pull = null; // the piece being dragged, along its joint or, without an `id`, freely
+  const out = new Map(); // group -> how a piece lifted out of its place has moved, before what carries it moves
   let hover = null; // where the mouse was last, until the next frame looks what is there
   const tags = [0, 1, 2].map(() => {
     const el = document.createElement('span');
@@ -127,7 +130,7 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
     }
     for (const g of ghosts) {
       const k = (now - g.t0) / g.ms;
-      g.group.position.copy(placeOf(g.piece));
+      pose(g.group, g.piece);
       g.material.opacity = calm.matches ? (k < 1 ? 0.4 : 0) : 0.6 * Math.max(0, 1 - k) ** 1.4;
       if (k >= 1) {
         scene.remove(g.group);
@@ -183,19 +186,20 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
   const ray = new T.Raycaster();
   const mmPerPixel = () => (camera.right - camera.left) / (canvas.clientWidth * camera.zoom);
 
-  // The joint of the piece under the pointer, and the point on it.
+  // The piece under the pointer that can be moved: its group, the point on it and, when it goes along one, its joint.
   function pieceAt(e) {
-    if (!box || !placed.length) return null;
+    if (!box || (!placed.length && groups.length < 2)) return null;
     const { left, top, width, height } = canvas.getBoundingClientRect();
     camera.updateMatrixWorld();
     ray.setFromCamera(new T.Vector2(((e.clientX - left) / width) * 2 - 1, 1 - ((e.clientY - top) / height) * 2), camera);
     ray.ray.origin.addScaledVector(ray.ray.direction, camera.near); // a large part is also drawn behind the camera
-    const loose = (apart || spread > 0) && pieces;
-    const shown = loose ? pieces.map((p) => p.object.children[0]) : inside ? [body, lining] : [body];
+    const shown = loose() && pieces ? pieces.map((p) => p.object.children[0]) : inside ? [body, lining] : [body];
     const hit = ray.intersectObjects(shown).find(({ point }) => !inside || half.distanceToPoint(point) >= 0);
     const group = hit && groups.find(({ triangles: [start, count] }) => hit.faceIndex >= start && hit.faceIndex < start + count);
-    const joint = group && placed.find((j) => j.group === group.name && j.max > j.min);
-    return joint ? { joint, point: loose ? hit.point.sub(placeOf(group.name)) : hit.point } : null; // the joint is where the piece belongs
+    if (!group) return null;
+    const joint = !out.has(group.name) && placed.find((j) => j.group === group.name && j.max > j.min);
+    if (!joint && group === fixedOf(groups, joints)) return null;
+    return { group: group.name, joint, point: hit.point.sub(shiftOf(group.name)) }; // the joint is where the piece belongs
   }
 
   // Gives how far the joint goes, in mm or degrees, when the pointer has moved x to the right
@@ -239,15 +243,21 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
 
   // Before OrbitControls hears of the press. A second finger beside the first is for zooming.
   canvas.addEventListener('pointerdown', (e) => {
-    if (pull || dragging || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (pull || dragging || e.button !== 0 || e.ctrlKey || e.metaKey) return;
     const piece = pieceAt(e);
-    if (!piece) return;
-    const { joint, point } = piece;
+    if (!piece || (piece.joint && e.shiftKey)) return;
+    const { group, joint, point } = piece;
     controls.enabled = false;
     glide = null;
     moved = false;
     canvas.setPointerCapture(e.pointerId);
-    pull = { pointer: e.pointerId, id: joint.id, x: e.clientX, y: e.clientY, scale: mmPerPixel(), from: joint.now, last: jointStop(joint, joint.now), follow: follower(joint, point), begun: false };
+    pull = { pointer: e.pointerId, group, x: e.clientX, y: e.clientY, begun: false };
+    if (!joint) return;
+    const carried = worldOf(group); // what carries it may be out of its place
+    const axis = new T.Vector3(...joint.axis).transformDirection(carried);
+    const at = new T.Vector3(...joint.at).applyMatrix4(carried);
+    const slant = Math.max(Math.sqrt(Math.max(0, 1 - axis.dot(new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 2)) ** 2)), 0.25); // as in follower()
+    Object.assign(pull, { id: joint.id, scale: mmPerPixel(), slant, from: joint.now, last: jointStop(joint, joint.now), follow: follower({ ...joint, axis: axis.toArray(), at: at.toArray() }, point) });
   }, { capture: true });
 
   canvas.addEventListener('pointermove', (e) => {
@@ -260,27 +270,82 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
       hover = e;
       return;
     }
-    const joint = e.pointerId === pull.pointer && placed.find((j) => j.id === pull.id); // an answer may have changed its ends
+    if (e.pointerId !== pull.pointer) return;
+    if (!pull.id) return lift(e);
+    const joint = placed.find((j) => j.id === pull.id); // an answer may have changed its ends
     if (!joint) return;
-    const to = jointStop(joint, pull.from + pull.follow((e.clientX - pull.x) * pull.scale, (pull.y - e.clientY) * pull.scale));
-    if (to === pull.last) return;
-    onTurn(pull.id, to, !pull.begun);
-    pull.begun = true;
-    pull.last = to;
+    const want = pull.from + pull.follow((e.clientX - pull.x) * pull.scale, (pull.y - e.clientY) * pull.scale);
+    const to = jointStop(joint, want);
+    if (to !== pull.last) {
+      onTurn(pull.id, to, !pull.begun);
+      pull.begun = true;
+      pull.last = to;
+    }
+    if (!comesFree(joint, want)) return;
+    // It is taken up from where the pointer passed the end, so that it is under the pointer again.
+    const k = (to - pull.from) / (want - pull.from);
+    pull = { pointer: pull.pointer, group: pull.group, x: pull.x + (e.clientX - pull.x) * k, y: pull.y + (e.clientY - pull.y) * k, begun: true };
+    lift(e);
   });
+
+  // Whether a slide is pulled well past the end it opens to. At its other end the piece runs into what it sits in.
+  function comesFree({ type, group, min, max }, want) {
+    if (type !== 'slide' || group === fixedOf(groups, joints)?.name || (want >= min && want <= max)) return false;
+    const end = want > max ? max : min;
+    return Math.abs(end) >= Math.max(Math.abs(min), Math.abs(max)) && (Math.abs(want - end) * pull.slant) / pull.scale > PAST;
+  }
+
+  // Moves the piece in hand with the pointer, or with Shift turns it about its own middle.
+  function lift(e) {
+    const piece = groups.find((g) => g.name === pull.group);
+    const [x, y] = [e.clientX - pull.x, pull.y - e.clientY];
+    if (!piece || (!pull.begun && Math.hypot(x, y) < SHAKE)) return;
+    Object.assign(pull, { x: e.clientX, y: e.clientY, begun: true });
+    const [right, up] = [0, 1].map((k) => new T.Vector3().setFromMatrixColumn(camera.matrixWorld, k));
+    const own = out.get(piece.name) ?? new T.Matrix4();
+    const world = worldOf(piece.name);
+    const step = new T.Matrix4();
+    if (e.shiftKey) {
+      const middle = new T.Vector3(...piece.box[0]).add(new T.Vector3(...piece.box[1])).multiplyScalar(0.5).applyMatrix4(world);
+      step.makeRotationAxis(up.multiplyScalar(x).addScaledVector(right, -y).normalize(), Math.hypot(x, y) * 0.01);
+      step.setPosition(middle.clone().sub(middle.clone().applyMatrix4(step)));
+    } else step.setPosition(right.multiplyScalar(x).addScaledVector(up, y).multiplyScalar(mmPerPixel()));
+    const carrier = world.multiply(own.clone().invert());
+    const first = !out.size;
+    out.set(piece.name, carrier.clone().invert().multiply(step).multiply(carrier).multiply(own));
+    if (inside) setInside(false);
+    arrange();
+    draw();
+    if (first) onLift();
+  }
+
+  function release() {
+    pull = null;
+    controls.enabled = true;
+  }
+
+  // Puts the pieces of these groups back in their places, or all of them.
+  function putBack(names = [...out.keys()]) {
+    names.forEach((name) => out.delete(name));
+    if (pull && !pull.id && names.includes(pull.group)) release();
+    arrange();
+    draw();
+  }
 
   for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     canvas.addEventListener(end, (e) => {
-      if (e.pointerId !== pull?.pointer) return;
-      pull = null;
-      controls.enabled = true;
+      if (e.pointerId === pull?.pointer) release();
     });
   }
 
   const corners = (b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new T.Vector3(b[i & 1][0], b[(i >> 1) & 1][1], b[(i >> 2) & 1][2]));
 
   // The box around everything as it is shown, or on its way to.
-  const seen = () => (apart && pieces ? boxAround(pieces.map((p) => shiftBox(p.box, p.shift))) : box);
+  const seen = () => (pieces && (apart || out.size) ? boxAround(pieces.map((p) => {
+    const world = worldOf(p.group);
+    const points = corners(p.box).map((c) => c.applyMatrix4(world).toArray());
+    return shiftBox(boxAround(points.map((c) => [c, c])), apart ? p.shift : [0, 0, 0]);
+  })) : box);
 
   // Turns to a named view (or keeps the current direction, or the one it is turning to) with the part filling the pane.
   function look(name, instant = false) {
@@ -343,7 +408,7 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
   }
 
   function placeCut() {
-    const whole = Boolean(box) && !(apart || spread > 0);
+    const whole = Boolean(box) && !loose();
     lining.visible = inside && whole;
     outline.visible = !inside && whole; // cut open, the far side is what the lining shows
     if (box) half.constant = -half.normal.dot(new T.Vector3(...box[0]).add(new T.Vector3(...box[1]))) / 2;
@@ -378,17 +443,34 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
     pieces = null;
   }
 
-  const placeOf = (group) => pieces?.find((p) => p.group === group)?.object.position ?? new T.Vector3();
+  // Whether the pieces are drawn one by one, as not all of them are in their places.
+  const loose = () => apart || spread > 0 || out.size > 0;
+
+  // How far a piece is moved by taking the model apart.
+  const shiftOf = (group) => new T.Vector3(...(pieces?.find((p) => p.group === group)?.shift ?? [0, 0, 0])).multiplyScalar(spread);
+
+  // How a piece has moved by hand, along with the pieces that carry it.
+  function worldOf(group, met = new Set([group])) {
+    const own = out.get(group)?.clone() ?? new T.Matrix4();
+    const on = joints.find((j) => j.group === group)?.on;
+    return !on || met.has(on) ? own : own.premultiply(worldOf(on, met.add(on)));
+  }
+
+  function pose(object, group) {
+    worldOf(group).decompose(object.position, object.quaternion, object.scale);
+    object.position.add(shiftOf(group));
+  }
 
   // Shows the model in one, or each piece where it is now.
   function arrange() {
-    const loose = apart || spread > 0;
-    if (loose && !pieces) makePieces();
-    for (const { object, shift } of pieces ?? []) {
-      object.visible = loose;
-      object.position.set(...shift).multiplyScalar(spread);
+    const each = loose();
+    if (each && !pieces) makePieces();
+    for (const { object, group } of pieces ?? []) {
+      object.visible = each;
+      pose(object, group);
+      object.updateMatrixWorld(); // the pointer may look for it before the next frame
     }
-    body.visible = edges.visible = frame.visible = Boolean(box) && !loose;
+    body.visible = edges.visible = frame.visible = Boolean(box) && !each;
     placeCut();
   }
 
@@ -422,18 +504,19 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
     }
   }
 
-  function show(out, still = false, moving = [], standing = []) {
+  function show(built, still = false, moving = [], standing = []) {
     const had = box && seen();
     dropPieces();
-    groups = out.groups ?? [];
+    groups = built.groups ?? [];
     joints = moving;
     placed = standing;
+    for (const name of out.keys()) if (!groups.some((g) => g.name === name)) out.delete(name);
     if (groups.length < 2) {
       apart = false;
       parting = null;
       spread = 0;
     }
-    if (out.empty) {
+    if (built.empty) {
       box = unframed = null;
       arrange();
       heldUntil = 0;
@@ -444,14 +527,14 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
     }
     body.geometry.dispose();
     edges.geometry.dispose();
-    body.geometry = lining.geometry = outline.geometry = geometry(out);
-    body.material = out.groups ? steels : steels[0];
-    if (out.groups) {
-      pickShades(out.groups);
-      for (const { name, triangles: [start, count] } of out.groups) body.geometry.addGroup(start * 3, count * 3, shadeOf.get(name));
+    body.geometry = lining.geometry = outline.geometry = geometry(built);
+    body.material = built.groups ? steels : steels[0];
+    if (built.groups) {
+      pickShades(built.groups);
+      for (const { name, triangles: [start, count] } of built.groups) body.geometry.addGroup(start * 3, count * 3, shadeOf.get(name));
     }
-    edges.geometry = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(out.lines, 3));
-    box = out.box;
+    edges.geometry = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(built.lines, 3));
+    box = built.box;
     arrange();
     layoutDims();
     const diag = (b) => Math.hypot(...b[0].map((v, i) => b[1][i] - v));
@@ -629,9 +712,13 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
   }
 
   return {
-    show, flash, look, sheet, setInside, setApart,
+    show, flash, look, sheet, setInside, setApart, putBack,
     get apart() {
       return apart;
+    },
+    // The groups that were lifted out of their places.
+    get out() {
+      return [...out.keys()];
     },
     // How many pieces there are to take apart.
     get pieces() {

@@ -1167,9 +1167,19 @@ export function jointsOpened(part) {
   return hinges.length ? hinges : joints;
 }
 
+const plain = (text) => text.toLowerCase().replace(/[.,!?]/g, '').replace(/[-_\s]+/g, ' ').trim();
+
+// Which of the groups in `out` a name means: one with these words in its name, as "lid" in "top_lid", or with a step called just that.
+export function outNamed(name, part, out) {
+  const said = plain(name);
+  const exact = out.filter((group) => plain(group) === said);
+  if (exact.length) return exact;
+  return out.filter((group) => said.split(' ').every((w) => plain(group).split(' ').includes(w))
+    || part.features.some((f) => f.group === group && [f.id, f.label ?? ''].some((n) => plain(n) === said)));
+}
+
 // The working joints that "the lid" means: those with that name or moving a group with it, or for the name of the whole part the same as "it".
 export function jointsNamed(name, part) {
-  const plain = (text) => text.toLowerCase().replace(/[.,!?]/g, '').replace(/[-_\s]+/g, ' ').trim();
   const named = workingJoints(part).filter((j) => [j.id, j.group].some((n) => plain(n) === plain(name)));
   return named.length || plain(name) !== plain(part.name) ? named : jointsOpened(part);
 }

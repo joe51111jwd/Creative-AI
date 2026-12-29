@@ -162,7 +162,7 @@ const nothingLeft = () => ({ touched: [], errors: [], first: null, last: null })
 let unmended = nothingLeft(); // steps and errors of answers that words overtook before they could be repaired, and the part from before the first and the last of them
 let loose = []; // the last phrases that were answered but changed nothing: the next may finish them
 let phrase = null; // pictures for the words being spoken now
-let shots = []; // pictures for words not yet sent
+let shots = []; // pictures for words not yet sent, each with the `words` it was taken for, if any
 let lately = []; // the last pictures taken with a sentence, sent or not
 let whichFile = 0; // until when a kind of file alone answers which one to save: 0 while that is not asked
 let whichPiece = null; // the piece that question is about, or null for the whole part
@@ -1808,16 +1808,16 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
       say('I will save it after this.');
     }
   }
-  if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.', frozen: true });
+  if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.', frozen: true, words });
   else {
     const quote = text.slice(0, 60);
     const taken = [];
-    if (pictures?.start) taken.push({ shot: pictures.start, text: `The camera as they began saying "${quote}".`, at: pictures.began, quote });
-    if (camera.live) taken.push({ shot: now ?? camera.grab(), text: `The camera as they finished saying "${quote}".`, at: Date.now(), quote, main: true });
+    if (pictures?.start) taken.push({ shot: pictures.start, text: `The camera as they began saying "${quote}".`, at: pictures.began, quote, words });
+    if (camera.live) taken.push({ shot: now ?? camera.grab(), text: `The camera as they finished saying "${quote}".`, at: Date.now(), quote, main: true, words });
     shots.push(...taken);
     lately = [...lately, ...taken].slice(-LATELY);
     const moving = movementWords(text, before);
-    if (moving) addMovement(moving.slice(0, 60));
+    if (moving) addMovement(moving.slice(0, 60), words);
     else if (via === 'voice') cutOff = { text, at: Date.now() };
   }
   drawUndo();
@@ -1923,10 +1923,11 @@ function makeWay() {
 }
 
 // The movement they have just shown goes with their words, when the camera saw one.
-function addMovement(quote) {
+function addMovement(quote, words) {
   const shown = {
     movement: camera.movement().catch(() => null),
     text: movementText(quote),
+    words,
   };
   shots.push(shown);
   shown.movement.then((blob) => blob || (shots = shots.filter((p) => p !== shown)));
@@ -2595,11 +2596,16 @@ async function ask(task, unprompted = false, beside = false) {
     if (building) busy(true);
   }
   // Before waiting: what is said meanwhile goes in the next one. A rough sketch has no joints, so a movement waits for the request after it.
-  const sent = shots.filter((p) => (p.movement ? task !== 'rough' && !beside && !together : !unprompted));
+  // The pictures of a sentence that still waits stay for its own request.
+  const own = () => {
+    const others = s.talk.filter((t) => t.fresh && !said.includes(t));
+    return shots.filter((p) => !others.includes(p.words));
+  };
+  const sent = own().filter((p) => (p.movement ? task !== 'rough' && !beside && !together : !unprompted));
   // One shown without a word goes with a look. While they talk it stays for their sentence, or for the look after it.
   const silent = ['look', 'fill'].includes(task) && !beside && !midPhrase() && !s.talk.some((t) => t.fresh) && !sent.some((p) => p.movement);
   const movement = silent ? camera.endedMovement() : null;
-  const gather = () => pictures(task, said, beside ? [] : shots, together && sidesTogether(camera.views, report?.box), movement).catch(() => []);
+  const gather = () => pictures(task, said, beside ? [] : own(), together && sidesTogether(camera.views, report?.box), movement).catch(() => []);
   if (together) auto.together = true;
   let pics = await gather();
   while (pics.some((p) => takenOut.has(current(p.shot)))) pics = await gather(); // taken out while the others were gathered

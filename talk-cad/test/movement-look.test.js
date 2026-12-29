@@ -85,3 +85,31 @@ test('a look that fails takes the movement along when it is tried again', async 
   assert.equal(moved(await lookAfter(from + 1)), 1);
   assert.equal(moved(await pressLook()), 0);
 });
+
+test('a sentence said while the request before it is put together keeps its pictures for its own', async () => {
+  await idle();
+  await turnTo(6);
+  await wait(900);
+  await bench.page.evaluate(() => { // no picture is ready until window.develop()
+    const proto = HTMLCanvasElement.prototype;
+    const real = proto.toBlob;
+    const ready = new Promise((ok) => (window.develop = ok));
+    proto.toBlob = function (...given) {
+      ready.then(() => real.apply(this, given));
+    };
+  });
+  const quick = bench.quick.length;
+  await speak('It goes like this');
+  await soon(() => bench.quick.length > quick, 'its request has begun');
+  await turnTo(7);
+  await wait(900);
+  await speak('The lid opens like this');
+  await bench.page.evaluate(() => window.develop());
+  const about = (request, words) => list(request).filter((l) => l.includes(`"${words}"`)).map((l) => (/MOVEMENT picture/.test(l) ? 'movement' : 'camera'));
+  const second = await sentWith('The lid opens like this');
+  const first = bench.asked.findLast((a) => a.prompt.split('NEW words:\n')[1]?.startsWith('It goes like this\n'));
+  assert.doesNotMatch(first.prompt, /The lid opens like this/);
+  assert.deepEqual(about(first, 'It goes like this'), ['camera', 'movement']);
+  assert.deepEqual(about(second, 'The lid opens like this'), ['camera', 'movement']);
+  assert.deepEqual(about(second, 'It goes like this'), []);
+});

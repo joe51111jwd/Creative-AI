@@ -24,8 +24,8 @@ test('the button opens the list, and Escape, a press outside and a second press 
   for (const close of [() => page.keyboard.press('Escape'), () => page.click('#part-name'), () => page.click('#what-to-say')]) {
     await page.click('#what-to-say');
     await opens();
-    assert.match(await text('#sayings'), /make the wall 3 mm[\s\S]*undo the last two changes[\s\S]*show me the back/);
-    assert.doesNotMatch(await text('#sayings'), /open it|take it apart|mark that/);
+    assert.match(await text('#sayings'), /make the wall 3 mm[\s\S]*use inches[\s\S]*undo the last two changes[\s\S]*show me the back[\s\S]*new part/);
+    assert.doesNotMatch(await text('#sayings'), /open it|pull it|take it apart|light o|never mind|mark that/);
     assert.equal(await page.getAttribute('#what-to-say', 'aria-expanded'), 'true');
     await close();
     await closes();
@@ -40,11 +40,17 @@ test('typing the question opens it, asks Claude nothing and leaves the example a
   assert.equal(await bench.page.locator('#sample-tag').isVisible(), true);
 });
 
-test('a part with a hinge has the line on opening, and a recording has its own', async () => {
+test('the open list gets the light when the camera goes on', async () => {
   const { page } = bench;
   bench.answers = [CASE];
-  await page.click('#start');
+  assert.equal(await list().isVisible(), true);
+  await page.press('#start', 'Enter'); // a press with the mouse would close the list
   await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  await opens();
+  assert.match(await text('#sayings'), /light on/);
+});
+
+test('a part with a hinge has the line on opening, and a recording has its own', async () => {
   await speak('It is a box with a hinged lid.');
   await until(() => !document.querySelector('#joints').hidden && !document.querySelector('#apart').hidden);
   await idle();

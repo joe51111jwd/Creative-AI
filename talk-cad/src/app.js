@@ -925,7 +925,21 @@ function showSayings(on) {
 
 function drawSayings() {
   if ($('sayings').hidden) return;
-  const now = { joints: hinged(), pieces: viewer.pieces > 1, picture: pictureOn(), recording: Boolean(recorder?.on) };
+  const live = mode === 'live';
+  const inches = bareUnit() === 'in';
+  const now = {
+    joints: hinged(),
+    slides: workingJoints(s.part).some((j) => j.type === 'slide'),
+    pieces: viewer.pieces > 1,
+    picture: pictureOn(),
+    recording: Boolean(recorder?.on),
+    dark: live && !lit(),
+    lit: live && lit(),
+    inches,
+    metric: !inches,
+    waiting: unanswered().length > 0,
+    started: s.example || hasSteps(s.part) || Object.keys(s.part.params).length > 0 || s.talk.length > 0,
+  };
   $('sayings').firstElementChild.replaceChildren(...sayingsFor(now).map(({ group, examples }) => {
     const line = document.createElement('li');
     const name = document.createElement('b');

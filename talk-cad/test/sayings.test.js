@@ -10,65 +10,96 @@ const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 const from = app.indexOf('const hinged =');
 const to = app.indexOf('function heard(');
 assert.ok(from > 0 && to > from);
+const conditions = /const live = mode[\s\S]*?const now = \{[\s\S]*?\n  \};/.exec(app)?.[0]; // in drawSayings()
+assert.ok(conditions);
 
-// The app's own tables of commands, for a part in this state. What a command calls in the app is only noted down.
-function commandsWith({ part, pieces, recording, mode, round = {}, player = null, alone = true, finishing = false }) {
+// The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
+// and for the light, the units, "never mind" and "new part" only when it would change something.
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false }) {
   const called = [];
   const known = {
     ...model, ...sides, part, round, player, why: null, finishing,
-    s: { part, ask: { text: '' }, asks: [] },
+    s: { part, ask: { text: '' }, asks: [], talk: waiting, example },
     stage: { dataset: { mode } },
     viewer: { pieces, out: [], inside: false, turn: () => called.push('turn') },
     rec: { mark: () => called.push('mark') },
-    unanswered: () => [],
+    recorder: { on: recording },
+    mode,
+    lit: () => lit,
+    bareUnit: () => units,
+    unanswered: () => waiting,
+    hasSteps: (p) => p.features.length > 0,
+    askLight: (on) => mode === 'live' && on !== lit && called.push('light'),
+    setUnits: (unit) => unit !== units && called.push('units'),
+    cancelUnanswered: () => waiting.length && called.push('cancel'),
+    newPart: () => (example || part.features.length || waiting.length) && called.push('new part'),
   };
   const env = new Proxy(known, {
     has: (_, name) => typeof name === 'string' && !(name in globalThis),
     get: (_, name) => (typeof name === 'symbol' ? undefined : name in known ? known[name] : () => called.push(name)),
   });
-  const { commandIn, all } = new Function('env', `with (env) { ${app.slice(from, to)}; return { commandIn, all: [...COMMANDS, ...WHOLE_COMMANDS, ...(${recording} ? REC_COMMANDS : [])] }; }`)(env);
+  const { commandIn, all, now } = new Function('env', `with (env) { ${app.slice(from, to)}; ${conditions} return { commandIn, now, all: [...COMMANDS, ...WHOLE_COMMANDS, ...(${recording} ? REC_COMMANDS : [])] }; }`)(env);
   // What the words call, or false.
-  return (words, via = 'typed') => {
+  const runs = (words, via = 'typed') => {
     called.length = 0;
     const command = commandIn(words, all, alone);
     command?.run(via);
     return called.length > 0 && called.join();
   };
+  return { runs, listed: sayingsFor(now) };
 }
+const commandsWith = (state) => appWith(state).runs;
 
 const body = { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 20, h: 20 } };
 const lid = { ...body, id: 'cover', group: 'lid' };
 const joint = { id: 'lid_joint', group: 'lid', at: [0, 0, 0], axis: '+X', min: 0, max: 90, now: 0 };
 const partWith = (features, joints = []) => ({ ...model.emptyPart(), params: { wall: { value: 2, unit: 'mm', label: 'Wall', source: 'said' } }, features, joints });
 const STATES = [
-  { part: partWith([body]), pieces: 1, recording: false, mode: 'idle' },
+  { part: partWith([body]), pieces: 1 },
   { part: partWith([body]), pieces: 1, recording: true, mode: 'live' },
-  { part: partWith([body, lid]), pieces: 2, recording: false, mode: 'idle' },
-  { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, recording: true, mode: 'live' },
-  { part: partWith([body, lid], [{ ...joint, type: 'slide' }]), pieces: 2, recording: false, mode: 'idle' },
+  { part: partWith([body, lid]), pieces: 2, units: 'in' },
+  { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, recording: true, mode: 'live', lit: true },
+  { part: partWith([body, lid], [{ ...joint, type: 'slide' }]), pieces: 2, mode: 'live', waiting: [{ who: 'person', text: 'add a hole', fresh: true }] },
+  { part: model.emptyPart(), pieces: 0 },
+  { part: model.emptyPart(), pieces: 0, example: true },
 ];
-const listed = (state) => sayingsFor({ joints: model.workingJoints(state.part).length > 0, pieces: state.pieces > 1, picture: ['live', 'photo'].includes(state.mode), recording: state.recording });
+
+// "make the wall 3 mm" needs a wall, and is there to show how to say it.
+const doesNothingYet = (words, { part }) => words === 'make the wall 3 mm' && !part.params.wall;
 
 test('every listed example is a command or a change of size', () => {
   const seen = new Set();
   for (const state of STATES) {
-    const runs = commandsWith(state);
+    const { runs, listed } = appWith(state);
     assert.ok(!runs('open sesame'));
-    for (const { group, examples } of listed(state)) {
-      seen.add(group);
-      for (const words of examples) assert.ok(runs(words) || model.quickEdits(words, state.part), `${group}: "${words}"`);
+    for (const { group, examples } of listed) {
+      for (const words of examples) {
+        seen.add(words);
+        assert.ok(runs(words) || model.quickEdits(words, state.part) || doesNothingYet(words, state), `${group}: "${words}"`);
+      }
     }
   }
-  assert.deepEqual([...seen].sort(), SAYINGS.map(({ group }) => group).sort());
+  assert.deepEqual([...seen].sort(), SAYINGS.flatMap(({ examples }) => examples.map((e) => e.words ?? e)).sort());
 });
 
-test('pieces, joints, a picture and recording are listed only when they are there', () => {
-  const groups = (i) => listed(STATES[i]).map(({ group }) => group);
-  const always = ['Sizes', 'Undo', 'View', 'Checking', 'Reading aloud'];
-  assert.deepEqual(groups(0), always);
-  assert.deepEqual(groups(1), ['Sizes', 'Undo', 'View', 'Measuring', 'Checking', 'Reading aloud', 'Recording']);
-  assert.deepEqual(groups(2), ['Sizes', 'Undo', 'View', 'Pieces', 'Checking', 'Reading aloud']);
+test('a group is listed only when it has something to say', () => {
+  const groups = (i) => appWith(STATES[i]).listed.map(({ group }) => group);
+  assert.deepEqual(groups(0), ['Sizes', 'Units', 'Undo', 'View', 'Checking', 'Reading aloud', 'Start again']);
+  assert.deepEqual(groups(1), ['Sizes', 'Units', 'Undo', 'View', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Start again', 'Recording']);
+  assert.deepEqual(groups(2), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Checking', 'Reading aloud', 'Start again']);
   assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group));
+  assert.deepEqual(groups(5), ['Sizes', 'Units', 'Undo', 'View', 'Checking', 'Reading aloud']);
+});
+
+test('the light, the units, a sliding piece and "never mind" are listed only when they do something', () => {
+  const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.some(({ examples }) => examples.includes(words)) ? [i] : []));
+  assert.deepEqual(having('light on'), [1, 4]);
+  assert.deepEqual(having('light off'), [3]);
+  assert.deepEqual(having('use inches'), [0, 1, 3, 4, 5, 6]);
+  assert.deepEqual(having('use millimetres'), [2]);
+  assert.deepEqual(having('pull it out 10 mm'), [4]);
+  assert.deepEqual(having('never mind'), [4]);
+  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6]);
 });
 
 const START = ['show me how it works', 'show how it works', 'how does it work', 'play it', 'play the animation', 'animate it', 'make it move', 'let it run'];
@@ -100,7 +131,7 @@ test('what ends the recording and what describes the part is no command for the 
 });
 
 test('asking for the list is a command of its own', () => {
-  const runs = commandsWith(STATES[0]);
+  const { runs } = appWith(STATES[0]);
   for (const words of ['What can I say?', 'okay, what can you do', 'show me the commands please']) assert.ok(runs(words), words);
 });
 

@@ -5,15 +5,24 @@ const stateOf = (seen) => `${seen.side} ${seen.open ? 'open' : 'closed'}`;
 const sharpness = (v) => v.sharp ?? Number.MAX_VALUE; // one added by hand was picked as a good one
 
 // The newest, then each time the one furthest from those before it, so that any number of them spans the session.
-function spread(views) {
-  const left = views.map((_, i) => i);
+// `placeOf` tells how far along each is: by its number, or by its time.
+function spread(views, placeOf = (_, i) => i) {
+  const left = views.map((view, i) => ({ view, place: placeOf(view, i), gap: Infinity }));
   const order = left.splice(-1);
   while (left.length) {
-    const gap = (i) => Math.min(...order.map((o) => Math.abs(o - i)));
-    const next = left.reduce((a, b) => (gap(b) > gap(a) ? b : a));
+    for (const o of left) o.gap = Math.min(o.gap, Math.abs(o.place - order.at(-1).place));
+    const next = left.reduce((a, b) => (b.gap > a.gap ? b : a));
     order.push(...left.splice(left.indexOf(next), 1));
   }
-  return order.map((i) => views[i]);
+  return order.map((o) => o.view);
+}
+
+// The pictures not studied yet, `views` from old to new, in the order a request takes them: the newest, those added
+// by hand, and then the others spread over the time they were kept in, as neighbours show almost the same.
+export function toStudy(views) {
+  const photos = views.filter((v) => v.added).reverse();
+  const taken = spread(views.filter((v) => !v.added), (v) => v.kept);
+  return [...new Set([...views.slice(-1), ...photos, ...taken])];
 }
 
 // `views` run from old to new, and `covered` holds what the pictures already in the request

@@ -18,7 +18,7 @@ import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
-import { picturesToCheck, sidesTogether } from './choose.js';
+import { picturesToCheck, sidesTogether, toStudy } from './choose.js';
 import { driversOf, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
 import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
@@ -1844,7 +1844,7 @@ async function pictures(task, said, shots, sides, movement) {
   // The sides this look is for go before the others, so the limit drops them last.
   const newest = (task === 'look' || task === 'fill') && waiting();
   if (newest) {
-    for (const v of camera.views.filter((o) => !o.sent).toReversed()) {
+    for (const v of toStudy(camera.views.filter((o) => !o.sent))) {
       if (add(v, newSide(v, camera.views)) && v === newest && v.close && !goesCut(v)) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
     }
     // Another whole side tells more than a closer cut of the camera, unless that cut shows the newest side.

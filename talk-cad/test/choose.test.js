@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { picturesToCheck, sidesTogether } from '../src/choose.js';
+import { picturesToCheck, sidesTogether, toStudy } from '../src/choose.js';
 
 const view = (id, side, { open = false, sure = true, sharp = 10 } = {}) => ({ id, sharp, ...(side && { seen: { side, open, sure, pieces: [] } }) });
 const ids = (list) => list.map((v) => v.id);
@@ -33,6 +33,32 @@ test('another side goes before the same side open, and that before one nobody na
 test('pictures without a side are spread over the session', () => {
   const views = Array.from({ length: 9 }, (_, i) => view(i));
   assert.deepEqual(ids(picturesToCheck(views).others).slice(0, 5), [8, 0, 4, 2, 6]);
+});
+
+const keptAt = (second, more) => ({ id: second, kept: 1e12 + second * 1000, ...more });
+
+test('a look takes the newest picture, and others from all the time not studied yet', () => {
+  const views = Array.from({ length: 30 }, (_, i) => keptAt(i));
+  const five = ids(toStudy(views)).slice(0, 5);
+  assert.equal(five[0], 29);
+  const times = five.toSorted((a, b) => a - b);
+  assert.equal(times[0], 0);
+  for (const [i, t] of times.slice(1).entries()) assert.ok(t - times[i] >= 7 && t - times[i] <= 8, `${times}`);
+  assert.deepEqual(ids(toStudy(views)).sort((a, b) => a - b), ids(views), 'each of them once');
+  assert.deepEqual(ids(toStudy(views.slice(0, 3))), [2, 0, 1], 'all go when there is room');
+  assert.deepEqual(toStudy([]), []);
+});
+
+test('it is the time between pictures that counts, not how many there are', () => {
+  const views = [0, 60, 100, 101, 102, 103, 104].map((second) => keptAt(second));
+  assert.deepEqual(ids(toStudy(views)).slice(0, 3), [104, 0, 60]);
+});
+
+test('pictures added by hand go before those of the camera, but for the newest', () => {
+  const byHand = { added: true };
+  const views = [keptAt(0), keptAt(1, byHand), keptAt(2), keptAt(3, byHand), keptAt(4), keptAt(5)];
+  assert.deepEqual(ids(toStudy(views)), [5, 3, 1, 0, 2, 4]);
+  assert.deepEqual(ids(toStudy([...views, keptAt(6, byHand)])), [6, 3, 1, 5, 0, 2, 4]);
 });
 
 test('each side gets a second picture before any gets a third', () => {

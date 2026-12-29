@@ -1,8 +1,9 @@
 // Parts that are bought and not printed, at their real size. Plain data with no DOM and no kernel.
-// A new kind is a new entry in PARTS, made of boxes and cylinders in mm. In all of them Z is the way "axis" points and
+// A new kind is a new entry in PARTS, made of boxes, cylinders and balls in mm. In all of them Z is the way "axis" points and
 // [0, 0, 0] is "at"; X is the first sketch direction of that axis (X, or Y for an axis along X).
 //   solids: { box: [low corner, high corner] }, { d, at: [x, y], from, to } or a hexagon { af: across flats, at, from, to },
-//     each touching the one before it. One with `seat` lies flat against the bracket, so its opening is only wider and not deeper.
+//     or a ball { ball: diameter, at, mid: the z of its centre }, each touching the one before it.
+//     One with `seat` lies flat against the bracket, so its opening is only wider and not deeper.
 //     One with `open` goes on to there in an opening, so that a screwdriver gets to it.
 //   screws: { d, at: [[x, y], ...], from, to }, holes through the part. An opening has them from `from` to `to`.
 //   hollows: more solids that are taken out of the part, but not out of its opening. One with `inner` is a ring around that diameter.
@@ -258,6 +259,21 @@ const insert = (thread, d, long, hole) => ({
 // A round magnet. "at" is the middle of the face that shows, and "axis" points out of the material there: the body lies the other way.
 const magnet = (d, t) => ({ solids: [{ d, at: [0, 0], from: -t, to: 0 }] });
 
+// A ball on a threaded shank. "at" is the centre of the ball, which is also the point the joint turns about, and "axis" points from the
+// shank to the ball. The collar lies flat on the piece that the shank goes into.
+//   thread: { d, long: below the collar }    up: from the underside of the collar to the centre of the ball    af: of the collar
+// The drawing has no number for the neck, half as wide as the ball, and the collar, a sixth of the ball thick: they are read off it to
+// scale. Here the neck is straight, the collar a plain hexagon and the ball whole, without the small flat on its top.
+const ballStud = ({ ball, thread, up, af, weight }) => ({
+  solids: [
+    { d: thread.d, core: coreOf(thread.d), clear: CLEAR[thread.d], at: [0, 0], from: -up - thread.long, to: -up },
+    { af, at: [0, 0], from: -up, to: ball / 6 - up, seat: true },
+    { d: ball / 2, at: [0, 0], from: ball / 6 - up, to: -ball / 4 }, // ends inside the ball
+    { ball, at: [0, 0], mid: 0 },
+  ],
+  weight,
+});
+
 const PARTS = {
   // TowerPro SG90. https://components101.com/sites/default/files/component_datasheet/SG90%20Servo%20Motor%20Datasheet.pdf
   // gives the body as 22.2 x 11.8, 32.2 over the ears and 16 to their underside, and
@@ -457,6 +473,11 @@ const PARTS = {
   'magnet 10x3': magnet(10, 3),
   'magnet 12x3': magnet(12, 3),
   'magnet 20x3': magnet(20, 3),
+  // DIN 71803 form C, with a threaded shank, named by the ball. mbo Osswald gives d1, d2, l2, l3, the width across flats and the weight:
+  // https://www.mbo-osswald.de/en/shop/ball-studs-din-71803-form-c-with-threaded-stud-and-spanner-surface. The thread is not modelled.
+  'ball stud 8mm': ballStud({ ball: 8, thread: { d: 5, long: 10.2 }, up: 9, af: 7, weight: 5 }),
+  'ball stud 10mm': ballStud({ ball: 10, thread: { d: 6, long: 12.5 }, up: 11, af: 8, weight: 8 }),
+  'ball stud 13mm': ballStud({ ball: 13, thread: { d: 8, long: 16.5 }, up: 13, af: 11, weight: 18 }),
   // The usual lead screw of 8 mm. It is a plain cylinder at its outside diameter: the thread is not drawn.
   'lead screw T8': rod(8),
   // The usual brass nut for an 8 mm lead screw, LSN8x2 in https://github.com/nophead/NopSCADlib/blob/master/vitamins/leadnuts.scad.
@@ -520,10 +541,11 @@ export function boughtPart(name, len) {
 
 const PULLEY = /^pulley (\S+)-(\d+) (\d+)mm$/;
 const MAGNET = /^magnet ([\d.]+)x([\d.]+)$/;
+const STUD = /^ball stud ([\d.]+)mm$/;
 const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
 
 /**
- * What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard or strong servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long, 2 8 mm rods 300 long".
+ * What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard or strong servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long, 2 8 mm rods 300 long, 1 10 mm ball stud with an M6 thread".
  * A belt is drawn and not in PARTS, so it is { part: 'belt', len, wide, count }: "1 belt 214.2 mm long and 6 mm wide".
  * So is a spring, { part: 'spring', wide, wire, len, turns, legs, count }: "2 springs 10 mm wide, 1 mm wire, 30 mm long, 8 turns".
  */
@@ -535,6 +557,8 @@ export const toBuy = (list) => list.map(({ part, len, wide, wire, turns, legs, c
   if (part === 'spring') return `${count} spring${plural} ${wide} mm wide, ${wire} mm wire, ${len} mm long, ${turns} ${turns === 1 ? 'turn' : 'turns'}${legs ? `, legs of ${legs.join(' and ')} mm` : ''}`;
   const [, across, thick] = part.match(MAGNET) ?? [];
   if (across) return `${count} magnet${plural} ${across} mm wide, ${thick} mm thick`;
+  const [, ball] = part.match(STUD) ?? [];
+  if (ball) return `${count} ${ball} mm ball stud${plural} with an M${boughtPart(part).solids[0].d} thread`;
   const [, kind, size] = part.match(/^(.+) (.+)$/);
   if (HORNS[part]) return `${count} ${HORNS[part]} horn${plural} for a ${boughtPart(part).sits.on.map((name) => name.replace('servo ', '')).join(' or ')} servo`;
   const said = size.replace('nema', 'NEMA ').replace(/mm$/, ' mm').replace(/^([\d.]+)x([\d.]+)$/, '$1 to $2 mm');
@@ -543,9 +567,9 @@ export const toBuy = (list) => list.map(({ part, len, wide, wire, turns, legs, c
 
 /**
  * The kind of a part as TO_BUY in model.js has it: a lead screw is no screw to fasten with, and its nut is a nut, but a lock nut
- * is a kind of its own. A belt or a spring has no size in its name.
+ * and a ball stud are kinds of their own. A belt or a spring has no size in its name.
  */
-export const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|lock nut|\S+) \S+$/)?.[1] ?? part);
+export const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|lock nut|ball stud|\S+) \S+$/)?.[1] ?? part);
 
 /** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */
 export function buySaid(list, { kinds, named }) {
@@ -555,6 +579,7 @@ export function buySaid(list, { kinds, named }) {
 
 /** The solids of the opening for a part, with `gap` mm of room around it. */
 export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, open, clear = 0, hole, ...rod }) => {
+  if (rod.ball) return { ...rod, ball: rod.ball + 2 * gap };
   const deeper = seat ? 0 : gap;
   if (box) return { box: box.map((corner, i) => corner.map((v, k) => v + (i ? 1 : -1) * (k === 2 ? deeper : gap))) };
   const across = rod.af ? { af: rod.af + 2 * gap } : { d: hole ?? Math.max(rod.d + 2 * gap, clear) };
@@ -572,16 +597,18 @@ export const withoutGrip = (part, threads = false) => ({ ...part, solids: part.s
 
 /** The box around a part, as [low corner, high corner]. */
 export function boxAround({ solids }) {
-  const corners = solids.flatMap(({ box, d, af, at, from, to }) => {
+  const corners = solids.flatMap(({ box, ball, mid, d, af, at, from, to }) => {
+    if (ball) return [-1, 1].map((way) => [...at, mid].map((v) => v + (way * ball) / 2));
     const half = af ? [af / Math.sqrt(3), af / 2] : [d / 2, d / 2]; // a hexagon has two corners on X
     return box ?? [[...at.map((v, k) => v - half[k]), from], [...at.map((v, k) => v + half[k]), to]];
   });
   return [Math.min, Math.max].map((pick) => [0, 1, 2].map((k) => pick(...corners.map((c) => c[k]))));
 }
 
-/** About where the centre of the weight of a part is, as if its boxes and cylinders were all of one material. */
+/** About where the centre of the weight of a part is, as if its boxes, cylinders and balls were all of one material. */
 export function middleOf({ solids }) {
-  const parts = solids.map(({ box, d, af, at, from, to }) => {
+  const parts = solids.map(({ box, ball, mid, d, af, at, from, to }) => {
+    if (ball) return { size: (Math.PI * ball ** 3) / 6, mid: [...at, mid] };
     if (box) return { size: [0, 1, 2].reduce((all, k) => all * (box[1][k] - box[0][k]), 1), mid: box[0].map((v, k) => (v + box[1][k]) / 2) };
     return { size: (to - from) * (af ? (af * af * Math.sqrt(3)) / 2 : (Math.PI * d * d) / 4), mid: [...at, (from + to) / 2] };
   });

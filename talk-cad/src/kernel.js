@@ -1825,11 +1825,12 @@ export function createKernel(r) {
       const edges = corners.map((p, i) => r.makeLine(p, corners[(i + 1) % 6]));
       return r.basicFaceExtrusion(r.makeFace(r.assembleWire(edges)), new r.Vector(ax.dir.map((c) => c * (to - from))));
     };
+    const sphere = ({ ball, at: [x, y], mid }) => r.makeSphere(ball / 2).translate(spot([x, y, mid]));
     const block = (corners) => {
       const [a, b] = corners.map(spot);
       return r.makeBox(a.map((p, k) => Math.min(p, b[k])), a.map((p, k) => Math.max(p, b[k])));
     };
-    const solid = (one) => (one.box ? block(one.box) : one.af ? hexagon(one) : rod(one));
+    const solid = (one) => (one.box ? block(one.box) : one.ball ? sphere(one) : one.af ? hexagon(one) : rod(one));
     const whole = (cuts ? openingFor(part, gap) : part.solids).map(solid).reduce((a, b) => a.fuse(b));
     const { at: spots = [], clear, ...screw } = part.screws ?? {};
     const holes = spots.map((one) => ({ ...screw, d: cuts ? clear ?? screw.d : screw.d, at: one }));

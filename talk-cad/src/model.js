@@ -7497,6 +7497,7 @@ const TO_BUY = {
   couplings: ['coupling'], couplers: ['coupling'], 'shaft couplings': ['coupling'], 'shaft couplers': ['coupling'],
   rails: ['rail'], 'linear rails': ['rail'], carriages: ['carriage'],
   springs: ['spring'], 'coil springs': ['spring'],
+  'ball studs': ['ball stud'], studs: ['ball stud'],
   magnets: ['magnet'], 'round magnets': ['magnet'], 'disc magnets': ['magnet'], 'disk magnets': ['magnet'],
 };
 const ONE_TO_BUY = Object.keys(TO_BUY).map((name) => `${name}?`).join('|');
@@ -7524,7 +7525,7 @@ const ASKS_TO_BUY = [
 export function buyAsked(plain, part) {
   const said = ASKS_TO_BUY.map((pattern) => pattern.exec(plain)).find(Boolean);
   if (!said) return null;
-  if (!said.groups?.named) return { kinds: null, named: 'motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts or magnets' };
+  if (!said.groups?.named) return { kinds: null, named: 'motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts, magnets or ball studs' };
   const names = said.groups.named.split(/ (?:and|or) /).map((name) => (name.endsWith('s') ? name : `${name}s`));
   if (said.groups.inside && names.some((name) => onlyCalledSo(TO_BUY[name], part))) return null;
   return { kinds: names.flatMap((name) => TO_BUY[name]), named: names.join(' or ') };

@@ -1,7 +1,7 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { getOC, measureVolume } from 'replicad';
-import { BOUGHT, boughtPart, boxAround, buySaid, hasLength, openingFor, toBuy } from '../src/bought.js';
+import { BOUGHT, boughtPart, boxAround, buySaid, hasLength, middleOf, openingFor, toBuy } from '../src/bought.js';
 import { finish, withoutBought } from '../src/kernel.js';
 import { buyAsked, emptyPart, onlyBought, paramsUsed, partsSaid, scaleWhole } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
@@ -103,6 +103,9 @@ const outside = { // from the data sheets and the standards; the screws, rods, p
   'magnet 10x3': [10, 10, 3],
   'magnet 12x3': [12, 12, 3],
   'magnet 20x3': [20, 20, 3],
+  'ball stud 8mm': [hex(7, 0)[0], 8, 23.2], // the corners of the collar stand out past the ball
+  'ball stud 10mm': [10, 10, 28.5],
+  'ball stud 13mm': [13, 13, 36],
   'lead screw T8': [8, 8, 12],
   'lead screw nut T8': [22, 22, 15],
   'profile 2020': [20, 20, 12],
@@ -200,13 +203,65 @@ test('a magnet lies behind the face that shows, in a pocket as deep as it is plu
   assert.deepEqual(build(plate, pocket, servo('magnet 6x3', { group: 'magnets' })).problems, []);
 });
 
+const ballOf = (d) => (Math.PI * d ** 3) / 6;
+const studs = { // ball, thread, its length, from the collar to the centre of the ball, across the flats: the table of the maker
+  'ball stud 8mm': [8, 5, 10.2, 9, 7], 'ball stud 10mm': [10, 6, 12.5, 11, 8], 'ball stud 13mm': [13, 8, 16.5, 13, 11],
+};
+
+test('a ball stud has its ball around "at", and its neck, collar and shank behind it', () => {
+  for (const [part, [ball, thread, long, up, af]] of Object.entries(studs)) {
+    const solid = made(servo(part));
+    const [low, high] = solid.boundingBox.bounds;
+    near(high[2], ball / 2, 0.01, part);
+    near(low[2], -up - long, 0.01, part);
+    // The neck, half as wide as the ball, meets it where the ball is that wide.
+    const [r, meets] = [ball / 2, (ball / 4) * Math.sqrt(3)];
+    const cap = (Math.PI * (r - meets) ** 2 * (2 * r + meets)) / 3;
+    const collar = ball / 6;
+    const want = ballOf(ball) - cap + disc(ball / 2) * (up - collar - meets) + af ** 2 * (Math.sqrt(3) / 2) * collar + disc(thread) * long;
+    near(measureVolume(solid), want, 0.01, part);
+  }
+});
+
+test('the opening for a ball stud leaves the gap all round its ball, whichever way it points', () => {
+  const at = [3, 4, 5];
+  for (const [part, [ball]] of Object.entries(studs)) {
+    for (const axis of ['+Z', '-Z', '+X']) {
+      const holed = made(block, servo(part, { at, axis, op: 'cut', gap: 0.2 }));
+      const probe = (d) => made({ id: 'probe', type: 'sphere', at, d });
+      assert.ok(measureVolume(holed.intersect(probe(ball + 0.39))) < 1e-6, `${part} ${axis} is free for 0.2 mm`);
+      // On the side away from the neck, a ball that is larger than the opening meets the rest all round.
+      const half = made({ id: 'half', type: 'cylinder', axis, at, d: 40, h: 20 });
+      near(measureVolume(holed.intersect(probe(ball + 0.6)).intersect(half)), (ballOf(ball + 0.6) - ballOf(ball + 0.4)) / 2, 0.01, `${part} ${axis}`);
+    }
+  }
+});
+
+test('a ball can also be a hollow, and counts for the box and the middle of a part', () => {
+  const stud = boughtPart('ball stud 10mm');
+  const whole = measureVolume(made(servo('ball stud 10mm', { at: [1, 2, 3] })));
+  stud.hollows = [{ ball: 4, at: [0, 0], mid: 2 }];
+  try {
+    near(measureVolume(made(servo('ball stud 10mm', { at: [1, 2, 4] }))), whole - ballOf(4));
+  } finally {
+    delete stud.hollows;
+  }
+  const solids = [{ ball: 4, at: [1, 2], mid: 3 }, { ball: 4, at: [1, 2], mid: 7 }];
+  assert.deepEqual(boxAround({ solids }), [[-1, 0, 1], [3, 4, 9]]);
+  middleOf({ solids }).forEach((v, k) => near(v, [1, 2, 5][k]));
+});
+
 test('the opening of every other part still grows by the gap', () => {
   const gap = 0.3;
   for (const part of BOUGHT.filter((name) => !(name in meltHoles))) {
     const { solids } = boughtPart(part, 12);
     openingFor({ solids }, gap).forEach((open, i) => {
-      const { box, d, af, clear = 0, seat, open: end, from, to } = solids[i];
+      const { box, ball, d, af, clear = 0, seat, open: end, from, to } = solids[i];
       const deeper = seat ? 0 : gap;
+      if (ball) {
+        assert.deepEqual(open, { ...solids[i], ball: ball + 2 * gap }, part);
+        return;
+      }
       if (box) {
         const [low, high] = box;
         assert.deepEqual(open.box, [[low[0] - gap, low[1] - gap, low[2] - deeper], [high[0] + gap, high[1] + gap, high[2] + deeper]], part);
@@ -780,6 +835,9 @@ test('what to buy names every kind of part, and screws by their length', () => {
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 1 }, { part: 'gearmotor TT', count: 1 }]), '1 N20 gearmotor, 1 TT gearmotor');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 2 }, { part: 'gearmotor TT', count: 2 }]), '2 N20 gearmotors, 2 TT gearmotors');
   assert.equal(toBuy([{ part: 'lead screw nut T8', count: 1 }]), '1 T8 lead screw nut');
+  const ballStuds = [{ part: 'ball stud 8mm', count: 1 }, { part: 'ball stud 10mm', count: 2 }, { part: 'ball stud 13mm', count: 1 }];
+  assert.equal(toBuy(ballStuds), '1 8 mm ball stud with an M5 thread, 2 10 mm ball studs with an M6 thread, 1 13 mm ball stud with an M8 thread');
+  for (const words of ['what do i need to buy', 'what ball studs do i need']) assert.equal(buySaid(ballStuds, buyAsked(words)), `To buy: ${toBuy(ballStuds)}.`, words);
   assert.equal(toBuy([{ part: 'linear rail MGN12', len: 300, count: 2 }, { part: 'carriage MGN12H', count: 1 }]), '2 MGN12 linear rails 300 long, 1 MGN12H carriage');
   assert.equal(toBuy([{ part: 'heat-set insert M3', count: 4 }, { part: 'heat-set insert M2.5', count: 1 }]), '4 M3 heat-set inserts, 1 M2.5 heat-set insert');
   assert.equal(
@@ -844,7 +902,7 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('which linear rails do i need', slide), 'To buy: 1 MGN9 linear rail 195 long.');
   assert.equal(answer('how many rails and carriages do i need', slide), 'To buy: 1 MGN9 linear rail 195 long, 1 MGN9H carriage.');
   assert.equal(answer('what carriages do i need'), 'The model has no carriages to buy.');
-  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts or magnets to buy.');
+  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts, magnets or ball studs to buy.');
   const coupled = partOf(servo('coupling 5x8'), servo('screw M3', { id: 'screw', len: 12, at: [40, 0, 0] }));
   for (const words of ['what couplings do i need', 'which shaft couplers do i need to buy']) assert.equal(answer(words, coupled), 'To buy: 1 5 to 8 mm coupling.');
   assert.equal(answer('what couplings do i need'), 'The model has no couplings to buy.');

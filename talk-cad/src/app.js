@@ -575,7 +575,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     const scaled = setSize(line.param, () => applyLine(s.part, line));
     s.talk.push({ who: 'person', text, event: why, size: line.param });
     say(`${line.label} is ${formatSize(line.value, line.unit)}.${scaled}`);
-    settleAsk(line.param);
+    if (line.source !== 'guess') settleAsk(line.param); // a guess made longer is still to be measured
     if (dropped) {
       // No request follows to pick up what was waiting for the repair to end.
       sawSomething();
@@ -1159,7 +1159,7 @@ function comeBack(mine) {
 
 // For one that has ended. A rough sketch is replaced: what it found goes onto the part it was given, and sizes and
 // joint angles they have set since are kept, and steps they have removed stay away. What they said since is
-// asked for again on top if it had changed the part, or had set a size on the spot that is now gone.
+// asked for again on top if it had changed the part, or had set a size on the spot that is now gone or guessed anew.
 async function land(mine) {
   if (turn) await new Promise((free) => (mine.free = free));
   if (mine !== aside) return;
@@ -1183,9 +1183,10 @@ async function land(mine) {
     const joint = s.part.joints?.find((j) => j.id === id);
     if (joint && (mine.turned.has(id) || angle !== mine.part.joints?.find((j) => j.id === id)?.now)) joint.now = Math.min(Math.max(angle, joint.min), joint.max);
   }
+  const madeLonger = (name) => now.params[name]?.source === 'guess' && now.params[name].value !== mine.part.params[name]?.value;
   for (const t of s.talk) {
     if (t.who !== 'person' || mine.talk.includes(t)) continue;
-    if (!t.changed && !(t.size && !s.part.params[t.size])) continue;
+    if (!t.changed && !(t.size && (!s.part.params[t.size] || madeLonger(t.size)))) continue;
     t.fresh = true;
     delete t.changed; // its next answer decides anew
     delete t.size;

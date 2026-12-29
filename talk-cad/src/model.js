@@ -755,11 +755,56 @@ const GENERAL = new Set(['overall', 'total', 'thickness', 'diameter']);
 // The kind of size that a word after the number stands for: "4 mm thick".
 const DESCRIBES = { thick: 'thickness', wide: 'width', high: 'height', tall: 'height', long: 'length', deep: 'depth', across: 'diameter' };
 
+// The kinds of size that a word for a change fits, and which way it goes. Bigger and smaller fit any size.
+const GROWS = { longer: ['length'], wider: ['width', 'diameter'], higher: ['height'], taller: ['height'], thicker: ['thickness'], deeper: ['depth'], bigger: [], larger: [] };
+const SHRINKS = { shorter: ['length', 'height'], narrower: ['width', 'diameter'], lower: ['height'], thinner: ['thickness'], shallower: ['depth'], smaller: [] };
+const TOO_LITTLE = { short: SHRINKS.shorter, narrow: SHRINKS.narrower, low: SHRINKS.lower, thin: SHRINKS.thinner, shallow: SHRINKS.shallower, small: [] };
+const TOO_MUCH = { long: GROWS.longer, wide: GROWS.wider, high: GROWS.higher, tall: GROWS.taller, thick: GROWS.thicker, deep: GROWS.deeper, big: [], large: [] };
+
+// The sentences that change a size by an amount, which is the # in them.
+const BY_AMOUNT = [
+  [/^(?:make )?(.+?)(?: should be)? # (\w+)$/, GROWS, SHRINKS], // "make the length 10 mm longer"
+  [/^(.+) is # too (\w+)$/, TOO_LITTLE, TOO_MUCH],
+  [/^add # to (.+)$/, { undefined: [] }, {}],
+  [/^take # (?:off|from) (.+)$/, {}, { undefined: [] }],
+];
+
+// "Make the wall 1 mm thinner" as the new size, when it names exactly one known size that the word fits.
+// The source stays: a guess made longer is still a guess.
+function changedBy(text, w, { value, unit, from, to }, part, fallbackUnit) {
+  if (text.includes('?')) return null;
+  const said = [...w.slice(0, from), '#', ...w.slice(to)].join(' ')
+    .replace(/^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/, '').replace(/(?: (?:please|now))+$/, '');
+  for (const [pattern, up, down] of BY_AMOUNT) {
+    const [, piece, word] = pattern.exec(said) ?? [];
+    const kinds = piece && (Object.hasOwn(up, word) ? up[word] : Object.hasOwn(down, word) ? down[word] : null);
+    if (!kinds) continue;
+    const named = piece.split(' ').filter((t) => !['the', 'of'].includes(t));
+    if (!named.length) return null;
+    const fits = Object.entries(part.params)
+      .map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))])
+      .filter(([, , label]) => (!kinds.length || kinds.some((k) => label.includes(k))) && named.every((t) => label.includes(t)));
+    const full = fits.filter(([, , label]) => label.every((t) => named.includes(t)));
+    const near = full.length ? full : fits.filter(([, , label]) => label.every((t) => named.includes(t) || t === 'overall' || t === 'total' || kinds.includes(t)));
+    if (near.length !== 1) return null;
+    const [name, p] = near[0];
+    const isLength = Object.hasOwn(MM, p.unit);
+    if (unit && (isLength ? !Object.hasOwn(MM, unit) : unit !== p.unit)) return null;
+    // The present size does not tell whether "3/8 longer" is in inches, as it does for a whole size.
+    if (isLength && !unit && fallbackUnit === 'mm' && workshopFraction(w.slice(from, to))) return null;
+    const amount = isLength ? toBase(value, unit ?? fallbackUnit) / MM[p.unit] : value;
+    const now = +(p.value + (Object.hasOwn(up, word) ? amount : -amount)).toFixed(6);
+    return p.value > 0 && now > 0 ? { param: name, value: now, unit: p.unit, source: p.source, label: p.label } : null;
+  }
+  return null;
+}
+
 // "make the wall thickness 4 mm" can be applied on the spot when it names
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
-// that is near the present size, and so will "the wall is 4 mm thick". Anything richer goes to Claude, and so do a
-// question, a "half" without a unit, which may mean half of the present size, and a
+// that is near the present size, and so will "the wall is 4 mm thick". A change by an amount
+// is worked out by changedBy(). Anything richer goes to Claude, and so do a question,
+// a "half" without a unit, which may mean half of the present size, and a
 // "3/8" that may be inches or millimetres.
 export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const { words: w, sizes } = readSizes(text);
@@ -767,6 +812,8 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;
   if (QUESTION.test(w.join(' ')) || (!unit && onlyFraction(w.slice(from, to)))) return null;
+  const changed = changedBy(text, w, sizes[0], part, fallbackUnit);
+  if (changed) return changed;
   const whole = wholeSize(w, from, to, part);
   if (whole) return saidLine(whole, sizes[0], w, part, fallbackUnit);
   const rest = w.filter((t, i) => (i < from || i >= to) && !FILLER.has(t));

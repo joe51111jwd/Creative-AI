@@ -417,7 +417,7 @@ test('a describing word after the number stands for its kind of size', () => {
   assert.deepEqual(edit('the arm is 60 mm long', p), ['l', 60]);
   assert.deepEqual(edit('the slot is 8 mm deep', p), ['s', 8]);
   assert.deepEqual(edit('the hole is 6 mm across', p), ['d', 6]);
-  for (const said of ['make it 5 mm thicker', 'make the wall 4 mm thicker', 'it is 80 mm wider', 'the arm is 60 mm longer', 'the arm is twice as long', 'the wall is 40 mm thick', 'the wall is 1 mm thick', 'it is 4 mm thick', 'the wall is 4 mm wide', 'the wall is 4 mm thick at the base', 'the wall is 4 mm too thick', 'add a 4 mm thick wall', 'make a 4 mm thick wall', 'is the wall 4 mm thick', 'the arm is half long']) {
+  for (const said of ['make it 5 mm thicker', 'it is 80 mm wider', 'the arm is 60 mm longer', 'the arm is twice as long', 'the wall is 40 mm thick', 'the wall is 1 mm thick', 'it is 4 mm thick', 'the wall is 4 mm wide', 'the wall is 4 mm thick at the base', 'the wall is 4 mm too thick', 'add a 4 mm thick wall', 'make a 4 mm thick wall', 'is the wall 4 mm thick', 'the arm is half long']) {
     assert.equal(quickEdit(said, p), null, said);
   }
 
@@ -425,6 +425,55 @@ test('a describing word after the number stands for its kind of size', () => {
   assert.equal(quickEdit('it is 80 mm wide', two), null, 'two widths fit');
   assert.equal(quickEdit('it is 80 mm wide', p, 'mm', ['s']), null, 'it may be what Claude asked about');
   assert.deepEqual(edit('it is 80 mm wide', p, 'mm', ['w']), ['w', 80]);
+});
+
+test('a size is changed at once by an amount', () => {
+  const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), w: size('Width', 50), t: size('Wall thickness', 3), s: size('Slot width', 0.5, 'in'), a: size('Tilt angle', 30, 'deg'), d: size('Hole depth', 6) });
+  const edit = (...args) => {
+    const line = quickEdit(...args);
+    return line && [line.param, line.value, line.unit];
+  };
+  assert.deepEqual(quickEdit('Make the length 10 mm longer.', p), { param: 'l', value: 170, unit: 'mm', source: 'said', label: 'Overall length' });
+  const cases = [
+    ['the width 5 mm wider', 'w', 55],
+    ['the wall 1 mm thinner', 't', 2],
+    ['add 10 mm to the length', 'l', 170],
+    ['take 5 mm off the width', 'w', 45],
+    ['the length is 10 mm too short', 'l', 170],
+    ['the length is 10 mm too long', 'l', 150],
+    ['okay, make the length ten millimeters shorter please', 'l', 150],
+    ['the wall should be half a millimeter thicker', 't', 3.5],
+    ['make the hole 2 mm deeper', 'd', 8],
+    ['make the length 1 inch longer', 'l', 185.4],
+    ['make the slot width 2.54 mm wider', 's', 0.6, 'in'],
+    ['make the tilt angle 5 degrees bigger', 'a', 35, 'deg'],
+  ];
+  for (const [said, param, value, unit = 'mm'] of cases) assert.deepEqual(edit(said, p), [param, value, unit], said);
+  assert.deepEqual(edit('make the length 1 longer', p, 'in'), ['l', 185.4, 'mm']);
+
+  const toClaude = [
+    'make it 10 mm longer', 'make the arm 10 mm longer', 'add 5 mm to the slot', 'take 5 mm off the top', // no known size
+    'the wall 3 mm thinner', 'take 60 mm off the width', // nothing left
+    'make the length 1 mm thinner', 'make the width 5 mm longer', 'the wall is 1 mm too short', 'make the length 5 degrees longer', 'add 5 mm to the tilt angle', // does not fit
+    'is the length 10 mm too short', 'the length is 10 mm too short?', 'can you make the length 10 mm longer?', 'should the wall be 1 mm thinner',
+    'do not make the length 10 mm longer', "don't add 10 mm to the length", 'the length is not 10 mm too short', 'make the length not 10 mm longer',
+    'the length is 10 mm longer', 'make the length 10 mm longer at the end', 'make the length 10 mm longer and the width 5 mm wider', 'make the length 10 percent longer', 'make the length half longer', 'make the length and width 5 mm bigger',
+  ];
+  for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
+  const two = withParams({ a: size('Arm length', 50), b: size('Arm length', 60) });
+  assert.equal(quickEdit('make the arm length 5 mm longer', two), null, 'two sizes fit');
+});
+
+test('a guess changed by an amount stays a guess and scales nothing', () => {
+  const guess = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const p = withParams({ l: guess('Length', 160), w: guess('Width', 50) });
+  const old = p.params.l;
+  const line = quickEdit('make the length 10 mm longer', p);
+  assert.equal(line.source, 'guess');
+  assert.equal(applyLine(p, line).changed, true);
+  assert.deepEqual(scaleGuesses(p, 'l', old, 160), []);
+  assert.deepEqual(p.params, { l: guess('Length', 170), w: guess('Width', 50) });
 });
 
 test('a size given for the whole part changes the overall size of that kind', () => {

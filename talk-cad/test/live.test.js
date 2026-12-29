@@ -174,6 +174,32 @@ test('a size set on the spot is asked for when the pictures land without it', as
   await dimsAre('77 mm', '20 mm', '16 mm');
 });
 
+test('a typed change by an amount is made without a request', async () => {
+  await idle();
+  await speak('new part');
+  bench.answers = [[{ param: 'w', value: 160, source: 'guess', label: 'Overall length' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }]];
+  bench.looks = [];
+  await speak('It is a small flat block.');
+  await dimsAre('160 mm', '20 mm', '10 mm');
+  await until(() => document.querySelector('#rough-tag').hidden);
+  await idle();
+  await bench.page.fill('#words', 'make the length 10 mm longer');
+  await bench.page.press('#words', 'Enter');
+  await caption('Overall length is 170 mm.');
+  await dimsAre('170 mm', '20 mm', '10 mm');
+  await wait(1500); // longer than it waits before asking about words
+  assert.equal(sentAsNew('make the length 10 mm longer'), 0);
+});
+
+test('a guess changed by an amount is asked for when the pictures land with the old one', async () => {
+  await slowLook([{ say: 'Longer.' }, { param: 'w', value: 87, source: 'guess' }]);
+  await speak('Add 10 mm to the w.');
+  await dimsAre('87 mm', '20 mm', '10 mm');
+  await landed(2);
+  assert.equal(sentAsNew('Add 10 mm to the w.'), 1);
+  await dimsAre('87 mm', '20 mm', '10 mm');
+});
+
 // A block that is filled in, with words that take a while to answer and a new side shown during them.
 async function sideDuringWords(answer, look) {
   await idle();

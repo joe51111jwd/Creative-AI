@@ -150,6 +150,31 @@ Gears: discs 0.04 to 0.08 thick with teeth of one size, the large one 0.4 to 0.5
 Shafts: parallel, 0.04 to 0.08 across. Their distance is half the sum of the two gears' widths, measured halfway up the teeth, so that the teeth mesh without cutting into each other.
 Moves: the crank arm, drive shaft and large gear turn as one about the drive shaft's axis. The small gear and driven shaft turn the other way about their own axis, faster by the large gear's tooth count divided by the small one's. The knob is carried round and spins freely on its pin. When the shafts are square to each other the gears are cones whose axes meet in a point.`,
   },
+  {
+    name: 'Robot arm',
+    words: [
+      'robot arm', 'robotic arm', 'robotics arm', 'mechanical arm', 'robot', 'industrial robot', 'pick and place arm', 'pick and place robot',
+      ...['four', 'five', 'six', '4', '5', '6'].flatMap((n) => [`${n} axis arm`, `${n} axis robot`]),
+    ],
+    about: `Bodies: a fixed base, a turning shoulder, an upper arm, a forearm, a wrist of one to three short pieces, and a tool. Model it with the upper arm upright and the forearm level to the front.
+Base: a round or square housing 0.2 to 0.3 across and 0.12 to 0.2 high, with bolt holes in its foot. The shoulder is a drum on top, nearly as wide, with one or two cheeks that carry the next joint, 0.25 to 0.3 high.
+Links: closed or hollow housings with soft edges, never flat plates. Upper arm 0.35 to 0.45 from axis to axis and 0.1 to 0.14 thick, forearm 0.3 to 0.4 and slimmer, both narrowing toward the tool.
+Hubs: a round drum at each joint, on the joint's axis, 0.12 to 0.18 across at the shoulder and smaller further out. Each link starts at the hub of the one before: its own hub lies on the same axis, against that hub or between its two cheeks, and a stub shaft reaches from one into a bore in the other. So they overlap along the axis and nothing hangs in the air.
+Motors: in the base, in or beside the hubs of shoulder and elbow, where they show as round caps, and small ones in the forearm and wrist.
+Moves: each joint is "on" the group before it, and carries all beyond it. In order: 1 the shoulder turns about the upright axis, 170 degrees each way; 2 the upper arm tips about a level axis across the arm, 60 back to 90 forward; 3 the forearm about the elbow, parallel to 2, 60 up to 90 down. With 4 axes the last is the wrist's tilt, parallel to 2 and 3, 100 each way; with 5 the tool also rolls about its own long axis, 180 each way; with 6 the forearm's front part rolls about the forearm's length before the wrist tilts, and the tool rolls last.`,
+  },
+  {
+    name: 'Gripper',
+    words: [
+      'gripper', 'robot gripper', 'robotic gripper', 'robot arm gripper', 'robotic arm gripper', 'parallel gripper', 'robot claw', 'robotic claw', 'gripper claw', 'claw gripper',
+    ],
+    about: `Bodies: a housing, two mirrored fingers, often soft pads, and a drive that moves both fingers; turning fingers also have pins and often links.
+Housing: a closed box or drum, 0.4 to 0.6 long and 0.3 to 0.6 wide, holding the motor or air cylinder. A round flange with screw holes at the back fastens it to an arm.
+Fingers: 0.4 to 0.5 long and 0.08 to 0.15 thick, facing each other across the middle line, with flat, grooved or notched pads on the inner faces. Each starts inside the housing or on its guide, never in the air.
+Parallel kind: each finger stands on a block that slides in a T-shaped slot or on two rods across the front. Inside, a small gear on the middle line meshes with two racks, one on each block, on opposite sides of it; or one screw has a left-hand and a right-hand thread.
+Turning kind: each finger turns on its own pin in the housing, the pins parallel, square to the plane of the fingers and 0.15 to 0.3 apart. Their inner ends are parts of two equal gears that mesh halfway between the pins; one is driven. With a second, equally long link beside each lever, the finger tips stay parallel.
+Moves: each finger is a group with its own joint, "on" the housing's group when that moves too. Parallel: two slides in opposite directions, each 0.05 to 0.2, until the pads just meet. Turning: two hinges, each 30 to 60 degrees. One tie between the two joints closes both together: ratio 1 when their axes point in opposite directions, -1 when they are the same. A gear or screw that drives them gets a joint and a tie to one finger.`,
+  },
 ];
 
 const plain = (text) => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
@@ -158,7 +183,9 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 
 // Whole words, singular or plural. Longer names go first, so that "ballpoint pen"
 // is one mention and not two, and "scissors jack" is no mention of scissors.
-const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).join('|')})s?(?= )`, 'g');
+// "Robot" has to be all there is: a robot vacuum or a mowing robot has no arm.
+const pattern = (word) => (word === 'robot' ? '(?<=^ )robot(?=s? $)' : word);
+const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})s?(?= )`, 'g');
 
 // A Map keeps the order of first mention, and so does the sort when counts are equal.
 function mostNamed(text) {

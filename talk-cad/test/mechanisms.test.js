@@ -24,6 +24,8 @@ test('things with linked pieces are found by the names people say', () => {
     'Toggle clamp': ['toggle clamp', 'a hold-down clamp'],
     'Scissor jack': ['scissor jack', 'a scissors jack', 'the car jack'],
     'Hand crank with gears': ['hand crank', 'a crank and gears'],
+    'Robot arm': ['can we make a robotic arm', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
+    Gripper: ['a gripper with two fingers that close together', 'a robot claw', 'a robotic arm gripper', 'a gripper for a robot arm'],
   };
   for (const [name, all] of Object.entries(said)) for (const text of all) assert.equal(find('', text), name, text);
 });
@@ -32,6 +34,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
   for (const text of [
     'the light from the lamp is bad', 'a headphone jack', 'put it in high gear', 'crank it up', 'vice versa',
     'toggle that off', 'clamp it to the bench', 'my arm is in the way', 'a cork and a screw',
+    'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'pick it up and place it there',
   ]) assert.equal(find('', text), undefined, text);
 });
 
@@ -71,6 +74,16 @@ test('the prompt carries it, except for a first stand-in or a repair', () => {
   }
   for (const task of ['rough', 'repair']) assert.doesNotMatch(buildPrompt({ part: named('Padlock'), task }), HEADING, task);
   assert.doesNotMatch(buildPrompt({ part: named('Bracket'), task: 'look' }), HEADING);
+});
+
+test('a robot arm or gripper made from words alone brings its entry along', () => {
+  for (const [text, line] of [['can we make a robotic arm', /each joint is "on" the group before it/], ['a gripper with two fingers that close together', /One tie between the two joints closes both together/]]) {
+    const prompt = (task) => buildPrompt({ part: emptyPart(), talk: [{ who: 'you', text }], task, real: false });
+    assert.match(prompt('fill'), HEADING, text);
+    assert.match(prompt('fill'), line, text);
+    assert.doesNotMatch(prompt('rough'), HEADING, text);
+  }
+  assert.doesNotMatch(buildPrompt({ part: emptyPart(), talk: [{ who: 'you', text: 'a robot vacuum' }], task: 'fill', real: false }), HEADING);
 });
 
 test('the prompt goes by what the person said, early or late, not by what Claude said', () => {

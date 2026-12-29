@@ -2,7 +2,7 @@
 // a crank that leaves its piston standing still gets nothing here, however right each joint is.
 import * as r from 'replicad';
 import { arrived, drive, mechanismOf, pointAt } from '../src/linkage.js';
-import { leadersOf } from '../src/round.js';
+import { driversIn } from '../src/motion.js';
 import { apply, matrix } from './shape-score.mjs';
 
 const PLACES = 5; // on the way of a joint, where the pieces are compared
@@ -116,7 +116,7 @@ export function tieScore(truth, model, found) {
   };
 
   const shares = (j) => Array.from({ length: PLACES }, (_, i) => (i + 1) / (goesRound(j) ? PLACES + 0.5 : PLACES)); // all the way around it would be back where it began
-  const agree = leadersOf(real, bodies.map((b) => b.group)).flatMap((id) => {
+  const agree = driversIn(real, bodies.map((b) => b.group)).flatMap(({ id }) => {
     const way = shares(real.joints.find((j) => j.id === id));
     return agreeing(id, followers(real, bodies, id, way, Math.max(...pose.onto.size)));
   });

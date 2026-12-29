@@ -129,6 +129,33 @@ test('motion_begins_inside_the_way_of_a_joint', () => {
   range(round(pair).of('a')).forEach((v, i) => near(v, [20, 60][i], 0.05));
 });
 
+test('motion_begins_at_the_end_nearest_to_how_it_was_modelled', () => {
+  for (const [min, max, first, far] of [[-90, 0, 0, -90], [-8, 55, -8, 55], [-60, -20, -20, -60]]) {
+    const lid = round(partOf([hinge('lid', { min, max })])).of('lid');
+    [lid[0], lid.at(-1)].forEach((v) => near(v, first, 1e-6));
+    near(lid[lid.length >> 1], far, 1e-6);
+  }
+});
+
+test('motion_goes_once_around_from_where_a_full_turn_fits', () => {
+  for (const [min, max, first] of [[0, 360, 0], [-3600, 3600, 0], [-180, 180, -180]]) {
+    const knob = round(partOf([hinge('knob', { min, max })])).of('knob');
+    [knob[0], knob.at(-1)].forEach((v, i) => near(v, [first, first + 360][i], 1e-6));
+  }
+});
+
+test('motion_finds_the_crank_whatever_the_order_of_the_joints', () => {
+  const engine = said('engine');
+  assert.deepEqual(names({ ...engine, joints: engine.joints.toReversed() }), ['crank_turn']);
+});
+
+test('motion_moves_a_joint_that_only_carries_a_piece', () => {
+  const part = partOf([slide('rail'), hinge('arm', { on: 'rail' })]);
+  part.features.shift();
+  assert.deepEqual(names(part), ['rail', 'arm']);
+  range(round(part).of('rail')).forEach((v, i) => near(v, [0, 30][i], 1e-6));
+});
+
 test('motion_nothing_to_move_gives_null', () => {
   const lid = partOf([hinge('lid')]);
   assert.equal(roundOf({ ...lid, joints: undefined }), null);

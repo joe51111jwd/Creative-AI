@@ -6,8 +6,7 @@ import { unknownFields, wrongFields } from './fields.js';
 import { writeGLB } from './glb.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, limitFault, paramsUsed, scopeOf } from './model.js';
-import { roundInOrder } from './motion.js';
-import { leadersOf, roundOf } from './round.js';
+import { driversIn, restOf, roundOf } from './motion.js';
 import { shadesOf } from './shades.js';
 import { findTouch, SLIVER } from './touch.js';
 
@@ -3779,7 +3778,7 @@ export function createKernel(r) {
   }
 
   // A joint that could not be placed stands still, as in the other files.
-  const placedMechanism = (part, placed) => mechanismOf({
+  const withPlacedJoints = (part, placed) => ({
     ...part, joints: part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, at: [0, 0, 0], min: 0, max: 0 })),
   });
 
@@ -3787,15 +3786,18 @@ export function createKernel(r) {
   // is meshed as modelled, with every joint at 0, without the springs for which `apart` says so.
   function inMotion(part, apart = () => false) {
     const { rest, placed } = shown();
-    const mechanism = placedMechanism(part, placed);
+    const ready = withPlacedJoints(part, placed);
+    const mechanism = mechanismOf(ready);
     const shades = shadesOf(part);
     const pieces = rest.map(({ group, made }) => ({
       name: group,
       color: shades.get(group).color,
       mesh: joinMeshes([{ name: group, list: fileMeshes({ ...made, springs: made.springs.filter((s) => !apart(s, group)) }).map((m) => [{ ...m, lines: [] }]) }]),
     }));
-    const names = pieces.map(({ name }) => name);
-    return { pieces, mechanism, moments: roundInOrder(mechanism, part.motion?.moves, names)?.moments ?? roundOf(mechanism, names) };
+    // A group of which nothing was built has nothing to see.
+    const features = part.features.filter((f) => pieces.some(({ name }) => name === (f.group ?? '')));
+    const round = roundOf({ ...ready, features });
+    return { pieces, mechanism, moments: round?.moments ?? [{ t: 0, values: restOf(mechanism) }] };
   }
 
   // The same for a film, with the springs between two pieces in a list of their own, as each frame draws them
@@ -4041,7 +4043,7 @@ export function createKernel(r) {
 
   function* findTouches(meshes, mechanism, off) {
     const found = [];
-    for (const id of leadersOf(mechanism, meshes.map((m) => m.name))) {
+    for (const { id } of driversIn(mechanism, meshes.map((m) => m.name))) {
       yield;
       const hit = yield* findTouch(meshes, mechanism, id, off);
       if (hit) found.push({ id, level: 'warning', meets: true, text: touchText(hit, mechanism) });
@@ -4053,7 +4055,7 @@ export function createKernel(r) {
   // again, as far as that got, until a body, a tie or anything of a joint but where it stands changes.
   function touchLook(part, placed, full, off) {
     const solid = full.filter(([, { solid }]) => solid);
-    const { joints, ties } = placedMechanism(part, placed);
+    const { joints, ties } = mechanismOf(withPlacedJoints(part, placed));
     const key = JSON.stringify([joints.map(({ now, ...j }) => j), ties, solid.map(([group]) => group)]);
     if (lastTouch?.key !== key || solid.some(([, made], i) => made !== lastTouch.bodies[i])) {
       const meshes = solid.map(([name, { mesh }]) => ({ name, vertices: mesh.body[0].vertices, triangles: mesh.body[0].triangles }));

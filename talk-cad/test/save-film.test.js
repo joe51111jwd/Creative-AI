@@ -1,8 +1,7 @@
 // The film of how a part moves, from the Save menu to a video that plays.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mechanismOf } from '../src/linkage.js';
-import { roundOf } from '../src/round.js';
+import { roundOf } from '../src/motion.js';
 import { bench, dimsAre, openPage, test, text, until } from './page.js';
 
 openPage();
@@ -80,7 +79,7 @@ test('the film shows the part as it was, while a typed sentence changes the mode
     await once('timeupdate');
     return { seconds, size: [video.videoWidth, video.videoHeight], opened: apart(first, middle), back: apart(first, last), plays: !video.paused };
   }, [readFileSync(await file.path()).toString('base64'), `video/${extension}`]);
-  const { t: seconds } = roundOf(mechanismOf(box), ['', 'lid']).at(-1);
+  const { seconds } = roundOf(box);
   assert.ok(film.seconds > seconds - 0.15 && film.seconds < seconds + 0.4, `${film.seconds} s long and not ${seconds}`);
   assert.deepEqual(film.size, [1280, 720]);
   assert.ok(film.plays);

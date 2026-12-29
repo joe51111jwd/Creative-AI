@@ -43,7 +43,7 @@ function reachAll(mechanism, from, goals) {
 const reach = (mechanism, from, j, to) => reachAll(mechanism, from, [{ id: j.id, to }]);
 
 // Where every joint stands to begin with: as modelled, or at the nearest place it may be.
-function restOf(mechanism) {
+export function restOf(mechanism) {
   const zero = Object.fromEntries(mechanism.joints.map((j) => [j.id, 0]));
   return mechanism.joints.reduce((values, j) => drive(mechanism, values, j.id, clamp(values[j.id], j.min, j.max)).values, zero);
 }
@@ -79,9 +79,11 @@ function tiedSets({ joints, ties }) {
   return { moved, sets };
 }
 
-function pickDrivers(part, mechanism, rest) {
+// Out of the joints that move any of the groups in `names`, also those that only carry one.
+function pickDrivers(mechanism, names, rest) {
   const { moved, sets } = tiedSets(mechanism);
-  const able = workingJoints(part).filter((j) => j.max > j.min);
+  const shown = new Set(names.flatMap((name) => chainOf(mechanism.joints, name)));
+  const able = mechanism.joints.filter((j) => shown.has(j) && j.max > j.min);
   const drivers = new Set(able.filter((j) => !moved.has(j.id)));
   for (const set of sets) {
     const own = able.filter((j) => set.has(j.id));
@@ -92,11 +94,12 @@ function pickDrivers(part, mechanism, rest) {
 }
 
 // The joints to move by hand, which take all the others along: those that no tie moves, and one
-// of each set of tied joints that would have none.
-export function driversOf(part) {
-  const mechanism = mechanismOf(part);
-  return pickDrivers(part, mechanism, restOf(mechanism));
-}
+// of each set of tied joints that would have none. `names` are the groups there is something to see of.
+export const driversIn = (mechanism, names) => pickDrivers(mechanism, names, restOf(mechanism));
+
+const shownGroups = (part) => workingJoints(part).map((j) => j.group);
+
+export const driversOf = (part) => driversIn(mechanismOf(part), shownGroups(part));
 
 // One way of one or more joints in moments that lie close enough together, also for a small gear that a large one drives.
 function way(mechanism, from, goals, seconds, pace) {
@@ -131,7 +134,7 @@ const backwards = ({ from, poses }) => [from, ...poses.slice(0, -1)].reverse();
 // The round of an order that was set, the `moves` of a part's motion, and then the same way back.
 // Left out is a move of a joint that is gone, and one that moves none of the groups in `names`,
 // those there is something to see of. Null when no move is left.
-export function roundInOrder(mechanism, moves, names) {
+function roundInOrder(mechanism, moves, names) {
   const { joints } = mechanism;
   const start = restOf(mechanism);
   const { moments, play } = reel(start);
@@ -162,21 +165,24 @@ export function roundInOrder(mechanism, moves, names) {
 // One full round of the movement, { seconds, moments: [{ t, values }] }, with where every joint
 // stands by id: what writeGLB() takes. It follows the order in part.motion when there is one.
 // Otherwise a driver that can go round does so once. Any other, and one that takes something along
-// which is not back after a turn, such as a rack, goes there and later back. They go one after the
-// other, what is carried after what carries it. Null when nothing moves.
+// which is not back after a turn, such as a rack, goes there and later back, from the end nearest to
+// how it was modelled. They go one after the other, what is carried after what carries it. Null when
+// nothing moves.
 export function roundOf(part) {
   const mechanism = mechanismOf(part);
-  const inOrder = roundInOrder(mechanism, part.motion?.moves, workingJoints(part).map((j) => j.group));
+  const names = shownGroups(part);
+  const inOrder = roundInOrder(mechanism, part.motion?.moves, names);
   if (inOrder) return inOrder;
   const rest = restOf(mechanism);
   const deep = (j) => chainOf(mechanism.joints, j.group).length;
-  const drivers = pickDrivers(part, mechanism, rest).toSorted((a, b) => deep(a) - deep(b));
+  const drivers = pickDrivers(mechanism, names, rest).toSorted((a, b) => deep(a) - deep(b));
 
   let now = rest;
   const goals = drivers.map((j) => {
     const turn = fullTurn(mechanism, now, j);
-    now = turn ? turn.from : reach(mechanism, now, j, j.min).end;
-    return { j, to: turn ? turn.to : j.max, turns: Boolean(turn) };
+    const [near, far] = Math.abs(j.min) <= Math.abs(j.max) ? [j.min, j.max] : [j.max, j.min];
+    now = turn ? turn.from : reach(mechanism, now, j, near).end;
+    return { j, to: turn ? turn.to : far, turns: Boolean(turn) };
   });
 
   const { moments, play } = reel(now);

@@ -20,7 +20,10 @@ async function sent(words) {
   await idle();
 }
 // The rough shape is followed by a request for the details, and until then a saved file says so.
-const detailed = () => until(() => document.querySelector('#rough-tag').hidden);
+async function detailed() {
+  await idle(); // the page shows the tag only once the rough shape is done
+  await until(() => document.querySelector('#rough-tag').hidden);
+}
 async function type(words) {
   await bench.page.fill('#words', words);
   await bench.page.press('#words', 'Enter');
@@ -271,7 +274,7 @@ test('a part made from words alone is saved without a word about guesses', async
   await result('Saved block.stl.');
 });
 
-test('a part with two pieces is saved with the pieces side by side, and as a GLB', async () => {
+test('a part with two pieces is saved with the pieces side by side, also to print it, and as a GLB or one STL', async () => {
   const { page } = bench;
   await page.click('#new');
   await until(() => document.querySelectorAll('#steps li').length === 0);
@@ -288,6 +291,15 @@ test('a part with two pieces is saved with the pieces side by side, and as a GLB
     await type(words);
     assert.equal((await saved).suggestedFilename(), name);
     await result(`Saved ${name}.`);
+  }
+  for (const [words, name, want] of [
+    ['print it', 'block-pieces.stl', "Saved block-pieces.stl. The pieces are side by side in it. To print it, open this file in your printer's own program."],
+    ['Save it as an STL', 'block.stl', 'Saved block.stl.'],
+  ]) {
+    const saved = page.waitForEvent('download');
+    await type(words);
+    assert.equal((await saved).suggestedFilename(), name);
+    await result(want);
   }
   assert.equal(bench.asked.length, asked);
 });

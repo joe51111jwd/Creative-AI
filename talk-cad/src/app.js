@@ -2697,7 +2697,7 @@ async function saveIfReady() {
   toSave = toSave.filter((file) => !files.includes(file));
   const different = new Map();
   for (const { format, piece, toPrint } of files) {
-    const key = `${format} ${piece ?? ''}`;
+    const key = `${kindToSave(format, piece, toPrint)} ${piece ?? ''}`;
     different.set(key, { format, piece, toPrint: toPrint || different.get(key)?.toPrint });
   }
   for (const { format, piece, toPrint } of different.values()) saveAloud(format, piece, toPrint);
@@ -4467,9 +4467,17 @@ function refuseFile(answer) {
   else say(NOTHING_YET);
 }
 
+// A printer needs the pieces apart, so a whole part to print is saved with them side by side.
+const kindToSave = (format, piece, toPrint) => (toPrint && !piece && report?.bodies > 1 ? 'pieces' : format);
+
 // Saves what was asked for in words, or only the `piece` of that name. The menu is closed then, so the page says how it went.
 // The page cannot start a printer, so for a file `toPrint` it says where to open it.
-async function saveAloud(format, piece = null, toPrint = false) {
+async function saveAloud(asked, piece = null, toPrint = false) {
+  if (toPrint && engine.busy()) {
+    say('Preparing the file.');
+    await engine.settled(); // a change said just before may add or remove a piece
+  }
+  const format = kindToSave(asked, piece, toPrint);
   if (!hasSteps(s.part)) return say(NOTHING_YET);
   if (piece && !aloneNamed(piece, s.part)) return say(`There is no ${piece} to save any more.`);
   if (!format || (piece && !PIECE_FILES.includes(format))) {
@@ -4544,7 +4552,7 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
     const other = format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '';
-    const next = toPrint ? ` ${OPEN_TO_PRINT}` : '';
+    const next = toPrint ? `${format === 'pieces' ? ' The pieces are side by side in it.' : ''} ${OPEN_TO_PRINT}` : '';
     tell(`Saved ${filename}${what}.${other}${next}${guesses && ` ${guesses}`}${later}`, say);
   } catch (e) {
     if (e.code === 'declined') tell('Not saved.');

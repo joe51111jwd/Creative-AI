@@ -122,5 +122,14 @@ test('"save my work" after a change that Claude makes saves the project with tha
   assert.ok(JSON.parse(readFileSync(await file.path())).part.features.some((f) => f.id === 'drain'));
   assert.equal(news('add a drain slot in the tray').length, 1);
   assert.ok(!bench.asked.some((a) => /save my work/.test(a.prompt)));
+});
+
+test('"print it" after a change that adds a second piece saves the pieces side by side', async () => {
+  await idle();
+  bench.answers = [[box('lid', 40, 30, 3, { group: 'lid', at: [0, 0, 20] })]];
+  await type('add a loose lid above the tray and print it');
+  const file = await saved(4);
+  assert.equal(file.suggestedFilename(), 'tray-pieces.stl');
+  assert.ok(Math.abs((await heightOf(file)) - 8) < 1e-3, 'the lid does not lie beside the tray');
   assert.deepEqual(bench.errors.filter((e) => !/502/.test(e)), []); // the request that failed on purpose
 });

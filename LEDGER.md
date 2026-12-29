@@ -94,3 +94,13 @@ Append-only session log. This is the project's memory.
 - Evidence: 176 of 176 tests passed, the page tests with their 9 s limit raised to 40 s because this Mac was busy. Two moments of the stapler recording sent to Claude again, twice, without the entry: both gave a base, an arm on a hinge, a staple channel and a coil spring, and a solid arm
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: James shows it the stapler, then another part
+
+### Entry 006
+- Date: 2026-12-28 19:12 PST
+- Agent: Claude Code
+- Goal: correct entry 005. T-008
+- What changed: nothing in the code
+- Problems:
+  - entry 005 says the arm came out solid in both replays. It did in one. In the other Claude cut the hollow as a separate step, and the staple tray came out as a loose strip floating above the arm
+  - the replay sends only the recorded requests, not the repair request the app sends after a problem, so the app itself may do better
+- Next step: as in entry 005

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { bench, openPage, speak, test, text, until, wait } from './page.js';
+import { bench, dimsAre, idle, openPage, speak, test, text, until, wait } from './page.js';
 
 openPage(null, { build: false });
 
@@ -189,6 +189,36 @@ test('building live asks for no side either, and a side they name is still ticke
   await page.click('#stop-recording');
   await until(() => /Watch it back|Press to stop now/.test(document.querySelector('#record').textContent));
   if (await page.locator('#stop-recording').count()) await page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+});
+
+test('saying it is wrong marks the problem and asks Claude, and "mark that" only marks', async () => {
+  const { page } = bench;
+  const spoken = () => bench.asked.map((a) => a.prompt.split('NEW words:\n')[1]?.split('\n')[0]).filter(Boolean);
+  const marked = (n) => until((want) => document.querySelector('#mark').textContent === `Problem marked (${want})`, n);
+  await page.getByRole('button', { name: 'All recordings' }).click();
+  await page.click('#start');
+  await recording();
+  await until(() => document.querySelector('#mic').textContent === 'Mic on');
+  bench.answers = [[{ say: 'A block.' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 60, h: 20 } } }]];
+  await speak('It is a small flat block.');
+  await dimsAre('60 mm', '20 mm', '10 mm');
+  await idle();
+  const from = spoken().length;
+  await speak("That's wrong.");
+  await marked(1);
+  for (let i = 0; i < 160 && spoken().length === from; i++) await wait(50);
+  await idle();
+  await speak('Mark that.');
+  await marked(2);
+  await wait(1500);
+  assert.deepEqual(spoken().slice(from), ["That's wrong."]);
+  await speak("No, that's not right.");
+  await marked(3);
+  for (let i = 0; i < 160 && spoken().length === from + 1; i++) await wait(50);
+  assert.deepEqual(spoken().slice(from), ["That's wrong.", "No, that's not right."]);
+  await idle();
+  await page.click('#stop-recording');
   await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
 });
 

@@ -206,6 +206,11 @@ test('Claude is told to stop repeating itself, and that words need no question',
   assert.match(prompt.slice(prompt.indexOf('---- NOW')), /\{"ask"\} is optional/);
 });
 
+test('Claude is told what to do when they only say that something is wrong', () => {
+  const prompt = buildPrompt({ part: emptyPart(), task: 'words' });
+  assert.match(prompt.slice(prompt.indexOf('---- NOW')), /only say that something is wrong, compare what was changed last, .* correct the clearest difference, and if none can be seen \{"ask"\} which piece they mean/);
+});
+
 test('Claude is told to model a detail the person points out, and to leave chat alone', () => {
   const prompt = buildPrompt({ part: emptyPart(), task: 'words' });
   const now = prompt.slice(prompt.indexOf('---- NOW'));

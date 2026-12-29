@@ -447,9 +447,11 @@ const COMMANDS = [
 ];
 
 const REC_COMMANDS = [
-  [/^(mark (it|that|this)|mark a problem|that'?s wrong|that is wrong)$/, () => rec.mark(why)],
+  [/^(mark (it|that|this)|mark a problem)$/, () => rec.mark(why)],
   [/^(stop|end|finish) recording$/, (m, via) => (finishing && via === 'voice') || stopCamera()], // said just before pressing Stop, it is not a second press
 ];
+// Marks the problem like "mark that", but it is also a correction, so it goes on to Claude.
+const WRONG = /^((no|hey) )*(that'?s|that is|this is) (wrong|not right)$/;
 
 function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   why = trace('heard', { text, via }, cause);
@@ -468,6 +470,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
       return run(m, via);
     }
   }
+  if (recorder?.on && WRONG.test(plain)) rec.mark(why);
   const side = sideShown(text);
   const now = side && camera.live ? camera.grab() : null;
   if (now) rememberSide(side, now);

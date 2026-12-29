@@ -471,6 +471,96 @@ test('sentences right after each other share a quick request', async () => {
   await count(1);
 });
 
+const FOUR = [['tall post', -25], ['round knob', 25], ['small pin', -10], ['short peg', 10]];
+
+test('someone who keeps talking sees the first quick answer, and every sentence is answered in just one', async () => {
+  await idle();
+  const [asked, full] = [bench.quick.length, bench.asked.length];
+  const first = gate();
+  const answered = [];
+  const slow = (prompt) => [{ wait: 2000 }, ...FOUR.filter(([name]) => news(prompt).includes(name)).map(([, x], i) => at(x, boss(`${idIn(prompt)}${i ? `_${i + 1}` : ''}`, 5))), { get say() {
+    answered.push(news(prompt)); // only read once all the lines before it are sent
+    return 'There.';
+  } }];
+  bench.quicks = [[{ say: 'It comes.' }], ...Array(6).fill(slow)];
+  let sent = [];
+  bench.answers = [[{ wait: first.opened }, { say: 'A remark.' }], (prompt) => {
+    sent = idsIn(prompt);
+    return [{ wait: 500 }, { say: 'All are in.' }, ...sent.map((id, i) => at(FOUR[i][1], boss(id, 12)))];
+  }];
+  await speak('It looks about right to me so far.');
+  await requested(asked + 1);
+  await wait(500);
+  const began = Date.now();
+  for (const [i, [name]] of FOUR.entries()) {
+    await wait(began + i * 1500 - Date.now());
+    if (i === 3) assert.ok(await steps() > 1, 'something shows before the last sentence');
+    await speak(`There is a ${name} on top of it.`);
+  }
+  await count(5);
+  await wait(200);
+  assert.equal(bench.asked.length, full + 1, 'the first answer is still on its way');
+  oneAtATime(asked);
+  assert.ok(bench.quick.length - asked - 1 - answered.length <= 1, 'at most one was stopped');
+  for (const [name] of FOUR) assert.equal(answered.filter((words) => words.includes(name)).length, 1, name);
+  const stands = [...new Set(bench.quick.slice(asked + 1).map((q) => idIn(q.prompt)))];
+  assert.equal(stands.length, answered.length);
+
+  first.open();
+  await until(() => document.querySelector('#said').textContent === 'All are in.');
+  await idle();
+  assert.deepEqual(sent, stands);
+  assert.deepEqual(await ids(), ['body', ...stands]);
+  await undo();
+  await count(1);
+});
+
+test('a quick question is stopped once at most, also when the full answer for its words begins meanwhile', async () => {
+  await idle();
+  const [asked, full] = [bench.quick.length, bench.asked.length];
+  const [first, shared, second] = [gate(), gate(), gate()];
+  const one = (x) => (prompt) => [at(x, boss(idIn(prompt), 5))];
+  bench.quicks = [[{ say: 'It comes.' }], [{ wait: shared.opened }], (prompt) => [{ wait: shared.opened }, ...one(-25)(prompt)], one(-10), one(10)];
+  bench.answers = [
+    [{ wait: first.opened }, { say: 'A remark.' }],
+    (prompt) => [{ wait: second.opened }, ...idsIn(prompt).map((id, i) => at([-25, -10][i], boss(id, 12)))],
+    (prompt) => [at(10, boss(idIn(prompt), 14))],
+  ];
+  await speak('It looks about right to me so far.');
+  await requested(asked + 1);
+  await wait(500);
+  await speak('There is a tall post on top of it.');
+  await requested(asked + 2);
+  await speak('There is a round knob on top of it.');
+  await requested(asked + 3);
+  await speak('There is a small pin on top of it.');
+  await wait(400);
+  first.open();
+  await askedAgain(full + 2);
+  await speak('There is a short peg on top of it.');
+  await wait(400);
+  assert.equal(bench.quick.length, asked + 3, 'the shared one is left to finish');
+  shared.open();
+  await count(4);
+  oneAtATime(asked);
+  const quick = bench.quick.slice(asked + 2);
+  assert.equal(quick.length, 3);
+  const names = quick.map((q) => FOUR.map(([name]) => name).filter((name) => news(q.prompt).includes(name)));
+  assert.deepEqual(names, [['tall post', 'round knob'], ['small pin'], ['short peg']]);
+  const stands = quick.map((q) => idIn(q.prompt));
+  assert.deepEqual(idsIn(bench.asked[full + 1].prompt), stands.slice(0, 2));
+
+  second.open();
+  await dimsAre('90 mm', '20 mm', '24 mm');
+  await idle();
+  assert.deepEqual(await ids(), ['body', ...stands]);
+  await undo();
+  await count(3);
+  assert.deepEqual(await ids(), ['body', ...stands.slice(0, 2)]);
+  await undo();
+  await count(1);
+});
+
 test('a new part leaves nothing of either sentence behind', async () => {
   await idle();
   const [first, quick] = [gate(), gate()];

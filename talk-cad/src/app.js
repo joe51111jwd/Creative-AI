@@ -38,6 +38,7 @@ const STORE = 'talk-cad';
 const UNDO_STORE = `${STORE}-undo`;
 const KEPT_UNDOS = 20; // newest undo steps that outlast a reload
 const QUIET = 100; // pause after a phrase before Claude is asked: only finished phrases get here
+const JOINABLE = 1300; // how long after it went out a quick question may still be stopped to take more words along
 const PATIENCE = 2500; // longest wait for someone who keeps talking
 const IDLE_LOOKS = 4; // looks in a row that change nothing before waiting for the person
 const MOST_LOOKS = 60; // sides modelled without a word, per part
@@ -2277,11 +2278,12 @@ const takeOutStandIns = (stand, sent = new Set()) => standInsOf(stand).flatMap((
 
 // Goes out beside the words of `mine`, so that something shows while those are worked out. It is not
 // the turn, so nothing waits for it, and what it changes belongs to the undo step of the words.
-async function askQuick(mine, { stand, said, part, talk } = mine) {
+async function askQuick(mine, { stand, said, part, talk, joined = false } = mine) {
   const { touched } = mine;
   const quick = {
     words: mine, // the request it belongs to
     landed: false, // whether a line of it went into the model
+    joined, began: performance.now(), // whether it took the place of one that was stopped for more words
     task: 'quick', stop: new AbortController(), stand, said, part, touched, errors: [], sent: new Map(),
     expected: clone(part), // `part` with its own lines in it, which are no change that someone made meanwhile
     sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(),
@@ -2304,9 +2306,10 @@ async function askQuick(mine, { stand, said, part, talk } = mine) {
 }
 
 // Whether the quick question in flight has to end before `mine` can ask one: it is for other words, or has begun to show.
-const quickBusy = (mine) => quicks.some((quick) => quick.words !== mine || quick.landed);
+// Also once it was stopped for more words or has been out for a while, or someone who keeps talking would never see anything.
+const quickBusy = (mine) => quicks.some((quick) => quick.words !== mine || quick.landed || quick.joined || performance.now() - quick.began > JOINABLE);
 
-// Asks one for more words of `mine`. One that has shown nothing yet is stopped, and its words go along in the new one.
+// Asks one for more words of `mine`. One still in flight, as quickBusy() lets it, is stopped, and its words go along in the new one.
 // `covered` are the words that have an answer on its way, and `kept` is the stand-in set aside for `more`, if any.
 function askMore(mine, more, covered, kept) {
   const [running] = quicks;
@@ -2315,7 +2318,7 @@ function askMore(mine, more, covered, kept) {
   const stand = running?.stand ?? kept ?? newStandIn();
   if (!mine.stand) mine.stand = stand;
   else if (!standInsOf(mine.stand).includes(stand)) mine.stand.older.push(stand);
-  askQuick(mine, { stand, said, part: clone(s.part), talk: talkAbout(said, covered.filter((t) => !said.includes(t))) });
+  askQuick(mine, { stand, said, part: clone(s.part), talk: talkAbout(said, covered.filter((t) => !said.includes(t))), joined: Boolean(running) });
 }
 
 // Those of this stand-in and the others with it, or all of them.
@@ -2329,7 +2332,7 @@ function endQuick(stand = null) {
 const talkAbout = (said, covered) => s.talk.filter((t) => !t.fresh || said.includes(t) || covered.includes(t)).map((t) => (t.fresh && covered.includes(t) ? { ...t, fresh: false } : t));
 
 // Words that have to wait for the answer in flight get their stand-in now, each time some are due.
-// Those that come right after each other share one.
+// Those that come right after each other share one, and so do those that wait for the same one to end.
 // A first sketch is quick enough by itself.
 function askAhead() {
   if (!turn || !building || blocked || finishing || turn.task === 'rough' || !s.part.features.length) return;
@@ -2538,7 +2541,7 @@ async function ask(task, unprompted = false, beside = false) {
       if (quickBusy(mine)) {
         const stand = newStandIn(); // already now, as the prompt of this request has to name it
         mine.stand.older.push(stand);
-        quickWaits.push(() => {
+        quickWaits.unshift(() => { // before words said after these
           if (mine === turn && mine.stand && !mine.answering) askMore(mine, others, covered, stand);
         });
       } else askMore(mine, others, covered);

@@ -161,6 +161,27 @@ test('Claude may end a joint where pieces meet only when it guessed the limit, a
   assert.match(told(null), /allows 170\. Mend the shape or the pivot, not the limit$/);
 });
 
+test('Claude is told how one joint follows two others, right after the tie of two, and only when something can move', () => {
+  const rule = /^\{"tie":\{"id","joints":\["\w+","\w+","\w+"\],"ratios":\[.*$/m;
+  for (const [real, moving] of [[true, MOVING], [false, WORDS_MOVING]]) {
+    const lines = moving.split('\n');
+    const at = lines.findIndex((l) => rule.test(l));
+    assert.match(lines[at - 1], /^\{"tie":\{"id","joints":\["small_turn","large_turn"\],"ratio":/);
+    assert.match(lines[at], /sum of two others, each of which can move by itself\..* tooth counts or pulley sizes\. Not for a plain gear pair\.$/);
+    const told = (text) => buildPrompt({ part: emptyPart(), task: 'words', talk: [{ who: 'person', text, fresh: true }], real });
+    assert.match(told('two motors turn one shaft'), rule);
+    assert.doesNotMatch(told('a flat plate, 60 wide and 4 thick'), rule);
+  }
+
+  const { tie } = JSON.parse(/^\{.*?\}\}/.exec(rule.exec(MOVING)[0])[0].replace('"id",', '"id":"sum",'));
+  const part = emptyPart();
+  for (const id of tie.joints) {
+    applyLine(part, { feature: { id, type: 'cylinder', group: id, d: 10, h: 5 } });
+    applyLine(part, { joint: { id, group: id, axis: 'Z', at: [0, 0, 0] } });
+  }
+  assert.equal(applyLine(part, { tie }).kind, 'tie', 'the example is one the model takes');
+});
+
 test('the rules about pieces that move go along only when something can move', () => {
   const has = (input) => buildPrompt({ part: emptyPart(), ...input }).includes(input.real === false ? WORDS_MOVING : MOVING);
   const said = (text, who = 'person') => ({ task: 'words', talk: [{ who, text, fresh: who === 'person' }] });

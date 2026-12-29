@@ -51,6 +51,10 @@ const outside = { // from the data sheets and the standards; the screws are 12 l
   'bearing LM6UU': [12, 12, 19],
   'bearing LM8UU': [15, 15, 24],
   'bearing LM10UU': [19, 19, 29],
+  'coupling 5x5': [20, 20, 25],
+  'coupling 5x8': [20, 20, 25],
+  'coupling 6.35x8': [25, 25, 32],
+  'coupling 8x8': [25, 25, 32],
   'screw M2': [3.8, 3.8, 14],
   'screw M2.5': [4.5, 4.5, 14.5],
   'screw M3': [5.5, 5.5, 15],
@@ -137,6 +141,26 @@ for (const [part, bore, bottom, wide, apart] of [
     const middle = made({ id: 'middle', type: 'cylinder', at: [0, 0, (long - apart) / 2], d: 30, h: apart });
     near(measureVolume(solid.intersect(middle)), apart * (disc(d) - disc(bore)) - 2 * wide * (disc(d) - disc(bottom)));
     near(cutOut(part, { gap: 0.1 }), disc(d + 0.2) * long);
+  });
+}
+
+for (const [part, first, second] of [['coupling 5x5', 5, 5], ['coupling 5x8', 5, 8], ['coupling 6.35x8', 6.35, 8], ['coupling 8x8', 8, 8]]) {
+  test(`a ${part} has its first bore at "at" and its second at the other end, and its opening is wider by the gap`, () => {
+    const [d, , long] = outside[part];
+    const half = long / 2;
+    for (const [axis, way] of [['+Z', 1], ['-Z', -1]]) {
+      const solid = made(servo(part, { axis }));
+      const [low, high] = solid.boundingBox.bounds;
+      near(way > 0 ? low[2] : high[2], 0);
+      for (const [bore, from] of [[first, 0], [second, half]]) {
+        const end = made({ id: 'end', type: 'cylinder', axis, at: [0, 0, way * from], d: d + 1, h: half });
+        near(measureVolume(solid.intersect(end)), half * (disc(d) - disc(bore)));
+        const shaft = made({ id: 'shaft', type: 'cylinder', axis, at: [0, 0, way * from], d: bore, h: half });
+        assert.ok(measureVolume(solid.intersect(shaft)) < 1e-6, `open for a shaft of ${bore}`);
+      }
+    }
+    near(cutOut(part), disc(d) * long);
+    near(cutOut(part, { gap: 0.2 }), disc(d + 0.4) * (long + 0.4));
   });
 }
 
@@ -372,6 +396,10 @@ test('what to buy names every kind of part, and screws by their length', () => {
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 1 }, { part: 'gearmotor TT', count: 1 }]), '1 N20 gearmotor, 1 TT gearmotor');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 2 }, { part: 'gearmotor TT', count: 2 }]), '2 N20 gearmotors, 2 TT gearmotors');
   assert.equal(toBuy([{ part: 'lead screw nut T8', count: 1 }]), '1 T8 lead screw nut');
+  assert.equal(
+    toBuy(BOUGHT.filter((name) => name.startsWith('coupling')).map((part, i) => ({ part, count: i + 1 }))),
+    '1 5 to 5 mm coupling, 2 5 to 8 mm couplings, 3 6.35 to 8 mm couplings, 4 8 to 8 mm couplings',
+  );
   assert.equal(toBuy([{ part: 'bearing LM8UU', count: 4 }, { part: 'bearing 625', count: 1 }, { part: 'bearing 6805', count: 2 }]), '4 LM8UU bearings, 1 625 bearing, 2 6805 bearings');
 });
 
@@ -397,7 +425,10 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('which motors do i need'), 'To buy: 2 standard servos.');
   assert.equal(answer('which motors do i need', partOf(servo('gearmotor TT', { at: [[0, 0, 0], [80, 0, 0]] }))), 'To buy: 2 TT gearmotors.');
   assert.equal(answer('how many bearings do i need'), 'The model has no bearings to buy.');
-  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, screws or nuts to buy.');
+  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, couplings, screws or nuts to buy.');
+  const coupled = partOf(servo('coupling 5x8'), servo('screw M3', { id: 'screw', len: 12, at: [40, 0, 0] }));
+  for (const words of ['what couplings do i need', 'which shaft couplers do i need to buy']) assert.equal(answer(words, coupled), 'To buy: 1 5 to 8 mm coupling.');
+  assert.equal(answer('what couplings do i need'), 'The model has no couplings to buy.');
   assert.equal(buySaid([{ part: 'lead screw nut T8', count: 1 }], { kinds: ['nut'], named: 'nuts' }), 'To buy: 1 T8 lead screw nut.');
   near(measureVolume(kernel.body()), before);
   assert.deepEqual(kernel.toBuy(part), kernel.buildToPrint(part));

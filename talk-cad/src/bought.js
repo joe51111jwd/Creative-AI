@@ -100,6 +100,13 @@ function linearBearing(bore, d, long, groove) {
   };
 }
 
+// A coupling that joins two shafts. "at" is the middle of the end face with the first bore of its name, and it lies from there the way
+// "axis" points, with the second bore at the other end. Each bore goes half way. The slits and the clamp screws are left out.
+const coupling = (first, second, d, long) => ({
+  solids: [{ d, at: [0, 0], from: 0, to: long }],
+  hollows: [{ d: first, at: [0, 0], from: 0, to: long / 2 }, { d: second, at: [0, 0], from: long / 2, to: long }],
+});
+
 // A nut with a flange for a lead screw. "at" is the centre of the flange face that lies against the carriage: the body goes into
 // the carriage the way "axis" points, and the flange and the short collar behind it lie the other way.
 //   body: { d, h: from the flange }    collar: how far the body sticks out behind the flange    screws: { d, circle }
@@ -223,6 +230,14 @@ const PARTS = {
   'bearing LM6UU': linearBearing(6, 12, 19, { d: 11.5, wide: 1.1, apart: 13.5 }),
   'bearing LM8UU': linearBearing(8, 15, 24, { d: 14.3, wide: 1.1, apart: 17.5 }),
   'bearing LM10UU': linearBearing(10, 19, 29, { d: 18, wide: 1.3, apart: 22 }),
+  // Flexible aluminium couplings with clamp hubs. ServoCity 4002-0005-0005 and 4002-0005-0008: the outside and the length are measured in
+  // https://www.servocity.com/content/step_files/4002-0005-0005.zip and https://www.servocity.com/content/step_files/4002-0005-0008.zip.
+  'coupling 5x5': coupling(5, 5, 20, 25),
+  'coupling 5x8': coupling(5, 8, 20, 25),
+  // ABP WKAK 2532 63/08 and 08/08. https://www.dold-mechatronik.de/documents/ABP/PDF/WKAK2532-WKAK3038.pdf
+  // Other makers have other sizes for the same bores, so measure yours.
+  'coupling 6.35x8': coupling(6.35, 8, 25, 32),
+  'coupling 8x8': coupling(8, 8, 25, 32),
   // ISO 4762: the plain head at its largest, and the key with the least depth, as in
   // https://github.com/shaise/FreeCAD_FastenersWB/blob/master/FsData/iso4762def.csv. The thread is not modelled.
   'screw M2': screw(2, { d: 3.8, h: 2 }, { af: 1.5, deep: 1 }),
@@ -285,12 +300,13 @@ export function boughtPart(name, len) {
 
 const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
 
-/** What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard servo, 8 M3 screws 12 long". */
+/** What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long". */
 export const toBuy = (list) => list.map(({ part, len, count }) => {
   const [, kind, size] = part.match(/^(.+) (.+)$/);
   const plural = count === 1 ? '' : 's';
   if (HORNS[part]) return `${count} ${HORNS[part]} horn${plural} for a ${size} servo`;
-  return `${count} ${size.replace('nema', 'NEMA ')} ${kind}${plural}${len ? ` ${len} long` : ''}`;
+  const said = size.replace('nema', 'NEMA ').replace(/^([\d.]+)x([\d.]+)$/, '$1 to $2 mm');
+  return `${count} ${said} ${kind}${plural}${len ? ` ${len} long` : ''}`;
 }).join(', ');
 
 /** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */

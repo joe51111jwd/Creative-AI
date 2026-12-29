@@ -595,10 +595,11 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       views = views.filter((v) => !gone.includes(v));
       onViews(views);
     },
-    // Pictures kept before a reload, oldest first. Any added since then come after them.
+    // Pictures kept before a reload or before forget(), oldest first. Any added since then come after them.
     putBack(shots) {
       if (!shots.length) return;
-      const highest = Math.max(...shots.map((v) => v.id));
+      // Those from before a reload have no address yet, and their numbers may be taken. The others got theirs here.
+      const highest = shots.some((v) => !v.url) ? Math.max(...shots.map((v) => v.id)) : 0;
       views.forEach((v) => (v.id += highest));
       serial += highest;
       shots.forEach((v) => (v.url = URL.createObjectURL(v.blob)));

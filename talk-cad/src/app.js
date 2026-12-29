@@ -467,34 +467,57 @@ function undo(steps = 1) {
 const redo = () => say(step(future, past, putBack) ? 'Put it back.' : 'Nothing to redo.');
 
 // What belongs to the part on screen besides the part itself.
-const conversation = () => ({ talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, units: s.units, shown, named });
+const conversation = () => ({
+  talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, units: s.units, shown, named,
+  picturesOf, pictures: camera.views.map((shot) => ({ shot, seen: shot.seen })), // forgetSides() takes `seen` off them
+});
 
-// "New part" was undone: `blank` is what it had made, and `since` what was said after it.
+// Puts pictures back before those there are now, and what was seen in them.
+function returnPictures(pictures, of) {
+  picturesOf = of;
+  for (const { shot, seen } of pictures) if (seen) shot.seen = seen;
+  camera.putBack(pictures.map((p) => p.shot));
+  if (mode !== 'photo') return;
+  const newest = camera.views.at(-1);
+  if (newest) $('still').src = newest.url;
+  $('still').hidden = !newest;
+}
+
+// "New part" was undone: `blank` is what it had made, and `since` what was said and shown after it.
 function bringBack(c, blank) {
   const { talk, asks, ask, filed } = c;
-  Object.assign(c, { blank, since: s.talk });
+  Object.assign(c, { blank, since: { talk: s.talk, views: camera.views, picturesOf } });
   Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), filed });
   shown = new Map([...shown, ...c.shown]);
   named = [...named, ...c.named];
+  returnPictures(c.pictures, c.picturesOf);
   setAsk(ask.text, ask.params);
 }
 
-// And its redo, which leaves only what was said after it.
+// And its redo, which leaves only what was said and shown after it.
 function clearAgain(c, part, left) {
   const { since } = c;
-  Object.assign(c, left, { part, talk: s.talk.filter((t) => !since.includes(t)) });
-  Object.assign(s, { talk: since, asks: [], filed: false });
+  const later = new Set(since.views.map(current));
+  const stay = left.pictures.filter((p) => later.has(p.shot));
+  Object.assign(c, left, { part, talk: s.talk.filter((t) => !since.talk.includes(t)), pictures: left.pictures.filter((p) => !stay.includes(p)) });
+  Object.assign(s, { talk: since.talk, asks: [], filed: false });
+  lately = [];
   forgetSides();
+  camera.forget();
+  returnPictures(stay, since.picturesOf);
 }
 
 // Opening a project was undone or redone. What was said about the one is not about the other, so nothing is mixed.
 function swapTalk(c, parts, left) {
-  const { talk, asks, ask, filed, units, shown: sides, named: names } = c;
+  const { talk, asks, ask, filed, units, shown: sides, named: names, pictures, picturesOf: of } = c;
   Object.assign(c, left, parts);
   Object.assign(s, { talk, asks, filed, units });
   owed = null;
+  lately = [];
   forgetSides();
+  camera.forget();
   [shown, named] = [sides, names];
+  returnPictures(pictures, of);
   setAsk(ask.text, ask.params);
 }
 

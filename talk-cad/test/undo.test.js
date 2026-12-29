@@ -561,3 +561,84 @@ test('undo steps of another part are not brought back', async () => {
   assert.equal(await undoOff(), true);
   assert.equal(await page.locator('#redo').isDisabled(), true);
 });
+
+const photos = (...which) => which.map((i) => `example/${i}.jpg`);
+const pictures = async (n) => {
+  await until((want) => {
+    const all = [...document.querySelectorAll('#views img')];
+    return all.length === want && all.every((img) => img.naturalWidth === 1280);
+  }, n);
+};
+
+test('undoing "New part" brings its photos back once, and a redo leaves only those added since', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  bench.looks = [[{ say: 'A post.' }, cylinder('post', 0), { seen: [{ picture: 1, side: 'front', open: false, pieces: ['post'], sure: true }] }]];
+  await page.setInputFiles('#photo', photos(1, 2));
+  await count(1);
+  await pictures(2);
+  await idle();
+  await page.click('#new');
+  await count(0);
+  await pictures(0);
+  for (let i = 0; i < 2; i++) {
+    await page.click('#undo');
+    await count(1);
+    await pictures(2);
+    await page.locator('#compare').waitFor();
+    await page.click('#redo');
+    await count(0);
+    await pictures(0);
+  }
+  await page.setInputFiles('#photo', photos(3));
+  await pictures(1);
+  await idle();
+  for (let i = 0; i < 2; i++) {
+    await page.click('#undo');
+    await pictures(3);
+    await page.click('#redo');
+    await pictures(1);
+  }
+  await page.click('#undo');
+  await pictures(3);
+  await wait(1500); // until they are written
+  await page.reload();
+  await count(1);
+  await pictures(3);
+  await page.locator('#compare').waitFor();
+});
+
+test('undoing the opening of a project brings back the photos of the part before it, without one that was taken out', async () => {
+  const { page } = bench;
+  const part = { name: 'Box', params: {}, features: [cylinder('one', 0).feature, cylinder('two', 10).feature] };
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await count(2);
+  await pictures(0);
+  await page.setInputFiles('#photo', photos(4));
+  await pictures(1);
+  await idle();
+  for (let i = 0; i < 2; i++) {
+    await page.click('#undo');
+    await count(1);
+    await pictures(3);
+    assert.equal(await page.locator('#still').evaluate((img) => img.src === document.querySelector('#views button:last-child img').src), true);
+    await page.click('#redo');
+    await count(2);
+    await pictures(1);
+  }
+  await page.click('#undo');
+  await pictures(3);
+  await page.locator('#views button').first().click();
+  await page.click('#remove-picture');
+  await pictures(2);
+  await page.click('#redo');
+  await pictures(1);
+  await page.click('#undo');
+  await count(1);
+  await pictures(2);
+  await page.locator('#compare').waitFor();
+  await wait(1500);
+  await page.reload();
+  await count(1);
+  await pictures(2);
+});

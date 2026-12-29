@@ -316,6 +316,15 @@ test('pictures put back after a reload come before the ones added since, and no 
   const told = onViews.mock.callCount();
   camera.putBack([]);
   assert.equal(onViews.mock.callCount(), told, 'nothing to put back changes nothing');
+
+  const away = camera.views;
+  const addresses = away.map((v) => v.url);
+  camera.forget();
+  const since = await camera.addPhoto();
+  camera.putBack(away);
+  assert.deepEqual(camera.views, [...away, since]);
+  assert.deepEqual(camera.views.map((v) => v.id), [7, 3, 8, 9, 10], 'without a reload each keeps its number');
+  assert.ok(away.every((v, i) => v.url !== addresses[i]), 'the old addresses were freed');
 });
 
 test('of 45 pictures 40 stay, the ones Claude has seen go first, and their addresses are freed', async (t) => {

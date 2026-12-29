@@ -1842,7 +1842,7 @@ const rec = recorder && createRecordPanel({
     try {
       await camera.start();
       await recorder.camera(camera.stream);
-      problem((trouble = ''));
+      problem('');
       draw();
     } catch (e) {
       problem(`That camera could not start (${e.message}).`);

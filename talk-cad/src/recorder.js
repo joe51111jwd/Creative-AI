@@ -17,6 +17,7 @@ const LEVELS = { '2A': [8704, 522240], 33: [36864, 983040], 34: [36864, 2073600]
 // Few frames, because the camera film needs the encoder more.
 const SCREEN = { width: { max: 2560 }, height: { max: 1440 }, frameRate: { max: 10 } };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const askMic = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }).catch(() => null);
 const pad = (n, w = 6) => String(n).padStart(w, '0');
 
 // The film types this browser offers that have room for the picture, best first.
@@ -43,6 +44,13 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     return r.headers.get('content-type')?.includes('json') ? r.json() : null;
   };
 
+  // Several things can be wrong at once, and each is said until it is put right.
+  function tell(s, what, text) {
+    if (!text && !s.wrong[what]) return;
+    s.wrong[what] = text;
+    onTrouble(Object.values(s.wrong).filter(Boolean).join(' '));
+  }
+
   async function begin() {
     const { id, folder, free } = await post('/rec/new', JSON.stringify({
       page: location.href, browser: navigator.userAgent, language: navigator.language, cores: navigator.hardwareConcurrency,
@@ -51,7 +59,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     }));
     const s = {
       id, folder, free, zero: performance.now(), serial: 0, lines: [], frames: ['frame,t_ms,capture_ms,presented,width,height'],
-      ends: {}, chains: {}, pending: new Set(), bytes: 0, films: {}, parts: {}, counts: {}, totals: {}, timers: [], stills: 0, over: false, tracks: [],
+      ends: {}, chains: {}, pending: new Set(), bytes: 0, films: {}, parts: {}, counts: {}, totals: {}, timers: [], stills: 0, over: false, tracks: [], wrong: {},
     };
     const t = () => +(performance.now() - s.zero).toFixed(1);
 
@@ -64,10 +72,10 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
           try {
             await post(`/rec/${id}/write?file=${encodeURIComponent(file)}&at=${at}`, blob);
             s.bytes += blob.size;
-            if (s.trouble) onTrouble((s.trouble = ''));
+            tell(s, 'disk', '');
             return;
           } catch (e) {
-            onTrouble((s.trouble = e.status === 507 ? 'This computer is out of disk space. The recording is not being saved.' : 'The recording is not reaching the disk. Is the Talk CAD window in Terminal still open? It will catch up when it is.'));
+            tell(s, 'disk', e.status === 507 ? 'This computer is out of disk space. The recording is not being saved.' : 'The recording is not reaching the disk. Is the Talk CAD window in Terminal still open? It will catch up when it is.');
             await wait(pause);
           }
         }
@@ -161,20 +169,57 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     return Math.round(Math.min(45e6, Math.max(6e6, width * height * fps * 0.16)));
   };
 
-  async function filmCamera(stream, mic) {
+  // One at a time, because the camera and the microphone can change together.
+  function filmAgain(s) {
+    const before = s.filming?.catch(() => {});
+    return (s.filming = (async () => {
+      await before;
+      await s.films.camera?.stop();
+      if (s.over) return;
+      film('camera', new MediaStream([s.camera, ...(s.mic?.getAudioTracks() ?? [])]), rate(s.camera, s.camera.getSettings().frameRate ?? 30));
+    })());
+  }
+
+  async function filmCamera(stream) {
     const s = now;
-    await s.films.camera?.stop();
     const [track] = stream.getVideoTracks();
     s.camera = track;
-    film('camera', new MediaStream([track, ...(mic?.getAudioTracks() ?? [])]), rate(track, track.getSettings().frameRate ?? 30));
+    await filmAgain(s);
+    if (s.over) return;
+    tell(s, 'camera', '');
     track.addEventListener('ended', () => {
       if (s.over || s.camera !== track) return;
       s.event('error', { where: 'camera', text: 'the camera disconnected' });
-      onTrouble('The camera disconnected. Press “Reconnect camera”.');
+      tell(s, 'camera', 'The camera disconnected. Press “Reconnect camera”.');
       onCamera(null);
     });
     onCamera(track);
   }
+
+  function useMic(s, mic) {
+    s.mic = mic;
+    s.listen = listenLevel(mic);
+    mic.getAudioTracks()[0].addEventListener('ended', () => {
+      if (s.over || s.mic !== mic) return;
+      s.event('error', { where: 'mic', text: 'the microphone disconnected' });
+      s.mic = null;
+      s.micLost = true;
+      closeMeter(s);
+      findMic(s);
+    });
+  }
+
+  // The microphone the computer uses now, in place of the one that went away.
+  async function findMic(s) {
+    const mic = await askMic();
+    if (s.over || !s.micLost) return mic?.getTracks().forEach((t) => t.stop());
+    if (!mic) return tell(s, 'mic', 'The microphone disconnected, so the recording goes on without sound.');
+    s.micLost = false;
+    useMic(s, mic);
+    tell(s, 'mic', '');
+    if (s.camera?.readyState === 'live') await filmAgain(s); // otherwise the next camera is filmed with it
+  }
+  const plugged = () => now?.micLost && findMic(now);
 
   // Every frame the browser shows us, with the time the camera took it.
   function clockFrames(video) {
@@ -290,7 +335,9 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
   function stopWatching(s) {
     s.timers.forEach(clearInterval);
     document.removeEventListener('click', press, true);
+    navigator.mediaDevices.removeEventListener('devicechange', plugged);
     s.over = true;
+    s.wrong = { disk: s.wrong.disk };
   }
 
   // Kept until the last file is written: one of the watchers warns against closing the page.
@@ -298,8 +345,14 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     for (const [k, f] of Object.entries(watchers)) removeEventListener(k, f);
   }
 
-  function closeMeters(s) {
+  function closeMeter(s) {
     s.meter?.close();
+    s.meter = s.listen = null;
+    s.loud = undefined;
+  }
+
+  function closeMeters(s) {
+    closeMeter(s);
     s.long?.disconnect();
   }
 
@@ -316,10 +369,10 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
   }
 
   async function watch(s, { video, stream, mic, screen, model, redraw, onPress }) {
-    s.mic = mic;
     s.pressed = onPress;
-    if (!mic) s.event('error', { where: 'mic', text: 'no microphone: this recording has no sound' });
-    await filmCamera(stream, mic);
+    if (mic) useMic(s, mic);
+    else s.event('error', { where: 'mic', text: 'no microphone: this recording has no sound' });
+    await filmCamera(stream);
     if (screen) {
       s.tracks.push(...screen.getTracks());
       // Asked again here in case the browser ignored the limit when sharing began.
@@ -335,12 +388,13 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       filmModel(model, redraw, 'screen sharing was declined; the 3D view is filmed instead');
     }
     clockFrames(video);
-    if (mic) every(100, listenLevel(mic));
+    every(100, () => s.listen?.());
     every(1000 / STILLS_PER_SECOND, takeStills(video));
     every(1000, everySecond(s));
     every(500, s.flush);
     for (const [k, f] of Object.entries(watchers)) addEventListener(k, f);
     document.addEventListener('click', press, true);
+    navigator.mediaDevices.addEventListener('devicechange', plugged);
   }
 
   return {
@@ -353,7 +407,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     },
     // Must run first in the click: the browser only offers the screen right then.
     askScreen: () => navigator.mediaDevices.getDisplayMedia?.({ video: SCREEN, audio: false, preferCurrentTab: true }).catch(() => null) ?? null,
-    askMic: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }).catch(() => null),
+    askMic,
     async start(what) {
       const s = await begin();
       try {
@@ -364,7 +418,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       }
       return s.id;
     },
-    camera: (stream) => now && filmCamera(stream, now.mic),
+    camera: (stream) => now && filmCamera(stream),
     // Ends the films and saves the files in `ready` at once. Those in `slow` are promises, and follow
     // when they are made; one that fails is left out. Resolves once everything is on disk (or the
     // disk has not been reached for 15 seconds).

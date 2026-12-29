@@ -2224,15 +2224,16 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
 
 // The sentences that change a size without a number: "make the wall a little thicker", "the hole should be smaller",
 // "the wall is a bit too thin".
-// In "make the wall much thicker" the "much" is left in the name, so no size fits.
 const A_BIT = '(?:just )?(?<bit>slightly|a (?:little )?bit|a little|a tad|a touch)';
-const SOME = `(?: ${A_BIT})?`;
+const A_LOT = '(?<lot>much|a lot|way|far|quite a bit)';
+const HOW_MUCH = `(?:${A_BIT}|${A_LOT}|(?<even>even))`; // "even thicker" with no change before it is just "thicker"
+const SOME = `(?: ${HOW_MUCH})?`;
 const CHANGE_WORD = '(?<word>(?:(?:less|more) )?\\w+)';
 // The word may also come first: "thicker walls", "I want a slightly longer slot". "The bigger hole" only points at one,
 // and "more holes" asks for new ones.
 const WORD_FIRST = [...Object.keys(GROWS), ...Object.keys(SHRINKS)].filter((word) => word !== 'more' && word !== 'less').join('|');
 const BY_SOME_MORE = [
-  new RegExp(`^(?:(?:${WISHES}|it needs|make it with) )?(?:a )?(?:${A_BIT} )?(?<first>${WORD_FIRST}) (?<piece>.+)$`),
+  new RegExp(`^(?:(?:${WISHES}|it needs|make it with) )?(?:a )?(?:${HOW_MUCH} )?(?<first>${WORD_FIRST}) (?<piece>.+)$`),
   new RegExp(`^make (?<piece>.+?)${SOME} ${CHANGE_WORD}$`),
   new RegExp(`^(?<piece>.+?) should be${SOME} ${CHANGE_WORD}$`),
   new RegExp(`^(?<piece>.+?)(?: is| are|'s)${SOME} too (?<wrong>\\w+)$`),
@@ -2241,7 +2242,8 @@ const BY_SOME_MORE = [
 const ROUNDER = { rounder: true, softer: true, 'more round': true, 'more rounded': true, 'less sharp': true, sharper: false, 'less round': false, 'less rounded': false };
 const ROUND_MORE = new RegExp(`^round (?<piece>the .+?)${SOME} (?<word>more|less)$`);
 const RADIUS_BY_SOME = new RegExp(`^(?<word>increase|reduce|decrease) (?<piece>.+? (?:${ROUNDING})(?: (?:of|on) .+?)?)${SOME}$`);
-const SOME_PERCENT = { bit: 10, plain: 20 };
+const SOME_PERCENT = { bit: 10, plain: 20, lotUp: 50, lotDown: 100 / 3 };
+const somePercent = ({ bit, lot }, grows) => (bit ? SOME_PERCENT.bit : !lot ? SOME_PERCENT.plain : grows ? SOME_PERCENT.lotUp : SOME_PERCENT.lotDown);
 const MAY_MOVE = new Set(['higher', 'lower', 'less high', 'high', 'low']); // "make the shelf lower" may move it, and "it is too low" may be about its place, so the height must be named
 
 // The steps that small sizes are rounded to, in their own unit. From 200 steps on, a size is large and its step ten times as big.
@@ -2264,24 +2266,26 @@ function roundedBySome(sentence) {
   return said ? { ...said, grows: ['more', 'increase'].includes(said.word) } : null;
 }
 
-const changedSome = (meant, bit, grows) => changedLine(meant, someMore(meant[1].value, meant[1].unit, bit ? SOME_PERCENT.bit : SOME_PERCENT.plain, grows));
+// The new size. How far "a lot" is for an angle is not clear, so that is null.
+const changedSome = (meant, { bit, lot, grows }) => (lot && !Object.hasOwn(MM, meant[1].unit) ? null : changedLine(meant, someMore(meant[1].value, meant[1].unit, somePercent({ bit, lot }, grows), grows)));
 
 // The one known size that such a sentence is about, and which way it is to go, or null. It is never a count.
 function meantBySome(sentence, part, asked) {
-  const { piece, bit, first, word = first, wrong } = BY_SOME_MORE.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
+  const { piece, bit, lot, first, word = first, wrong } = BY_SOME_MORE.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
   const [up, down, said = ''] = wrong ? [TOO_LITTLE, TOO_MUCH, wrong] : [GROWS, SHRINKS, word];
   const grows = Object.hasOwn(up, said);
   if (!grows && !Object.hasOwn(down, said)) return null;
   const kinds = grows ? up[said] : down[said];
   const labels = labelled(part).filter(([, p]) => Object.hasOwn(FINE_STEP, p.unit));
   if (first && verbInLabel(labels, first)) return null; // "bigger hole" may name a "Bigger hole diameter"
+  if (lot && verbInLabel(labels, lot)) return null; // "make the cable way wider" may be about a "Cable way width"
   const named = pieceWords(piece);
   const isSaid = (t) => named.some((other) => sameButPlural(other, t));
   let meant = named.length && !(MAY_MOVE.has(said) && !isSaid('height')) ? sizeMeant(labels, named, said, kinds, false) : null;
   // "The hole" may also be the one of a "Large hole diameter", but "the hole diameter" is not.
   if (meant && !meant[2].every((t) => isOverall(t) || isSaid(t)) && hasOthers(meant[0], part)) return null;
   if (!meant && !first && WHOLE_PART.has(piece) && !(wrong && MAY_MOVE.has(said))) meant = overallMeant(labels, kinds, asked);
-  return meant && { meant, bit, grows };
+  return meant && { meant, bit, lot, grows };
 }
 
 // "Make the wall a little thicker" as the new size, when it can only be about one known size.
@@ -2291,10 +2295,10 @@ function changedBySome(text, w, part, asked) {
   const rounded = roundedBySome(sentence);
   if (rounded) {
     const size = roundingMeant(rounded.piece, part);
-    return size && changedSome(size, rounded.bit, rounded.grows);
+    return size && changedSome(size, rounded);
   }
   const found = meantBySome(sentence, part, asked);
-  return found && changedSome(found.meant, found.bit, found.grows);
+  return found && changedSome(found.meant, found);
 }
 
 // The sentences that change the distance between equal things without a number: "move the holes a bit further apart".
@@ -2308,12 +2312,11 @@ const SPACED_BY_SOME = [
 function spacedBySome(text, w, part) {
   if (text.includes('?')) return null;
   const sentence = bareSentence(w);
-  const { thing, bit, further } = SPACED_BY_SOME.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
+  const { thing, bit, lot, further } = SPACED_BY_SOME.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
   const spacings = thing ? spacingsOf(thing, part) : [];
   if (spacings.length !== 1) return null;
   const p = part.params[spacings[0]];
-  if (!Object.hasOwn(FINE_STEP, p.unit)) return null;
-  return changedLine([spacings[0], p], someMore(p.value, p.unit, bit ? SOME_PERCENT.bit : SOME_PERCENT.plain, Boolean(further)));
+  return Object.hasOwn(FINE_STEP, p.unit) ? changedSome([spacings[0], p], { bit, lot, grows: Boolean(further) }) : null;
 }
 
 // What is wrong with a size, and then the new one, which is the # in it: "the wall is too thick, make it 2 mm".
@@ -3170,7 +3173,7 @@ export function correctable(spoken, lines, fallbackUnit) {
 // The short sentences that go on with the change made just before: "a bit more", "even longer", "still too thin".
 const GOES_ON = [
   new RegExp(`^(?:(?:make (?:it|that) )?even |${A_BIT} )?(?<word>more|${WORD_FIRST}|${Object.keys(ROUNDER).join('|')})$`),
-  new RegExp(`^(?:(?:it|that)(?:'s| is) )?still${SOME} too (?<wrong>\\w+)$`),
+  new RegExp(`^(?:(?:it|that)(?:'s| is) )?still(?: ${A_BIT})? too (?<wrong>\\w+)$`),
 ];
 // And those that take part of it back.
 const GOES_BACK = new RegExp(`^(?:(?:${A_BIT} )?(?<less>less)|not (?:quite )?(?:that|so) much)$`);
@@ -3312,7 +3315,7 @@ const EVERYWHERE = /[\s,]+(?:all[\s-]+(?:a?round|over)|overall|in\s+(?:every\s+d
 const withoutEverywhere = (spoken) => withoutExtras(withoutExtras(spoken).replace(EVERYWHERE, ''));
 // Those without a number, besides the ones in BY_SOME_MORE: "scale it up a bit", "shrink it".
 const WHOLE_BY_SOME = [
-  new RegExp(`^scale (?<piece>.+?) ${A_BIT} (?<way>up|down)$`),
+  new RegExp(`^scale (?<piece>.+?) ${HOW_MUCH} (?<way>up|down)$`),
   new RegExp(`^scale (?<piece>.+?) (?<way>up|down)${SOME}$`),
   new RegExp(`^(?<way>enlarge|shrink) (?<piece>.+?)${SOME}$`),
 ];
@@ -3327,11 +3330,12 @@ function isWhole(piece, part) {
 
 // The factor for "make it bigger", "it is a bit too big" or "scale it down", by the same shares as for a single size, or null.
 function wholeBySome(sentence, part) {
-  const { piece, bit, way, word, wrong } = [...WHOLE_BY_SOME, ...BY_SOME_MORE].map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
+  const { piece, bit, lot, even, way, word, wrong } = [...WHOLE_BY_SOME, ...BY_SOME_MORE].map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
   const said = way ?? word ?? wrong;
+  if (even) return null; // "make it even bigger" goes on with the size changed just before, which may be of one piece
   if (!said || !(way || ANY_KIND.has(said)) || !isWhole(piece, part)) return null;
   const grows = way ? ['up', 'enlarge'].includes(way) : Object.hasOwn(wrong ? TOO_LITTLE : GROWS, said);
-  return (grows ? more : less)(bit ? SOME_PERCENT.bit : SOME_PERCENT.plain);
+  return (grows ? more : less)(somePercent({ bit, lot }, grows));
 }
 
 // The factor in a sentence that makes the whole part bigger or smaller and says nothing else, or null:

@@ -34,7 +34,7 @@ export async function connectRecorder(on) {
   return info && createRecorder(info, on);
 }
 
-function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {}) {
+function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCamera = () => {} } = {}) {
   let now = null; // the session being recorded
 
   const post = async (url, body) => {
@@ -170,8 +170,10 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
     track.addEventListener('ended', () => {
       if (s.over || s.camera !== track) return;
       s.event('error', { where: 'camera', text: 'the camera disconnected' });
-      onTrouble('The camera disconnected. Pick it again below.');
+      onTrouble('The camera disconnected. Press “Reconnect camera”.');
+      onCamera(null);
     });
+    onCamera(track);
   }
 
   // Every frame the browser shows us, with the time the camera took it.

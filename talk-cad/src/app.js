@@ -61,7 +61,7 @@ const store = {
 
 // Served from this computer, the page also records. It builds as they talk unless told only to record.
 let trouble = ''; // what is wrong with the recording: it stays on screen until that changes
-const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem((trouble = text)) });
+const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem((trouble = text)), onCamera: (track) => rec.camera(track) });
 
 const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, asks: [], units: null, example: false });
 let s = fresh(); // everything worth keeping over a reload

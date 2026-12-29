@@ -1,10 +1,19 @@
 // The camera drops out in the middle of a recording: words still reach Claude,
 // but the frame the video froze on does not, until a camera is picked again.
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { bench, dimsAre, idle, openPage, speak, steadyCamera, test, text, until, wait } from './page.js';
 
 openPage(steadyCamera);
 const block = (w) => [{ say: 'A block.' }, { param: 'w', value: w, source: 'said' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
+
+const drop = () => bench.page.evaluate(() => {
+  const [track] = document.querySelector('#video').srcObject.getVideoTracks();
+  track.stop();
+  track.dispatchEvent(new Event('ended')); // stop() alone does not say so
+});
+const reconnect = () => bench.page.locator('#reconnect');
+const filmed = (name) => readdirSync(process.env.TALK_CAD_RECORDINGS, { recursive: true }).some((f) => f.includes(name));
 
 async function sentWith(words) {
   const mine = () => bench.asked.find((a) => a.prompt.includes(`NEW words:\n${words}`));
@@ -36,11 +45,8 @@ test('a paused camera gives no picture', async () => {
 });
 
 test('once the camera has disconnected, words go without a picture and are still acted on', async () => {
-  await bench.page.evaluate(() => {
-    const [track] = document.querySelector('#video').srcObject.getVideoTracks();
-    track.stop();
-    track.dispatchEvent(new Event('ended')); // stop() alone does not say so
-  });
+  assert.equal(await reconnect().isVisible(), false);
+  await drop();
   await until(() => /The camera disconnected/.test(document.querySelector('#problem').textContent));
   bench.answers = [block(90)];
   const { images, prompt } = await sentWith('Stretch it out to where my thumb is.');
@@ -62,13 +68,45 @@ test('a photo added meanwhile does not cover the camera', async () => {
   await idle();
 });
 
+test('the list of cameras follows what is plugged in', async () => {
+  await bench.page.evaluate(() => {
+    const { mediaDevices } = navigator;
+    mediaDevices.enumerateDevices = async () => [{ kind: 'videoinput', deviceId: 'phone', label: 'Phone' }];
+    mediaDevices.dispatchEvent(new Event('devicechange'));
+  });
+  await until(() => document.querySelector('#record select').textContent === 'Phone');
+  assert.equal(await bench.page.locator('#record select').inputValue(), '', 'a camera that is not in use is not shown as chosen');
+  await bench.page.evaluate(() => delete navigator.mediaDevices.enumerateDevices);
+});
+
+test('“Reconnect camera” brings the picture back and films it, while the model stays', async () => {
+  assert.match(await text('#problem'), /Reconnect camera/);
+  assert.ok(await reconnect().isVisible());
+  assert.ok(!filmed('camera-2.'));
+  await reconnect().click();
+  await reconnect().waitFor({ state: 'hidden' });
+  await until(() => {
+    const video = document.querySelector('#video');
+    return video.srcObject.getVideoTracks()[0].readyState === 'live' && !video.paused && video.videoWidth > 0;
+  });
+  await until(() => !/The camera disconnected/.test(document.querySelector('#problem').textContent));
+  for (let i = 0; i < 300 && !filmed('camera-2.'); i++) await wait(30);
+  assert.ok(filmed('camera-2.'), 'a second camera film is on disk');
+  await dimsAre('90 mm', '20 mm', '10 mm');
+  assert.ok((await sentWith('That edge is flat.')).images >= 1);
+  await idle();
+});
+
 test('after the camera is picked again, the next words have a picture', async () => {
+  await drop();
+  await reconnect().waitFor();
   await bench.page.locator('#record select').dispatchEvent('change');
   await until(() => !/The camera disconnected/.test(document.querySelector('#problem').textContent));
   const { images, prompt } = await sentWith('This end is square.');
   assert.ok(images >= 1);
   assert.match(prompt, /The camera as they finished saying "This end is square/);
   assert.doesNotMatch(await text('#problem'), /camera/);
+  assert.equal(await reconnect().isVisible(), false);
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []));

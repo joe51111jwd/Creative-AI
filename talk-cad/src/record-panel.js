@@ -75,6 +75,29 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.timer = setTimeout(() => live && (live.mark.textContent = 'Mark a problem'), 1800);
   }
 
+  // The camera being filmed, or null once it has dropped out.
+  function camera(track) {
+    if (!live) return;
+    live.again.hidden = Boolean(track);
+    if (!track) return;
+    live.device = track.getSettings().deviceId;
+    return listCameras();
+  }
+  async function listCameras() {
+    if (!live) return;
+    const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    if (!live) return;
+    live.select.replaceChildren(...cameras.map((c) => el('option', { value: c.deviceId }, c.label || 'Camera')));
+    live.select.value = live.device; // none is chosen when it is not there, so any of them can be picked
+  }
+  // The camera in use is only preferred, so another one starts when it no longer exists.
+  async function reconnect() {
+    const { again, select, device } = live;
+    again.disabled = true;
+    await onDevice(device ?? '');
+    again.disabled = select.disabled; // saving may have begun meanwhile
+  }
+
   async function started(stream) {
     const fact = (name) => {
       const value = el('dd', {}, '…');
@@ -90,17 +113,18 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.saved = fact('Saved');
     live.words.textContent = 'Starting';
     live.mark = el('button', { id: 'mark', title: 'Or press M, or say “mark that”', onclick: () => mark() }, 'Mark a problem');
+    live.again = el('button', { id: 'reconnect', hidden: true, onclick: reconnect }, 'Reconnect camera');
     live.select = el('select', { ariaLabel: 'Camera', onchange: () => onDevice(live.select.value) });
     live.picture.replaceChildren(live.camera, live.select, (live.tip = el('p', { className: 'where' })));
     live.sides = SHOW.map(sideItem);
     box.replaceChildren(
-      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), (live.unheard = el('span', { className: 'unheard', role: 'status' })), el('span', { className: 'grow' }), live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
+      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), (live.unheard = el('span', { className: 'unheard', role: 'status' })), el('span', { className: 'grow' }), live.again, live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
       el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), (live.list = el('ul', { className: 'sides' }, ...live.sides)),
         el('h2', {}, 'Being recorded'), facts));
     const [track] = stream.getVideoTracks();
     limits(track);
-    const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
-    live?.select.replaceChildren(...cameras.map((c) => el('option', { value: c.deviceId, selected: c.deviceId === track.getSettings().deviceId }, c.label || 'Camera')));
+    await camera(track);
+    if (track.readyState === 'ended') camera(null); // it dropped out before this was on screen
     if (!building()) onGuide(GUIDE);
   }
   // The picture may still be starting when this first runs.
@@ -117,7 +141,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   // The films have ended; the last files are still being made and written.
   function saving() {
     live.stop.textContent = 'Saving the files';
-    live.stop.disabled = live.select.disabled = true;
+    live.stop.disabled = live.select.disabled = live.again.disabled = true;
   }
 
   function stats(m) {
@@ -162,10 +186,11 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   document.addEventListener('keydown', (e) => {
     if (live && e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.target.matches('input, textarea, select')) mark(trace('press', { control: 'M', label: 'M' }));
   });
+  navigator.mediaDevices.addEventListener('devicechange', listCameras);
   before();
 
   return {
-    started, stats, finishing, saving, stopped, mark,
+    started, camera, stats, finishing, saving, stopped, mark,
     carryOn: (can) => (more.hidden = !can),
     heard(plain, cause) {
       if (!live) return;

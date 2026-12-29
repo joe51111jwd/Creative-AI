@@ -27,13 +27,13 @@ test('ten seconds without a sound bring up the warning, once', async () => {
   assert.equal(await bench.page.evaluate(() => window.changes), 1);
 });
 
-test('the camera and size text stays readable beside it, also in a narrow window', async () => {
+async function nothingCovered() {
   for (const width of [1360, 900, 390]) {
     await bench.page.setViewportSize({ width, height: 850 });
     const { bar, parts } = await bench.page.evaluate(() => {
       const rect = (n) => n.getBoundingClientRect().toJSON();
       const bar = document.querySelector('.bar-rec');
-      return { bar: rect(bar), parts: [...bar.querySelectorAll('.clock, .brief, .unheard, button')].map(rect) };
+      return { bar: rect(bar), parts: [...bar.querySelectorAll('.clock, .brief, .unheard, button:not([hidden])')].map(rect) };
     });
     for (const [i, a] of parts.entries()) {
       assert.ok(a.width > 0 && a.left >= bar.left && a.right <= bar.right && a.bottom <= bar.bottom, `part ${i} is inside the bar at ${width}`);
@@ -41,6 +41,14 @@ test('the camera and size text stays readable beside it, also in a narrow window
     }
     assert.ok(parts[1].width > 150, `the camera text is not squeezed at ${width}`);
   }
+}
+
+test('the camera and size text stays readable beside it, also in a narrow window', nothingCovered);
+
+test('so does it with “Reconnect camera” there too', async () => {
+  await bench.page.evaluate(() => window.panel.camera(null));
+  assert.ok(await bench.page.locator('#reconnect').isVisible());
+  await nothingCovered();
 });
 
 test('it goes away with the first sound', async () => {

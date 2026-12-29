@@ -25,6 +25,7 @@
 .sessions b { font-weight: 500 } .none { padding: 12px 0; color: #ced8f5 }
 
 .bar-rec { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 10px 20px; background: linear-gradient(#0000 60%, #0001), var(--steel); color: #14171a }
+.bar-rec:has(#reconnect:not([hidden])) { flex-wrap: wrap }
 .dot { width: 14px; height: 14px; border-radius: 50%; background: #c8190a; flex: none }
 .clock { font: 600 30px/1 var(--head); font-variant-numeric: tabular-nums }
 #record .bar-rec button { background: #14171a; color: #fff; white-space: nowrap } #record .bar-rec #mark { background: #fff; color: #14171a } #record .bar-rec button:disabled { opacity: .6; cursor: default }

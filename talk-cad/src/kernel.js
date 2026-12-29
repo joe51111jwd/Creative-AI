@@ -49,6 +49,7 @@ const LEAST_TRIES = 12; // however many edges the body has
 const RING = 8; // from so many copies all the way round, a cut in a round body is made in one sector and repeated
 const SMALL_CUT = 0.03; // cuts that take no more than this share of a piece leave its pocket as it is
 const ROWS = 20; // and from so many copies in all when they are rings of fewer, one above the other
+const SHALLOW = 1; // mm, a groove or an engraved shape no deeper than this does not shape the pocket for a piece
 const DENT = 1 / 6; // a blind cut that opens this part of a piece, as seen from there, or more makes a tray or cup of it
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
 const INTO_WALL = 0.05; // what is cut off at the inner face of a wall ends this far inside it, in mm
@@ -7132,6 +7133,13 @@ export function createKernel(r) {
     return { ...first, also: [...first.also ?? [], ...also.filter((x) => x !== first)], holes: s.holes };
   }
 
+  // The step of a copied group with this body in place of the finished one of that group.
+  function copyOf(entry, from, plain) {
+    const copy = from.put(plain);
+    copiedFrom.set(copy, from);
+    return { ...entry, tools: [copy], solid: { ...entry.solid, solids: () => [copy] } };
+  }
+
   // A step without its text: null when it is nothing else, and the entry itself when it has none. `before` gives the
   // body it goes into, and `earlier` has the steps before it.
   function stepWithoutText(entry, before, earlier, num) {
@@ -7140,10 +7148,7 @@ export function createKernel(r) {
     if (f.type === 'copy') {
       const from = copiedFrom.get(list[0]);
       const plain = from && withoutText(from.source.made.body, from.source.chain, num).body;
-      if (!plain || plain === from.source.made.body) return entry;
-      const copy = from.put(plain);
-      copiedFrom.set(copy, from);
-      return { ...entry, tools: [copy], solid: { ...solid, solids: () => [copy] } };
+      return plain && plain !== from.source.made.body ? copyOf(entry, from, plain) : entry;
     }
     if (f.type !== 'extrude' || solid.op === 'intersect') return entry;
     const shape = shapeWithoutText(f.shape);
@@ -7160,25 +7165,27 @@ export function createKernel(r) {
   // A finished body and its steps without the text raised on it or cut into it, as { body, chain }. The same body
   // when it has none, or when what is left is not sound, as with a piece that is only letters.
   function withoutText(body, chain, num) {
-    if (!plainOf.has(body)) plainOf.set(body, madeWithoutText(chain, num) ?? { body, chain });
+    if (!plainOf.has(body)) plainOf.set(body, madeWithout(chain, num, (...step) => stepWithoutText(...step, num)) ?? { body, chain });
     return plainOf.get(body);
   }
 
-  function madeWithoutText(chain, num) {
+  // The body made again with what `leave` gives for each step, as { body, chain }: null leaves the step out, and the
+  // entry itself keeps it as it is. Null when nothing was left out, or when the rest is not sound.
+  function madeWithout(chain, num, leave) {
     try {
       const steps = [];
       let out = null;
       let found = false;
       for (const [i, entry] of chain.entries()) {
-        // Up to the first text the body is there already.
+        // Up to the first step left out the body is there already.
         const before = () => (found || !i ? out : bodyOf(chain[i - 1].made.held));
-        const plain = stepWithoutText(entry, before, steps, num);
+        const plain = leave(entry, before, steps);
         if (plain !== entry) {
           out = before();
           found = true;
         }
         if (!plain) continue;
-        // What the letters kept from being rounded or hollowed in full stays whole, or the room gets too tight for the piece.
+        // What the letters or marks kept from being rounded or hollowed in full stays whole, or the room gets too tight for the piece.
         if (found && ['fillet', 'chamfer', 'shell'].includes(entry.f.type) && entry.problems.length) continue;
         if (found) {
           out = plain.f.type === 'shell' ? shell(out, plain.f, num, () => {}, steps) : stepAgain(out, plain, true, num);
@@ -7189,6 +7196,202 @@ export function createKernel(r) {
     } catch {
       return null;
     }
+  }
+
+  // How far a point is from the nearest of these shapes. One by one, as a point in a solid seems to be away from a compound.
+  const awayFrom = (p, shapes) => {
+    const spot = r.makeVertex(p);
+    return Math.min(...shapes.map((s) => r.measureDistanceBetween(spot, s)));
+  };
+
+  const MARK_MESH = 0.02; // mm, how far the triangles that marks are looked at with may lie off a round face
+
+  // The faces of a body as { face, triangles, box, covered }, to look at what marks it.
+  const wallsOf = (faces) => faces.map((face) => {
+    const triangles = trianglesOf(face, MARK_MESH);
+    return { face, triangles, box: boxOfPoints(triangles.flat()), covered: 0 };
+  });
+
+  const boxOfPoints = (points) => [Math.min, Math.max].map((most) => [0, 1, 2].map((k) => points.reduce((v, p) => most(v, p[k]), points[0][k])));
+
+  // Whether a point is within `far` of the triangles of one of these faces. Far quicker than measuring to the faces.
+  const nearTo = (p, walls, far) => walls.some(({ triangles, box }) => (
+    p.every((v, k) => v > box[0][k] - far && v < box[1][k] + far) && triangles.some((t) => toTriangle(p, t) < far)));
+
+  // Whether all of a triangle is within `far` of these walls. It is when its corners are that near to one and the same
+  // triangle; otherwise its quarters tell, down to pieces as small as that.
+  function liesNear(triangle, walls, far) {
+    const box = boxOfPoints(triangle);
+    const near = walls.filter((wall) => [0, 1, 2].every((k) => box[1][k] > wall.box[0][k] - far && box[0][k] < wall.box[1][k] + far));
+    if (!triangle.every((p) => nearTo(p, near, far))) return false;
+    if (near.some(({ triangles }) => triangles.some((t) => triangle.every((p) => toTriangle(p, t) < far)))) return true;
+    if (dist(...box) < far) return nearTo(middleOf(triangle), near, far);
+    const [a, b, c] = triangle;
+    const [ab, bc, ca] = [[a, b], [b, c], [c, a]].map(([p, q]) => between(p, q));
+    return [[ab, bc, ca], [a, ab, ca], [ab, b, bc], [ca, bc, c]].every((part) => liesNear(part, near, far));
+  }
+
+  // The faces of a solid as { face, triangles, box, on }, with `on` for the one of these walls that it is a part of.
+  function facesOn(solid, walls) {
+    return wallsOf(solid.faces).map((side) => {
+      const middle = middleOf(side.triangles[0]);
+      const flat = side.face.geomType === 'PLANE';
+      const near = walls.filter((wall) => nearTo(middle, [wall], flat ? TOL : 3 * MARK_MESH) && (wall.face.geomType === 'PLANE') === flat);
+      if (flat || !near.length) return { ...side, on: near[0] };
+      // On a round face the middle of a triangle lies a little beside it.
+      const off = awayFrom(middle, [side.face]) + TOL;
+      return { ...side, on: near.find((wall) => awayFrom(middle, [wall.face]) < off) };
+    });
+  }
+
+  const middleOf = (triangle) => [0, 1, 2].map((k) => (triangle[0][k] + triangle[1][k] + triangle[2][k]) / 3);
+
+  // Which way a triangle faces.
+  const facingOf = ([a, b, c]) => unit(cross(add(b, a, -1), add(c, a, -1)));
+
+  // How far a ray goes from `from` before it meets this triangle, or Infinity.
+  function rayTo(from, way, [a, b, c]) {
+    const [ab, ac, to] = [add(b, a, -1), add(c, a, -1), add(from, a, -1)];
+    const across = cross(way, ac);
+    const det = dot(ab, across);
+    if (Math.abs(det) < 1e-12) return Infinity;
+    const u = dot(to, across) / det;
+    const turned = cross(to, ab);
+    const v = dot(way, turned) / det;
+    const far = dot(ac, turned) / det;
+    return u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9 || far < 1e-6 ? Infinity : far;
+  }
+
+  // The faces through which a shallow cut comes in, of what it takes away: straight in from anywhere on those is a
+  // floor within SHALLOW, and nothing lies further from them. Null when it is deeper, or goes through a thin wall.
+  function mouthsOf(faces) {
+    const all = faces.flatMap(({ triangles, on }) => triangles.map((triangle) => ({ triangle, on })));
+    const mouths = [];
+    for (const side of faces.filter(({ on }) => on)) {
+      let floors = true;
+      for (const triangle of side.triangles) {
+        const way = facingOf(triangle).map((v) => -v);
+        const from = middleOf(triangle);
+        let hit = { far: Infinity };
+        for (const other of all) {
+          const far = other.triangle === triangle ? Infinity : rayTo(from, way, other.triangle);
+          if (far < hit.far) hit = { far, ...other };
+        }
+        const shallow = hit.far < SHALLOW + TOL;
+        if (shallow && hit.on && dot(facingOf(hit.triangle), way) > 0.5) return null;
+        floors &&= shallow && !hit.on;
+      }
+      if (floors) mouths.push(side);
+    }
+    const corners = new Map(all.flatMap(({ triangle }) => triangle).map((p) => [p.map((v) => v.toFixed(3)).join(), p]));
+    return mouths.length && [...corners.values()].every((p) => nearTo(p, mouths, SHALLOW + 2 * MARK_MESH)) ? mouths : null;
+  }
+
+  // The solids that this one takes out of a body, or else that it adds to it.
+  const changedBy = (body, solid, cuts) => (cuts ? sharedPart(solid, body) : solid.cut(body, { simplify: false })).solids;
+
+  // Whether the surface of a face stays the same when it is shifted by this: a flat one along itself, a round one along its axis.
+  function staysOn(face, by) {
+    if (face.geomType === 'PLANE') return Math.abs(dot(by, face.normalAt().toTuple())) < 1e-6;
+    const line = face.geomType === 'CYLINDRE' && face.edges.find((edge) => edge.geomType === 'LINE'); // it runs along the axis
+    return Boolean(line) && Math.hypot(...cross(by, unit(line.tangentAt(0).toTuple()))) < 1e-6;
+  }
+
+  // These solids as { solid, near, count }, with one for all copies that change the body the same way: they are shifted
+  // along each face within `far` of them. `faces` has those of the body as { face, box }.
+  function alikeOn(list, faces, far) {
+    const out = [];
+    for (const solid of list) {
+      const [low, high] = looseBox(solid);
+      const around = [low.map((v) => v - far), high.map((v) => v + far)];
+      const near = faces.filter(({ box }) => overlap(around, box));
+      const spots = once(() => solid.edges.flatMap((edge) => [0, 0.5].map((at) => edge.pointAt(at).toTuple())));
+      const same = out.find((other) => {
+        if (other.near.length !== near.length || !near.every((wall, i) => wall === other.near[i])) return false;
+        const [mine, others] = [spots(), other.spots()];
+        const by = add(mine[0], others[0], -1);
+        return mine.length === others.length && mine.every((p, i) => dist(p, add(others[i], by)) < 1e-6)
+          && near.every(({ face }) => staysOn(face, by));
+      });
+      if (same) same.count++;
+      else out.push({ solid, near, spots, count: 1 });
+    }
+    return out;
+  }
+
+  // Whether most of one of these walls is covered, which is a change of size and no mark.
+  const anyCovered = (walls) => walls.some(({ face, covered }) => covered && covered >= r.measureArea(face) * 0.75);
+
+  // Whether what is added to a body lies over most of one of its faces.
+  function isLayer(body, added) {
+    const boxes = added.map(looseBox);
+    const walls = wallsOf(body.faces.filter((face) => boxes.some((box) => overlap(box, looseBox(face)))));
+    for (const { face, on } of added.flatMap((s) => facesOn(s, walls))) if (on) on.covered += r.measureArea(face);
+    return anyCovered(walls);
+  }
+
+  // Whether a step only marks the surface of the body it goes into: a cut no deeper than SHALLOW, or something added
+  // that lies within the gap, so that the room for the body holds it too. One that covers most of a face is a change of size.
+  function isMark(body, { f, tools: list, solid: made }, gap) {
+    if (!body || !list?.length || !['add', 'cut'].includes(made?.op)) return false;
+    if (['copy', 'fillet', 'chamfer', 'shell', 'spring', 'thread', 'pocket'].includes(f.type) || isGiven(f.blend)) return false;
+    const cuts = made.op === 'cut';
+    const far = cuts ? SHALLOW + 2 * MARK_MESH : gap + TOL;
+    const all = body.faces.map((face) => ({ face, box: looseBox(face) }));
+    const alike = alikeOn(list, all, far);
+    const beside = new Set(alike.flatMap(({ near }) => near));
+    const walls = wallsOf(all.filter((wall) => beside.has(wall)).map(({ face }) => face));
+    // Far off all faces is too deep for a cut when it is in the body, and too high for what is added when it is outside.
+    const solids = body.solids;
+    const wrong = (p) => !nearTo(p, walls, far) && (awayFrom(p, solids) < TOL) === cuts;
+    // A few places tell it for most steps, before anything is cut.
+    if (alike.some(({ solid }) => solid.edges.slice(0, LOOKS).some((edge) => [0, 0.5].some((at) => wrong(edge.pointAt(at).toTuple()))))) return false;
+    for (const { solid, count } of alike) {
+      for (const part of changedBy(body, solid, cuts)) {
+        const faces = facesOn(part, walls);
+        const on = cuts ? mouthsOf(faces) : faces.filter((side) => side.on);
+        if (!on?.length) return false;
+        if (!cuts && !faces.every(({ triangles }) => triangles.every((t) => liesNear(t, walls, far)))) return false;
+        for (const side of on) side.on.covered += r.measureArea(side.face) * count;
+      }
+    }
+    return !anyCovered(walls);
+  }
+
+  // A finished body and its steps without the shallow marks on it, as { body, chain, sure }, or null when it has none.
+  // It is not `sure` that the room for it holds the marked one when a later step may round or hollow it another way.
+  // `kept` are the steps that stay in whatever they are.
+  function withoutMarks(chain, gap, num, kept = new Set()) {
+    const cuts = [];
+    let again = false;
+    let marked = false;
+    let sure = true;
+    const out = madeWithout(chain, num, (entry, before) => {
+      const { f, tools: list, solid } = entry;
+      if (marked && ['fillet', 'chamfer', 'shell'].includes(f.type)) sure = false;
+      if (!solid || kept.has(entry)) return entry;
+      if (f.type === 'copy') {
+        const from = copiedFrom.get(list[0]);
+        const plain = from && withoutMarks(withoutText(from.source.made.body, from.source.chain, num).chain, gap, num);
+        if (!plain) return entry;
+        marked = true;
+        sure &&= plain.sure;
+        return copyOf(entry, from, plain.body);
+      }
+      if (isMark(before(), entry, gap)) {
+        marked = true;
+        if (solid.op === 'cut') cuts.push(entry);
+        return null;
+      }
+      // A cut that goes on from the floor of a mark would be closed without that one.
+      for (const mark of solid.op === 'cut' ? cuts : []) {
+        if (!list.some((tool) => mark.tools.some((other) => opensInto(tool, other)))) continue;
+        kept.add(mark);
+        again = true;
+      }
+      return entry;
+    });
+    return again ? withoutMarks(chain, gap, num, kept) : out && { ...out, sure };
   }
 
   // The shapes of a piece to make its pocket for, best first, as { body, chain }. A hollow piece keeps its hollow, so that
@@ -7261,7 +7464,7 @@ export function createKernel(r) {
     const known = grownOf.get(body);
     if (!known.has(gap)) {
       const copy = copiedFrom.get(body);
-      known.set(gap, copy ? largerBy(roomOf(copy.source, gap, num), gap, num)?.map(copy.put) ?? null : growAll(body, chain, gap, num));
+      known.set(gap, copy ? largerBy(roomOf(copy.source, gap, num), gap, num)?.map(copy.put) ?? null : growPlain(body, chain, gap, num) ?? growAll(body, chain, gap, num));
     }
     return known.get(gap);
   }
@@ -7296,11 +7499,14 @@ export function createKernel(r) {
     const how = f.type === 'pocket' || !solid || !list?.length ? null : howJoined(f);
     if (!how) return all();
     try {
-      if (how === 'cut' ? staysClosed(list, room) : staysInRoom(list, room, gap, num)) return room;
+      const stays = how === 'cut' ? staysClosed(list, room) : staysInRoom(list, room, gap, num);
+      // One that goes on from the floor of a small cut looks closed only because that one was left out.
+      const goesOn = stays && how === 'cut' && room.left && !staysClosed(list, roomFor(room.steps, () => room.left));
+      if (stays && !goesOn) return room;
       const left = how === 'cut' ? leftBySmall(list, room, gap) : null;
       if (left) return { ...room, left };
       const box = how === 'cut' ? room.box : once(() => list.map(looseBox).reduce(join, room.box()));
-      if (room.steps.length === i) return all(box); // none was left out
+      if (goesOn || room.steps.length === i) return all(box); // with what it goes on from, or none was left out
       const body = combine(room.body(), list, how);
       // The step gets the body without what was left out, as withoutText() goes on from there.
       return sound(body) ? roomFor([...room.steps, { ...chain[i], made: madeOf(held(body), made.springs) }], () => body, box) : all();
@@ -7325,6 +7531,7 @@ export function createKernel(r) {
     const rest = solids.flatMap((s) => s.cut(body).solids);
     if (!rest.length) return spots.every((far) => far < TOL);
     if (rest.some((s) => s.faces.some((face) => off(face.pointOnSurface(0.5, 0.5).toTuple()) > gap))) return false;
+    if (isLayer(body, rest)) return false; // it would take the gap away on that whole side
     const larger = largerBy({ made: { body: room.body() }, chain: room.steps }, gap, num);
     return Boolean(larger) && !larger.reduce((left, whole) => left.flatMap((s) => s.cut(whole).solids), rest).length;
   }
@@ -7376,6 +7583,18 @@ export function createKernel(r) {
     const out = largerBy(source, gap, num);
     if (!out) throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
     return out;
+  }
+
+  // The same as growAll() for the piece without its shallow marks, as each little face is moved out by itself. Null when
+  // it has none, or when the piece with them does not fit in that.
+  function growPlain(body, chain, gap, num) {
+    try {
+      const plain = withoutMarks(chain, gap, num);
+      const out = plain && growAll(plain.body, plain.chain, gap, num);
+      return out && (plain.sure || volumeOf(out.reduce((left, room) => left.cut(room), body)) < volumeOf(body) * 1e-5) ? out : null;
+    } catch {
+      return null;
+    }
   }
 
   // The solids of a finished body, larger all round by the gap, or null. Only the outside of each is

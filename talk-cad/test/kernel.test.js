@@ -7875,29 +7875,110 @@ const writing = {
 const namedCase = (steps, gap = 0.4, ...more) => part([block(120, 70, 25), ...steps, pocketFor('g', { gap }), { id: 'foot', type: 'cylinder', axis: '-Z', d: 10, h: 3 }, ...more]);
 const blockVolume = () => measureVolume(kernel.body().solids.toSorted((a, b) => b.boundingBox.width - a.boundingBox.width)[0]);
 
+// The pocket is the same each of these ways, { name: steps }, and takes no more than 1.5 times as long as the first.
+function samePocket(t, cases) {
+  const ways = Object.keys(cases);
+  const lifted = (how, by) => cases[how].map((f) => (f.at ? { ...f, at: [f.at[0], f.at[1], f.at[2] + by] } : f));
+  const volumes = ways.map((how) => {
+    clean(kernel.build(namedCase(lifted(how, 0))));
+    return blockVolume();
+  });
+  volumes.forEach((volume) => near(volume, volumes[0], 1e-6));
+  // Each time at another height, so that nothing is known from the time before.
+  const took = ways.map((how, i) => Math.min(...[1, 2, 3].map((k) => {
+    let from;
+    let ms;
+    clean(kernel.build(namedCase(lifted(how, (i * 3 + k) / 100)), { onStep: (id) => {
+      if (id === 'g_pocket') from = now();
+      if (id === 'foot') ms = minus(now(), from).processor;
+    } }));
+    return ms;
+  })));
+  t.diagnostic(ways.map((how, i) => `${how}: ${took[i].toFixed(0)} ms`).join(', '));
+  took.forEach((ms, i) => assert.ok(ms < took[0] * 1.5, `${ways[i]}: ${ms} ms, and ${took[0]} without it`));
+}
+
 for (const [piece, steps] of Object.entries(NAMED)) {
   test(`a pocket for a ${piece} with a name on it is that of the ${piece} without it, and as quick`, (t) => {
-    const ways = Object.keys(writing);
-    const lifted = (how, by) => steps(writing[how]).map((f) => (f.at ? { ...f, at: [f.at[0], f.at[1], f.at[2] + by] } : f));
-    const volumes = ways.map((how) => {
-      clean(kernel.build(namedCase(lifted(how, 0))));
-      return blockVolume();
-    });
-    volumes.forEach((volume) => near(volume, volumes[0], 1e-6));
-    // Each time at another height, so that nothing is known from the time before.
-    const took = ways.map((how, i) => Math.min(...[1, 2, 3].map((k) => {
-      let from;
-      let ms;
-      clean(kernel.build(namedCase(lifted(how, (i * 3 + k) / 100)), { onStep: (id) => {
-        if (id === 'g_pocket') from = now();
-        if (id === 'foot') ms = minus(now(), from).processor;
-      } }));
-      return ms;
-    })));
-    t.diagnostic(ways.map((how, i) => `${how}: ${took[i].toFixed(0)} ms`).join(', '));
-    took.forEach((ms, i) => assert.ok(ms < took[0] * 1.5, `${ways[i]}: ${ms} ms, and ${took[0]} without it`));
+    samePocket(t, Object.fromEntries(Object.entries(writing).map(([how, name]) => [how, steps(name)])));
   });
 }
+
+const grooves = (depth = 0.5) => ({ id: 'grip', type: 'extrude', op: 'cut', group: 'g', axis: '+Y', at: [-33, -15, 24], depth, shape: { kind: 'rect', w: 2, h: 6 }, repeat: { linear: { count: 12, step: [6, 0, 0] } } });
+const ribs = (depth = 0.3) => ({ id: 'ribs', type: 'extrude', group: 'g', axis: '-Y', at: [-31.5, -20, 24], depth, shape: { kind: 'rect', w: 2, h: 12 }, repeat: { linear: { count: 10, step: [7, 0, 0] } } });
+
+test('a pocket for a lid with grip grooves is that of the lid without them, and as quick', (t) => {
+  const lid = NAMED.lid(writing.none);
+  samePocket(t, { plain: lid, grooves: [...lid, grooves()] });
+});
+
+test('a pocket for a drawer with small ribs is that of the drawer without them, and as quick', (t) => {
+  samePocket(t, { plain: NAMED.drawer(writing.none), ribs: NAMED.drawer(() => [ribs()]) });
+});
+
+// How much more the pocket takes away for these steps on the piece.
+const pocketGains = (steps, ...more) => {
+  const [plain, marked] = [steps, [...steps, ...more]].map((all) => {
+    clean(kernel.build(namedCase(all)));
+    return blockVolume();
+  });
+  return plain - marked;
+};
+
+test('a high rib and a slot through the wall still shape the pocket', () => {
+  // They stand low in the block, which ends at 25.
+  const drawer = NAMED.drawer(writing.none);
+  const rib = { ...ribs(3), at: [0, -20, 18], repeat: undefined };
+  near(pocketGains(drawer, rib), (2 + 0.8) * (12 + 0.8) * 3, 0.02);
+  const lid = NAMED.lid(writing.none);
+  const through = { id: 'slot', type: 'extrude', op: 'cut', group: 'g', axis: '+Y', at: [0, -16, 20], depth: 32, shape: { kind: 'rect', w: 10, h: 6 } };
+  assert.ok(pocketGains(lid, through) < -200);
+});
+
+test.slow('a pocket leaves out shallow marks of any shape, and keeps what is deeper, higher or goes on', () => {
+  const lid = NAMED.lid(writing.none);
+  const cup = [{ id: 'cup', type: 'cylinder', group: 'g', at: [0, 0, 12], d: 40, h: 30 }];
+  const onSide = (more) => ({ id: 'mark', type: 'extrude', group: 'g', axis: '-Y', at: [0, -15, 23], depth: 0.3, shape: { kind: 'circle', d: 3 }, ...more });
+  const cutIn = (more) => onSide({ op: 'cut', axis: '+Y', depth: 0.8, ...more });
+  const four = { linear: { count: 4, step: [8, 0, 0] } };
+  const marks = {
+    'round dots': [lid, onSide({ repeat: four })],
+    'round holes with one near the corner': [lid, cutIn({ at: [9, -15, 23], repeat: four })],
+    'an engraved triangle': [lid, cutIn({ shape: { kind: 'path', points: [[-3, -2], [3, -2], [0, 2]] } })],
+    'a groove from end to end': [[{ ...lid[0], shape: { kind: 'rect', w: 80, h: 30 } }], cutIn({ shape: { kind: 'rect', w: 100, h: 1 } })],
+    'a groove around a cup': [cup, cutIn({ axis: '+Z', at: [0, 0, 18], shape: { kind: 'circle', d: 42, holes: [{ kind: 'circle', d: 38.8 }] } })],
+  };
+  for (const [what, [piece, mark]] of Object.entries(marks)) assert.ok(Math.abs(pocketGains(piece, mark)) < 1e-3, what);
+
+  // These cuts are large, as small ones do not change the pocket however deep they are.
+  const wide = (w, h) => ({ shape: { kind: 'rect', w, h } });
+  const groove = cutIn({ id: 'groove', depth: 0.5, ...wide(40, 5.4) });
+  const thin = [{ ...lid[0], shape: { kind: 'rect', w: 80, h: 0.9 } }];
+  const plain = [lid[0]];
+  const kept = {
+    'a rib higher than the gap': [plain, onSide({ depth: 0.5 })],
+    'a layer over a whole side': [cup, { id: 'coat', type: 'extrude', group: 'g', at: [0, 0, 12], depth: 30, shape: { kind: 'circle', d: 40.6 } }],
+    'a deep cut': [plain, cutIn({ depth: 3, ...wide(60, 5) })],
+    'a hole through a thin wall': [thin, cutIn({ at: [0, -1, 23], depth: 2, ...wide(20, 5) })],
+    'a hole on from the floor of a groove': [plain, groove, cutIn({ at: [0, -14.5, 23], depth: 12, ...wide(36, 5) })],
+  };
+  for (const [what, [piece, ...more]] of Object.entries(kept)) assert.ok(Math.abs(pocketGains(piece, ...more)) > 1, what);
+});
+
+test.slow('a pocket leaves out shallow marks that come before a rounding, or are on a piece that is copied', () => {
+  const [box] = NAMED.lid(writing.none);
+  const soft = { id: 'soft', type: 'fillet', group: 'g', r: 2, edges: { face: '+Z' } };
+  const under = (more) => more.map((f) => ({ ...f, group: 'src', at: [f.at[0], f.at[1], f.at[2] - 60] }));
+  const twin = { id: 'twin', type: 'copy', of: 'src', group: 'g', move: [0, 0, 60] };
+  const pull = { id: 'pull', type: 'cylinder', group: 'g', at: [0, 0, 31], d: 8, h: 6 };
+  for (const wrap of [(more) => [box, ...more, soft], (more) => [...under([box, ...more]), twin], (more) => [...under([box, ...more]), twin, pull]]) {
+    const [plain, marked] = [[], [grooves()]].map((more) => {
+      clean(kernel.build(namedCase(wrap(more))));
+      return blockVolume();
+    });
+    near(marked, plain, 1e-6);
+  }
+});
 
 test.slow('a pocket leaves out a name around a round wall, on a copy, before a rounding or a shell, and next to other shapes', () => {
   const cup = { id: 'cup', type: 'cylinder', group: 'g', at: [0, 0, 12], d: 40, h: 30 };

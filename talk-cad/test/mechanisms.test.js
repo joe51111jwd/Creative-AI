@@ -51,6 +51,10 @@ test('things with linked pieces are found by the names people say', () => {
     'Geneva drive': ['make a geneva drive with six slots', 'a Geneva wheel', 'the Geneva mechanism', 'a Maltese cross', 'two Maltese crosses', 'an indexing table', 'an indexing wheel', 'an intermittent drive'],
     'Scissors or pliers': ['scissors'],
     'Robot arm': ['can we make a robotic arm', 'a robot manipulator', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
+    'Pan and tilt mount or turntable': [
+      'a pan tilt mount for a camera', 'a pan-tilt head', 'a pan and tilt mount', 'a tilt mount', 'a camera gimbal', 'a swivel mount for a camera', 'a turntable', 'two turntables', 'a turn table for a cake',
+      'a lazy susan', 'a Lazy Susan with a worm gear', 'a rotating stand', 'a rotating display stand', 'a revolving platform',
+    ],
     Gripper: ['a gripper with two fingers that close together', 'a robot claw', 'a robotic arm gripper', 'a gripper for a robot arm'],
     'Steering and suspension': [
       'a steering linkage', 'the car steering', 'a car with steering', 'an RC car that steers', 'a toy car with steering', 'a model car that steers', 'the toy car steering', 'two steering knuckles', 'wheel suspension', 'a double wishbone', 'a double-wishbone suspension', 'an RC car chassis', 'a Mars rover',
@@ -88,6 +92,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
     'a car phone holder', 'a steering wheel', 'a cartridge', 'a wheel', 'a car',
+    'turn the table', 'tilt it up', 'pan to the left', 'a frying pan', 'a camera mount', 'a gimbal joint',
     'a pole', 'a tube', 'a telescope', 'an extension cord', 'extend the arm',
     'a lamp stand', "I can't stand it", 'stand it up', 'fold it flat',
     'a frying pan', 'tilt it a little', 'pan to the left', 'turn the table',
@@ -515,6 +520,27 @@ test('a lead screw alone gives way to the thing it is a piece of', () => {
   assert.equal(find('', 'a lead screw, this lead screw\nthe lead screw of a bench vise'), 'Bench vise');
   assert.equal(find('', 'a lead screw for a scissor lift'), 'Scissor lift');
   assert.equal(find('', 'a robot arm on a linear rail'), 'Robot arm');
+});
+
+test('a robot arm with a turntable is still a robot arm', () => {
+  for (const said of ['a robot arm with a turntable', 'a turntable with a robot arm on it', 'a turntable, this turntable\nthe turntable of the robot arm', 'a 5-axis arm on a rotating base']) {
+    assert.deepEqual(findAll('', said), ['Robot arm'], said);
+  }
+  assert.deepEqual(findAll('Robot arm', 'add a turntable'), ['Robot arm']);
+  assert.deepEqual(findAll('Box', 'put it on a lazy susan, add a lazy susan'), ['Pan and tilt mount or turntable']);
+});
+
+test('a cradle at the stated height passes over the plate at every angle and goes round with it', () => {
+  says('Pan and tilt mount or turntable', 'at least R + 2 mm above the plate', '"on" the plate\'s group', 'it is "-X", so that positive looks up', "half the load's height below the axis");
+  const [deep, low] = [20, 22]; // from the tilt axis to the front and to the underside of the cradle
+  const high = Math.hypot(deep, low) + 2;
+  const joints = [turns('plate', [0, 0, 1], [0, 0, 0]), turns('cradle', [-1, 0, 0], [0, 0, high], { on: 'plate' })];
+  for (let tilt = -180; tilt <= 180; tilt += 5) for (const y of [-deep, deep]) for (const z of [-low, low]) {
+    assert.ok(pointAt(joints, { plate: 30, cradle: tilt }, 'cradle', [0, y, high + z])[2] > 2 - 1e-6, `${tilt} degrees`);
+  }
+  const front = (plate) => pointAt(joints, { plate, cradle: 45 }, 'cradle', [0, -deep, high]);
+  assert.ok(front(0)[2] > high && front(0)[1] < 0);
+  assert.ok(front(90)[0] > 0 && Math.abs(front(90)[1]) < 1e-6);
 });
 
 test('linkage alone gives way to any more exact name', () => {

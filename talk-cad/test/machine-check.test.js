@@ -61,6 +61,14 @@ test.slow('machine_xy_table_built_as_told_goes_its_whole_travel_both_ways', asyn
   assert.deepEqual(part.joints.filter((j) => j.on === 'cross_carriage').map((j) => j.group), ['upper_screw', 'table']);
 });
 
+test.slow('machine_pan_tilt_mount_built_as_told_turns_and_tips_over_its_plate', async () => {
+  const part = said('pan-tilt');
+  assert.deepEqual(failed(await machineCheck(part, [{ joints: 2 }])), []);
+  assert.equal(part.joints.find((j) => j.id === 'tilt').on, 'turntable');
+  part.params.axis_z.value -= 6; // less than the cradle's furthest corner needs
+  assert.deepEqual(failed(await machineCheck(part)), ['tilt hits nothing on its way']);
+});
+
 const box = (id, group, op, [x1, x2], [y1, y2], [z1, z2]) => ({ id, type: 'extrude', op, ...(group && { group }), at: [(x1 + x2) / 2, (y1 + y2) / 2, z1], depth: z2 - z1, shape: { kind: 'rect', w: x2 - x1, h: y2 - y1 } });
 
 test('machine_cam_built_as_told_lifts_its_follower_and_hits_nothing', async () => {

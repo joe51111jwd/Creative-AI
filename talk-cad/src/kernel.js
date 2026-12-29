@@ -8,7 +8,7 @@ import { camDrive, camOutline } from './cam.js';
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
-import { gearOutline, PLAY as GEAR_PLAY, rackOutline as barOutline } from './gear.js';
+import { coneOf, gearOutline, PLAY as GEAR_PLAY, rackOutline as barOutline } from './gear.js';
 import { gearTooth, rackOutline, ringSpace } from './gear-tooth.js';
 import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
@@ -1694,6 +1694,7 @@ export function createKernel(r) {
   }
 
   // One outline with all the teeth, extruded once: around the gear, or with "inside" around the opening in a ring.
+  // A cone is a loft from there to the same outline, scaled towards its point.
   // Positive "turn" goes round the axis as "rot" does.
   function gearSolid(f, at, ax, num) {
     const inside = Boolean(f.inside);
@@ -1702,13 +1703,23 @@ export function createKernel(r) {
     if (!(h > 0)) throw new Error('gear height must be more than 0');
     const { u, n, sign } = SKETCH[ax.letter];
     const v = cross(n, u);
-    const spot = ([x, y]) => add(add(at, u, x), v, y);
-    const edges = gearOutline({ teeth, module, play, inside, [inside ? 'od' : 'bore']: across, turn: turn * ax.sign * sign }).map(({ line, arc, curve }) => {
-      if (line) return r.makeLine(...line.map(spot));
-      return arc ? r.makeThreePointArc(...arc.map(spot)) : smoothCurve(curve.map(spot));
-    });
+    const [cone, partner, shafts] = [f.cone, f.partner, f.shafts].map((x) => (isGiven(x) ? num(x) : undefined));
+    const bevel = coneOf({ teeth, module, h, inside, cone, partner, shafts });
+    const outline = gearOutline({ teeth, module, play, inside, bevel, [inside ? 'od' : 'bore']: across, turn: turn * ax.sign * sign });
+    const drawn = (from = at, scale = 1) => {
+      const spot = ([x, y]) => add(add(from, u, x * scale), v, y * scale);
+      return r.assembleWire(outline.map(({ line, arc, curve }) => {
+        if (line) return r.makeLine(...line.map(spot));
+        return arc ? r.makeThreePointArc(...arc.map(spot)) : smoothCurve(curve.map(spot));
+      }));
+    };
+    if (bevel) {
+      const ends = [drawn(), drawn(add(at, ax.dir, h), bevel.end)];
+      const whole = loftPieces(ends.map((wire) => ({ wire, delete: () => wire.delete() })), true);
+      return across > 0 ? whole.cut(r.makeCylinder(across / 2, h, at, ax.dir)) : whole;
+    }
     // A hole has to run the other way round than the outline, or the solid is not sound.
-    const teethLine = r.assembleWire(edges);
+    const teethLine = drawn();
     const circle = across > 0 ? [r.assembleWire([r.makeCircle(across / 2, at, n.map((x) => -x))])] : [];
     const face = inside ? r.makeFace(circle[0], [teethLine]) : r.makeFace(teethLine, circle);
     return r.basicFaceExtrusion(face, new r.Vector(ax.dir.map((x) => x * h)));

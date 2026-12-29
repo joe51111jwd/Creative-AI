@@ -89,7 +89,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/motion.js` | works out by itself which joints to move, and one full round of that to play or to save |
 | `src/egg.js` | works out the surface of an egg shape, laid out so that holes are cut into it quickly |
 | `src/coil.js` | draws a coil spring at any length without the CAD engine, fast enough for a moving part |
-| `src/gear.js` | works out the outline of a gear with curved teeth that mesh |
+| `src/gear.js` | works out the outline of a gear with curved teeth that mesh, flat or as a cone |
 | `src/gear-tooth.js` | works out the outline of a gear drawn as a shape, and of the toothed rack that fits it |
 | `src/bought.js` | the real sizes of parts that are bought: hobby servos, stepper motors, ball bearings, screws and nuts |
 | `src/belt.js` | works out the line of a belt or chain that runs tight round its pulleys, and its length |

@@ -65,11 +65,16 @@ test('the winch in the prompt builds, and its drum turns freely on the shaft of 
 test('Claude is told to use the gear step, and how two of them mesh when something can move', () => {
   const step = /^gear +\{"id","type":"gear",.*"teeth":24,"module":2,"h":8,"bore":6\}.* instead of drawing teeth by hand with "repeat".* knurls for grip are not a gear/m;
   const mesh = /^Two "gear" steps that mesh have the same module .* module\*\(teeth1\+teeth2\)\/2 apart.*"turn":"180 \+ 180\/teeth2 - turn1\*teeth1\/teeth2".* ratio "-teeth1\/teeth2"/m;
+  const cones = /^Two gears with "partner" mesh when both cones share one point, .* joints are tied with a ratio as usual/m;
   for (const guide of [GUIDE, WORDS_GUIDE]) {
     assert.match(guide, step);
+    assert.match(guide, /^gear .*shafts at an angle to each other add "partner"/m);
     assert.doesNotMatch(guide, mesh);
   }
-  for (const moving of [MOVING, WORDS_MOVING]) assert.match(moving, mesh);
+  for (const moving of [MOVING, WORDS_MOVING]) {
+    assert.match(moving, mesh);
+    assert.match(moving, cones);
+  }
 });
 
 test('one of the two ways to make a gear is for every gear, and the rules for meshing are given once', () => {

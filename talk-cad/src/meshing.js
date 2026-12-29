@@ -1,6 +1,6 @@
 // Tells when two gears that a tie turns together cannot mesh, worked out from their sizes alone: no DOM and no kernel.
 
-import { gearAcross } from './gear.js';
+import { gearAcross, isCone } from './gear.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, formatSize, scopeOf, standsAt } from './model.js';
 
@@ -26,9 +26,9 @@ function fromAxis(p, { at, dir }) {
 const outlinesIn = (v) => (v && typeof v === 'object' ? [...(v.kind === 'gear' ? [v] : []), ...Object.values(v).flatMap(outlinesIn)] : []);
 const isGear = (f) => f.type === 'gear' || outlinesIn(f).length > 0;
 
-// The sizes of an outer gear as { teeth, module, h }: a step of its own kind, or an outline that is extruded whole. Null for any other.
+// The sizes of a flat outer gear as { teeth, module, h }: a step of its own kind, or an outline that is extruded whole. Null for any other.
 function sizesOf(f) {
-  if (f.type === 'gear') return f.inside ? null : f;
+  if (f.type === 'gear') return f.inside || isCone(f) ? null : f;
   const { shape } = f;
   if (f.type !== 'extrude' || shape?.kind !== 'gear' || outlinesIn(f).length > 1 || shape.band || f.within || f.wrap) return null;
   return { teeth: shape.teeth, module: shape.module, h: f.depth };

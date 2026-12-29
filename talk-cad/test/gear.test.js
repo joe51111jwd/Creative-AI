@@ -1,8 +1,8 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { getOC, measureVolume } from 'replicad';
-import { gearOutline } from '../src/gear.js';
-import { emptyPart, scaleWhole } from '../src/model.js';
+import { gearAcross, gearOutline } from '../src/gear.js';
+import { emptyPart, evaluate, scaleWhole } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
@@ -232,4 +232,83 @@ test('making the whole part larger keeps the number of teeth and the turn', () =
   scaleWhole(part, 2);
   const { teeth, turn, module, h, bore } = part.features[0];
   assert.deepEqual({ teeth, turn, module, h, bore }, { teeth: 24, turn: 7.5, module: 4, h: 16, bore: 12 });
+});
+
+// Two cones that share the point at [0, 0, 0]: the first points up to it along Z, and the second lies on its +X side,
+// with a gap where a tooth of the first is.
+function bevels(one, two, shafts = 90, h = 6) {
+  const module = 2;
+  const between = (shafts * Math.PI) / 180;
+  const deep = (own, other) => (module * (other + own * Math.cos(between))) / 2 / Math.sin(between); // from the wide end to the point
+  const cone = (teeth, partner, turn) => ({ ...gear, module, teeth, partner, shafts, h, turn, at: [0, 0, -deep(teeth, partner)] });
+  const first = made(cone(one, two, 0)).clone();
+  // Drawn upright too, with a gap towards -X, and then leaned over about Y as far as the shafts are apart.
+  const second = made(cone(two, one, 180 + 180 / two)).clone();
+  return { first, second, shafts };
+}
+
+function sharedBy({ first, second, shafts }, one, two, turn) {
+  const a = first.clone().rotate(turn, [0, 0, 0], [0, 0, 1]);
+  const b = second.clone().rotate((-turn * one) / two, [0, 0, 0], [0, 0, 1]).rotate(-shafts, [0, 0, 0], [0, 1, 0]);
+  // Only the side where they meet, which is within 5 mm of the plane of both axes: all the teeth of both take minutes.
+  const side = made({ id: 'side', type: 'extrude', at: [30, 0, -60], depth: 60, shape: { kind: 'rect', w: 60, h: 14 } }).clone();
+  return measureVolume(a.intersect(side).intersect(b.intersect(side)));
+}
+
+for (const [one, two, shafts] of [[20, 40, 90], [20, 20, 90], [15, 30, 60]]) {
+  test(`gears of ${one} and ${two} teeth on shafts at ${shafts} degrees are cones that turn together`, () => {
+    const pair = bevels(one, two, shafts);
+    for (const body of [pair.first, pair.second]) oneSoundSolid(body);
+    for (let i = 0; i < 5; i++) {
+      const shared = sharedBy(pair, one, two, (360 / one / 5) * i);
+      assert.ok(shared < 0.01, `they share ${shared} mm3 at place ${i}`);
+    }
+    const off = pair.first.clone().rotate(180 / one, [0, 0, 0], [0, 0, 1]);
+    assert.ok(sharedBy({ ...pair, first: off }, one, two, 0) > 1, 'a tooth on a tooth runs into it');
+  });
+}
+
+test('a cone gear is widest at its "at", has its bore, and lies along any axis', () => {
+  const sizes = { ...gear, teeth: 20, partner: 40, h: 6 };
+  for (const axis of ['+Z', '-Z', '+Y', '-X']) {
+    const solid = oneSoundSolid(made({ ...sizes, axis }));
+    const long = 'XYZ'.indexOf(axis[1]);
+    across(solid).forEach((size, k) => near(size, k === long ? 6 : evaluate(gearAcross(sizes)), 0.05));
+    near(solid.boundingBox.bounds[axis[0] === '+' ? 1 : 0][long], axis[0] === '+' ? 6 : -6, 0.01);
+    const farthest = (along) => Math.max(...solid.edges.map((edge) => edge.startPoint.toTuple())
+      .filter((p) => Math.abs(Math.abs(p[long]) - along) < 1e-6).map((p) => Math.hypot(...p.filter((_, k) => k !== long))));
+    near(farthest(6) / farthest(0), 1 - 6 / 40, 1e-6); // the point is 40 from the wide end
+    const round = solid.faces.filter((face) => face.geomType === 'CYLINDRE').map((face) => across(face).toSorted((a, b) => a - b));
+    assert.ok(round.some(([, d, e]) => Math.abs(d - 6) < 0.01 && Math.abs(e - 6) < 0.01), 'the bore goes through');
+  }
+});
+
+test('the angle of the cone does the same as the partner', () => {
+  const sizes = { ...gear, teeth: 20, h: 6 };
+  const [byPartner, byAngle] = [{ partner: 20 }, { cone: 45 }].map((more) => measureVolume(made({ ...sizes, ...more })));
+  near(byPartner, byAngle, 1e-3);
+  near(evaluate(gearAcross({ ...sizes, partner: 20 })), evaluate(gearAcross({ ...sizes, cone: 45 })), 1e-9);
+});
+
+test('a cone gear that cannot be made says why', () => {
+  const cases = [
+    [{ h: 20 }, 'a height of 20 mm is too much for this gear: its teeth shrink to nothing at the point of its cone, 20 mm from the wide end. Make "h" at most 18 mm, or use a larger module or more teeth'],
+    [{ h: 10, bore: 20 }, 'a bore of 20 mm reaches the roots of the teeth, which are 16.75 mm across at the narrow end: make it smaller, or use more teeth or a larger module'],
+    [{ partner: 5 }, 'the partner of a gear needs at least 6 teeth, not 5'],
+    [{ shafts: 180 }, 'the angle between the shafts of two gears must be between 0 and 180 degrees, not 180'],
+    [{ partner: 8, shafts: 150 }, 'a gear of 20 teeth would be too flat a cone here: use fewer teeth on it, more on its partner, or a smaller angle between the shafts'],
+    [{ partner: undefined, cone: 90 }, 'the angle of the cone of a gear must be between 0 and 90 degrees, not 90'],
+    [{ partner: undefined, shafts: 90 }, 'a gear with "shafts" also needs "partner", the number of teeth of the gear it meshes with'],
+  ];
+  for (const [bad, text] of cases) {
+    const { problems } = build({}, { ...gear, teeth: 20, partner: 20, h: 6, ...bad });
+    assert.deepEqual(problems.filter((p) => p.level === 'error'), [{ id: 'gear', level: 'error', text }]);
+  }
+});
+
+test('making the whole part larger keeps the cone of a gear', () => {
+  const part = { ...emptyPart(), features: [{ ...gear, partner: 40, shafts: 80 }, { ...gear, id: 'other', cone: 30 }] };
+  scaleWhole(part, 2);
+  const [{ partner, shafts }, { cone }] = part.features;
+  assert.deepEqual({ partner, shafts, cone }, { partner: 40, shafts: 80, cone: 30 });
 });

@@ -109,11 +109,12 @@ export function createViewer({ canvas, ruler, labels }) {
 
   const corners = (b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new T.Vector3(b[i & 1][0], b[(i >> 1) & 1][1], b[(i >> 2) & 1][2]));
 
-  // Turns to a named view (or keeps the current direction) with the part filling the pane.
+  // Turns to a named view (or keeps the current direction, or the one it is turning to) with the part filling the pane.
   function look(name, instant = false) {
     if (!box) return;
     const target = new T.Vector3().addVectors(new T.Vector3(...box[0]), new T.Vector3(...box[1])).multiplyScalar(0.5);
-    const dir = name ? new T.Vector3(...VIEWS[name]).normalize() : camera.position.clone().sub(controls.target).normalize();
+    const held = glide?.to ?? { pos: camera.position, target: controls.target };
+    const dir = name ? new T.Vector3(...VIEWS[name]).normalize() : held.pos.clone().sub(held.target).normalize();
     if (!(dir.length() > 0.5)) dir.set(...VIEWS.iso).normalize();
     const probe = camera.clone();
     probe.position.copy(target).addScaledVector(dir, 1000);

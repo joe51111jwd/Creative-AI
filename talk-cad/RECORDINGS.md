@@ -35,7 +35,7 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 | `heard` | words the app acted on (`via` voice, typed or measured), then `command` or `edit` if they were handled on the spot |
 | `still` | a still, with `sharp` (higher is sharper) and `moved` (0 is steady) |
 | `view` | the app decided this was a new side |
-| `side` | the person said which side they were showing |
+| `side` | a side was ticked under "Show every side", once for each: `by` is `said` when the person named it, or `picture` when Claude saw it in one |
 | `mark` | the person marked a problem. Look at the seconds before it |
 | `request` | Claude was asked, or would have been (`sent: false`). `task` is what for: `rough`, `words`, `fill`, `look`, `check`, `repair`, or `talk` when only recording. `causes` lists every phrase and picture behind it |
 | `overtaken`, `landed` | the person spoke while the pictures were being worked out, so that went on to the side, and later its result began to go in (`lines` is how many were waiting). With `task` `repair`, a repair that had changed nothing yet was dropped. With `task` `rebuild`, the answer was all in and only the CAD engine was still at it, so the words did not wait for that |

@@ -48,14 +48,23 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
 
   // ---------- during ----------
 
-  function side(id, by, cause) {
-    const entry = live.sides.find((li) => li.dataset.side === id);
-    if (!entry.classList.contains('seen')) {
-      entry.classList.add('seen');
-      entry.append(el('span', { className: 'aloud-only' }, ', seen'));
+  function sideItem([id, name]) {
+    const li = el('li', {}, name);
+    li.dataset.side = id;
+    return li;
+  }
+  // Each side counts once, whether a picture showed it first or they named it.
+  function tick(id, by, cause) {
+    let entry = live.sides.find((li) => li.dataset.side === id);
+    if (!entry) {
+      // Not every part opens, so the inside is listed only once it has been seen.
+      live.sides.push((entry = sideItem(['inside', 'Inside'])));
+      live.list.append(entry);
     }
+    if (entry.classList.contains('seen')) return;
+    entry.classList.add('seen');
+    entry.append(el('span', { className: 'aloud-only' }, ', seen'));
     trace('side', { side: id, by }, cause);
-    onSide(id);
   }
   function mark(cause) {
     const id = trace('mark', {}, cause);
@@ -82,14 +91,10 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.mark = el('button', { id: 'mark', title: 'Or press M, or say “mark that”', onclick: () => mark() }, 'Mark a problem');
     live.select = el('select', { ariaLabel: 'Camera', onchange: () => onDevice(live.select.value) });
     live.picture.replaceChildren(live.camera, live.select, (live.tip = el('p', { className: 'where' })));
-    live.sides = SHOW.map(([id, name]) => {
-      const li = el('li', {}, name);
-      li.dataset.side = id;
-      return li;
-    });
+    live.sides = SHOW.map(sideItem);
     box.replaceChildren(
       el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), el('span', { className: 'grow' }), live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
-      el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), el('ul', { className: 'sides' }, ...live.sides),
+      el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), (live.list = el('ul', { className: 'sides' }, ...live.sides)),
         el('h2', {}, 'Being recorded'), facts));
     const [track] = stream.getVideoTracks();
     limits(track);
@@ -161,7 +166,12 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     heard(plain, cause) {
       if (!live) return;
       const shown = sideShown(plain);
-      if (shown) side(shown, 'said', cause);
+      if (!shown) return;
+      tick(shown, 'said', cause);
+      onSide(shown);
+    },
+    seen(side, cause) {
+      if (live) tick(side, 'picture', cause);
     },
     words(state, reason) {
       if (!live) return;

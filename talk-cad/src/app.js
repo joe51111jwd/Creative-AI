@@ -79,6 +79,7 @@ let turn = null; // the request in flight
 let timer = 0;
 let waitingSince = 0;
 let failedTask = null;
+let latest = null; // the newest picture Claude was given
 let aside = null; // a look at the pictures that words have overtaken, still being thought through
 let owed = null; // while the part is only roughed out: what was there before
 let unmended = { touched: [], errors: [] }; // steps and errors of answers that words overtook before they could be repaired
@@ -587,6 +588,7 @@ async function pictures(task, said) {
 // written down exactly as it would have been sent, and goes nowhere.
 async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk, unfinished = [] }) {
   mine.pics = pics; // by number, for the answer to point at
+  for (const { shot } of pics) if (shot && shot.id > (latest?.id ?? 0)) latest = shot;
   const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit() };
   const prompt = buildPrompt(input);
   if (recording()) {
@@ -911,6 +913,11 @@ async function repair(mine) {
   }
 }
 
+// The model is held the way they hold the part, unless they are turning it themselves.
+function turnTo(side) {
+  if (building && !viewer.dragging && !['edge', 'details', 'inside'].includes(side)) viewer.look(side);
+}
+
 // Nobody asked for what a check changes, so one that leaves the part worse than it was is taken
 // back, with its undo point. Not when the person changed the part meanwhile, or had words in
 // the same request: that would be lost.
@@ -969,6 +976,10 @@ function take(given, mine) {
       for (const v of new Set([shot, ...kept])) v.seen = seen;
       // The camera's own picture is often not kept itself, so the event names the kept side it stands for.
       trace('seen', { picture, view: (kept.includes(shot) ? shot : kept[0])?.id ?? null, ...seen }, mine.event);
+      if (!seen.sure) continue;
+      rec?.seen(seen.side, mine.event);
+      // By the time an older picture is answered they may be holding the part another way.
+      if (shot === latest || shows(shot, latest)) turnTo(seen.side);
     }
   }
   if (res.kind === 'stop') {
@@ -1216,10 +1227,7 @@ const rec = recorder && createRecordPanel({
     }
   },
   onGuide: (text) => setAsk(text),
-  // The model is held the way they hold the part, unless they are turning it themselves.
-  onSide(id) {
-    if (building && !viewer.dragging && !['edge', 'details'].includes(id)) viewer.look(id);
-  },
+  onSide: turnTo,
   onStop: () => stopCamera(),
 });
 

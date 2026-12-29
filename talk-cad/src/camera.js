@@ -9,6 +9,7 @@ const SIG_W = 40;
 const SIG_H = 30;
 export const SIG_LENGTH = SIG_W * SIG_H;
 const MOST_VIEWS = 40; // a whole session; each is only two JPEG files
+const HOLE = 1.5; // times as long without a picture is too much to give for a sharper one
 export const FADE = 0.8; // each look, so a change is down to a tenth after 2.6 seconds
 const SAME = 8; // two pictures closer than this show the same scene; a small part held up can add as little as this
 const MOVED = 6; // average change in the window; camera noise stays well below
@@ -33,14 +34,32 @@ const JUST = 30000; // ms a movement that has ended waits for a request to take 
 const FRAME = 480; // px, the longest side of one
 const CAPTION = 32; // px, the strip above each in the picture of a movement
 
+// Of the unsent pictures the camera took, the one that is missed least: of the two that follow each
+// other fastest the less sharp one, unless that leaves a much larger hole than the other would. The
+// first one is where the session starts, and the newest only counts as a neighbour.
+function crowded(views) {
+  const waits = (v) => !v.sent && !v.added;
+  const row = views.filter(waits);
+  const old = views.slice(0, -1).filter(waits).length;
+  if (old < 2) return old ? row[0] : undefined;
+  const hole = (i) => (i > 0 && i < row.length - 1 ? row[i + 1].kept - row[i - 1].kept : Infinity);
+  const gap = (i) => row[i].kept - row[i - 1].kept;
+  let i = 1;
+  for (let j = 2; j < old; j++) if (gap(j) < gap(i)) i = j;
+  const [a, b] = [hole(i - 1), hole(i)];
+  if (a > b * HOLE) return row[i];
+  if (b > a * HOLE) return row[i - 1];
+  return row[i - 1].sharp < row[i].sharp ? row[i - 1] : row[i];
+}
+
 // Which picture to let go of for the newest. Of those Claude has seen, one whose side is shown
-// by another too goes first, then one it did not place, then one that alone names a piece, and
-// the oldest only when each is the only one of its side. When it has seen none, the oldest the
-// camera kept goes. -1 when only added photos are left that it has not seen.
+// by another too goes first, then one it did not place, then one that alone names a piece. Then
+// one it has not seen, where the camera took them closest together, so that what stays spans the
+// whole session. The only picture of a side goes last, the oldest first. -1 when only added photos
+// are left that it has not seen.
 export function leastNeeded(views) {
   const old = views.slice(0, -1);
   const sent = old.filter((v) => v.sent);
-  if (!sent.length) return old.findIndex((v) => !v.added);
   const alike = ({ seen }) => views.filter((v) => v.seen?.side === seen.side && v.seen.open === seen.open).length;
   const names = (v) => (v.seen?.pieces ?? []).map(plain);
   const alone = (v) => names(v).some((name) => views.every((o) => o === v || !names(o).includes(name)));
@@ -48,7 +67,7 @@ export function leastNeeded(views) {
     .filter((v) => v.seen && alike(v) > 1)
     .map((v) => ({ v, alone: alone(v), alike: alike(v), sure: Boolean(v.seen.sure), sharp: v.sharp ?? Number.MAX_VALUE })) // an added photo has no `sharp`, and was chosen by hand
     .sort((a, b) => a.alone - b.alone || b.alike - a.alike || a.sure - b.sure || a.sharp - b.sharp);
-  const next = spare[0]?.alone === false ? spare[0].v : (sent.find((v) => !v.seen) ?? spare[0]?.v ?? sent[0]);
+  const next = spare[0]?.alone === false ? spare[0].v : (sent.find((v) => !v.seen) ?? spare[0]?.v ?? crowded(views) ?? sent[0]);
   return views.indexOf(next);
 }
 

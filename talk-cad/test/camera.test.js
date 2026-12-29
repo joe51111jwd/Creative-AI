@@ -118,8 +118,41 @@ test('the oldest picture Claude has seen goes first', () => {
   assert.equal(leastNeeded(views(false, false, true, false, true, false, false)), 2);
 });
 
-test('when Claude has seen none of them, the oldest goes', () => {
-  assert.equal(leastNeeded(views(false, false, false)), 0);
+const taken = (kept, sharp = 100) => ({ sent: false, kept, sharp });
+// What is left of `had` once all of `more` have come in, with room for 40.
+const after = (had, more) => more.reduce((all, shot) => {
+  const now = [...all, shot];
+  return now.length > 40 ? now.toSpliced(leastNeeded(now), 1) : now;
+}, had);
+
+test('when Claude has seen none of them, one of the two closest in time goes, the less sharp one', () => {
+  assert.equal(leastNeeded([taken(0), taken(5000), taken(6000, 90), taken(11000), taken(16000)]), 2);
+  assert.equal(leastNeeded([taken(0), taken(5000, 90), taken(6000), taken(11000), taken(16000)]), 1);
+  assert.equal(leastNeeded([taken(0, 10), taken(1000), taken(6000), taken(11000)]), 1, 'the start stays');
+  assert.equal(leastNeeded([taken(0), taken(9000, 10), taken(10000), taken(12000), taken(17000)]), 2, 'no large hole for a sharper one');
+  assert.equal(leastNeeded([taken(0), taken(6000), taken(11000), taken(11100)]), 2, 'the newest fills the hole');
+  assert.equal(leastNeeded([taken(0), taken(1000)]), 0);
+});
+
+test('the only picture of a side stays while the part is turned on and on', () => {
+  const bottom = placed('bottom');
+  const front = placed('front');
+  const turned = Array.from({ length: 139 }, (_, i) => taken(i * 1000));
+  const left = after([bottom, front], turned);
+  assert.equal(left.length, 40);
+  assert.ok(left.includes(bottom) && left.includes(front));
+  assert.ok(left.includes(turned[0]) && left.includes(turned.at(-1)));
+});
+
+test('the 40 that are left of 250 span the whole session, however sharp each is', () => {
+  const step = 280000 / 249;
+  for (const sharp of [() => 100, (i) => i + 1, (i) => 250 - i, (i) => (i * 37) % 101]) {
+    const left = after([], Array.from({ length: 250 }, (_, i) => taken(i * step, sharp(i))));
+    assert.equal(left.length, 40);
+    assert.deepEqual([left[0].kept, Math.round(left.at(-1).kept)], [0, 280000]);
+    const longest = Math.max(...left.slice(1).map((v, i) => v.kept - left[i].kept));
+    assert.ok(longest <= 3 * (280000 / 39), `${sharp}: a hole of ${longest} ms`);
+  }
 });
 
 test('an added photo stays until Claude has seen it', () => {
@@ -153,6 +186,7 @@ test('a picture Claude did not place goes before the only one of a side', () => 
   assert.equal(leastNeeded([placed('front'), placed('top'), { sent: true }, newest]), 2);
   assert.equal(leastNeeded([{ sent: true }, placed('top'), placed('top'), newest]), 1, 'but after one of several');
   assert.equal(leastNeeded([placed('front'), placed('top'), newest]), 0, 'the oldest when nothing else is left');
+  assert.equal(leastNeeded([placed('front'), placed('top'), taken(0), newest]), 2, 'and one it has not seen goes before that');
 });
 
 test('pictures that were not sent stay, however many show the side', () => {

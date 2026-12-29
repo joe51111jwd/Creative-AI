@@ -32,7 +32,11 @@ export function nearestView([x, y, z]) {
 }
 
 // The view to turn to for what viewAsked() gives, when `shown` is on screen.
-export const viewFrom = (asked, shown) => (asked === 'other' ? OPPOSITE[shown] : asked);
+export function viewFrom(asked, shown) {
+  if (asked === 'other') return OPPOSITE[shown];
+  if (asked === 'over') return shown === 'bottom' ? 'top' : 'bottom';
+  return asked;
+}
 
 // "The left-hand side" is the left side. A hand without "side" after it is only a hand.
 const tidy = (sentence) => sentence.toLowerCase().replace(/’/g, "'").replace(/[-\s]+/g, ' ').replace(/\b(left|right) hand (?=sides?\b)/g, '$1 ').trim();
@@ -80,6 +84,7 @@ const GO = '(?:go (?:back )?|back )to';
 const VIEW_ASKED = [
   `${ASK} (?:${ONE}(?: view)?|a ${FACE}(?: side)? view)(?: of ${THING})?`,
   `${ASK}(?: ${THING})? ${FROM}`,
+  `${ASK} (underneath)(?: ${THING})?`,
   `look(?: at ${THING})? ${FROM}`,
   `from ${ONE}`,
   `what does ${ONE}(?: of ${THING})? look like`,
@@ -92,8 +97,9 @@ const VIEW_ASKED = [
   `${ASK} the (whole)(?: thing| model)`,
   'reset the (view)',
   '(?:turn|rotate) the (?:whole )?model (around)', // "turn it around" may mean the part in their hands
+  '(?:turn|flip) the (?:whole )?(?:model|view) (over|upside down)', // so may "flip it over"
 ].map((words) => new RegExp(`^${words}$`));
-const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', behind: 'back', around: 'other', whole: 'iso', normal: 'iso', view: 'iso', isometric: 'iso', '3d': 'iso', corner: 'iso' };
+const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', behind: 'back', around: 'other', upsidedown: 'over', whole: 'iso', normal: 'iso', view: 'iso', isometric: 'iso', '3d': 'iso', corner: 'iso' };
 const INSIDE_ASKED = [
   `${ASK} (?:the )?inside(?:(?: of)? ${THING})?`,
   '(?:look|see) inside(?: it)?',
@@ -106,7 +112,7 @@ const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(
 const isWhole = (thing, name) => /^(?:it|the (?:whole )?(?:model|part))$/.test(thing) || bare(thing) === bare(name);
 
 // The view of the model that a whole sentence, in plain words, asks for, or null. `name` is what the part is called.
-// It is 'other' for the side opposite to the one on screen: see viewFrom().
+// It is 'other' for the side opposite to the one on screen, and 'over' for the model turned over: see viewFrom().
 export function viewAsked(plain, name = '') {
   const words = tidy(plain);
   for (const pattern of VIEW_ASKED) {

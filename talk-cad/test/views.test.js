@@ -66,7 +66,7 @@ test('"show me the other side" goes to the opposite side and back, also after a 
   await press('Front');
   await turnsTo('front', 'Front');
   const from = bench.asked.length;
-  for (const [words, side] of [['Show me the other side.', 'back'], ['Show me the other side.', 'front'], ['Look at it from the top.', 'top'], ['Turn the model around.', 'bottom'], ['Go back to the normal view.', null], ['Show me the other side.', 'back']]) {
+  for (const [words, side] of [['Show me the other side.', 'back'], ['Show me the other side.', 'front'], ['Look at it from the top.', 'top'], ['Turn the model around.', 'bottom'], ['Flip the model over.', 'top'], ['Turn the model upside down.', 'bottom'], ['Show me the front.', 'front'], ['Show me underneath.', 'bottom'], ['Go back to the normal view.', null], ['Show me the other side.', 'back']]) {
     await speak(words);
     if (side) await turnsTo(side, words);
   }

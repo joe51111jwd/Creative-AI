@@ -173,7 +173,7 @@ test('every side can be asked for in plain requests', () => {
     ['Show me the other side.', 'other'], ['Show me the other side of the stapler.', 'other'], ['Look at it from the other side.', 'other'], ['What does the other side look like?', 'other'],
     ['Turn the model around.', 'other'], ['Rotate the model around.', 'other'],
     ['Here is the other side.', null], ['This is the other side.', null], ['The other side.', null], ['This is what the back looks like.', null], ['What the back looks like.', null],
-    ['Turn it around.', null], ['Flip it.', null], ['Turn it over.', null], ['Turn the lid around.', null], ['Turn the model over.', null],
+    ['Turn it around.', null], ['Flip it.', null], ['Turn it over.', null], ['Turn the lid around.', null],
     ['What does the back hinge look like?', null], ['What does the back of the lid look like?', null], ['What does the lid look like from the top?', null], ['Rotate the lid to the left.', null],
     ['Show me the other side of the lid.', null], ['Show me the other hole.', null], ['5 mm from the top.', null], ['From the top of the lid.', null], ['From the top it is round.', null],
   ]) assert.equal(viewAsked(plainWords(sentence), 'Stapler'), view, sentence);
@@ -188,6 +188,26 @@ test('the other side is opposite to the view on screen, and asking again goes ba
   }
   assert.equal(viewFrom(other, 'iso'), 'back');
   assert.equal(viewFrom('top', 'bottom'), 'top');
+});
+
+test('asking for the underside in other words gives the bottom view', () => {
+  for (const lead of ['Show me', 'Let me see', 'Can I see']) {
+    for (const [rest, view] of [
+      ['underneath', 'bottom'], ['it from underneath', 'bottom'], ['underneath it', 'bottom'], ['underneath the model', 'bottom'], ['underneath the stapler', 'bottom'],
+      ['underneath the lid', null], ['the lid from underneath', null], ['underneath and make it longer', null],
+    ]) assert.equal(viewAsked(plainWords(`${lead} ${rest}`), 'Stapler'), view, `${lead} ${rest}`);
+  }
+  for (const sentence of ['Underneath.', 'There is a hole underneath.']) assert.equal(viewAsked(plainWords(sentence)), null, sentence);
+});
+
+test('turning the model over shows the bottom, and the top when the bottom is on screen', () => {
+  for (const sentence of ['Flip the model over.', 'Turn the model over.', 'Turn the model upside down.', 'Flip the model upside down.', 'Flip the view over.', 'Turn the view upside down.', 'Okay, flip the whole model over please.']) {
+    const asked = viewAsked(plainWords(sentence), 'Stapler');
+    for (const shown of Object.keys(VIEWS)) assert.equal(viewFrom(asked, shown), shown === 'bottom' ? 'top' : 'bottom', `${sentence} from ${shown}`);
+  }
+  for (const sentence of ['Flip it over.', 'Turn it over.', 'Turn it upside down.', 'Flip the lid over.', 'Turn the lid upside down.', 'Flip the stapler over.', 'Flip the model.', 'The model is upside down.', 'Flip the model over the edge.']) {
+    assert.equal(viewAsked(plainWords(sentence), 'Stapler'), null, sentence);
+  }
 });
 
 test('a view turned by hand counts as the nearest named one', () => {

@@ -501,6 +501,52 @@ test('profiles: slot, hexagon, ring, path with arc and corner radius', () => {
   near(vol({ kind: 'rect', w: 10, h: 10, r: 50 }), PI * 25, 1e-2);
 });
 
+test('one arc and the straight line that closes it are an outline', () => {
+  const start = [-2, 1.5];
+  const arc = { arc: [2, 1.5], via: [0, -2.5] }; // a circle of 5 with a flat 1.5 from its middle
+  const area = 6.25 * (PI - Math.acos(0.6)) + 3;
+  const base = block(20, 20, 10);
+  for (const shape of [{ start, to: [arc] }, { start, to: [arc, start] }, { points: [start, arc] }, { start: [2, 1.5], to: [{ arc: start, via: [0, -2.5] }] }]) {
+    const d = { id: 'd', type: 'extrude', depth: 10, shape: { kind: 'path', ...shape } };
+    let out = kernel.build(part([base, { ...d, op: 'cut' }]));
+    clean(out);
+    near(out.volume, 4000 - area * 10);
+    out = kernel.build(part([d]));
+    clean(out);
+    near(out.volume, area * 10);
+  }
+  // Less than half a circle, slanted, from named sizes, and with round corners.
+  const built = (shape, params) => {
+    const out = kernel.build(part([{ id: 'd', type: 'extrude', depth: 1, shape: { kind: 'path', ...shape } }], params));
+    clean(out);
+    return out.volume;
+  };
+  near(built({ start: [0, 0], to: [{ arc: ['w', 'w'], via: ['w', 0] }] }, { w: { value: 10, unit: 'mm' } }), PI * 25);
+  near(built({ start: [-4, 3], to: [{ arc: [4, 3], via: [0, 5] }] }), 25 * Math.acos(0.6) - 12);
+  const soft = built({ start, to: [arc], r: 0.3 });
+  assert.ok(soft < area && soft > area * 0.98, `got ${soft}`);
+
+  const says = 'a path needs a start and at least 2 more points, or one arc that bends away from the straight line between its ends';
+  for (const [shape, text = says] of [
+    [{ start: [0, 0], to: [] }],
+    [{ start: [0, 0], to: [[10, 0]] }],
+    [{ start: [0, 0], to: [[10, 0], [0, 0]] }],
+    [{ points: [[0, 0], [10, 0]] }],
+    [{ start: [0, 0], to: [{ curve: [[10, 0]] }] }],
+    [{ start: [0, 0], to: [{ arc: [10, 0], via: [5, 0] }] }],
+    [{ start: [0, 0], to: [{ arc: [10, 3.3], via: [3, 0.99] }] }],
+    [{ start: [0, 0], to: [{ arc: [10, 0], via: [15, 0] }] }],
+    [{ start: [0, 0], to: [{ arc: [10, 0], via: [10, 0] }] }],
+    [{ start: [0, 0], to: [{ arc: [0, 0], via: [5, 0] }] }],
+    [{ points: [[0, 0], { arc: [10, 0], via: [5, 0] }] }],
+    [{ start: [0, 0], to: [{ arc: [10, 0] }] }, 'side 1 is an arc and needs a "via" point'],
+  ]) {
+    const out = kernel.build(part([base, { id: 'd', type: 'extrude', op: 'cut', depth: 10, shape: { kind: 'path', ...shape } }]));
+    assert.deepEqual(out.problems.map((p) => [p.id, p.text]), [['d', text]]);
+    near(out.volume, 4000);
+  }
+});
+
 // Holes on a grid of 7.5 mm, centred on the origin.
 const grid = (nx, ny, hole) => Array.from({ length: nx * ny }, (_, i) => ({ ...hole, c: [((i % nx) - (nx - 1) / 2) * 7.5, (Math.floor(i / nx) - (ny - 1) / 2) * 7.5] }));
 

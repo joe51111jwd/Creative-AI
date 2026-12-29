@@ -244,6 +244,12 @@ function alongArc(a, via, b) {
   });
 }
 
+// Whether an arc from a over `via` to b leaves the straight line between its ends.
+function bends(a, via, b) {
+  const [x, y] = [b[0] - a[0], b[1] - a[1]];
+  return Math.abs((via[0] - a[0]) * y - (via[1] - a[1]) * x) / Math.hypot(x, y) > 1e-4;
+}
+
 // A point on the arc that leaves a in the direction `way` and ends at b: its middle.
 function arcMiddle(a, way, b) {
   const [x, y] = [b[0] - a[0], b[1] - a[1]];
@@ -1258,10 +1264,20 @@ export function createKernel(r) {
         const isCurve = (list) => Array.isArray(list) && list.length > 0 && list.every(Array.isArray);
         if (Array.isArray(pts) && pts.some((seg) => seg.curve && !isCurve(seg.curve))) throw new Error('a curve needs a list of points');
         const listed = Array.isArray(pts) ? pts.reduce((sum, seg) => sum + (seg.curve ? seg.curve.length : 1), 0) : 0;
-        if (listed < 2) throw new Error('a path needs a start and at least 2 more points');
+        const tooFew = 'a path needs a start and at least 2 more points, or one arc that bends away from the straight line between its ends';
+        if (listed < 2 && !(s.start && pts?.[0]?.arc)) throw new Error(tooFew);
         // Without a "start", a curve that comes first begins at its own first point.
         const list = s.start || pts[0].curve ? pts : pts.slice(1);
         const start = (s.start ?? (Array.isArray(pts[0]) ? pts[0] : (pts[0].line ?? pts[0].curve[0]))).slice(0, 2).map(num);
+        const endOf = (seg) => (Array.isArray(seg) ? seg : (seg.line ?? seg.arc ?? seg.curve.at(-1))).slice(0, 2).map(num);
+        const last = list.at(-1);
+        const repeats = list.length === 2 && !last.arc && !last.curve && Math.hypot(...endOf(last).map((v, k) => v - start[k])) < 1e-6;
+        if (list.length === 1 || repeats) {
+          // One side and the straight line back enclose something only when that side is bent.
+          const [{ arc, via, curve }] = list;
+          if (arc && !Array.isArray(via)) throw new Error('side 1 is an arc and needs a "via" point');
+          if (arc ? !bends(start, via.map(num), endOf(list[0])) : !(curve?.length > 1)) throw new Error(tooFew);
+        }
         const pen = r.draw(start);
         let here = start;
         let closing = list.length + 1;

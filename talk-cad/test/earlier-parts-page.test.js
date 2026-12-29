@@ -46,6 +46,9 @@ test('the example is never listed', async () => {
   await bench.page.click('#save > summary');
   await make('Shelf block', 55);
   assert.deepEqual(await listed(), []);
+  await type('go on with the last one');
+  assert.equal(await text('#said'), 'There is no earlier part in this browser yet.');
+  await dimsAre('55 mm', '20 mm', '10 mm');
 });
 
 test('a part left 25 changes ago is listed after a reload, and opens with its sizes and steps', async () => {
@@ -104,6 +107,13 @@ test('the last part and one by its name are opened in words, without Claude, and
   assert.equal(requests(), before);
   await type('open my last part');
   await opened('Door stop', 105);
+  await bench.page.click('#undo');
+  await opened('Shelf block', 55);
+  await type('Okay, go on with the last one, please.');
+  await opened('Door stop', 105);
+  assert.equal(await text('#said'), 'Opened Door stop. Undo brings the last part back.');
+  await bench.page.waitForTimeout(500);
+  assert.equal(requests(), before);
   await bench.page.click('#new');
   assert.deepEqual((await listed()).map((p) => p.name), ['Door stop', 'Shelf block']);
 });

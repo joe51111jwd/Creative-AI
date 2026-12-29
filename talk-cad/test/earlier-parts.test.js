@@ -1,7 +1,8 @@
 // The finished parts that the browser keeps besides the part on screen.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { asksLast, createEarlierParts, earlierAsked } from '../src/earlier-parts.js';
+import { asksLast, asksLastAlone, createEarlierParts, earlierAsked } from '../src/earlier-parts.js';
+import { plainWords, withoutStart } from '../src/model.js';
 
 // A browser's storage with room for so many characters.
 function storage(room = Infinity) {
@@ -113,6 +114,37 @@ test('the last part is the newest one', () => {
     assert.ok(asksLast(words, EMPTY), words);
   }
   for (const words of ['open my last part and make it wider', 'open a part', 'the last part', 'go back']) assert.equal(asked(words), null, words);
+});
+
+test('going on with the last one opens it too', () => {
+  const ones = ['the last one', 'my last part', 'the last model', 'the previous one'];
+  const goOn = ['go on', 'carry on', 'continue', 'keep going'];
+  const sentences = [
+    ...goOn.flatMap((verb) => [...ones.map((one) => `${verb} with ${one}`), `${verb} where i left off`, `${verb} from where i left off`]),
+    'open the last one', 'open my last model', 'continue my last part', 'continue working on the last one', 'pick up where we left off',
+  ];
+  for (const words of sentences) {
+    assert.equal(asked(words), 5, words);
+    assert.equal(asked(words, EMPTY, []), null, words);
+    assert.ok(asksLast(words, EMPTY), words);
+    for (const said of [`Okay, can you ${words} please?`, `Yeah, I want to ${words}.`, `Let's ${words} now`]) assert.equal(asked(withoutStart(plainWords(said))), 5, said);
+  }
+});
+
+test('sentences about the part on screen do not open the last one', () => {
+  for (const words of [
+    'go on with the last hole', 'continue with the previous step', 'open the last drawer', 'go on', 'carry on', 'continue', 'keep going', 'make it like the last one', 'the last one',
+    'go on with the last one and make it wider', 'make it wider and go on with the last one', 'go on with this one', 'go on the last one', 'go back to the last one', 'the wall goes on where i left off',
+  ]) {
+    assert.equal(asked(words), null, words);
+    assert.equal(asksLast(words, EMPTY), false, words);
+  }
+  assert.equal(asked('go on with the last one', { features: [{ id: 'last_one' }] }), null, 'a step with that name');
+});
+
+test('after something else "the last one" may be a hole, but "my last part" is a part', () => {
+  for (const words of ['go on with the last one', 'open the previous one', 'carry on where i left off']) assert.ok(asksLastAlone(words), words);
+  for (const words of ['open my last part', 'go on with the last model', 'go on with the last hole']) assert.equal(asksLastAlone(words), false, words);
 });
 
 test('a part is found by its name, and of two with the same name the newest', () => {

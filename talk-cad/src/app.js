@@ -6,7 +6,7 @@ import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, app
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
-import { asksLast, createEarlierParts, earlierAsked, MOST as MOST_EARLIER } from './earlier-parts.js';
+import { asksLast, asksLastAlone, createEarlierParts, earlierAsked, MOST as MOST_EARLIER } from './earlier-parts.js';
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { LONGEST_WAIT, createDurations } from './finish.js';
@@ -1646,7 +1646,9 @@ const ASKS_OPEN = /^(?:open|load) (?:an?|the|my|another) (?:saved )?(project|fil
 const sayWhereToOpen = () => say(mode === 'idle' ? 'Press “Open a project”, below the two ways to start.' : 'Press Save, then “Open a project”.');
 
 // The list is read from the browser's storage, so only for words that may ask for one of it.
-const earlierNamed = (words) => (/^(?:open|go back to) /.test(words) ? earlierAsked(words, earlierParts.besides(s.part), s.part) : null);
+const earlierNamed = (words) => (asksLast(words, s.part) || /^(?:open|go back to) /.test(words) ? earlierAsked(words, earlierParts.besides(s.part), s.part) : null);
+// "Go on with the last one" may also answer "which hole do you mean?".
+const meansEarlier = (words) => building && !(asksLastAlone(words) && claudeAsks() && /\b(?:which|last|previous|earlier)\b/i.test(s.ask.text));
 
 const ASKS_SAYINGS = /^(help( me)?|what (else )?can i (say|do)( (here|now))*|what can you do|show me what i can say|(show( me)?|list) the commands)$/;
 const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/;
@@ -1689,8 +1691,8 @@ const WHOLE_COMMANDS = [
   ...SAVE_COMMANDS,
   [{ exec: (_, text) => nameToSave(text) }, saveNamed],
   [ASKS_OPEN, viewOnly(sayWhereToOpen), (m) => building && !stepsNamed(m[1], s.part).length],
-  [{ exec: earlierNamed }, openEarlier, () => building],
-  [{ exec: (words) => asksLast(words, s.part) || null }, viewOnly(() => say('There is no earlier part in this browser yet.')), () => building],
+  [{ exec: (words) => (meansEarlier(words) ? earlierNamed(words) : null) }, openEarlier],
+  [{ exec: (words) => (meansEarlier(words) && asksLast(words, s.part)) || null }, viewOnly(() => say('There is no earlier part in this browser yet.'))],
   [{ exec: (_, text) => nameGiven(text) }, nameAloud],
   // "Make a new part for the lid", "start a new one" and "delete it" may mean a piece of the model, so those go to Claude.
   // Before removing a piece, so that no step with a similar name is taken for "the whole thing".
@@ -1766,6 +1768,7 @@ function splitCommand(text) {
   const command = first ? commandIn(first, COMMANDS, false) : null;
   if (command?.named) return splitCommand(`${command.words}, ${rest}`); // where "open the lid" ends and what "it" is after it is told by "the"
   if (command && rejectsLast(withoutStart(plainWords(rest)))) return { command, rest: null }; // the reason for "undo that", which must not undo twice
+  if (command && asksLastAlone(withoutStart(plainWords(rest)))) return { command: null, rest };
   // In "hide the lid and handle" the handle is one more piece, that was not found. So nothing is hidden or moved, and Claude gets all of it.
   // In "look at the lid and make it thicker" Claude has to hear what "it" is.
   const near = command && closerNamed(command.words, command.words);
@@ -1793,7 +1796,7 @@ const mayBeUnitOfSize = (words, text) => (UNITS_OR_ANSWER.test(words) && unitsAs
 function commandAfter(text) {
   const [first, rest] = splitSentence(text) || [];
   const command = first ? wholeCommand(rest) : null;
-  if (!command || UNCLEAR_AFTER.test(command.words) || rejectsLast(command.words) || mayBeUnitOfSize(command.words, rest) || mayTurnPiece(command.words)) return null;
+  if (!command || UNCLEAR_AFTER.test(command.words) || asksLastAlone(command.words) || rejectsLast(command.words) || mayBeUnitOfSize(command.words, rest) || mayTurnPiece(command.words)) return null;
   return [text.includes(`${first}?`) ? `${first}?` : first, rest]; // some changes don't count as a question
 }
 

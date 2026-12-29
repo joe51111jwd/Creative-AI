@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { asksLast, earlierAsked } from '../src/earlier-parts.js';
+import { asksLast, asksLastAlone, earlierAsked } from '../src/earlier-parts.js';
 import * as model from '../src/model.js';
 import { SAYINGS, TO_TRY, sayingsFor } from '../src/sayings.js';
 import * as sides from '../src/sides.js';
@@ -19,7 +19,7 @@ assert.ok(conditions);
 function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], viewMoved = 0, micOn = false }) {
   const called = [];
   const known = {
-    ...model, ...sides, asksLast, earlierAsked, earlierParts: { besides: () => earlier }, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
+    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, earlierParts: { besides: () => earlier }, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example },
     camera: { live },
     turnView: (view) => called.push(`turn ${view}`),
@@ -282,6 +282,18 @@ test('an earlier part is opened by the whole sentence, and that is listed only w
   assert.equal(none('open the phone stand'), false);
   assert.equal(commandsWith({ ...STATES[3], earlier: [{ name: 'Lid' }] })('open the lid'), 'swing');
   assert.equal(commandsWith({ ...STATES[0], building: false })('open my last part'), false);
+});
+
+test('going on with the last one opens an earlier part, unless it may be a hole or an answer', () => {
+  const { runs, splits, commandAfter } = appWith(STATES[0]);
+  for (const words of ['Go on with the last one.', 'Yeah, I want to carry on with my last part', 'open the last one', 'Continue where I left off, please']) assert.equal(runs(words), 'openEarlier', words);
+  for (const words of ['go on with the last hole', 'continue', 'make it like the last one']) assert.equal(runs(words), false, words);
+  assert.equal(splits('zoom in and go on with the last one'), null);
+  assert.equal(commandAfter('make the first hole 4 mm and go on with the last one'), null);
+  assert.deepEqual(commandAfter('make the first hole 4 mm and open my last part'), ['make the first hole 4 mm', 'open my last part']);
+  assert.equal(commandsWith({ ...STATES[0], earlier: [] })('go on with the last one'), 'say');
+  assert.equal(commandsWith({ ...STATES[0], asks: 'Which hole do you mean?' })('go on with the last one'), false);
+  assert.equal(commandsWith({ ...STATES[0], asks: 'How deep is the slot?' })('go on with the last one'), 'openEarlier');
 });
 
 test('naming the part is listed once it has steps, and counts only as the whole sentence', () => {

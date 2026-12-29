@@ -19,7 +19,7 @@ import { hollowGuesses, hollowQuestion } from './hollow.js';
 import { howToAsked, howToSaid } from './how-to.js';
 import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
-import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder } from './order.js';
+import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder, sortSteps } from './order.js';
 import { questionsFrom } from './questions.js';
 import { createPanel, faultText, pieceName, stepName, stepsOfPieces, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
@@ -219,6 +219,7 @@ const numbers = new WeakMap(); // the sentences that were sent in a full request
 let lastNumber = 0;
 let order = newOrder(); // which sentence last changed what since Undo or Stop: see takeSaid()
 let noted = []; // what `order` is made of, as { changes, sentence }
+const answerOf = new WeakMap(); // for each undo step that a sentence made, its answer: see sortUndo()
 const putOff = new WeakSet(); // the sentences whose question was stopped for a whole model: see stopWords()
 let standIns = 0;
 let judging = null; // the question whether a check made the model better, which nothing they say waits for
@@ -3356,8 +3357,12 @@ const isIn = (t) => coming.some((mine) => mine.landed && mine.over && !mine.held
 // The turn is over. The next sentence takes its place in the same step. What its answer has said so far is in already, or goes in now.
 function endTurn() {
   const landed = turn?.onTop ?? [];
+  if (turn?.ended && turn.said.length && turn.before) answerOf.set(turn.before, turn);
   turn = coming.shift() ?? null;
-  if (!turn) return busy(false);
+  if (!turn) {
+    sortUndo();
+    return busy(false);
+  }
   const mine = turn;
   mine.onTop = landed.filter((other) => other !== mine);
   mine.joined ||= mine.onTop.length > 0;
@@ -3371,6 +3376,30 @@ function endTurn() {
   }
   mine.free?.();
   askComing();
+}
+
+// One that failed is tried again after later sentences are in, and its undo step lies above theirs. Once all is answered
+// each goes to its place, so that Undo takes back the sentence said last first. The model itself stays as it is.
+function sortUndo() {
+  const steps = past.map((part) => ({ part, sentence: answerOf.get(part)?.sentence }));
+  const sorted = sortSteps(steps, s.part, (part, at, above) => {
+    const mine = answerOf.get(past[at]);
+    const since = orderOf(noted.filter(({ sentence }) => !above.includes(sentence)));
+    const sent = new Map();
+    for (const given of mine.heldBack) { // it gave way to a sentence that is above it now
+      const { goesIn, replaces } = judgeSaid(given, mine, false, part, since);
+      const line = goesIn && asTheyLeftIt(given, { ...mine, ...leftAt(at, mine) }, part);
+      if (!line) continue;
+      part = withRoom(part, line, replaces);
+      applySent(part, clone(line), sent);
+    }
+    settleSent(part, sent, leftAt(at, mine).turned);
+    return part;
+  });
+  if (!sorted) return;
+  const made = new Map(sorted.map(({ from, part }) => [past[from], clone(part)]));
+  past = sorted.map(({ from }) => past[from]);
+  rewriteSteps(past, (part) => made.get(part));
 }
 
 // The words are asked anew, so what has landed of their answers is taken out, unless it `stays` as no one asks again.
@@ -3669,6 +3698,7 @@ function putLanded(mine) {
   for (const given of wanted) {
     if (mine.sealed.has(given) || (waiting.includes(given) && !mine.done.has(given)) || !CHANGES.some((kind) => given[kind] !== undefined)) continue;
     const judged = words && judgeSaid(given, mine);
+    if (judged) noteHeld(mine, given, judged.goesIn);
     if (judged && !judged.goesIn) continue;
     mine.done.add(given);
     const line = asTheyLeftIt(words ? given : withOwnLabel(given, s.part), mine);
@@ -3959,6 +3989,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
     askedAt: Date.now(), stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, sentence: Math.max(0, ...said.map((t) => numbers.get(t))), mends: new Set(), edits, report: null,
     uncompared: task === 'check' && { steps, changed, together, mend },
     part: clone(s.part), talk: talkAbout(said, s.talk.filter(isIn)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
+    heldBack: new Set(), // its lines that gave way to a later sentence
     lines: [], quickLines: [], whole: false, // what it has said so far, what its quick answers have put in, and whether a whole model took the place of the sketch it was asked about: see takeSketchPlace()
     own: null, // the part without and with all that it has changed since it was sent, and its first undo point: see noteAll()
     alone: null, known: null, sealed: new Set(), // the part without and with what it has changed since it landed, the same for what is an undo point already, and the lines of that
@@ -5224,6 +5255,7 @@ function takeSaid(line, mine, mends = false) {
   if (mends && changesLater(order, line, mine.sentence, mine.mends)) return leaveOut();
   const put = () => {
     const { goesIn, replaces, changes } = judgeSaid(line, mine, mends);
+    if (!mends) noteHeld(mine, line, goesIn);
     const res = goesIn ? takeOn(line, mine, replaces) : leaveOut();
     const below = !mends && saidIntoSteps(line, mine);
     noteSaid(mine, res ?? (goesIn && below ? {} : null), changes); // held back by a change by hand, it still counts in the undo steps before that
@@ -5231,6 +5263,8 @@ function takeSaid(line, mine, mends = false) {
   if (mine.beside) put();
   else beneath(put);
 }
+
+const noteHeld = ({ heldBack }, line, goesIn) => void (goesIn ? heldBack.delete(line) : heldBack.add(line));
 
 // A joint that it was told of makes no room for its own, unless that only stands in for an earlier sentence.
 function judgeSaid(line, mine, mends = false, part = s.part, since = order) {

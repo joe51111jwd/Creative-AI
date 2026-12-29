@@ -1,7 +1,7 @@
 // Which lines of an answer still count when the answers to several sentences come back in any order: of two
 // that change the same thing, the one for the later sentence. sortLate() compares the part a question was sent
 // with to the part as it is now; this knows which sentence each change came from.
-import { groupsIn, paramsUsed } from './model.js';
+import { groupsIn, paramsUsed, withoutChange } from './model.js';
 
 const KINDS = ['step', 'joint', 'tie', 'motion', 'size']; // what {"remove"} can name
 const ONLY_MOTION = 'motion:'; // there is only one, whatever its id
@@ -91,4 +91,27 @@ export function judgeOrder(order, line, sentence, part, mends) {
 /** Keeps that this sentence made these changes, as judgeOrder() gave them. */
 export function noteOrder(order, changes, sentence) {
   for (const [key, gone] of changes) if (!(order.get(key)?.sentence > sentence)) order.set(key, { sentence, gone });
+}
+
+/**
+ * Puts the undo steps of sentences in the order they were said in. Each step is { part, sentence }, with the part from before that
+ * change, and `now` is the part after the last one. One without a sentence, as of a change by hand, keeps its place and none passes it.
+ * `putHeld(part, at, above)` returns the part with what the sentence of the step that was at that place had to leave to those `above` it.
+ * Returns the steps with `from`, where each was, or null when they stay as they are, also where two can't be told apart.
+ */
+export function sortSteps(steps, now, putHeld = (part) => part) {
+  const sorted = steps.map((step, from) => ({ ...step, from }));
+  let changed = false;
+  for (let end = 1; end < sorted.length; end++) {
+    for (let i = end; i > 0 && sorted[i - 1].sentence > sorted[i].sentence; i--) {
+      const [later, early] = [sorted[i - 1], sorted[i]];
+      const bare = withoutChange(sorted[i + 1]?.part ?? now, later.part, early.part);
+      if (!bare) break;
+      const above = [later, ...sorted.slice(i + 1)].map(({ sentence }) => sentence);
+      sorted[i - 1] = { ...early, part: later.part };
+      sorted[i] = { ...later, part: putHeld(bare, early.from, above) };
+      changed = true;
+    }
+  }
+  return changed ? sorted : null;
 }

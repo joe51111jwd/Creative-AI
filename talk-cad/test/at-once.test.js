@@ -757,7 +757,8 @@ test('the repair of an earlier sentence leaves alone what a later one has made',
     assert.equal(await depthOf('post'), 6);
     assert.equal((await partNow()).params.w.value, 60);
     await undo();
-    await idsAre('body', again ? 'post' : 'groove');
+    await idsAre('body', 'groove');
+    assert.equal(await depthOf('groove'), 6, 'mended in the undo step too');
     await undo();
     await idsAre('body');
   }
@@ -786,7 +787,7 @@ test('a step of the later sentence that cannot be built is repaired in its own t
   await idsAre('body');
 });
 
-test('a sentence that is tried again leaves the size a later one has set, until that is undone', async () => {
+test('a sentence that is tried again leaves the size a later one has set, and Undo and Redo go by the order they were said in', async () => {
   await idle();
   const names = NAMES.slice(0, 2);
   const { gates, answers } = pegs(names);
@@ -803,14 +804,44 @@ test('a sentence that is tried again leaves the size a later one has set, until 
   await idle();
   assert.equal((await partNow()).params.w.value, 60);
   await undo();
-  await idsAre('body', 'post');
+  await idsAre('body', 'groove');
+  await widthIs(50);
+  await undo();
+  await idsAre('body');
+  await bench.page.click('#redo');
+  await idsAre('body', 'groove');
+  await widthIs(50);
+  await bench.page.click('#redo');
+  await idsAre('body', 'post', 'groove');
+  await widthIs(60);
   bench.answers = answersFor({ knob: [width(45)] });
   await speak(sentence('knob'));
   await widthIs(45);
   await idle();
   await undo();
   await widthIs(60);
-  await undoEach(1);
+  await undoEach(2, 1);
+});
+
+test('two answers that come in the other order are undone last sentence first, and Redo brings both back', async () => {
+  await idle();
+  const { gates, answers } = pegs(['groove', 'post']);
+  bench.answers = answersFor(answers);
+  await say(['groove', 'post']);
+  gates.post.open();
+  await idsAre('body', 'post');
+  gates.groove.open();
+  await idsAre('body', 'groove', 'post');
+  await idle();
+  await undo();
+  await idsAre('body', 'groove');
+  await undo();
+  await idsAre('body');
+  await bench.page.click('#redo');
+  await idsAre('body', 'groove');
+  await bench.page.click('#redo');
+  await idsAre('body', 'groove', 'post');
+  await undoEach(2, 1);
 });
 
 test('what a failed answer had changed holds back no earlier sentence', async () => {

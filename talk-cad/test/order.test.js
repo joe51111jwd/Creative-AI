@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyLine, clone, emptyPart } from '../src/model.js';
-import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder } from '../src/order.js';
+import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder, sortSteps } from '../src/order.js';
 
 const step = (id, depth, more) => ({ feature: { id, type: 'extrude', at: [0, 0, 0], depth, shape: { kind: 'rect', w: 40, h: 20 }, ...more } });
 const joint = (id, group, max = 90) => ({ joint: { id, group, axis: 'X', at: [0, 0, 0], min: 0, max, now: 0 } });
@@ -128,4 +128,44 @@ test('a repair leaves alone what a later sentence changed, unless it mends the a
   const problemsOfLater = (mends) => ['peg', 'arm', 'base', 'lid', 'knob'].filter((id) => isOfLater(order, id, 1, mends));
   assert.deepEqual(problemsOfLater(new Set()), ['base', 'knob'], 'the step "lid" is its own, though the joint of that name is not');
   assert.deepEqual(problemsOfLater(new Set([2])), ['knob']);
+});
+
+// Undo steps as the app keeps them: the part from before each change, and the part after the last.
+function stepsFrom(from, ...changes) {
+  const now = clone(from);
+  const steps = changes.map(([sentence, ...lines]) => {
+    const part = clone(now);
+    for (const line of lines) applyLine(now, line);
+    return { sentence, part };
+  });
+  return { steps, now };
+}
+const has = ({ part }) => part.features.map((f) => f.id).join(' ');
+
+test('undo steps go into the order the sentences were said in, whatever order they came in', () => {
+  const { steps, now } = stepsFrom(start(step('base', 5)), [2, step('two', 1)], [4, step('four', 1)], [1, step('one', 1)], [3, step('three', 1)]);
+  const sorted = sortSteps(steps, now);
+  assert.deepEqual(sorted.map(({ sentence, from }) => [sentence, from]), [[1, 2], [2, 0], [3, 3], [4, 1]]);
+  assert.deepEqual(sorted.map(has), ['base', 'base one', 'base two one', 'base two one three']);
+  assert.equal(sortSteps(sorted, now), null, 'they are in order now');
+});
+
+test('no undo step passes a change by hand, and one that a later change needs stays below it', () => {
+  const from = start(step('base', 5));
+  const byHand = stepsFrom(from, [2, step('two', 1)], [undefined, step('base', 7)], [1, step('one', 1)]);
+  assert.equal(sortSteps(byHand.steps, byHand.now), null);
+  const needs = stepsFrom(from, [2, size(3, 'd')], [1, step('one', 'd*2')]);
+  assert.equal(sortSteps(needs.steps, needs.now), null);
+});
+
+test('what an older sentence had to leave to a later one is in the undo step below that', () => {
+  const { steps, now } = stepsFrom(start(size(40), step('base', 5)), [2, size(60)], [1, step('one', 1)]);
+  const asked = [];
+  const sorted = sortSteps(steps, now, (part, at, above) => {
+    asked.push([at, above]);
+    applyLine(part, size(50));
+    return part;
+  });
+  assert.deepEqual(asked, [[1, [2]]]);
+  assert.deepEqual([...sorted.map(({ part }) => part), now].map(({ params }) => params.w.value), [40, 50, 60]);
 });

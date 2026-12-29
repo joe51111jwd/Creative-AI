@@ -2034,8 +2034,45 @@ function overallSizes(spoken, part, fallbackUnit, asked) {
   return !asked.length || lines.some((l) => asked.includes(l.param)) ? lines : null;
 }
 
+// The sentences that give a size by another one, with # for a number: "make the width the same as the height",
+// "the width equals the height", "make the width half the length", "set the length to two times the width".
+const AS_OTHER = /^(?:(?:(?:make|set|change) (?<made>.+?)(?: to| should be)?|(?<told>.+?) (?:is|are|should be))(?: (?:now|also|just|exactly))* (?:(?:the )?same as|equal to|# (?:(?<times>times) |(?<percent>percent) of |of )?(?=the |its ))|(?<equal>.+?) (?:equals|should equal)) ?(?<other>.+)$/;
+const NOT_ONE = /(?:^| )(?:and|about|should)(?: |$)/; // more than one size, or not just that size
+
+// The one size with this name, of which only "overall" may be left out, or null.
+function sizeCalled(labels, piece) {
+  const named = piece.split(' ').filter((t) => !FILLER.has(t));
+  const fits = named.length && !NOT_ONE.test(piece) ? sizesNamed(labels, named, isOverall, false) : [];
+  return fits.length === 1 ? { named, meant: fits[0] } : null;
+}
+
+// "Make the width half the length" as the line for the width, worked out once from the length as it is now, or null when
+// either name does not fit exactly one size or they are not of the same kind.
+function sizeByOther(text, part) {
+  if (text.includes('?')) return null;
+  const { words: w, sizes } = readSizes(asStatement(text).replace(/\btwice\b/g, 'two times').replace(/\b(double|triple)(?= (?:the|its) )/g, (verb) => `${TIMES[verb]} times`));
+  const [size] = sizes;
+  if (sizes.length > 1 || size?.unit || QUESTION.test(w.join(' '))) return null;
+  const found = AS_OTHER.exec(bareSentence(size ? [...w.slice(0, size.from), '#', ...w.slice(size.to)] : w))?.groups;
+  if (!found || (size && !found.times && !found.percent && size.value >= 1)) return null; // "10 the length"
+  const labels = labelled(part);
+  const [first, second] = [found.made ?? found.told ?? found.equal, found.other].map((piece) => sizeCalled(labels, piece));
+  if (!first || !second || first.meant === second.meant) return null;
+  const [[, p], [, other]] = [first.meant, second.meant];
+  if (isLength(p) ? !isLength(other) : p.unit !== other.unit) return null;
+  // "Make the arm width half the length" may mean the length of the arm.
+  const piece = first.named.filter((t) => !SIZE_KINDS.has(t) && !isOverall(t));
+  const own = [...piece, ...second.named];
+  if (piece.length && labels.some((l) => l !== first.meant && l !== second.meant && own.every((t) => l[2].some((o) => sameButPlural(o, t))))) return null;
+  const factor = size ? size.value / (found.percent ? 100 : 1) : 1;
+  const line = changedLine(first.meant, (toBase(other.value, other.unit) * factor) / toBase(1, p.unit));
+  // Worked out from a guess it is no measurement, and as one it would scale the other guesses, also the one it came from.
+  return line && other.source !== 'guess' ? { ...line, source: 'said' } : line;
+}
+
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
 // "160 by 40 by 30" is read by overallSizes().
+// "Make the width half the length" is read by sizeByOther().
 // Words such as "roughly" and "I think" are read by withoutDoubt().
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
 export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
@@ -2045,6 +2082,8 @@ export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
   if (one) return [one];
   const overall = overallSizes(text, part, fallbackUnit, asked);
   if (overall) return overall;
+  const byOther = sizeByOther(spoken, part); // a typed "length = width" may be meant to hold from then on
+  if (byOther) return [byOther];
   const pieces = text.includes('?') ? null : splitSizes(text);
   if (!pieces) return null;
   // "Two more ribs and two holes" may mean two more holes as well.

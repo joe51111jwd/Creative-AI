@@ -1563,6 +1563,56 @@ test('bigger and smaller change the only size of the thing they name', () => {
   }
 });
 
+test('a size is set at once from another size', () => {
+  const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'guess'), h: size('Height', 30), t: size('Wall thickness', 2), s: size('Slot width', 0.5, 'in'), a: size('Tilt angle', 30, 'deg'), b: size('Bevel angle', 40, 'deg'), n: size('Hole count', 3, ''), r: size('Rib count', 5, '') });
+  const cases = [
+    ['Make the width the same as the height.', 'w', 30],
+    ['make the width equal to the height', 'w', 30],
+    ['the width is the same as the length', 'w', 160],
+    ['the width equals the height', 'w', 30],
+    ['set the width to the same as the height', 'w', 30],
+    ['okay, can you make the width the same as the height please', 'w', 30],
+    ['the width needs to be the same as the overall length', 'w', 160],
+    ['make the width half the length', 'w', 80],
+    ['the width should be half of the length', 'w', 80],
+    ['make the width a quarter of the length', 'w', 40],
+    ['make the width 80% of the length', 'w', 128],
+    ['make the length twice the width', 'l', 100],
+    ['make the length double the width', 'l', 100],
+    ['set the length to one and a half times the width', 'l', 75],
+    ['make the width twice the slot width', 'w', 25.4],
+    ['make the slot width half the width', 's', 0.984252],
+    ['make the tilt angle the same as the bevel angle', 'a', 40],
+    ['make the hole count the same as the rib count', 'n', 5],
+  ];
+  for (const [said, param, value] of cases) {
+    const { label, unit } = p.params[param];
+    for (const shown of ['mm', 'in']) assert.deepEqual(quickEdits(said, p, shown), [{ param, value, unit, source: 'said', label }], said);
+  }
+
+  const toClaude = [
+    'is the width the same as the height', 'Is the width half the length?', 'the width is the same as the height?', 'should the width be the same as the height', 'why is the width the same as the height', // questions
+    'the width is not the same as the height', "the width isn't the same as the height", "don't make the width the same as the height", 'the width is not half the length', 'the width was the same as the height',
+    'make the tilt angle the same as the height', 'make the width equal to the tilt angle', 'make the tilt angle half the length', 'make the width the same as the hole count', // another kind
+    'make the width the same as the depth', 'make the arm the same as the height', 'make the width the same as the wall', 'make it the same as the height', 'make the width the same as it is now', // no known size
+    'make the width and length the same as the height', 'make the width the same as the length and height', 'make the width the same as the height and the wall 3 mm', 'make the width half the length and the height',
+    'make the width the same as the width', 'make the width 10 the length', 'make the width 10 mm the length', 'make the width half inch of the length', 'the width is about the same as the height', 'if the width is the same as the height',
+    'make the width the same as the height plus 5 mm', 'make the rib count half the hole count', 'width = height',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+
+  const two = withParams({ w: size('Width', 50), a: size('Total height', 30), b: size('Overall height', 40) });
+  for (const said of ['make the width the same as the height', 'make the height half the width']) assert.equal(quickEdits(said, two), null, 'two sizes fit');
+  const arm = withParams({ l: size('Overall length', 160), w: size('Arm width', 20), a: size('Arm length', 60) });
+  assert.equal(quickEdits('make the arm width half the length', arm), null, 'the length of the arm or of the part');
+  assert.equal(quickEdits('make the arm width half the arm length', arm)[0].value, 30);
+
+  const guessed = withParams({ l: size('Length', 160, 'mm', 'guess'), w: size('Width', 100, 'mm', 'guess'), h: size('Height', 30, 'mm', 'guess') });
+  assert.deepEqual(applySizes(guessed, quickEdits('make the width the same as the height', guessed), 160), []);
+  assert.deepEqual(Object.values(guessed.params).map((x) => [x.value, x.source]), [[160, 'guess'], [30, 'guess'], [30, 'guess']], 'the other guesses stay as they are');
+});
+
 test('a size is changed at once by a factor or a percentage', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'said'), t: size('Wall thickness', 2), s: size('Slot width', 0.5, 'in', 'measured'), a: size('Tilt angle', 30, 'deg'), h: size('Base height', 8), d: size('Hole diameter', 6), n: size('Hole count', 3, '') });

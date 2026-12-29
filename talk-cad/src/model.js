@@ -6075,9 +6075,23 @@ export function slidTo(plain, part) {
 // So may twist, roll and pan, which are also null when it is not clear which joint they mean.
 // "Put the elbow at 45 degrees" is a place too. In "move the elbow to 45" the number is in degrees when only one hinge and no size can be meant,
 // but not after "set", which is mostly about sizes.
-// "Turn the base left 45 degrees" goes by turnedAside().
+// "Turn the base left 45 degrees" goes by turnedAside(). "Turn the crank a quarter turn" is the same as "turn the crank 90 degrees".
 export function turnedTo(plain, part) {
-  return turnedBy(plain, part) ?? turnedAside(plain, part);
+  const read = (said) => said && (turnedBy(said, part) ?? turnedAside(said, part));
+  return read(plain) ?? read(turnsInDegrees(plain)); // as it was said first, for a piece called "wheel 2 turn"
+}
+
+const TURNS_JOINT = /^(?:turn|rotate|spin|twist|roll|pan|bend|tilt|pitch|swing) the /;
+
+// "Turn the crank back half a turn" as "turn the crank back 180 degrees", or null when it does not say by how many turns.
+// "To two turns" is null too, as it may be about the shape of a spring, and so is "the wheel 2 half a turn", where the 2 may be part of the name.
+function turnsInDegrees(plain) {
+  if (!TURNS_JOINT.test(plain)) return null;
+  const { words: w, sizes } = readSizes(plain.replace(/\b(half|quarter|three|full)-(?=turn|quarter)/g, '$1 ').replace(/ an? (?:full|whole|complete) (?=turn\b)/, ' one '));
+  const size = sizes.at(-1);
+  if (!size || size.unit || /^(?:to|at|minus|negative)$/.test(w[size.from - 1]) || w.slice(size.from + 1, size.to).some((t, i) => t === 'half' && !/^(?:and|an?)$/.test(w[size.from + i]))) return null;
+  const after = /^(?:of )?(?:an? |one )?(?:(?:full|whole|complete) )?turns?(?= |$)/.exec(w.slice(size.to).join(' '));
+  return after && `${w.slice(0, size.from).join(' ')} ${+(size.value * 360).toFixed(6)} degrees${w.slice(size.to).join(' ').slice(after[0].length)}`;
 }
 
 function turnedBy(plain, part) {

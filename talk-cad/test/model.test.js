@@ -6213,6 +6213,37 @@ test('a piece on a hinge turns by an angle from where it stands, or to one, held
   assert.deepEqual(turned('Turn the crank 90 degrees'), ['crank', 'crank', 190], 'a piece with the same name as the part');
 });
 
+test('a hinge turns by an amount said in turns as by the same amount in degrees', () => {
+  const joint = (id, group, more) => ({ id, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: -360, max: 360, now: 0, ...more });
+  const part = (...joints) => ({ ...emptyPart(), name: 'Winch', features: ['foot', ...joints.map((j) => j.group)].map((group) => ({ id: `${group}_body`, group })), joints });
+  const winch = (more) => part(joint('crank_hinge', 'crank', more), joint('base_turn', 'turn', more), joint('wrist_tilt', 'wrist', more), joint('wrist_twist', 'roll', more), joint('spring_hinge', 'spring', more), joint('tray_slide', 'tray', { type: 'slide' }));
+  const turned = (said, on = winch()) => {
+    const to = turnedTo(plainWords(said), on);
+    return to && [to.joints.map((j) => j.id).join(), ...to.places];
+  };
+  for (const [amount, angle] of [
+    ['a quarter turn', 90], ['a quarter of a turn', 90], ['a quarter-turn', 90], ['1/4 turn', 90], ['half a turn', 180], ['a half turn', 180], ['half of a turn', 180], ['three quarters of a turn', 270], ['three-quarters of a turn', 270],
+    ['a full turn', 360], ['one turn', 360], ['one full turn', 360], ['two turns', 720], ['two full turns', 720], ['one and a half turns', 540], ['1 1/2 turns', 540],
+  ]) {
+    const far = winch({ min: -1000, max: 1000 });
+    for (const [said, want] of [[`Turn the crank ${amount}.`, angle], [`rotate the crank by ${amount}`, angle], [`turn the crank back ${amount}`, -angle], [`spin the crank back by ${amount}, please`, -angle]]) assert.deepEqual(turned(said, far), ['crank_hinge', want], said);
+    for (const said of [`turn the base ${amount} to the right`, `turn the base right ${amount}`]) assert.deepEqual(turned(said, far), ['base_turn', angle], said);
+    assert.deepEqual(turned(`turn the base ${amount} to the left`, far), ['base_turn', -angle], amount);
+  }
+  assert.deepEqual(turned('turn the crank a quarter turn', winch({ now: 20 })), ['crank_hinge', 110], 'from where it stands');
+  assert.deepEqual(turned('turn the crank two turns'), ['crank_hinge', 360], 'held at its end');
+  assert.deepEqual(turned('twist the wrist a quarter turn'), ['wrist_twist', 90]);
+  assert.deepEqual(turned('turn the base half a turn'), ['base_turn', 180]);
+  const wheels = part(joint('a', 'wheel_1'), joint('b', 'wheel_2'));
+  assert.deepEqual(turned('turn the wheel 2 a quarter turn', wheels), ['b', 90]);
+  assert.deepEqual(turned('turn the wheel 2 turn left', part(joint('wheel_2_turn', 'wheel'))), ['wheel_2_turn', -45], 'the name of the joint, not two turns');
+  assert.equal(turned('turn the wheel 2 half a turn', wheels), null, 'not a whole turn');
+  for (const said of [
+    'A spring with two turns', 'make the thread three turns', 'make the spring two turns', 'set the spring to two turns', 'twist the spring to three turns', 'move the spring two turns', 'the crank makes two turns', 'turn the tray half a turn', 'turn the shelf half a turn',
+    'turn the winch half a turn', 'turn it half a turn', 'turn the crank two', 'turn the crank half', 'turn the crank half a turn and make it red', 'turn the crank half a turned rod',
+  ]) assert.equal(turned(said), null, said);
+});
+
 test('"turn the base left" brings the front of a piece on an upright hinge that way, whichever way its axis points', () => {
   const joint = (id, group, more) => ({ id, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: -90, max: 90, now: 0, ...more });
   const part = (joints, params = {}) => ({ ...emptyPart(), name: 'Arm', params, features: ['base', ...joints.map((j) => j.group)].map((group) => ({ id: `${group}_body`, group })), joints });

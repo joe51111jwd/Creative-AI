@@ -86,9 +86,11 @@ test('a change in the same sentence is in the file', async () => {
 const OVERLAP = ' Some pieces run into each other, so check them before you print.';
 const LOOSE = ' Part of it does not touch the rest, so check it before you print.';
 const FLOATING = ' A piece hangs in the air, so check it before you print.';
-async function openCrate(...features) {
+const TIGHT = ' Two moving pieces have no room between them, so they may stick when printed.';
+const openCrate = (...features) => openJointed([], ...features);
+async function openJointed(joints, ...features) {
   await bench.page.evaluate(() => (window.checks = 0));
-  const crate = { name: 'Crate', named: true, params: {}, features: [plate('body', 20), ...features] };
+  const crate = { name: 'Crate', named: true, params: {}, features: [plate('body', 20), ...features], joints };
   await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: crate })) });
   await until((n) => document.querySelectorAll('#steps li').length === n && window.checks > 0, crate.features.length);
 }
@@ -134,5 +136,28 @@ test('a piece that floats is told once with a file that holds the rest too', asy
 
 test('nothing is said to check for a sound part', async () => {
   await openCrate(plate('cover', 6, { group: 'lid', at: [0, 0, 20] }));
+  await savesFromMenu('stl', 'Saved crate.stl.');
+});
+
+test('moving pieces without room between them are told once, and only when both are in the file', async () => {
+  const pin = (id, x) => ({ id, type: 'cylinder', d: 8, h: 12, at: [x, 0, 20] });
+  const turning = (group, x, d) => [
+    { id: `${group}_bar`, type: 'extrude', group, depth: 8, shape: { kind: 'rect', w: 16, h: 16 }, at: [x, 0, 20] },
+    { id: `${group}_bore`, type: 'hole', group, axis: '-Z', d, depth: 'through', at: [x, 0, 28] },
+  ];
+  const hinge = (group, x) => ({ id: `${group}_turn`, group, type: 'hinge', axis: '+Z', at: [x, 0, 20], min: 0, max: 90, now: 0 });
+  const joints = [hinge('arm', -20), hinge('wheel', 20)];
+  const crate = (d) => [pin('left_pin', -20), pin('right_pin', 20), ...turning('arm', -20, d), ...turning('wheel', 20, d)];
+  await wait(1100); // Chromium drops a download that comes after ten others within a second
+  await openJointed(joints, ...crate(8));
+  await savesFromMenu('stl', `Saved crate.stl.${TIGHT}`);
+  await savesFromMenu('pieces', `Saved crate-pieces.stl.${TIGHT}`);
+  await saves('print it', 'crate-pieces.stl');
+  await said(`Saved crate-pieces.stl. The pieces are side by side in one file. To print it, open this file in your printer's own program.${TIGHT}`);
+  await saves('save the arm as an STL', 'crate-arm.stl');
+  await said('Saved crate-arm.stl, with only the arm.');
+  await openJointed(joints, ...crate(8), { id: 'peg', type: 'cylinder', group: 'peg', d: 5, h: 10, at: [0, 0, 15] });
+  await savesFromMenu('stl', `Saved crate.stl.${OVERLAP}`);
+  await openJointed(joints, ...crate(8.3));
   await savesFromMenu('stl', 'Saved crate.stl.');
 });

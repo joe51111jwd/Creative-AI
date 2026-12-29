@@ -6079,6 +6079,7 @@ const TO_CHECK = {
   overlap: ' Some pieces run into each other, so check them before you print.',
   loose: ' Part of it does not touch the rest, so check it before you print.',
   floating: ' A piece hangs in the air, so check it before you print.',
+  tight: ' Two moving pieces have no room between them, so they may stick when printed.',
 };
 
 // The kinds of fault to check before printing a file made now. One with only the `steps` of a piece has just the faults of groups that are wholly in it.
@@ -6096,8 +6097,10 @@ function toCheck(steps = null, toPrint = false, apart = false) {
 }
 
 // The sentences for these kinds of fault, each once. A loose part and a floating piece sound the same, so only the first is told.
+// Pieces that run into each other have no room either, so then that is all that is told of it.
+const TOLD_BY = { floating: 'loose', tight: 'overlap' };
 const checkText = (kinds) => Object.keys(TO_CHECK)
-  .filter((kind) => kinds.includes(kind) && !(kind === 'floating' && kinds.includes('loose')))
+  .filter((kind) => kinds.includes(kind) && !kinds.includes(TOLD_BY[kind]))
   .map((kind) => TO_CHECK[kind]).join('');
 
 // The part without its hidden steps and the joints of hidden pieces, to tell which guesses are in what is left.

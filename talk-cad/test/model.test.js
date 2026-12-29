@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, jointsNamed, lineForPiece, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
+import { answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, jointsNamed, lineForPiece, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -380,6 +380,11 @@ test('a slower answer leaves alone what has changed since it was asked for', () 
 
   now.name = 'My clamp';
   assert.deepEqual(stillWanted([{ rename: 'Clamp' }, { say: 'Done.' }], was, now), [{ say: 'Done.' }]);
+});
+
+test('a sentence that asks for a name is told from one that only holds those letters', () => {
+  for (const t of ['Call it a bracket.', 'The name is Clamp', 'Rename it', "It's called a clip"]) assert.equal(asksForName(t), true, t);
+  for (const t of ['It runs vertically', 'It is basically flat', 'There is an ornament on it']) assert.equal(asksForName(t), false, t);
 });
 
 test('the polite words around a command are taken off', () => {

@@ -680,6 +680,9 @@ export function jointsNamed(name, part) {
   return named.length || plain(name) !== plain(part.name) ? named : joints;
 }
 
+// Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".
+export const asksForName = (text) => /\b(re|file)?nam(e|ing)|\bcall/i.test(text);
+
 // ---------- display ----------
 
 export function formatSize(value, unit) {

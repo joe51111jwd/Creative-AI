@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints, withoutStart } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
@@ -756,6 +756,7 @@ async function ask(task, unprompted = false) {
     task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), errors: [], ask: null, said, edits, report: null,
     uncompared: task === 'check' && { steps, changed },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
+    naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
   });
   const gone = () => mine !== turn && mine !== aside;
@@ -966,6 +967,7 @@ async function land(mine) {
   s.part = clone(mine.part);
   s.part.features = s.part.features.filter((f) => !mine.removed.has(f.id));
   if (now.name !== mine.part.name) s.part.name = now.name;
+  if (now.named) s.part.named = true;
   for (const line of mine.held) take(line, mine);
   for (const [name, p] of Object.entries(now.params)) {
     const was = mine.part.params[name];
@@ -1085,7 +1087,9 @@ function keepEarlier(mine) {
 }
 
 // The line without what would undo a change made by hand since its request was sent, or null if nothing is left of it.
+// A name they typed stays however long ago that was, unless what they said since asks for another.
 function asTheyLeftIt(line, mine) {
+  if (typeof line.rename === 'string' && s.part.named && !(mine.naming && s.part.name === mine.part.name)) return null;
   if (mine.removed.has(line.feature?.id)) return null;
   const joint = mine.turned.has(line.joint?.id) && s.part.joints?.find((j) => j.id === line.joint.id);
   return joint ? { ...line, joint: { ...line.joint, now: joint.now } } : line;
@@ -1194,12 +1198,17 @@ function settleAsk(name) {
 
 // ---------- showing ----------
 
+// Not while they are in the box, or the letters they are typing would go.
+function showName() {
+  if (document.activeElement !== $('part-name')) $('part-name').value = s.part.name;
+}
+
 function drawUndo() {
   $('undo').disabled = !past.length && !unanswered().length;
 }
 
 function draw() {
-  $('part-name').value = s.part.name;
+  showName();
   drawUndo();
   $('redo').disabled = !future.length;
   $('sample-tag').hidden = !s.example;
@@ -1772,8 +1781,13 @@ $('new').onclick = () => {
 };
 $('part-name').onchange = (e) => {
   const name = e.target.value.trim();
-  if (name) edit(() => applyLine(s.part, { rename: name }));
+  if (!name) return;
+  edit(() => {
+    applyLine(s.part, { rename: name });
+    s.part.named = true;
+  });
 };
+$('part-name').onblur = showName;
 $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.look(b.dataset.view);
 for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);

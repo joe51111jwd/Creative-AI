@@ -117,6 +117,18 @@ test('Claude is asked which photos do not show the part, except when it has to b
   for (const task of ['rough', 'words', 'repair']) assert.doesNotMatch(now(task), /"empty"/, task);
 });
 
+test('Claude is asked which side each photo shows, except when it has to be quick', () => {
+  const prompt = (task) => buildPrompt({ part: emptyPart(), task }).split('---- NOW ----');
+  for (const task of ['fill', 'look', 'check']) assert.match(prompt(task)[1], /every photo that shows the part, .* in a \{"seen"\} line right after \{"say"\}/, task);
+  for (const task of ['rough', 'words', 'repair']) assert.doesNotMatch(prompt(task)[1], /"seen"/, task);
+  const line = prompt('look')[0].split('\n').find((l) => l.startsWith('{"seen"'));
+  const example = line.slice(0, line.indexOf('  '));
+  assert.equal(applyLine(emptyPart(), JSON.parse(example)).pictures.length, 1);
+  assert.match(line, /Leave out the MODEL picture/);
+  assert.match(line, /Compare the photo with the MODEL picture/);
+  assert.match(line, /Never ask the person which side it is/);
+});
+
 test('each length is listed with its fraction of the longest outside length', () => {
   const part = emptyPart();
   applyLine(part, { param: 'length', value: 9, unit: 'cm', source: 'guess' });

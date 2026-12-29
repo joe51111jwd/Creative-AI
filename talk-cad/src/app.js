@@ -544,7 +544,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   let first = null;
   const gone = () => mine !== turn && mine !== aside;
   const lineIn = lineReader((line) => {
-    if (mine === aside && !line.stop && !line.empty) { // which pictures are empty holds whatever was said since
+    if (mine === aside && !line.stop && !line.empty && !line.seen) { // what a picture shows holds whatever was said since
       mine.held.push(line);
       freeAside();
     } else if (mine === aside || (mine === turn && (!mine.now || stillWanted([line], mine.part, mine.now).length))) take(line, mine);
@@ -845,6 +845,16 @@ function take(line, mine) {
   if (res.kind === 'empty') {
     // The MODEL picture and the closer cuts have no shot, so they are passed over.
     for (const n of res.numbers) if (mine.pics[n - 1]?.shot) camera.drop(mine.pics[n - 1].shot);
+  }
+  if (res.kind === 'seen') {
+    for (const { picture, ...seen } of res.pictures) {
+      const shot = mine.pics[picture - 1]?.shot;
+      if (!shot) continue;
+      const kept = camera.views.filter((v) => shows(shot, v));
+      for (const v of new Set([shot, ...kept])) v.seen = seen;
+      // The camera's own picture is often not kept itself, so the event names the kept side it stands for.
+      trace('seen', { picture, view: (kept.includes(shot) ? shot : kept[0])?.id ?? null, ...seen }, mine.event);
+    }
   }
   if (res.kind === 'stop') {
     if (mine === aside) stopTurn();

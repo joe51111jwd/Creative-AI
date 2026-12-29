@@ -13,6 +13,9 @@ export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
 
 export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'loft', 'fillet', 'chamfer', 'shell'];
 
+// What a picture can show, in the frame of the model.
+const SEEN_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'inside'];
+
 export function emptyPart() {
   return { name: 'Untitled part', params: {}, features: [], joints: [], notes: [] };
 }
@@ -140,8 +143,12 @@ export function applyLine(part, line) {
   if (typeof line.stop === 'string') return { kind: 'stop', text: line.stop.slice(0, 400) };
   // Pictures without the part, by number. Nothing in the part changes.
   if (Array.isArray(line.empty)) return { kind: 'empty', numbers: line.empty.filter((n) => Number.isInteger(n) && n > 0) };
+  if (Array.isArray(line.seen)) return { kind: 'seen', pictures: line.seen.filter(isSeen).map(({ picture, side, open, pieces, sure }) => ({ picture, side, open, pieces, sure })) };
   return { kind: 'ignored' };
 }
+
+const isSeen = (p) => Number.isInteger(p?.picture) && p.picture > 0 && SEEN_SIDES.includes(p.side) &&
+  typeof p.open === 'boolean' && typeof p.sure === 'boolean' && Array.isArray(p.pieces) && p.pieces.every((name) => typeof name === 'string');
 
 function applyParam(part, line) {
   const name = line.param;

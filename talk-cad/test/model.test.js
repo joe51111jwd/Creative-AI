@@ -49,6 +49,18 @@ test('pictures without the part are passed on by number, and change nothing', ()
   assert.deepEqual(p, emptyPart());
 });
 
+test('what each picture shows is passed on without broken entries, and changes nothing', () => {
+  const p = emptyPart();
+  const good = { picture: 2, side: 'front', open: false, pieces: ['base', 'arm'], sure: true };
+  const inside = { picture: 3, side: 'inside', open: true, pieces: [], sure: false };
+  assert.deepEqual(applyLine(p, { seen: [good, { ...inside, extra: 1 }] }), { kind: 'seen', pictures: [good, inside] });
+  const broken = [null, 2, 'front', [], {}, { picture: 0 }, { picture: 1.5 }, { picture: '2' }, { side: 'edge' }, { side: undefined }, { open: 'no' }, { pieces: 'base' }, { pieces: [1] }, { sure: undefined }]
+    .map((b, i) => (i < 5 ? b : { ...good, ...b }));
+  assert.deepEqual(applyLine(p, { seen: [...broken, good] }).pictures, [good]);
+  for (const seen of [3, 'front', null, good]) assert.equal(applyLine(p, { seen }).kind, 'ignored');
+  assert.deepEqual(p, emptyPart());
+});
+
 test('bad lines are refused without damage', () => {
   const p = emptyPart();
   for (const line of [null, 5, [], {}, { param: 'pi', value: 3 }, { param: 'a b', value: 1 }, { param: 'w', value: 'wide' }, { feature: { id: 'x', type: 'laser' } }, { feature: { type: 'hole' } }, { remove: 'ghost' }, { param: '__proto__', value: 1 }]) {

@@ -7,7 +7,8 @@
 //   screws: { d, at: [[x, y], ...], from, to }, holes through the part. An opening has them from `from` to `to`.
 //   hollows: more solids that are taken out of the part, but not out of its opening. One with `inner` is a ring around that diameter.
 //   shaft: the diameter of the shaft of a motor.
-// A rod or a screw with `clear` is at least that wide in an opening. An entry that is a function takes the "len" of the step.
+// A rod or a screw with `clear` is at least that wide in an opening. One with `hole` is pressed or melted into the plastic: its opening
+// is that wide whatever the gap, and what is wider than that sits in the material around it. An entry that is a function takes the "len" of the step.
 
 // A servo with its shaft along Z. "at" is where the middle of the shaft crosses the top of the body, and the
 // body lies towards -X, with `end` mm of it on the other side.
@@ -140,6 +141,14 @@ const nut = (d, af, h) => ({
   hollows: [{ d, at: [0, 0], from: 0, to: h }],
 });
 
+// A brass insert with a thread, melted into plastic. "at" is the middle of the face that ends flush with the plastic, and "axis" points
+// out of the plastic there, as for the screw that goes in: the body lies from "at" the other way, into the plastic.
+//   d: over the knurls    long    hole: the diameter of the hole it is melted into
+const insert = (thread, d, long, hole) => ({
+  solids: [{ d, hole, at: [0, 0], from: -long, to: 0 }],
+  hollows: [{ d: thread, at: [0, 0], from: -long, to: 0 }],
+});
+
 const PARTS = {
   // TowerPro SG90. https://components101.com/sites/default/files/component_datasheet/SG90%20Servo%20Motor%20Datasheet.pdf
   // gives the body as 22.2 x 11.8, 32.2 over the ears and 16 to their underside, and
@@ -256,6 +265,15 @@ const PARTS = {
   'nut M5': nut(5, 8, 4.7),
   'nut M6': nut(6, 10, 5.2),
   'nut M8': nut(8, 13, 6.8),
+  // ruthex RX-M2x4, RX-M2.5x5.7, RX-M3x5.7, RX-M4x8.1 and RX-M5x9.5: the lengths are in these names, the outsides are in the drawings at
+  // https://www.ruthex.de/pages/cad-daten, but for M2, and the holes are the drills the maker sells for them (3.2, 4.0, 5.6 and 6.4).
+  // The outside of M2 is from https://github.com/nophead/NopSCADlib/blob/master/vitamins/inserts.scad, which has the same holes.
+  // Other makers have other sizes. The hole is as wide as the screw, without a thread, and the knurls are a plain ring.
+  'heat-set insert M2': insert(2, 3.6, 4, 3.2),
+  'heat-set insert M2.5': insert(2.5, 4.6, 5.7, 4),
+  'heat-set insert M3': insert(3, 4.6, 5.7, 4),
+  'heat-set insert M4': insert(4, 6.3, 8.1, 5.6),
+  'heat-set insert M5': insert(5, 7.1, 9.5, 6.4),
   // The usual brass nut for an 8 mm lead screw, LSN8x2 in https://github.com/nophead/NopSCADlib/blob/master/vitamins/leadnuts.scad.
   // No standard sets these sizes and some sellers have others, so measure yours. The thread is not modelled.
   'lead screw nut T8': flangedNut({
@@ -316,12 +334,18 @@ export function buySaid(list, { kinds, named }) {
 }
 
 /** The solids of the opening for a part, with `gap` mm of room around it. */
-export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, open, clear = 0, ...rod }) => {
+export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, open, clear = 0, hole, ...rod }) => {
   const deeper = seat ? 0 : gap;
   if (box) return { box: box.map((corner, i) => corner.map((v, k) => v + (i ? 1 : -1) * (k === 2 ? deeper : gap))) };
-  const across = rod.af ? { af: rod.af + 2 * gap } : { d: Math.max(rod.d + 2 * gap, clear) };
+  const across = rod.af ? { af: rod.af + 2 * gap } : { d: hole ?? Math.max(rod.d + 2 * gap, clear) };
   return { ...rod, ...across, from: rod.from - deeper, to: open ?? rod.to + deeper };
 });
+
+/** Whether a part is held by the material around its hole, which it is wider than. */
+export const isPressedIn = ({ solids }) => solids.some(({ hole }) => hole);
+
+/** The part as narrow as the holes it is pressed into, so without what sits in the material around them. */
+export const withoutGrip = (part) => ({ ...part, solids: part.solids.map((one) => (one.hole ? { ...one, d: one.hole } : one)) });
 
 /** The box around a part, as [low corner, high corner]. */
 export function boxAround({ solids }) {

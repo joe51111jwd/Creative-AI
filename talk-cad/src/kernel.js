@@ -3,7 +3,7 @@
 
 import { beltLengths, beltOutline } from './belt.js';
 import { keepsAway } from './clear.js';
-import { boughtPart, hasLength, openingFor } from './bought.js';
+import { boughtPart, hasLength, isPressedIn, openingFor, withoutGrip } from './bought.js';
 import { camDrive, camOutline } from './cam.js';
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { ballSides } from './egg.js';
@@ -89,6 +89,7 @@ const FLIP = Symbol('flip'); // on a shape whose texts are drawn mirrored, see r
 const ONLY = Symbol('only'); // on a text of which just the letter at this place is drawn, see alone()
 const BLOCK = Symbol('block'); // on a text around a wall that is drawn as one block larger by this much, see blocksAround()
 const DRIVE = Symbol('drive'); // on a cam: { wrong, drive }, the movement it has to make or why there is none
+const UNGRIPPED = Symbol('ungripped'); // on a bought part: made without what it presses into the material around its hole
 const HALF_ON = Symbol('halfOn'); // on a hollow sweep of which just the half away from this side is made, see thinHalf()
 const isGiven = (v) => (v ?? null) !== null;
 /** Whether a "hollow" leaves its walls closed all round. */
@@ -1799,7 +1800,8 @@ export function createKernel(r) {
 
   // A bought part, or with "op":"cut" the opening for it: larger by the gap, with a rod for each of its screws.
   function boughtSolid(f, at, ax, num) {
-    const part = boughtPart(f.part, num(f.len ?? 0));
+    const sold = boughtPart(f.part, num(f.len ?? 0));
+    const part = f[UNGRIPPED] ? withoutGrip(sold) : sold;
     const cuts = f.op === 'cut';
     const gap = cuts ? num(f.gap ?? 0) : 0;
     if (!(gap >= 0)) throw new Error('"gap" must not be less than 0');
@@ -8685,6 +8687,29 @@ export function createKernel(r) {
     return plainOf.get(body);
   }
 
+  const looseOf = new WeakMap(); // body -> it without what its bought parts press into the material around them, see ungripped()
+
+  // A finished body in which the bought parts that are pressed or melted in are only as wide as their holes.
+  // What is wider sits in the piece that holds them, and is meant to. The same body when it has none.
+  function ungripped(body, steps, num) {
+    if (!looseOf.has(body)) looseOf.set(body, madeWithout(bodySteps(steps), num, (entry) => stepUngripped(entry, num))?.body ?? body);
+    return looseOf.get(body);
+  }
+
+  function stepUngripped(entry, num) {
+    const { f, tools: list, solid } = entry;
+    if (!solid) return entry;
+    if (f.type === 'copy') {
+      const from = copiedFrom.get(list[0]);
+      const loose = from && ungripped(from.source.made.body, from.source.chain, num);
+      return loose && loose !== from.source.made.body ? copyOf(entry, from, loose) : entry;
+    }
+    if (f.type !== 'bought' || solid.op !== 'add' || !isPressedIn(boughtPart(f.part, num(f.len ?? 0)))) return entry;
+    const own = { ...f, [UNGRIPPED]: true };
+    const out = placedSolids(own, num, () => null, () => {}, null, null, null);
+    return { ...entry, f: own, tools: out.list, solid: { ...solid, ...out.more } };
+  }
+
   // The body made again with what `leave` gives for each step, as { body, chain }: null leaves the step out, and the
   // entry itself keeps it as it is. Null when nothing was left out, or when the rest is not sound.
   function madeWithout(chain, num, leave) {
@@ -11463,12 +11488,14 @@ export function createKernel(r) {
   // Compares the finished bodies of every two groups, before the joints turn them, but not
   // those in `told`, which gets the ones it reports too. Springs are left to findSunkSprings(). Pauses as findSticking() does.
   // A pocket is made for a piece without its text, so there the piece is compared without it too.
+  // An insert is wider than the hole it is melted into, so it is compared as wide as that.
   function* findRunThrough(groups, chains, told, num) {
     const found = [];
     const seenBy = (group, other) => {
       const { body } = groups.get(group);
       const sits = chains.get(other)?.some(({ f, solid }) => f.type === 'pocket' && f.for === group && solid);
-      return sits ? withoutText(body, chains.get(group), num).body : body;
+      const seen = sits ? withoutText(body, chains.get(group), num) : { body, chain: chains.get(group) ?? [] };
+      return ungripped(seen.body, seen.chain, num);
     };
     const full = [...groups].filter(([, { body }]) => body?.solids.length).sort(([a], [b]) => !a - !b); // the fixed body is named last
     for (const [i, [group]] of full.entries()) {

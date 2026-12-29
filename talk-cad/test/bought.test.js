@@ -1,14 +1,14 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { getOC, measureVolume } from 'replicad';
-import { BOUGHT, boughtPart, boxAround, buySaid, hasLength, toBuy } from '../src/bought.js';
+import { BOUGHT, boughtPart, boxAround, buySaid, hasLength, openingFor, toBuy } from '../src/bought.js';
 import { withoutBought } from '../src/kernel.js';
 import { buyAsked, emptyPart, onlyBought, paramsUsed, partsSaid, scaleWhole } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
 const build = (...features) => kernel.build({ name: 't', params: {}, features, notes: [] });
-const near = (got, want, slack = 0.01) => assert.ok(Math.abs(got - want) < slack, `got ${got}, wanted ${want}`);
+const near = (got, want, slack = 0.01, what = '') => assert.ok(Math.abs(got - want) < slack, `${what} got ${got}, wanted ${want}`);
 const servo = (part, more) => ({ id: 'servo', type: 'bought', part, axis: '+Z', at: [0, 0, 0], ...more });
 
 const isSound = (solid) => {
@@ -69,9 +69,17 @@ const outside = { // from the data sheets and the standards; the screws are 12 l
   'nut M5': hex(8, 4.7),
   'nut M6': hex(10, 5.2),
   'nut M8': hex(13, 6.8),
+  'heat-set insert M2': [3.6, 3.6, 4],
+  'heat-set insert M2.5': [4.6, 4.6, 5.7],
+  'heat-set insert M3': [4.6, 4.6, 5.7],
+  'heat-set insert M4': [6.3, 6.3, 8.1],
+  'heat-set insert M5': [7.1, 7.1, 9.5],
   'lead screw nut T8': [22, 22, 15],
   'horn standard': [21, 21, 6.8], // with the head of the middle screw
   'horn micro': [32, 6.9, 4.5],
+};
+const meltHoles = { // the holes the maker gives
+  'heat-set insert M2': 3.2, 'heat-set insert M2.5': 4, 'heat-set insert M3': 4, 'heat-set insert M4': 5.6, 'heat-set insert M5': 6.4,
 };
 const lengthOf = (part) => (hasLength(part) ? { len: 12 } : {});
 const block = { id: 'block', type: 'extrude', at: [0, 0, -60], depth: 100, shape: { kind: 'rect', w: 120, h: 80 } };
@@ -85,7 +93,8 @@ test('every bought part is one sound solid of its real size and fits in its own 
     for (const [place, gap] of [[{}, 0], [{ axis: '+X' }, 0.2]]) {
       const own = made(servo(part, { ...lengthOf(part), ...place }));
       const holed = made(block, servo(part, { ...lengthOf(part), ...place, op: 'cut', gap }));
-      assert.ok(measureVolume(holed.intersect(own)) < 1e-6, `${part} ${JSON.stringify(place)} with a gap of ${gap}`);
+      const grip = part in meltHoles ? (disc(outside[part][0]) - disc(meltHoles[part])) * outside[part][2] : 0;
+      near(measureVolume(holed.intersect(own)), grip, 1e-6, `${part} ${JSON.stringify(place)} with a gap of ${gap}`);
     }
   }
 });
@@ -106,6 +115,52 @@ test('each kind cuts the room it needs', () => {
   near(cutOut('bearing 608', { gap: 0.1 }), disc(22.2) * 7);
   const plate = { ...block, at: [0, 0, 0], depth: 2 };
   near(measureVolume(made(plate, servo('stepper nema17', { op: 'cut', gap: 0.1 }))), 2 * (120 * 80 - disc(22.2) - 4 * disc(3.4)));
+});
+
+test('the hole for an insert is as wide as its maker says, whatever the gap', () => {
+  for (const [part, hole] of Object.entries(meltHoles)) {
+    const long = outside[part][2];
+    for (const gap of [0, 0.2, 0.5]) near(cutOut(part, { gap }), disc(hole) * (long + 2 * gap));
+  }
+  const [low, high] = made(servo('heat-set insert M3')).boundingBox.bounds;
+  near(low[2], -5.7);
+  near(high[2], 0);
+});
+
+test('the opening of every other part still grows by the gap', () => {
+  const gap = 0.3;
+  for (const part of BOUGHT.filter((name) => !(name in meltHoles))) {
+    const { solids } = boughtPart(part, 12);
+    openingFor({ solids }, gap).forEach((open, i) => {
+      const { box, d, af, clear = 0, seat, open: end, from, to } = solids[i];
+      const deeper = seat ? 0 : gap;
+      if (box) {
+        const [low, high] = box;
+        assert.deepEqual(open.box, [[low[0] - gap, low[1] - gap, low[2] - deeper], [high[0] + gap, high[1] + gap, high[2] + deeper]], part);
+        return;
+      }
+      assert.deepEqual([open.d, open.af, open.from, open.to], [d && Math.max(d + 2 * gap, clear), af && af + 2 * gap, from - deeper, end ?? to + deeper], part);
+    });
+  }
+});
+
+test('an insert in its hole does not run through the plastic, and one without a hole does', () => {
+  const plate = { id: 'plate', type: 'extrude', at: [0, 0, -10], depth: 10, shape: { kind: 'rect', w: 60, h: 40 } };
+  const at = [[-10, 0, 0], [10, 0, 0]];
+  const of = (part, more) => ({ type: 'bought', part, axis: '+Z', at, ...more });
+  const overlaps = (...features) => build(...features).problems.filter((p) => p.kind === 'overlap').map((p) => p.groups);
+  for (const part of Object.keys(meltHoles)) {
+    const hole = of(part, { id: 'hole', op: 'cut', gap: 0.2 });
+    const inserts = of(part, { id: 'inserts', group: 'inserts' });
+    assert.deepEqual(build(plate, hole, inserts).problems, [], part);
+    assert.deepEqual(overlaps(plate, inserts), [['inserts', '']], part);
+  }
+  const hole = of('heat-set insert M3', { id: 'hole', op: 'cut', gap: 0.2 });
+  const inserts = of('heat-set insert M3', { id: 'inserts', group: 'inserts' });
+  const twin = (move) => ({ id: 'twin', type: 'copy', group: 'twin', of: 'inserts', move });
+  const moved = { ...hole, id: 'more', at: at.map(([x, y, z]) => [x, y + 12, z]) };
+  assert.deepEqual(overlaps(plate, hole, moved, inserts, twin([0, 12, 0])), []);
+  assert.deepEqual(overlaps(plate, hole, inserts, twin([0, 12, 0])), [['twin', '']]);
 });
 
 test('a bearing is open in the middle and has a groove between its rings on both faces', () => {
@@ -396,6 +451,7 @@ test('what to buy names every kind of part, and screws by their length', () => {
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 1 }, { part: 'gearmotor TT', count: 1 }]), '1 N20 gearmotor, 1 TT gearmotor');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 2 }, { part: 'gearmotor TT', count: 2 }]), '2 N20 gearmotors, 2 TT gearmotors');
   assert.equal(toBuy([{ part: 'lead screw nut T8', count: 1 }]), '1 T8 lead screw nut');
+  assert.equal(toBuy([{ part: 'heat-set insert M3', count: 4 }, { part: 'heat-set insert M2.5', count: 1 }]), '4 M3 heat-set inserts, 1 M2.5 heat-set insert');
   assert.equal(
     toBuy(BOUGHT.filter((name) => name.startsWith('coupling')).map((part, i) => ({ part, count: i + 1 }))),
     '1 5 to 5 mm coupling, 2 5 to 8 mm couplings, 3 6.35 to 8 mm couplings, 4 8 to 8 mm couplings',
@@ -425,11 +481,14 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('which motors do i need'), 'To buy: 2 standard servos.');
   assert.equal(answer('which motors do i need', partOf(servo('gearmotor TT', { at: [[0, 0, 0], [80, 0, 0]] }))), 'To buy: 2 TT gearmotors.');
   assert.equal(answer('how many bearings do i need'), 'The model has no bearings to buy.');
-  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, couplings, screws or nuts to buy.');
+  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, couplings, screws, nuts or inserts to buy.');
   const coupled = partOf(servo('coupling 5x8'), servo('screw M3', { id: 'screw', len: 12, at: [40, 0, 0] }));
   for (const words of ['what couplings do i need', 'which shaft couplers do i need to buy']) assert.equal(answer(words, coupled), 'To buy: 1 5 to 8 mm coupling.');
   assert.equal(answer('what couplings do i need'), 'The model has no couplings to buy.');
   assert.equal(buySaid([{ part: 'lead screw nut T8', count: 1 }], { kinds: ['nut'], named: 'nuts' }), 'To buy: 1 T8 lead screw nut.');
+  const melted = partOf(bracket, servo('heat-set insert M3', { group: 'inserts', at: [[0, 0, -4], [20, 0, -4]] }));
+  for (const words of ['what do i need to buy', 'what inserts do i need', 'how many heat-set inserts do i need', 'which threaded inserts do i need to buy']) assert.equal(answer(words, melted), 'To buy: 2 M3 heat-set inserts.', words);
+  assert.equal(answer('what inserts do i need'), 'The model has no inserts to buy.');
   near(measureVolume(kernel.body()), before);
   assert.deepEqual(kernel.toBuy(part), kernel.buildToPrint(part));
 });

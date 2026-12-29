@@ -142,6 +142,68 @@ test('a new tab is empty and offers the last part, also after a reload and the e
   assert.deepEqual(await stored(), before);
 });
 
+const NOTHING_YET = 'There is nothing to save yet.';
+const OFFERED = `${NOTHING_YET} “Go on with Bracket” brings that part back, so that it can be saved.`;
+const saveResult = () => bench.page.locator('#save-result').textContent();
+const kinds = () => bench.page.locator('[data-save]').evaluateAll((all) => all.filter((b) => b.checkVisibility()).map((b) => b.dataset.save));
+const openMenu = () => bench.page.locator('#save').evaluate((d) => (d.open = true));
+async function savesNothing(want) {
+  let files = 0;
+  const count = () => files++;
+  bench.page.on('download', count);
+  await openMenu();
+  const shown = await kinds();
+  assert.deepEqual(shown, ['step', 'stl', '3mf', 'glb', 'json']);
+  for (const kind of shown) {
+    await bench.page.evaluate(() => (document.querySelector('#save-result').textContent = ''));
+    await bench.page.click(`[data-save="${kind}"]`);
+    await until(() => !/^(Preparing.*)?$/.test(document.querySelector('#save-result').textContent));
+    assert.equal(await saveResult(), want, kind);
+  }
+  await wait(300);
+  bench.page.off('download', count);
+  assert.equal(files, 0);
+}
+
+test('the Save menu of the empty page saves nothing and names the last part, and once that is back it saves every kind', async () => {
+  await savesNothing(OFFERED);
+  await type('save the project');
+  await until((t) => document.querySelector('#said').textContent === t, OFFERED);
+  const { page } = bench;
+  await newTab();
+  await goOn().click();
+  await dimsAre('45 mm', '20 mm', '10 mm');
+  await openMenu();
+  for (const kind of await kinds()) {
+    const [file] = await Promise.all([bench.page.waitForEvent('download'), bench.page.click(`[data-save="${kind}"]`)]);
+    assert.equal(file.suggestedFilename(), `bracket.${kind}`);
+    await until(() => /^Saved /.test(document.querySelector('#save-result').textContent));
+  }
+  await bench.page.close();
+  bench.page = page;
+});
+
+test('without a last part the Save menu says only that there is nothing yet, and a project of sizes alone is saved', async () => {
+  const { page } = bench;
+  const context = await page.context().browser().newContext();
+  bench.page = await context.newPage();
+  await bench.page.goto(new URL('./', page.url()).href);
+  await until(() => document.querySelector('#steps li'));
+  await bench.page.click('#new');
+  await until(() => !document.querySelector('#steps li'));
+  await savesNothing(NOTHING_YET);
+  const part = { name: 'Sizes', params: { w: { value: 40, unit: 'mm', source: 'said', label: 'Width' } }, features: [] };
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await size('Width').waitFor();
+  await openMenu();
+  const [file] = await Promise.all([bench.page.waitForEvent('download'), bench.page.click('[data-save=json]')]);
+  assert.equal(file.suggestedFilename(), 'sizes.json');
+  await bench.page.click('[data-save=step]');
+  await until((t) => document.querySelector('#save-result').textContent === t, NOTHING_YET);
+  await context.close();
+  bench.page = page;
+});
+
 test('its button brings back the part, its talk and Undo, and then a reload does', async () => {
   await goOn().click();
   await dimsAre('45 mm', '20 mm', '10 mm');

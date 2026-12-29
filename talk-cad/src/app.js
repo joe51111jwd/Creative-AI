@@ -966,7 +966,7 @@ function renamePiece({ group, name, taken }) {
 }
 
 function saveNamed(name) {
-  if (!hasSteps(s.part)) return say(NOTHING_YET);
+  if (!hasSteps(s.part)) return say(nothingYet());
   takeName(name);
   askWhichFile(`Named it ${s.part.name}. Say which: STEP, STL, 3MF, GLB or project.`);
 }
@@ -5648,10 +5648,12 @@ function drawStartNote() {
     : `Start goes on with ${s.part.name}. Press New part first to begin another one.`;
 }
 
+const goOnText = () => `Go on with ${lastOne.part.name || 'your last part'}`;
+
 // They did not ask for the part that is there when the page opens, so it says what it is.
 function drawLastPart() {
   $('go-on').hidden = !lastOne || s.example || stage.dataset.mode !== 'idle';
-  if (lastOne) $('go-on').lastElementChild.textContent = `Go on with ${lastOne.part.name || 'your last part'}`;
+  if (lastOne) $('go-on').lastElementChild.textContent = goOnText();
   if (lastPart && (stage.dataset.mode !== 'idle' || asFiled(s.part) !== lastPart)) lastPart = null;
   $('last-tag').hidden = !lastPart || !$('rough-tag').hidden; // they stand in the same place
   if (!lastPart) return;
@@ -6897,6 +6899,8 @@ async function filmPart(part, onProgress, signal) {
 }
 
 const NOTHING_YET = 'There is nothing to save yet.';
+// The empty page may offer their last part, which is likely the one they want to save.
+const nothingYet = () => ($('go-on').hidden ? NOTHING_YET : `${NOTHING_YET} “${goOnText()}” brings that part back, so that it can be saved.`);
 
 // Says this, and then takes a kind of file alone as the answer, for the whole part or only the `piece` of that name, or of a list of names, or all but { except: names }.
 function askWhichFile(words, piece = null) {
@@ -6907,7 +6911,7 @@ function askWhichFile(words, piece = null) {
 
 function refuseFile(answer) {
   if (hasSteps(s.part)) askWhichFile(answer);
-  else say(NOTHING_YET);
+  else say(nothingYet());
 }
 
 const namesSaid = (piece) => [piece.except ?? piece].flat();
@@ -6927,7 +6931,7 @@ async function saveAloud(asked, piece = null, toPrint = false) {
     await early.over; // nobody knows yet how many pieces it has
   }
   const format = kindToSave(asked, piece, toPrint);
-  if (!hasSteps(s.part)) return say(NOTHING_YET);
+  if (!hasSteps(s.part)) return say(nothingYet());
   const gone = piece && namesSaid(piece).find((name) => !aloneNamed(name, s.part));
   if (gone) return say(piece.except ? `There is no ${gone} to leave out any more.` : `There is no ${gone} to save any more.`);
   if (piece?.except && !aloneNamed(piece, s.part).shown.length) return say(`Without ${theNames(piece.except)} nothing is left to save.`);
@@ -6979,7 +6983,7 @@ let lastSaved = ''; // the name of the last file that the browser got from this 
 
 // Saves several kinds of file asked for in one sentence, one after the other, and says how all of them went at the end.
 async function saveAllAloud(formats) {
-  if (!hasSteps(s.part)) return say(NOTHING_YET);
+  if (!hasSteps(s.part)) return say(nothingYet());
   whichFile = 0;
   if (early) {
     say(PREPARING_FILES);
@@ -7099,6 +7103,10 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
     filesInMaking++; // keeps that line
     await early.over; // what cannot be built is told with the file
     filesInMaking--;
+  }
+  if (!(format === 'json' ? isPart(s.part) : hasSteps(s.part))) { // sizes without a step are work worth keeping
+    note.textContent = nothingYet();
+    return;
   }
   const file = fileNow(format, aloud, piece, toPrint);
   // With the menu closed nobody sees the note, so the page says it instead. What was asked for in words

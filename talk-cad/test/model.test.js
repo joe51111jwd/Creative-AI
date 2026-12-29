@@ -4278,6 +4278,39 @@ test('a slower answer does not add what the words have put in that place since',
   for (const line of kept) assert.deepEqual(sortLate([line], was, now), { wanted: [line], overtaken: false }, line.feature.id);
 });
 
+test('a slower answer does not add again what is a little beside it, or in another group', () => {
+  const step = (id, type, at, more) => ({ feature: { id, type, at, ...more } });
+  const late = (first, ...lines) => {
+    const now = emptyPart();
+    for (const line of [first].flat()) applyLine(now, line);
+    return sortLate(lines, emptyPart(), now).wanted;
+  };
+  const window = (id, x, more) => step(id, 'extrude', [x, 0, 20], { op: 'cut', group: 'tray', depth: 2, shape: { kind: 'rect', w: 8, h: 9, r: 1 }, ...more });
+  const roller = (id, d, more) => step(id, 'cylinder', [60, -9, 25], { axis: '+Y', d, h: 18, ...more });
+  const hole = (id, x) => step(id, 'hole', [x, 0, 5], { d: 3, depth: 'through' });
+  const box = step('box', 'extrude', [0, 0, 0], { depth: 20, shape: { kind: 'rect', w: 60, h: 40 } });
+  const lid = (z, depth) => step('lid', 'extrude', [0, 0, z], { ...box.feature, id: 'lid', group: 'lid', at: [0, 0, z], depth });
+
+  assert.deepEqual(late(window('a', -60.4), window('b', -59)), []);
+  assert.deepEqual(late(roller('a', 7.5, { group: 'tray' }), { param: 'roller_d', value: 5.5 }, roller('b', 'roller_d'), { ask: 'How thick is it?', params: ['roller_d'] }), [], 'its size and question go with it');
+
+  const kept = [
+    ['holes side by side', hole('a', 0), hole('b', 4)],
+    ['windows further apart', window('a', -60), window('b', -57)],
+    ['a window of another size', window('a', -60.4), window('b', -59, { shape: { kind: 'rect', w: 8, h: 20 } })],
+    ['the same window in another piece', window('a', -60), window('b', -60, { group: 'cover' })],
+    ['a pin through a sleeve', roller('sleeve', 12, { group: 'tray' }), roller('pin', 4)],
+    ['a sleeve around a pin', roller('pin', 4, { group: 'tray' }), roller('sleeve', 12)],
+    ['a pin in a thin hollow sleeve', roller('sleeve', 7.5, { group: 'tray', hollow: { t: 1, open: ['+Y', '-Y'] } }), roller('pin', 5.5)],
+    ['a pin in a thin bored sleeve', [roller('sleeve', 7.5, { group: 'tray' }), roller('bore', 5.5, { group: 'tray', op: 'cut' })], roller('pin', 5.5)],
+    ['a thin bored sleeve around a pin', roller('pin', 5.5, { group: 'tray' }), roller('sleeve', 7.5), roller('bore', 5.5, { op: 'cut' })],
+    ['a long pin through a short roller', roller('a', 7.5, { group: 'tray' }), step('pin', 'cylinder', [60, -20, 25], { axis: '+Y', d: 5.5, h: 40 })],
+    ['a lid on a box', box, lid(20, 4)],
+    ['a thin sheet on another', { feature: { ...box.feature, depth: 0.8 } }, lid(0.8, 0.8)],
+  ];
+  for (const [what, first, ...lines] of kept) assert.deepEqual(late(first, ...lines), lines, what);
+});
+
 test('a slower answer does not put a plain number where a size that changed since is used', () => {
   const plate = (w, h) => ({ feature: { id: 'plate', type: 'extrude', depth: 5, shape: { kind: 'rect', w, h } } });
   const was = emptyPart();

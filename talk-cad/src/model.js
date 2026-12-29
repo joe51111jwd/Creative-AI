@@ -1028,35 +1028,70 @@ function standsAt(f, scope) {
   return out;
 }
 
-// Whether all of the late step stands where one of `theirs` does: the same kind of step in the same
-// group, on the same axis, with its middle within 1 mm, or within a quarter of its width when it is tiny.
-function standsThere(late, theirs, lateScope, scope) {
-  const kind = (f) => [f.type, f.op ?? 'add', f.group ?? ''].join();
-  const others = theirs.filter((f) => kind(f) === kind(late));
+// The sizes of a step's outline and its length, as { across, long }. Those that are not given are left out.
+function sizesAcross(f, scope) {
+  const read = (v) => {
+    try {
+      return Math.abs(evaluate(v, scope));
+    } catch {
+      return undefined; // not given, or "through"
+    }
+  };
+  const across = [f.d, f.d2, f.shape?.d, f.shape?.w, f.shape?.h, f.shape?.af, f.size].flat().map(read);
+  return { across, long: read(f.type === 'extrude' || f.type === 'hole' ? f.depth : f.h) };
+}
+
+const ALIKE = 2 / 3; // sizes nearer to each other than this are taken for two guesses at the same one
+const alikeSize = (a, b) => (a === undefined || b === undefined ? a === b : Math.min(a, b) >= ALIKE * Math.max(a, b));
+
+// Whether two steps have an outline of the same kind, turned the same way and of about the same size. Drawn ones don't tell.
+function alikeAcross(a, b, sizesA, sizesB) {
+  const drawn = (f, sizes) => f.path || f.profile || f.sections || sizes.across.every((v) => v === undefined);
+  const turned = (f) => JSON.stringify([f.shape?.kind, f.shape?.angle ?? 0, f.rot?.axis, f.rot?.deg]);
+  if (drawn(a, sizesA) || drawn(b, sizesB) || turned(a) !== turned(b) || sizesA.across.length !== sizesB.across.length) return false;
+  return sizesA.across.every((v, i) => alikeSize(v, sizesB.across[i]));
+}
+
+// Whether all of the late step stands where one of `theirs` does: the same kind of step on the same axis, with its
+// middle within a quarter of its width, but no more than 3 mm. When the sizes differ it is no more than 1 mm, and so
+// it is along the axis, where thin pieces lie on each other. In another group only a solid of about the same size counts,
+// as a piece may run through another; `steps` are all steps in their order, to see whether one of the two is bored.
+function standsThere(late, theirs, steps, lateScope, scope) {
+  const group = (f) => f.group ?? '';
+  const kind = (f) => [f.type, f.op ?? 'add'].join();
+  const solid = late.type !== 'hole' && (late.op ?? 'add') === 'add';
+  const others = theirs.filter((f) => kind(f) === kind(late) && (solid || group(f) === group(late)));
   if (!others.length) return false;
   const places = (f, sizes) => {
     try {
-      return standsAt(f, sizes);
+      return standsAt(f, sizes) ?? [];
     } catch {
-      return null; // a size it uses is not there; the engine reports it
+      return []; // a size it uses is not there; the engine reports it
     }
   };
   const mine = places(late, lateScope);
-  if (!mine?.length) return false;
-  const near = Math.min(1, ...[late.d, late.shape?.d, late.shape?.w, late.shape?.h, late.shape?.af, late.size].flat().map((v) => {
-    try {
-      return evaluate(v, lateScope) / 4;
-    } catch {
-      return 1; // not given
-    }
-  }));
-  const spots = others.flatMap((f) => (places(f, scope) ?? []).map((spot) => ({ ...spot, through: f.depth === 'through' })));
-  return mine.every((a) => spots.some((b) => {
+  if (!mine.length) return false;
+  const size = sizesAcross(late, lateScope);
+  const given = size.across.filter((v) => v !== undefined);
+  const near = given.length ? Math.min(3, ...given.map((v) => v / 4)) : 1;
+  const isNear = (a, b, far, farAlong) => {
     const apart = a.mid.map((v, k) => v - b.mid[k]);
     const along = dot(apart, a.dir);
-    const between = late.depth === 'through' || b.through ? apart.map((v, k) => v - along * a.dir[k]) : apart;
-    return Math.abs(dot(a.dir, b.dir)) > 0.999 && Math.hypot(...between) <= near;
-  }));
+    return Math.abs(dot(a.dir, b.dir)) > 0.999 && Math.abs(along) <= farAlong && Math.hypot(...apart.map((v, k) => v - along * a.dir[k])) <= far;
+  };
+  const isCut = (f) => f.type === 'hole' || f.op === 'cut';
+  const bored = (f) => Boolean(f.hollow || f.wall || f.shape?.holes || f.shape?.band)
+    || steps.slice(steps.indexOf(f) + 1).some((c) => isCut(c) && group(c) === group(f) && places(c, lateScope).some((b) => mine.some((a) => isNear(a, b, near, Infinity))));
+  const spots = others.flatMap((f) => {
+    const theirSize = sizesAcross(f, scope);
+    const alike = alikeAcross(late, f, size, theirSize);
+    const apart = group(f) !== group(late);
+    if (apart && (!alike || !alikeSize(size.long, theirSize.long) || bored(f) || bored(late))) return [];
+    const far = alike ? near : Math.min(1, near);
+    const farAlong = late.depth === 'through' || f.depth === 'through' ? Infinity : Math.min(1, near, apart ? (size.long ?? Infinity) / 4 : Infinity);
+    return places(f, scope).map((spot) => ({ spot, far, farAlong }));
+  });
+  return mine.every((a) => spots.some(({ spot, far, farAlong }) => isNear(a, spot, far, farAlong)));
 }
 
 // Whether `late` has a plain number where `is` follows one of the sizes that `changed` tells of.
@@ -1093,6 +1128,7 @@ export function sortLate(lines, was, now) {
   const theirs = now.features.filter((f) => changed(f.id, step));
   const scope = scopeOf(now);
   const lateScope = { ...scopeOf({ params: Object.fromEntries(lines.filter((l) => typeof l.param === 'string').map((l) => [l.param, l])) }), ...scope };
+  const steps = [...now.features, ...lines.map((l) => l.feature).filter(Boolean)];
   const sizeChanged = (expr) => [...paramsUsed([expr], { params: { ...was.params, ...now.params } })].some((name) => changed(name, size));
   const inRemoved = (line) => Boolean(thing(line)) && groupsIn(thing(line)).some((g) => removed.has(g));
   const outdated = (line) => {
@@ -1101,7 +1137,7 @@ export function sortLate(lines, was, now) {
     if (inRemoved(line)) return true;
     const is = line.feature ? step(now, late.id) : line.joint ? joint(now, late.id) : tie(now, late.id);
     if (is) return losesSize(late, is, sizeChanged);
-    return Boolean(line.feature) && standsThere(late, theirs, lateScope, scope);
+    return Boolean(line.feature) && standsThere(late, theirs, steps, lateScope, scope);
   };
   const own = [...dropped].filter((line) => !inRemoved(line)).length;
   for (const line of lines) if (!dropped.has(line) && outdated(line)) dropped.add(line);

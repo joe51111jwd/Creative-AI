@@ -218,6 +218,23 @@ Ratio: one turn of the pinion moves the rack by pi * M * teeth, so each degree b
 Moves: the shaft with the pinion has a hinge about its own axis, the rack a slide along its length. One tie from pinion to rack, ratio pi * M * teeth / 360: minus with the pinion's axis "+Y", the rack's "+X" and the rack below the pinion (-Z), plus when the rack is above. The rack's limits keep its teeth at the pinion.`,
   },
   {
+    name: 'Belt or chain drive',
+    words: ['belt drive', 'chain drive', 'timing belt', 'toothed belt', 'pulley drive', 'belt and pulley', 'sprocket', 'roller chain'],
+    about: `Bodies: a frame, two or more pulleys, or sprockets for a chain, each fixed on a shaft of its own, one belt or chain round them all, and a tensioner.
+Frame: a plate or two parallel plates, 0.03 to 0.06 thick, or a closed box. It clears the belt and the rims all round, and one plate or cover comes off so that the belt can be put on.
+Pulleys: discs 0.1 to 0.5 across, with a seat for the belt between two rims, or a groove for a round or V-shaped belt. The seat is 1.05 to 1.15 of the belt's width, at least 0.5 mm wider than the belt. Each rim is at least 1 mm thick and stands out past the belt's outer face by about the belt's thickness, so that the belt cannot run off.
+Belt: 0.03 to 0.1 wide and 0.005 to 0.02 thick, at least 1 mm. A toothed belt has its teeth inside and runs on toothed pulleys, pitch * teeth / pi wide at the belt's middle line. Unless they ask for the teeth, make belt and seats smooth and keep the tooth counts as sizes.
+Sprockets: flat toothed discs without rims, 0.55 of the pitch thick, the pitch being the way from one chain roller to the next. The teeth reach in between the chain's side plates and keep it on. The rollers lie on a circle pitch / sin(180 / teeth) across; the gaps between the teeth go down to 0.6 of the pitch less than that, the tips to 0.6 more. A hub beside the disc is narrower than 0.9 of the pitch less.
+Shafts: all parallel, 0.03 to 0.08 across. The belt pulls them toward each other, so each is held at both ends, in bearings or bosses in two plates, or on one side in a long boss, at least 2 to 3 times as long as the shaft is wide, with its pulley close to it.
+Places: all pulleys lie in one plane, the middles of their seats at the same height along the shafts, or the belt runs off. The shafts of two pulleys are at least the difference of their diameters apart, so that the belt goes at least a third of the way round the small one, and far enough that the rims clear each other.
+Tensioner: a smooth roller on a pin, in the plane of the pulleys, that presses on the side of the belt that runs slack, just after the driving pulley. Its pin sits on a small plate with one or two slots, square to that side of the belt, for the screws that hold it, or on an arm that turns about a bolt and is held by a screw in a curved slot or pulled by a spring. Instead of it the motor's own plate can have slots, along the line between the two shafts.
+Belt step: one extrude of one "belt" shape, as deep as the belt is wide, in a group of its own without a joint: it stays where it is while the pulleys turn. Its pulleys have the same middles and seat diameters as the real ones, a roller that presses from outside with "side":"outside".
+Chain step: the same, 1.2 of the pitch deep, with "t" 0.9 of the pitch and each "d" the rollers' circle minus 0.9 of the pitch. Then in its group a "cut" with the same "belt" shape but "t" 0.8 of the pitch, 0.65 of the pitch deep and in the middle of the width: the channel in which the teeth run.
+Joints: one hinge for each shaft, with all that is fixed on it as its group, about its own axis. All axes point the same way. The driving one goes from 0 to 360, the others get wide limits.
+Ties: one from the driving to each driven pulley, ratio first diameter over second, both where the belt lies. With a toothed belt or a chain it is first teeth over second. It is plus for pulleys on the same side of the belt, as both turn the same way, and minus for one on the other side of it.
+Moves: the driving shaft turns, and the belt takes all the others round with it, a smaller pulley faster and a larger one slower.`,
+  },
+  {
     name: 'Crank and piston',
     words: [
       'crank and piston', 'crank with piston', 'piston and crank', 'piston engine', 'crank slider', 'slider crank', 'crankshaft', 'crank shaft',

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { beltOutline } from '../src/belt.js';
 import { drive, linkageProblems, mechanismOf, pointAt } from '../src/linkage.js';
 import { MECHANISMS, findMechanism, findMechanisms } from '../src/mechanisms.js';
 import { emptyPart } from '../src/model.js';
@@ -34,6 +35,9 @@ test('things with linked pieces are found by the names people say', () => {
     'Planetary gears': ['a planetary gearbox', 'planetary gears', 'an epicyclic gear train', 'a planetary reduction gearbox'],
     'Worm drive': ['a worm gear', 'a worm drive', 'a worm gearbox'],
     'Rack and pinion': ['a rack and pinion', 'a rack-and-pinion'],
+    'Belt or chain drive': [
+      'a motor that drives a wheel with a timing belt', 'a chain drive with two sprockets', 'a belt drive', 'a belt-drive', 'a toothed belt', 'a pulley drive', 'a belt and pulleys', 'a roller chain',
+    ],
     'Crank and piston': ['a piston engine', 'a crank slider', 'a slider-crank', 'the crankshaft', 'a small piston engine', 'a model steam engine'],
     'Four-bar linkage': ['a four bar linkage', 'a 4-bar linkage', 'a rocker linkage', 'some kind of linkage'],
     'Walking leg': ['a walking robot with four legs', 'a hexapod', 'a walking mechanism', 'one robot leg', 'a Strandbeest', 'the Klann linkage', "Jansen's linkage", 'a Jansen linkage', 'a quadruped robot', 'two walking robots'],
@@ -65,6 +69,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a rack for spices', 'a box of worms', 'the planet Mars', 'a train',
     'a table with four legs', 'this leg is too short', 'a walking stick', 'legs for the robot vacuum',
     'lift the table', 'the engine is loud', 'a web cam', 'link the two', 'four bars of soap',
+    'a key chain', 'a belt', 'a chain',
     'snap a picture', 'it snaps',
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a key fob for my Land Rover', 'a suspension bridge',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross',
@@ -126,6 +131,28 @@ test('the stated ties of a gear train and a rack move the teeth that touch toget
   says('Rack and pinion', 'ratio pi * M * teeth / 360: minus', '"+Y"', '"+X"', '(-Z)');
   const rack = [turns('pinion', [0, 1, 0], [0, 0, 0]), { id: 'rack', group: 'rack', type: 'slide', dir: [1, 0, 0], min: -500, max: 500 }];
   assert.ok(meshes(rack, [{ id: 'mesh', joints: ['pinion', 'rack'], ratio: (-Math.PI * M * 20) / 360 }], 'pinion', 'pinion', 'rack', [0, 0, -M * 10], 0) < -0.01);
+});
+
+test('the stated ties of a belt drive move every pulley as fast as the belt', () => {
+  says('Belt or chain drive', 'ratio first diameter over second', 'first teeth over second', 'plus for pulleys on the same side of the belt', 'minus for one on the other side', 'one "belt" shape', 'in a group of its own without a joint', 'All axes point the same way');
+  const [driving, driven, roller] = [20, 50, 12];
+  const joints = [turns('driving', [0, 0, 1], [0, 0, 0]), turns('driven', [0, 0, 1], [80, 0, 0]), turns('roller', [0, 0, 1], [40, 30, 0])];
+  const ties = [{ id: 'belt', joints: ['driving', 'driven'], ratio: driving / driven }, { id: 'press', joints: ['driving', 'roller'], ratio: -driving / roller }];
+  const values = ride(joints, ties, 'driving', 90);
+  const run = (group, d) => (Math.PI * d * values[group]) / 360;
+  near(run('driven', driven), run('driving', driving));
+  near(run('roller', roller), -run('driving', driving));
+});
+
+test('the stated sizes of a chain leave room for the teeth of its sprockets', () => {
+  says('Belt or chain drive', 'pitch / sin(180 / teeth)', '0.6 of the pitch less than that, the tips to 0.6 more', '"t" 0.9 of the pitch', '"t" 0.8 of the pitch', "the rollers' circle minus 0.9 of the pitch");
+  const pitch = 10;
+  const around = [[12, 0], [30, 90]].map(([teeth, x]) => ({ c: [x, 0], d: pitch / Math.sin(Math.PI / teeth) - 0.9 * pitch }));
+  const [chain, channel] = [0.9, 0.8].map((t) => beltOutline({ around, t: t * pitch }, Number));
+  // Straight out from the small sprocket, away from the large one.
+  const out = ({ outer }) => Math.max(...outer.sides.filter((s) => s.via).map((s) => -s.via[0]));
+  const tip = (pitch / Math.sin(Math.PI / 12) + 0.6 * pitch) / 2;
+  assert.ok(tip < out(channel) && out(channel) < out(chain), `${tip}, ${out(channel)}, ${out(chain)}`);
 });
 
 test('the stated tie of a worm drive moves the wheel as the thread does', () => {

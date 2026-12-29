@@ -1410,11 +1410,21 @@ export function createKernel(r) {
 
   // How many pieces a group is in. Springs join whatever they touch.
   function countPieces({ body, springs }) {
-    let pieces = (body?.solids ?? []).map((s) => [s]);
+    const withBoxes = (s) => ({ box: looseBox(s), faces: once(() => s.faces.map((face) => ({ face, box: looseBox(face) }))), solid: s });
+    let pieces = (body?.solids ?? []).map((s) => [withBoxes(s)]);
     for (const spring of springs) {
-      const touches = (piece) => piece.some((s) => r.measureDistanceBetween(s, spring) < TOL);
-      const held = pieces.filter(touches);
-      pieces = [...pieces.filter((piece) => !held.includes(piece)), [...held.flat(), spring]];
+      const mine = withBoxes(spring);
+      // One point on each turn, without the ones its edges share.
+      const points = once(() => [...new Map(spring.edges.map((e) => e.startPoint.toTuple()).map((p) => [p.map((v) => v.toFixed(3)).join(), p])).values()]);
+      const touches = ({ box, faces, solid }) => {
+        if (!overlap(box, mine.box)) return false;
+        // One point in the material is enough, and quick to find. Without any, a spring clear of every face is all outside.
+        if (points().some((p) => overlap(box, [p, p]) && r.measureDistanceBetween(solid, r.makeVertex(p)) < TOL)) return true;
+        // Measured to the whole solid, a spring takes seconds: only the faces near it matter.
+        return faces().some((f) => overlap(f.box, mine.box) && r.measureDistanceBetween(f.face, spring) < TOL);
+      };
+      const held = pieces.filter((piece) => piece.some(touches));
+      pieces = [...pieces.filter((piece) => !held.includes(piece)), [...held.flat(), mine]];
     }
     return pieces.length;
   }

@@ -1384,6 +1384,32 @@ test.slow('a spring that floats free is a separate piece, and one between two pi
   assert.equal(joined.pieces, 1);
 });
 
+test('a spring counts as held where it touches a face or lies in the material, and not where it is loose', () => {
+  const short = { ...coil, h: 8, turns: 2 };
+  const pieces = (body, at) => kernel.build(part([body, { ...short, at }])).pieces;
+  const solid = block(30, 30, 20);
+  const hollow = block(30, 30, 20, { hollow: { t: 2, open: '+Z' } });
+  assert.equal(pieces(solid, [0, 0, 19.5]), 1); // it reaches into the top
+  assert.equal(pieces(solid, [0, 0, 6]), 1); // enclosed, clear of every face
+  assert.equal(pieces(solid, [0, 0, 11.95]), 1); // enclosed just below the top
+  assert.equal(pieces(solid, [0, 0, 20.1]), 2); // just above it
+  assert.equal(pieces(solid, [0, 0, 60]), 2);
+  assert.equal(pieces(hollow, [0, 0, 6]), 2); // free in the space inside
+});
+
+test('a body with many faces far from a spring is not measured whole to count the pieces', async () => {
+  const measured = [];
+  const watched = await loadKernel((r) => ({ measureDistanceBetween: (a, b) => (measured.push([a, b]), r.measureDistanceBetween(a, b)) }));
+  const holes = { id: 'h', type: 'hole', axis: '-Z', at: [20, 30, 40, 50, 60, 70].flatMap((x) => [[x, -10, 5], [x, 10, 5]]), d: 4 };
+  const steps = [block(160, 40, 5), holes];
+  watched.build(part(steps));
+  measured.length = 0;
+  const out = watched.build(part([...steps, { ...coil, h: 8, turns: 2, axis: '+X', at: [-60, 0, 9.9] }]));
+  assert.equal(out.pieces, 1);
+  const faces = measured.filter(([, b]) => b.faces.length).map(([a]) => a.faces.length); // without the single points
+  assert.ok(faces.length > 0 && faces.every((n) => n === 1), `measured shapes of ${faces} faces`);
+});
+
 test.slow('a spring that cuts or intersects works on the body', () => {
   const wire = coilVolume(coil);
   const base = block(20, 20, 30);

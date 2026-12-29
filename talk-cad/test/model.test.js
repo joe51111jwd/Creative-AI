@@ -1690,6 +1690,52 @@ test('a size given for the whole part changes the overall size of that kind', ()
   }
 });
 
+test('"the total length" and "the length of the part" are the overall length', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const params = { l: size('Overall length', 150), w: size('Overall width', 50), h: size('Total height', 25), d: size('Overall depth', 20), t: size('Overall thickness', 4), s: size('Slot length', 18) };
+  const p = { ...withParams(params), name: 'Phone stand' };
+  const edit = (...args) => quickEdits(...args)?.map((l) => [l.param, l.value, l.unit]) ?? null;
+  assert.deepEqual(quickEdits('the total length is 165 mm', p), [{ param: 'l', value: 165, unit: 'mm', source: 'said', label: 'Overall length' }]);
+  const cases = [
+    ['the full length is 165', 'l', 165],
+    ['The length of the part is 165 mm.', 'l', 165],
+    ['the entire length is 165 mm', 'l', 165],
+    ['make the whole width 60 mm', 'w', 60],
+    ['the length of the whole thing is 165 mm', 'l', 165],
+    ['the total length of the entire part is 165 mm', 'l', 165],
+    ['the width of the phone stand is 60 mm', 'w', 60],
+    ['no, the full height should be 30', 'h', 30],
+    ['the overall height is 30', 'h', 30],
+    ['set the total depth to 22 mm', 'd', 22],
+    ['the total thickness is 5 mm', 't', 5],
+    ['make the total length 10 mm longer', 'l', 160],
+    ['reduce the length of the part by 10 mm', 'l', 140],
+    ['change the full length from 150 to 165 mm', 'l', 165],
+  ];
+  for (const [said, param, value] of cases) {
+    assert.deepEqual(edit(said, p), [[param, value, 'mm']], said);
+  }
+  assert.deepEqual(edit('the total length is 165 mm and the full width is 60 mm', p), [['l', 165, 'mm'], ['w', 60, 'mm']]);
+
+  const inches = withParams({ l: size('Overall length', 6, 'in'), w: size('Overall width', 2, 'in') });
+  for (const said of ['the total length is 6 1/2 inches', 'the full length is 6.5', 'the length of the part is six and a half inches']) assert.deepEqual(edit(said, inches, 'in'), [['l', 6.5, 'in']], said);
+
+  for (const said of ['the total length of the lid is 80 mm', 'the length of the lid is 80 mm', "the length of the part's lid is 80 mm", 'the full length of the phone stand lid is 80 mm', 'the lid is 80 mm in total length',
+    "it's 6 in total length", 'is the total length 165 mm', 'is the length of the part 165 mm?', 'the total length is not 165 mm', 'the total length is 165 degrees', 'the full length of the slot is 20 mm']) {
+    assert.notEqual(edit(said, p)?.[0][0], 'l', said);
+  }
+  const lid = { ...p, name: 'Lid', features: [{ id: 'f1', type: 'extrude', label: 'Lid' }] };
+  assert.equal(edit('the length of the lid is 80 mm', lid), null, 'a piece has the name of the part');
+
+  const withMore = (more) => withParams({ ...params, ...more });
+  assert.deepEqual(edit('the full depth is 12 mm', withMore({ f: size('Full depth', 10) })), [['f', 12, 'mm']], 'its own label has the word');
+  assert.deepEqual(edit('the total travel is 45 mm', withMore({ f: size('Total travel', 40) })), [['f', 45, 'mm']]);
+  assert.deepEqual(edit('the length of the part is 45 mm', withMore({ f: size('Part length', 40) })), [['f', 45, 'mm']]);
+  assert.equal(edit('the full depth is 12 mm', withMore({ f: size('Full slot depth', 10) })), null, 'it may be the slot');
+  assert.equal(edit('the full length is 165 mm', withMore({ f: size('Total length', 155) })), null, 'two lengths fit');
+  assert.equal(edit('the total length is 20 mm', withParams({ s: size('Slot length', 18) })), null, 'no overall length');
+});
+
 test('the overall size is changed at once by an amount or a percentage', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
   const p = withParams({ l: size('Overall length', 160), w: size('Overall width', 40), h: size('Overall height', 60), t: size('Wall thickness', 3), s: size('Slot width', 8) });

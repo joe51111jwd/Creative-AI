@@ -1793,6 +1793,7 @@ function hasOthers(name, part) {
 // present size, see changedFrom() and corrected(). A radius said for a size kept as a diameter is
 // worked out too, and the other way round, see inOtherWord().
 // "The tilt is 45 degrees" is about the "Tilt angle", see angleMeant().
+// "The total length" and "the length of the part" are about the overall length, see editOfWhole().
 // "All the holes" are read as "the holes", see EVERY.
 export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   const plain = uncounted(spoken).replace(EVERY, 'the ');
@@ -1800,7 +1801,7 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
     const line = quickEdit(plain, part, fallbackUnit, asked);
     return line && !hasOthers(line.param, part) ? line : null;
   }
-  const line = editAsNamed(spoken, part, fallbackUnit, asked);
+  const line = editAsNamed(spoken, part, fallbackUnit, asked) ?? editOfWhole(spoken, part, fallbackUnit, asked);
   if (line) return line;
   const said = words(spoken);
   const [word, ...more] = Object.keys(ROUND).filter((t) => said.includes(t));
@@ -1809,6 +1810,34 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   const other = editAsNamed(spoken, { ...part, params }, fallbackUnit, asked);
   if (!other || params[other.param] === part.params[other.param]) return null;
   return { ...other, value: +(other.value * times).toFixed(6), label: part.params[other.param].label };
+}
+
+// The other ways to name an overall size: "the total length", "the full length of the part", "the length of the phone stand".
+// In "6 in total length" the "in" may not be inches. The thing must end there: "the length of the part's lid" is another size.
+const WHOLE_KINDS = Object.values(DESCRIBES).filter((kind) => kind !== 'diameter').join('|');
+function wholeNamed(part) {
+  const name = String(part.name ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (['the', 'this'].includes(name[0])) name.shift();
+  const own = isWhole(name.join(' '), part) ? `|${name.join('[^\\p{L}\\p{N}]+')}` : '';
+  const thing = `(?:the|this)\\s+(?<thing>(?:whole|entire)\\s+(?:thing|part|model)|part|model${own})`;
+  return new RegExp(`(?<!\\bin\\s+)\\b(?:(?<word>overall|total|full|entire|whole)\\s+)?(?<kind>${WHOLE_KINDS})(?:\\s+of\\s+${thing})?(?![\\p{L}\\p{N}'’-])`, 'giu');
+}
+
+// The line for a sentence that names the one overall size of a kind in such a way, or null. Another size of that kind
+// with the same words in its label, such as a "Full slot depth" for "the full depth", makes it unclear.
+function editOfWhole(spoken, part, fallbackUnit, asked) {
+  const found = [...spoken.matchAll(wholeNamed(part))].find(({ groups }) => groups.word || groups.thing);
+  if (!found) return null;
+  const [word, kind, thing] = ['word', 'kind', 'thing'].map((group) => words(found.groups[group] ?? ''));
+  const name = overallOf(kind[0], part);
+  if (!name) return null;
+  const labels = labelled(part);
+  const others = labels.filter(([other, , label]) => other !== name && label.includes(kind[0]));
+  if ([word, thing].some((said) => said.length && others.some(([, , label]) => said.every((t) => label.includes(t))))) return null;
+  const [, , label] = labels.find(([other]) => other === name);
+  const text = spoken.slice(0, found.index) + label.join(' ') + spoken.slice(found.index + found[0].length);
+  const line = editAsNamed(text, part, fallbackUnit, asked);
+  return line?.param === name ? line : null;
 }
 
 // How a round size is said, each with the other word for it and how many times the number that one is.
@@ -2109,11 +2138,12 @@ const WHOLE = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please|let's|make|s
 // "The whole thing is 30 tall" names the one overall height. Returns the name of that size or null.
 function wholeSize(w, from, to, part) {
   const kind = kindSaid(w, to);
-  if (!kind || !WHOLE.test(w.slice(0, from).join(' '))) return null;
-  const fits = Object.entries(part.params).filter(([, p]) => {
-    const label = words(p.label).filter((t) => !FILLER.has(t));
-    return label.length > 1 && label.includes(kind) && label.every((t) => t === kind || t === 'overall' || t === 'total');
-  });
+  return kind && WHOLE.test(w.slice(0, from).join(' ')) ? overallOf(kind, part) : null;
+}
+
+// The name of the one size that is the overall one of this kind, or null.
+function overallOf(kind, part) {
+  const fits = labelled(part).filter(([, , label]) => label.length > 1 && label.includes(kind) && label.every((t) => t === kind || isOverall(t)));
   return fits.length === 1 ? fits[0][0] : null;
 }
 

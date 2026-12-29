@@ -122,7 +122,7 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for'].includes(k) && !namesGroup(k, x)) walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'text'].includes(k) && !namesGroup(k, x)) walk(x);
   };
   walk(feature);
   return used;
@@ -681,7 +681,7 @@ function applyRemove(part, id) {
 }
 
 // Words in a step, joint or tie that are never sizes: what is under these keys, and these values.
-const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread'];
+const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'text'];
 const PLAIN_VALUES = ['all', 'through'];
 // Keys in a step whose numbers are counts or degrees.
 const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg'];

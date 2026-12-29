@@ -4,6 +4,7 @@
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { unknownFields, wrongFields } from './fields.js';
 import { writeGLB } from './glb.js';
+import { layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, limitFault, paramsUsed, scopeOf } from './model.js';
 import { driversIn, restOf, roundOf } from './motion.js';
@@ -36,6 +37,7 @@ const EARLY = 0.01; // a hole's tool starts this far before its point, to cut th
 const PAST = 6; // so many sections a closed sweep runs on past its start, to be smooth there
 const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
 const SMOOTH = Math.cos(Math.PI / 60); // faces that look the same way within 3 degrees meet without a crease
+const FLIP = Symbol('flip'); // on a shape whose texts are drawn mirrored, see readable()
 const isGiven = (v) => (v ?? null) !== null;
 /** Whether a "hollow" leaves its walls closed all round. */
 const isClosed = ({ open }) => [open ?? '+Z'].flat().length === 0;
@@ -599,7 +601,54 @@ export function createKernel(r) {
     return outer.cut(inner);
   }
 
-  function drawShape(s, num) {
+  // Letters side by side never overlap, so their loops go into one drawing as they are.
+  function drawText(text, h) {
+    const drawn = layOut(text, h).letters.flatMap(({ outer, inner }) => {
+      const [first, ...rest] = [...outer, ...inner].map((loop) => polyline(loop).innerShape);
+      return inner.length ? [new r.CompoundBlueprint([first, ...rest])] : [first, ...rest];
+    });
+    if (!drawn.length) throw new Error('its "text" has no letters or numbers that can be drawn');
+    return new r.Drawing(new r.Blueprints(drawn));
+  }
+
+  // The texts in a shape, also in what is added to it or cut out of it.
+  const textsIn = (s) => (!s || typeof s !== 'object' ? [] : [...(s.kind === 'text' ? [String(s.text ?? '')] : []), ...[s.also ?? [], s.holes ?? []].flat().flatMap(textsIn)]);
+
+  function checkTexts(f, warn) {
+    if (['loft', 'sweep'].includes(f.type)) {
+      if ([f.sections ?? []].flat().some((s) => textsIn(s?.shape).length)) throw new Error(`text only works in an extrude, not in a ${f.type}`);
+      return;
+    }
+    if (f.type !== 'extrude') return;
+    const unknown = [...new Set([f.shape, f.within?.shape].flatMap(textsIn).flatMap(unknownChars))];
+    if (unknown.length) warn(`${unknown.map((char) => `"${char}"`).join(', ')} cannot be drawn, so ${unknown.length > 1 ? 'they were' : 'it was'} left out of the text`);
+  }
+
+  // Whether text on an extrude from `o` must be mirrored in its sketch to read the right way round from outside.
+  // `bounds` is the box of the body so far, if there is one.
+  function readsBackwards(f, ax, o, depth, bounds) {
+    const k = 'XYZ'.indexOf(ax.letter);
+    const way = ax.sign * Math.sign(depth);
+    const { sign } = SKETCH[ax.letter]; // the side from which the sketch reads the right way round
+    const isOut = (v, side) => Boolean(bounds) && !f.rot && (side > 0 ? v >= bounds[1][k] - TOL : v <= bounds[0][k] + TOL);
+    const [starts, ends] = [isOut(o[k], -way), isOut(o[k] + ax.sign * depth, way)];
+    if (starts !== ends) return (ends ? way : -way) !== sign;
+    if (f.op !== 'cut') return way !== sign;
+    return !starts && -way !== sign; // cut right through, it reads from the front, the top or the right
+  }
+
+  // An extrude as it is drawn from `at`, with its texts turned the way they read from outside. All that draws
+  // its shape has to start from this. `box` gives the box of the body so far, if there is one.
+  function readable(f, at, num, box) {
+    if (f.type !== 'extrude' || !textsIn(f.shape).length) return f;
+    const ax = axisOf(f.axis);
+    const depth = num(f.depth);
+    const o = f.both ? add(at, ax.dir, -depth / 2) : at;
+    return { ...f, shape: { ...f.shape, [FLIP]: readsBackwards(f, ax, o, depth, box?.()) } };
+  }
+
+  // With `flip`, texts are mirrored in place and all else stays as it is.
+  function drawShape(s, num, flip = s?.[FLIP] ?? false) {
     if (!s || typeof s !== 'object') throw new Error('has no "shape"');
     const pos = (v, what) => {
       const n = num(v);
@@ -711,14 +760,19 @@ export function createKernel(r) {
         if (!curved && s.r !== undefined && num(s.r) > 0) d = d.fillet(num(s.r));
         break;
       }
+      case 'text':
+        if (!isGiven(s.text)) throw new TypeError('text needs "text"');
+        d = drawText(s.text, pos(s.h, 'text height'));
+        if (flip) d = d.mirror([0, 1], [0, 0], 'plane');
+        break;
       default:
         throw new Error(`unknown shape kind "${s.kind}"`);
     }
     if (s.band) d = bandOf(d, s.band, num);
     if (s.angle !== undefined) d = d.rotate(num(s.angle));
     if (c[0] || c[1]) d = d.translate(c[0], c[1]);
-    for (const x of s.also ?? []) d = d.fuse(drawShape(x, num));
-    return cutHoles(d, (s.holes ?? []).map((x) => drawShape(x, num)));
+    for (const x of s.also ?? []) d = d.fuse(drawShape(x, num, flip));
+    return cutHoles(d, (s.holes ?? []).map((x) => drawShape(x, num, flip)));
   }
 
   const drawProfile = ({ profile }, num) => drawShape(Array.isArray(profile) ? { kind: 'path', points: profile } : { kind: 'path', ...profile }, num);
@@ -1308,7 +1362,8 @@ export function createKernel(r) {
 
   function drawWithin(within, num) {
     try {
-      return drawShape(within.shape, num);
+      const ax = axisOf(within.axis);
+      return drawShape(within.shape, num, ax.sign !== SKETCH[ax.letter].sign);
     } catch (err) {
       throw new Error(`its "within" outline cannot be drawn: ${reason(err, { type: 'extrude', within }, 'within')}`);
     }
@@ -1333,6 +1388,7 @@ export function createKernel(r) {
 
   // One solid per position. `box` gives the outer box of the body so far.
   function tools(f, num, box, warn, early = EARLY) {
+    checkTexts(f, warn);
     if (f.type === 'tube') {
       const spots = points(f.at, num);
       const solid = tubeSolid(f, num, warn); // made once, so its warnings come once
@@ -1350,7 +1406,8 @@ export function createKernel(r) {
         case 'extrude': {
           const depth = num(f.depth);
           if (!(Math.abs(depth) > 1e-6)) throw new Error('depth must not be 0');
-          const solid = prism(drawShape(f.shape, num), ax, f.both ? add(at, ax.dir, -depth / 2) : at, depth);
+          const o = f.both ? add(at, ax.dir, -depth / 2) : at;
+          const solid = prism(drawShape(readable(f, at, num, box).shape, num), ax, o, depth);
           return trimmedWithin(f) ? keepWithin(solid, f.within, num) : solid;
         }
         case 'loft': {
@@ -3446,13 +3503,14 @@ export function createKernel(r) {
   // Hollows a step's own solids before they are placed and joined. `soft` comes
   // from soften, `sharp` has them unrounded. One that cannot take the wall stays solid.
   // Gives each solid as `made`, and as `whole` what it was before it was hollow.
-  function thin(soft, sharp, f, num, warn) {
+  function thin(soft, sharp, f, num, warn, box) {
     if (!takes(f, 'hollow', warn)) return soft.map(({ solid }) => ({ whole: solid, made: solid }));
     let failed = null;
     let less = null;
     const out = soft.map((one, i) => {
       try {
-        const made = thinOne(one, one.from ?? sharp[i], points(f.at, num)[i], f, num);
+        const at = points(f.at, num)[i];
+        const made = thinOne(one, one.from ?? sharp[i], at, readable(f, at, num, box), num);
         less ??= made.less;
         return made;
       } catch (err) {
@@ -3653,7 +3711,8 @@ export function createKernel(r) {
     const [soft] = soften(sharp, again, num, (text) => {
       if (!first.problems.some((p) => p.text === text)) warn(text);
     });
-    const { made, less } = thinOne(soft, soft.from ?? sharp[0], points(again.at, num)[0], again, num);
+    const [at] = points(again.at, num);
+    const { made, less } = thinOne(soft, soft.from ?? sharp[0], at, readable(again, at, num), num);
     if (less) warn(less);
     return place([made], again, num)[0];
   }
@@ -4023,11 +4082,11 @@ export function createKernel(r) {
     }
     const op = isCut(f) ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
-    const box = once(() => body.boundingBox.bounds); // slow, and few steps need it
+    const box = once(() => body?.boundingBox.bounds); // slow, and few steps need it
     if (f.type === 'extrude' && f.within && !trimmedWithin(f)) warn('"within" was left out: it only works when adding an extrude');
     const sharp = f.type === 'pocket' ? grown(source, f, num) : tools(f, num, box, warn);
     const soft = soften(sharp, f, num, warn);
-    const thinned = thin(soft, sharp, f, num, warn);
+    const thinned = thin(soft, sharp, f, num, warn, box);
     const walls = thinned.map(({ made }) => made);
     const whole = thinned.map((s) => s.whole);
     let list = place(walls, f, num);

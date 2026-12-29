@@ -35,6 +35,7 @@ const SHAPES = table({
   slot: 'len! w!',
   polygon: 'sides af/d!',
   path: 'start to/points! r',
+  text: 'text! h!',
 });
 
 // The fields that hold a SHAPE, or a list of them.
@@ -54,8 +55,8 @@ const INSIDE = table({
   sections: 'h t shape!',
 });
 
-// Fields that are true or false.
-const FLAGS = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered'];
+// Fields that never hold a size: they are true or false, or words.
+const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'text'];
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isGiven = (v) => (v ?? null) !== null;
@@ -124,12 +125,12 @@ function missingIn(value, { known, needed }, type, spots, holder = null) {
 const knownSpots = (value, known) => Object.entries(value).filter(([key]) => known.includes(key));
 
 const holds = (value, got) => value === got || (Boolean(value) && typeof value === 'object'
-  && Object.entries(value).some(([key, inner]) => !FLAGS.includes(key) && holds(inner, got)));
+  && Object.entries(value).some(([key, inner]) => !NO_SIZES.includes(key) && holds(inner, got)));
 
 // The name of the field that has `got` in it.
 function placeOf(got, spots, type, where = '') {
   for (const [key, inner] of spots) {
-    if (FLAGS.includes(key) || !holds(inner, got)) continue;
+    if (NO_SIZES.includes(key) || !holds(inner, got)) continue;
     for (const { value, fields } of objectsIn(key, inner, type)) {
       const place = placeOf(got, knownSpots(value, fields.known), type, ` in "${key}"`);
       if (place) return place;

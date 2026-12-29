@@ -3693,6 +3693,14 @@ test('a renamed size leaves words that are no sizes alone', () => {
   assert.equal(step('slit').depth, 'cut_2 + 1');
 });
 
+test('the words of a text are left alone when a size in it is renamed', () => {
+  const { part, send, step } = twoPieces();
+  applyLine(part, { param: 'cut', value: 4 });
+  send({ param: 'cut', value: 5 });
+  send({ feature: { id: 'sign', type: 'extrude', group: 'spring', depth: 1, shape: { kind: 'text', text: 'cut here', h: 'cut' } } });
+  assert.deepEqual(step('sign').shape, { kind: 'text', text: 'cut here', h: 'cut_2' });
+});
+
 test('the group a pocket is for is not read as a size', () => {
   const part = emptyPart();
   for (const [param, value] of [['bud', 9], ['room', 0.3]]) applyLine(part, { param, value });

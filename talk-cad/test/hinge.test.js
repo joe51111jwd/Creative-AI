@@ -91,6 +91,24 @@ test('"close it" and "open it up" move it, and undo brings the last angle back',
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 
+test('without its moving piece the slider goes, and comes back at the same angle', async () => {
+  const press = (name) => bench.page.locator('#steps li', { hasText: 'top' }).getByRole('button', { name, exact: true }).click();
+  await bench.page.click('#steps-box summary');
+  for (const [away, back] of [['Remove', undo], ['Hide', () => press('Show')]]) {
+    await press(away);
+    await until(() => document.querySelector('#joints').hidden);
+    await dimsAre('40 mm', '20 mm', '5 mm');
+    const from = wordsSent();
+    await speak('Open it.');
+    for (let i = 0; i < 80 && wordsSent() === from; i++) await wait(50);
+    assert.equal(wordsSent(), from + 1, `after ${away}, it went to Claude`);
+    await idle();
+    await back();
+    await dimsAre(...OPEN);
+    assert.equal(await slider().inputValue(), '90');
+  }
+});
+
 test('a new part has no slider', async () => {
   await idle();
   await bench.page.click('#new');

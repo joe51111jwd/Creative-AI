@@ -57,7 +57,9 @@ test('the prompt lists each joint with its angle, and nothing without one', () =
   delete part.joints; // as in parts saved before there were joints
   assert.equal(buildPrompt({ part }), without);
   applyLine(part, { joint: { id: 'pivot', group: 'arm', axis: '-Y', at: ['length/2', 0, 13], max: 180, now: 35 } });
-  assert.match(buildPrompt({ part }), /\nJoints, .*\n\{"id":"pivot","group":"arm",.*"now":35\}\n/);
+  assert.match(buildPrompt({ part }), /\nJoints, .*\n\{"id":"pivot","group":"arm",.*"now":35\} \(nothing is in its group now\)\n/);
+  applyLine(part, { feature: { id: 'top', type: 'sphere', d: 4, group: 'arm', off: true } });
+  assert.match(buildPrompt({ part }), /\nJoints, .*\n\{"id":"pivot","group":"arm",.*"now":35\}\n/, 'a hidden step is still in its group');
 });
 
 test('Claude is told to make one body hollow, and to model an inside it was shown', () => {

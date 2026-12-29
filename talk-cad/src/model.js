@@ -230,6 +230,9 @@ function applyRemove(part, id) {
   return { kind: 'ignored' };
 }
 
+// The joints that have something to turn: a step in their group that is not hidden.
+export const workingJoints = (part) => (part.joints ?? []).filter((j) => part.features.some((f) => f.group === j.group && !f.off));
+
 // Which of the lines held back since the part was `was` still go onto the part as
 // it is `now`: none that would undo what has been changed in between.
 export function stillWanted(lines, was, now) {

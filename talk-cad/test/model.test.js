@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, clone, emptyPart, evaluate, formatSize, lineReader, onlyFiller, paramsUsed, quickEdit, readSizes, stillWanted, typedSize } from '../src/model.js';
+import { answersYesNo, applyLine, clone, emptyPart, evaluate, formatSize, lineReader, onlyFiller, paramsUsed, quickEdit, readSizes, stillWanted, typedSize, workingJoints } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -88,6 +88,27 @@ test('joints and groups that make no sense are refused', () => {
   assert.deepEqual(p, emptyPart());
   applyLine(p, { joint: lid });
   assert.match(applyLine(p, { joint: { ...lid, id: 'other' } }).text, /"lid" already does/);
+});
+
+test('a joint works while its group has a step that is not hidden', () => {
+  const p = emptyPart();
+  const ids = () => workingJoints(p).map((j) => j.id);
+  const step = (id, group) => applyLine(p, { feature: { id, type: 'sphere', d: 4, group } });
+  for (const id of ['lid', 'arm']) applyLine(p, { joint: { id, group: id, axis: 'Y', at: [0, 0, 0] } });
+  step('base');
+  assert.deepEqual(ids(), []);
+  step('top', 'lid');
+  step('knob', 'lid');
+  step('lever', 'arm');
+  assert.deepEqual(ids(), ['lid', 'arm']);
+  p.features.find((f) => f.id === 'top').off = true;
+  applyLine(p, { remove: 'lever' });
+  assert.deepEqual(ids(), ['lid']);
+  p.features.find((f) => f.id === 'knob').off = true;
+  assert.deepEqual(ids(), []);
+  assert.equal(p.joints.length, 2);
+  delete p.joints; // as in parts saved before there were joints
+  assert.deepEqual(ids(), []);
 });
 
 test('a part saved before joints existed still takes one', () => {

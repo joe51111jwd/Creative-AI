@@ -1,6 +1,6 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
-import { MM, answersYesNo, applyLine, clone, emptyPart, formatSize, lineReader, onlyFiller, quickEdit, readSizes, stillWanted, toBase } from './model.js';
+import { MM, answersYesNo, applyLine, clone, emptyPart, formatSize, lineReader, onlyFiller, quickEdit, readSizes, stillWanted, toBase, workingJoints } from './model.js';
 import { buildPrompt } from './prompt.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
@@ -271,17 +271,17 @@ function unshelve() {
   save();
 }
 
-// Turns every joint as far as it goes: to its `max` to open, its `min` to close.
+// Turns every working joint as far as it goes: to its `max` to open, its `min` to close.
 function swing(end) {
   const word = end === 'max' ? 'open' : 'closed';
-  if (s.part.joints.every((j) => j.now === j[end])) return say(`It is already ${word}.`);
-  edit(() => s.part.joints.forEach((j) => (j.now = j[end])));
+  if (workingJoints(s.part).every((j) => j.now === j[end])) return say(`It is already ${word}.`);
+  edit(() => workingJoints(s.part).forEach((j) => (j.now = j[end])));
   say(`It is ${word}.`);
 }
 
 // ---------- hearing ----------
 
-const hinged = () => Boolean(s.part.joints?.length);
+const hinged = () => workingJoints(s.part).length > 0;
 
 // What is said, what it does, and when it counts, if not always.
 const COMMANDS = [

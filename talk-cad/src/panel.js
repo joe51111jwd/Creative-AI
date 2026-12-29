@@ -1,5 +1,5 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
-import { MM, formatSize, paramsUsed, toBase, typedSize } from './model.js';
+import { MM, formatSize, paramsUsed, toBase, typedSize, workingJoints } from './model.js';
 
 const FROM = { guess: 'guess', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
 const $ = (id) => document.getElementById(id);
@@ -98,7 +98,7 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
   }
 
   function draw({ part, problems = [], asked = [] }) {
-    drawJoints(part.joints ?? []);
+    drawJoints(workingJoints(part));
     const bad = part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
     $('steps').replaceChildren(...part.features.map((f) => stepRow(f, problems)));

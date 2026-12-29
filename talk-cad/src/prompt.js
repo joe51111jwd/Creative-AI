@@ -103,7 +103,9 @@ function stepsList(part) {
 
 function jointsList(part) {
   if (!part.joints?.length) return '';
-  return `Joints, "now" being the angle each stands at:\n${part.joints.map((j) => JSON.stringify(j)).join('\n')}`;
+  // A hidden step still counts: showing it again needs the joint.
+  const empty = (j) => !part.features.some((f) => f.group === j.group);
+  return `Joints, "now" being the angle each stands at:\n${part.joints.map((j) => `${JSON.stringify(j)}${empty(j) ? ' (nothing is in its group now)' : ''}`).join('\n')}`;
 }
 
 // What the kernel measured, so Claude can see the effect of its own steps.

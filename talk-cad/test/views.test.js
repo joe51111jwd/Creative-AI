@@ -62,6 +62,28 @@ test('each phrase turns it too, and none goes to Claude', async () => {
   assert.deepEqual(bench.asked.filter((a) => /show me the/i.test(a.prompt.split('NEW words:\n')[1] ?? '')), []);
 });
 
+test('"show me the other side" goes to the opposite side and back, also after a turn by hand', async () => {
+  await press('Front');
+  await turnsTo('front', 'Front');
+  const from = bench.asked.length;
+  for (const [words, side] of [['Show me the other side.', 'back'], ['Show me the other side.', 'front'], ['Look at it from the top.', 'top'], ['Turn the model around.', 'bottom'], ['Go back to the normal view.', null], ['Show me the other side.', 'back']]) {
+    await speak(words);
+    if (side) await turnsTo(side, words);
+  }
+  await bench.page.waitForTimeout(700); // longer than a turn takes
+  await bench.page.hover('#view');
+  await bench.page.mouse.down();
+  const { x, y } = await bench.page.locator('#view').evaluate((el) => (({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(el.getBoundingClientRect()));
+  await bench.page.mouse.move(x + 30, y, { steps: 5 });
+  await bench.page.mouse.up();
+  assert.notEqual(await seen(), LABELS.back, 'turned by hand');
+  await speak('Show me the other side.');
+  await turnsTo('front', 'after a turn by hand');
+  await bench.page.waitForTimeout(1500); // longer than it waits before asking about words
+  await idle();
+  assert.equal(bench.asked.length, from);
+});
+
 test('"show me the right" turns it without a request to Claude', async () => {
   await press('Front');
   await turnsTo('front', 'Front');

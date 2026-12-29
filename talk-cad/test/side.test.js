@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { plainWords } from '../src/model.js';
-import { insideAsked, movementShown, movementWords, sideShown, sidesMentioned, viewAsked } from '../src/sides.js';
+import { VIEWS, insideAsked, movementShown, movementWords, nearestView, sideShown, sidesMentioned, viewAsked, viewFrom } from '../src/sides.js';
 
 const check = (cases) => {
   for (const [sentence, side] of cases) assert.equal(sideShown(sentence), side, sentence);
@@ -158,6 +158,43 @@ test('asking for a view of the model gives that view', () => {
     ['Show it from above.', 'top'], ['Show it from below.', 'bottom'],
     ['Show me the whole thing.', 'iso'], ['Show me the whole model.', 'iso'],
   ]) assert.equal(viewAsked(plainWords(sentence)), view, sentence);
+});
+
+test('every side can be asked for in plain requests', () => {
+  for (const [side, view] of [['front', 'front'], ['back', 'back'], ['left', 'left'], ['right', 'right'], ['top', 'top'], ['bottom', 'bottom'], ['side', 'right'], ['underside', 'bottom']]) {
+    for (const sentence of [
+      `Look at it from the ${side}.`, `Look from the ${side}.`, `From the ${side}.`, `What does the ${side} look like?`, `What does the ${side} of the stapler look like?`,
+      `Show me what the ${side} looks like.`, `What does it look like from the ${side}?`, `Rotate it to the ${side}.`, `Rotate the model to the ${side}.`, `Go back to the ${side} view.`,
+    ]) assert.equal(viewAsked(plainWords(sentence), 'Stapler'), view, sentence);
+  }
+  for (const [sentence, view] of [
+    ['Rotate it to the left side.', 'left'], ['Show me the right hand side.', 'right'], ['Show me the left-hand side of the model.', 'left'], ['Look at it from the right-hand side.', 'right'],
+    ['Go back to the normal view.', 'iso'], ['Back to the normal view.', 'iso'], ['Normal view.', 'iso'], ['Show me the normal view.', 'iso'],
+    ['Show me the other side.', 'other'], ['Show me the other side of the stapler.', 'other'], ['Look at it from the other side.', 'other'], ['What does the other side look like?', 'other'],
+    ['Turn the model around.', 'other'], ['Rotate the model around.', 'other'],
+    ['Here is the other side.', null], ['This is the other side.', null], ['The other side.', null], ['This is what the back looks like.', null], ['What the back looks like.', null],
+    ['Turn it around.', null], ['Flip it.', null], ['Turn it over.', null], ['Turn the lid around.', null], ['Turn the model over.', null],
+    ['What does the back hinge look like?', null], ['What does the back of the lid look like?', null], ['What does the lid look like from the top?', null], ['Rotate the lid to the left.', null],
+    ['Show me the other side of the lid.', null], ['Show me the other hole.', null], ['5 mm from the top.', null], ['From the top of the lid.', null], ['From the top it is round.', null],
+  ]) assert.equal(viewAsked(plainWords(sentence), 'Stapler'), view, sentence);
+  assert.equal(viewAsked('show me the front of the left-hand side cover', 'Left-hand side cover'), 'front');
+});
+
+test('the other side is opposite to the view on screen, and asking again goes back', () => {
+  const other = viewAsked('show me the other side');
+  for (const [a, b] of [['front', 'back'], ['left', 'right'], ['top', 'bottom']]) {
+    assert.equal(viewFrom(other, a), b);
+    assert.equal(viewFrom(other, b), a);
+  }
+  assert.equal(viewFrom(other, 'iso'), 'back');
+  assert.equal(viewFrom('top', 'bottom'), 'top');
+});
+
+test('a view turned by hand counts as the nearest named one', () => {
+  for (const [name, dir] of Object.entries(VIEWS)) assert.equal(nearestView(dir.map((n) => n * 1000)), name);
+  for (const [dir, name] of [[[0.3, -1, 0.2], 'front'], [[-0.4, 1, 0.5], 'back'], [[-1, -0.4, 0.3], 'left'], [[1, 0.5, 0.1], 'right'], [[0.2, 0.3, 1], 'top'], [[0.3, -0.4, -1], 'bottom'], [[1, -1.2, 1], 'iso']]) {
+    assert.equal(nearestView(dir), name, String(dir));
+  }
 });
 
 test('a sentence that only has a side in it asks for no view', () => {

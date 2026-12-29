@@ -21,6 +21,19 @@ export const FACES = ['front', 'back', 'left', 'right', 'top', 'bottom'];
 // The sides whose pictures are remembered by name. The inside is no side to turn the model to.
 export const REMEMBERED = [...FACES, 'inside'];
 
+// Where the eye stands in each view the model has a button for, as seen from the middle of the model.
+export const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], bottom: [0, 0.0001, -1] };
+const OPPOSITE = { front: 'back', back: 'front', left: 'right', right: 'left', top: 'bottom', bottom: 'top', iso: 'back' };
+
+// The named view that is closest to looking from this direction.
+export function nearestView([x, y, z]) {
+  const near = ([a, b, c]) => (a * x + b * y + c * z) / Math.hypot(a, b, c);
+  return Object.keys(VIEWS).reduce((best, name) => (near(VIEWS[name]) > near(VIEWS[best]) ? name : best));
+}
+
+// The view to turn to for what viewAsked() gives, when `shown` is on screen.
+export const viewFrom = (asked, shown) => (asked === 'other' ? OPPOSITE[shown] : asked);
+
 // "The left-hand side" is the left side. A hand without "side" after it is only a hand.
 const tidy = (sentence) => sentence.toLowerCase().replace(/’/g, "'").replace(/[-\s]+/g, ' ').replace(/\b(left|right) hand (?=sides?\b)/g, '$1 ').trim();
 const THE = '(?:the|our|my|its|your)';
@@ -57,23 +70,30 @@ export function sideShown(sentence) {
 }
 
 const FACE = '(front|back|left|right|top|bottom|under ?side|side)';
-const FROM = `from (?:the ${FACE}(?: side)?|(above|below|underneath|behind))`;
+const ONE = `the (?:${FACE}(?: side)?|(other) side)`;
+const FROM = `from (?:${ONE}|(above|below|underneath|behind))`;
 const THING = '(?<thing>it|the .+)';
 // How people start when they ask to see something. "You can see" is not here: then they show it themselves.
 const ASK = "(?:show(?: me)?|let me see|(?:can|could) i see|(?:i want|i'd like|i would like) to see)";
-const CORNER = '(isometric|3[- ]?d|corner) view';
+const CORNER = '(isometric|3[- ]?d|corner|normal) view';
+const GO = '(?:go (?:back )?|back )to';
 const VIEW_ASKED = [
-  `${ASK} (?:the ${FACE}(?: side)?(?: view)?|a ${FACE}(?: side)? view)(?: of ${THING})?`,
+  `${ASK} (?:${ONE}(?: view)?|a ${FACE}(?: side)? view)(?: of ${THING})?`,
   `${ASK}(?: ${THING})? ${FROM}`,
-  `look at ${THING} ${FROM}`,
+  `look(?: at ${THING})? ${FROM}`,
+  `from ${ONE}`,
+  `what does ${ONE}(?: of ${THING})? look like`,
+  `${ASK} what ${ONE}(?: of ${THING})? looks like`,
+  `what does ${THING} look like ${FROM}`,
   `view ${FROM}`,
-  `turn ${THING} to the ${FACE}(?: side)?(?: view)?`,
-  `(?:go to (?:the|a) )?${FACE} view`,
-  `(?:(?:${ASK}|go to) (?:the|an?) )?${CORNER}(?: of ${THING})?`,
+  `(?:turn|rotate) ${THING} to the ${FACE}(?: side)?(?: view)?`,
+  `(?:${GO} (?:the|a) )?${FACE}(?: side)? view`,
+  `(?:(?:${ASK}|${GO}) (?:the|an?) )?${CORNER}(?: of ${THING})?`,
   `${ASK} the (whole)(?: thing| model)`,
   'reset the (view)',
+  '(?:turn|rotate) the (?:whole )?model (around)', // "turn it around" may mean the part in their hands
 ].map((words) => new RegExp(`^${words}$`));
-const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', behind: 'back', whole: 'iso', view: 'iso', isometric: 'iso', '3d': 'iso', corner: 'iso' };
+const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', behind: 'back', around: 'other', whole: 'iso', normal: 'iso', view: 'iso', isometric: 'iso', '3d': 'iso', corner: 'iso' };
 const INSIDE_ASKED = [
   `${ASK} (?:the )?inside(?:(?: of)? ${THING})?`,
   '(?:look|see) inside(?: it)?',
@@ -86,10 +106,12 @@ const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(
 const isWhole = (thing, name) => /^(?:it|the (?:whole )?(?:model|part))$/.test(thing) || bare(thing) === bare(name);
 
 // The view of the model that a whole sentence, in plain words, asks for, or null. `name` is what the part is called.
+// It is 'other' for the side opposite to the one on screen: see viewFrom().
 export function viewAsked(plain, name = '') {
+  const words = tidy(plain);
   for (const pattern of VIEW_ASKED) {
-    const m = pattern.exec(plain);
-    if (!m || (m.groups?.thing && !isWhole(m.groups.thing, name))) continue;
+    const m = pattern.exec(words);
+    if (!m || (m.groups?.thing && !isWhole(m.groups.thing, tidy(name)))) continue;
     const side = m.slice(1).find((word) => word && word !== m.groups?.thing).replace(/[- ]/, '');
     return VIEW_OF[side] ?? side;
   }

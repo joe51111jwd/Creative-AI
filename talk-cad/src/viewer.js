@@ -5,10 +5,10 @@ import { pivotOf, rotationAt, still } from './glb.js';
 import { pointAt, wayBetween } from './linkage.js';
 import { inUnit, jointStop } from './model.js';
 import { SHADES } from './shades.js';
+import { VIEWS, nearestView } from './sides.js';
 import { restBox, sweptBox } from './sweep.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], bottom: [0, 0.0001, -1] };
 const GLIDE = 450;
 const ZOOM_ENDS = [1 / 4, 16]; // how far a spoken zoom goes, against the zoom that shows the whole part
 const HOLD = 20000; // how long the view stays the way the person turned it
@@ -908,6 +908,11 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     turn(name) {
       look(name);
       if (box) hold();
+    },
+    // The named view on screen or being turned to, or the nearest one after a turn by hand.
+    get view() {
+      const { pos, target } = heading();
+      return nearestView(pos.clone().sub(target).toArray());
     },
     letGo() {
       heldUntil = 0;

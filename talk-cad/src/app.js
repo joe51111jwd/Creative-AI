@@ -21,7 +21,7 @@ import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether } from './choose.js';
 import { driversOf, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
-import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMentioned, viewAsked } from './sides.js';
+import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMentioned, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { sayingsFor } from './sayings.js';
@@ -803,6 +803,8 @@ function moveJoints(joints, places, it, where) {
   say(`${it} is ${ends.every((end, i) => arrived(end, places[i])) ? where : placesText(joints, ends)}.`);
 }
 
+const turnView = (asked) => viewer.turn(viewFrom(asked, viewer.view));
+
 function zoomView(words) {
   const step = /\ba (?:bit|little)\b/.test(words) ? 1.2 : 1.5;
   viewer.zoomBy(/\bout\b/.test(words) ? 1 / step : step);
@@ -894,7 +896,7 @@ const COMMANDS = [
   [/^hide the (.+)$/, (m) => hideSteps(stepsNamed(m[1], s.part), true, m[1]), (m) => stepsNamed(m[1], s.part).length > 0],
   [/^(?:show|unhide) everything$/, () => hideSteps(s.part.features, false), () => s.part.features.some((f) => f.off)],
   [/^(?:show|unhide) the (.+)$/, (m) => hideSteps(hiddenNamed(m[1]), false, m[1]), (m) => hiddenNamed(m[1]).length > 0], // else "show the back" turns the view
-  [{ exec: (words) => viewAsked(words, s.part.name) }, (view) => viewer.turn(view)],
+  [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, turnView],
   [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, (m) => zoomView(m[0])],
   [{ exec: (words) => insideAsked(words, s.part.name) }, () => showInside(true)],
   [/^close the cut$/, () => showInside(false), () => viewer.inside],
@@ -920,6 +922,8 @@ const ASKS_SAYINGS = /^(what can i say|what can you do|show me the commands)$/;
 
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
+  // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
+  [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, turnView, () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
   [ASKS_SAYINGS, () => showSayings(true)],
   [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
   [/^(new part|next part|start (over|again)|start a new part)$/, newPart],

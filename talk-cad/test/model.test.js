@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, splitSentence, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, slidTo, splitSentence, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -1391,6 +1391,7 @@ test('a sentence whose halves belong together is not split', () => {
     'Go back and make it wider', 'No, go back, and make it wider', 'Open the lid and the drawer', 'Open the lid, the drawer and the box',
     'Show me the front and back of the model', 'Show me the front and then the back', 'Undo that and the hole on the left',
     'Undo that, but keep the hole', 'Open the lid and make it 5 mm thick',
+    'Slide the tray out and make it longer', 'Slide the tray in and out', 'Pull it out and back in',
   ]) assert.equal(splitSentence(said), null, said);
 });
 
@@ -1448,6 +1449,32 @@ test('a piece opens halfway or to an angle or distance, held between its ends, w
   };
   for (const [said, want] of Object.entries(cases)) assert.deepEqual(opened(said), want, said);
   for (const said of ['Open it', 'Open it 45', 'Open it half', 'Open it 20 mm', 'Open the drawer 45 degrees', 'Open the door halfway', 'Open it by 10 degrees', 'Open it 10 degrees more', 'Open it 12,5 degrees', 'Close it halfway', 'It opens 45 degrees']) assert.equal(opened(said), null, said);
+});
+
+test('a sliding piece goes out, in, halfway or to a length, and a hinge or a longer sentence is left alone', () => {
+  const slide = (group, min, max) => ({ id: `${group}_slide`, type: 'slide', group, min, max, now: min });
+  const p = { ...emptyPart(), name: 'Box', features: ['lid', 'tray', 'drawer_2'].map((group) => ({ id: `${group}_body`, group })), joints: [{ id: 'lid_hinge', group: 'lid', min: 0, max: 110, now: 0 }, slide('tray', 0, 40)] };
+  const slid = (said) => {
+    const to = slidTo(plainWords(said), p);
+    return to && [to.joints.map((j) => j.group).join(), ...to.places];
+  };
+  const cases = {
+    'Slide the tray out.': ['tray', 40], 'Pull the tray out': ['tray', 40], 'Push the tray in': ['tray', 0], 'Slide the tray out 10 mm': ['tray', 10],
+    'Can you pull it out, please?': ['tray', 40], 'Push it in': ['tray', 0], 'Pull it out to 2 cm': ['tray', 20], 'Slide the tray out half an inch': ['tray', 12.7], 'Pull it out 1 in': ['tray', 25.4], 'Pull the tray out 90 mm': ['tray', 40],
+    'Slide the tray out halfway': ['tray', 20], 'Pull it half way out': ['tray', 20], 'Push the tray in half-way': ['tray', 20],
+  };
+  for (const [said, want] of Object.entries(cases)) assert.deepEqual(slid(said), want, said);
+  assert.equal(slidTo('slide the tray out', p).where, 'out');
+  assert.equal(slidTo('slide the tray out 10 mm', p).where, undefined);
+  for (const said of [
+    'Slide the lid out', 'Slide the lid out 10 mm', 'Pull the box out', 'Slide the door out', 'Pull the tray out of the case and make it longer', 'Pull the tray out of the case', 'Slide the tray', 'Pull it apart', 'Put it back in',
+    'Slide the tray out 10', 'Slide the tray out 45 degrees', 'Slide the tray out by 10 mm', 'Slide the tray out 10 mm more', 'Slide the tray out another 10 mm', 'Push the tray in 10 mm', 'The tray slides out',
+  ]) assert.equal(slid(said), null, said);
+  p.joints.push(slide('drawer_2', 5, 60));
+  assert.deepEqual(slid('Pull it out'), ['tray,drawer_2', 40, 60]);
+  assert.deepEqual(slid('Slide the drawer 2 in'), ['drawer_2', 5]);
+  p.joints = p.joints.slice(0, 1);
+  assert.equal(slid('Pull it out'), null, 'nothing slides');
 });
 
 test('what differs between two versions of a part is named', () => {

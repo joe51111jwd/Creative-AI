@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, splitSentence, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
@@ -594,10 +594,10 @@ function swing(end, name) {
   moveJoints(joints, joints.map((j) => j[end]), it, word);
 }
 
-// Moves joints to a place in between, as openedPartly() read it, and says where they stand.
-function swingPartly({ name, joints, places }) {
+// Moves joints to a place, as openedPartly() or slidTo() read it, and says where they stand.
+function swingPartly({ name, joints, places, where }) {
   const stands = joints.map((j, i) => (j.type === 'slide' ? inUnit(places[i], bareUnit()) : formatSize(places[i], 'deg')));
-  moveJoints(joints, places, name ? `The ${name}` : 'It', `at ${[...new Set(stands)].join(' and ')}`);
+  moveJoints(joints, places, name ? `The ${name}` : 'It', where ?? `at ${[...new Set(stands)].join(' and ')}`);
 }
 
 function moveJoints(joints, places, it, where) {
@@ -660,6 +660,7 @@ const COMMANDS = [
   [/^open the (.+)$/, (m) => swing('max', m[1]), moves],
   [/^close the (.+)$/, (m) => swing('min', m[1]), moves],
   [/^open (it|the) .+$/, (m) => swingPartly(openedPartly(m[0], s.part)), (m) => openedPartly(m[0], s.part)],
+  [{ exec: (words) => slidTo(words, s.part) }, swingPartly],
 ];
 
 // These count only as the whole sentence.

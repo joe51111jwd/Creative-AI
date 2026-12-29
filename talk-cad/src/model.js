@@ -1300,8 +1300,8 @@ export function withoutStart(plain) {
 
 const BREAK = /\s*[,.;!?]+(?!\d)\s*|\s+(?:and|then)\b[\s,]*/gi;
 const PIECE = "(?:(?:the|a|an|both|its|my|these|those) [\\w'-]+(?: [\\w'-]+)?|(?:the )?(?:front|back|left|right|top|bottom|underside|side|inside)(?: side)?(?: of .+)?)";
-// What can't stand alone: "the drawer" in "open the lid and the drawer", "but keep the hole" in "undo that, but keep the hole".
-const NO_SENTENCE = new RegExp(`^(?:${PIECE}(?: (?:and )?${PIECE})*|(?:but|except|apart from|only|not|unless|until|if|or|without)\\b.*)$`);
+// What can't stand alone: "the drawer" in "open the lid and the drawer", "but keep the hole" in "undo that, but keep the hole", "out" in "slide the tray in and out".
+const NO_SENTENCE = new RegExp(`^(?:${PIECE}(?: (?:and )?${PIECE})*|(?:but|except|apart from|only|not|unless|until|if|or|without)\\b.*|(?:back )?(?:in|out))$`);
 
 // A longer sentence as its first half and the rest: "undo that and make the wall 3 mm" is ["undo that", "make the wall 3 mm"].
 // Null when there is no rest, or when the two halves only make sense together. Whether the first half is a command is not looked at.
@@ -1315,7 +1315,7 @@ export function splitSentence(text) {
     if (numbers(first) + numbers(rest) > numbers(said)) continue; // inside "an inch and a half"
     const [plain, after] = [plainWords(first), plainWords(rest)];
     if (plain === 'go back' || NO_SENTENCE.test(after)) return null; // "go back" may mean the back of the real part
-    if (/^(?:open|close) the /.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
+    if (/^(?:open|close|slide|pull|push) the /.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
     return [first, rest];
   }
   return null;
@@ -1379,8 +1379,28 @@ export function openedPartly(plain, part) {
   if (name === null) return null;
   const joints = name ? jointsNamed(name, part) : jointsOpened(part);
   if (!joints.length || (!half && joints.some((j) => (j.type === 'slide') !== Object.hasOwn(MM, size.unit)))) return null;
-  const stand = (j) => (half ? (j.min + j.max) / 2 : Math.min(Math.max(toBase(size.value, size.unit), j.min), j.max));
-  return { name, joints, places: joints.map(stand) };
+  return { name, joints, places: joints.map((j) => (half ? middle(j) : held(j, size))) };
+}
+
+const middle = (j) => (j.min + j.max) / 2;
+const held = (j, size) => Math.min(Math.max(toBase(size.value, size.unit), j.min), j.max);
+
+// "Slide the tray out", "push it in", "pull the drawer out halfway" or "out 10 mm": the same as openedPartly() gives, for slides only.
+// `where` is "out" or "in" when they go as far as they can. Null for anything else, also when the named piece has a hinge.
+export function slidTo(plain, part) {
+  const { words: w, sizes } = readSizes(plain);
+  const size = sizes.at(-1);
+  // A length comes after "out", so in "slide the drawer 2 in" the 2 is part of the name.
+  const far = size?.to === w.length && Object.hasOwn(MM, size.unit) && /^(?:slide|pull|push) (?:it|the (.+)) out(?: to)?$/.exec(w.slice(0, size.from).join(' '));
+  const said = far || /^(?:slide|pull|push) (?:it|the (.+?))(?<before> half[ -]?way)? (?<way>out|in)(?<after> half[ -]?way)?$/.exec(plain);
+  if (!said) return null;
+  const name = said[1] ?? '';
+  const joints = name ? jointsNamed(name, part) : workingJoints(part).filter((j) => j.type === 'slide');
+  if (!joints.length || joints.some((j) => j.type !== 'slide')) return null;
+  if (far) return { name, joints, places: joints.map((j) => held(j, size)) };
+  const { before, way, after } = said.groups;
+  if (before || after) return { name, joints, places: joints.map(middle) };
+  return { name, joints, places: joints.map((j) => (way === 'out' ? j.max : j.min)), where: way };
 }
 
 // Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".

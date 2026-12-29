@@ -424,6 +424,15 @@ test('"open it halfway" and "open the lid to 45 degrees" act at once, each as on
   await places(0, 20);
   await speak('Open it.');
   await places(110, 20);
+  await speak('Slide the drawer out.');
+  await places(110, 40);
+  await said('The drawer is out.');
+  await speak('Pull it out 10 mm.');
+  await places(110, 10);
+  await said('It is at 10 mm.');
+  await speak('Push the drawer in.');
+  await places(110, 0);
+  await said('The drawer is in.');
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 

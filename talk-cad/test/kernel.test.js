@@ -8538,6 +8538,57 @@ test('a pocket for a tray leaves no block when more is cut after it', () => {
   near(measureVolume(caseSolids()[0]), want);
 });
 
+// A thin tray that slants, with small openings, something across it and a roller that stands out, so that it cannot be
+// made larger in one go. The block has a wall that reaches down into it from above.
+const slantedTray = (w) => {
+  const own = (id, more) => ({ id, group: 'g', axis: '+Y', both: true, ...more });
+  return part([
+    block(150, 40, 30),
+    own('g', { type: 'extrude', at: [0, 0, 0], depth: w, shape: { kind: 'path', start: [-60, 8], to: [[60, 8], [60, 12], [10, 12], [-40, 26], [-60, 26]] }, hollow: { t: 0.8, open: ['+Z'] } }),
+    own('slot', { type: 'extrude', op: 'cut', at: [-52, 0, 15], depth: w + 2, shape: { kind: 'slot', len: 7, w: 2.8 } }),
+    { id: 'pusher', type: 'extrude', group: 'g', at: [-44, 0, 8.3], depth: 8, shape: { kind: 'rect', w: 8, h: w - 1 } },
+    { id: 'holes', type: 'cylinder', op: 'cut', group: 'g', at: [[-30, 0, 7], [30, 0, 7]], d: 6, h: 2.8 },
+    { id: 'roller', type: 'cylinder', group: 'g', axis: '+Y', at: [54, -w / 2, 14], d: 7.5, h: w },
+    pocketFor('g', { gap: 0.3 }),
+    { id: 'foot', type: 'cylinder', axis: '-Z', d: 10, h: w / 10 },
+  ]);
+};
+const drawerWithGrip = (w) => part([
+  block(90, 120, 40),
+  { id: 'g', type: 'extrude', group: 'g', at: [0, -8, 8], depth: 24, shape: { kind: 'rect', w: w + 50, h: 110 }, hollow: { t: 2, open: ['+Z'] } },
+  { id: 'grip', type: 'extrude', op: 'cut', group: 'g', axis: '+Y', at: [0, -64, 20], depth: 4, shape: { kind: 'slot', len: 30, w: 10 } },
+  pocketFor('g', { gap: 0.3 }),
+  { id: 'foot', type: 'cylinder', axis: '-Z', d: 10, h: w / 10 },
+]);
+
+for (const [name, made, inside] of [['slanted tray with a roller', slantedTray, [-55, 0, 20]], ['drawer with a hole for the hand', drawerWithGrip, [0, 0, 30]]]) {
+  test(`a pocket for a ${name} keeps the gap and what reaches into it, in under a second when the piece changes`, async (t) => {
+    let slow = 0;
+    let making = false; // the pocket, as hollowing the piece itself may measure its wall
+    const own = await loadKernel((lib) => ({ measureDistanceBetween: (a, b) => {
+      if (making && [a, b].every((s) => s.faces.length > 1)) slow++;
+      return lib.measureDistanceBetween(a, b);
+    } }));
+    const took = [17, 17.1, 17.2, 17.3].map((w) => {
+      let from;
+      let ms;
+      clean(own.build(made(w), { later: true, onStep: (id) => {
+        making = id === 'g_pocket';
+        if (making) from = now();
+        if (id === 'foot') ms = minus(now(), from).processor;
+      } }));
+      return ms;
+    }).slice(1);
+    assert.equal(slow, 0, 'the gap was measured between all faces');
+    const [base, piece] = ['', 'g'].map((group) => own.bodies().find((b) => b.group === group).body.solids[0]);
+    near(measureDistanceBetween(base, piece), 0.3, 1e-3);
+    near(measureVolume(base.intersect(piece)), 0);
+    assert.ok(measureDistanceBetween(makeVertex(inside), base) < 1e-6, 'what reaches into it is gone');
+    t.diagnostic(`${took.map((ms) => ms.toFixed(0)).join(', ')} ms`);
+    assert.ok(Math.min(...took) < 1000, `${took} ms`);
+  });
+}
+
 test('a pocket for a cap leaves the neck that reaches up into it', () => {
   const cap = { type: 'cylinder', at: [0, 0, 20], d: 40, h: 25, hollow: { t: 2, open: ['-Z'] } };
   clean(kernel.build(caseFor(cap)));

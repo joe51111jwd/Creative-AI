@@ -102,6 +102,40 @@ export function surfacesApart(a, b) {
   return !goesAround(a.box, b.box) && listsApart(a.triangles, b.triangles, CLEAR);
 }
 
+/** Whether body `a` goes around `b` with its surface surely `gap` away from that of `b`. Both are meshed(). */
+export function goesAroundClear(a, b, gap) {
+  return goesAround(a.box, b.box) && treesClear(treeFor(a), treeFor(b), gap);
+}
+
+function treesClear(s, t, gap) {
+  if (boxesApart(s.box, t.box, gap)) return true;
+  if (s.halves && (!t.halves || size(s.box) >= size(t.box))) return s.halves.every((half) => treesClear(half, t, gap));
+  if (t.halves) return t.halves.every((half) => treesClear(s, half, gap));
+  const [boxes, others] = [s, t].map(boxesIn);
+  return s.triangles.every((one, i) => boxesApart(boxes[i], t.box, gap)
+    || t.triangles.every((two, j) => boxesApart(boxes[i], others[j], gap) || trianglesClear(one, two, gap)));
+}
+
+// The same as trianglesApart(), but it also tells for two that are nearest at their corners, where no plane along
+// their sides does. Two that do not cross are nearest at a corner of one of them or between two of their edges.
+function trianglesClear(s, t, gap) {
+  if (trianglesApart(s, t, gap)) return true;
+  if (!trianglesApart(s, t, FLAT)) return false;
+  return s.every((p) => toTriangle(p, t) >= gap) && t.every((p) => toTriangle(p, s) >= gap)
+    && s.every((a, i) => t.every((b, j) => betweenLines(a, s[(i + 1) % 3], b, t[(j + 1) % 3]) >= gap));
+}
+
+// How far two lines cross each other, each from one point to another, or Infinity when they are nearest at an end.
+function betweenLines(a, b, c, d) {
+  const [u, v, w] = [minus(b, a), minus(d, c), minus(a, c)];
+  const [uu, uv, vv, uw, vw] = [dot(u, u), dot(u, v), dot(v, v), dot(u, w), dot(v, w)];
+  const det = uu * vv - uv * uv;
+  if (!(det > 1e-12 * uu * vv)) return Infinity;
+  const [i, j] = [(uv * vw - vv * uw) / det, (uu * vw - uv * uw) / det];
+  if (i < 0 || i > 1 || j < 0 || j > 1) return Infinity;
+  return Math.hypot(...minus(along(a, u, i), along(c, v, j)));
+}
+
 const joined = (a, b) => [a[0].map((v, k) => Math.min(v, b[0][k])), a[1].map((v, k) => Math.max(v, b[1][k]))];
 
 // The boxes with this one added, and all that it touches made one with it.

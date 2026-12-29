@@ -16,7 +16,7 @@ import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, isBought, isFixed, jointAxis, limitFault, paramsUsed, scopeOf } from './model.js';
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { shadesOf } from './shades.js';
-import { holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
+import { goesAroundClear, holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
 import { findTouch, SLIVER } from './touch.js';
 
 const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
@@ -3440,9 +3440,13 @@ export function createKernel(r) {
     if (!inBox(looseBox(out), looseBox(body)) && !inBox(boxOfFaces(out.faces, [0, 1, 2]), boxOf(body))) return false;
     const [was, now] = [body.solids, out.solids];
     if (now.length <= was.length) return true;
+    const sides = body.faces.map((face) => ({ face, box: looseBox(face) }));
     return now.every((piece) => piece.edges.slice(0, LOOKS).every((edge) => {
-      const spot = r.makeVertex(edge.pointAt(0.5).toTuple());
-      return was.some((solid) => r.measureDistanceBetween(spot, solid) < TOL);
+      const at = edge.pointAt(0.5).toTuple();
+      const spot = r.makeVertex(at);
+      // Many lie on one face, which is far quicker to measure than the whole body.
+      const beside = sides.filter(({ box }) => at.every((v, k) => v > box[0][k] - TOL && v < box[1][k] + TOL));
+      return beside.some(({ face }) => r.measureDistanceBetween(spot, face) < TOL) || was.some((solid) => r.measureDistanceBetween(spot, solid) < TOL);
     }));
   }
 
@@ -8174,8 +8178,14 @@ export function createKernel(r) {
     };
     try {
       let out = null;
+      let waiting = []; // what is added one step after another goes in at once, which is quicker
+      const settle = () => {
+        if (waiting.length) out = firstGood([() => allAtOnce(out, waiting, 'fuse').out], (one) => fusesWell(out, waiting, one)) ?? combine(out, waiting, 'fuse');
+        waiting = [];
+      };
       for (const [i, { f, tools: list, solid: made }] of chain.entries()) {
         if (f.type === 'shell') {
+          settle();
           const [before, after] = besideShell(chain, i);
           if (out && before && after !== before) out = hollowed(out, before, after);
           continue;
@@ -8183,6 +8193,7 @@ export function createKernel(r) {
         if (!made || !list?.length || f.type === 'spring') continue; // it failed, or changes edges only
         const solids = list.flatMap((s) => s.solids);
         if (made.op === 'cut') {
+          settle();
           // What a cut too small for that takes away stays in, which makes the pocket larger there.
           const smaller = solids.map((s) => offsetSolid(s, -gap)).filter(Boolean);
           if (out && smaller.length) out = combine(out, smaller, 'cut');
@@ -8197,14 +8208,23 @@ export function createKernel(r) {
         const larger = hollows && !large.includes(null) ? large.map((s, k) => hollowed(s, outers[k], hollows[k].walls)) : large;
         if (larger.includes(null)) return null;
         if (made.op === 'intersect') {
+          settle();
           out = larger.reduce((a, s) => a.intersect(s), out);
           continue;
         }
+        if (!out) {
+          out = larger.slice(1).reduce((a, s) => a.fuse(s), larger[0]);
+          continue;
+        }
+        const curve = takesBlend(f, () => {}) ? num(f.blend) - gap : 0;
+        if (curve > 0) settle();
         const before = out;
-        out = before ? combine(before, larger, 'fuse') : larger.slice(1).reduce((a, s) => a.fuse(s), larger[0]);
-        const curve = before && takesBlend(f, () => {}) ? num(f.blend) - gap : 0;
-        if (curve > 0) out = blendInto(out, before, larger, { blend: curve }, num, () => {});
+        waiting.push(...larger);
+        if (!(curve > 0)) continue;
+        settle();
+        out = blendInto(out, before, larger, { blend: curve }, num, () => {});
       }
+      settle();
       const all = out?.solids.map((solid) => closed(outerShell(solid))) ?? [];
       return all.length && all.every(sound) && keepsGap(all, body, gap) ? all : null;
     } catch {
@@ -8241,10 +8261,28 @@ export function createKernel(r) {
     }
   }
 
+  const FINE = 1 / 100; // of the gap: how far the meshes for plainlyClear() may be off
+  const fineMesh = (shape, gap) => {
+    if (!fineMeshes.has(shape)) fineMeshes.set(shape, new Map());
+    const known = fineMeshes.get(shape);
+    if (!known.has(gap)) known.set(gap, meshed(trianglesOf(shape, gap * FINE)));
+    return known.get(gap);
+  };
+  const fineMeshes = new WeakMap(); // shape -> gap -> its triangles
+
+  const isPlain = (shape, more = []) => shape.faces.length > 0 && shape.faces.every(({ geomType }) => PLAIN.has(geomType) || more.includes(geomType));
+
+  // Whether fine meshes settle that a skin stays the gap away from a piece with plain faces. OpenCascade measures each
+  // face of the one to each of the other. False leaves it open.
+  function plainlyClear(skin, piece, gap) {
+    if (!isPlain(piece) || !isPlain(skin, ['SPHERE', 'TORUS'])) return false;
+    return goesAroundClear(fineMesh(skin, gap), fineMesh(piece, gap), gap * (0.95 + 2 * FINE));
+  }
+
   // Whether a skin stays about the gap away from a piece. OpenCascade cannot measure between some round faces
   // on one axis, such as those along a rounded corner, and then the points of the mesh of each tell.
   function keepsClear(skin, piece, gap) {
-    if (seemsClear(skin, piece, gap) || curvesClear(skin, piece, gap)) return true;
+    if (plainlyClear(skin, piece, gap) || seemsClear(skin, piece, gap) || curvesClear(skin, piece, gap)) return true;
     try {
       return r.measureDistanceBetween(skin, piece) > gap * 0.95;
     } catch {
@@ -8272,9 +8310,13 @@ export function createKernel(r) {
     return inside && skins.every(({ skin }) => {
       const { vertices } = skin.mesh({ tolerance: gap / 2, angularTolerance: 0.5 });
       const count = vertices.length / 3;
-      const every = Math.max(1, Math.floor(count / 100)); // each one is measured, which takes a while
+      const every = Math.max(1, Math.floor(count / 100)); // each one may be measured, which takes a while
+      const near = gap * (2 - FINE);
+      const plain = pieces.filter((piece) => isPlain(piece)); // a fine mesh of any other may be huge
       for (let i = 0; i < count; i += every) {
-        const spot = r.makeVertex(vertices.slice(i * 3, i * 3 + 3));
+        const at = vertices.slice(i * 3, i * 3 + 3);
+        if (plain.some((piece) => nearTo(at, [fineMesh(piece, gap)], near))) continue;
+        const spot = r.makeVertex(at);
         if (Math.min(...pieces.map((piece) => r.measureDistanceBetween(spot, piece))) > gap * 2) return false;
       }
       return true;
@@ -9069,13 +9111,19 @@ export function createKernel(r) {
     return null;
   }
 
-  // Whether a solid lies within what a tight wrap around another one would hold: it reaches no further than that one,
-  // whichever way one looks. The flat faces are looked at squarely, as the opening of a hollow piece lies along one.
-  function inHollow(solid, around) {
-    const [mine, others] = [solid, around].map((s) => trianglesOf(s, 0.1).flat());
-    const flat = around.faces.filter((face) => face.geomType === 'PLANE').map((face) => unit(face.normalAt().toTuple()));
+  // Tells whether a solid lies within what a tight wrap around this one would hold: it reaches no further, whichever way
+  // one looks. The flat faces are looked at squarely, as the opening of a hollow piece lies along one.
+  function hollowOf(around) {
     const reach = (pts, way) => pts.reduce((most, p) => Math.max(most, dot(p, way)), -Infinity);
-    return [...flat, ...ALL_ROUND].every((way) => reach(mine, way) < reach(others, way) + 0.1);
+    const spotsOf = (s) => [...new Map(trianglesOf(s, 0.1).flat().map((p) => [p.join(), p])).values()];
+    const ends = once(() => {
+      const spots = spotsOf(around);
+      const flat = around.faces.filter((face) => face.geomType === 'PLANE').map((face) => unit(face.normalAt().toTuple()));
+      return [...flat, ...ALL_ROUND].map((way) => ({ way, end: reach(spots, way) + 0.1 }));
+    });
+    const holdsAll = (pts) => ends().every(({ way, end }) => reach(pts, way) < end);
+    // The corners tell for most that reach out of it, without a mesh.
+    return (solid) => holdsAll(solid.edges.map((edge) => edge.startPoint.toTuple())) && holdsAll(spotsOf(solid));
   }
 
   // What a pocket leaves of a body, without the blocks that it cut loose in the hollow of the piece it is for.
@@ -9085,13 +9133,15 @@ export function createKernel(r) {
     if (now.length < 2) return out;
     const was = body.solids;
     const from = Map.groupBy(now, (piece) => {
+      if (was.length < 2) return was[0];
       const spots = piece.edges.slice(0, LOOKS).map((edge) => r.makeVertex(edge.pointAt(0.5).toTuple()));
-      return was.length < 2 ? was[0] : was.find((solid) => spots.every((spot) => r.measureDistanceBetween(spot, solid) < TOL));
+      return was.find((solid) => spots.every((spot) => r.measureDistanceBetween(spot, solid) < TOL));
     });
+    const hollows = list.map(hollowOf);
     const loose = new Set();
     for (const [solid, pieces] of from) {
       if (!solid || pieces.length < 2) continue;
-      const cores = pieces.filter((piece) => list.some((tool) => inHollow(piece, tool)));
+      const cores = pieces.filter((piece) => hollows.some((lies) => lies(piece)));
       if (cores.length < pieces.length) cores.forEach((core) => loose.add(core));
     }
     return loose.size ? together(now.filter((piece) => !loose.has(piece))) : out;

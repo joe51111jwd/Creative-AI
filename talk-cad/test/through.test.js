@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { holdsPoint, mayFace, meetingPlaces, meshed, planeBetween, planesAround, surelyThrough, surfacesApart } from '../src/through.js';
+import { goesAroundClear, holdsPoint, mayFace, meetingPlaces, meshed, planeBetween, planesAround, surelyThrough, surfacesApart } from '../src/through.js';
 
 // A box from one corner to the other, as twelve triangles.
 function box([x, y, z], [X, Y, Z], inwards = false) {
@@ -142,4 +142,22 @@ test('many keys on or in a body are told from it with little work', () => {
   }
   const { user, system } = process.cpuUsage(start);
   assert.ok(user + system < 1e6, `${(user + system) / 1e6} s`);
+});
+
+test('a skin goes around a piece clear of it, also where the two are nearest at their corners', () => {
+  const piece = solid([0, 0, 0], [20, 10, 5]);
+  const skin = (by) => solid([-by, -by, -by], [20 + by, 10 + by, 5 + by]);
+  assert.equal(goesAroundClear(skin(0.3), piece, 0.29), true);
+  assert.equal(goesAroundClear(skin(0.3), piece, 0.31), false);
+  assert.equal(goesAroundClear(piece, skin(0.3), 0.29), false, 'the piece goes around nothing');
+  // Two loose triangles, corner to corner at 0.3 along each axis, which is 0.52 apart.
+  const [near, far] = [[[0, 0, 0], [-5, -1, -1], [-1, -5, -2]], [[0.3, 0.3, 0.3], [5, 1, 2], [1, 5, 1]]];
+  const around = { triangles: [near], box: [[-9, -9, -9], [9, 9, 9]] };
+  const other = { triangles: [far], box: [[0, 0, 0], [5, 5, 2]] };
+  assert.equal(goesAroundClear(around, other, 0.51), true);
+  assert.equal(goesAroundClear(around, other, 0.53), false);
+  // One that goes right through the other is not clear of it, however far off their corners are.
+  const through = { triangles: [[[-4, -4, 0], [4, -4, 0], [0, 6, 0]]], box: around.box };
+  const pin = { triangles: [[[0, 0, -5], [0.1, 0, 5], [0, 0.1, 5]]], box: [[0, 0, -5], [1, 1, 5]] };
+  assert.equal(goesAroundClear(through, pin, 0.01), false);
 });

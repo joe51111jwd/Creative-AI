@@ -20,6 +20,12 @@ const stepsText = () => {
   return prompt.slice(prompt.indexOf('\nSTEPS'), prompt.indexOf('\nLIMITS'));
 };
 
+test('Claude is told to follow an outline with a band', () => {
+  const steps = stepsText();
+  assert.match(steps, /"band":\{"w":width,"inset":distance\}/);
+  assert.match(steps, /grooves .*, seams and raised lines .* by repeating the outline of the body with a band/);
+});
+
 test('Claude is told about groups, joints and matching the pose', () => {
   const steps = stepsText();
   assert.match(steps, /"group":"lid" makes it part of a moving piece/);

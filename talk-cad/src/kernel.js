@@ -46,6 +46,33 @@ export function createKernel(r) {
 
   // ---------- 2D profiles ----------
 
+  // The outline moved inwards, or null when nothing is left of it. Past the middle
+  // the offset may come back flat or inside out, too near the outline it came from.
+  function inwards(d, by) {
+    const inner = d.offset(-by);
+    const sketch = (x) => x.sketchOnPlane('XY');
+    try {
+      const outline = sketch(d).wire;
+      const left = sketch(inner);
+      if ((left.sketches ?? [left]).some((s) => r.measureDistanceBetween(s.wire, outline) < by - TOL)) return null;
+      return r.measureVolume(sketch(inner).extrude(1)) > 1e-6 ? inner : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // The strip of width "w" along an outline, starting "inset" inside it.
+  function bandOf(d, band, num) {
+    const w = num(band.w);
+    const inset = num(band.inset ?? 0);
+    if (!(w > 0)) throw new Error('band width must be more than 0');
+    if (!(inset >= 0)) throw new Error('band inset must not be less than 0');
+    const outer = inset > 0 ? inwards(d, inset) : d;
+    const inner = outer && inwards(d, inset + w);
+    if (!inner) throw new Error(`a band of ${+w.toFixed(2)} mm${inset > 0 ? `, ${+inset.toFixed(2)} mm in,` : ''} does not fit inside this outline`);
+    return outer.cut(inner);
+  }
+
   function drawShape(s, num) {
     if (!s || typeof s !== 'object') throw new Error('has no "shape"');
     const pos = (v, what) => {
@@ -122,6 +149,7 @@ export function createKernel(r) {
       default:
         throw new Error(`unknown shape kind "${s.kind}"`);
     }
+    if (s.band) d = bandOf(d, s.band, num);
     if (s.angle !== undefined) d = d.rotate(num(s.angle));
     if (c[0] || c[1]) d = d.translate(c[0], c[1]);
     for (const x of s.also ?? []) d = d.fuse(drawShape(x, num));

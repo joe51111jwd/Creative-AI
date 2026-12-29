@@ -83,6 +83,71 @@ test('profiles: slot, hexagon, ring, path with arc and corner radius', () => {
   near(vol({ kind: 'rect', w: 10, h: 10, r: 50 }), PI * 25, 1e-2);
 });
 
+const groove = (shape, band, more = {}) => ({ id: 'groove', type: 'extrude', op: 'cut', axis: '-Z', at: [0, 0, 10], depth: 0.5, shape: { ...shape, band }, ...more });
+const rounded = (w, h, r) => w * h - (4 - PI) * r * r;
+
+test('a band cuts a groove that follows a rounded outline', () => {
+  const shape = { kind: 'rect', w: 40, h: 30, r: 5 };
+  const body = block(40, 30, 10, { shape });
+  const ring = rounded(34, 24, 2) - rounded(32, 22, 1);
+  let out = kernel.build(part([body, groove(shape, { w: 1, inset: 3 })]));
+  clean(out);
+  near(rounded(40, 30, 5) * 10 - out.volume, ring * 0.5);
+  // Without an inset it starts at the edge, and "add" raises it.
+  out = kernel.build(part([body, groove(shape, { w: 1 }, { op: 'add', axis: '+Z' })]));
+  clean(out);
+  near(out.volume - rounded(40, 30, 5) * 10, (rounded(40, 30, 5) - rounded(38, 28, 4)) * 0.5);
+  boxIs(out, [[-20, -15, 0], [20, 15, 10.5]]);
+});
+
+test('a band follows a path with an arc', () => {
+  const shape = { kind: 'path', start: [-20, 0], to: [[20, 0], [20, 10], { arc: [-20, 10], via: [0, 30] }] };
+  const out = kernel.build(part([block(0, 0, 10, { shape }), groove(shape, { w: 1, inset: 3 })]));
+  clean(out);
+  const inside = (t) => (40 - 2 * t) * (10 - t) + (PI * (20 - t) ** 2) / 2;
+  near(inside(0) * 10 - out.volume, (inside(3) - inside(4)) * 0.5);
+});
+
+test('a band is made before angle, c, also and holes', () => {
+  const shape = { kind: 'rect', w: 40, h: 20, angle: 90, c: [50, 0], band: { w: 2 }, also: [{ kind: 'rect', w: 18, h: 4, c: [50, 0] }], holes: [{ kind: 'circle', d: 2, c: [50, 0] }] };
+  const out = kernel.build(part([{ id: 'a', type: 'extrude', depth: 1, shape }]));
+  clean(out);
+  near(out.volume, 800 - 36 * 16 + 16 * 4 - PI);
+  boxIs(out, [[40, -20, 0], [60, 20, 1]]);
+});
+
+test('a band that does not fit is reported and leaves the part whole', () => {
+  const shapes = [{ kind: 'rect', w: 40, h: 6 }, { kind: 'slot', len: 40, w: 6 }, { kind: 'circle', d: 6 }, { kind: 'ellipse', w: 40, h: 6 }];
+  for (const shape of shapes) {
+    for (const [band, text] of [
+      [{ w: 4 }, 'a band of 4 mm does not fit inside this outline'],
+      [{ w: 1, inset: 2.5 }, 'a band of 1 mm, 2.5 mm in, does not fit inside this outline'],
+      [{ w: 1, inset: 4 }, 'a band of 1 mm, 4 mm in, does not fit inside this outline'],
+      [{ w: 0 }, 'band width must be more than 0'],
+      [{ w: 1, inset: -1 }, 'band inset must not be less than 0'],
+    ]) {
+      const out = kernel.build(part([block(60, 30, 10), groove(shape, band)]));
+      assert.deepEqual(out.problems, [{ id: 'groove', level: 'error', text }], shape.kind);
+      near(out.volume, 18000);
+    }
+  }
+});
+
+test('changing a size a band uses rebuilds the groove', () => {
+  const shape = { kind: 'rect', w: 40, h: 30 };
+  const p = part([block(40, 30, 10), groove(shape, { w: 'line_w', inset: 'line_in/2' })], { line_w: { value: 1, unit: 'mm' }, line_in: { value: 6, unit: 'mm' } });
+  const cut = () => {
+    const out = kernel.build(p);
+    clean(out);
+    return 12000 - out.volume;
+  };
+  near(cut(), (34 * 24 - 32 * 22) * 0.5);
+  p.params.line_w.value = 2;
+  near(cut(), (34 * 24 - 30 * 20) * 0.5);
+  p.params.line_in.value = 2;
+  near(cut(), (38 * 28 - 34 * 24) * 0.5);
+});
+
 test('revolve, cylinder, cone and sphere on every axis', () => {
   for (const axis of ['X', 'Y', 'Z', '-X', '-Y', '-Z']) {
     let out = kernel.build(part([{ id: 'a', type: 'revolve', axis, at: [1, 2, 3], profile: [[5, 0], [10, 0], [10, 4], [5, 4]] }]));

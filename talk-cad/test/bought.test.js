@@ -66,6 +66,8 @@ const outside = { // from the data sheets and the standards; the screws are 12 l
   'nut M6': hex(10, 5.2),
   'nut M8': hex(13, 6.8),
   'lead screw nut T8': [22, 22, 15],
+  'horn standard': [21, 21, 6.8], // with the head of the middle screw
+  'horn micro': [32, 6.9, 4.5],
 };
 const lengthOf = (part) => (hasLength(part) ? { len: 12 } : {});
 const block = { id: 'block', type: 'extrude', at: [0, 0, -60], depth: 100, shape: { kind: 'rect', w: 120, h: 80 } };
@@ -220,6 +222,37 @@ for (const part of BOUGHT.filter((name) => name.startsWith('servo'))) {
   });
 }
 
+for (const [part, holes] of [['horn standard', 4], ['horn micro', 6]]) {
+  const { sits, screws } = boughtPart(part);
+
+  test(`a ${part} sits on the shaft of its servo and clears the body`, () => {
+    const body = made(servo(sits.on));
+    const onShaft = made(servo(part, { at: [0, 0, sits.up] }));
+    assert.ok(measureVolume(body.intersect(onShaft)) < 1e-6);
+    const { d, to } = boughtPart(sits.on).solids.at(-1);
+    const shaft = made({ id: 'shaft', type: 'cylinder', at: [0, 0, 0], d: d + 0.2, h: to });
+    assert.ok(measureVolume(shaft.intersect(onShaft)) > 0.1, 'the hub is around the shaft');
+    near(measureVolume(body.clone().fuse(onShaft)), measureVolume(body) + measureVolume(onShaft));
+    const boss = boughtPart(sits.on).solids.at(-2);
+    assert.ok(onShaft.boundingBox.bounds[0][2] > boss.to + 0.2, 'it turns free of the body');
+  });
+
+  test(`the opening for a ${part} has its recess, all its screw holes and a way to its middle screw`, () => {
+    assert.equal(screws.at.length, holes);
+    const { solids } = boughtPart(part);
+    const head = solids.at(-1);
+    const t = -solids[0].from;
+    const plate = { ...block, at: [0, 0, 0], depth: 5 };
+    near(measureVolume(made(plate, servo(part, { op: 'cut', gap: 0.2 }))), 5 * (120 * 80 - disc(head.d + 0.4) - holes * disc(screws.clear)));
+    const sunk = made({ ...plate, at: [0, 0, -t], depth: t + 5 }, servo(part, { op: 'cut', gap: 0.2 }));
+    assert.ok(measureVolume(sunk.intersect(made(servo(part)))) < 1e-6);
+    for (const [x, y] of screws.at) {
+      const pin = made({ id: 'pin', type: 'cylinder', at: [x, y, -t], d: screws.clear - 0.02, h: t + 5 });
+      assert.ok(measureVolume(sunk.intersect(pin)) < 1e-6, `a hole at ${x}, ${y}`);
+    }
+  });
+}
+
 const gearmotors = { // the screw holes from the data sheets, and the flats on the shaft: how thick it is there, and along which direction
   'gearmotor N20': { d: 1.6, clear: 1.8, at: [[-4.5, 0], [4.5, 0]], shaft: 3, thick: 2.5, along: 1 },
   'gearmotor TT': { d: 3, clear: 3.4, at: [[-20.6, -8.75], [-20.6, 8.75]], shaft: 5.4, thick: 3.6, along: 0 },
@@ -335,6 +368,7 @@ test('what to buy names every kind of part, and screws by their length', () => {
   const bought = kernel.buildToPrint(partOf(bracket, screws('short', 12, [[0, 0, 0], [20, 0, 0]]), screws('long', 20, [40, 0, 0])));
   assert.equal(toBuy(bought), '2 M3 screws 12 long, 1 M3 screw 20 long');
   assert.equal(toBuy([{ part: 'stepper nema17', count: 1 }, { part: 'bearing 608', count: 2 }]), '1 NEMA 17 stepper, 2 608 bearings');
+  assert.equal(toBuy([{ part: 'horn standard', count: 4 }, { part: 'horn micro', count: 1 }]), '4 round horns for a standard servo, 1 two-armed horn for a micro servo');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 1 }, { part: 'gearmotor TT', count: 1 }]), '1 N20 gearmotor, 1 TT gearmotor');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 2 }, { part: 'gearmotor TT', count: 2 }]), '2 N20 gearmotors, 2 TT gearmotors');
   assert.equal(toBuy([{ part: 'lead screw nut T8', count: 1 }]), '1 T8 lead screw nut');

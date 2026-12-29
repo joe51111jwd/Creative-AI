@@ -621,6 +621,7 @@ test('a named thing that is not listed is not taken for a part of it', () => {
 test('every mechanism that is named comes along, the most often named first, three at most', () => {
   assert.deepEqual(findAll('', 'a robot arm with a gripper'), ['Robot arm', 'Gripper']);
   assert.deepEqual(findAll('', 'a robot arm on a turntable'), ['Robot arm', 'Pan and tilt mount or turntable']);
+  assert.deepEqual(findAll('Robot arm on a turntable'), ['Robot arm', 'Pan and tilt mount or turntable']);
   assert.deepEqual(findAll('', 'a hinge\na padlock, this padlock'), ['Padlock', 'Hinge']);
   assert.deepEqual(findAll('', 'a hinge, a padlock, a gripper, a hole punch and a scissor lift'), ['Hinge', 'Padlock', 'Gripper']);
   assert.deepEqual(findAll('Robot arm', 'add a hinge, a padlock and a hole punch'), ['Robot arm', 'Hinge', 'Padlock']);

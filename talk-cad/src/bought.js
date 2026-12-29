@@ -3,6 +3,7 @@
 // [0, 0, 0] is "at"; X is the first sketch direction of that axis (X, or Y for an axis along X).
 //   solids: { box: [low corner, high corner] }, { d, at: [x, y], from, to } or a hexagon { af: across flats, at, from, to },
 //     each touching the one before it. One with `seat` lies flat against the bracket, so its opening is only wider and not deeper.
+//     One with `open` goes on to there in an opening, so that a screwdriver gets to it.
 //   screws: { d, at: [[x, y], ...], from, to }, holes through the part. An opening has them from `from` to `to`.
 //   hollows: more solids that are taken out of the part, but not out of its opening. One with `inner` is a ring around that diameter.
 //   shaft: the diameter of the shaft of a motor.
@@ -31,6 +32,27 @@ function servo({ body: [len, wide, high], end, ears, screws, boss, shaft }) {
 
 // The hole a screw goes through freely: ISO 273, medium.
 const CLEAR = { 1.6: 1.8, 2: 2.4, 2.5: 2.9, 3: 3.4, 4: 4.5, 5: 5.5, 6: 6.6, 8: 9 };
+
+// How far the holes of a horn go into the piece that lies against it.
+const INTO_PIECE = 10;
+
+// The horn on the shaft of a servo, with its "axis" the way the shaft points. "at" is on the line of the shaft, in the face that
+// lies against the driven piece: the plate and the hub lie behind it, and the head of the middle screw stands out of it.
+//   sits: { on: the servo, up: from the "at" of that servo to this one }    plate: solids `t` thick, without their from and to
+//   hub: { d, deep: from the face to its end }    head: { d, h }    screws: { d, clear, at }
+function horn({ sits, plate, t, hub, head, screws }) {
+  const { d, to } = PARTS[sits.on].solids.at(-1);
+  return {
+    sits,
+    solids: [
+      ...plate.map(({ x, y, ...rod }) => (x ? { box: [[-x, -y, -t], [x, y, 0]], seat: true } : { ...rod, from: -t, to: 0, seat: true })),
+      { d: hub.d, at: [0, 0], from: -hub.deep, to: -t },
+      { d: head.d, at: [0, 0], from: 0, to: head.h, open: INTO_PIECE },
+    ],
+    screws: { ...screws, from: -t, to: INTO_PIECE },
+    hollows: [{ d, at: [0, 0], from: -hub.deep, to: to - sits.up }],
+  };
+}
 
 // A stepper motor with its shaft along Z. "at" is the middle of its front face, where the boss and the shaft come out.
 //   flange: how thick the front is where nuts fit behind its corners, which are `notch` wide. Without it the body is a plain block.
@@ -226,6 +248,25 @@ const PARTS = {
   }),
 };
 
+// The round horn of the MG996R, 25 teeth. The drawing in its data sheet, linked above, shows it from the side without sizes:
+// 21 wide, 2 thick, a hub of 8 that ends 6 below the face, and the face 8 above the body are read off it to scale. The 47.6 it
+// gives for the height with the horn would put the face 11 above the body, where the hub hardly reaches the shaft.
+// The screw holes are not drawn: a circle of 14 with holes of 1.6 is usual, close to the 13.8 and 1.6 of the Hitec R-O25, page 48 of
+// https://shop.multiplex-rc.de/userdata/files/HITEC%20ALL%20SERVO%20HORN_Rev%20D_230428.pdf. Measure the width, the circle and the height.
+PARTS['horn standard'] = horn({
+  sits: { on: 'servo standard', up: 8 }, plate: [{ d: 21, at: [0, 0] }], t: 2, hub: { d: 8, deep: 6 }, head: { d: 8, h: 0.8 },
+  screws: { d: 1.6, clear: CLEAR[2], at: [[7, 0], [0, 7], [-7, 0], [0, -7]] },
+});
+// The straight horn of the SG90, along X. https://www.auselectronicsdirect.com.au/assets/brochures/TA0132.pdf, page 5, horn 1, gives
+// 32 long, 1.5 thick, a hub of 6.9 that goes on for 2.5, and holes of 1 every 2 mm from 4 to 14. Every other hole is left out, as
+// in an opening they would run into each other. The arms get narrower in steps here, at widths read off that drawing. The face is
+// 31 above the bottom of the servo in the SG90 data sheet above. The head of the screw is only usual: measure it and the height.
+PARTS['horn micro'] = horn({
+  sits: { on: 'servo micro', up: 8.5 }, t: 1.5, hub: { d: 6.9, deep: 4 }, head: { d: 5, h: 0.5 },
+  plate: [{ d: 6.9, at: [0, 0] }, { x: 9, y: 2.6 }, { x: 14, y: 2.35 }, { d: 4, at: [-14, 0] }, { d: 4, at: [14, 0] }],
+  screws: { d: 1, clear: 2, at: [-14, -10, -6, 6, 10, 14].map((x) => [x, 0]) },
+});
+
 export const BOUGHT = Object.keys(PARTS);
 
 /** Whether a part comes in any length, so that its step needs a "len". */
@@ -242,10 +283,14 @@ export function boughtPart(name, len) {
   throw new Error(name === undefined ? `"part" is missing: ${known}` : `unknown part ${JSON.stringify(name)}: ${known}`);
 }
 
-/** What to buy, from a list of { part, len, count }: "4 standard servos, 1 NEMA 17 stepper, 8 M3 screws 12 long". */
+const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
+
+/** What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard servo, 8 M3 screws 12 long". */
 export const toBuy = (list) => list.map(({ part, len, count }) => {
   const [, kind, size] = part.match(/^(.+) (.+)$/);
-  return `${count} ${size.replace('nema', 'NEMA ')} ${kind}${count === 1 ? '' : 's'}${len ? ` ${len} long` : ''}`;
+  const plural = count === 1 ? '' : 's';
+  if (HORNS[part]) return `${count} ${HORNS[part]} horn${plural} for a ${size} servo`;
+  return `${count} ${size.replace('nema', 'NEMA ')} ${kind}${plural}${len ? ` ${len} long` : ''}`;
 }).join(', ');
 
 /** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */
@@ -255,11 +300,11 @@ export function buySaid(list, { kinds, named }) {
 }
 
 /** The solids of the opening for a part, with `gap` mm of room around it. */
-export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, clear = 0, ...rod }) => {
+export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, open, clear = 0, ...rod }) => {
   const deeper = seat ? 0 : gap;
   if (box) return { box: box.map((corner, i) => corner.map((v, k) => v + (i ? 1 : -1) * (k === 2 ? deeper : gap))) };
   const across = rod.af ? { af: rod.af + 2 * gap } : { d: Math.max(rod.d + 2 * gap, clear) };
-  return { ...rod, ...across, from: rod.from - deeper, to: rod.to + deeper };
+  return { ...rod, ...across, from: rod.from - deeper, to: open ?? rod.to + deeper };
 });
 
 /** The box around a part, as [low corner, high corner]. */

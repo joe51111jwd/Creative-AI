@@ -1181,6 +1181,47 @@ test.slow('where only some places of a joint can be blended, those are, with one
   assert.ok(soft.volume > sharp.volume + 60, `${soft.volume} after ${sharp.volume}`);
 });
 
+// The path of this handle leaves the flat wall at a slant, so that a part of each end comes out of it.
+const slantPath = [[0, 0, 0], [28, 0, 12], [28, 0, 30], [0, 0, 42]];
+const squarePath = [[0, 0, 0], [15, 0, 0], [28, 0, 12], [28, 0, 30], [15, 0, 42], [0, 0, 42]];
+const roundBar = { kind: 'circle', d: 9 };
+const flatBar = { kind: 'rect', w: 8, h: 14, r: 3 };
+const thinWalls = { t: 2.5, open: ['+Z'] };
+const blendsOnFlatWall = (shape, { path = slantPath, hollow, blend = 3, least, sections = [{ t: 0, shape }] }) => {
+  const base = { id: 'base', type: 'extrude', axis: '+Z', depth: 80, shape: { kind: 'rect', w: 70, h: 70 }, hollow };
+  const handle = { id: 'handle', type: 'sweep', at: [34, 0, 20], path, sections };
+  const [sharp, soft] = [undefined, blend].map((by) => {
+    const from = now();
+    const out = kernel.build(part([base, { ...handle, blend: by }]));
+    const { processor } = minus(now(), from);
+    return { ...out, processor, volume: meshVolume(kernel.body()) };
+  });
+  assert.deepEqual(soft.problems, sharp.problems);
+  assert.equal(soft.pieces, 1);
+  boxIs(soft, sharp.box);
+  const added = soft.volume - sharp.volume;
+  assert.ok(added > least && added < least * 1.5, `the blend added ${added}`);
+  return soft.processor;
+};
+
+test('a handle that meets a flat wall at a slant blends softly into it', (t) => {
+  t.diagnostic(`${(blendsOnFlatWall(roundBar, { least: 120 }) / 1000).toFixed(2)} s of processor time`);
+});
+
+test.slow('a slanted handle blends into a solid and a hollow body, with every section and radius', (t) => {
+  for (const [shape, more] of [
+    [roundBar, { hollow: thinWalls, least: 120 }],
+    [flatBar, { least: 170 }],
+    [flatBar, { hollow: thinWalls, least: 170 }],
+    [flatBar, { path: squarePath, least: 150 }],
+    [flatBar, { path: squarePath, hollow: thinWalls, least: 150 }],
+  ]) {
+    t.diagnostic(`${(blendsOnFlatWall(shape, more) / 1000).toFixed(2)} s of processor time`);
+  }
+  blendsOnFlatWall(flatBar, { blend: 1, least: 20 });
+  blendsOnFlatWall(null, { blend: 2, least: 60, sections: [{ t: 0, shape: roundBar }, { t: 1, shape: { kind: 'ellipse', w: 7, h: 12 } }] });
+});
+
 const wallPlate = (depth, more = {}) => ({ id: 'plate', type: 'extrude', axis: '+Y', at: [0, 0, 0], depth, shape: { kind: 'rect', w: 30, h: 70, r: 6 }, ...more });
 const slanted = (deg, more = {}) => ({ id: 'rod', type: 'cylinder', axis: '-Y', at: [0, 2, 0], d: 10, h: 40, rot: { axis: 'X', deg }, ...more });
 // What a blend of 4 mm adds, and the volume and the problems of the part with it.

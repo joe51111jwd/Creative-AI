@@ -6271,13 +6271,157 @@ export function createKernel(r) {
     return front ? bits.filter((bit) => r.measureDistanceBetween(bit, front.s) < TOL) : [];
   }
 
+  // The flat faces of a solid that the joint runs along.
+  function endsOn(solid, shared) {
+    return solid.faces.filter((face) => face.geomType === 'PLANE' && shared.some((e) => runsAlong(e, face)));
+  }
+
+  const runsAlong = (e, face) => [e.pts[1], e.mid, e.pts[3]].every((p) => r.measureDistanceBetween(r.makeVertex(p), face) < 0.01);
+
+  // The side of a sweep on a surface that runs straight on past its first or last row of poles, over `by` along `dir`.
+  // Null when it is on another kind of surface, or `end` is not all of a row.
+  function runOn(face, end, dir, by) {
+    if (face.geomType !== 'BSPLINE_SURFACE') return null;
+    const oc = r.getOC();
+    const made = [];
+    const keep = (x) => {
+      made.push(x);
+      return x;
+    };
+    try {
+      const old = keep(keep(new oc.BRepAdaptor_Surface(face.wrapped, false)).BSpline());
+      const { uMin, uMax, vMin, vMax } = face.UVBounds;
+      const [nu, nv, ku, kv] = [old.NbUPoles(), old.NbVPoles(), old.NbUKnots(), old.NbVKnots()];
+      const bounds = [old.UKnot(1), old.UKnot(ku), old.VKnot(1), old.VKnot(kv)];
+      if (old.VDegree() !== 3 || old.IsUPeriodic() || old.IsVPeriodic()) return null;
+      if ([uMin, uMax, vMin, vMax].some((v, i) => Math.abs(v - bounds[i]) > 1e-9)) return null;
+      const at = (i, j) => {
+        const p = keep(old.Pole(i, j));
+        return { p: [p.X(), p.Y(), p.Z()], w: old.Weight(i, j) };
+      };
+      const touches = (j) => [1, nu].every((i) => [end.startPoint, end.endPoint].some((p) => dist(at(i, j).p, p.toTuple()) < TOL));
+      const last = touches(nv);
+      if (!last && !touches(1)) return null;
+      const knots = Array.from({ length: kv }, (_, i) => [old.VKnot(i + 1), old.VMultiplicity(i + 1)]);
+      if (!last) knots.reverse();
+      const step = Math.abs(knots.at(-1)[0] - knots.at(-2)[0]);
+      const rows = Array.from({ length: nu }, (_, i) => {
+        const row = Array.from({ length: nv }, (_, j) => at(i + 1, last ? j + 1 : nv - j));
+        const [before, tip] = row.slice(-2);
+        const way = add(tip.p, before.p, -1);
+        const rise = dot(way, dir);
+        if (!(rise > 0.5 * Math.hypot(...way))) return null;
+        return { row, before, tip, way: way.map((v) => v / rise), rise };
+      });
+      if (rows.includes(null)) return null;
+      // At the same speed on both sides of the old end the surface is smooth there, and needs no pole at that place.
+      const k = by / (3 * Math.max(...rows.map(({ rise }) => rise)));
+      const span = step * k;
+      const poles = keep(new oc.NCollection_Array2_gp_Pnt(1, nu, 1, nv + 2));
+      const weights = keep(new oc.NCollection_Array2_double(1, nu, 1, nv + 2));
+      rows.forEach(({ row, before, tip, way, rise }, i) => {
+        const w = tip.w + (tip.w - before.w) * k;
+        const first = (rise * k * before.w) / w;
+        const all = [...row.slice(0, -1), ...[first, (first + by) / 2, by].map((far) => ({ p: add(tip.p, way, far), w }))];
+        if (!last) all.reverse();
+        all.forEach(({ p, w }, j) => {
+          poles.SetValue(i + 1, j + 1, keep(new oc.gp_Pnt(...p)));
+          weights.SetValue(i + 1, j + 1, w);
+        });
+      });
+      const list = (kind, values) => {
+        const out = keep(new oc[kind](1, values.length));
+        values.forEach((v, i) => out.SetValue(i + 1, v));
+        return out;
+      };
+      const [final] = knots.at(-1);
+      const vs = [...knots.slice(0, -1), [final, 2], [final + (last ? span : -span), 4]];
+      if (!last) vs.reverse();
+      const us = Array.from({ length: ku }, (_, i) => [old.UKnot(i + 1), old.UMultiplicity(i + 1)]);
+      const [uk, um] = [0, 1].map((k) => list(k ? 'NCollection_Array1_int' : 'NCollection_Array1_double', us.map((x) => x[k])));
+      const [vk, vm] = [0, 1].map((k) => list(k ? 'NCollection_Array1_int' : 'NCollection_Array1_double', vs.map((x) => x[k])));
+      const surface = keep(new oc.Geom_BSplineSurface(poles, weights, uk, vk, um, vm, old.UDegree(), 3, false, false));
+      return r.cast(keep(new oc.BRepBuilderAPI_MakeFace(surface, 1e-6)).Face());
+    } finally {
+      for (const x of made) x.delete();
+    }
+  }
+
+  // Tells whether a point is as high as the new flat end that a sweep gets when it runs on.
+  function onTip({ end, dir, by }) {
+    const start = end.center.toTuple();
+    return (p) => Math.abs(dot(add(p, start, -1), dir) - by) < 1e-5;
+  }
+
+  // A sweep whose sides run straight on past these flat ends of it, each to a new flat end.
+  // Null when a side cannot.
+  function carriedOn(solid, ends) {
+    let sides = solid.faces.filter((face) => !ends.some(({ end }) => end.isSame(face)));
+    const tips = [];
+    const same = (a, b) => [(t) => t, (t) => 1 - t].some((to) => [0.25, 0.5, 0.75].every((t) => dist(a.pointAt(t).toTuple(), b.pointAt(to(t)).toTuple()) < TOL));
+    for (const { end, dir, by } of ends) {
+      const rims = end.edges;
+      sides = sides.map((face) => {
+        const { edges } = face; // new ones where the other end has run on already, so they are compared by place
+        const rim = rims.find((e) => edges.some((x) => same(x, e)));
+        return rim ? runOn(face, rim, dir, by) : face;
+      });
+      if (sides.includes(null)) return null;
+      const isNew = onTip({ end, dir, by });
+      tips.push(r.makeFace(r.assembleWire(sides.flatMap((face) => face.edges).filter((e) => [0, 0.5, 1].every((t) => isNew(e.pointAt(t).toTuple()))))));
+    }
+    const longer = r.makeSolid([...sides, ...tips]);
+    return sound(longer) && r.measureVolume(longer) > 0 ? longer : null;
+  }
+
+  // Where a slanted end of a sweep comes partly out of a flat wall, the joint runs over the end too, and a stub that
+  // closes the gap leaves a crease across it. This lets the sides of the sweep themselves run on into the wall, so that
+  // the joint lies on them alone. Null when no sweep in the list has such ends.
+  function carryIn(body, list, shared, rad) {
+    const pointsOf = (shape) => shape.edges.flatMap((e) => [0, 0.25, 0.5, 0.75, 1].map((t) => e.pointAt(t).toTuple()));
+    // What lies outside the body, the longest piece first. Measuring their volumes takes far longer.
+    const outsideOf = (solid) => solid.cut(body).solids
+      .map((piece) => ({ piece, pts: pointsOf(piece) }))
+      .map((p) => ({ ...p, size: dist(...p.pts.reduce((all, at) => join(all, [at, at]), NONE)) }))
+      .sort((a, b) => b.size - a.size);
+    const carried = list.map((solid) => {
+      const ends = endsOn(solid, shared).map((end) => pastWall(end, shared, rad));
+      if (!ends.length || ends.includes(null)) return null;
+      // Behind a thin wall an end may come out already. That stays as it is, and is too short for the blend.
+      const [, ...stubs] = outsideOf(solid);
+      if (stubs.some(({ pts }) => pts.some((p) => r.measureDistanceBetween(r.makeVertex(p), body) > rad))) return null;
+      const longer = carriedOn(solid, ends);
+      const [front] = longer ? outsideOf(longer) : [];
+      if (!front || ends.some((end) => front.pts.some(onTip(end)))) return null;
+      const all = [front, ...stubs].map(({ piece }) => piece);
+      return { front: front.piece, all: stubs.length ? r.makeCompound(all.map((piece) => piece.clone())) : front.piece };
+    });
+    if (!carried.some(Boolean)) return null;
+    const joined = combine(body, list.map((solid, i) => carried[i]?.all ?? solid), 'fuse');
+    return { joined, shared: sharedEdges(joined, body, list.map((solid, i) => carried[i]?.front ?? solid)) };
+  }
+
+  // How far a flat end has to go on for all of it to lie well behind the flat wall it comes out of: { end, dir, by }.
+  // Null when that is not one flat wall, or when more comes out than the blend covers.
+  function pastWall(end, shared, rad) {
+    const dir = unit(end.normalAt().toTuple());
+    const walls = shared.filter((e) => runsAlong(e, end)).flatMap((e) => e.faces.filter((face) => face.geomType === 'PLANE'))
+      .map((face) => ({ at: face.center.toTuple(), out: unit(face.normalAt().toTuple()) }))
+      .filter(({ out }) => dot(out, dir) < 0 && dot(out, dir) > 1e-6 - 1); // not the end itself, nor the back of a thin wall
+    if (!walls.length) return null;
+    const [{ at, out }] = walls;
+    const level = (p) => dot(add(p, at, -1), out);
+    if (walls.some((wall) => dot(wall.out, out) < 1 - 1e-6 || Math.abs(level(wall.at)) > TOL)) return null;
+    const most = Math.max(...end.edges.flatMap((e) => [0, 0.25, 0.5, 0.75].map((t) => level(e.pointAt(t).toTuple()))));
+    const slant = -dot(out, dir);
+    return slant > 0.5 && most > 0 && most < rad ? { end, dir, by: (2 * most) / slant } : null;
+  }
+
   // Where a corner of a flat end just comes out through the wall, the joint runs over slivers
   // that no fillet fits on. This lets such ends go on until they lie in the body, as long as
   // that adds less than the blend itself would. Null when there is none.
   function sinkEnds(joined, body, list, shared, rad) {
-    const on = (face) => shared.some((e) => [e.pts[1], e.mid, e.pts[3]].every((p) => r.measureDistanceBetween(r.makeVertex(p), face) < 0.01));
-    const more = list.flatMap((solid) => solid.faces.filter((face) => face.geomType === 'PLANE' && on(face))
-      .flatMap((face) => reachIn(face, solid, body, rad)));
+    const more = list.flatMap((solid) => endsOn(solid, shared).flatMap((face) => reachIn(face, solid, body, rad)));
     if (!more.length) return null;
     const filled = (1 - Math.PI / 4) * rad * rad * shared.reduce((sum, e) => sum + r.measureLength(e.edge), 0);
     // Measured on the small pieces: the volume of a whole part with smooth surfaces is not exact enough.
@@ -6338,7 +6482,13 @@ export function createKernel(r) {
         return joined;
       }
       const whole = (on) => blend(on.joined, { type: 'fillet', r: asked, skip: (e) => !on.shared.some((x) => x.edge.isSame(e)) }, num, warn, true);
-      let on = { joined, shared };
+      let carried = null;
+      try {
+        if (asked > 0) carried = carryIn(body, list, shared, asked);
+      } catch {
+        // the ends stay where they are
+      }
+      let on = carried ?? { joined, shared };
       let first;
       try {
         return whole(on);
@@ -6346,7 +6496,7 @@ export function createKernel(r) {
         if (!(asked > 0)) throw err;
         first = err;
       }
-      const deeper = sinkEnds(joined, body, list, shared, asked);
+      const deeper = carried ? null : sinkEnds(joined, body, list, shared, asked);
       if (deeper) {
         on = deeper;
         try {

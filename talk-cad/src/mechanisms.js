@@ -710,6 +710,30 @@ Ties: none without steering. With it one pin, groups tie rod and right upright, 
 Moves: an axle and its two wheels turn together while the body stands still. Turning one upright takes the other along by the same angle through the tie rod, which stays square to the direction of travel.`,
   },
   {
+    name: 'Vehicle on tracks',
+    words: [
+      ...['robot', 'vehicle', 'tank', 'digger', 'excavator', 'chassis'].flatMap((thing) => [
+        `tracked ${thing}`,
+        ...[thing, `${thing}s`].flatMap((one) => ['on', 'with', 'with two', 'that runs on', 'that drives on', 'that moves on'].map((how) => `${one} ${how} tracks`)),
+      ]),
+      'tracked rover', 'tracked crawler', 'tracked undercarriage', 'crawler undercarriage', 'digger undercarriage', 'digger s undercarriage', 'excavator undercarriage', 'excavator s undercarriage',
+      'tank track', 'tank tread', 'crawler track', 'crawler robot', 'caterpillar track', 'caterpillar tread', 'caterpillar drive', 'rubber track', 'track drive', 'bulldozer',
+    ],
+    about: `Bodies: a hull and, on each side of it, one track, a driving sprocket at one end, an idler at the other and 3 to 6 road wheels in between, each on an axle of its own. A motor for each side sits in the hull. Fractions are of the length over the tracks.
+Hull: a closed box or tub between the tracks, 0.35 to 0.45 wide, its underside 0.06 to 0.1 above the ground. On top is what the vehicle is for: a flat deck, a cabin, a digger's arm or a sensor.
+Wheels: sprocket and idler 0.16 across where the track lies, road wheels 0.12, all alike. Each has a seat for the track, 1.05 to 1.15 of the track's width, between two rims at least 1 mm thick. The rims keep the track from running off sideways. They stand out past the seat by half the track's thickness, so that they never touch the ground.
+Places: all wheels of a side lie in one plane. Sprocket and idler are 0.8 apart. The road wheels stand evenly between them, 0.16 from one to the next with four of them, so that the rims clear each other. Their seats all touch one level line, the track's thickness above the ground. The seats of sprocket and idler end 0.05 higher, so that the track rises at both ends and climbs over things. Where the upper run is long and would sag, one or two small rollers carry it from inside.
+Track: 0.1 to 0.15 wide and 0.02 thick, at least 1.5 mm. One extrude of one "belt" shape round all the wheels of its side, in the order sprocket, road wheels from that end to the other, idler, then the rollers above on the way back. Each has the middle and the seat diameter of the real wheel. It is as deep as the track is wide and has a group of its own without a joint: it stays where it is while the wheels turn.
+Sprocket: make it smooth, as a tight rubber track grips it. When they ask for teeth, they stand out from the middle of its seat by half the track's thickness. Then cut a channel for them in the track: a "cut" in its group with the same "belt" shape but "t" 0.6 of the track's, a little wider than the teeth.
+Held: the sprocket is fixed on a shaft that turns in the hull's side wall, in two bearings or a boss at least twice as long as the shaft is wide, with the motor behind it. Idler and road wheels turn with 0.2 mm of room all round on axles that stand fixed in the side wall, 0.03 to 0.05 across, with a screw head or clip at the outer end that keeps the wheel on. The wall is thick there or has a boss, as each axle is held at one end only.
+Tightening: the idler's axle sits in a level slot in the side wall, 0.04 to 0.06 long, and is clamped by a nut. A screw along the slot pushes it away from the sprocket. Model it in the middle of the slot and give it no joint of its own: it is only set once.
+Room: 0.02, at least 2 mm, between the hull's side and the nearest edge of track and rims. A deck or mudguard that reaches over the track stays 0.03, at least 3 mm, above it. Nothing of the hull is inside the loop but the axles and their bosses.
+Steering: there is none but the two sides. The part of the track on the ground, from the first road wheel to the last, is at most 1.5 times as long as the middles of the two tracks are apart, or the vehicle hardly turns.
+Joints: one hinge for each wheel and roller about its own axle, with the wheel as its group. All axes point the same way, on both sides. Each sprocket goes from -360 to 360, every other wheel from -360 to 360 times its ratio.
+Ties: on each side one from the sprocket to each other wheel of that side, ratio sprocket diameter over wheel diameter, both where the track lies. No tie between left and right.
+Moves: each sprocket takes the track and all wheels of its side round, the smaller ones faster, while the other side stands still. Both sides alike go straight on, one faster than the other makes a bend, and one forward with the other backward turns it on the spot.`,
+  },
+  {
     name: 'Stand that folds flat',
     words: ['phone stand', 'tablet stand', 'laptop stand', 'folding stand', 'foldable stand', 'stand that folds', 'book stand', 'easel'],
     about: `Bodies: a base plate with a lip, a back rest, a strut and two hinge pins, when it has to fold.

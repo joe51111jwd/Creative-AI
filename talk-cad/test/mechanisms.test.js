@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { beltOutline } from '../src/belt.js';
+import { beltProblems } from '../src/belt-check.js';
 import { drive, linkageProblems, mechanismOf, pointAt } from '../src/linkage.js';
 import { MECHANISMS, findMechanism, findMechanisms } from '../src/mechanisms.js';
 import { gearAcross } from '../src/gear.js';
@@ -82,6 +83,10 @@ test('things with linked pieces are found by the names people say', () => {
     ],
     'Two-axis table or gantry': ['an XY table', 'an X-Y stage', 'a two-axis table', 'a gantry', 'two gantries', 'a pen plotter', 'an XY table out of two linear stages, each linear stage with a lead screw'],
     'Wheels on axles': ['a toy car with four wheels', 'a small cart', 'two carts', 'a wheel on an axle, like a toy car', 'a toy truck', 'a model car', 'a wagon', 'a trolley', 'wheels on an axle', 'a wheel and axle', 'wheels and axles', 'a toy car', 'a toy car with a steering wheel'],
+    'Vehicle on tracks': [
+      'make a robot on tracks', 'a tank with tracks', 'a tracked robot', 'two tracked vehicles', 'robots with tracks', 'a robot that runs on tracks', 'tank tracks', 'crawler tracks', 'caterpillar tracks', 'a track drive',
+      'a robot with rubber tracks', "a small digger's undercarriage", 'a tracked rover', 'a toy bulldozer',
+    ],
     'Stand that folds flat': ['A phone stand that folds flat', 'a folding laptop stand', 'an easel', 'a stand that folds', 'two book stands'],
     'Tripod or stand with adjustable height': [
       'a telescope tube that telescopes', 'a tripod', 'two tripods', 'a camera tripod', 'I want to make a small tripod', 'a telescoping stand', 'an extendable stand',
@@ -103,6 +108,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a table with four legs', 'this leg is too short', 'a walking stick', 'legs for the robot vacuum',
     'lift the table', 'the engine is loud', 'a web cam', 'link the two', 'four bars of soap',
     'a key chain', 'a belt', 'a chain',
+    'a toy train on tracks', 'a race track', 'a curtain track', 'keep track of it', 'a water tank', 'a robot that tracks my face',
     'snap a picture', 'it snaps',
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a key fob for my Land Rover', 'a suspension bridge',
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'crane your neck', 'an origami crane', 'hoist it up',
@@ -632,6 +638,59 @@ test('the stated tie rod turns both front wheels by the same angle', () => {
     // The wheel's front goes with the upright.
     near(pointAt(joints, values, 'wheel', [10, 20, 0])[1], 20 + 10 * Math.sin((to * Math.PI) / 180));
   }
+});
+
+test('a vehicle on the stated tracks turns all wheels of one side together while the other side stands still', () => {
+  says('Vehicle on tracks', 'sprocket and idler 0.16 across', 'road wheels 0.12', '0.8 apart', '0.16 from one to the next with four', '0.05 higher', '0.02 thick', 'in the order sprocket, road wheels from that end to the other, idler',
+    'group of its own without a joint', 'All axes point the same way, on both sides', 'ratio sprocket diameter over wheel diameter', 'No tie between left and right');
+  const [L, t] = [200, 0.02];
+  const [big, small] = [0.16, 0.12];
+  const high = (d, up) => t + up + d / 2;
+  const wheels = [
+    { name: 'sprocket', y: -0.4, z: high(big, 0.05), d: big },
+    ...[-0.24, -0.08, 0.08, 0.24].map((y, i) => ({ name: `road_${i + 1}`, y, z: high(small, 0), d: small })),
+    { name: 'idler', y: 0.4, z: high(big, 0.05), d: big },
+  ].map(({ name, ...sizes }) => ({ name, ...Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, v * L])) }));
+  const belt = { kind: 'belt', around: wheels.map(({ y, z, d }) => ({ c: [y, z], d })), t: t * L };
+  const part = { ...emptyPart(), joints: [], ties: [], features: [{ id: 'hull', type: 'box', at: [0, 0, 0.18 * L], size: [0.4 * L, 0.8 * L, 0.2 * L] }] };
+  for (const [side, x] of [['left', -0.34 * L], ['right', 0.22 * L]]) {
+    part.features.push({ id: `${side}_track`, type: 'extrude', group: `${side}_track`, axis: '+X', at: [x, 0, 0], depth: 0.12 * L, shape: belt });
+    for (const { name, y, z, d } of wheels) {
+      const group = `${side}_${name}`;
+      const ratio = wheels[0].d / d;
+      part.features.push({ id: group, type: 'cylinder', group, axis: '+X', at: [x, y, z], d, h: 0.12 * L });
+      part.joints.push({ id: group, group, type: 'hinge', axis: '+X', at: [x, y, z], min: -360 * ratio, max: 360 * ratio, now: 0 });
+      if (name !== 'sprocket') part.ties.push({ id: `${group}_tie`, joints: [`${side}_sprocket`, group], ratio });
+    }
+  }
+  const { outer } = beltOutline(belt, Number);
+  near(Math.min(...outer.sides.map(({ to }) => to[1])), 0);
+  assert.deepEqual(linkageProblems(part), []);
+  assert.deepEqual(beltProblems(part), []);
+  // The check leaves out pulleys with two hinges on one axis, as left and right have here, so each side is also tried alone.
+  for (const side of ['left', 'right']) {
+    const [features, joints, ties] = [part.features, part.joints, part.ties].map((list) => list.filter(({ id }) => id.startsWith(side)));
+    assert.deepEqual(beltProblems({ ...part, features, joints, ties }), []);
+    assert.equal(beltProblems({ ...part, features, joints, ties: ties.slice(1) }).length, 1);
+  }
+
+  const still = Object.fromEntries(part.joints.map((j) => [j.id, 0]));
+  for (const [side, other] of [['left', 'right'], ['right', 'left']]) for (const to of [360, -360]) {
+    const { values, stuck } = drive(mechanismOf(part), still, `${side}_sprocket`, to);
+    assert.equal(stuck, null);
+    for (const { name, d } of wheels) {
+      near(values[`${side}_${name}`] * d, to * wheels[0].d);
+      near(values[`${other}_${name}`], 0);
+    }
+  }
+});
+
+test('tracks take nothing over from a toy car, a cart or a belt drive', () => {
+  assert.deepEqual(findAll('', 'a toy car'), ['Wheels on axles']);
+  assert.deepEqual(findAll('', 'a cart'), ['Wheels on axles']);
+  assert.deepEqual(findAll('', 'a timing belt'), ['Belt or chain drive']);
+  assert.deepEqual(findAll('', 'a belt drive with a sprocket'), ['Belt or chain drive']);
+  assert.deepEqual(findAll('', 'a tracked robot with a gripper'), ['Vehicle on tracks', 'Gripper']);
 });
 
 test('a telescoping pole gets a gap, an overlap, stops and slides on each other', () => {

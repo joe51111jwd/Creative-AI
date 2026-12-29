@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeWindow, createCamera, leastNeeded } from '../src/camera.js';
+import { closeWindow, createCamera, leastNeeded, otherSide, partWindow } from '../src/camera.js';
 
 const COLS = 40;
 const ROWS = 30;
@@ -45,6 +45,41 @@ test('the close-up never leaves the frame', () => {
       assert.ok(x / COLS >= at.x && (x + 1) / COLS <= at.x + 0.5 && y / ROWS >= at.y && (y + 1) / ROWS <= at.y + 0.5, `${x},${y} is cut off`);
     }
   }
+});
+
+const plus = (...maps) => maps[0].map((_, i) => maps.reduce((sum, m) => sum + m[i], 0));
+const flat = (amount) => moving(0, 0, COLS, ROWS, amount);
+// The same every run, evenly spread between -amount and amount.
+function noise(amount) {
+  let n = 7;
+  return flat(0).map(() => ((n = (n * 16807) % 2147483647) / 2147483647 - 0.5) * 2 * amount);
+}
+const scene = moving(12, 8, 10, 8, 90);
+const at = { x: 0.25, y: 0.25 };
+
+test('a small change around the part makes another side', () => {
+  const opened = plus(scene, moving(20, 12, 5, 6, 100));
+  assert.ok(otherSide(opened, scene, at));
+  assert.ok(!otherSide(opened, scene, null), 'the whole view hardly changed');
+});
+
+test('noise and an even change of light make no other side', () => {
+  assert.ok(!otherSide(scene, scene, at));
+  assert.ok(!otherSide(plus(scene, noise(12)), scene, at));
+  assert.ok(!otherSide(plus(scene, flat(12)), scene, at));
+  assert.ok(!otherSide(plus(scene, moving(10, 7, 20, 15, 30)), scene, at), 'light on the window alone');
+});
+
+test('a small change away from the part makes no other side, a large one does', () => {
+  assert.ok(!otherSide(plus(scene, moving(0, 0, 8, 7, 150)), scene, at));
+  assert.ok(otherSide(plus(scene, moving(0, 0, 10, 30, 150)), scene, at));
+});
+
+test('the part is only placed when one thing moved', () => {
+  assert.deepEqual(partWindow(moving(32, 0, 8, 6)), { x: 0.5, y: 0 });
+  assert.equal(partWindow(flat(0)), null);
+  assert.equal(partWindow(moving(20, 0, 20, 15, 3)), null);
+  assert.equal(partWindow(flat(50)), null);
 });
 
 const views = (...sent) => sent.map((s) => ({ sent: s }));

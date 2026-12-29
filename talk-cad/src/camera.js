@@ -9,6 +9,9 @@ const MOST_VIEWS = 6;
 const FADE = 0.8; // each look, so a change is down to a tenth after 2.6 seconds
 const SAME = 8; // two pictures closer than this show the same scene; a small part held up can add as little as this
 const MOVED = 6; // average change in the window; camera noise stays well below
+const OTHER = 13; // two whole views further apart than this show different sides
+const DETAIL = 12; // the same for the window around the part; held steady in a real session it stayed under 10.2
+const GATHERED = 0.4; // share of all change that the window holds when one thing moved; spread evenly it is a quarter
 
 // Which picture to let go of for the newest: the oldest Claude has seen, or else the
 // oldest the camera kept. -1 when only added photos are left that it has not seen.
@@ -54,6 +57,40 @@ export function closeWindow(change, cols = SIG_W, rows = SIG_H) {
   return { x: settle(cx, best.x, cols - w) / cols, y: settle(cy, best.y, rows - h) / rows };
 }
 
+// The same window when it tells where the part is: null when nothing moved, or everything did.
+export function partWindow(change) {
+  const at = closeWindow(change);
+  let inside = 0;
+  eachCell(at, (i) => (inside += change[i]));
+  const all = change.reduce((sum, c) => sum + c, 0);
+  return inside / WINDOW > MOVED && inside / all >= GATHERED ? at : null;
+}
+
+const WINDOW = (SIG_W / 2) * (SIG_H / 2);
+function eachCell(at, visit) {
+  const x = Math.round(at.x * SIG_W);
+  const y = Math.round(at.y * SIG_H);
+  for (let j = y; j < y + SIG_H / 2; j++) for (let i = x; i < x + SIG_W / 2; i++) visit(j * SIG_W + i);
+}
+
+function differ(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
+  return s / a.length;
+}
+
+// Whether something changed around the part, however small it is in the whole view.
+function detailDiffers(a, b, at) {
+  let mean = 0;
+  eachCell(at, (i) => (mean += (a[i] - b[i]) / WINDOW)); // ignore a change of light
+  let s = 0;
+  eachCell(at, (i) => (s += Math.abs(a[i] - b[i] - mean)));
+  return s / WINDOW > DETAIL;
+}
+
+// Whether two signatures show different sides. Without a window only the whole view counts.
+export const otherSide = (a, b, at) => differ(a, b) > OTHER || (!!at && detailDiffers(a, b, at));
+
 // `want` adds to what is asked of the camera (a device, a frame rate).
 export function createCamera(video, { onViews = () => {}, want = () => ({}) } = {}) {
   let stream = null;
@@ -81,13 +118,10 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     for (let i = 0; i < out.length; i++) out[i] -= mean; // ignore exposure changes
     return out;
   }
-  const differ = (a, b) => {
-    let s = 0;
-    for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
-    return s / a.length;
-  };
 
-  const same = (a, b) => differ(a.sig, b.sig) < SAME;
+  const alike = (a, b) => differ(a.sig, b.sig) < SAME;
+  // A picture does not stand for a kept side whose detail it lacks, or that side would never be sent.
+  const same = (shot, side) => alike(shot, side) && !(side.at && detailDiffers(shot.sig, side.sig, side.at));
 
   const jpeg = (canvas, q = 0.88) => new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', q));
 
@@ -126,7 +160,8 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
   const grab = async () => {
     if (!live()) return null;
     tally('pictures taken for modelling');
-    return shotFrom(video, video.videoWidth, video.videoHeight, closeWindow(change));
+    const at = partWindow(change);
+    return Object.assign(await shotFrom(video, video.videoWidth, video.videoHeight, closeWindow(change)), { at });
   };
 
   function keep(shot) {
@@ -159,7 +194,9 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     }
     previous = now;
     // Held steady for half a second, and unlike every side already kept.
-    if (still === 2 && views.every((v) => differ(v.sig, now) > 13) && empty.every((sig) => differ(sig, now) >= SAME)) keep(await grab());
+    if (still !== 2) return;
+    const at = partWindow(change);
+    if (views.every((v) => otherSide(now, v.sig, at)) && empty.every((sig) => differ(sig, now) >= SAME)) keep(await grab());
   }
 
   return {
@@ -208,7 +245,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     // The picture shows no part: its side goes, and the same scene is not kept again.
     // An added photo that only looks like it stays until Claude has seen it.
     drop(shot) {
-      const gone = views.filter((v) => v === shot || ((!v.added || v.sent) && same(v, shot)));
+      const gone = views.filter((v) => v === shot || ((!v.added || v.sent) && alike(v, shot)));
       empty.push(shot.sig, ...gone.map((v) => v.sig));
       if (!gone.length) return;
       gone.forEach((v) => URL.revokeObjectURL(v.url));

@@ -2559,6 +2559,84 @@ export function createKernel(r) {
     return r.cast([...r.iterTopo(solid.wrapped, 'shell')][0]);
   }
 
+  // The shell around a solid, without those of closed spaces inside it.
+  function outerShell(solid) {
+    const shells = [...r.iterTopo(solid.wrapped, 'shell')].map((s) => r.cast(s));
+    const across = new Map(shells.map((s) => [s, dist(...looseBox(s))]));
+    return shells.reduce((a, b) => (across.get(b) > across.get(a) ? b : a));
+  }
+
+  // One solid with its outside moved out by the gap, or in when that is negative. Null when it fails.
+  function offsetSolid(solid, gap) {
+    const outside = once(() => outerShell(solid));
+    for (const shell of [outside, () => smoothShell(outside())]) {
+      try {
+        // The offset of a joined or rounded body is only a shell, and cutting with that fails.
+        const out = closed(r.makeOffset(shell(), gap));
+        const more = volumeOf(out) - volumeOf(solid);
+        if (sound(out) && volumeOf(out) > 0 && more * gap > 0) return out;
+      } catch {
+        // the next way, or null below
+      }
+    }
+    return null;
+  }
+
+  // The body made again from its steps, each larger by the gap. A cut gets smaller by it, and
+  // a soft joint curves less by it. Null when that fails or does not give the gap.
+  function grownSteps(body, chain, gap, num) {
+    try {
+      let out = null;
+      for (const { f, tools: list, solid: made } of chain) {
+        if (!made || !list?.length || f.type === 'spring') continue; // it failed, or changes edges only
+        const solids = list.flatMap((s) => s.solids);
+        if (made.op === 'cut') {
+          // What a cut too small for that takes away stays in, which makes the pocket larger there.
+          const smaller = solids.map((s) => offsetSolid(s, -gap)).filter(Boolean);
+          if (out && smaller.length) out = combine(out, smaller, 'cut');
+          continue;
+        }
+        const larger = solids.map((s) => offsetSolid(s, gap));
+        if (larger.includes(null)) return null;
+        if (made.op === 'intersect') {
+          out = larger.reduce((a, s) => a.intersect(s), out);
+          continue;
+        }
+        const before = out;
+        out = before ? combine(before, larger, 'fuse') : larger.slice(1).reduce((a, s) => a.fuse(s), larger[0]);
+        const curve = before && takesBlend(f, () => {}) ? num(f.blend) - gap : 0;
+        if (curve > 0) out = blendInto(out, before, larger, { blend: curve }, num, () => {});
+      }
+      const all = out?.solids.map((solid) => closed(outerShell(solid))) ?? [];
+      return all.length && all.every(sound) && keepsGap(all, body, gap) ? all : null;
+    } catch {
+      return null;
+    }
+  }
+
+  const keepsClear = (skin, piece, gap) => r.measureDistanceBetween(skin, piece) > gap * 0.95;
+
+  // Whether solids made around a body leave about the gap to it: never less, and nowhere twice as much.
+  function keepsGap(around, body, gap) {
+    const skins = around.map((solid) => ({ solid, skin: outerShell(solid) }));
+    const pieces = body.solids;
+    // Each piece lies in one of them, clear of its skin.
+    const inside = pieces.every((piece) => skins.some(({ solid, skin }) => (
+      r.measureDistanceBetween(r.makeVertex(piece.edges[0].startPoint.toTuple()), solid) < TOL
+        && keepsClear(skin, piece, gap)
+    )));
+    return inside && skins.every(({ skin }) => {
+      const { vertices } = skin.mesh({ tolerance: gap / 2, angularTolerance: 0.5 });
+      const count = vertices.length / 3;
+      const every = Math.max(1, Math.floor(count / 100)); // each one is measured, which takes a while
+      for (let i = 0; i < count; i += every) {
+        const spot = r.makeVertex(vertices.slice(i * 3, i * 3 + 3));
+        if (Math.min(...pieces.map((piece) => r.measureDistanceBetween(spot, piece))) > gap * 2) return false;
+      }
+      return true;
+    });
+  }
+
   // The solids of a finished body, larger all round by the gap. Only the outside of each is
   // grown, so that a closed space inside the piece is not left standing in the pocket.
   function grown(source, f, num) {
@@ -2567,23 +2645,16 @@ export function createKernel(r) {
     if (!body?.solids.length) throw new Error(`"${f.for}" has no solid body to make a pocket for`);
     const gap = num(f.gap);
     if (!(gap > 0)) throw new Error('gap must be more than 0');
-    return body.solids.map((solid) => {
-      const outside = once(() => {
-        const shells = [...r.iterTopo(solid.wrapped, 'shell')].map((s) => r.cast(s));
-        const across = new Map(shells.map((s) => [s, dist(...looseBox(s))]));
-        return shells.reduce((a, b) => (across.get(b) > across.get(a) ? b : a));
-      });
-      for (const shell of [outside, () => smoothShell(outside())]) {
-        try {
-          // The offset of a joined or rounded body is only a shell, and cutting with that fails.
-          const out = closed(r.makeOffset(shell(), gap));
-          if (sound(out) && volumeOf(out) > volumeOf(solid)) return out;
-        } catch {
-          // the next way, or reported below
-        }
-      }
-      throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
-    });
+    const whole = [];
+    for (const solid of body.solids) {
+      const out = offsetSolid(solid, gap);
+      // Where a soft joint curves tighter than the gap, the offset turns inside out and comes too near.
+      if (!out || !keepsClear(outerShell(out), solid, gap)) break;
+      whole.push(out);
+    }
+    const out = whole.length === body.solids.length ? whole : grownSteps(body, source.chain, gap, num);
+    if (!out) throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
+    return out;
   }
 
   // ---------- copies of a group ----------
@@ -2774,7 +2845,7 @@ export function createKernel(r) {
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
   // fused in, its long round wire would be meshed as finely as the rest every time.
   // `keepCopies` gets what findMisses() needs of a cut, as only a warning comes of that.
-  // `source` is what a copy or a pocket is made from. With `wait`, a plain add or cut gives its
+  // `source` is what a copy or a pocket is made from, with the `chain` of its steps. With `wait`, a plain add or cut gives its
   // solids to that, to go in together with other steps, and `body` is the one before all of those.
   function step(body, f, num, warn, keepTool, keepSprings, keepCopies, earlier, source, wait) {
     const blends = takesBlend(f, warn);
@@ -3889,7 +3960,7 @@ export function createKernel(r) {
       if (!refused) return null;
       const wrong = refused();
       if (groups.has(sourceOf(f))) settle(sourceOf(f));
-      return { wrong, made: groups.get(sourceOf(f)) };
+      return { wrong, made: groups.get(sourceOf(f)), chain: chains.get(sourceOf(f)) };
     };
 
     // Makes a step on what its group is so far. With `how` its solids wait for the ones after it.

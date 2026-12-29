@@ -4246,10 +4246,11 @@ const gapAllRound = (steps, gap) => {
   const walls = base.faces.filter((face) => face.geomType !== 'PLANE');
   assert.ok(walls.length);
   for (const wall of walls) {
-    for (const [u, v] of [[0.5, 0.5], [0.1, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9]]) {
-      const spot = makeVertex(wall.pointOnSurface(u, v).toTuple());
-      // A place on the surface can lie beyond the edge of the wall, but keeps the same gap.
-      near(measureDistanceBetween(spot, egg), gap, 0.1);
+    // The corners of its mesh lie on the wall itself, and not on its surface beyond the edge.
+    const { vertices } = wall.mesh({ tolerance: 0.1, angularTolerance: 0.4 });
+    const every = 3 * Math.ceil(vertices.length / 3 / 12);
+    for (let i = 0; i < vertices.length; i += every) {
+      near(measureDistanceBetween(makeVertex(vertices.slice(i, i + 3)), egg), gap, 0.1);
     }
   }
 };
@@ -4266,6 +4267,21 @@ test('a pocket for a flat pebble or a long bean leaves the gap all round it, tur
 
 test('a pocket for an egg that is joined to something else leaves the gap too', () => {
   gapAllRound([eggStep(), { id: 'stem', type: 'cylinder', group: 'egg', at: [0, 0, 18], d: 4, h: 20 }], 0.3);
+});
+
+const softStem = (more = {}) => ({ id: 'stem', type: 'cylinder', group: 'egg', axis: '-Z', at: [4, 0, 18], d: 6, h: 12, blend: 1.5, ...more });
+
+test.slow('a pocket for an egg joined softly to a stem leaves the gap all round it', () => {
+  gapAllRound([eggStep({ at: [0, 0, 20], size: [18, 16, 14] }), softStem()], 0.3);
+  gapAllRound([eggStep({ at: [0, 0, 16], size: [30, 24, 10] }), softStem({ at: [-6, 3, 16], d: 5, h: 10, blend: 2 })], 0.5);
+});
+
+test.slow('a pocket for a piece that cannot be made larger in one go is made from its steps', () => {
+  gapAllRound([eggStep({ at: [0, 0, 20], size: [18, 16, 14] }), softStem({ d2: 4 })], 0.3);
+});
+
+test.slow('a pocket with a gap wider than the soft joint is not too tight there', () => {
+  gapAllRound([eggStep({ at: [0, 0, 20], size: undefined, d: 16 }), softStem({ at: [2, 0, 18], h: 14, blend: 2 })], 3);
 });
 
 test('a pocket for a piece with a closed space inside leaves nothing standing in it', () => {

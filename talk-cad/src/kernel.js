@@ -21,6 +21,7 @@ const NOTHING = 'it removes nothing: it does not touch the solid';
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
 const EARLY = 0.01; // a hole's tool starts this far before its point, to cut the face cleanly
 const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
+const SMOOTH = Math.cos(Math.PI / 60); // faces that look the same way within 3 degrees meet without a crease
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -2354,13 +2355,69 @@ export function createKernel(r) {
     return pieces.length;
   }
 
+  // The ids of the edges where a body runs on without a crease: both faces beside the edge, or
+  // both ends of one face that closes on itself, look the same way all along it.
+  function smoothEdges(solid) {
+    const oc = r.getOC();
+    const { TopAbs_EDGE, TopAbs_SHAPE } = oc.TopAbs_ShapeEnum;
+    const [point, normal] = [new oc.gp_Pnt(), new oc.gp_Vec()];
+    // Where the edge runs at a few places, and which way the face looks there. An edge knows its
+    // way over each face, so no point has to be searched for.
+    const along = (edge, face) => {
+      const path = new oc.BRepAdaptor_Curve2d(edge, face.wrapped);
+      const surface = new oc.BRepGProp_Face(face.wrapped, false);
+      const [from, to] = [path.FirstParameter(), path.LastParameter()];
+      const found = [0.02, 0.25, 0.5, 0.75, 0.98].map((t) => {
+        const uv = path.Value(from + (to - from) * t);
+        surface.Normal(uv.X(), uv.Y(), point, normal);
+        uv.delete();
+        return { at: [point.X(), point.Y(), point.Z()], out: unit([normal.X(), normal.Y(), normal.Z()]) };
+      });
+      path.delete();
+      surface.delete();
+      return found;
+    };
+    const uses = new Map(); // edge id -> each time a face has it; the seam of a round face is there twice
+    for (const face of solid.faces) {
+      const explorer = new oc.TopExp_Explorer(face.wrapped, TopAbs_EDGE, TopAbs_SHAPE);
+      for (; explorer.More(); explorer.Next()) {
+        const shape = explorer.Current();
+        const edge = oc.TopoDS.Edge(shape);
+        shape.delete();
+        const id = oc.ReplicadShapeHasher.HashCode(edge, r.HASH_CODE_MAX);
+        if (!uses.has(id)) uses.set(id, []);
+        uses.get(id).push({ edge, face });
+      }
+      explorer.delete();
+    }
+    const smooth = new Set();
+    for (const [id, sides] of uses) {
+      try {
+        if (oc.BRep_Tool.Degenerated(sides[0].edge)) smooth.add(id); // the pole of a ball: a point, not a line
+        if (sides.length !== 2) continue; // an open border
+        const [a, b] = sides.map(({ edge, face }) => along(edge, face));
+        if (a.every(({ at, out }, i) => dist(at, b[i].at) < 0.01 && dot(out, b[i].out) > SMOOTH)) smooth.add(id);
+      } catch {
+        // an edge that cannot be read keeps its line
+      } finally {
+        for (const { edge } of sides) edge.delete();
+      }
+    }
+    point.delete();
+    normal.delete();
+    return smooth;
+  }
+
   // The mesh and edge lines of a group's body and of its springs, unturned. A spring is slow
   // to mesh, so on screen it keeps its mesh while the tolerance is within a quarter of the one it was made with.
-  function meshGroup({ solid, springs }, tolerance, fine) {
-    const meshOf = (shape, tol, angle, edgeAngle = angle) => ({
-      ...shape.mesh({ tolerance: tol, angularTolerance: angle }),
-      lines: shape.meshEdges({ tolerance: tol, angularTolerance: edgeAngle }).lines,
-    });
+  function meshGroup(made, tolerance, fine) {
+    const { solid, springs } = made;
+    const meshOf = (shape, tol, angle, edgeAngle = angle, smooth = null) => {
+      const mesh = shape.mesh({ tolerance: tol, angularTolerance: angle });
+      const { lines, edgeGroups } = shape.meshEdges({ tolerance: tol, angularTolerance: edgeAngle });
+      const drawn = smooth?.size ? edgeGroups.filter((g) => !smooth.has(g.edgeId)).flatMap(({ start, count }) => lines.slice(start * 3, (start + count) * 3)) : lines;
+      return { ...mesh, lines: drawn };
+    };
     const springMesh = (s) => {
       const old = springMeshes.get(s);
       if (old?.fine === fine && (old.tolerance === tolerance || (!fine && Math.abs(tolerance - old.tolerance) < old.tolerance / 4))) return old.mesh;
@@ -2368,8 +2425,9 @@ export function createKernel(r) {
       springMeshes.set(s, { mesh, tolerance, fine });
       return mesh;
     };
+    if (solid) made.smooth ??= smoothEdges(solid); // the same at every tolerance
     return {
-      body: solid ? [meshOf(solid, tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2)] : [],
+      body: solid ? [meshOf(solid, tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2, made.smooth)] : [],
       springs: springs.map(springMesh),
     };
   }

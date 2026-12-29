@@ -9,6 +9,32 @@ const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], r
 const GLIDE = 450;
 const HOLD = 20000; // how long the view stays the way the person turned it
 
+// Draws a dark rim, `width` pixels wide, around a body as it is seen from here, so that a round
+// one without any edge stands out too: its far side, a little larger, behind the near side.
+function rimOf(color) {
+  const material = new T.ShaderMaterial({
+    side: T.BackSide,
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
+    uniforms: { color: { value: new T.Color(color) }, step: { value: new T.Vector2() } },
+    vertexShader: `uniform vec2 step;
+      void main() {
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec2 aside = (normalMatrix * normal).xy;
+        if (length(aside) > 1e-4) gl_Position.xy += normalize(aside) * step * gl_Position.w;
+      }`,
+    fragmentShader: `uniform vec3 color;
+      void main() {
+        gl_FragColor = vec4(color, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const fit = (w, h, width) => material.uniforms.step.value.set((2 * width) / w, (2 * width) / h);
+  return { material, fit };
+}
+
 export function createViewer({ canvas, ruler, labels, onTurn }) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.toneMapping = T.NeutralToneMapping;
@@ -26,16 +52,18 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
 
   const steels = SHADES.map(({ color }) => new T.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
   const ink = new T.LineBasicMaterial({ color: '#0b1a45' });
+  const rim = rimOf('#0b1a45');
   const chalk = new T.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55 });
   const body = new T.Mesh(new T.BufferGeometry(), steels[0]);
   const edges = new T.LineSegments(new T.BufferGeometry(), ink);
+  const outline = new T.Mesh(body.geometry, rim.material);
   const frame = new T.LineSegments(new T.BufferGeometry(), chalk);
   // Cut open, the half nearest to the eye is left out and the back of each face shows in one flat colour.
   const half = new T.Plane(new T.Vector3(0, 1, 0), 0);
   const lining = new T.Mesh(body.geometry, new T.MeshBasicMaterial({ color: '#e0a458', side: T.BackSide, clippingPlanes: [half], polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
   renderer.localClippingEnabled = true;
-  body.visible = edges.visible = frame.visible = lining.visible = false;
-  scene.add(body, edges, frame, lining);
+  body.visible = edges.visible = outline.visible = frame.visible = lining.visible = false;
+  scene.add(body, edges, outline, frame, lining);
 
   const shadeOf = new Map(); // group -> its place in SHADES, also while the group is gone
   let box = null;
@@ -124,6 +152,7 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
     if (!w || !h) return;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(w, h, false);
+    rim.fit(w, h, 1);
     const half = 50;
     Object.assign(camera, w > h ? { left: (-half * w) / h, right: (half * w) / h, top: half, bottom: -half } : { left: -half, right: half, top: (half * h) / w, bottom: (-half * h) / w });
     camera.updateProjectionMatrix();
@@ -314,7 +343,9 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
   }
 
   function placeCut() {
-    lining.visible = inside && Boolean(box) && !(apart || spread > 0);
+    const whole = Boolean(box) && !(apart || spread > 0);
+    lining.visible = inside && whole;
+    outline.visible = !inside && whole; // cut open, the far side is what the lining shows
     if (box) half.constant = -half.normal.dot(new T.Vector3(...box[0]).add(new T.Vector3(...box[1]))) / 2;
   }
 
@@ -332,7 +363,8 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
     pieces = groups.map(({ name: group, box, triangles: [start, count], lines }, i) => {
       const object = new T.Group();
       object.name = group || 'fixed';
-      object.add(new T.Mesh(slice(body.geometry, [start * 3, count * 3]), steels[shadeOf.get(group)]), new T.LineSegments(slice(edges.geometry, lines), ink));
+      const skin = slice(body.geometry, [start * 3, count * 3]);
+      object.add(new T.Mesh(skin, steels[shadeOf.get(group)]), new T.Mesh(skin, rim.material), new T.LineSegments(slice(edges.geometry, lines), ink));
       scene.add(object);
       return { group, box, shift: shifts[i], object };
     });
@@ -412,7 +444,7 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
     }
     body.geometry.dispose();
     edges.geometry.dispose();
-    body.geometry = lining.geometry = geometry(out);
+    body.geometry = lining.geometry = outline.geometry = geometry(out);
     body.material = out.groups ? steels : steels[0];
     if (out.groups) {
       pickShades(out.groups);
@@ -545,7 +577,10 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
     // It is drawn in front of the edges that lie on it, so that it stays one flat colour.
     const solid = new T.MeshBasicMaterial({ color: '#ff7a1a', side: T.BackSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 });
     const filling = new T.Mesh(whole, solid);
-    set.add(new T.Mesh(whole, groups.length ? skins : skins[0]), new T.LineSegments(edges.geometry, line), filling);
+    const { material: dark, fit } = rimOf('#000000');
+    fit(w, h, 1);
+    const around = new T.Mesh(whole, dark);
+    set.add(new T.Mesh(whole, groups.length ? skins : skins[0]), new T.LineSegments(edges.geometry, line), filling, around);
     const page = document.createElement('canvas');
     page.width = w * columns;
     page.height = h * 2;
@@ -569,6 +604,7 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
       const planes = cut ? [new T.Plane().setFromNormalAndCoplanarPoint(dir.clone().negate(), centre)] : null;
       for (const material of [...skins, line, solid]) material.clippingPlanes = planes;
       filling.visible = cut;
+      around.visible = !cut;
       const cam = new T.OrthographicCamera(-1, 1, 1, -1, -5000, 5000);
       cam.up.set(0, 0, 1);
       cam.position.copy(centre).addScaledVector(dir, 100);
@@ -588,7 +624,7 @@ export function createViewer({ canvas, ruler, labels, onTurn }) {
       g.fillText(label, x + 12, y + 24, w - 24);
       g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
     });
-    for (const used of [whole, ...skins]) used.dispose();
+    for (const used of [whole, dark, ...skins]) used.dispose();
     return new Promise((ok) => page.toBlob(ok, 'image/jpeg', 0.88));
   }
 

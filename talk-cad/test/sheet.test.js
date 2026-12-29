@@ -101,7 +101,7 @@ const drawn = (model) => bench.page.evaluate(async (m) => {
     return known.reduce((a, b) => (off(b) < off(a) ? b : a)).name;
   };
   const cells = [0, 390].flatMap((top) => starts.map((left, i) => {
-    const count = { orange: 0, grey: 0, middle: 0 };
+    const count = { orange: 0, grey: 0, middle: 0, dark: 0 };
     const shades = {};
     const right = starts[i + 1] ?? width;
     for (let y = top + 40; y < top + 385; y++) {
@@ -116,6 +116,7 @@ const drawn = (model) => bench.page.evaluate(async (m) => {
           const name = shadeOf([r, green, b]);
           shades[name] = (shades[name] ?? 0) + 1;
         }
+        if (r < 110) count.dark++;
       }
     }
     return { ...count, shades: Object.keys(shades).filter((name) => shades[name] > count.grey * 0.05).sort() };
@@ -152,6 +153,16 @@ test('a closed hollow box with a spring inside is also shown cut open, and a pla
     assert.equal(without.middle, 0, `nothing is in the middle of view ${i + 1}`);
     assert.ok(withSpring.middle > 100, `the spring shows in view ${i + 1}: ${withSpring.middle} pixels`);
   }
+});
+
+test('a ball, which has no edges, has a dark rim all round in every view', async () => {
+  const ball = await meshOf([{ id: 'ball', type: 'sphere', d: 40 }]);
+  assert.equal(ball.lines.length, 0);
+  const { cells, jpeg } = await drawn(ball);
+  if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/ball.jpg`, jpeg, 'base64');
+  assert.equal(cells.length, 6);
+  // Its outline is more than 700 pixels long.
+  cells.forEach(({ dark }, i) => assert.ok(dark > 500 && dark < 3000, `view ${i + 1}: ${dark} dark pixels`));
 });
 
 test('each piece has its own shade in every view, also cut open, and a single body has one', async () => {

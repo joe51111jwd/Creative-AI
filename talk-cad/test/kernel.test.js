@@ -3264,6 +3264,7 @@ const kinkAt = (out, [x, z]) => {
   assert.ok(found.length >= 4, `two faces meet at ${x}, ${z}`);
   return Math.max(...found.map((a) => Math.abs(Math.atan2(Math.sin(a - found[0]), Math.cos(a - found[0]))))) * (180 / PI);
 };
+// How many lines there are between the side faces: one at each corner that is not smooth.
 const sideFaces = ({ lines }) => segments({ lines }).filter(([a, b]) => Math.abs(a[1] - b[1]) > 1e-3).length;
 
 test('a smooth arc carries on from the side before it', () => {
@@ -3289,7 +3290,7 @@ test('a smooth curve carries on from the side before it, through all its points'
   const out = archOf(shape(points), {}, { fine: true });
   clean(out);
   assert.ok(kinkAt(out, [40, 0]) < 0.5);
-  assert.equal(sideFaces(out), 4);
+  assert.equal(sideFaces(out), 3); // the curve runs on from the side before it without a line
   for (const p of points) assert.ok(Math.min(...segments(out).map((s) => fromLine(p, s))) < 0.05, `misses ${p}`);
   assert.ok(kinkAt(archOf(outline([0, 0], [40, 0], { curve: points }, [0, 50])), [40, 0]) > 0.5);
   const single = archOf(shape([[80, 50]]));
@@ -3530,4 +3531,52 @@ test('a copy that has nothing to copy, copies itself or goes in a circle is repo
   assert.deepEqual(circle.problems.map((p) => p.id), ['right_bud', 'back']);
   for (const { text } of circle.problems) assert.match(text, /would copy each other in a circle/);
   near(circle.volume, 480);
+});
+
+// The edge lines of a part whose ends lie at the same height, and those that go up or down.
+const inked = (features) => {
+  const out = kernel.build(part(features));
+  clean(out);
+  const all = segments(out);
+  return { all, rising: all.filter(([a, b]) => Math.abs(a[2] - b[2]) > 1e-3) };
+};
+
+test('edges are drawn where a body has a crease, and not where it runs on smoothly', () => {
+  assert.equal(inked([block(60, 40, 20)]).all.length, 12);
+  assert.equal(inked([block(60, 40, 20, { round: 5 })]).all.length, 0);
+  assert.equal(inked([{ id: 'ball', type: 'sphere', d: 30 }]).all.length, 0);
+
+  // Two circles, without the seam between them.
+  const pin = inked([{ id: 'pin', type: 'cylinder', d: 20, h: 30 }]);
+  assert.equal(pin.rising.length, 0);
+  for (const z of [0, 30]) {
+    const circle = pin.all.filter(([a]) => Math.abs(a[2] - z) < 1e-3);
+    near(circle.reduce((sum, [a, b]) => sum + Math.hypot(...a.map((v, k) => v - b[k])), 0), PI * 20, 0.01);
+  }
+
+  // A hole in the rounded block shows both of its rims and nothing else.
+  const holed = inked([block(60, 40, 20, { round: 5 }), { id: 'hole', type: 'hole', axis: '-Z', at: [0, 0, 20], d: 8, depth: 'through' }]);
+  assert.equal(holed.rising.length, 0);
+  assert.ok(holed.all.flat().every(([x, y]) => Math.abs(Math.hypot(x, y) - 4) < 1e-3));
+  assert.deepEqual([...new Set(holed.all.map(([a]) => Math.round(a[2])))].sort((a, b) => a - b), [0, 20]);
+});
+
+test('the one side of a drop shape keeps the line where it closes with a corner', () => {
+  const drop = { kind: 'path', start: [0, -15], to: [{ curve: [[12, 5], [0, 14], [-12, 5], [0, -15]] }] };
+  const { rising } = inked([{ id: 'drop', type: 'extrude', axis: '+Z', depth: 10, shape: drop }]);
+  assert.ok(rising.length > 0 && rising.flat().every(([x, y]) => Math.hypot(x, y + 15) < 1e-3));
+});
+
+test('which edges are smooth is found once for a body, also when it is meshed anew', async () => {
+  let asked = 0;
+  const watched = await loadKernel(() => ({
+    getOC: () => new Proxy(r.getOC(), { get: (oc, name) => (name === 'BRepAdaptor_Curve2d' && asked++, oc[name]) }),
+  }));
+  const features = [block(60, 40, 20, { round: 5 })];
+  const first = watched.build(part(features));
+  assert.ok(asked > 0);
+  asked = 0;
+  assert.deepEqual(watched.build(part(features)).lines, first.lines);
+  watched.build(part(features), { fine: true });
+  assert.equal(asked, 0);
 });

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { bench, dimsAre, gate, idle, openPage, size, speak, steps, test, text, until, wait } from './page.js';
 
 openPage();
-const spoken = () => bench.asked.filter((a) => /NEW words/.test(a.prompt));
+const spoken = () => bench.asked.filter((a) => /NEW words:\n/.test(a.prompt));
 const count = (n) => until((want) => document.querySelectorAll('#steps li').length === want, n);
 const cylinder = (id, x) => ({ feature: { id, type: 'cylinder', d: 6, h: 6, at: [x, 0, 0], axis: 'Z' } });
 // What the prompt of the next request says was taken or put back.

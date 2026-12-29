@@ -1,0 +1,195 @@
+// Sentences said while another is being answered get their full request at once, and go in in the order they were said.
+import assert from 'node:assert/strict';
+import { bench, dimsAre, gate, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
+
+openPage(`(${steadyCamera})()`);
+
+const block = [{ say: 'A block.' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 77, h: 20 } } }];
+const peg = (id, x) => ({ feature: { id, type: 'extrude', at: [x, 0, 9], depth: 6, shape: { kind: 'circle', d: 6 } } });
+const news = (prompt) => prompt.split(/^NEW words.*$/m)[1] ?? '';
+const count = (n) => until((want) => document.querySelectorAll('#steps li').length === want, n);
+const ids = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part.features.map((f) => f.id));
+const idsAre = (...want) => until((w) => JSON.stringify(JSON.parse(localStorage.getItem('talk-cad')).part.features.map((f) => f.id)) === JSON.stringify(w), want).catch(async () => assert.deepEqual(await ids(), want));
+const undo = () => bench.page.click('#undo');
+const NAMES = ['groove', 'post', 'knob', 'pin', 'rib', 'stud', 'boss', 'foot'];
+const sentence = (name) => `There is a round ${name} on top of it.`;
+const requestFor = (name, from = 0) => bench.asked.slice(from).find((a) => news(a.prompt).includes(sentence(name)));
+async function sent(name, from) {
+  for (const end = Date.now() + 9000; !requestFor(name, from); await wait(20)) assert.ok(Date.now() < end, `no full request for the ${name}`);
+  return requestFor(name, from);
+}
+const over = async (request) => {
+  for (const end = Date.now() + 9000; !request.ended; await wait(20)) assert.ok(Date.now() < end, 'the request goes on');
+};
+// Requests may arrive in another order than they were made in, so each answer goes by the words.
+const answersFor = (answers, times = NAMES.length) => Array(times).fill((prompt) => answers[NAMES.find((name) => news(prompt).includes(sentence(name)))] ?? [{ say: 'Nothing new.' }]);
+const pegs = (names) => {
+  const gates = Object.fromEntries(names.map((name) => [name, gate()]));
+  return { gates, answers: Object.fromEntries(names.map((name, i) => [name, [{ wait: gates[name].opened }, { say: `A ${name}.` }, peg(name, i * 8 - 28)]])) };
+};
+// Says them one after the other, each while those before it are being answered.
+async function say(names) {
+  const from = bench.asked.length;
+  const requests = [];
+  for (const name of names) {
+    await speak(sentence(name));
+    requests.push(await sent(name, from));
+  }
+  return requests;
+}
+async function newBlock() {
+  bench.answers = [block];
+  bench.quicks = [];
+  await speak('It is a small flat block.');
+  await dimsAre('77 mm', '20 mm', '10 mm');
+  await until(() => document.querySelector('#rough-tag').hidden);
+  await idle();
+}
+
+test('three sentences during one answer have a full request each, and go in in the order they were said', async () => {
+  await bench.page.click('#start');
+  await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  await newBlock();
+  const names = NAMES.slice(0, 4);
+  const { gates, answers } = pegs(names);
+  bench.answers = answersFor(answers);
+  const requests = await say(names);
+  assert.ok(requests.every((r) => !r.ended), 'all began before the first has ended');
+  for (const [i, { prompt }] of requests.entries()) {
+    assert.deepEqual(names.filter((name) => news(prompt).includes(sentence(name))), [names[i]]);
+    for (const name of names.slice(0, i)) assert.ok(prompt.split('at this moment:')[1].includes(`- ${sentence(name)}`), `${names[i]} is told of the ${name}`);
+  }
+
+  gates.pin.open();
+  await over(requests[3]);
+  gates.knob.open();
+  await over(requests[2]);
+  await wait(300);
+  assert.deepEqual(await ids(), ['body'], 'they wait for the sentences before them');
+  gates.groove.open();
+  await idsAre('body', 'groove');
+  gates.post.open();
+  await idsAre('body', ...names);
+  await idle();
+  assert.equal(bench.asked.filter((a) => names.some((name) => news(a.prompt).includes(sentence(name)))).length, 4, 'none was asked twice');
+  for (const left of [4, 3, 2, 1]) {
+    await undo();
+    await count(left);
+    assert.deepEqual(await ids(), ['body', ...names].slice(0, left));
+  }
+});
+
+test('six run at once, and the next goes out when one has ended', async () => {
+  await idle();
+  const { gates, answers } = pegs(NAMES.slice(0, 7));
+  bench.answers = answersFor(answers);
+  const from = bench.asked.length;
+  await say(NAMES.slice(0, 6));
+  await speak(sentence(NAMES[6]));
+  await wait(800);
+  assert.equal(bench.asked.length, from + 6);
+  gates[NAMES[3]].open();
+  await sent(NAMES[6], from);
+  Object.values(gates).forEach((g) => g.open());
+  await idsAre('body', ...NAMES.slice(0, 7));
+  await idle();
+  assert.equal(bench.asked.length, from + 7);
+  for (let left = 7; left; left--) {
+    await undo();
+    await count(left);
+  }
+});
+
+test('one that fails holds up no other, and its words are asked again', async () => {
+  await idle();
+  const names = NAMES.slice(0, 3);
+  const { gates, answers } = pegs(names);
+  const good = answers.post;
+  answers.post = [new Error('gone')];
+  bench.answers = answersFor(answers);
+  const from = bench.asked.length;
+  await say(names);
+  await wait(300);
+  answers.post = good;
+  gates.knob.open();
+  gates.groove.open();
+  await idsAre('body', 'groove', 'knob');
+  gates.post.open();
+  await idsAre('body', 'groove', 'knob', 'post');
+  await idle();
+  assert.equal(bench.asked.slice(from).filter((a) => news(a.prompt).includes(sentence('post'))).length, 2);
+  for (const left of [3, 2, 1]) {
+    await undo();
+    await count(left);
+  }
+});
+
+test('after a refusal the later sentences are asked anew', async () => {
+  await idle();
+  const { gates, answers } = pegs(['groove', 'post']);
+  answers.groove = [{ wait: gates.groove.opened }, { stop: 'That I will not model.' }];
+  bench.answers = answersFor(answers);
+  const from = bench.asked.length;
+  const [, first] = await say(['groove', 'post']);
+  gates.post.open();
+  await over(first);
+  gates.groove.open();
+  await idsAre('body', 'post');
+  await idle();
+  assert.equal(bench.asked.slice(from).filter((a) => news(a.prompt).includes(sentence('post'))).length, 2);
+  await undo();
+  await count(1);
+});
+
+test('stand-ins that they changed the part above by hand still make way for the full answers', async () => {
+  await idle();
+  const names = ['groove', 'post', 'knob'];
+  const { gates, answers } = pegs(names);
+  const idIn = (prompt) => /The id of a new step is "(\w+)"/.exec(prompt)[1];
+  bench.quicks = [[{ say: 'It comes.' }], (prompt) => [peg(idIn(prompt), 0)], (prompt) => [peg(idIn(prompt), 9)]];
+  bench.answers = answersFor(answers);
+  await say(names);
+  await count(3);
+  await bench.page.locator('#steps-box').evaluate((d) => (d.open = true));
+  await bench.page.locator('#steps li[data-step="body"]').getByRole('button', { name: 'Hide', exact: true }).click();
+  Object.values(gates).forEach((g) => g.open());
+  await idsAre('body', ...names);
+  await idle();
+  assert.deepEqual(await ids(), ['body', ...names]);
+  await bench.page.locator('#steps li[data-step="body"]').getByRole('button', { name: 'Show', exact: true }).click();
+});
+
+// Whatever the answers say after that changes nothing.
+async function nothingLeft(requests, gates) {
+  for (const request of requests) await over(request);
+  const [left, asked] = [await ids(), bench.asked.length];
+  Object.values(gates).forEach((g) => g.open());
+  await wait(800);
+  assert.deepEqual(await ids(), left);
+  assert.equal(bench.asked.length, asked);
+  return left;
+}
+
+test('a new part stops them all', async () => {
+  await idle();
+  const names = NAMES.slice(0, 3);
+  const { gates, answers } = pegs(names);
+  bench.answers = answersFor(answers);
+  const requests = await say(names);
+  await bench.page.click('#new');
+  assert.deepEqual(await nothingLeft(requests, gates), []);
+});
+
+test('Stop pressed twice stops them all', async () => {
+  await newBlock();
+  const names = NAMES.slice(0, 3);
+  const { gates, answers } = pegs(names);
+  bench.answers = answersFor(answers);
+  const requests = await say(names);
+  await bench.page.click('#stop-recording');
+  await until(() => /Finishing the model/.test(document.querySelector('#stop-recording').innerText));
+  assert.ok(requests.every((r) => !r.ended), 'the first press lets them finish');
+  await bench.page.click('#stop-recording');
+  assert.deepEqual(await nothingLeft(requests, gates), ['body']);
+  assert.deepEqual(bench.errors.filter((e) => !/502|INCOMPLETE_CHUNKED/.test(e)), []);
+});

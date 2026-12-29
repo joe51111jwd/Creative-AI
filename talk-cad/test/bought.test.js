@@ -29,7 +29,7 @@ function made(...features) {
 
 const sized = (part) => boxAround(boughtPart(part));
 const hex = (af, h) => [(2 * af) / Math.sqrt(3), af, h];
-const outside = { // from the data sheets and the standards; the screws, rods and rails are 12 long
+const outside = { // from the data sheets and the standards; the screws, rods, profiles and rails are 12 long
   'servo micro': [32.2, 11.8, 29],
   'servo standard': [53.6, 20, 42.9],
   'stepper nema14': [35.2, 35.2, 57],
@@ -83,6 +83,8 @@ const outside = { // from the data sheets and the standards; the screws, rods an
   'heat-set insert M5': [7.1, 7.1, 9.5],
   'lead screw T8': [8, 8, 12],
   'lead screw nut T8': [22, 22, 15],
+  'profile 2020': [20, 20, 12],
+  'profile 2040': [40, 20, 12],
   'linear rail MGN9': [12, 9, 6.5],
   'linear rail MGN12': [12, 12, 8],
   'carriage MGN9H': [39.9, 20, 8], // 10 and 13 high with the room below them
@@ -249,6 +251,49 @@ test('a lead screw nut has its bore and four screw holes in the flange, which li
   near(measureVolume(made(carriage, servo(part, { op: 'cut', gap: 0.1 }))), 8 * (120 * 80 - disc(10.4) - 4 * disc(3.5)));
 });
 
+for (const [part, wide, bores, slots, rooms] of [
+  ['profile 2020', 20, [0], [[0, 10], [0, -10], [10, 0], [-10, 0]], 0],
+  ['profile 2040', 40, [-10, 10], [[-10, 10], [10, 10], [-10, -10], [10, -10], [20, 0], [-20, 0]], 12 * 6 + 4 * 10],
+]) {
+  test(`a ${part} has a bore and slots that are wider inside, and cuts a plain block`, () => {
+    const len = 300;
+    const solid = made(servo(part, { len }));
+    solid.boundingBox.bounds.forEach((corner, i) => corner.forEach((v, k) => near(v, [[-wide / 2, -10, 0], [wide / 2, 10, len]][i][k])));
+    near(measureVolume(solid), len * (wide * 20 - slots.length * (6 * 6 + 6 * 1) - bores.length * disc(4.2) - rooms), 0.1);
+    const box = (x, y, w, h) => made({ id: 'bar', type: 'extrude', at: [x, y, 0], depth: len, shape: { kind: 'rect', w, h } });
+    const filled = (bar) => measureVolume(solid.intersect(bar));
+    for (const x of bores) assert.ok(filled(made({ id: 'pin', type: 'cylinder', at: [x, 0, 0], d: 4.18, h: len })) < 1e-6, `a bore at ${x}`);
+    for (const [x, y] of slots) {
+      const onEnd = y === 0;
+      const across = (deep, w, h) => (onEnd ? box(x - Math.sign(x) * deep, 0, h, w) : box(x, y - Math.sign(y) * deep, w, h));
+      assert.ok(filled(across(3, 5.98, 5.98)) < 1e-6, `a slot at ${x}, ${y}`);
+      assert.ok(filled(across(2.5, 11.98, 0.98)) < 1e-6, `wider inside at ${x}, ${y}`);
+      near(filled(across(1, 8, 2)), 2 * 2 * len, 0.1); // the lips on both sides of the mouth
+    }
+    near(cutOut(part, { len: 12, gap: 0.2 }), (wide + 0.4) * 20.4 * 12.4);
+  });
+}
+
+test('profiles are counted by length and left out of the files for printing', () => {
+  const profile = (id, size, len, at) => ({ id, type: 'bought', group: 'frame', part: `profile ${size}`, len, at });
+  const part = partOf(
+    bracket,
+    profile('posts', 2020, 300, [[0, 0, 0], [60, 0, 0], [0, 60, 0], [60, 60, 0]]),
+    profile('short', 2020, 200, [120, 0, 0]),
+    profile('rail', 2040, 300, [120, 60, 0]),
+    servo('screw M3', { len: 12, group: 'screws', at: [0, 0, 400] }),
+  );
+  const bought = kernel.buildToPrint(part);
+  assert.equal(kernel.bodies().length, 1);
+  near(measureVolume(kernel.body()), 120 * 60 * 26);
+  const profiles = '4 2020 profiles 300 long, 1 2020 profile 200 long, 1 2040 profile 300 long';
+  assert.equal(toBuy(bought), `${profiles}, 1 M3 screw 12 long`);
+  for (const words of ['what profiles do i need', 'how many extrusions do i need to buy', 'which extrusion do i need']) {
+    assert.equal(buySaid(bought, buyAsked(words)), `To buy: ${profiles}.`, words);
+  }
+  assert.equal(buySaid([], buyAsked('what extrusions do i need')), 'The model has no extrusions to buy.');
+});
+
 for (const [part, d] of [['rod 8mm', 8], ['rod 3mm', 3], ['lead screw T8', 8]]) {
   test(`a ${part} runs from "at" along its axis, as long as asked`, () => {
     const solid = made(servo(part, { len: 300, axis: '+X', at: [5, 6, 7] }));
@@ -350,8 +395,9 @@ test('a length that is missing or does nothing is reported', () => {
   const needs = '"screw M3" needs a "len" of more than 0: its length below the head, in mm';
   assert.ok(texts(servo('screw M3')).includes(needs));
   assert.ok(texts(servo('screw M3', { len: -5 })).includes(needs));
+  assert.ok(texts(servo('profile 2020')).includes('"profile 2020" needs a "len" of more than 0: its whole length, in mm'));
   assert.ok(texts(servo('linear rail MGN12')).includes('"linear rail MGN12" needs a "len" of more than 0: its whole length, in mm'));
-  assert.deepEqual(texts(servo('nut M3', { len: 5 })), ['"len" was left out: it only works on a bought screw, rod or linear rail']);
+  assert.deepEqual(texts(servo('nut M3', { len: 5 })), ['"len" was left out: it only works on a bought screw, rod, profile or linear rail']);
 });
 
 for (const part of BOUGHT.filter((name) => name.startsWith('servo'))) {
@@ -619,7 +665,7 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('which linear rails do i need', slide), 'To buy: 1 MGN9 linear rail 195 long.');
   assert.equal(answer('how many rails and carriages do i need', slide), 'To buy: 1 MGN9 linear rail 195 long, 1 MGN9H carriage.');
   assert.equal(answer('what carriages do i need'), 'The model has no carriages to buy.');
-  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, rods, pulleys, couplings, rails, screws, nuts or inserts to buy.');
+  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts or inserts to buy.');
   const coupled = partOf(servo('coupling 5x8'), servo('screw M3', { id: 'screw', len: 12, at: [40, 0, 0] }));
   for (const words of ['what couplings do i need', 'which shaft couplers do i need to buy']) assert.equal(answer(words, coupled), 'To buy: 1 5 to 8 mm coupling.');
   assert.equal(answer('what couplings do i need'), 'The model has no couplings to buy.');

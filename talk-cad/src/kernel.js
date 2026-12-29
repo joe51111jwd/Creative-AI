@@ -1828,7 +1828,7 @@ export function createKernel(r) {
     const whole = (cuts ? openingFor(part, gap) : part.solids).map(solid).reduce((a, b) => a.fuse(b));
     const { at: spots = [], clear, ...screw } = part.screws ?? {};
     const holes = spots.map((one) => ({ ...screw, d: cuts ? clear ?? screw.d : screw.d, at: one }));
-    // Those that lie apart go in at once: one by one, the holes of a long rail take ten times as long.
+    // Those that lie apart go in at once: one by one, the holes of a long rail or the slots of a profile take ten times as long.
     const layers = [];
     for (const one of cuts ? holes : [...holes, ...(part.hollows ?? [])]) {
       const [low, high] = boxOfBought({ solids: [one] });
@@ -2548,7 +2548,7 @@ export function createKernel(r) {
     if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
     if (f.type === 'thread' && isGiven(f.gap)) warn('"gap" was left out: it only works on a thread with "op":"cut"');
     if (f.type === 'bought' && isGiven(f.gap) && f.op !== 'cut') warn('"gap" was left out: it only works on a bought part with "op":"cut"');
-    if (f.type === 'bought' && isGiven(f.len) && !hasLength(f.part)) warn('"len" was left out: it only works on a bought screw, rod or linear rail');
+    if (f.type === 'bought' && isGiven(f.len) && !hasLength(f.part)) warn('"len" was left out: it only works on a bought screw, rod, profile or linear rail');
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const domes = f.type === 'loft' ? domesOf(f, num, warn) : null;
     return points(f.at, num).map((at) => {

@@ -55,6 +55,7 @@ test('Claude is told every bought part by name, and how to put one into a machin
     assert.match(entry, /"stepper nema17" \(-21\.15 to 21\.15, -21\.15 to 21\.15, -38 to 24, shaft 5\)/);
     assert.match(entry, /ears 6\.5 \("servo micro"\) or 10 \("servo standard"\) below/);
     assert.match(entry, /8 \("horn standard"\) or 8\.5 \("horn micro"\) further along "axis"/);
+    assert.match(entry, /"len" is only for screws, rods, lead screws, profiles and linear rails, which always need it/);
     assert.match(entry, /A piece driven by a servo is instead fastened to its horn/);
     assert.match(entry, /"type":"fixed","group":"flap_motor","on":"flap"/);
   }

@@ -148,6 +148,30 @@ const nut = (d, af, h) => ({
   hollows: [{ d, at: [0, 0], from: 0, to: h }],
 });
 
+// Aluminium profile of `count` squares of 20 beside each other along X, with 6 mm slots. "at" is the centre of one end, and it runs
+// `len` from there the way "axis" points. The sizes are those of E2020 and E2040 in
+// https://github.com/nophead/NopSCADlib/blob/master/vitamins/extrusions.scad: a slot is 6 wide between lips 2 thick and 12 wide
+// behind them, and ends at a core 8 across with a bore of 4.2. The ribs from the core to the corners slant there. Here the slot is
+// 12 wide for 1 mm and 6 below that, which leaves ribs of 1.4 instead of 2. The corners are square.
+const profile = (count) => (len) => {
+  const block = (...sides) => {
+    const [x, y] = sides.map((ends) => ends.toSorted((a, b) => a - b));
+    return { box: [[x[0], y[0], 0], [x[1], y[1], len]] };
+  };
+  const [end, side] = [10 * count, 10];
+  const middles = Array.from({ length: count }, (_, i) => 20 * i + 10 - end);
+  const slot = [{ half: 3, deep: [0, 6] }, { half: 6, deep: [2, 3] }];
+  const slots = [-1, 1].flatMap((way) => slot.flatMap(({ half, deep }) => [
+    block(deep.map((v) => way * (end - v)), [-half, half]),
+    ...middles.map((x) => block([x - half, x + half], deep.map((v) => way * (side - v)))),
+  ]));
+  const rooms = middles.slice(1).map((x) => x - 10).flatMap((x) => [block([x - 6, x + 6], [-3, 3]), block([x - 2, x + 2], [-8, 8])]); // closed, between two cores
+  return {
+    solids: [block([-end, end], [-side, side])],
+    hollows: [...slots, ...rooms, ...middles.map((x) => ({ d: 4.2, at: [x, 0], from: 0, to: len }))],
+  };
+};
+
 // A linear rail and its carriage are two parts, because the one slides on the other. In both of them "axis" points up, away from the
 // face the rail is screwed to, and "at" is the middle of the underside of the rail at one end. The rail runs from there along X, the
 // first sketch direction: +X for an axis along Z or Y, +Y for one along X, and "rot" about the axis turns it. The carriage starts at
@@ -363,6 +387,8 @@ const PARTS = {
   'lead screw nut T8': flangedNut({
     bore: 8, body: { d: 10.2, h: 10 }, flange: { d: 22, h: 3.5 }, collar: 1.5, screws: { d: 3.5, circle: 16 },
   }),
+  'profile 2020': profile(1),
+  'profile 2040': profile(2),
   'linear rail MGN9': linearRail(MGN9, { d: 6, deep: 3.5 }),
   'linear rail MGN12': linearRail(MGN12, { d: 6, deep: 4.5 }),
   'carriage MGN9H': railCarriage(MGN9, { long: 39.9, wide: 20, under: 2, high: 10, screws: { along: 16, across: 15, deep: 3 } }),

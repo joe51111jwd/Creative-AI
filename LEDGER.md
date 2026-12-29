@@ -447,3 +447,40 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
 - Evidence: the pictures, answers, models and scripts are in `/tmp/t009c.vsSl`, which macOS clears after a while
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: have the width against the length of a thin-walled thing measured from the photo that looks straight at the opening, instead of guessed. That is worth 8 to 17 points here
+
+### Entry 018
+- Date: 2026-12-29 01:14 PST
+- Agent: Claude Code
+- Goal: count how many sides are named right when nobody says a word, T-027k (C-027f)
+- What changed: nothing in the code and no prompt, only this entry
+- Evidence: nine of nine runs, measured at commit 061124e8, Sonnet at low effort. `replay.mjs --runs 3 --truth` for the recordings, `eval.mjs shape-open-case --silent --runs 3` for the open case. "Front as back" means that it shows the front and was named back. The front is the side shown first, as AXES in src/prompt.js says
+
+  | object | run | named right | mixed up | same pieces as with words |
+  |---|---|---|---|---|
+  | stapler 20261228-191812 | 1 | 8 of 9 (89 %) | top as bottom | yes: base and arm on a hinge |
+  | stapler 20261228-191812 | 2 | 7 of 9 (78 %) | top as bottom, front as inside | yes |
+  | stapler 20261228-191812 | 3 | 8 of 9 (89 %) | top as bottom | yes |
+  | stapler 20261228-173736 | 1 | 3 of 18 (17 %) | front as back 3, back as front 4, left as right 3, right as left 2, not named 3 (inside 2, front 1) | no: base and arm on a hinge, with words all one body |
+  | stapler 20261228-173736 | 2 | 5 of 18 (28 %) | front as back 4, back as front 4, left as right 3, right as left 1, right as front 1 | no: base, arm and staple tray on two hinges, with words all one body |
+  | stapler 20261228-173736 | 3 | 3 of 18 (17 %) | front as back 4, back as front 3, left as right 3, right as left 2, back as left 1, inside as bottom 1, inside as top 1 | no: base and arm on a hinge, with words all one body |
+  | open case (`shape-open-case`) | 1 | 2 of 2 | none | not compared: one body, as in the true part |
+  | open case (`shape-open-case`) | 2 | 2 of 2 | none | not compared: one body, as in the true part |
+  | open case (`shape-open-case`) | 3 | 2 of 2 | none | not compared: one body, as in the true part |
+
+  9 of 10 named right?
+  - stapler 20261228-191812: **no**, 23 of 27 (85 %)
+  - stapler 20261228-173736: **no**, 11 of 54 (20 %). Its whole frame is half a turn round. Counted in the frame Claude chose, it is 47 of 54 (87 %; 15, 17 and 15 of 18), so still no
+  - open case: **yes**, 6 of 6, but only two of its four pictures count, so this says little
+
+  The most common mix-up: the side shown first is taken for the one opposite it, so front and back, and with them left and right, change places in the whole model.
+- Decisions (and why):
+  - **C-027f stays open**: two of the three objects miss 9 of 10
+  - the truth was named by eye before any answer was seen. Left out as too slanted or hardly in view: 083 of the first recording, 016 and 052 of the second. All pictures without the part were named so, 4 of 4 and 2 of 2 in each run
+  - "with words" is the model saved in each recording, made by the app of that day. The pieces are the bodies that move on their own; the small steps on them differ from run to run
+- Problems:
+  - the half turn is steady: in all three runs Claude called 010 and 005 the front and 003, which was shown first, the back, and the staple end of the model lies where that frame puts it. A likely cause, not tested: the first request lists the newest picture first, so picture 1 is not the side shown first
+  - the open case was run with `--check-model sonnet`, which without `--check` only gives it 10 minutes in place of 5 on this busy Mac. No silent run was compared with one with words, for the card allowed one round and there is no saved one
+  - the first start of both replays was cut off with its session before any run was done, so they were started once more. The calls of that first start are spent and gave no result
+  - in the first recording, one look of run 1 and two repairs of run 2 ended early with "Claude printed nothing for 30 seconds". The sides in them were still named
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: say in the first request which picture was shown first, and that it sets the front, then replay 20261228-173736 with a truth file made the same way

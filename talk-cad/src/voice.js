@@ -4,6 +4,7 @@
 import { tally, trace } from './trace.js';
 
 const LAST_WORDS = 1500; // longest wait after stopping for the final version of the last phrase
+const REALLY_LISTENED = 1000; // a session that ran longer than this did work, and only ended after a silence
 
 // `local` keeps speech on this computer: the browser's own recogniser or none.
 export function createVoice({ onStart, onPartial, onFinal, onState, local = () => false }) {
@@ -14,7 +15,7 @@ export function createVoice({ onStart, onPartial, onFinal, onState, local = () =
   let ending = null; // { done, free, timer } from stopping until the session has ended
   let speaking = false; // inside a phrase
   let guess = ''; // the phrase so far, until its final version comes
-  let restarts = 0;
+  let restarts = 0; // sessions in a row that ended at once or with a network error
 
   const partial = (text) => {
     tally('guesses at the words');
@@ -73,11 +74,16 @@ export function createVoice({ onStart, onPartial, onFinal, onState, local = () =
   function listen() {
     const mine = (recognizer = new Recognition());
     live = true;
+    let since = Infinity; // when it began to listen
+    let cutOff = false; // by the network
     recognizer.continuous = true;
     recognizer.interimResults = true;
     recognizer.lang = language;
     if (local()) recognizer.processLocally = true;
-    recognizer.onstart = () => onState('on');
+    recognizer.onstart = () => {
+      since = Date.now();
+      onState('on');
+    };
     recognizer.onresult = (e) => {
       if (recognizer !== mine) return;
       restarts = 0;
@@ -90,7 +96,8 @@ export function createVoice({ onStart, onPartial, onFinal, onState, local = () =
     };
     recognizer.onerror = (e) => {
       if (e.error === 'no-speech' || e.error === 'aborted') return;
-      if (e.error === 'network' && restarts < 5) return;
+      cutOff = e.error === 'network';
+      if (cutOff && restarts < 5) return;
       wanted = false;
       onState('off', e.error);
     };
@@ -98,8 +105,9 @@ export function createVoice({ onStart, onPartial, onFinal, onState, local = () =
       if (recognizer !== mine) return;
       ended();
       if (!wanted) return onState('off', 'stopped');
-      // Browsers end a session after a pause; carry on listening.
-      restarts++;
+      // Browsers end a session after a pause; carry on listening, at once so that
+      // no words are lost. Only a recogniser that keeps failing has to wait.
+      restarts = !cutOff && Date.now() - since > REALLY_LISTENED ? 0 : restarts + 1;
       setTimeout(() => wanted && !live && listen(), Math.min(200 * restarts, 3000));
     };
     recognizer.start();

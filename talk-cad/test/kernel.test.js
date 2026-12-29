@@ -1092,6 +1092,64 @@ const cones = (pts) => pts.slice(1).reduce((sum, [h, b], i) => sum + (PI / 3) * 
 const loftOf = (list, more = {}) => ({ id: 'l', type: 'loft', sections: list.map(([h, a, b]) => ({ h, shape: b ? { kind: 'rect', w: a, h: b } : { kind: 'circle', d: a } })), ...more });
 const hollowLoft = (list, open, more = {}, t = 2) => kernel.build(part([loftOf(list, { hollow: { t, open: [open] }, ...more })]));
 
+test.slow('an extrude, cylinder, revolve or loft can be hollow and closed all round', () => {
+  const shut = (f, t = 2) => {
+    const out = kernel.build(part([{ id: 'a', ...f, hollow: { t, open: [] } }]));
+    clean(out);
+    boxIs(out, kernel.build(part([{ id: 'a', ...f }])).box);
+    return out.volume;
+  };
+  near(shut(block(80, 50, 30)), 120000 - 76 * 46 * 26);
+  near(shut(block(80, 50, -30, { both: true, axis: '+X', at: [5, 6, 7] })), 120000 - 76 * 46 * 26);
+  near(shut({ type: 'cylinder', d: 30, h: 40 }), PI * (15 ** 2 * 40 - 13 ** 2 * 36));
+  const ring = { type: 'revolve', profile: { start: [10, 0], to: [[30, 0], [30, 20], [10, 20]] } };
+  near(shut(ring), PI * ((30 ** 2 - 10 ** 2) * 20 - (28 ** 2 - 12 ** 2) * 16));
+  // Turned halfway round, it has two flat ends that need a wall as well.
+  const half = shut({ ...ring, angle: 180 });
+  const strip = (rad) => rad ** 2 * Math.acos(2 / rad) - 2 * Math.sqrt(rad ** 2 - 4); // half a disc, less 2 mm along its straight side
+  near(half, (PI / 2) * (30 ** 2 - 10 ** 2) * 20 - (strip(28) - strip(12)) * 16);
+  near(shut(loftOf([[0, 40], [30, 40]])), PI * (20 ** 2 * 30 - 18 ** 2 * 26));
+  near(shut(loftOf([[0, 60, 40], [30, 60, 40]])), 60 * 40 * 30 - 56 * 36 * 26);
+  // Along the slanted walls of a cone and a pyramid the space inside is narrower by the slant.
+  const by = 2 * Math.hypot(1, 5 / 20);
+  const narrower = (h) => 20 - h / 4 - by;
+  near(shut(loftOf([[0, 40], [20, 30]])), cones([[0, 20], [20, 15]]) - cones([[2, narrower(2)], [18, narrower(18)]]));
+  near(shut(loftOf([[0, 40, 40], [20, 30, 30]])), (4 / PI) * (cones([[0, 20], [20, 15]]) - cones([[2, narrower(2)], [18, narrower(18)]])), 5e-3);
+});
+
+test.slow('a closed hollow body can be rounded, with walls thinner or thicker than its radius', () => {
+  for (const [round, t] of [[5, 2], [2, 3]]) {
+    for (const f of [block(80, 50, 30), { type: 'cylinder', d: 50, h: 30 }, loftOf([[0, 60, 40], [30, 50, 35]])]) {
+      const make = (more) => kernel.build(part([{ ...f, id: 'a', ...more }]));
+      const [full, sharp, out] = [{ round }, { hollow: { t, open: [] } }, { round, hollow: { t, open: [] } }].map(make);
+      clean(out);
+      boxIs(out, full.box);
+      assert.ok(out.volume > 0 && out.volume < full.volume * 0.6, `${f.type} ${round} ${t}: ${out.volume} of ${full.volume}`);
+      assert.ok(out.volume < sharp.volume * 1.02, `${f.type} ${round} ${t}: ${out.volume}, sharp ${sharp.volume}`);
+    }
+  }
+});
+
+test('a later cut opens a closed box, and a part in it is reported only when it comes out', () => {
+  const box = block(80, 50, 30, { id: 'box', hollow: { t: 2, open: [] } });
+  const cut = kernel.build(part([box, block(100, 100, 20, { id: 'cut', op: 'cut', at: [0, 0, 15] })]));
+  clean(cut);
+  near(cut.volume, 80 * 50 * 15 - 76 * 46 * 13);
+  const rod = (h) => ({ id: 'rod', type: 'cylinder', group: 'in', at: [0, 0, 5], d: 4, h });
+  assert.deepEqual(kernel.build(part([box, rod(10)])).problems.filter((p) => p.id), []);
+  assert.deepEqual(kernel.build(part([box, rod(40)])).problems.filter((p) => p.id).map((p) => p.text), ['"rod" sticks out through the wall of "box"']);
+});
+
+test('a closed body whose wall does not fit stays solid, with one warning', () => {
+  for (const f of [block(80, 50, 30), { type: 'cylinder', d: 30, h: 40 }, loftOf([[0, 60, 40], [30, 50, 35]])]) {
+    for (const [t, text] of [[15, 'a wall of 15 mm does not fit'], [25, 'a wall of 25 mm does not fit'], [0, 'wall must be more than 0']]) {
+      const out = kernel.build(part([{ ...f, id: 'a', hollow: { t, open: [] } }]));
+      assert.deepEqual(out.problems, [{ id: 'a', level: 'warning', text: `it was left solid: ${text}` }]);
+      near(out.volume, kernel.build(part([{ ...f, id: 'a' }])).volume);
+    }
+  }
+});
+
 test('a loft between circles can be hollow, open at either end', () => {
   const inset = 2 * Math.hypot(1, 5 / 20); // 2 mm square to the slope, measured level
   const inner = (h) => 20 - h / 4 - inset;

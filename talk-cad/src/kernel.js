@@ -2574,14 +2574,34 @@ export function createKernel(r) {
     return { whole, out };
   }
 
+  // Leaves a space inside that no side opens, which OpenCascade's shell cannot do. The step's own
+  // outlines give it, or else the faces of the body moved inwards. Null when neither fits.
+  function carveClosed(body, step, at, t, num) {
+    const own = { extrude: carveOutline, loft: carveLoft }[step.type] ?? carveTurned;
+    try {
+      const made = own(body, step, at, t, num);
+      if (made) return made;
+    } catch {
+      // move the faces instead
+    }
+    const space = offsetSolid(body, -t);
+    if (!space) return null;
+    const out = body.cut(space);
+    const inside = volumeOf(space);
+    // A space that comes out through a wall takes away less than its volume.
+    if (!sound(out) || Math.abs(volumeOf(body) - volumeOf(out) - inside) > inside * 1e-5) return null;
+    const parts = insideOf(body, out, []);
+    return keepsWall(body, out, parts, () => space, () => false, t) ? { out, space: () => space } : null;
+  }
+
   // Hollows a step's own solid. `at` is where the step puts this body.
   function carve(body, step, at, num) {
     const f = step.hollow;
     const t = num(f.t);
     if (!(t > 0)) throw new Error('wall must be more than 0');
     if (step.type === 'sphere') return carveBall(body, step, at, t, num);
-    if (isClosed(f) && fullTurn(step, num)) {
-      const made = carveTurned(body, step, at, t, num);
+    if (isClosed(f) && step.type !== 'sweep') {
+      const made = carveClosed(body, step, at, t, num);
       if (!made) throw tooThick(t);
       return made;
     }

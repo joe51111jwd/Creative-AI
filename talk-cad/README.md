@@ -106,6 +106,7 @@ npm run eval       # accuracy check against rendered parts; makes real Claude ca
 node scripts/build-time.mjs [recordings/<id>/project.json]   # how long each step of a part takes, with and without the checks, on the clock and in processor time; judge by the processor time, which other work on the computer hardly changes; about a minute
 node scripts/verdict.mjs before.json after.json --blind shape-bottle,shape-spoon --log tried.md   # whether a change is kept, from the .eval/rows.json of two rounds with --runs 3
 node scripts/build-time.mjs [recordings/<id>/project.json]   # how long each step of a part takes, with and without the checks; about a minute
+node scripts/practice-from.mjs recordings/<id> <name>   # makes a practice set out of a recording, with an answer file to fill in by hand; the steps are in RECORDINGS.md
 node scripts/outline-score.mjs <answer.json> <part.json>...   # how close models are to the traced side of a real thing, out of 100; the answer format is at the top of the script
 ```
 

@@ -72,3 +72,17 @@ It also prints the seconds until the first full pass was in and until every piec
 `node scripts/resend.mjs recordings/<id> 004 030 [--runs 3]` sends the saved requests with those numbers to Claude again, with today's instructions and today's drawing of the model, and one repair if something could not be built. For each run it prints which bodies are hollow, which springs lie inside solid material, which parts stick out, and what could not be built. The model before and after each run (`<id>-004-1-before.jpg`, `<id>-004-1-after.jpg`), the part and the answers go to `.eval/resend` (or `--out`), never into the recording. The kernel report is made anew too, so it can hold warnings the app did not know then. Requests about one piece (`task` `piece`) cannot be sent again.
 
 `node scripts/sides.mjs recordings/<id> [--truth file.json] [--from 90 --to 150]` plays `camera-1.mp4` through `src/camera.js` in real time, and prints when each picture was kept and the longest gap. The truth file lists moments that must be caught, in seconds of the film, such as `{"front":[215,222]}`. A span starts with nothing kept, so only a whole film gives the true count. The pictures go to `.eval/sides` (or `--out`), never into the recording.
+
+## From a recording to a practice set
+
+A practice set is a real thing that changes to the app are tried on: pictures of its sides, and an answer file that says what it really looks like. Any recording made while building live can become one.
+
+1. If the thing is blind, meaning it is only scored and never looked at or tuned on, get its blind score first. Once it is a practice set it can't be blind any more. See `--blind` in `scripts/verdict.mjs`.
+2. `node scripts/practice-from.mjs recordings/<id> <name>` makes `recordings/practice-<name>/`. It takes the best picture of each side Claude named, closed and open, ten at most, and copies them into `whole/`. The recording is not changed, and a folder that is already there is never written over.
+3. Look at the pictures. Claude can name a side wrong: rename or delete such a picture, and its line under `pictures` in `answer.json`.
+4. Fill in `answer.json`. Trace each piece in one picture that shows the thing from the side and at rest, as `[x, y]` points in pixels, under `outlines`. Add `tilt_deg`, the widths under `width_over_length`, and under `parts` what a good model has. Go by the real thing, not by the model the app made. The format, with an example, is at the top of `scripts/outline-score.mjs`. To score only the shape, take `parts` out.
+5. Check it: `node scripts/outline-score.mjs recordings/practice-<name>/answer.json recordings/<id>/project.json` names any slip in the answer, and scores the model from the recording.
+
+A set whose `outlines` or `parts` are still empty is not ready to be scored (`toFillIn` in `scripts/practice-from.mjs`).
+
+These folders are private, as recordings are. Never commit or upload them.

@@ -655,6 +655,22 @@ test('a rounded body can be hollow, with walls thinner or thicker than its radiu
   }
 });
 
+test.slow('rounding a sleeve that is open at both ends changes nothing and is no problem', () => {
+  const sleeve = (more) => kernel.build(part([{ id: 's', type: 'extrude', depth: 60, shape: { kind: 'ellipse', w: 40, h: 25 }, hollow: { t: 2, open: ['+Z', '-Z'] }, ...more }]));
+  const sharp = sleeve();
+  clean(sharp);
+  for (const round of [1, { r: 1, edges: 'all' }]) {
+    const out = sleeve({ round });
+    clean(out);
+    near(out.volume, sharp.volume);
+  }
+  for (const [round, why] of [[{ r: 1, edges: { x: 999 } }, 'no edge matches its "edges" selection'], [-1, 'radius must be more than 0']]) {
+    const out = sleeve({ round });
+    assert.deepEqual(out.problems, [{ id: 's', level: 'warning', text: `its edges were left sharp: ${why}` }]);
+    near(out.volume, sharp.volume);
+  }
+});
+
 test.slow('a wall is measured against the radius that was really used', () => {
   // 16 mm does not fit and becomes 8 mm, 40 mm becomes 10 mm.
   for (const [round, used] of [[16, 8], [40, 10]]) {

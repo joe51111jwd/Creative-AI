@@ -804,8 +804,10 @@ export function createKernel(r) {
     if (!(rad > 0)) throw new Error('radius must be more than 0');
     const how = f.type;
     let listed = edgeInfo(body); // the edges of `out` below, until it changes
-    const edges = pickEdges(body, listed, f.edges, num).filter((e) => !f.skip?.(e.edge));
-    if (!edges.length) throw new Error('no edge matches its "edges" selection');
+    const picked = pickEdges(body, listed, f.edges, num);
+    if (!picked.length) throw new Error('no edge matches its "edges" selection');
+    const edges = picked.filter((e) => !f.skip?.(e.edge));
+    if (!edges.length) return body; // a sleeve open at both ends has only rims
     const volume = r.measureVolume(body);
     const [low, high] = body.boundingBox.bounds;
     const inside = (s) => {

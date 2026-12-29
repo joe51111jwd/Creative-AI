@@ -1761,6 +1761,38 @@ test('exports are real files in millimetres', async () => {
   assert.equal(stl.byteLength, 84 + 50 * new DataView(stl).getUint32(80, true));
 });
 
+test.slow('a build for a file skips the checks and the preview, and gives the same files', async () => {
+  const top = [[-80, 18], [-40, 26], [0, 30], [40, 27]];
+  const p = {
+    ...part([
+      block(170, 36, 20, { hollow: { t: 2, open: '+Z' } }),
+      { id: 'arm', type: 'extrude', axis: '+Y', both: true, group: 'top_arm', depth: 30, at: [0, 0, 10], shape: { kind: 'path', start: [-80, 0], to: [[80, 0], [80, 18], { curve: top.toReversed() }] }, hollow: { t: 2, open: '-Z' } },
+      block(140, 16, 10, { id: 'channel', group: 'top_arm', at: [0, 0, 14], hollow: { t: 1, open: '+Z' } }),
+      block(2, 33, 10, { id: 'ribs', at: [-60, -30, 0, 30, 60].map((x) => [x, 0, 1]) }),
+      { id: 'spring', type: 'spring', at: [-45, 0, 1], d: 10, wire: 1, h: 16, turns: 8 }, // up through the floor of the channel
+      { id: 'holes', type: 'hole', axis: '-Z', at: [[-70, 0, 2], [70, 0, 2]], d: 5, depth: 'through' },
+      { id: 'slot', type: 'extrude', op: 'cut', depth: 6, at: [15, 0, -1], shape: { kind: 'slot', len: 20, w: 5 } },
+    ]),
+    joints: [{ id: 'hinge', group: 'top_arm', axis: '-Y', at: [-80, 0, 20], min: 0, max: 90, now: 20 }],
+  };
+  const made = async (how) => {
+    let compared = false; // for this part only findSticking calls it, for the rims of the walls
+    const k = await loadKernel((r) => ({ basicFaceExtrusion: (...a) => ((compared = true), r.basicFaceExtrusion(...a)) }));
+    const out = k.build(p, how);
+    const step = await k.step('Stapler').text();
+    return { out, compared, names: products(step), bodies: step.match(/MANIFOLD_SOLID_BREP\(/g).length, stl: Buffer.from(await k.stl().arrayBuffer()) };
+  };
+  const [screen, file] = [await made(), await made({ forFile: true })];
+  assert.ok(screen.out.problems.some((w) => /^"spring" sticks out/.test(w.text)), JSON.stringify(screen.out.problems));
+  assert.equal(screen.compared, true);
+  assert.equal(file.compared, false);
+  assert.deepEqual(file.out, { empty: false, problems: [] });
+  assert.deepEqual(file.names, screen.names);
+  assert.deepEqual([...file.names].sort(), ['Stapler', 'top arm']);
+  assert.equal(file.bodies, screen.bodies);
+  assert.ok(file.stl.equals(screen.stl), `${file.stl.length} and ${screen.stl.length} bytes`);
+});
+
 test('each step is named just before it is built, and only when it is', () => {
   const p = part([block(20, 20, 5), { id: 'hidden', type: 'hole', d: 2, at: [5, 5, 5], off: true }, { id: 'bore', type: 'hole', d: 'd', at: [0, 0, 5] }], { d: { value: 4, unit: 'mm' } });
   const built = () => {

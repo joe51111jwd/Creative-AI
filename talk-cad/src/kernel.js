@@ -1576,8 +1576,10 @@ export function createKernel(r) {
 
   // Rebuilds each group from its first step that changed. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
-  // id of each step just before it is built.
-  function build(part, { ghosts = [], fine = false, onStep } = {}) {
+  // id of each step just before it is built. `forFile` makes only the bodies that step()
+  // and stl() write, without what the screen shows: warnings about how the steps fit
+  // together, the mesh, the sizes and the count of pieces.
+  function build(part, { ghosts = [], fine = false, forFile = false, onStep } = {}) {
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const chains = new Map(); // the new cache
@@ -1621,7 +1623,7 @@ export function createKernel(r) {
       if (entry.solid) stepSolids.push(entry.solid);
     });
     cache = chains;
-    problems.push(...findSticking(stepSolids), ...findSunkSprings(chains, groups, stepSolids));
+    if (!forFile) problems.push(...findSticking(stepSolids), ...findSunkSprings(chains, groups, stepSolids));
     const turn = turns(part, num, problems);
     const turned = (group, s) => turn.get(group)?.move(s) ?? s;
     // An intersect that misses leaves a body with nothing in it, which cannot be measured.
@@ -1639,6 +1641,7 @@ export function createKernel(r) {
       return { bodies, body: together([...solids, ...springs]), solid: together(solids), springs };
     });
     if (!full.length) return { empty: true, problems, ghosts: {} };
+    if (forFile) return { empty: false, problems };
 
     for (const [, made] of full) {
       const shapes = [...(made.solid ? [made.solid] : []), ...made.springs];

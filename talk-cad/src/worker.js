@@ -48,7 +48,7 @@ onmessage = async ({ data }) => {
       const move = out.empty ? [] : [out.vertices, out.normals, out.triangles, out.lines].map((a) => a.buffer);
       postMessage({ type: 'reply', id, out }, move);
     } else if (type === 'export') {
-      kernel.build(data.part);
+      kernel.build(data.part, { forFile: true });
       if (!kernel.body()) throw new Error('there is nothing to export yet');
       postMessage({ type: 'reply', id, out: data.format === 'step' ? kernel.step(data.part.name) : kernel.stl() });
     }

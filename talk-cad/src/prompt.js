@@ -148,9 +148,24 @@ export const UNSAID_MOVEMENT = 'A MOVEMENT picture, shown without a word: the fr
 // Only for requests that carry a movement. How to read its frames and write a tie is in the guide.
 const LINKED = `WHEN ONE PIECE MOVES ANOTHER. See in the frames of the MOVEMENT picture whether a second piece moves because the first one does: both move between the same frames, and a pin, a slot, teeth or a push joins them. Then send the {"joint"} of each piece that moves and the {"tie"} between them, as under PIECES THAT MOVE EACH OTHER, after putting the steps of each in a group of its own. A piece in between that carries the movement on is one of them. The piece that the person moves gets "min" and "max" as far as they moved it; the ones that follow get wide limits. "now" is for each the pose in the last frame, counted from the pose the pieces are modelled in. Pieces that keep the same place and angle to each other in all frames move as one: keep them in one group with one joint. When one moves while the other stands still, and the other only after it, nothing ties them: send their joints and no {"tie"}.`;
 
+// "words" is made for the moment, see momentOf(): every rule is something to think about before the first word.
 export const TASKS = {
   rough: 'They have just begun and are watching an empty screen. Answer at once, without working anything out: a stand-in made of one to three plain blocks or cylinders, about the right size and place, with up to four guessed sizes. It is replaced in a moment, so do not measure, compare or plan. If they named a hole, put it in roughly too. ' + ABOUT_APP + ' Lines: {"say"}, {"rename"}, the params, the steps, nothing else. If no part is in view and they have not said what it is, send only {"say"}.',
-  words: 'Do exactly what the NEW words ask, and answer at once, without working anything else out. Use the picture only where the words point at something in it, or a ruler has to be read. When there are several sentences, each picture says which one it goes with, and "here" or "this" means what that picture shows. Naming or pointing at a feature ("inside you got the spring", "this middle thingy right here", "those divots") asks you to model it: add it at once with guessed sizes, also when it is inside or hidden when closed. The exception is what they say about the app. ' + ABOUT_APP + ' ' + OPENED + ' ' + MISFIT + ' For words about the part, {"say"} or {"note"} alone is not enough. If the model already has it, they point because it does not look right yet: send its step again with the number, shape and place the picture shows, and leave it only where the picture does not clearly differ. Remove a step they name only when the words clearly ask for it, such as "remove", "delete" or "take that off", and nothing around them says they are showing you that feature; then do it at once. If the picture does not show it well enough, model the simplest likely form and {"ask"} for a closer look. When there is a MODEL picture, compare it with the photo to see what differs in the piece they mean. When they only say that something is wrong, compare what was changed last, and what the picture shows, with the real part, correct the clearest difference, and if none can be seen {"ask"} which piece they mean. Do not check the rest of the model: that is done separately. Apart from a body that turns out to be hollow or does not fit the detail they mean, there are two exceptions. One is a moving piece the newest picture shows at another angle: send its {"joint"} line with the new "now". The other is a piece that has come away from its group. ' + APART + ' When there is a MOVEMENT picture, their words show how a piece moves: find that piece and send its {"joint"} line, after moving its steps into a group if it has none (see STEPS). Send every size they give with source "said", even when the model already has that number. {"ask"} is optional here: send it only when the NEW words leave something unclear or finish what was asked. Without it, the question on their screen stays. If they only chat, praise or are cut off mid-sentence, send just {"say"}.',
+  words: (now) => [
+    'Do exactly what the NEW words ask, and answer at once, without working anything else out. Use the picture only where the words point at something in it, or a ruler has to be read.',
+    now.several && 'There are several sentences, each picture says which one it goes with, and "here" or "this" means what that picture shows.',
+    'Naming or pointing at a feature ("inside you got the spring", "this middle thingy right here", "those divots") asks you to model it: add it at once with guessed sizes, also when it is inside or hidden when closed. The exception is what they say about the app.',
+    ABOUT_APP,
+    'For words about the part, {"say"} or {"note"} alone is not enough. If the model already has it, they point because it does not look right yet: send its step again with the number, shape and place the picture shows, and leave it only where the picture does not clearly differ. Remove a step they name only when the words clearly ask for it, such as "remove", "delete" or "take that off", and nothing around them says they are showing you that feature; then do it at once. If the picture does not show it well enough, model the simplest likely form and {"ask"} for a closer look.',
+    now.model && 'Compare the MODEL picture with the photo to see what differs in the piece they mean.',
+    'When they only say that something is wrong, compare what was changed last, and what the picture shows, with the real part, correct the clearest difference, and if none can be seen {"ask"} which piece they mean.',
+    now.movement && 'The MOVEMENT picture shows how a piece moves: find that piece and send its {"joint"} line, after moving its steps into a group if it has none (see STEPS).',
+    'Send every size they give with source "said", even when the model already has that number. {"ask"} is optional here: send it only when the NEW words leave something unclear or finish what was asked. If they only chat, praise or are cut off mid-sentence, send just {"say"}.',
+    `Do not check the rest of the model: that is done separately.${now.opened || now.misfit || now.posed ? ' Only this counts also when they do not mention it.' : ''}`,
+    now.opened && OPENED,
+    now.misfit && MISFIT,
+    now.posed && `A moving piece the newest picture shows at another angle: send its {"joint"} line with the new "now". A piece that has come away from its group: ${APART}`,
+  ].filter(Boolean).join(' '),
   talk: 'Do what the NEW words ask, using the pictures. If they only ask you to model it, model everything the pictures show. ' + ABOUT_APP + ' If they only chat or are cut off mid-sentence, send just {"say"} and {"ask"}.',
   fill: 'No new words: they are showing you the part. The current model is only a sketch, made in a second from their first words, and its outline, sizes and steps are probably wrong. Work the part out from the pictures and all they have said, as if you were starting afresh: outline from each side, proportions, every hole, slot, rib, boss and step, how the pieces meet, which of them move and the angle they are held at. Decide for every body whether it is a shell, bent sheet or solid, and send it that way at once (see SHAPE FIRST). Then send whatever turns the sketch into that, replacing or removing its steps and guessed sizes freely and adding a {"joint"} line for each piece that moves. ' + APART + ' Keep only the sizes they said. With no picture of a part, go by their words alone. With neither, send just {"say"}, {"empty"} and {"ask"}. If the part cannot be seen in some of the photos, list their numbers in an {"empty"} line. For every photo that shows the part, say which side it shows in a {"seen"} line right after {"say"}.',
   look: 'No new words: they are showing you the part. Model what the pictures show, or bring the current model closer to them: add what this side reveals, and correct any proportion that is off. ' + OPENED + ' ' + MISFIT + ' If a moving piece is held at another angle than its joint, send the {"joint"} line with the new "now"; that alone is reason enough to answer. ' + APART + ' If no part is in view, or nothing new is to be learned, send just {"say"} and {"ask"}, with any {"seen"} and {"empty"} lines between them. If the part cannot be seen in some of the photos, list their numbers in an {"empty"} line. For every photo that shows the part, say which side it shows in a {"seen"} line right after {"say"}. Work out which way the part was turned between the two pictures, and use that to tell left from right. A part that stands open and shows channels, springs or ribs is the inside, not the bottom. When still unsure, answer with "sure":false, go on modelling, and settle it with a later picture. Never ask the person.',
@@ -174,9 +189,38 @@ const DESIGN_TASKS = {
   rough: 'They have just begun and are watching an empty screen. Answer at once, without working anything out: a stand-in made of one to three plain blocks or cylinders, with every size they gave and up to four guessed ones. It is replaced in a moment, so do not plan. ' + ABOUT_APP + ' Lines: {"say"}, {"rename"}, the params, the steps, nothing else. If they have not said yet what they want, send only {"say"} and {"ask"}.',
   fill: DESIGN_FILL,
   look: DESIGN_FILL,
-  words: 'Do exactly what the NEW words ask, and answer at once, without working anything else out. Change what they name and what has to change with it so that the thing still works, and leave the rest alone. The MODEL picture, when there is one, is what they see: use it to understand "that", "there" and "the other side". ' + ABOUT_APP + ' ' + MISFIT + ' Remove a step only when the words clearly ask for it; then do it at once. When they ask for something new, choose its sizes and place yourself. When they ask what you think or what would be better, change the model to the best answer and say in {"say"} what you did. When they only say that something is wrong, change what was changed last, and if you cannot tell what they mean, {"ask"}. Send every size they give with source "said", even when the model already has that number. {"ask"} is optional here. If they only chat, praise or are cut off mid-sentence, send just {"say"}.',
+  words: (now) => [
+    'Do exactly what the NEW words ask, and answer at once, without working anything else out. Change what they name and what has to change with it so that the thing still works, and leave the rest alone.',
+    now.model && 'The MODEL picture is what they see: use it to understand "that", "there" and "the other side".',
+    ABOUT_APP,
+    now.misfit && MISFIT,
+    'Remove a step only when the words clearly ask for it; then do it at once. When they ask for something new, choose its sizes and place yourself. When they ask what you think or what would be better, change the model to the best answer and say in {"say"} what you did. When they only say that something is wrong, change what was changed last, and if you cannot tell what they mean, {"ask"}. Send every size they give with source "said", even when the model already has that number. {"ask"} is optional here. If they only chat, praise or are cut off mid-sentence, send just {"say"}.',
+  ].filter(Boolean).join(' '),
   check: 'They asked you to check the design. Go through it as the one who has to make it and answer for it. Hold it against everything they have asked for in the whole conversation, one wish at a time; where they changed their mind, the later words count. See that each size they gave is in the model with its value, and on the feature they meant. See that the thing does its job: that it holds what it has to hold, fits what it goes on or around, can really be fastened to what it is meant for, and can be made and put together. See that walls are thick enough where it is loaded, that pieces that meet fit, that screws fit their holes and can be reached, and that pieces that move have room, move as far as they have to and do not run into each other, going by the kernel report. Work this out from the sizes and steps too, as a picture does not show a small gap. Look for anything that is loose, floats, sticks out where it should not or is left over from an earlier idea, in the list of steps and in the MODEL picture when there is one. Fix only what is clearly wrong, changing as little as possible, and leave alone what is merely a matter of taste. Add nothing for looks. ' + MISFIT + ' Change nothing they chose. Keep every size that is "said", "tap" or "typed" with its value, and leave what the person hid or removed by hand as it is. When a size they gave does not go with a guessed one, adjust the guess. When something they chose is itself the trouble, leave it and name it in {"ask"}. In {"say"} name in one sentence the biggest thing you changed, or say that it does what they asked for and the design holds up.',
 };
+
+const CAN_BE_HOLLOW = ['extrude', 'cylinder', 'revolve', 'loft', 'sphere', 'sweep'];
+const OF_AN_INSIDE = /\b(inside|insides|inner|interior|hollow|hollowed|open|opens|opened|opening|empty)\b/i;
+const isMovement = (picture) => picture.startsWith('A MOVEMENT picture');
+const isModel = (picture) => picture.startsWith('MODEL:');
+
+// Which rules the request for new words needs, from what goes along and what the part is made of.
+function momentOf({ part, said, pictures }) {
+  const steps = part.features.filter((f) => !f.off);
+  const bodies = steps.filter((f) => CAN_BE_HOLLOW.includes(f.type) && (f.op ?? 'add') === 'add');
+  const sameGroup = (a, b) => (a.group || '') === (b.group || '');
+  const photo = pictures.some((p) => !isModel(p));
+  const solid = bodies.some((f) => !f.hollow && !steps.some((x) => x.type === 'shell' && sameGroup(x, f)));
+  const moving = part.joints?.length > 0 || new Set(steps.map((f) => f.group || '')).size > 1;
+  return {
+    several: said.length > 1,
+    model: pictures.some(isModel),
+    movement: pictures.some(isMovement),
+    opened: solid && (photo || said.some((text) => OF_AN_INSIDE.test(text))),
+    misfit: bodies.some((f) => steps.slice(steps.indexOf(f) + 1).some((x) => sameGroup(x, f))),
+    posed: moving && photo,
+  };
+}
 
 function sizesTable(part, report) {
   const rows = Object.entries(part.params);
@@ -371,6 +415,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
   if (task === 'quick') return quickPrompt({ part, talk, report, units, real, standIn });
   const old = earlierText(talk);
   const fresh = talk.filter((t) => t.fresh);
+  const orders = (!real && DESIGN_TASKS[task]) || TASKS[task];
   return [
     GUIDE,
     real ? '' : `---- MADE FROM WORDS ALONE ----\n${DESIGN}`,
@@ -394,8 +439,8 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     '---- PICTURES ----',
     pictureList || (real ? 'No pictures this time. Go by the words.' : 'None.'),
     '---- NOW ----',
-    (!real && DESIGN_TASKS[task]) || TASKS[task],
-    pictures.some((p) => p.startsWith('A MOVEMENT picture')) ? LINKED : '',
+    typeof orders === 'function' ? orders(momentOf({ part, said: [...(fresh.length ? unfinished : []), ...fresh.map((t) => t.text)], pictures })) : orders,
+    pictures.some(isMovement) ? LINKED : '',
     task === 'piece' ? pieceText(piece) : '',
     task === 'words' && standIn ? `A quick stand-in for what the NEW words add may already be in the model, with the id "${standIn}". Use that id for the main new step, give the step a "label" that names it, and send it whole: a stand-in that you do not send again is taken out.` : '',
     'Reply with JSON lines only.',

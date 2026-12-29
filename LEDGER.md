@@ -345,3 +345,24 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
 - Problems: none new
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: score the bottle and the clip from words alone again before a change to the talk mode is judged, as their scores in Entry 011 are of the old way
+
+### Entry 015
+- Date: 2026-12-29 PST
+- Agent: Claude Code
+- Goal: T-040b-1, send with a sentence only the rules that this moment needs
+- What changed:
+  - talk-cad/src/prompt.js: `TASKS.words` and `DESIGN_TASKS.words` are put together from `momentOf()`: what goes along, how many sentences there are, and how the part is built. 4,063 letters became 2,374, plus 85 to 529 for each rule that is needed
+- Evidence: `npm run eval` with Sonnet at low effort, three runs each, old and new started together. Averages, with lowest to highest
+
+  | Case | Final shape before | after | First word after a later sentence, before | after |
+  | --- | --- | --- | --- | --- |
+  | hinged-box | 19.8 (8.9 to 39.1) | 23.8 (8.9 to 41.7) | 9.3 s (6.7 to 11.3), 3 sentences | 7.8 s (5.9 to 8.8), 3 sentences |
+  | bracket-spoken | 100 in all runs | 100 in all runs | 1.7 s (1.2 to 2.5), 9 sentences | 1.5 s (1.0 to 2.2), 9 sentences |
+
+- Decisions (and why): kept, as no case dropped. The gain in seconds is smaller than the runs differ among themselves, so it is not proven
+- Problems:
+  - shape-egg-case was started first and stopped before it gave a score: scoring one turn took about four minutes on the busy Mac. bracket-spoken took its place
+  - neither case sends a MOVEMENT picture or several sentences at once, so those two rules are covered by tests only
+  - hinged-box scores low before and after: in all six runs the lid is modelled as a thin plate and its piece scores 0
+- Brief conflicts or change requests: none
+- Next step: time it on a recorded session with long talk, as C-040e asks

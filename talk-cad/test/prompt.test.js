@@ -5,6 +5,9 @@ import { applyLine, emptyPart } from '../src/model.js';
 import { buildPrompt, GUIDE, QUICK_GUIDE, talkToKeep, TASKS, tookBackText } from '../src/prompt.js';
 import { loadKernel } from './load-kernel.js';
 
+// The moment in which every rule for new words is needed.
+const EVERYTHING = { several: true, model: true, movement: true, opened: true, misfit: true, posed: true };
+
 test('Claude is told how and when to round a step', () => {
   const prompt = buildPrompt({ part: emptyPart() });
   const steps = prompt.slice(prompt.indexOf('\nSTEPS'), prompt.indexOf('\nLIMITS'));
@@ -21,7 +24,7 @@ test('Nothing Claude is told names a thing the app is practised or tested on', (
   const named = /stapl|pusher|bud/i;
   assert.doesNotMatch(GUIDE, named);
   assert.doesNotMatch(QUICK_GUIDE, named);
-  for (const [task, text] of Object.entries(TASKS)) assert.doesNotMatch(text, named, task);
+  for (const [task, text] of Object.entries(TASKS)) assert.doesNotMatch(typeof text === 'function' ? text(EVERYTHING) : text, named, task);
   for (const m of MECHANISMS) assert.doesNotMatch([m.name, ...m.words, m.about].join('\n'), named, m.name);
 });
 
@@ -92,7 +95,7 @@ test('Claude is told about groups, joints and matching the pose', () => {
   assert.match(steps, /do not leave it out because it is hidden when closed/);
   assert.match(steps, /Do not ask them to close it again until the inside is modelled/);
   for (const task of ['words', 'fill', 'look', 'check']) {
-    const prompt = buildPrompt({ part: emptyPart(), task });
+    const prompt = buildPrompt({ part: twoPieces(), task, pictures: ['The camera now.'] });
     assert.match(prompt.slice(prompt.indexOf('---- NOW ----')), /\{"joint"\} line/, task);
   }
   assert.match(GUIDE, /says that a piece runs into another .*set the "min" or "max" of that joint to that place, if the real thing stops there, or mend the shape or the pivot\./);
@@ -113,7 +116,7 @@ test('Claude is told how to read a movement', () => {
   assert.match(rule, /leave out whatever all pieces do together, and find the piece that still moves against the rest/);
   assert.match(rule, /"min" and "max" as far as the piece was moved.* "now" for the pose in the last frame/);
   assert.match(rule, /no group yet, first send its steps again with a "group"/);
-  assert.match(TASKS.words, /MOVEMENT picture.* send its \{"joint"\} line, after moving its steps into a group/);
+  assert.match(TASKS.words(EVERYTHING), /MOVEMENT picture.* send its \{"joint"\} line, after moving its steps into a group/);
 });
 
 test('Claude is told to tie pieces that move each other only when a movement goes along', () => {
@@ -150,7 +153,7 @@ test('Claude is told to split a group whose pieces come apart, except when it re
   assert.match(rule, /only touch or overlap in a picture are not apart/);
   assert.doesNotMatch(rule, /stapl/i);
   assert.equal(GUIDE.split('two pieces of one group apart').length, 2, 'said once');
-  const now = (task) => buildPrompt({ part: twoPieces(), task, piece: cover }).split('---- NOW ----')[1];
+  const now = (task) => buildPrompt({ part: twoPieces(), task, piece: cover, pictures: ['The camera now.'] }).split('---- NOW ----')[1];
   const reminder = /two pieces of one group apart, make them two groups, each with its own \{"joint"\} line .* only touch or overlap are not apart/;
   for (const task of ['words', 'look', 'fill', 'check']) assert.match(now(task), reminder, task);
   for (const task of ['rough', 'piece', 'repair']) assert.doesNotMatch(now(task), /of one group apart/, task);
@@ -268,7 +271,8 @@ test('Claude is told to make one body hollow, and to model an inside it was show
 });
 
 test('Claude is told which picture goes with which sentence', () => {
-  const prompt = buildPrompt({ part: emptyPart(), task: 'words' });
+  const talk = ['this is round', 'and here is a slot'].map((text) => ({ who: 'person', text, fresh: true }));
+  const prompt = buildPrompt({ part: emptyPart(), talk, task: 'words' });
   assert.match(prompt, /several sentences, each picture says which one it goes with, and "here" or "this" means what that picture shows/);
 });
 
@@ -423,11 +427,10 @@ test('Claude is told that the colours of the MODEL picture only tell the pieces 
 test('Claude is told what to do when they only say that something is wrong', () => {
   const prompt = buildPrompt({ part: emptyPart(), task: 'words' });
   assert.match(prompt.slice(prompt.indexOf('---- NOW')), /only say that something is wrong, compare what was changed last, .* correct the clearest difference, and if none can be seen \{"ask"\} which piece they mean/);
-  assert.match(prompt.slice(prompt.indexOf('---- NOW')), /When there is a MODEL picture, compare it with the photo/);
 });
 
 test('Claude is told to model a detail the person points out, and to leave chat alone', () => {
-  const prompt = buildPrompt({ part: emptyPart(), task: 'words' });
+  const prompt = buildPrompt({ part: twoPieces(), task: 'words', pictures: ['The camera now.'] });
   const now = prompt.slice(prompt.indexOf('---- NOW'));
   assert.match(now, /Naming or pointing at a feature .* asks you to model it: add it at once with guessed sizes, also when it is inside or hidden/);
   assert.match(now, /\{"say"\} or \{"note"\} alone is not enough/);
@@ -475,7 +478,7 @@ test('a phrase that changed nothing is read together with the new words', () => 
 
 test('Claude is told to send a body again as a hollow one once its inside is seen', () => {
   for (const task of ['words', 'look', 'check']) {
-    const prompt = buildPrompt({ part: emptyPart(), task });
+    const prompt = buildPrompt({ part: twoPieces(), task, pictures: ['The camera now.'] });
     const now = prompt.slice(prompt.indexOf('---- NOW'));
     assert.match(now, /own step again first, with the same id, everything else it had, and "hollow"/, task);
     assert.match(now, /Never cut pockets into a solid body/, task);
@@ -514,7 +517,7 @@ test('Claude is told to mend a body that a detail does not fit, not to patch it'
   const guide = buildPrompt({ part: emptyPart() });
   assert.match(guide.slice(0, guide.indexOf('\nSIZES')), /detail does not fit the body it belongs to.* send that body's own step again, with the same id and the right outline, wall or curve, and remove the steps/);
   for (const task of ['words', 'look', 'check']) {
-    const prompt = buildPrompt({ part: emptyPart(), task });
+    const prompt = buildPrompt({ part: twoPieces(), task, pictures: ['The camera now.'] });
     const now = prompt.slice(prompt.indexOf('---- NOW'));
     assert.match(now, /do not patch it: send that body's own step again, .* \{"remove"\} the steps that only made up for the wrong body/, task);
     assert.match(now, /new step only for something that really is a separate feature/, task);
@@ -717,6 +720,69 @@ test('a check of something made from words alone holds it against what they aske
   assert.match(made, /or say that it does what they asked for/);
   assert.doesNotMatch(made, /photo|"seen"|"empty"|real part/);
   assert.equal(now(true), `\n\n${TASKS.check}\n\nReply with JSON lines only.`, 'a real part is still compared with its photos');
+});
+
+const block = (id, more) => ({ id, type: 'extrude', at: [0, 0, 0], depth: 20, shape: { kind: 'rect', w: 60, h: 40 }, ...more });
+const RULES = {
+  several: /There are several sentences/,
+  model: /the MODEL picture with the photo|The MODEL picture is what they see/,
+  movement: /The MOVEMENT picture shows how a piece moves/,
+  opened: /body is open or empty inside and its step is still solid/,
+  misfit: /does not fit its body because the body has the wrong shape/,
+  posed: /moving piece the newest picture shows at another angle.*two pieces of one group apart/,
+};
+const PHOTO = 'The camera as they finished saying "A MOVEMENT picture, MODEL: x".';
+const MODEL = 'MODEL: the current CAD model from six sides. Not a photo.';
+const MOVEMENT = 'A MOVEMENT picture, for "like this": the frames of one movement in order.';
+
+/** The names of the rules that go along with these words. */
+function rulesFor({ features = [], joints = [], says = ['make it blue'], ...more }) {
+  const talk = says.map((text) => ({ who: 'person', text, fresh: true }));
+  const now = buildPrompt({ part: { ...emptyPart(), features, joints }, talk, task: 'words', ...more }).split('---- NOW ----')[1];
+  assert.match(now, /Do exactly what the NEW words ask, and answer at once/);
+  assert.match(now, /Wishes and remarks about the app/);
+  assert.match(now, /only when the words clearly ask for it/);
+  assert.match(now, /with source "said".*\{"ask"\} is optional here.*send just \{"say"\}/);
+  assert.doesNotMatch(now, /undefined|false|  /);
+  assert.equal(/Only this counts also/.test(now), ['opened', 'misfit', 'posed'].some((r) => RULES[r].test(now)) && more.real !== false);
+  return Object.keys(RULES).filter((r) => RULES[r].test(now));
+}
+
+test('new words bring along only the rules that this moment needs', () => {
+  const hollow = { hollow: { t: 2, open: ['+Z'] } };
+  const shut = block('body', hollow);
+  assert.deepEqual(rulesFor({}), [], 'nothing there yet');
+  assert.deepEqual(rulesFor({ features: [shut], pictures: [PHOTO] }), []);
+
+  assert.deepEqual(rulesFor({ says: ['it is round', 'and flat'] }), ['several']);
+  assert.deepEqual(rulesFor({ unfinished: ['the circles on the'] }), ['several'], 'what waits for its end is one more');
+  assert.deepEqual(rulesFor({ pictures: [MODEL] }), ['model']);
+  assert.deepEqual(rulesFor({ pictures: [PHOTO, MOVEMENT] }), ['movement']);
+
+  assert.deepEqual(rulesFor({ features: [block('body')], pictures: [PHOTO] }), ['opened']);
+  assert.deepEqual(rulesFor({ features: [{ id: 'ball', type: 'sphere', at: [0, 0, 0], d: 9 }], pictures: [PHOTO] }), ['opened']);
+  assert.deepEqual(rulesFor({ features: [block('body')] }), [], 'no picture, and no word of an inside');
+  assert.deepEqual(rulesFor({ features: [block('body')], pictures: [MODEL] }), ['model'], 'the model cannot show that it is wrong');
+  for (const text of ['there is a spring inside', 'it is Hollow', 'the top is open', 'it is empty']) {
+    assert.deepEqual(rulesFor({ features: [block('body')], says: [text] }), ['opened'], text);
+    assert.deepEqual(rulesFor({ features: [shut], says: [text] }), [], text);
+  }
+  assert.deepEqual(rulesFor({ features: [block('body', { off: true })], pictures: [PHOTO] }), [], 'hidden');
+
+  assert.deepEqual(rulesFor({ features: [shut, block('slot', { op: 'cut' })] }), ['misfit']);
+  assert.deepEqual(rulesFor({ features: [shut, block('slot', { op: 'cut', off: true })] }), []);
+  assert.deepEqual(rulesFor({ features: [shut, block('lid', { ...hollow, group: 'lid' })] }), [], 'the later step is another piece');
+  assert.deepEqual(rulesFor({ features: [block('body'), { id: 'walls', type: 'shell', t: 2, open: ['+Z'] }], pictures: [PHOTO] }), ['misfit'], 'a shell makes it hollow');
+
+  const lid = block('lid', { ...hollow, group: 'lid' });
+  assert.deepEqual(rulesFor({ features: [shut, lid], pictures: [PHOTO] }), ['posed'], 'two groups');
+  assert.deepEqual(rulesFor({ features: [lid], joints: [{ id: 'hinge', group: 'lid', axis: '-X', at: [0, 0, 0], min: 0, max: 90, now: 0 }], pictures: [PHOTO] }), ['posed'], 'a joint');
+  assert.deepEqual(rulesFor({ features: [shut, lid], pictures: [MODEL] }), ['model'], 'no photo to see it in');
+});
+
+test('new words about something made from words alone bring along only what it needs', () => {
+  assert.deepEqual(rulesFor({ features: [block('body')], real: false }), []);
+  assert.deepEqual(rulesFor({ features: [block('body'), block('slot', { op: 'cut' })], pictures: [MODEL], real: false }), ['model', 'misfit']);
 });
 
 const quickAsk = (input = {}) => {

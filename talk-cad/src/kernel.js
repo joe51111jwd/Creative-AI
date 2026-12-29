@@ -40,6 +40,8 @@ const MOST_FACES = 200; // a copy with more faces than this is compared with ano
 // The lines two copies are weighed about: together they tell every way a weight can be spread, up to its second moments.
 const TURNS = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]];
 const FEW = 4; // edges to round that do not meet are tried at least so many at once, as long as that goes
+const EDGES_TRIED = 11000; // tries of a blend that does not go on in one piece, times the edges of the body
+const LEAST_TRIES = 12; // however many edges the body has
 const RING = 8; // from so many copies all the way round, a cut in a round body is made in one sector and repeated
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
 const INTO_WALL = 0.05; // what is cut off at the inner face of a wall ends this far inside it, in mm
@@ -3099,11 +3101,12 @@ export function createKernel(r) {
     const failedOn = new Map(); // edge -> the body on which its line did not go by itself
     const kindOf = edgeKinds(rad);
     const refused = new Set(); // the kinds of edges, alone or meeting, that OpenCascade could not do on any body so far
+    const wordsOf = (some) => some.map((x) => kindOf(x.is).words).sort().join();
     // Edges of one kind that are not in each other's way, for each kind with more than a few, and the rest.
     const alike = (meeting) => {
       const kinds = [];
       for (const some of meeting) {
-        const words = some.map((x) => kindOf(x.is).words).sort().join();
+        const words = wordsOf(some);
         const inWay = sameIn(some.flatMap((x) => kindOf(x.is).near));
         let kind = kinds.find((x) => x.words === words && !x.all.flat().some(({ is }) => inWay(is.edge)));
         if (!kind) kinds.push(kind = { words, all: [] });
@@ -3112,11 +3115,16 @@ export function createKernel(r) {
       const many = kinds.filter(({ all }) => all.length > FEW).map(({ all }) => all);
       return { many, rest: meeting.filter((some) => !many.some((all) => all.includes(some))) };
     };
-    // Does these edges in one go. When that fails, one of each kind that is there often goes first and the others
-    // like it follow at once, or are left when it did not go. Of the rest those that OpenCascade names as wrong go
-    // apart, so one try often settles many edges. Each smooth line is tried by itself last. A damaged
-    // body is not taken: a later step can lose most of it.
+    // One try takes longer the more edges the body has, so a body with many gets fewer. Counted and not timed, so
+    // that every computer makes the same part.
+    let triesLeft = Math.max(LEAST_TRIES, Math.round(EDGES_TRIED / listed.length));
+    // Does these edges in one go. When that fails, those that few others are like go first, such as the outline of
+    // the body. Then one of each kind that is there often goes, and the others like it follow at once, or are left
+    // when it did not go. With few alike, those that OpenCascade names as wrong go apart, so one try often settles
+    // many edges. Each smooth line is tried by itself last. A damaged body is not taken: a later step can lose
+    // most of it.
     const take = (list) => {
+      if (triesLeft <= 0) return;
       const there = list.map((e) => ({ e, is: now(e) })).filter(({ is }) => is);
       if (!there.length) return;
       const edgesOf = (some) => some.map(({ e }) => e);
@@ -3144,6 +3152,9 @@ export function createKernel(r) {
         if (rest.length) take(edgesOf(rest));
         return;
       }
+      // A line that goes wrong takes about as long as a try of its own. No more than a few count, so that one bad
+      // try does not end it before the outline has had its turn.
+      triesLeft -= Math.max(1, Math.min(FEW, new Set(lines.filter((x) => x.wrong).map((x) => x.at)).size));
       if (made && ok(made) && (list === edges || (keeps(made, tried.long) && (sound(made) || !wasSound())))) {
         out = made;
         return;
@@ -3156,12 +3167,22 @@ export function createKernel(r) {
       }
       const { many, rest } = meeting().length > FEW ? alike(meeting()) : { many: [], rest: [] };
       if (many.length) {
+        if (rest.length) take(edgesOf(rest.flat()));
         for (const all of many) {
           take(edgesOf(all[0]));
+          if (all[0].some(({ e }) => now(e))) {
+            // The others can differ from it by now, as some have a rounded edge near them. A try of many that all
+            // go wrong takes very long, so again one of each kind goes first.
+            const left = all.slice(1).map((some) => some.map(({ e }) => ({ e, is: now(e) })).filter(({ is }) => is));
+            for (const [one, ...others] of Map.groupBy(left.filter((some) => some.length), wordsOf).values()) {
+              take(edgesOf(one));
+              if (others.length) take(edgesOf(others.flat()));
+            }
+            continue;
+          }
           const half = all.length === meeting().length ? Math.ceil(all.length / 2) : all.length;
           for (const some of [all.slice(1, half), all.slice(half)]) if (some.length) take(edgesOf(some.flat()));
         }
-        if (rest.length) take(edgesOf(rest.flat()));
         return;
       }
       const wrong = new Set(there.filter((_, i) => lines[i].wrong));
@@ -3202,7 +3223,7 @@ export function createKernel(r) {
       if (all) return all;
       take(edges);
       // Some fit only once the ones next to them are done.
-      for (let was = null; was !== out && out !== body;) {
+      for (let was = null; was !== out && out !== body && triesLeft > 0;) {
         was = out;
         for (const e of edges) if (failedOn.get(e) !== out) take([e]);
       }

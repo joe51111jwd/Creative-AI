@@ -866,6 +866,28 @@ for (const [name, features, type, done, all, volume, most] of [
   });
 }
 
+test('a fillet of all edges of a cover with 160 holes rounds the outer edges first and stops after so many tries', async (t) => {
+  const own = await loadKernel();
+  const cover = [grille[0], { id: 'holes', type: 'hole', at: rows(16, 10, 6, 20), d: 3, depth: 5 }];
+  const pin = { id: 'pin', type: 'cylinder', d: 2, h: 3, at: [0, 0, 19] }; // tells when the fillet is done
+  const soft = part([...cover, { id: 'f', type: 'fillet', r: 1, edges: 'all' }, pin]);
+  const at = {};
+  const out = own.build(soft, { later: true, onStep: (id) => (at[id] = now()) });
+  const took = minus(at.pin, at.f).processor / 1000;
+  t.diagnostic(`${took.toFixed(2)} s, ${out.problems[0].text}`);
+  const [, some, of] = out.problems[0].text.match(/^only (\d+) of (\d+) edges could take the fillet/);
+  assert.equal(+of, 352);
+  assert.ok(+some >= 170, `${some} edges`);
+  assert.ok(sound(own.body()), 'the body is sound');
+  const { edges } = own.body();
+  for (const p of [[0, 40, 20], [0, -40, 20], [60, 0, 20], [-60, 0, 20]]) {
+    assert.ok(edges.every((e) => measureDistanceBetween(makeVertex(p), e) > 0.5), `round at ${p}`);
+  }
+  assert.ok(took < 10, `${took.toFixed(2)} s`);
+  const again = (await loadKernel()).build(soft, { later: true });
+  assert.deepEqual([again.volume, again.problems], [out.volume, out.problems]);
+});
+
 test('12 square vents in a thin plate are rounded on every edge, by a size that fits', (t) => {
   const features = [block(80, 60, 2), slits({ kind: 'rect', w: 8, h: 3 })];
   clean(kernel.build(part(features)));

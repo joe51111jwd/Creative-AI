@@ -342,3 +342,48 @@ Opus also gave the base its slanted sides, the bevel around the top and the seam
 - [ ] C-034g Speed is always given as processor time beside the clock time. With the factory running, the same change took 2 to 6 times longer on the clock than on the processor, so clock time alone says little
 
 Tried and dropped, so do not repeat it: numbered lines drawn over the pictures to measure by. It scored 82 and 87, against 89 and 92 for the same pictures without them.
+
+### T-035: Pieces that move each other: rods, linkages, gears and slots
+James: "The final thing you need to add is motion. You need to get motion working, animations, linkages, all that stuff." Today each joint moves on its own. Turning a crank does not move the rod and the piston.
+
+The hard part is done and tested: `talk-cad/src/linkage.js`, `drive(mechanism, values, id, to)` moves one joint and gives back where every other one goes, or what stopped it. It has no kernel and no DOM, and a whole turn of a crank takes about 3 ms (`test/linkage.test.js`).
+
+Claude can also write it. Asked in one sentence each, without a picture, for a crank with a piston, a lamp arm that keeps its head level, and a pair of gears, Sonnet at low effort got the joints and ties of all three right the first time (23 to 30 s). Every one runs over its whole way. The three answers are in `test/linkages/`. This text was added to the prompt:
+
+    PIECES THAT MOVE EACH OTHER. A joint moves one group, in one way. When moving one piece also moves another, say how with ties, each a line of its own:
+    {"tie":{"id","groups":["rod","piston"],"at":[x,y,z]}}  A pin that holds one point of two groups together while both move, such as the far end of a rod. Every group still has its one joint: give a rod or link its joint at one end, "on" the group that carries that end, and a tie at its other end. "at" is where the pin is as modelled, with every joint at 0. Add "along":"X" when the pin can slide that way in a slot of the first group.
+    {"tie":{"id","joints":["small_turn","large_turn"],"ratio":-0.5}}  The second joint moves "ratio" times as far as the first: gears (minus teeth of the first over teeth of the second when both turn about the same axis), belts, a rack or a screw (mm per degree).
+    Pieces must fit together with every joint at 0: model them all in that one pose. Give a joint that a tie moves wide limits, such as -360 to 360, unless something stops it.
+
+- [ ] C-035a `{"tie":...}` is a line of its own in `applyLine`, saved with the part, undone, renamed and removed like a joint. A tie that names a group or joint that is not there says so to Claude. Sizes work in "at" and "ratio"
+- [ ] C-035b Moving any joint, by slider, by dragging the piece, by voice or by Claude, moves everything tied to it through `drive()`. Dragging the piston turns the crank too
+- [ ] C-035c When the pieces lock or reach their end they stop there, and the panel says which piece stops it. They never jump or come apart
+- [ ] C-035d Claude knows ties (the text above, tried again on things that are not in `test/linkages/`), and is told when a linkage cannot move over the way its joints allow
+- [ ] C-035e When a size changes, the tied pieces still meet. When they no longer can, Claude is told
+- [ ] C-035f Only the turning is worked out again while something moves, never the bodies, so that it follows the mouse
+
+### T-036: Play how it works, with one button or by voice
+- [ ] C-036a A play button under the model, and "show me how it works", "play it", "stop", "slower" by voice. It moves smoothly at the speed of the screen, eased at both ends, and goes round or back and forth until it is stopped
+- [ ] C-036b Without anything set, the app finds out by itself what to move: the joints no tie moves, a full turn for one that can go round, otherwise from one end to the other. In the three tries Claude never sent a motion of its own, so this must not depend on it
+- [ ] C-036c Claude or the person can say the order: `{"motion":{"id","moves":[{"joint","to","s"}]}}`, such as open the lid, then slide the tray out. "First this, then that" changes it
+- [ ] C-036d The view stays still while it plays. It is fitted once around everything the pieces pass through
+- [ ] C-036e The sliders move along, and grabbing one or a piece takes over at once
+- [ ] C-036f Checked in a real browser: no frame of a finished, detailed model takes longer than 33 ms
+
+### T-037: Learn how it moves by watching the person move it
+The point of the app is words and pictures. The person opens the thing, turns the crank or squeezes the handle in front of the camera, and the model does the same.
+- [ ] C-037a When a piece moves against the rest while the thing is held up, a short row of pictures of it goes to Claude together, in order and with their times, as one movement
+- [ ] C-037b From them come the joint, its limits as far as the person moved it, and which pieces moved together (a tie). The model takes the pose it is held in
+- [ ] C-037c "It goes like this" while moving it is enough. Nobody has to name a hinge
+- [ ] C-037d Measured with things that are not the stapler, and with the two stapler recordings, where the arm and the magazine are opened several times
+
+### T-038: Springs that stretch, and pieces that stop where they touch
+- [ ] C-038a A spring that sits between two pieces gets longer and shorter as they move, and keeps its number of turns and its wire. A bent spring in a hinge opens and closes with it
+- [ ] C-038b While a joint is moved over its way, the app finds where two pieces first run into each other. Claude is told, and it can become the limit of the joint
+- [ ] C-038c Pieces that are meant to touch or slide on each other, such as gear teeth or a piston in its guide, do not count as running into each other
+- [ ] C-038d This runs beside everything else and never holds up the movement
+
+### T-039: Save the movement as a film and as a 3D file that moves
+- [ ] C-039a "Save the animation" writes an MP4 of one full round, in the view that is on screen
+- [ ] C-039b And a GLB with the movement in it, that plays in other viewers
+- [ ] C-039c STEP and STL stay as they are, in the pose on screen

@@ -1,0 +1,152 @@
+// Works out how joined pieces move together: a crank that pushes a rod, bars pinned into a
+// loop, gears. Plain logic with no DOM and no kernel, fast enough for every frame.
+//
+// A joint moves one group: { id, group, on, type, dir, at, min, max }, as in the part, but
+// with `dir` as a unit vector and `at` as a point, both where the pieces were modelled, which
+// is where every joint stands at 0. Two kinds of ties make joints depend on each other:
+//   { id, groups: [a, b], at, along }  a pin that holds a point of both groups together. With
+//                                      `along`, a unit vector, it may slide that way in a slot of group a.
+//   { id, joints: [a, b], ratio }      b moves `ratio` times as far as a, such as two gears.
+
+import { evaluate, scopeOf } from './model.js';
+
+const RAD = Math.PI / 180;
+const NEAR = 1e-6; // of the size of the mechanism: closer than this counts as together
+const ROUNDS = 25;
+const STEPS = 90; // how finely the whole way of a joint is walked, so that no loop flips over
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const plus = (a, b, k = 1) => a.map((v, i) => v + b[i] * k);
+
+function spin(v, dir, deg) {
+  const [sin, cos] = [Math.sin(deg * RAD), Math.cos(deg * RAD)];
+  return plus(plus(v.map((x) => x * cos), cross(dir, v), sin), dir, dot(dir, v) * (1 - cos));
+}
+
+const unit = (axis) => ['X', 'Y', 'Z'].map((l) => (axis.slice(-1).toUpperCase() !== l ? 0 : axis[0] === '-' ? -1 : 1));
+
+// The joints and ties of a part with their sizes worked out.
+export function mechanismOf(part) {
+  const scope = scopeOf(part);
+  const point = (at) => at?.map((v) => evaluate(v, scope));
+  return {
+    joints: (part.joints ?? []).map((j) => ({ ...j, dir: unit(j.axis), at: point(j.at) })),
+    ties: (part.ties ?? []).map((t) => ({ ...t, at: point(t.at), ...(t.along && { along: unit(t.along) }), ...(t.joints && { ratio: evaluate(t.ratio, scope) }) })),
+  };
+}
+
+// The joints that move a group, its own first and then those of the groups that carry it.
+function chainOf(joints, group) {
+  const chain = [];
+  for (let j = joints.find((x) => x.group === group); j && !chain.includes(j); j = joints.find((x) => x.group === j.on)) chain.push(j);
+  return chain;
+}
+
+const movePoint = (j, value, p) => (j.type === 'slide' ? plus(p, j.dir, value) : plus(j.at, spin(plus(p, j.at, -1), j.dir, value)));
+const moveDir = (j, value, v) => (j.type === 'slide' ? v : spin(v, j.dir, value));
+
+// Where a point of a group is when the joints stand at `values`, by joint id.
+export const pointAt = (joints, values, group, p) => chainOf(joints, group).reduce((q, j) => movePoint(j, values[j.id], q), p);
+
+// The same point, and how fast it goes for each joint of the chain.
+function pointAndPull(joints, values, group, p) {
+  const chain = chainOf(joints, group);
+  const pulls = new Map();
+  let q = p;
+  chain.forEach((j) => {
+    q = movePoint(j, values[j.id], q);
+    for (const [id, v] of pulls) pulls.set(id, moveDir(j, values[j.id], v));
+    pulls.set(j.id, j.type === 'slide' ? j.dir : cross(j.dir, plus(q, j.at, -1)).map((v) => v * RAD));
+  });
+  return { q, pulls };
+}
+
+// What is still apart, one row for each direction: { gap, pulls: joint id -> change per unit }.
+function gaps({ joints, ties }, values, size) {
+  return ties.flatMap((tie) => {
+    if (tie.joints) {
+      const [a, b] = tie.joints;
+      const unit = joints.find((j) => j.id === b).type === 'slide' ? 1 : size * RAD;
+      return [{ gap: (values[b] - values[a] * tie.ratio) * unit, pulls: new Map([[b, unit], [a, -tie.ratio * unit]]) }];
+    }
+    const [a, b] = tie.groups.map((g) => pointAndPull(joints, values, g, tie.at));
+    const slot = tie.along && chainOf(joints, tie.groups[0]).reduce((v, j) => moveDir(j, values[j.id], v), tie.along);
+    const flat = (v) => (slot ? plus(v, slot, -dot(v, slot)) : v);
+    const gap = flat(plus(a.q, b.q, -1));
+    const ids = new Set([...a.pulls.keys(), ...b.pulls.keys()]);
+    const pulls = [...ids].map((id) => [id, flat(plus(a.pulls.get(id) ?? [0, 0, 0], b.pulls.get(id) ?? [0, 0, 0], -1))]);
+    return [0, 1, 2].map((k) => ({ gap: gap[k], pulls: new Map(pulls.map(([id, v]) => [id, v[k]])) }));
+  });
+}
+
+// Solves the square system m * x = v.
+function solve(m, v) {
+  const n = v.length;
+  const rows = m.map((row, i) => [...row, v[i]]);
+  for (let c = 0; c < n; c++) {
+    let best = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(rows[r][c]) > Math.abs(rows[best][c])) best = r;
+    [rows[c], rows[best]] = [rows[best], rows[c]];
+    if (!rows[c][c]) continue;
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = rows[r][c] / rows[c][c];
+      if (f) for (let k = c; k <= n; k++) rows[r][k] -= f * rows[c][k];
+    }
+  }
+  return rows.map((row, i) => (row[i] ? row[n] / row[i] : 0));
+}
+
+// The size of the mechanism, for judging what is near: how far its joints and pins are apart.
+function sizeOf({ joints, ties }) {
+  const points = [...joints.map((j) => j.at), ...ties.map((t) => t.at)].filter(Boolean);
+  const wide = [0, 1, 2].map((k) => Math.max(...points.map((p) => p[k])) - Math.min(...points.map((p) => p[k])));
+  return Math.max(...wide, 1);
+}
+
+// Brings everything together with the joint `held` left where it is, moving the others as
+// little as possible. Returns the values, or null when the pieces cannot meet there.
+function settle(mechanism, values, held, size) {
+  const now = { ...values };
+  const { joints } = mechanism;
+  const weight = new Map(joints.map((j) => [j.id, j.type === 'slide' ? 1 : 1 / (size * RAD)]));
+  for (let round = 0; round < ROUNDS; round++) {
+    const rows = gaps(mechanism, now, size);
+    if (rows.every((row) => Math.abs(row.gap) < NEAR * size)) return now;
+    const pull = rows.map((row) => joints.map((j) => (j.id === held ? 0 : (row.pulls.get(j.id) ?? 0) * weight.get(j.id))));
+    const square = pull.map((a, i) => pull.map((b, k) => a.reduce((sum, v, c) => sum + v * b[c], 0) + (i === k ? 1e-9 : 0)));
+    const push = solve(square, rows.map((row) => row.gap));
+    joints.forEach((j, c) => {
+      now[j.id] -= weight.get(j.id) * pull.reduce((sum, row, i) => sum + row[c] * push[i], 0);
+    });
+  }
+  return null;
+}
+
+const inside = (j, value) => value >= j.min - 1e-6 && value <= j.max + 1e-6;
+
+// Moves one joint to `to` and everything tied to it along, in small steps from where the
+// joints stand. Returns { values, stuck }: when the pieces lock or one of them reaches the
+// end of its way, they stay at the last place they can reach, and `stuck` names what stopped them.
+export function drive(mechanism, values, id, to) {
+  const { joints } = mechanism;
+  const mover = joints.find((j) => j.id === id);
+  const size = sizeOf(mechanism);
+  const goal = Math.min(Math.max(to, mover.min), mover.max);
+  const stride = (mover.max - mover.min) / STEPS || 1;
+  let now = { ...values };
+  let step = Math.sign(goal - now[id]) * stride;
+  while (Math.abs(goal - now[id]) > 1e-9) {
+    const next = Math.abs(goal - now[id]) <= Math.abs(step) ? goal : now[id] + step;
+    const settled = settle(mechanism, { ...now, [id]: next }, id, size);
+    const past = settled && joints.find((j) => j.id !== id && !inside(j, settled[j.id]) && inside(j, now[j.id]));
+    if (settled && !past) {
+      now = settled;
+      continue;
+    }
+    if (Math.abs(step) < stride / 200) return { values: now, stuck: past ? past.id : id };
+    step /= 2;
+  }
+  return { values: now, stuck: null };
+}

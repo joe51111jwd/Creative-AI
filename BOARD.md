@@ -25,6 +25,11 @@ Kanban board. The work queue for every agent.
 <!-- Ideas and later work. Not yet committed. -->
 Talk CAD, from James (D-007 in `DECISIONS.md`): only what makes the model better or faster from words and pictures alone, or fixes a fault that spoils a session. Everything else waits.
 
+- T-035 | P0 | unassigned | CHECKLIST.md#t-035 | Talk CAD: pieces that move each other, with rods, linkages, gears and slots (no milestone yet, needs the brief)
+- T-036 | P0 | unassigned | CHECKLIST.md#t-036 | Talk CAD: play how it works, with one button or by voice (no milestone yet, needs the brief)
+- T-037 | P1 | unassigned | CHECKLIST.md#t-037 | Talk CAD: learn how it moves by watching the person move it (no milestone yet, needs the brief)
+- T-038 | P1 | unassigned | CHECKLIST.md#t-038 | Talk CAD: springs that stretch, and pieces that stop where they touch (no milestone yet, needs the brief)
+- T-039 | P2 | unassigned | CHECKLIST.md#t-039 | Talk CAD: save the movement as a film and as a 3D file that moves (no milestone yet, needs the brief)
 - T-034 | P1 | unassigned | CHECKLIST.md#t-034 | Talk CAD: a slower, stronger look at the whole model in the background, once the sides are in (no milestone yet, needs the brief)
 - T-032 | P0 | unassigned | CHECKLIST.md#t-032 | Talk CAD: send the best pictures, cut to the part and brightened (no milestone yet, needs the brief)
 - T-033 | P0 | unassigned | CHECKLIST.md#t-033 | Talk CAD: practise on the recorded staplers and keep only what scores better (no milestone yet, needs the brief)

@@ -320,6 +320,43 @@ test('spoken sizes', () => {
   assert.equal(readSizes('there is a hole here').sizes.length, 0);
 });
 
+test('thousands, "oh" as a zero and thousandths of an inch', () => {
+  const cases = [
+    ['one thousand mm', 1000, 'mm'],
+    ['a thousand mm', 1000, 'mm'],
+    ['2 thousand mm', 2000, 'mm'],
+    ['two thousand five hundred', 2500, null],
+    ['2 thousand 5 hundred', 2500, null],
+    ['one thousand and twenty', 1020, null],
+    ['twelve thousand three hundred and forty five point oh six mm', 12345.06, 'mm'],
+    ['point oh five inches', 0.05, 'in'],
+    ['point o five inches', 0.05, 'in'],
+    ['point oh oh five inches', 0.005, 'in'],
+    ['zero point oh five', 0.05, null],
+    ['oh point five mm', 0.5, 'mm'],
+    ['oh point oh five mm', 0.05, 'mm'],
+    ['one point oh inches', 1, 'in'],
+    ['sixty thou', 0.06, 'in'],
+    ['60thou', 0.06, 'in'],
+    ['a thou', 0.001, 'in'],
+    ['half a thou', 0.0005, 'in'],
+    ['a hundred and twenty thou', 0.12, 'in'],
+    ['five thousandths', 0.005, 'in'],
+    ['five-thousandths of an inch', 0.005, 'in'],
+    ['a thousandth of an inch', 0.001, 'in'],
+    ['60 mil', 60, 'mm'],
+  ];
+  assert.equal(readSizes('one constructor').sizes[0].value, 1);
+  for (const [said, value, unit] of cases) assert.deepEqual(typedSize(said), { value, unit }, said);
+  const p = withParams({ t: { label: 'Wall thickness', value: 3, unit: 'mm', source: 'guess' } });
+  assert.deepEqual(quickEdit('the wall thickness is sixty thou', p), { param: 't', value: 0.06, unit: 'in', source: 'said', label: 'Wall thickness' });
+  for (const said of ['oh the wall is 3 mm', 'at that point, oh, the wall is 3 mm']) {
+    assert.deepEqual(readSizes(said).sizes.map((x) => [x.value, x.unit]), [[3, 'mm']], said);
+  }
+  for (const said of ['a thousandth', 'a thousandth of the width', 'oh', 'the point oh']) assert.equal(readSizes(said).sizes.length, 0, said);
+  for (const said of ['five thousandths of a millimeter', 'five thousandths mm', 'sixty thou and a half', 'two hundred thousand']) assert.equal(typedSize(said), null, said);
+});
+
 test('sizes as people say them are read and applied at once', () => {
   const p = withParams({
     l: { label: 'Overall length', value: 150, unit: 'mm', source: 'guess' },

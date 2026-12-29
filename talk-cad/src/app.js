@@ -87,6 +87,8 @@ const store = {
 
 // Served from this computer, the page also records. It builds as they talk unless told only to record.
 let trouble = ''; // what is wrong with the recording: it stays on screen until that changes
+let unkept = ''; // that the browser could not keep the part: it stays on screen until a save works
+let passing = { text: '', retry: false }; // the message that the next sentence clears
 const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem((trouble = text)), onCamera: (track) => rec.camera(track) });
 
 const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, asks: [], units: null, example: false, invented: false });
@@ -2552,10 +2554,19 @@ function sayWorking(cause) {
   $('said').textContent = text;
 }
 
+const lastingBlock = () => (serverGone && recorder?.on ? '' : blocked); // the recorder has its own sentence for that
+
 function problem(text, retry = false) {
-  const lasting = serverGone && recorder?.on ? '' : blocked; // the recorder has its own sentence for that
+  const lasting = lastingBlock();
   if (text && (text !== blocked || lasting)) trace('shown', { where: 'problem', text }, why);
-  const shown = [lasting, text && text !== blocked ? text : trouble].filter(Boolean).join(' ');
+  passing = { text, retry };
+  drawProblem();
+}
+
+function drawProblem() {
+  const { text, retry } = passing;
+  const lasting = lastingBlock();
+  const shown = [lasting, text && text !== blocked ? text : trouble, s.example ? '' : unkept].filter(Boolean).join(' ');
   const line = $('problem').firstElementChild;
   $('problem').hidden = !shown;
   if (line.textContent !== shown) line.textContent = shown; // or it is read aloud again at every sentence
@@ -3149,6 +3160,7 @@ async function playExample() {
   keepOut();
   if (!s.example && (hasWork(s.part) || s.talk.length)) shelved = { s, past, future, cleared };
   s = { ...fresh(), example: true };
+  drawProblem();
   [past, future, cleared] = [[], [], []];
   good.clear();
   rebuild();
@@ -3214,6 +3226,8 @@ function keepOther() {
   drawUndo();
 }
 
+const NO_ROOM = 'This browser has no room to keep your model. Save the project from the Save menu before you close or reload the page.';
+
 function save() {
   if (s.example) return;
   keepOther();
@@ -3226,15 +3240,22 @@ function save() {
     // The part comes first, so the steps make room for it.
     store.set(UNDO_STORE, null);
     stored = [];
-    if (!savePart()) return;
+    if (!savePart()) return cannotKeep(NO_ROOM);
     changed = true;
   }
+  cannotKeep('');
   inStore = asFiled(s.part);
   otherPart = null;
   drawOther();
   if (!changed) return;
   stored = steps;
   saveSteps();
+}
+
+function cannotKeep(text) {
+  if (text && !unkept) trace('shown', { where: 'problem', text }, why);
+  unkept = text;
+  drawProblem();
 }
 
 function saveSteps() {

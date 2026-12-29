@@ -378,6 +378,79 @@ test('changing the wall a hollow uses rebuilds the step', () => {
   near(kernel.build(p).volume, 6000 + walls(3));
 });
 
+// A hollow arm, open underneath, with its inside from z = 28 to z = 50.
+const arm = { id: 'arm', type: 'extrude', axis: '+Y', both: true, depth: 36, shape: { kind: 'path', start: [-85, 28], to: [[-83, 52], [83, 52], [83, 28]] }, hollow: { t: 2, open: ['-Z'] } };
+const blade = (top, more = {}, low = 30) => ({ id: 'blade', type: 'extrude', axis: '+Y', both: true, depth: 3, shape: { kind: 'path', start: [-70, low], to: [[-70, top], [70, top], [70, low]] }, ...more });
+const pin = (d, more = {}) => ({ id: 'pin', type: 'cylinder', axis: '+Y', at: [0, -25, 40], d, h: 50, ...more });
+const pokesOut = (steps, id = 'blade', body = 'arm') => {
+  const out = kernel.build(part(steps));
+  assert.deepEqual(out.problems.filter((p) => p.id), [{ id, level: 'warning', text: `"${id}" sticks out through the wall of "${body}"` }]);
+};
+const staysIn = (steps) => assert.deepEqual(kernel.build(part(steps)).problems.filter((p) => p.id), []);
+
+test('a part inside that comes out through the wall around it is reported', () => {
+  pokesOut([arm, blade(58)]);
+  pokesOut([blade(58), arm]);
+  pokesOut([arm, blade(58, { group: 'magazine' })]);
+  pokesOut([{ ...arm, group: 'lid' }, blade(58)]);
+  pokesOut([arm, blade(58, {}, 20)]); // also hangs out of the open side
+  pokesOut([arm, pin(4)], 'pin');
+  pokesOut([arm, { id: 'coil', type: 'spring', at: [0, 0, 30], d: 10, wire: 1, h: 30, turns: 8 }], 'coil');
+  pokesOut([{ ...arm, round: 3 }, blade(58)]);
+});
+
+test('a part that fits, or leaves where it is meant to, is not reported', () => {
+  staysIn([arm, blade(48)]);
+  staysIn([arm, blade(48, { group: 'magazine' }, 10)]); // through the open side
+  staysIn([arm, blade(50)]); // touches the top
+  staysIn([arm, blade(51, {}, 10)]); // sinks into the top
+  staysIn([arm, blade(48, { depth: 34 }, 10)]); // sinks into both sides and leaves through the open one
+  staysIn([arm, block(200, 60, 29)]); // the arm's rim is sunk into its base
+  staysIn([arm, { ...block(20, 20, 10), at: [0, 0, 50] }]); // only from the outside
+});
+
+test('a part that goes through an opening made for it is not reported', () => {
+  const drill = { id: 'h', type: 'hole', axis: '+Y', at: [0, -18, 40], d: 4 };
+  staysIn([arm, drill, pin(4)]);
+  staysIn([arm, drill, pin(3.6, { group: 'pin' })]);
+  staysIn([arm, blade(58), { id: 'trim', type: 'extrude', op: 'cut', at: [0, 0, 52], depth: 20, shape: { kind: 'rect', w: 200, h: 60 } }]);
+  const slot = { id: 'slot', type: 'extrude', op: 'cut', at: [0, 0, 45], depth: 20, shape: { kind: 'rect', w: 142, h: 4 } };
+  staysIn([arm, slot, blade(58)]);
+  pokesOut([arm, { ...slot, shape: { kind: 'rect', w: 100, h: 4 } }, blade(58)]);
+});
+
+test('copies and turned bodies are compared where they end up', () => {
+  const box = { ...block(30, 30, 20), id: 'box', hollow: { t: 2, open: ['-Z'] } };
+  const post = (at) => ({ id: 'post', type: 'cylinder', at, d: 6, h: 20 });
+  const row = { ...box, repeat: { linear: { count: 3, step: [50, 0, 0] } } };
+  pokesOut([row, post([100, 0, 5])], 'post', 'box');
+  staysIn([row, post([75, 0, 5])]);
+  const turned = { ...box, rot: { axis: 'X', deg: 180 } }; // from z = -20 to 0, open at the top
+  staysIn([turned, post([0, 0, -15])]);
+  pokesOut([turned, post([0, 0, -25])], 'post', 'box');
+  // Of two hollow bodies only the smaller one is inside.
+  pokesOut([box, { ...block(10, 10, 20), id: 'tray', at: [0, 0, 5], hollow: { t: 1, open: ['+Z'] } }], 'tray', 'box');
+});
+
+test('looking for parts that poke out costs nothing without a hollow step or a change', async () => {
+  let looks = 0;
+  const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
+  watched.build(part([{ ...arm, hollow: undefined }, blade(58)]));
+  assert.equal(looks, 0);
+  const p = { ...part([arm, blade(58, { group: 'magazine' })]), joints: [{ id: 'j', group: 'magazine', axis: '-Y', at: [-80, 0, 30], min: 0, max: 90, now: 0 }] };
+  watched.build(p);
+  assert.ok(looks > 0);
+  looks = 0;
+  for (const now of [0, 30, 90]) {
+    p.joints[0].now = now;
+    assert.equal(watched.build(p).problems.length, 1);
+  }
+  // A step further on leaves what is known about these two alone.
+  p.features.push({ id: 'far', type: 'sphere', group: 'far', at: [0, 0, 200], d: 5 });
+  assert.equal(watched.build(p, { ghosts: ['blade'] }).problems.length, 1);
+  assert.equal(looks, 0);
+});
+
 test('bent tube follows its path', () => {
   const out = kernel.build(part([{ id: 't', type: 'tube', d: 10, wall: 1, bend: 20, path: [[0, 0, 0], [0, 0, 60], [80, 0, 60]] }]));
   clean(out);

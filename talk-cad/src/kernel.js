@@ -28,13 +28,19 @@ function axisOf(name, fallback = '+Z') {
   return { letter, sign, dir: AXES[letter].map((v) => v * sign) };
 }
 
+const once = (make) => {
+  let made;
+  return () => (made ??= make());
+};
+
 const reason = (err) => {
   if (err instanceof Error && err.message) return err.message;
   return 'the shape is not possible with these sizes';
 };
 
 export function createKernel(r) {
-  let cache = []; // [{ key, body, problems }] after each step of the last build; body is that of the step's group
+  let cache = []; // [{ key, made, solid, problems }] after each step of the last build; made is the step's group, solid what the step itself is
+  let compared = new Map(); // whether one step's solids stick out through another's wall, for each pair of the last build
   let shown = null; // every body of the last build, turned on its joint
 
   // ---------- 2D profiles ----------
@@ -280,7 +286,9 @@ export function createKernel(r) {
     });
   }
 
-  function place(list, f, num) {
+  const place = (list, f, num) => distinct(copies(list, f, num), f);
+
+  function copies(list, f, num) {
     let out = list;
     if (f.rot) {
       const ax = axisOf(f.rot.axis);
@@ -311,9 +319,13 @@ export function createKernel(r) {
       } else throw new Error('unknown repeat');
       out = next;
     }
-    // Mirroring something that sits on the mirror plane gives a twin: drop it.
+    return out;
+  }
+
+  // Mirroring something that sits on the mirror plane gives a twin: drop it.
+  function distinct(list, f) {
     const seen = new Set();
-    return out.filter((s) => {
+    return list.filter((s) => {
       const key = s.boundingBox.bounds.flat().map((v) => v.toFixed(3)).join();
       if (seen.has(key) && f.repeat) return false;
       seen.add(key);
@@ -598,8 +610,15 @@ export function createKernel(r) {
     const op = f.type === 'hole' ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
     const sharp = tools(f, num, body);
-    let list = place(thin(soften(sharp, f, num, warn), sharp, f, num, warn), f, num);
-    keepTool(list);
+    const soft = soften(sharp, f, num, warn);
+    const thinned = thin(soft, sharp, f, num, warn);
+    let list = place(thinned, f, num);
+    const whole = soft.map(({ solid }) => solid);
+    const hollowed = thinned.some((s, i) => s !== whole[i]);
+    keepTool(list, {
+      solids: f.type === 'spring' ? once(() => place(sleeves(f, num), f, num)) : () => list,
+      bodies: hollowed ? once(() => hollowBodies(whole, thinned, f, num)) : null,
+    });
     if (op === 'add' && f.type === 'spring') {
       keepSprings(list);
       return body;
@@ -620,7 +639,7 @@ export function createKernel(r) {
         const level = body.boundingBox.bounds[ax.sign > 0 ? 0 : 1][k];
         const at = points(f.at, num).map((p) => p.map((v, i) => (i === k ? level : v)));
         list = place(tools({ ...f, at }, num, body), { ...f, at }, num);
-        keepTool(list);
+        keepTool(list, { solids: () => list });
         out = combine(body, list, 'cut');
         if (Math.abs(before - r.measureVolume(out)) > 1e-6) {
           warn(`its start point missed the part, so it was moved to ${ax.letter.toLowerCase()} = ${+level.toFixed(2)}`);
@@ -676,6 +695,92 @@ export function createKernel(r) {
     return out;
   }
 
+  // ---------- parts that stick out ----------
+
+  // Stands in for a spring, whose coil is slow to cut.
+  function sleeves(f, num) {
+    const { dir } = axisOf(f.axis);
+    const [d, wire, h] = [f.d, f.wire, f.h].map(num);
+    return points(f.at, num).map((at) => r.makeCylinder(d / 2, h, at, dir).cut(r.makeCylinder(d / 2 - wire, h, at, dir)));
+  }
+
+  // The walls next to an open side, one wall thickness deep. A part that leaves
+  // through that side may sink into them, and so may the base they stand on.
+  function rim(solid, f, num) {
+    const t = num(f.t);
+    return solid.faces.filter(opening(solid, f.open, true)).map((face) => {
+      const n = unit(face.normalAt().toTuple());
+      return r.basicFaceExtrusion(face.clone().translate(n.map((v) => v * t)), new r.Vector(n.map((v) => v * -2 * t)));
+    }).reduce((a, b) => a.fuse(b));
+  }
+
+  // Where a step's hollow solids end up: the outer solid, the walls and the space inside.
+  function hollowBodies(whole, walls, f, num) {
+    const rims = whole.map((s, i) => (s === walls[i] ? s : rim(s, f.hollow, num)));
+    const [outer, wall, edge] = [whole, walls, rims].map((list) => copies(list, f, num));
+    const kept = distinct(wall, f);
+    return wall.flatMap((w, i) => (kept.includes(w) ? [{
+      outer: outer[i],
+      wall: once(() => w.cut(edge[i])),
+      space: once(() => outer[i].cut(w)),
+    }] : []));
+  }
+
+  // The solid as the later steps of its group leave it.
+  const trim = (solid, later) => later.reduce((s, { op, solids }) => {
+    if (op === 'intersect') return solids().reduce((a, t) => a.intersect(t), s);
+    const near = solids().filter((t) => !apart([solid, t]));
+    return near.length ? combine(s, near, 'cut') : s;
+  }, solid);
+
+  const pieces = (shape) => shape.solids.filter((s) => r.measureVolume(s) > 1e-3);
+
+  // It sticks out where a stretch of it inside the wall joins what is in the
+  // space inside to what is outside.
+  function sticksOut(solid, body, solidLater, bodyLater) {
+    if (apart([solid, body.outer])) return false;
+    const mine = trim(solid, solidLater);
+    const within = pieces(trim(body.wall(), bodyLater).intersect(mine));
+    if (!within.length) return false;
+    const outside = pieces(mine.cut(body.outer));
+    if (!outside.length) return false;
+    const inside = pieces(mine.intersect(body.space()));
+    return within.some((w) => [outside, inside].every((list) => list.some((s) => r.measureDistanceBetween(w, s) < TOL)));
+  }
+
+  // Compares every hollow step with every other step that adds a solid, before
+  // the joints turn them. `made` has the solids of each step, in order.
+  function findSticking(made) {
+    const known = compared;
+    compared = new Map();
+    const hollows = made.filter((m) => m.bodies);
+    if (!hollows.length) return [];
+    const later = (m) => made.slice(made.indexOf(m) + 1).filter((x) => x.group === m.group && x.op !== 'add');
+    // Where a hole starts and how long it is depend on the body it is drilled in.
+    const mark = (m) => (m.op === 'add' ? m.key : m.mark ??= m.key + JSON.stringify(m.solids().map((s) => s.boundingBox.bounds)));
+    const bulk = (m) => m.bodies().reduce((sum, b) => sum + r.measureVolume(b.outer), 0);
+    const found = [];
+    for (const h of hollows) {
+      for (const m of made) {
+        if (m === h || m.op !== 'add') continue;
+        const [mine, its] = [later(m), later(h)];
+        const pair = JSON.stringify([[m, ...mine], [h, ...its]].map((list) => list.map(mark)));
+        let out = known.get(pair);
+        if (out === undefined) {
+          try {
+            // Of two hollow steps, the smaller one is the part inside.
+            out = !(m.bodies && bulk(m) > bulk(h)) && m.solids().some((s) => h.bodies().some((b) => sticksOut(s, b, mine, its)));
+          } catch {
+            out = false; // the shapes cannot be compared, and the part itself is fine
+          }
+        }
+        compared.set(pair, out);
+        if (out) found.push({ id: m.id, level: 'warning', text: `"${m.id}" sticks out through the wall of "${h.id}"` });
+      }
+    }
+    return found;
+  }
+
   // ---------- public ----------
 
   // Rebuilds from the first step that changed. A step that fails is skipped
@@ -703,10 +808,12 @@ export function createKernel(r) {
       }
       if (!hit) fresh = true;
       const mine = [];
+      let solid = null;
       try {
         let { springs } = made;
-        const body = step(made.body, f, num, (text) => mine.push({ id: f.id, level: 'warning', text }), (list) => {
+        const body = step(made.body, f, num, (text) => mine.push({ id: f.id, level: 'warning', text }), (list, more) => {
           toolShapes[f.id] = list;
+          solid = { id: f.id, key, group, op: f.type === 'hole' ? 'cut' : (f.op ?? 'add'), ...more };
         }, (list) => {
           springs = [...springs, ...list];
         });
@@ -714,12 +821,14 @@ export function createKernel(r) {
         groups.set(group, made);
       } catch (err) {
         mine.push({ id: f.id, level: 'error', text: reason(err) });
+        solid = null;
       }
       problems.push(...mine);
-      chain.push({ key, made, problems: mine });
+      chain.push({ key, made, solid, problems: mine });
       if (i > 400) throw new Error('too many steps');
     });
     cache = chain;
+    problems.push(...findSticking(chain.flatMap(({ solid }) => solid ?? [])));
     const turn = turns(part, num, problems);
     const turned = (group, s) => turn.get(group)?.(s) ?? s;
     const solids = [...groups].flatMap(([group, { body: b }]) => (b ? [turned(group, b)] : []));

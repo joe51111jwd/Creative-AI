@@ -6515,7 +6515,7 @@ export function gearingSaid({ asks, pairs, rpm }, unit) {
 const TO_BUY = {
   screws: ['screw'], bolts: ['screw'], nuts: ['nut'], inserts: ['insert'], 'heat-set inserts': ['insert'], 'heat set inserts': ['insert'],
   'threaded inserts': ['insert'], bearings: ['bearing'], motors: ['servo', 'stepper', 'gearmotor'],
-  servos: ['servo'], 'servo motors': ['servo'], steppers: ['stepper'], 'stepper motors': ['stepper'],
+  servos: ['servo'], 'servo motors': ['servo'], steppers: ['stepper'], 'stepper motors': ['stepper'], belts: ['belt'],
   couplings: ['coupling'], couplers: ['coupling'], 'shaft couplings': ['coupling'], 'shaft couplers': ['coupling'],
 };
 const ONE_TO_BUY = Object.keys(TO_BUY).map((name) => `${name}?`).join('|');
@@ -6560,8 +6560,12 @@ export function guessesAsked(plain) {
   return ASKS_GUESSES.some((pattern) => pattern.test(plain)) ? 'guesses' : null;
 }
 
+const onlyBelts = (shape) => shape?.kind === 'belt' && [shape.also ?? []].flat().every(onlyBelts);
+
 // What to call each piece that is printed at least in part. The one without a group goes by its first step that is printed.
-function printedNames(part) {
+// A belt is bought, though it is in a file for printing.
+function printedNames(whole) {
+  const part = { ...whole, features: whole.features.map((f) => (f.type === 'extrude' && onlyBelts(f.shape) ? { ...f, type: 'bought' } : f)) };
   const steps = part.features.filter((f) => !f.off);
   const printed = steps.filter((f) => (isBody(f) || f.type === 'spring') && !onlyBought([f], part));
   const first = [...Map.groupBy(printed, (f) => f.group || '').values()].map(([f]) => f);

@@ -493,6 +493,36 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.deepEqual(kernel.toBuy(part), kernel.buildToPrint(part));
 });
 
+test('a belt is bought by its length and width, and is not told as left out of a file for printing', () => {
+  const pulley = (id, x) => ({ id, type: 'cylinder', group: id, d: 20, h: 6, at: [x, 0, 0] });
+  const around = [{ c: [0, 0], d: 20 }, { c: ['far', 0], d: 20 }];
+  const belt = { id: 'belt', type: 'extrude', group: 'belt', depth: 6, shape: { kind: 'belt', around, t: 2 } };
+  const drive = (...features) => ({ ...partOf(pulley('small', 0), pulley('large', 60), ...features, servo('stepper nema17', { group: 'motor', at: [0, 0, -20] })), params: { far: { value: 60, unit: 'mm' } } });
+  const answer = (words, part) => buySaid(kernel.toBuy(part), buyAsked(words));
+  const long = 189.1; // twice 60, and once round a circle of 22
+  const one = drive(belt);
+  const said = `1 belt ${long} mm long and 6 mm wide`;
+
+  assert.equal(partsSaid(one, kernel.toBuy(one)), `To buy: ${said}, 1 NEMA 17 stepper. To print: the small and the large.`);
+  for (const words of ['which belt do i need', 'what belt do i need', 'which belt do i need to buy']) assert.equal(answer(words, one), `To buy: ${said}.`, words);
+  assert.equal(answer('which motors do i need', one), 'To buy: 1 NEMA 17 stepper.');
+  assert.equal(answer('which belt do i need', partOf(bracket)), 'The model has no belts to buy.');
+
+  assert.equal(toBuy(kernel.buildToPrint(one)), '1 NEMA 17 stepper');
+  assert.ok(kernel.bodies().some(({ group }) => group === 'belt'), 'the belt is in the file');
+
+  const two = `To buy: 2 belts ${long} mm long and 6 mm wide.`;
+  const copy = { id: 'twin', type: 'copy', group: 'twin', of: 'belt', move: [0, 0, 10] };
+  for (const more of [[belt, { ...belt, id: 'second', at: [0, 0, 10], depth: -6 }], [{ ...belt, at: [[0, 0, 0], [0, 0, 10]] }], [belt, copy]]) assert.equal(answer('which belt do i need', drive(...more)), two);
+  assert.equal(partsSaid(drive(belt, copy), []), 'There is nothing to buy for it. To print: the small and the large.');
+  assert.equal(answer('which belt do i need', drive(belt, { ...belt, id: 'wide', at: [0, 0, 10], depth: 9 })), `To buy: ${said}, 1 belt ${long} mm long and 9 mm wide.`);
+
+  const none = 'The model has no belts to buy.';
+  const tooNear = { ...belt, shape: { ...belt.shape, around: [around[0], { c: [5, 0], d: 20 }] } };
+  for (const wrong of [tooNear, { ...belt, depth: 0 }, { ...belt, off: true }, { ...belt, op: 'cut' }]) assert.equal(answer('which belt do i need', drive(wrong)), none);
+  assert.equal(answer('which belt do i need', { ...one, aside: ['belt'] }), none);
+});
+
 test('the volume and centre of each group leave out what is bought, and stand as before their joints move them', () => {
   const plate = { id: 'plate', type: 'extrude', at: [10, 0, 0], depth: 10, shape: { kind: 'rect', w: 100, h: 100 } };
   const lid = { ...bracket, id: 'lid', group: 'lid', at: [0, 0, 40], depth: 10 };

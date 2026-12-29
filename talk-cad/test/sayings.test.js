@@ -1282,7 +1282,7 @@ test('a question about what to buy is answered on the page, and listed only when
   for (const now of [BUYS, { ...BUYS, example: true }, { ...BUYS, asks: 'How long is the screw?' }, STATES[0]]) {
     for (const words of [
       'What do I need to buy?', 'which parts do I have to buy', 'What screws do I need?', 'give me the shopping list', 'Can you give me a shopping list, please?', 'how many screws do we need',
-      'what size screws do I need', 'which nuts and bolts do I need to order', 'tell me what I need to buy', 'what else do I need to buy for this', 'what stepper motors should I get', "what's on the shopping list", 'what has to be bought',
+      'what size screws do I need', 'which nuts and bolts do I need to order', 'Which belt do I need?', 'what belt do I need', 'which belt do I need to buy', 'tell me what I need to buy', 'what else do I need to buy for this', 'what stepper motors should I get', "what's on the shopping list", 'what has to be bought',
     ]) assert.equal(commandsWith(now)(words), 'sayToBuy', words);
   }
   for (const words of [

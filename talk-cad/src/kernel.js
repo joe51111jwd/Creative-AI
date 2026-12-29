@@ -12339,16 +12339,19 @@ export function createKernel(r) {
     }
   }
 
-  // What to buy for a part, as a list of { part, count }, with the `len` of a part that comes in any length. Builds nothing that shows.
+  // What to buy for a part, as a list of { part, count }, with the `len` of a part that comes in any length, and the `wide` of a belt.
+  // Builds nothing that shows.
   function toBuy(part) {
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const steps = part.features.filter((f) => !f.off);
     const namesIn = (list) => list.flatMap((f) => {
       if (f.type === 'copy') return copyRefused(f, part.features) ? [] : namesIn(steps.filter((x) => x.group === f.of));
-      if (!isBought(f)) return [];
       try {
-        return place(tools(f, num, null, () => {}), f, num).map(() => ({ part: f.part, ...(hasLength(f.part) && { len: +num(f.len).toFixed(2) }) }));
+        const each = isBought(f)
+          ? [{ part: f.part, ...(hasLength(f.part) && { len: +num(f.len).toFixed(2) }) }]
+          : beltLengths([f], num).map(({ length }) => ({ part: 'belt', len: +length.toFixed(1), wide: +Math.abs(num(f.depth)).toFixed(2) }));
+        return each.length ? place(tools(f, num, null, () => {}), f, num).flatMap(() => each) : [];
       } catch {
         return []; // the page tells that it could not be built
       }
@@ -12357,10 +12360,10 @@ export function createKernel(r) {
     return [...Map.groupBy(found, (one) => JSON.stringify(one)).values()].map((all) => ({ ...all[0], count: all.length }));
   }
 
-  // Builds what is printed of a part, for stl() and stlApart(). Gives what is left out of it, as toBuy() does.
+  // Builds what is printed of a part, for stl() and stlApart(). Gives what is left out of it, as toBuy() does: a belt is in it.
   function buildToPrint(part) {
     build(withoutBought(part), { forFile: true });
-    return toBuy(part);
+    return toBuy(part).filter((one) => one.part !== 'belt');
   }
 
   const last = () => shown().body;

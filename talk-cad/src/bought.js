@@ -318,10 +318,14 @@ export function boughtPart(name, len) {
 
 const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
 
-/** What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long". */
-export const toBuy = (list) => list.map(({ part, len, count }) => {
-  const [, kind, size] = part.match(/^(.+) (.+)$/);
+/**
+ * What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long".
+ * A belt is drawn and not in PARTS, so it is { part: 'belt', len, wide, count }: "1 belt 214.2 mm long and 6 mm wide".
+ */
+export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
   const plural = count === 1 ? '' : 's';
+  if (part === 'belt') return `${count} belt${plural} ${len} mm long and ${wide} mm wide`;
+  const [, kind, size] = part.match(/^(.+) (.+)$/);
   if (HORNS[part]) return `${count} ${HORNS[part]} horn${plural} for a ${size} servo`;
   const said = size.replace('nema', 'NEMA ').replace(/^([\d.]+)x([\d.]+)$/, '$1 to $2 mm');
   return `${count} ${said} ${kind}${plural}${len ? ` ${len} long` : ''}`;
@@ -329,7 +333,7 @@ export const toBuy = (list) => list.map(({ part, len, count }) => {
 
 /** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */
 export function buySaid(list, { kinds, named }) {
-  const wanted = kinds ? list.filter(({ part }) => kinds.includes(part.split(' ').at(-2))) : list;
+  const wanted = kinds ? list.filter(({ part }) => kinds.includes(part === 'belt' ? part : part.split(' ').at(-2))) : list;
   return wanted.length ? `To buy: ${toBuy(wanted)}.` : `The model has no ${named} to buy.`;
 }
 

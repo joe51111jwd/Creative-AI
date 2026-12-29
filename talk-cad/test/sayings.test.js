@@ -15,7 +15,7 @@ assert.ok(conditions);
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null }) {
   const called = [];
   const known = {
     ...model, ...sides, part, round, player, why: null, finishing, building, whichFile,
@@ -29,6 +29,7 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     mode,
     lit: () => lit,
     mayRetry: retry,
+    clickedStep: () => clicked,
     retryOffered: () => retry,
     bareUnit: () => units,
     canCancel: () => waiting.length > 0,
@@ -347,6 +348,16 @@ test('a piece is removed by a whole sentence, when its name leaves no doubt', ()
   const runs = commandsWith(STATES[3]);
   for (const words of ['Remove the lid.', 'okay, delete the lid', 'get rid of the lid please']) assert.ok(runs(words), words);
   for (const words of ['remove the handle', 'remove it', 'remove the lid and make the wall 3 mm', 'remove the lid from the picture', 'remove the edge of the lid']) assert.equal(runs(words), false, words);
+});
+
+test('"remove this" takes out the step that was clicked on, unless something that stays needs it', () => {
+  const part = partWith([body, { ...body, id: 'rib' }]);
+  const [rib, plate, none] = ['rib', 'body', null].map((clicked) => commandsWith({ part, pieces: 1, clicked }));
+  for (const words of ['Remove this.', 'okay, delete this please', 'get rid of this']) {
+    assert.equal(rib(words), 'removeClicked', words);
+    for (const runs of [plate, none]) assert.equal(runs(words), false, words);
+  }
+  for (const words of ['remove this edge', 'remove it', 'remove this and add a hole']) assert.equal(rib(words), false, words);
 });
 
 const BUTTONS = { Front: 'front', Top: 'top', Side: 'right', Back: 'back', Left: 'left', Bottom: 'bottom', '3D': 'iso' };

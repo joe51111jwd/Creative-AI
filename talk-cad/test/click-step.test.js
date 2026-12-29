@@ -68,4 +68,48 @@ test('it works on a piece that was lifted out, and a change of a size clears the
   await markedAre();
 });
 
+const rib = { feature: { id: 'rib', label: 'Rib', type: 'extrude', at: [0, 0, 10], depth: 'rib_h', shape: { kind: 'rect', w: 30, h: 30 } } };
+
+test('"make this thicker" tells Claude which step was clicked on, and only after a click', async () => {
+  await bench.page.click('#new');
+  bench.answers = [[{ say: 'A plate.' }, SIZES[0], size('rib_h', 'Rib height', 8), block('plate', 10), rib]];
+  await speak('It is a plate with a rib.');
+  await dimsAre('60 mm', '60 mm', '18 mm');
+  await idle();
+  await wait(600);
+  const asks = async () => {
+    const before = bench.asked.length;
+    await speak('Make this thicker.');
+    for (let i = 0; i < 90 && bench.asked.length === before; i++) await wait(100);
+    await idle();
+    return bench.asked.at(-1).prompt;
+  };
+  assert.doesNotMatch(await asks(), /has just clicked/);
+  await bench.page.mouse.click(...(await spot()));
+  await markedAre('Rib height');
+  assert.match(await asks(), /The person has just clicked on the step "rib" \("Rib"\) in the model, with the sizes rib_h = 8 mm "Rib height"\./);
+  await bench.page.mouse.click(...(await spot(true)));
+  await markedAre();
+  assert.doesNotMatch(await asks(), /has just clicked/, 'the click was cleared');
+});
+
+test('"remove this" takes out the hole that was clicked on at once, and Undo brings it back', async () => {
+  await bench.page.click('#new');
+  bench.answers = [[{ say: 'A plate.' }, ...SIZES, block('plate', 10), well(10)]];
+  await speak('It is a plate with a hole.');
+  await dimsAre('60 mm', '60 mm', '10 mm');
+  await idle();
+  await wait(600);
+  await bench.page.mouse.click(...(await spot()));
+  await markedAre('Hole diameter');
+  const before = bench.asked.length;
+  const holes = (n) => until((want) => [...document.querySelectorAll('#steps li')].filter((li) => li.textContent.includes('Holes')).length === want, n);
+  await speak('Remove this.');
+  await holes(0);
+  await bench.page.click('#undo');
+  await holes(1);
+  await wait(1500);
+  assert.equal(bench.asked.length, before, 'Claude was not asked');
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

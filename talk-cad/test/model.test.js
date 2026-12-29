@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3694,6 +3694,12 @@ test('a name to remove means one whole group or one step, and nothing that stays
   const spring = { id: 'coil', type: 'spring', group: 'spring', to: 'top_lid' };
   assert.equal(found(['lid', 'spring'], [...base, spring]), 'cover,knob,coil,all of top_lid,all of spring');
   assert.equal(found(['lid', 'spring'], [...base, spring, { id: 'twin', type: 'copy', group: 'twin', of: 'spring' }]), null, 'the copy stays');
+});
+
+test('a sentence points at something when it says "this" and names no step', () => {
+  const p = { ...emptyPart(), features: [{ id: 'body', type: 'extrude' }, { id: 'h2', label: 'Holes', type: 'hole' }, { id: 'cover', type: 'extrude', group: 'top_lid' }] };
+  for (const words of ['Make this thicker.', 'round it', 'add a slot here', 'that’s too thin', 'make this hole bigger', 'make that cover thinner']) assert.ok(pointsOnly(words, p), words);
+  for (const words of ['make the wall thicker', 'the hole is too small, make it bigger', 'move this to the top lid', 'is this the cover', 'add thistles and a white rim']) assert.ok(!pointsOnly(words, p), words);
 });
 
 test('"move the holes 5 mm to the left" changes where the step is, and nothing else', () => {

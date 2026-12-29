@@ -3017,6 +3017,18 @@ export function stepsNamed(name, part) {
   return ways.map((fits) => part.features.filter(fits)).find((steps) => steps.length) ?? [];
 }
 
+const POINTS = /\b(?:this|that|here|it)\b/;
+
+// Whether a sentence points at something without naming a step, as in "make this thicker". What comes right after "this" or
+// "that" is what they point at, so "make this hole bigger" names none.
+export function pointsOnly(text, part) {
+  const said = plain(text.replace(/’/g, "'"));
+  if (!POINTS.test(said)) return false;
+  const rest = ` ${said.replace(/\b(this|that) (?!the\b)[\w'-]+/g, '$1')} `;
+  const one = (name) => name.replace(/s$/, '');
+  return !part.features.some((f) => [f.id, f.label, f.group].some((name) => name && [one(plain(name)), `${one(plain(name))}s`].some((n) => rest.includes(` ${n} `))));
+}
+
 // The groups that a step, joint or tie names, its own among them.
 export const groupsIn = (v) => [v.group, v.on, v.of, v.for, v.to, ...[v.groups ?? []].flat()].filter((name) => typeof name === 'string');
 
@@ -3068,8 +3080,12 @@ function leavesRest(steps, part) {
 // Null unless each name means one whole group or one step, and nothing that stays needs any of them.
 export function removalNamed(names, part) {
   const found = names.map((name) => stepsMeant(name, part));
-  if (found.includes(null)) return null;
-  const steps = part.features.filter((f) => found.flat().includes(f));
+  return found.includes(null) ? null : removalOf(found.flat().map((f) => f.id), part);
+}
+
+// The same for the steps with these ids. Null when something that stays needs any of them.
+export function removalOf(ids, part) {
+  const steps = part.features.filter((f) => ids.includes(f.id));
   const stay = part.features.filter((f) => !steps.includes(f));
   const groupOf = (v) => v.group ?? '';
   const touched = [...new Set(steps.map(groupOf))];

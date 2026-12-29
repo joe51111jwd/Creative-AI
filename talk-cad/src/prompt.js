@@ -2,7 +2,7 @@
 // recent talk and what the kernel reported all travel with every request.
 
 import { findMechanism } from './mechanisms.js';
-import { asWritten, formatSize, longestSide, MM, onlyFiller, toBase } from './model.js';
+import { asWritten, formatSize, longestSide, MM, onlyFiller, paramsUsed, toBase } from './model.js';
 
 // The same in every request, so scripts/ask.mjs can send it where Claude caches it.
 export const GUIDE = `You are the modelling half of a hands-free CAD tool. A person holds a real part up to a camera, turns it around, holds a ruler against it and talks. You turn what they say and what the pictures show into an exact parametric CAD model, a step at a time, while they are still talking.
@@ -239,6 +239,16 @@ function stepsList(part) {
   return part.features.map((f) => JSON.stringify(f)).join('\n');
 }
 
+// What each new sentence points at, when they had just clicked on a step of the model.
+function clickedText(part, fresh) {
+  return fresh.map((t) => {
+    const f = t.clicked && part.features.find(({ id }) => id === t.clicked);
+    if (!f) return '';
+    const sizes = [...paramsUsed(f, part)].map((name) => `${name} = ${formatSize(part.params[name].value, part.params[name].unit)} "${part.params[name].label}"`);
+    return `The person has just clicked on the step "${f.id}"${f.label ? ` ("${f.label}")` : ''} in the model${sizes.length ? `, with the sizes ${sizes.join(', ')}` : ''}. That step is what they point at in "${t.text}".`;
+  }).filter(Boolean).join('\n');
+}
+
 const BODIES = ['extrude', 'cylinder', 'revolve', 'loft'];
 
 // The one piece to redo: `steps` are the ids it is made of now, `shared` the names of the sizes where it meets others.
@@ -405,6 +415,7 @@ function quickPrompt({ part, talk, report, units, real, standIn = 'new_1' }) {
     real ? 'They have the real part in front of them.' : 'There is no real part: they are making it up as they talk.',
     before.length ? `Said before, and answered already:\n${before.map((t) => t.text).join('\n')}` : '',
     `NEW words, which may finish the sentence before them:\n${talk.filter((t) => t.fresh).map((t) => t.text).join('\n')}`,
+    clickedText(part, talk.filter((t) => t.fresh)),
     `A bare number is in ${units === 'in' ? 'inches' : 'millimetres'}.`,
     `The id of a new step is "${standIn}", and of a second and third "${standIn}_2" and "${standIn}_3". Use no other new id.`,
     'Reply with JSON lines only.',
@@ -436,6 +447,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     asksText(asks, lastAsk),
     fresh.length && unfinished.length ? `They had just said this and nothing was changed for it. The new words may finish that sentence, so read them together:\n${unfinished.join('\n')}` : '',
     fresh.length ? `NEW words:\n${fresh.map((t) => t.text).join('\n')}` : '',
+    clickedText(part, fresh),
     `If they say a bare number without a unit, they mean ${units === 'in' ? 'inches' : 'millimetres'} unless the ruler or the size of the part says otherwise.`,
     mechanismText(part, talk, task),
     '---- PICTURES ----',

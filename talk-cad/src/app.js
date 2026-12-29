@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -112,7 +112,7 @@ let inStore = null; // the part in the browser's storage as this tab last read o
 let otherPart = null; // that other one, from when its tab saved it until this tab saves
 let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
-let picked = null; // the sizes of the step last clicked on in the model, what was said of it, and the steps and sizes that it is true for
+let picked = null; // the step last clicked on in the model and when, its sizes, what was said of it, and the steps and sizes that it is true for
 let stopped = null; // what stopped the pieces where they stand, and the joints and sizes that it is true for
 let refused = null; // the step their own change broke, and the sentence that says so
 let claude = null;
@@ -316,17 +316,23 @@ const panel = createPanel({
 
 const stepsAndSizes = () => JSON.stringify([s.part.features, s.part.params]);
 
+const POINTING = 30000; // how long "this" means the step that was clicked on
+
+// The id of the step they have just clicked on, or null. The example is no part of theirs to change.
+const clickedStep = () => (picked?.id && !s.example && Date.now() - picked.at <= POINTING && picked.by === stepsAndSizes() ? picked.id : null);
+
 // Says which step made the spot clicked on, with its sizes, and marks those until the next click or change.
 async function pickStep(spot) {
   const cause = why;
   if (picked?.text && $('said').textContent === picked.text) say('');
-  const mine = (picked = { sizes: [], text: '', by: stepsAndSizes() });
+  const mine = (picked = { id: null, at: Date.now(), sizes: [], text: '', by: stepsAndSizes() });
   draw();
   if (!spot) return;
   const stood = JSON.stringify(built.joints);
   const id = await engine.pick(spot.group, spot.point);
   const f = s.part.features.find((x) => x.id === id);
   if (!f || mine !== picked || mine.by !== stepsAndSizes() || stood !== JSON.stringify(built.joints)) return;
+  mine.id = id;
   mine.sizes = [...paramsUsed(f, s.part)];
   const sizes = mine.sizes.map((name) => {
     const { value, unit } = shownSize(s.part.params[name], s.units);
@@ -1170,6 +1176,14 @@ function removeNamed(names) {
   removeSteps(steps, `I removed ${theNames(names)} myself, which is these steps: ${list}. Do not add ${them} again unless I ask.`, groups);
 }
 
+function removeClicked() {
+  const id = clickedStep();
+  const { steps, groups } = removalOf([id], s.part);
+  const name = stepName(s.part.features.find((f) => f.id === id));
+  say(`Removed: ${name}. Say undo to bring it back.`);
+  removeSteps(steps, `I removed the step "${name}" myself. Do not add it again unless I ask.`, groups);
+}
+
 function drawLooks() {
   $('inside').setAttribute('aria-pressed', String(viewer.inside));
   $('apart').setAttribute('aria-pressed', String(viewer.apart));
@@ -1336,6 +1350,7 @@ const WHOLE_COMMANDS = [
   // Before removing a piece, so that no step with a similar name is taken for "the whole thing".
   [/^((new|next) part|start (over|again|from (scratch|zero))|(start|start on|begin|make|do) a new part|start the next part|(clear|delete|remove) everything|clear it all|throw it all away|delete the whole (thing|model|part))$/, nextPart],
   [pieces(/^(?:remove|delete|get rid of) the /, (names) => removalNamed(names, s.part) !== null), removeNamed],
+  [/^(?:remove|delete|get rid of) this$/, removeClicked, () => clickedStep() !== null && removalOf([clickedStep()], s.part) !== null],
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, viewOnly(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
   // The names on the buttons under the 3D view. "Right" is on none of them, and mostly means yes.
@@ -1461,10 +1476,11 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   const side = sideShown(text);
   const now = side && camera.live ? camera.grab() : null;
   if (now) nameSide(side, now);
-  if (changeNow(text, last)) return;
+  const clicked = pointsOnly(`${before} ${text}`, s.part) ? clickedStep() : null;
+  if (changeNow(text, last, clicked)) return;
   const withFile = splitBefore(text, (rest) => commandIn(rest, SAVE_COMMANDS));
   const halves = commandAfter(text) ?? withFile;
-  if (halves && changeNow(halves[0], last)) {
+  if (halves && changeNow(halves[0], last, clicked)) {
     phrase = pictures;
     return heard(halves[1], { picture, via, cause, retry });
   }
@@ -1476,7 +1492,7 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   }
   const saves = building && withFile; // when only recording, no answer comes to save after
   if (saves) text = withFile[0]; // Claude cannot save files
-  const words = { who: 'person', text, fresh: true, event: why, ...(via === 'voice' && { at: Date.now() }) };
+  const words = { who: 'person', text, fresh: true, event: why, ...(via === 'voice' && { at: Date.now() }), ...(clicked && { clicked }) };
   s.talk.push(words);
   if (saves) {
     const { words: command } = commandIn(withFile[1], SAVE_COMMANDS);
@@ -1503,9 +1519,10 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
 
 // A plain change to known sizes happens on the spot, without waiting for Claude. Returns whether the words were one.
 // `last` is the size that the sentence before changed, which these words may correct.
-function changeNow(text, last) {
+// `clicked` is the step they point at, which "make this twice as big" is about then, and not the whole part.
+function changeNow(text, last, clicked) {
   if (turn && !canOvertake()) return false;
-  const factor = wholeFactor(text, s.part);
+  const factor = clicked ? null : wholeFactor(text, s.part);
   if (factor) {
     const mending = turn?.repairing;
     makeWay();
@@ -3761,7 +3778,7 @@ function endExample() {
 
 const snapshot = () => ({ ...s, talk: talkToKeep(s.talk).map(({ who, text, note }) => ({ who, text, note })) });
 // The same for this page after a reload, which still sends what was not answered. A file never holds that mark, or opening it would send old words.
-const linesForReload = (talk) => talkToKeep(talk).map((t) => ({ who: t.who, text: t.text, note: t.note, ...(t.fresh && { fresh: true }), ...(t.id && { id: t.id }) }));
+const linesForReload = (talk) => talkToKeep(talk).map((t) => ({ who: t.who, text: t.text, note: t.note, ...(t.fresh && { fresh: true, clicked: t.clicked }), ...(t.id && { id: t.id }) }));
 const forReload = () => ({ ...s, talk: linesForReload(s.talk) });
 
 // A part that another tab saved since is about to be replaced by this tab's, so it becomes an undo step.

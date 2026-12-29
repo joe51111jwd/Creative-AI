@@ -841,3 +841,16 @@ test('the steps shown to a quick request can be built', async () => {
   });
   assert.deepEqual((await loadKernel()).build(part).problems, []);
 });
+
+test('Claude is told which step was clicked on just before the words that point at it', () => {
+  const part = { ...emptyPart(), params: { rib_h: { value: 8, unit: 'mm', label: 'Rib height', source: 'said' } }, features: [{ id: 'r1', label: 'Rib', type: 'extrude', depth: 'rib_h' }] };
+  const made = (words, task) => buildPrompt({ part, task, talk: [{ who: 'person', text: 'make this thicker', ...words }] });
+  const line = 'The person has just clicked on the step "r1" ("Rib") in the model, with the sizes rib_h = 8 mm "Rib height". That step is what they point at in "make this thicker".';
+  for (const task of ['words', 'quick']) {
+    const without = made({ fresh: true }, task);
+    assert.ok(made({ fresh: true, clicked: 'r1' }, task).includes(`make this thicker\n\n${line}\n`), task);
+    assert.equal(made({ fresh: true, clicked: 'r1' }, task).replace(`${line}\n\n`, ''), without, task);
+    assert.equal(made({ fresh: true, clicked: 'gone' }, task), without, 'the step is no longer there');
+    assert.ok(!made({ clicked: 'r1' }, task).includes('clicked'), 'answered already');
+  }
+});

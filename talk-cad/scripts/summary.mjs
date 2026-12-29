@@ -51,6 +51,18 @@ async function countFrames(file) {
   }
 }
 
+// What session.json says. When it is missing or damaged, the folder's name still tells when the recording began.
+export async function readSession(dir) {
+  const [, ...when] = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/.exec(path.basename(dir)) ?? [];
+  const [year, month, ...rest] = when.map(Number);
+  const known = when.length ? { id: path.basename(dir), started: new Date(year, month - 1, ...rest).toISOString() } : {};
+  try {
+    return { ...known, ...JSON.parse(await readFile(path.join(dir, 'session.json'), 'utf8')) };
+  } catch {
+    return known;
+  }
+}
+
 export const readEvents = async (dir) => (await readFile(path.join(dir, 'events.ndjson'), 'utf8').catch(() => '')).split('\n').flatMap((l) => {
   try {
     return l ? [JSON.parse(l)] : [];
@@ -76,7 +88,7 @@ export const describe = (e) => ({
 }[e.type]?.());
 
 export async function summarize(dir) {
-  const session = JSON.parse(await readFile(path.join(dir, 'session.json'), 'utf8').catch(() => '{}'));
+  const session = await readSession(dir);
   const events = await readEvents(dir);
   const of = (type) => events.filter((e) => e.type === type);
   // The first second holds start-up, the last may be cut short.
@@ -110,8 +122,8 @@ export async function summarize(dir) {
   });
   const files = {};
   for (const f of await readdir(dir, { recursive: true })) {
-    const s = await stat(path.join(dir, f));
-    if (!s.isFile()) continue;
+    const s = await stat(path.join(dir, f)).catch(() => null); // session.json's stand-in may be gone again
+    if (!s?.isFile()) continue;
     const key = f.includes(path.sep) ? `${f.split(path.sep)[0]}/` : f;
     files[key] = { count: (files[key]?.count ?? 0) + 1, bytes: (files[key]?.bytes ?? 0) + s.size };
   }

@@ -32,9 +32,9 @@ const list = await fetch('/rec/list').then((r) => r.json());
 $('which').replaceChildren(...list.map((s) => new Option(title(s), s.id, false, s.id === id)));
 $('which').onchange = () => (location.search = `?id=${$('which').value}`);
 
-const [summary, session, events] = await Promise.all([
+const session = list.find((s) => s.id === id); // the list also knows a recording whose session.json is damaged
+const [summary, events] = await Promise.all([
   fetch(`/rec/${id}/summary`).then((r) => r.json()),
-  fetch(file('session.json')).then((r) => r.json()),
   fetch(file('events.ndjson')).then((r) => r.text()).then((t) => t.split('\n').flatMap((l) => {
     try {
       return l ? [JSON.parse(l)] : [];

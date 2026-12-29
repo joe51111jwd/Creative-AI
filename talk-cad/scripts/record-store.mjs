@@ -1,11 +1,12 @@
 // The disk side of recording: one folder per session under recordings/.
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, open, readFile, readdir, stat, statfs, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { summarize } from './summary.mjs';
+import { readSession, summarize } from './summary.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const HOME = path.resolve(process.env.TALK_CAD_RECORDINGS ?? path.join(root, 'recordings'));
@@ -35,11 +36,17 @@ async function body(req) {
   for await (const c of req) parts.push(c);
   return Buffer.concat(parts);
 }
-const readJson = async (file) => JSON.parse(await readFile(file, 'utf8').catch(() => 'null'));
 const patch = async (dir, more) => {
-  const file = path.join(dir, 'session.json');
-  const all = { ...(await readJson(file)), ...more };
-  await writeFile(file, `${JSON.stringify(all, null, 2)}\n`);
+  const all = { ...(await readSession(dir)), ...more };
+  // Written beside the old one and then swapped in, so a full disk or a power cut never leaves half a file.
+  const fresh = path.join(dir, `session-${randomUUID()}.tmp`);
+  try {
+    await writeFile(fresh, `${JSON.stringify(all, null, 2)}\n`, { flush: true });
+    await rename(fresh, path.join(dir, 'session.json'));
+  } catch (e) {
+    await rm(fresh, { force: true }).catch(() => {});
+    throw e;
+  }
   return all;
 };
 async function free() {
@@ -58,7 +65,7 @@ export async function record(req, res, url) {
     if (id === 'info') return send(200, { home: HOME, free: await free(), updates: true, ...version, ...latest() });
     if (id === 'list') {
       const ids = (await readdir(HOME)).filter((d) => ID.test(d)).sort().reverse();
-      return send(200, await Promise.all(ids.map((d) => readJson(path.join(HOME, d, 'session.json')).then((s) => ({ ...s, id: d })))));
+      return send(200, await Promise.all(ids.map((d) => readSession(path.join(HOME, d)).then((s) => ({ ...s, id: d })))));
     }
     if (id === 'new' && req.method === 'POST') {
       const about = JSON.parse(await body(req));

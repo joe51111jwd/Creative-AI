@@ -1,5 +1,7 @@
 // Sentences said while another is being answered get their full request at once, and go in in the order they were said.
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
 import { bench, dimsAre, gate, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
 
 openPage(`(${steadyCamera})()`);
@@ -443,4 +445,78 @@ test('Stop pressed twice stops them all', async () => {
   await bench.page.click('#stop-recording');
   assert.deepEqual(await nothingLeft(requests, gates), ['body']);
   assert.deepEqual(bench.errors.filter((e) => !/502|INCOMPLETE_CHUNKED/.test(e)), []);
+});
+
+const HOME = process.env.TALK_CAD_RECORDINGS;
+const savedIds = () => JSON.parse(readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1), 'project.json'), 'utf8')).part.features.map((f) => f.id);
+const saved = () => until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+async function askedTwice(name, from) {
+  for (const end = Date.now() + 9000; timesAsked(name, from).length < 2; await wait(20)) assert.ok(Date.now() < end, `no further try for the ${name}`);
+}
+// Presses Stop while three sentences are being answered, of which those in `failed` fail once their gate opens.
+async function stopDuring(names, failed) {
+  const again = bench.page.getByRole('button', { name: 'All recordings' });
+  if (await again.count()) await again.click();
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  await newBlock();
+  const { gates, answers } = pegs(names);
+  const good = { ...answers };
+  for (const name of failed) answers[name] = [{ wait: gates[name].opened }, new Error('gone')];
+  bench.answers = answersFor(answers);
+  const from = bench.asked.length;
+  const requests = await say(names);
+  await bench.page.click('#stop-recording');
+  await until(() => /Finishing the model/.test(document.querySelector('#stop-recording').innerText));
+  assert.ok(requests.every((r) => !r.ended));
+  return { gates, answers, good, from, requests, quick: bench.quick.length };
+}
+
+test('Stop waits for all three, and one that failed is tried again beside the others', async () => {
+  const names = NAMES.slice(0, 3);
+  const { gates, answers, good, from, requests, quick } = await stopDuring(names, ['groove']);
+  Object.assign(answers, good);
+  gates.groove.open();
+  gates.post.open();
+  await askedTwice('groove', from);
+  assert.equal(requests[2].ended, null, 'the last is still being answered');
+  gates.knob.open();
+  await saved();
+  assert.deepEqual(savedIds().sort(), ['body', ...names].sort());
+  assert.equal(timesAsked('groove', from).length, 2);
+  for (const name of ['post', 'knob']) assert.equal(timesAsked(name, from).length, 1);
+  assert.equal(bench.quick.length, quick, 'no stand-in is asked for after Stop');
+});
+
+test('two that fail after Stop are both tried again after one wait', async () => {
+  const names = NAMES.slice(0, 3);
+  const { gates, answers, good, from, quick } = await stopDuring(names, ['groove', 'post']);
+  Object.assign(answers, good);
+  gates.groove.open();
+  gates.post.open();
+  gates.knob.open();
+  await saved();
+  assert.deepEqual(savedIds().sort(), ['body', ...names].sort());
+  const again = ['groove', 'post'].map((name) => {
+    const asked = timesAsked(name, from);
+    assert.equal(asked.length, 2);
+    return asked[1];
+  });
+  assert.notEqual(again[0], again[1], 'each has a try of its own');
+  assert.ok(Math.abs(again[0].at - again[1].at) < 2000, 'one wait for both');
+  assert.equal(bench.quick.length, quick);
+});
+
+test('one that fails again after Stop is given up, and the others are saved', async () => {
+  const names = NAMES.slice(0, 3);
+  const { gates, from } = await stopDuring(names, ['groove']);
+  gates.groove.open();
+  await askedTwice('groove', from);
+  gates.post.open();
+  gates.knob.open();
+  await saved();
+  assert.deepEqual(savedIds(), ['body', 'post', 'knob']);
+  assert.equal(timesAsked('groove', from).length, 2);
+  assert.match(await bench.page.locator('#problem').innerText(), /Claude/);
+  assert.equal(await bench.page.locator('#retry').isVisible(), true);
 });

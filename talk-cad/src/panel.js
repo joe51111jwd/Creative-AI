@@ -24,7 +24,7 @@ function drawSwatch(swatch, group = '', shades) {
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
-export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, onRemove, onForget, onTurn, onRest }) {
+export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, onHide, onRemove, onForget, onTurn, onRest }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -71,10 +71,11 @@ export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, 
     };
     input.onkeydown = (e) => {
       if (e.key === 'Enter') {
-        // The browser reports no change when the text is the same, so a guess that is right is confirmed here.
-        const right = input.value === before.text && last.part.params[name]?.source === 'guess';
+        // The browser reports no change when the text is the same, so a size that is right is confirmed here.
+        const now = input.value === before.text ? last.part.params[name] : null;
         input.blur();
-        if (right) onSize(name, before.p.value, before.p.unit);
+        if (now?.source === 'guess') onSize(name, before.p.value, before.p.unit);
+        else if (now?.conflict && text(now) === before.text) onKeep(name);
       }
       if (e.key === 'Escape') {
         input.value = before.text;
@@ -94,7 +95,9 @@ export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, 
     const ruler = el('span');
     const use = el('button', { textContent: 'Use that' });
     use.onclick = () => onConflict(name);
-    const conflict = el('span', { className: 'conflict' }, ruler, use);
+    const keep = el('button', { textContent: 'Keep mine' });
+    keep.onclick = () => onKeep(name);
+    const conflict = el('span', { className: 'conflict' }, ruler, use, ' ', keep);
     const problem = el('span', { id: `${input.id}-problem`, className: 'problem', role: 'alert', textContent: 'Type a number, such as 12 mm or 1/2 in.' });
 
     const isUnread = () => input.value === unread;
@@ -120,7 +123,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, 
       row.className = `${p.source === 'guess' ? 'guess' : ''} ${asked ? 'asked' : ''}`;
       label.textContent = p.label;
       if (input !== document.activeElement && !isUnread()) input.value = text(p);
-      input.title = p.source === 'guess' ? 'Press Enter if this is right' : '';
+      input.title = p.source === 'guess' || p.conflict ? 'Press Enter if this is right' : '';
       from.textContent = FROM[p.source];
       if (p.conflict) ruler.textContent = `The ruler looked like ${formatSize(p.conflict.value, p.conflict.unit)}. `;
       if (!p.conflict) conflict.remove();

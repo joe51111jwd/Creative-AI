@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -247,6 +247,7 @@ const panel = createPanel({
     const { value, unit } = s.part.params[name].conflict;
     typeSize(name, value, unit);
   },
+  onKeep: (name) => edit(() => keepOwn(s.part.params[name])),
   onFocus: (name) => rebuild(stepsUsing(s.part, name), why, false, null),
   onHide: (id) => edit(() => {
     const f = s.part.features.find((x) => x.id === id);
@@ -1572,7 +1573,8 @@ async function land(mine) {
   for (const f of mine.part.features) if (mine.removed.has(f.id)) dropGuesses(s.part, paramsUsed(f, mine.part));
   for (const [name, p] of Object.entries(now.params)) {
     const was = mine.part.params[name];
-    if (s.part.params[name] && p.source !== 'guess' && (p.value !== was?.value || p.unit !== was.unit || p.source !== was.source)) s.part.params[name] = p;
+    const decided = JSON.stringify(p.refused) !== JSON.stringify(was?.refused); // on what the ruler read
+    if (s.part.params[name] && p.source !== 'guess' && (p.value !== was?.value || p.unit !== was.unit || p.source !== was.source || decided)) s.part.params[name] = p;
   }
   fitLimits(s.part);
   for (const { id, now: angle } of now.joints ?? []) {

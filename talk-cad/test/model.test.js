@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -34,6 +34,52 @@ test('a weaker source never overwrites a measured size', () => {
   applyLine(p, { param: 'w', value: 41, source: 'said' });
   assert.equal(p.params.w.value, 41);
   assert.equal(p.params.w.conflict, undefined);
+});
+
+test('a reading that the person refused is not brought up again', () => {
+  const start = (value, unit, source = 'said') => {
+    const p = emptyPart();
+    applyLine(p, { param: 'w', value, unit, source });
+    return { w: () => p.params.w, part: p, give: (v, u, from) => applyLine(p, { param: 'w', value: v, unit: u, source: from }) };
+  };
+  for (const again of ['said', 'typed']) {
+    const { w, give } = start(40, 'mm');
+    give(42, 'mm', 'ruler');
+    assert.equal(give(40, 'mm', 'ruler').changed, false);
+    give(40, 'mm', 'guess');
+    assert.equal(w().conflict.value, 42);
+    assert.equal(give(4, 'cm', again).changed, true);
+    assert.equal(w().conflict, undefined);
+    assert.equal(give(42, 'mm', 'ruler').changed, false);
+    assert.equal(w().conflict, undefined);
+  }
+
+  const { w, part, give } = start(40, 'mm');
+  give(42, 'mm', 'ruler');
+  keepOwn(w());
+  assert.deepEqual([w().value, w().source, w().conflict], [40, 'said', undefined]);
+  for (const [v, u] of [[42, 'mm'], [42.9, 'mm'], [4.15, 'cm'], [1.65, 'in']]) give(v, u, 'ruler');
+  assert.equal(w().conflict, undefined);
+  give(47, 'mm', 'ruler');
+  assert.equal(w().conflict.value, 47);
+  keepOwn(w());
+  for (const v of [42, 47]) give(v, 'mm', 'ruler');
+  assert.equal(w().conflict, undefined);
+  scaleWhole(part, 2);
+  give(84, 'mm', 'ruler');
+  assert.equal(w().conflict, undefined);
+  give(90, 'mm', 'said'); // another size, so what was refused beside the old one no longer counts
+  give(84, 'mm', 'ruler');
+  assert.equal(w().conflict.value, 84);
+
+  const long = start(20, 'in', 'tap');
+  long.give(21, 'in', 'ruler');
+  long.give(20, 'in', 'said'); // a better source, with the same size
+  assert.equal(long.w().source, 'said');
+  long.give(21.4, 'in', 'ruler');
+  assert.equal(long.w().conflict, undefined);
+  long.give(22, 'in', 'ruler');
+  assert.equal(long.w().conflict.value, 22);
 });
 
 test('an unlabelled source is treated as a guess', () => {

@@ -202,6 +202,21 @@ const EDGE = 1 + 1e-9; // fractions that add up to 1 can come out a hair above i
 const isBox = (box) => Array.isArray(box) && box.length === 4 && box.every(Number.isFinite) &&
   box[0] >= 0 && box[1] >= 0 && box[2] >= TINY && box[3] >= TINY && box[0] + box[2] <= EDGE && box[1] + box[3] <= EDGE;
 
+// Whether two readings are about the same: within 1 mm or 2 percent for a length, 2 percent for anything else.
+function aboutSame(a, b) {
+  if (isLength(a) !== isLength(b) || (!isLength(a) && a.unit !== b.unit)) return false;
+  const [x, y] = [toBase(a.value, a.unit), toBase(b.value, b.unit)];
+  return Math.abs(x - y) <= Math.max(isLength(a) ? 1 : 0, 0.02 * Math.abs(y)) + 1e-9;
+}
+
+// The person's own size `p` stands. The reading that differs is kept in `refused`, so that it is not brought up again.
+export function keepOwn(p) {
+  if (!p.conflict) return;
+  const { value, unit } = p.conflict;
+  p.refused = [...(p.refused ?? []), { value, unit }];
+  delete p.conflict;
+}
+
 function applyParam(part, line) {
   const name = line.param;
   if (!NAME.test(name) || Object.hasOwn(CONST, name) || Object.hasOwn(FN, name)) {
@@ -213,24 +228,29 @@ function applyParam(part, line) {
   const unit = UNITS.includes(line.unit) ? line.unit : (old?.unit ?? 'mm');
   const source = Object.hasOwn(RANK, line.source) ? line.source : 'guess';
   const label = String(line.label ?? old?.label ?? name.replaceAll('_', ' ')).slice(0, 60);
+  let refused; // stays as long as the size does
   if (old) {
     const before = toBase(old.value, old.unit);
     const after = toBase(value, unit);
     const same = Math.abs(before - after) < 1e-6;
+    const hadConflict = Boolean(old.conflict);
     if (RANK[source] < RANK[old.source] && !same) {
       // Keep the better measurement, but let the person see the disagreement
       // when the ruler in the picture says something different.
       old.label = label;
-      if (source !== 'guess') old.conflict = { value, unit, source };
-      return { kind: 'param', name, kept: true, changed: source !== 'guess' };
+      const differs = source !== 'guess' && !old.refused?.some((r) => aboutSame({ value, unit }, r));
+      if (differs) old.conflict = { value, unit, source };
+      return { kind: 'param', name, kept: true, changed: differs };
     }
+    if (same && RANK[source] >= RANK[old.source]) keepOwn(old);
     if (same && RANK[source] <= RANK[old.source]) {
-      const changed = old.label !== label;
+      const changed = old.label !== label || hadConflict !== Boolean(old.conflict);
       old.label = label;
       return { kind: 'param', name, changed };
     }
+    if (same && old.refused) refused = old.refused;
   }
-  part.params[name] = { label, value, unit, source };
+  part.params[name] = { label, value, unit, source, ...(refused && { refused }) };
   return { kind: 'param', name, changed: true, isNew: !old };
 }
 
@@ -304,6 +324,7 @@ export function scaleWhole(part, ratio) {
     const p = part.params[name];
     p.value = scale(p.value);
     if (p.conflict) p.conflict = { ...p.conflict, value: scale(p.conflict.value) };
+    if (p.refused) p.refused = p.refused.map((r) => ({ ...r, value: scale(r.value) }));
   }
   const after = scopeOf(part);
   scaleSteps(part, ratio, scale, (expr) => scaleExactly(expr, ratio, lengths, before, after));

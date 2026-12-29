@@ -379,6 +379,18 @@ test('the sizes stay up to date around the one that is being typed', async () =>
   await page.keyboard.press('Escape');
   await sizesAre('Wall 3 mm', 'Width 40 mm', 'Depth 25 mm', 'Height 12 mm');
 
+  const note = page.locator('#sizes .conflict');
+  const refuse = [() => page.getByRole('button', { name: 'Keep mine' }).click(), () => size('Width').press('Enter')];
+  for (const keepMine of refuse) {
+    await keepMine();
+    await note.waitFor({ state: 'detached' });
+    await sizesAre('Wall 3 mm', 'Width 40 mm', 'Depth 25 mm', 'Height 12 mm');
+    await until(() => !JSON.parse(localStorage.getItem('talk-cad')).part.params.width.conflict);
+    await page.click('#undo');
+    await note.waitFor();
+    assert.match(await note.innerText(), /The ruler looked like 42 mm\./);
+  }
+
   await page.getByRole('button', { name: 'Use that' }).click();
   await until(() => !document.querySelector('#sizes .conflict'));
   await sizesAre('Wall 3 mm', 'Width 42 mm', 'Depth 25 mm', 'Height 12 mm');

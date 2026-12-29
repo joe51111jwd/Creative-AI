@@ -13,6 +13,7 @@ import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
+import { picturesToCheck } from './choose.js';
 import { pictureNamed, piecesNamed, piecesOf } from './pieces.js';
 import { FACES, SIDE_NAMES, sideShown, sidesMentioned } from './sides.js';
 import { keepFile, recording, trace } from './trace.js';
@@ -733,9 +734,18 @@ async function pictures(task, said) {
     if (known) add(known, `The picture before it, ${seconds(known, newest)} s earlier, seen as the ${known.seen.side}.`);
   }
   for (const p of taken.toReversed()) addTaken(p);
-  // Without a live camera the photos are all there is, so they go every time.
-  for (const v of camera.views.toReversed()) {
-    if (task === 'check' || !v.sent || !camera.live) add(v, `Another side of the part, ${v.seen ? seenAs(v.seen) : 'seen a little earlier'}.${takenAfter(v)}`);
+  const addSide = (v) => add(v, `Another side of the part, ${v.seen ? seenAs(v.seen) : 'seen a little earlier'}.${takenAfter(v)}`);
+  if (task === 'check') {
+    const sent = out.filter((o) => o.shot).map((o) => o.shot);
+    const covered = sent.flatMap((shot) => [saidSide(shot) && { side: saidSide(shot) }, shot.seen, ...camera.views.filter((v) => shows(shot, v)).map((v) => v.seen)].filter(Boolean));
+    const { others, again } = picturesToCheck(camera.views.filter((v) => !sent.some((shot) => shows(shot, v))), covered);
+    others.forEach(addSide);
+    // Another side tells more than a closer cut of the camera, and that more than a side sent twice.
+    if (cut && out.length > room) out.splice(out.indexOf(cut), 1);
+    again.forEach(addSide);
+  } else {
+    // Without a live camera the photos are all there is, so they go every time.
+    for (const v of camera.views.toReversed()) if (!v.sent || !camera.live) addSide(v);
   }
   return out.slice(0, room);
 }

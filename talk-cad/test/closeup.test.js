@@ -163,10 +163,10 @@ test('a sure answer takes the place of an unsure one, and never the other way ro
     return labels(bench.asked[from]);
   };
   const entry = (picture, side, sure) => ({ picture, side, open: false, pieces: ['body'], sure });
-  const before = await check([{ say: 'It matches.' }, { seen: [entry(4, 'right', true), entry(5, 'top', false)] }]);
-  assert.deepEqual(before.slice(3, 5), ['Another side of the part, seen as the left, closed, but not sure.', 'Another side of the part, seen as the front, closed.']);
+  const before = await check([{ say: 'It matches.' }, { seen: [entry(4, 'right', true), entry(3, 'top', false)] }]);
+  assert.deepEqual(before.slice(0, 4), [MAIN, MODEL, 'Another side of the part, seen as the front, closed.', 'Another side of the part, seen as the left, closed, but not sure.'], 'other sides go in place of the closer cut');
   const after = await check([{ say: 'It matches.' }]);
-  assert.deepEqual(after.slice(3, 5), ['Another side of the part, seen as the right, closed.', 'Another side of the part, seen as the front, closed.']);
+  assert.deepEqual(after.slice(2, 4).sort(), ['Another side of the part, seen as the front, closed.', 'Another side of the part, seen as the right, closed.']);
 });
 
 test('a side without a close-up is sent once', async () => {

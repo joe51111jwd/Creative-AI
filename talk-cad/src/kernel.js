@@ -1577,10 +1577,9 @@ export function createKernel(r) {
     return (e) => rim.some((x) => x.isSame(e));
   }
 
-  function hollow(body, f, num) {
+  function hollow(body, f, num, isOpen = opening(body, f.open)) {
     const t = num(f.t);
     if (!(t > 0)) throw new Error('wall must be more than 0');
-    const isOpen = opening(body, f.open);
     if (!body.faces.some(isOpen)) throw new Error('no flat face to open on that side');
     return body.shell(t, (ff) => ff.when(({ element }) => isOpen(element)));
   }
@@ -1766,10 +1765,9 @@ export function createKernel(r) {
   }
 
   // Takes the space inside `plain` out of a solid with rounded edges.
-  function without(solid, plain, sides) {
+  function without(solid, plain, isOpen) {
     const { parts } = plain;
     return (parts && sewn(() => {
-      const isOpen = opening(solid, sides);
       const holes = mouths(parts);
       const rims = solid.faces.filter(isOpen).map((face) => {
         const [at, out] = [face.center.toTuple(), unit(face.normalAt().toTuple())];
@@ -2404,25 +2402,18 @@ export function createKernel(r) {
     const lip = roundedCorners(sharp, opening(sharp, sides), t).length ? rim(sharp, f.hollow, num) : null;
     const cutOut = (whole, inner) => {
       const isOpen = opening(whole, sides);
-      const closed = whole.faces.filter((face) => !isOpen(face));
-      const parts = lip ? null : insideOf(whole, inner, whole.faces.filter(isOpen));
-      const made = parts?.within
-        ? without(whole, { parts: { ...parts, volume: volumeOf(inner) }, space: () => inner }, sides)
-        : whole.cut(inner);
-      const deep = lip ? inner.cut(lip) : inner;
-      // Points on the faces tell it quickly, and what comes near the limit is measured exactly.
-      // Curved faces are slow to measure: all at once is far quicker than one by one.
-      const thick = () => (parts?.within
-        ? gapBetween(closed, parts.inner, t * 0.95)
-        : r.measureDistanceBetween(r.makeCompound(closed.map((face) => face.clone())), deep)) > t * 0.85;
-      if (!sound(made) || !(volumeOf(deep) > 1e-6) || !thick()) throw new Error('the wall does not fit its rounded edges');
+      const parts = insideOf(whole, inner, whole.faces.filter(isOpen));
+      const made = without(whole, { parts: parts.within ? { ...parts, volume: volumeOf(inner) } : null, space: () => inner }, isOpen);
+      const deep = once(() => (lip ? inner.cut(lip) : inner));
+      parts.within &&= !lip;
+      if (!sound(made) || !keepsWall(whole, made, parts, deep, isOpen, t * 0.85 + TOL)) throw new Error('the wall does not fit its rounded edges');
       return { whole, made };
     };
     const round = (solid, rad, edges, skip) => blend(solid, { type: 'fillet', r: rad, edges, skip }, num, () => {}, true);
     try {
-      // The space can stick out, as at such a corner. Then it takes away less than its volume.
-      const inside = !lip && Math.abs(volumeOf(sharp) - volumeOf(plain.out) - volumeOf(space)) < volumeOf(space) * 1e-5;
-      const own = inside ? space : space.intersect(sharp);
+      // The space can stick out at such a corner or an open end, and then takes away less than its volume.
+      const taken = volumeOf(sharp) - volumeOf(plain.out);
+      const own = Math.abs(taken - volumeOf(space)) < taken * 1e-5 ? space : space.intersect(sharp);
       const open = onRim(own, sides);
       // Rounding the ends of the wall at such a corner would make them thinner.
       const skip = (e) => open(e) || (lip && r.measureDistanceBetween(r.makeVertex(e.pointAt(0.5).toTuple()), lip) < TOL);
@@ -2444,13 +2435,16 @@ export function createKernel(r) {
     // Rounded edges cannot shrink by their radius or more, but then the space
     // inside the unrounded solid leaves walls that are thick enough.
     if (t >= used) {
-      const made = without(s, plain, f.hollow.open);
+      const made = without(s, plain, opening(s, f.hollow.open));
       if (!fits(made)) throw new Error('the wall does not fit its rounded edges');
       return { whole: s, made };
     }
     try {
       // A shell that fails can damage the solid it is given, so it gets a copy.
-      const made = hollow(s.clone().translate([0, 0, 0]), f.hollow, num);
+      const copy = s.clone().translate([0, 0, 0]);
+      const open = s.faces.map(opening(s, f.hollow.open)); // the copy has its faces in the same order
+      const isOpen = (face) => copy.faces.some((x, i) => open[i] && x.isSame(face));
+      const made = hollow(copy, f.hollow, num, isOpen);
       if (fits(made)) return { whole: s, made };
     } catch {
       // the space inside is rounded instead

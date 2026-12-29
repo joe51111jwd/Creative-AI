@@ -1161,6 +1161,28 @@ test.slow('a smooth body with a dome can be hollow', () => {
   assert.ok(out.volume < solid * 0.3, `${out.volume} of ${solid}`);
 });
 
+test.slow('rounding a hollow body with a dome takes no more cuts, and keeps its rounding and its wall', (t) => {
+  const { cut, intersect } = _3DShape.prototype;
+  t.after(() => Object.assign(_3DShape.prototype, { cut, intersect }));
+  let count = 0;
+  for (const [name, own] of Object.entries({ cut, intersect })) {
+    _3DShape.prototype[name] = function counted(...args) {
+      count++;
+      return own.apply(this, args);
+    };
+  }
+  const sections = [[0, soft(70, 110, 25)], [8, soft(74, 116, 28)], [18, soft(70, 110, 26)], [26, soft(56, 92, 22)]];
+  const make = (round) => {
+    count = 0;
+    const out = domed({ ruled: false, dome: { end: 12 }, hollow: { t: 2, open: ['-Z'] }, round }, sections);
+    clean(out); // it would say so if the rounding had to be smaller
+    return { ...out, cuts: count };
+  };
+  const [sharp, round] = [make(0), make(3)];
+  assert.equal(round.cuts, sharp.cuts);
+  near(round.volume, 63608.9); // what cutting the rounded space out gives
+});
+
 test.slow('a smooth loft can have soft edges', () => {
   const smooth = swelling({ ruled: false });
   const soft = swelling({ ruled: false, round: 1 });

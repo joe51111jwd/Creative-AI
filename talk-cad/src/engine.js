@@ -267,6 +267,11 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
       while (running) await running;
       return builder.call({ type: 'pick', group, point }, limit).catch(() => null);
     },
+    // The box around one group of the part that shows, as it is before its joint moves it, or null. Any build goes first.
+    async sizeOf(group) {
+      while (running) await running;
+      return builder.call({ type: 'size', group }, limit).catch(() => null);
+    },
     // What onBuilt() gets, for a part that is not to be shown.
     unseen: (part) => makeFile({ type: 'build', part: clone(without(part).part), ghosts: [] }),
     export: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format }),

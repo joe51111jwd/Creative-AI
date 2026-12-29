@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -776,6 +776,16 @@ async function sayWholeSize(asked) {
   say(wholeSizeSaid(asked, built, report.box, bareUnit(), s.invented));
 }
 
+// The answer to "how big is the lid", measured as it is closed, however far open it stands.
+async function sayPieceSize({ asked, name, group }) {
+  const about = s;
+  await engine.caughtUp();
+  const box = await engine.sizeOf(group);
+  if (s !== about) return;
+  if (!box) return say(`The ${name} could not be measured.`);
+  say(wholeSizeSaid(asked, built, box, bareUnit(), s.invented, name));
+}
+
 // Claude is told what they took back, or its next look would make the same change again.
 // Undos and redos in a row share one line, which says what is still taken back.
 const PUT_BACK = 'I put that change back.';
@@ -1478,6 +1488,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => rejectsLast(words) && words }, onScreen(() => undo()), (words) => canCancel() || !claudeAsks() || !words.includes(' mean')],
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
   [{ exec: (words) => turnedRound(words, s.part) }, turnRound], // what follows in a longer sentence may say which way, so that goes to Claude
+  [{ exec: (words) => pieceSizeAsked(words, s.part) }, viewOnly(sayPieceSize)], // before the one size that a piece may have, such as its thickness
   [{ exec: (words) => sizeAsked(words, s.part) }, viewOnly(sayKnownSize), ownModel],
   [{ exec: (words) => howFarAsked(words, s.part) }, viewOnly(sayHowFar)],
   [{ exec: (words) => wholeSizeAsked(words, s.part) }, viewOnly(sayWholeSize)],

@@ -314,6 +314,7 @@ export function createKernel(r) {
   let check = nothing; // looks the last built part over, see build()
   let touch = nothing; // looks for pieces of it that run into each other on their way
   let lastTouch = null; // the last such look, see touchLook()
+  let sizeOf = () => null; // the box around a group before its joint moves it
   let pick = () => null; // tells which step made a spot of it, see stepAt()
 
   // The volume of a body, measured once: slow, and each step asks for what the one before it left.
@@ -8027,6 +8028,7 @@ export function createKernel(r) {
     check = touch = nothing;
     faceBoxes.clear();
     pick = () => null;
+    sizeOf = () => null;
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const chains = new Map(); // the steps of each group in this build
@@ -8264,6 +8266,10 @@ export function createKernel(r) {
       }
     }
     pick = (group, point) => stepAt(point, chains.get(group) ?? [], { turn: turn.get(group), stretch, reach: tolerance * 2 + TOL });
+    sizeOf = (group) => {
+      const made = groups.get(group);
+      return full.some(([name]) => name === group) ? boxAround([restBoxes(made, tolerance * 3)]) : null;
+    };
     const ghostMeshes = {};
     for (const id of ghosts) {
       if (!toolShapes[id]) continue;
@@ -8306,6 +8312,7 @@ export function createKernel(r) {
     check: () => check(),
     touch: () => touch(),
     pick: (group, point) => pick(group, point),
+    sizeOf: (group) => sizeOf(group),
     step: (name) => r.exportSTEP(named(name), { unit: 'MM', modelUnit: 'MM' }),
     stl,
     stlApart,

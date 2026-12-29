@@ -7532,3 +7532,18 @@ test('a spot on the model tells which step made it', () => {
   kernel.build(part([]));
   assert.equal(kernel.pick('', [10, 15, 10]), null);
 });
+
+test('a piece that stands open is measured as it is closed', () => {
+  const lid = block(160, 60, 3, { id: 'lid', group: 'lid', at: [0, 0, 40] });
+  const joint = { id: 'hinge', group: 'lid', axis: '-X', at: [0, 30, 40], min: 0, max: 110, now: 45 };
+  const p = { ...part([block(160, 60, 40), lid]), joints: [joint] };
+  const out = kernel.build(p);
+  clean(out);
+  assert.ok(out.box[1][2] > 60, 'the lid stands open');
+  const boxed = (group, want) => kernel.sizeOf(group).flat().forEach((v, i) => near(v, want.flat()[i]));
+  boxed('lid', [[-80, -30, 40], [80, 30, 43]]);
+  boxed('', [[-80, -30, 0], [80, 30, 40]]);
+  assert.equal(kernel.sizeOf('nowhere'), null);
+  kernel.build(part([]));
+  assert.equal(kernel.sizeOf('lid'), null, 'nothing is left of it');
+});

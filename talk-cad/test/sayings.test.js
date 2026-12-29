@@ -667,6 +667,16 @@ test('a question about the size of the whole model is answered on the page, also
   }
 });
 
+test('a question about the size of one piece is answered on the page, also when that piece has a thickness', () => {
+  const params = { t: { value: 3, unit: 'mm', label: 'Lid thickness', source: 'said' } };
+  const state = { part: { ...partWith([body, { ...lid, depth: 't' }], [{ ...joint, type: 'hinge' }]), params }, pieces: 2 };
+  for (const now of [state, { ...state, example: true }]) {
+    for (const words of ['How big is the lid?', 'what size is the lid', 'how long is the lid', 'how wide is the body']) assert.equal(commandsWith(now)(words), 'sayPieceSize', words);
+  }
+  assert.equal(commandsWith(state)('how thick is the lid'), 'sayKnownSize');
+  assert.equal(commandsWith(state)('how big is the lid and make it longer'), false);
+});
+
 test('a question about how far a piece goes is answered on the page, also on the example', () => {
   const state = STATES[12];
   for (const now of [state, { ...state, example: true }, { ...state, asks: 'How far should it open?' }]) {

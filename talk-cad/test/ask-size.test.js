@@ -99,6 +99,27 @@ test('the size of the whole model is answered with no request, also right after 
   assert.equal(bench.asked.length + bench.quick.length, before);
 });
 
+test('the size of one piece is that of the closed piece, with no request', async () => {
+  const params = { lid: { label: 'Lid thickness', value: 3, unit: 'mm', source: 'said' } };
+  const slab = (id, depth, z, more) => ({ id, type: 'extrude', depth, shape: { kind: 'rect', w: 160, h: 60 }, at: [0, 0, z], ...more });
+  const joints = [{ id: 'lid_hinge', group: 'lid', axis: '+X', at: [0, 30, 40], min: 0, max: 110, now: 45 }];
+  const part = { name: 'Case', named: true, params, features: [slab('shell', 40, 0), slab('plate', 'lid', 40, { group: 'lid' })], joints, notes: [] };
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await size('Lid thickness').waitFor();
+  const before = bench.asked.length + bench.quick.length;
+  for (const [words, answer] of [
+    ['How big is the lid?', 'The lid is 160 mm long, 60 mm wide and 3 mm high.'],
+    ['how long is the lid', 'The lid is 160 mm long.'],
+    ['how thick is the lid', 'The lid thickness is 3 mm.'],
+    ['how wide is the body', 'The body is 60 mm wide.'],
+  ]) {
+    await type(words);
+    await said(answer);
+  }
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length + bench.quick.length, before);
+});
+
 test('how far a piece goes is answered with no request, and a name that fits two pieces goes to Claude', async () => {
   const groups = ['lid', 'drawer', 'crank', 'gear', 'left_door', 'right_door'];
   const hinge = (group, max, now, min = 0) => ({ id: `${group}_hinge`, group, axis: '+X', at: [0, 0, 0], min, max, now });

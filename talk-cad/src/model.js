@@ -4468,24 +4468,60 @@ export function wholeSizeAsked(plain, part) {
   return DESCRIBES[word] ?? 'all';
 }
 
+const PIECE_MEASURES = new RegExp(`^what (?:does|do) (?<piece>${THE}.+) measure$`);
+const FIXED_BODY = /^(?:(?:main|fixed) )?body$/;
+const AFTER_NAME = /^(?: (?:\d+|front|back|left|right|top|bottom))*$/; // "door left" and "drawer 2" are a door and a drawer, but a "hole cover" is no hole
+
+// The group of the one piece on show that a name means, which is '' for the fixed body, or null.
+function groupMeant(name, part) {
+  const said = plain(name);
+  const solids = part.features.filter((f) => !f.off && (isBody(f) || f.type === 'spring'));
+  const groups = [...new Set(solids.map((f) => f.group ?? ''))];
+  const exact = groups.filter((group) => group && plain(group) === said);
+  const fits = exact.length ? exact : groups.filter((group) => {
+    if (!group) return FIXED_BODY.test(said);
+    const [before, ...after] = ` ${plain(group)}`.split(` ${said}`);
+    return before !== ` ${plain(group)}` && AFTER_NAME.test(after.at(-1));
+  });
+  // A step's own name will do when nothing else is in its piece.
+  const own = fits.length ? fits : groups.filter((group) => solids.every((f) => (f.group ?? '') !== group || isCalled(f, said)));
+  return own.length === 1 ? own[0] : null;
+}
+
+// What a whole sentence in plain words asks about the outside of one piece: { asked, name, group }, with `asked` as wholeSizeAsked()
+// gives it. Null for anything else, and for one side that has a size of its own, such as a "Lid length": sizeAsked() finds that.
+export function pieceSizeAsked(plain, part) {
+  const { word, piece = '' } = [...HOW_BIG_WHOLE, PIECE_MEASURES].map((pattern) => pattern.exec(plain)?.groups).find(Boolean) ?? {};
+  const name = piece.replace(new RegExp(`^${THE}`), '');
+  if (name === piece || isWhole(piece, part)) return null;
+  const group = groupMeant(name, part);
+  const asked = DESCRIBES[word] ?? 'all';
+  return group === null || (asked !== 'all' && sizeAsked(plain, part)) ? null : { asked, name, group };
+}
+
 const STICKS_OUT = 0.2; // how much an overall size may differ from the side of the model it is about, as when a knob sticks out
 
 // The three sides of the box around the model, along X, Y and Z, each with its size in mm, the kind of size it is and whether
 // that is a guess. A side is what the overall size that fits it is called, so "how long is it" and "make it longer" are about
 // the same one. The others get their usual names: Z is the height, and the longest of the rest the length.
-function sidesNamed(part, box) {
+// For the box around one piece, the sizes with its name go first, and an overall height is only that of its upright side.
+function sidesNamed(part, box, piece = null) {
+  const named = piece ? pieceWords(piece) : [];
+  const isNamed = (t) => named.some((other) => sameButPlural(other, t));
+  const ownSizes = labelled(part).filter(([, p, label]) => isLength(p) && named.length && named.every((t) => label.some((other) => sameButPlural(t, other))));
   const sides = box[1].map((v, k) => ({ size: v - box[0][k], kind: null, guess: false }));
   const has = (kind) => sides.some((side) => side.kind === kind);
   const overall = (kind) => {
-    const p = part.params[overallOf(kind, part)] ?? overallMeant(labelled(part), [kind], [])?.[1];
-    return p && isLength(p) ? { mm: toBase(p.value, p.unit), guess: p.source === 'guess' } : null;
+    const own = ownSizes.filter(([, , label]) => label.includes(kind) && label.every((t) => t === kind || isOverall(t) || isNamed(t)));
+    const p = own.length === 1 ? own[0][1] : part.params[overallOf(kind, part)] ?? overallMeant(labelled(part), [kind], [])?.[1];
+    return p && isLength(p) ? { mm: toBase(p.value, p.unit), guess: p.source === 'guess', anyWay: !piece || own.length === 1 } : null;
   };
   const off = (mm, side) => Math.abs(Math.log(mm / side.size));
   const fits = ['height', 'length', 'width', 'depth'].flatMap((kind) => {
     const p = overall(kind);
     if (!p) return [];
-    return sides.filter((side) => off(p.mm, side) < STICKS_OUT)
-      .map((side) => ({ kind, side, guess: p.guess, cost: off(p.mm, side) + ((kind === 'height') === (side === sides[2]) ? 0 : STICKS_OUT) }));
+    return sides.filter((side) => off(p.mm, side) < STICKS_OUT && (p.anyWay || (kind === 'height') === (side === sides[2])))
+      .map((side) => ({ kind, side, guess: p.guess && (!piece || off(p.mm, side) < 0.001), cost: off(p.mm, side) + ((kind === 'height') === (side === sides[2]) ? 0 : STICKS_OUT) }));
   });
   for (const { kind, side, guess } of fits.sort((a, b) => a.cost - b.cost)) if (!side.kind && !has(kind)) Object.assign(side, { kind, guess });
 
@@ -4497,19 +4533,23 @@ function sidesNamed(part, box) {
   }
   const across = overall('diameter');
   if (across?.guess) for (const side of sides) side.guess ||= off(across.mm, side) < 0.001;
+  // The thickness of a lid is its height.
+  const thick = ownSizes.filter(([, p, label]) => p.source === 'guess' && label.every((t) => t === 'thickness' || isNamed(t)));
+  for (const [, p] of thick) for (const side of sides) side.guess ||= off(toBase(p.value, p.unit), side) < 0.001;
   return sides;
 }
 
 // The answer to wholeSizeAsked(): "It is 160 mm long, 80 mm wide and 40 mm high. The height is still a guess."
-// In a part made from words alone a guess was `invented`.
-export function wholeSizeSaid(asked, part, box, unit, invented = false) {
-  const sides = sidesNamed(part, box);
+// In a part made from words alone a guess was `invented`. With `piece`, the name of one, the box is the one around that.
+export function wholeSizeSaid(asked, part, box, unit, invented = false, piece = null) {
+  const sides = sidesNamed(part, box, piece);
+  const it = piece ? `The ${piece}` : 'It';
   const said = ({ size }, kind) => `${inUnit(size, unit)} ${{ length: 'long', width: 'wide', depth: 'deep', height: 'high' }[kind]}`;
   if (asked !== 'all') {
     // A side that goes by another name: seen from the front, X is the width and Y the depth.
     const [x, y, z] = sides;
     const side = sides.find(({ kind }) => kind === asked) ?? { length: x.size >= y.size ? x : y, width: x, depth: y, height: z }[asked];
-    return `It is ${said(side, asked)}${side.guess ? (invented ? ', chosen for you' : ', still a guess') : ''}.`;
+    return `${it} is ${said(side, asked)}${side.guess ? (invented ? ', chosen for you' : ', still a guess') : ''}.`;
   }
   const inOrder = ['length', 'width', 'depth', 'height'].flatMap((kind) => sides.filter((side) => side.kind === kind));
   const [first, second, third] = inOrder.map((side) => said(side, side.kind));
@@ -4517,7 +4557,7 @@ export function wholeSizeSaid(asked, part, box, unit, invented = false) {
   const one = guesses.length === 1;
   const which = guesses.length === 3 ? 'All three' : `The ${guesses.join(' and ')}`;
   const unsure = invented ? `${one ? 'was' : 'were'} chosen for you` : one ? 'is still a guess' : 'are still guesses';
-  return `It is ${first}, ${second} and ${third}.${guesses.length ? ` ${which} ${unsure}.` : ''}`;
+  return `${it} is ${first}, ${second} and ${third}.${guesses.length ? ` ${which} ${unsure}.` : ''}`;
 }
 
 // Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".

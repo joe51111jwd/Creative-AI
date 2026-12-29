@@ -81,7 +81,7 @@ const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0 });
 let auto = noLooks();
 let playing = 0;
 let shelved = null; // the person's own part while the example plays
-let spoken = { words: new Set(), until: 0 };
+let spoken = []; // what was read aloud lately: its words, and until when the mic may still deliver them
 
 // ---------- pieces ----------
 
@@ -830,17 +830,25 @@ const wordsOf = (t) => t.toLowerCase().match(/[a-z0-9]+/g) ?? [];
 
 function speak(text) {
   if ($('aloud').getAttribute('aria-pressed') !== 'true' || !globalThis.speechSynthesis) return;
-  speechSynthesis.cancel();
+  hush();
   const u = new SpeechSynthesisUtterance(text);
-  spoken = { words: new Set(wordsOf(text)), until: Infinity };
-  u.onend = u.onerror = () => (spoken.until = Date.now() + 1500);
+  const mine = { words: new Set(wordsOf(text)), until: Infinity };
+  spoken = [...spoken.filter((x) => x.until > Date.now()), mine];
+  u.onend = u.onerror = () => fade(mine);
   speechSynthesis.speak(u);
+}
+// The mic is a little behind, so the words count for a moment after the voice stops.
+function fade(x) {
+  x.until = Math.min(x.until, Date.now() + 1500);
+}
+function hush() {
+  globalThis.speechSynthesis?.cancel();
+  spoken.forEach(fade); // the browser reports a cut-off sentence late, or never
 }
 // The mic hears the page's own voice; drop phrases made of what it just said.
 function echo(text) {
-  if (Date.now() > spoken.until) return false;
   const w = wordsOf(text);
-  return w.length > 1 && w.filter((x) => spoken.words.has(x)).length / w.length > 0.7;
+  return w.length > 1 && spoken.some(({ words, until }) => Date.now() <= until && w.filter((x) => words.has(x)).length / w.length > 0.7);
 }
 
 // ---------- camera, photos, measuring ----------
@@ -1206,7 +1214,7 @@ $('aloud').onclick = (e) => {
   const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
   e.currentTarget.setAttribute('aria-pressed', String(on));
   if (on) speak(s.ask.text || 'I will read out what to measure next.');
-  else globalThis.speechSynthesis?.cancel();
+  else hush();
 };
 $('retry').onclick = tryAgain;
 $('known').oninput = readKnown;

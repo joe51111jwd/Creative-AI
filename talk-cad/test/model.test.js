@@ -280,6 +280,41 @@ test('spoken sizes', () => {
   assert.equal(readSizes('there is a hole here').sizes.length, 0);
 });
 
+test('sizes as people say them are read and applied at once', () => {
+  const p = withParams({
+    l: { label: 'Overall length', value: 150, unit: 'mm', source: 'guess' },
+    t: { label: 'Wall thickness', value: 3, unit: 'mm', source: 'guess' },
+    s: { label: 'Slot width', value: 0.4, unit: 'in', source: 'guess' },
+  });
+  const cases = [
+    ['a hundred millimeters', 100, 'mm', 'l'],
+    ['a hundred and sixty millimeters', 160, 'mm', 'l'],
+    ['a hundred sixty five point five mm', 165.5, 'mm', 'l'],
+    ['a hundred and sixty and a half mm', 160.5, 'mm', 'l'],
+    ['point five inches', 0.5, 'in', 's'],
+    ['zero point five inches', 0.5, 'in', 's'],
+    ['three sixteenths of an inch', 0.1875, 'in', 't'],
+    ['half of an inch', 0.5, 'in', 's'],
+    ['a quarter of an inch', 0.25, 'in', 's'],
+  ];
+  for (const [said, value, unit, param] of cases) {
+    assert.deepEqual(readSizes(said).sizes.map((x) => [x.value, x.unit]), [[value, unit]], said);
+    const line = { param, value, unit, source: 'said', label: p.params[param].label };
+    assert.deepEqual(quickEdit(`${line.label} is ${said}`, p), line, said);
+    assert.deepEqual(quickEdit(`it's ${said}`, p, 'mm', [param]), line, `${said} as an answer`);
+  }
+  assert.equal(quickEdit('wall thickness is point five', p).value, 0.5);
+  assert.deepEqual(readSizes('one and three sixteenths of an inch').sizes.map((x) => x.value), [1.1875]);
+});
+
+test('other words around such sizes still go to Claude', () => {
+  const p = withParams({ t: { label: 'Wall thickness', value: 3, unit: 'mm', source: 'guess' } });
+  for (const said of ['a hundred percent', 'a hundred thousand', 'a quarter of the width', 'half of a hundred', 'point twenty five', 'a hundred by point five', 'a bit']) {
+    assert.equal(quickEdit(`wall thickness is ${said}`, p), null, said);
+  }
+  for (const said of ['a hole', 'a point', 'the point here']) assert.equal(readSizes(said).sizes.length, 0, said);
+});
+
 test('typed sizes', () => {
   const typed = (t) => {
     const r = typedSize(t);

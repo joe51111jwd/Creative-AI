@@ -510,6 +510,9 @@ function words(text) {
     .filter(Boolean);
 }
 
+// "of an" in "three sixteenths of an inch" belongs to the unit. Returns where the unit is.
+const skipOf = (w, i) => (w[i] === 'of' && (w[i + 1] === 'a' || w[i + 1] === 'an') && Object.hasOwn(UNIT_WORDS, w[i + 2] ?? '') ? i + 2 : i);
+
 // Reads one number starting at w[i]. Returns { value, next } or null.
 function readNumber(w, i) {
   const start = i;
@@ -522,7 +525,11 @@ function readNumber(w, i) {
   else if (frac(w[i]) !== null) return { value: frac(w[i]), next: i + 1 };
   else {
     let n = null;
-    if (Object.hasOwn(TENS, w[i] ?? '')) {
+    if (w[i] === 'point' && Object.hasOwn(ONES, w[i + 1] ?? '') && ONES[w[i + 1]] < 10) n = 0;
+    else if (w[i] === 'a' && w[i + 1] === 'hundred') {
+      n = 1;
+      i++;
+    } else if (Object.hasOwn(TENS, w[i] ?? '')) {
       n = TENS[w[i++]];
       if (Object.hasOwn(ONES, w[i] ?? '') && ONES[w[i]] < 10 && ONES[w[i]] > 0) n += ONES[w[i++]];
     } else if (Object.hasOwn(ONES, w[i] ?? '')) n = ONES[w[i++]];
@@ -545,13 +552,13 @@ function readNumber(w, i) {
     value = n;
   }
   if (value === null) {
-    if (w[start] === 'half') return { value: 0.5, next: w[start + 1] === 'an' || w[start + 1] === 'a' ? start + 2 : start + 1 };
-    if ((w[start] === 'a' || w[start] === 'an') && Object.hasOwn(DENOM, w[start + 1] ?? '')) return { value: 1 / DENOM[w[start + 1]], next: start + 2 };
+    if (w[start] === 'half') return { value: 0.5, next: w[start + 1] === 'an' || w[start + 1] === 'a' ? start + 2 : skipOf(w, start + 1) };
+    if ((w[start] === 'a' || w[start] === 'an') && Object.hasOwn(DENOM, w[start + 1] ?? '')) return { value: 1 / DENOM[w[start + 1]], next: skipOf(w, start + 2) };
     if ((w[start] === 'an' || w[start] === 'a') && w[start + 1] === 'inch') return { value: 1, next: start + 1 };
     return null;
   }
   // "three eighths", then "two and three quarters", "2 1/2"
-  if (Object.hasOwn(DENOM, w[i] ?? '')) return { value: value / DENOM[w[i]], next: i + 1 };
+  if (Object.hasOwn(DENOM, w[i] ?? '')) return { value: value / DENOM[w[i]], next: skipOf(w, i + 1) };
   if (frac(w[i]) !== null) return { value: value + frac(w[i]), next: i + 1 };
   if (w[i] === 'and') {
     const more = w[i + 1] === 'a' || w[i + 1] === 'an' || w[i + 1] === 'half' || frac(w[i + 1]) !== null || Object.hasOwn(DENOM, w[i + 2] ?? '') ? readNumber(w, i + 1) : null;

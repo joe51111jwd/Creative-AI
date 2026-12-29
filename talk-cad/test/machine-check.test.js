@@ -135,6 +135,73 @@ test('machine_cam_built_as_told_lifts_its_follower_and_hits_nothing', async () =
   assert.notDeepEqual(failed(await machineCheck(camMachine(lowest - 2))), [], 'a follower that starts too low runs into the cam');
 });
 
+// A bird on a box, with the crank pin R off the shaft, as the entry 'Automaton or moving figure' tells it. The shaft runs along Y.
+function flappingBird(R) {
+  const [a, e, T, half, wall] = [13, 2 * R, 4, 12, 22]; // half a wing from front to back, and the inner face of a wall
+  const web = R + 5;
+  const axle = 4 + R + 20;
+  const top = axle + web + 3;
+  const hinge = axle + 9 * R;
+  const wide = 2 * (a + e + 8);
+  const round = (id, group, [x, z], [y1, y2], d, op) => ({ id, type: 'cylinder', op, ...(group && { group }), axis: '+Y', at: [x, y1, z], d, h: y2 - y1 });
+  const both = { repeat: { mirror: 'Y' } };
+  const features = [
+    box('base', '', 'add', [-wide / 2, wide / 2], [-wall - 5, wall + 5], [0, 4]),
+    { ...box('walls', '', 'add', [-15, 15], [wall, wall + 5], [0, top]), ...both },
+    box('top', '', 'add', [-wide / 2, wide / 2], [-wall - 5, wall + 5], [top, top + 4]),
+    box('rod_slot', '', 'cut', [-a - e - 4, a + e + 4], [-T - 1.2, T + 1.2], [top - 1, top + 5]),
+    round('bearings', '', [0, axle], [-wall - 6, wall + 6], 8.4, 'cut'),
+    { ...box('posts', '', 'add', [-3, 3], [13, 19], [top + 3, hinge]), ...both },
+    box('body', '', 'add', [-8, 8], [-30, 30], [hinge - 4, hinge + 16]),
+    { ...box('ears', '', 'add', [-a - 4, a + 4], [half + 1, half + 5], [hinge - 4, hinge + 4]), ...both },
+    { ...round('hinge_pins', '', [a, hinge], [-half - 3, half + 3], 3), repeat: { mirror: 'X' } },
+    { ...round('shaft', 'crank', [0, axle], [T + 0.6, wall + 12], 8), ...both },
+    { ...round('webs', 'crank', [0, axle], [T + 0.6, T + 4.6], 2 * web), ...both },
+    { ...round('collars', 'crank', [0, axle], [T + 4, wall - 0.5], 12), ...both },
+    round('crank_pin', 'crank', [0, axle + R], [-T - 1, T + 1], 4),
+    box('arm', 'crank', 'add', [-axle + 8, 5], [-wall - 12, -wall - 6], [axle - 5, axle + 5]),
+    round('knob', 'crank', [-axle + 13, axle], [-wall - 28, -wall - 11], 9),
+  ];
+  const joints = [{ id: 'crank_turn', group: 'crank', axis: '+Y', at: [0, 0, axle], min: 0, max: 360 }];
+  const ties = [];
+  for (const [side, s] of [['left', -1], ['right', 1]]) {
+    const [rod, wing] = [`${side}_rod`, `${side}_wing`];
+    const ends = [[0, axle + R], [s * (a + e * Math.cos(Math.PI / 6)), hinge + e / 2]];
+    const [[x1, z1], [x2, z2]] = ends;
+    const y = s > 0 ? 0.2 : -T - 0.2;
+    const [u, v] = [z1 - z2, x2 - x1].map((d) => (2.5 * d) / Math.hypot(x2 - x1, z2 - z1)); // half the rod's width
+    const up = { rot: { axis: 'Y', deg: -30 * s, about: [s * a, 0, hinge] } };
+    const out = (from, to) => (s > 0 ? [from, to] : [-to, -from]);
+    const slot = Math.max(e / 2, 8);
+    const eyes = (id, d, op) => ({ ...round(id, rod, ends[0], [y, y + T], d, op), at: ends.map(([x, z]) => [x, y, z]) });
+    features.push(
+      { id: `${rod}_bar`, type: 'extrude', group: rod, axis: '+Y', at: [0, y, 0], depth: T, shape: { kind: 'path', start: [x1 + u, z1 + v], to: [[x2 + u, z2 + v], [x2 - u, z2 - v], [x1 - u, z1 - v]] } },
+      eyes(`${rod}_eyes`, 8), eyes(`${rod}_holes`, 4.4, 'cut'),
+      { ...box(`${wing}_plate`, wing, 'add', out(a, a + 5 * e), [-half, half], [hinge - 2, hinge + 2]), ...up },
+      round(`${wing}_knuckle`, wing, [s * a, hinge], [-half, half], 7),
+      { ...box(`${wing}_slot`, wing, 'cut', out(a + e - slot, a + e + slot), [-T - 1.2, T + 1.2], [hinge - 5, hinge + 5]), ...up },
+      round(`${wing}_bore`, wing, [s * a, hinge], [-half - 1, half + 1], 3.4, 'cut'),
+      round(`${wing}_pin`, wing, ends[1], [-T - 3, T + 3], 4),
+    );
+    joints.push({ id: `${rod}_turn`, group: rod, on: 'crank', axis: '+Y', at: [0, 0, z1], min: -720, max: 720 }, { id: `${wing}_turn`, group: wing, axis: '-Y', at: [s * a, 0, hinge], min: -720, max: 720 });
+    ties.push({ id: `${wing}_tie`, groups: [rod, wing], at: [x2, 0, z2] });
+  }
+  return made({ features, joints, ties });
+}
+
+for (const R of [6, 8, 12]) {
+  test.slow(`machine_flapping_bird_built_as_told_swings_both_wings_in_a_full_turn_with_a_crank_of_${R}`, async () => {
+    const result = await machineCheck(flappingBird(R), [{ joints: 5 }]);
+    assert.deepEqual(failed(result), [], describe(result));
+    const reason = (id) => result.lines.find((l) => l.joint === id && l.check === 'reaches both its ends').reason;
+    assert.equal(reason('crank_turn'), 'goes from 0 to 360 degrees');
+    for (const id of ['left_wing_turn', 'right_wing_turn']) {
+      const [low, high] = reason(id).match(/from (\S+) to (\S+) degrees/).slice(1).map(Number);
+      assert.ok(high - low > 60 && high - low < 70, `${id} swings ${high - low} degrees`);
+    }
+  });
+}
+
 // Its hinge is at [0, 0, 9], with R = 100, T = 6 and G = 0.5.
 function foldingStand() {
   const rod = (id, group, op, [x1, x2], y, d) => ({ id, type: 'cylinder', op, ...(group && { group }), axis: '+X', at: [x1, y, 9], d, h: x2 - x1 });

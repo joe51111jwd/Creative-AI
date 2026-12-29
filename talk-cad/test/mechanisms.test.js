@@ -103,6 +103,10 @@ test('things with linked pieces are found by the names people say', () => {
     'Clutch or brake': [
       'a clutch', 'two clutches', 'a dog clutch', 'a dog clutch with a lever', 'a friction clutch', 'a disc brake', 'a disk brake', 'two disc brakes', 'a drum brake', 'a band brake', 'a brake caliper', 'a disc brake caliper', 'a clutch that slides on a spline',
     ],
+    'Automaton or moving figure': [
+      'an automaton', 'two automatons', 'a wooden automata', 'a crank toy', 'a hand crank toy', 'a hand-cranked toy', 'an automaton with a hand crank', 'a moving figure', 'a flapping bird with wings', 'a bird with flapping wings',
+      'a bird that flaps its wings', 'a dragon with wings that flap', 'make the wings flap', 'an automaton with a waving figure', 'a waving figure on a crank', 'a man that waves his arm',
+    ],
     'Telescoping pole or nested slide': [
       'a telescoping pole', 'a telescopic tube', 'a telescoping arm', 'a telescopic slide', 'an extending arm', 'two drawer runners', 'a pole that extends', 'arms that extend', 'a tripod with telescoping legs', 'nested tubes',
     ],
@@ -164,6 +168,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'tap a hole', 'a tap', 'tap it for M6', 'an M6 tap', 'tap the screen', 'tap water', 'the valves of an engine', 'a valve cover', 'a heart valve',
     'a faucet adapter', 'an adapter for my garden tap', 'a bracket for a ball valve', 'a water tap handle',
     'a brake', 'brake the wheel', 'a clutch bag', 'a leather clutch', 'she clutches the bag', 'a clutch pencil', 'a clutch lever', 'disc brake pads', 'a bracket for a disc brake', 'a caliper',
+    'a bird house', 'a bird feeder', 'an action figure', 'a stand for an action figure', 'a figure', 'a wing nut', 'a box with a flap', 'a toy',
     'an umbrella stand', 'umbrella holders', 'a stand for my umbrella', 'a base for a big parasol', 'a parasol base', 'a hook for umbrellas', 'an antenna', 'a clothes dryer', 'ribs under the shelf',
     'a train pantograph', 'the pantograph of a model train', 'a copy of this', 'copy the arm', 'trace the drawing',
     'a different gear', 'different gears', 'a robot with differential drive', 'a differential equation',
@@ -925,6 +930,31 @@ test('a cam takes its follower along by the stated tie and comes back to where i
   const joints = [turns('cam', [0, 1, 0], [0, 0, 0], { min: 0, max: 360 }), { id: 'follower', group: 'follower', type: 'slide', dir: [0, 0, 1], min: 0, max: lift }];
   const ties = [{ id: 'lift', joints: ['cam', 'follower'], follows }];
   for (const [to, height] of [[60, lift / 2], [150, lift], [330, 0], [360, 0]]) near(ride(joints, ties, 'cam', to).follower, height);
+});
+
+const AUTOMATON = 'Automaton or moving figure';
+
+test('a cam or a crank that is named with a moving figure still brings its own notes', () => {
+  assert.deepEqual(findAll('', 'an automaton with a cam and follower'), [AUTOMATON, 'Cam and follower']);
+  assert.deepEqual(findAll('', 'a flapping bird with a crankshaft'), [AUTOMATON, 'Crank and piston']);
+  assert.deepEqual(findAll('Automaton', 'add a cam follower'), [AUTOMATON, 'Cam and follower']);
+});
+
+test('the stated eccentric nods a head by 30 degrees, and a stated table lets a cam come later', () => {
+  says(AUTOMATON, '4 * E beside the hinge at the neck', "the disc's middle straight above the shaft", 'it nods 30 degrees down', '[[0,0],[p,0],[p + 120,lift],[360,0]]', 'a slide from -lift to 0 and [[0,0],[180,-lift],[360,0]]');
+  const crank = turns('crank', [0, 1, 0], [0, 0, 0], { min: 0, max: 360 });
+  const wide = { min: -720, max: 720 };
+  for (const E of [3, 4]) {
+    const joints = [crank, turns('rod', [0, 1, 0], [0, 0, E], { on: 'crank', ...wide }), turns('head', [0, 1, 0], [4 * E, 0, 80], wide)];
+    const ties = [pin('rod', 'head', [0, 0, 80])];
+    near(Math.abs(ride(joints, ties, 'crank', 180).head), 30, 0.5);
+    near(ride(joints, ties, 'crank', 360).head, 0);
+  }
+  const [p, lift] = [90, 10];
+  const joints = [crank, ...['late', 'down'].map((group) => ({ id: group, group, type: 'slide', dir: [0, 0, 1], min: -lift, max: lift }))];
+  const ties = [{ id: 'a', joints: ['crank', 'late'], follows: [[0, 0], [p, 0], [p + 120, lift], [360, 0]] }, { id: 'b', joints: ['crank', 'down'], follows: [[0, 0], [180, -lift], [360, 0]] }];
+  for (const [to, late] of [[90, 0], [150, lift / 2], [210, lift], [360, 0]]) near(ride(joints, ties, 'crank', to).late, late);
+  for (const [to, down] of [[90, -lift / 2], [180, -lift], [360, 0]]) near(ride(joints, ties, 'crank', to).down, down);
 });
 
 test('the stated ties of a slide move the nut as the thread does and the belt as its pulley does', () => {

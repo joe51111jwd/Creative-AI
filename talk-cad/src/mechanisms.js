@@ -184,7 +184,7 @@ Moves: turning the screw about its own axis draws the side blocks together. All 
   {
     name: 'Hand crank with gears',
     words: ['hand crank', 'geared crank', 'gear crank', 'crank gear', 'crank and gear', 'crank with gear', 'hand cranked gear'],
-    yields: ['Gearbox or gear train', 'Planetary gears', 'Worm drive', 'Rack and pinion', 'Linear slide with a screw or belt', 'Two-axis table or gantry', 'Gear pump', 'Peristaltic pump', 'Syringe pump', 'Conveyor'],
+    yields: ['Gearbox or gear train', 'Planetary gears', 'Worm drive', 'Rack and pinion', 'Linear slide with a screw or belt', 'Two-axis table or gantry', 'Gear pump', 'Peristaltic pump', 'Syringe pump', 'Conveyor', 'Automaton or moving figure'],
     about: `Bodies: a frame or housing, a crank arm with a knob, a drive shaft, a large gear, a small gear and a driven shaft.
 Frame: one or two flat plates 0.03 to 0.06 thick, or a closed box, with a round hole or a fixed post for each shaft.
 Crank: a flat arm 0.3 to 0.5 long, fixed to the outer end of the drive shaft. The knob, 0.08 to 0.12 across and 0.15 to 0.25 long, stands on a pin at the arm's far end, parallel to the shaft and pointing away from the frame.
@@ -409,6 +409,32 @@ Joints: the cam turns about the shaft's axis, 0 to 360. The follower has its own
 Ties: one for each follower, with "follows", from the cam's hinge to the follower's slide: [[0,0],[120,lift],[180,lift],[300,0],[360,0]] rises, rests at the top, comes down and rests at the bottom. The first number is the cam's angle and the second the follower's height there. The table goes on for a full turn and ends at the height it starts from. Spread a high lift over more degrees, or the cam gets larger.
 Motion: none to send. Turning the cam takes the follower along by the tie.
 Moves: the cam turns with its shaft, and the follower slides up as the nose comes round and down again after it, without turning.`,
+  },
+  {
+    name: 'Automaton or moving figure',
+    words: [
+      'automaton', 'automata', 'crank toy', 'cranked toy', 'hand crank toy', 'hand cranked toy', 'toy with a crank', 'moving figure', 'figure that moves', 'figure on a crank',
+      'waving figure', 'figure that waves', 'waves its arm', 'waves his arm', 'waves her arm', 'waves its hand', 'waves his hand', 'waves her hand',
+      'flapping bird', 'flapping wing', 'flaps its wing', 'flap its wing', 'wings that flap', 'wings flap',
+    ],
+    about: `Bodies: a box open at the front or a frame, one shaft with a hand crank, a cam, crank pin or gear on it for each movement, a rod up from each, and the figure on top.
+Frame: a base, two upright walls and a top, 4 to 5 mm thick. The shaft goes through both walls in holes 0.4 mm wider, with a collar inside each wall, 0.5 mm off it. Everything on the shaft clears base, walls and top by 2 mm all the way round.
+Shaft: 8 mm across, with all cams, crank pins, webs, collars and the handle in one group. The arm of the handle is outside, 1 mm off the wall, with a knob at its end. Arm and knob stay shorter than the shaft is high, or they hit the table.
+Which way: what a crank pin or eccentric swings turns about an axis parallel to the shaft. Wings that flap or arms that wave at the sides need the shaft from front to back, along Y; a head that nods to the front needs it from side to side, along X.
+Gaps: 0.3 to 0.4 mm round shafts, pins and rods, 0.4 mm between pieces side by side on one pin, and 1 mm on each side of a rod in a slot. Pins are 4 mm across, or 3 for a hinge, and rods 4 mm thick with an eye 8 mm across round each pin.
+UP AND DOWN: a cam with a follower. The cam is a "cam" step, d 20, h 8, roller 8, a lift of 5 to 15 mm. The rod has the roller at its foot and slides through a guide in the top. Make the rod square, 6 mm, in a square hole, as a round one lets the figure turn. The guide is at least 12 mm long, a boss on the top if needed. Its slide points up, from 0 to the lift, with one tie with "follows" from the crank: [[0,0],[120,lift],[180,lift],[300,0],[360,0]]. The figure's weight brings it down.
+WINGS OR ARMS: a crank pin between two webs on the shaft, R = 6 to 12 mm off its axis, with one rod for each wing side by side on that pin. The webs are discs of radius R + 5, 0.4 mm beside the rods.
+Each wing has its hinge at a = 13 mm from the middle, 5 mm outside a body 16 mm wide, on a pin along the shaft's way between two ears of the body, in front of and behind the wing. The rod's upper pin is in the wing itself, only e = 2 * R out from the hinge: the wing then swings 30 degrees up and about 30 down. A pin closer to the hinge locks; e = 3 * R gives 20 each way.
+The hinges are 9 * R above the shaft, at the height of the body's underside, so that the rods never reach the body. In the wing is a slot round the pin, 0.5 * e but at least 8 mm to each side of it and 1 mm wider than both rods, with the pin across it.
+The top has one long slot for both rods, from -(a + e + 4) to a + e + 4 across. The body stands on two posts, in front of and behind this slot, clear of the wings.
+Model it with the crank pin at the top and both wings up by 30 degrees, each step of a wing with the same "rot" about its hinge. The upper pins are then at a + e * cos(30) to the side and e * sin(30) above the hinges, and each rod is drawn straight from the crank pin to its own.
+Joints: the crank 0 to 360. Each rod has a hinge about the crank pin, "on" the crank, and each wing a hinge on the body, all with wide limits, -720 to 720. Ties: one pin for each wing, groups rod and wing, at the upper pin. No "ratio" and no "follows".
+One waving arm is the same with one rod, the shoulder as the hinge.
+NODDING: an eccentric, a round disc on the shaft with its middle E = 3 to 4 mm off the axis, 2 * E + 4 mm wider than the shaft. A rod with a ring round the disc, 0.6 mm wider inside and 4 mm thick, goes up through a slot in the top to a pin in the head, 4 * E beside the hinge at the neck. Model it with the disc's middle straight above the shaft and the head level: it nods 30 degrees down and comes back. The rod's hinge is at the disc's middle, "on" the crank, and one pin ties rod and head; both hinges get -720 to 720.
+TURNING: two bevel gears, "gear" steps with "partner", 16 teeth each, module 1.5, h 4. One is on the shaft, the other at the foot of an upright round rod that turns in the top, with a collar 0.4 mm above and one below it. With the shaft along Y, axis lines crossing at [0,0,s]: the first has "axis":"+Y" at [0,-module*teeth2/2,s] and no "turn", the second "axis":"-Z" at [0,0,s + module*teeth1/2] and "turn":"180/teeth2". The rod ends above the shaft. Hinges about "+Y" and "-Z", the second with wide limits, tie ratio -teeth1/teeth2. More teeth on the second turn the figure slower.
+Figure: fastened to its rod, so in the rod's group: a square peg, or a round one with a flat, 8 to 10 mm into a hole 0.2 mm wider, glued. A piece that stands still is on a post of the top instead.
+Timing: every movement hangs on the one crank, so each comes once in a turn. To let one come later by p degrees, put its crank pin or eccentric p degrees further back round the shaft, and draw its rod and figure as they stand there. For a cam, let its table rest first: [[0,0],[p,0],[p + 120,lift],[360,0]]. Every table begins at 0 with 0, so for one that goes down while the other goes up, model it at its top with a slide from -lift to 0 and [[0,0],[180,-lift],[360,0]]. Cams and pins sit side by side along the shaft, 2 mm apart.
+Moves: turning the handle once takes every movement through its whole way and back to where it began.`,
   },
   {
     name: 'Universal joint',

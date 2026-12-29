@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1348,7 +1348,7 @@ const isPlaying = (m, alone) => Boolean(player) && (alone || !ONLY_ALONE.test(m[
 // These also count at the start of a longer sentence.
 const COMMANDS = [
   [/^(cancel( (it|that|measuring))?|never ?mind|go back|back to the camera|stop measuring|unfreeze)$/, viewOnly(closeMeasure), (_, alone) => alone && measuring()], // else some of these are undo
-  [{ exec: stepsToUndo }, onScreen((steps) => undo(steps))],
+  [{ exec: (words) => (rejectsLast(words) ? null : stepsToUndo(words)) }, onScreen((steps) => undo(steps))],
   [/^(never ?mind|(forget|ignore) (about )?(it|that))$/, onScreen(cancelUnanswered), (_, alone) => !alone || canCancel() || !claudeAsks()], // else it is an answer
   [/^put (it|that|them( all)?|everything|(all )?the pieces?) back( in( its| their)? place)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // else it is redo
   [/^put (?:the (.+?) back(?: (?:on|in|in place|in its place))?|back the (.+))$/, (m) => putPiecesBack(outNamed(m[1] ?? m[2], s.part, viewer.out)), (m) => outNamed(m[1] ?? m[2], s.part, viewer.out).length > 0],
@@ -1414,6 +1414,9 @@ const retryAsked = (words, text) => words === 'retry' || (/^try( that)?$/.test(w
 
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
+  [/^put it back (to )?(the way|how) it was( before)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // like "put it back"
+  // "I didn't mean that" may also answer Claude's question.
+  [{ exec: (words) => rejectsLast(words) && words }, onScreen(() => undo()), (words) => canCancel() || !claudeAsks() || !words.includes(' mean')],
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
   [{ exec: (words) => turnedRound(words, s.part) }, turnRound], // what follows in a longer sentence may say which way, so that goes to Claude
   [{ exec: (words) => sizeAsked(words, s.part) }, viewOnly(sayKnownSize), ownModel],
@@ -1479,6 +1482,7 @@ function splitCommand(text) {
   if (whole) return { command: whole, rest: null };
   const [first, rest] = splitSentence(text) || [];
   const command = first ? commandIn(first, COMMANDS, false) : null;
+  if (command && rejectsLast(withoutStart(plainWords(rest)))) return { command, rest: null }; // the reason for "undo that", which must not undo twice
   // In "hide the lid and handle" the handle is one more piece, that was not found. So nothing is hidden or moved, and Claude gets all of it.
   const listing = command && LISTS_PIECES.test(command.words) && mayStartWithName(rest);
   return { command: listing && !splitCommand(rest).command ? null : command, rest };
@@ -1494,7 +1498,7 @@ const mayTurnPiece = (words) => Boolean(turnAsked(words) || overAsked(words)) &&
 function commandAfter(text) {
   const [first, rest] = splitSentence(text) || [];
   const command = first ? wholeCommand(rest) : null;
-  if (!command || UNCLEAR_AFTER.test(command.words) || mayTurnPiece(command.words)) return null;
+  if (!command || UNCLEAR_AFTER.test(command.words) || rejectsLast(command.words) || mayTurnPiece(command.words)) return null;
   return [text.includes(`${first}?`) ? `${first}?` : first, rest]; // some changes don't count as a question
 }
 

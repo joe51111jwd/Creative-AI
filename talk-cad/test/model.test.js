@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3678,6 +3678,19 @@ test('how many steps a sentence asks to undo is read from the whole of it', () =
   };
   for (const [said, steps] of Object.entries(cases)) assert.equal(stepsToUndo(plainWords(said)), steps, said);
   for (const said of ['Undo the hole', 'Undo that last hole', 'Take back the lid', 'Undo the change to the lid', 'Undo that one on the left', 'Undo all the holes', 'Undo the two holes on the left', 'Undo the last two holes', 'Undo the two steps on the left', 'Undo step 2', 'Undo the last two changes and make it wider', 'Undo everything on the left', 'Undo the last zero changes', 'Undo one and a half steps', 'Go back 5 mm', 'Go back to the front', 'Go back to the two holes', 'Two changes']) assert.equal(stepsToUndo(plainWords(said)), null, said);
+});
+
+test('a whole sentence that rejects the last change asks to undo it, and a longer one does not', () => {
+  const rejecting = ["I didn't mean that", 'I did not mean that.', "That's not what I meant!", "That wasn't what I meant", 'It was better before', 'That was better before.', 'I liked it better before', 'Put it back the way it was', 'Please put it back how it was'];
+  for (const said of rejecting) {
+    assert.ok(rejectsLast(plainWords(said)), said);
+    assert.equal(stepsToUndo(plainWords(said)), 1, said);
+  }
+  for (const said of ["I didn't mean that, I meant the other hole", "I didn't mean that hole", 'The lid was better before', 'It was better before the hole', 'Put the lid back the way it was', 'That is what I meant', 'It is better than before']) {
+    assert.ok(!rejectsLast(plainWords(said)), said);
+    assert.equal(stepsToUndo(plainWords(said)), null, said);
+  }
+  assert.ok(!rejectsLast('undo that'));
 });
 
 test('how many steps a sentence asks to redo is read from the whole of it', () => {

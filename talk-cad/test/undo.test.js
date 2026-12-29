@@ -565,6 +565,46 @@ test('"never mind" cancels only words without an answer, and is an answer itself
   assert.equal(spoken().length, asked + 4);
 });
 
+test('a sentence that rejects the last change takes it back, or cancels what has no answer yet, and a longer one goes to Claude', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  await count(0);
+  await told('there is a plate with a wall', [
+    { say: 'A plate.' }, { param: 'wall', value: 2, unit: 'mm', source: 'said', label: 'Wall' },
+    { feature: { id: 'plate', type: 'extrude', depth: 'wall', shape: { kind: 'rect', w: 40, h: 20 } } },
+  ]);
+  const wall = (mm) => dimsAre('40 mm', '20 mm', `${mm} mm`);
+  await wall(2);
+  const asked = spoken().length;
+  for (const words of ["I didn't mean that", "That's not what I meant", 'It was better before', 'That was better before', 'I liked it better before', 'Put it back the way it was', 'Put it back how it was']) {
+    await speak('Make the wall 5 mm');
+    await wall(5);
+    await speak(words);
+    await saidIs('Took that back.');
+    await wall(2);
+  }
+  assert.equal(spoken().length, asked);
+
+  await speak('Make the wall 5 mm');
+  await wall(5);
+  const { opened, open } = gate();
+  bench.answers = [[{ wait: opened }, { say: 'A peg.' }, cylinder('peg', 4)]];
+  await speak('there is a peg on it');
+  for (let i = 0; i < 100 && spoken().length === asked; i++) await wait(50);
+  assert.equal(spoken().length, asked + 1);
+  await speak("I didn't mean that");
+  await saidIs('Cancelled that.');
+  open();
+  await wait(1500);
+  await wall(5);
+  await count(1);
+
+  const longer = "I didn't mean that, I meant the other hole";
+  await told(longer, [{ say: 'The other one.' }]);
+  assert.ok(spoken().at(-1).prompt.includes(`NEW words:\n${longer}\n`));
+  await wall(5);
+});
+
 test('"never mind", "cancel that" and Undo stop a check they asked for, and keep the last change', async () => {
   const { page } = bench;
   const kept = () => page.evaluate(() => {

@@ -3427,9 +3427,14 @@ const UNDO_ONE = /^(undo( once)?|(undo|revert) (it|that|this)|(undo|revert|take 
 const UNDO_ALL = /^((undo|revert) (everything|it all|all(( of)? (it|that|this))?|all( of)?( the| my| your)? changes)|take (everything|it all) back)$/;
 const UNDO_MANY = /^((undo|revert|take back) ((the )?(last|previous) )?#( (changes?|things?|steps?|edits?))?( you( just)? (made|did))?|(undo|revert)( it| that)? # times?|go back # ?(steps?|changes?|versions?|times?)?)$/;
 
+const REJECTS = /^(i (didn't|did not) mean that|(that's|that is|that was) not what i meant|that wasn't what i meant|(it|that) was better before|i liked (it|that) better before|put it back (to )?(the way|how) it was( before)?)$/;
+
+// Whether a whole sentence in plain words rejects the last change without saying undo. What follows it in a longer one says what they do want.
+export const rejectsLast = (plain) => REJECTS.test(plain);
+
 // How many steps a whole sentence in plain words asks to undo: 2 for "undo the last two changes", Infinity for "undo everything".
 // Null for anything else, such as "undo the two holes on the left".
-export const stepsToUndo = (plain) => stepsAsked(plain, UNDO_ONE, UNDO_ALL, UNDO_MANY);
+export const stepsToUndo = (plain) => (rejectsLast(plain) ? 1 : stepsAsked(plain, UNDO_ONE, UNDO_ALL, UNDO_MANY));
 
 const REDO_ONE = /^(redo( once)?|redo (it|that)|redo ((the|that|this|my) )?((last|next|previous) )?(change|step)|redo (the )?(last|next) (one|thing)|put (it|that( change)?) back)$/;
 const REDO_ALL = /^redo (everything|it all|all(( of)? (it|that|this))?|all( of)?( the| my| your)? changes)$/;

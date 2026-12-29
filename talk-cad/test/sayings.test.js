@@ -557,6 +557,23 @@ test('a turn by some degrees turns the view, but not a crank, what the camera sh
   assert.deepEqual(commandAfter('make the wall 3 mm and rotate the view 90 degrees'), ['make the wall 3 mm', 'rotate the view 90 degrees']);
 });
 
+test('rejecting the last change undoes it, only as the whole sentence', () => {
+  const [state] = STATES;
+  const { runs, splits, commandAfter } = appWith(state);
+  const asking = commandsWith({ ...state, asks: 'Did you mean the left hole?' });
+  const pending = commandsWith({ ...state, asks: 'Did you mean the left hole?', waiting: [{}] });
+  for (const words of ["I didn't mean that", "No, that's not what I meant.", 'It was better before', 'That was better before', 'I liked it better before', 'Put it back the way it was', 'Put it back how it was']) {
+    assert.equal(runs(words), 'undo', words);
+    assert.equal(pending(words), 'undo', words);
+    assert.equal(asking(words), / mean/.test(words) ? false : 'undo', `${words}, while Claude asks`);
+    assert.equal(splits(`${words.replace('.', '')}, make the other hole wider`), null, words);
+    assert.equal(commandAfter(`make the wall 3 mm, ${words}`), null, words);
+    assert.deepEqual(splits(`Undo that, ${words}`), ['undo that', null], `${words}, as the reason`);
+  }
+  assert.equal(splits("I didn't mean that, I meant the other hole"), null);
+  assert.equal(commandsWith({ ...state, out: ['lid'] })('put it back the way it was'), 'putPiecesBack');
+});
+
 test('"flip it over" turns the view over, but not what the camera shows or what Claude asked about', () => {
   const [state] = STATES;
   const { runs, splits, commandAfter } = appWith(state);

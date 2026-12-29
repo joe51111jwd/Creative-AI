@@ -44,6 +44,10 @@ test('what the README says you can say to the 3D view, about reading aloud, and 
     assert.ok(said.length > 1, name);
     for (const words of said) assert.ok(known(plainWords(words)), `${name}: "${words}"`);
   }
+  // Only Claude can make these, so no command of the page may catch them.
+  const asked = [...entries.find((e) => e.name === 'Ask for a thread or letters').text.matchAll(/"([^"]+)"/g)].map(([, words]) => words);
+  assert.ok(asked.length > 1);
+  for (const words of asked) assert.ok(!known(plainWords(words)), words);
 });
 
 test('both notes name the voice among what may leave the computer', () => {

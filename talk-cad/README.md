@@ -10,6 +10,7 @@ What works in both, and what the camera adds:
 - **See what you can say:** press **What can I say?** under the box for typing, or say "help", "what can I say", "what can you do" or "show me the commands". The list has only what works at that moment, and goes away with the next thing you say.
 - **Watch it build:** a rough shape is up a few seconds after your first words. Each thing you say changes it at once, and the details from the pictures are worked in while you go on talking.
 - **Say it:** "It's a bracket, sixty millimetres wide, four mil plate, two six mil holes forty apart."
+- **Ask for a thread or letters:** say "give the jar a screw lid" for a real thread on the neck and a matching one in the lid, or "put JAMES 24 on the front in raised letters" or "engrave the name JAMES in the lid" for letters that stand out or are cut in. Letters are always capitals.
 - **Show it:** new sides are noticed and modelled as you turn the part, even if you say nothing. Once a few sides are in, the shape is checked against all of them. As soon as four sides are known, with the underside and two opposite ones among them, it is compared once with the best six together. It is checked again after every six changed steps, and once when you press Stop if the model has changed since. After four looks in a row that change nothing it says so once, and waits until you say something or press **Model this view**.
 - **Light it:** press **Light** under the camera, or say "light on", and a wide white frame around the camera picture lights the part with the screen. Say "light off" to end it. It works best close to a bright screen.
 - **Hear it:** press **Read aloud**, or say "read aloud", "read it aloud", "read it to me" or "turn on read aloud", and each question is read out, so you need not look at the screen. Say "stop reading", "stop reading aloud" or "turn off read aloud" to end it. Your choice is kept after a reload.
@@ -148,6 +149,6 @@ To see for yourself that a bad request cannot end the server, start Talk CAD and
 ## Limits
 
 - A ruler read from a picture is good to about a millimetre, and only where it touches the part. Say or measure the sizes that matter.
-- Threads are recorded by name on the hole and are not cut into the model.
+- A real screw thread can be made on the outside of a neck, bolt or rod, and inside a matching lid, cap or nut. A tapped hole, such as M6, only keeps the name of its thread: the hole itself stays smooth.
 - Best for made things: plates, brackets, housings, shafts, flanges. Free-form shapes come out as approximations.
 - It will not model weapons or parts of them.

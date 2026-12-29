@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyPart } from '../src/model.js';
+import { applyLine, emptyPart } from '../src/model.js';
 import { buildPrompt } from '../src/prompt.js';
+import { loadKernel } from './load-kernel.js';
 
 test('Claude is told how and when to round a step', () => {
   const prompt = buildPrompt({ part: emptyPart() });
@@ -12,6 +13,45 @@ test('Claude is told how and when to round a step', () => {
   assert.match(steps, /only for edges that exist once steps are joined/);
   assert.match(prompt, /outer edges in the pictures are sharp or soft/);
   assert.match(prompt, /Moulded and cast bodies .* without being told/);
+});
+
+const stepsText = () => {
+  const prompt = buildPrompt({ part: emptyPart() });
+  return prompt.slice(prompt.indexOf('\nSTEPS'), prompt.indexOf('\nLIMITS'));
+};
+
+test('Claude is told about groups, joints and matching the pose', () => {
+  const steps = stepsText();
+  assert.match(steps, /"group":"lid" makes it part of a moving piece/);
+  assert.match(steps, /\{"joint":\{"id","group","axis":"-X","at":\[x,y,z\],"min":0,"max":90,"now":0\}\}/);
+  assert.match(steps, /each moving piece in its own group and add its hinge as soon as the pivot is known/);
+  assert.match(steps, /every group in its closed position/);
+  assert.match(steps, /opened or closed, set "now" to match that angle, even if nothing else changed/);
+  assert.match(steps, /do not leave it out because it is hidden when closed/);
+  assert.match(steps, /Do not ask them to close it again until the inside is modelled/);
+  for (const task of ['words', 'fill', 'look', 'check']) {
+    const prompt = buildPrompt({ part: emptyPart(), task });
+    assert.match(prompt.slice(prompt.indexOf('---- NOW ----')), /\{"joint"\} line/, task);
+  }
+});
+
+test('the hinged lid in the prompt builds, and opens upwards', async () => {
+  const part = emptyPart();
+  const lines = stepsText().split('\n').filter((l) => /^\{"(feature|joint)":\{"id":/.test(l)).map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map((l) => applyLine(part, l).kind), ['feature', 'feature', 'joint']);
+  const out = (await loadKernel()).build(part);
+  assert.deepEqual(out.problems, []);
+  assert.ok(Math.abs(out.box[1][2] - (20 + 44 * Math.SQRT1_2)) < 0.01, `${out.box[1][2]}`);
+});
+
+test('the prompt lists each joint with its angle, and nothing without one', () => {
+  const part = emptyPart();
+  const without = buildPrompt({ part });
+  assert.doesNotMatch(without, /\nJoints, /);
+  delete part.joints; // as in parts saved before there were joints
+  assert.equal(buildPrompt({ part }), without);
+  applyLine(part, { joint: { id: 'pivot', group: 'arm', axis: '-Y', at: ['length/2', 0, 13], max: 180, now: 35 } });
+  assert.match(buildPrompt({ part }), /\nJoints, .*\n\{"id":"pivot","group":"arm",.*"now":35\}\n/);
 });
 
 test('Claude is told to make one body hollow, and to model an inside it was shown', () => {

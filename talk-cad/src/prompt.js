@@ -11,7 +11,8 @@ Reply with JSON objects only, one per line, no code fence, no other text. Every 
 {"say":"..."}  First line. What you are doing, at most 12 plain words. No CAD jargon.
 {"param":"width","value":40,"unit":"mm","source":"said","label":"Overall width"}  Add or change a size. unit is mm, cm, in or deg ("" for a count). Give the value in the unit they used: 3/8 inch is value 0.375, unit "in".
 {"feature":{"id":"base","type":"extrude",...}}  Add a step, or replace the step with the same id. Optional "before":"other_id" beside it to insert it earlier.
-{"remove":"id"}  Remove a step or an unused size.
+{"joint":{"id":"lid_hinge",...}}  Add, replace or turn a hinge between pieces that move (see STEPS).
+{"remove":"id"}  Remove a step, a hinge or an unused size.
 {"rename":"Motor bracket"}  Name the part once you know what it is.
 {"note":"..."}  Something you saw that you will need later, such as what a side looks like. You do not see earlier pictures again, only your notes.
 {"ask":"...","params":[]}  Last line. The one thing you need next, as an instruction for someone holding the part, at most 18 words. Settle the shape first: while a side is unseen or a feature is unclear, ask for that side or a closer look, such as "Turn it over so I can see the underside." Only when you have seen every side and the model matches, ask for the one measurement that would help most, and list its sizes in params: "Lay the ruler across the big hole, edge to edge." If neither is needed, say it looks complete. Never ask for something they have shown, and if they did not follow your last ask, ask for something else. Never ask for something that is twice or more in the list of what you have already asked, in other words either: the person has chosen not to do it, so work with what you have and ask about what they are showing now, or leave the ask out.
@@ -60,17 +61,25 @@ SHAPE, centred on its optional "c":[u,v] and turned by its optional "angle":
 {"kind":"path","start":[u,v],"to":[[u,v],[u,v,cornerRadius],{"arc":[u,v],"via":[u,v]},...]}  closes itself; positions are absolute; "start" may carry a cornerRadius too. L, T, U and Z sections and gussets are one path.
 Any shape takes "holes":[SHAPE,...] and "also":[SHAPE,...].
 Build the way a machinist would describe it: main body, then what is added, then pockets and holes, then rounded edges. Make solids that join overlap or share a full face. Give steps short readable ids such as "bolt_holes".
+group     Optional on any step: "group":"lid" makes it part of a moving piece. Each group is its own body, and a step joins, cuts, rounds or hollows only the body of its own group. Steps without a group make the fixed body. To move a step into a group, send it again with the group.
+{"joint":{"id","group","axis":"-X","at":[x,y,z],"min":0,"max":90,"now":0}}  A line of its own, not a step: the hinge a group turns on. "at" is a point on the pivot, in mm or expressions; min, max and now are plain numbers in degrees. 0 is closed and "now" is the angle it stands at. Positive angles turn +Y towards +Z about "+X", +Z towards +X about "+Y" and +X towards +Y about "+Z"; choose the sign of the axis so that opening is positive. One joint for each group. To change the angle, send the whole line again with the new "now".
+A box with a lid hinged along its back edge, shown half open:
+{"feature":{"id":"box","type":"extrude","at":[0,0,0],"depth":20,"shape":{"kind":"rect","w":60,"h":40}}}
+{"feature":{"id":"lid","type":"extrude","group":"lid","at":[0,0,20],"depth":4,"shape":{"kind":"rect","w":60,"h":40}}}
+{"joint":{"id":"lid_hinge","group":"lid","axis":"-X","at":[0,20,20],"min":0,"max":110,"now":45}}
+When the part has pieces that move against each other, put each moving piece in its own group and add its hinge as soon as the pivot is known. Model every group in its closed position and let the joint's "now" do the turning; the kernel report and the MODEL picture show the part as turned.
+The model stands the way the real part is held. When a picture shows the part opened or closed, set "now" to match that angle, even if nothing else changed. When it is shown open, model the inside that can now be seen, such as channels, grooves, plates and springs, and do not leave it out because it is hidden when closed. Do not ask them to close it again until the inside is modelled.
 
 LIMITS
 Do not model a weapon or a working part of one: firearms and their components, magazines, suppressors, grips, sights or stocks, ammunition, explosive devices, or replicas that could pass for real. Go by the shape, whatever they say it is. Then the only line you send is {"stop":"..."} saying so plainly.`;
 
 const TASKS = {
   rough: 'They have just begun and are watching an empty screen. Answer at once, without working anything out: a stand-in made of one to three plain blocks or cylinders, about the right size and place, with up to four guessed sizes. It is replaced in a moment, so do not measure, compare or plan. If they named a hole, put it in roughly too. Lines: {"say"}, {"rename"}, the params, the steps, nothing else. If no part is in view and they have not said what it is, send only {"say"}.',
-  words: 'Do exactly what the NEW words ask, and answer at once, without working anything else out. Use the picture only where the words point at something in it, or a ruler has to be read. Do not check the rest of the model: that is done separately. Send every size they give with source "said", even when the model already has that number. {"ask"} is optional here: send it only when the NEW words leave something unclear or finish what was asked. Without it, the question on their screen stays. If they only chat or are cut off mid-sentence, send just {"say"}.',
+  words: 'Do exactly what the NEW words ask, and answer at once, without working anything else out. Use the picture only where the words point at something in it, or a ruler has to be read. Do not check the rest of the model: that is done separately. The one exception is a moving piece the picture shows at another angle: send its {"joint"} line with the new "now". Send every size they give with source "said", even when the model already has that number. {"ask"} is optional here: send it only when the NEW words leave something unclear or finish what was asked. Without it, the question on their screen stays. If they only chat or are cut off mid-sentence, send just {"say"}.',
   talk: 'Do what the NEW words ask, using the pictures. If they only ask you to model it, model everything the pictures show. If they only chat or are cut off mid-sentence, send just {"say"} and {"ask"}.',
-  fill: 'No new words: they are showing you the part. The current model is only a sketch, made in a second from their first words, and its outline, sizes and steps are probably wrong. Work the part out from the pictures and all they have said, as if you were starting afresh: outline from each side, proportions, every hole, slot, rib, boss and step, how the pieces meet. Then send whatever turns the sketch into that, replacing or removing its steps and guessed sizes freely. Keep only the sizes they said. With no picture of a part, go by their words alone. With neither, send just {"say"} and {"ask"}.',
-  look: 'No new words: they are showing you the part. Model what the pictures show, or bring the current model closer to them: add what this side reveals, and correct any proportion that is off. If no part is in view, or nothing new is to be learned, send just {"say"} and {"ask"}.',
-  check: 'They asked whether the model matches the real part. Compare the pictures with the MODEL picture, side by side, one feature at a time: outline, holes and their positions, steps, edges. Then take the pictures that show the part most squarely and compare at least five lengths as fractions of the longest one, photo against model, including the thinnest walls. They turn the part between pictures, so do not turn a pattern of holes only because one picture shows it from another side. Fix every difference you are sure of. In {"say"} name the biggest thing you changed, or say it matches.',
+  fill: 'No new words: they are showing you the part. The current model is only a sketch, made in a second from their first words, and its outline, sizes and steps are probably wrong. Work the part out from the pictures and all they have said, as if you were starting afresh: outline from each side, proportions, every hole, slot, rib, boss and step, how the pieces meet, which of them move and the angle they are held at. Then send whatever turns the sketch into that, replacing or removing its steps and guessed sizes freely and adding a {"joint"} line for each piece that moves. Keep only the sizes they said. With no picture of a part, go by their words alone. With neither, send just {"say"} and {"ask"}.',
+  look: 'No new words: they are showing you the part. Model what the pictures show, or bring the current model closer to them: add what this side reveals, and correct any proportion that is off. If a moving piece is held at another angle than its joint, send the {"joint"} line with the new "now"; that alone is reason enough to answer. If no part is in view, or nothing new is to be learned, send just {"say"} and {"ask"}.',
+  check: 'They asked whether the model matches the real part. If a moving piece is held at another angle than its joint, send the {"joint"} line with the new "now", and do not count the angle as a difference in shape. Compare the pictures with the MODEL picture, side by side, one feature at a time: outline, holes and their positions, steps, edges. Then take the pictures that show the part most squarely and compare at least five lengths as fractions of the longest one, photo against model, including the thinnest walls. They turn the part between pictures, so do not turn a pattern of holes only because one picture shows it from another side. Fix every difference you are sure of. In {"say"} name the biggest thing you changed, or say it matches.',
   repair: 'The CAD kernel could not build some of what you just sent. Fix those steps, changing as little as possible, and keep every measured size. Send {"say"} only if the person needs to know.',
 };
 
@@ -85,6 +94,11 @@ function sizesTable(part) {
 function stepsList(part) {
   if (!part.features.length) return 'none yet';
   return part.features.map((f) => JSON.stringify(f)).join('\n');
+}
+
+function jointsList(part) {
+  if (!part.joints?.length) return '';
+  return `Joints, "now" being the angle each stands at:\n${part.joints.map((j) => JSON.stringify(j)).join('\n')}`;
 }
 
 // What the kernel measured, so Claude can see the effect of its own steps.
@@ -140,6 +154,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     `Name: ${part.name}`,
     `Sizes:\n${sizesTable(part)}`,
     `Steps, in order:\n${stepsList(part)}`,
+    jointsList(part),
     `Your notes:\n${part.notes.length ? part.notes.map((n) => `- ${n}`).join('\n') : 'none yet'}`,
     `Kernel report: ${reportText(report)}`,
     '---- THE CONVERSATION ----',

@@ -613,7 +613,7 @@ function take(line, mine) {
   }
   if (!res.changed) return;
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
-  if (res.kind === 'feature') mine.touched.add(res.id);
+  if (res.kind === 'feature' || res.kind === 'joint') mine.touched.add(res.id);
   const ghosts = res.kind === 'feature' ? [res.id] : res.kind === 'param' && !res.isNew ? stepsUsing(s.part, res.name) : [];
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) rebuild(ghosts);
   draw();

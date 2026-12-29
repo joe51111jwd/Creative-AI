@@ -2072,7 +2072,14 @@ const sayHowTo = (asked) => sayAloud(howToSaid(asked, {
   part: s.part, own: ownModel(), pieces: viewer.pieces, apart: viewer.apart, out: viewer.out.length > 0, inside: viewer.inside, plays: Boolean(round), playing: Boolean(player),
 }));
 
-const ASKS_SAYINGS = /^(help( me)?|what (else )?can i (say|do)( (here|now))*|what can you do|show me what i can say|(show( me)?|list) the commands)$/;
+const ASKS_SAYINGS = /^(help( me)?|what (else )?can i (say|do)( (here|now))*|what can you do|show me what i can (say|do)|(show( me)?|list) the commands|i need help|how does (this( app)?|the app) work|how do i (use (this( app)?|the app)|start)|what do i do|what now)$/;
+const MAY_ASK_BACK = /^(what now|how do i start)$/; // after a question of Claude's these may be about that
+const SAYINGS_COMMAND = [{
+  exec(plain, text) {
+    const words = plain === 'what' && /\bwhat now\b/i.test(text) ? 'what now' : plain; // plain words lose a "now" at the end
+    return MAY_ASK_BACK.test(words) && claudeAsks() ? null : ASKS_SAYINGS.exec(words);
+  },
+}, () => showSayings(true)];
 const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/;
 
 // "It's missing a lot of the details" and "it doesn't look right" name nothing to change, so the pictures have to tell what is meant.
@@ -2170,7 +2177,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => (/^(front|back|top|bottom|left|side|3[- ]?d)$/.test(words) ? viewAsked(`${words} view`) : null) }, movesView(turnView), meansView],
   [{ exec: (words) => centerAsked(words) && words }, movesView(fitView), centersView],
   [/^(the )?inside$/, viewOnly(() => showInside(true)), meansView],
-  [ASKS_SAYINGS, () => showSayings(true)],
+  SAYINGS_COMMAND,
   [{ exec: howTo }, viewOnly(sayHowTo), ({ topic }) => building || topic === 'mic'], // when only recording, the other buttons are of no use
   [ASKS_CHECK, () => ask('check'), ownModel],
   [ASKS_CHECK, viewOnly(() => say('There is no model to check yet. Say what you want made, or show a part.'))],
@@ -2293,7 +2300,7 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   why = trace('heard', { text, via }, cause);
   const piece = pieceNamed(text, s.part);
   if (piece !== undefined) lastNamed = { name: piece, of: s };
-  const asksSayings = commandIn(text, [[ASKS_SAYINGS]]);
+  const asksSayings = commandIn(text, [SAYINGS_COMMAND]);
   // Asking what there is to say, or looking at the example, trying things out on it or changing its size, is no start on a part of their own, and the example can be saved, as from the menu.
   // One that plays over their own part makes way for such a command, which then works on that part.
   if (!asksSayings && !commandIn(text, SAVE_COMMANDS) && (shelved || !keepsExample(text)) && !resizesExample(text)) leaveExample();

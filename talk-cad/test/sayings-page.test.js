@@ -314,6 +314,12 @@ test('typing "help" opens it and leaves the example alone, and "help me make a p
 });
 
 test('typing the question opens it, asks Claude nothing and leaves the example alone', async () => {
+  for (const words of ['How does this work?', 'What now?']) {
+    await type(words);
+    await opens();
+    await bench.page.keyboard.press('Escape');
+    await closes();
+  }
   await type('What can I say?');
   await opens();
   await bench.page.waitForTimeout(500); // a request would go out after 100 ms
@@ -339,7 +345,14 @@ test('a part with a hinge has the line on opening, and a recording has its own',
   await opens();
   assert.match(await text('#sayings'), /open it halfway[\s\S]*take it apart[\s\S]*mark that/);
   for (const words of ['the lid only opens 90 degrees', 'the lid opens the wrong way', 'move the body 5 mm to the left', 'remove the lid']) assert.ok((await text('#sayings')).includes(words), words);
-  assert.ok(!bench.asked.some((a) => /what can (you do|i say)/i.test(a.prompt)));
+  for (const words of ['how do I use this', 'what do I do now']) {
+    await speak('zoom in');
+    await closes();
+    await speak(words);
+    await opens();
+  }
+  await bench.page.waitForTimeout(500); // a request would go out after 100 ms
+  assert.ok(!bench.asked.some((a) => /what can (you do|i say)|how do i use this|what do i do now/i.test(a.prompt.split('NEW words:\n')[1]?.split('\n\n')[0] ?? '')));
 });
 
 test('the open list follows the playing', async () => {

@@ -821,6 +821,24 @@ test('asking for the list is a command of its own', () => {
   }
 });
 
+test('the questions of someone new open the list, and those that may be about a question of Claude\'s go to Claude then', () => {
+  const either = ['What now?', 'okay, what now', 'How do I start?'];
+  const asks = ['How does this work?', 'how does this app work', 'So how do I use this?', 'how do I use the app', 'What do I do now?', 'I need help.', 'show me what I can do'];
+  for (const state of [STATES[0], STATES[3], STATES[5], STATES[6]]) {
+    const { runs } = appWith(state);
+    const answering = commandsWith({ ...state, asks: 'Which side is the hinge on?' });
+    for (const words of [...asks, ...either]) assert.equal(runs(words), 'showSayings', words);
+    for (const words of asks) assert.equal(answering(words), 'showSayings', `${words}, after a question`);
+    for (const words of either) assert.equal(answering(words), false, `${words}, after a question`);
+  }
+  const { runs, splits } = appWith(STATES[3]);
+  for (const words of ['What?', 'how does the lid work', 'how does this hinge work', 'how do I use the lid', 'how do I start the motor', 'I need help with the lid', 'what do I do with the lid', 'how do I use this and make the wall 3 mm']) {
+    assert.equal(runs(words), false, words);
+    assert.equal(splits(words), null, words);
+  }
+  for (const words of ['How does it work?', 'show me how it works']) assert.equal(runs(words), 'startPlay', words);
+});
+
 test('the model is compared with the part or the pictures only by the whole sentence', () => {
   const { runs } = appWith(STATES[0]);
   const seen = ['part', 'picture', 'pictures', 'photo', 'photos', 'camera', 'cameras'];

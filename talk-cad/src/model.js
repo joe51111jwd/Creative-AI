@@ -1583,6 +1583,24 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
   return null;
 }
 
+// "All the holes", "both holes" and "all four holes" are the holes. The words up to the first one in the plural
+// must be a name, so "all the way" and "all the wall is" are left as they are.
+const NAMED = `(?!(?:${[...FILLER].join('|')})\\b)[a-z]`;
+const THINGS = `(?=(?:${NAMED}[a-z-]*\\s+){0,3}?(?:${NAMED}[a-z-]*[a-rt-z]s|${Object.values(IRREGULAR).join('|')})\\b)`;
+const EVERY = new RegExp(`\\b(?:all|both)(?:\\s+of)?(?:\\s+the)?\\s+${THINGS}`, 'gi');
+const ONE_OF = (numbers) => `(?:${Object.keys(numbers).join('|')})`;
+const COUNTED = new RegExp(`\\ball(?:(?:\\s+of)?\\s+the)?\\s+(?:\\d+|${ONE_OF(TENS)}(?:[\\s-]+${ONE_OF(ONES)})?|${ONE_OF(ONES)})(?!\\s+${ONE_OF(UNIT_WORDS)}\\b)(?:\\s+of\\s+the)?\\s+${THINGS}`, 'gi');
+
+// "All four holes" as "all holes": the four is no size, and no new count either. "All four mm holes" stays.
+const uncounted = (text) => text.replace(COUNTED, 'all ');
+
+// Whether another size has every word of this one's label: "all the holes" are also those of a "Large hole diameter".
+function hasOthers(name, part) {
+  const labels = labelled(part).filter(([, p]) => p.unit);
+  const own = labels.find(([other]) => other === name)?.[2] ?? [];
+  return labels.some(([other, , label]) => other !== name && own.length > 0 && own.every((t) => label.some((o) => sameButPlural(o, t))));
+}
+
 // "make the wall thickness 4 mm" can be applied on the spot when it names
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
@@ -1597,7 +1615,13 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
 // correction are taken off first, see asStatement(). Of two numbers, one must be the
 // present size, see changedFrom() and corrected(). A radius said for a size kept as a diameter is
 // worked out too, and the other way round, see inOtherWord().
+// "All the holes" are read as "the holes", see EVERY.
 export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
+  const plain = uncounted(spoken).replace(EVERY, 'the ');
+  if (plain !== spoken) {
+    const line = quickEdit(plain, part, fallbackUnit, asked);
+    return line && !hasOthers(line.param, part) ? line : null;
+  }
   const line = editAsNamed(spoken, part, fallbackUnit, asked);
   if (line) return line;
   const said = words(spoken);
@@ -1770,7 +1794,8 @@ function overallSizes(spoken, part, fallbackUnit, asked) {
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
 // "160 by 40 by 30" is read by overallSizes().
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
-export function quickEdits(text, part, fallbackUnit = 'mm', asked = []) {
+export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
+  const text = uncounted(spoken);
   const one = quickEdit(text, part, fallbackUnit, asked);
   if (one) return [one];
   const overall = overallSizes(text, part, fallbackUnit, asked);

@@ -1038,6 +1038,52 @@ test('a size is changed at once when it is named in the plural', () => {
   assert.deepEqual(edit('make the wall 1 mm thinner', both), ['one', 2]);
 });
 
+test('"all", "both" and "all four" before a name mean that thing in the plural', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ d: size('Hole diameter', 7), n: size('Hole count', 3, ''), m: size('Mounting screw diameter', 5), t: size('Wall thickness', 3), r: size('Rib height', 10), s: size('Slot width', 5), o: size('Post diameter', 9), g: size('Post spacing', 40), f: size('Foot height', 12), z: size('Tooth depth', 4) });
+  const line = (param, value) => ({ param, value, unit: 'mm', source: 'said', label: p.params[param].label });
+  const cases = [
+    ['all the holes are 8 mm', 'd', 8],
+    ['all holes are 8 mm', 'd', 8],
+    ['All of the holes are 8 mm.', 'd', 8],
+    ['both holes are 6 mm', 'd', 6],
+    ['both holes are six mil', 'd', 6],
+    ['both the holes are 6 mm', 'd', 6],
+    ['all four holes are 8 mm', 'd', 8],
+    ['make all 4 holes 8 mm', 'd', 8],
+    ['all of the twenty four holes are 8 mm', 'd', 8],
+    ['all four of the holes are 8 mm', 'd', 8],
+    ['no, all four holes should be 8 mm', 'd', 8],
+    ['can you make both holes 8 mm in diameter', 'd', 8],
+    ['make all the mounting screws 6 mm', 'm', 6],
+    ['both mounting screws should be 6 mm', 'm', 6],
+    ['all four walls are 4 mm thick', 't', 4],
+    ['all the ribs are 12 mm high', 'r', 12],
+    ['both slots are 6 mm wide', 's', 6],
+    ['all three posts are 10 mm', 'o', 10],
+    ['all four posts are 45 mm apart', 'g', 45],
+    ['both feet are 14 mm high', 'f', 14],
+    ['all the teeth are 5 mm deep', 'z', 5],
+  ];
+  for (const [said, param, value] of cases) assert.deepEqual(quickEdits(said, p), [line(param, value)], said);
+  assert.deepEqual(quickEdits('All four holes are 8 mm, and both walls are 4 mm', p), [line('d', 8), line('t', 4)]);
+  assert.deepEqual(quickEdits('make all four holes 1 mm wider', p), [{ ...line('d', 8), source: 'guess' }]);
+
+  const mounting = withParams({ d: size('Hole diameter', 5), m: size('Mounting hole diameter', 5) });
+  for (const said of ['make all the mounting holes 6 mm', 'both mounting holes should be 6 mm']) assert.equal(quickEdits(said, mounting)?.[0].param, 'm', said);
+
+  const toClaude = [
+    'all the holes are 8', 'all four holes', 'make all 8 holes', 'are both holes 6 mm', 'not all holes are 8 mm', 'all but two holes are 8 mm', 'all the other holes are 8 mm',
+    'all 8 mm holes are 6 mm', 'all eight millimeter holes are 6 mm', 'the hole is 8 mm all the way through', 'all the wall is 4 mm', 'both holes and slots are 6 mm', 'make both 6 mm', 'all the knobs are 8 mm',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+
+  for (const [a, b] of [['Hole diameter', 'Hole diameter'], ['Left hole diameter', 'Right hole diameter'], ['Hole diameter', 'Large hole diameter'], ['Holes diameter', 'Large hole diameter'], ['Holes', 'Large hole diameter']]) {
+    const two = withParams({ a: size(a, 6), b: size(b, 7) });
+    for (const said of ['all the holes are 8 mm', 'both holes are 8 mm', 'all four holes are 8 mm', 'make all the holes 1 mm wider']) assert.equal(quickEdits(said, two), null, `${said}: ${a}, ${b}`);
+  }
+});
+
 test('the distance between equal things is changed at once', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ s: size('Hole spacing', 40), d: size('Hole diameter', 6), e: size('Hole edge distance', 8), g: size('Rib gap', 10), t: size('Rib thickness', 2), n: size('Rib count', 4, ''), f: size('Distance between cooling fins', 5) });

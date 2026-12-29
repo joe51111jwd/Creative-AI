@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { typedPlace, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, volumeAsked, volumeSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
+import { typedPlace, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, volumeAsked, volumeSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizesAsked, sizesListed, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -8113,6 +8113,29 @@ test('the guesses are told with their values, five at most', () => {
   assert.match(told(8, 'in'), /size e 5 in and 3 more\./);
   assert.equal(told(2, 'mm', true), 'I chose these sizes myself: size a 25.4 mm and size b 50.8 mm.');
   assert.equal(told(1, 'mm', true), 'I chose this size myself: size a 25.4 mm.');
+});
+
+test('a question about which sizes there are is told from other sentences', () => {
+  for (const words of [
+    'What are the sizes?', 'what sizes are there', 'list the sizes', 'list all the sizes', 'list all of the sizes, please', 'Can you tell me the sizes?', 'read me the sizes', 'show me the sizes', 'what sizes can I change', 'which sizes does it have',
+  ]) assert.ok(sizesAsked(plainWords(words)), words);
+  for (const words of [
+    'what are the dimensions', 'show me the size', 'what size is it', 'what are the sizes of the holes', 'show me the sizes in inches', 'which sizes are still guesses', 'change the sizes', 'the sizes are right', 'list the sizes and make it longer', '',
+  ]) assert.ok(!sizesAsked(plainWords(words)), words);
+});
+
+test('the sizes are listed with their values, those the person gave first, six at most', () => {
+  const told = (sources, unit) => {
+    const p = withParams(Object.fromEntries(sources.map((source, i) => [`p${i}`, { label: `Size ${'ABCDEFGH'[i]}`, value: 25.4 * (i + 1), unit: 'mm', source }])));
+    p.features = sources.map((_, i) => ({ id: `f${i}`, type: 'cylinder', d: `p${i}`, h: 2 }));
+    p.params.stray = { label: 'Stray size', value: 1, unit: 'mm', source: 'said' };
+    return sizesListed(p, unit);
+  };
+  assert.equal(told([]), 'This model has no named sizes.');
+  assert.equal(told(['guess']), 'The only named size is size a 25.4 mm. It is under Sizes.');
+  assert.equal(told(['guess', 'ruler', 'typed', 'said']), 'The sizes are size c 76.2 mm, size d 101.6 mm, size a 25.4 mm and size b 50.8 mm. All of them are under Sizes.');
+  assert.match(told(Array(6).fill('said'), 'in'), /size e 5 in and size f 6 in\. /);
+  assert.equal(told([...Array(7).fill('guess'), 'said'], 'in'), 'The sizes are size h 8 in, size a 1 in, size b 2 in, size c 3 in, size d 4 in, size e 5 in and 2 more. All of them are under Sizes.');
 });
 
 test('a question about the pieces is told from other sentences', () => {

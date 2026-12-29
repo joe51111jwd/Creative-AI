@@ -7478,22 +7478,49 @@ export function partsSaid(part, bought) {
   return `${buying} ${names.length ? `To print: ${new Intl.ListFormat('en-GB').format(names)}.` : 'There is nothing to print.'}`;
 }
 
+// Sizes with their values, in the unit they picked, if any: "wall thickness 3 mm, hole diameter 6 mm and 2 more", with at most `most` named.
+function sizesInWords(sizes, unit, most) {
+  const named = sizes.slice(0, most).map((p) => {
+    const { value, unit: shown } = shownSize(p, unit);
+    return `${p.label.toLowerCase().replace(/^the /, '')} ${formatSize(value, shown)}`;
+  });
+  if (sizes.length > named.length) named.push(`${sizes.length - named.length} more`);
+  const last = named.pop();
+  return named.length ? `${named.join(', ')} and ${last}` : last;
+}
+
 const GUESSES_NAMED = 5; // more than this is too much to listen to
 
 // The answer to guessesAsked(): "Still guesses: wall thickness 3 mm and hole diameter 6 mm.", in the unit they picked, if any.
 // In a part made from words alone a guess was `invented`.
 export function guessesSaid(part, unit, invented = false) {
-  const all = openGuesses(part).map(([, p]) => {
-    const { value, unit: shown } = shownSize(p, unit);
-    return `${p.label.toLowerCase().replace(/^the /, '')} ${formatSize(value, shown)}`;
-  });
+  const all = openGuesses(part).map(([, p]) => p);
   if (!all.length) return 'No size is a guess any more.';
-  const named = all.slice(0, GUESSES_NAMED);
-  if (all.length > named.length) named.push(`${all.length - named.length} more`);
-  const last = named.pop();
-  const list = named.length ? `${named.join(', ')} and ${last}` : last;
+  const list = sizesInWords(all, unit, GUESSES_NAMED);
   if (invented) return `I chose ${all.length > 1 ? 'these sizes' : 'this size'} myself: ${list}.`;
   return `Still ${all.length > 1 ? 'guesses' : 'a guess'}: ${list}. Say the right size, or that it is right.`;
+}
+
+const ASKS_SIZES = [
+  /^(?:what|which)(?:'s|'re| is| are) (?:all )?(?:the|its) sizes$/,
+  new RegExp(`^(?:what|which) sizes (?:are there(?: in ${HAS_PIECES})?|does ${HAS_PIECES} have|has ${HAS_PIECES} got|can (?:i|we) change)$`),
+  /^(?:list|(?:tell|give|show|read) me|read(?: out)?) (?:all )?(?:of )?(?:the|its) sizes$/,
+  /^list (?:all )?sizes$/,
+];
+
+// Whether a whole sentence in plain words asks which sizes there are. "What are the dimensions" asks how big the whole part is, see wholeSizeAsked().
+export const sizesAsked = (plain) => ASKS_SIZES.some((pattern) => pattern.test(plain));
+
+const SIZES_NAMED = 6; // more than this is too much to listen to
+
+// The answer to sizesAsked(), with the names that commands take and the sizes the person gave first:
+// "The sizes are wall thickness 3 mm, hole diameter 6 mm and 2 more. All of them are under Sizes."
+export function sizesListed(part, unit) {
+  const used = Object.entries(part.params).filter(([name]) => isUsed(part, name)).map(([, p]) => p);
+  if (!used.length) return 'This model has no named sizes.';
+  const [given, others] = [true, false].map((own) => used.filter((p) => ['said', 'typed'].includes(p.source) === own));
+  const list = sizesInWords([...given, ...others], unit, SIZES_NAMED);
+  return used.length === 1 ? `The only named size is ${list}. It is under Sizes.` : `The sizes are ${list}. All of them are under Sizes.`;
 }
 
 const ASKS_PIECES = [

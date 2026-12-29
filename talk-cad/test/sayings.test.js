@@ -426,6 +426,20 @@ test('asking for the guesses is listed only while a size is one, and what Claude
   assert.equal(asked('what did you guess'), 'sayGuesses');
 });
 
+test('asking which sizes there are is answered at once, unless Claude asks about sizes or something is called that', () => {
+  const state = STATES[13];
+  for (const words of ['What are the sizes?', 'list the sizes', 'tell me the sizes', 'show me the sizes', 'what sizes can I change']) {
+    for (const now of [state, STATES[5], { ...state, example: true }, { ...state, asks: 'How wide is the slot?' }]) assert.equal(commandsWith(now)(words), 'saySizes', words);
+    assert.equal(commandsWith({ ...state, asks: 'Which sizes should change?' })(words), false, words);
+    for (const name of [{ label: 'Size plate' }, { group: 'sizes' }]) {
+      const [first, ...others] = state.part.features;
+      assert.equal(commandsWith({ ...state, part: { ...state.part, features: [{ ...first, ...name }, ...others] } })(words), name.group && words === 'show me the sizes' ? 'lookCloser' : false, words);
+    }
+  }
+  assert.equal(commandsWith(state)('what are the dimensions'), 'sayWholeSize');
+  assert.equal(commandsWith(state)('show me the sizes in inches'), 'units');
+});
+
 const listedIn = (state) => appWith(state).listed.flatMap(({ examples }) => examples);
 
 test('saving is listed once the part has steps, and saves', () => {

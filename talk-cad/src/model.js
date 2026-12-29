@@ -6447,6 +6447,8 @@ function sizeAskedIn(plain, part) {
   return inFull || !hasOthers(meant[0], part) ? meant[0] : null;
 }
 
+// "How much can the arm lift" is about a weight.
+const HOW_FAR_IT = 'how (?:far|much(?!.* lift$)|(?<degrees>many degrees))';
 // How the answer says that a piece moves, the ways to ask it after "does" or "can", those after "is", and the only kind of joint they fit, if any.
 const WAYS_TO_GO = [
   { goes: 'opens', does: '(?:swing |slide )?open(?: up)?', is: 'open(?:ed)?(?: up)?' },
@@ -6454,7 +6456,12 @@ const WAYS_TO_GO = [
   { goes: 'turns', does: '(?:turn|rotate|spin)(?: a?round)?', is: '(?:turned|rotated)(?: a?round)?', type: 'hinge' },
   { goes: 'bends', does: 'bend', is: 'bent', type: 'hinge' },
   { goes: 'goes', does: 'go|move|travel|rise|swing|lift|tilt', is: 'moved|lifted|tilted' },
-].map(({ does, is, ...way }) => ({ ...way, asked: new RegExp(`^how far (?:(?:does|can) ${THE}(?<piece>.+?) (?:${does})|is ${THE}(?<moved>.+?) (?:${is}))$`) }));
+].map(({ does, is, ...way }) => ({
+  ...way, asked: new RegExp(`^(?:${HOW_FAR_IT} (?:(?:does|can) ${THE}(?<piece>.+?) (?:${does})|is ${THE}(?<moved>.+?) (?:${is}))|how far (?:${is}) is ${THE}(?<stands>.+))$`),
+})).concat(
+  { goes: 'goes', type: 'hinge', asksPlace: true, asked: new RegExp(`^(?:(?:at )?what angle is|what(?:'?s| is) the angle of) ${THE}(?<piece>.+?)(?: at)?$`) },
+  { goes: 'goes', asked: new RegExp(`^what(?:'?s| is) the range (?:of (?:motion|movement) )?of ${THE}(?<piece>.+)$`) },
+);
 
 // The ways to ask for the stroke, of a named piece or of the only one that has it.
 const HOW_LONG_STROKE = [
@@ -6472,17 +6479,20 @@ function strokeAsked(plain, part) {
   return joint ? { name: piece ?? wheelName(joint, part), goes: 'goes', joint } : null;
 }
 
-// What a whole sentence in plain words such as "how far does the lid open" or "how far is the drawer out" asks about: the `name` it
-// gives the piece, how that `goes`, its placed `joint`, and whether it asks where that `stands`. "What is the stroke of the piston" asks the same. Null for anything else, and when the name fits no joint or several.
+// What a whole sentence in plain words such as "how far does the lid open" or "what angle is the elbow at" asks about: the `name` it
+// gives the piece, how that `goes`, its placed `joint`, and whether it asks where that `stands`. "What is the stroke of the piston" asks the same.
+// Null for anything else, when the name fits no joint or several, and for an angle of a slide.
+// "The angle of the lid" may also be the size "Lid angle", so ask sizeAsked() first.
 export function howFarAsked(plain, part) {
-  for (const { goes, type, asked } of WAYS_TO_GO) {
+  for (const { goes, type, asksPlace, asked } of WAYS_TO_GO) {
     const said = asked.exec(plain)?.groups;
     if (!said) continue;
-    const name = said.piece ?? said.moved;
+    const name = said.piece ?? said.moved ?? said.stands;
     const joints = jointsMoved(name, part);
     if (joints.length !== 1 || severalNamed(name, part)) continue; // "both doors" may be one joint that takes the other along
     const joint = placedJoints(part).find((j) => j.id === joints[0].id);
-    if (joint && (!type || (type === 'slide') === (joint.type === 'slide'))) return { name, goes, joint, stands: Boolean(said.moved) };
+    const slides = joint?.type === 'slide';
+    if (joint && !(said.degrees && slides) && (!type || (type === 'slide') === slides)) return { name, goes, joint, stands: Boolean(asksPlace || said.moved || said.stands) };
   }
   return strokeAsked(plain, part);
 }

@@ -1,5 +1,6 @@
-// How far a piece can go is changed by a sentence, without waiting for Claude.
+// How far a piece can go is changed and told by a sentence, without waiting for Claude.
 import assert from 'node:assert/strict';
+import { howFarAsked, howFarSaid, plainWords, sizeAsked } from '../src/model.js';
 import { bench, gate, idle, openPage, test, text, until } from './page.js';
 
 openPage();
@@ -151,6 +152,50 @@ test('a sentence that names both ends sets them at once, brings the piece back i
   await reachIs([-45, 45, -45], ...start.slice(1));
   await tell('turn the base 90 degrees');
   await reachIs([-45, 45, 45], ...start.slice(1));
+  assert.equal(bench.asked.length, asked);
+  assert.deepEqual(bench.errors, []);
+});
+
+const elbow = { id: 'elbow_hinge', group: 'elbow', axis: '+Z', at: [0, 0, 0], min: -60, max: 60, now: -50 };
+const withElbow = { ...part, joints: [...part.joints, elbow], features: [...part.features, block('forearm', { group: 'elbow', at: [0, 0, 60] })] };
+const lidAngle = { ...withElbow, params: { tilt: { label: 'Lid angle', value: 100, unit: 'deg', source: 'said' } } };
+const ANGLE_WORDS = [
+  ['what angle is the # at', 'goes'], ['at what angle is the #', 'goes'], ['what is the angle of the #', 'goes'], ["what's the angle of the #", 'goes'],
+  ['how many degrees does the # turn', 'turns'], ['how many degrees can the # open', 'opens'],
+];
+const OTHER_WORDS = [
+  ['how much does the # open', 'opens'], ['how far open is the #', 'opens'], ['what is the range of the #', 'goes'], ['what is the range of motion of the #', 'goes'],
+];
+
+test('a question about the angle, the degrees or the range finds the joint', () => {
+  const told = (words, name) => {
+    const asked = howFarAsked(plainWords(`${words.replace('#', name)}?`), withElbow);
+    return asked && howFarSaid(asked, withElbow, 'mm');
+  };
+  for (const [words, goes] of [...ANGLE_WORDS, ...OTHER_WORDS, ['how much does the # bend', 'bends']]) {
+    assert.equal(told(words, 'lid'), `The lid ${goes} to 110 degrees. It is at 100 now.`, words);
+    assert.equal(told(words, 'elbow'), `The elbow ${goes === 'bends' ? 'bends' : 'goes'} from -60 to 60 degrees. It is at -50 now.`, words);
+    for (const name of ['wrist', 'lid and the elbow']) assert.equal(told(words, name), null, `${words}: ${name}`);
+  }
+  for (const [words] of [...ANGLE_WORDS, ['how much does the # bend']]) assert.equal(told(words, 'drawer'), null, words);
+  for (const [words, goes] of OTHER_WORDS) assert.equal(told(words, 'drawer'), `The drawer ${goes} to 100 mm. It is at 30 mm now.`, words);
+  for (const words of ['how much can the # lift', 'how much is the #', 'what is the angle of the # and make it 90', 'how many degrees should the # turn']) assert.equal(told(words, 'elbow'), null, words);
+  assert.equal(sizeAsked('what is the angle of the lid', lidAngle), 'tilt');
+  assert.equal(sizeAsked('what is the angle of the elbow', lidAngle), null);
+});
+
+test('the page answers these at once, and a size called "Lid angle" goes first', async () => {
+  await bench.page.setInputFiles('#open', { name: 'angle.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: lidAngle })) });
+  await slidersAre(...START, [60, -50]);
+  const asked = bench.asked.length;
+  for (const [words, said] of [
+    ['what angle is the elbow at', 'The elbow goes from -60 to 60 degrees. It is at -50 now.'],
+    ['how many degrees does the lid open', 'The lid opens to 110 degrees. It is at 100 now.'],
+    ['what is the angle of the lid', 'The lid angle is 100°.'],
+  ]) {
+    await tell(words);
+    await until((want) => document.querySelector('#said').textContent === want, said).catch(async () => assert.equal(await text('#said'), said, words));
+  }
   assert.equal(bench.asked.length, asked);
   assert.deepEqual(bench.errors, []);
 });

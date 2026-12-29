@@ -72,7 +72,7 @@ To update, `git pull` and reload the page. If the server itself or its libraries
 The published page is a Claude artifact instead: it uses the viewer's own Claude account, needs no key, and never records.
 
 ```
-npm run test:quick # kernel and logic, in a few seconds; the software factory runs this on every card
+npm run test:quick # only what your change can break, in seconds; GitHub runs all of them after every push
 npm run test:server # one bad request or stray line cannot end the server; a few seconds, no browser
 npx playwright install chromium   # once: the browser the page tests run in
 npm test           # kernel, logic, and the whole page in Chromium

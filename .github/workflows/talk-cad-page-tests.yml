@@ -17,6 +17,23 @@ concurrency:
   group: talk-cad-page-tests-${{ github.ref }}
 
 jobs:
+  quick:
+    name: Quick tests, all of them
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: talk-cad
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: talk-cad/package-lock.json
+      - run: npm ci --no-audit --no-fund && npm run vendor
+      - run: npm run test:quick
+
   pages:
     name: Pages ${{ matrix.part }}
     runs-on: ubuntu-latest
@@ -37,4 +54,4 @@ jobs:
           cache-dependency-path: talk-cad/package-lock.json
       - run: npm ci --no-audit --no-fund && npm run vendor && npm install --no-save --no-audit --no-fund playwright@1.66.1
       - run: npx playwright install --with-deps --only-shell chromium
-      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.part }}/6 $(grep -l page.js test/*.test.js)
+      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.part }}/6 $(grep -lE "page.js|playwright" test/*.test.js)

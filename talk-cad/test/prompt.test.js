@@ -223,6 +223,26 @@ test('Claude is told to model a detail the person points out, and to leave chat 
   assert.match(now, /moving piece the newest picture shows at another angle: send its \{"joint"\} line/);
 });
 
+test('Claude is told not to model what is said about the app', () => {
+  assert.match(GUIDE, /\nWishes and remarks about the app, the camera, the screen, the recording or the light .* are not about the part: never model them, and never keep them as a \{"note"\}\.\n/);
+  const nowOf = (task) => buildPrompt({ part: emptyPart(), task }).split('---- NOW ----')[1];
+  for (const task of ['words', 'talk', 'rough']) {
+    const now = nowOf(task);
+    const [about, part] = now.slice(now.indexOf('Wishes and remarks about the app')).split('These are about the part:');
+    for (const said of ['we need some sort of like ring light feature or something', 'the slider is slow', 'you can kind of see the light', 'it should save faster']) {
+      assert.ok(about.includes(`"${said}"`), `${task}: ${said}`);
+    }
+    assert.match(about, /send only a short \{"say"\} that it is noted as a wish for the app, and no step, size, joint, \{"remove"\}, \{"rename"\} or \{"note"\}/, task);
+    assert.match(about, /holds both, act only on the half about the part/, task);
+    assert.match(part, /^ "add a ring around the hole", "make the slider longer" when the part has a slider, "there is a light in it" when it is a lamp\. When in doubt, .* on the part in the pictures or in the list of steps/, task);
+  }
+  assert.match(nowOf('words'), /hidden when closed\. The exception is what they say about the app\. Wishes and remarks/, 'right beside the rule it is an exception to');
+  for (const task of ['fill', 'look', 'check', 'piece', 'repair']) {
+    const prompt = buildPrompt({ part: emptyPart(), task, piece: { name: 'spring', steps: [], shared: [] } });
+    assert.doesNotMatch(prompt.split('---- NOW ----')[1], /Wishes and remarks/, task);
+  }
+});
+
 test('Claude is told not to remove a feature because of one misheard word', () => {
   const [guide, now] = buildPrompt({ part: emptyPart(), task: 'words' }).split('---- NOW ----');
   const speech = guide.split('\n').find((l) => l.startsWith('Speech is transcribed by machine'));

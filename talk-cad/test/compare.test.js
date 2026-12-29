@@ -84,6 +84,56 @@ test('after six changed steps a check goes before the waiting side, while senten
   await idle();
 });
 
+const checks = (from) => since(from).filter((k) => k === 'check').length;
+const promised = () => until(() => document.querySelector('#said').textContent === 'I will compare it after this.');
+
+test('"check it" said twice during an answer gives one check after it', async () => {
+  const from = bench.asked.length;
+  bench.answers = [[{ wait: 3000 }, { say: 'Noted.' }]];
+  await speak('the outside of it is painted blue');
+  await soon(() => bench.asked.length > from, 'the words are sent');
+  await speak('Check it');
+  await promised();
+  await speak('Check it');
+  await wait(500);
+  assert.equal(checks(from), 0, 'it waits for the answer');
+  await soon(() => checks(from) > 0, 'the check follows');
+  assert.ok(bench.asked.at(-1).at - bench.asked[from].at >= 3000);
+  await idle();
+  await wait(1000);
+  assert.equal(checks(from), 1);
+});
+
+test('a check asked for with the button outlasts a failed request, and goes after its words', async () => {
+  const from = bench.asked.length;
+  bench.answers = [[{ wait: 1500 }, new Error('It broke.')]];
+  await speak('the inside of it is painted green');
+  await soon(() => bench.asked.length > from, 'the words are sent');
+  await bench.page.click('#compare');
+  await promised();
+  await bench.page.waitForSelector('#retry', { state: 'visible' });
+  await wait(500);
+  assert.equal(checks(from), 0, 'the words come first');
+  await bench.page.click('#retry');
+  await soon(() => checks(from) > 0, 'the check follows');
+  assert.deepEqual(bench.asked.slice(from).map(kind), ['words', 'words', 'check']);
+  await idle();
+});
+
+test('undo takes back the wish for a check', async () => {
+  const from = bench.asked.length;
+  bench.answers = [[{ wait: 1500 }, { say: 'Noted.' }]];
+  await speak('the underside of it is painted red');
+  await soon(() => bench.asked.length > from, 'the words are sent');
+  await speak('Check it');
+  await promised();
+  await bench.page.click('#undo');
+  await until(() => document.querySelector('#said').textContent === 'Cancelled that.');
+  await wait(2500);
+  assert.equal(checks(from), 0);
+  assert.equal(await steps(), 7);
+});
+
 test('Stop sends no check when nothing has changed since the last one', async () => {
   const from = count('check');
   await bench.page.click('#stop-recording');
@@ -115,5 +165,5 @@ test('pressing Stop again ends that check at once', async () => {
   assert.ok(Date.now() - began < 1000, `${Date.now() - began} ms`);
   await saved();
   assert.equal(kept().part.features.length, 1);
-  assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []);
+  assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_|status of 502/.test(e)), []);
 });

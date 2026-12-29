@@ -89,6 +89,7 @@ let waitingSince = 0;
 let failedTask = null;
 let latest = null; // the newest picture Claude was given
 let aside = null; // a look at the pictures that words have overtaken, still being thought through
+let checkWanted = false; // they asked for a comparison while a request was running
 const good = new Map(); // step id -> its last version that built
 let owed = null; // while the part is only roughed out: what was there before
 const nothingLeft = () => ({ touched: [], errors: [], first: null, last: null });
@@ -492,6 +493,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
       sawSomething();
       freeAside();
     }
+    checkIfWanted();
     return save();
   }
   if (filler) return;
@@ -716,6 +718,10 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
 // Working in everything the pictures show takes far longer, so that is asked
 // for apart from them.
 async function ask(task, unprompted = false) {
+  if (task === 'check' && !unprompted && building && (turn || aside)) {
+    checkWanted = true;
+    return say('I will compare it after this.');
+  }
   clearTimeout(timer);
   if (building && !claude) await connecting;
   if (building && !claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
@@ -727,7 +733,10 @@ async function ask(task, unprompted = false) {
   problem('');
   const { steps, changed } = auto;
   const early = task === 'check' && unprompted && steps >= MANY_STEPS;
-  if (task === 'check') Object.assign(auto, { checked: true, steps: 0, changed: false, sideFirst: true });
+  if (task === 'check') {
+    checkWanted = false;
+    Object.assign(auto, { checked: true, steps: 0, changed: false, sideFirst: true });
+  }
   waitingSince = 0;
   failedTask = null;
   const wanted = task;
@@ -767,7 +776,8 @@ async function ask(task, unprompted = false) {
     if (mine === aside && !cannotAsk(e.code)) {
       // The session has moved on without it, so nothing waits for another try.
       dropAside();
-      return sawSomething();
+      sawSomething();
+      return checkIfWanted();
     }
     if (mine === turn) notCompared(mine);
     failedTask = wanted;
@@ -829,6 +839,12 @@ async function ask(task, unprompted = false) {
   if (more) schedule();
   if (!more || owed) sawSomething();
   freeAside();
+  checkIfWanted();
+}
+
+// The comparison they asked for meanwhile. Waiting sentences, and filling in a rough sketch, go first.
+function checkIfWanted() {
+  if (checkWanted && !turn && !aside && !owed && !blocked && !s.talk.some((t) => t.fresh)) ask('check');
 }
 
 // Puts the model as this request left it in the recording.
@@ -1122,6 +1138,7 @@ function take(given, mine) {
     good.clear();
     past = past.includes(back) ? past.slice(0, past.indexOf(back)) : past;
     owed = null;
+    checkWanted = false;
     mine.stopped = true;
     setAsk('');
     say(res.text);
@@ -1149,6 +1166,7 @@ function take(given, mine) {
 
 function stopTurn() {
   loose = [];
+  checkWanted = false;
   unmended = nothingLeft();
   clearTimeout(timer);
   clearTimeout(tryTimer);
@@ -1215,7 +1233,7 @@ function busy(on) {
   if (on && left > 0) readTimer = setTimeout(sayWorking, left, why);
   else if (on) sayWorking(why);
   else if (/^(Looking|Working out the shape)$/.test($('said').textContent)) say('');
-  $('look').disabled = $('compare').disabled = on;
+  $('look').disabled = on; // Compare can be pressed: it waits its turn
   drawUndo();
 }
 
@@ -1518,6 +1536,8 @@ async function catchUp(lastWords) {
 
 async function stopCamera() {
   if (saving) return;
+  if (checkWanted) say('');
+  checkWanted = false;
   const lastWords = voice.stop();
   if (recorder?.on && (await catchUp(lastWords))) return;
   if (recorder?.on) finishRecording();

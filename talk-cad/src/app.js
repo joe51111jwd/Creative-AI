@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, fileName, formatSize, jointsNamed, lineReader, onlyFiller, plainWords, quickEdit, readSizes, stillWanted, toBase, workingJoints } from './model.js';
+import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, fileName, formatSize, jointsNamed, lineReader, longestSide, onlyFiller, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
@@ -161,13 +161,13 @@ const micCopy = (reason) => {
 const panel = createPanel({
   unit: () => s.units,
   onSize(name, value, unit) {
-    edit(() => applyLine(s.part, { param: name, value, unit, source: 'typed' }), stepsUsing(s.part, name), SIZED);
+    typeSize(name, value, unit);
     settleAsk(name);
     save();
   },
   onConflict(name) {
-    const p = s.part.params[name];
-    edit(() => applyLine(s.part, { param: name, value: p.conflict.value, unit: p.conflict.unit, source: 'typed' }), stepsUsing(s.part, name), SIZED);
+    const { value, unit } = s.part.params[name].conflict;
+    typeSize(name, value, unit);
   },
   onFocus: (name) => rebuild(stepsUsing(s.part, name), why, false, null),
   onHide: (id) => edit(() => {
@@ -227,6 +227,22 @@ function edit(change, ghosts = [], theirs = 'after that change') {
   rebuild(ghosts, why, false, theirs);
   draw();
   save();
+}
+
+// Sets a size the person gave. Returns what to add to the sentence shown when that set the scale of the guesses.
+function setSize(name, change) {
+  const old = s.part.params[name];
+  let scaled = [];
+  edit(() => {
+    change();
+    scaled = scaleGuesses(s.part, name, old, longestSide(report));
+  }, stepsUsing(s.part, name), SIZED);
+  return scaled.length ? ' The other guesses were scaled to match.' : '';
+}
+
+function typeSize(name, value, unit) {
+  const scaled = setSize(name, () => applyLine(s.part, { param: name, value, unit, source: 'typed' }));
+  if (scaled) say(`${s.part.params[name].label} is ${formatSize(value, unit)}.${scaled}`);
 }
 
 // Claude is told what they took back, or its next look would make the same change again.
@@ -373,9 +389,9 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     const dropped = turn?.repairing;
     if (turn) overtake();
     why = trace('edit', { line }, why);
-    edit(() => applyLine(s.part, line), stepsUsing(s.part, line.param), SIZED);
+    const scaled = setSize(line.param, () => applyLine(s.part, line));
     s.talk.push({ who: 'person', text, event: why, size: line.param });
-    say(`${line.label} is ${formatSize(line.value, line.unit)}.`);
+    say(`${line.label} is ${formatSize(line.value, line.unit)}.${scaled}`);
     settleAsk(line.param);
     if (dropped) {
       // No request follows to pick up what was waiting for the repair to end.
@@ -1186,11 +1202,11 @@ function useReading() {
   closeMeasure();
   if (!hit) return heard(`I measured the ${name}: ${reading.value} ${reading.unit}.`, { picture: frozen, via: 'measured' });
   // They measured it on purpose, so it replaces whatever was there.
-  edit(() => {
+  const scaled = setSize(hit[0], () => {
     s.part.params[hit[0]] = { label: hit[1].label, value: reading.value, unit: reading.unit, source: 'tap' };
-  }, stepsUsing(s.part, hit[0]), SIZED);
+  });
   s.talk.push({ who: 'person', text: `${hit[1].label} measures ${reading.value} ${reading.unit}.`, size: hit[0] });
-  say(`${hit[1].label} is ${reading.value} ${reading.unit}.`);
+  say(`${hit[1].label} is ${reading.value} ${reading.unit}.${scaled}`);
   settleAsk(hit[0]);
   save();
 }

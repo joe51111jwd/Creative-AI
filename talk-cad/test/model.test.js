@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, formatSize, jointsNamed, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, stillWanted, typedSize, workingJoints } from '../src/model.js';
+import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, formatSize, jointsNamed, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -267,6 +267,40 @@ test('instant edits only fire on an exact, unambiguous size name', () => {
   assert.equal(quickEdit('the second hole diameter is 6', p), null);
   assert.equal(quickEdit('40', p), null);
   assert.equal(quickEdit('wall thickness is 4 by 6', p), null);
+});
+
+// Gives one size of a guessed plate, 170 mm long, and returns the part and the sizes that were scaled along.
+function give(name, value, unit = 'mm', change = {}) {
+  const guess = (value, unit = 'mm') => ({ label: 'x', value, unit, source: 'guess' });
+  const p = withParams({ length: guess(170), width: guess(40), wall: guess(3), tilt: guess(30, 'deg'), holes: guess(4, ''), ...change });
+  const old = p.params[name];
+  applyLine(p, { param: name, value, unit, source: 'said' });
+  const scaled = scaleGuesses(p, name, old, 170);
+  return { scaled, params: p.params, values: Object.values(p.params).map((x) => x.value) };
+}
+
+test('the first real length scales the other guessed lengths, not counts and angles', () => {
+  const { scaled, params, values } = give('length', 85);
+  assert.deepEqual(scaled, ['width', 'wall']);
+  assert.deepEqual(values, [85, 20, 1.5, 30, 4]);
+  assert.deepEqual([params.width.source, params.wall.source], ['guess', 'guess']);
+});
+
+test('inches and millimetres mix when the guesses are scaled', () => {
+  const { params, values } = give('length', 3.346457, 'in', { width: { label: 'x', value: 1.5, unit: 'in', source: 'guess' } });
+  assert.deepEqual(values, [3.346457, 0.75, 1.5, 30, 4]);
+  assert.equal(params.width.unit, 'in');
+});
+
+test('nothing is scaled by a second real size, a thin wall, or a size that was no guess', () => {
+  const real = (value, unit = 'mm') => ({ label: 'x', value, unit, source: 'ruler' });
+  assert.deepEqual(give('length', 85, 'mm', { width: real(40) }).values, [85, 40, 3, 30, 4]);
+  assert.deepEqual(give('wall', 6).values, [170, 40, 6, 30, 4]);
+  assert.deepEqual(give('length', 85, 'mm', { length: real(170) }).values, [85, 40, 3, 30, 4]);
+  assert.deepEqual(give('tilt', 60, 'deg').values, [170, 40, 3, 60, 4]);
+  assert.deepEqual(give('length', 0).values, [0, 40, 3, 30, 4]);
+  assert.deepEqual(give('length', 170).scaled, []);
+  assert.deepEqual(give('length', 85, 'mm', { holes: real(4, '') }).values, [85, 20, 1.5, 30, 4], 'a known count says nothing about the scale');
 });
 
 test('display', () => {

@@ -175,6 +175,26 @@ function applyParam(part, line) {
   return { kind: 'param', name, changed: true, isNew: !old };
 }
 
+// The longest outside length of what was built, in mm: 0 while there is nothing.
+export const longestSide = (report) => (report?.box ? Math.max(...report.box[1].map((v, k) => v - report.box[0][k])) : 0);
+
+// The first real length sets the scale: the lengths that are still guesses keep
+// their proportion to it. `old` is what that size was before, `longest` is in mm.
+// Only a guess that was a good part of the longest side counts, never a thin wall.
+// Returns the names of the sizes it changed.
+export function scaleGuesses(part, name, old, longest) {
+  const isLength = (p) => Object.hasOwn(MM, p.unit);
+  const given = part.params[name];
+  if (old?.source !== 'guess' || !given || given.source === 'guess' || !isLength(old) || !isLength(given)) return [];
+  const before = toBase(old.value, old.unit);
+  const ratio = toBase(given.value, given.unit) / before;
+  if (!(longest > 0 && before >= 0.4 * longest && ratio > 0) || Math.abs(ratio - 1) < 1e-6) return [];
+  const others = Object.entries(part.params).filter(([n, p]) => n !== name && isLength(p));
+  if (others.some(([, p]) => p.source !== 'guess')) return [];
+  for (const [, p] of others) p.value = +(p.value * ratio).toFixed(3);
+  return others.map(([n]) => n);
+}
+
 function applyFeature(part, line) {
   let f = line.feature;
   if (typeof f.id !== 'string' || !NAME.test(f.id)) return { kind: 'error', text: 'a step has no usable id' };

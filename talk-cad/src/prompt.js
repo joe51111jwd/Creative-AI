@@ -2,7 +2,7 @@
 // recent talk and what the kernel reported all travel with every request.
 
 import { findMechanism } from './mechanisms.js';
-import { formatSize, MM, onlyFiller, toBase } from './model.js';
+import { formatSize, longestSide, MM, onlyFiller, toBase } from './model.js';
 
 // The same in every request, so scripts/ask.mjs can send it where Claude caches it.
 export const GUIDE = `You are the modelling half of a hands-free CAD tool. A person holds a real part up to a camera, turns it around, holds a ruler against it and talks. You turn what they say and what the pictures show into an exact parametric CAD model, a step at a time, while they are still talking.
@@ -95,7 +95,7 @@ const TASKS = {
 function sizesTable(part, report) {
   const rows = Object.entries(part.params);
   if (!rows.length) return 'none yet';
-  const longest = report?.box ? Math.max(...report.box[1].map((v, k) => v - report.box[0][k])) : 0;
+  const longest = longestSide(report);
   const fraction = (p) => (longest > 0 && Object.hasOwn(MM, p.unit) ? ` (${+(toBase(p.value, p.unit) / longest).toFixed(3)} of the longest)` : '');
   return rows
     .map(([name, p]) => `${name} = ${+p.value.toFixed(4)} ${p.unit}${fraction(p)} (${p.source}) "${p.label}"${p.conflict ? ` [ruler in a picture read ${formatSize(p.conflict.value, p.conflict.unit)}]` : ''}`)

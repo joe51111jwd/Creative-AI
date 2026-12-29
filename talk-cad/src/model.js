@@ -2260,7 +2260,7 @@ function holeSizeNamed(named, part) {
 // "make the wall thickness 4 mm" can be applied on the spot when it names
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
-// that is near the present size, and so will "the wall is 4 mm thick" or "the walls are 4 mm thick",
+// that is near the present size or corrects a guess, see correctsGuess(), and so will "the wall is 4 mm thick" or "the walls are 4 mm thick",
 // or "4 mm in thickness". A change by an amount is worked out by changedBy(), and one by a factor by
 // changedByFactor(). "A little thicker" and "too thin" are worked out by changedBySome(), and "too thick, make it 2 mm" by changedAsWrong(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
 // "two more ribs" and "add a rib" change it, see countChangedBy() and countWithOneMore(), and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
@@ -2458,7 +2458,9 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
     if (!kind && near[0][2].length === said.length) return saidLine(near[0][0], sizes[0], w, part, fallbackUnit);
     // "It is 8 mm wide" may answer Claude's question about another width.
     if (kind && said.length === 1 && asked.length && !asked.includes(near[0][0])) return null;
-    return answer(near[0][0], sizes[0], w, part, fallbackUnit);
+    const saysName = !kind && said.some((t) => KINDS.has(t)); // "the height is 200 mm", but not "the wall is 40 mm thick"
+    const clear = !text.includes('?') && (saysName || isOrder(w));
+    return answer(near[0][0], sizes[0], w, part, fallbackUnit, clear);
   }
   if (hits.length > 1) return null;
   return saidLine(hits[0][0], sizes[0], w, part, fallbackUnit);
@@ -3025,16 +3027,32 @@ function saidLine(name, { value, unit: given, from, to }, w, part, fallbackUnit)
   return unit === null ? null : { param: name, value, unit, source: 'said', label: withoutScrew(p.label) };
 }
 
-function answer(name, size, w, part, fallbackUnit) {
+// With `clear` the sentence can only be about this size, so a guess may change by more.
+function answer(name, size, w, part, fallbackUnit, clear = false) {
   const p = Object.hasOwn(part.params, name) ? part.params[name] : null;
   const line = p && saidLine(name, size, w, part, fallbackUnit);
-  return line && isNear(line, p) ? line : null;
+  return line && (isNear(line, p) || (clear && correctsGuess(line, p, size.unit))) ? line : null;
 }
+
+const timesPresent = (line, p) => toBase(line.value, line.unit) / toBase(p.value, p.unit);
 
 // Far from the present size, they may be talking about something else.
 function isNear(line, p) {
-  const ratio = toBase(line.value, line.unit) / toBase(p.value, p.unit);
+  const ratio = timesPresent(line, p);
   return ratio > 0.4 && ratio < 2.5;
+}
+
+// Claude's first guess can be far off, so a clear sentence with a unit corrects it, up to where the number is more likely misheard.
+const MISHEARD = 20;
+function correctsGuess(line, p, unitSaid) {
+  const ratio = timesPresent(line, p);
+  return p.source === 'guess' && Boolean(unitSaid) && ratio > 1 / MISHEARD && ratio < MISHEARD;
+}
+
+// "Make the wall 10 mm" and "the wall should be 10 mm" order a size. "Make a 10 mm hole" may ask for a new one.
+function isOrder(w) {
+  const said = bareSentence(w);
+  return /^(?:make|set|change) |(?:^| )should be /.test(said) && !sizeFirst(said);
 }
 
 // ---------- talk that says nothing ----------

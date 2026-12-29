@@ -921,6 +921,41 @@ test('a size is changed at once when only general words of its label are left ou
   assert.equal(quickEdit('the width is 60', full).param, 'a', 'a label that matches in full wins');
 });
 
+test('a clear order with a unit corrects a guess that is far off', () => {
+  const read = (said, source = 'guess', asked = []) => {
+    const size = (label, value) => ({ label, value, unit: 'mm', source });
+    const p = withParams({ h: size('Overall height', 40), l: size('Overall length', 120), t: size('Wall thickness', 3), d: size('Hole diameter', 6) });
+    return quickEdits(said, p, 'mm', asked)?.map((x) => [x.param, x.value, x.unit, x.source]) ?? null;
+  };
+  for (const [said, param, value, unit = 'mm'] of [
+    ['make it 101 mm tall', 'h', 101],
+    ['make the height 101 mm', 'h', 101],
+    ['set the height to 200 mm', 'h', 200],
+    ['make the height 200 mm', 'h', 200],
+    ['make the height 10 mm', 'h', 10],
+    ['make the length 400 mm', 'l', 400],
+    ['set the length to 40 cm', 'l', 40, 'cm'],
+    ['make the wall 10 mm', 't', 10],
+    ['can you make the wall 10 mm thick please', 't', 10],
+    ['no, the wall should be 10 mm', 't', 10],
+    ['the height is 200 mm', 'h', 200],
+    ["let's go with 200 mm for the height", 'h', 200],
+  ]) {
+    assert.deepEqual(read(said), [[param, value, unit, 'said']], said);
+    for (const source of ['said', 'typed', 'measured']) assert.equal(read(said, source), null, `${said}, with a size that was ${source}`);
+  }
+  assert.deepEqual(read('make it 99 mm tall', 'said'), [['h', 99, 'mm', 'said']]);
+  for (const said of [
+    'make the height 200', 'make the wall 10', // no unit
+    'the hole is 100 mm from the edge', 'make the hole 60 mm from the edge', 'make the wall 10 mm at the base', // about something else
+    'make a 30 mm hole', 'make a hole 30 mm', 'make the 30 mm hole', // may be another hole
+    'make the wall 10 mm?', 'the wall is 10 mm thick', 'give it 10 mm walls', 'take the wall down to 0.5 mm',
+    'make the height 900 mm', 'make the height 2 mm', 'make the wall 2 feet', // misheard
+  ]) assert.equal(read(said), null, said);
+  assert.equal(read('make it 60 mm', 'guess', ['d']), null, 'no size is named');
+  assert.equal(read('make it 200 mm tall', 'guess', ['d']), null, 'it may be what Claude asked about');
+});
+
 test('a describing word after the number stands for its kind of size', () => {
   const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
   const p = withParams({ t: size('Wall thickness', 3), h: size('Base height', 12), w: size('Overall width', 70), l: size('Arm length', 50), s: size('Slot depth', 6), d: size('Hole diameter', 5) });

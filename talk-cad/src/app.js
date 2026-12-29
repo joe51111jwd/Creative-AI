@@ -772,6 +772,11 @@ function schedule() {
   }, QUIET);
 }
 
+// What was said during an answer has waited long enough. Words that failed go when their own wait is over.
+function sendWaiting() {
+  if (!againTimer && s.talk.some((t) => t.fresh)) schedule();
+}
+
 // ---------- seeing ----------
 
 // The newest kept side that was not studied yet.
@@ -1193,7 +1198,7 @@ async function ask(task, unprompted = false, beside = false) {
       why = was;
     };
     mine.settling = true;
-    if (s.talk.some((t) => t.fresh)) schedule(); // said during the answer, and waiting since
+    sendWaiting();
     await engine.settled();
     mine.settling = false;
     if (mine !== turn) return;
@@ -1202,7 +1207,7 @@ async function ask(task, unprompted = false, beside = false) {
     if (mine !== turn) return;
     if (task === 'check' && mine.before) {
       mine.settling = true; // words need not wait for the warnings
-      if (s.talk.some((t) => t.fresh)) schedule();
+      sendWaiting();
       await engine.checked();
       mine.settling = false;
       if (mine !== turn) return;
@@ -1221,7 +1226,8 @@ async function ask(task, unprompted = false, beside = false) {
   draw();
   if (ok) judge(mine);
   if (ok && auto.pieces === 'due' && byPiece() && !finishing) makePieces();
-  const more = (ok || againTimer) && (s.talk.some((t) => t.fresh && !said.includes(t)) || (ok && shots.length));
+  // Words that failed before this one was done keep their wait.
+  const more = (ok ? !againTimer : againTimer) && (s.talk.some((t) => t.fresh && !said.includes(t)) || (ok && shots.length));
   if (more) schedule();
   sawSomething(); // also with more to send: a side may be studied beside it
   freeAside();
@@ -1458,7 +1464,7 @@ async function repair(mine) {
   mine.turned.clear(); // it is sent the part as they left it
   mine.removed.clear();
   mine.repairing = true;
-  if (s.talk.some((t) => t.fresh)) schedule(); // said during the answer, and waiting since
+  sendWaiting();
   try {
     await send({ task: 'repair', effort: 'medium', mine, causes: [mine.event].filter(Boolean), seen: { ...report, problems } });
   } catch {

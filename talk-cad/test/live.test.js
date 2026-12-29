@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { bench, dimsAre, idle, openPage, speak, steadyCamera, steps, test, text, until, wait } from './page.js';
+import { bench, dimsAre, gate, idle, openPage, speak, steadyCamera, steps, test, text, until, wait } from './page.js';
 
 openPage(`(${steadyCamera})();
   // A CAD engine that takes window.slow ms longer over everything.
@@ -223,20 +223,19 @@ async function sideDuringWords(answer, look) {
 }
 
 test('a side shown while words are answered is studied next to them', async () => {
-  await sideDuringWords([{ wait: 4000 }, { say: 'Wider.' }, { param: 'w', value: 90, source: 'said' }], [{ wait: 7000 }, { say: 'There is a hole.' }, hole]);
+  const [words, pictures] = [gate(), gate()];
+  await sideDuringWords([{ wait: words.opened }, { say: 'Wider.' }, { param: 'w', value: 90, source: 'said' }], [{ wait: pictures.opened }, { say: 'There is a hole.' }, hole]);
   await dimsAre('77 mm', '20 mm', '10 mm'); // the words are still being answered
   assert.ok(await bench.page.evaluate(() => document.querySelector('#said').classList.contains('busy')));
+  words.open();
   await dimsAre('90 mm', '20 mm', '10 mm');
   await until(() => !document.querySelector('#said').classList.contains('busy'));
   assert.equal(await steps(), 1, 'the pictures are still being studied');
   bench.answers = [[{ say: 'Wider still.' }, { param: 'w', value: 95, source: 'said' }]];
-  const sent = wordsSent();
-  const began = Date.now();
   await speak('And a little more, to my thumb.');
-  for (let i = 0; i < 100 && wordsSent() === sent; i++) await wait(20);
-  assert.ok(Date.now() - began < 1000, `${Date.now() - began} ms`);
   await dimsAre('95 mm', '20 mm', '10 mm');
   assert.equal(await steps(), 1, 'the words did not wait for the pictures');
+  pictures.open();
   await landed(2);
   await dimsAre('95 mm', '20 mm', '10 mm');
   const all = events();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EXAMPLE } from '../src/example.js';
-import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until, wait } from './page.js';
+import { bench, dimsAre, gate, idle, openPage, size, speak, steps, test, text, until, wait } from './page.js';
 
 openPage(`// A CAD engine that takes window.slow ms longer over everything.
   window.Worker = class extends Worker {
@@ -579,6 +579,24 @@ test('words that failed are asked again without a press', async () => {
   for (const { prompt } of [failed, next]) assert.match(prompt, /NEW words:\nit is a round knob/);
   assert.ok(next.at - failed.at >= 2900, `${next.at - failed.at} ms`);
   assert.equal(more.length, 0);
+});
+
+test('a look that ends during that wait does not cut it short', async () => {
+  await idle();
+  await bench.page.click('#new');
+  const look = gate();
+  const from = bench.asked.length;
+  bench.looks = [[{ wait: look.opened }, { say: 'Nothing to add.' }]];
+  bench.answers = [[{ say: 'A pin.' }, lump('pin', 0)], new Error('gone')];
+  await speak('it is a round pin');
+  for (let i = 0; i < 90 && !looksFrom(from).length; i++) await wait(100);
+  await speak('it has a second pin');
+  await tryingAgain();
+  look.open();
+  for (let i = 0; i < 90 && spoken(from).length < 3; i++) await wait(100);
+  const [, failed, next] = spoken(from);
+  assert.match(next.prompt, /NEW words:\nit has a second pin/);
+  assert.ok(next.at - failed.at >= 2900, `${next.at - failed.at} ms`);
 });
 
 test('undo cancels words that wait to be asked again', async () => {

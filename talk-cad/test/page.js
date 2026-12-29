@@ -23,6 +23,13 @@ export const test = (name, run) => nodeTest(name, async (t) => {
   broken = false;
 });
 
+// Holds an answer at `{ wait: opened }` until the test calls open(), however slow the computer is.
+export function gate() {
+  let open;
+  const opened = new Promise((ok) => (open = ok));
+  return { opened, open };
+}
+
 export const bench = {
   page: null,
   asked: [], // every request the page made
@@ -77,7 +84,7 @@ export function openPage(setUp, { build = true } = {}) {
         if (signal.aborted) return;
         if (line instanceof Error) throw line;
         if (line.wait) {
-          await wait(line.wait);
+          await (typeof line.wait === 'number' ? wait(line.wait) : line.wait);
           continue;
         }
         text += `${JSON.stringify(line)}\n`;

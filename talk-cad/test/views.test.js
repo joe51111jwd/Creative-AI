@@ -170,13 +170,13 @@ test('a side they name while dragging the model does not pull it away', async ()
 test('the buttons fit beside the camera and on a phone', async () => {
   for (const [width, height] of [[1360, 850], [390, 844]]) {
     await bench.page.setViewportSize({ width, height });
-    await bench.page.locator('#compare').evaluate((el) => (el.hidden = false));
+    await bench.page.locator('#angles').evaluate((el) => el.querySelectorAll('button').forEach((b) => (b.hidden = false)));
     const { model, buttons, wide } = await bench.page.evaluate(() => {
       const box = (el) => (({ left, right, top, bottom }) => ({ left, right, top, bottom, name: el.textContent }))(el.getBoundingClientRect());
       return { model: box(document.querySelector('#model')), buttons: [...document.querySelectorAll('#angles button')].map(box), wide: document.documentElement.scrollWidth };
     });
     assert.ok(wide <= width, `the page is ${wide} wide in ${width}`);
-    assert.equal(buttons.length, 10);
+    assert.equal(buttons.length, 11);
     for (const b of buttons) {
       assert.ok(b.left >= model.left && b.right <= model.right && b.top >= model.top && b.bottom <= model.bottom, `${b.name} is cut off at ${width}`);
       assert.ok(b.right - b.left >= 44 && b.bottom - b.top >= 44, `${b.name} is small at ${width}`);

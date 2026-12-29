@@ -1,6 +1,6 @@
 // A name the person types is theirs: it is not wiped while they type, nor changed by a later answer.
 import assert from 'node:assert/strict';
-import { bench, idle, openPage, speak, steps, test, until, wait } from './page.js';
+import { bench, gate, idle, openPage, speak, steps, test, until, wait } from './page.js';
 
 openPage();
 const box = () => bench.page.locator('#part-name');
@@ -20,12 +20,14 @@ test('letters typed while an answer streams in stay', async () => {
   await until(() => document.querySelector('#stage').dataset.mode === 'live' && document.querySelector('#mic').getAttribute('aria-pressed') === 'true');
   await sent('there is a knob on it', [{ rename: 'Knob' }, peg('knob', 0), { say: 'A knob.' }]);
   assert.equal(await box().inputValue(), 'Knob');
-  bench.answers = [[peg('a', 10), { wait: 1500 }, peg('b', 20), { wait: 300 }, { rename: 'Row of pegs' }, { wait: 300 }, peg('c', 30), { say: 'Three pegs.' }]];
+  const rest = gate();
+  bench.answers = [[peg('a', 10), { wait: rest.opened }, peg('b', 20), { wait: 300 }, { rename: 'Row of pegs' }, { wait: 300 }, peg('c', 30), { say: 'Three pegs.' }]];
   await speak('there are three pegs beside it');
   await count(2);
   await box().fill('');
   await box().pressSequentially('Coat h');
   assert.equal(await steps(), 2, 'typed before the rest of the answer');
+  rest.open();
   await count(4);
   await said('Three pegs.');
   await idle();

@@ -126,6 +126,7 @@ test('after a reload, the saved part can be carried on with', async () => {
   await bench.page.getByRole('button', { name: 'All recordings' }).click();
 });
 
+const drawn = (width) => until((w) => [...document.querySelectorAll('.dim')].some((d) => d.textContent === w), width);
 const inStrip = (n) => until((k) => document.querySelectorAll('#views img').length === k, n);
 
 test('after a saved recording, a photo from the start screen begins a new part, and one from the tools does not', async () => {
@@ -169,8 +170,10 @@ test('it says when the part was changed after its recording was saved', async ()
   await until((note) => document.querySelector('#start-note').textContent === note, changed);
   await page.reload();
   await until((note) => document.querySelector('#start-note').textContent === note, changed);
+  await drawn('95 mm'); // drawing for the first time can hold up the next press for seconds
   await page.click('#undo');
   await until((note) => document.querySelector('#start-note').textContent === note, usual);
+  await drawn('90 mm');
 });
 
 test('a part finished before “next part” is saved too, and opens from the recording’s page', async () => {

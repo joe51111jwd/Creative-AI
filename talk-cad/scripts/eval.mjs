@@ -3,6 +3,7 @@
 // Claude calls per case. Every case runs in its own process, eight at a time.
 //   npm run eval -- [case ...] [--runs 2] [--effort low] [--check medium]
 //                   [--model sonnet] [--prompt path/to/prompt.js] [--out .eval] [--shots] [--silent] [--pieces]
+//                   [--no-pictures]
 // --check adds a closing "does it match?" turn at that effort, scored apart.
 // --shots only renders the pictures, without asking Claude anything.
 // --silent leaves out every word, as when nobody speaks: the first pictures go out as
@@ -12,6 +13,8 @@
 // The cases then go one by one, so that four calls stay the most at once.
 // "sides right" counts the photos whose side Claude named as the camera saw it, of those
 // it was asked to name. Slanted photos that show two sides about equally are left out.
+// --no-pictures sends the words alone, as from someone without a camera: what the
+// case has "told", or else the words of its turns. Its files have "words" in their names.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -37,14 +40,17 @@ const { values: opt, positionals: only } = parseArgs({
     prompt: { type: 'string', default: fileURLToPath(new URL('../src/prompt.js', import.meta.url)) },
     out: { type: 'string', default: '.eval' },
     shots: { type: 'boolean', default: false },
+    'no-pictures': { type: 'boolean', default: false },
     pieces: { type: 'boolean', default: false },
     silent: { type: 'boolean', default: false },
     child: { type: 'string', default: '' },
   },
 });
+const wordsOnly = opt['no-pictures'];
+const baseOf = (name, run) => join(opt.out, `${name}${wordsOnly ? '-words' : ''}${opt.silent ? '-silent' : ''}-${run}`);
+const given = wordsOnly ? { given: 'words only' } : {};
 mkdirSync(opt.out, { recursive: true });
 const chosen = CASES.filter((c) => !only.length || only.some((o) => c.name.startsWith(o)));
-const baseOf = (name, run) => join(opt.out, `${name}${opt.silent ? '-silent' : ''}-${run}`);
 if (opt.child) await runCase(chosen[0], opt.child);
 else await runAll();
 
@@ -56,7 +62,7 @@ async function runAll() {
       const file = `${baseOf(job.name, job.run)}.row.json`;
       rmSync(file, { force: true });
       const args = [fileURLToPath(import.meta.url), job.name, '--child', job.run, '--effort', opt.effort, '--model', opt.model, '--check', opt.check, '--prompt', opt.prompt, '--out', opt.out];
-      for (const flag of ['shots', 'silent', 'pieces']) if (opt[flag]) args.push(`--${flag}`);
+      for (const flag of ['shots', 'silent', 'pieces', 'no-pictures']) if (opt[flag]) args.push(`--${flag}`);
       const child = spawn(process.execPath, args, { timeout: opt.pieces ? 600000 : 300000 });
       let log = '';
       child.stdout.on('data', (d) => (log += d));
@@ -64,12 +70,12 @@ async function runAll() {
       await new Promise((done) => child.on('close', done));
       process.stdout.write(log);
       if (existsSync(file)) rows.push(JSON.parse(readFileSync(file, 'utf8')));
-      else if (!opt.shots) rows.push({ case: job.name, run: job.run, failed: log.trim().split('\n').at(-1) });
+      else if (!opt.shots) rows.push({ case: job.name, run: job.run, ...given, failed: log.trim().split('\n').at(-1) });
     }
   };
   await Promise.all(Array.from({ length: opt.pieces ? 1 : 8 }, next));
   rows.sort((a, b) => CASES.findIndex((c) => c.name === a.case) - CASES.findIndex((c) => c.name === b.case) || a.run - b.run);
-  writeFileSync(join(opt.out, 'rows.json'), JSON.stringify(rows, null, 1));
+  writeFileSync(join(opt.out, wordsOnly ? 'rows-words.json' : 'rows.json'), JSON.stringify(rows, null, 1));
   if (rows.length) console.table(rows);
 }
 
@@ -101,8 +107,9 @@ async function runCase(c, run) {
       await page.evaluate((m) => window.setPart(m), meshes.get(at));
       shown = at;
     };
+    const told = c.told ?? c.turns.map((t) => t.say).filter(Boolean);
     const turns = [];
-    for (const [i, turn] of c.turns.entries()) {
+    for (const [i, turn] of (wordsOnly ? told.map((say) => ({ say })) : c.turns).entries()) {
       const photos = [];
       for (const shot of turn.shots ?? []) {
         await show(standing(c.truth, shot));
@@ -214,7 +221,7 @@ async function runCase(c, run) {
     }
     const before = shape();
     let after = before;
-    const row = { case: c.name, run, 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: pct(before.shape), form: pct(before.form), ...pieceColumns };
+    const row = { case: c.name, run, ...given, 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: pct(before.shape), form: pct(before.form), ...pieceColumns };
     if (opt.check) {
       const views = turns.flatMap((t) => t.photos).slice(-5);
       await send('check', views.map((_, k) => (k ? 'Another side of the part, seen earlier.' : 'The camera now.')), views, opt.check);

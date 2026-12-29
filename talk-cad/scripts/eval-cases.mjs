@@ -43,6 +43,7 @@ export function standing(truth, { pose, hide = [] }) {
   return { ...part, features: part.features.filter((f) => !hide.includes(f.group ?? '')) };
 }
 
+// "told" describes the part, sizes included, for a run without pictures (--no-pictures).
 export const CASES = [
   {
     // Everything is said out loud; pictures only show the layout.
@@ -146,6 +147,14 @@ export const CASES = [
       { id: 'key', type: 'extrude', op: 'cut', depth: 42, shape: { kind: 'rect', w: 4, h: 5, c: [0, 5.5] } },
       { id: 'set', type: 'hole', axis: '+Y', at: [0, -13, 36], d: 4, depth: 10 },
     ]),
+    told: [
+      "it's a pulley for V belts with two steps, a big one at the bottom and a smaller one on top of it, all turned from one piece",
+      'the big step is 80 millimeters across and 15 thick, the small one is 54 across and also 15 thick',
+      'each step has one V groove around its rim, 7 deep, 9 wide at the outside and 3 wide at the bottom, in the middle of the step',
+      'on top of the small step there is a round hub, 26 across and 12 tall',
+      'a 12 millimeter bore goes straight through the middle, and it has a keyway along its whole length, 4 wide, that reaches 8 from the center',
+      'and there is a 4 millimeter set screw hole in the side of the hub, halfway up, going into the bore right across from the keyway',
+    ],
     turns: [
       { say: 'can you model this', shots: [{ eye: [90, -200, 130], look: [0, 0, 18] }, { eye: [0, -260, 21], look: [0, 0, 20], fov: 24 }] },
       { shots: [{ eye: [0, -40, 260], look: [0, 0, 20], fov: 24 }, { rot: [180, 0, 0], eye: [90, -190, 150], look: [0, 0, 18] }] },
@@ -162,6 +171,14 @@ export const CASES = [
       { id: 'cable', type: 'extrude', op: 'cut', axis: '+X', at: [35, 0, 0], depth: 10, shape: { kind: 'rect', w: 14, h: 12, c: [0, 19] } },
       { id: 'vents', type: 'extrude', op: 'cut', depth: 3, shape: { kind: 'slot', len: 30, w: 4 }, repeat: { linear: { count: 3, step: [0, 9, 0], centered: true } } },
     ]),
+    told: [
+      "it's the bottom half of a small electronics case, a box that is open at the top, 80 millimeters long, 56 wide and 24 tall",
+      'the four upright corners are rounded with a 6 millimeter radius, and the walls and the floor are 2.5 thick',
+      'inside there is a round post in each corner, 8 across, its center 6 in from both outer walls, and the tops are 18 above the underside of the case',
+      'each post has a 3 millimeter screw hole from the top, 12 deep',
+      'the short wall on the right has a notch for a cable in the middle of its top edge, 14 wide and 11 deep',
+      'and the floor has three vent slots right through it, 30 long and 4 wide with round ends, along the length of the case, centered and 9 apart from middle to middle',
+    ],
     turns: [
       { say: "here's a part, go ahead and model this", shots: [{ eye: [110, -190, 180], look: [0, 0, 8] }, { eye: [0, -30, 290], look: [0, 0, 5], fov: 24 }] },
       { shots: [{ eye: [240, -50, 60], look: [0, 0, 12], fov: 26 }, { rot: [180, 0, 0], eye: [100, -180, 150], look: [0, 0, 8] }] },

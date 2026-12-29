@@ -10,8 +10,9 @@ const said = (name) => JSON.parse(readFileSync(new URL(`./linkages/${name}.json`
 const failed = ({ lines }) => lines.filter((l) => !l.passed).map(({ check, joint }) => [joint, check].filter(Boolean).join(' '));
 const wanted = ({ lines }) => lines.filter((l) => l.check.startsWith('wanted')).map((l) => l.passed);
 
-function made({ features, joints = [], ties = [], motions = [] }) {
+function made({ params = {}, features, joints = [], ties = [], motions = [] }) {
   const part = emptyPart();
+  for (const [param, value] of Object.entries(params)) assert.equal(applyLine(part, { param, value }).kind, 'param');
   for (const [kind, lines] of Object.entries({ feature: features, joint: joints, tie: ties, motion: motions })) {
     for (const line of lines) assert.equal(applyLine(part, { [kind]: line }).kind, kind);
   }
@@ -666,6 +667,37 @@ test('machine_gears_that_turn_each_other_do_not_swing', async () => {
     const { lines } = await machineCheck(geared(-0.5, reach), [{ swing: reach }]);
     assert.deepEqual([lines.at(-1).passed, lines.at(-1).reason], [false, 'no hinge swings back and forth with another joint']);
   }
+});
+
+// The anchor swings 3 degrees to each side for each tooth of the wheel. With `train`, a crank turns the wheel so many times as fast.
+const TOOTH = 12;
+const escapement = (train) => made({
+  params: { pitch: TOOTH, half: 3 },
+  features: [
+    { ...block('base', '', [0, 0, 0], 200), depth: 5 },
+    ...[['wheel', 0], ['anchor', 40], ...(train ? [['crank', -40]] : [])].map(([group, x]) => ({ id: group, type: 'cylinder', group, at: [x, 0, 5.5], d: 20, h: 5 })),
+  ],
+  joints: [
+    turning('wheel', [0, 0, 0], { min: 0, max: 360 * (train ?? 1) }), turning('anchor', [40, 0, 0], { min: -3, max: 3 }),
+    ...(train ? [turning('crank', [-40, 0, 0], { min: 0, max: 360 })] : []),
+  ],
+  ties: [
+    { id: 'beat', joints: ['wheel_turn', 'anchor_turn'], follows: [[0, 0], ['pitch/4', 'half'], ['pitch*3/4', '-half'], ['pitch', 0]] },
+    ...(train ? [{ id: 'train', joints: ['crank_turn', 'wheel_turn'], ratio: train }] : []),
+  ],
+});
+const swingWith = ({ lines }, by) => Number(lines.find((l) => l.check.startsWith('wanted: swing')).reason.match(new RegExp(`anchor_turn swings ([\\d.]+) degrees with ${by}`))?.[1]);
+
+test('machine_anchor_swings_as_far_as_its_table_says_once_for_each_tooth', async () => {
+  const swing = swingWith(await machineCheck(escapement(), [{ swing: 6 }]), 'wheel_turn');
+  assert.ok(Math.abs(swing - 6) < 0.1, `swings ${swing}`);
+});
+
+test('machine_anchor_swings_as_far_when_a_crank_turns_its_wheel_through_gears', async () => {
+  const result = await machineCheck(escapement(60), [{ swing: 6 }, { ratio: 60 }]); // the wheel goes on by whole teeth between two even places
+  const swing = swingWith(result, 'crank_turn');
+  assert.ok(Math.abs(swing - 6) < 0.1, `swings ${swing}`);
+  assert.deepEqual(wanted(result), [true, true], describe(result));
 });
 
 test('machine_wants_with_a_mistake_are_refused', async () => {

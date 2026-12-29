@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 import { beltProblems } from '../src/belt-check.js';
 import { finish } from '../src/kernel.js';
 import { carrierProblems, chainOf, drive, linkageProblems, mechanismOf, SLACK } from '../src/linkage.js';
-import { isFixed, workingJoints } from '../src/model.js';
+import { isFixed, leadersOf, movedBy, workingJoints } from '../src/model.js';
 import { meshingProblems } from '../src/meshing.js';
 import { driversIn, restOf } from '../src/motion.js';
 import { rackProblems } from '../src/rack-check.js';
@@ -25,7 +25,8 @@ import { loadKernel } from '../test/load-kernel.js';
 import { readPart } from './build-time.mjs';
 
 const FINE = 4; // degrees between two places on the way of a hinge, so that the far end of a crank's stroke is not missed
-const [FEWEST, MOST] = [90, 5000]; // places on one way
+const [FEWEST, MOST] = [90, 5000]; // places on one way, and at most as many again for the tables of cams and escapements
+const PARTS = 8; // steps between the two nearest pairs of a table that is led through gears
 const STILL = 1e-3; // mm or degrees: less than this is no movement
 const CLEAR = 0.1; // degrees between two places from which a ratio can be told
 const WITHIN = { ratio: 0.02, stroke: 0.05, swing: 0.05 };
@@ -38,20 +39,69 @@ const size = (j, v) => `${show(v)} ${hinged(j) ? 'degrees' : 'mm'}`;
 const line = (check, passed, reason, joint) => ({ check, ...(joint && { joint }), passed, reason });
 const allOf = (check, wrong, right) => line(check, wrong.length === 0, wrong.map((p) => (p.id ? `${p.id}: ${p.text}` : p.text)).join('; ') || right);
 
-// Drives a joint from `start` to both its ends. Gives every place on each way, as the values of all joints, and what stopped it.
+// How far each joint goes for each unit of the joint `id`, where ties with a fixed ratio join them: a map by id.
+function ratesOf(ties, id) {
+  const rates = new Map([[id, 1]]);
+  const add = (joint, rate) => rates.has(joint) || !rate || rates.set(joint, rate);
+  const fixed = ties.filter((t) => t.joints && !t.follows);
+  for (const [from, rate] of rates) { // also goes over those that are added on the way
+    for (const tie of fixed) {
+      const [moved, leaders, ratios] = [movedBy(tie), leadersOf(tie), tie.ratios ?? [tie.ratio]];
+      if (leaders.includes(from)) add(moved, rate * ratios[leaders.indexOf(from)]);
+      else if (moved === from && leaders.length === 1 && ratios[0]) add(leaders[0], rate / ratios[0]);
+    }
+  }
+  return rates;
+}
+
+// The places between `from` and `end` of the joint `id` where the tables that it leads change: each pair and halfway to the
+// next in every repeat, or small even steps where it leads the table through gears. When there are too many, those nearest to
+// `from` are kept, close together, as steps that are too wide would miss the same part of every repeat.
+function placesOfTables({ ties }, id, from, end) {
+  const far = Math.abs(end - from);
+  const way = Math.sign(end - from);
+  const rates = ratesOf(ties, id);
+  const places = ties.filter((t) => t.follows && rates.has(leadersOf(t)[0])).flatMap((tie) => {
+    const table = tie.follows;
+    const [leader] = leadersOf(tie);
+    if (leader !== id) {
+      const nearest = Math.min(...table.slice(1).map(([at], i) => at - table[i][0]));
+      const step = nearest / PARTS / Math.abs(rates.get(leader));
+      return Array.from({ length: Math.min(Math.floor(far / step), MOST) }, (_, k) => from + way * step * (k + 1));
+    }
+    const first = table[0][0];
+    const wide = table.at(-1)[0] - first;
+    const round = Math.floor((from - first) / wide);
+    const stops = table.slice(1).flatMap(([at], i) => [(table[i][0] + at) / 2, at]);
+    const repeats = Math.ceil(Math.min(far / wide, MOST / stops.length)) + 1;
+    return Array.from({ length: repeats }, (_, k) => stops.map((at) => at + (round + way * k) * wide)).flat();
+  });
+  const off = (at) => (at - from) * way;
+  return places.filter((at) => off(at) > 0 && off(at) < far).sort((a, b) => off(a) - off(b)).slice(0, MOST);
+}
+
+// Drives a joint from `start` to both its ends. Gives every place on each way, as the values of all joints, those of them
+// that are `even` steps apart, and what stopped it.
 function travel(mechanism, start, { id, min, max, type }) {
   // A limit of the others is often rounded, and must not stop this one a hair before its end.
   const loose = { ...mechanism, joints: mechanism.joints.map((j) => (j.id === id ? j : { ...j, min: j.min - SLACK, max: j.max + SLACK })) };
   return [min, max].map((end) => {
-    const far = end - start[id];
+    const from = start[id];
+    const far = end - from;
     const count = type === 'slide' ? FEWEST : Math.min(Math.max(Math.ceil(Math.abs(far) / FINE), FEWEST), MOST);
+    const stops = [
+      ...Array.from({ length: count }, (_, k) => ({ at: k + 1 === count ? end : from + (far * (k + 1)) / count, isEven: true })),
+      ...placesOfTables(mechanism, id, from, end).map((at) => ({ at })),
+    ].sort((a, b) => Math.abs(a.at - from) - Math.abs(b.at - from));
     const places = [start];
-    for (let k = 1; k <= count; k++) {
-      const { values, stuck } = drive(loose, places.at(-1), id, k === count ? end : start[id] + (far * k) / count);
+    const even = [start];
+    for (const { at, isEven } of stops) {
+      const { values, stuck } = drive(loose, places.at(-1), id, at);
       places.push(values);
-      if (stuck) return { end, places, stuck };
+      if (isEven || stuck) even.push(values);
+      if (stuck) return { end, places, even, stuck };
     }
-    return { end, places, stuck: null };
+    return { end, places, even, stuck: null };
   });
 }
 
@@ -105,8 +155,9 @@ function hitLine(movement, { id }, hits) {
 function ratiosOf({ joints, trips }) {
   const hinges = joints.filter(hinged);
   return hinges.flatMap((a) => hinges.filter((b) => b !== a).flatMap((b) => {
-    const each = trips.get(a.id).flatMap(({ places }) => places.slice(1).flatMap((now, i) => {
-      const [by, its] = [a, b].map(({ id }) => Math.abs(now[id] - places[i][id]));
+    // The places of a table can be too close together to tell a ratio from, so the even ones are looked at by themselves, too.
+    const each = trips.get(a.id).flatMap(({ places, even }) => [places, even]).flatMap((list) => list.slice(1).flatMap((now, i) => {
+      const [by, its] = [a, b].map(({ id }) => Math.abs(now[id] - list[i][id]));
       return by > CLEAR ? [its / by] : [];
     }));
     if (!each.length) return [];

@@ -187,4 +187,37 @@ test('the example is never kept, not even through New part and Undo', async () =
   assert.equal(await kept(), 0);
 });
 
+test('a step keeps its row, so a press and the keyboard focus outlast a change', async () => {
+  const { page } = bench;
+  const block = (id, x, depth = 10) => ({ id, type: 'extrude', depth, shape: { kind: 'rect', w: 10, h: 10, at: [x, 0] } });
+  const names = (...want) => until((w) => [...document.querySelectorAll('#steps li span')].map((n) => n.textContent).join() === w, want.join());
+  const part = { name: 'Blocks', params: {}, features: [block('one', 0), block('two', 5), block('three', 10, 0)], joints: [], notes: [] };
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await names('one', 'two', 'three');
+  await until(() => document.querySelectorAll('#steps li:nth-child(3) em').length === 1);
+  await page.locator('#steps-box').evaluate((d) => (d.open = true));
+
+  const row = (name) => page.locator('#steps li').filter({ has: page.getByText(name, { exact: true }) });
+  await row('one').getByRole('button', { name: 'Hide' }).focus();
+  await page.keyboard.press('Enter');
+  await until(() => document.activeElement.textContent === 'Show' && document.activeElement.closest('li')?.className === 'off');
+  await page.keyboard.press('Enter');
+  await until(() => document.activeElement.textContent === 'Hide' && document.activeElement.closest('li')?.className === '');
+
+  bench.answers = [[{ wait: 1500 }, { feature: block('three', 10) }, { feature: block('four', 15) }, { feature: block('zero', -5), before: 'two' }, { say: 'Two more blocks.' }]];
+  await page.fill('#words', 'There is a peg on either side.');
+  await page.press('#words', 'Enter');
+  await row('two').getByRole('button', { name: 'Remove' }).hover();
+  await page.mouse.down();
+  await names('one', 'two', 'three', 'four');
+  // The step that comes in above moves the button down, so the hand follows it.
+  await names('one', 'zero', 'two', 'three', 'four');
+  await row('two').getByRole('button', { name: 'Remove' }).hover();
+  await page.mouse.up();
+  await names('one', 'zero', 'three', 'four');
+  await until(() => !document.querySelector('#steps em'));
+  await page.click('#undo');
+  await names('one', 'zero', 'two', 'three', 'four');
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

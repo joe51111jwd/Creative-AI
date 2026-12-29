@@ -55,13 +55,31 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     return row;
   }
 
-  function stepRow(f, problems) {
-    const hide = el('button', { textContent: f.off ? 'Show' : 'Hide' });
+  // Rows are kept by step, so a press or the keyboard focus outlasts a change to the part.
+  function drawSteps(features, problems) {
+    const list = $('steps');
+    const kept = new Map([...list.children].map((row) => [row.dataset.step, row]));
+    const ids = new Set(features.map((f) => f.id));
+    for (const [id, row] of kept) if (!ids.has(id)) row.remove();
+    features.forEach((f, i) => {
+      const row = kept.get(f.id) ?? stepRow(f);
+      if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
+      const [name, hide, remove] = row.children;
+      name.textContent = stepName(f);
+      hide.textContent = f.off ? 'Show' : 'Hide';
+      row.className = f.off ? 'off' : '';
+      while (remove.nextSibling) remove.nextSibling.remove();
+      row.append(...problems.filter((p) => p.id === f.id).map((p) => el('em', { textContent: p.text })));
+    });
+  }
+
+  function stepRow({ id }) {
+    const hide = el('button');
     const remove = el('button', { textContent: 'Remove' });
-    hide.onclick = () => onHide(f.id);
-    remove.onclick = () => onRemove(f.id);
-    const row = el('li', { className: f.off ? 'off' : '' }, el('span', { textContent: stepName(f) }), hide, remove);
-    for (const p of problems.filter((x) => x.id === f.id)) row.append(el('em', { textContent: p.text }));
+    hide.onclick = () => onHide(id);
+    remove.onclick = () => onRemove(id);
+    const row = el('li', {}, el('span'), hide, remove);
+    row.dataset.step = id;
     return row;
   }
 
@@ -101,7 +119,7 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     drawJoints(workingJoints(part));
     const bad = part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
-    $('steps').replaceChildren(...part.features.map((f) => stepRow(f, problems)));
+    drawSteps(part.features, problems);
     $('steps-box').hidden = !part.features.length;
     const list = $('sizes');
     // Leave the list alone while someone is typing in it.

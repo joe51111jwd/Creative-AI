@@ -114,7 +114,7 @@ let againTimer = 0; // set while a request that failed waits to be tried again
 let triedLast = false; // whether words that failed were tried once more since Stop was pressed
 let misses = 0; // how many of those have failed since the last answer
 let latest = null; // the newest picture Claude was given
-let aside = null; // a look at the pictures that goes on beside the words: overtaken by them, or begun during them
+let aside = []; // a look and a comparison that go on beside something else: overtaken by it, or begun during it
 let crew = []; // the pieces being worked out side by side, each with a request of its own
 let judging = null; // the question whether a check made the model better, which nothing they say waits for
 let checkWanted = false; // they asked for a comparison while a request was running
@@ -313,7 +313,7 @@ function remember(before) {
 }
 
 // The requests that were sent before what the person does by hand now, so their answers do not know of it.
-const inFlight = () => [turn, aside, judging, ...crew].filter(Boolean);
+const inFlight = () => [turn, ...aside, judging, ...crew].filter(Boolean);
 const going = (mine) => inFlight().includes(mine);
 
 // Not `fresh`, so it goes along with the next request instead of causing one.
@@ -847,10 +847,12 @@ const bestSides = () => (camera.stream && !auto.together && comparable() ? sides
 // them, one time per part. After many changed steps a check goes before the waiting sides,
 // beside the words too, or the sides would wait for it, and then a side goes first again.
 // So does the one check against the best sides together, as soon as enough of them are known.
+// A side shown during a check nobody asked for does not wait for it: the look overtakes it, as words do.
 // Looks that keep changing nothing stop until the person asks for something.
 // Without a live camera only added photos count, and those go on until all were sent.
 // Then the model is compared with them once, and once more when later photos change it.
 const photosDone = () => !camera.stream && building && mode === 'photo' && !adding && !finishing && !auto.checked && auto.changed && comparable() && !newPhotos().length;
+const isCheck = (mine) => mine?.task === 'check';
 function sawSomething() {
   clearTimeout(auto.timer);
   const photo = !camera.stream && !adding && !finishing && auto.idle < IDLE_LOOKS && newPhotos()[0];
@@ -859,14 +861,17 @@ function sawSomething() {
   const side = photo || camera.views.find((v) => !v.sent);
   const look = owed || photo || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
   const many = camera.stream && auto.steps >= MANY_STEPS && comparable() && !(look && auto.sideFirst);
-  const due = !owed && !auto.over && !resting() && (many || bestSides());
+  const comparing = isCheck(turn) || aside.some(isCheck);
+  const due = !comparing && !owed && !auto.over && !resting() && (many || bestSides());
   const fresh = look && !due;
   if (!fresh && !due && (auto.checked || resting() || !comparable())) return tellPaused();
   auto.timer = setTimeout(() => {
     const since = Date.now() - auto.last;
-    const talking = turn ? turn.task === 'words' : !owed && s.talk.some((t) => t.fresh);
+    const over = fresh && !owed && isCheck(turn) && canWait(turn);
+    const inTheWay = fresh && !owed ? aside.some((mine) => !isCheck(mine)) : aside.length > 0;
+    const talking = turn && !over ? turn.task === 'words' : !owed && s.talk.some((t) => t.fresh);
     const beside = talking && (fresh || due) && !owed && building && claude && !blocked && s.part.features.length > 0;
-    if (aside || judging || crew.length || ((turn || talking) && !beside) || (adding && !camera.stream) || (!owed && since < (fresh || due ? BETWEEN : 9000))) return sawSomething();
+    if (inTheWay || judging || crew.length || (((turn && !over) || talking) && !beside) || (adding && !camera.stream) || (!owed && since < (fresh || due ? BETWEEN : 9000))) return sawSomething();
     if (!fresh && !due && midPhrase()) return sawSomething();
     if (!fresh && !camera.stream && !photosDone()) return; // they went back to the start meanwhile
     auto.last = Date.now();
@@ -875,6 +880,7 @@ function sawSomething() {
       auto.idle++; // until it changes something
       auto.told = false;
     }
+    if (over) overtake('a new side');
     ask(fresh ? 'look' : 'check', true, beside);
   }, owed || due ? RETRY : fresh ? Math.max(RETRY, side.kept + SETTLE - Date.now()) : 4000);
 }
@@ -884,7 +890,7 @@ function sawSomething() {
 function tellPaused() {
   const stopped = auto.idle >= IDLE_LOOKS || auto.count >= MOST_LOOKS;
   if (auto.told || !stopped || auto.over || finishing || !building || !claude || blocked || mode !== 'live' || !camera.live || !waiting()) return;
-  if (turn || aside || crew.length || midPhrase() || s.talk.some((t) => t.fresh) || lineTaken()) {
+  if (turn || aside.length || crew.length || midPhrase() || s.talk.some((t) => t.fresh) || lineTaken()) {
     auto.timer = setTimeout(sawSomething, RETRY);
     return;
   }
@@ -1074,10 +1080,10 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   const gone = () => !going(mine);
   const lineIn = lineReader((line) => {
     if (crew.includes(mine) || mine === judging) mine.held.push(line); // it counts as a whole, once it is all there
-    else if (mine === aside && !line.stop && !line.empty && !line.seen) { // what a picture shows holds whatever was said since
+    else if (aside.includes(mine) && !line.stop && !line.empty && !line.seen) { // what a picture shows holds whatever was said since
       mine.held.push(line);
       freeAside();
-    } else if (mine === aside || (mine === turn && (!mine.now || stillWanted([line], mine.part, mine.now).length))) take(line, mine);
+    } else if (aside.includes(mine) || (mine === turn && (!mine.now || stillWanted([line], mine.part, mine.now).length))) take(line, mine);
   }, (text) => {
     if (gone()) return;
     trace('line', { line: text, result: 'error', error: 'not readable as JSON' }, mine.event);
@@ -1099,7 +1105,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
 // Working in everything the pictures show takes far longer, so that is asked
 // for apart from them. A look that starts `beside` them leaves everything about the words alone.
 async function ask(task, unprompted = false, beside = false) {
-  if (task === 'check' && !unprompted && building && (turn || aside || judging || crew.length)) {
+  if (task === 'check' && !unprompted && building && (turn || aside.length || judging || crew.length)) {
     checkWanted = true;
     return say('I will compare it after this.');
   }
@@ -1110,7 +1116,7 @@ async function ask(task, unprompted = false, beside = false) {
   if (!beside && turn && (blocked || !(task === 'talk' && overtake()))) return; // whatever was said meanwhile goes in the next one
   if (building && blocked && Date.now() < nextTry) return tryLater(task);
   if (!unprompted) auto.idle = 0;
-  if (task !== 'talk') dropAside();
+  if (task !== 'talk') dropAside(task === 'look' && !owed ? aside.filter((mine) => !isCheck(mine)) : aside);
   dropJudge();
   leaveExample();
   if (!beside) {
@@ -1143,7 +1149,7 @@ async function ask(task, unprompted = false, beside = false) {
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
   };
-  if (beside) aside = mine;
+  if (beside) aside.push(mine);
   else turn = mine;
   const gone = () => !going(mine);
   if (!beside) { // the words may be about to bring back a step they have just removed
@@ -1164,16 +1170,16 @@ async function ask(task, unprompted = false, beside = false) {
   try {
     const causes = [...said.map((t) => t.event), ...pics.map((p) => p.shot?.event)].filter(Boolean);
     await send({ task, pics, effort: task === 'check' ? 'medium' : 'low', lastAsk: s.ask.text, mine, part: mine.part, talk: mine.talk, unfinished: unfinished.map((t) => t.text), causes: said.length ? causes : [...causes, why].filter(Boolean) });
-    if (mine === aside) await land(mine);
+    if (aside.includes(mine)) await land(mine);
     mine.now = null; // a repair is about the part as it is
     if (mine !== turn) return;
-    ok = true;
+    ok = mine.ended = true;
   } catch (e) {
     if (gone()) return;
     trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
-    if (mine === aside && !cannotAsk(e.code)) {
+    if (aside.includes(mine) && !cannotAsk(e.code)) {
       // The session has moved on without it, so nothing waits for another try.
-      dropAside();
+      dropAside([mine]);
       sawSomething();
       return checkIfWanted();
     }
@@ -1192,7 +1198,7 @@ async function ask(task, unprompted = false, beside = false) {
       nextTry = Date.now() + Math.min(pause, resetTime(e.message)?.wait ?? pause);
       tryLater(wanted);
     }
-    if (mine === aside) return dropAside();
+    if (aside.includes(mine)) return dropAside([mine]);
   }
   if (ok) {
     misses = 0;
@@ -1262,7 +1268,7 @@ async function ask(task, unprompted = false, beside = false) {
 
 // The comparison they asked for meanwhile. Waiting sentences, and filling in a rough sketch, go first.
 function checkIfWanted() {
-  if (checkWanted && !turn && !aside && !judging && !crew.length && !owed && !blocked && !s.talk.some((t) => t.fresh)) ask('check');
+  if (checkWanted && !turn && !aside.length && !judging && !crew.length && !owed && !blocked && !s.talk.some((t) => t.fresh)) ask('check');
 }
 
 // Puts the model as this request left it in the recording.
@@ -1320,10 +1326,11 @@ function stopAgain() {
 // A repair that has changed nothing yet is dropped: the next request is told
 // about the refused step, or that its earlier version was kept. An answer that is all
 // in, with only the rebuild still running, is done: what is left of it is handed on.
-const canOvertake = () => turn.settling || turn.repairing || (turn.unprompted && !turn.before && !turn.notes);
-function overtake() {
+const canWait = (mine) => mine.unprompted && !mine.ended && !mine.before && !mine.notes;
+const canOvertake = () => turn.settling || turn.repairing || canWait(turn);
+function overtake(by) {
   if (!canOvertake()) return false;
-  trace('overtaken', { task: turn.settling ? 'rebuild' : turn.repairing ? 'repair' : turn.task }, turn.event);
+  trace('overtaken', { task: turn.settling ? 'rebuild' : turn.repairing ? 'repair' : turn.task, ...(by && { by }) }, turn.event);
   if (turn.settling) handOn(turn);
   else if (turn.repairing) {
     turn.stop.abort();
@@ -1332,7 +1339,7 @@ function overtake() {
     turn.stop.abort(); // the words get a rough shape of their own
     auto.count--;
     auto.idle--;
-  } else aside = turn;
+  } else aside.push(turn);
   turn = null;
   busy(false);
   return true;
@@ -1353,12 +1360,15 @@ function handOn(mine) {
 
 const replaces = (mine) => mine.task === 'fill' || Boolean(owed); // owed: the words have made a rough sketch since
 
-// Lets what words have overtaken go on, now that no other request is running: at the
-// end if it has ended, and otherwise from its first line, unless it replaces a sketch.
+// Lets what was overtaken go on, now that no other request is running: at the end if
+// it has ended, and otherwise from its first line, unless it replaces a sketch.
+// One at a time: the other goes on when this one is done.
 function freeAside() {
-  if (!aside || turn) return;
-  if (aside.free) aside.free();
-  else if (aside.held.length && !replaces(aside)) resume(aside);
+  if (turn) return;
+  const ended = aside.find((mine) => mine.free);
+  if (ended) return ended.free();
+  const begun = aside.find((mine) => mine.held.length && !replaces(mine));
+  if (begun) resume(begun);
 }
 
 // What it found goes onto the part as it is now, except where that has changed since.
@@ -1375,7 +1385,7 @@ function resume(mine) {
 }
 
 function comeBack(mine) {
-  aside = null;
+  aside = aside.filter((other) => other !== mine);
   turn = mine;
   busy(true);
   if (!mine.landed) trace('landed', { task: mine.task, lines: mine.held.length }, mine.event);
@@ -1386,8 +1396,8 @@ function comeBack(mine) {
 // joint angles they have set since are kept, and steps they have removed stay away. What they said since is
 // asked for again on top if it had changed the part, or had set a size on the spot that is now gone or guessed anew.
 async function land(mine) {
-  if (turn) await new Promise((free) => (mine.free = free));
-  if (mine !== aside) return;
+  while (turn && aside.includes(mine)) await new Promise((free) => (mine.free = free));
+  if (!aside.includes(mine)) return;
   if (!replaces(mine)) return resume(mine);
   comeBack(mine);
   if (!mine.held.some((l) => l.param || l.feature || l.joint || l.remove)) return;
@@ -1428,12 +1438,13 @@ function notCompared(mine) {
   if (mine.uncompared.together) auto.together = false;
 }
 
-function dropAside() {
-  const was = aside;
-  aside = null;
-  notCompared(was);
-  was?.stop.abort();
-  was?.free?.();
+function dropAside(which = aside) {
+  aside = aside.filter((mine) => !which.includes(mine));
+  for (const mine of which) {
+    notCompared(mine);
+    mine.stop.abort();
+    mine.free?.();
+  }
 }
 
 // A step that went along with its body to another group stays there, or it would change the piece it has left.
@@ -1649,7 +1660,7 @@ function takeBack(before, text) {
 // matches the photos better, and the check is taken back when that is the earlier one.
 async function judge(check) {
   const { before, given } = check;
-  if (!onlyChecked(check) || aside || crew.length) return;
+  if (!onlyChecked(check) || aside.length || crew.length) return;
   if (s.talk.some((t) => t.who === 'person' && !check.talk.includes(t))) return;
   const { steps, sizes } = changedNames(before, s.part);
   const old = given.find((p) => p.model);
@@ -1767,7 +1778,7 @@ function take(given, mine) {
     keptPictures.changed();
   }
   if (res.kind === 'stop') {
-    if (mine === aside) stopTurn();
+    if (aside.includes(mine)) stopTurn();
     else dropAside();
     dropPieces();
     // The rough shape was of the same thing, so it goes as well.
@@ -2260,7 +2271,7 @@ async function finishRecording() {
 // not studied yet get one look together. Then the model is compared with the pictures
 // once, if it has changed since the last time. Pressing again stops at once.
 let finishing = false;
-const behind = () => building && (!failedTask || againTimer) && (turn || aside || judging || crew.length || owed || s.talk.some((t) => t.fresh));
+const behind = () => building && (!failedTask || againTimer) && (turn || aside.length || judging || crew.length || owed || s.talk.some((t) => t.fresh));
 const unseen = () => building && claude && !failedTask && s.part.features.length > 0 && camera.views.some((v) => !v.sent);
 async function catchUp(lastWords) {
   if (finishing) return (finishing = false);

@@ -142,14 +142,17 @@ export function createKernel(r) {
   // starts straight too unless it has to leave in the direction `way`. Its
   // knots are spaced by the root of the distance, because replicad's own
   // drawPointsInterpolation bulges far out between points at uneven distances.
+  // The points are in the plane or in space, and so is the curve.
   function smoothCurve(points, way) {
     const m = points.length - 1;
+    const flat = points[0].length === 2;
+    const chord = (i) => Math.hypot(...points[i + 1].map((v, k) => v - points[i][k]));
     const t = [0];
-    for (let i = 1; i <= m; i++) t.push(t[i - 1] + Math.sqrt(Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])));
+    for (let i = 1; i <= m; i++) t.push(t[i - 1] + Math.sqrt(chord(i - 1)));
     const step = (i) => t[i + 1] - t[i];
-    const bend = [0, 1].map((k) => { // the second derivative at each point
+    const bend = points[0].map((_, k) => { // the second derivative at each point
       const slope = (i) => (points[i + 1][k] - points[i][k]) / step(i);
-      const speed = way && (way[k] / Math.hypot(...way)) * Math.hypot(points[1][0] - points[0][0], points[1][1] - points[0][1]) / step(0);
+      const speed = way && (way[k] / Math.hypot(...way)) * chord(0) / step(0);
       const up = [way ? 0.5 : 0];
       const rest = [way ? (3 * (slope(0) - speed)) / step(0) : 0];
       for (let i = 1; i < m; i++) {
@@ -172,9 +175,9 @@ export function createKernel(r) {
       return points[j][k] + (slope * (x + y + z)) / 3 + (from / 2) * ((x * y + y * z + z * x) / 3) + ((to - from) / (6 * h)) * x * y * z;
     };
     const oc = r.getOC();
-    const poles = new oc.NCollection_Array1_gp_Pnt2d(1, m + 3);
+    const poles = new oc[flat ? 'NCollection_Array1_gp_Pnt2d' : 'NCollection_Array1_gp_Pnt'](1, m + 3);
     for (let i = 0; i < m + 3; i++) {
-      const p = new oc.gp_Pnt2d(pole(i, 0), pole(i, 1));
+      const p = new oc[flat ? 'gp_Pnt2d' : 'gp_Pnt'](...points[0].map((_, k) => pole(i, k)));
       poles.SetValue(i + 1, p);
       p.delete();
     }
@@ -184,9 +187,17 @@ export function createKernel(r) {
       knots.SetValue(i + 1, v);
       times.SetValue(i + 1, i === 0 || i === m ? 4 : 1);
     });
-    const curve = new r.Curve2D(new oc.Geom2d_BSplineCurve(poles, knots, times, 3, false));
+    const curve = flat ? new r.Curve2D(new oc.Geom2d_BSplineCurve(poles, knots, times, 3, false)) : edgeAlong(new oc.Geom_BSplineCurve(poles, knots, times, 3, false));
     for (const list of [poles, knots, times]) list.delete();
     return curve;
+  }
+
+  function edgeAlong(curve) {
+    const maker = new (r.getOC().BRepBuilderAPI_MakeEdge)(curve);
+    const edge = new r.Edge(maker.Edge());
+    maker.delete();
+    curve.delete();
+    return edge;
   }
 
   // Rounds the corner between two lines, arcs or curves; replicad's own rounding
@@ -470,6 +481,10 @@ export function createKernel(r) {
     const od = num(f.d) / 2;
     const id = f.wall === undefined ? 0 : od - num(f.wall);
     if (f.wall !== undefined && !(id > 0)) throw new Error('tube wall is thicker than its radius');
+    if (f.smooth) {
+      const through = pts.filter((p, i) => !i || dist(p, pts[i - 1]) > 1e-6);
+      if (through.length > 2) return smoothTube(through, od, id);
+    }
     const corners = [];
     for (let i = 1; i < pts.length - 1; i++) {
       const a = unit(add(pts[i - 1], pts[i], -1));
@@ -507,6 +522,50 @@ export function createKernel(r) {
       throw new Error('the tube came out with impossible sizes: give it a wider bend or longer legs');
     }
     return solid;
+  }
+
+  // One smooth curve through all points. A bad curve is refused before the inside
+  // is cut out, because OpenCascade can hang on a pipe that folds or meets itself.
+  function smoothTube(pts, od, id) {
+    const curve = smoothCurve(pts);
+    if (meetsItself(curve, od)) throw new Error('the tube runs into itself: move the points of its path apart or make it thinner');
+    const spine = r.assembleWire([curve]);
+    const sweep = (rad) => r.genericSweep(r.assembleWire([r.makeCircle(rad, pts[0], curve.tangentAt(0))]), spine, { forceProfileSpineOthogonality: true });
+    const tooTight = () => new Error('the tube bends too tightly for its thickness: move the points of its path apart or make it thinner');
+    const outer = sweep(od);
+    const reach = 2 * (od + curve.length);
+    if (!outer.boundingBox.bounds.every((p) => p.every((v, k) => Math.abs(v - pts[0][k]) < reach))) {
+      throw new Error('the tube came out with impossible sizes: move the points of its path apart');
+    }
+    // Where it folds, its volume is no longer its length times its section.
+    const full = Math.PI * od ** 2 * curve.length;
+    if (!sound(outer) || Math.abs(r.measureVolume(outer) - full) > full * 0.01) throw tooTight();
+    if (!id) return outer;
+    const pipe = outer.cut(sweep(id));
+    if (!sound(pipe)) throw tooTight();
+    return pipe;
+  }
+
+  // Whether a tube of this radius along the curve overlaps a later stretch of itself.
+  function meetsItself(curve, rad) {
+    const count = Math.min(600, Math.max(100, Math.ceil((4 * curve.length) / rad)));
+    const spots = [];
+    let along = 0;
+    for (let i = 0; i <= count; i++) {
+      const at = curve.pointAt(i / count).toTuple();
+      if (i) along += dist(at, spots[i - 1].at);
+      spots.push({ at, along, way: unit(curve.tangentAt(i / count).toTuple()) });
+    }
+    const turnsBack = (i) => !(dot(spots[i].way, spots[i - 1].way) > 0);
+    return spots.some((a, i) => (i && turnsBack(i)) || spots.slice(i + 1).some((b) => {
+      const gap = dist(a.at, b.at);
+      if (gap >= 2 * rad || b.along - a.along < Math.PI * rad) return false;
+      if (gap < 1e-6 || (gap < rad && dot(a.way, b.way) < 0)) return true;
+      // Side by side they touch within two radii, an end against a side within one.
+      // Two ends that face each other, as in an open ring, do not touch.
+      const beside = [a, b].filter(({ way }) => Math.abs(dot(way, add(b.at, a.at, -1))) < gap * 0.5).length;
+      return beside === 2 || (beside === 1 && gap < rad);
+    }));
   }
 
   function bentWire(pts, corners, radii) {

@@ -1,6 +1,6 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
-import { _3DShape, importSTEP, measureVolume, Solid } from 'replicad';
+import { _3DShape, importSTEP, makeVertex, measureDistanceBetween, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 import { clone, longestSide, scaleGuesses } from '../src/model.js';
 
@@ -1279,6 +1279,48 @@ test('a bend can use up the whole last leg', () => {
   assert.equal(out.pieces, 1);
   near(out.volume, PI * 9 * (10 + (PI / 2) * 30), 1e-3);
   assert.deepEqual(out.problems.map((p) => p.text), ['its bend was made 30 mm instead of 35 mm, because the legs are too short']);
+});
+
+const wire = (path, more = {}) => kernel.build(part([{ id: 't', type: 'tube', d: 4, smooth: true, path, ...more }]));
+const arched = [[0, 0, 0], [20, 0, 8], [40, 5, 10], [60, 0, 8], [80, 0, 0]];
+
+test('a smooth tube is one curve through all its points', () => {
+  const out = wire(arched, { bend: 3 });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  const solid = kernel.body();
+  assert.equal(solid.faces.length, 3);
+  const [length] = solid.edges.map((e) => e.length).sort((a, b) => b - a);
+  near(out.volume, PI * 4 * length, 0.03); // the seam runs beside the centre line
+  const skin = solid.faces.find((face) => face.geomType !== 'PLANE');
+  for (const p of arched.slice(1, -1)) near(measureDistanceBetween(makeVertex(p), skin), 2, 0.01);
+  const pipe = wire(arched, { wall: 1 });
+  clean(pipe);
+  assert.equal(kernel.body().faces.length, 4);
+  near(pipe.volume, out.volume * 0.75, 2e-3);
+});
+
+test('a smooth hook keeps its shank straight between the points', () => {
+  const out = wire([[0, 0, 0], [0, 0, 40], [10, 0, 55], [25, 0, 50], [25, 0, 38]]);
+  clean(out);
+  assert.ok(out.box[0][0] > -5, `box ${JSON.stringify(out.box)}`);
+});
+
+test('a smooth tube between two points is a straight rod', () => {
+  const out = wire([[0, 0, 0], [0, 0, 40]]);
+  clean(out);
+  near(out.volume, PI * 4 * 40);
+});
+
+test('a smooth tube that cannot be made is refused in plain words', () => {
+  const text = (...args) => {
+    const out = wire(...args);
+    assert.equal(out.empty, true);
+    return out.problems.map((p) => `${p.level}: ${p.text}`).join();
+  };
+  assert.match(text([[0, 0, 0], [40, 0, 0], [40, 40, 0], [20, 40, 0], [20, -40, 0]]), /^error: the tube runs into itself/);
+  assert.match(text([[0, 0, 0], [40, 0, 0], [20, 0, 0]], { wall: 1 }), /^error: the tube runs into itself/);
+  assert.match(text([[0, 0, 0], [0, 0, 40], [10, 0, 40], [10, 0, 0]], { d: 30, wall: 1 }), /^error: the tube (bends too tightly|runs into itself)/);
 });
 
 const pins = (more = {}) => ({ id: 't', type: 'tube', d: 4, at: [[0, -8, 12], [0, 8, 12]], path: [[-10, 0, 0], [10, 0, 0]], ...more });

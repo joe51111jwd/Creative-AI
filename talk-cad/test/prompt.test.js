@@ -28,6 +28,11 @@ test('Claude is told to draw a gradual bend as one curve', () => {
   assert.match(path, /"smooth":true on an arc .* or a curve makes it carry on from the side before it without a kink/);
 });
 
+test('Claude is told to draw a gradually bent tube as one curve', () => {
+  const tube = stepsText().split('\n').find((l) => l.startsWith('tube '));
+  assert.match(tube, /"smooth":true .* one smooth curve through all points: use it for wire, cable, hooks and handles that bend gradually, with three to eight points/);
+});
+
 test('Claude is told to loft a gradual taper as one smooth surface', () => {
   const loft = stepsText().split('\n').find((l) => l.startsWith('loft '));
   assert.match(loft, /"ruled":false gives one smooth surface through all sections/);

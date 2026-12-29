@@ -95,7 +95,7 @@ test('the light, the units, a sliding piece and "never mind" are listed only whe
   const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.some(({ examples }) => examples.includes(words)) ? [i] : []));
   assert.deepEqual(having('light on'), [1, 4]);
   assert.deepEqual(having('light off'), [3]);
-  assert.deepEqual(having('use inches'), [0, 1, 3, 4, 5, 6]);
+  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6]);
   assert.deepEqual(having('use millimetres'), [2]);
   assert.deepEqual(having('pull it out 10 mm'), [4]);
   assert.deepEqual(having('never mind'), [4]);

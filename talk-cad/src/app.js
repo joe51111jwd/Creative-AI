@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1038,8 +1038,7 @@ const WHOLE_COMMANDS = [
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
   [/^(read (it )?aloud|read it to me|turn on read aloud)$/, () => setAloud(true)],
   [/^(stop reading( aloud)?|turn off read aloud)$/, () => setAloud(false)],
-  [/^(use|switch to|change to) (inches|inch)$/, viewOnly(() => setUnits('in'))],
-  [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, viewOnly(() => setUnits('mm'))],
+  [{ exec: unitsAsked }, viewOnly((unit) => setUnits(unit))],
 ];
 
 const REC_COMMANDS = [

@@ -2093,6 +2093,15 @@ export function fileAsked(plain) {
   return SAVE_AS.find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 
+const SHOW_UNITS = '(?:use|(?:switch|change|go back|(?:change|switch) the units) to|show (?:it|(?:me )?the sizes) in)';
+const UNITS_ASKED = { in: 'inch(?:es)?|imperial', mm: 'millimet(?:er|re)s?|mm|metric' };
+
+// The unit a whole sentence in plain words asks to see the sizes in: 'in' for "show it in inches".
+// Null for anything else, such as "make it 5 inches", which is a size.
+export function unitsAsked(plain) {
+  return Object.keys(UNITS_ASKED).find((unit) => new RegExp(`^${SHOW_UNITS} (?:${UNITS_ASKED[unit]})$`).test(plain)) ?? null;
+}
+
 // Whether a sentence says that something came out wrong: "the top is wrong", "that doesn't look right".
 // "Not right at the edge" and "not the right side" are about a place.
 export function saysWrong(text) {

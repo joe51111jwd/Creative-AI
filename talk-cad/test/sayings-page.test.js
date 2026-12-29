@@ -24,12 +24,25 @@ test('the button opens the list, and Escape, a press outside and a second press 
   for (const close of [() => page.keyboard.press('Escape'), () => page.click('#part-name'), () => page.click('#what-to-say')]) {
     await page.click('#what-to-say');
     await opens();
-    assert.match(await text('#sayings'), /make the wall 3 mm[\s\S]*use inches[\s\S]*undo the last two changes[\s\S]*show me the back[\s\S]*new part/);
+    assert.match(await text('#sayings'), /make the wall 3 mm[\s\S]*show it in inches[\s\S]*undo the last two changes[\s\S]*show me the back[\s\S]*new part/);
     assert.doesNotMatch(await text('#sayings'), /open it|pull it|take it apart|light o|never mind|mark that/);
     assert.equal(await page.getAttribute('#what-to-say', 'aria-expanded'), 'true');
     await close();
     await closes();
   }
+});
+
+test('typing "show it in inches" changes the size boxes, asks Claude nothing and leaves the example alone', async () => {
+  const width = (want) => until((w) => document.querySelector('#size-width')?.value === w, want);
+  await width('60 mm');
+  await type('show it in inches');
+  await width('2.362 in');
+  await closes();
+  await type('use mm');
+  await width('60 mm');
+  await bench.page.waitForTimeout(500);
+  assert.equal(bench.asked.length, 0);
+  assert.equal(await bench.page.locator('#sample-tag').isVisible(), true);
 });
 
 test('looking at the example leaves it on screen, and describing a part replaces it', async () => {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -2217,6 +2217,14 @@ test('the kind of file a sentence asks for is read from the whole of it', () => 
   };
   for (const [format, sentences] of Object.entries(cases)) for (const said of sentences) assert.equal(fileAsked(withoutStart(plainWords(said))), format, said);
   for (const said of ['Save some room for the screw', 'The step is 3 mm high', 'Save it', 'Save the step', 'Save this step', 'Save the step on the left', 'Save it as an STL and make it wider', 'Stop and save', "Don't save the project", 'Step', 'The project']) assert.equal(fileAsked(plainWords(said)), null, said);
+});
+
+test('the unit to show sizes in is asked for in a whole sentence', () => {
+  const starts = ['use', 'switch to', 'change to', 'go back to', 'show it in', 'show the sizes in', 'show me the sizes in', 'change the units to', 'switch the units to'];
+  const units = { in: ['inches', 'inch', 'imperial'], mm: ['millimetres', 'millimeters', 'mm', 'metric'] };
+  for (const [unit, names] of Object.entries(units)) for (const start of starts) for (const name of names) assert.equal(unitsAsked(`${start} ${name}`), unit, `${start} ${name}`);
+  assert.equal(unitsAsked(withoutStart(plainWords('No, wait, show it in inches, please.'))), 'in');
+  for (const said of ['Make it 5 inches', 'Change it to 3 mm', 'Change to 3 mm', 'Use 5 inches', 'Show it in inches and make it wider', 'Use metric screws', 'Go back', 'Show it', 'Inches', 'mm']) assert.equal(unitsAsked(plainWords(said)), null, said);
 });
 
 test('a longer sentence is split where its first half ends', () => {

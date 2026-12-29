@@ -2,7 +2,7 @@
 // `when` names what has to be so for these to do anything, as drawSayings() in app.js works it out. An example in a group can have its own.
 export const SAYINGS = [
   { group: 'Sizes', examples: ['make the wall 3 mm'] },
-  { group: 'Units', examples: [{ words: 'use inches', when: 'metric' }, { words: 'use millimetres', when: 'inches' }] },
+  { group: 'Units', examples: [{ words: 'show it in inches', when: 'metric' }, { words: 'use millimetres', when: 'inches' }] },
   { group: 'Undo', examples: ['undo the last two changes', { words: 'never mind', when: 'waiting' }] },
   { group: 'View', examples: ['show me the back', 'show me the inside', 'zoom in'] },
   { group: 'Moving pieces', examples: ['open it halfway', 'close it', { words: 'pull it out 10 mm', when: 'slides' }, 'show me how it works'], when: 'joints' },

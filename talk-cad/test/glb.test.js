@@ -1,5 +1,6 @@
 // The 3D file with the movement in it, read back by hand and by the reader of three.js.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as T from 'three';
@@ -158,4 +159,113 @@ test('glb_plays_in_the_reader_of_three', async () => {
     mixer.setTime(t + 1 / 36); // halfway to the next moment the wheel is still on its axle
     near(seen(wheel, hub), engine.joints[0].at);
   }
+});
+
+const COIL = { d: 8, wire: 1, turns: 5.5 };
+const UPRIGHT = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const spring = { near: '', far: 'plate', from: [0, 0, 4], to: [0, 0, 20], coil: COIL, dir: [0, 0, 1], rows: UPRIGHT, color: '#cfd6dc' };
+const lift = { id: 'lift', group: 'plate', type: 'slide', dir: [0, 0, 1] };
+const blocks = (...names) => names.map((name) => ({ name, color: '#808080', mesh: box([0, 0, 0], [20, 20, 4]) }));
+const along = (...list) => list.map((values, t) => ({ t, values }));
+
+// Whether the coil in the file stands between its two pieces at each moment: the middle of its wire
+// begins and stops half a wire from their points, and winds around the line between those.
+function reaches(file, one, joints, moments) {
+  const { json, rows, track } = file;
+  const node = json.nodes.find(({ name }) => name.startsWith('spring'));
+  const { weights, primitives: [{ attributes, targets }] } = json.meshes[node.mesh];
+  const points = rows(attributes.POSITION);
+  const gains = targets && rows(targets[0].POSITION);
+  const path = (name) => json.animations[0].channels.some(({ target }) => target.path === name && json.nodes[target.node] === node) && track(node.name, name).rows;
+  const [there, turned, much] = ['translation', 'rotation', 'weights'].map(path);
+  return moments.map(({ values }, i) => {
+    const w = much ? much[i][0] : weights?.[0];
+    const now = points.map((p, k) => place(gains ? p.map((v, n) => v + w * gains[k][n]) : p, there ? there[i] : node.translation, turned ? turned[i] : node.rotation));
+    const [from, to] = [[one.near, one.from], [one.far, one.to]].map(([group, p]) => new T.Vector3(...pointAt(joints, values, group, p)));
+    const way = to.clone().sub(from);
+    const gap = way.length();
+    way.normalize();
+    const caps = [now.slice(-32, -16), now.slice(-16)].map((ring) => ring.reduce((sum, p) => sum.add(new T.Vector3(...p)), new T.Vector3()).divideScalar(16));
+    const rad = one.coil.wire / 2;
+    near(caps.map((c) => c.clone().sub(from).dot(way)), [rad, gap - rad], 0.05);
+    for (const c of caps) near([c.clone().sub(from).cross(way).length()], [one.coil.d / 2 - rad], 0.05);
+    return { gap, w, start: caps[0].toArray() };
+  });
+}
+
+test('glb_spring_reaches_from_a_fixed_piece_to_a_sliding_one', () => {
+  const moments = along({ lift: 0 }, { lift: 5 }, { lift: 14 }, { lift: -6 });
+  const file = read(writeGLB(blocks('', 'plate'), { joints: [lift] }, moments, [spring]));
+  const seen = reaches(file, spring, [lift], moments);
+  near(seen.map(({ gap }) => gap), [16, 21, 30, 10], 1e-6);
+  near(seen.map(({ w }) => w), [0.3, 0.55, 1, 0], 1e-6);
+
+  const { json, rows } = file;
+  const { weights, primitives: [{ attributes, targets }] } = json.meshes[2];
+  assert.equal(weights.length, targets.length);
+  near(weights, [0.3], 1e-6);
+  for (const name of ['POSITION', 'NORMAL']) assert.equal(json.accessors[targets[0][name]].count, json.accessors[attributes[name]].count);
+  const { min, max } = json.accessors[targets[0].POSITION];
+  const gains = rows(targets[0].POSITION);
+  assert.deepEqual(min, [0, 1, 2].map((k) => Math.min(...gains.map((p) => p[k]))));
+  assert.deepEqual(max, [0, 1, 2].map((k) => Math.max(...gains.map((p) => p[k]))));
+  const bends = rows(targets[0].NORMAL);
+  rows(attributes.NORMAL).forEach((n, k) => near([Math.hypot(...n), Math.hypot(...n.map((v, i) => v + bends[k][i]))], [1, 1], 1e-5));
+  assert.deepEqual(json.animations[0].channels.filter(({ target }) => target.node === 2).map(({ target }) => target.path), ['weights'], 'it stands still on the box');
+});
+
+test('glb_spring_follows_pieces_that_turn_on_a_hinge', () => {
+  const lever = { id: 'swing', group: 'lever', type: 'hinge', dir: [0, -1, 0], at: [-30, 0, 20] };
+  const post = { id: 'tilt', group: 'post', type: 'hinge', dir: [1, 0, 0], at: [0, 40, 0] };
+  const moments = along({ swing: 0, tilt: 0 }, { swing: 12, tilt: 20 }, { swing: 25, tilt: 70 });
+  const mirrored = [[1, 0, 0], [0, -1, 0], [0, 0, 1]];
+  for (const one of [
+    { ...spring, far: 'lever' },
+    { ...spring, near: 'lever', far: '', from: spring.to, to: spring.from, dir: [0, 0, -1] },
+    { ...spring, near: 'post', far: 'lever' },
+    { ...spring, near: 'post', far: 'lever', rows: mirrored },
+  ]) {
+    const joints = [lever, post];
+    const seen = reaches(read(writeGLB(blocks('', 'post', 'lever'), { joints }, moments, [one])), one, joints, moments);
+    assert.ok(Math.abs(seen[2].gap - seen[0].gap) > 5);
+  }
+});
+
+test('glb_spring_turns_along_with_its_near_piece', () => {
+  const joints = [{ id: 'spin', group: 'knob', type: 'hinge', dir: [0, 0, 1], at: [0, 0, 0] }, { ...lift, on: 'knob' }];
+  const one = { ...spring, near: 'knob' };
+  const moments = along({ spin: 0, lift: 0 }, { spin: 60, lift: 5 }, { spin: 120, lift: 9 }, { spin: 200, lift: 2 });
+  const seen = reaches(read(writeGLB(blocks('knob', 'plate'), { joints }, moments, [one])), one, joints, moments);
+  const angles = seen.map(({ start: [x, y] }) => (Math.atan2(y, x) * 180) / Math.PI);
+  angles.forEach((a, i) => near([(((a - angles[0] - moments[i].values.spin) % 360) + 540) % 360], [180], 0.5));
+});
+
+test('glb_spring_that_keeps_its_length_has_no_morph_target', () => {
+  const joints = [lift, { ...lift, id: 'carry', group: 'box' }];
+  const one = { ...spring, near: 'box' };
+  for (const moments of [along({ lift: 0, carry: 0 }, { lift: 5, carry: 5 }), along({ lift: 3, carry: 0 })]) {
+    const file = read(writeGLB(blocks('box', 'plate'), { joints }, moments, [one]));
+    const { weights, primitives } = file.json.meshes[2];
+    assert.deepEqual([weights, primitives[0].targets], [undefined, undefined]);
+    if (moments.length > 1) reaches(file, one, joints, moments);
+  }
+});
+
+test('glb_spring_stretches_in_the_reader_of_three', async () => {
+  const { scene, animations: [clip] } = await load(writeGLB(blocks('', 'plate'), { joints: [lift] }, along({ lift: 0 }, { lift: 14 }, { lift: 0 }), [spring]));
+  const coil = scene.getObjectsByProperty('isMesh', true).find((o) => o.morphTargetInfluences);
+  const mixer = new T.AnimationMixer(scene);
+  mixer.clipAction(clip).play();
+  for (const [t, top] of [[0, 20], [0.5, 27], [1, 34]]) {
+    mixer.setTime(t);
+    scene.updateMatrixWorld(true);
+    const heights = Array.from({ length: coil.geometry.attributes.position.count }, (_, i) => coil.localToWorld(coil.getVertexPosition(i, new T.Vector3())).y * 1000);
+    near([heights.reduce((a, b) => Math.min(a, b)), heights.reduce((a, b) => Math.max(a, b))], [4, top], 0.05);
+  }
+});
+
+test('glb_without_springs_between_pieces_has_the_same_bytes_as_before_they_could_stretch', () => {
+  const mesh = { vertices: [0, 0, 0, 10, 0, 0, 0, 10, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1], triangles: [0, 1, 2] };
+  const bytes = writeGLB([{ name: '', color: '#ffffff', mesh }, { name: 'plate', color: '#000000', mesh }], { joints: [lift] }, along({ lift: 0 }, { lift: 7 }, { lift: 14 }), []);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), '81234ffd2c8a6603a995af3a933ad7365e6fce5e65cf50ef521f02cf4a30ee73');
 });

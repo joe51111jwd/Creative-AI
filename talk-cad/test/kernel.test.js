@@ -3882,11 +3882,11 @@ test('the files hold a stretched spring as it is on screen', async () => {
   }
 });
 
-test('a film gets the springs between two pieces on their own, and the 3D file keeps them in their pieces', async () => {
-  const corners = async (blob) => {
+test('a film and the 3D file get the springs between two pieces on their own', async () => {
+  const meshesOf = async (blob) => {
     const bytes = new DataView(await blob.arrayBuffer());
     const { meshes, accessors } = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes.buffer, 20, bytes.getUint32(12, true))));
-    return meshes.flatMap((m) => m.primitives).reduce((n, p) => n + accessors[p.indices].count, 0);
+    return meshes.map(({ weights, primitives: [p] }) => ({ corners: accessors[p.indices].count, morphs: p.targets?.length ?? 0, weights }));
   };
   const p = buttoned(6);
   kernel.build(p, { forFile: true });
@@ -3897,7 +3897,10 @@ test('a film gets the springs between two pieces on their own, and the 3D file k
   assert.deepEqual([coil.d, coil.wire, coil.turns], [8, 1, 5.5]);
   boxesNear([from, to], [[0, 0, 4], [0, 0, 20]], 1e-6);
   assert.deepEqual(pieces.map(({ mesh }) => mesh.triangles.length / 3), [12, 12], 'two plain blocks');
-  const linked = await corners(kernel.glb(p));
+  const [block, button, spring, ...rest] = await meshesOf(kernel.glb(p));
+  assert.deepEqual([block, button], [36, 36].map((corners) => ({ corners, morphs: 0, weights: undefined })));
+  assert.ok(spring.corners / 3 > 100);
+  assert.deepEqual([spring.morphs, spring.weights.length, rest.length], [1, 1, 0]);
 
   for (const spring of [{}, { to: 'knob' }]) { // stiff ones stay in their piece
     const stiff = buttoned(6, spring);
@@ -3905,7 +3908,7 @@ test('a film gets the springs between two pieces on their own, and the 3D file k
     const whole = kernel.moving(stiff);
     assert.deepEqual(whole.springs, []);
     assert.ok(whole.pieces[0].mesh.triangles.length / 3 > 100);
-    assert.equal(linked, whole.pieces.reduce((n, { mesh }) => n + mesh.triangles.length, 0));
+    assert.deepEqual(await meshesOf(kernel.glb(stiff)), whole.pieces.map(({ mesh }) => ({ corners: mesh.triangles.length, morphs: 0, weights: undefined })));
   }
 });
 

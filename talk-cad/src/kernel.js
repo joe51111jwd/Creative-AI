@@ -3782,43 +3782,37 @@ export function createKernel(r) {
     ...part, joints: part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, at: [0, 0, 0], min: 0, max: 0 })),
   });
 
-  // What a file that shows the movement is made from, of the part as it was last built. Each piece
-  // is meshed as modelled, with every joint at 0, without the springs for which `apart` says so.
-  function inMotion(part, apart = () => false) {
+  // What a film or a file that shows the movement is made from, of the part as it was last built. Each piece
+  // is meshed as modelled, with every joint at 0. The springs between two pieces are in a list of their own, as
+  // they get longer and shorter: { near, far, from, to, coil, dir, rows, color }. `near` and `far` are the groups its
+  // ends `from` and `to` go along with, and `coil`, `dir` and `rows` are what stretchCoil() takes, all with every joint at 0.
+  function moving(part) {
     const { rest, placed } = shown();
     const ready = withPlacedJoints(part, placed);
     const mechanism = mechanismOf(ready);
     const shades = shadesOf(part);
+    const known = new Set(part.features.map((f) => f.group ?? ''));
+    const between = (s, group) => known.has(links.get(s)?.to) && links.get(s).to !== group;
     const pieces = rest.map(({ group, made }) => ({
       name: group,
       color: shades.get(group).color,
-      mesh: joinMeshes([{ name: group, list: fileMeshes({ ...made, springs: made.springs.filter((s) => !apart(s, group)) }).map((m) => [{ ...m, lines: [] }]) }]),
+      mesh: joinMeshes([{ name: group, list: fileMeshes({ ...made, springs: made.springs.filter((s) => !between(s, group)) }).map((m) => [{ ...m, lines: [] }]) }]),
+    }));
+    const springs = rest.flatMap(({ group, made }) => made.springs.filter((s) => between(s, group)).map((s) => {
+      const link = links.get(s);
+      const { to: far, dir, spring: coil } = link;
+      const { start, end, placed: rows } = placeOf(link);
+      return { near: group, far, from: start, to: end, coil, dir, rows, color: shades.get(group).color };
     }));
     // A group of which nothing was built has nothing to see.
     const features = part.features.filter((f) => pieces.some(({ name }) => name === (f.group ?? '')));
     const round = roundOf({ ...ready, features });
-    return { pieces, mechanism, moments: round?.moments ?? [{ t: 0, values: restOf(mechanism) }] };
-  }
-
-  // The same for a film, with the springs between two pieces in a list of their own, as each frame draws them
-  // anew: { near, far, from, to, coil, dir, rows, color }. `near` and `far` are the groups its ends `from` and `to`
-  // go along with, and `coil`, `dir` and `rows` are what stretchCoil() takes, all with every joint at 0.
-  function moving(part) {
-    const known = new Set(part.features.map((f) => f.group ?? ''));
-    const between = (s, group) => known.has(links.get(s)?.to) && links.get(s).to !== group;
-    const shades = shadesOf(part);
-    const springs = shown().rest.flatMap(({ group, made }) => made.springs.filter((s) => between(s, group)).map((s) => {
-      const link = links.get(s);
-      const { to: far, dir, spring: coil } = link;
-      const { start, end, placed } = placeOf(link);
-      return { near: group, far, from: start, to: end, coil, dir, rows: placed, color: shades.get(group).color };
-    }));
-    return { ...inMotion(part, between), springs };
+    return { pieces, springs, mechanism, moments: round?.moments ?? [{ t: 0, values: restOf(mechanism) }] };
   }
 
   function glb(part) {
-    const { pieces, mechanism, moments } = inMotion(part);
-    return new Blob([writeGLB(pieces, mechanism, moments)], { type: 'model/gltf-binary' });
+    const { pieces, springs, mechanism, moments } = moving(part);
+    return new Blob([writeGLB(pieces, mechanism, moments, springs)], { type: 'model/gltf-binary' });
   }
 
   // ---------- parts that stick out ----------

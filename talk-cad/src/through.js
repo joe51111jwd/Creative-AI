@@ -40,7 +40,10 @@ function boxOf(triangles) {
   return box;
 }
 
-const boxesApart = (a, b, gap) => [0, 1, 2].some((k) => a[0][k] > b[1][k] + gap || b[0][k] > a[1][k] + gap);
+function boxesApart([low, high], [from, to], gap) {
+  for (let k = 0; k < 3; k++) if (low[k] > to[k] + gap || from[k] > high[k] + gap) return true;
+  return false;
+}
 
 const goesAround = (a, b) => [0, 1, 2].every((k) => a[0][k] < b[0][k] && b[1][k] < a[1][k]);
 const size = ([low, high]) => Math.hypot(...minus(high, low));
@@ -52,18 +55,26 @@ export function meshed(triangles) {
   return { triangles: list, box: boxOf(list) };
 }
 
-// Whether a plane between two triangles keeps them `gap` apart.
+// Whether a plane square to [x, y, z] keeps two triangles `gap` apart.
+function partedAlong(s, t, x, y, z, gap) {
+  const long = Math.sqrt(x * x + y * y + z * z);
+  if (!(long > 1e-12)) return false;
+  const [[a, b, c], [d, e, f]] = [s, t];
+  const [a1, b1, c1] = [a[0] * x + a[1] * y + a[2] * z, b[0] * x + b[1] * y + b[2] * z, c[0] * x + c[1] * y + c[2] * z];
+  const [d1, e1, f1] = [d[0] * x + d[1] * y + d[2] * z, e[0] * x + e[1] * y + e[2] * z, f[0] * x + f[1] * y + f[2] * z];
+  const least = gap * long;
+  return Math.min(a1, b1, c1) - Math.max(d1, e1, f1) >= least || Math.min(d1, e1, f1) - Math.max(a1, b1, c1) >= least;
+}
+
+// Whether a plane between two triangles keeps them `gap` apart. Asked for each two that lie close, so the ways
+// that mostly tell come first and the others are only worked out when those don't.
 function trianglesApart(s, t, gap) {
+  const parts = (way) => partedAlong(s, t, way[0], way[1], way[2], gap);
+  const [n, m] = [normalOf(s), normalOf(t)];
+  if (parts(n) || parts(m)) return true;
   const sides = ([a, b, c]) => [minus(b, a), minus(c, b), minus(a, c)];
   const [e, f] = [sides(s), sides(t)];
-  const parts = (way) => {
-    const n = unit(way);
-    if (!n) return false;
-    const [p, q] = [s, t].map((abc) => abc.map((v) => dot(v, n)));
-    return Math.min(...p) - Math.max(...q) >= gap || Math.min(...q) - Math.max(...p) >= gap;
-  };
-  const [n, m] = [e, f].map((edges) => cross(edges[0], edges[1]));
-  return parts(n) || parts(m) || e.some((a) => f.some((b) => parts(cross(a, b))))
+  return e.some((a) => f.some((b) => parts(cross(a, b))))
     || e.some((a) => parts(cross(a, n))) || f.some((b) => parts(cross(b, m))); // past an edge, in the plane of its own triangle
 }
 
@@ -117,9 +128,10 @@ export function meetingPlaces(a, b, most) {
       left.push(...t.halves.map((half) => [s, half]));
       continue;
     }
-    for (const one of s.triangles) {
-      for (const two of t.triangles) {
-        const [p, q] = [boxOf([one]), boxOf([two])];
+    const [boxes, others] = [s, t].map(boxesIn);
+    for (const [i, one] of s.triangles.entries()) {
+      for (const [j, two] of t.triangles.entries()) {
+        const [p, q] = [boxes[i], others[j]];
         if (boxesApart(p, q, CLEAR) || trianglesApart(one, two, CLEAR)) continue;
         const place = [p[0].map((v, k) => Math.max(v, q[0][k]) - AROUND), p[1].map((v, k) => Math.min(v, q[1][k]) + AROUND)];
         if (places.some((box) => goesAround(box, place))) continue;
@@ -283,6 +295,9 @@ function treeOf(triangles) {
   const half = sorted.length >> 1;
   return { box, halves: [treeOf(sorted.slice(0, half)), treeOf(sorted.slice(half))] };
 }
+
+// The box of each triangle at an end of a tree, kept as many others are held against it.
+const boxesIn = (end) => end.boxes ??= end.triangles.map((abc) => boxOf([abc]));
 
 const trees = new WeakMap(); // body -> its tree, made when it is first needed
 

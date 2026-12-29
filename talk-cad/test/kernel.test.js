@@ -7195,6 +7195,53 @@ test('a pocket for a copy changes with the first piece, and also fits a copy wit
   assert.ok(stemmed < small - 30, `${stemmed} leaves no room for the stem, next to ${small}`);
 });
 
+// A tool that bends and gets thicker along its way, lying in a block.
+const taperedTool = (from, to, more = {}) => ({
+  id: 'tool', type: 'sweep', group: 'tool', at: [-45, 0, 18], path: [[0, 0, 0], [45, 6, 0], [90, 0, 0]], sections: [{ t: 0, shape: from }, { t: 1, shape: to }], ...more,
+});
+
+test('a pocket for a swept piece that changes width is checked without measuring between its curved faces', async (t) => {
+  let slow = 0;
+  const own = await loadKernel((lib) => ({ measureDistanceBetween: (a, b) => {
+    if ([a, b].every((s) => s.faces.some((face) => /BSPLINE|OFFSET/.test(face.geomType)))) slow++;
+    return lib.measureDistanceBetween(a, b);
+  } }));
+  // What was left of the block when OpenCascade measured the gap between all faces.
+  for (const [name, from, to, left] of [
+    ['round', { kind: 'circle', d: 10 }, { kind: 'circle', d: 16 }, 110355.35],
+    ['rounded rectangle', { kind: 'rect', w: 10, h: 8, r: 2 }, { kind: 'rect', w: 16, h: 12, r: 3 }, 110697.13],
+  ]) {
+    const start = process.cpuUsage();
+    const out = own.build(part([block(120, 50, 20, { shape: { kind: 'rect', w: 120, h: 50, r: 5 } }), taperedTool(from, to), pocketFor('tool', { gap: 0.3 })]));
+    const { user, system } = process.cpuUsage(start);
+    t.diagnostic(`${name}: ${((user + system) / 1e6).toFixed(2)} s of processor time`);
+    clean(out);
+    assert.equal(slow, 0, name);
+    const [base, tool] = own.body().solids.toSorted((a, b) => b.boundingBox.width - a.boundingBox.width);
+    near(measureVolume(base), left, left * 0.01);
+    near(measureDistanceBetween(base, tool), 0.3, 0.015);
+  }
+});
+
+test('a peg that goes into a swept piece after its pocket was cut is still reported', () => {
+  const steps = [block(120, 50, 20), taperedTool({ kind: 'circle', d: 10 }, { kind: 'circle', d: 16 }), pocketFor('tool', { gap: 0.3 })];
+  const { problems } = kernel.build(part([...steps, { id: 'peg', type: 'cylinder', at: [0, 6, 5], d: 6, h: 14 }]));
+  assert.ok(problems.some(({ text }) => /"tool" and the fixed body run through each other/.test(text)), JSON.stringify(problems));
+});
+
+test('a pocket that is turned or repeated away from its piece does not hide that the two run through each other', () => {
+  for (const more of [
+    { rot: { axis: '+Z', deg: 10, about: [0, 0, 18] } },
+    { rot: { axis: '+Z', deg: 3, about: [0, 0, 18] } },
+    { repeat: { linear: { count: 2, step: [0, 16, 0], centered: true } } },
+  ]) {
+    const { problems } = kernel.build(part([
+      block(120, 50, 20, { shape: { kind: 'rect', w: 120, h: 50, r: 5 } }), taperedTool({ kind: 'circle', d: 10 }, { kind: 'circle', d: 16 }), pocketFor('tool', { gap: 0.3, ...more }),
+    ]));
+    assert.ok(problems.some(({ text }) => /"tool" and the fixed body run through each other/.test(text)), JSON.stringify([more, problems]));
+  }
+});
+
 const softStem = (more = {}) => ({ id: 'stem', type: 'cylinder', group: 'egg', axis: '-Z', at: [4, 0, 18], d: 6, h: 12, blend: 1.5, ...more });
 
 test.slow('a pocket for an egg joined softly to a stem leaves the gap all round it', () => {

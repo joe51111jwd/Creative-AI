@@ -5,6 +5,7 @@ import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, tu
 import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
 import { writeGLB } from './glb.js';
+import { bentTriangles, staysApart } from './gap.js';
 import { layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, limitFault, paramsUsed, scopeOf } from './model.js';
@@ -6550,9 +6551,27 @@ export function createKernel(r) {
     }
   }
 
+  // Whether the meshes of a freely curved piece and its skin already tell that they stay the gap apart. Between such
+  // faces OpenCascade measures for seconds. False leaves it open: it may only look too near on a mesh.
+  function curvesClear(skin, piece, gap) {
+    if (![skin, piece].every(isFreeform)) return false;
+    try {
+      const off = gap / 2;
+      const [a, b] = [skin, piece].map((s) => {
+        const mesh = s.mesh({ tolerance: off, angularTolerance: 0.4 });
+        r.getOC().BRepTools.Clean(s.wrapped, false); // as in trianglesOf()
+        return bentTriangles(mesh);
+      });
+      return staysApart(a, b, { gap: gap * 0.95, off, step: gap * 10 });
+    } catch {
+      return false;
+    }
+  }
+
   // Whether a skin stays about the gap away from a piece. OpenCascade cannot measure between some round faces
   // on one axis, such as those along a rounded corner, and then the points of the mesh of each tell.
   function keepsClear(skin, piece, gap) {
+    if (curvesClear(skin, piece, gap)) return true;
     try {
       return r.measureDistanceBetween(skin, piece) > gap * 0.95;
     } catch {
@@ -8283,14 +8302,25 @@ export function createKernel(r) {
   // The walls of a pocket for an egg are offsets of its surface, and as slow to cut as that.
   const isFreeform = (body) => body.faces.some((face) => /BSPLINE|BEZIER|OFFSET|OTHER/.test(face.geomType));
 
+  // Whether the last steps of a group only cut it, and one of them is the pocket for this other group. Then the two
+  // have nothing in common, as grown() goes all round that one. A few places tell whether the cut went well.
+  function madeRoomFor(chain, body, group, other) {
+    const cuts = chain.slice(chain.findLastIndex(({ f, solid }) => !solid || !isCut(f)) + 1);
+    // One that is turned or repeated may lie elsewhere.
+    if (!cuts.some(({ f }) => f.type === 'pocket' && sourceOf(f) === group && !f.rot && ![f.repeat ?? []].flat().length)) return false;
+    return other.edges.slice(0, LOOKS).every((edge) => (
+      r.measureDistanceBetween(r.makeVertex(edge.pointAt(0.5).toTuple()), body) > TOL));
+  }
+
   // How deep two bodies run through each other, along which axis and with what volume, or null.
-  function sharedBy(a, b) {
+  // `apart` tells whether they are known to have nothing in common.
+  function sharedBy(a, b, apart) {
     const [p, q] = [a, b].map(looseBox);
     const room = [p[0].map((v, k) => Math.max(v, q[0][k])), p[1].map((v, k) => Math.min(v, q[1][k]))];
     if (Math.min(...sidesOf(room)) < SLIVER.deep) return null;
     // Two that only face each other share nothing, and cutting curved ones with each other is slow.
     if (mayFace(flatsOf(a), flatsOf(b)) && planeBetween(...[a, b].map((s) => leftOf(s, null, [])))) return null;
-    if ([a, b].every(isFreeform) && surelyClear(a, b, room)) return null; // the others are cut quickly
+    if ([a, b].every(isFreeform) && (apart() || surelyClear(a, b, room))) return null; // the others are cut quickly
     // A thin skin around a tight pin has a large box, so its thickness is what tells.
     const thick = (s) => 2 * r.measureVolume(s) / r.measureArea(s);
     const common = pieces(a.intersect(b, { simplify: false })).filter((s) => thick(s) >= SLIVER.deep);
@@ -8304,7 +8334,7 @@ export function createKernel(r) {
 
   // Compares the finished bodies of every two groups, before the joints turn them, but not
   // those in `told`. Springs are left to findSunkSprings(). Pauses as findSticking() does.
-  function* findRunThrough(groups, told) {
+  function* findRunThrough(groups, chains, told) {
     const found = [];
     const full = [...groups].filter(([, { body }]) => body?.solids.length).sort(([a], [b]) => !a - !b); // the fixed body is named last
     for (const [i, [group, { body }]] of full.entries()) {
@@ -8316,7 +8346,8 @@ export function createKernel(r) {
         if (fresh) {
           let out = null;
           try {
-            out = sharedBy(body, second);
+            out = sharedBy(body, second, () => (
+              madeRoomFor(chains.get(group) ?? [], body, other, second) || madeRoomFor(chains.get(other) ?? [], second, group, body)));
           } catch {
             // the shapes cannot be compared, and the part itself is fine
           }
@@ -8897,7 +8928,7 @@ export function createKernel(r) {
         return [
           ...yield* findMissing(rows),
           ...yield* findSticking(stepSolids, told),
-          ...yield* findRunThrough(groups, told),
+          ...yield* findRunThrough(groups, chains, told),
           ...yield* findSunkSprings(chains, groups, stepSolids),
           ...yield* findHidden(chains, stepSolids),
           ...yield* findLoose(groups),

@@ -16,12 +16,12 @@ assert.ok(conditions);
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], viewMoved = 0, micOn = false }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], viewMoved = 0, micOn = false }) {
   const called = [];
   const known = {
     ...model, ...sides, asksLast, asksLastAlone, earlierAsked, earlierParts: { besides: () => earlier }, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example },
-    camera: { live },
+    camera: { live, views },
     turnView: (view) => called.push(`turn ${view}`),
     stage: { dataset: { mode } },
     viewer: { pieces, out, inside, turn: () => called.push('turn'), turnBy: () => called.push('turnBy') },
@@ -605,6 +605,27 @@ test('the model is compared with the part or the pictures only by the whole sent
   const asks = seen.flatMap((it) => [`compare it with the ${it}`, `compare it to the ${it}`, `check it against the ${it}`, `does it match the ${it}`, `does the model match the ${it}`]);
   for (const words of [...asks, 'Check it.', 'check the model', 'compare', 'compare with the photos', 'Okay, compare the model with the pictures please.', 'does it match?', 'is it right']) assert.equal(runs(words), 'ask', words);
   for (const words of ['check the hole', 'compare the two sides', 'check the hole against the pictures', 'does the lid match the part', 'does it match the lid', 'compare it with the pictures and add a hole']) assert.equal(runs(words), false, words);
+});
+
+const FAULTS = ["it's missing a lot of the details", "it's missing details", 'there are parts missing', "we're missing some parts", 'you missed something', "it doesn't look right", "that's not correct"];
+
+test('a sentence that finds the model incomplete or wrong without naming anything compares it with the pictures, when there are any', () => {
+  const state = { ...STATES[0], views: [{}] };
+  const { runs, splits, commandAfter } = appWith(state);
+  const more = ['Something is missing.', "It’s still missing some of the smaller details", 'that is wrong', "it doesn't match the pictures", "It's not right, it's missing a lot of details.", 'the model is incomplete'];
+  for (const words of [...FAULTS, ...more].flatMap((it) => [it, `And ${it}`, `but ${it}`, `I think ${it}`, `And I think ${it}`])) {
+    assert.equal(runs(words), 'ask', words);
+    for (const other of [{ views: [] }, { example: true }, { building: false }, { clicked: 'body' }, { part: model.emptyPart() }]) assert.equal(commandsWith({ ...state, ...other })(words), false, `${words}, with ${Object.keys(other)}`);
+    for (const asks of ['Does it look right?', 'Is the lid flat?', 'Hold it close and point at a missing detail.', 'I see two holes. Is that all?']) assert.equal(commandsWith({ ...state, asks })(words), false, `${words}, after "${asks}"`);
+    for (const asks of ['Lay a ruler along the bottom of the base, end to end.', 'How wide is the slot?', 'Turn it over so I can see the underside.']) assert.equal(commandsWith({ ...state, asks })(words), 'ask', `${words}, after "${asks}"`);
+  }
+  for (const words of ["it's missing the slot", 'the spring is missing', "the lid doesn't look right on the left side", "the lid doesn't look right", "it's missing a hole", "it's missing details on the lid", 'you missed the two holes', 'there are two parts missing on the left', "it doesn't look right on the left side", "that's not the right side", "it's missing details and the wall is 3 mm", 'is something missing?']) {
+    assert.equal(runs(words), false, words);
+    assert.equal(splits(words), null, words);
+  }
+  assert.equal(splits("zoom in on the body, it doesn't look right"), null, 'only the body is meant');
+  assert.equal(commandAfter("make the wall 3 mm, that's not correct"), null);
+  assert.equal(commandsWith({ ...state, recording: true })("that's not right"), 'mark,ask');
 });
 
 const STOPS = ['stop and save', 'Stop the recording and save.', 'stop recording and save it', 'stop and save it', 'okay, save the recording', 'save and stop the recording', 'end this recording'];

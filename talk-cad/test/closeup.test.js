@@ -248,7 +248,7 @@ test('the model goes along with words that say it is wrong or name one of its pi
   };
   await sentWith('put a cover on top');
   await soon(async () => (await steps()) === 2, 'the lid is there');
-  for (const words of ["that's wrong", 'the lid is too flat']) {
+  for (const words of ['the top is wrong', 'the lid is too flat']) {
     const request = await sentWith(words);
     assert.equal(labels(request).filter((l) => l === MODEL).length, 1, words);
     assert.match(labels(request)[0], /^The camera as they finished saying/);

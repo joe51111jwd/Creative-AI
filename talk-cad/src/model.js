@@ -4280,6 +4280,33 @@ export function saysWrong(text) {
   return /\b(?:wrong|incorrect)\b|(?:\bnot|n't)(?: (?:look|looks|looking|seem|quite|really|at all|exactly|all))* (?:right|correct)\b(?! (?:side|hand|here|there|now|at|in|on|by|next|under|above|below|behind|beside)\b)/.test(plainWords(text));
 }
 
+const SURELY = "(?: (?:still|just|really|quite|also|even|definitely|clearly|completely|totally|all|yet))*";
+const MODEL_IT = "(?:it|that|this|the (?:whole )?(?:model|thing))";
+const AMOUNT = '(?:(?:a (?:lot|bunch|couple|number)|lots|plenty|loads|some|most|many|all) of (?:the |its )?|(?:a few|(?:so |too )?many|some|several|most|more|all the|the|its) )?(?:(?:other|small|smaller|little|tiny|fine|finer|important|more) )*';
+const UNNAMED = `(?:${AMOUNT}(?:details?|parts|pieces|bits|things|stuff|features)|a (?:part|piece|detail|bit)|something(?: else)?|some of it|half of it|a lot|lots|so much|too much)`;
+const FAULTY = '(?:wrong|incorrect|not(?: (?:quite|really|at all|exactly|all))* (?:right|correct))';
+const FAULTS = [
+  `(?:${MODEL_IT}|we|you)(?:'s| is|'re| are)?${SURELY} (?:missing|lacking) ${UNNAMED}`,
+  `(?:${MODEL_IT}|we|you)(?:'ve| have|'s| has)?${SURELY} (?:missed|misses|lacks|forgot|forgotten|left out) ${UNNAMED}`,
+  `(?:there(?:'s| is| are|'re)${SURELY} )?${UNNAMED}(?: is| are|'s)?${SURELY} missing`,
+  `${MODEL_IT}(?:'s| is)${SURELY} (?:incomplete|not complete)`,
+  `(?:${MODEL_IT}|something)(?:'s| is| looks| seems)${SURELY} ${FAULTY}`,
+  `${MODEL_IT} (?:isn't|(?:doesn't|does not)${SURELY} (?:look|seem))(?: (?:quite|really|at all|exactly|all))* (?:right|correct)`,
+  `${MODEL_IT} (?:doesn't|does not)${SURELY} (?:match|look like)(?: (?:it|the (?:part|pictures?|photos?|real (?:part|thing|one))))`,
+  `${MODEL_IT} (?:doesn't|does not)${SURELY} match`,
+];
+const FINDS_FAULT = new RegExp(`^(?:(?:(?:and|but|because|also|still|no|yeah|well|i (?:just )?(?:think|feel like)(?: that)?|it (?:looks|seems) like) )*(?:${FAULTS.join('|')})(?: (?:yet|still|at all|to me|(?:from|in|on) (?:it|the model)))*(?: |$))+$`);
+
+// Whether all of a sentence in plain words says that the model is incomplete or wrong without naming what:
+// "and it's missing a lot of the details", "it doesn't look right". "It's missing the slot" names it.
+export const findsFault = (plain) => FINDS_FAULT.test(plain);
+
+// Whether such a sentence may answer what Claude asks: "Is the lid flat?" or "Point at a missing detail.", but not "How long is it?" or "Turn it over."
+export function asksAboutFault(question) {
+  return /\b(?:missing|missed|wrong|incorrect|correct|match(?:es)?|details?|fix|change|(?:look|looks|it|that|this) right)\b/i.test(question)
+    || question.split(/[.!?]\s+/).some((asked) => answersYesNo('yes', asked));
+}
+
 // The working joints that "open it" means: the hinges, or the slides on a part that has nothing else, such as a drawer.
 export function jointsOpened(part) {
   const joints = workingJoints(part);

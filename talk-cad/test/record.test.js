@@ -194,7 +194,7 @@ test('building live asks for no side either, and a side they name is still ticke
   await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
 });
 
-test('saying it is wrong marks the problem and asks Claude, and "mark that" only marks', async () => {
+test('saying it is wrong marks the problem and has the model compared with the pictures, and "mark that" only marks', async () => {
   const { page } = bench;
   const spoken = () => bench.asked.map((a) => a.prompt.split('NEW words:\n')[1]?.split('\n')[0]).filter(Boolean);
   const marked = (n) => until((want) => document.querySelector('#mark').textContent === `Problem marked (${want})`, n);
@@ -207,18 +207,20 @@ test('saying it is wrong marks the problem and asks Claude, and "mark that" only
   await dimsAre('60 mm', '20 mm', '10 mm');
   await idle();
   const from = spoken().length;
+  const compared = (words) => bench.asked.some((a) => /whether the model matches the real part/.test(a.prompt) && a.prompt.includes(`Person: ${words}`));
   await speak("That's wrong.");
   await marked(1);
-  for (let i = 0; i < 160 && spoken().length === from; i++) await wait(50);
+  for (let i = 0; i < 160 && !compared("That's wrong."); i++) await wait(50);
+  assert.ok(compared("That's wrong."));
   await idle();
   await speak('Mark that.');
   await marked(2);
   await wait(1500);
-  assert.deepEqual(spoken().slice(from), ["That's wrong."]);
+  assert.equal(spoken().length, from);
   await speak("No, that's not right.");
   await marked(3);
-  for (let i = 0; i < 160 && spoken().length === from + 1; i++) await wait(50);
-  assert.deepEqual(spoken().slice(from), ["That's wrong.", "No, that's not right."]);
+  for (let i = 0; i < 160 && !compared("No, that's not right."); i++) await wait(50);
+  assert.ok(compared("No, that's not right."));
   await idle();
   const marks = ['mark the problem', 'mark this problem', 'mark that problem', 'mark this as wrong'];
   for (const [i, words] of marks.entries()) {
@@ -226,7 +228,7 @@ test('saying it is wrong marks the problem and asks Claude, and "mark that" only
     await marked(4 + i);
   }
   await wait(1500);
-  assert.equal(spoken().length, from + 2);
+  assert.equal(spoken().length, from);
   await page.click('#stop-recording');
   await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
   const id = sessions().findLast((s) => s < '2099'); // the made-up one of that year is not this one

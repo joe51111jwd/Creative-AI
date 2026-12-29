@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, rulerSettled, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, rulerSettled, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3389,6 +3389,47 @@ test('the whole part is scaled, whatever the source of its sizes, but no angle o
   assert.deepEqual(p.motion.moves.map((m) => m.to), [90, 20]);
   assert.deepEqual(p.ties[0].at, [45, 0, 0]);
   assert.ok(Math.abs(p.ties[1].ratio - was.ties[1].ratio / 2) < 1e-8);
+});
+
+test('saying that a guessed size is right confirms it with the value it has', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), w: size('Width', 1.5, 'in'), t: size('Wall thickness', 3), h: size('Height', 30, 'mm', 'said'), d: size('Hole diameter', 6), e: size('Hole depth', 9), n: size('Number of ribs', 4, '') });
+  const cases = {
+    'the wall thickness is right': ['t'],
+    'The length is correct.': ['l'],
+    'yes, the wall is right': ['t'],
+    'Okay, yeah, the thickness of the wall is exactly right': ['t'],
+    'the length and the width are right': ['l', 'w'],
+    'Both the length and the width are correct': ['l', 'w'],
+    'the length, the width, and the wall are right': ['l', 'w', 't'],
+    'the length and the height are right': ['l'], // the height is known
+    'the hole depth is right': ['e'],
+    'the number of ribs is right': ['n'],
+  };
+  for (const [said, names] of Object.entries(cases)) {
+    const lines = names.map((param) => ({ param, value: p.params[param].value, unit: p.params[param].unit, source: 'said', label: p.params[param].label }));
+    assert.deepEqual(guessesConfirmed(said, p), lines, said);
+    assert.equal(quickEdits(said, p), null, said);
+  }
+
+  const toClaude = [
+    'is the length right?', 'is the length right', 'the length is right?', 'the length is not right', "the length isn't right", 'not the length is right',
+    'the hole is on the right', 'the wall is to the right', 'the wall is right now', 'the wall is right of the hole',
+    'the length is right but the width is off', 'the length is right and the width is off', 'the length is wrong, the width is right', 'the wall is right, make it longer',
+    'yes', "that's right", 'that is right', 'yes, that is correct', 'it is right', 'both are right', 'everything is right', 'right',
+    'the height is right', // no guess
+    'the lid is right', 'the length and the lid are right', // no such size
+    'the hole is right', 'the length and the hole are right', // its diameter or its depth
+    'if the length is right', 'the length should be right', 'I think the length is right', 'the length is about right',
+  ];
+  for (const said of toClaude) assert.equal(guessesConfirmed(said, p), null, said);
+  const two = withParams({ a: size('Arm length', 50), b: size('Arm length', 60), c: size('Wall thickness', 3), d: size('Inner wall thickness', 2) });
+  for (const said of ['the arm length is right', 'the length is right', 'the wall is right', 'the walls are right']) assert.equal(guessesConfirmed(said, two), null, `${said}: two sizes fit`);
+  assert.equal(guessesConfirmed('the wall thickness is right', two)[0].param, 'c', 'the label itself');
+
+  assert.deepEqual(applySizes(p, guessesConfirmed('the length is right', p), 160), [], 'the other guesses keep their size');
+  assert.deepEqual(p.params.l, size('Overall length', 160, 'mm', 'said'));
+  assert.equal(p.params.w.source, 'guess');
 });
 
 test('a saved file keeps the letters and digits of every language in its name', () => {

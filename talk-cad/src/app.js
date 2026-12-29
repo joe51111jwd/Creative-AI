@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesText, hasInside, inConflict, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, inConflict, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1205,7 +1205,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     checkIfWanted();
     return save();
   }
-  const lines = free ? quickEdits(text, s.part, bareUnit(), s.ask.params) : null;
+  const lines = free ? (quickEdits(text, s.part, bareUnit(), s.ask.params) ?? guessesConfirmed(text, s.part)) : null;
   if (lines) {
     const dropped = turn?.repairing;
     makeWay();

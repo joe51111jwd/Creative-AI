@@ -154,6 +154,28 @@ test("That's right beside a guess confirms it, and only a guess has the button",
   await right.waitFor();
 });
 
+test('saying that a guess is right confirms it on the spot, and Undo makes it a guess again', async () => {
+  const { page } = bench;
+  const part = emptyPart();
+  for (const beat of EXAMPLE) for (const line of beat.lines) applyLine(part, line);
+  part.params.wall.label = 'Wall thickness';
+  part.params.wall.source = 'guess';
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  const from = (words) => until((w) => document.querySelector('#sizes li:has(#size-wall) .from')?.textContent === w, words);
+  await from('guess');
+  await idle();
+  await page.waitForTimeout(1500); // what follows the opening by itself
+  const asked = bench.asked.length;
+  await page.fill('#words', 'the wall thickness is right');
+  await page.press('#words', 'Enter');
+  await from('you said');
+  await said(`Wall thickness is ${part.params.wall.value} mm.`);
+  await page.waitForTimeout(1500); // longer than it waits before asking about words
+  assert.equal(bench.asked.length, asked);
+  await page.click('#undo');
+  await from('guess');
+});
+
 test('a step Claude gets wrong is counted, not said', async () => {
   const { page } = bench;
   bench.answers = [[{ say: 'A peg.' }, { feature: { id: 'peg', label: 'Peg', type: 'extrude', depth: 0, shape: { kind: 'rect', w: 5, h: 5 } } }], [{ say: 'Left as it is.' }]];

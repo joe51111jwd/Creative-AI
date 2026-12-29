@@ -2149,6 +2149,34 @@ export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
   return all?.some((l) => asked.includes(l.param)) ? all : null;
 }
 
+// "Yes, the length and the width are right", with nothing before or after it. A bare "that's right" names no size.
+const CONFIRMS = /^(?:(?:okay|ok|so|um|uh|and|now|actually|yes|yeah|yep) )*(?:both (?=the |its ))?(?<names>.+) (?:is|are) (?:(?:exactly|just) )?(?:right|correct)$/;
+const NAME_JOINS = new Set(['the', 'its', 'of', 'a', 'an', 'to', 'at']);
+
+// The one size a name means, by its label as in quickEdit(), or null. No number helps to tell here, so
+// "the hole" is clear only when a single size is about a hole.
+function sizeConfirmed(name, labels) {
+  const said = name.split(' ').filter((t) => !NAME_JOINS.has(t));
+  if (!said.length) return null;
+  if (!said.some((t) => SIZE_KINDS.has(t)) && labels.filter(([, , label]) => said.every((t) => label.some((other) => sameButPlural(other, t)))).length > 1) return null;
+  const exact = labels.filter(([, , label]) => label.length === said.length && label.every((t) => said.includes(t)));
+  const fits = exact.length ? exact : sizesNamed(labels, said, (t) => GENERAL.has(t), false);
+  return fits.length === 1 ? fits[0] : null;
+}
+
+// The guesses that a sentence such as "the wall thickness is right" confirms, as lines with the values they have.
+// Null when it says anything else, when a name fits no size or more than one, or when none of them is a guess.
+export function guessesConfirmed(spoken, part) {
+  if (spoken.includes('?')) return null;
+  const names = CONFIRMS.exec(words(spoken.replaceAll(',', ' and ')).join(' '))?.groups.names;
+  if (!names) return null;
+  const labels = labelled(part);
+  const sizes = names.split(/(?: and)+ /).map((name) => sizeConfirmed(name, labels));
+  if (!sizes.every(Boolean)) return null;
+  const lines = [...new Set(sizes)].filter(([, p]) => p.source === 'guess').map(([param, { value, unit, label }]) => ({ param, value, unit, source: 'said', label }));
+  return lines.length ? lines : null;
+}
+
 // The sentences that change the size of the whole part, where # is a number and % a percentage. Each gives
 // the factor for a number n, or null when it may mean something else, as "scale it by 10 percent" does.
 const THE_SIZE = '(?:of )?(?:(?:the|its) )?(?:(?:current|present|original) )?size';

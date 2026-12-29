@@ -230,6 +230,11 @@ export function keepOwn(p) {
   delete p.conflict;
 }
 
+const LONGEST_LABEL = 60;
+
+// The label without the screw that screwHole() put behind it, which is no part of the name and only true of that size.
+const withoutScrew = (label) => label?.replace(/ \(M\d+(?:\.\d+)?\)$/, '');
+
 function applyParam(part, line) {
   const name = line.param;
   if (!NAME.test(name) || Object.hasOwn(CONST, name) || Object.hasOwn(FN, name)) {
@@ -240,7 +245,8 @@ function applyParam(part, line) {
   if (!Number.isFinite(value)) return { kind: 'error', text: `size "${name}" has no number` };
   const unit = UNITS.includes(line.unit) ? line.unit : (old?.unit ?? 'mm');
   const source = Object.hasOwn(RANK, line.source) ? line.source : 'guess';
-  const label = String(line.label ?? old?.label ?? name.replaceAll('_', ' ')).slice(0, 60);
+  const kept = old && (toBase(old.value, old.unit) === toBase(value, unit) ? old.label : withoutScrew(old.label));
+  const label = String(line.label ?? kept ?? name.replaceAll('_', ' ')).slice(0, LONGEST_LABEL);
   let refused; // stays as long as the size does
   if (old) {
     const before = toBase(old.value, old.unit);
@@ -336,6 +342,7 @@ export function scaleWhole(part, ratio) {
   for (const name of lengths) {
     const p = part.params[name];
     p.value = scale(p.value);
+    p.label = withoutScrew(p.label);
     if (p.conflict) p.conflict = { ...p.conflict, value: scale(p.conflict.value) };
     if (p.refused) p.refused = p.refused.map((r) => ({ ...r, value: scale(r.value) }));
   }
@@ -1702,7 +1709,7 @@ function sizesNamed(labels, said, mayLack, bare) {
 }
 
 // Every size with the words of its label that count.
-const labelled = (part) => Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
+const labelled = (part) => Object.entries(part.params).map(([name, p]) => [name, p, words(withoutScrew(p.label)).filter((t) => !FILLER.has(t))]);
 
 const isOverall = (t) => t === 'overall' || t === 'total';
 
@@ -1855,7 +1862,7 @@ function sizeToMultiply(labels, named, word, kinds) {
 function changedLine([name, p], value) {
   const now = +value.toFixed(6);
   if (!(p.value > 0 && now > 0) || (!p.unit && Number.isInteger(p.value) && !Number.isInteger(now))) return null;
-  return { param: name, value: now, unit: p.unit, source: p.source, label: p.label };
+  return { param: name, value: now, unit: p.unit, source: p.source, label: withoutScrew(p.label) };
 }
 
 // "Make it twice as long" or "halve the length" as the new size, when it names exactly one known size that the word fits.
@@ -1995,6 +2002,70 @@ function hasOthers(name, part) {
   return labels.some(([other, , label]) => other !== name && own.length > 0 && own.every((t) => label.some((o) => sameButPlural(o, t))));
 }
 
+// The usual hole that a metric screw goes through freely, in mm.
+const CLEARANCE = { 2: 2.4, 2.5: 2.9, 3: 3.4, 4: 4.5, 5: 5.5, 6: 6.6, 8: 9, 10: 11, 12: 13.5 };
+
+// The sentences that give a hole by its screw, which is the # in them: "make the holes M5", "the hole is for an M4 screw",
+// "the holes should fit an M5 screw", "M6 holes". "Make holes for M5 screws" and "an M5 hole" ask for new ones.
+const FOR_SCREW = '(?:(?:(?:big|large|wide) enough )?(?:for|to (?:fit|take)) )?(?:an? )?#(?: (?:screws?|bolts?))?';
+const SCREW_HOLE = [
+  new RegExp(`^(?:make|set|change) (?:the|its|this|that) (?<piece>.+?)(?: to(?: be)?| fit| take)? ${FOR_SCREW}$`),
+  new RegExp(`^(?:the |its |this |that )?(?<piece>.+?) (?:is|are|should be|(?:(?:should|must|(?:needs?|has|have) to) )?(?:fits?|takes?)) ${FOR_SCREW}$`),
+  /^# (?<piece>.*\bholes)$/,
+];
+const OTHER_SCREW_HOLE = /\b(?:un)?(?:tap|thread|countersink|countersunk|counterbore|nut|insert)/; // these need another size, or more than one
+
+// The words with # for the metric screw in them, and its size: "m5", "m 5" and "m five". Null without one, or with two.
+function screwSaid(w) {
+  const found = w.flatMap((t, i) => {
+    const [, joined] = /^m-?(\d+(?:\.\d+)?)$/.exec(t) ?? [];
+    if (joined) return [{ size: Number(joined), from: i, to: i + 1 }];
+    const number = t === 'm' ? readNumber(w, i + 1) : null;
+    return number ? [{ size: number.value, from: i, to: number.next }] : [];
+  });
+  if (found.length !== 1) return null;
+  const [{ size, from, to }] = found;
+  return { size, said: [...w.slice(0, from), '#', ...w.slice(to)] };
+}
+
+// The line that makes a hole fit the screw said, or null when that is not all that is said, or when it is not clear which size to change.
+function screwHole(text, part) {
+  if (text.includes('?')) return null;
+  const screw = screwSaid(words(asStatement(text)));
+  if (!screw || !Object.hasOwn(CLEARANCE, screw.size)) return null;
+  const sentence = bareSentence(screw.said);
+  const piece = SCREW_HOLE.map((pattern) => pattern.exec(sentence)?.groups.piece).find(Boolean);
+  if (!piece || OTHER_SCREW_HOLE.test(sentence)) return null;
+  const name = holeSizeNamed(pieceWords(piece), part);
+  if (!name) return null;
+  const { label } = part.params[name];
+  const called = `M${screw.size}`;
+  const now = /\bM\d+(?:\.\d+)?\b/.test(label) ? label.replace(/\bM\d+(?:\.\d+)?\b/, called) : `${label.slice(0, LONGEST_LABEL - called.length - 3)} (${called})`;
+  return { param: name, value: CLEARANCE[screw.size], unit: 'mm', source: 'said', label: now };
+}
+
+// The name of the size that is the diameter of all the holes these words fit and of no other hole, or null.
+// A hole goes by its own label or id, or by the label of its diameter.
+function holeSizeNamed(named, part) {
+  const has = (list, t) => list.some((other) => sameButPlural(other, t));
+  const labels = labelled(part);
+  const holes = part.features.filter((f) => f.type === 'hole');
+  const fits = holes.filter((f) => {
+    const own = [f.label, f.id].map((text) => words(String(text ?? '').replaceAll('_', ' ')));
+    const size = labels.find(([name]) => name === f.d)?.[2] ?? [];
+    if (!has(named, 'hole')) return own.some((name) => name.length > 0 && name.length === named.length && named.every((t) => has(name, t)));
+    return named.every((t) => has(['hole', ...own.flat(), ...size], t));
+  });
+  const name = fits[0]?.d;
+  if (!Object.hasOwn(part.params, name ?? '') || !isLength(part.params[name])) return null;
+  if (holes.some((f) => fits.includes(f) !== (f.d === name))) return null;
+  // The head of the screw needs another size as well.
+  if (fits.some((f) => f.thread || f.cbore || f.csink || OTHER_SCREW_HOLE.test(`${f.label} ${f.id} ${part.params[name].label}`.toLowerCase().replaceAll('_', ' ')))) return null;
+  // A hole may also be cut by another kind of step.
+  const others = labels.filter(([other, p, label]) => other !== name && isLength(p) && isUsed(part, other) && ['diameter', 'radius'].some((t) => label.includes(t)) && named.every((t) => has(label, t)));
+  return others.length ? null : name;
+}
+
 // "make the wall thickness 4 mm" can be applied on the spot when it names
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
@@ -2012,6 +2083,7 @@ function hasOthers(name, part) {
 // "The tilt is 45 degrees" is about the "Tilt angle", see angleMeant().
 // "The total length" and "the length of the part" are about the overall length, see editOfWhole().
 // "Give it 2 mm walls" is read as "2 mm walls", see editAsGiven().
+// "Make the holes M5" gives the hole a screw of that size goes through, see screwHole().
 // "All the holes" are read as "the holes", see EVERY.
 export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   const plain = uncounted(spoken).replace(EVERY, 'the ');
@@ -2019,7 +2091,7 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
     const line = quickEdit(plain, part, fallbackUnit, asked);
     return line && !hasOthers(line.param, part) ? line : null;
   }
-  const line = editAsNamed(spoken, part, fallbackUnit, asked) ?? editOfWhole(spoken, part, fallbackUnit, asked);
+  const line = screwHole(spoken, part) ?? editAsNamed(spoken, part, fallbackUnit, asked) ?? editOfWhole(spoken, part, fallbackUnit, asked);
   if (line) return line;
   const said = words(spoken);
   const [word, ...more] = Object.keys(ROUND).filter((t) => said.includes(t));
@@ -2027,7 +2099,7 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   const { params, times } = inOtherWord(part, word);
   const other = editAsNamed(spoken, { ...part, params }, fallbackUnit, asked);
   if (!other || params[other.param] === part.params[other.param]) return null;
-  return { ...other, value: +(other.value * times).toFixed(6), label: part.params[other.param].label };
+  return { ...other, value: +(other.value * times).toFixed(6), label: withoutScrew(part.params[other.param].label) };
 }
 
 // The other ways to name an overall size: "the total length", "the full length of the part", "the length of the phone stand".
@@ -2066,7 +2138,7 @@ const ROUND = { radius: { other: 'diameter', times: 2 }, diameter: { other: 'rad
 function inOtherWord(part, word) {
   const { other, times } = ROUND[word];
   const params = Object.fromEntries(Object.entries(part.params).map(([name, p]) => {
-    const label = words(p.label);
+    const label = words(withoutScrew(p.label));
     if (!Object.hasOwn(MM, p.unit) || !label.includes(other) || label.includes(word)) return [name, p];
     return [name, { ...p, value: p.value / times, label: label.map((t) => (t === other ? word : t)).join(' ') }];
   }));
@@ -2586,7 +2658,7 @@ function saidLine(name, { value, unit: given, from, to }, w, part, fallbackUnit)
   const lengthUnit = Object.hasOwn(MM, p.unit);
   if (given && Object.hasOwn(MM, given) !== lengthUnit) return null;
   const unit = given ?? (lengthUnit ? unitUnsaid(w.slice(from, to), value, p, fallbackUnit) : p.unit);
-  return unit === null ? null : { param: name, value, unit, source: 'said', label: p.label };
+  return unit === null ? null : { param: name, value, unit, source: 'said', label: withoutScrew(p.label) };
 }
 
 function answer(name, size, w, part, fallbackUnit) {

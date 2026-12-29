@@ -1294,6 +1294,74 @@ test('"all", "both" and "all four" before a name mean that thing in the plural',
   }
 });
 
+test('a hole is given by the metric screw that goes through it', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const hole = (id, d, more = {}) => ({ id, type: 'hole', axis: '-Z', at: [0, 0, 5], d, depth: 'through', ...more });
+  const withHoles = (params, ...features) => ({ ...withParams({ t: size('Wall thickness', 3), ...params }), features });
+  const one = withHoles({ d: size('Hole diameter', 4) }, hole('hole_1', 'd'), hole('hole_2', 'd'));
+  const line = (param, value, label) => ({ param, value, unit: 'mm', source: 'said', label });
+  const m5 = line('d', 5.5, 'Hole diameter (M5)');
+
+  const sayings = [
+    'make the holes M5', 'Make the holes m 5.', 'make the holes M five', 'can you make the holes M5 please', 'no, make the holes M5', 'make all the holes M5', 'make both holes M5',
+    'the holes should fit an M5 screw', 'the holes are for M5 screws', 'the hole is for an M5 screw', 'the holes need to fit M5 bolts', 'the holes need to be M5', 'the hole takes an M5 bolt',
+    'make the holes big enough for M5 screws', 'make the holes fit an M5 screw', 'change the holes to M5', 'set the hole diameter to M5', 'M5 holes', 'm 5 holes', 'M five holes',
+  ];
+  for (const said of sayings) assert.deepEqual(quickEdits(said, one), [m5], said);
+  const table = { M2: 2.4, 'M2.5': 2.9, M3: 3.4, M4: 4.5, M5: 5.5, M6: 6.6, M8: 9, M10: 11, M12: 13.5 };
+  for (const [screw, value] of Object.entries(table)) assert.deepEqual(quickEdits(`make the holes ${screw}`, one), [line('d', value, `Hole diameter (${screw})`)], screw);
+  assert.equal(quickEdits('make the holes M two point five', one)?.[0].value, 2.9);
+
+  const two = withHoles({ a: size('Mounting hole diameter', 4), b: size('Cable hole diameter', 8) }, hole('mount', 'a', { label: 'Corner holes' }), hole('cable', 'b'));
+  for (const said of sayings) assert.equal(quickEdits(said, two), null, `${said}: two sizes fit`);
+  const mounting = line('a', 5.5, 'Mounting hole diameter (M5)');
+  for (const said of ['make the mounting holes M5', 'the mounting holes should fit an M5 screw', 'the mounting hole is for an M5 screw', 'M5 mounting holes', 'make the corner holes M5']) assert.deepEqual(quickEdits(said, two), [mounting], said);
+
+  const toClaude = [
+    'tap the holes for M5', 'add an M5 hole', 'add M5 holes', 'make an M5 hole', 'make holes for M5 screws', 'an M5 hole', 'I want an M5 hole', 'make the holes tapped M5', 'make the holes M5 threaded',
+    'the threaded holes are M5', 'the holes are for M5 countersunk screws', 'the holes are for M5 nuts', 'the holes should fit an M5 insert', 'the holes are not M5', 'are the holes M5', 'the holes are M5?',
+    'make the holes M7', 'make the holes M5 or M6', 'make the holes M5 on the left', 'make the holes M5 x 20', 'make the left holes M5', 'make the wall M5', 'make the holes 5 m', 'make it M5',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, one), null, said);
+
+  const unclear = {
+    'has a thread': [{ d: size('Hole diameter', 4) }, hole('h', 'd', { thread: 'M4' })],
+    'has room for the head': [{ d: size('Hole diameter', 4) }, hole('h', 'd', { cbore: { d: 8, depth: 3 } })],
+    'is for an insert': [{ d: size('Insert hole diameter', 4) }, hole('h', 'd')],
+    'has a plain number': [{ d: size('Hole diameter', 4) }, hole('h', 4)],
+    'has a size worked out': [{ d: size('Hole diameter', 4) }, hole('h', 'd + 1')],
+    'is not the only one': [{ d: size('Hole diameter', 4), c: size('Finger hole diameter', 20) }, hole('h', 'd'), { id: 'finger', type: 'cylinder', op: 'cut', d: 'c' }],
+  };
+  for (const [why, [params, ...features]] of Object.entries(unclear)) assert.equal(quickEdits('make the holes M5', withHoles(params, ...features)), null, why);
+  const shared = withHoles({ d: size('Hole diameter', 4) }, hole('left_hole', 'd'), hole('right_hole', 'd'));
+  assert.equal(quickEdits('make the left hole M5', shared), null, 'the right one would change too');
+});
+
+test('the screw in the label of a hole goes when the hole gets another size', () => {
+  const p = { ...withParams({ d: { label: 'Hole diameter', value: 4, unit: 'mm', source: 'guess' } }), features: [{ id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 5], d: 'd', depth: 'through' }] };
+  const say = (said) => {
+    for (const line of quickEdits(said, p)) applyLine(p, line);
+    return [p.params.d.value, p.params.d.label];
+  };
+  assert.deepEqual(say('make the holes M5'), [5.5, 'Hole diameter (M5)']);
+  assert.deepEqual(say('make the holes M6'), [6.6, 'Hole diameter (M6)']);
+  assert.deepEqual(say('the hole is 7 mm'), [7, 'Hole diameter']);
+  say('make the holes M5');
+  assert.deepEqual(say('make the hole 1 mm bigger'), [6.5, 'Hole diameter']);
+  say('make the holes M5');
+  assert.deepEqual(say('the hole radius is 4 mm'), [8, 'Hole diameter']);
+  say('make the holes M5');
+  applyLine(p, { param: 'd', value: 5.5, unit: 'mm', source: 'typed' });
+  assert.equal(p.params.d.label, 'Hole diameter (M5)');
+  applyLine(p, { param: 'd', value: 6, unit: 'mm', source: 'typed' });
+  assert.equal(p.params.d.label, 'Hole diameter');
+  say('make the holes M5');
+  scaleWhole(p, 2);
+  assert.deepEqual([p.params.d.value, p.params.d.label], [11, 'Hole diameter']);
+  p.params.d.label = 'M4 hole diameter';
+  assert.deepEqual(say('make the holes M5'), [5.5, 'M5 hole diameter']);
+});
+
 test('the distance between equal things is changed at once', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ s: size('Hole spacing', 40), d: size('Hole diameter', 6), e: size('Hole edge distance', 8), g: size('Rib gap', 10), t: size('Rib thickness', 2), n: size('Rib count', 4, ''), f: size('Distance between cooling fins', 5) });

@@ -176,6 +176,7 @@ let quicks = []; // the quick requests for words in flight or waiting, whose ans
 let ahead = null; // the words that wait for the answer in flight to end, with the stand-ins they have already: one for each group of sentences
 let builds = null; // the builds asked for while beneath() has the stand-in off, each as the steps to show
 let standing = null; // the stand-in of words that failed, for when they are tried again
+const putOff = new WeakSet(); // the sentences whose question was stopped for a whole model: see stopSilent()
 let standIns = 0;
 let judging = null; // the question whether a check made the model better, which nothing they say waits for
 let checkWanted = false; // they asked for a comparison while a request was running
@@ -2424,6 +2425,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
       },
       onText(t) {
         first ??= performance.now() - began;
+        mine.spoke ||= Boolean(t);
         lineIn.push(t);
       },
     });
@@ -2772,6 +2774,7 @@ async function ask(task, unprompted = false, beside = false) {
       mine.stand = newStandIn();
       askQuick(mine);
     }
+    if (left) for (const quick of quicks) if (standInsOf(left).includes(quick.stand)) Object.assign(quick, { words: mine, touched: mine.touched }); // see stopSilent()
     const others = said.filter((t) => !covered.includes(t)); // said just before this one began
     if (covered.length && !finishing) askEach(mine, others, covered, mine.stand.older); // before this request goes out, as its prompt names them
   }
@@ -3135,7 +3138,9 @@ function comeBack(mine) {
 // For one that has ended. A rough sketch is replaced, unless words have redesigned it: what it found goes onto the part it was given, and sizes and
 // joint angles they have set since are kept, and steps they have removed stay away. What they said since is
 // asked for again on top if it had changed the part, or had set a size on the spot that is now gone or guessed anew.
+// Words without a word of their answer yet do not hold it up: they are asked anew, about the model it brings.
 async function land(mine) {
+  if (replaces(mine) && changesModel(mine) && isSilent(turn) && !outOfDate(mine)) stopSilent(turn);
   while (turn && aside.includes(mine)) await new Promise((free) => (mine.free = free));
   if (!aside.includes(mine)) return;
   if (!replaces(mine)) {
@@ -3144,9 +3149,37 @@ async function land(mine) {
       settleJoints(mine);
     });
   }
-  if (redesigned(mine.sketch ?? mine.part, withoutAhead() ?? s.part, mine.redone, new Set([...(mine.stoodIn ?? []), ...mine.removed]))) return dropLate(mine);
+  if (outOfDate(mine)) return dropLate(mine);
   comeBack(mine);
   beneath(() => replaceSketch(mine));
+}
+
+// Whether words have redesigned the sketch it was to replace.
+const outOfDate = (mine) => redesigned(mine.sketch ?? mine.part, withoutAhead() ?? s.part, mine.redone, new Set([...(mine.stoodIn ?? []), ...mine.removed]));
+const changesModel = (mine) => mine.held.some((l) => l.param || l.feature || l.joint || l.tie || l.remove);
+
+// Words that nothing has come back for yet. Each sentence is put off once at most, or it might never be answered.
+const isSilent = (mine) => mine?.task === 'words' && !mine.spoke && !mine.said.some((t) => putOff.has(t));
+
+// Stops words that are still being thought through on a sketch that is about to be replaced. They and their pictures
+// count as sent only once answered, so they go out again by themselves, with the new model. A quick question in flight goes on for them.
+function stopSilent(mine) {
+  const { stand, said } = mine;
+  trace('overtaken', { task: mine.task, by: 'the whole model' }, mine.event);
+  said.forEach((t) => putOff.add(t));
+  mine.stop.abort();
+  turn = null;
+  waitingSince = Date.now() - PATIENCE; // they have waited already
+  if (!stand) return;
+  if (stand.before) {
+    beneath(() => {
+      if (past.at(-1) === stand.before) s.part = past.pop();
+      else takeOutStandIns(stand);
+    });
+  }
+  mine.before = stand.before = null; // what still comes gets an undo step of its own, on the new model
+  const running = quicks.filter((quick) => standInsOf(stand).includes(quick.stand));
+  if (running.length) standing = Object.assign(stand, { said: running.flatMap((quick) => quick.said) }); // the others get a new one
 }
 
 // Those put aside learn what this answer made of the sketch that they may be about to replace.
@@ -3172,7 +3205,7 @@ function dropLate(mine) {
 }
 
 function replaceSketch(mine) {
-  if (!mine.held.some((l) => l.param || l.feature || l.joint || l.tie || l.remove)) return;
+  if (!changesModel(mine)) return;
   const now = s.part;
   remember((mine.before = clone(now)));
   s.part = clone(mine.part);

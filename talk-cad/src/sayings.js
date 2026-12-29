@@ -18,6 +18,7 @@ export const SAYINGS = [
   { group: 'Light', examples: [{ words: 'light on', when: 'dark' }, { words: 'light off', when: 'lit' }] },
   { group: 'Name', examples: ['rename it to phone stand'], when: 'steps' },
   { group: 'Saving', examples: ['save it as an STL', { words: ({ piece }) => `save the ${piece} as an STL`, when: 'piece' }, 'save the project'], when: 'steps' },
+  { group: 'Opening', examples: ['open a project'], when: 'building' },
   { group: 'Start again', examples: ['new part', 'delete everything'], when: 'started' },
   { group: 'Recording', examples: ['mark that', 'stop and save'], when: 'recording' },
 ];

@@ -1254,6 +1254,7 @@ function drawSayings() {
     piece: pieceToHide(s.part),
     hidden: s.part.features.some((f) => f.off),
     watching: live && building,
+    building,
     picture: pictureOn(),
     recording: Boolean(recorder?.on),
     dark: live && !lit(),
@@ -1373,6 +1374,10 @@ const SAVE_COMMANDS = [
   [{ exec: (words) => pieceFileAsked(words, s.part) }, ({ format, piece }) => saveAloud(format, piece)],
 ];
 
+// A browser opens its file window only after a press, so the page can only say where to press.
+const ASKS_OPEN = /^(?:open|load) (?:an?|the|my|another) (?:saved )?(project|file)$/;
+const sayWhereToOpen = () => say(mode === 'idle' ? 'Press “Open a project”, below the two ways to start.' : 'Press Save, then “Open a project”.');
+
 const ASKS_SAYINGS = /^(help( me)?|what (else )?can i (say|do)( (here|now))*|what can you do|show me what i can say|(show( me)?|list) the commands)$/;
 const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/;
 
@@ -1388,6 +1393,7 @@ const WHOLE_COMMANDS = [
   // Only alone: what follows "the drawer slides out 60 mm and" is mostly about the drawer too. "The lid only opens 90 degrees?" is a question.
   [{ exec: (words, text) => (text.includes('?') && !words.startsWith('limit ') ? null : limitSaid(words, s.part)) }, limitJoint],
   ...SAVE_COMMANDS,
+  [ASKS_OPEN, viewOnly(sayWhereToOpen), (m) => building && !stepsNamed(m[1], s.part).length],
   [{ exec: (_, text) => nameGiven(text) }, nameAloud],
   // "Make a new part for the lid", "start a new one" and "delete it" may mean a piece of the model, so those go to Claude.
   // Before removing a piece, so that no step with a similar name is taken for "the whole thing".
@@ -4117,11 +4123,17 @@ async function openSavedPictures(pictures) {
   returnPictures(shots.map((shot) => ({ shot })), of);
   draw();
 }
-async function openFile(file) {
+async function openFile(file, fromStart = false) {
+  $('idle-note').textContent = '';
   try {
     openProject(JSON.parse(await file.text()));
     $('save').open = false;
   } catch {
+    if (fromStart) {
+      $('idle-note').textContent = 'That file is not a Talk CAD project.';
+      $('idle-note').scrollIntoView({ block: 'nearest' }); // it stands above the button, which may be a screen further down
+      return;
+    }
     $('save-result').hidden = false;
     $('save-result').textContent = 'That file is not a Talk CAD project.';
     $('save').open = true; // it is closed when the file was dropped
@@ -4272,10 +4284,10 @@ $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.turn(b.dataset.view);
 for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);
 $('save').addEventListener('toggle', hideOldResult);
-$('open').onchange = (e) => {
+$('open').onchange = $('open-here').onchange = (e) => {
   const [file] = e.target.files;
   e.target.value = '';
-  if (file) openFile(file);
+  if (file) openFile(file, e.target === $('open-here'));
 };
 // Files dropped anywhere on the page. Left to itself the browser opens them in place of the app.
 const OWN_DRAG = 'application/x-talk-cad'; // a picture dragged from this page looks like a file too

@@ -101,12 +101,12 @@ test('every listed example is a command or a change of size', () => {
 
 test('a group is listed only when it has something to say', () => {
   const groups = (i) => appWith(STATES[i]).listed.map(({ group }) => group);
-  assert.deepEqual(groups(0), ['Sizes', 'Units', 'Undo', 'View', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Start again']);
-  assert.deepEqual(groups(1), ['Sizes', 'Units', 'Undo', 'View', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Start again', 'Recording']);
-  assert.deepEqual(groups(2), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Start again']);
+  assert.deepEqual(groups(0), ['Sizes', 'Units', 'Undo', 'View', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
+  assert.deepEqual(groups(1), ['Sizes', 'Units', 'Undo', 'View', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
+  assert.deepEqual(groups(2), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
   assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Hiding', 'Playing'].includes(group)));
-  assert.deepEqual(groups(5), ['Sizes', 'Units', 'Undo', 'View', 'Reading aloud']);
-  assert.deepEqual(groups(7), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Start again']);
+  assert.deepEqual(groups(5), ['Sizes', 'Units', 'Undo', 'View', 'Reading aloud', 'Opening']);
+  assert.deepEqual(groups(7), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
 });
 
 const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.some(({ examples }) => examples.includes(words)) ? [i] : []));
@@ -158,6 +158,20 @@ test('saving is listed once the part has steps, and saves', () => {
     for (const state of STATES) assert.equal(listedIn(state).includes(words), state.part.features.length > 0, words);
     assert.equal(commandsWith(STATES[0])(words), 'saveAloud', words);
   }
+});
+
+test('opening a project is answered with where to press, unless a piece has that name', () => {
+  const { runs, splits } = appWith(STATES[0]);
+  for (const words of ['Open a project.', 'open the project', 'Can you open my project, please?', 'open a file', 'load my saved project']) assert.equal(runs(words), 'say', words);
+  for (const words of ['open the project box', 'open a hole', 'open a file holder']) assert.equal(runs(words), false, words);
+  assert.equal(splits('open a project box and make it 5 mm longer'), null);
+  const named = (group) => commandsWith({ part: partWith([body, { ...lid, group }]), pieces: 2 });
+  assert.equal(named('project')('open the project'), false);
+  assert.equal(named('file')('open the file'), false);
+  assert.equal(named('file')('open the project'), 'say');
+  const recording = appWith({ ...STATES[1], building: false });
+  assert.equal(recording.runs('open a project'), false, 'there is no such button while only recording');
+  assert.ok(!recording.listed.some(({ group }) => group === 'Opening'));
 });
 
 test('naming the part is listed once it has steps, and counts only as the whole sentence', () => {

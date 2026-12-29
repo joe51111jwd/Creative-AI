@@ -5068,7 +5068,7 @@ test('a piece opens halfway or to an angle or distance, held between its ends, w
     'Close the lid to 20 degrees': ['lid', 20], 'Shut it to 20°': ['lid', 20], 'Swing it closed to 20 degrees': ['lid', 20], 'Swing the lid open to 45 degrees': ['lid', 45], 'Close the lid to 300 degrees': ['lid', 110], 'Close the drawer to 2 mm': ['drawer', 10],
   };
   for (const [said, want] of Object.entries(cases)) assert.deepEqual(opened(said), want, said);
-  for (const said of ['Open it', 'Open it 45', 'Open it half', 'Open it 20 mm', 'Open the drawer 45 degrees', 'Open the door halfway', 'Open it by 10 degrees', 'Open it 10 degrees more', 'Open it 12,5 degrees', 'Close the gap halfway', 'Close it 20 degrees', 'Close the lid by 20 degrees', 'Close the lid to 20 mm', 'Close the drawer to 20 degrees', 'Close the lid halfway and make it red', 'Swing the lid halfway', 'Shut the lid', 'It opens 45 degrees']) assert.equal(opened(said), null, said);
+  for (const said of ['Open it', 'Open it half', 'Open it 20 mm', 'Open the drawer 45 degrees', 'Open the door halfway', 'Open it by 10 degrees', 'Open it 10 degrees more', 'Open it 12,5 degrees', 'Close the gap halfway', 'Close it 20 degrees', 'Close the lid by 20 degrees', 'Close the lid to 20 mm', 'Close the drawer to 20 degrees', 'Close the lid halfway and make it red', 'Swing the lid halfway', 'Shut the lid', 'It opens 45 degrees']) assert.equal(opened(said), null, said);
 });
 
 test('a piece opens to about an angle, a distance or halfway, and to a share of the way from closed', () => {
@@ -5085,7 +5085,34 @@ test('a piece opens to about an angle, a distance or halfway, and to a share of 
     'Open the drawer a quarter of the way': ['drawer', 22.5], 'Open the drawer to about three-quarters of the way': ['drawer', 47.5], 'Open the lid and the drawer a quarter of the way': ['lid,drawer', 27.5, 22.5],
   };
   for (const [said, want] of Object.entries(cases)) assert.deepEqual(opened(said), want, said);
-  for (const said of ['Open it about 45', 'Open it about 20 mm', 'Open the drawer about 45 degrees', 'Close it about 20 degrees', 'Open it by about 10 degrees', 'Open it about 10 degrees more', 'Open the door about halfway', 'Open it a third', 'Open it a third of the width', 'Open it 3 of the way', 'Open it another third of the way', 'Open the door a third of the way', 'Close the lid a third of the way']) assert.equal(opened(said), null, said);
+  for (const said of ['Open it about 20 mm', 'Open the drawer about 45 degrees', 'Close it about 20 degrees', 'Open it by about 10 degrees', 'Open it about 10 degrees more', 'Open the door about halfway', 'Open it a third', 'Open it a third of the width', 'Open it 3 of the way', 'Open it another third of the way', 'Open the door a third of the way', 'Close the lid a third of the way']) assert.equal(opened(said), null, said);
+});
+
+test('a piece opens to a number without a unit, by an amount said first, a crack, or less', () => {
+  const hinge = (group) => ({ id: `${group}_hinge`, group, min: 0, max: 110, now: 60 });
+  const p = { ...emptyPart(), name: 'Box', features: ['lid', 'drawer', 'left_door', 'right_door'].map((group) => ({ id: `${group}_body`, group })), joints: [hinge('lid'), { id: 'drawer_slide', type: 'slide', group: 'drawer', min: 0, max: 50, now: 20 }] };
+  const opened = (said, shownIn, part = p) => {
+    const to = openedPartly(asOpenOrClose(plainWords(said), part, shownIn), part, shownIn);
+    return to && [to.joints.map((j) => j.group).join(), ...to.places.map((place) => +place.toFixed(2)), ...(to.where ? [to.where] : [])];
+  };
+  const cases = {
+    'Open the lid to 90.': ['lid', 90], 'Open the lid 45': ['lid', 45], 'Open it to 45': ['lid', 45], 'Open it about 45': ['lid', 45], 'Open the lid to forty five': ['lid', 45], 'Close the lid to 20': ['lid', 20], 'Open the lid up to 90': ['lid', 90], 'Swing the lid open to 90': ['lid', 90],
+    'Open the drawer to 20': ['drawer', 20], 'Open up the drawer to 12.5': ['drawer', 12.5], 'Close the drawer to 0': ['drawer', 0],
+    'Half open the lid': ['lid', 55], 'Half-open it': ['lid', 55], 'Halfway open the drawer': ['drawer', 25], 'Half close the lid': ['lid', 55], 'Half open the lid and the drawer': ['lid,drawer', 55, 25],
+    'Fully open the lid': ['lid', 110, 'open'], 'Completely close the lid': ['lid', 0, 'closed'], 'Fully shut the drawer': ['drawer', 0, 'closed'],
+    'Open the lid a crack': ['lid', 11], 'Open the lid just a crack': ['lid', 11], 'Open the drawer just a crack': ['drawer', 5], 'Close the lid to a crack': ['lid', 11], 'Open it just a bit': ['lid', 82],
+    'Open the lid less': ['lid', 38], 'Open it a bit less': ['lid', 38], 'Open the drawer a little less': ['drawer', 10], 'Close the lid less': ['lid', 82],
+  };
+  for (const [said, want] of Object.entries(cases)) assert.deepEqual(opened(said), want, said);
+  assert.deepEqual(opened('Open up the drawer to 1.5', 'in'), ['drawer', 38.1]);
+  assert.equal(opened('Open the drawer to 20', 'in'), null, '20 inches is too far');
+  for (const said of [
+    'Open the lid to 300', 'Open the drawer to 60', 'Open the lid by 10', 'Close the lid 20', 'Close the lid a crack', 'Open the lid to minus 20', 'Open the lid to -20', 'Open the lid to a third', 'Open the drawer to 1/2', 'Open the lid to 45 percent',
+    'Open the lid and the drawer to 20', 'Open the window to 20', 'Half open the window', 'Fully open the lid to 45', 'Half open', 'Open the lid a lot less', 'Open the lid less than that', 'The lid only opens to 90', 'Raise the lid to 30', 'Lift the lid 5',
+  ]) assert.equal(opened(said), null, said);
+  const doors = { ...p, joints: [hinge('left_door'), hinge('right_door')] };
+  assert.equal(opened('Open the door to 45', 'mm', doors), null, 'either door');
+  assert.deepEqual(opened('Open the left door to 45', 'mm', doors), ['left_door', 45]);
 });
 
 test('other ways to say open and close mean the same, and lifting or folding only for a piece on a hinge', () => {

@@ -3623,8 +3623,11 @@ const PIECE = "(?:(?:the|a|an|both|its|my|these|those) [\\w'-]+(?: [\\w'-]+)?|(?
 // What can't stand alone: "the drawer" in "open the lid and the drawer", "but keep the hole" in "undo that, but keep the hole", "out" in "slide the tray in and out".
 const NO_SENTENCE = new RegExp(`^(?:${PIECE}(?: (?:and )?${PIECE})*|(?:but|except|apart from|only|not|unless|until|if|or|without)\\b.*|(?:back )?(?:in|out))$`);
 
+const FAR_FIRST = '(?:half(?:[ -]?way)?|fully|completely)[ -]'; // in front of the verb, as in "half open the lid"
+
 // The start of a command that may name several pieces.
-export const LISTS_PIECES = /^(?:(?:hide|show|unhide|bring(?: back)?) the|(?:open|close|shut)(?: up)? (?:the|both))\b/;
+export const LISTS_PIECES = new RegExp(`^(?:(?:hide|show|unhide|bring(?: back)?) the|(?:${FAR_FIRST})?(?:open|close|shut)(?: up)? (?:the|both))\\b`);
+const MOVES_ONE = new RegExp(`^(?:(?:(?:(?:${FAR_FIRST})?(?:open|close|shut)|lift|raise)(?: up)?|swing|lower|flip|fold|(?:slide|pull|push)(?:(?: back)? (?:out|in))?) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)`);
 
 const afterGap = (said, gap) => said.slice(gap.index + gap[0].length).replace(/^(?:(?:and|then)\b[\s,]*)+/i, '');
 
@@ -3644,7 +3647,7 @@ export function splitSentence(text) {
     const [plain, after] = [withoutStart(plainWords(first)), plainWords(rest)];
     if (LISTS_PIECES.test(plain) && NO_SENTENCE.test(plainWords(rest.split(BREAK)[0]))) continue; // one more piece, and then the rest
     if (plain === 'go back' || NO_SENTENCE.test(after)) return null; // "go back" may mean the back of the real part
-    if (/^(?:(?:(?:open|close|shut|lift|raise)(?: up)?|swing|lower|flip|fold|(?:slide|pull|push)(?:(?: back)? (?:out|in))?) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)/.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
+    if (MOVES_ONE.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
     return [first, rest];
   }
   return null;
@@ -4337,7 +4340,8 @@ export function severalNamed(name, part) {
 }
 
 const FAR = 'half[ -]?way|all the way|fully|completely|(?:a (?:little )?bit|a little)(?: (?:more|further))?|more|further';
-const HOW_FAR = new RegExp(`^(?:open|close) (.+?) (${FAR})$`);
+const HOW_FAR = new RegExp(`^(?:open|close) (.+?)(?: just)? (${FAR}|a crack|(?:(?:a (?:little )?bit|a little) )?less)$`);
+const HOW_FAR_FIRST = new RegExp(`^(${FAR_FIRST})(open|close|shut)(?: up)? (.+)$`);
 const BEFORE_PLACE = new RegExp(`(?: (?:to|${ROUGH}))+$`); // "to", "about", "to around", "like"
 
 // "Open the lid halfway", "open it all the way", "close it a bit more", "close it to 20 degrees", "swing it open to 45 degrees": which piece it names, if any, its joints and where each is to stand, held between its ends.
@@ -4345,34 +4349,50 @@ const BEFORE_PLACE = new RegExp(`(?: (?:to|${ROUGH}))+$`); // "to", "about", "to
 // "A bit" is a fifth of the whole way from where the joint stands. `where` is "open" or "closed" when they go as far as they can.
 // Null for anything else, also when the unit does not fit a joint: degrees are for a hinge and lengths for a slide.
 // "Close it 20 degrees" is null too: that is by how much, not where to. So is "close it a third of the way", which can be read both ways.
-export function openedPartly(plain, part) {
-  const said = plain.replace(/^swing (it|the .+?) (open|closed|shut)\b/, (_, piece, way) => `${way === 'open' ? 'open' : 'close'} ${piece}`).replace(/^shut\b/, 'close').replace(/-(?=(?:third|quarter|fourth)s?\b)/, ' ');
+// "Half open the lid" is "open the lid halfway", "a crack" is a tenth of the way from closed, and "open it less" goes a bit back.
+// The 90 of "open the lid to 90" is in degrees on a hinge and in the unit `shownIn` on a slide. It counts only for one joint that can stand there,
+// and not at all when `shownIn` is null.
+export function openedPartly(plain, part, shownIn = 'mm') {
+  const said = plain.replace(HOW_FAR_FIRST, (_, far, verb, piece) => `${verb} ${piece} ${far.startsWith('half') ? 'halfway' : far.slice(0, -1)}`).replace(/^swing (it|the .+?) (open|closed|shut)\b/, (_, piece, way) => `${way === 'open' ? 'open' : 'close'} ${piece}`).replace(/^shut\b/, 'close').replace(/-(?=(?:third|quarter|fourth)s?\b)/, ' ');
   const far = HOW_FAR.exec(said);
   const { words: w, sizes } = readSizes(said);
   const size = sizes.at(-1);
   if (!far && !size) return null;
   const isShare = !far && !size.unit && size.value > 0 && size.value < 1 && w.slice(size.to).join(' ') === 'of the way';
   const before = far ? far[1] : w.slice(1, size.from).join(' ');
-  const lead = !far || /^half/.test(far[2]) ? BEFORE_PLACE.exec(before)?.[0] ?? '' : '';
+  const lead = !far || /^(?:half|a crack)/.test(far[2]) ? BEFORE_PLACE.exec(before)?.[0] ?? '' : '';
   const closesTo = w[0] === 'close' && !isShare && / to\b/.test(lead);
-  if (!far && !isShare && (!size.unit || size.to < w.length)) return null;
+  if (!far && !isShare && size.to < w.length) return null;
+  if (far?.[2] === 'a crack' && w[0] === 'close' && !/ to\b/.test(lead)) return null; // by a crack, or until only a crack is left
   if (!far && w[0] !== 'open' && !closesTo) return null;
   const piece = before.slice(0, before.length - lead.length);
   const m = /^(?:it(?: up)?|the (.+)|(both(?: .+)?|everything))$/.exec(piece);
   if (!m) return null;
   const name = m[1] ?? m[2];
   const joints = name ? jointsNamed(name, part) : jointsOpened(part);
+  if (!far && !isShare && !size.unit) {
+    const at = joints.length === 1 ? placeUnsaid(joints[0], size.value, w.slice(size.from, size.to), shownIn) : null;
+    return at === null ? null : { name, joints, places: [at] };
+  }
   if (!joints.length || (!far && !isShare && joints.some((j) => (j.type === 'slide') !== Object.hasOwn(MM, size.unit)))) return null;
   if (isShare) return { name, joints, places: joints.map((j) => partWay(j, size.value)) };
   if (!far) return { name, joints, places: joints.map((j) => held(j, size)) };
   return { name, joints, ...movedFar(joints, far[2], w[0] === 'open', ['open', 'closed']) };
 }
 
+// Where a number without a unit puts a joint, or null when it can't stand there. A fraction may be a share of the way or inches, so that is null too.
+function placeUnsaid(joint, value, said, shownIn) {
+  if (!shownIn || said.some((t) => t.includes('/') || Object.hasOwn(DENOM, t))) return null;
+  const at = toBase(value, joint.type === 'slide' ? shownIn : 'deg');
+  return within(joint, at) === at ? at : null;
+}
+
 // Where joints stand after a move as far as one of the words in FAR says, up to `max` or down to `min`, and which of the two `ends` that is when they go all the way.
 function movedFar(joints, far, up, ends) {
   if (/^half/.test(far)) return { places: joints.map((j) => partWay(j, 1 / 2)) };
   if (/^(?:all|fully|completely)/.test(far)) return { places: joints.map((j) => (up ? j.max : j.min)), where: ends[up ? 0 : 1] };
-  return { places: joints.map((j) => within(j, j.now + ((up ? 1 : -1) * (j.max - j.min)) / 5)) };
+  if (far === 'a crack') return { places: joints.map((j) => partWay(j, 1 / 10)) };
+  return { places: joints.map((j) => within(j, j.now + ((up !== far.endsWith('less') ? 1 : -1) * (j.max - j.min)) / 5)) };
 }
 
 // Any word for open, raised or pulled out, or an angle, may ask for a pose, so it counts as one unless it clearly says something else.
@@ -4447,7 +4467,8 @@ const OTHER_WAYS = [
 
 // "Lift the lid halfway", "open the lid up" or "flip it shut" as the "open the lid halfway", "open the lid" or "close it" that the rest of the app knows.
 // Lift, raise, lower, flip and fold only count for a piece on a hinge: "raise the shelf" may ask to move it in the design, and so may "lift the box" with the name of the whole part. Any other sentence comes back as it is.
-export function asOpenOrClose(plain, part) {
+// "Raise the lid to 30" may be about its height, so there a number needs its unit.
+export function asOpenOrClose(plain, part, shownIn = 'mm') {
   for (const { said, way, hinge, lifts } of OTHER_WAYS) {
     const m = said.exec(plain);
     if (!m) continue;
@@ -4457,7 +4478,7 @@ export function asOpenOrClose(plain, part) {
     // The whole name goes first, for a "pop up lid".
     for (const rest of [piece, piece.replace(/ (?:up|down|open|closed|shut)\b/, '')]) {
       const words = `${verb} ${rest}`;
-      const joints = openedPartly(words, among)?.joints ?? (rest === 'it' ? jointsOpened(among) : jointsNamed(rest.replace(/^the /, ''), among));
+      const joints = openedPartly(words, among, lifts ? null : shownIn)?.joints ?? (rest === 'it' ? jointsOpened(among) : jointsNamed(rest.replace(/^the /, ''), among));
       if (joints.length && !(hinge && joints.some((j) => j.type === 'slide'))) return words;
     }
   }

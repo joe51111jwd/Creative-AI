@@ -1513,10 +1513,10 @@ const COMMANDS = [
   [/^(?:(?:close|shut) (?:the |(?=both\b|everything$))(.+)|swing the (.+) (?:closed|shut))$/, (m) => swing('min', m[1] ?? m[2]), moves],
   [pieces(/^open the /, allMove), (names) => swing('max', asList(names))], // with commas, as in "open the lid, drawer and tray"
   [pieces(/^(?:close|shut) the /, allMove), (names) => swing('min', asList(names))],
-  [/^(open|close|shut|swing) (it|the|both|everything) .+$/, (m) => {
+  [{ exec: (words) => openedPartly(words, s.part, bareUnit()) && words }, (words) => {
     stopPlay(); // "a bit more" goes on from where the pieces are on screen
-    swingPartly(openedPartly(m[0], s.part));
-  }, (m) => openedPartly(m[0], s.part)],
+    swingPartly(openedPartly(words, s.part, bareUnit()));
+  }],
   [{ exec: (words) => slidTo(words, s.part) && words }, (words) => {
     stopPlay(); // as above
     swingPartly(slidTo(words, s.part));
@@ -1636,7 +1636,7 @@ const WRONG = /^((no|hey) )*(that'?s|that is|this is) (wrong|not right)$/;
 function commandIn(text, commands, alone = true) {
   const plain = plainWords(text);
   for (const words of new Set([plain, withoutStart(plain, claudeAsks() ? s.ask.text : '')])) {
-    const said = asOpenOrClose(words, s.part);
+    const said = asOpenOrClose(words, s.part, bareUnit());
     for (const [pattern, run, when] of commands) {
       const m = pattern.exec(said, text); // a name is taken from the text, with its capitals
       if (m && (!when || when(m, alone))) return { words, viewOnly: Boolean(run?.viewOnly), movesView: Boolean(run?.movesView), onScreen: Boolean(run?.onScreen), run: (via) => run(m, via) };

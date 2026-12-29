@@ -182,11 +182,11 @@ test('an answer that no longer fits the whole model is asked for once more', asy
   await savedAs('body', 'side_hole');
 });
 
-test('an earlier sentence that the whole model lacks is asked again together with the one being answered', async () => {
+test('an earlier sentence that the whole model lacks is asked again beside the one being answered', async () => {
   const [look, rest] = [gate(), gate()];
   const [first, second] = ['There is a peg on the left.', 'There is a sixth boss in the middle.'];
   const peg = { feature: { id: 'peg', type: 'extrude', at: [-25, 0, 9], depth: 6, shape: { kind: 'circle', d: 4 } } };
-  await sketch(look, [{ say: 'A peg.' }, peg], (prompt) => [tall(prompt), { wait: rest.opened }], (prompt) => [peg, tall(prompt)]);
+  await sketch(look, [{ say: 'A peg.' }, peg], (prompt) => [tall(prompt), { wait: rest.opened }], ...Array(2).fill((prompt) => (prompt.split('NEW words:\n')[1].includes(first) ? [peg] : [tall(prompt)])));
   await speak(first);
   await count(2);
   await idle();
@@ -194,9 +194,9 @@ test('an earlier sentence that the whole model lacks is asked again together wit
   await count(3);
   look.open();
   await soon(() => asking(second).length === 2, 'the words are asked anew');
-  assert.equal(asking(first).length, 2);
+  await soon(() => asking(first).length === 2, 'and so is the sentence before them');
   assert.ok(asking(second)[0].ended, 'the first question was stopped');
-  assert.equal(asking(second)[1], asking(first)[1], 'in one request');
+  assert.notEqual(asking(second)[1], asking(first)[1], 'each in a request of its own');
   await count(4);
   await idle();
   await wait(1500);

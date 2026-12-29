@@ -83,10 +83,10 @@ test('a single sentence goes with only the picture taken as it ended', async () 
   await until(() => document.querySelector('#said').textContent === 'One heard.');
 });
 
-test('sentences that waited together each bring their own picture', async () => {
+test('sentences said during an answer each bring their own picture in a request of their own', async () => {
   await idle();
   const from = bench.asked.length;
-  bench.answers = [[{ wait: 2500 }, { say: 'Done waiting.' }], [{ say: 'Both heard.' }]];
+  bench.answers = [[{ wait: 2500 }, { say: 'Done waiting.' }], [{ say: 'Heard.' }], [{ say: 'Heard.' }]];
   await speak('Give me a moment with this.');
   assert.ok(await nextSpoken(from));
   const next = bench.asked.length;
@@ -95,14 +95,16 @@ test('sentences that waited together each bring their own picture', async () => 
   await wait(300);
   await show(2);
   await speak('And there is a spring in there.');
-  const both = await nextSpoken(next);
-  assert.match(both.prompt, /NEW words:\nI would see through right here\.\nAnd there is a spring in there\.\n/);
-  const texts = captions(both);
-  assert.match(texts[0], /finished saying "And there is a spring in there\."/, 'the last sentence comes first');
-  assert.match(texts.at(-1), /finished saying "I would see through right here\."/);
-  assert.equal(texts.filter((t) => /finished saying/.test(t)).length, 2);
-  assert.equal(both.images, texts.length);
-  await until(() => document.querySelector('#said').textContent === 'Both heard.');
+  for (let i = 0; i < 160 && spoken(next).length < 2; i++) await wait(50);
+  const words = ['I would see through right here.', 'And there is a spring in there.'];
+  const each = words.map((w) => spoken(next).find((a) => a.prompt.includes(`NEW words:\n${w}\n`)));
+  for (const [i, request] of each.entries()) {
+    const texts = captions(request);
+    assert.ok(texts[0].includes(`finished saying "${words[i]}"`), texts[0]);
+    assert.equal(texts.filter((t) => /finished saying/.test(t)).length, 1);
+    assert.equal(request.images, texts.length);
+  }
+  await until(() => document.querySelector('#said').textContent === 'Heard.');
   await showCamera();
 });
 
@@ -454,16 +456,18 @@ test('a finished sentence is sent at once, spoken or typed', async () => {
   assert.ok(typedTook < 300, `${typedTook} ms`);
 });
 
-test('two phrases back to back go out in one request', async () => {
-  await idle();
-  const from = bench.asked.length;
-  await bench.page.evaluate(async () => {
-    await window.speakIn('there is a dent on the left');
-    await window.speakIn('and a dent on the right');
-  });
-  await wait(1500);
-  assert.equal(spoken(from).length, 1);
-  assert.match(spoken(from)[0].prompt, /NEW words:\nthere is a dent on the left\nand a dent on the right\n/);
+test('two phrases back to back go out in one request when they belong together', async () => {
+  const sent = async (...phrases) => {
+    await idle();
+    const from = bench.asked.length;
+    await bench.page.evaluate(async (all) => {
+      for (const words of all) await window.speakIn(words);
+    }, phrases);
+    await wait(1500);
+    return spoken(from).map((a) => a.prompt.split('NEW words:\n')[1].split('\n\n')[0]).sort();
+  };
+  assert.deepEqual(await sent('there is a dent on the left', 'it is 4 mm deep'), ['there is a dent on the left\nit is 4 mm deep']);
+  assert.deepEqual(await sent('there is a dent on the left', 'and a dent on the right'), ['and a dent on the right', 'there is a dent on the left']);
 });
 
 test('a sentence cut in two is read as one', async () => {

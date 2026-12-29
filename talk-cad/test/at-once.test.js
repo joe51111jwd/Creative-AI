@@ -81,6 +81,85 @@ test('three sentences during one answer have a full request each, and go in in t
   }
 });
 
+// While the first sketch of a new part is held back, so that all of them wait when it is in.
+async function sayDuringSketch(...sentences) {
+  await idle();
+  await bench.page.click('#new');
+  await count(0);
+  const sketch = gate();
+  const from = bench.asked.length;
+  bench.answers.unshift([{ wait: sketch.opened }, ...block]);
+  await speak('It is a small flat block.');
+  for (const end = Date.now() + 9000; bench.asked.length === from; await wait(20)) assert.ok(Date.now() < end, 'no sketch was asked for');
+  for (const words of sentences) await speak(words);
+  await wait(400); // longer than it waits before asking about words
+  assert.equal(bench.asked.length, from + 1, 'a first sketch is not asked about');
+  sketch.open();
+  return from + 1;
+}
+
+test('two sentences that wait for the first sketch get a full request each as soon as it is in', async () => {
+  const names = NAMES.slice(0, 2);
+  const { gates, answers } = pegs(names);
+  bench.answers = answersFor(answers, 2);
+  const from = await sayDuringSketch(...names.map(sentence));
+  const requests = [await sent('groove', from), await sent('post', from)];
+  assert.ok(requests.every((r) => !r.ended), 'side by side');
+  for (const [i, { prompt }] of requests.entries()) assert.deepEqual(names.filter((name) => news(prompt).includes(sentence(name))), [names[i]]);
+  gates.post.open();
+  gates.groove.open();
+  await idsAre('body', ...names);
+  await idle();
+  for (const left of [2, 1]) {
+    await undo();
+    await count(left);
+    assert.deepEqual(await ids(), ['body', ...names].slice(0, left));
+  }
+});
+
+test('two that belong together share one', async () => {
+  const { gates, answers } = pegs(['groove']);
+  bench.answers = answersFor(answers, 1);
+  const from = await sayDuringSketch(sentence('groove'), 'It is 6 mm wide.');
+  const { prompt } = await sent('groove', from);
+  assert.ok(news(prompt).includes('It is 6 mm wide.'));
+  gates.groove.open();
+  await idsAre('body', 'groove');
+  await idle();
+  assert.equal(bench.asked.slice(from).filter((a) => news(a.prompt).includes('It is 6 mm wide.')).length, 1);
+  await undo();
+  await count(1);
+});
+
+test('sentences that fail side by side are tried again side by side, after a pause', async () => {
+  await idle();
+  const names = NAMES.slice(0, 2);
+  const { gates, answers } = pegs(names);
+  const good = { ...answers };
+  const failing = gate();
+  Object.assign(answers, Object.fromEntries(names.map((name) => [name, [{ wait: failing.opened }, new Error('gone')]])));
+  bench.answers = answersFor(answers);
+  const from = bench.asked.length;
+  await say(names);
+  failing.open();
+  await until(() => /Trying again/.test(document.querySelector('#problem').textContent));
+  await wait(1000);
+  const asked = () => names.map((name) => bench.asked.slice(from).filter((a) => news(a.prompt).includes(sentence(name))).length);
+  assert.deepEqual(asked(), [1, 1], 'not before the pause is over');
+  Object.assign(answers, good);
+  const again = bench.asked.length;
+  const requests = [await sent('groove', again), await sent('post', again)];
+  assert.ok(requests.every((r) => !r.ended), 'side by side');
+  Object.values(gates).forEach((g) => g.open());
+  await idsAre('body', ...names);
+  await idle();
+  assert.deepEqual(asked(), [2, 2]);
+  for (const left of [2, 1]) {
+    await undo();
+    await count(left);
+  }
+});
+
 test('six run at once, and the next goes out when one has ended', async () => {
   await idle();
   const { gates, answers } = pegs(NAMES.slice(0, 7));

@@ -2729,6 +2729,22 @@ function askAhead() {
   askComing();
 }
 
+// Whether sentences can have a full request each, side by side. Not while a whole model is on its way that takes the place
+// of the sketch they are about.
+const sideBySide = () => building && !blocked && !(owed && aside.length) && s.part.features.length > 0;
+
+// The sentences of `waiting` that go in the next request. Words that failed go first and by themselves, also as the one try while
+// Claude cannot be asked. Otherwise it is the first question, with all that shares a stand-in with it. Only remarks go together.
+function firstQuestion(waiting) {
+  if (!building || (owed && aside.length) || !s.part.features.length) return waiting;
+  const failed = tried.get(waiting.find((t) => tried.has(t)));
+  if (failed) return waiting.filter((t) => tried.get(t) === failed);
+  const [first] = sideBySide() ? questionsFrom(waiting, s.ask.text) : [];
+  if (!first) return waiting;
+  const shared = [...(ahead?.stands ?? []).map((stand) => stand.of), standing?.said ?? []].filter((of) => of.some((t) => first.includes(t))).flat();
+  return waiting.filter((t) => first.includes(t) || shared.includes(t));
+}
+
 // The newest full request may be about half a sentence, with the other half in `waiting`. Until its answer has begun it is
 // stopped, and askComing() sends one for both in its place. Returns the words that `joined` it, or else those that the first
 // of `waiting` goes on `after`.
@@ -2753,9 +2769,9 @@ function joinNewest(waiting, covered) {
 }
 
 // Sends the full request of each group in `ahead` too, as far as there is room. Not beside anything but words, as that
-// may still change what they are about.
+// may still change what they are about, nor beside a repair, which may be half applied.
 function askComing() {
-  if (!ahead || turn?.task !== 'words' || owed || blocked || !s.part.features.length) return;
+  if (!ahead || turn?.task !== 'words' || turn.ended || !sideBySide()) return;
   for (const stand of ahead.stands) {
     if (1 + coming.filter((mine) => !mine.over).length >= MOST_AT_ONCE) return;
     if (!coming.some((mine) => mine.stand === stand)) ask('talk', false, false, stand);
@@ -2799,13 +2815,16 @@ async function untilTurn(mine) {
 }
 const isAhead = (quick) => Boolean(ahead?.quicks.includes(quick));
 
-// The full request `mine` for those words starts, so the stand-ins are its own from here on. One that was among `coming`
-// takes only that of its own sentence, and the rest stays ahead.
+// The full request `mine` for those words starts, so the stand-ins of its sentences are its own from here on. The rest stays ahead.
 // `left` is that of words before them that failed and go along: one undo step for all.
 function takeAhead(mine, left) {
-  if (mine.stand && ahead.stands.length > 1) {
+  const own = ahead.stands.filter((stand) => stand === mine.stand || stand.of.some((t) => mine.said.includes(t)));
+  if (own.length < ahead.stands.length) {
     const apart = Boolean(withoutAhead());
-    return beneath(() => takeOne(mine, apart));
+    return beneath(() => {
+      if (own.length) takeSome(mine, own, apart);
+      takeLeft(mine, left);
+    });
   }
   const { stands: [stand, ...others], quicks: asked, lines, before } = ahead;
   handQuicks(asked, lines, mine);
@@ -2814,11 +2833,17 @@ function takeAhead(mine, left) {
   stand.before = before ?? stand.before;
   mine.stand = stand;
   if (before && past.at(-1) === before) mine.before = before;
+  takeLeft(mine, left);
+}
+
+function takeLeft(mine, left) {
   if (!left) return;
-  stand.older.push(...standInsOf(left));
+  const { stand } = mine;
+  if (stand) stand.older.push(...standInsOf(left));
+  else mine.stand = left;
   if (past.at(mine.before ? -2 : -1) !== left.before) return;
   if (mine.before) past.pop();
-  mine.before = stand.before = left.before;
+  mine.before = mine.stand.before = left.before;
 }
 
 function handQuicks(asked, lines, mine) {
@@ -2830,14 +2855,16 @@ function handQuicks(asked, lines, mine) {
 }
 
 // Called by beneath(), which puts what is left in `ahead` on top again. `apart`: whether it has taken all of that off.
-function takeOne(mine, apart) {
-  const { stand } = mine;
+function takeSome(mine, stands, apart) {
+  const [stand, ...others] = stands;
   const { before } = ahead;
-  const isOwn = (quick) => quick.stand === stand;
+  const isOwn = (quick) => stands.includes(quick.stand);
   const own = { quicks: ahead.quicks.filter(isOwn), lines: ahead.lines.filter(({ quick }) => isOwn(quick)), before: null };
   handQuicks(own.quicks, own.lines, mine);
-  ahead.stands = ahead.stands.filter((other) => other !== stand);
-  ahead.said = ahead.said.filter((t) => !stand.of.includes(t));
+  mine.stand = stand;
+  stand.older.push(...others);
+  ahead.stands = ahead.stands.filter((other) => !stands.includes(other));
+  ahead.said = ahead.said.filter((t) => !stands.some(({ of }) => of.includes(t)));
   ahead.quicks = ahead.quicks.filter((quick) => !isOwn(quick));
   ahead.lines = ahead.lines.filter(({ quick }) => !isOwn(quick));
   if (apart) {
@@ -3123,12 +3150,9 @@ async function ask(task, unprompted = false, beside = false, next = null) {
   }
   failedTask = null;
   const wanted = task;
-  const waiting = s.talk.filter(isWaiting);
-  // Words that failed go by themselves, and the others right after them. Not where those would have to wait for the answer.
-  const failed = building && task === 'talk' && !next && !owed && s.part.features.length ? tried.get(waiting.find((t) => tried.has(t))) : null;
-  const said = next ? next.of : unprompted ? [] : failed ? waiting.filter((t) => tried.get(t) === failed) : waiting;
-  const apart = Boolean(failed) && said.length < waiting.length;
-  if (apart && standing && !standing.said.some((t) => said.includes(t))) { // its words get another with their own question
+  const waiting = unprompted ? [] : s.talk.filter(isWaiting);
+  const said = next ? next.of : task === 'talk' ? firstQuestion(waiting) : waiting;
+  if (!next && standing && said.length < waiting.length && !standing.said.some((t) => said.includes(t))) { // its words get another with their own question
     const stand = standing;
     standing = null;
     endQuick(stand);
@@ -3176,16 +3200,10 @@ async function ask(task, unprompted = false, beside = false, next = null) {
   if (task === 'words' && !next) {
     const left = standing?.said.some((t) => said.includes(t)) ? standing : null; // tried again: it is in the model already
     standing = null;
-    if (apart) mine.stand = ahead?.stands.find((stand) => stand.of.some((t) => said.includes(t)));
-    const early = ahead && (!apart || mine.stand);
-    const covered = [...(left?.said ?? []), ...(early ? ahead.said : [])];
-    if (early) takeAhead(mine, left);
-    else if (left) {
-      mine.stand = left;
-      beneath(() => {
-        if (past.at(-1) === left.before) mine.before = left.before;
-      });
-    } else {
+    const covered = said.filter((t) => left?.said.includes(t) || ahead?.said.includes(t));
+    if (ahead) takeAhead(mine, left);
+    else if (left) beneath(() => takeLeft(mine, left));
+    if (!mine.stand) {
       mine.stand = newStandIn();
       askQuick(mine);
     }
@@ -3197,7 +3215,6 @@ async function ask(task, unprompted = false, beside = false, next = null) {
     for (const id of good.keys()) if (!s.part.features.some((f) => f.id === id)) good.delete(id); // removed since: the same id is now a new step
     if (building) busy(true);
   }
-  if (apart) askAhead();
   // Before waiting: what is said meanwhile goes in the next one. A rough sketch has no joints, so a movement waits for the request after it.
   // The pictures of a sentence that still waits stay for its own request.
   const own = () => {
@@ -3210,7 +3227,9 @@ async function ask(task, unprompted = false, beside = false, next = null) {
   const movement = silent ? camera.endedMovement() : null;
   const gather = () => pictures(task, said, beside ? [] : own(), together && sidesTogether(knownViews(), report?.box), movement).catch(() => []);
   if (together) auto.together = true;
-  let pics = await gather();
+  const gathered = gather();
+  if (task === 'words' && !next) askAhead(); // the other sentences that wait go out beside it
+  let pics = await gathered;
   while (pics.some((p) => takenOut.has(current(p.shot)))) pics = await gather(); // taken out while the others were gathered
   if (task === 'check') await everyWarning(mine); // its answer is held against this report
   if (gone()) return;

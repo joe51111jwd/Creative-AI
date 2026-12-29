@@ -139,8 +139,9 @@ test('with another sentence between the two, the correction goes to Claude', asy
   await wallIs(5);
   const asked = bench.asked.length;
   await typeTogether('the edges look nice and sharp', 'no, 4 mm');
-  for (let i = 0; i < 90 && bench.asked.length === asked; i++) await wait(100);
-  assert.match(bench.asked.at(-1).prompt, /NEW words:\nthe edges look nice and sharp\nno, 4 mm\n/);
+  const correction = () => bench.asked.slice(asked).some((a) => /NEW words:\nno, 4 mm\n/.test(a.prompt));
+  for (let i = 0; i < 90 && !correction(); i++) await wait(100);
+  assert.ok(correction());
   await answered();
   await wallIs(5);
   await undone();

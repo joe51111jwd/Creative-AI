@@ -1,5 +1,5 @@
-// A look that is all in goes into the model at once, however many sentences are being answered. Beside a rough sketch only one is, and
-// the next is sent once the look that replaces the sketch is in or dropped.
+// A look that is all in goes into the model at once, however many sentences are being answered. While one that replaces a rough
+// sketch is on its way only one sentence is, and the next is sent once that look is in or dropped.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -24,7 +24,7 @@ async function comes(what, ms = 9000) {
 }
 
 // With a look under way: a sentence overtakes it, a second one is said, the look ends and goes in, and only then the first is answered.
-// `anew`: the look replaces a sketch, so the first is asked anew with the second. Otherwise the second is on its way before the look ends.
+// `anew`: the look replaces a sketch, so the second waits for it, and the first is asked anew beside that. Otherwise the second is sent at once.
 async function twoSentences({ look, name, first, second, anew = false }) {
   const words = gate();
   bench.answers = [[{ wait: words.opened }, ...first.answer], second.answer];
@@ -54,7 +54,7 @@ async function twoSentences({ look, name, first, second, anew = false }) {
   return next;
 }
 
-test('a look that replaces a rough sketch goes in first, and the words it lacks go along in the same request', async () => {
+test('a look that replaces a rough sketch goes in first, and the words it lacks are asked again beside the ones that wait', async () => {
   await bench.page.click('#start');
   await until(() => document.querySelector('#stage').dataset.mode === 'live');
   const look = gate();
@@ -70,10 +70,10 @@ test('a look that replaces a rough sketch goes in first, and the words it lacks 
     first: { text: 'There is a peg on the left', answer: [{ say: 'A peg.' }, peg('leftpeg', -25)] },
     second: { text: 'And there is one in the middle', name: 'midpeg', answer: [{ say: 'Both pegs.' }, peg('leftpeg', -25), peg('midpeg', 0)] },
   });
-  assert.match(newWords(next), /There is a peg on the left/, 'the sentence the look did not know is asked again');
+  assert.doesNotMatch(newWords(next), /There is a peg on the left/);
   await wait(1500); // longer than it waits before asking about words
   await idle();
-  assert.equal(sentWith('There is a peg on the left').length, 2);
+  assert.equal(sentWith('There is a peg on the left').length, 2, 'the sentence the look did not know is asked again');
   assert.equal(sentWith('And there is one in the middle').length, 1);
   assert.deepEqual((await names()).sort(), ['body', 'fromfill', 'leftpeg', 'midpeg']);
   assert.equal(await size('Width').inputValue(), '95 mm', 'the size set by hand is kept');

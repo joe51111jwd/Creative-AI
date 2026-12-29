@@ -1184,13 +1184,13 @@ export function changedNames(a, b) {
 
 // How much is wrong with a built part: the errors, and the warnings that it does not hold
 // together (loose pieces, parts through a wall, copies of a cut that miss it) or that a body
-// is solid where it should be hollow (it could not be hollowed, or a spring is buried in it).
+// is solid where it should be hollow (it could not be hollowed, or a spring or another piece is buried in it).
 // With `every`, all warnings count.
 export function faults(report, every = false) {
   const problems = report?.problems ?? [];
   return {
     errors: problems.filter((p) => p.level === 'error').length,
-    warnings: problems.filter((p) => p.level === 'warning' && (every || /do not touch|sticks out|^it was left solid|lies inside the solid of/.test(p.text))).length,
+    warnings: problems.filter((p) => p.level === 'warning' && (every || /do not touch|sticks out|^it was left solid|lies? inside the solid of/.test(p.text))).length,
   };
 }
 

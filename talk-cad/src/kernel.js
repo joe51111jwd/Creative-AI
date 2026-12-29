@@ -10130,8 +10130,8 @@ export function createKernel(r) {
   }
 
   // Compares every spring with the bodies as they stand at the end, before the
-  // joints turn them. Pauses and forgets as findSticking() does.
-  function* findSunkSprings(chains, groups, made) {
+  // joints turn them. Pauses and forgets as findSticking() does. `filled` gets the steps whose solid they lie in.
+  function* findSunkSprings(chains, groups, made, filled) {
     const now = new Map();
     const found = [];
     for (const m of made) {
@@ -10160,6 +10160,7 @@ export function createKernel(r) {
       } catch {
         // the shapes cannot be compared, and the part itself is fine
       }
+      if (id) filled.add(id);
       if (id) found.push({ id: m.id, level: 'warning', text: `"${m.id}" lies inside the solid of "${id}": make that body hollow, or move the spring into its space` });
       if (fresh) yield;
     }
@@ -10199,10 +10200,41 @@ export function createKernel(r) {
     return true;
   }
 
+  // The one step that all of a hidden step lies in, when that is solid and could take a "hollow", or null. Of several it is
+  // the largest. `before` has the steps of the group since its last shell. `repeats` tells whether the two have the same
+  // kinds of faces, as a block in a larger block: that is more likely the same material twice than a piece inside.
+  function bodyAround(m, before) {
+    const bulk = ({ solid }) => solid.solids().reduce((sum, s) => sum + r.measureVolume(s), 0);
+    const kinds = (solid) => solid.faces.map((face) => face.geomType).sort().join();
+    const around = before.filter(({ f, solid }) => solid?.op === 'add' && !solid.bodies && HOLLOWS.includes(f.type) && !wraps(f));
+    for (const { body } of around.map((body) => ({ body, size: bulk(body) })).sort((a, b) => b.size - a.size)) {
+      const cuts = before.slice(before.indexOf(body) + 1).flatMap(({ solid }) => (solid && solid.op !== 'add' ? [solid] : []));
+      const holder = (s, i) => {
+        const [volume, box] = [r.measureVolume(s), boxesOf(m)[i]];
+        const t = body.solid.solids().find((one, k) => overlap(boxesOf(body.solid)[k], box) && r.measureVolume(s.cut(one)) < volume * 1e-5);
+        // Where a cut had made room, a later step filled it up again, and that one is around it.
+        return t && r.measureVolume(trim(s, cuts)) > volume * (1 - 1e-5) ? t : null;
+      };
+      const holders = m.solids().map(holder);
+      if (holders.every(Boolean)) return { id: body.f.id, repeats: m.solids().every((s, i) => kinds(s) === kinds(holders[i])) };
+    }
+    return null;
+  }
+
+  // One warning for all that lies in a solid body. It is at the last of them, as that is what the last answer added.
+  function sayFilled(body, ids) {
+    const names = ids.map((id) => `"${id}"`);
+    const many = names.length > 1;
+    const list = many ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+    const rest = many ? 'remove those that are not pieces of their own' : `remove ${list} if it is not a piece of its own`;
+    return { id: ids.at(-1), level: 'warning', text: `${list} ${many ? 'lie' : 'lies'} inside the solid of "${body}", which is probably hollow on the real thing: send the step "${body}" again with "hollow", open on the side one looks into, or ${rest}` };
+  }
+
   // Finds the steps that lie in what their group already was. One that a later step cuts into, or
   // that comes before a shell, may show after all. What is found is kept with the step.
-  function* findHidden(chains, made) {
-    const found = [];
+  // `filled` has the bodies that springs lie in: what else is in those is a piece inside too, whatever its shape.
+  function* findHidden(chains, made, filled) {
+    const hidden = [];
     for (const chain of chains.values()) {
       const lastShell = chain.findLastIndex(({ f }) => f.type === 'shell');
       for (const [i, { solid: m, made: after }] of chain.entries()) {
@@ -10212,15 +10244,19 @@ export function createKernel(r) {
         if (m.hidden === undefined) {
           try {
             m.hidden = yield* addsNothing(m, before, after);
+            if (m.hidden) m.around = bodyAround(m, chain.slice(lastShell + 1, i));
           } catch {
-            m.hidden = false; // the shapes cannot be compared, and the part itself is fine
+            m.hidden ??= false; // the shapes cannot be compared, and the part itself is fine
           }
           yield;
         }
-        if (m.hidden) found.push({ id: m.id, level: 'warning', text: HIDDEN });
+        if (m.hidden) hidden.push(m);
       }
     }
-    return found;
+    const hollow = new Set([...filled, ...hidden.flatMap(({ around }) => (around && !around.repeats ? [around.id] : []))]);
+    const inside = Map.groupBy(hidden, ({ around }) => (hollow.has(around?.id) ? around.id : null));
+    return [...inside].flatMap(([body, steps]) => (
+      body === null ? steps.map(({ id }) => ({ id, level: 'warning', text: HIDDEN })) : [sayFilled(body, steps.map(({ id }) => id))]));
   }
 
   // ---------- copies that miss the part ----------
@@ -10640,12 +10676,13 @@ export function createKernel(r) {
     if (!forFile) {
       check = function* () {
         const told = new Set();
+        const filled = new Set();
         return [
           ...yield* findMissing(rows),
           ...yield* findSticking(stepSolids, told),
           ...yield* findRunThrough(groups, chains, told, num),
-          ...yield* findSunkSprings(chains, groups, stepSolids),
-          ...yield* findHidden(chains, stepSolids),
+          ...yield* findSunkSprings(chains, groups, stepSolids, filled),
+          ...yield* findHidden(chains, stepSolids, filled),
           ...yield* findLoose(groups),
           ...yield* findLooseLetters(chains, groups),
         ];

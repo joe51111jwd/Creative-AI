@@ -4161,8 +4161,47 @@ test('a step that lies wholly inside the body of its group is reported', () => {
   hides([big, lump(), hole], 'lump'); // drilled beside it
   hides([big, lump({ repeat: { linear: { count: 3, step: [15, 0, 0], centered: true } } })], 'lump');
   hides([big, lump({ id: 'top', at: [0, 0, 20], depth: 4 }), { id: 'ball', type: 'sphere', d: 6, at: [0, 0, 20] }], 'ball'); // partly in each of the two
-  hides([archedTop, { ...hole, at: [30, 0, 40] }, lump(), { ...hole, id: 'hole2', at: [-30, 0, 40] }], 'lump'); // under a curved top
   hides([big, { id: 'edge', type: 'fillet', r: 2, edges: 'top' }, lump({ blend: 0 }), lump({ id: 'again' })], 'lump', 'again');
+});
+
+const rodIn = (more = {}) => ({ id: 'rod', type: 'cylinder', axis: '+X', at: [-30, 0, 6], d: 5, h: 60, ...more });
+const FILLED = 'which is probably hollow on the real thing: send the step "channel" again with "hollow", open on the side one looks into, or remove';
+const ONE_IN = `"rod" lies inside the solid of "channel", ${FILLED} "rod" if it is not a piece of its own`;
+const TWO_IN = (a, b) => `"${a}" and "${b}" lie inside the solid of "channel", ${FILLED} those that are not pieces of their own`;
+// Without what is told of the whole part, such as that it is in two pieces.
+const tells = (steps, ...want) => assert.deepEqual(warned(kernel.build(part(steps))).filter(([id]) => id), want.map(([id, text]) => [id, 'warning', text]));
+
+test('a piece inside a solid body tells that the body is probably hollow, once for each body', () => {
+  const second = rodIn({ id: 'rod2', at: [-30, 4, 6], d: 3 });
+  const slider = block(10, 6, 6, { id: 'slider', at: [0, 0, 3] });
+  const hole = { id: 'hole', type: 'hole', axis: '-Z', at: [36, 0, 12], d: 3 };
+  tells([channel(), rodIn()], ['rod', ONE_IN]);
+  tells([channel(), rodIn(), second], ['rod2', TWO_IN('rod', 'rod2')]);
+  tells([channel(), slider, rodIn()], ['rod', TWO_IN('slider', 'rod')]); // a block too, once something else is in there
+  tells([channel(), hole, rodIn()], ['rod', ONE_IN]);
+  tells([channel(), rodIn({ repeat: { linear: { count: 2, step: [0, 4, 0] } }, d: 3 })], ['rod', ONE_IN]);
+  tells([channel(), channel({ id: 'other', at: [0, 50, 0] }), rodIn(), rodIn({ id: 'rod2', at: [-30, 50, 6] })],
+    ['rod', ONE_IN], ['rod2', ONE_IN.replaceAll('"rod"', '"rod2"').replaceAll('"channel"', '"other"')]);
+  const arched = kernel.build(part([archedTop, lump()])).problems; // a block under a curved top
+  assert.deepEqual(arched.map((p) => [p.id, p.text.includes('inside the solid of "arm"')]), [['lump', true]]);
+});
+
+test('a spring and a block in one solid body are each reported once', () => {
+  const texts = warned(kernel.build(part([channel(), block(4, 6, 6, { id: 'slider', at: [34, 0, 3] }), lying()]))).map(([id, , text]) => [id, text]);
+  assert.deepEqual(texts, [
+    ['coil', '"coil" lies inside the solid of "channel": make that body hollow, or move the spring into its space'],
+    ['slider', ONE_IN.replaceAll('"rod"', '"slider"')],
+  ]);
+});
+
+test('a rod in a hollow body is not reported, and one within no single solid body keeps the plain warning', () => {
+  tells([channel({ hollow: { t: 1, open: ['+Z'] } }), rodIn()]);
+  tells([channel(), { id: 's', type: 'shell', t: 1, open: ['+Z'] }, rodIn()]);
+  hides([channel(), channel({ id: 'next', at: [80, 0, 0] }), rodIn({ at: [10, 0, 6] })], 'rod'); // half in each
+  hides([channel({ hollow: { t: 4, open: ['+Z'] } }), rodIn({ at: [-30, 0, 2], d: 2 })], 'rod'); // within the floor
+  const pocket = { id: 'pocket', type: 'extrude', op: 'cut', at: [0, 0, 1], depth: 10, shape: { kind: 'rect', w: 70, h: 10 } };
+  const plugged = kernel.build(part([channel(), pocket, { ...pocket, id: 'plug', op: 'add' }, rodIn()])).problems;
+  assert.deepEqual(plugged.map((p) => p.text.includes('inside the solid of "plug"')), [true]);
 });
 
 test('a step that shows, or that a later step lays bare, is not reported', () => {
@@ -7315,7 +7354,7 @@ for (const [name, { body, piece, inside, blind, boss }] of Object.entries(MOVING
       const ids = [];
       const p = inBody(body, ...piece, ...more);
       const out = k.build(p, { onStep: (id) => ids.push(id) });
-      assert.deepEqual(out.problems.filter(({ text }) => !text.startsWith('it adds nothing')), []);
+      assert.deepEqual(out.problems.filter(({ text }) => !/^it adds nothing|inside the solid of/.test(text)), []);
       const alone = fresh.build(p);
       near(out.volume, alone.volume, 1e-9);
       boxIs(out, alone.box);

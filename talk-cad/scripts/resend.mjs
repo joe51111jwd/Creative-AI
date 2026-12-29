@@ -59,7 +59,7 @@ export function findings(part, report, errors = []) {
   const texts = (test) => report.problems.filter(test).map((p) => (p.id && !p.text.startsWith(`"${p.id}"`) ? `"${p.id}": ${p.text}` : p.text));
   return {
     hollow: piecesOf({ features: part.features.filter((f) => !f.off && (f.hollow || f.type === 'shell') && !solid.has(f.id)) }),
-    misplaced: texts((p) => p.level === 'warning' && /lies inside the solid of|sticks out/.test(p.text)),
+    misplaced: texts((p) => p.level === 'warning' && /lies? inside the solid of|sticks out/.test(p.text)),
     failed: [...texts((p) => p.level === 'error' || LEFT_SOLID.test(p.text)), ...errors],
   };
 }

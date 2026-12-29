@@ -5666,11 +5666,12 @@ test('a report is worse with more errors, or more warnings that the part does no
   const missing = { id: 'a', level: 'warning', text: '1 of 4 copies do not touch the part, the first one with its centre at [0, 0, 0]' };
   const solid = { id: 'a', level: 'warning', text: 'it was left solid: a wall of 2 mm does not fit' };
   const buried = { id: 'a', level: 'warning', text: '"a" lies inside the solid of "b": make that body hollow, or move the spring into its space' };
+  const filled = { id: 'c', level: 'warning', text: '"a" and "c" lie inside the solid of "b", which is probably hollow on the real thing' };
   const small = { id: 'a', level: 'warning', text: 'only 2 of 4 edges could take the fillet' };
   const worse = (a, b) => gotWorse({ problems: a }, { problems: b });
-  assert.deepEqual(faults({ problems: [error, pieces, poking, missing, solid, buried, small] }), { errors: 1, warnings: 5 });
+  assert.deepEqual(faults({ problems: [error, pieces, poking, missing, solid, buried, filled, small] }), { errors: 1, warnings: 6 });
   assert.deepEqual(faults(null), { errors: 0, warnings: 0 });
-  for (const p of [error, pieces, poking, missing, solid, buried]) {
+  for (const p of [error, pieces, poking, missing, solid, buried, filled]) {
     assert.equal(worse([], [p]), true, p.text);
     assert.equal(worse([p], [p]), false, p.text);
     assert.equal(worse([p], []), false, p.text);

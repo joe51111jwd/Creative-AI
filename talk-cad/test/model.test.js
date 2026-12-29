@@ -1390,7 +1390,7 @@ test('a sentence whose halves belong together is not split', () => {
     'Undo that.', 'Undo that and', 'Make the wall 3.5 mm', 'Undo one and a half steps', 'Open the drawer an inch and a half', 'Undo the two holes and the slot',
     'Go back and make it wider', 'No, go back, and make it wider', 'Open the lid and the drawer', 'Open the lid, the drawer and the box',
     'Show me the front and back of the model', 'Show me the front and then the back', 'Undo that and the hole on the left',
-    'Undo that, but keep the hole', 'Open the lid and make it 5 mm thick',
+    'Undo that, but keep the hole', 'Open the lid and make it 5 mm thick', 'Shut the lid and make it 5 mm thick', 'Swing the lid open and make it 5 mm thick',
     'Slide the tray out and make it longer', 'Slide the tray in and out', 'Pull it out and back in',
   ]) assert.equal(splitSentence(said), null, said);
 });
@@ -1446,9 +1446,11 @@ test('a piece opens halfway or to an angle or distance, held between its ends, w
     'Open it halfway.': ['lid', 55], 'Open it half way': ['lid', 55], 'Can you open the lid half-way, please?': ['lid', 55], 'Open the drawer halfway': ['drawer', 35],
     'Open it 45 degrees': ['lid', 45], 'Open it up to 45°.': ['lid', 45], 'Open the lid to forty five degrees': ['lid', 45], 'Open the box to 22.5 degrees.': ['lid', 22.5], 'Open it 300 degrees': ['lid', 110],
     'Open the drawer 20 millimeters': ['drawer', 20], 'Open the drawer to 2.5 cm': ['drawer', 25], 'Open the drawer half an inch': ['drawer', 12.7], 'Open the drawer 2 mm': ['drawer', 10],
+    'Close the lid halfway': ['lid', 55], 'Close it halfway.': ['lid', 55], 'Shut the drawer half way': ['drawer', 35], 'Swing the lid open halfway': ['lid', 55],
+    'Close the lid to 20 degrees': ['lid', 20], 'Shut it to 20°': ['lid', 20], 'Swing it closed to 20 degrees': ['lid', 20], 'Swing the lid open to 45 degrees': ['lid', 45], 'Close the lid to 300 degrees': ['lid', 110], 'Close the drawer to 2 mm': ['drawer', 10],
   };
   for (const [said, want] of Object.entries(cases)) assert.deepEqual(opened(said), want, said);
-  for (const said of ['Open it', 'Open it 45', 'Open it half', 'Open it 20 mm', 'Open the drawer 45 degrees', 'Open the door halfway', 'Open it by 10 degrees', 'Open it 10 degrees more', 'Open it 12,5 degrees', 'Close it halfway', 'It opens 45 degrees']) assert.equal(opened(said), null, said);
+  for (const said of ['Open it', 'Open it 45', 'Open it half', 'Open it 20 mm', 'Open the drawer 45 degrees', 'Open the door halfway', 'Open it by 10 degrees', 'Open it 10 degrees more', 'Open it 12,5 degrees', 'Close the gap halfway', 'Close it 20 degrees', 'Close the lid by 20 degrees', 'Close the lid to 20 mm', 'Close the drawer to 20 degrees', 'Close the lid halfway and make it red', 'Swing the lid halfway', 'Shut the lid', 'It opens 45 degrees']) assert.equal(opened(said), null, said);
 });
 
 test('a sliding piece goes out, in, halfway or to a length, and a hinge or a longer sentence is left alone', () => {

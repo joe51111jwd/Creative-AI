@@ -1315,7 +1315,7 @@ export function splitSentence(text) {
     if (numbers(first) + numbers(rest) > numbers(said)) continue; // inside "an inch and a half"
     const [plain, after] = [plainWords(first), plainWords(rest)];
     if (plain === 'go back' || NO_SENTENCE.test(after)) return null; // "go back" may mean the back of the real part
-    if (/^(?:open|close|slide|pull|push) the /.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
+    if (/^(?:open|close|shut|swing|slide|pull|push) the /.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
     return [first, rest];
   }
   return null;
@@ -1367,13 +1367,15 @@ export function jointsNamed(name, part) {
   return named.length || plain(name) !== plain(part.name) ? named : jointsOpened(part);
 }
 
-// "Open the lid halfway", "open it to 45 degrees": which piece it names, if any, its joints and where each is to stand, held between its ends.
+// "Open the lid halfway", "close it to 20 degrees", "swing it open to 45 degrees": which piece it names, if any, its joints and where each is to stand, held between its ends.
 // Null for anything else, also when the unit does not fit a joint: degrees are for a hinge and lengths for a slide.
+// "Close it 20 degrees" is null too: that is by how much, not where to.
 export function openedPartly(plain, part) {
-  const half = /^open (.+?) half[ -]?way$/.exec(plain);
-  const { words: w, sizes } = readSizes(plain);
+  const said = plain.replace(/^swing (it|the .+?) (open|closed|shut)\b/, (_, piece, way) => `${way === 'open' ? 'open' : 'close'} ${piece}`).replace(/^shut\b/, 'close');
+  const half = /^(?:open|close) (.+?) half[ -]?way$/.exec(said);
+  const { words: w, sizes } = readSizes(said);
   const size = sizes.at(-1);
-  if (!half && (!size?.unit || size.to < w.length || w[0] !== 'open')) return null;
+  if (!half && (!size?.unit || size.to < w.length || !(w[0] === 'open' || (w[0] === 'close' && w[size.from - 1] === 'to')))) return null;
   const piece = half ? half[1] : w.slice(1, size.from).join(' ').replace(/ to$/, '');
   const [, name] = /^(?:it(?: up)?|the (.+))$/.exec(piece) ?? [null, null];
   if (name === null) return null;

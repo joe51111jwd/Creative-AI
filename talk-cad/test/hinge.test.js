@@ -436,6 +436,32 @@ test('"open it halfway" and "open the lid to 45 degrees" act at once, each as on
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 
+test('"close the lid halfway", "shut the lid" and "swing the lid open" act at once, but not on something that does not move', async () => {
+  await idle();
+  await bench.page.click('#new');
+  await sent('A base with a lid.', [block('base', 40, 20, 5), block('top', 30, 10, 4, { group: 'lid', at: [-5, 0, 5] }), { joint: { ...lid, group: 'lid', max: 90 } }]);
+  await idle();
+  const from = wordsSent();
+  for (const [words, at, answer] of [
+    ['Swing the lid open.', '90', 'The lid is open.'],
+    ['Close the lid halfway.', '45', 'The lid is at 45°.'],
+    ['Shut the lid.', '0', 'The lid is closed.'],
+    ['Close it halfway.', '45', 'It is at 45°.'],
+    ['Close the lid to 20 degrees.', '20', 'The lid is at 20°.'],
+    ['Shut it.', '0', 'It is closed.'],
+    ['Swing it open.', '90', 'It is open.'],
+    ['Swing the lid closed.', '0', 'The lid is closed.'],
+  ]) {
+    await speak(words);
+    await until(([a, w]) => document.querySelector('#joints input').value === a && document.querySelector('#said').textContent === w, [at, answer]);
+  }
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+  bench.answers = [[{ say: 'Which gap?' }]];
+  await speak('Close the gap halfway.');
+  await until((w) => document.querySelector('#said').textContent === w, 'Which gap?');
+  assert.equal(wordsSent(), from + 1);
+});
+
 const pin = { axis: '-Y', at: [-20, 0, 5], min: 0, max: 90, now: 0 };
 const trayIn = (group) => [
   block('tray', 30, 10, 4, { group, at: [-5, 0, 5] }),

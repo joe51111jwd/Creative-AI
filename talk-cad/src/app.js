@@ -640,7 +640,7 @@ function drawLooks() {
 // ---------- hearing ----------
 
 const hinged = () => workingJoints(s.part).length > 0;
-const moves = (m) => jointsNamed(m[1], s.part).length > 0;
+const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
 
 // What is said, what it does, and when it counts, if not always.
 // These also count at the start of a longer sentence.
@@ -654,12 +654,12 @@ const COMMANDS = [
   [/^close the cut$/, () => showInside(false), () => viewer.inside],
   [/^((take|pull) it apart|show me the pieces)$/, () => showApart(true), () => viewer.pieces > 1],
   [/^put it (back )?together$/, () => showApart(false), () => viewer.pieces > 1],
-  [/^open it( up)?$/, () => swing('max'), hinged],
-  [/^close it( up)?$/, () => swing('min'), hinged],
-  [/^close it$/, () => showInside(false), () => viewer.inside], // nothing on the part moves, so the cut is meant
-  [/^open the (.+)$/, (m) => swing('max', m[1]), moves],
-  [/^close the (.+)$/, (m) => swing('min', m[1]), moves],
-  [/^open (it|the) .+$/, (m) => swingPartly(openedPartly(m[0], s.part)), (m) => openedPartly(m[0], s.part)],
+  [/^(open it( up)?|swing it open)$/, () => swing('max'), hinged],
+  [/^((close|shut) it( up)?|swing it (closed|shut))$/, () => swing('min'), hinged],
+  [/^(close|shut) it$/, () => showInside(false), () => viewer.inside], // nothing on the part moves, so the cut is meant
+  [/^(?:open the (.+)|swing the (.+) open)$/, (m) => swing('max', m[1] ?? m[2]), moves],
+  [/^(?:(?:close|shut) the (.+)|swing the (.+) (?:closed|shut))$/, (m) => swing('min', m[1] ?? m[2]), moves],
+  [/^(open|close|shut|swing) (it|the) .+$/, (m) => swingPartly(openedPartly(m[0], s.part)), (m) => openedPartly(m[0], s.part)],
   [{ exec: (words) => slidTo(words, s.part) }, swingPartly],
 ];
 

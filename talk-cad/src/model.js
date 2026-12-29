@@ -5334,6 +5334,16 @@ export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0, quest
   return { name, steps: steps.map((f) => ({ ...f, at: movedAt(f.at ?? [0, 0, 0], k, by) })), value, unit, way: before ?? after };
 }
 
+// Whether `steps`, as stepsMoved() gives them, stand anywhere else than now. The same place can be written in two ways, as "w/2" and "w - w/2".
+export function reallyMoves(steps, part) {
+  const scope = scopeOf(part);
+  const places = (f) => spotsOf(f).flat();
+  return steps.some((f) => {
+    const now = places(part.features.find(({ id }) => id === f.id));
+    return places(f).some((v, i) => v !== now[i] && Math.abs(evaluate(v, scope) - evaluate(now[i], scope)) > 1e-6);
+  });
+}
+
 // Whether the step `id` is one of those that a quick answer may add under the id `standIn`.
 export const isStandIn = (standIn, id) => [standIn, `${standIn}_2`, `${standIn}_3`].includes(id);
 

@@ -15,7 +15,7 @@ export const STARTS = [
 // What someone can say, as the page lists it. A new command gets its example here.
 // `when` names what has to be so for these to do anything, as drawSayings() in app.js works it out. An example in a group can have its own.
 // Where one name can't tell, `when` is a function of the same conditions.
-// Words that depend on the part are a function of the same conditions. Those of `size`, `askSize`, `one`, `angle`, `closer`, `move`, `remove`, `limit` and `turn` are found with TO_TRY below,
+// Words that depend on the part are a function of the same conditions. Those of `size`, `askSize`, `one`, `angle`, `closer`, `move`, `center`, `remove`, `limit`, `howFar` and `turn` are found with TO_TRY below,
 // which also tells whether the part takes those of `grows` and `toLength`.
 export const SAYINGS = [
   { group: 'Start with', examples: STARTS.slice(0, 3), when: ({ building, steps }) => building && !steps },
@@ -25,11 +25,11 @@ export const SAYINGS = [
   { group: 'Undo', examples: [{ words: 'undo that', when: ({ undos }) => undos === 1 }, { words: 'undo the last two changes', when: ({ undos }) => undos > 1 }, { words: 'redo', when: 'undone' }, { words: 'never mind', when: 'waiting' }] },
   { group: 'Trying again', examples: ['try again'], when: 'retry' },
   { group: 'View', examples: ['show me the back', 'show me the inside', { words: 'turn it a bit to the right', when: 'still' }, { words: 'close the cut', when: 'cut' }, 'zoom in', { words: ({ closer }) => closer, when: 'closer' }, 'zoom to fit'], when: 'steps' },
-  { group: 'Moving pieces', examples: [{ words: ({ angle }) => angle, when: 'angle' }, { words: 'open it halfway', when: 'opens' }, 'close it', 'go back to the start position', { words: 'straighten it', when: 'bothWays' }, { words: 'open everything', when: 'several' }, { words: 'pull it out 10 mm', when: 'slides' }, { words: 'show me how it works', when: 'playable' }, { words: ({ one }) => one, when: 'one' }, { words: 'how far can it reach', when: 'reaches' }, { words: 'what is the gear ratio', when: 'geared' }, { words: ({ limit }) => limit, when: 'limit' }, { words: ({ turn }) => turn, when: 'turn' }], when: 'joints' },
+  { group: 'Moving pieces', examples: [{ words: ({ angle }) => angle, when: 'angle' }, { words: 'open it halfway', when: 'opens' }, 'close it', 'go back to the start position', { words: 'straighten it', when: 'bothWays' }, { words: 'open everything', when: 'several' }, { words: 'pull it out 10 mm', when: 'slides' }, { words: 'show me how it works', when: 'playable' }, { words: ({ one }) => one, when: 'one' }, { words: ({ howFar }) => howFar, when: 'howFar' }, { words: 'how far can it reach', when: 'reaches' }, { words: 'what is the gear ratio', when: 'geared' }, { words: ({ limit }) => limit, when: 'limit' }, { words: ({ turn }) => turn, when: 'turn' }], when: 'joints' },
   { group: 'Playing', examples: ['slower', 'stop'], when: 'playing' },
   { group: 'Pieces', examples: [{ words: 'take it apart', when: 'pieces' }, { words: 'put it together', when: 'pieces' }, { words: 'put it back', when: 'out' }] },
   { group: 'Hiding', examples: [{ words: ({ piece }) => `hide the ${piece}`, when: 'piece' }, { words: ({ piece }) => `show only the ${piece}`, when: 'piece' }, { words: 'show everything', when: 'hidden' }] },
-  { group: 'Steps', examples: [{ words: ({ move }) => move, when: 'move' }, { words: ({ remove }) => remove, when: 'remove' }] },
+  { group: 'Steps', examples: [{ words: ({ move }) => move, when: 'move' }, { words: ({ center }) => center, when: 'center' }, { words: ({ remove }) => remove, when: 'remove' }] },
   { group: 'Letters and threads', examples: [{ words: 'put JAMES 24 on the front in raised letters', when: 'building' }, { words: 'give it a screw lid', when: 'building' }], when: 'model' },
   { group: 'Showing a movement', examples: ['it goes like this'], when: 'watching' },
   { group: 'Looking', examples: ['model this view'], when: 'looks' },
@@ -56,6 +56,12 @@ function limitWords({ type, group, min, max }) {
   const [sizes, goes, unit] = type === 'slide' ? [[50, 20, 10, 5, 2], 'slides out', 'mm'] : [[90, 45, 20, 10, 5], goesBothWays({ min, max }) ? 'turns' : 'opens', 'degrees'];
   const size = sizes.find((v) => v > min && v < max);
   return size ? [`the ${spoken(group)} only ${goes} ${size} ${unit}`] : [];
+}
+
+// The joint's own name is for when that of the piece is not clear.
+function howFarWords({ id, type, group, min, max }) {
+  const goes = type === 'slide' ? 'slide out' : goesBothWays({ min, max }) ? 'turn' : 'open';
+  return [group, id].map((name) => `how far does the ${spoken(name)} ${goes}`);
 }
 
 // A turn that fits between where a hinge that goes both ways stands and its end, or back when it is at its end. The joint's own name is for when that of the piece is not clear.
@@ -97,8 +103,10 @@ export const TO_TRY = {
   angle: (part) => workingJoints(part).flatMap(angleWords),
   closer: (part) => [...stepNames(part), ...pieceNames(part)].map((name) => `zoom in on the ${name}`),
   move: (part) => [...stepNames(part), ...pieceNames(part)].map((name) => `move the ${name} 5 mm to the left`),
+  center: (part) => stepNames(part).map((name) => `center the ${name}`),
   remove: (part) => [...workingJoints(part).map((j) => spoken(j.group)), ...pieceNames(part), ...stepNames(part)].map((name) => `remove the ${name}`),
   limit: (part) => workingJoints(part).flatMap(limitWords),
+  howFar: (part) => workingJoints(part).flatMap(howFarWords),
   turn: (part) => workingJoints(part).map(({ type, group }) => `the ${spoken(group)} ${type === 'slide' ? 'slides out' : 'opens'} the wrong way`),
   grows: () => [GROW],
   toLength: (part, now) => [lengthWords(now)],

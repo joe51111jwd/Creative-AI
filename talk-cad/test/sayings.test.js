@@ -99,11 +99,14 @@ const ARM = { part: partWith([body, { ...lid, group: 'upper_arm' }, { ...body, i
 const BUYS = { part: partWith([body, { id: 'servo', type: 'bought', group: 'motor', part: 'servo micro', at: [0, 0, 0] }]), pieces: 2 };
 const UNDONE = { part: partWith([body]), pieces: 1, future: [partWith([body, lid])] };
 
+const slot = { ...body, id: 'cable_slot', op: 'cut', shape: { kind: 'rect', w: 4, h: 4 }, at: [5, 0, 0] };
+const SLOTTED = { part: partWith([body, slot, lid], [{ ...joint, type: 'hinge' }]), pieces: 2 };
+
 const LETTERS = ['put JAMES 24 on the front in raised letters', 'give it a screw lid']; // Claude makes these
 
 test('every listed example is a command or a change of size', () => {
   const seen = new Set();
-  for (const state of [...STATES, ARM, GEARED, BUYS, UNDONE]) {
+  for (const state of [...STATES, ARM, GEARED, BUYS, UNDONE, SLOTTED]) {
     const { runs, listed, now } = appWith(state);
     for (const example of SAYINGS.flatMap(({ examples }) => examples)) {
       const words = example.words ?? example;
@@ -690,6 +693,31 @@ test('moving, removing, limiting and turning round are listed with a name from t
   const tied = partWith([box, lid, { ...lid, id: 'flap', group: 'flap' }], [hinge, { ...hinge, id: 'flap_joint', group: 'flap' }]);
   tied.ties = [{ id: 'link', joints: ['lid_joint', 'flap_joint'], ratio: 1 }];
   assert.ok(shows({ part: tied, pieces: 3 }).includes('the flap opens the wrong way'), 'the lid takes the flap along');
+});
+
+test('asking how far a piece goes and centering a step are listed with a name from the part, only while they work', () => {
+  const shows = (state) => listedIn(state).filter((words) => /^center |^how far does /.test(words));
+  assert.deepEqual(shows(SLOTTED), ['how far does the lid open', 'center the cable slot']);
+  const { runs } = appWith(SLOTTED);
+  assert.equal(runs('how far does the lid open'), 'sayHowFar');
+  assert.equal(runs('center the cable slot'), false, 'no command takes it first');
+  assert.deepEqual(model.stepsMoved('center the cable slot', SLOTTED.part).steps.map((f) => f.at), [[0, 0, 0]]);
+
+  const goes = (...joints) => shows({ part: partWith([body, ...joints.map(({ group }) => ({ ...lid, id: `${group}_body`, group }))], joints), pieces: 2 });
+  assert.deepEqual(goes({ ...joint, group: 'drawer', type: 'slide' }), ['how far does the drawer slide out']);
+  assert.deepEqual(goes({ ...joint, group: 'upper_arm', type: 'hinge', min: -45 }), ['how far does the upper arm turn']);
+  assert.deepEqual(goes({ ...joint, type: 'hinge' }, { ...joint, id: 'drawer_joint', group: 'drawer', type: 'slide' }), ['how far does the lid open'], 'only one of them');
+  const twice = ['pan', 'tilt'].map((id) => ({ ...joint, id: `head_${id}`, group: 'head', type: 'hinge', min: -45 }));
+  assert.deepEqual(goes(...twice), ['how far does the head tilt turn'], 'the name of the piece means both joints');
+
+  const plain = (...features) => shows({ part: partWith([body, ...features]), pieces: 1 });
+  assert.deepEqual(plain(), []);
+  assert.deepEqual(plain(slot), ['center the cable slot']);
+  for (const at of [[0, 0, 0], ['wall - 2', 0, 0]]) assert.deepEqual(plain({ ...slot, at }), [], 'it is there already');
+  assert.deepEqual(plain({ ...slot, at: [5, 0, 'gone'] }), ['center the cable slot'], 'a height that cannot be read does not matter');
+  assert.deepEqual(plain({ ...slot, off: true }), [], 'a hidden step is not named');
+  assert.deepEqual(plain(slot, { ...slot, id: 'notch', at: [0, 0, 0] }), ['center the cable slot'], 'the notch would not move');
+  assert.deepEqual(shows({ ...SLOTTED, example: true }), ['how far does the lid open', 'center the cable slot']);
 });
 
 test('on the example moving a step is listed and removing or limiting is not, as those would start a new part', () => {

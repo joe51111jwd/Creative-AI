@@ -1334,3 +1334,33 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Problems: during a long drag without a rest nothing is saved, so a crash of the browser in the middle loses that one movement
 - Brief conflicts or change requests: none
 - Next step: C-045e, the sizes in the view during a drag
+
+### Entry 044
+- Date: 2026-12-29 12:19 PST
+- Agent: Claude Code
+- Goal: move only the piece while a slider or a piece is dragged, and do the rest when the hand rests, T-045d (C-045c, C-045d, card #1249)
+- What changed:
+  - `talk-cad/src/app.js`: `turnJoint()` only works out where the joints stand and shows it, once per frame (`showTurn()`). `handRests()` builds, draws and saves once: when the hand lets go, after 150 ms without a step, or when the page goes (`pagehide`)
+  - `talk-cad/src/engine.js`: `expect()` says that a build is coming, so what waits for the engine still waits for the end of the movement. It replaces `hurry()` and the `rest` of `build()`
+  - tests: new `test/drag.test.js`; `engine`, `undo` and `tied` changed to match
+
+  **Measured** (C-045c): one step of the crank wheel per frame, 100 steps, on the press of `test/smooth.test.js` with 25 more ribs: 50 steps, 5 joints, 2 ties. Headless Chromium on this Mac, two rounds each, in ms on the clock.
+
+  | per movement, before | middle (both rounds) | 95 of 100 under | longest |
+  | --- | --- | --- | --- |
+  | working out the places (`moveTied`, `standAt`) | 0.1 | 0.2 | 0.3 |
+  | `poseJoints()` | 0.4 | 1.6 to 1.7 | 7.0 |
+  | `engine.build()`, which only copies the part and waits | 0.1 | 0.2 | 0.3 |
+  | `draw()` | 0.6 | 0.8 | 1.0 |
+  | `save()` | 0.2 | 0.3 | 0.5 |
+
+  After: 0.1 for the places and 0.5 to show them, per movement. The other three together take 1.4 to 1.6, once per rest.
+- What it shows: the four calls took about 1.3 ms of a frame of 16.7 ms here, so on this model they alone do not explain the jumps James saw. Not measured: a long session with a recording running, the layout that `draw()` causes afterwards, and his own browser
+- Decisions (and why):
+  - the places are worked out for every movement the browser reports, and shown at most once per frame. It costs 0.1 ms, and undo, an answer or a save never find an old place
+- Problems:
+  - `test/tied.test.js` failed before this change too: it types over a guess, which since d205f095 scales the other guesses. Its part now has sizes that were said
+  - `test/pose.test.js` failed once beside six other page tests, as its 5 s wait ran out, and passed alone
+- Brief conflicts or change requests: none
+- Next step: C-045e. If a drag still jumps for James, record the frame times in his own session first
+- Merged with Entry 043, which did the same card meanwhile: its `settleTurn()` and `followHand()` stay in place of `handRests()` and `showTurn()`, `expect()` in `src/engine.js` stays from here, and the page test of this entry is now `test/drag-rest.test.js`

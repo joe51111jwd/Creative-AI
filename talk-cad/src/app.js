@@ -224,7 +224,7 @@ const TO_START = 400; // ms in which the pieces glide to where a round begins
 let round = null; // one full round of how the model on show works, or null when nothing of it moves
 let roundOfWhat = ''; // all that decides how that goes
 let grabbed = null; // the undo step from a grab that stopped the playing, which the first move after it shares
-let moving = null; // while a joint is moved by hand: its `id`, the `angle` that does not show yet or null, the frame that will show it, and the clock that runs out when the hand rests
+let moving = null; // while a joint is moved by hand: its `id`, what caused it, the `angle` that does not show yet or null, the frame that will show it, and the clock that runs out when the hand rests
 let player = null; // while a round plays: that round, the groups it is of when not everything plays, where the joints stand on screen, and how far along it is. The part stays as it is.
 let pace = 1; // how fast it plays, kept until the page is loaded again
 
@@ -435,6 +435,7 @@ function markStep(mine, f) {
 }
 
 // A joint moved by hand, with its slider or by the piece itself. `first` begins a new undo step.
+// All but where the pieces stand waits until the hand rests, or a detailed model would lag behind it.
 function turnJoint(id, angle, first) {
   const joint = s.part.joints?.find((j) => j.id === id);
   if (!joint) return; // an answer took it away during the drag
@@ -451,7 +452,8 @@ function turnJoint(id, angle, first) {
   }
   grabbed = null;
   clearTimeout(moving?.clock);
-  moving = { id, angle, frame: moving?.frame ?? null, clock: setTimeout(settleTurn, REST) };
+  moving = { id, angle, cause: why, frame: moving?.frame ?? null, clock: setTimeout(settleTurn, REST) };
+  engine.expect();
   if (moving.frame === null) followHand();
 }
 
@@ -474,10 +476,11 @@ function followHand() {
 function settleTurn() {
   if (!moving) return;
   followHand();
-  cancelAnimationFrame(moving.frame);
-  clearTimeout(moving.clock);
+  const { cause, frame, clock } = moving;
+  cancelAnimationFrame(frame);
+  clearTimeout(clock);
   moving = null;
-  engine.build(s.part, [], why, true, null);
+  engine.build(s.part, [], cause, true, null);
   draw();
   save();
 }

@@ -109,6 +109,10 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
   let showing = null; // the part that shows, until a newer one is asked for
   const costly = {}; // for each kind of look, the steps and sizes on which it cost a worker: it is not tried on them again
 
+  let coming = false; // whether a piece is on the move, whose build comes when it rests
+  let early = []; // told once that build is done
+  let wake = () => {}; // ends the wait for it
+
   const start = () => (builder = startWorker(onStatus, start));
 
   // Files are made in a worker of their own, so the model keeps moving meanwhile.
@@ -179,7 +183,11 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
 
   async function run() {
     let again = false;
-    while (next) {
+    while (next || coming) {
+      if (!next) {
+        await new Promise((ok) => (wake = ok));
+        continue;
+      }
       const job = (current = next);
       next = null;
       let retried = false;
@@ -191,7 +199,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
         out.problems.push(...problems, ...linkageProblems(job.part));
         trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, problems: out.problems, part: job.part }, job.causes.at(-1));
         onBuilt(out, job.part, job.still, job.theirs);
-        if (!next) lookOver(job.part, job.causes.at(-1));
+        if (!next && !coming) lookOver(job.part, job.causes.at(-1));
       } catch (e) {
         const unbegun = e.restarted && e.behind; // it was the check before it that cost the worker
         if (!unbegun) trace('error', { where: 'CAD engine', text: e.message, step: e.step, part: job.part }, job.causes.at(-1));
@@ -220,10 +228,19 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     // nothing changed and false for any other change, which a merged build then counts as.
     // Resolves once nothing is left to build.
     build(part, ghosts = [], cause = null, still = false, theirs = false) {
-      const job = { part: clone(part), ghosts: [...new Set(ghosts)], causes: cause ? [cause] : [], still, theirs, done: [] };
+      const job = { part: clone(part), ghosts: [...new Set(ghosts)], causes: cause ? [cause] : [], still, theirs, done: early };
+      early = [];
+      coming = false;
       next = next ? join(next, job) : job;
+      wake();
       checking = touching = showing = null;
       return (running ??= run());
+    },
+    // A piece is on the move: build() follows when it rests, and until then there is something left to build.
+    expect() {
+      coming = true;
+      checking = touching = showing = null;
+      running ??= run();
     },
     settled: () => running ?? Promise.resolve(),
     busy: () => Boolean(running),
@@ -238,7 +255,8 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     // Resolves once what was asked for so far is built, whatever is asked for after that.
     caughtUp: () => new Promise((ok) => {
       const job = next ?? current;
-      if (job) job.done.push(ok);
+      if (coming) early.push(ok);
+      else if (job) job.done.push(ok);
       else ok();
     }),
     // The id of the step that made a spot on the part that shows, or null. Any build goes first.

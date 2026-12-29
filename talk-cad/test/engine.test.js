@@ -54,6 +54,44 @@ test('a step that never finishes without its blend either is left out', async ()
   }
 });
 
+test('a movement is built once it rests, or with what else changes meanwhile, and counts as unbuilt until then', async () => {
+  const sent = [];
+  globalThis.Worker = class {
+    constructor() {
+      setTimeout(() => this.onmessage({ data: { type: 'ready' } }));
+    }
+    postMessage({ id, type, part }) {
+      if (type === 'build') sent.push(part.name);
+      setTimeout(() => this.onmessage({ data: { type: 'reply', id, out: { problems: [] } } }));
+    }
+  };
+  const engine = createEngine({ onBuilt() {}, onChecked() {}, onStatus() {} });
+  const build = (name) => engine.build({ name, params: {}, features: [], notes: [] }, [], null, true, null);
+  const turns = () => new Promise((ok) => setTimeout(ok, 20));
+  const told = [];
+  for (let i = 0; i < 3; i++) engine.expect();
+  assert.ok(engine.busy());
+  engine.settled().then(() => told.push('settled'));
+  engine.caughtUp().then(() => told.push('caught up'));
+  await turns();
+  assert.deepEqual([sent, told], [[], []]);
+  build('a');
+  await engine.settled();
+  await turns();
+  assert.deepEqual(sent, ['a']);
+  assert.deepEqual(told.sort(), ['caught up', 'settled']);
+  engine.expect();
+  build('b'); // such as an answer that lands during the movement
+  engine.expect();
+  await turns();
+  assert.deepEqual(sent, ['a', 'b']);
+  assert.ok(engine.busy(), 'the piece still moves');
+  build('c');
+  await engine.checked();
+  assert.deepEqual(sent, ['a', 'b', 'c']);
+  assert.ok(!engine.busy());
+});
+
 test('a linkage that cannot go its whole way is in the report', async () => {
   const gear = (group, max) => ({ id: `${group}_turn`, group, axis: '+Z', at: [0, 0, 0], min: 0, max, now: 0 });
   const { problems } = await build([ball], () => false, { joints: [gear('small', 360), gear('big', 90)], ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: 0.5 }] });

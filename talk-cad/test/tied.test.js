@@ -15,7 +15,7 @@ const slideTo = (id, ...stops) => joint(id).evaluate(async (input, all) => {
     input.value = value;
     input.dispatchEvent(new Event('input'));
   }
-  await new Promise((ok) => requestAnimationFrame(ok)); // the place shows with the next frame
+  await new Promise(requestAnimationFrame); // where they stand shows once per frame
 }, stops);
 const stopped = (want) => until((t) => document.querySelector('#stopped').textContent === t, want);
 
@@ -40,7 +40,9 @@ test('moving the piston turns the crank', async () => {
 });
 
 test('a typed size keeps the tied pieces together, and one undo brings size and pose back', async () => {
-  await open(engine());
+  const sure = engine();
+  for (const size of Object.values(sure.params)) size.source = 'said'; // guesses would be scaled along
+  await open(sure);
   await near('crank_turn', 0, 0);
   await slideTo('crank_turn', 45, 90);
   await near('piston_slide', -12.34, 0.21);

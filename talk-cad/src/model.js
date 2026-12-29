@@ -1026,6 +1026,10 @@ const UNIT_WORDS = { mm: 'mm', millimeter: 'mm', millimeters: 'mm', millimetre: 
 
 const isMetric = (t) => Object.hasOwn(UNIT_WORDS, t ?? '') && (UNIT_WORDS[t] === 'mm' || UNIT_WORDS[t] === 'cm');
 
+// The "one" in "one, sixty". It becomes a numeral, as without the comma it would be read as 160.
+const DIGITS = Object.keys(ONES).filter((t) => ONES[t] > 0 && ONES[t] < 10);
+const DIGIT_ALONE = new RegExp(`\\b(?:${DIGITS.join('|')})(?=\\s*[,;:.!?]+\\s*(?:${Object.keys(TENS).join('|')})\\b)`, 'g');
+
 function words(text) {
   return text
     .toLowerCase()
@@ -1039,6 +1043,7 @@ function words(text) {
     .replace(/(\d)\s*(mm|cm|m|in|ft|thou|deg|"|°)(?=$|[\s,.])/g, '$1 $2')
     .replace(/(\d)-(\d+\/\d+)/g, '$1 $2')
     .replace(/(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(?=one|two|three|four|five|six|seven|eight|nine)/g, '$1 ')
+    .replace(DIGIT_ALONE, (digit) => ONES[digit])
     .replace(/[,;:!?]|\.(?!\d)/g, ' ')
     .split(/\s+/)
     .filter(Boolean);
@@ -1062,8 +1067,25 @@ function pointAt(w, i) {
   return digitOf(w[j]) !== null;
 }
 
+// Whether w[i] starts a number over a hundred said short: "one sixty", "two fifty five". "Make this one sixty" may be about "this one".
+const saysHundreds = (w, i) => DIGITS.includes(w[i]) && Object.hasOwn(TENS, w[i + 1] ?? '') && !(w[i] === 'one' && /^(?:this|that)$/.test(w[i - 1]));
+
+// "Two fifty" is 250 in these units, but may be 2.50 in inches, feet or metres.
+const HUNDREDS_IN = new Set(['mm', 'cm', 'deg']);
+
 // Reads one number starting at w[i]. Returns { value, next } or null.
 function readNumber(w, i) {
+  if (saysHundreds(w, i)) {
+    const tens = readFullNumber(w, i + 1);
+    const unit = Object.hasOwn(UNIT_WORDS, w[tens.next] ?? '') ? UNIT_WORDS[w[tens.next]] : null;
+    // Not "one sixty thousand" or "three sixty fourths".
+    const plain = tens.value >= TENS[w[i + 1]] && tens.value < 100;
+    if (plain && (!unit || HUNDREDS_IN.has(unit))) return { value: +(ONES[w[i]] * 100 + tens.value).toFixed(6), next: tens.next };
+  }
+  return readFullNumber(w, i);
+}
+
+function readFullNumber(w, i) {
   const start = i;
   let value = null;
   const frac = (t) => {
@@ -1189,6 +1211,7 @@ const workshopFraction = (said) => said.some((t) => /^\d+\/(?:2|4|8|16|32|64)$/.
 // The unit of a length `p` given as the words `said` without one, or null when that is not clear.
 // Workshop fractions are mostly inches, also on a page in millimetres, so there the present size decides.
 function unitUnsaid(said, value, p, fallbackUnit) {
+  if (saysHundreds(said, 0) && !HUNDREDS_IN.has(fallbackUnit)) return null;
   if (fallbackUnit !== 'mm' || !workshopFraction(said)) return fallbackUnit;
   const now = toBase(p.value, p.unit);
   const timesOff = (unit) => Math.exp(Math.abs(Math.log(toBase(value, unit) / now)));
@@ -1352,6 +1375,7 @@ function inPlaceOf(w, [old, next], [before, after], part, pageUnits, asked) {
   const unit = saidUnit(next) ?? saidUnit(old);
   const withUnit = (size) => [...w.slice(size.from, size.to), ...(unit && !size.unit ? [unit] : [])];
   const [was, wanted] = [old, next].map((size) => readSizes(withUnit(size).join(' ')));
+  if (was.sizes.length !== 1 || wanted.sizes.length !== 1) return null; // "from one sixty to 5 inches"
   for (const [i, pageUnit] of pageUnits.entries()) {
     const line = editAsNamed([before, ...wanted.words, after].join(' '), part, pageUnit, asked);
     if (line?.value !== wanted.sizes[0].value) continue; // "from 160 to 10 mm longer"
@@ -1632,6 +1656,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
     if (unit && (isLength ? !Object.hasOwn(MM, unit) : unit !== p.unit)) return null;
     // The present size does not tell whether "3/8 longer" is in inches, as it does for a whole size.
     if (isLength && !unit && fallbackUnit === 'mm' && workshopFraction(w.slice(from, to))) return null;
+    if (isLength && !unit && saysHundreds(w, from) && !HUNDREDS_IN.has(fallbackUnit)) return null;
     const amount = isLength ? toBase(value, unit ?? fallbackUnit) / MM[p.unit] : value;
     return clear(changedLine(meant, p.value + (grows ? amount : -amount)));
   }
@@ -1746,6 +1771,8 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
   const rest = w.filter((t, i) => (i < from || i >= to) && !FILLER.has(t));
   if (!rest.length) return asked.length === 1 ? answer(asked[0], sizes[0], w, part, fallbackUnit) : null;
   if (read) return readAnswer();
+  // "Make one ninety mm hole" is about one hole of 90 mm.
+  if (unit && saysHundreds(w, from) && !kindSaid(w, to) && w.slice(0, from).every((t) => FILLER.has(t)) && w[to] && !FILLER.has(w[to])) return null;
   const labels = labelled(part);
   const angle = text.includes('?') ? null : angleMeant(labels, w, sizes[0], rest, part);
   if (angle) return saidLine(angle, sizes[0], w, part, fallbackUnit);
@@ -1842,6 +1869,7 @@ function overallSizes(spoken, part, fallbackUnit, asked) {
     if (!units.length && fallbackUnit === 'mm' && said.some(workshopFraction)) return null; // inches or millimetres?
   }
   const read = sizes.map(({ unit }, i) => readSizes([...said[i], ...(unit ? [] : units)].join(' ')));
+  if (read.some((r) => r.sizes.length !== 1)) return null; // "one sixty by 40 inches"
 
   const suits = ordersOf(fits.flat().map(([name]) => name), sizes.length)
     .map((names) => names.map((name, i) => saidLine(name, read[i].sizes[0], read[i].words, part, fallbackUnit)))

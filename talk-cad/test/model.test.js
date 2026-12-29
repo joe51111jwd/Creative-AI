@@ -623,6 +623,49 @@ test('thousands, "oh" as a zero and thousandths of an inch', () => {
   for (const said of ['five thousandths of a millimeter', 'five thousandths mm', 'sixty thou and a half', 'two hundred thousand']) assert.equal(typedSize(said), null, said);
 });
 
+test('"one sixty" is 160 where that is clear', () => {
+  const read = (said) => readSizes(said).sizes.map((x) => [x.value, x.unit]);
+  for (const [said, ...sizes] of [
+    ['one sixty', [160, null]],
+    ['two fifty', [250, null]],
+    ['one twenty five', [125, null]],
+    ['one twenty-five mm', [125, 'mm']],
+    ['one sixty and a half mm', [160.5, 'mm']],
+    ['one sixty five point five centimeters', [165.5, 'cm']],
+    ['one eighty degrees', [180, 'deg']],
+    ['one thousand two fifty', [1250, null]],
+    ['one sixty by forty by thirty', [160, null], [40, null], [30, null]],
+    ['one hundred and sixty', [160, null]],
+    ['one by sixty', [1, null], [60, null]],
+    ['one mm sixty', [1, 'mm'], [60, null]],
+    ['1 60', [1, null], [60, null]],
+    ['1 sixty', [1, null], [60, null]],
+    ['one 60', [1, null], [60, null]],
+    ['one, sixty', [1, null], [60, null]],
+    ['make this one sixty', [1, null], [60, null]],
+    ['one sixty thou', [1, null], [0.06, 'in']],
+    ['two fifty inches', [2, null], [50, 'in']],
+    ['two fifty and a half inches', [2, null], [50.5, 'in']],
+    ['one sixty thousand', [1, null], [60000, null]],
+    ['three sixty fourths', [3, null], [15, null]],
+  ]) assert.deepEqual(read(said), sizes, said);
+
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const p = withParams({ l: size('Overall length', 150), w: size('Overall width', 40), h: size('Overall height', 30), d: size('Hole diameter', 100) });
+  const edits = (said, unit = 'mm', asked = []) => quickEdits(said, p, unit, asked)?.map((x) => [x.param, x.value, x.unit]) ?? null;
+  assert.deepEqual(edits('the length is one sixty'), [['l', 160, 'mm']]);
+  assert.deepEqual(edits('the length is one sixty five millimeters'), [['l', 165, 'mm']]);
+  assert.deepEqual(edits('one sixty', 'mm', ['l']), [['l', 160, 'mm']]);
+  assert.deepEqual(edits("it's one sixty mm long"), [['l', 160, 'mm']]);
+  assert.deepEqual(edits('it is one sixty by forty by thirty'), [['l', 160, 'mm'], ['w', 40, 'mm'], ['h', 30, 'mm']]);
+  assert.deepEqual(edits('change the length from one fifty to one sixty'), [['l', 160, 'mm']]);
+  for (const said of ['it is one by sixty', 'the length is one, sixty', 'the length is one sixty thou', 'the length is two fifty inches', 'it is one sixty by forty inches',
+    'change the length from one fifty to 6 inches', 'make one ninety mm hole', 'add one ninety mm hole', 'make this one sixty']) assert.equal(edits(said), null, said);
+  for (const said of ['the length is one sixty', 'make the length one sixty longer', 'it is one sixty by forty by thirty', 'the length is one sixty and the width is 2']) assert.equal(edits(said, 'in'), null, `${said}, on a page in inches`);
+  assert.equal(edits('one sixty', 'in', ['l']), null);
+  assert.equal(typedSize('one sixty', { size: p.params.l, shownIn: 'in' }), null);
+});
+
 test('sizes as people say them are read and applied at once', () => {
   const p = withParams({
     l: { label: 'Overall length', value: 150, unit: 'mm', source: 'guess' },

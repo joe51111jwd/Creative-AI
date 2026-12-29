@@ -1,0 +1,112 @@
+// The score of each piece and of the way it moves, on parts built here instead of by Claude.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { pieceScore, shapeScore } from '../scripts/shape-score.mjs';
+import { applyLine, emptyPart } from '../src/model.js';
+import { loadKernel } from './load-kernel.js';
+
+const kernel = await loadKernel();
+const rect = (w, h, c = [0, 0]) => ({ kind: 'rect', w, h, c });
+
+function built(features, joints = []) {
+  const part = emptyPart();
+  for (const feature of features) assert.equal(applyLine(part, { feature }).kind, 'feature');
+  for (const joint of joints) assert.equal(applyLine(part, { joint }).kind, 'joint');
+  const out = kernel.build(part, { fine: true });
+  assert.deepEqual(out.problems, []);
+  return { ...out, body: kernel.body().clone(), bodies: kernel.bodies() };
+}
+
+const box = [
+  { id: 'box', type: 'extrude', depth: 20, shape: rect(60, 40) },
+  { id: 'room', type: 'extrude', op: 'cut', at: [0, 0, 3], depth: 17, shape: rect(54, 34) },
+];
+const lid = { id: 'lid', type: 'extrude', group: 'lid', at: [0, 0, 20], depth: 4, shape: rect(60, 40) };
+const lip = { id: 'lip', type: 'extrude', group: 'lid', at: [0, -23, 20], depth: 4, shape: rect(16, 6) }; // tells the front from the back
+const hinge = { id: 'pin', group: 'lid', axis: '-X', at: [0, 20, 20], min: 0, max: 110 };
+const boxWithLid = (joint = {}) => built([...box, lid, lip], [{ ...hinge, ...joint }]);
+// The same thing, turned a quarter about Z and half as large again.
+const turnedAndScaled = (more) => built([
+  { id: 'box', type: 'extrude', depth: 30, shape: rect(60, 90) },
+  { id: 'room', type: 'extrude', op: 'cut', at: [0, 0, 4.5], depth: 25.5, shape: rect(51, 81) },
+  { id: 'lid', type: 'extrude', group: 'top', at: [0, 0, 30], depth: 6, shape: rect(60, 90) },
+  ...more,
+], [{ id: 'pin', group: 'top', axis: '-Y', at: [-30, 0, 30], min: 0, max: 110 }]);
+
+const truth = boxWithLid();
+const scores = (t, m, poses) => {
+  const { pieces, moves } = pieceScore(t, m, poses);
+  const list = (all) => Object.fromEntries(all.map((s) => [s.group || 'fixed', +(s.score * 100).toFixed(1)]));
+  return { pieces: list(pieces), moves: list(moves) };
+};
+const ALL = { pieces: { fixed: 100, lid: 100 }, moves: { lid: 100 } };
+
+test('a box with a lid is the same as itself, also turned, scaled and with other names', () => {
+  assert.deepEqual(scores(truth, truth), ALL);
+  assert.deepEqual(scores(truth, turnedAndScaled([{ id: 'lip', type: 'extrude', group: 'top', at: [34.5, 0, 30], depth: 6, shape: rect(9, 24) }])), ALL);
+});
+
+test('a lid that is not there gets nothing, and neither does an empty model', () => {
+  const { pieces, moves } = scores(truth, built(box));
+  assert.equal(pieces.lid, 0);
+  assert.equal(moves.lid, 0);
+  assert.ok(pieces.fixed > 90, `the box is still in its place: ${pieces.fixed}`);
+  assert.deepEqual(pieceScore(truth, { bodies: [] }), { pieces: [{ group: '', score: 0 }, { group: 'lid', score: 0 }], moves: [{ group: 'lid', score: 0 }] });
+});
+
+test('a joint loses a share for each thing that is wrong, and the shapes keep their score', () => {
+  const poses = shapeScore(truth, truth).poses(); // only the joint differs
+  const moves = (joint) => {
+    const got = scores(truth, boxWithLid(joint), poses);
+    assert.deepEqual(got.pieces, ALL.pieces);
+    return got.moves.lid;
+  };
+  assert.equal(moves({ axis: '+X', at: [0, -20, 20] }), 75, 'opposite edge, still opening upwards');
+  assert.equal(moves({ at: [0, -20, 20] }), 50, 'opposite edge, opening downwards');
+  assert.equal(moves({ axis: '+X' }), 75, 'opens the wrong way');
+  assert.equal(moves({ axis: '+X', min: -110, max: 0 }), 100, 'the same movement written the other way round');
+  assert.equal(moves({ axis: '-Y', at: [-30, 0, 20] }), 50, 'a side edge');
+  assert.equal(moves({ type: 'slide', axis: '-X', max: 50 }), 0, 'a slide');
+});
+
+test('a slide is scored without a line', () => {
+  const slid = (axis) => boxWithLid({ type: 'slide', axis, max: 50 });
+  const t = slid('+X');
+  const poses = shapeScore(t, t).poses();
+  assert.equal(scores(t, slid('+X'), poses).moves.lid, 100);
+  assert.equal(scores(t, slid('-X'), poses).moves.lid, 66.7);
+  assert.equal(scores(t, slid('+Y'), poses).moves.lid, 33.3);
+});
+
+test('a whole that looks the same from all sides is laid by its pieces and its joint', () => {
+  const block = (joint) => built([box[0], lid], [{ ...hinge, ...joint }]);
+  assert.deepEqual(scores(block(), block()), ALL);
+  const poses = shapeScore(block(), block()).poses();
+  // Without a front, a hinge on the other long edge is the same box seen from behind.
+  assert.deepEqual(scores(block(), block({ axis: '+X', at: [0, -20, 20] }), poses), ALL);
+  assert.equal(scores(block(), block({ axis: '-Y', at: [-30, 0, 20] }), poses).moves.lid, 50);
+});
+
+test('an open lid is compared as well, and a joint goes along with the piece that carries it', () => {
+  const open = boxWithLid({ now: 90 });
+  assert.deepEqual(scores(open, open), ALL);
+  const flap = { id: 'flap', type: 'extrude', group: 'flap', at: [0, 0, 24], depth: 3, shape: rect(20, 10) };
+  const { bodies } = built([...box, lid, lip, flap], [{ ...hinge, now: 90 }, { id: 'flap_pin', group: 'flap', on: 'lid', axis: '-X', at: [0, 5, 24], max: 90, now: 30 }]);
+  const { joint } = bodies.find((b) => b.group === 'flap');
+  const near = (a, b) => a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) < 1e-9, `${a} is not ${b}`));
+  near(joint.at, [0, 24, 35]);
+  near(joint.dir, [-1, 0, 0]);
+  assert.equal(bodies.find((b) => b.group === '').joint, null);
+});
+
+test('a tall piece that is missing does not pull the others out of their place', () => {
+  const tower = { id: 'tower', type: 'extrude', group: 'tower', at: [15, 0, 20], depth: 50, shape: rect(20, 20) };
+  const { pieces } = scores(built([box[0], tower]), built([box[0]]));
+  assert.ok(pieces.fixed > 95, `${pieces.fixed}`);
+  assert.equal(pieces.tower, 0);
+});
+
+test('the scores of the whole are what they were', () => {
+  const { size, shape, form } = shapeScore(truth, built(box));
+  assert.deepEqual([size, shape, form].map((x) => +x.toFixed(4)), [0.2552, 0.6258, 0.6258]);
+});

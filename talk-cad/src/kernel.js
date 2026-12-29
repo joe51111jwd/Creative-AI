@@ -205,7 +205,7 @@ export function createKernel(r) {
   let sunk = []; // the step whose solid each spring lies in, or null
   const shares = new WeakMap(); // body -> body -> what the two have in common, or null; a changed body is a new one
   // Gives every body of the last build, moved on its joint: all together, with the springs
-  // apart, and one entry for each group: [{ group, solids, springs }].
+  // apart, and one entry for each group: [{ group, solids, springs, joint }].
   let shown = () => ({ bodies: [], body: null, solid: null, springs: [] });
   const nothing = function* () { return []; };
   let check = nothing; // looks the last built part over, see build()
@@ -2003,20 +2003,26 @@ export function createKernel(r) {
   // How far each group is turned or slid: group -> { stand, rows, shift, move }. A point p
   // ends up at rows * p + shift, `move` gives a moved copy of a shape, and `stand` tells
   // one place from another. A group moves on its own joint first, and then with the group
-  // that carries it, and so on up.
+  // that carries it, and so on up. `joints` tells where each joint itself then is:
+  // group -> { type, dir, at, now }, `dir` being the way it opens and `at` null for a slide.
   function turns(part, num, problems) {
     const out = new Map();
+    const joints = new Map();
     for (const j of part.joints ?? []) {
       try {
         const now = Math.min(Math.max(num(j.now), num(j.min)), num(j.max));
         const { dir } = axisOf(j.axis);
+        const way = Math.abs(num(j.min)) > Math.abs(num(j.max)) ? -1 : 1; // some open towards their lower end
+        const placed = { type: j.type ?? 'hinge', dir: dir.map((v) => v * way), at: null, now: now * way };
         if (j.type === 'slide') {
+          joints.set(j.group, placed);
           if (!now) continue;
           const shift = dir.map((v) => v * now);
           out.set(j.group, { stand: JSON.stringify([shift]), rows: Object.values(AXES), shift, move: (s) => s.clone().translate(shift) });
           continue;
         }
         const [about] = points(j.at, num); // also when closed, so that a mistake in it is reported
+        joints.set(j.group, { ...placed, at: about });
         if (!now) continue;
         const [sin, cos] = [Math.sin(now * Math.PI / 180), Math.cos(now * Math.PI / 180)];
         const spun = Object.values(AXES).map((v) => add(add(v.map((x) => x * cos), cross(dir, v), sin), dir, dot(dir, v) * (1 - cos)));
@@ -2033,9 +2039,16 @@ export function createKernel(r) {
       const chain = new Set(); // stops at a group it has met, so a circle does no harm
       for (let g = group; g && !chain.has(g); g = carriers.get(g)) chain.add(g);
       const moves = [...chain].flatMap((g) => out.get(g) ?? []);
-      if (moves.length) carried.set(group, moves.reduce(thenTurn));
+      if (!moves.length) continue;
+      const turn = moves.reduce(thenTurn);
+      carried.set(group, turn);
+      // Its own movement leaves a joint where it is, so this is what the carriers do to it.
+      const joint = joints.get(group);
+      if (!joint) continue;
+      joint.dir = turn.rows.map((row) => dot(row, joint.dir));
+      joint.at &&= turn.rows.map((row, k) => dot(row, joint.at) + turn.shift[k]);
     }
-    return carried;
+    return { turn: carried, joints };
   }
 
   // Two turns in one: the first, and then the second.
@@ -2696,7 +2709,7 @@ export function createKernel(r) {
       };
     }
     if (!later) problems.push(...finish(check()));
-    const turn = turns(part, num, problems);
+    const { turn, joints } = turns(part, num, problems);
     const turned = (group, s) => turn.get(group)?.move(s) ?? s;
     // An intersect that misses leaves a body with nothing in it, which cannot be measured.
     for (const made of groups.values()) made.solid ??= made.body?.solids.length || made.body?.faces.length ? made.body : null;
@@ -2707,6 +2720,7 @@ export function createKernel(r) {
         group,
         solids: made.solid ? [turned(group, made.solid)] : [],
         springs: made.springs.map((s) => turned(group, s)),
+        joint: joints.get(group) ?? null,
       }));
       const solids = bodies.flatMap((b) => b.solids);
       const springs = bodies.flatMap((b) => b.springs);
@@ -2762,14 +2776,13 @@ export function createKernel(r) {
 
   const last = () => shown().body;
 
+  // The closed bodies by group, where their joints put them, each with its joint as turns() gives it.
+  const bodies = () => shown().bodies.map(({ group, solids, springs, joint }) => ({ group, body: together([...solids, ...springs]).clone(), joint }));
+
   // One named product for each group, so a CAD program lists the lid as "lid".
   function named(name) {
-    const { bodies } = shown();
-    if (bodies.length < 2) return [{ shape: last(), name }];
-    return bodies.map(({ group, solids, springs }) => ({
-      shape: together([...solids, ...springs]).clone(),
-      name: group ? group.replaceAll('_', ' ') : name,
-    }));
+    if (shown().bodies.length < 2) return [{ shape: last(), name }];
+    return bodies().map(({ group, body }) => ({ shape: body, name: group ? group.replaceAll('_', ' ') : name }));
   }
 
   return {
@@ -2778,5 +2791,6 @@ export function createKernel(r) {
     step: (name) => r.exportSTEP(named(name), { unit: 'MM', modelUnit: 'MM' }),
     stl,
     body: last,
+    bodies,
   };
 }

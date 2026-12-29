@@ -4,6 +4,7 @@
 import * as r from 'replicad';
 
 const GRID = 160;
+const ALIKE = 0.02; // overlaps read off the mesh that differ less may be the same
 
 function boxOf(v) {
   const lo = [Infinity, Infinity, Infinity];
@@ -62,9 +63,15 @@ for (const p of [[0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 2, 1], [2, 1, 0], [1, 0, 2
   for (const s of [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) TURNS.push(p.map((axis, i) => [axis, s[i] * odd]));
 }
 
+const matrix = (turn) => [0, 1, 2].map((row) => turn.map(([axis, sign]) => (axis === row ? sign : 0)));
+const apply = (m, v) => m.map((row) => dot(row, v));
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const minus = (a, b) => a.map((x, i) => x - b[i]);
+
 // The model turned, scaled about its box centre and moved onto the truth.
 function lay(solid, box, { turn, k, shift }, onto) {
-  const m = [0, 1, 2].map((row) => turn.map(([axis, sign]) => (axis === row ? sign : 0)));
+  const m = matrix(turn);
   const trace = m[0][0] + m[1][1] + m[2][2];
   let axis = [m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1]];
   // A half turn has no such axis; any column of m + I that is not zero points along it.
@@ -76,7 +83,8 @@ function lay(solid, box, { turn, k, shift }, onto) {
 }
 
 function exact(a, b) {
-  const both = r.measureVolume(a.clone().intersect(b.clone()));
+  const common = a.clone().intersect(b.clone());
+  const both = common.solids.length ? r.measureVolume(common) : 0;
   return both / (r.measureVolume(a) + r.measureVolume(b) - both);
 }
 
@@ -87,6 +95,8 @@ function exact(a, b) {
 // shape: after one uniform scale and a nudge, so only proportions and features count.
 // form:  with each side stretched to fit too, so mostly the features count. Read
 //        off the mesh, so a few points low on thin walls.
+// poses: finds how the model lies best on the truth, for pieceScore(). More than one when
+//        the whole looks about the same from several sides, such as a box with its lid closed.
 export function shapeScore(truth, model) {
   const A = voxels(truth);
   const B = voxels(model);
@@ -99,9 +109,9 @@ export function shapeScore(truth, model) {
     if (!on || rnd() > share) return;
     points.push([i % GRID, Math.floor(i / GRID) % GRID, Math.floor(i / GRID / GRID)].map((n, k) => (n + rnd()) * A.cell[k] - A.box.size[k] / 2));
   });
-  const iou = (turn, k, shift) => {
+  const iou = (turn, k, shift, of = points) => {
     let inside = 0;
-    for (const p of points) {
+    for (const p of of) {
       let idx = 0;
       let ok = true;
       for (let d = 2; d >= 0; d--) {
@@ -113,7 +123,7 @@ export function shapeScore(truth, model) {
       }
       if (ok) inside += B.full[idx];
     }
-    const both = (inside / points.length) * A.volume;
+    const both = (inside / of.length) * A.volume;
     return both / (A.volume + B.volume * k[0] * k[1] * k[2] - both);
   };
   const climb = (start, uniform) => {
@@ -148,8 +158,90 @@ export function shapeScore(truth, model) {
   const fit = (pose) => exact(truth.body, lay(model.body, B.box, pose, A.box));
   const asIs = TURNS.map((turn) => ({ turn, k: [1, 1, 1], shift: [0, 0, 0] })).map((p) => ({ ...p, score: iou(p.turn, p.k, p.shift) })).sort((x, y) => y.score - x.score)[0];
   const size = fit(asIs);
-  const shape = Math.max(size, fit(search(true)));
-  return { size, shape, form: Math.min(1, Math.max(shape, search(false).score)) };
+  const scaled = search(true);
+  const scaledFit = fit(scaled);
+  const shape = Math.max(size, scaledFit);
+  const best = scaledFit > size ? scaled : asIs;
+  const poses = () => {
+    const few = points.filter((_, i) => i % 8 === 0); // enough to tell a good start from a bad one
+    // A missing piece moves the box centre and spoils the scale, so each turn also starts flush with every side.
+    const each = TURNS.map((turn) => {
+      const starts = [1, even, long].flatMap((s) => {
+        const room = [0, 1, 2].map((axis) => (A.box.size[axis] - s * B.box.size[turn.findIndex((x) => x[0] === axis)]) / 2);
+        const to = room.map((x) => (Math.abs(x) > 1e-3 * long * Math.max(...B.box.size) ? [0, x, -x] : [0]));
+        return to[0].flatMap((x) => to[1].flatMap((y) => to[2].map((z) => ({ turn, k: [s, s, s], shift: [x, y, z], score: iou(turn, [s, s, s], [x, y, z], few) }))));
+      });
+      return starts.reduce((x, y) => (y.score > x.score ? y : x));
+    });
+    const top = Math.max(...each.map((p) => p.score));
+    const climbed = each.filter((p) => p.score > top - 0.15).map((p) => climb({ ...p, score: iou(p.turn, p.k, p.shift) }, true));
+    const all = [best, ...climbed];
+    const most = Math.max(...all.map((p) => p.score));
+    return all.filter((p) => p.score > most - ALIKE).map(({ turn, k, shift }) => ({ turn, k, shift, from: B.box, onto: A.box }));
+  };
+  return { size, shape, form: Math.min(1, Math.max(shape, search(false).score)), poses };
+}
+
+// How alike two joints are, as the share of what is right: the type, the axis, for a
+// hinge its line, and the way it opens. Another type gets nothing, for a slide and a
+// hinge along one axis do not move alike. `body` is the true piece, `long` the
+// longest length of the whole.
+function moveScore(truth, model, body, long) {
+  if (truth.type !== model?.type) return 0;
+  const along = dot(truth.dir, model.dir);
+  const axis = Math.abs(along) >= Math.cos((15 * Math.PI) / 180);
+  if (truth.type === 'slide') return (1 + axis + (along > 0.5)) / 3;
+  const { center } = body.clone().rotate(-truth.now, truth.at, truth.dir).boundingBox; // as it is when closed
+  // The true hinge line is taken where it passes the piece.
+  const reach = dot(minus(center, truth.at), truth.dir);
+  const pin = truth.at.map((x, i) => x + truth.dir[i] * reach);
+  const line = Math.hypot(...cross(minus(pin, model.at), model.dir)) <= long / 10;
+  // Which way the middle of the piece sets off. A knob turns on the spot, so there the axis tells.
+  const [a, b] = [truth, model].map(({ dir, at }) => cross(dir, minus(center, at)));
+  const [p, q] = [a, b].map((v) => Math.hypot(...v));
+  const way = Math.min(p, q) > long / 100 ? dot(a, b) / (p * q) : along;
+  return (1 + axis + line + (way > 0.5)) / 4;
+}
+
+function piecesAt(truth, model, pose) {
+  const { turn, k, shift, from, onto } = pose;
+  const m = matrix(turn);
+  const laid = model.bodies.map(({ body, joint }) => ({
+    body: lay(body, from, pose, onto),
+    joint: joint && {
+      ...joint,
+      dir: apply(m, joint.dir),
+      at: joint.at && apply(m, minus(joint.at, from.mid)).map((x, i) => x * k[0] + shift[i] + onto.mid[i]),
+    },
+  }));
+  const pairs = truth.bodies.flatMap((t) => laid.map((l) => ({ t, l, score: t.body.boundingBox.isOut(l.body.boundingBox) ? 0 : exact(t.body, l.body) })));
+  const match = new Map();
+  const used = new Set();
+  for (const { t, l, score } of pairs.filter((p) => p.score > 0).sort((x, y) => y.score - x.score)) {
+    if (match.has(t) || used.has(l)) continue;
+    match.set(t, { l, score });
+    used.add(l);
+  }
+  const long = Math.max(...onto.size);
+  return {
+    pieces: truth.bodies.map((t) => ({ group: t.group, score: match.get(t)?.score ?? 0 })),
+    moves: truth.bodies.filter((t) => t.joint).map((t) => ({ group: t.group, score: moveScore(t.joint, match.get(t)?.l.joint, t.body, long) })),
+  };
+}
+
+// Each piece of the truth against the piece of the model that overlaps it most, and how
+// that one moves. Both parts also have `bodies` from the kernel. The whole model is laid
+// on the truth once, as for `shape`, and no piece is moved on its own. Where the whole
+// looks the same from several sides, the pieces tell which it is, and then the joints.
+export function pieceScore(truth, model, poses) {
+  if (!model.bodies.length) {
+    const none = ({ group }) => ({ group, score: 0 });
+    return { pieces: truth.bodies.map(none), moves: truth.bodies.filter((t) => t.joint).map(none) };
+  }
+  const tries = (poses ?? shapeScore(truth, model).poses()).map((pose) => piecesAt(truth, model, pose));
+  const mean = (list) => list.reduce((sum, x) => sum + x.score, 0) / (list.length || 1);
+  const most = Math.max(...tries.map((t) => mean(t.pieces)));
+  return tries.filter((t) => mean(t.pieces) > most - 0.005).sort((x, y) => mean(y.moves) - mean(x.moves))[0];
 }
 
 // Openings that go right through, from the mesh alone (its genus).

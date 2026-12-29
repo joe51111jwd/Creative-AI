@@ -25,7 +25,7 @@ import { ask } from './ask.mjs';
 import { serve } from './serve.mjs';
 import { makePieces, sheetsOn } from './replay.mjs';
 import { plainMesh } from './sheet.mjs';
-import { shapeScore, throughHoles } from './shape-score.mjs';
+import { pieceScore, shapeScore, throughHoles } from './shape-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { applyLine, emptyPart, lineReader, modelText } from '../src/model.js';
 import { CASES, sideOf, standing } from './eval-cases.mjs';
@@ -93,6 +93,7 @@ async function runCase(c, run) {
     const truthOut = kernel.build(c.truth, { fine: true });
     if (truthOut.problems.length) throw new Error(JSON.stringify(truthOut.problems));
     truthOut.body = kernel.body().clone();
+    truthOut.bodies = kernel.bodies();
     const place = (part) => JSON.stringify([part.joints.map((j) => j.now), part.features.map((f) => f.id)]);
     const meshes = new Map([[place(c.truth), plainMesh(truthOut)]]); // one for each pose and set of groups; truthOut stays the true part, for the score
     let shown = '';
@@ -201,11 +202,11 @@ async function runCase(c, run) {
         effort: opt.effort,
         keepReply: (task, id, { raw }) => writeFileSync(`${base}-reply-${sends++}-${task}-${id}.txt`, `${raw}\n`),
       });
-      if (!own) return { pieces: 'fewer than two', 'pieces made (s)': '-', 'shape before pieces': '-', 'shape after pieces': '-' };
+      if (!own) return { 'pieces remade': 'fewer than two', 'pieces made (s)': '-', 'shape before pieces': '-', 'shape after pieces': '-' };
       const seconds = +((Date.now() - began - aside) / 1000).toFixed(1);
       report = kernel.build(part, { fine: true }); // the last one built may be a version that was not kept
       console.log(`${c.name} ${run} pieces: all done after ${seconds}s${own.unchanged.map((text) => `\n   kept as it was, ${text}`).join('')}`);
-      return { pieces: `${own.all - own.unchanged.length} of ${own.all} made`, 'pieces made (s)': seconds, 'shape before pieces': before, 'shape after pieces': pct(shape().shape) };
+      return { 'pieces remade': `${own.all - own.unchanged.length} of ${own.all} made`, 'pieces made (s)': seconds, 'shape before pieces': before, 'shape after pieces': pct(shape().shape) };
     };
 
     let pieceColumns = {};
@@ -230,6 +231,11 @@ async function runCase(c, run) {
     }
     const clear = turns.flatMap((t) => t.photos).filter((p) => p.asked && p.side);
     const dims = (b) => [0, 1, 2].map((k) => +(b[1][k] - b[0][k]).toFixed(1)).sort((x, y) => x - y).join(' x ');
+    if (c.truth.features.some((f) => f.group)) {
+      const { pieces, moves } = pieceScore(truthOut, { ...report, bodies: report.empty ? [] : kernel.bodies() }, after.poses?.());
+      const list = (scores) => scores.map((s) => `${s.group || 'fixed'} ${pct(s.score)}`).join(', ') || '-';
+      Object.assign(row, { pieces: list(pieces), moves: list(moves) });
+    }
     Object.assign(row, {
       'sides right': `${clear.filter((p) => p.named?.side === p.side).length}/${clear.length}`,
       size: pct(after.size),

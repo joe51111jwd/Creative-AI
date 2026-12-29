@@ -151,6 +151,12 @@ function hitLine(movement, { id }, hits) {
   return line(check, !hit, `${along}${hit?.text ?? 'nothing in the way'}`, id);
 }
 
+// Passes too where it can't be told, as when a step is hidden: only a hinge that the build report warns of fails.
+function heldLine({ id }, problems) {
+  const loose = problems.find((p) => p.kind === 'unheld' && p.joint === id);
+  return line('is held on its pivot', !loose, loose?.text ?? 'nothing shows that it would come off', id);
+}
+
 // Every two joints that turn at one ratio all the way: [{ ids, ratio }], with the ratio as 1 or more.
 function ratiosOf({ joints, trips }) {
   const hinges = joints.filter(hinged);
@@ -283,6 +289,7 @@ export async function machineCheck(project, wants = []) {
       return [
         wrong ? line('reaches both its ends', false, wrong, j.id) : reachLine(movement, j),
         wrong ?? unseen ? line('hits nothing on its way', false, wrong ?? unseen, j.id) : hitLine(movement, j, hits),
+        ...(hinged(j) && !isFixed(j) ? [heldLine(j, problems)] : []),
       ];
     }),
     ...asked.map(([kind, value]) => line(`wanted: ${kind} ${value}`, ...(movement ? WANTS[kind](movement, value) : [false, fault]))),

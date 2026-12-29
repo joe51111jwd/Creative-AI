@@ -88,7 +88,7 @@ test('machines_saved_answers_are_designed_as_in_the_app_and_scored', async () =>
   const scored = await score(machine, part);
   assert.deepEqual(scored.failed, []);
   assert.equal(scored.passed, scored.checks);
-  assert.match(describe([{ machine: 'gripper', run: 1, seconds, ...scored }]), /^gripper +1 +19 of 19 +\d+\.\d$/m);
+  assert.match(describe([{ machine: 'gripper', run: 1, seconds, ...scored }]), /^gripper +1 +20 of 20 +\d+\.\d$/m);
 });
 
 test('machines_a_jaw_that_the_knob_leaves_behind_and_a_wrong_stroke_are_told', async () => {
@@ -97,7 +97,7 @@ test('machines_a_jaw_that_the_knob_leaves_behind_and_a_wrong_stroke_are_told', a
   assert.equal(scored.passed, scored.checks - 1);
   assert.match(scored.failed[0], /^wanted: stroke 15: no slide goes along/);
   const text = describe([{ machine: 'gripper', run: 2, seconds: 61.25, ...scored }, { machine: 'piston', run: 1, failed: ['modelling took too long'] }]);
-  assert.match(text, /^gripper +2 +13 of 14 +61\.3\n {4}wanted: stroke 15/m);
+  assert.match(text, /^gripper +2 +14 of 15 +61\.3\n {4}wanted: stroke 15/m);
   assert.match(text, /^piston +1 +- +-\n {4}modelling took too long$/m);
 });
 

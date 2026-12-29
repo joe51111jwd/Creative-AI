@@ -39,7 +39,7 @@ test.slow('machine_with_a_body_in_the_air_is_not_in_one_piece', async () => {
 
 test.slow('machine_screw_press_tells_of_each_joint_and_how_far_its_plate_goes', async () => {
   const result = await machineCheck(said('screw-press'), [{ stroke: 55 }, { stroke: 70 }]);
-  for (const id of ['plate_slide', 'screw_turn']) assert.equal(result.lines.filter((l) => l.joint === id).length, 2);
+  for (const [id, count] of [['plate_slide', 2], ['screw_turn', 3]]) assert.equal(result.lines.filter((l) => l.joint === id).length, count);
   assert.deepEqual(wanted(result), [true, false]); // the slide's own limit of 70 is more than the screw gives it
 });
 
@@ -346,7 +346,7 @@ test.slow('machine_pan_and_tilt_mount_built_as_told_turns_and_tilts_all_the_way'
   const part = panTilt();
   const result = await machineCheck(part, [{ joints: 2 }]);
   assert.deepEqual(failed(result), []);
-  for (const id of ['pan', 'tilt']) assert.equal(result.lines.filter((l) => l.joint === id && l.passed).length, 2);
+  for (const id of ['pan', 'tilt']) assert.equal(result.lines.filter((l) => l.joint === id && l.passed).length, 3);
   part.features.find((f) => f.id === 'platform').h += 3; // less room under the axis than the cradle's corners need
   assert.deepEqual(failed(await machineCheck(part)), ['tilt hits nothing on its way']);
 });
@@ -534,7 +534,31 @@ test('machine_with_an_arm_in_the_air_fails_until_a_post_holds_it', async () => {
   assert.deepEqual(failed(hanging), ['nothing floats in the air']);
   assert.match(hanging.lines.find((l) => !l.passed).reason, /"arm" floats 35 mm away from the fixed body/);
   const post = { ...block('post', '', [0, 0, 5]), depth: 34.5 };
-  assert.deepEqual(failed(await machineCheck(made({ features: [plate, post, arm], joints }))), []);
+  const peg = { id: 'peg', type: 'cylinder', at: [0, 0, 39], d: 6, h: 11 };
+  const bore = { id: 'bore', type: 'hole', group: 'arm', axis: '-Z', at: [0, 0, 50], d: 6.4, depth: 'through' };
+  assert.deepEqual(failed(await machineCheck(made({ features: [plate, post, peg, arm, bore], joints }))), []);
+});
+
+test('machine_with_a_bar_that_only_lies_on_its_plate_fails_until_a_peg_holds_it', async () => {
+  const check = 'is held on its pivot';
+  const plate = { ...block('plate', '', [0, 0, 0], 40), depth: 5 };
+  const bar = { ...block('bar', 'bar', [20, 0, 5.2], 60), depth: 5 };
+  const joints = [{ id: 'bar_turn', group: 'bar', axis: '+Z', at: [0, 0, 0], min: 0, max: 90 }];
+  const lying = await machineCheck(made({ features: [plate, bar], joints }));
+  assert.deepEqual(failed(lying), [`bar_turn ${check}`]);
+  assert.equal(lying.passed, false);
+  assert.match(lying.lines.find((l) => l.check === check).reason, /^nothing holds "bar" on its pivot "bar_turn"/);
+  assert.match(describe(lying), /^FAILED {2}bar_turn is held on its pivot +nothing holds "bar"/m);
+
+  const peg = { id: 'peg', type: 'cylinder', at: [0, 0, 5], d: 6, h: 8 };
+  const bore = { id: 'bore', type: 'hole', group: 'bar', axis: '-Z', at: [0, 0, 10.2], d: 6.4, depth: 'through' };
+  const held = await machineCheck(made({ features: [plate, bar, peg, bore], joints }));
+  assert.deepEqual(failed(held), [], describe(held));
+  assert.equal(held.lines.find((l) => l.check === check).joint, 'bar_turn');
+
+  const mount = { id: 'mount', type: 'fixed', group: 'clip', on: 'cart' };
+  const sliding = await machineCheck(made({ features: [plate, block('cart', 'cart', [0, 0, 5.2]), block('clip', 'clip', [0, 0, 15.2])], joints: [{ ...slider, group: 'cart' }, mount] }));
+  assert.ok(!sliding.lines.some((l) => l.check === check), 'only a hinge has a pivot');
 });
 
 test('machine_with_a_pin_as_wide_as_its_hole_fails_until_the_hole_is_wider', async () => {
@@ -645,6 +669,8 @@ function crankAndRocker() {
     features: [
       { ...block('base', '', [40, 0, 0]), depth: 5, shape: { kind: 'rect', w: 180, h: 100 } },
       disc('crank', 0, 48), disc('rocker', apart, 86),
+      { id: 'peg', type: 'cylinder', at: [0, 0, 5], d: 8, h: 5.5 },
+      { id: 'bore', type: 'hole', group: 'crank', axis: '-Z', at: [0, 0, 10.5], d: 8.4, depth: 'through' },
       { id: 'rod', type: 'extrude', group: 'rod', at: [0, 0, 11], depth: 4, shape: { kind: 'path', start: [crank, -4], to: [[pin[0] + 4, pin[1]], [pin[0] - 4, pin[1] + 4], [crank - 4, 4]] } },
     ],
     joints: [turn('crank', [0, 0], 360), turn('rod', [crank, 0], 720, 'crank'), turn('rocker', [apart, 0], 180)],

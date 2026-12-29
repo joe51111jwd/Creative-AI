@@ -376,8 +376,9 @@ test('how far a piece can go is set only by the whole sentence, and moving it st
 test('both ends of a joint are set only by the whole sentence, and turning it stays what it was', () => {
   const arm = { part: partWith([body, { ...lid, id: 'column', group: 'turret' }], [{ ...joint, id: 'base_turn', group: 'turret', type: 'hinge', min: -45, max: 45 }]), pieces: 2 };
   const { runs, splits } = appWith(arm);
-  for (const words of ['Let the base turn 180 degrees each way.', 'Okay, the base should go from -90 to 90 degrees', 'the base can turn 90 degrees in both directions', 'the base should turn from minus 90 to 90 degrees']) assert.equal(runs(words), 'limitJoint', words);
-  assert.match(runs('turn the base 90 degrees'), /swingPartly/);
+  for (const words of ['Let the base turn 180 degrees each way.', 'Okay, the base should go from -90 to 90 degrees', 'the base can turn 90 degrees in both directions', 'the base should turn from minus 90 to 90 degrees', 'Let the base turn 360 degrees.', 'let the base turn all the way around', 'the base should be able to spin freely']) assert.equal(runs(words), 'limitJoint', words);
+  for (const words of ['turn the base 90 degrees', 'turn the base 360 degrees']) assert.match(runs(words), /swingPartly/, words);
+  assert.equal(runs('The base can turn all the way round?'), false);
   assert.equal(runs('The base can turn 180 degrees each way?'), false);
   assert.equal(splits('The base can turn 90 degrees each way and it is 40 mm wide'), null);
 });

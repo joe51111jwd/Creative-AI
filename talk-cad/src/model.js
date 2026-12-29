@@ -6182,6 +6182,9 @@ const BOTH_LIMITS = [
   [1, new RegExp(`${BOTH_START}(?: by| up to)? # (?:(?:each|either|both) ways?|(?:in|to|on) (?:each|either|both) (?:directions?|sides?|ways?))$`)],
   [2, new RegExp(`${BOTH_START}(?: all the way)? from # to #$`)],
 ];
+// The ways to ask for a full turn, with # for its 360 degrees. "Turn the base 360 degrees" only moves it.
+const FULL_TURN = new RegExp(`^(?=let |the .+ ${MAY} |.+ able to )(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})?(?: (?:be )?able to)? (?<verb>turn|rotate|swivel|spin) `
+  + '(?:all the way a?round|(?:in )?(?:a|one) (?:full|whole|complete) (?:circle|turn|rotation|revolution)|(?:a?round )?freely|(?:all the way )?(?:(?:up )?to |by )?(?:a full )?#(?: a?round)?)$');
 const EACH_WAY = '(?:each|both) ways?|in (?:each|both) directions?';
 // The ways to say how much further a piece can go than it does now, or how much less far.
 const LIMIT_STEP = new RegExp(`^(?=let |make |the .+ ${MAY} )(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})?(?: (?:be )?able to)? (?<goes>${GOES}|go|move)(?: by)? # (?:more|further|farther|wider|(?<less>less(?: far)?))(?<each> (?:${EACH_WAY}))?$`);
@@ -6232,6 +6235,20 @@ function bothLimitsSaid(plain, part) {
   return null;
 }
 
+// "Let the base turn 360 degrees" or "the base should turn all the way round": as limitSaid() gives it, with both ends. A joint that has the room keeps its ends.
+// Null for a joint that can't be set so, and undefined when the words or the ends of the joint are for limitSaid() to read.
+function fullTurnSaid(plain, part) {
+  const { said, sizes } = lastSizes(plain, 1) ?? {};
+  const isFull = said && sizes[0].value === 360 && (sizes[0].unit ?? 'deg') === 'deg';
+  const m = (FULL_TURN.exec(plain) ?? (isFull ? FULL_TURN.exec(said) : null))?.groups;
+  const joint = m && jointLimited(m.verb, m.name, part);
+  if (!joint) return undefined;
+  if (joint.type === 'slide' || movedByTie(joint, part)) return null;
+  const { min, max } = joint;
+  const ends = max - min >= 360 ? [min, max] : goesBothWays(joint) ? [-180, 180] : min === 0 ? [0, 360] : null;
+  return ends ? { joint, name: m.name, from: ends[0], at: ends[1] } : undefined;
+}
+
 // "Let the lid open 20 degrees further" or "the drawer should slide out 10 mm less far": as limitSaid() gives it, counted from where the joint ends now.
 // One that goes both ways needs "each way", and then both ends move. "Open the lid 20 degrees more" is about where to put it.
 function limitStepped(plain, part) {
@@ -6261,10 +6278,12 @@ function limitStepped(plain, part) {
 // "The lid should open to 45 degrees" and "let the lid open to 45 degrees" are null too, unless the lid can't go that far yet: that may be where to put it.
 // A joint that goes both ways gets both ends from the sentences that can only mean a limit. Neither end moves away from 0.
 // "Let the lid open 20 degrees further" counts from the present end, see limitStepped().
-// With both ends, also where the words name them, as bothLimitsSaid() reads them, there is also the other end `from` and the `name` that was said.
+// With both ends, also where the words name them, as bothLimitsSaid() reads them or ask for a full turn, there is also the other end `from` and the `name` that was said.
 export function limitSaid(plain, part) {
   const found = bothLimitsSaid(plain, part) ?? limitStepped(plain, part);
   if (found) return found;
+  const full = fullTurnSaid(plain, part);
+  if (full !== undefined) return full;
   const { words: w, sizes } = readSizes(plain);
   const size = sizes.at(-1);
   if (!size) return null;

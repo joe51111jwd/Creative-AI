@@ -6518,6 +6518,32 @@ test('a limit on a joint that goes both ways sets both ends, and never gives mor
   assert.equal(limitSaid('the elbow should twist 45 degrees', twisted), null, 'that is its size');
 });
 
+test('a sentence that asks for a full turn gives a hinge the ends for it', () => {
+  const on = (min, max, more, ties) => ({ ...emptyPart(), name: 'Robot', features: [{ id: 'base' }, { id: 'turret_body', group: 'turret' }, { id: 'gear_body', group: 'gear' }],
+    joints: [{ id: 'base_turn', group: 'turret', axis: '+Z', at: [0, 0, 0], min, max, now: 0, ...more }, { id: 'gear_joint', group: 'gear', axis: '+Z', at: [50, 0, 0], min: -90, max: 90, now: 0 }], ties });
+  const ends = (said, part) => {
+    const to = limitSaid(plainWords(said), part);
+    return to && [to.joint.id, to.from, to.at];
+  };
+  const tied = [{ id: 'mesh', type: 'gear', joints: ['gear_joint', 'base_turn'], ratio: -1 }];
+  for (const said of [
+    'Let the base turn 360 degrees.', 'let the base rotate 360°', 'let the base turn three hundred sixty degrees', 'the base should swivel a full 360 degrees', 'the base should turn all the way round', 'Let the base turn all the way around, please',
+    'the base should be able to turn a full circle', 'the base needs to rotate one full turn', 'the base should be able to spin freely', 'make the base able to swivel all the way round',
+  ]) {
+    assert.deepEqual(ends(said, on(-90, 90)), ['base_turn', -180, 180], said);
+    assert.deepEqual(ends(said, on(0, 110)), ['base_turn', 0, 360], said);
+    assert.deepEqual(ends(said, on(-360, 360)), ['base_turn', -360, 360], `${said}: it keeps its room`);
+    assert.deepEqual(ends(said, on(0, 1080, { rise: 2 })), ['base_turn', 0, 1080], `${said}: a screw keeps its turns`);
+    assert.equal(ends(said, on(0, 110, { type: 'slide' })), null, said);
+    for (const max of [90, 110]) assert.equal(ends(said, on(max === 90 ? -90 : 0, max, {}, tied)), null, said);
+    assert.equal(ends(said.replace('base', 'window'), on(-90, 90)), null, said);
+  }
+  for (const said of [
+    'turn the base 360 degrees', 'turn the base all the way round', 'spin the base freely', 'the base turns all the way round', 'can the base turn all the way round', 'the base should not turn all the way round', "the base shouldn't spin freely",
+    'let the base turn 360 mm', 'let the base turn 270 degrees', 'let the base turn all the way round when it is empty', 'let the base and the gear turn all the way round',
+  ]) assert.equal(ends(said, on(-90, 90)), null, said);
+});
+
 test('a sentence about how much further a piece can go counts from its present end', () => {
   const joint = (id, group, more) => ({ id, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: 0, max: 100, now: 0, ...more });
   const joints = [joint('gripper', 'jaw', { max: 35 }), joint('lid_joint', 'lid', { now: 40 }), joint('drawer_joint', 'drawer', { type: 'slide', max: 60 }), joint('flap_joint', 'flap', { min: 10 }), joint('hatch_joint', 'hatch', { min: -90, max: 0 }),

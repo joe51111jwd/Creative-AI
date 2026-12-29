@@ -85,6 +85,16 @@ export function wayBetween(joints, from, to, group) {
   return [...columns.flatMap((c) => [...c, 0]), ...plus(p, turn(o), -1), 1];
 }
 
+// The box around the groups with these names once the joints went from `from` to `to`, or null when none is there. `groups` have their boxes with the joints at `from`.
+export function boxAfter(groups, joints, from, to, names) {
+  const corners = groups.filter((g) => names.includes(g.name)).flatMap(({ name, box }) => {
+    const way = wayBetween(joints, from, to, name);
+    const all = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [0, 1, 2].map((k) => box[(i >> k) & 1][k]));
+    return way ? all.map((p) => [0, 1, 2].map((k) => way[k] * p[0] + way[4 + k] * p[1] + way[8 + k] * p[2] + way[12 + k])) : all;
+  });
+  return corners.length ? [Math.min, Math.max].map((most) => [0, 1, 2].map((k) => most(...corners.map((p) => p[k])))) : null;
+}
+
 // The same point, and how fast it goes for each joint of the chain.
 function pointAndPull(joints, values, group, p) {
   const chain = chainOf(joints, group);

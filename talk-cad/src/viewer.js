@@ -3,8 +3,8 @@ import * as T from '../vendor/three.js';
 import { boxAround, fixedOf, shiftBox, spreadOut } from './apart.js';
 import { hungCoil } from './coil.js';
 import { pivotOf, rotationAt, still } from './glb.js';
-import { pointAt, wayBetween } from './linkage.js';
-import { fastenedTo, inUnit, jointStop } from './model.js';
+import { boxAfter, pointAt, wayBetween } from './linkage.js';
+import { inUnit, jointStop, fastenedTo } from './model.js';
 import { createRule } from './rule.js';
 import { SHADES } from './shades.js';
 import { VIEWS, nearestView } from './sides.js';
@@ -1071,6 +1071,8 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     get apart() {
       return apart;
     },
+    // The box around these groups in their places, with the joints at `values`, by id. Null when none of them is on show.
+    boxOf: (names, values) => boxAfter(groups, joints, stood, { ...stood, ...values }, names),
     // The groups that were lifted out of their places.
     get out() {
       return [...out.keys()];

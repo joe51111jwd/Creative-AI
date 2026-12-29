@@ -24,7 +24,8 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     camera: { live, views },
     turnView: (view) => called.push(`turn ${view}`),
     stage: { dataset: { mode } },
-    viewer: { pieces, out, inside, turn: () => called.push('turn'), turnBy: () => called.push('turnBy') },
+    viewer: { pieces, out, inside, turn: () => called.push('turn'), turnBy: () => called.push('turnBy'), boxOf: () => [[10, 0, 5], [30, 20, 15]] },
+    playedValues: () => ({}),
     fitView: () => called.push('fit'),
     rec: { mark: () => called.push('mark') },
     recorder: { on: recording },
@@ -168,6 +169,14 @@ test('the light, the units, a sliding piece and "never mind" are listed only whe
   assert.deepEqual(having('pull it out 10 mm'), [4, 12]);
   assert.deepEqual(having('never mind'), [4]);
   assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+});
+
+test('a hinge goes up or down by an angle with one command, and what goes neither way is left to Claude', () => {
+  const runs = (axis) => commandsWith({ part: partWith([body, lid], [{ ...joint, type: 'hinge', axis }]), pieces: 2 });
+  for (const said of ['Raise the lid 20 degrees', 'Tilt the lid down 20 degrees']) {
+    assert.equal(runs('+Y')(said), 'stopPlay,swingPartly', said);
+    assert.equal(runs('+Z')(said), false, `${said}, on a turntable`);
+  }
 });
 
 test('several pieces are moved by one command, and that is listed only when two can move', () => {

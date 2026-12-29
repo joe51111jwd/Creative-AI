@@ -5488,13 +5488,14 @@ const OTHER_WAYS = [
 
 // "Lift the lid halfway", "open the lid up" or "flip it shut" as the "open the lid halfway", "open the lid" or "close it" that the rest of the app knows.
 // Lift, raise, lower, flip and fold only count for a piece on a hinge: "raise the shelf" may ask to move it in the design, and so may "lift the box" with the name of the whole part. Any other sentence comes back as it is.
-// "Raise the lid to 30" may be about its height, so there a number needs its unit.
+// "Raise the lid to 30" may be about its height, so there a number needs its unit. "Raise the lid 30 degrees" is by how much, see turnedUpOrDown().
 export function asOpenOrClose(plain, part, shownIn = 'mm') {
   for (const { said, way, hinge, lifts } of OTHER_WAYS) {
     const m = said.exec(plain);
     if (!m) continue;
     const verb = (way ?? m.groups.way) === 'open' ? 'open' : 'close';
     const { piece } = m.groups;
+    if (lifts && !/ to\b/.test(piece) && readSizes(piece).sizes.at(-1)?.unit === 'deg') continue;
     const among = lifts ? { ...part, name: '' } : part;
     // The whole name goes first, for a "pop up lid".
     for (const rest of [piece, piece.replace(/ (?:up|down|open|closed|shut)\b/, '')]) {
@@ -5593,6 +5594,59 @@ export function turnedPartly(plain, part) {
   if (!joints.length || isAngleSize(name, part)) return null;
   const { places, where } = movedFar(joints, far, true, ['at its end']);
   return where && joints.some(goesRound) ? null : { name, joints, places };
+}
+
+const UP_OR_DOWN = [
+  /^(?:raise|lift)(?: up)? the (?<name>.+?)(?: up)? (?:by )?#(?: up)?$/,
+  /^(?<down>lower) the (?<name>.+?)(?: down)? (?:by )?#(?: down)?$/,
+  /^(?:turn|rotate|bend|tilt|swing|move) the (?<name>.+?) up (?:by )?#$/,
+  /^(?:turn|rotate|bend|tilt|swing|move) the (?<name>.+?) (?:by )?# up$/,
+  /^(?:turn|rotate|bend|tilt|swing|move) the (?<name>.+?) (?<down>down) (?:by )?#$/,
+  /^(?:turn|rotate|bend|tilt|swing|move) the (?<name>.+?) (?:by )?# (?<down>down)$/,
+];
+const HARDLY = 0.1; // a middle that rises less than this for each radian, as a share of the size of the piece or of how far it is from the hinge, goes sideways
+
+// "Raise the shoulder 20 degrees", "bend the elbow up 30 degrees" or "tilt the wrist down 20 degrees": the same as turnedTo() gives, with the sign from
+// where the piece goes. `boxOf` gives the box around the groups in a list as they stand now, or null.
+// Null for all that turnedTo() leaves alone, for a name that is also that of an angle, and when a piece would go sideways or over the top.
+export function turnedUpOrDown(plain, part, boxOf) {
+  const { words: w, sizes } = readSizes(plain.replace(/ [-−–] ?(?=\.?\d)/g, ' minus '));
+  const size = sizes.at(-1);
+  if (size?.unit !== 'deg' || !(size.value > 0)) return null;
+  const said = [...w.slice(0, size.from), '#', ...w.slice(size.to)].join(' ').replace(ROUGH_WAY, '');
+  const { name, down } = UP_OR_DOWN.map((way) => way.exec(said)).find(Boolean)?.groups ?? {};
+  const joints = name ? jointsTurned(name, part) : [];
+  if (!joints.length || isAngleSize(name, part)) return null;
+  const placed = placedJoints(part);
+  const places = joints.map((j) => {
+    const hinge = placed.find((p) => p.id === j.id);
+    return hinge ? placeHigher(hinge, down ? -size.value : size.value, part, boxOf) : null;
+  });
+  return places.includes(null) ? null : { name, joints, places };
+}
+
+// Where a hinge from placedJoints() stands once its piece went up by an angle, or down by one below 0. Null when that is not clear.
+// An upright arm goes neither up nor down itself, so then what it carries tells.
+function placeHigher(hinge, angle, part, boxOf) {
+  for (const groups of [[hinge.group], carriedBy(hinge.group, part)]) {
+    const box = boxOf(groups);
+    if (!box) continue;
+    const arm = box[0].map((v, k) => (v + box[1][k]) / 2 - hinge.at[k]);
+    const height = (deg) => spin(arm, hinge.axis, deg)[2] + (hinge.axis[2] * (hinge.rise ?? 0) * deg) / 360;
+    const rises = ((height(1) - height(-1)) * 90) / Math.PI;
+    const half = Math.hypot(...box[0].map((v, k) => box[1][k] - v)) / 2;
+    if (Math.abs(rises) < HARDLY * Math.max(half, Math.hypot(...arm))) continue;
+    const place = within(hinge, hinge.now + Math.sign(rises) * angle);
+    return place === hinge.now || (height(place - hinge.now) - height(0)) * angle > 0 ? place : null;
+  }
+  return null;
+}
+
+// A group and all that sits on it, also by way of others.
+function carriedBy(group, { joints }) {
+  const groups = new Set([group]); // grows while it is walked
+  for (const on of groups) for (const j of joints) if (j.on === on) groups.add(j.group);
+  return [...groups];
 }
 
 // The hinges that a name means in a sentence about turning. None when a slide is among them, or for the name of the whole part.

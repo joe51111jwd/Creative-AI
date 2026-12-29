@@ -230,6 +230,30 @@ test('"bend the elbow a bit" moves the joint at once, and one undo takes it back
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 
+test('"raise the elbow 20 degrees" lifts the piece at once, whichever way its hinge turns, and one undo takes it back', async () => {
+  const at = (want) => until((w) => document.querySelector('#joints input')?.value === w, String(want));
+  for (const [axis, up] of [['-Y', 20], ['+Y', -20]]) {
+    await idle();
+    await bench.page.click('#new');
+    await sent('An arm with an elbow.', [
+      block('foot', 40, 20, 5), block('fore', 30, 10, 4, { group: 'forearm', at: [0, 0, 5] }), { joint: { ...lid, id: 'elbow', group: 'forearm', axis, at: [-15, 0, 5], min: -60, max: 60 } },
+    ]);
+    await at(0);
+    await idle();
+    const from = wordsSent();
+    for (const [words, place] of [['Raise the elbow 20 degrees.', up], ['Bend the elbow up 10 degrees.', up * 1.5], ['Tilt the elbow down 20 degrees.', up / 2]]) {
+      await speak(words);
+      await at(place);
+      await answered(`The elbow is at ${place}°.`);
+    }
+    for (const place of [up * 1.5, up, 0]) {
+      await undo();
+      await at(place);
+    }
+    assert.equal(wordsSent(), from, 'none of it went to Claude');
+  }
+});
+
 test('a sentence that says more than the command still goes to Claude', async () => {
   for (const words of ['Close the gap by 2 mm', 'Open it up to this position', 'Undo the last hole and make it bigger']) {
     await idle();

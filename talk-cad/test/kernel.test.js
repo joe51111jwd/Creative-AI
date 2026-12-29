@@ -2742,3 +2742,106 @@ test('a part with plain numbers, a spring and a hinge halves when its length doe
   sides(after).forEach((v, k) => near(v, sides(before)[k] / 2, 0.01));
   near(after.volume, before.volume / 8, 0.01);
 });
+
+// A bud of 10 x 8 x 6 on the left, and the right one made from it. The copy comes first in the list.
+const buds = (copy = {}, more = []) => part([
+  { id: 'right_bud', type: 'copy', group: 'right', of: 'left', mirror: 'X', ...copy },
+  block('w', 8, 6, { id: 'left_bud', group: 'left', at: [-20, 0, 0] }),
+  ...more,
+], { w: { value: 10, unit: 'mm' } });
+
+test('a mirrored copy of a group is the same body in its mirrored place', () => {
+  const stem = block(2, 2, 6, { id: 'stem', group: 'left', at: [-26, 0, 0] });
+  const out = kernel.build(buds({}, [stem]), { ghosts: ['right_bud'] });
+  clean(out);
+  near(out.volume, 2 * (480 + 24));
+  boxIs(out, [[-27, -4, 0], [27, 4, 6]]);
+  assert.equal(out.pieces, 2);
+  assert.equal(out.ghosts.right_bud.length, 1);
+});
+
+test('a changed size, a new hole and a removed step in the source show in the copy too', () => {
+  const p = buds();
+  near(kernel.build(p).volume, 960);
+  p.params.w.value = 12;
+  let out = kernel.build(p);
+  clean(out);
+  near(out.volume, 2 * 576);
+  boxIs(out, [[-26, -4, 0], [26, 4, 6]]);
+  p.features.push({ id: 'h', type: 'hole', group: 'left', at: [-20, 0, 6], d: 4 });
+  out = kernel.build(p);
+  clean(out);
+  near(out.volume, 2 * (576 - PI * 4 * 6));
+  p.features.pop();
+  near(kernel.build(p).volume, 2 * 576);
+});
+
+test('later steps of its group change only the copy', () => {
+  const out = kernel.build(buds({}, [{ id: 'h', type: 'hole', group: 'right', at: [20, 0, 6], d: 4 }]));
+  clean(out);
+  near(out.volume, 960 - PI * 4 * 6);
+});
+
+test('a copy is turned about the origin and then moved, also without a mirror', () => {
+  let out = kernel.build(buds({ mirror: undefined, move: ['w', 30, 0] }));
+  clean(out);
+  boxIs(out, [[-25, -4, 0], [-5, 34, 6]]);
+  out = kernel.build(buds({ rot: { axis: 'Z', deg: 90 }, move: [0, 0, 10] }));
+  clean(out);
+  boxIs(out, [[-25, -4, 0], [4, 25, 16]]);
+});
+
+test('a source and its copy each move on their own joint', () => {
+  const p = buds();
+  const slide = (group, now) => ({ id: `${group}_slide`, type: 'slide', group, axis: '+Z', min: 0, max: 50, now });
+  p.joints = [slide('left', 0), slide('right', 30)];
+  const boxes = () => {
+    const { vertices } = kernel.build(p);
+    const heights = (side) => Array.from(vertices).filter((_, i) => i % 3 === 2 && vertices[i - 2] * side > 0);
+    return [-1, 1].map((side) => [Math.min(...heights(side)), Math.max(...heights(side))]);
+  };
+  assert.deepEqual(boxes(), [[0, 6], [30, 36]]);
+  p.joints = [slide('left', 20), slide('right', 0)];
+  assert.deepEqual(boxes(), [[20, 26], [0, 6]]);
+});
+
+test.slow('a copy takes the springs along, and a hollow source raises no false warnings', () => {
+  const left = { group: 'left' };
+  const p = part([
+    block(20, 20, 20, { ...left, id: 'cup', at: [-30, 0, 0], hollow: { t: 2, open: ['+Z'] } }),
+    { ...left, id: 'coil', type: 'spring', at: [-30, 0, 1.5], d: 8, wire: 1, h: 12, turns: 5 },
+  ]);
+  const alone = kernel.build(p);
+  clean(alone);
+  p.features.push({ id: 'twin', type: 'copy', group: 'right', of: 'left', mirror: 'X' });
+  const both = kernel.build(p);
+  clean(both);
+  near(both.volume, 2 * alone.volume);
+  assert.equal(both.pieces, 2);
+  boxIs(both, [[-40, -10, 0], [40, 10, 20]]);
+});
+
+test('a copy of a copy follows the first one', () => {
+  const p = buds({}, [{ id: 'third', type: 'copy', group: 'far', of: 'right', move: [40, 0, 0] }]);
+  clean(kernel.build(p));
+  p.params.w.value = 12;
+  const out = kernel.build(p);
+  clean(out);
+  near(out.volume, 3 * 576);
+  boxIs(out, [[-26, -4, 0], [66, 4, 6]]);
+});
+
+test('a copy that has nothing to copy, copies itself or goes in a circle is reported', () => {
+  const problems = (p) => kernel.build(p).problems.map(({ id, level, text }) => `${id} ${level}: ${text}`);
+  assert.deepEqual(problems(buds({ of: 'middle' })), ['right_bud error: there is no group "middle" to copy']);
+  assert.deepEqual(problems(buds({ of: 'right' })), ['right_bud error: group "right" cannot copy itself: "of" names another group']);
+  const hidden = buds();
+  hidden.features[1].off = true;
+  assert.deepEqual(problems(hidden), ['right_bud error: group "left" is empty, so there is nothing to copy']);
+  delete hidden.features[1].off;
+  clean(kernel.build(hidden));
+  const circle = kernel.build(buds({}, [{ id: 'back', type: 'copy', group: 'left', of: 'right', mirror: 'X' }]));
+  assert.deepEqual(circle.problems.map((p) => p.id), ['right_bud', 'back']);
+  for (const { text } of circle.problems) assert.match(text, /would copy each other in a circle/);
+  near(circle.volume, 480);
+});

@@ -737,6 +737,12 @@ export function createKernel(r) {
     return distinct(all, f, f.type === 'spring' ? once(() => copies(sleeves(f, num), f, num)) : () => all);
   }
 
+  // A twin across the plane where the axis of that name is `at`.
+  function mirrored(s, axis, at = 0) {
+    const { letter } = axisOf(axis);
+    return s.clone().mirror({ X: 'YZ', Y: 'XZ', Z: 'XY' }[letter], AXES[letter].map((v) => v * at));
+  }
+
   function copies(list, f, num) {
     let out = list;
     if (f.rot) {
@@ -762,10 +768,7 @@ export function createKernel(r) {
         if (n > 200) throw new Error('too many copies');
         for (const s of out) for (let i = 0; i < n; i++) next.push(s.clone().rotate(step * i, center, ax.dir));
       } else if (rep.mirror) {
-        const ax = axisOf(rep.mirror);
-        const o = AXES[ax.letter].map((v) => v * num(rep.at ?? 0));
-        const plane = { X: 'YZ', Y: 'XZ', Z: 'XY' }[ax.letter];
-        for (const s of out) next.push(s, s.clone().mirror(plane, o));
+        for (const s of out) next.push(s, mirrored(s, rep.mirror, num(rep.at ?? 0)));
       } else throw new Error('unknown repeat');
       out = next;
     }
@@ -1382,6 +1385,24 @@ export function createKernel(r) {
     }
   }
 
+  // ---------- copies of a group ----------
+
+  // Adds what another group is made of: mirrored first, then turned, then moved. `source` is
+  // { made } with the body and springs of that group, or { wrong } with why there are none.
+  function copyGroup(body, f, num, source, keepTool, keepSprings) {
+    if (source.wrong) throw new Error(source.wrong);
+    const put = (s) => {
+      let out = f.mirror ? mirrored(s, f.mirror) : s.clone();
+      if (f.rot) out = out.rotate(num(f.rot.deg), points(f.rot.about, num)[0], axisOf(f.rot.axis).dir);
+      return f.move ? out.translate(points(f.move, num)[0]) : out;
+    };
+    const solids = source.made.body?.solids.length ? [put(source.made.body)] : [];
+    const springs = source.made.springs.map(put);
+    keepTool([...solids, ...springs], { op: 'add', solids: () => solids });
+    keepSprings(springs);
+    return body && solids.length ? combine(body, solids, 'fuse') : solids[0] ?? body;
+  }
+
   // ---------- one step ----------
 
   // Whether a hole cuts only with the bit by which its tool starts early: then it
@@ -1399,7 +1420,8 @@ export function createKernel(r) {
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
   // fused in, its long round wire would be meshed as finely as the rest every time.
   // `keepCopies` gets what findMisses() needs of a cut, as only a warning comes of that.
-  function step(body, f, num, warn, keepTool, keepSprings, keepCopies, earlier) {
+  function step(body, f, num, warn, keepTool, keepSprings, keepCopies, earlier, source) {
+    if (f.type === 'copy') return copyGroup(body, f, num, source, keepTool, keepSprings);
     if (f.type === 'fillet' || f.type === 'chamfer') {
       if (!body) throw new Error('there is no solid yet');
       return blend(body, f, num, warn);
@@ -2030,13 +2052,31 @@ export function createKernel(r) {
     const rows = []; // finds the copies that miss the part, for each step that cuts several
     const stepSolids = []; // in step order, whatever their group
     const groups = new Map(); // the body and springs of each; steps without a group share the fixed one
-    part.features.forEach((f, i) => {
-      if (f.off) return;
-      const group = f.group ?? '';
-      if (!chains.has(group)) chains.set(group, []);
+    const entries = []; // of each step, by its place in the list
+    const groupOf = (f) => f.group ?? '';
+    const copiesFrom = (from, to, met = new Set()) => from === to || (!met.has(from) && Boolean(met.add(from))
+      && part.features.some((f) => !f.off && f.type === 'copy' && groupOf(f) === from && copiesFrom(f.of, to, met)));
+    // What a copy is made from, built first wherever its steps stand.
+    const sourceOf = (f) => {
+      if (f.of === groupOf(f)) return { wrong: `group "${f.of}" cannot copy itself: "of" names another group` };
+      if (!part.features.some((x) => x.group && x.group === f.of)) return { wrong: `there is no group "${f.of}" to copy` };
+      if (copiesFrom(f.of, groupOf(f))) return { wrong: `it cannot copy "${f.of}": that group is itself a copy of this one, so they would copy each other in a circle` };
+      part.features.forEach((x, i) => x.group === f.of && make(x, i));
+      const made = groups.get(f.of);
+      const keys = (chains.get(f.of) ?? []).map((e) => e.key);
+      return made?.body?.solids.length || made?.springs.length ? { made, keys } : { wrong: `group "${f.of}" is empty, so there is nothing to copy`, keys };
+    };
+    const make = (f, i) => {
+      if (f.off || entries[i]) return;
+      const group = groupOf(f);
+      if (!chains.has(group)) {
+        chains.set(group, []);
+        groups.set(group, { body: null, springs: [] });
+      }
       const chain = chains.get(group);
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
-      const key = JSON.stringify([f, uses]);
+      const source = f.type === 'copy' ? sourceOf(f) : null;
+      const key = JSON.stringify(source ? [f, uses, source.wrong, source.keys] : [f, uses]);
       // Only good while every earlier step of the group came from the same chain. An entry is
       // only ever reused after the very entries it was built on, so the one before tells.
       const at = chain.length;
@@ -2044,7 +2084,7 @@ export function createKernel(r) {
       if (!entry) {
         changed = true;
         if (i > 400) throw new Error('too many steps');
-        entry = { key, f, made: groups.get(group) ?? { body: null, springs: [] }, problems: [], tools: null, solid: null, misses: null };
+        entry = { key, f, made: groups.get(group), problems: [], tools: null, solid: null, misses: null };
         onStep?.(f.id);
         try {
           let { springs } = entry.made;
@@ -2055,7 +2095,7 @@ export function createKernel(r) {
             springs = [...springs, ...list];
           }, (before, box, list) => {
             if (list.length > 1) entry.misses = { found: null, look: () => missed(f, before, box, list) };
-          }, chain);
+          }, chain, source);
           entry.made = { body, springs };
         } catch (err) {
           entry.problems.push({ id: f.id, level: 'error', text: reason(err) });
@@ -2064,6 +2104,12 @@ export function createKernel(r) {
       }
       chain.push(entry);
       groups.set(group, entry.made);
+      entries[i] = entry;
+    };
+    part.features.forEach(make);
+    part.features.forEach((f, i) => {
+      const entry = entries[i];
+      if (!entry) return;
       problems.push(...entry.problems);
       if (entry.tools) toolShapes[f.id] = entry.tools;
       if (entry.solid) stepSolids.push(entry.solid);

@@ -1043,3 +1043,19 @@ test('a part with a hollow body or a spring has an inside to show, and a hidden 
     assert.equal(hasInside(part({ ...step, off: true })), false);
   }
 });
+
+test('a copy keeps the group it names when sizes are renamed or scaled, and does not use a size of that name', () => {
+  const guess = (value) => ({ label: 'x', value, unit: 'mm', source: 'guess' });
+  const p = withParams({ length: guess(100), left: guess(10), gap: guess(5) });
+  const feature = { id: 'twin', type: 'copy', group: 'right', of: 'left', mirror: 'X', move: ['gap', 8, 0], rot: { axis: 'Z', deg: 90 } };
+  assert.equal(applyLine(p, { feature }).changed, true);
+  assert.deepEqual([...paramsUsed(feature, p)], ['gap']);
+  const names = { sizes: new Map([['left', 'left_2'], ['gap', 'gap_2']]) };
+  const { feature: renamed } = lineForPiece({ feature }, { steps: ['twin'], shared: [], group: 'right' }, p, names).line;
+  assert.deepEqual(renamed, { ...feature, move: ['gap_2', 8, 0] });
+  const old = clone(p.params.length);
+  Object.assign(p.params.length, { value: 200, source: 'said' });
+  scaleGuesses(p, 'length', old, 100);
+  assert.deepEqual(p.features[0], { ...feature, move: ['gap', 16, 0] });
+  assert.match(applyLine(p, { feature: { id: 'lost', type: 'copy', group: 'right' } }).text, /no usable group name in "of"/);
+});

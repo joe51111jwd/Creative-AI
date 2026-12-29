@@ -93,6 +93,14 @@ test('every kind of body is measured', () => {
   assert.deepEqual(piecesOf(build({}, [plate, ...large])).map((p) => p.id), ['plate', 'knob', 'handle', 'cone', 'ball', 'pebble']);
 });
 
+test('a copy counts as large as what it copies, and a circle of copies does no harm', () => {
+  const copy = (id, group, of) => ({ id, type: 'copy', group, of, mirror: 'X' });
+  const bud = { id: 'left_bud', group: 'left', type: 'extrude', depth: 20, shape: rect(30, 30) };
+  const clip = { id: 'clip', group: 'right', type: 'extrude', depth: 2, shape: rect(4, 4) };
+  assert.deepEqual(steps(piecesOf(build({}, [bud, copy('right_bud', 'right', 'left'), clip]))), { left_bud: ['left_bud'], right_bud: ['right_bud', 'clip'] });
+  assert.deepEqual(steps(piecesOf(build({}, [copy('a', 'left', 'right'), copy('b', 'right', 'left')]))), { a: ['a'], b: ['b'] });
+});
+
 test('each piece gets the pictures that name it by group, step or name', () => {
   const base = shot('bottom', ['Base']);
   const top = shot('left', ['top']);

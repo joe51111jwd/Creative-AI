@@ -64,6 +64,13 @@ function breadth(f, scope) {
   }
 }
 
+// The same for any step. A copy has no size of its own: it is as broad as the broadest step it copies.
+function broadest(f, part, scope, met = []) {
+  if (!adds(f) || met.includes(f)) return 0;
+  if (f.type !== 'copy') return breadth(f, scope);
+  return Math.max(0, ...part.features.filter((x) => x.group && x.group === f.of).map((x) => broadest(x, part, scope, [...met, f])));
+}
+
 // ---------- which steps go together ----------
 
 // The bodies whose id shares the most words with this text: "mag_marks" is of the "magazine".
@@ -133,7 +140,7 @@ const namesOf = (piece) => new Set([piece.group, piece.name, ...piece.steps].fil
 // the sizes they use, those of them other pieces use too, and its pictures with the best one first.
 export function piecesOf(part, views = []) {
   const scope = scopeOf(part);
-  const size = new Map(part.features.map((f) => [f, adds(f) ? breadth(f, scope) : 0]));
+  const size = new Map(part.features.map((f) => [f, broadest(f, part, scope)]));
   const largest = Math.max(...size.values());
   const groups = Map.groupBy(part.features, (f) => f.group);
   const pieces = [...groups.values()].flatMap((steps) => split(steps, size, largest)).map(({ body, steps }) => ({

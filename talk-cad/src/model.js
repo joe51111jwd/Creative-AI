@@ -11,7 +11,7 @@ export const UNITS = ['mm', 'cm', 'in', 'deg', ''];
 //   tap:   measured on a frozen photo said:  spoken    typed: typed in the list
 export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
 
-export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'loft', 'fillet', 'chamfer', 'shell'];
+export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'loft', 'copy', 'fillet', 'chamfer', 'shell'];
 
 // What a picture can show, in the frame of the model.
 const SEEN_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'inside'];
@@ -109,7 +109,7 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'on'].includes(k)) walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'on', 'of'].includes(k)) walk(x);
   };
   walk(feature);
   return used;
@@ -309,6 +309,7 @@ function applyFeature(part, line) {
   if (typeof f.id !== 'string' || !NAME.test(f.id)) return { kind: 'error', text: 'a step has no usable id' };
   if (!TYPES.includes(f.type)) return { kind: 'error', text: `step "${f.id}" has unknown type "${f.type}"` };
   if (f.group !== undefined && !isName(f.group)) return { kind: 'error', text: `step "${f.id}" has no usable group name` };
+  if (f.type === 'copy' && !isName(f.of)) return { kind: 'error', text: `step "${f.id}" has no usable group name in "of"` };
   const at = part.features.findIndex((x) => x.id === f.id);
   if (at >= 0) {
     if (part.features[at].off && f.off === undefined) f = { ...f, off: true }; // they hid it, so new sizes do not show it
@@ -377,7 +378,7 @@ function applyRemove(part, id) {
 }
 
 // Words in a step or joint that are never sizes: what is under these keys, and these values.
-const PLAIN_KEYS = ['id', 'label', 'group', 'on', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread'];
+const PLAIN_KEYS = ['id', 'label', 'group', 'on', 'of', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread'];
 const PLAIN_VALUES = ['all', 'through'];
 // Keys in a step whose numbers are counts or degrees.
 const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg'];

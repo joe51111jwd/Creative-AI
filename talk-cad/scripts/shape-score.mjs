@@ -63,8 +63,8 @@ for (const p of [[0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 2, 1], [2, 1, 0], [1, 0, 2
   for (const s of [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) TURNS.push(p.map((axis, i) => [axis, s[i] * odd]));
 }
 
-const matrix = (turn) => [0, 1, 2].map((row) => turn.map(([axis, sign]) => (axis === row ? sign : 0)));
-const apply = (m, v) => m.map((row) => dot(row, v));
+export const matrix = (turn) => [0, 1, 2].map((row) => turn.map(([axis, sign]) => (axis === row ? sign : 0)));
+export const apply = (m, v) => m.map((row) => dot(row, v));
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const minus = (a, b) => a.map((x, i) => x - b[i]);
@@ -217,6 +217,7 @@ function piecesAt(truth, model, pose) {
   const m = matrix(turn);
   const laid = model.bodies.map(({ group, body, joint }) => ({
     group,
+    own: body,
     body: lay(body, from, pose, onto),
     joint: joint && {
       ...joint,
@@ -236,6 +237,9 @@ function piecesAt(truth, model, pose) {
   return {
     pieces: truth.bodies.map((t) => ({ group: t.group, score: match.get(t)?.score ?? 0 })),
     moves: truth.bodies.filter((t) => t.joint).map((t) => ({ group: t.group, score: moveScore(t.joint, match.get(t)?.l.joint, t.body, long), as: match.get(t)?.l.group })),
+    bodies: truth.bodies,
+    pairs: [...match].map(([t, { l }]) => ({ truth: t, model: { group: l.group, body: l.own, joint: l.joint } })),
+    pose,
   };
 }
 
@@ -244,10 +248,13 @@ function piecesAt(truth, model, pose) {
 // on the truth once, as for `shape`, and no piece is moved on its own. Where the whole
 // looks the same from several sides, the pieces tell which it is, and then the joints.
 // `as` is the group of the model that was taken for a moving piece.
+// For tieScore() it also hands out the `bodies` of the truth, the `pairs` that belong together,
+// and the `pose` that lays the model on the truth. In a pair the model's body is as it was built,
+// and its joint is laid on the truth.
 export function pieceScore(truth, model, poses) {
   if (!model.bodies.length) {
     const none = ({ group }) => ({ group, score: 0 });
-    return { pieces: truth.bodies.map(none), moves: truth.bodies.filter((t) => t.joint).map(none) };
+    return { pieces: truth.bodies.map(none), moves: truth.bodies.filter((t) => t.joint).map(none), bodies: truth.bodies, pairs: [], pose: null };
   }
   const tries = (poses ?? shapeScore(truth, model).poses()).map((pose) => piecesAt(truth, model, pose));
   const mean = (list) => list.reduce((sum, x) => sum + x.score, 0) / (list.length || 1);

@@ -28,6 +28,8 @@
 // The cases then go one by one, so that four calls stay the most at once.
 // "outline side", "outline front" and "outline above" compare only the filled outlines from there,
 // so slanted sides and bevels show in them. They are of the last model, after --check if given.
+// "ties" says, for a part with pieces that move each other, how much of that movement the model
+// gets right: a crank that leaves its piston standing still gets 0.
 // "sides right" counts the photos whose side Claude named as the camera saw it, of those
 // it was asked to name. Slanted photos that show two sides about equally are left out.
 // "answers (clock)" gives, for each of Claude's answers, the seconds on the clock until its first
@@ -51,6 +53,7 @@ import { minus, now, plus } from './stopwatch.mjs';
 import { findPart, movementPicture, plainMesh, readyPicture } from './sheet.mjs';
 import { outlineScores } from './outline-overlap.mjs';
 import { limitsText, pieceScore, shapeScore, throughHoles, turnMesh } from './shape-score.mjs';
+import { tieScore } from './tie-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { inWhole } from '../src/camera.js';
 import { movementText } from '../src/movement.js';
@@ -351,9 +354,11 @@ async function runCase(c, run) {
     const clear = turns.flatMap((t) => t.photos).filter((p) => p.asked && p.side);
     const dims = (b) => [0, 1, 2].map((k) => +(b[1][k] - b[0][k]).toFixed(1)).sort((x, y) => x - y).join(' x ');
     if (c.truth.features.some((f) => f.group)) {
-      const { pieces, moves } = pieceScore(truthOut, { ...report, bodies: report.empty ? [] : kernel.bodies() }, after.poses?.());
+      const found = pieceScore(truthOut, { ...report, bodies: report.empty ? [] : kernel.bodies() }, after.poses?.());
       const list = (scores) => scores.map((s) => `${s.group || 'fixed'} ${pct(s.score)}`).join(', ') || '-';
-      Object.assign(row, { pieces: list(pieces), moves: list(moves), limits: limitsText(c.truth, part, moves) });
+      Object.assign(row, { pieces: list(found.pieces), moves: list(found.moves), limits: limitsText(c.truth, part, found.moves) });
+      const ties = tieScore(c.truth, part, found);
+      if (ties !== null) row.ties = pct(ties);
     }
     Object.assign(row, {
       'sides right': `${clear.filter((p) => p.named?.side === p.side).length}/${clear.length}`,

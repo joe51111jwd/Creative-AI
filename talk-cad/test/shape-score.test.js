@@ -59,7 +59,8 @@ test('a lid that is not there gets nothing, and neither does an empty model', ()
   assert.equal(pieces.lid, 0);
   assert.equal(moves.lid, 0);
   assert.ok(pieces.fixed > 90, `the box is still in its place: ${pieces.fixed}`);
-  assert.deepEqual(pieceScore(truth, { bodies: [] }), { pieces: [{ group: '', score: 0 }, { group: 'lid', score: 0 }], moves: [{ group: 'lid', score: 0 }] });
+  const none = pieceScore(truth, { bodies: [] });
+  assert.deepEqual({ pieces: none.pieces, moves: none.moves }, { pieces: [{ group: '', score: 0 }, { group: 'lid', score: 0 }], moves: [{ group: 'lid', score: 0 }] });
 });
 
 test('a joint loses a share for each thing that is wrong, and the shapes keep their score', () => {

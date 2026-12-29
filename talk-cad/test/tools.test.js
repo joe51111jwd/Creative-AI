@@ -18,6 +18,24 @@ test('typing over a size rebuilds the example', async () => {
   await bench.page.click('#undo');
 });
 
+test('a size box reads thousands, metres and feet, and puts back what it cannot read', async () => {
+  const { page } = bench;
+  const type = async (typed) => {
+    await size('Overall width').fill(typed);
+    await size('Overall width').press('Enter');
+  };
+  for (const [typed, shown, long] of [['1,200', '1200 mm', '1200 mm'], ['3 m', '300 cm', '3000 mm'], ['6 ft', '72 in', '1828.8 mm']]) {
+    await type(typed);
+    await dimsAre(long, '40 mm', '35 mm');
+    assert.equal(await size('Overall width').inputValue(), shown);
+    await page.click('#undo');
+    await dimsAre('60 mm', '40 mm', '35 mm');
+  }
+  await type('abc 5 xyz');
+  assert.equal(await size('Overall width').inputValue(), '60 mm');
+  await dimsAre('60 mm', '40 mm', '35 mm');
+});
+
 test('saves STEP, STL and a project that opens again', async () => {
   for (const [format, head] of [['step', /^ISO-10303-21/], ['stl', null], ['json', /^\{/]]) {
     await bench.page.locator('#save').evaluate((d) => (d.open = true));

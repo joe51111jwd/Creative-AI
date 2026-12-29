@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, clone, emptyPart, evaluate, formatSize, lineReader, onlyFiller, paramsUsed, quickEdit, readSizes, stillWanted } from '../src/model.js';
+import { answersYesNo, applyLine, clone, emptyPart, evaluate, formatSize, lineReader, onlyFiller, paramsUsed, quickEdit, readSizes, stillWanted, typedSize } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -152,8 +152,34 @@ test('spoken sizes', () => {
   assert.deepEqual(one('six point three five'), [6.35, null]);
   assert.deepEqual(one('half an inch'), [0.5, 'in']);
   assert.deepEqual(one('5/16 inch'), [0.3125, 'in']);
+  assert.deepEqual(one('overall width 1,200 mm'), [1200, 'mm']);
+  assert.deepEqual(one('1,234,567.5'), [1234567.5, null]);
+  assert.deepEqual(one('overall width six feet'), [72, 'in']);
+  assert.deepEqual(one('6 feet 2 inches'), [74, 'in']);
+  assert.deepEqual(one('6 ft and 2 1/2 in'), [74.5, 'in']);
+  assert.deepEqual(one('half a foot'), [6, 'in']);
+  assert.deepEqual(one('1.1 metres'), [110, 'cm']);
+  assert.deepEqual(readSizes('60, 40').sizes.map((x) => x.value), [60, 40]);
+  assert.deepEqual(readSizes('12,5').sizes.map((x) => x.value), [12, 5]);
+  assert.deepEqual(readSizes('6 feet by 2 inches').sizes.map((x) => x.value), [72, 2]);
   assert.equal(readSizes('60 by 40 by 5').sizes.length, 3);
   assert.equal(readSizes('there is a hole here').sizes.length, 0);
+});
+
+test('typed sizes', () => {
+  const typed = (t) => {
+    const r = typedSize(t);
+    return r && [r.value, r.unit];
+  };
+  assert.deepEqual(typed('1,200'), [1200, null]);
+  assert.deepEqual(typed('3 m'), [300, 'cm']);
+  assert.deepEqual(typed('3m'), [300, 'cm']);
+  assert.deepEqual(typed('6 ft'), [72, 'in']);
+  assert.deepEqual(typed('6ft 2in'), [74, 'in']);
+  assert.deepEqual(typed('45°'), [45, 'deg']);
+  assert.deepEqual(typed('1 1/2 in'), [1.5, 'in']);
+  assert.deepEqual(typed('-5'), [-5, null]);
+  for (const t of ['', '-', 'abc', 'abc 5 xyz', '5 xyz', '60, 40', '12,5', '-5 mm']) assert.equal(typed(t), null, t);
 });
 
 test('instant edits only fire on an exact, unambiguous size name', () => {
@@ -166,6 +192,8 @@ test('instant edits only fire on an exact, unambiguous size name', () => {
   assert.equal(quickEdit('the hole diameter is 1/4 inch', p).unit, 'in');
   assert.equal(quickEdit('tilt angle is 45', p).unit, 'deg');
   assert.equal(quickEdit('wall thickness 2', p, 'in').unit, 'in');
+  assert.deepEqual(quickEdit('wall thickness six feet', p), { param: 't', value: 72, unit: 'in', source: 'said', label: 'Wall thickness' });
+  assert.equal(quickEdit('wall thickness 1,200 mm', p).value, 1200);
   assert.equal(quickEdit('tilt angle is 45 mm', p), null);
   assert.equal(quickEdit('the hole is 5 from the edge', p), null);
   assert.equal(quickEdit('the second hole diameter is 6', p), null);

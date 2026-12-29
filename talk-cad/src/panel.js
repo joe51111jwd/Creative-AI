@@ -1,5 +1,5 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
-import { MM, formatSize, paramsUsed, readSizes, toBase } from './model.js';
+import { MM, formatSize, paramsUsed, toBase, typedSize } from './model.js';
 
 const FROM = { guess: 'guess', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
 const $ = (id) => document.getElementById(id);
@@ -41,10 +41,8 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
       }
     };
     input.onchange = () => {
-      const read = readSizes(input.value).sizes[0];
-      const plain = Number(input.value);
-      const value = input.value.trim().startsWith('-') ? plain : read?.value;
-      if (Number.isFinite(value) && input.value.trim()) onSize(name, value, read?.unit ?? shown(p).unit);
+      const read = typedSize(input.value);
+      if (read) onSize(name, read.value, read.unit ?? shown(p).unit);
       else input.value = text(p);
     };
     const row = el('li', { className: `${p.source === 'guess' ? 'guess' : ''} ${asked ? 'asked' : ''}` },

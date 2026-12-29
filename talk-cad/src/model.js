@@ -305,14 +305,15 @@ export function lineReader(onObject, onBad = () => {}) {
 const ONES = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
 const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const DENOM = { half: 2, halves: 2, third: 3, thirds: 3, quarter: 4, quarters: 4, fourth: 4, fourths: 4, eighth: 8, eighths: 8, sixteenth: 16, sixteenths: 16, 'thirty-second': 32, 'thirty-seconds': 32 };
-const UNIT_WORDS = { mm: 'mm', millimeter: 'mm', millimeters: 'mm', millimetre: 'mm', millimetres: 'mm', mil: 'mm', mils: 'mm', cm: 'cm', centimeter: 'cm', centimeters: 'cm', centimetre: 'cm', centimetres: 'cm', in: 'in', inch: 'in', inches: 'in', '"': 'in', deg: 'deg', degree: 'deg', degrees: 'deg', '°': 'deg' };
+const UNIT_WORDS = { mm: 'mm', millimeter: 'mm', millimeters: 'mm', millimetre: 'mm', millimetres: 'mm', mil: 'mm', mils: 'mm', cm: 'cm', centimeter: 'cm', centimeters: 'cm', centimetre: 'cm', centimetres: 'cm', in: 'in', inch: 'in', inches: 'in', '"': 'in', m: 'm', meter: 'm', meters: 'm', metre: 'm', metres: 'm', ft: 'ft', foot: 'ft', feet: 'ft', deg: 'deg', degree: 'deg', degrees: 'deg', '°': 'deg' };
 
 function words(text) {
   return text
     .toLowerCase()
+    .replace(/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?!,?\d)/g, (n) => n.replaceAll(',', ''))
     .replace(/[½¼¾⅛⅜⅝⅞]/g, (c) => ` ${{ '½': '1/2', '¼': '1/4', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8' }[c]} `)
     .replace(/thirty[ -]seconds?\b/g, (m) => m.replace(' ', '-'))
-    .replace(/(\d)\s*(mm|cm|in|deg|"|°)(?=$|[\s,.])/g, '$1 $2')
+    .replace(/(\d)\s*(mm|cm|m|in|ft|deg|"|°)(?=$|[\s,.])/g, '$1 $2')
     .replace(/(\d)-(\d+\/\d+)/g, '$1 $2')
     .replace(/(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(?=one|two|three|four|five|six|seven|eight|nine)/g, '$1 ')
     .replace(/[,;:!?]|\.(?!\d)/g, ' ')
@@ -384,8 +385,22 @@ export function readSizes(text) {
     let unit = null;
     if (Object.hasOwn(UNIT_WORDS, w[next] ?? '')) {
       unit = UNIT_WORDS[w[next++]];
-      // "an inch and a half", "2 inches and 3 eighths"
-      if (unit === 'in' && w[next] === 'and') {
+      // A size is never stored in metres or feet.
+      if (unit === 'm') {
+        value = +(value * 100).toFixed(6);
+        unit = 'cm';
+      }
+      if (unit === 'ft') {
+        value = +(value * 12).toFixed(6);
+        // "6 feet 2 inches"
+        const more = readNumber(w, w[next] === 'and' ? next + 1 : next);
+        if (more && more.value < 12 && UNIT_WORDS[w[more.next]] === 'in') {
+          value += more.value;
+          next = more.next + 1;
+        }
+        unit = 'in';
+      } else if (unit === 'in' && w[next] === 'and') {
+        // "an inch and a half", "2 inches and 3 eighths"
         const more = readNumber(w, next + 1);
         if (more && more.value < 1) {
           value += more.value;
@@ -398,6 +413,15 @@ export function readSizes(text) {
     i = next;
   }
   return { words: w, sizes: out };
+}
+
+// What was typed into a size box, or null unless all of it was understood.
+export function typedSize(text) {
+  const t = text.trim();
+  if (t.startsWith('-')) return Number.isFinite(Number(t)) ? { value: Number(t), unit: null } : null;
+  const { words: w, sizes } = readSizes(t);
+  if (sizes.length !== 1 || sizes[0].from > 0 || sizes[0].to < w.length) return null;
+  return { value: sizes[0].value, unit: sizes[0].unit };
 }
 
 const FILLER = new Set('the a an is are its it it\'s this that make set change to at be should now so ok okay um uh and of actually about exactly equals equal measures measure measured measuring reads just please let\'s'.split(' '));

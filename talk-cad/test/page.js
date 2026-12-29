@@ -60,7 +60,8 @@ export function openPage(setUp, { build = true } = {}) {
     // A motion-JPEG "camera": the four pictures, each held for a while.
     const clip = path.join(mkdtempSync(path.join(tmpdir(), 'talk-cad-')), 'camera.mjpeg');
     writeFileSync(clip, Buffer.concat([1, 2, 3, 4].flatMap((i) => Array(90).fill(readFileSync(`example/${i}.jpg`)))));
-    browser = await chromium.launch({ args: ['--auto-accept-this-tab-capture', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${clip}`] });
+    // Without its GPU buffers off, the fake camera freezes on a Mac once it is also being filmed.
+    browser = await chromium.launch({ args: ['--auto-accept-this-tab-capture', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--disable-video-capture-use-gpu-memory-buffer', `--use-file-for-fake-video-capture=${clip}`] });
     const context = await browser.newContext({ viewport: { width: 1360, height: 850 } });
     const page = (bench.page = await context.newPage());
     page.setDefaultTimeout(9000);

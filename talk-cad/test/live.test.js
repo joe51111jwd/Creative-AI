@@ -47,6 +47,68 @@ test('what they say while it studies the pictures is done at once, and neither i
   assert.equal(bench.answers.length, 0, 'the words were asked for again on top of what the pictures added');
 });
 
+// How often a sentence was sent as something new to act on.
+const sentAsNew = (words) => bench.asked.filter((a) => a.prompt.split('NEW words:\n')[1]?.includes(words)).length;
+const caption = (words) => until((w) => document.querySelector('#said').textContent === w, words);
+// A new block, with a slow look at its pictures under way that finds a hole.
+async function slowLook(...answers) {
+  await idle();
+  await speak('new part');
+  bench.answers = [block(77), ...answers];
+  bench.looks = [[{ wait: 5000 }, { say: 'There is a hole.' }, hole]];
+  const from = looks();
+  await speak('It is a small flat block.');
+  await dimsAre('77 mm', '20 mm', '10 mm');
+  for (let i = 0; i < 50 && looks() === from; i++) await wait(100);
+  assert.equal(looks(), from + 1);
+}
+async function landed(count) {
+  await until((n) => document.querySelectorAll('#steps li').length === n, count);
+  await idle();
+  await wait(1500); // longer than it waits before asking about words
+  await idle();
+}
+
+test('words that changed nothing are not asked again once the pictures land', async () => {
+  await slowLook([{ say: 'Noted, the back.' }]);
+  await speak('That is more the back.');
+  await caption('Noted, the back.');
+  await landed(2);
+  assert.equal(sentAsNew('That is more the back.'), 1);
+});
+
+test('words that changed a size are asked once more, and the size holds', async () => {
+  const wider = [{ say: 'Wider.' }, { param: 'w', value: 90, source: 'said' }];
+  await slowLook(wider, wider);
+  await speak('Out to where my finger is.');
+  await dimsAre('90 mm', '20 mm', '10 mm');
+  await landed(2);
+  assert.equal(sentAsNew('Out to where my finger is.'), 2);
+  await dimsAre('90 mm', '20 mm', '10 mm');
+});
+
+test('a size set on the spot is kept without asking', async () => {
+  await slowLook();
+  await speak('Make the w 85 mm.');
+  await dimsAre('85 mm', '20 mm', '10 mm');
+  await landed(2);
+  assert.equal(sentAsNew('Make the w 85 mm.'), 0);
+  await dimsAre('85 mm', '20 mm', '10 mm');
+});
+
+test('a size set on the spot is asked for when the pictures land without it', async () => {
+  const lip = (value, source) => [{ say: `A lip of ${value}.` }, { param: 'lip', value, source }, { feature: { id: 'lip_step', type: 'extrude', depth: 'lip', at: [0, 0, 10], shape: { kind: 'rect', w: 10, h: 10 } } }];
+  await slowLook(lip(3, 'guess'), lip(6, 'said'));
+  await speak('There is a raised bit on top.');
+  await dimsAre('77 mm', '20 mm', '13 mm');
+  await speak('Make the lip 6 mm.');
+  await dimsAre('77 mm', '20 mm', '16 mm');
+  await landed(3);
+  assert.equal(sentAsNew('Make the lip 6 mm.'), 1);
+  assert.equal(sentAsNew('There is a raised bit on top.'), 2);
+  await dimsAre('77 mm', '20 mm', '16 mm');
+});
+
 test('it was recorded too, with what led to what', async () => {
   await idle();
   await wait(800);

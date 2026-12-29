@@ -290,7 +290,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     if (turn) overtake();
     why = trace('edit', { line }, why);
     edit(() => applyLine(s.part, line), stepsUsing(s.part, line.param));
-    s.talk.push({ who: 'person', text });
+    s.talk.push({ who: 'person', text, event: why, size: line.param });
     say(`${line.label} is ${formatSize(line.value, line.unit)}.`);
     settleAsk(line.param);
     if (dropped) {
@@ -432,7 +432,7 @@ async function ask(task, unprompted = false) {
   if (building && task === 'talk') task = 'words';
   const quick = task === 'rough' || task === 'words';
   const mine = (turn = {
-    task, unprompted, stop: new AbortController(), before: null, touched: new Set(), errors: [], ask: null,
+    task, unprompted, stop: new AbortController(), before: null, touched: new Set(), errors: [], ask: null, said,
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], // what it was given, and what it says once overtaken
   });
   const gone = () => mine !== turn && mine !== aside;
@@ -513,7 +513,8 @@ function overtake() {
 }
 
 // What it found goes onto the part it was given. Sizes and joint angles they have set since are
-// kept, and what they said since is asked for again on top.
+// kept. What they said since is asked for again on top if it had changed the
+// part, or had set a size on the spot that is now gone.
 async function land(mine) {
   if (turn) await new Promise((free) => (mine.free = free));
   if (mine !== aside) return;
@@ -535,7 +536,13 @@ async function land(mine) {
     const joint = s.part.joints?.find((j) => j.id === id);
     if (joint && angle !== mine.part.joints?.find((j) => j.id === id)?.now) joint.now = Math.min(Math.max(angle, joint.min), joint.max);
   }
-  for (const t of s.talk) if (t.who === 'person' && !mine.talk.includes(t)) t.fresh = true;
+  for (const t of s.talk) {
+    if (t.who !== 'person' || mine.talk.includes(t)) continue;
+    if (!t.changed && !(t.size && !s.part.params[t.size])) continue;
+    t.fresh = true;
+    delete t.changed; // its next answer decides anew
+    delete t.size;
+  }
   rebuild([...mine.touched]);
   draw();
 }
@@ -594,6 +601,7 @@ function take(line, mine) {
     draw();
   }
   if (!res.changed) return;
+  if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
   if (res.kind === 'feature') mine.touched.add(res.id);
   const ghosts = res.kind === 'feature' ? [res.id] : res.kind === 'param' && !res.isNew ? stepsUsing(s.part, res.name) : [];
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) rebuild(ghosts);
@@ -918,7 +926,7 @@ function useReading() {
   edit(() => {
     s.part.params[hit[0]] = { label: hit[1].label, value: reading.value, unit: reading.unit, source: 'tap' };
   }, stepsUsing(s.part, hit[0]));
-  s.talk.push({ who: 'person', text: `${hit[1].label} measures ${reading.value} ${reading.unit}.` });
+  s.talk.push({ who: 'person', text: `${hit[1].label} measures ${reading.value} ${reading.unit}.`, size: hit[0] });
   say(`${hit[1].label} is ${reading.value} ${reading.unit}.`);
   settleAsk(hit[0]);
   save();

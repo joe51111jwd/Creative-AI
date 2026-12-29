@@ -117,4 +117,23 @@ test('an angle set while the pictures are studied is kept', async () => {
   assert.equal(await slider().getAttribute('max'), '80');
 });
 
+test('words that changed only a joint are asked once more when the pictures land', async () => {
+  await idle();
+  await bench.page.click('#new');
+  const from = looks();
+  const halfway = [{ say: 'Halfway.' }, { joint: { ...lid, max: 45 } }];
+  bench.looks = [[{ wait: 5000 }, block('base', 40, 24, 5)]];
+  bench.answers = [[{ say: 'A rough one.' }, block('base', 40, 20, 5), block('top', 30, 10, 4, { group: 'arm', at: [-5, 0, 5] }), { joint: lid }], halfway, halfway];
+  await speak('A base with an arm on a hinge.');
+  await slider().waitFor();
+  for (let i = 0; i < 80 && looks() === from; i++) await wait(50);
+  await speak('It only goes halfway.');
+  await until(() => document.querySelector('#joints input').max === '45');
+  await until(() => document.querySelectorAll('.dim')[1].textContent === '24 mm');
+  for (let i = 0; i < 50 && bench.answers.length; i++) await wait(100);
+  assert.equal(bench.answers.length, 0, 'the words were asked for again');
+  await idle();
+  assert.equal(await slider().getAttribute('max'), '45');
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/ERR_INCOMPLETE_CHUNKED|status of 502|fonts\./.test(e)), []));

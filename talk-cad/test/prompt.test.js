@@ -104,6 +104,24 @@ test('Claude is told how to read a movement', () => {
   assert.match(TASKS.words, /MOVEMENT picture.* send its \{"joint"\} line, after moving its steps into a group/);
 });
 
+test('Claude is told to tie pieces that move each other only when a movement goes along', () => {
+  const photo = 'The camera as they finished saying "it goes like this".';
+  const movement = 'A MOVEMENT picture, for "it goes like this": the frames of one movement in order.';
+  const linked = (pictures, task = 'words') => buildPrompt({ part: emptyPart(), task, pictures }).split('\n').find((l) => l.startsWith('WHEN ONE PIECE MOVES ANOTHER'));
+  for (const task of ['words', 'look', 'fill', 'check']) {
+    assert.equal(linked([photo], task), undefined, task);
+    assert.ok(linked([photo, movement], task), task);
+  }
+  assert.equal(linked([]), undefined);
+  assert.equal(linked(['The camera as they finished saying "A MOVEMENT picture".']), undefined, 'their words are no movement');
+  const rule = linked([photo, movement]);
+  assert.match(rule, /the \{"joint"\} of each piece that moves and the \{"tie"\} between them/);
+  assert.match(rule, /"min" and "max" as far as they moved it.* "now" is for each the pose in the last frame/);
+  assert.match(rule, /move as one: keep them in one group/);
+  assert.match(rule, /the other only after it, nothing ties them: send their joints and no \{"tie"\}/);
+  assert.doesNotMatch(rule, /stapl|pusher|bud/i);
+});
+
 test('Claude is told to model one of a pair and copy it', () => {
   const rule = stepsText().split('\n').find((l) => l.startsWith('For a pair'));
   assert.match(rule, /"type":"copy","of":"left","group":"right","mirror":"X"/);

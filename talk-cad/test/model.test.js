@@ -466,6 +466,40 @@ test('a fraction word without a unit is not read as a size', () => {
   assert.deepEqual(edit('the width is forty and a half', p), ['w', 40.5, 'mm']);
 });
 
+test('a workshop fraction without a unit takes the unit that fits the present size', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ d: size('Hole diameter', 6), w: size('Overall width', 30), t: size('Wall thickness', 2), s: size('Slot depth', 12), a: size('Tilt angle', 30, 'deg') });
+  const edit = (...args) => {
+    const line = quickEdit(...args);
+    return line && [line.param, line.value, line.unit];
+  };
+  assert.deepEqual(edit('the hole diameter is 3/8', p), ['d', 0.375, 'in']);
+  assert.deepEqual(edit('the hole is 3/8', p), ['d', 0.375, 'in']);
+  assert.deepEqual(edit('3/8', p, 'mm', ['d']), ['d', 0.375, 'in']);
+  assert.deepEqual(edit('the overall width is 1 1/4', p), ['w', 1.25, 'in']);
+  assert.deepEqual(edit('the width is one and a quarter', p), ['w', 1.25, 'in']);
+  assert.deepEqual(edit('the wall thickness is two and a half', p), ['t', 2.5, 'mm']);
+  assert.deepEqual(edit('the hole diameter is 3/8 mm', p), ['d', 0.375, 'mm']);
+  assert.deepEqual(edit('the hole diameter is 0.375', p), ['d', 0.375, 'mm']);
+  assert.deepEqual(edit('the hole diameter is 1/3', p), ['d', 1 / 3, 'mm'], 'no inch ruler has thirds');
+  assert.deepEqual(edit('the tilt angle is 22 1/2', p), ['a', 22.5, 'deg']);
+  assert.equal(edit('the slot depth is 2 1/2', p), null, 'neither unit is clearly nearer');
+
+  const typed = (text, name, shownIn = 'mm') => {
+    const r = typedSize(text, { size: p.params[name], shownIn });
+    return r && [r.value, r.unit];
+  };
+  assert.deepEqual(typed('3/8', 'd'), [0.375, 'in']);
+  assert.deepEqual(typed('1 1/4', 'w'), [1.25, 'in']);
+  assert.deepEqual(typed('2 1/2', 't'), [2.5, 'mm']);
+  assert.deepEqual(typed('3/8 mm', 'd'), [0.375, 'mm']);
+  assert.deepEqual(typed('0.375', 'd'), [0.375, 'mm']);
+  assert.deepEqual(typed('-5', 'd'), [-5, 'mm']);
+  assert.deepEqual(typed('2 1/2', 't', 'in'), [2.5, 'in']);
+  assert.deepEqual(typed('22 1/2', 'a', 'deg'), [22.5, 'deg']);
+  assert.equal(typed('2 1/2', 's'), null);
+});
+
 test('a question about a size does not change it', () => {
   const p = withParams({ w: { label: 'Overall width', value: 40, unit: 'mm', source: 'guess' }, t: { label: 'Wall thickness', value: 4, unit: 'mm', source: 'guess' } });
   for (const said of ['is the width 40', 'is the wall 5 millimetres', 'Is the overall width 40?', 'are the wall thickness 5', 'does the width measure 40', 'what if the width is 40', 'should the width be 45', 'okay, is the width 45', 'Okay. So, should the wall be 5 mm']) {

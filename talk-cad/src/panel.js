@@ -71,8 +71,8 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
       }
     };
     input.onchange = () => {
-      const read = typedSize(input.value);
-      if (read) onSize(name, read.value, read.unit ?? shown(before.p).unit);
+      const read = typedSize(input.value, { size: before.p, shownIn: shown(before.p).unit });
+      if (read) onSize(name, read.value, read.unit);
       else input.value = text(p);
     };
     const label = el('label', { htmlFor: input.id });

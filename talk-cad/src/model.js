@@ -703,15 +703,34 @@ export function readSizes(text) {
   return { words: w, sizes: out };
 }
 
+// "3/8", "1 1/4", "one and a quarter": in halves down to 64ths, as on an inch ruler.
+const workshopFraction = (said) => said.some((t) => /^\d+\/(?:2|4|8|16|32|64)$/.test(t) || (Object.hasOwn(DENOM, t) && DENOM[t] !== 3));
+
+// The unit of a length `p` given as the words `said` without one, or null when that is not clear.
+// Workshop fractions are mostly inches, also on a page in millimetres, so there the present size decides.
+function unitUnsaid(said, value, p, fallbackUnit) {
+  if (fallbackUnit !== 'mm' || !workshopFraction(said)) return fallbackUnit;
+  const now = toBase(p.value, p.unit);
+  const timesOff = (unit) => Math.exp(Math.abs(Math.log(toBase(value, unit) / now)));
+  const [mm, inch] = [timesOff('mm'), timesOff('in')];
+  if (inch * CLEARLY < mm) return 'in';
+  return mm * CLEARLY < inch ? 'mm' : null;
+}
+const CLEARLY = 3; // times nearer to the present size than the other unit
+
 // What was typed into a size box, or null unless all of it was understood.
 // Where only one distance can be meant, a single comma may be the decimal one: "3,5".
-export function typedSize(text, { decimalComma = false } = {}) {
+// With `size`, the size in the box, and `shownIn`, the unit it is shown in, the unit is always given.
+export function typedSize(text, { decimalComma = false, size = null, shownIn = null } = {}) {
   let t = text.trim();
   if (decimalComma) t = t.replace(/(?<![\d.,])(0,\d+|\d+,\d{1,2})(?![\d.,])/, (n) => n.replace(',', '.'));
-  if (t.startsWith('-')) return Number.isFinite(Number(t)) ? { value: Number(t), unit: null } : null;
+  if (t.startsWith('-')) return Number.isFinite(Number(t)) ? { value: Number(t), unit: shownIn } : null;
   const { words: w, sizes } = readSizes(t);
   if (sizes.length !== 1 || sizes[0].from > 0 || sizes[0].to < w.length) return null;
-  return { value: sizes[0].value, unit: sizes[0].unit };
+  const { value, unit } = sizes[0];
+  if (unit || !size) return { value, unit };
+  const meant = unitUnsaid(w, value, size, shownIn);
+  return meant === null ? null : { value, unit: meant };
 }
 
 const FILLER = new Set('the a an is are its it it\'s this that make set change to at be should now so ok okay um uh and of actually about exactly equals equal measures measure measured measuring reads just please let\'s'.split(' '));
@@ -733,7 +752,8 @@ const DESCRIBES = { thick: 'thickness', wide: 'width', high: 'height', tall: 'he
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
 // that is near the present size, and so will "the wall is 4 mm thick". Anything richer goes to Claude, and so do a
-// question and a "half" without a unit, which may mean half of the present size.
+// question, a "half" without a unit, which may mean half of the present size, and a
+// "3/8" that may be inches or millimetres.
 export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const { words: w, sizes } = readSizes(text);
   if (sizes.length !== 1) return null;
@@ -741,9 +761,9 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   if (!(value > 0)) return null;
   if (QUESTION.test(w.join(' ')) || (!unit && onlyFraction(w.slice(from, to)))) return null;
   const whole = wholeSize(w, from, to, part);
-  if (whole) return answer(whole, value, unit, part, fallbackUnit, true);
+  if (whole) return saidLine(whole, sizes[0], w, part, fallbackUnit);
   const rest = w.filter((t, i) => (i < from || i >= to) && !FILLER.has(t));
-  if (!rest.length) return asked.length === 1 ? answer(asked[0], value, unit, part, fallbackUnit) : null;
+  if (!rest.length) return asked.length === 1 ? answer(asked[0], sizes[0], w, part, fallbackUnit) : null;
   const labels = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
   const hits = labels.filter(([, , label]) => label.length === rest.length && label.every((t) => rest.includes(t)));
   if (!hits.length) {
@@ -753,13 +773,10 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
     if (near.length !== 1) return null;
     // "It is 8 mm wide" may answer Claude's question about another width.
     if (kind && said.length === 1 && asked.length && !asked.includes(near[0][0])) return null;
-    return answer(near[0][0], value, unit, part, fallbackUnit);
+    return answer(near[0][0], sizes[0], w, part, fallbackUnit);
   }
   if (hits.length > 1) return null;
-  const [name, p] = hits[0];
-  const lengthUnit = Object.hasOwn(MM, p.unit);
-  if (unit && Object.hasOwn(MM, unit) !== lengthUnit) return null;
-  return { param: name, value, unit: unit ?? (lengthUnit ? fallbackUnit : p.unit), source: 'said', label: p.label };
+  return saidLine(hits[0][0], sizes[0], w, part, fallbackUnit);
 }
 
 const WHOLE = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please|let's|make|set) )*the (?:part|whole thing|whole part)(?: (?:is|to|be|should|now|about|actually|exactly|just|measures))*$/;
@@ -775,15 +792,21 @@ function wholeSize(w, from, to, part) {
   return fits.length === 1 ? fits[0][0] : null;
 }
 
-function answer(name, value, unit, part, fallbackUnit, sure = false) {
-  const p = Object.hasOwn(part.params, name) ? part.params[name] : null;
-  if (!p) return null;
+// The line that gives a size what was said, or null when the unit does not fit it or is not clear.
+function saidLine(name, { value, unit: given, from, to }, w, part, fallbackUnit) {
+  const p = part.params[name];
   const lengthUnit = Object.hasOwn(MM, p.unit);
-  if (unit && Object.hasOwn(MM, unit) !== lengthUnit) return null;
-  const line = { param: name, value, unit: unit ?? (lengthUnit ? fallbackUnit : p.unit), source: 'said', label: p.label };
-  if (sure) return line;
+  if (given && Object.hasOwn(MM, given) !== lengthUnit) return null;
+  const unit = given ?? (lengthUnit ? unitUnsaid(w.slice(from, to), value, p, fallbackUnit) : p.unit);
+  return unit === null ? null : { param: name, value, unit, source: 'said', label: p.label };
+}
+
+function answer(name, size, w, part, fallbackUnit) {
+  const p = Object.hasOwn(part.params, name) ? part.params[name] : null;
+  const line = p && saidLine(name, size, w, part, fallbackUnit);
+  if (!line) return null;
   // Far from the estimate, they may be talking about something else.
-  const ratio = toBase(value, line.unit) / toBase(p.value, p.unit);
+  const ratio = toBase(line.value, line.unit) / toBase(p.value, p.unit);
   return ratio > 0.4 && ratio < 2.5 ? line : null;
 }
 

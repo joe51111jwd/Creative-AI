@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -5053,6 +5053,55 @@ test('a moving piece is also found by a word of its group or a step on it, after
   p.features.push({ id: 'inner', group: 'lid' });
   p.joints.push(joint('lid'));
   assert.deepEqual(found('lid'), ['lid'], 'an exact name comes first');
+});
+
+test('a gripper opens and closes by any of the words for one', () => {
+  const partOf = (groups, joints, more) => ({ ...emptyPart(), name: 'Arm', features: groups.map((group) => ({ id: `${group}_body`, group })), joints: joints.map(([id, group, on]) => ({ id, group, on, type: 'hinge', min: 0, max: 40, now: 0 })), ...more });
+  const found = (name, p) => jointsNamed(name, p).map((j) => j.id).join();
+  const arm = partOf(['base', 'upper_arm', 'jaw'], [['shoulder', 'upper_arm'], ['gripper', 'jaw', 'upper_arm']]);
+  for (const name of ['gripper', 'jaw', 'jaws', 'claw', 'fingers', 'grabber', 'pincers', 'tongs']) assert.equal(found(name, arm), 'gripper', name);
+  for (const name of ['hand', 'claw hole', 'gap']) assert.equal(found(name, arm), '', name);
+  assert.equal(found('shoulder and the claw', arm), 'shoulder,gripper');
+  assert.deepEqual(openedPartly('open the claw halfway', arm).places, [20]);
+  assert.equal(withThe('close claw', 'close claw', arm), 'close the claw');
+  assert.equal(severalNamed('claw', arm), null, '"the claw is"');
+  assert.deepEqual(severalNamed('jaws', arm), ['jaws'], '"the jaws are"');
+
+  // Only movements: nothing is removed or hidden by another word, and turning is mostly about the wrist.
+  assert.deepEqual(stepsNamed('claw', arm), []);
+  assert.equal(removalNamed(['claw'], arm), null);
+  assert.equal(turnedTo('turn the claw 20 degrees', arm), null);
+
+  const fingers = [['left_finger', 'left_finger'], ['right_finger', 'right_finger']];
+  const two = partOf(['palm', 'left_finger', 'right_finger'], fingers);
+  assert.equal(found('jaws', two), 'left_finger,right_finger');
+  assert.equal(found('claw', two), '', 'one of two');
+  const tied = { ...two, ties: [{ id: 'both', joints: ['left_finger', 'right_finger'], ratio: -1 }] };
+  for (const name of ['jaws', 'claw', 'fingers']) assert.equal(found(name, tied), 'left_finger', name);
+
+  const wrist = partOf(['gripper', 'jaw'], [['wrist_roll', 'gripper'], ['pinch', 'jaw', 'gripper']]);
+  assert.equal(found('claw', wrist), 'pinch', 'the wrist only turns it');
+  const lift = partOf(['gripper', 'jaw'], [['lift', 'gripper'], ['pinch', 'jaw', 'gripper']]);
+  for (const name of ['claw', 'fingers']) assert.equal(found(name, lift), '', 'one carries the other');
+
+  const labelled = (label, more) => ({ ...partOf(['tip'], [['pinch', 'tip']]), features: [{ id: 'tip_body', group: 'tip', label, ...more }] });
+  assert.equal(found('claw', labelled('Left jaw')), 'pinch');
+  assert.equal(found('claw', labelled('Finger grip')), '');
+  assert.equal(found('claw', labelled('Finger', { op: 'cut' })), '');
+});
+
+test('another word for a gripper gives way to what is really called so', () => {
+  const joint = (id, group) => ({ id, group, type: 'hinge', min: 0, max: 40, now: 0 });
+  const partOf = (groups, ...joints) => ({ ...emptyPart(), features: groups.map((group) => ({ id: `${group}_body`, group })), joints });
+  const found = (name, p) => jointsNamed(name, p).map((j) => j.id).join();
+  const box = partOf(['box', 'lid'], joint('lid_hinge', 'lid'));
+  for (const name of ['claw', 'jaws', 'fingers']) assert.equal(found(name, box), '', name);
+  assert.equal(found('claw', partOf(['claw', 'tip'], joint('hook', 'claw'), joint('gripper', 'tip'))), 'hook');
+  const still = partOf(['claw', 'tip'], joint('gripper', 'tip'));
+  assert.equal(found('claw', still), '', 'a claw that does not move');
+  assert.equal(found('jaws', still), 'gripper');
+  const sized = { ...partOf(['tip'], joint('gripper', 'tip')), params: { claw: { label: 'Claw', value: 20, unit: 'mm' } } };
+  assert.equal(found('claw', sized), '', 'a size');
 });
 
 test('a list, a plural, "both" and "everything" mean several moving pieces', () => {

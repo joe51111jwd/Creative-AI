@@ -2350,7 +2350,7 @@ function angleNamed(labels, said, part, bare) {
   const [angles, others] = [true, false].map((turns) => labels.filter(([, p]) => (p.unit === 'deg') === turns));
   if (bare && !byKind && others.some(([, , label]) => said.every((t) => label.some((other) => sameButPlural(other, t))))) return null;
   const fits = byKind ? angles.filter(([name]) => isUsed(part, name)) : sizesNamed(angles, said, (t) => t === 'angle', bare);
-  if (fits.length !== 1 || jointsNamed(said.join(' '), { ...part, name: '' }).length) return null;
+  if (fits.length !== 1 || jointsCalledSo(said.join(' '), { ...part, name: '' }).length) return null;
   const [name] = fits[0];
   const onlyInJoints = isUsed(part, name) && !isUsed({ ...part, joints: [] }, name);
   return onlyInJoints ? null : fits[0];
@@ -5540,9 +5540,33 @@ function withoutTakenAlong(joints, { ties = [] }) {
   return joints.filter((j) => !leaders(j.id).some((id) => joints.some((other) => other.id === id)));
 }
 
-// The working joints that a name means: those of one piece, or else of several, as "lid and the drawer", "doors", "both doors", "both" and "everything" do.
-// Everything is what no tie moves. A plural takes at least two joints, "both" exactly two, and each name in a list at least one.
+// The words that people use for each other for the end of an arm. "Finger" also stands in labels such as "Finger notch", so there it has to be the noun.
+const GRIPPER = /^(?:gripper|grabber|claw|jaw|finger|pincer|tong)s?$/;
+const isGripper = (name) => plain(name).split(' ').some((w) => GRIPPER.test(w));
+const labelsGripper = (f) => !f.off && !cutsAway(f) && GRIPPER.test(plain(f.label ?? '').split(' ').findLast((w) => !ONLY_SIDE.test(w) && !/^\d+$/.test(w)) ?? '');
+
+// The joints that open the gripper of a part, whichever of those words it is called by. None when the name is that of something else on the part,
+// or when a singular fits several joints. A joint that only turns or tilts the gripper as a whole does not open it.
+function jointsOfGripper(name, part) {
+  const said = plain(name);
+  if (!GRIPPER.test(said) || sizesNamed(labelled(part), [said], () => false, true).length) return [];
+  const joints = freeJoints(part).filter((j) => !TURN_WAYS.some(({ ends }) => ends.test(plain(j.id)))
+    && (isGripper(j.id) || isGripper(j.group) || part.features.some((f) => f.group === j.group && labelsGripper(f))));
+  const steps = stepsNamed(name, part);
+  if (steps.length && !steps.some((f) => joints.some((j) => j.group === f.group))) return [];
+  const isClear = said.endsWith('s') && !joints.some((j) => joints.some((other) => other !== j && carriedBy(j.group, part).includes(other.group)));
+  return joints.length === 1 || isClear ? joints : [];
+}
+
+// The working joints that a name means where it is about moving: those called so, or else those of a gripper by another word for it.
 export function jointsNamed(name, part) {
+  const called = jointsCalledSo(name, part);
+  return called.length ? called : jointsOfGripper(name, part);
+}
+
+// The working joints that are called by a name: those of one piece, or else of several, as "lid and the drawer", "doors", "both doors", "both" and "everything" do.
+// Everything is what no tie moves. A plural takes at least two joints, "both" exactly two, and each name in a list at least one.
+function jointsCalledSo(name, part) {
   const one = jointsOfOne(name, part);
   if (one.length) return one;
   const said = plain(name);
@@ -5634,10 +5658,11 @@ const MOVEMENT = /^(?:turn|rotation|swivel|spin|pan|tilt|twist|roll|bend|pitch|h
 // The joints that a name means where it can only be about moving: as jointsNamed(), or else the one joint called that and a movement, as "the base"
 // is for "base_turn", which moves what stands on the base. Not for what is removed, hidden or saved: there "the base" is the body itself.
 function jointsMoved(name, part) {
-  const named = jointsNamed(name, part);
-  if (named.length) return named;
+  const called = jointsCalledSo(name, part);
+  if (called.length) return called;
   const fits = workingJoints(part).filter((j) => isMovementOf(name, j));
-  return fits.length === 1 ? fits : [];
+  if (fits.length) return fits.length === 1 ? fits : [];
+  return jointsOfGripper(name, part);
 }
 
 // Whether a joint is called a name and a movement: "wrist_twist" for "the wrist".
@@ -5649,13 +5674,14 @@ function isMovementOf(name, { id }) {
 // Whether a name means one moving piece, all of the part, or in the plural every piece of a kind. "Door" is not clear with a left and a right one.
 function movesOnePiece(name, part) {
   const joints = jointsOfOne(name, part);
-  if (!joints.length) return jointsOfPlural(name, part).length > 1;
+  if (!joints.length) return jointsOfPlural(name, part).length > 1 || jointsOfGripper(name, part).length > 0;
   return plain(name) === plain(part.name) || joints.every((j) => j.group === joints[0].group);
 }
 
 // The names of the pieces that a name means, to say what happened to them: ["lid", "drawer"] for "lid and the drawer". Null when it is that of one piece.
 export function severalNamed(name, part) {
-  const isOne = jointsOfOne(name, part).length || !jointsNamed(name, part).length; // "the head" may be known only by the joint "head_roll"
+  const isOne = jointsOfOne(name, part).length || !jointsNamed(name, part).length // "the head" may be known only by the joint "head_roll"
+    || (!jointsCalledSo(name, part).length && !plain(name).endsWith('s')); // "the claw is", but "the jaws are"
   return isOne ? null : plain(name).split(LISTED);
 }
 
@@ -6039,9 +6065,9 @@ const TURN_WAYS = [
   { verbs: /^(?:tilt|bend|pitch)$/, ends: /(?:^| )(?:tilt|bend|pitch)$/ },
 ];
 
-// The hinges that a name means after a verb for turning. None when a slide is among them, or for the name of the whole part.
+// The hinges that a name means after a verb for turning. "Turn the claw" is mostly about the wrist, so other words for a gripper don't count here. None when a slide is among them, or for the name of the whole part.
 function jointsTurned(verb, name, part) {
-  const joints = isPartName(name, part) ? jointsNamed(name, { ...part, name: '' }) : jointsOfVerb(verb, name, { ...part, name: '' });
+  const joints = isPartName(name, part) ? jointsCalledSo(name, { ...part, name: '' }) : jointsOfVerb(verb, name, { ...part, name: '' });
   return joints.some((j) => j.type === 'slide') ? [] : joints;
 }
 
@@ -6053,7 +6079,7 @@ const ONE_WAY = /^(?:twist|roll|pan)$/; // these say which way it goes, so they 
 // A joint that moves the piece itself and is called something else, as "foot" for the group "base", goes before "base_turn".
 function jointsOfVerb(verb, name, part) {
   const one = jointsOfOne(name, part);
-  const several = one.length ? [] : jointsNamed(name, part);
+  const several = one.length ? [] : jointsCalledSo(name, part);
   if (several.length) {
     if (!/ and /.test(plain(name)) || /^both /.test(plain(name))) return several;
     if (ONE_WAY.test(verb)) return [];

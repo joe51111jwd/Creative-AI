@@ -33,6 +33,7 @@ export function serve(port = 4747, answer = ask, update = null) {
     }
     if (req.method === 'POST' && url.pathname === '/ask') {
       let body = '';
+      req.setEncoding('utf8'); // a character may be split between two chunks
       for await (const chunk of req) body += chunk;
       const stop = new AbortController();
       res.on('close', () => stop.abort());

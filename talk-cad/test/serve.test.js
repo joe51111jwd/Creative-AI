@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { request } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -95,6 +96,28 @@ async function asked(body, refusals = {}, begun = '') {
 test('a request goes to the model it names, and to the usual one when it names none', async () => {
   assert.deepEqual(await asked({ model: 'opus' }), { models: ['opus'], status: 200, by: 'opus', text: 'done' });
   assert.deepEqual(await asked({}), { models: ['sonnet'], status: 200, by: 'sonnet', text: 'done' });
+});
+
+test('a character split between two pieces of a request arrives whole', async () => {
+  const prompt = 'a hole of Ø 8 mm';
+  let got;
+  const own = await serve(0, async (request) => {
+    got = request.prompt;
+    request.onText('done');
+  });
+  try {
+    const body = Buffer.from(JSON.stringify({ prompt, images: [], effort: 'low' }));
+    const middle = body.indexOf('Ø') + 1;
+    await new Promise((resolve, reject) => {
+      const req = request(`http://localhost:${own.address().port}/ask`, { method: 'POST' }, (res) => res.resume().on('end', resolve));
+      req.on('error', reject);
+      req.write(body.subarray(0, middle));
+      setTimeout(() => req.end(body.subarray(middle)), 200); // or the two are read as one
+    });
+    assert.equal(got, prompt);
+  } finally {
+    own.close();
+  }
 });
 
 test('a model that is not on the list is refused before anything is asked', async () => {

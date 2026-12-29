@@ -29,6 +29,17 @@ process.stdin.on('data', (d) => (sent += d)).on('end', () => {
   const refusal = /Refuse: (.*?)"/.exec(sent)?.[1];
   if (refusal) return console.log(JSON.stringify({ type: 'result', is_error: true, result: refusal }));
   if (sent.includes('Hang.')) return process.on('SIGTERM', () => {}) && setInterval(() => {}, 1000);
+  const split = (to, line) => {
+    const bytes = Buffer.from(line + '\\n');
+    const middle = bytes.indexOf('°') + 1;
+    to.write(bytes.subarray(0, middle));
+    setTimeout(() => to.write(bytes.subarray(middle)), 200); // or the two are read as one
+  };
+  if (sent.includes('Split the answer.')) {
+    split(process.stdout, JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: 'turned 90° left' } } }));
+    return setTimeout(() => console.log(JSON.stringify({ type: 'result' })), 400);
+  }
+  if (sent.includes('Split the complaint.')) return split(process.stderr, 'too hot: 90° inside');
   const say = (event) => console.log(JSON.stringify({ type: 'stream_event', event }));
   const answer = () => {
     say({ delta: { type: 'text_delta', text: 'done' } });
@@ -124,6 +135,11 @@ test('one that prints a line now and then is not cut off', async () => {
   const began = Date.now();
   await sentBy({ prompt: 'Think.', silence: 1500 });
   assert.ok(Date.now() - began > 2500, 'it took longer than the limit');
+});
+
+test('a character split between two pieces of what the CLI prints arrives whole', async () => {
+  assert.equal(await ask({ prompt: 'Split the answer.' }), 'turned 90° left');
+  await assert.rejects(ask({ prompt: 'Split the complaint.' }), { message: 'too hot: 90° inside' });
 });
 
 test('a line that is not JSON is passed over', async () => {

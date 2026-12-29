@@ -43,6 +43,9 @@ function start({ model, effort, guided = true }) {
   ];
   const child = spawn(file, args, { cwd: tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
   child.log = '';
+  // A character may be split between two pieces.
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
   child.stderr.on('data', (d) => (child.log += d));
   child.on('error', (e) => (child.log += e.message));
   child.stdin.on('error', () => {}); // it ended early; 'close' says why

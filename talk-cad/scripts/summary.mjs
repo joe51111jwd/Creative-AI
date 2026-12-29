@@ -105,7 +105,7 @@ export async function summarize(dir) {
   }));
   const stills = of('still');
   const near = (t) => stills.reduce((a, b) => (Math.abs(b.taken - t) < Math.abs((a?.taken ?? Infinity) - t) ? b : a), null)?.file ?? null;
-  // Two answers to one request number share a file, and the later one wins.
+  // In older recordings two answers could share a file, and the later one won.
   const replaced = (file, t) => of('model').findLast((e) => e.t > t && e.file === file)?.t ?? null;
   // What was said around each mark, and what the person was looking at.
   const marks = of('mark').map((m) => {

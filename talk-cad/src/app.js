@@ -487,6 +487,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   const prompt = buildPrompt(input);
   if (recording()) {
     const n = String(++requests).padStart(3, '0');
+    mine.number ??= n; // a repair is part of the same request
     const files = pics.map((p, i) => ({ file: keepFile(`requests/${n}-${i + 1}.jpg`, p.blob), text: p.text, taken: p.shot?.event ?? null }));
     const file = keepFile(`requests/${n}.json`, new Blob([JSON.stringify({ ...input, pictures: files, effort, sent: building, prompt }, null, 2)]));
     mine.event = trace('request', { task, file, pictures: files.length, effort, sent: building, causes }, causes[0]);
@@ -598,8 +599,8 @@ async function ask(task, unprompted = false) {
     // Not shown twice: they may have answered it during the repair.
     if (mine.ask !== asked || (!asked && mine.before !== before)) showAsk();
     why = mine.event ?? why;
-    if (building && recording() && s.part.features.length) {
-      const name = `models/${String(requests).padStart(3, '0')}`;
+    if (building && recording() && mine.number && s.part.features.length) {
+      const name = `models/${mine.number}`;
       const data = new Blob([JSON.stringify(s.part, null, 2)]);
       // Not waited for: recording never holds the session up.
       viewer.sheet().then((picture) => trace('model', { file: keepFile(`${name}.jpg`, picture), part: keepFile(`${name}.json`, data) }, mine.event)).catch(() => {});

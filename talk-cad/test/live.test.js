@@ -182,6 +182,22 @@ test('it was recorded too, with what led to what', async () => {
   assert.ok(all.some((e) => e.type === 'overtaken') && all.some((e) => e.type === 'landed') && all.some((e) => e.type === 'model'));
 });
 
+test('each request keeps its own model, also when words are answered during a slow look', () => {
+  const all = events();
+  const request = (id) => all.find((e) => e.type === 'request' && e.id === id);
+  const first = (e) => (e.task === 'repair' ? first(request(e.cause)) : e);
+  const number = (e) => e.file.match(/(\d+)\.\w+$/)[1];
+  const models = all.filter((e) => e.type === 'model');
+  for (const e of models) assert.equal(number(e), number(first(request(e.cause))));
+  assert.equal(new Set(models.map((e) => e.file)).size, models.length, 'no model was written over');
+
+  const landed = all.find((e) => e.type === 'landed');
+  const look = request(landed.cause);
+  const words = all.find((e) => e.type === 'request' && e.task === 'words' && e.t > look.t && e.t < landed.t);
+  const kept = readdirSync(path.join(HOME, readdirSync(HOME).sort().at(-1), 'models'));
+  for (const e of [look, words]) for (const type of ['jpg', 'json']) assert.ok(kept.includes(`${number(e)}.${type}`), `${number(e)}.${type}`);
+});
+
 test('the next recording starts a new part', async () => {
   await bench.page.getByRole('button', { name: 'All recordings' }).click();
   await bench.page.click('#start');

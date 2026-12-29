@@ -5,7 +5,7 @@
 //   npm run eval -- [case ...] [--runs 2] [--effort low] [--check medium]
 //                   [--model sonnet] [--prompt path/to/prompt.js] [--out .eval] [--shots] [--silent] [--pieces]
 //                   [--whole] [--no-pictures] [--check-model opus] [--at-once 1]
-// --at-once sets how many cases run side by side. A run is stopped after 5 minutes, or after 10 when
+// --at-once sets how many cases run side by side. A run stops modelling after 5 minutes, or after 10 when
 // they go one by one or with --check-model. With --pieces they always go one by one.
 // --check adds a closing "does it match?" turn at that effort, scored apart: "shape" is the score
 // before it, "shape checked" the one after it and any repair it needed. As in the app, the earlier
@@ -46,7 +46,9 @@
 // work on the computer, such as the other cases, makes the clock time longer.
 // --no-pictures sends the words alone, as from someone without a camera: what the
 // case has "told", or else the words of its turns. Its files have "words" in their names.
-import { spawn } from 'node:child_process';
+// A run may model for 5 minutes, or 10 with --pieces, --at-once 1 or --check-model. Scoring does not count
+// towards that and has 15 minutes of its own. "failed" says which of the two took too long. The
+// model is saved as <case>-<run>.json each time before it is scored.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -54,6 +56,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ask } from './ask.mjs';
 import { checkPictures } from './check-pictures.mjs';
+import { enter, limitedRun } from './limited-run.mjs';
 import { serve } from './serve.mjs';
 import { makePieces, sheetsOn } from './replay.mjs';
 import { KEPT, afterCheck } from './take-back.mjs';
@@ -105,6 +108,7 @@ if (opt.child) await runCase(chosen[0], opt.child);
 else await runAll();
 
 async function runAll() {
+  const limits = { modelling: atOnce === 1 || opt['check-model'] ? 600000 : 300000, scoring: 900000 };
   const jobs = chosen.flatMap((c) => Array.from({ length: +opt.runs }, (_, i) => ({ name: c.name, run: String(i + 1) })));
   const rows = [];
   const next = async () => {
@@ -113,11 +117,7 @@ async function runAll() {
       rmSync(file, { force: true });
       const args = [fileURLToPath(import.meta.url), job.name, '--child', job.run, '--effort', opt.effort, '--model', opt.model, '--check', opt.check, '--check-model', opt['check-model'], '--prompt', opt.prompt, '--out', opt.out];
       for (const flag of ['shots', 'silent', 'pieces', 'whole', 'no-pictures']) if (opt[flag]) args.push(`--${flag}`);
-      const child = spawn(process.execPath, args, { timeout: atOnce === 1 || opt['check-model'] ? 600000 : 300000 });
-      let log = '';
-      child.stdout.on('data', (d) => (log += d));
-      child.stderr.on('data', (d) => (log += d));
-      await new Promise((done) => child.on('close', done));
+      const log = await limitedRun(args, limits);
       process.stdout.write(log);
       if (existsSync(file)) rows.push(JSON.parse(readFileSync(file, 'utf8')));
       else if (!opt.shots) rows.push({ case: job.name, run: job.run, ...given, failed: log.trim().split('\n').at(-1) });
@@ -283,6 +283,13 @@ async function runCase(c, run) {
     };
     const pct = (x) => +(x * 100).toFixed(1);
     const shape = () => (report.empty ? { size: 0, shape: 0, form: 0 } : shapeScore(truthOut, { ...report, body: kernel.body() }));
+    const score = async () => {
+      writeFileSync(`${base}.json`, JSON.stringify(part, null, 1));
+      await enter('scoring');
+      const scores = shape();
+      await enter('modelling');
+      return scores;
+    };
     const meshed = new Set();
     // A score as it stands in `column`, noted when it came from the mesh.
     const scored = (column, scores, name = 'shape') => {
@@ -293,7 +300,7 @@ async function runCase(c, run) {
     // Gives the columns that --pieces adds.
     const byPiece = async (photos) => {
       const t0 = Date.now();
-      const before = scored('shape before pieces', shape());
+      const before = scored('shape before pieces', await score());
       aside += Date.now() - t0;
       const own = await makePieces({
         shots: () => photos.toReversed().filter((p) => p.named !== null).map((p) => ({ data: p.data, seen: p.named })), // the newest comes first in a turn
@@ -310,7 +317,7 @@ async function runCase(c, run) {
       const seconds = +((Date.now() - began - aside) / 1000).toFixed(1);
       report = kernel.build(part, { fine: true }); // the last one built may be a version that was not kept
       console.log(`${c.name} ${run} pieces: all done after ${seconds}s${own.unchanged.map((text) => `\n   kept as it was, ${text}`).join('')}`);
-      return { 'pieces remade': `${own.all - own.unchanged.length} of ${own.all} made`, 'pieces made (s)': seconds, 'shape before pieces': before, 'shape after pieces': scored('shape after pieces', shape()) };
+      return { 'pieces remade': `${own.all - own.unchanged.length} of ${own.all} made`, 'pieces made (s)': seconds, 'shape before pieces': before, 'shape after pieces': scored('shape after pieces', await score()) };
     };
 
     // As in the app, the new model stays when no answer comes.
@@ -336,9 +343,9 @@ async function runCase(c, run) {
       if (turn.say) await send(part.features.length ? 'words' : 'rough', names.slice(0, 1), turn.photos.slice(0, 1), opt.effort);
       if (!turn.say || turn.photos.length > 1 || turn === turns[0] || moved.length) await send(turn === turns[0] ? 'fill' : 'look', names, turn.photos, opt.effort);
       if (opt.pieces && turn === turns[0]) pieceColumns = await byPiece(turn.photos);
-      turn.shape = scored('shape by turn', shape());
+      turn.shape = scored('shape by turn', await score());
     }
-    const before = shape();
+    const before = await score();
     let after = before;
     const row = { case: c.name, run, ...given, 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: scored('shape', before), form: pct(before.form), ...pieceColumns };
     if (opt.check) {
@@ -369,9 +376,10 @@ async function runCase(c, run) {
         report = kernel.build(part, { fine: true });
       }
       console.log(`${c.name} ${run} after the check: ${decision}`);
-      after = shape();
+      after = await score();
       Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'sides sent': sent.map((p) => p.side).join(', ') || '-', 'after the check': decision, 'shape checked': scored('shape checked', after), 'form checked': pct(after.form) });
     }
+    await enter('scoring');
     const outlines = report.empty ? { side: 0, front: 0, above: 0 } : outlineScores(truthOut, turnMesh(report, after.turn));
     for (const [from, score] of Object.entries(outlines)) row[`outline ${from}`] = pct(score);
     const clear = turns.flatMap((t) => t.photos).filter((p) => p.asked && p.side);
@@ -398,7 +406,6 @@ async function runCase(c, run) {
       'rebuilds (clock s)': secondsOf(rebuilds.clock),
       asks: lastAsk,
     });
-    writeFileSync(`${base}.json`, JSON.stringify(part, null, 1));
     if (!report.empty) writeFileSync(`${base}-final.jpg`, Buffer.from(await sheet(), 'base64'));
     writeFileSync(`${base}.row.json`, JSON.stringify(row));
   } finally {

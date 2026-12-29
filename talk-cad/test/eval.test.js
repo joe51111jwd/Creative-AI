@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 import { checkPictures } from '../scripts/check-pictures.mjs';
 import { CASES } from '../scripts/eval-cases.mjs';
+import { limitedRun } from '../scripts/limited-run.mjs';
 import { movementText } from '../src/movement.js';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-eval-'));
@@ -85,6 +86,45 @@ test('the check starts with the first photo of the last turn, which is its newes
   assert.match(sent[0].text, /^The camera right now\./);
   last.photos[0].named = null;
   assert.equal(ids(checkPictures([first, last]))[0], 'b1', 'the next newest when that one is empty');
+});
+
+// A stand-in for one run of the check. It can wait, or compute without hearing anything, as scoring does.
+async function standIn(name, body, limits) {
+  const file = path.join(dir, `${name}.mjs`);
+  const result = path.join(dir, `${name}.row.json`);
+  writeFileSync(file, `import { writeFileSync } from 'node:fs';
+import { enter } from ${JSON.stringify(new URL('../scripts/limited-run.mjs', import.meta.url).href)};
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const compute = (ms) => { for (const end = Date.now() + ms; Date.now() < end;); };
+const row = () => writeFileSync(${JSON.stringify(result)}, '{}');
+console.log('started');
+${body}
+`);
+  const log = await limitedRun([file], limits, 200);
+  return { log, scored: existsSync(result) };
+}
+
+test('scoring does not count towards the limit for modelling, not even between two turns', async () => {
+  const { log, scored } = await standIn('slow-scoring', "await enter('scoring'); compute(4000); await enter('modelling'); await wait(50); await enter('scoring'); compute(4000); row();", { modelling: 6000, scoring: 60000 });
+  assert.equal(log, 'started\n');
+  assert.ok(scored);
+});
+
+test('a run that never ends modelling is stopped, and says so', async () => {
+  const { log, scored } = await standIn('endless-modelling', 'await wait(60000); row();', { modelling: 1500, scoring: 60000 });
+  assert.match(log, /modelling took too long: stopped after 1\.5 s of it\n$/);
+  assert.ok(!scored);
+});
+
+test('the time for modelling is for all turns together', async () => {
+  const { log } = await standIn('many-turns', "for (;;) { await wait(100); await enter('scoring'); await enter('modelling'); }", { modelling: 1500, scoring: 60000 });
+  assert.match(log, /modelling took too long: stopped after 1\.5 s of it\n$/);
+});
+
+test('a run that hangs while scoring is stopped too, even when it does not listen', async () => {
+  const { log, scored } = await standIn('endless-scoring', "process.on('SIGTERM', () => {}); await enter('scoring'); compute(60000); row();", { modelling: 30000, scoring: 500 });
+  assert.equal(log, 'started\nscoring took too long: stopped after 0.5 s of it\n');
+  assert.ok(!scored);
 });
 
 test('with --no-pictures all the words go in order, with no picture but the model', async () => {

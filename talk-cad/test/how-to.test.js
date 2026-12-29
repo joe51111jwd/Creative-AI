@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asksLast } from '../src/earlier-parts.js';
-import { emptyPart, fileAsked, guessesConfirmed, limitSaid, nameGiven, plainWords, printAsked, quickEdits, stepsMoved, stepsToRedo, stepsToUndo, unitsAsked, wholeFactor, wholeToSize, workingJoints } from '../src/model.js';
+import { emptyPart, fileAsked, guessesConfirmed, limitSaid, nameGiven, pieceFileAsked, plainWords, printAsked, quickEdits, stepsMoved, stepsToRedo, stepsToUndo, unitsAsked, wholeFactor, wholeToSize, workingJoints } from '../src/model.js';
 import { howToAsked, howToSaid, otherFileSaid } from '../src/how-to.js';
 import { viewAsked } from '../src/sides.js';
 import { appWith } from './commands.js';
@@ -580,6 +580,52 @@ test('the buttons and lists that these answers name are on the page', () => {
   for (const name of ['Steps', 'Inside', 'Take apart', 'Play', 'Put it back']) assert.match(read('../index.html'), new RegExp(`>${name}\\b`), name);
   for (const name of ['Hide', 'Show', 'Remove']) assert.ok(read('../src/panel.js').includes(`'${name}'`), name);
   for (const name of ['Put together', 'Stop']) assert.ok(read('../src/app.js').includes(`'${name}'`), name);
+});
+
+// ---------- printing or saving one piece ----------
+
+const motor = { id: 'motor', type: 'bought', part: 'stepper nema17', group: 'motor', at: [0, 0, 30], axis: '+Z' };
+const driven = { ...partWith([body, { ...body, id: 'cover', group: 'top_lid' }, motor]), name: 'Drive' };
+const onMotor = partWith([body, motor]);
+const ONE = ['how do I print one piece', 'how do I save one piece', 'how can I 3D print a single piece', 'how do I export just one of the pieces', 'can I print one piece', 'how do I print only part of it', 'how do I print one piece by itself'];
+const EACH = ['how do I print the pieces separately', 'how do I print all the pieces', 'how do I save the pieces', 'how do I save the pieces as separate files', 'how do I print the pieces one by one'];
+
+test('how to print or save one piece is told with a piece that can be made, in words for a file of just that', () => {
+  const say = (piece) => `Say "print the ${piece}", or "save the ${piece} as an STL".`;
+  for (const [part, words, piece] of [
+    ...ONE.flatMap((words) => [[box, words, 'lid'], [arm, words, 'swing arm'], [driven, words, 'top lid'], [onMotor, words, 'body']]),
+    ...['how do I print only the lid', 'how do I save just the lid', 'how do I print the lid', 'how do I save the lid on its own', 'how do I save only the lid as an STL'].flatMap((words) => [[box, words, 'lid'], [driven, words, 'lid']]),
+    [arm, 'how do I print only the stand', 'stand'],
+    [driven, 'how do I print just the motor', 'top lid'],
+  ]) {
+    assert.equal(answer(words, part), say(piece), words);
+    assert.deepEqual(pieceFileAsked(`print the ${piece}`, part), { piece, format: 'stl', toPrint: true });
+    assert.deepEqual(pieceFileAsked(`save the ${piece} as an stl`, part), { piece, format: 'stl' });
+    assert.equal(appWith({ part, pieces: 2 }).runs(words), 'howToSaid,sayAloud', words);
+  }
+  assert.equal(answer('how do I save just the lid as a STEP', box), 'Say "save the lid as a STEP".');
+  assert.deepEqual(pieceFileAsked('save the lid as a step', box), { piece: 'lid', format: 'step' });
+});
+
+test('all pieces apart, a part of one piece and an empty page have their own answer', () => {
+  const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.ok(page.includes('>STL, pieces apart<'));
+  assert.equal(fileAsked('print all the pieces'), 'pieces');
+  for (const words of EACH) for (const part of [box, driven]) assert.equal(answer(words, part), 'Press Save at the top and then “STL, pieces apart”, or say "print all the pieces".', words);
+  for (const words of [...ONE, ...EACH]) assert.equal(answer(words, block), 'The model is only one piece now: press Save at the top and then STL, or say "save it as an STL".', words);
+  for (const words of [...ONE, ...EACH, 'how do I print only the lid', 'how do I save just the lid']) assert.equal(answer(words, emptyPart()), 'There is nothing to print or save yet.', words);
+});
+
+test('the whole model, a name that fits no piece or several, and a command stay as they were', () => {
+  for (const part of [box, driven, block, emptyPart()]) {
+    for (const words of ['how do I print it', 'how do I print the model', 'can I print this']) assert.equal(topic(words, part), 'print', words);
+    for (const words of ['how do I save it', 'how do I save the part', 'how do I save the project', 'how do I save the animation']) assert.equal(topic(words, part), 'save', words);
+  }
+  for (const words of ['how do I print only the handle', 'how do I print the name on the lid', 'how do I print the vent hole', 'can I save the lid', 'can I print the lid', 'how do I print the lid in red']) assert.equal(topic(words, box), null, words);
+  const doors = partWith([body, ...['left', 'right'].map((side) => ({ ...body, id: side, group: `${side}_door` }))]);
+  assert.equal(topic('how do I print only the door', doors), null);
+  assert.match(answer('how do I print only the left door', doors), /"print the left door"/);
+  assert.notEqual(topic('how do I print one piece', partWith([body, { ...body, id: 'other', group: 'piece' }])), 'onePiece');
 });
 
 // ---------- taking a picture out ----------

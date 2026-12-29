@@ -1,7 +1,7 @@
 // Answers questions about using the page, such as "how do I save this" or "where is the undo button", with where to press and what to say.
 
 import { jointsByHand } from './linkage.js';
-import { FILE_KINDS, MM, cutsAway, fileAsked, goesBothWays, guessesConfirmed, isFixed, isNameIn, isWhole, jointsNamed, limitSaid, movedByTie, movedName, piecesListed, plainWords, printAsked, removalNamed, sayToRaise, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, wholeFactor, wholeToSize, workingJoints } from './model.js';
+import { FILE_KINDS, MM, aloneNamed, cutsAway, fileAsked, goesBothWays, guessesConfirmed, isBody, isFixed, isNameIn, isWhole, jointsNamed, limitSaid, movedByTie, movedName, onlyBought, pieceFileAsked, piecesListed, plainWords, printAsked, removalNamed, sayToRaise, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, wholeFactor, wholeToSize, workingJoints } from './model.js';
 import { fitAsked, insideAsked } from './sides.js';
 import { ALL_RIGHT, TO_TRY, bitMore, pieceNames, stepNames } from './sayings.js';
 
@@ -268,6 +268,37 @@ function nothingMoves({ part, own }, name) {
   return `Nothing on this model can move yet${own ? `: to change that, say for example "${example}"` : ''}.`;
 }
 
+// Printing or saving one piece, or all of them apart. "A part" alone may be the whole model.
+const PRINTS = '(?:(?:3|three)[- ]?d[- ])?print';
+const TO_FILE = `(?:${PRINTS}|save|export|download)`;
+const BY_ITSELF = '(?:alone|separately|by itself|on its own)';
+const ONE_TO_FILE = whole(`${TO_FILE} (?:(?:only|just) )?(?:(?:(?:a|one|any|a single|one single|only one|the) (?:piece|component)|(?:one|a single|only one) part)(?: (?:of|from) ${IT})?|one of (?:them|(?:the|its|my) (?:piece|part|component)s)|(?:a )?part of it)(?: ${BY_ITSELF})?`);
+const EACH_TO_FILE = whole(`${TO_FILE} (?:(?:all )?(?:(?:the|its|my) )?|all of (?:the|its|my) )(?:(?:separate|single|individual) )?pieces(?: (?:apart|separately|individually|one by one|one at a time|side by side|on their own|(?:as|in|to) (?:separate|different) files))?`);
+const ONLY_THE = new RegExp(`^${TO_FILE} (?:only|just) the (.+)$`);
+const soldOnly = (steps, part) => onlyBought(steps.filter((f) => !f.off), part);
+
+// Which piece "print only the lid" or "save one piece" is about: { name, format }, {} for no piece in particular, or { each: true } for all of them apart. Null for anything else.
+function pieceToFile(said, part) {
+  if (['piece', 'pieces'].some((name) => isOnPart(name, part))) return null;
+  if (ONE_TO_FILE.test(said)) return {};
+  if (EACH_TO_FILE.test(said) || fileAsked(said, part) === 'pieces') return { each: true };
+  const words = said.replace(new RegExp(` ${BY_ITSELF}$`), '');
+  const { piece, format } = pieceFileAsked(words, part) ?? {};
+  if (typeof piece === 'string') return new Set(aloneNamed(piece, part).shown.map((f) => f.group ?? '')).size === 1 ? { name: piece, format } : null; // which one is for Claude to find out
+  const [, thing] = (!part.features.length && ONLY_THE.exec(words)) || [];
+  return thing && !ON_PAGE.test(thing) && !whole(IT).test(`the ${thing}`) && fileAsked(`save the ${thing}`) === null ? {} : null;
+}
+
+// The first piece that is not bought and has a name that means all of it and nothing else.
+function pieceToMake(part) {
+  return [...pieceNames(part), ...stepNames(part)].find((name) => {
+    const shown = aloneNamed(name, part)?.shown ?? [];
+    const [group, ...more] = new Set(shown.map((f) => f.group ?? ''));
+    return shown.length > 0 && !more.length && !soldOnly(shown, part) && part.features.every((f) => f.off || !isBody(f) || (f.group ?? '') !== group || shown.includes(f))
+      && pieceFileAsked(`print the ${name}`, part)?.piece === name;
+  });
+}
+
 // "Make it bigger" or "scale the whole thing down": all of the model, and which way. Null for a piece of it.
 const SCALES = [
   /^make (?<thing>.+?)(?: (?:a (?:little |tiny )?bit|a little|slightly|much|a lot))? (?<way>bigger|larger|smaller)$/,
@@ -318,6 +349,20 @@ const TOPICS = {
       if (listed) return `They are listed on this page under Recordings: press one to watch it back. ${files}`;
       const after = ending ? 'Once this one is saved, press' : on ? 'Say "stop and save" to end this one, then press' : 'Press';
       return `${after} “Watch it back” to see it, or “All recordings” for the list. ${files}`;
+    },
+  },
+  onePiece: { // before `print` and `save`, which would take all the pieces for the whole model
+    pieces: true,
+    asks: (words, part) => pieceToFile(words, part) !== null,
+    answer: (words, { empty, part, pieces }) => {
+      if (empty) return 'There is nothing to print or save yet.';
+      if (pieces < 2) return `The model is only one piece now: press Save at the top and then STL, or say "${SAVE_WORDS.stl}".`;
+      const { each, name, format } = pieceToFile(words, part);
+      const fits = name && !soldOnly(aloneNamed(name, part).shown, part);
+      const piece = fits ? name : pieceToMake(part);
+      if (each || !piece) return 'Press Save at the top and then “STL, pieces apart”, or say "print all the pieces".';
+      const save = SAVE_WORDS[format ?? 'stl'].replace('it', `the ${piece}`);
+      return (format ?? 'stl') === 'stl' ? `Say "print the ${piece}", or "${save}".` : `Say "${save}".`;
     },
   },
   print: {

@@ -1795,7 +1795,8 @@ const sameButPlural = (a, b) => a === b || plural(a) === b || a === plural(b);
 
 // The sizes whose label has all the words said, and besides them only words that may be left out.
 // "The walls" is the wall when no label says it exactly. It may mean every wall, so an "Inner wall thickness"
-// fits as well as a "Wall thickness". With only a bare number, "the holes are 4" may be how many there are.
+// fits as well as a "Wall thickness". With only a bare
+// whole number, "the holes are 4" may be how many there are. "The holes are 5.5" can only be a size.
 function sizesNamed(labels, said, mayLack, bare) {
   for (const same of bare ? [sameWord] : [sameWord, sameButPlural]) {
     const has = (list, t) => list.some((other) => same(other, t));
@@ -2606,14 +2607,18 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
   if (read) return readAnswer();
   // "Make one ninety mm hole" is about one hole of 90 mm.
   if (unit && saysHundreds(w, from) && !kindSaid(w, to) && w.slice(0, from).every((t) => FILLER.has(t)) && w[to] && !FILLER.has(w[to])) return null;
-  const labels = labelled(part);
+  const all = labelled(part);
+  // "The holes are 5.5" can't be how many there are, so next to a size of the holes a count called "Holes" is not meant.
+  const mayBeCount = !unit && Number.isInteger(value);
+  const measured = all.filter(([, p]) => p.unit);
+  const labels = !unit && !mayBeCount && sizesNamed(measured, rest, (t) => GENERAL.has(t), false).length ? measured : all;
   const angle = text.includes('?') ? null : angleMeant(labels, w, sizes[0], rest, part);
   if (angle) return saidLine(angle, sizes[0], w, part, fallbackUnit);
   const hits = labels.filter(([, , label]) => label.length === rest.length && label.every((t) => rest.includes(t)));
   if (!hits.length) {
     const kind = kindSaid(w, to);
     const said = kind ? [...w.slice(0, from).filter((t) => !FILLER.has(t)), kind] : rest;
-    const named = sizesNamed(labels, said, (t) => GENERAL.has(t), !unit && !said.some((t) => KINDS.has(t)));
+    const named = sizesNamed(labels, said, (t) => GENERAL.has(t), mayBeCount && !said.some((t) => KINDS.has(t)));
     const near = !named.length && kind === 'width' ? diametersAsWidth(labels, w.slice(0, from)) : named;
     // A "Part length" goes ahead of a plain "Length" for "the part is 160 mm long".
     const plain = near.length || text.includes('?') ? null : wholeSize(w, from, to, part, plainOverallOf);

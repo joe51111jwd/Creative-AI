@@ -1413,6 +1413,28 @@ test('a size is changed at once when it is named in the plural', () => {
   assert.deepEqual(edit('make the wall 1 mm thinner', both), ['one', 2]);
 });
 
+test('a bare number with a fraction after a plural is a size, as it can be no count', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = withParams({ hole_d: size('Hole diameter', 5), n: size('Number of holes', 4, ''), t: size('Rib thickness', 2), r: size('Rib count', 3, '') });
+  const line = (param, value, label, unit = 'mm') => [{ param, value, unit, source: 'said', label }];
+  for (const said of ['make the holes 5.5', 'the holes are 5.5', 'make the holes five and a half', 'the holes should be 5.5', 'change the holes to 5.5', 'make all the holes 5.5', 'make the holes 5.5 mm']) {
+    assert.deepEqual(quickEdits(said, p), line('hole_d', 5.5, 'Hole diameter'), said);
+  }
+  for (const said of ['make the ribs 2.5', 'the ribs are two and a half']) assert.deepEqual(quickEdits(said, p), line('t', 2.5, 'Rib thickness'), said);
+  for (const said of ['make the holes 6', 'the holes are 6', 'the holes are six', 'make the ribs 3', 'are the holes 5.5', '5.5 holes', 'add holes 5.5', 'make the holes 5.5 apart', 'make the holes 55.5']) {
+    assert.equal(quickEdits(said, p), null, said);
+  }
+  const inches = withParams({ hole_d: size('Hole diameter', 1, 'in'), n: size('Number of holes', 4, '') });
+  assert.deepEqual(quickEdits('make the holes 1.5', inches, 'in'), line('hole_d', 1.5, 'Hole diameter', 'in'));
+  const called = withParams({ hole_d: size('Hole diameter', 5), n: size('Holes', 4, '') });
+  assert.deepEqual(quickEdits('make the holes 5.5', called), line('hole_d', 5.5, 'Hole diameter'), 'not 5.5 holes');
+  assert.deepEqual(quickEdits('make the turns 5.5', withParams({ n: size('Turns', 5, '') })), line('n', 5.5, 'Turns', ''), 'a spring may have half a turn');
+  for (const [a, b] of [['Left hole diameter', 'Right hole diameter'], ['Hole diameter', 'Corner hole diameter']]) {
+    const two = withParams({ a: size(a, 5), b: size(b, 5), n: size('Number of holes', 4, '') });
+    for (const said of ['make the holes 5.5', 'the holes are 5.5']) assert.equal(quickEdits(said, two), null, `${said}: ${a}, ${b}`);
+  }
+});
+
 test('"all", "both" and "all four" before a name mean that thing in the plural', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ d: size('Hole diameter', 7), n: size('Hole count', 3, ''), m: size('Mounting screw diameter', 5), t: size('Wall thickness', 3), r: size('Rib height', 10), s: size('Slot width', 5), o: size('Post diameter', 9), g: size('Post spacing', 40), f: size('Foot height', 12), z: size('Tooth depth', 4) });

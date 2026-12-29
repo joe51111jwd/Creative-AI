@@ -1580,12 +1580,14 @@ const equalsAsWord = (text) => (text.includes('?') ? text : text.replace(EQUALS_
 // "the length is 165". The commas stay, as they tell the sizes apart. "Almost" and "at least" stay too, as they do not
 // give the size itself. So does a question, and "maybe" or "I think" before a command, which only suggests it:
 // "maybe make the wall 3 mm", "I think a 5 mm hole". Nor is an amount clear with these: "I think it's 10 mm too long".
+// "More like 10 mm longer" stays as well, as it may correct the change before it.
 const anyCase = (choices) => new RegExp(`\\b(?:${choices.replaceAll("'", "['’]")})\\b`, 'gi');
 const [ROUGHLY_SAID, AROUND_SAID, TENTATIVE_SAID, OR_SO] = [ROUGHLY, AROUND, TENTATIVE, 'or so'].map(anyCase);
 const SUGGESTS = new RegExp(`^(?:${VERB}|${SPACES}|(?:an?|go|use|give|with|let's|can|could|would) )`);
 // "The wall is, like, 3 mm". In "I'd like 3 mm walls" it is a wish, and "it looks like 3 mm" tells what is seen.
-const LIKE_SAID = /(?<!(?:\b(?:would|i|we|you|they|looks?|looking|seems?|feels?|sounds?)|['’]d)[\s,]+)\blike\b/gi;
+const LIKE_SAID = /(?<!(?:\b(?:more|would|i|we|you|they|looks?|looking|seems?|feels?|sounds?)|['’]d)[\s,]+)\blike\b/gi;
 const CHOOSES = /\b(?:go with|use|try|(?:want|would like|['’]d like)\b.* for)\b/i;
+const UNSURE_AMOUNT = /^(?:i|probably|more|closer|somewhere (?:more|closer))\b/i;
 function withoutDoubt(text) {
   if (text.includes('?')) return text;
   let suggests = false;
@@ -1597,13 +1599,16 @@ function withoutDoubt(text) {
   const plain = text
     .replace(TENTATIVE_SAID, (said, at) => {
       const next = words(text.slice(at + said.length));
-      if (readNumber(next, 0)) return 'about';
+      if (readNumber(next, 0)) return UNSURE_AMOUNT.test(said) && startsAmount(next) ? said : 'about';
       suggests ||= SUGGESTS.test(next.join(' ').replace(LEAD, ''));
       return drop();
     })
     .replace(OR_SO, drop)
     .replace(ROUGHLY_SAID, 'about')
-    .replace(AROUND_SAID, (said, at, all) => (readNumber(words(all.slice(at + said.length)), 0) ? 'about' : said))
+    .replace(AROUND_SAID, (said, at, all) => {
+      const next = words(all.slice(at + said.length));
+      return readNumber(next, 0) && !(UNSURE_AMOUNT.test(said) && startsAmount(next)) ? 'about' : said;
+    })
     .replace(LIKE_SAID, (said, at, all) => {
       const next = words(all.slice(at + said.length));
       return readNumber(next, next[0] === 'about' ? 1 : 0) ? 'about' : said;
@@ -1611,6 +1616,16 @@ function withoutDoubt(text) {
   if (suggests || (CHOOSES.test(text) && text.search(TENTATIVE_SAID) >= 0)) return text;
   return drops && words(plain).some((t, i, w) => t !== 'by' && (BY_SOME.has(t) || (BY_VERB.has(t) && w[i - 1] !== 'the'))) ? text : plain;
 }
+
+// Whether these words start with an amount to change a size by: "10 mm longer", "10 percent wider", "5 mm off the length".
+function startsAmount(w) {
+  const next = w[readSize(w, 0)?.next];
+  return ['percent', 'times', 'as', 'too', 'off', 'to'].includes(next) || Object.hasOwn(GROWS_BY, next ?? '') || Object.hasOwn(SHRINKS, next ?? '');
+}
+
+// "Make it about # taller" as "make it # taller", where # is the amount of a change. In "more like #" the word stays.
+const ROUGH_AMOUNT = new RegExp(`(?<=^| )(?:(?:${ROUGHLY}|about|around|maybe|(?<!more )like) )+(?=#)`);
+const withoutRough = (sentence) => sentence.replace(ROUGH_AMOUNT, '');
 
 // "The wall's 3 mm" as "the wall is 3 mm", as speech recognition writes "is" when it is said quickly. In "the wall's thickness",
 // "the lid's 4 mm hole" and "the lid's 2 screws" a noun follows, so there it stays. "It's" and the like have readings of their own.
@@ -2111,7 +2126,7 @@ function changedByFactor(text, part, asked) {
   const { words: w, sizes } = readSizes(text.replace(/\btwice\b/gi, 'two times'));
   if (sizes.length > 1 || QUESTION.test(w.join(' '))) return null;
   const [size] = sizes;
-  const said = size ? bareSentence([...w.slice(0, size.from), '#', ...w.slice(size.to)]) : bareSentence(w).replace(MADE_TIMES, '$2 $1');
+  const said = size ? withoutRough(bareSentence([...w.slice(0, size.from), '#', ...w.slice(size.to)])) : bareSentence(w).replace(MADE_TIMES, '$2 $1');
   const many = size && TIMES_MANY.map((pattern) => pattern.exec(said)?.groups).find(Boolean);
   if (many) {
     const count = !size.unit && (many.times || size.value < 1) ? countToChange(many.thing, part) : null;
@@ -2144,7 +2159,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
   const fraction = !unit && isShare(w.slice(from, to), fallbackUnit);
   const percent = fraction || (!unit && w[to] === 'percent');
   const share = fraction ? value : value / 100;
-  const heard = bareSentence([...w.slice(0, from), '#', ...w.slice(percent && !fraction ? to + 1 : to)]);
+  const heard = withoutRough(bareSentence([...w.slice(0, from), '#', ...w.slice(percent && !fraction ? to + 1 : to)]));
   const sentence = fraction && value === 0.5 ? heard.replace(IN_HALF, '$<cut> by #') : heard; // "cut the length in half"
   if (fraction && value === 0.5 && /# (?:less )?\w+$/.test(sentence)) return null; // "half longer" may be half as long, or half a millimetre
   const said = percent && sentence.startsWith('#') ? `it ${sentence}` : sentence; // "10 percent longer"

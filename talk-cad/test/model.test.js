@@ -3646,9 +3646,49 @@ test('a size that is named with a word of doubt changes at once, as it does with
     'is the length roughly 165', 'is the length 165 or so', 'is the length maybe 165', 'the length is roughly 165?', 'I think the length is 165?', 'maybe is the length 165', 'should the length be around 165',
     "I don't think the length is 165", 'I think the length is not 165', "the length isn't roughly 165", 'the length is 165, maybe 170', 'the length is 165 or maybe 170',
     'maybe make the length 165', 'I think a 5 mm hole', 'maybe just go with 165 for the length', 'go with 165 for the length, I think', 'the wall around the hole is 3 mm',
-    "I think it's 10 mm too long", 'make it 10 mm longer or so', 'make it roughly 10 mm longer', 'maybe two more ribs', 'I think 165'];
+    "I think it's 10 mm too long", 'make it 10 mm longer or so', 'maybe two more ribs', 'I think 165'];
   for (const said of toClaude) assert.equal(edits(said), null, said);
   assert.equal(edits("I think it's 55 mm wide", ['bw']), null, 'it may be what Claude asked about');
+});
+
+test('a size changes at once by an amount with a rough word before it, just as without that word', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = withParams({ l: size('Overall length', 160), w: size('Overall width', 50), h: size('Overall height', 30), t: size('Wall thickness', 2), d: size('Hole diameter', 6), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });
+  const edits = (said) => quickEdits(said, p)?.map((x) => [x.param, x.value]) ?? null;
+  const sentences = [
+    ['make it # 5 mm taller', [['h', 35]]],
+    ['make it # 5 mm wider', [['w', 55]]],
+    ['make the wall # 1 mm thicker', [['t', 3]]],
+    ['the wall should be # 1 mm thicker', [['t', 3]]],
+    ['make the hole # 2 mm bigger', [['d', 8]]],
+    ['make it # 10 percent taller', [['h', 33]]],
+    ['make it # twice as tall', [['h', 60]]],
+    ['make it # half as long', [['l', 80]]],
+    ['make the wall # a third thicker', [['t', 2.666667]]],
+    ['make it # 5 mm less wide', [['w', 45]]],
+    ['make the wall thicker by # 1 mm', [['t', 3]]],
+    ['increase the width by # 5 mm', [['w', 55]]],
+    ['take # 5 mm off the length', [['l', 155]]],
+    ['Can you make the tilt angle # 5 degrees bigger please', [['a', 35]]],
+    ['make it # 5 mm taller and # 10 mm longer', [['h', 35], ['l', 170]]],
+  ];
+  for (const [sentence, lines] of sentences) {
+    const plain = sentence.replaceAll('# ', '');
+    assert.deepEqual(edits(plain), lines, plain);
+    for (const rough of ['about', 'around', 'roughly', 'approximately', 'maybe', 'like']) {
+      const said = sentence.replaceAll('#', rough);
+      assert.deepEqual(quickEdits(said, p), quickEdits(plain, p), said);
+    }
+  }
+
+  assert.deepEqual(edits('make it maybe about 5 mm taller'), [['h', 35]]);
+
+  const toClaude = ['make it about 5 mm taller?', 'is it about 5 mm taller', 'should the wall be about 1 mm thicker', 'can you make it about twice as tall?', 'how about 5 mm taller', 'what about 10 percent taller',
+    "I think it's 10 mm too long", "I think it's about 10 mm too long", 'I think 10 percent longer', 'the wall should be probably 1 mm thicker', 'maybe make it 5 mm taller', 'maybe make it about 5 mm taller',
+    'make it about 5 or 6 mm taller', 'make it 5 or maybe 6 mm taller', 'make it about 5 to 6 mm taller', 'make it between about 5 and 6 mm taller',
+    'make it more like 10 mm longer', 'make it closer to 10 mm longer', 'increase the wall by almost 1 mm', "don't make it about 5 mm taller", 'the wall is about twice as thick', 'make it about 5 mm thicker', 'make it about 5 mm taller instead', 'maybe two more ribs'];
+  for (const said of toClaude) assert.equal(edits(said), null, said);
+  assert.deepEqual(edits('the length is more like 170 and the wall is probably 3 mm'), [['l', 170], ['t', 3]], 'a size itself is read as before');
 });
 
 test('a guessed size is corrected at once with "more like", "closer to", "try" and "we want"', () => {
@@ -3683,6 +3723,7 @@ test('a size said with the filler "like" changes at once, as it does with "maybe
     'the wall is like about 3 mm', 'the wall is like roughly 3 mm', 'I think the wall is like 3 mm', 'the wall should be like 3 mm', 'can you make the wall like 3 mm', 'the wall is like three millimeters']) assert.deepEqual(edits(said), [['t', 3, 'mm']], said);
   for (const said of ['the length is, like, 120 mm', 'the length is like 120 mm', 'it is like 120 mm long', "it's like 120 mm long", "it's, like, 120 mm long", 'make it like 120 mm long']) assert.deepEqual(edits(said), [['l', 120, 'mm']], said);
   assert.deepEqual(edits('the hole is like 6 mm'), [['d', 6, 'mm']]);
+  assert.deepEqual(edits('make the wall like 1 mm thicker'), [['t', 3, 'mm']], 'an amount is read as without the word');
   assert.deepEqual(edits('the tilt is like 45 degrees'), [['a', 45, 'deg']]);
   assert.deepEqual(edits('the length is like 12 cm'), edits('the length is maybe 12 cm'));
   assert.deepEqual(edits('the wall is like an eighth of an inch'), edits('the wall is about an eighth of an inch'));
@@ -3692,7 +3733,7 @@ test('a size said with the filler "like" changes at once, as it does with "maybe
   assert.deepEqual(edits("I'd like 3 mm for the wall"), [['t', 3, 'mm']], 'a wish is read as before');
 
   const toClaude = ['the wall is like the lid', 'make the wall like the lid', 'it looks like a 3 mm bracket', "it's like a 3 mm bracket", 'the wall looks like 3 mm', 'is it like 3 mm?', 'is it like 3 mm', 'is the wall like 3 mm', 'the wall is like 3 mm?',
-    'the wall is not like 3 mm', "the wall isn't like 3 mm", 'I like 3 mm for the wall', "I don't like 3 mm for the wall", 'the wall is like 3 or 4 mm', 'the hole is like 6 mm from the edge', 'make the wall like 1 mm thicker', 'maybe make the wall like 3 mm', 'make it like 2 brackets'];
+    'the wall is not like 3 mm', "the wall isn't like 3 mm", 'I like 3 mm for the wall', "I don't like 3 mm for the wall", 'the wall is like 3 or 4 mm', 'the hole is like 6 mm from the edge', 'maybe make the wall like 3 mm', 'make it like 2 brackets'];
   for (const said of toClaude) assert.equal(edits(said), null, said);
   for (const said of ['is it like 3 mm?', 'it looks like a 3 mm bracket', 'the wall is like the lid']) assert.equal(edits(said, bracket, ['t']), null, `${said}, with the wall asked for`);
 });

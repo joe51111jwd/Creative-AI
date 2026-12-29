@@ -220,8 +220,16 @@ test('saying it is wrong marks the problem and asks Claude, and "mark that" only
   for (let i = 0; i < 160 && spoken().length === from + 1; i++) await wait(50);
   assert.deepEqual(spoken().slice(from), ["That's wrong.", "No, that's not right."]);
   await idle();
+  const marks = ['mark the problem', 'mark this problem', 'mark that problem', 'mark this as wrong'];
+  for (const [i, words] of marks.entries()) {
+    await speak(words);
+    await marked(4 + i);
+  }
+  await wait(1500);
+  assert.equal(spoken().length, from + 2);
   await page.click('#stop-recording');
   await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  assert.equal(events(sessions().at(-1)).filter((e) => e.type === 'mark').length, 7);
 });
 
 test('another website cannot use the recorder', async () => {

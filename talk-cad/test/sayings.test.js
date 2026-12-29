@@ -12,10 +12,10 @@ const to = app.indexOf('function heard(');
 assert.ok(from > 0 && to > from);
 
 // The app's own tables of commands, for a part in this state. What a command calls in the app is only noted down.
-function commandsWith({ part, pieces, recording, mode, round = {}, player = null, alone = true }) {
+function commandsWith({ part, pieces, recording, mode, round = {}, player = null, alone = true, finishing = false }) {
   const called = [];
   const known = {
-    ...model, ...sides, part, round, player, why: null, finishing: false,
+    ...model, ...sides, part, round, player, why: null, finishing,
     s: { part, ask: { text: '' }, asks: [] },
     stage: { dataset: { mode } },
     viewer: { pieces, out: [], inside: false, turn: () => called.push('turn') },
@@ -27,10 +27,11 @@ function commandsWith({ part, pieces, recording, mode, round = {}, player = null
     get: (_, name) => (typeof name === 'symbol' ? undefined : name in known ? known[name] : () => called.push(name)),
   });
   const { commandIn, all } = new Function('env', `with (env) { ${app.slice(from, to)}; return { commandIn, all: [...COMMANDS, ...WHOLE_COMMANDS, ...(${recording} ? REC_COMMANDS : [])] }; }`)(env);
-  return (words) => {
+  // What the words call, or false.
+  return (words, via = 'typed') => {
     called.length = 0;
     const command = commandIn(words, all, alone);
-    command?.run('typed');
+    command?.run(via);
     return called.length > 0 && called.join();
   };
 }
@@ -101,6 +102,26 @@ test('what ends the recording and what describes the part is no command for the 
 test('asking for the list is a command of its own', () => {
   const runs = commandsWith(STATES[0]);
   for (const words of ['What can I say?', 'okay, what can you do', 'show me the commands please']) assert.ok(runs(words), words);
+});
+
+const STOPS = ['stop and save', 'Stop the recording and save.', 'stop recording and save it', 'stop and save it', 'okay, save the recording', 'save and stop the recording', 'end this recording'];
+const MARKS = ['mark that', 'mark a problem', 'Mark the problem.', 'mark this problem', 'mark that problem', 'mark this as wrong'];
+
+test('a recording is stopped or marked only while it runs, and only by the whole sentence', () => {
+  const [idle, live] = STATES.map(commandsWith);
+  for (const words of STOPS) assert.equal(live(words, 'voice'), 'stopCamera', words);
+  for (const words of MARKS) assert.equal(live(words, 'voice'), 'mark', words);
+  for (const words of [...STOPS, ...MARKS]) assert.equal(idle(words), false, words);
+  for (const words of ['stop', 'save the recording button on the lid', 'mark the problem on the left side', 'the slide has a stop and save some room']) assert.equal(live(words), false, words);
+  for (const words of ['save the project', 'save it']) assert.equal(live(words), 'saveAloud', words);
+});
+
+test('a stop said just before pressing Stop is no second press', () => {
+  const runs = commandsWith({ ...STATES[1], finishing: true });
+  for (const words of STOPS) {
+    assert.equal(runs(words, 'voice'), false, words);
+    assert.equal(runs(words, 'typed'), 'stopCamera', words);
+  }
 });
 
 test('the picture is frozen by a whole sentence, while there is one on screen that is not being measured on', () => {

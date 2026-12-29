@@ -959,8 +959,8 @@ const WHOLE_COMMANDS = [
 ];
 
 const REC_COMMANDS = [
-  [/^(mark (it|that|this)|mark a problem)$/, () => rec.mark(why)],
-  [/^(stop and save|save and stop|(stop|end|finish) ((the|this) )?recording)$/, (m, via) => (finishing && via === 'voice') || stopCamera()], // said just before pressing Stop, it is not a second press
+  [/^mark ((it|that|this)( as wrong)?|(a|the|this|that) problem)$/, () => rec.mark(why)],
+  [/^((stop|end|finish) ((the|this) )?recording( and save( it)?)?|stop and save( it)?|save and stop|(save|save and (stop|end|finish)) ((the|this) )?recording)$/, (m, via) => (finishing && via === 'voice') || stopCamera()], // said just before pressing Stop, it is not a second press
 ];
 // Marks the problem like "mark that", but it is also a correction, so it goes on to Claude.
 const WRONG = /^((no|hey) )*(that'?s|that is|this is) (wrong|not right)$/;

@@ -110,7 +110,7 @@ test('saying "stop recording" and pressing Stop is not a second press', async ()
 });
 
 test('each way of saying it ends the recording once, and is not sent to Claude', async () => {
-  const ways = ['Stop and save.', 'save and stop', ...['stop', 'end', 'finish'].flatMap((verb) => [`${verb} the recording`, `${verb} this recording`])];
+  const ways = ['Stop and save.', 'save and stop', 'stop the recording and save', 'stop recording and save it', 'stop and save it', 'save the recording', 'save and stop the recording', ...['stop', 'end', 'finish'].flatMap((verb) => [`${verb} the recording`, `${verb} this recording`])];
   for (const words of ways) {
     const before = readdirSync(HOME).length;
     await start();

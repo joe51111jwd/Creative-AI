@@ -42,6 +42,7 @@ Talk CAD, from James (D-007 in `DECISIONS.md`): only what makes the model better
 - T-023 | P2 | unassigned | CHECKLIST.md#t-023 | Talk CAD: light the part with the screen, like a ring light (no milestone yet, needs the brief)
 - T-024 | P2 | unassigned | CHECKLIST.md#t-024 | Talk CAD: pieces that come apart in the hand move apart in the model (no milestone yet, needs the brief)
 - T-025 | P2 | unassigned | CHECKLIST.md#t-025 | Talk CAD: make the last page test in T-025 independent of the test film (no milestone yet, needs the brief)
+- T-028 | P0 | unassigned | CHECKLIST.md#t-028 | Talk CAD: a change shows at once, the check for parts that stick out runs after it (no milestone yet, needs the brief)
 - T-027 | P0 | unassigned | CHECKLIST.md#t-027 | Talk CAD: showing a side is enough, without saying which one it is (no milestone yet, needs the brief)
 - T-026 | P1 | unassigned | CHECKLIST.md#t-026 | Talk CAD: take pictures all the time and keep the best ones (no milestone yet, needs the brief)
 - T-005 | P3 | unassigned | CHECKLIST.md#t-005 | Example backlog card, delete when real cards exist (M2)

@@ -251,3 +251,12 @@ The pictures alone also gave a better inside than the words did. Nine of those s
 - [ ] C-027d A side shown while the person says nothing, or talks about something else, is modelled just as well as one they name. Pictures are studied next to the words, not after them (builds on T-021b and T-026)
 - [ ] C-027e A name the person does say still counts, and wins over what the app thought
 - [ ] C-027f Shown on both stapler recordings and one other object, with every word left out, at least 3 times each: the sides are named right in 9 of 10 pictures that show the part, and the model has the same pieces as with the words
+
+### T-028: A change shows at once, the check for parts that stick out runs after it
+James is waiting for this one before he tests again. Now that bodies really come out hollow, `findSticking` in `talk-cad/src/kernel.js` (T-013) takes most of every rebuild. Measured at 6b84af6 on two staplers of 14 and 17 steps with a hollow arm and a hollow channel, adding one step at a time: 45 of 60 s and 33 of 54 s were spent in it, on a busy Mac. Single steps took 8 to 14 s, and one more hole in the base 6 to 11 s. The hinge alone took 0.5 to 4 s.
+
+Why: it compares every hollow step with every other step, and each comparison takes several cuts of whole bodies. One new cut in a group changes `laterCuts`, so every pair of that group is worked out again.
+- [ ] C-028a The changed model is on screen before any check that only gives a warning starts (`findSticking`, `findSunkSprings`). Their warnings follow, and still reach Claude with the next request
+- [ ] C-028b A newer change does not wait for a check of an older one. That check stops, or runs in the second engine that makes the files (T-016b)
+- [ ] C-028c The check itself is much cheaper: pairs that a new step does not touch are not worked out again, and what several pairs share is made once
+- [ ] C-028d Measured on a part with two hollow bodies, one with a smooth curve, and at least 6 cuts: no single step takes more than twice as long as without the check, and the existing tests for parts that stick out still pass

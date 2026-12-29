@@ -1,6 +1,8 @@
 // The live 3D view, its overall sizes and the steel rule along its top edge.
 import * as T from '../vendor/three.js';
 import { boxAround, fixedOf, shiftBox, spreadOut } from './apart.js';
+import { pivotOf, rotationAt, still } from './glb.js';
+import { pointAt } from './linkage.js';
 import { inUnit, jointStop } from './model.js';
 import { SHADES } from './shades.js';
 
@@ -9,6 +11,7 @@ const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], r
 const GLIDE = 450;
 const HOLD = 20000; // how long the view stays the way the person turned it
 const PAST = 30; // how many pixels past its end a slide comes free
+const TURN = Math.PI / 36; // how far a piece turns at most between two looks at how much room a film needs
 const SHAKE = 4; // a click that moves fewer pixels lifts nothing
 
 // Draws a dark rim, `width` pixels wide, around a body as it is seen from here, so that a round
@@ -711,8 +714,105 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     return new Promise((ok) => page.toBlob(ok, 'image/jpeg', 0.88));
   }
 
+  // Draws the pieces as they stand at any moment of a movement, on a canvas of its own, from where the
+  // live view looks now. Takes what writeGLB() takes. drawAt(t) only moves the pieces, and the picture
+  // has room for all of their ways from the start, so that it stays still while they move.
+  function movie(parts, { joints }, moments, { width, height }) {
+    const stands = moments.length ? moments : [still(joints)];
+    const film = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    film.setSize(width, height, false);
+    const set = new T.Scene();
+    set.background = new T.Color('#ffffff');
+    set.add(new T.HemisphereLight('#ffffff', '#8890a0', 2.4));
+    const sun = new T.DirectionalLight('#ffffff', 1.6);
+    set.add(sun, sun.target);
+    const { material: dark, fit } = rimOf('#0b1a45');
+    fit(width, height, 1);
+    const actors = parts.filter(({ mesh }) => mesh.triangles.length).map(({ name, color, mesh }) => {
+      const skin = geometry(mesh);
+      const object = new T.Group();
+      object.add(new T.Mesh(skin, new T.MeshLambertMaterial({ color, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })), new T.Mesh(skin, dark));
+      set.add(object);
+      const pivot = pivotOf(joints, name);
+      const way = stands.map(({ values }) => ({ at: new T.Vector3(...pointAt(joints, values, name, pivot)), turn: new T.Quaternion(...rotationAt(joints, values, name)) }));
+      return { object, pivot: new T.Vector3(...pivot), way };
+    });
+
+    // Puts a piece `k` of the way from moment `i` to the next one.
+    const place = ({ object, pivot, way }, i, k) => {
+      const [from, to] = [way[i], way[i + 1] ?? way[i]];
+      object.quaternion.slerpQuaternions(from.turn, to.turn, k);
+      object.position.copy(pivot).negate().applyQuaternion(object.quaternion).add(from.at.clone().lerp(to.at, k));
+      object.updateMatrix();
+    };
+
+    const live = glide?.to ?? { pos: camera.position, target: controls.target };
+    const cam = new T.OrthographicCamera();
+    cam.up.copy(camera.up);
+    cam.position.copy(live.pos);
+    cam.lookAt(live.target);
+
+    // The box around all the ways, as the camera sees them: x to the right, y up, z to the eye.
+    const toEye = new T.Matrix4().makeRotationFromQuaternion(cam.quaternion.clone().invert());
+    const room = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+    for (const actor of actors) {
+      const points = actor.object.children[0].geometry.attributes.position.array;
+      const last = new T.Matrix4().makeScale(0, 0, 0);
+      const include = (i, k) => {
+        place(actor, i, k);
+        if (actor.object.matrix.equals(last)) return;
+        last.copy(actor.object.matrix);
+        const m = toEye.clone().multiply(last).elements;
+        for (let axis = 0; axis < 3; axis++) {
+          const [a, b, c, d] = [m[axis], m[axis + 4], m[axis + 8], m[axis + 12]];
+          let [low, high] = [room[0][axis], room[1][axis]];
+          for (let p = 0; p < points.length; p += 3) {
+            const v = a * points[p] + b * points[p + 1] + c * points[p + 2] + d;
+            if (v < low) low = v;
+            if (v > high) high = v;
+          }
+          room[0][axis] = low;
+          room[1][axis] = high;
+        }
+      };
+      include(0, 0);
+      for (let i = 1; i < stands.length; i++) {
+        const steps = Math.max(1, Math.ceil(actor.way[i - 1].turn.angleTo(actor.way[i].turn) / TURN));
+        for (let s = 1; s <= steps; s++) include(i - 1, s / steps);
+      }
+    }
+    const [low, high] = actors.length ? room : [[-1, -1, -1], [1, 1, 1]];
+    const [wide, tall, deep] = high.map((v, k) => v - low[k]);
+    const perPixel = Math.max(wide / width, tall / height, 1e-6) / 0.9;
+    Object.assign(cam, { left: (-perPixel * width) / 2, right: (perPixel * width) / 2, top: (perPixel * height) / 2, bottom: (-perPixel * height) / 2, near: -deep - 1, far: deep + 1 });
+    cam.position.set(...high.map((v, k) => (v + low[k]) / 2)).applyQuaternion(cam.quaternion);
+    cam.updateProjectionMatrix();
+    sun.target.position.copy(cam.position);
+    sun.position.copy(cam.position).add(new T.Vector3(-0.35, 0.4, 1).applyQuaternion(cam.quaternion));
+
+    return {
+      canvas: film.domElement,
+      drawAt(t) {
+        const next = stands.findIndex((m) => m.t > t);
+        const i = next < 0 ? stands.length - 1 : Math.max(0, next - 1);
+        const k = next > 0 ? (t - stands[i].t) / (stands[next].t - stands[i].t) : 0;
+        for (const actor of actors) place(actor, i, k);
+        film.render(set, cam);
+      },
+      dispose() {
+        for (const { object: { children: [skin] } } of actors) {
+          skin.geometry.dispose();
+          skin.material.dispose();
+        }
+        dark.dispose();
+        film.dispose();
+        film.forceContextLoss(); // a browser keeps only a few, and drops the oldest: the live view
+      },
+    };
+  }
+
   return {
-    show, flash, look, sheet, setInside, setApart, putBack,
+    show, flash, look, sheet, movie, setInside, setApart, putBack,
     get apart() {
       return apart;
     },

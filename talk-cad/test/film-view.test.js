@@ -1,0 +1,138 @@
+// The model drawn at any moment of a movement, on a canvas of its own beside the live view.
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { mechanismOf } from '../src/linkage.js';
+import { loadKernel } from './load-kernel.js';
+import { bench, openPage, test } from './page.js';
+
+openPage();
+
+const block = (id, depth, more) => ({ id, type: 'extrude', depth, shape: { kind: 'rect', w: 60, h: 40 }, ...more });
+const part = {
+  params: {},
+  features: [block('box', 20), block('lid', 6, { group: 'lid', at: [0, 0, 20] })],
+  joints: [{ id: 'hinge', group: 'lid', axis: '-X', at: [0, 20, 20], min: 0, max: 160, now: 0 }],
+};
+
+test('a lid is drawn all along its way, inside the picture, and the live view stays as it was', async () => {
+  const kernel = await loadKernel();
+  const out = kernel.build(part);
+  assert.deepEqual(out.problems, []);
+  const model = { groups: out.groups, box: out.box, ...Object.fromEntries(['vertices', 'normals', 'triangles', 'lines'].map((k) => [k, [...out[k]]])) };
+  const got = await bench.page.evaluate(async ([m, mechanism]) => {
+    const T = await import('/vendor/three.js');
+    const { createViewer } = await import('/src/viewer.js');
+    const pane = document.body.appendChild(document.createElement('div'));
+    pane.style.cssText = 'position:relative;width:400px;height:300px';
+    const [canvas, ruler] = [0, 1].map(() => pane.appendChild(document.createElement('canvas')));
+    const labels = pane.appendChild(document.createElement('div'));
+    const viewer = createViewer({ canvas, ruler, labels });
+    const [vertices, normals, lines] = [m.vertices, m.normals, m.lines].map((a) => new Float32Array(a));
+    const triangles = new Uint32Array(m.triangles);
+    viewer.show({ ...m, empty: false, vertices, normals, triangles, lines });
+    const frame = () => new Promise((ok) => requestAnimationFrame(ok));
+    const pixels = (from) => {
+      const g = new OffscreenCanvas(from.width, from.height).getContext('2d');
+      g.drawImage(from, 0, 0);
+      return g.getImageData(0, 0, from.width, from.height).data;
+    };
+    const live = async () => {
+      viewer.redraw();
+      await frame(); // the view is drawn just before this, and can only be read until the frame ends
+      return { data: pixels(canvas), dims: [...labels.children].map((d) => d.style.transform) };
+    };
+    const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+    for (let i = 0; i < 5; i++) await frame();
+    viewer.look('iso', true);
+    const before = await live();
+
+    // The pieces apart, each with only its own points.
+    const pieces = m.groups.map(({ name, triangles: [start, count] }) => {
+      const own = [...triangles.subarray(start * 3, (start + count) * 3)];
+      const pick = (a) => Float32Array.from(own.flatMap((i) => [...a.subarray(i * 3, i * 3 + 3)]));
+      return { name, color: name ? '#3060ff' : '#cfd6dc', mesh: { vertices: pick(vertices), normals: pick(normals), triangles: Uint32Array.from(own, (_, i) => i) } };
+    });
+    const [width, height] = [480, 270];
+    const film = (moments) => viewer.movie(pieces, mechanism, moments, { width, height });
+    const at = (t, hinge) => ({ t, values: { hinge } });
+
+    // Where the lid is, how far the drawing reaches, and whether it touches the border.
+    const measure = (from) => {
+      const data = pixels(from);
+      const lid = [0, 0, 0];
+      const reach = [width, height, 0, 0];
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const [r, g, b] = data.subarray((y * width + x) * 4);
+          if (r > 250 && g > 250 && b > 250) continue;
+          [reach[0], reach[1], reach[2], reach[3]] = [Math.min(reach[0], x), Math.min(reach[1], y), Math.max(reach[2], x), Math.max(reach[3], y)];
+          if (b - r > 90) [lid[0], lid[1], lid[2]] = [lid[0] + x, lid[1] + y, lid[2] + 1];
+        }
+      }
+      return { lid: [lid[0] / lid[2], lid[1] / lid[2]], count: lid[2], reach };
+    };
+    const movie = film([at(0, 0), at(2, 160)]);
+    movie.drawAt(0);
+    const start = pixels(movie.canvas);
+
+    let uploads = 0;
+    const real = WebGL2RenderingContext.prototype.bufferData;
+    WebGL2RenderingContext.prototype.bufferData = function (...args) {
+      uploads++;
+      return real.apply(this, args);
+    };
+    const id = new T.BufferGeometry().id;
+    const shots = [];
+    for (let i = 0; i <= 20; i++) {
+      movie.drawAt(i / 10);
+      shots.push(measure(movie.canvas));
+    }
+    const made = new T.BufferGeometry().id - id - 1;
+    WebGL2RenderingContext.prototype.bufferData = real;
+    movie.drawAt(1);
+    const middle = movie.canvas.toDataURL();
+
+    // With a moment of its own the middle must look as it does in between.
+    const other = film([at(0, 0), at(1, 80), at(2, 160)]);
+    other.drawAt(1);
+    const told = measure(other.canvas);
+    other.dispose();
+    const after = await live();
+
+    viewer.look('front', true);
+    movie.drawAt(-1);
+    const kept = same(start, pixels(movie.canvas));
+    movie.drawAt(9);
+    const end = measure(movie.canvas);
+    const front = film([]);
+    front.drawAt(0);
+    const turned = !same(start, pixels(front.canvas));
+    front.dispose();
+    movie.dispose();
+    // More than a browser keeps at once: the live view must not be the one it drops.
+    for (let i = 0; i < 20; i++) film([]).dispose();
+    return { shots, made, uploads, middle, told, kept, end, turned, lost: canvas.getContext('webgl2').isContextLost(), live: same(before.data, after.data) && same(before.dims, after.dims), drawn: before.data.some((v) => v) };
+  }, [model, mechanismOf(part)]);
+  if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/film.png`, got.middle.split(',')[1], 'base64');
+
+  const far = (a, b) => Math.hypot(a.lid[0] - b.lid[0], a.lid[1] - b.lid[1]);
+  const [start, middle, end] = [0, 10, 20].map((i) => got.shots[i]);
+  for (const shot of [start, middle, end]) assert.ok(shot.count > 500, `the lid shows: ${shot.count} pixels`);
+  for (const [a, b] of [[start, middle], [middle, end], [start, end]]) assert.ok(far(a, b) > 15, `the lid moved ${far(a, b)} pixels`);
+  assert.ok(far(middle, got.told) < 2, `half way it stands at half the angle, ${far(middle, got.told)} pixels off`);
+  assert.deepEqual(got.end, end, 'after the last moment it stays there');
+
+  const reach = got.shots.map((s) => s.reach);
+  const [left, top] = [0, 1].map((k) => Math.min(...reach.map((r) => r[k])));
+  const [right, bottom] = [2, 3].map((k) => Math.max(...reach.map((r) => r[k])));
+  assert.ok(left > 0 && top > 0 && right < 479 && bottom < 269, `it touches the border: ${[left, top, right, bottom]}`);
+  assert.ok(Math.max((right - left) / 480, (bottom - top) / 270) > 0.85, `it fills the picture: ${[left, top, right, bottom]}`);
+
+  assert.equal(got.made, 0, 'no new geometry');
+  assert.equal(got.uploads, 0, 'no points are sent to the graphics card again');
+  assert.ok(got.kept, 'it keeps the direction it began with');
+  assert.ok(got.turned, 'a new one takes the direction of the live view');
+  assert.ok(got.drawn && got.live, 'the live view and its camera are as they were');
+  assert.equal(got.lost, false, 'the live view keeps its context');
+  assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []);
+});

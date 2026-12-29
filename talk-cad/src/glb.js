@@ -15,12 +15,16 @@ const after = ([ax, ay, az, aw], [bx, by, bz, bw]) => [
   aw * bw - ax * bx - ay * by - az * bz,
 ];
 
-function rotationAt(joints, values, group) {
+// How a group is turned when the joints stand at `values`, as [x, y, z, w].
+export function rotationAt(joints, values, group) {
   return chainOf(joints, group).filter((j) => j.type !== 'slide').reduce((q, j) => {
     const half = (values[j.id] * Math.PI) / 360;
     return after([...j.dir.map((v) => v * Math.sin(half)), Math.cos(half)], q);
   }, [0, 0, 0, 1]);
 }
+
+// A piece hangs on its own hinge, so that between two moments it turns about that and does not wobble.
+export const pivotOf = (joints, group) => chainOf(joints, group).find((j) => j.type !== 'slide')?.at ?? [0, 0, 0];
 
 // Where a piece is at each moment. Of a rotation, q and -q are the same, but on the way from
 // one moment to the next only the nearer one takes the short way.
@@ -32,6 +36,9 @@ function wayOf(joints, group, pivot, moments) {
   }
   return { translations: moments.map(({ values }) => pointAt(joints, values, group, pivot)), rotations };
 }
+
+// The moment of a model that does not move, with every joint at 0.
+export const still = (joints) => ({ t: 0, values: Object.fromEntries(joints.map((j) => [j.id, 0])) });
 
 const moves = (list) => list.some((row) => row.some((v, k) => Math.abs(v - list[0][k]) > 1e-9));
 
@@ -106,13 +113,11 @@ export function writeGLB(pieces, { joints }, moments = []) {
     return accessors.length - 1;
   };
 
-  const still = { t: 0, values: Object.fromEntries(joints.map((j) => [j.id, 0])) };
-  const stands = moments.length ? moments : [still];
+  const stands = moments.length ? moments : [still(joints)];
   const [nodes, meshes, materials, samplers, channels] = [[], [], [], [], []];
   let times;
   pieces.forEach(({ name, color, mesh }, node) => {
-    // A piece hangs on its own hinge, so that between two moments it turns about that and does not wobble.
-    const pivot = chainOf(joints, name).find((j) => j.type !== 'slide')?.at ?? [0, 0, 0];
+    const pivot = pivotOf(joints, name);
     const { translations, rotations } = wayOf(joints, name, pivot, stands);
     const label = name || 'fixed body';
     nodes.push({ name: label, translation: translations[0], rotation: rotations[0] });

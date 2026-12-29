@@ -1287,14 +1287,14 @@ test('parts that may poke out are compared again only after a cut that touches o
 });
 
 // A block with a 14 mm ball of its own group, sunk into its top up to the middle.
-const bud = (more = {}) => ({ id: 'ball', type: 'sphere', group: 'bud', at: [0, 0, 20], d: 14, ...more });
+const sunkBall = (more = {}) => ({ id: 'ball', type: 'sphere', group: 'bud', at: [0, 0, 20], d: 14, ...more });
 const RUNS = '"bud" and the fixed body run through each other by about 7 mm along Z, 720 mm3';
 const warned = (out) => out.problems.map((p) => [p.id, p.level, p.text]);
 
 test('two groups that run through each other are reported once, with how deep', () => {
-  assert.deepEqual(warned(kernel.build(part([block(40, 30, 20), bud()]))), [[null, 'warning', RUNS]]);
-  assert.deepEqual(warned(kernel.build(part([bud(), block(40, 30, 20)]))), [[null, 'warning', RUNS]]);
-  assert.deepEqual(warned(kernel.build(part([block(40, 30, 20, { group: 'case' }), bud()]))), [[null, 'warning', RUNS.replace('"bud" and the fixed body', '"case" and "bud"')]]);
+  assert.deepEqual(warned(kernel.build(part([block(40, 30, 20), sunkBall()]))), [[null, 'warning', RUNS]]);
+  assert.deepEqual(warned(kernel.build(part([sunkBall(), block(40, 30, 20)]))), [[null, 'warning', RUNS]]);
+  assert.deepEqual(warned(kernel.build(part([block(40, 30, 20, { group: 'case' }), sunkBall()]))), [[null, 'warning', RUNS.replace('"bud" and the fixed body', '"case" and "bud"')]]);
   // What is said of a part in a wall is not said again of its group.
   const out = kernel.build(part([openArm, blade(58, { group: 'magazine' })]));
   assert.deepEqual(warned(out), [['blade', 'warning', '"blade" sticks out through the wall of "arm"']]);
@@ -1303,7 +1303,7 @@ test('two groups that run through each other are reported once, with how deep', 
 test('groups that only touch, or lie in a pocket with a gap, are not reported', () => {
   clean(kernel.build(part([block(40, 30, 20), block(40, 30, 3, { id: 'cover', group: 'lid', at: [0, 0, 20] })])));
   const pocket = { id: 'pocket', type: 'hole', axis: '-Z', at: [0, 0, 20], d: 15, depth: 8 };
-  clean(kernel.build(part([block(40, 30, 20), pocket, bud()])));
+  clean(kernel.build(part([block(40, 30, 20), pocket, sunkBall()])));
   // Side by side on a round face, where the boxes overlap.
   clean(kernel.build(part([block(40, 30, 20), { ...pocket, d: 14 }, { id: 'plug', type: 'cylinder', group: 'plug', at: [0, 0, 12], d: 14, h: 12 }])));
 });
@@ -1322,7 +1322,7 @@ test('two groups are compared again only when one of them changes, and after the
   while (!Object.hasOwn(proto, 'intersect')) proto = Object.getPrototypeOf(proto);
   const { mock } = t.mock.method(proto, 'intersect');
   const k = await loadKernel();
-  const p = part([block(40, 30, 20), bud(), { id: 'far', type: 'sphere', group: 'far', at: [0, 0, 200], d: 5 }]);
+  const p = part([block(40, 30, 20), sunkBall(), { id: 'far', type: 'sphere', group: 'far', at: [0, 0, 200], d: 5 }]);
   const looks = () => {
     mock.resetCalls();
     clean(k.build(p, { later: true }));
@@ -1344,7 +1344,7 @@ test('two groups that cannot be compared give no warning', (t) => {
   let proto = Solid.prototype;
   while (!Object.hasOwn(proto, 'intersect')) proto = Object.getPrototypeOf(proto);
   t.mock.method(proto, 'intersect', () => { throw new Error('no'); });
-  clean(kernel.build(part([block(40, 30, 20), bud({ d: 13 })])));
+  clean(kernel.build(part([block(40, 30, 20), sunkBall({ d: 13 })])));
 });
 
 // A channel 80 x 14 x 12 mm with an 8 mm spring lying along the middle of it.

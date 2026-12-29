@@ -1,5 +1,6 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
 import { MM, formatSize, inUnit, isLength, paramsUsed, toBase, typedSize, workingJoints } from './model.js';
+import { shadesOf } from './shades.js';
 
 const FROM = { guess: 'guess', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
 const $ = (id) => document.getElementById(id);
@@ -13,8 +14,17 @@ const el = (tag, props = {}, ...kids) => {
 export const stepName = (f) => f.label ?? f.id.replaceAll('_', ' ');
 const guesses = (part) => Object.values(part.params).filter((p) => p.source === 'guess');
 
+// Shows which piece a row belongs to. With `shades` null there is nothing to tell apart.
+const newSwatch = (props) => el('i', { className: 'swatch', ...props });
+function drawSwatch(swatch, group = '', shades) {
+  const name = !shades ? '' : group ? group.replaceAll('_', ' ') : 'fixed body';
+  Object.assign(swatch, { hidden: !shades, title: name, textContent: name });
+  swatch.style.background = shades?.get(group).color ?? '';
+}
+
 // `unit()` is the unit the person picked, or null to show each size as it was given.
-export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemove, onForget, onTurn }) {
+// `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
+export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, onRemove, onForget, onTurn }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -120,7 +130,7 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
   }
 
   // Rows are kept by step, so a press or the keyboard focus outlasts a change to the part.
-  function drawSteps(features, problems) {
+  function drawSteps(features, problems, shades) {
     const list = $('steps');
     const kept = new Map([...list.children].map((row) => [row.dataset.step, row]));
     const ids = new Set(features.map((f) => f.id));
@@ -128,7 +138,8 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     features.forEach((f, i) => {
       const row = kept.get(f.id) ?? stepRow(f);
       if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
-      const [name, hide, remove] = row.children;
+      const [swatch, name, hide, remove] = row.children;
+      drawSwatch(swatch, f.group, shades);
       name.textContent = stepName(f);
       hide.textContent = f.off ? 'Show' : 'Hide';
       row.className = f.off ? 'off' : '';
@@ -142,7 +153,7 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     const remove = el('button', { textContent: 'Remove' });
     hide.onclick = () => onHide(id);
     remove.onclick = () => onRemove(id);
-    const row = el('li', {}, el('span'), hide, remove);
+    const row = el('li', {}, newSwatch(), el('span'), hide, remove);
     row.dataset.step = id;
     return row;
   }
@@ -165,12 +176,13 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
   }
 
   // Kept in place while the same joints are there, so a drag is never cut short.
-  function drawJoints(joints, units) {
+  function drawJoints(joints, units, shades) {
     const list = $('joints');
     list.hidden = !joints.length;
     if (joints.map((j) => j.id).join() !== [...list.children].map((row) => row.dataset.joint).join()) list.replaceChildren(...joints.map(jointRow));
     joints.forEach((j, i) => {
-      const [, input, out] = list.children[i].children;
+      const [swatch, , input, out] = list.children[i].children;
+      drawSwatch(swatch, j.group, shades);
       const slides = j.type === 'slide';
       list.children[i].className = slides ? 'slide' : '';
       Object.assign(input, { min: j.min, max: j.max, step: slides ? (j.max - j.min) / 100 : 1, value: j.now });
@@ -181,6 +193,8 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
 
   function jointRow({ id }) {
     const input = el('input', { id: `joint-${id}`, type: 'range' });
+    const swatch = newSwatch({ id: `joint-${id}-piece` });
+    input.setAttribute('aria-describedby', swatch.id);
     // One drag, or one key held down, is one change.
     let begun = false;
     input.onpointerdown = input.onfocus = () => {
@@ -193,19 +207,26 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
       onTurn(id, input.valueAsNumber, !begun);
       begun = true;
     };
-    const row = el('li', {}, el('label', { htmlFor: input.id, textContent: id.replaceAll('_', ' ') }), input, el('output', { htmlFor: input.id }));
+    const row = el('li', {}, swatch, el('label', { htmlFor: input.id, textContent: id.replaceAll('_', ' ') }), input, el('output', { htmlFor: input.id }));
     row.dataset.joint = id;
     return row;
+  }
+
+  // The shade of each group, or null while fewer than two of them are to be seen.
+  function shadesShown(part) {
+    if (new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? '')).size < 2) return null;
+    return new Map([...shadesOf(part)].map(([group, own]) => [group, shade(group) ?? own]));
   }
 
   // `units` is the unit the page is using, also while the person has not picked one.
   function draw(what) {
     last = what;
     const { part, units, problems = [], asked = [] } = what;
-    drawJoints(workingJoints(part), units);
+    const shades = shadesShown(part);
+    drawJoints(workingJoints(part), units, shades);
     const bad = part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
-    drawSteps(part.features, problems);
+    drawSteps(part.features, problems, shades);
     $('steps-box').hidden = !part.features.length;
     const order = Object.keys(part.params).sort((a, b) => (part.params[b].source === 'guess') - (part.params[a].source === 'guess'));
     drawSizes(part.params, order, asked);

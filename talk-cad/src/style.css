@@ -134,6 +134,9 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 #angles button[aria-pressed=true] { background: #fff; color: #0b1a45 }
 #angles #compare { margin-left: auto; background: #fff; color: #0b1a45; font-weight: 600 }
 
+/* The name of the piece is in it for screen readers, out of sight. */
+.swatch { flex: none; width: 16px; height: 16px; border: 1px solid #14171a99; border-radius: 4px; overflow: hidden; text-indent: 100%; white-space: nowrap; forced-color-adjust: none }
+
 /* sizes */
 aside { padding: 10px 12px 20px }
 aside h2 { font: 600 20px/1.2 var(--head); display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 6px }

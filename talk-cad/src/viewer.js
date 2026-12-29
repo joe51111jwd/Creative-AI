@@ -494,6 +494,8 @@ export function createViewer({ canvas, ruler, labels }) {
     get inside() {
       return inside;
     },
+    // The shade a group is drawn in, or undefined when it has not been on show.
+    shade: (group) => SHADES[shadeOf.get(group)],
     // The person turns it themselves.
     turn(name) {
       look(name);

@@ -215,6 +215,7 @@ const micCopy = (reason) => {
 
 const panel = createPanel({
   unit: () => s.units,
+  shade: viewer.shade,
   onSize(name, value, unit) {
     typeSize(name, value, unit);
     settleAsk(name);

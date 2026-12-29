@@ -60,7 +60,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/mechanisms.js` | how common mechanisms are usually built, looked up by name |
 | `src/sides.js` | which side a sentence shows or talks about |
 | `src/pieces.js` | the pieces of the part, the best pictures of each, and which kept sides fill up a request that is no check |
-| `src/shades.js` | the colour of each piece, the same for the CAD engine and the 3D view |
+| `src/shades.js` | the colour of each piece, the same for the CAD engine, the 3D view and the lists |
 | `src/choose.js` | which kept pictures the model is compared with |
 | `src/turned.js` | what Claude is told of when a side was shown and what came before it |
 | `src/recorder.js`, `record-panel.js`, `trace.js`, `review.js`, `newest.js` | recording a session and watching it back |

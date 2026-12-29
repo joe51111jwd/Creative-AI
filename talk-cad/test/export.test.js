@@ -82,6 +82,74 @@ test('the next try starts afresh', async () => {
   await saidSaved('Saved box.step.');
 });
 
+const press = (key) => bench.page.keyboard.press(key);
+const openMenu = () => bench.page.click('#save summary');
+const problemShown = () => bench.page.locator('#problem').isVisible();
+
+test('with the menu open, only the menu says that a file is saved', async () => {
+  await bench.page.evaluate(() => (document.querySelector('#said').textContent = 'As before'));
+  await save('stl');
+  await saidSaved('Saved box.stl.');
+  assert.equal(await bench.page.locator('#save-result').isVisible(), true);
+  assert.equal(await text('#said'), 'As before');
+  assert.equal(await problemShown(), false);
+});
+
+test('an old result is gone when the menu is opened again', async () => {
+  await press('Escape');
+  await openMenu();
+  assert.equal(await bench.page.locator('[data-save=stl]').isVisible(), true);
+  assert.equal(await bench.page.locator('#save-result').isVisible(), false);
+});
+
+// Holds the next file at the last step, until the test lets it be saved or fail.
+const holdFile = () => bench.page.evaluate(() => {
+  window.claude = { use: () => new Promise((ok, fail) => {
+    const done = (end) => {
+      delete window.claude;
+      end();
+    };
+    window.letSave = () => done(() => ok({ save: async () => {} }));
+    window.letFail = (code) => done(() => fail(Object.assign(new Error('the disk is full'), { code })));
+  }) };
+});
+async function saveClosed(end, code) {
+  await holdFile();
+  await save('stl');
+  await until(() => window.letSave);
+  await press('Escape');
+  await openMenu();
+  assert.equal(await text('#save-result'), 'Preparing the file', 'the progress is still there in the menu');
+  await press('Escape');
+  await bench.page.evaluate(([name, c]) => {
+    window[name](c);
+    delete window.letSave;
+  }, [end, code]);
+}
+
+test('with the menu closed, the page says that a file is saved', async () => {
+  await saveClosed('letSave');
+  await until(() => document.querySelector('#said').textContent === 'Saved box.stl.');
+  assert.equal(await problemShown(), false);
+  await openMenu();
+  assert.equal(await bench.page.locator('#save-result').isVisible(), false);
+});
+
+test('a file that the person declined to save is not mentioned on the page', async () => {
+  await bench.page.evaluate(() => (document.querySelector('#said').textContent = 'As before'));
+  await saveClosed('letFail', 'declined');
+  await saidSaved('Not saved.');
+  assert.equal(await text('#said'), 'As before');
+  assert.equal(await problemShown(), false);
+});
+
+test('with the menu closed, the page says that a file could not be saved', async () => {
+  await saveClosed('letFail');
+  await until(() => /^Could not save: the disk is full\.$/.test(document.querySelector('#problem').firstElementChild.textContent));
+  assert.equal(await problemShown(), true);
+  assert.equal(await text('#said'), 'As before');
+});
+
 const pieces = () => bench.page.locator('[data-save=pieces]');
 
 test('the pieces can be saved apart when there are two', async () => {

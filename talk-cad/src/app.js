@@ -2919,6 +2919,8 @@ async function filmPart(part, onProgress) {
   }
 }
 
+let filesInMaking = 0;
+
 async function saveFile(format) {
   const note = $('save-result');
   const without = format === 'json' ? '' : lacking(); // now, as the part may change while the file is made
@@ -2932,6 +2934,12 @@ async function saveFile(format) {
     if (note.textContent === told) note.textContent = told = `Making the film: ${Math.floor(share * 100)}%`;
   };
   if (format === 'film') button.disabled = true;
+  // With the menu closed nobody sees the note, so the page says it instead.
+  const tell = (text, onPage) => {
+    note.textContent = text;
+    if (!$('save').open) onPage?.(text);
+  };
+  filesInMaking++;
   try {
     let data;
     let extension = format;
@@ -2951,12 +2959,19 @@ async function saveFile(format) {
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
     const other = format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '';
-    note.textContent = `Saved ${filename}${without}.${other}`;
+    tell(`Saved ${filename}${without}.${other}`, say);
   } catch (e) {
-    note.textContent = e.code === 'declined' ? 'Not saved.' : `Could not save: ${e.message || e.code}.`;
+    if (e.code === 'declined') tell('Not saved.');
+    else tell(`Could not save: ${e.message || e.code}.`, problem);
   } finally {
     button.disabled = false;
+    filesInMaking--;
+    hideOldResult();
   }
+}
+// Once the menu is closed, or an old 'Saved' would be taken for a new one when it is opened again.
+function hideOldResult() {
+  if (!$('save').open && !filesInMaking) $('save-result').hidden = true;
 }
 function openProject({ pictures, ...data }) { // the pictures would fill the browser's storage
   if (!Array.isArray(data.part?.features) || !data.part.params) throw new Error();
@@ -3093,6 +3108,7 @@ $('put-back').onclick = () => putPiecesBack();
 $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.turn(b.dataset.view);
 for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);
+$('save').addEventListener('toggle', hideOldResult);
 $('open').onchange = (e) => {
   const [file] = e.target.files;
   e.target.value = '';

@@ -3245,6 +3245,49 @@ test('one closed curve runs on smoothly where it closes, unless it has a corner 
   assert.ok(soft.volume < whole.volume - 100);
 });
 
+// Outlines of one closed curve with a corner where it closes. Replicad takes the leaf to run the other way round.
+const cornered = {
+  drop: ring([0, 45], [-18, 5], [-20, -15], [0, -32], [20, -15], [18, 5]),
+  leaf: ring([40, 0], [10, 22], [-25, 15], [-38, 0], [-25, -15], [10, -22]),
+};
+for (const [name, shape] of Object.entries(cornered)) {
+  const make = (more) => kernel.build(part([{ id: 'a', type: 'extrude', axis: '+Z', depth: 25, shape, ...more }]));
+  const measured = () => {
+    const solid = make();
+    const around = kernel.body().faces.find((face) => face.geomType === 'PLANE').outerWire().length;
+    return { solid, floor: solid.volume / 25, around };
+  };
+
+  test(`a ${name} drawn as one closed curve can be hollow, and a band`, () => {
+    const { solid, floor, around } = measured();
+    for (const t of [1, 2]) {
+      const out = make({ hollow: { t, open: ['+Z'] } });
+      clean(out);
+      boxIs(out, solid.box);
+      near(out.volume, around * t * (25 - t) + floor * t, 0.05);
+    }
+    const band = make({ shape: { ...shape, band: { w: 1.2 } } });
+    clean(band);
+    boxIs(band, solid.box);
+    near(band.volume, around * 1.2 * 25, 0.05);
+  });
+
+  test(`a hollow plate has a full wall around a hole shaped like a ${name}`, () => {
+    const { floor, around } = measured();
+    const out = make({ shape: { kind: 'rect', w: 120, h: 120, holes: [shape] }, hollow: { t: 2, open: ['+Z'] } });
+    clean(out);
+    // On the outside of a curve that turns once all round, the wall is longer by the arc of its middle.
+    near(out.volume, (120 ** 2 - floor) * 2 + (120 ** 2 - 116 ** 2 + around * 2 + PI * 4) * 23, 1e-3);
+  });
+
+  test(`a wall or band too wide for a ${name} is refused in plain words`, () => {
+    const thick = make({ hollow: { t: 40, open: ['+Z'] } });
+    assert.deepEqual(thick.problems.map((p) => p.text), ['it was left solid: a wall of 40 mm does not fit']);
+    const wide = make({ shape: { ...shape, band: { w: 40 } } });
+    assert.deepEqual(wide.problems.map((p) => p.text), ['a band of 40 mm does not fit inside this outline']);
+  });
+}
+
 test('a "within" that misses, cannot be drawn or is on another step is reported', () => {
   const shape = { kind: 'rect', w: 8, h: 8 };
   const said = (...steps) => kernel.build(part(steps)).problems.map((p) => [p.id, p.level, p.text]);

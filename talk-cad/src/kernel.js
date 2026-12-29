@@ -722,6 +722,27 @@ export function createKernel(r) {
     });
   }
 
+  // The outline moved outwards, or inwards by less than 0. Replicad fails on a loop of a single curve,
+  // so that is moved in three parts: two would meet at both ends, and there it leaves out the arc around
+  // a corner. It also guesses which way round a loop runs from a point that can lie next to the start of
+  // a curve, and then moves it the wrong way, so that is worked out here.
+  function offsetBy(d, by) {
+    const ready = (shape) => {
+      if (shape?.blueprints) return new shape.constructor(shape.blueprints.map(ready));
+      if (!shape) return shape;
+      const [first] = shape.curves;
+      const curves = shape.curves.length > 1 ? shape.curves : first.splitAt([1, 2].map((i) => first.firstParameter + ((first.lastParameter - first.firstParameter) * i) / 3));
+      const spots = curves.flatMap((curve) => alongCurve(curve, 1).slice(0, -1));
+      const area = spots.reduce((sum, p, i) => sum + p[0] * spots[(i + 1) % spots.length][1] - p[1] * spots[(i + 1) % spots.length][0], 0);
+      return Object.defineProperty(new r.Blueprint(curves), 'orientation', { value: area < 0 ? 'clockwise' : 'counterClockwise' });
+    };
+    try {
+      return new r.Drawing(ready(d.innerShape)).offset(by);
+    } catch {
+      throw new Error(`this outline cannot be moved ${by < 0 ? 'inwards' : 'outwards'} by ${+Math.abs(by).toFixed(2)} mm`);
+    }
+  }
+
   // The outline moved inwards, or null when nothing is left of it. Past the middle
   // the offset may come back flat or inside out, too near the outline it came from.
   function inwards(d, by) {
@@ -730,14 +751,14 @@ export function createKernel(r) {
       const inner = inwards(new r.Drawing(outer), by);
       const left = inner && cutHoles(inner, holes.map((hole) => {
         const { d: wider, moved } = smoothed(new r.Drawing(hole));
-        return wider.offset(by + moved);
+        return offsetBy(wider, by + moved);
       }));
       return left?.innerShape ? left : null;
     }
     const { d: smooth, moved } = smoothed(d);
-    const inner = smooth.offset(-by - moved);
     const sketch = (x) => x.sketchOnPlane('XY');
     try {
+      const inner = offsetBy(smooth, -by - moved);
       if (comesNearer(loops(inner), loops(d)[0], by - TOL)) return null;
       return r.measureVolume(sketch(inner).extrude(1)) > 1e-6 ? inner : null;
     } catch {
@@ -1658,7 +1679,7 @@ export function createKernel(r) {
       const [cos, sin] = [Math.cos(rad(deg)), Math.sin(rad(deg))];
       const [out, up] = unit([top * cos, ((width + depth) / 4) * sin]);
       const level = d.scale(cos, center);
-      return { d: more ? level.offset(more * out) : level, h: h + way * (top * sin + more * up) };
+      return { d: more ? offsetBy(level, more * out) : level, h: h + way * (top * sin + more * up) };
     });
   }
 
@@ -1666,7 +1687,7 @@ export function createKernel(r) {
   function rimOver({ d, h }, way, more) {
     return [30, 60, 90].map((deg) => {
       const turn = (deg * Math.PI) / 180;
-      return { d: deg < 90 ? d.offset(more * Math.cos(turn)) : d, h: h + way * more * Math.sin(turn) };
+      return { d: deg < 90 ? offsetBy(d, more * Math.cos(turn)) : d, h: h + way * more * Math.sin(turn) };
     });
   }
 
@@ -1798,7 +1819,7 @@ export function createKernel(r) {
     };
     const before = capOn(sections[0], sections[1], start).reverse();
     const after = capOn(sections.at(-1), sections.at(-2), end);
-    const sides = more ? sections.map(({ d, h }) => ({ d: d.offset(more), h })) : sections;
+    const sides = more ? sections.map(({ d, h }) => ({ d: offsetBy(d, more), h })) : sections;
     const without = (solid, ...levels) => solid.faces.filter((face) => face.geomType !== 'PLANE' || Math.abs(dot(unit(face.normalAt().toTuple()), ax.dir)) < 0.999
       || !levels.some((h) => Math.abs(dot(add(face.center.toTuple(), at, -1), ax.dir) - h) < TOL));
     const build = (loft, below, middle, above) => {
@@ -4569,7 +4590,7 @@ export function createKernel(r) {
     const outline = new r.Drawing(new r.Blueprint(whole));
     const [[left, low], [right, high]] = outline.boundingBox.bounds;
     // Which way is in depends on which way round it was drawn.
-    const space = [-t, t].map((by) => outline.offset(by)).find(({ innerShape, boundingBox }) => {
+    const space = [-t, t].map((by) => offsetBy(outline, by)).find(({ innerShape, boundingBox }) => {
       if (!innerShape) return false;
       const [[x, y], [x2, y2]] = boundingBox.bounds;
       return x > left && y > low && x2 < right && y2 < high;

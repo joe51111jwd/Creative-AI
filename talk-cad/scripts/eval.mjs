@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ask } from './ask.mjs';
 import { serve } from './serve.mjs';
+import { drawSheet, plainMesh } from './sheet.mjs';
 import { shapeScore, throughHoles } from './shape-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { applyLine, emptyPart, lineReader } from '../src/model.js';
@@ -74,8 +75,7 @@ async function runCase(c, run) {
     const truthOut = kernel.build(c.truth, { fine: true });
     if (truthOut.problems.length) throw new Error(JSON.stringify(truthOut.problems));
     truthOut.body = kernel.body().clone();
-    const mesh = (m) => ({ vertices: [...m.vertices], normals: [...m.normals], triangles: [...m.triangles], lines: [...m.lines], box: m.box });
-    await page.evaluate((m) => window.setPart(m), mesh(truthOut));
+    await page.evaluate((m) => window.setPart(m), plainMesh(truthOut));
     const turns = [];
     for (const [i, turn] of c.turns.entries()) {
       const images = [];
@@ -86,23 +86,7 @@ async function runCase(c, run) {
     if (opt.shots) return;
 
     // The same six-view picture of the model that the app sends.
-    const sheet = async () => {
-      const data = await page.evaluate(async (m) => {
-        if (!window.viewer) {
-          const { createViewer } = await import('/src/viewer.js');
-          const box = document.body.appendChild(document.createElement('div'));
-          box.style.cssText = 'position:relative;width:400px;height:300px';
-          const [canvas, ruler] = [0, 1].map(() => box.appendChild(document.createElement('canvas')));
-          window.viewer = createViewer({ canvas, ruler, labels: box.appendChild(document.createElement('div')) });
-        }
-        const typed = { ...m, vertices: new Float32Array(m.vertices), normals: new Float32Array(m.normals), triangles: new Uint32Array(m.triangles), lines: new Float32Array(m.lines) };
-        window.viewer.show({ empty: false, problems: [], ghosts: {}, ...typed });
-        const blob = await window.viewer.sheet();
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
-      }, mesh(report));
-      return data;
-    };
+    const sheet = () => drawSheet(page, report);
 
     const part = emptyPart();
     const talk = [];

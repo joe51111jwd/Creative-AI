@@ -63,8 +63,9 @@ test('the first words make a sketch, and it is then designed properly', async ()
   assert.match(asked[1].prompt, /Now design the thing properly/);
 });
 
+const from = (name) => bench.page.evaluate((id) => document.querySelector(`#size-${id}`).parentNode.querySelector('.from').textContent, name);
+
 test('a size Claude picked is a choice and not a guess', async () => {
-  const from = (name) => bench.page.evaluate((id) => document.querySelector(`#size-${id}`).parentNode.querySelector('.from').textContent, name);
   assert.deepEqual([await from('w'), await from('wall')], ['you said', 'chosen for you']);
   assert.equal(await text('#guess-count'), '');
   assert.equal(await bench.page.locator('#sizes .guess').count(), 0);
@@ -232,6 +233,48 @@ test('"check it" has the design itself checked, with the model as the only pictu
   await dimsAre('60 mm', '40 mm', '10 mm');
 });
 
+const count = (n) => until((want) => document.querySelectorAll('#steps li').length === want, n);
+const hookIsChosen = async () => {
+  await until(() => document.querySelector('#size-reach'));
+  assert.equal(await from('reach'), 'chosen for you');
+  assert.equal(await text('#guess-count'), '');
+};
+const nextIsFromWords = async () => {
+  const before = bench.asked.length;
+  bench.answers = [[{ say: 'Noted.' }]];
+  await speak('The hook is for a coat.');
+  await until(() => document.querySelector('#said').textContent === 'Noted.');
+  await idle();
+  assert.match(bench.asked[before].prompt, /---- MADE FROM WORDS ALONE ----/);
+};
+
+test('undoing "New part" brings a part back as made from words alone', async () => {
+  await speak('New part');
+  await count(0);
+  await speak('Undo');
+  await count(1);
+  await hookIsChosen();
+  await nextIsFromWords();
+});
+
+test('undoing the opening of a project does too, and a redo leaves the project as it was', async () => {
+  const { page } = bench;
+  const part = { name: 'Peg', params: { d: { value: 6, unit: 'mm', source: 'guess', label: 'Thickness' } }, features: [{ id: 'peg', type: 'cylinder', d: 'd', h: 9, at: [0, 0, 0], axis: 'Z' }] };
+  const pegIsGuessed = async () => {
+    await until(() => document.querySelector('#size-d'));
+    assert.equal(await text('#guess-count'), '1 still a guess');
+  };
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await pegIsGuessed();
+  await page.click('#undo');
+  await hookIsChosen();
+  await page.click('#redo');
+  await pegIsGuessed();
+  await speak('Undo');
+  await hookIsChosen();
+  await nextIsFromWords();
+});
+
 test('with the camera on, Claude is told about a real part again', async () => {
   const { page } = bench;
   await page.click('#stop-recording');
@@ -252,4 +295,29 @@ test('with the camera on, Claude is told about a real part again', async () => {
   assert.equal(await mode(), 'live');
   assert.equal(await steps(), 1);
   assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []);
+});
+
+test('a part made with the camera comes back as a real one, also after one made by talking', async () => {
+  const { page } = bench;
+  await idle();
+  await page.click('#stop-recording');
+  await until(() => document.querySelector('#stage').dataset.mode === 'idle' && !document.querySelector('#talk').disabled);
+  await page.click('#talk');
+  await until(() => document.querySelector('#stage').dataset.mode === 'talk');
+  await count(0);
+  bench.answers = [[{ say: 'A hook.' }, { param: 'reach', value: 60, unit: 'mm', source: 'guess', label: 'Reach' }, { feature: { id: 'arm', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'reach', h: 40 } } }]];
+  await speak('Make me a hook for the wall.');
+  await until(() => document.querySelector('#size-reach'));
+  await idle();
+  await until(() => document.querySelector('#rough-tag').hidden);
+  await hookIsChosen();
+  await page.click('#undo');
+  await count(0);
+  await page.click('#undo');
+  await until(() => document.querySelector('#size-wall'));
+  assert.equal(await text('#guess-count'), '1 still a guess');
+  await page.click('#redo');
+  await count(0);
+  await page.click('#redo');
+  await hookIsChosen();
 });

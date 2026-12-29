@@ -750,7 +750,7 @@ function redo(steps = 1) {
 
 // What belongs to the part on screen besides the part itself.
 const conversation = () => ({
-  talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, units: s.units, shown, named,
+  talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, units: s.units, invented: s.invented, shown, named,
   picturesOf, pictures: camera.views.map((shot) => ({ shot, seen: shot.seen })), // forgetSides() takes `seen` off them
 });
 
@@ -772,9 +772,9 @@ function showNewest() {
 
 // "New part" was undone: `blank` is what it had made, and `since` what was said and shown after it.
 function bringBack(c, blank) {
-  const { talk, asks, ask, filed } = c;
-  Object.assign(c, { blank, since: { talk: s.talk, views: camera.views, picturesOf } });
-  Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), filed });
+  const { talk, asks, ask, filed, invented } = c;
+  Object.assign(c, { blank, since: { talk: s.talk, invented: s.invented, views: camera.views, picturesOf } });
+  Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), filed, invented });
   shown = new Map([...shown, ...c.shown]);
   named = [...named, ...c.named];
   returnPictures(c.pictures, c.picturesOf);
@@ -787,7 +787,7 @@ function clearAgain(c, part, left) {
   const later = new Set(since.views.map(current));
   const stay = left.pictures.filter((p) => later.has(p.shot));
   Object.assign(c, left, { part, talk: s.talk.filter((t) => !since.talk.includes(t)), pictures: left.pictures.filter((p) => !stay.includes(p)) });
-  Object.assign(s, { talk: since.talk, asks: [], filed: false });
+  Object.assign(s, { talk: since.talk, asks: [], filed: false, invented: since.invented });
   lately = [];
   cutOff = null;
   forgetSides();
@@ -797,9 +797,9 @@ function clearAgain(c, part, left) {
 
 // Opening a project was undone or redone. What was said about the one is not about the other, so nothing is mixed.
 function swapTalk(c, parts, left) {
-  const { talk, asks, ask, filed, units, shown: sides, named: names, pictures, picturesOf: of } = c;
+  const { talk, asks, ask, filed, units, invented, shown: sides, named: names, pictures, picturesOf: of } = c;
   Object.assign(c, left, parts);
-  Object.assign(s, { talk, asks, filed, units });
+  Object.assign(s, { talk, asks, filed, units, invented });
   owed = null;
   lately = [];
   cutOff = null;

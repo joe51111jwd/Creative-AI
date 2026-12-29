@@ -1477,6 +1477,60 @@ test('the distance between equal things is changed at once', () => {
   assert.equal(quickEdit('the holes are 45 mm center to center', withParams({ a: size('Hole gap', 30), b: size('Hole spacing', 40) })).param, 'b');
 });
 
+test('the distance from the edge is changed at once', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ d: size('Hole diameter', 6), h: size('Hole depth', 10), e: size('Hole distance from edge', 8), s: size('Slot edge offset', 5), w: size('Slot width', 4), r: size('Rib to edge distance', 7), t: size('Rib thickness', 2) });
+  const line = (param, value, unit = 'mm') => ({ param, value, unit, source: 'said', label: p.params[param].label });
+  const cases = [
+    ['make the holes 12 mm from the edge', line('e', 12)],
+    ['Put the holes 12 mm from the edge.', line('e', 12)],
+    ['can you put the holes 12 mm from the edge please', line('e', 12)],
+    ['move the hole 12 mm from the edge', line('e', 12)],
+    ['set the holes to 12 mm from the edge', line('e', 12)],
+    ['the holes are 12 mm from the edge', line('e', 12)],
+    ['the holes should be 12 mm in from the edge', line('e', 12)],
+    ['no, the holes need to be twelve from the edge', line('e', 12)],
+    ['all the holes are 12 mm from the edge', line('e', 12)],
+    ['the hole distance is 12 mm from the edge', line('e', 12)],
+    ['put the slot half an inch from the edge', line('s', 0.5, 'in')],
+    ['make the ribs 9 mm from the edges', line('r', 9)],
+  ];
+  for (const [said, want] of cases) assert.deepEqual(quickEdits(said, p), [want], said);
+  assert.equal(quickEdit('the holes are 2 in from the edge', p, 'in').unit, 'in');
+
+  const toClaude = [
+    'a 6 mm hole 10 mm from the edge', 'put a hole 10 mm from the edge', 'make the 7 mm holes 10 mm from the edge', 'add a hole 10 mm from the edge',
+    'the hole is 7 mm and 10 mm from the edge', 'the holes are 7 mm wide and 10 mm from the edge', 'the hole is 7 mm deep, 10 mm from the edge',
+    'put the bosses 12 mm from the edge', 'put the holes 12 mm from the left edge', 'put the holes 12 mm from the edge of the slot', 'put the holes and slots 12 mm from the edge',
+    'are the holes 12 mm from the edge', 'the holes are 12 mm from the edge?', 'the holes are not 12 mm from the edge', 'the holes are 12 degrees from the edge',
+    'move the holes 5 mm further from the edge', 'move the holes 5 mm in from the edge', 'move the holes 5 mm away from the edge', 'the holes are 12 in from the edge',
+    'the hole diameter is 7 mm from the edge', 'the hole depth is 7 mm from the edge',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  assert.equal(quickEdits('the holes are 7 mm from the edge', p, 'mm', ['d'])[0].param, 'e', 'also when Claude asked for the diameter');
+
+  const said = (text, ...labels) => quickEdits(text, withParams(Object.fromEntries(labels.map((label, i) => [`p${i}`, size(label, 8)]))))?.map((l) => [l.param, l.value]) ?? null;
+  for (const label of ['Edge distance', 'Edge margin', 'Hole inset from the edge', 'Hole-to-edge distance', 'Distance from hole center to edge', 'Edge offset of the holes', 'Hole from edge', 'Hole distance from left edge']) {
+    assert.deepEqual(said('put the holes 12 mm from the edge', 'Hole diameter', label), [['p1', 12]], label);
+  }
+  for (const label of ['Edge radius', 'Edge distance between holes', 'Hole edge to slot distance', 'Hole edge diameter', 'Slot edge distance', 'Large hole edge distance', 'Hole spacing', 'Hole inset']) {
+    assert.equal(said('put the holes 12 mm from the edge', 'Hole diameter', label), null, label);
+  }
+  for (const sides of [['Hole distance from left edge', 'Hole distance from right edge'], ['Left edge distance', 'Right edge distance'], ['Hole edge distance (left)', 'Hole edge distance (right)']]) {
+    assert.equal(said('put the holes 12 mm from the edge', ...sides), null, sides[0]);
+    assert.deepEqual(said('put the holes 12 mm from the left edge', ...sides), [['p0', 12]], sides[0]);
+    assert.deepEqual(said('the holes are 12 mm from the right edge', ...sides), [['p1', 12]], sides[0]);
+    assert.equal(said('put the holes 12 mm from the top edge', ...sides), null, sides[0]);
+  }
+  assert.equal(said('put the holes 12 mm from the edge', 'Hole edge distance', 'Large hole edge distance'), null);
+  assert.equal(said('put the holes 12 mm from the left edge', 'Left hole edge distance'), null, 'the left hole, not the left edge');
+  assert.deepEqual(said('put the left hole 12 mm from the edge', 'Left hole edge distance', 'Right hole edge distance'), [['p0', 12]]);
+
+  const used = { ...withParams({ e: size('Edge distance', 8), d: size('Hole diameter', 6) }), features: [{ id: 'hole_1', type: 'hole', d: 'd', at: ['e', 0, 0] }] };
+  assert.equal(quickEdits('put the holes 12 mm from the edge', used)[0].param, 'e');
+  assert.equal(quickEdits('put the slots 12 mm from the edge', used), null, 'only the holes use it');
+});
+
 test('equal things are moved apart or together at once, with a number or without', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ s: size('Hole spacing', 40), d: size('Hole diameter', 6), g: size('Rib gap', 10), l: size('Slot pitch', 1, 'in'), o: size('Distance between posts', 30), x: size('Peg spacing X', 20), y: size('Peg spacing Y', 20) });

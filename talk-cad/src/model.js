@@ -1497,7 +1497,7 @@ const LEAD = new RegExp(`^(?:(?:${POLITE}) )+`);
 // The point in "I mean .5 inch" is part of the number.
 const GAP = '(?:[\\s,!]|\\.(?!\\d))+';
 const CORRECTING_START = new RegExp(`^\\s*(?:(?:(?:${POLITE}|no|oh)${GAP})*(?:sorry|wait|i mean)${GAP})+`, 'i');
-const SPACES = '(?:move|put) the .+ (?:apart|together)(?= |$)'; // "move the holes 5 mm to the left" is no size
+const SPACES = '(?:move|put) the .+ (?:apart|together|from the (?:.+ )?edges?)(?= |$)'; // "move the holes 5 mm to the left" is no size
 const REQUEST = new RegExp(`^(?:(?:(?:can|could|would) you|(?:can|could) we) (?:(?:just|please|now) )*(?=${VERB}|space |${SPACES})|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space |${SPACES})|(?!to |you )))`);
 const STATEMENT = new RegExp(`^(?:${VERB}|space the |${SPACES}|it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
 const SHOULD_BE = /(?<=^| )(?:(?:(?:needs?|has|have) )?to|must) be(?= |$)/g;
@@ -1902,11 +1902,61 @@ function spacingsOf(thing, part, centers) {
     .map(([name]) => name);
 }
 
+// The sentences that say how far a thing is from an edge, which is the # in them: "put the holes 12 mm from the left edge".
+// "Move the holes 5 mm in from the edge" may be a step from where they are now, and "put a hole 12 mm from the edge" asks for a new one.
+const FROM_EDGE = [
+  /^(?:(?:put|make|set|place) )?the (?<thing>.+?)(?: is| are| should be)?(?: to| at)?(?: about| exactly)? #(?: in| away)? from (?:the|its|their) (?<side>.+ )?edges?$/,
+  /^move the (?<thing>.+?)(?: to)?(?: about| exactly)? # from (?:the|its|their) (?<side>.+ )?edges?$/,
+];
+const AWAY = new Set(['distance', 'offset', 'inset', 'margin', 'gap', 'spacing']);
+const EDGE_SIDES = new Set(['left', 'right', 'top', 'bottom', 'front', 'back', 'rear', 'side', 'upper', 'lower', 'outer', 'inner', 'outside', 'long', 'short', 'near', 'nearest']);
+
+function edgeSaid(w, { from, to }) {
+  const sentence = bareSentence([...w.slice(0, from), '#', ...w.slice(to)]);
+  return FROM_EDGE.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? null;
+}
+
+// What a label such as "Hole distance from left edge" is about, as the words for the thing and for the side of that edge,
+// or null when it is no distance from an edge: "Edge radius", "Distance between hole edges".
+function edgeOf(label) {
+  const all = words(label.replace(/[()-]/g, ' ')).filter((t) => !/^(?:the|cent(?:er|re)s?)$/.test(t));
+  const at = all.findIndex((t) => /^edges?$/.test(t));
+  const after = all.slice(at + 1);
+  if (at < 0 || after.some((t) => /^edges?$/.test(t)) || all.some((t) => t === 'between' || t === 'angle' || SIZE_KINDS.has(t))) return null;
+  const joint = all.slice(0, at).findLastIndex((t) => t === 'from' || t === 'to');
+  if (all[joint] !== 'from' && !all.some((t) => AWAY.has(t))) return null;
+  const start = joint < 0 ? all.slice(0, at).findLastIndex((t) => !EDGE_SIDES.has(t)) + 1 : joint + 1;
+  const behind = after.length > 0 && after.every((t) => AWAY.has(t) || EDGE_SIDES.has(t)) ? after.filter((t) => EDGE_SIDES.has(t)) : [];
+  const thing = [...all.slice(0, start), ...after].filter((t) => t !== 'from' && !FILLER.has(t) && !AWAY.has(t) && !behind.includes(t));
+  return { thing, side: [...all.slice(start, at), ...behind] };
+}
+
+// The name of the one size that is the distance of this thing from that edge, or null when none or more than one fits.
+// A label may leave out the thing, as "Edge distance" does, but not when only steps of other things use that size.
+function edgeDistanceOf({ thing, side = '' }, part) {
+  const has = (list, t) => list.some((other) => sameButPlural(other, t));
+  const named = pieceWords(thing);
+  const sides = side.split(' ').filter(Boolean);
+  if (named.some((t) => FILLER.has(t) || AFTER_THING.has(t) || PLACED.has(t))) return null;
+  const isOfThing = (name) => {
+    const steps = part.features.filter((f) => paramsUsed(f, part).has(name));
+    return !steps.length || steps.some((f) => {
+      const own = words([f.label, f.id, f.group, f.type].filter(Boolean).join(' ').replaceAll('_', ' '));
+      return named.every((t) => has(own, t));
+    });
+  };
+  const fits = Object.entries(part.params).flatMap(([name, p]) => {
+    const about = isLength(p) ? edgeOf(p.label) : null;
+    if (!about || !sides.every((t) => about.side.includes(t))) return [];
+    return (about.thing.length ? named.every((t) => has(about.thing, t)) : isOfThing(name)) ? [{ name, about }] : [];
+  });
+  // A "Large hole edge distance" is about some of the holes only.
+  return fits.length === 1 && fits[0].about.thing.every((t) => has(named, t)) ? fits[0].name : null;
+}
+
 // Whether a label is of the distance from an edge to things of this name: "Hole distance from edge", "Edge to hole distance".
 // An edge on one of the `sides` said must be called that. The edge of another thing, as in "Hole distance from slot edge",
 // is not just "the edge", and "Distance between hole edges" is between holes.
-const AWAY = new Set(['distance', 'offset', 'inset', 'margin', 'gap', 'spacing']);
-const EDGE_SIDES = new Set(['left', 'right', 'top', 'bottom', 'front', 'back', 'rear', 'side', 'upper', 'lower', 'outer', 'outside', 'long', 'short', 'near', 'nearest']);
 const JOINS = new Set(['from', 'to', 'and', 'between']);
 function isFromEdge(label, thing, sides) {
   const all = words(label).join(' ').replaceAll('-', ' ').split(' ')
@@ -2264,6 +2314,7 @@ function holeSizeNamed(named, part) {
 // or "4 mm in thickness". A change by an amount is worked out by changedBy(), and one by a factor by
 // changedByFactor(). "A little thicker" and "too thin" are worked out by changedBySome(), and "too thick, make it 2 mm" by changedAsWrong(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
 // "two more ribs" and "add a rib" change it, see countChangedBy() and countWithOneMore(), and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
+// "The holes are 12 mm from the edge" gives their distance from it, see edgeDistanceOf().
 // "Further apart" and "closer together" are worked out by spacedBySome().
 // Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
 // a "half" without a unit, unless it clearly changes the present size, see isShare(), and a
@@ -2429,6 +2480,13 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
   if (recounted) return recounted;
   const spacings = spacingsMeant(w, sizes[0], part);
   if (spacings) return spacings.length === 1 && !text.includes('?') ? saidLine(spacings[0], sizes[0], w, part, fallbackUnit) : null;
+  const edge = edgeSaid(w, sizes[0]);
+  if (edge && !pieceWords(edge.thing).some((t) => NAMES_SIZE.has(t))) {
+    // In "12 in from the edge" the "in" may not be inches.
+    const unclear = text.includes('?') || (w[to - 1] === 'in' && w[to] === 'from' && fallbackUnit !== 'in');
+    const distance = unclear ? null : edgeDistanceOf(edge, part);
+    return distance && saidLine(distance, sizes[0], w, part, fallbackUnit);
+  }
   const rounds = ROUND_TO.exec(bareSentence([...w.slice(0, from), '#', ...w.slice(to)]))?.groups;
   if (rounds) {
     const radius = text.includes('?') ? null : roundedMeant(rounds.piece, part);
@@ -2758,6 +2816,11 @@ export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
   if (same) return same;
   const pieces = text.includes('?') ? null : splitSizes(text);
   if (!pieces) return null;
+  // In "the hole is 8 mm and 5 mm from the edge" it is not clear what each size is about.
+  if (pieces.some((p) => {
+    const { words: w, sizes } = readSizes(asStatement(p.text));
+    return edgeSaid(w, sizes[0]);
+  })) return null;
   // "Two more ribs and two holes" may mean two more holes as well.
   const counted = pieces.map((p) => p.text.replace(LEAD, '')).filter((said) => readSizes(said).sizes[0].from === 0);
   if (new Set(counted.map((said) => /\b(?:more|fewer|less)\b/.test(said))).size > 1) return null;

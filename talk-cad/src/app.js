@@ -140,10 +140,10 @@ const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('di
 const engine = createEngine({
   limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one
   onBuilt(out, part, still, theirs) {
-    viewer.show(out, still || Boolean(document.querySelector('#joints input:active')));
+    viewer.show(out, still || Boolean(document.querySelector('#joints input:active')), part.joints);
     for (const [id, meshes] of Object.entries(out.ghosts ?? {})) {
       const f = part.features.find((x) => x.id === id);
-      viewer.flash(meshes, ['hole', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut');
+      viewer.flash(meshes, ['hole', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut', f?.group);
     }
     const before = report?.problems ?? [];
     report = { empty: out.empty, box: out.box, volume: out.volume, pieces: out.pieces, problems: out.problems };
@@ -446,6 +446,7 @@ function newPart() {
   }
   s = { ...fresh(), units };
   showInside(false);
+  showApart(false);
   good.clear();
   shots = [];
   lately = [];
@@ -504,8 +505,21 @@ function moveJoints(joints, places, it, where) {
 }
 
 function showInside(on) {
+  if (on) viewer.setApart(false);
   viewer.setInside(on);
-  $('inside').setAttribute('aria-pressed', String(on));
+  drawLooks();
+}
+
+// Only the view changes: the part and its undo steps stay as they are.
+function showApart(on) {
+  viewer.setApart(on);
+  drawLooks();
+}
+
+function drawLooks() {
+  $('inside').setAttribute('aria-pressed', String(viewer.inside));
+  $('apart').setAttribute('aria-pressed', String(viewer.apart));
+  $('apart').hidden = viewer.pieces < 2;
 }
 
 // ---------- hearing ----------
@@ -526,6 +540,8 @@ const COMMANDS = [
   [{ exec: viewAsked }, (view) => viewer.turn(view)],
   [/^(show me the inside( of the model)?|cut it open)$/, () => showInside(true)],
   [/^close the cut$/, () => showInside(false), () => viewer.inside],
+  [/^((take|pull) it apart|show me the pieces)$/, () => showApart(true), () => viewer.pieces > 1],
+  [/^put it (back )?together$/, () => showApart(false), () => viewer.apart],
   [/^open it( up)?$/, () => swing('max'), hinged],
   [/^close it( up)?$/, () => swing('min'), hinged],
   [/^close it$/, () => showInside(false), () => viewer.inside], // nothing on the part moves, so the cut is meant
@@ -1630,6 +1646,7 @@ function draw() {
   showName();
   drawUndo();
   $('redo').disabled = !future.length;
+  drawLooks();
   $('sample-tag').hidden = !s.example;
   $('rough-tag').hidden = !owed || !s.part.features.length;
   drawStartNote();
@@ -2340,6 +2357,7 @@ $('part-name').onchange = (e) => {
 };
 $('part-name').onblur = showName;
 $('inside').onclick = () => showInside(!viewer.inside);
+$('apart').onclick = () => showApart(!viewer.apart);
 $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.turn(b.dataset.view);
 for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);

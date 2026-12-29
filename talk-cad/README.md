@@ -15,6 +15,7 @@ Hold a real part up to the camera, turn it around, put a ruler on it and say wha
 - **Look inside:** press Inside, or say "show me the inside" or "cut it open", and the front half is cut away. Press it again or say "close the cut" to close the model. "Close it" does the same on a part with no moving piece.
 - **Turn it:** press Front, Top, Side, Back, Left or Bottom under the 3D view, or say "show me the back", "show it from above" or "top view". "Show me the whole thing" goes back to the corner view. While recording it also turns by itself to the side you say you are showing, as in "let's check out the bottom", or that Claude sees in the newest picture. After you turn or zoom it yourself it stays that way for 20 seconds, unless you name a side you are showing.
 - **Open it:** a part with a hinge or a sliding piece gets a slider under the 3D view, in degrees or in your unit. Drag it, or say "open it" and "close it". "Close the lid" moves only the piece with that name.
+- **Take it apart:** when the part has several pieces, press Take apart, or say "take it apart", "pull it apart" or "show me the pieces", and they move away from each other so that you see each one whole. Press it again or say "put it together" to bring them back. Only the view changes, not the part.
 - **Save it:** STEP for any CAD program, STL for printing, or a project file to open here again.
 
 Sizes Claude has judged by eye are marked as guesses, and it asks for the one that matters most next. A size you said or measured is never replaced by a guess.

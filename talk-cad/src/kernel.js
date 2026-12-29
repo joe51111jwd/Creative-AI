@@ -1735,8 +1735,8 @@ export function createKernel(r) {
   }
 
   // Joins the [mesh, turn] pairs of each { name, list } into new arrays: the worker gives them away.
-  // `groups` says what is whose: { name, triangles: [start, count], lines: [start, count] },
-  // counted in whole triangles and in points of the edge lines.
+  // `groups` says what is whose: { name, triangles: [start, count], lines: [start, count], box },
+  // counted in whole triangles and in points of the edge lines, with the box where its joint has put it.
   function joinMeshes(parts) {
     const list = parts.flatMap((p) => p.list);
     const total = (name) => list.reduce((n, [m]) => n + m[name].length, 0);
@@ -1749,7 +1749,7 @@ export function createKernel(r) {
     };
     let [point, corner, line] = [0, 0, 0];
     for (const { name, list } of parts) {
-      const [firstCorner, firstLine] = [corner, line];
+      const [firstPoint, firstCorner, firstLine] = [point, corner, line];
       for (const [m, turn] of list) {
         putTurned(m.vertices, out.vertices, point, turn, turn?.shift);
         putTurned(m.normals, out.normals, point, turn);
@@ -1759,7 +1759,13 @@ export function createKernel(r) {
         corner += m.triangles.length;
         line += m.lines.length;
       }
-      out.groups.push({ name, triangles: [firstCorner / 3, (corner - firstCorner) / 3], lines: [firstLine / 3, (line - firstLine) / 3] });
+      const box = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+      for (let i = firstPoint; i < point; i++) {
+        const k = i % 3;
+        box[0][k] = Math.min(box[0][k], out.vertices[i]);
+        box[1][k] = Math.max(box[1][k], out.vertices[i]);
+      }
+      out.groups.push({ name, triangles: [firstCorner / 3, (corner - firstCorner) / 3], lines: [firstLine / 3, (line - firstLine) / 3], box });
     }
     return out;
   }

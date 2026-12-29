@@ -1,9 +1,11 @@
 // The live 3D view, its overall sizes and the steel rule along its top edge.
 import * as T from '../vendor/three.js';
+import { boxAround, shiftBox, spreadOut } from './apart.js';
 import { inUnit } from './model.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], bottom: [0, 0.0001, -1] };
+const GLIDE = 450;
 // The fixed body has the first. The others are light enough for the dark edge lines on them.
 const SHADES = ['#cfd6dc', '#9fc3ea', '#a9d6ab', '#e9dc9c', '#e8b3b0', '#c6b3e6', '#93d3d0'];
 const HOLD = 20000; // how long the view stays the way the person turned it
@@ -38,6 +40,12 @@ export function createViewer({ canvas, ruler, labels }) {
 
   const shadeOf = new Map(); // group -> its place in SHADES, also while the group is gone
   let box = null;
+  let apart = false;
+  let spread = 0; // how far the pieces are on their way: 0 is together, 1 is apart
+  let parting = null; // the glide between the two
+  let groups = []; // of the model on show, as build() returns them
+  let joints = [];
+  let pieces = null; // one for each group, made when they are first wanted
   let inside = false;
   let units = 'mm';
   let ghosts = [];
@@ -66,6 +74,13 @@ export function createViewer({ canvas, ruler, labels }) {
 
   function tick(now) {
     queued = false;
+    if (parting) {
+      const k = Math.min(1, Math.max(0, (now - parting.t0) / GLIDE));
+      spread = parting.from + (Number(apart) - parting.from) * (1 - (1 - k) ** 3);
+      if (k === 1) parting = null;
+      arrange();
+      draw();
+    }
     if (glide) {
       const k = Math.min(1, (now - glide.t0) / glide.ms);
       const e = 1 - (1 - k) ** 3;
@@ -79,6 +94,7 @@ export function createViewer({ canvas, ruler, labels }) {
     }
     for (const g of ghosts) {
       const k = (now - g.t0) / g.ms;
+      g.group.position.copy(placeOf(g.piece));
       g.material.opacity = calm.matches ? (k < 1 ? 0.4 : 0) : 0.6 * Math.max(0, 1 - k) ** 1.4;
       if (k >= 1) {
         scene.remove(g.group);
@@ -129,11 +145,15 @@ export function createViewer({ canvas, ruler, labels }) {
 
   const corners = (b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new T.Vector3(b[i & 1][0], b[(i >> 1) & 1][1], b[(i >> 2) & 1][2]));
 
+  // The box around everything as it is shown, or on its way to.
+  const seen = () => (apart && pieces ? boxAround(pieces.map((p) => shiftBox(p.box, p.shift))) : box);
+
   // Turns to a named view (or keeps the current direction, or the one it is turning to) with the part filling the pane.
   function look(name, instant = false) {
     if (!box) return;
     unframed = null;
-    const target = new T.Vector3().addVectors(new T.Vector3(...box[0]), new T.Vector3(...box[1])).multiplyScalar(0.5);
+    const whole = seen();
+    const target = new T.Vector3().addVectors(new T.Vector3(...whole[0]), new T.Vector3(...whole[1])).multiplyScalar(0.5);
     const held = glide?.to ?? { pos: camera.position, target: controls.target };
     const dir = name ? new T.Vector3(...VIEWS[name]).normalize() : held.pos.clone().sub(held.target).normalize();
     if (!(dir.length() > 0.5)) dir.set(...VIEWS.iso).normalize();
@@ -142,7 +162,7 @@ export function createViewer({ canvas, ruler, labels }) {
     probe.zoom = 1;
     probe.lookAt(target);
     probe.updateMatrixWorld();
-    const pts = corners(box).map((p) => p.applyMatrix4(probe.matrixWorldInverse));
+    const pts = corners(whole).map((p) => p.applyMatrix4(probe.matrixWorldInverse));
     const spanX = Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x));
     const spanY = Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y));
     const zoom = Math.min((camera.right - camera.left) / Math.max(spanX, 1e-3), (camera.top - camera.bottom) / Math.max(spanY, 1e-3)) * 0.7;
@@ -154,7 +174,7 @@ export function createViewer({ canvas, ruler, labels }) {
       camera.updateProjectionMatrix();
       controls.update();
     } else {
-      glide = { t0: performance.now(), ms: 450, from: { pos: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom }, to };
+      glide = { t0: performance.now(), ms: GLIDE, from: { pos: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom }, to };
     }
     draw();
   }
@@ -177,8 +197,62 @@ export function createViewer({ canvas, ruler, labels }) {
   }
 
   function placeCut() {
-    lining.visible = inside && Boolean(box);
+    lining.visible = inside && Boolean(box) && !(apart || spread > 0);
     if (box) half.constant = -(box[0][1] + box[1][1]) / 2;
+  }
+
+  // The part of a geometry from `from` on, which shares its points with the whole.
+  function slice(whole, [from, count]) {
+    const g = new T.BufferGeometry();
+    for (const [name, points] of Object.entries(whole.attributes)) g.setAttribute(name, points);
+    g.setIndex(whole.index);
+    g.setDrawRange(from, count);
+    return g;
+  }
+
+  function makePieces() {
+    const shifts = spreadOut(groups, joints);
+    pieces = groups.map(({ name: group, box, triangles: [start, count], lines }, i) => {
+      const object = new T.Group();
+      object.name = group || 'fixed';
+      object.add(new T.Mesh(slice(body.geometry, [start * 3, count * 3]), steels[shadeOf.get(group)]), new T.LineSegments(slice(edges.geometry, lines), ink));
+      scene.add(object);
+      return { group, box, shift: shifts[i], object };
+    });
+  }
+
+  function dropPieces() {
+    for (const { object } of pieces ?? []) {
+      scene.remove(object);
+      object.traverse((o) => o.geometry?.dispose());
+    }
+    pieces = null;
+  }
+
+  const placeOf = (group) => pieces?.find((p) => p.group === group)?.object.position ?? new T.Vector3();
+
+  // Shows the model in one, or each piece where it is now.
+  function arrange() {
+    const loose = apart || spread > 0;
+    if (loose && !pieces) makePieces();
+    for (const { object, shift } of pieces ?? []) {
+      object.visible = loose;
+      object.position.set(...shift).multiplyScalar(spread);
+    }
+    body.visible = edges.visible = frame.visible = Boolean(box) && !loose;
+    placeCut();
+  }
+
+  // Moves the pieces of the model away from each other so that each is seen whole, or back.
+  function setApart(on) {
+    if (on === apart || (on && groups.length < 2)) return;
+    if (on) setInside(false);
+    apart = on;
+    parting = calm.matches ? null : { t0: performance.now(), from: spread };
+    if (!parting) spread = Number(on);
+    arrange();
+    look(null);
+    draw();
   }
 
   // Gives each new group the shade that the fewest groups in view have, and of those the
@@ -193,14 +267,21 @@ export function createViewer({ canvas, ruler, labels }) {
     }
   }
 
-  function show(out, still = false) {
-    const had = box;
-    body.visible = edges.visible = frame.visible = !out.empty;
+  function show(out, still = false, moving = []) {
+    const had = box && seen();
+    dropPieces();
+    groups = out.groups ?? [];
+    joints = moving;
+    if (groups.length < 2) {
+      apart = false;
+      parting = null;
+      spread = 0;
+    }
     if (out.empty) {
       box = unframed = null;
+      arrange();
       heldUntil = 0;
       shadeOf.clear();
-      placeCut();
       tags.forEach((t) => (t.textContent = ''));
       draw();
       return;
@@ -215,7 +296,7 @@ export function createViewer({ canvas, ruler, labels }) {
     }
     edges.geometry = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(out.lines, 3));
     box = out.box;
-    placeCut();
+    arrange();
     layoutDims();
     const diag = (b) => Math.hypot(...b[0].map((v, i) => b[1][i] - v));
     // Re-frame only when the size really changed, so it does not fight the person's own view.
@@ -223,7 +304,7 @@ export function createViewer({ canvas, ruler, labels }) {
     const was = unframed ?? had;
     if (!had) look('iso', true);
     else if (!still) {
-      const grew = Math.abs(Math.log(diag(box) / diag(was))) > 0.12;
+      const grew = Math.abs(Math.log(diag(seen()) / diag(was))) > 0.12;
       unframed = grew && held() ? was : null;
       if (grew && !unframed) look(null);
     }
@@ -231,13 +312,13 @@ export function createViewer({ canvas, ruler, labels }) {
   }
 
   // Lights up the solid a step adds or removes, then lets it fade.
-  function flash(meshes, cut) {
+  function flash(meshes, cut, piece = '') {
     const material = new T.MeshBasicMaterial({ color: cut ? '#ff5b1f' : '#ffffff', transparent: true, opacity: 0.6, depthTest: false, side: T.DoubleSide });
     const group = new T.Group();
     for (const m of meshes) group.add(new T.Mesh(geometry(m), material));
     group.renderOrder = 5;
     scene.add(group);
-    ghosts.push({ group, material, t0: performance.now(), ms: 1500 });
+    ghosts.push({ group, piece, material, t0: performance.now(), ms: 1500 });
     draw();
   }
 
@@ -270,7 +351,7 @@ export function createViewer({ canvas, ruler, labels }) {
       };
       const [p, q] = [s(d.p), s(d.q)];
       const long = Math.hypot(p[0] - q[0], p[1] - q[1]);
-      tags[i].hidden = long < 24;
+      tags[i].hidden = !frame.visible || long < 24;
       tags[i].textContent = inUnit(d.size, units);
       tags[i].style.transform = `translate(${(p[0] + q[0]) / 2}px, ${(p[1] + q[1]) / 2}px) translate(-50%, -50%)`;
     });
@@ -288,7 +369,7 @@ export function createViewer({ canvas, ruler, labels }) {
     if (!(perMm > 0)) return;
     // Zero sits on the left edge of the part as it is seen now.
     let zero = w / 2;
-    if (box) zero = Math.min(...corners(box).map((c) => ((c.project(camera).x + 1) / 2) * w));
+    if (box) zero = Math.min(...corners(seen()).map((c) => ((c.project(camera).x + 1) / 2) * w));
     const inch = units === 'in';
     const base = inch ? 25.4 : 1;
     const ladder = inch ? [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 6, 12, 60, 120] : [0.1, 0.5, 1, 5, 10, 50, 100, 500, 1000, 5000];
@@ -381,7 +462,14 @@ export function createViewer({ canvas, ruler, labels }) {
   }
 
   return {
-    show, flash, look, sheet, setInside,
+    show, flash, look, sheet, setInside, setApart,
+    get apart() {
+      return apart;
+    },
+    // How many pieces there are to take apart.
+    get pieces() {
+      return groups.length;
+    },
     get inside() {
       return inside;
     },

@@ -1938,6 +1938,22 @@ test('a group turns on its hinge as its own body', () => {
   boxIs(kernel.build(alone), [[-24, -5, 5], [-20, 5, 35]]);
 });
 
+test('each group is told apart in the mesh, with its own box where the joint puts it', () => {
+  const out = kernel.build(hinged(90, [{ id: 'wire', type: 'cylinder', at: [0, 0, 5], d: 2, depth: 3 }]));
+  clean(out);
+  assert.deepEqual(out.groups.map((g) => g.name), ['', 'arm']);
+  boxIs(out.groups[0], [[-20, -10, 0], [20, 10, 8]]);
+  boxIs(out.groups[1], [[-24, -5, 5], [-20, 5, 35]]);
+  const [body, arm] = out.groups;
+  assert.deepEqual([body.triangles[0], arm.triangles[0], (arm.triangles[0] + arm.triangles[1]) * 3], [0, body.triangles[1], out.triangles.length]);
+  assert.deepEqual([body.lines[0], arm.lines[0], (arm.lines[0] + arm.lines[1]) * 3], [0, body.lines[1], out.lines.length]);
+  for (const [name, { box, triangles: [from, count] }] of [['body', body], ['arm', arm]]) {
+    const xs = [...out.triangles.slice(from * 3, (from + count) * 3)].map((i) => out.vertices[i * 3]);
+    near(Math.min(...xs), box[0][0], 0.01, name);
+    near(Math.max(...xs), box[1][0], 0.01, name);
+  }
+});
+
 test('steps change only the body of their own group', () => {
   const hole = { id: 'h', type: 'hole', at: [0, 0, 9], d: 4 };
   near(kernel.build(hinged(0, [{ ...hole, group: 'arm' }])).volume, 5200 - PI * 4 * 4);

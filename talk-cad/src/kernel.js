@@ -1250,10 +1250,53 @@ export function createKernel(r) {
 
   // Cuts or fuses copies. Each time works through the whole body, so copies that lie apart go in at once.
   const combine = (body, list, how) => {
+    const lieApart = list.length > 1 && apart(list);
+    const oneByOne = () => list.reduce((acc, t) => acc[how](t), body);
     // makeCompound deletes the solids it is given, and the highlight still needs them.
-    if (list.length > 1 && apart(list)) return body[how](r.makeCompound(list.map((s) => s.clone())));
-    return list.reduce((acc, t) => acc[how](t), body);
+    const plain = lieApart ? () => body[how](r.makeCompound(list.map((s) => s.clone()))) : oneByOne;
+    if (how !== 'cut' || list.length < 2) return plain();
+    const atOnce = () => allAtOnce(body, list, how).out;
+    if (lieApart) return firstGood([plain, atOnce, oneByOne], (out) => staysWithin(body, out)) ?? plain();
+    // One after another, copies that run into each other can leave a stray piece or take
+    // too much, without a word from OpenCascade. At once it goes well far more often, and is quicker.
+    const fusedFirst = () => body.cut(list.slice(1).reduce((a, t) => a.fuse(t), list[0]));
+    return firstGood([atOnce, oneByOne, fusedFirst], (out) => cutsWell(body, list, out)) ?? plain();
   };
+
+  // What the first of these ways gives that is good, or null.
+  function firstGood(ways, isGood) {
+    for (const way of ways) {
+      try {
+        const out = way();
+        if (isGood(out)) return out;
+      } catch {
+        // the next way may do
+      }
+    }
+    return null;
+  }
+
+  // Whether a cut took no more than its tools can, and left a sound body.
+  function cutsWell(body, list, out) {
+    const before = volumeOf(body);
+    const least = Math.max(before * 1e-7, 1e-6);
+    const removed = before - volumeOf(out);
+    return removed > -least && removed < list.reduce((sum, s) => sum + r.measureVolume(s), 0) + least
+      && staysWithin(body, out) && (sound(out) || !sound(body));
+  }
+
+  // Whether nothing that a cut left lies outside the body it was made from. The quick boxes come first,
+  // and of the pieces it gained only the middles of some edges are measured: a stray one has edges off the body.
+  function staysWithin(body, out) {
+    const inBox = (a, b) => [0, 1, 2].every((k) => a[0][k] > b[0][k] - TOL && a[1][k] < b[1][k] + TOL);
+    if (!inBox(looseBox(out), looseBox(body)) && !inBox(boxOf(out), boxOf(body))) return false;
+    const [was, now] = [body.solids, out.solids];
+    if (now.length <= was.length) return true;
+    return now.every((piece) => piece.edges.slice(0, LOOKS).every((edge) => {
+      const spot = r.makeVertex(edge.pointAt(0.5).toTuple());
+      return was.some((solid) => r.measureDistanceBetween(spot, solid) < TOL);
+    }));
+  }
 
   // ---------- rows of steps ----------
 
@@ -1295,6 +1338,7 @@ export function createKernel(r) {
       const most = all.reduce((sum, s) => sum + r.measureVolume(s), 0) + least;
       const change = how === 'cut' ? before - volume : volume - before;
       if (!(volume > 1e-6 && change > -least && change < most) || !sound(out)) return null;
+      if (how === 'cut' && !staysWithin(from.body, out)) return null;
       return how === 'fuse' || allReach(from.body, parts, left, least) ? out : null;
     } catch {
       return null;

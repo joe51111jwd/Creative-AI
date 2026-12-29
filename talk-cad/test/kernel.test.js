@@ -3483,6 +3483,29 @@ test('separate pieces and no-op cuts are called out', () => {
   assert.match(out.problems[0].text, /removes nothing/);
 });
 
+test('a ring of holes that run into each other leaves no stray piece and takes no more than the drills', () => {
+  const dome = { id: 's', type: 'sphere', d: 80, hollow: { t: 2, open: '-Z' } };
+  const ring = (count) => ({ id: 'h', type: 'hole', d: 3, depth: 20, at: [0, 0, 45], axis: '-Z', rot: { axis: 'X', deg: 25, about: [0, 0, 0] }, repeat: { circle: { count, axis: 'Z' } } });
+  const whole = kernel.build(part([dome])).volume;
+  const each = whole - kernel.build(part([dome, ring(1)])).volume;
+  for (const count of [20, 24]) { // the drills meet in the hollow, and not in the wall
+    const out = kernel.build(part([dome, ring(count)]));
+    clean(out);
+    assert.equal(out.pieces, 1);
+    boxIs(out, [[-40, -40, 0], [40, 40, 40]]);
+    near(whole - out.volume, each * count, 0.01);
+  }
+});
+
+test('a row of cuts that goes right through a plate still leaves two pieces', () => {
+  const slot = (step) => ({ id: 'slot', type: 'extrude', op: 'cut', at: [0, -8, -1], depth: 12, shape: { kind: 'rect', w: 4, h: 12 }, repeat: { linear: { count: 3, step: [0, step, 0] } } });
+  const out = kernel.build(part([block(60, 24, 10), slot(8)]));
+  assert.equal(out.pieces, 2);
+  assert.deepEqual(out.problems.map((p) => p.text), ['the part is in 2 separate pieces that do not touch']);
+  boxIs(out, [[-30, -12, 0], [30, 12, 10]]);
+  near(out.volume, 56 * 24 * 10);
+});
+
 test('copies of a cut that miss the part are counted, with the centre of the first', () => {
   const says = (text, ...steps) => {
     const out = kernel.build(part([block(60, 40, 20), ...steps]));

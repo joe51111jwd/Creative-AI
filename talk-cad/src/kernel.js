@@ -1703,7 +1703,13 @@ export function createKernel(r) {
   // `few` are some of them that are quick to get. A point `clear` of its mesh needs no look at the face itself.
   function gauged(face, enough, inside) {
     const off = MESH * enough;
-    const { foot, done } = footOn(face);
+    const { foot: find, done } = footOn(face);
+    const feet = new Map(); // faces that meet share the points along their edge
+    const foot = (p) => {
+      const key = p.map((v) => v.toFixed(6)).join();
+      if (!feet.has(key)) feet.set(key, find(p));
+      return feet.get(key);
+    };
     const triangles = trianglesOf(face, off);
     const corners = triangles.flat();
     const box = corners.length
@@ -1719,16 +1725,17 @@ export function createKernel(r) {
 
   // The least distance between two lists of gauged faces, or `enough` when it is no less than that.
   // Points on both tell which two faces may be closer, and only those are measured exactly.
-  function gapBetween(as, bs, enough, which = 'all') {
+  // `slack` more than 0 measures near misses as well: the nearest spot may lie between two points.
+  function gapBetween(as, bs, enough, { which = 'all', slack = -TOL } = {}) {
     const least = (a, b) => a[which]().reduce((min, p) => {
       if (b.clear(p)) return min;
       return Math.min(min, b.foot(p)?.away ?? b[which]().reduce((v, q) => Math.min(v, dist(p, q)), Infinity));
     }, Infinity);
     const close = as.flatMap((a) => bs.map((b) => ({ a, b, away: Math.min(least(a, b), least(b, a)) })))
-      .filter(({ away }) => away < enough).sort((x, y) => x.away - y.away);
+      .filter(({ away }) => away < enough + slack).sort((x, y) => x.away - y.away);
     let gap = enough;
     for (const { a, b, away } of close) {
-      if (away > gap - TOL) break;
+      if (away > gap + slack) break;
       gap = Math.min(gap, r.measureDistanceBetween(a.face, b.face));
     }
     return gap;
@@ -1736,13 +1743,14 @@ export function createKernel(r) {
 
   // Measures the wall between the faces outside and one space inside after another, up to `enough`.
   // With `quick`, a few points come first: a wall they find too thin needs no closer look.
-  function wallGauge(outside, enough) {
+  // `slack` is for gapBetween.
+  function wallGauge(outside, enough, slack) {
     const outer = outside.map((face) => gauged(face, enough, false));
     const free = (list) => list.forEach(({ done }) => done());
     const gap = (inside, quick) => {
       const inner = inside.map((face) => gauged(face, enough, true));
-      const first = quick ? gapBetween(outer, inner, enough, 'few') : enough;
-      const least = first < enough ? first : gapBetween(outer, inner, enough);
+      const first = quick ? gapBetween(outer, inner, enough, { which: 'few', slack }) : enough;
+      const least = first < enough ? first : gapBetween(outer, inner, enough, { slack });
       free(inner);
       return least;
     };
@@ -1874,6 +1882,57 @@ export function createKernel(r) {
     });
   }
 
+  // About how far the sections of a loft must move in so that its walls are `t` thick:
+  // a wall that slants gets thinner than the move, and so does a dome that is lowered as far as it is narrowed.
+  function levelMove(secs, domes, t) {
+    const outlines = secs.map(({ d }) => loops(d)[0].curves);
+    const flats = outlines.flat().filter((curve) => curve.geomType === 'LINE').flatMap((curve) => {
+      const [x, y] = unit([...curve.tangentAt(0), 0]);
+      return [[y, -x], [-y, x]];
+    });
+    const ways = [...Array.from({ length: 32 }, (_, i) => [Math.cos((i * Math.PI) / 16), Math.sin((i * Math.PI) / 16)]), ...flats];
+    // How far each outline comes in each direction, or NaN where only a sharp corner does: no wall faces that way.
+    const reach = outlines.map((curves) => {
+      const spots = curves.flatMap((curve) => alongCurve(curve, 16).map((at, i, all) => {
+        const end = i === 0 ? 0 : i === all.length - 1 ? 1 : null;
+        return { at, along: end === null ? null : unit([...curve.tangentAt(end), 0]) };
+      }));
+      return ways.map(([x, y]) => {
+        const far = Math.max(...spots.map(({ at }) => at[0] * x + at[1] * y));
+        const faces = spots.some(({ at, along }) => at[0] * x + at[1] * y > far - 1e-6 && (!along || Math.abs(along[0] * x + along[1] * y) < 0.01));
+        return faces ? far : NaN;
+      });
+    });
+    const slopes = secs.slice(1).flatMap(({ h }, i) => ways.map((_, k) => Math.abs((reach[i + 1][k] - reach[i][k]) / (h - secs[i].h))));
+    const slant = Math.max(0, ...slopes.filter((v) => !Number.isNaN(v)));
+    const arc = (wide, high) => Array.from({ length: 61 }, (_, i) => {
+      const turn = (i / 60) * DOME.at(-1) * (Math.PI / 180);
+      return [wide * Math.cos(turn), (high * Math.sin(turn)) / Math.sin(DOME.at(-1) * (Math.PI / 180))];
+    });
+    const toLine = (p, a, b) => {
+      const [x, y] = [b[0] - a[0], b[1] - a[1]];
+      const k = Math.min(1, Math.max(0, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y)));
+      return Math.hypot(a[0] + k * x - p[0], a[1] + k * y - p[1]);
+    };
+    const needs = domes.flatMap((high, i) => {
+      if (!high) return [];
+      const [x, y] = secs.at(-i).d.boundingBox.center;
+      const wide = reach.at(-i).map((v, k) => v - ways[k][0] * x - ways[k][1] * y).filter((v) => !Number.isNaN(v));
+      if (!wide.length) return [];
+      return [Math.min(...wide), Math.max(...wide)].map((half) => {
+        const outer = arc(half, high);
+        let by = t;
+        for (let n = 0; n < 8 && by < Math.min(half, high); n++) {
+          const gap = Math.min(...arc(half - by, high - by).map((p) => Math.min(...outer.slice(1).map((q, j) => toLine(p, outer[j], q)))));
+          if (gap > t - TOL / 10) break;
+          by *= t / gap;
+        }
+        return by;
+      });
+    });
+    return Math.max(t * Math.hypot(1, slant), ...needs);
+  }
+
   // OpenCascade's shell breaks on a loft between circles and fails on many with
   // more sections, so this lofts the space inside through sections moved inwards.
   function carveLoft(body, step, at, t, num) {
@@ -1922,7 +1981,12 @@ export function createKernel(r) {
     };
     if (coaxial(step)) return result(spaceFor(coneMoves(secs.map(({ h, shape }) => ({ h, rad: num(shape.d) / 2 })), t)));
     const level = (by) => spaceFor(secs.map(() => ({ by, up: 0 })));
-    let space = level(t);
+    let by = levelMove(secs, domes, t);
+    let space = level(by);
+    if (!space) {
+      by = t;
+      space = level(by);
+    }
     if (!space) return null;
     // Sides in one plane, joined into one face, often let the shell work after all.
     if (!domed && !long.length) {
@@ -1933,18 +1997,37 @@ export function createKernel(r) {
         // move the sections instead
       }
     }
-    // Moved level, a slanted wall gets thinner than asked: move them further to make up for it.
-    const gauge = wallGauge(body.faces.filter((face) => !isOpen(face)), t - TOL);
-    let by = t;
+    // Where a wall is still thinner than asked, move the sections further to make up for it, and back where
+    // all of them are thicker. A closed flat end is left out of that: its lid is `t` thick whatever the move.
+    const flat = ends.filter(({ cap, domed }) => !domed && !isOpen(cap)).map(({ cap }) => cap);
+    const walls = body.faces.filter((face) => !isOpen(face) && !flat.some((cap) => cap.isSame(face)));
+    const gauge = wallGauge(walls, Math.max(by, t * 1.02), t * 0.01);
     let gap;
-    for (let i = 0; i < 4 && space && r.measureVolume(space) > 1e-6; i++) {
-      gap = gauge.gap(insideOf(body, space, opened).inner, true);
-      if (!(gap > TOL) || gap >= t - TOL) break;
-      by *= t / gap;
-      space = level(by);
-      gap = undefined;
+    try {
+      for (let i = 0; i < 4 && space && volumeOf(space) > 1e-6; i++) {
+        const parts = insideOf(body, space, opened);
+        gap = gauge.gap(parts.inner);
+        const thick = by > t && gap > t * 1.005;
+        if (gap > t - TOL && (!thick || i === 3)) {
+          if (flat.length) {
+            const lidGauge = wallGauge(flat, t, t * 0.01);
+            gap = Math.min(gap, lidGauge.gap(parts.inner));
+            lidGauge.done();
+          }
+          // Through an open long side the space reaches out of the body, so there it has to be cut.
+          if (long.length || !parts.within || gap < t - TOL) break;
+          // The space touches no wall, so its faces and those of the body are the hollow body.
+          const out = without(body, { parts: { ...parts, volume: volumeOf(space) }, space: () => space }, isOpen);
+          return sound(out) ? { out, space: () => space } : null;
+        }
+        if (!(gap > TOL)) break;
+        by = Math.max(t, by * (t / gap));
+        space = level(by);
+        gap = undefined;
+      }
+    } finally {
+      gauge.done();
     }
-    gauge.done();
     return result(space, gap);
   }
 

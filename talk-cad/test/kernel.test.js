@@ -1163,6 +1163,46 @@ test.slow('a smooth body with a dome can be hollow', () => {
   assert.ok(out.volume < solid * 0.3, `${out.volume} of ${solid}`);
 });
 
+test.slow('the space in a smooth domed loft is right within a few tries, and sewn instead of cut', () => {
+  let lofts = 0;
+  let cuts = 0;
+  const { loftWith } = r.Sketch.prototype;
+  r.Sketch.prototype.loftWith = function (...args) { lofts++; return loftWith.apply(this, args); };
+  const { cut } = Solid.prototype; // inherited, so taking ours off brings it back
+  Solid.prototype.cut = function (...args) { cuts++; return cut.apply(this, args); };
+  try {
+    const sections = [[0, soft(60, 40, 8)], [40, soft(50, 30, 8)]].map(([h, shape]) => ({ h, shape }));
+    const out = kernel.build(part([{ id: 'l', type: 'loft', ruled: false, dome: { end: 10 }, sections, hollow: { t: 2, open: ['-Z'] } }]), { later: true });
+    clean(out);
+    near(out.volume, 18348, 0.001);
+    boxIs(out, [[-30, -20, 0], [30, 20, 50]]);
+    assert.ok(lofts <= 6, `${lofts} lofts`); // two for each solid
+    assert.equal(cuts, 0);
+  } finally {
+    r.Sketch.prototype.loftWith = loftWith;
+    delete Solid.prototype.cut;
+  }
+});
+
+test.slow('the walls of a domed loft are as thick as asked, with other slants, domes and sections', () => {
+  const cases = [
+    [{ end: 25 }, [[0, soft(60, 40, 8)], [40, soft(50, 30, 8)]]],
+    [{ end: 10 }, [[0, soft(80, 60, 8)], [25, soft(40, 24, 6)]]],
+    [{ end: 10 }, [[0, soft(60, 40, 8)], [20, soft(64, 44, 10)], [40, soft(46, 28, 8)]]],
+    [{ end: 10 }, [[0, soft(80, 60)], [25, soft(40, 24)]]], // no wall faces the way of a sharp corner
+    [{ end: 10 }, [[0, soft(60, 40)], [40, soft(50, 30)]]],
+  ];
+  for (const [dome, sections] of cases) {
+    const make = (more) => { const out = domed({ ruled: false, dome, ...more }, sections); clean(out); return kernel.body(); };
+    const sides = (body) => body.faces.filter((face) => face.center.z > 1e-3);
+    const outer = r.makeCompound(sides(make()));
+    const inner = sides(make({ hollow: { t: 2, open: ['-Z'] } })).filter((face) => measureDistanceBetween(outer, makeVertex(face.pointOnSurface(0.5, 0.5).toTuple())) > 1);
+    assert.ok(inner.length > 8, `${inner.length} faces inside`);
+    const wall = measureDistanceBetween(outer, r.makeCompound(inner));
+    assert.ok(wall > 1.99 && wall < 2.02, `${wall}`);
+  }
+});
+
 // A rounded case that is widest in the middle, with a dome.
 const roundedCase = (t) => domed({ ruled: false, dome: { end: 6 }, hollow: { t, open: ['-Z'] } }, [[0, soft(50, 40, 15)], [10, soft(60, 48, 20)], [24, soft(52, 42, 18)]]);
 

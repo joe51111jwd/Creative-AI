@@ -5044,6 +5044,61 @@ test('a move said as a wish, as in "the hole needs to go 5 mm to the left" or "p
   assert.equal(moved('put the seat back 5 mm', { ...box, features: [...box.features, step('pad', 'seat_back')] }), null, 'the piece may be the seat back');
 });
 
+test('"center the slot" and "move the rib to the middle" put a step in the middle of its body, which it then follows', () => {
+  const size = (value) => ({ label: 'Size', value, unit: 'mm', source: 'said' });
+  const box = { id: 'body', type: 'extrude', at: [0, 0, 0], depth: 2, shape: { kind: 'rect', w: 60, h: 40 } };
+  const rib = { id: 'rib', type: 'extrude', at: [10, 0, 2], depth: 8, shape: { kind: 'rect', w: 4, h: 20 } };
+  const hole = { id: 'hole', type: 'hole', at: [10, 5, 2], d: 5, depth: 'through' };
+  const partOf = (...features) => ({ ...emptyPart(), params: { w: size(60), l: size(40), x: size(30) }, features });
+  const at = (said, part, pointed) => stepsMoved(said, part, 'mm', 0, '', pointed)?.steps.map((f) => f.at) ?? null;
+
+  const part = partOf(box, rib);
+  assert.deepEqual(stepsMoved('Move the rib to the middle.', part), { name: 'rib', steps: [{ ...rib, at: [0, 0, 2] }], centered: true, already: false });
+  for (const said of ['center the rib', 'Okay, centre the rib, please', 're-center the rib', 'move the rib to the center', 'put the rib in the middle', 'put the rib in the centre of the box', 'move the rib to the middle of the body', 'center the rib on the box', 'center the rib left to right', 'center the rib from side to side', 'center it left to right']) {
+    assert.deepEqual(at(said, part), [[0, 0, 2]], said);
+  }
+  assert.equal(stepsMoved('center the rib', partOf(box, { ...rib, at: [0, 0, 2] })).already, true);
+  for (const said of ['center it', 'center the view', 'center the handle', 'move the rib to the middle hole', 'move it to the middle', "don't center the rib", 'center the rib on the left', 'center the body', 'center the rib in the middle of the lid']) assert.equal(at(said, part), null, said);
+
+  assert.deepEqual(at('center the hole', partOf({ ...box, at: [30, 0, 0] }, hole)), [[30, 0, 2]]);
+  assert.deepEqual(at('center the hole left to right', partOf(box, hole)), [[0, 5, 2]]);
+  assert.deepEqual(at('center the hole front to back', partOf(box, hole)), [[10, 0, 2]]);
+  assert.deepEqual(at('center the hole', partOf(box, { ...hole, axis: '+Y', at: [10, -20, 0.5] })), [[0, -20, 1]], 'along Y it is X and Z');
+  assert.equal(at('center the hole front to back', partOf(box, { ...hole, axis: '+Y' })), null, 'that is the way it goes in');
+
+  // It follows a box that starts at x and grows to the right.
+  const growing = partOf({ ...box, axis: '+X', at: ['x', 0, 0], depth: 'w', shape: { kind: 'path', start: [0, 0], to: [['l', 0], ['l', 2], [0, 2]] } }, hole);
+  const centered = at('center the hole', growing)[0];
+  const spot = (sizes) => centered.map((v) => evaluate(v, sizes));
+  assert.deepEqual(spot({ x: 30, w: 60, l: 40 }), [60, 20, 2]);
+  assert.deepEqual(spot({ x: 10, w: 100, l: 50 }), [60, 25, 2]);
+
+  const holes = (...spots) => partOf(box, { ...hole, id: 'holes', at: spots });
+  assert.deepEqual(at('center the holes', holes([0, 5, 2], [10, 5, 2], [20, 5, 2])), [[[-10, 0, 2], [0, 0, 2], [10, 0, 2]]]);
+  assert.equal(at('center the holes', holes([0, 0, 2], [5, 0, 2], [20, 0, 2])), null, 'uneven');
+  const byName = at('center the holes', holes(['w/2 - 4', 0, 2], [0, 0, 2]))[0];
+  for (const w of [60, 90]) assert.deepEqual(byName.map((p) => evaluate(p[0], { w })), [w / 4 - 2, 2 - w / 4]);
+  assert.deepEqual(at('center the hole', partOf(box, { ...hole, repeat: { linear: { count: 3, step: [10, 0, 0] } } })), [[-10, 0, 2]]);
+  assert.deepEqual(at('center the hole', partOf(box, { ...hole, type: 'extrude', op: 'cut', axis: '-Z', shape: { kind: 'rect', w: 4, h: 4, c: ['x', 0] } })), [['-x', 0, 2]]);
+  for (const more of [{ repeat: { mirror: 'X' } }, { repeat: { circle: { count: 4 } } }, { rot: { axis: 'Y', deg: 30 } }]) assert.equal(at('center the hole', partOf(box, { ...hole, ...more })), null, JSON.stringify(more));
+
+  // The face that something added sits on is where it stands out.
+  assert.deepEqual(at('center the rib', partOf({ ...box, depth: 20 }, { ...rib, at: [32, 5, 0] })), [[32, 0, 6]], 'on the right side');
+  assert.deepEqual(at('center the rib', partOf(box, { ...rib, axis: '+Y', at: [10, 3, 6], shape: { kind: 'rect', w: 4, h: 8 } })), [[0, -4, 6]], 'on top, though drawn along Y');
+  assert.equal(at('center the rib', partOf({ ...box, depth: 20 }, { ...rib, axis: '+Y', at: [10, 3, 6], shape: { kind: 'rect', w: 4, h: 8 } })), null, 'inside, and drawn along Y');
+
+  for (const body of [{ repeat: { mirror: 'X' } }, { at: ['nothing', 0, 0] }, { rot: { axis: 'Y', deg: 5 } }, { shape: { kind: 'path', start: [0, 0], to: [[9, 0], { arc: [0, 9], via: [7, 7] }] } }]) assert.equal(at('center the hole', partOf({ ...box, ...body }, hole)), null, JSON.stringify(body));
+
+  const lid = { ...box, id: 'cover', group: 'lid', at: [100, 0, 0] };
+  assert.deepEqual(at('center the hole', partOf(box, lid, { ...hole, group: 'lid' })), [[100, 0, 2]], 'the body of its own group');
+  for (const said of ['move the hole to the middle of the lid', 'center the hole in the lid']) assert.deepEqual(at(said, partOf(box, lid, hole)), [[100, 0, 2]], said);
+  assert.equal(at('center the hole', partOf(box, hole, { ...hole, id: 'hole_2', label: 'Hole' })), null, 'two of that name');
+  assert.equal(at('center it left to right', partOf(box, rib, hole)), null, 'it may be either');
+  assert.deepEqual(at('center it left to right', partOf(box, rib, hole), 'hole'), [[0, 5, 2]], 'the one they clicked on');
+  const hinge = { id: 'hinge', group: 'lid', axis: '+X', at: [0, 0, 0], min: 0, max: 90, now: 0 };
+  assert.equal(at('move the lid to the middle of the body', { ...partOf(box, lid), joints: [hinge] }), null, 'on a hinge');
+});
+
 test('what is wrong with a place, as in "the slot is 5 mm too high", moves the step the opposite way', () => {
   const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
   const step = (id, more) => ({ id, type: 'extrude', at: [1, 2, 30], ...more });

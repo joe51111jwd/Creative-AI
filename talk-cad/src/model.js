@@ -4358,13 +4358,223 @@ function moveAsked(spoken, fallbackUnit, longest, question) {
   return name ? { name, after: verb === 'lower' ? 'down' : 'up', value, unit, mayResize, numbered: given ? null : `${name} ${value}` } : null;
 }
 
+const hasPlace = (f) => !['copy', 'pocket', 'shell', 'fillet', 'chamfer'].includes(f.type) && !f.within && groupsIn(f).every((group) => group === f.group);
+
+// Whether these steps can move along each of the `axes` by a change of their "at" alone, with nothing else that goes by where they are.
+function mayMove(steps, part, axes) {
+  const groups = new Set(steps.map((f) => f.group).filter(Boolean));
+  const needs = [...part.features.flatMap((f) => groupsIn(f).filter((group) => group !== f.group)), ...[...(part.joints ?? []), ...(part.ties ?? [])].flatMap(groupsIn)];
+  if (needs.some((group) => groups.has(group)) || !steps.every(hasPlace)) return false;
+  const inGroup = part.features.filter((f) => (f.group ?? '') === (steps[0].group ?? ''));
+  return axes.every((k) => steps.every((f) => movesStraight(f, k) && !picksByPlace(f.round?.edges, k)) && !inGroup.some((f) => picksByPlace(f.edges, k)));
+}
+
+const ACROSS = '(?: (?:from )?(?:(?<x>left to right|right to left|side to side)|(?<y>front to back|back to front)))?';
+const CENTER = new RegExp(`^(?:re ?)?cent(?:er|re) (?:the (?<name>.+?)|it)${ACROSS}$`);
+const TO_MIDDLE = new RegExp(`^(?:move|shift|slide|put) the (?<name>.+?) (?:(?:back|over) )?(?:right )?(?:in|into|to) the (?:middle|cent(?:er|re))(?: of the (?<on>.+?))?${ACROSS}$`);
+const THE_BODY = /^(?:box|body|part|model)$/; // what the body may be called whatever its own name is
+
+// What "center the slot" or "move the rib to the middle of the box" asks for: { name, on, only }, or null. `on` is the body it names, `only` the one axis
+// of "left to right" or "front to back". Without a name it is "it", which takes such a direction, as a plain "center it" may be about the view.
+function centerSaid(spoken, question) {
+  const said = withoutStart(plainWords(spoken), question).replace(/-/g, ' ');
+  const { name, on, x, y } = (CENTER.exec(said) ?? TO_MIDDLE.exec(said))?.groups ?? {};
+  const only = x ? 0 : y ? 1 : null;
+  return name || only !== null ? { name, on, only } : null;
+}
+
+// ---------- the middle of a step, as an expression ----------
+
+const inBrackets = (v) => (/^\w+$/.test(v) ? v : `(${v})`);
+function plus(a, b, sign = 1) {
+  if (typeof a === 'number' && typeof b === 'number') return +(a + sign * b).toFixed(6);
+  if (b === 0) return a;
+  if (typeof b === 'number') return `${a} ${sign * b < 0 ? '-' : '+'} ${Math.abs(b)}`;
+  if (a === 0) return sign > 0 ? b : `-${inBrackets(b)}`;
+  return `${a} ${sign < 0 ? '-' : '+'} ${inBrackets(b)}`;
+}
+const times = (v, by) => (typeof v === 'number' ? +(v * by).toFixed(6) : by === 1 ? v : by === 0.5 ? `${inBrackets(v)}/2` : `${inBrackets(v)}*${by}`);
+
+// The lowest and highest of some places as the part is now.
+function endsAmong(list, num) {
+  const sorted = [...list].sort((a, b) => num(a) - num(b));
+  return [sorted[0], sorted.at(-1)];
+}
+function halfwayAmong(list, num) {
+  const [low, high] = endsAmong(list, num);
+  return low === high ? low : times(plus(low, high), 0.5);
+}
+
+const unread = () => {
+  throw new Error('its middle cannot be read');
+};
+// The corners of an outline or profile of straight sides. Where an arc or curve reaches is not in its points.
+const cornersOf = (list) => list.filter(Boolean).map((p) => (Array.isArray(p) ? p : p.line ?? unread()));
+const outlineOf = (shape) => cornersOf([shape.start, ...(shape.to ?? shape.points ?? unread())]);
+const axisOfStep = (f) => axisVector(f.axis ?? (f.type === 'hole' ? '-Z' : '+Z'));
+const shapesOf = (f) => (f.sections ? f.sections.map((x) => x.shape) : f.shape ? [f.shape] : []);
+
+// How far the middle of an outline is from where it is drawn, along its direction `n`.
+function shapeMiddle(shape, n, num) {
+  if (shape.also?.length || shape.band) unread();
+  const c = shape.c?.[n] ?? 0;
+  if (shape.kind !== 'path') return c;
+  if (shape.angle) unread();
+  return plus(c, halfwayAmong(outlineOf(shape).map((p) => p[n]), num));
+}
+
+// Where a step begins and ends along its own axis, counted from its "at".
+function lengthwise(f, num) {
+  if (f.profile) return endsAmong(cornersOf(f.profile).map((p) => p[1]), num);
+  if (f.sections) return endsAmong(f.sections.map((x) => x.h), num);
+  const length = f.type === 'extrude' || f.type === 'hole' ? f.depth : f.h;
+  return f.both ? [times(length, -0.5), times(length, 0.5)] : [0, length];
+}
+
+// How far the middle of one solid of a step is from its "at" along axis `k`. Throws when that can't be read.
+function middleFrom(f, k, num) {
+  if (f.type === 'sphere' && !f.hollow && !f.rot) return 0;
+  if (!['extrude', 'cylinder', 'hole', 'revolve', 'loft', 'spring', 'thread'].includes(f.type) || f.within || f.wrap || f.dome) unread();
+  if (f.type === 'revolve' && num(f.angle ?? 360) !== 360) unread();
+  const dir = axisOfStep(f);
+  const own = dir.findIndex(Boolean);
+  const aside = (n) => {
+    const all = shapesOf(f).map((shape) => shapeMiddle(shape, n, num));
+    return all.every((v) => v === all[0]) ? all[0] ?? 0 : unread();
+  };
+  // Turned about its own axis it stays where it is, if it is drawn around that.
+  if (f.rot && (f.rot.about || !axisVector(f.rot.axis)[own] || aside(0) !== 0 || aside(1) !== 0)) unread();
+  if (k !== own) return aside([0, 1, 2].filter((i) => i !== own).indexOf(k));
+  return f.both ? 0 : times(halfwayAmong(lengthwise(f, num), num), dir[k]);
+}
+
+// The same for all copies that a step makes in rows from one position.
+function rowMiddle(f, k, num) {
+  return [f.repeat ?? []].flat().reduce((sum, { linear }) => {
+    const step = linear?.step[k] ?? 0;
+    if (step === 0 || linear.centered) return sum;
+    const gaps = plus(linear.count, 1, -1);
+    return plus(sum, typeof gaps === 'number' ? times(step, gaps / 2) : `${inBrackets(step)}*(${gaps})/2`);
+  }, middleFrom(f, k, num));
+}
+
+// How far one solid of a step reaches from its middle along axis `k`, in mm.
+function reachOf(f, k, num) {
+  if (f.type === 'sphere') return num(f.size?.[k] ?? f.d) / 2;
+  const own = axisOfStep(f).findIndex(Boolean);
+  if (k === own) {
+    const [from, to] = lengthwise(f, num).map(num);
+    return Math.abs(to - from) / 2;
+  }
+  if (f.profile) return Math.max(...cornersOf(f.profile).map((p) => num(p[0])));
+  const n = [0, 1, 2].filter((i) => i !== own).indexOf(k);
+  const across = (shape) => {
+    if (shape.kind === 'text') return 0; // its width is not known here
+    if (shape.kind === 'path') {
+      const [low, high] = endsAmong(outlineOf(shape).map((p) => p[n]), num);
+      return (num(high) - num(low)) / 2;
+    }
+    const [w, h] = shape.kind === 'slot' ? [shape.len, shape.w] : [shape.w ?? shape.d ?? shape.af, shape.h ?? shape.d ?? shape.af];
+    const turned = (num(shape.angle ?? 0) * Math.PI) / 180;
+    const [along, over] = [Math.abs(Math.cos(turned)), Math.abs(Math.sin(turned))];
+    return (n ? num(w) * over + num(h) * along : num(w) * along + num(h) * over) / 2;
+  };
+  return Math.max(...(shapesOf(f).length ? shapesOf(f).map(across) : [num(f.d) / 2, num(f.d2 ?? f.d) / 2]));
+}
+
+const spotsOf = (f) => (Array.isArray(f.at?.[0]) ? f.at : [f.at ?? [0, 0, 0]]);
+
+// The axis that is square to the face of `body` that a step sits on, or null when that is not clear.
+// A cut goes in along it. Something added stands out of the body that way, whichever way it is drawn.
+function faceAxis(f, body, num) {
+  if (cutsAway(f)) return f.type === 'sphere' ? null : axisOfStep(f).findIndex(Boolean);
+  const axes = [0, 1, 2];
+  const [middle, reach, own] = [axes.map((k) => num(spotsOf(body)[0][k]) + num(middleFrom(body, k, num))), axes.map((k) => reachOf(body, k, num)), axes.map((k) => reachOf(f, k, num))];
+  const found = spotsOf(f).map((spot) => {
+    const away = axes.map((k) => Math.abs(num(spot[k]) + num(rowMiddle(f, k, num)) - middle[k]));
+    const outside = axes.filter((k) => away[k] > reach[k] - 1e-6);
+    const [first, ...more] = outside.length ? outside : axes.filter((k) => away[k] + own[k] > reach[k] + 1e-6);
+    if (more.length) return null;
+    return first ?? (f.type !== 'sphere' && axisOfStep(f)[2] ? 2 : null); // inside a hollow body it stands on the floor
+  });
+  return found.every((k) => k === found[0]) ? found[0] : null;
+}
+
+// An expression as a plain number when none of the sizes in it matter, as in "w/2 - w/2 + 30".
+function settled(v, part) {
+  if (typeof v !== 'string' || /[a-z]\w*\s*\(/i.test(v)) return v;
+  const scope = scopeOf(part);
+  const other = (by) => Object.fromEntries(Object.entries(scope).map(([name, size], i) => [name, size * (1 + by / (i + 2)) + by]));
+  const [now, ...others] = [scope, other(0.37), other(1.13)].map((sizes) => evaluate(v, sizes));
+  return others.every((w) => Math.abs(w - now) < 1e-6) ? +now.toFixed(6) : v;
+}
+
+// The steps with their middle on that of `body` along axis `k`, or null when they are not alike on both sides of their own middle.
+function centeredAlong(steps, body, k, part, num) {
+  const alike = ({ id, label, at, group, ...rest }) => JSON.stringify(rest);
+  const all = steps.flatMap((f) => spotsOf(f).map((spot) => {
+    const place = plus(spot[k], rowMiddle(f, k, num));
+    return { place, now: num(place), kind: alike(f) };
+  }));
+  const middle = halfwayAmong(all.map(({ place }) => place), num);
+  const sideways = (sign) => all.map(({ now, kind }) => ({ far: sign * (now - num(middle)), kind })).sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.far - b.far));
+  const back = sideways(-1);
+  if (!sideways(1).every(({ far, kind }, i) => kind === back[i].kind && Math.abs(far - back[i].far) < 1e-6)) return null;
+  const target = plus(spotsOf(body)[0][k], middleFrom(body, k, num));
+  return steps.map((f) => {
+    const own = rowMiddle(f, k, num);
+    const spots = spotsOf(f).map((spot) => {
+      const place = plus(spot[k], own) === middle ? plus(target, own, -1) : plus(target, settled(plus(spot[k], middle, -1), part));
+      return spot.map((v, i) => (i === k ? settled(place, part) : v));
+    });
+    return { ...f, at: Array.isArray(f.at?.[0]) ? spots : spots[0] };
+  });
+}
+
+// What "center the slot" does: { name, steps: as they are after it, centered: true, already: whether they were there }. The middle is that of the first body
+// in the same group, or of the body that is named, in the two directions of the face that the steps sit on. It follows the sizes of that body.
+// Null when the names are not clear, the steps can't move alone, or a middle can't be worked out.
+function stepsCentered({ name, on, only }, part, pointed) {
+  const meant = (said) => {
+    if (said) return stepsMeant(said, part);
+    const first = part.features.find(isBody);
+    const loose = part.features.filter((f) => (pointed ? f.id === pointed : f !== first && hasPlace(f)));
+    return loose.length === 1 ? loose : null;
+  };
+  let steps = meant(name);
+  // In "center the hole in the lid" the lid may be what it goes by.
+  const [, thing, place] = (!steps && !on && /^(.+?) (?:in|on) the (.+)$/.exec(name ?? '')) || [];
+  if (thing) [steps, on] = [meant(thing), place];
+  if (!steps || leavesRest(steps, part)) return null;
+  const named = on && stepsNamed(on, part).length ? stepsMeant(on, part) : !on || THE_BODY.test(on) ? part.features.filter((f) => (f.group ?? '') === (steps[0].group ?? '')) : null;
+  const body = named?.find(isBody);
+  if (!body || steps.includes(body) || body.repeat || spotsOf(body).length > 1) return null;
+  const scope = scopeOf(part);
+  const num = (v) => evaluate(v, scope);
+  try {
+    // With a direction given, a face that is not clear does not matter.
+    const faces = [...new Set(steps.map((f) => faceAxis(f, body, num)))];
+    if (only === null ? faces.length > 1 || faces[0] === null : faces.includes(only)) return null;
+    const axes = only === null ? [0, 1, 2].filter((k) => k !== faces[0]) : [only];
+    if (!mayMove(steps, part, axes)) return null;
+    const moved = axes.reduce((list, k) => list && centeredAlong(list, body, k, part, num), steps);
+    if (!moved) return null;
+    return { name: name ? thing ?? name : plain(steps[0].label || steps[0].id), steps: moved, centered: true, already: moved.every((f, i) => same(spotsOf(f), spotsOf(steps[i]))) };
+  } catch {
+    return null; // a place or size that can't be read
+  }
+}
+
 // What "move the holes 5 mm to the left", "shift the ribs up by 3 mm" or "raise the lid 2 mm" does: { name, steps: as they are after it, value, unit, way }.
 // So do wishes with a number: "the hole needs to go 5 mm to the left", "the hole should be 5 mm higher", "put the hole 5 mm higher".
 // So does what is wrong with a place: "the slot is 5 mm too high", "the rib is too far left".
 // Without a number, as in "move the holes a bit to the left", "nudge the ribs up" or "the rib should be further left", it goes by `longest`, the longest side of the model in mm.
 // Null for anything else, and when the name is not clear, the piece is on a joint, or more would have to change than where the steps are.
 // After a yes or no `question` a "yeah" is its answer, see withoutStart().
-export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0, question = '') {
+// "Center the slot" gives { name, steps, centered, already }, see stepsCentered(). `pointed` is the id of the step that "it" means there, when they clicked on one.
+export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0, question = '', pointed = null) {
+  const centered = centerSaid(spoken, question);
+  if (centered) return stepsCentered(centered, part, pointed);
   const { name, before, after, value, unit, mayResize, numbered, loose } = moveAsked(spoken, fallbackUnit, longest, question) ?? {};
   // In "slide the seat back 5 mm" the piece may be called "seat back", and then no direction is given.
   if (!name || (before && stepsNamed(`${name} ${before}`, part).length)) return null;
@@ -4377,12 +4587,7 @@ export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0, quest
   const [k, sign] = WAYS[side];
   // "The rib should be 5 mm higher" or "is 5 mm too low" may mean a taller rib, and "the hole needs to go 5 mm down" a deeper hole.
   if (loose && k === 2 && (side === 'down' || !steps.every(cutsAway))) return null;
-  const groups = new Set(steps.map((f) => f.group).filter(Boolean));
-  const needs = [...part.features.flatMap((f) => groupsIn(f).filter((group) => group !== f.group)), ...[...(part.joints ?? []), ...(part.ties ?? [])].flatMap(groupsIn)];
-  if (needs.some((group) => groups.has(group))) return null;
-  const hasPlace = (f) => !['copy', 'pocket', 'shell', 'fillet', 'chamfer'].includes(f.type) && !f.within && groupsIn(f).every((group) => group === f.group);
-  if (!steps.every((f) => hasPlace(f) && movesStraight(f, k) && !picksByPlace(f.round?.edges, k))) return null;
-  if (part.features.some((f) => (f.group ?? '') === (steps[0].group ?? '') && picksByPlace(f.edges, k))) return null;
+  if (!mayMove(steps, part, [k])) return null;
   const by = +(sign * toBase(value, unit)).toFixed(6);
   return { name, steps: steps.map((f) => ({ ...f, at: movedAt(f.at ?? [0, 0, 0], k, by) })), value, unit, way: before ?? after };
 }

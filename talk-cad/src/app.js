@@ -1882,7 +1882,7 @@ function changeNow(text, last, clicked, previous) {
     save();
     return true;
   }
-  const move = stepsMoved(text, s.part, bareUnit(), longestSide(report), s.ask.text);
+  const move = stepsMoved(text, s.part, bareUnit(), longestSide(report), s.ask.text, clicked);
   if (move) {
     moveSteps(text, move);
     return true;
@@ -1912,15 +1912,15 @@ function changeNow(text, last, clicked, previous) {
 }
 
 // Puts steps where stepsMoved() says, as one edit.
-function moveSteps(text, { name, steps, value, unit, way }) {
+function moveSteps(text, { name, steps, value, unit, way, centered, already }) {
   const dropped = turn?.repairing;
   makeWay();
-  why = trace('edit', { line: { move: name, value, unit, way } }, why);
-  edit(() => {
+  why = trace('edit', { line: { move: name, ...(centered ? { to: 'middle' } : { value, unit, way }) } }, why);
+  if (!already) edit(() => {
     s.part.features = s.part.features.map((f) => steps.find((moved) => moved.id === f.id) ?? f);
   }, steps.map((f) => f.id));
-  s.talk.push({ who: 'person', text, event: why, changed: true });
-  say(`The ${name} moved ${formatSize(value, unit)} ${way}.`);
+  s.talk.push({ who: 'person', text, event: why, changed: !already });
+  say(centered ? `The ${name} ${isPlural(name) ? 'are' : 'is'} in the middle ${already ? 'already' : 'now'}.` : `The ${name} moved ${formatSize(value, unit)} ${way}.`);
   if (dropped) afterRepair();
   checkIfWanted();
   save();

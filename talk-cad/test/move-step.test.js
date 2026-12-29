@@ -43,6 +43,15 @@ test('"move the holes 5 mm to the left" moves them at once, and one Undo puts th
   await speak('Undo.');
   await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features[1].at[0][2] === 10);
   assert.deepEqual(await part(), before);
+  await speak('Center the holes.');
+  await saidIs('The holes are in the middle now.');
+  await idle();
+  assert.deepEqual((await part()).features, [body, { ...holes, at: [[-15, 0, 10], [15, 0, 10]] }]);
+  await speak('Move the holes to the middle.');
+  await saidIs('The holes are in the middle already.');
+  await speak('Undo.');
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features[1].at[0][0] === -10);
+  assert.deepEqual(await part(), before);
   assert.equal(wordsSent(), sent, 'none of it went to Claude');
 });
 

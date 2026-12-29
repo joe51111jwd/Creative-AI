@@ -3,7 +3,7 @@
 // Claude calls per case. Every case runs in its own process, eight at a time.
 //   npm run eval -- [case ...] [--runs 2] [--effort low] [--check medium]
 //                   [--model sonnet] [--prompt path/to/prompt.js] [--out .eval] [--shots] [--silent] [--pieces]
-//                   [--no-pictures] [--check-model opus]
+//                   [--whole] [--no-pictures] [--check-model opus]
 // --check adds a closing "does it match?" turn at that effort, scored apart: "shape" is the score
 // before it, "shape checked" the one after it and any repair it needed. As in the app, the earlier
 // model comes back when the new one has more faults, or when Claude, asked once more, says that the
@@ -13,7 +13,11 @@
 // again. "check by" and "check (s)" say which model did the check and how long its answer took.
 // "sides sent" lists the photos that went with the check, as Claude had named them until then: "?" is
 // one it was not sure of. They are chosen as in the app.
-// --shots only renders the pictures, without asking Claude anything.
+// Every photo goes out as the app sends it: cut to the part when it is found, except next to words, and
+// brighter when it is dark. What was sent is kept beside the photo, as <case>-<run>-<turn>-<photo>-<task>.jpg.
+// --whole sends the photos uncut and as drawn, also those of one piece, to compare before and after.
+// Its files have "whole" in their names, and its results are in rows-whole.json.
+// --shots only renders the pictures, and those a look would send, without asking Claude anything.
 // --silent leaves out every word, as when nobody speaks: the first pictures go out as
 // "fill", the later ones as "look". Its files are named <case>-silent-<run>.
 // --pieces makes each piece again from its own pictures after the first full pass, as byPiece in
@@ -41,10 +45,11 @@ import { serve } from './serve.mjs';
 import { makePieces, sheetsOn } from './replay.mjs';
 import { KEPT, afterCheck } from './take-back.mjs';
 import { minus, now, plus } from './stopwatch.mjs';
-import { plainMesh } from './sheet.mjs';
+import { findPart, plainMesh, readyPicture } from './sheet.mjs';
 import { outlineScores } from './outline-overlap.mjs';
 import { pieceScore, shapeScore, throughHoles, turnMesh } from './shape-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
+import { inWhole } from '../src/camera.js';
 import { applyLine, clone, emptyPart, lineReader, modelText } from '../src/model.js';
 import { CASES, sideOf, standing } from './eval-cases.mjs';
 
@@ -61,13 +66,17 @@ const { values: opt, positionals: only } = parseArgs({
     shots: { type: 'boolean', default: false },
     'no-pictures': { type: 'boolean', default: false },
     pieces: { type: 'boolean', default: false },
+    whole: { type: 'boolean', default: false },
     silent: { type: 'boolean', default: false },
     child: { type: 'string', default: '' },
   },
 });
 const wordsOnly = opt['no-pictures'];
-const baseOf = (name, run) => join(opt.out, `${name}${wordsOnly ? '-words' : ''}${opt.silent ? '-silent' : ''}-${run}`);
-const given = wordsOnly ? { given: 'words only' } : {};
+const asDrawn = opt.whole && !wordsOnly;
+const kind = wordsOnly ? '-words' : asDrawn ? '-whole' : '';
+const WITH_SIDES = ['fill', 'look', 'check']; // the tasks that ask for the sides, and get photos cut to the part
+const baseOf = (name, run) => join(opt.out, `${name}${kind}${opt.silent ? '-silent' : ''}-${run}`);
+const given = wordsOnly ? { given: 'words only' } : asDrawn ? { given: 'whole pictures' } : {};
 mkdirSync(opt.out, { recursive: true });
 const chosen = CASES.filter((c) => !only.length || only.some((o) => c.name.startsWith(o)));
 if (opt.child) await runCase(chosen[0], opt.child);
@@ -81,7 +90,7 @@ async function runAll() {
       const file = `${baseOf(job.name, job.run)}.row.json`;
       rmSync(file, { force: true });
       const args = [fileURLToPath(import.meta.url), job.name, '--child', job.run, '--effort', opt.effort, '--model', opt.model, '--check', opt.check, '--check-model', opt['check-model'], '--prompt', opt.prompt, '--out', opt.out];
-      for (const flag of ['shots', 'silent', 'pieces', 'no-pictures']) if (opt[flag]) args.push(`--${flag}`);
+      for (const flag of ['shots', 'silent', 'pieces', 'whole', 'no-pictures']) if (opt[flag]) args.push(`--${flag}`);
       const child = spawn(process.execPath, args, { timeout: opt.pieces || opt['check-model'] ? 600000 : 300000 });
       let log = '';
       child.stdout.on('data', (d) => (log += d));
@@ -94,7 +103,7 @@ async function runAll() {
   };
   await Promise.all(Array.from({ length: opt.pieces ? 1 : 8 }, next));
   rows.sort((a, b) => CASES.findIndex((c) => c.name === a.case) - CASES.findIndex((c) => c.name === b.case) || a.run - b.run);
-  writeFileSync(join(opt.out, wordsOnly ? 'rows-words.json' : 'rows.json'), JSON.stringify(rows, null, 1));
+  writeFileSync(join(opt.out, `rows${kind}.json`), JSON.stringify(rows, null, 1));
   if (rows.length) console.table(rows);
 }
 
@@ -129,13 +138,22 @@ async function runCase(c, run) {
     };
     const told = c.told ?? c.turns.map((t) => t.say).filter(Boolean);
     const turns = [];
+    // The photos as they go to Claude, each kept beside the one that was drawn.
+    const ready = (task, photos) => Promise.all(photos.map(async ({ data, box, named, file }) => {
+      const sent = asDrawn ? { data } : await readyPicture(page, { data, ...([...WITH_SIDES, 'judge'].includes(task) && { box, seen: named }) });
+      writeFileSync(`${file}-${task}.jpg`, Buffer.from(sent.data, 'base64'));
+      return sent;
+    }));
     for (const [i, turn] of (wordsOnly ? told.map((say) => ({ say })) : c.turns).entries()) {
       const photos = [];
-      for (const shot of turn.shots ?? []) {
+      for (const [k, shot] of (turn.shots ?? []).entries()) {
         await show(standing(c.truth, shot));
-        photos.push({ data: await page.evaluate((s) => window.shoot(s), shot), side: sideOf(shot) });
+        const [data, without] = await page.evaluate((s) => [window.shoot(s), window.shoot({ ...s, without: true })], shot);
+        const file = `${base}-${i}-${k}`;
+        writeFileSync(`${file}.jpg`, Buffer.from(data, 'base64'));
+        photos.push({ data, file, side: sideOf(shot), box: asDrawn ? null : await findPart(page, data, without) });
       }
-      photos.forEach(({ data }, k) => writeFileSync(`${base}-${i}-${k}.jpg`, Buffer.from(data, 'base64')));
+      if (opt.shots) await ready('look', photos);
       turns.push({ say: opt.silent ? undefined : turn.say, photos });
     }
     if (opt.shots) return;
@@ -169,8 +187,10 @@ async function runCase(c, run) {
     const checkModel = opt['check-model'] || opt.model;
     const send = async (task, pictures, photos, effort) => {
       const model = task === 'check' ? checkModel : opt.model;
-      let images = photos.map((p) => p.data);
-      if (['fill', 'look', 'check'].includes(task)) photos.forEach((p) => (p.asked = true)); // the tasks that ask for the sides
+      const sent = await ready(task, photos);
+      let images = sent.map((p) => p.data);
+      pictures = pictures.map((text, k) => (sent[k]?.region ? `${text} Cut close around the part.` : text));
+      if (WITH_SIDES.includes(task)) photos.forEach((p) => (p.asked = true));
       ask.warm({ model, effort, ...(opt.pieces && task === 'fill' && { ready: 5 }) }); // the app has some waiting, too
       await new Promise((ok) => setTimeout(ok, 3000));
       aside += 3000;
@@ -195,6 +215,8 @@ async function runCase(c, run) {
           for (const { picture, ...shows } of res.pictures) {
             const photo = photos[picture - 1]; // the MODEL picture has none
             if (!photo || (photo.named?.sure && !shows.sure)) continue; // as in the app, a doubt does not undo what was sure
+            const { region } = sent[picture - 1];
+            if (region && shows.boxes) shows.boxes = Object.fromEntries(Object.entries(shows.boxes).map(([name, box]) => [name, inWhole(box, region)])); // it saw the cut, and the photo is whole
             photo.named = { ...(photo.named?.boxes && { boxes: photo.named.boxes }), ...shows }; // the boxes may be left out the second time
           }
         }
@@ -234,7 +256,7 @@ async function runCase(c, run) {
         land: (made) => ({ part, report } = made),
         ask: (request) => ask({ ...request, model: opt.model }),
         promptFor: (task, pics, piece) => buildPrompt({ part, talk, pictures: pics.map((p) => p.text), report, task, asks: asks.slice(-8), units: c.units, piece }),
-        sheet: draw,
+        sheet: asDrawn ? (...model) => draw(...model) : Object.assign((...model) => draw(...model), { cut: draw.cut, bright: async (data) => (await readyPicture(page, { data })).data }),
         kernel,
         effort: opt.effort,
         keepReply: (task, id, { raw }) => writeFileSync(`${base}-reply-${sends++}-${task}-${id}.txt`, `${raw}\n`),
@@ -286,7 +308,14 @@ async function runCase(c, run) {
         before: earlier,
         after: await version(),
         photos: turns.flatMap((t) => t.photos.toReversed()).filter((p) => p.named !== null).map((p) => ({ data: p.data, seen: p.named })), // the newest comes first in a turn
-        ask: judge,
+        ask: async ({ pictures, images }) => {
+          const photos = turns.flatMap((t) => t.photos);
+          const real = await ready('judge', images.map((data) => photos.find((p) => p.data === data)).filter(Boolean)); // they come before the two drawings
+          return judge({
+            pictures: pictures.map((text, k) => (real[k]?.region ? `${text} Cut close around the part.` : text)),
+            images: images.map((data, k) => real[k]?.data ?? data),
+          });
+        },
       });
       if (decision !== KEPT) {
         part = earlier.part;

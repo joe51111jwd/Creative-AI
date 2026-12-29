@@ -37,14 +37,14 @@ window.setPart = ({ vertices, normals, triangles, color = '#9aa3aa', metalness =
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3)); g.setIndex(triangles);
   part = new T.Mesh(g, new T.MeshStandardMaterial({ color, metalness, roughness })); part.castShadow = part.receiveShadow = true; scene.add(part);
 };
-window.shoot = ({ rot = [0, 0, 0], eye, look = [0, 0, 10], fov = 32, rule, light = 1 }) => {
+window.shoot = ({ rot = [0, 0, 0], eye, look = [0, 0, 10], fov = 32, rule, light = 1, without = false }) => { // `without` leaves the part out of the same scene
   sun.intensity = 2 * light; scene.environmentIntensity = light; scene.background.copy(wall).multiplyScalar(light);
   part.rotation.set(...rot.map((d) => (d * Math.PI) / 180)); part.position.set(0, 0, 0); part.updateMatrixWorld();
   const b = new T.Box3().setFromObject(part, true); part.position.z = -b.min.z;
   if (scale) scene.remove(scale); scale = null;
   if (rule) { scale = ruler(rule.len ?? 150); scale.position.set(...rule.at); scale.rotation.set(...(rule.rot ?? [0, 0, 0]).map((d) => (d * Math.PI) / 180)); scene.add(scale); }
   const cam = new T.PerspectiveCamera(fov, W / H, 1, 3000); cam.up.set(0, 0, 1); cam.position.set(...eye); cam.lookAt(...look);
-  renderer.render(scene, cam); return renderer.domElement.toDataURL('image/jpeg', 0.9).split(',')[1];
+  part.visible = !without; renderer.render(scene, cam); part.visible = true; return renderer.domElement.toDataURL('image/jpeg', 0.9).split(',')[1];
 };
 window.ready = true;
 </script>

@@ -130,7 +130,7 @@ async function piecePictures(piece, { part, report }, sheet) {
     const box = boxOf(piece, shot.seen);
     const cut = box && (await sheet.cut?.(data, box).catch(() => null));
     if (box && !cut) whole++;
-    return { data: cut || data, text: `${cut ? 'This piece, cut from a picture of the part' : 'A side of the part'}${shot.seen ? `, ${seenAs(shot.seen)}` : ''}.` };
+    return { data: (await sheet.bright?.(cut || data)) ?? (cut || data), text: `${cut ? 'This piece, cut from a picture of the part' : 'A side of the part'}${shot.seen ? `, ${seenAs(shot.seen)}` : ''}.` };
   }));
   return { whole, pics: report.empty ? photos : [...photos, { data: await sheet(report, part), text: modelText(part) }] };
 }
@@ -138,6 +138,7 @@ async function piecePictures(piece, { part, report }, sheet) {
 // Makes each piece again from its own pictures, four at a time, and puts each whole answer in or
 // nothing of it, as makePieces and landPiece in src/app.js do.
 //   shots() gives the kept pictures from old to new, each with its `file` or `data` and what was `seen` in it
+//   sheet(report, part) draws the model; sheet.cut and sheet.bright, where there are any, cut and brighten a picture
 //   now() gives { part, report }, and land() takes the new ones; the part is never changed in place
 // Gives how many pieces there are in `all` and how many were `asked` for, the pictures sent `whole` though they have a box, and why
 // pieces stayed `unchanged`. Null when there are fewer than two pieces.

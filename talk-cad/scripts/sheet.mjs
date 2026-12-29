@@ -27,3 +27,27 @@ export const cutPicture = (page, data, box) => page.evaluate(async ([data, box])
   const bytes = new Uint8Array(await blob.arrayBuffer());
   return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
 }, [data, box]);
+
+// Where the part is in a drawn photo, as the app's camera finds it: by what changes in the picture. Here that
+// is the difference with the same scene without the part. Null when it does not stand out, as in the app.
+export const findPart = (page, data, without) => page.evaluate(async (pictures) => {
+  const { createCamera, FADE, partBox, partWindow } = await import('/src/camera.js');
+  const camera = createCamera(document.createElement('video'));
+  const [there, gone] = await Promise.all(pictures.map((d) => camera.addPhoto(new Blob([Uint8Array.from(atob(d), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }))));
+  camera.forget();
+  const differs = there.sig.map((v, i) => v - gone.sig[i]);
+  const room = differs.toSorted()[differs.length >> 1]; // taking the part away shifts the mean, and with it every cell of the room
+  // Over the camera's looks at a part being turned, a steady change adds up to this much.
+  const change = differs.map((d) => Math.abs(d - room) / (1 - FADE));
+  return partBox(change, partWindow(change));
+}, [data, without]);
+
+// Makes a photo ready to send as the app does: cut to the part when its `box`, or the boxes in what was `seen`,
+// tell where that is, and brighter when it is dark. Gives the JPEG in base64, and the `region` that was cut.
+export const readyPicture = (page, { data, box, seen }) => page.evaluate(async ([data, box, seen]) => {
+  const [{ cutPart }, { brighten }] = await Promise.all([import('/src/camera.js'), import('/src/brighten.js')]);
+  const blob = new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
+  const cut = await cutPart({ blob, box, seen }).catch(() => null);
+  const bytes = new Uint8Array(await (await brighten(cut?.blob ?? blob)).arrayBuffer());
+  return { data: btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')), region: cut?.region };
+}, [data, box, seen]);

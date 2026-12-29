@@ -503,7 +503,7 @@ function turnJoint(id, angle, first) {
   edits++;
   if (first) settleTurn(); // the move before it belongs to the undo step before
   if (first && !(grabbed && grabbed === past.at(-1))) {
-    remember(clone(s.part));
+    rememberByHand();
     drawUndo();
     $('redo').disabled = true;
   }
@@ -801,7 +801,7 @@ function stopPlay() {
   const stand = Object.fromEntries(joints.map((j) => [j.id, Math.min(Math.max(+(values[j.id] ?? j.now).toFixed(4), j.min), j.max)]));
   if (joints.some((j) => stand[j.id] !== j.now)) {
     edits++;
-    remember(clone(s.part));
+    rememberByHand();
     standAt({ values: stand }, []);
     rebuild([], why, true, null);
     save();
@@ -839,13 +839,26 @@ function tellRefused(part, before, theirs) {
   say(refused.text);
 }
 
-function remember(before) {
+// `at` is its place among the undo steps, on top unless later changes stay above it.
+function remember(before, at = past.length) {
   if (!s.example) keepOther();
-  past.push(before);
+  past.splice(at, 0, before);
   if (past.length > 80) past.shift();
   future = [];
   cleared = cleared.filter((c) => past.includes(c.part));
 }
+
+const HANDS = ['turned', 'limited', 'flipped', 'removed', 'fixed', 'emptied']; // the sets of what they did by hand since a request was sent
+const leftBefore = new WeakMap(); // for each undo step of a change by hand, what each request in flight had in those before it
+
+function rememberByHand() {
+  remember(clone(s.part));
+  const known = (r) => ({ typed: new Map(r.typed), ...Object.fromEntries(HANDS.map((key) => [key, new Set(r[key])])) });
+  leftBefore.set(past.at(-1), new Map(inFlight().map((r) => [r, known(r)])));
+}
+
+// What they had done by hand, since `mine` was sent, by the undo step at this place.
+const leftAt = (at, mine) => past.slice(at).map((part) => leftBefore.get(part)?.get(mine)).find(Boolean) ?? mine;
 
 // The requests that were sent before what the person does by hand now, so their answers do not know of it.
 // What went in beside the turn counts until the turn is over, as its lines are then still put in anew.
@@ -862,7 +875,7 @@ function edit(change, ghosts = [], theirs = 'after that change') {
   settleTurn();
   loose = [];
   edits++;
-  remember(clone(s.part));
+  rememberByHand();
   change();
   if (theirs === SIZED) auto.changed = true;
   rebuild(ghosts, why, false, theirs);
@@ -944,6 +957,7 @@ function setSize(name, change) {
   const old = s.part.params[name];
   return setSizes([name], () => {
     change();
+    for (const r of inFlight()) r.fixed.add(name);
     return scaleGuesses(s.part, name, old, scaleSide());
   });
 }
@@ -2800,10 +2814,10 @@ function newStandIn() {
 const standInsOf = (stand) => (stand ? [stand, ...stand.older] : []);
 
 // Returns the ids of the steps and joints taken out.
-const takeOutStandIns = (stand, sent = new Set()) => standInsOf(stand).flatMap(({ id, sizes, joints }) => {
-  const loose = [...joints].filter((joint) => s.part.joints?.some((j) => j.id === joint));
-  loose.forEach((joint) => applyLine(s.part, { remove: joint }));
-  return [...loose, ...dropStandIns(s.part, id, sent, sizes)];
+const takeOutStandIns = (stand, sent = new Set(), part = s.part) => standInsOf(stand).flatMap(({ id, sizes, joints }) => {
+  const loose = [...joints].filter((joint) => part.joints?.some((j) => j.id === joint));
+  loose.forEach((joint) => applyLine(part, { remove: joint }));
+  return [...loose, ...dropStandIns(part, id, sent, sizes)];
 });
 
 // With the undo step it made, and what a full answer that failed had put into that.
@@ -2823,7 +2837,7 @@ async function askQuick(mine, { stand, said, part, talk } = mine) {
     words: mine, // the request it belongs to
     task: 'quick', stop: new AbortController(), stand, said, part, touched: new Set(), errors: [], sent: new Map(),
     expected: clone(part), // `part` with its own lines in it, which are no change that someone made meanwhile
-    sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), emptied: new Set(),
+    sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), fixed: new Set(), emptied: new Set(),
     get before() { return this.words.before; },
     set before(was) {
       this.words.before = was;
@@ -3128,6 +3142,7 @@ async function ownReport() {
 // Makes a change of an earlier answer as if the words that wait had no stand-in yet, and puts that on top again.
 // So each keeps an undo step of its own, and neither undoes the other. Not once they changed the part by hand since.
 // The same for answers that went in beside the one in flight, to a look or to later words: its lines were written without knowing of them.
+// Once they changed the part by hand above those, the change is made right away: see stepsAbove().
 const beneath = (change) => beneathAhead(() => beneathLanded(change));
 function beneathAhead(change) {
   const early = ahead;
@@ -3176,7 +3191,33 @@ function placeOnTop(mine) {
 }
 
 // Makes a change of an answer that goes in beside the turn, under what has landed on top of it. For one that has changed nothing yet, see placeOnTop().
-const inPlace = (mine, change) => (mine.beside && turn ? beneathAhead(() => beneathLanded(change, (turn.onTop.indexOf(mine) + 1) || placeOnTop(mine))) : beneath(change));
+const inPlace = (mine, change) => (mine.beside && turn ? beneathAhead(() => beneathLanded(change, firstAbove(mine))) : beneath(change));
+const firstAbove = (mine) => (turn.onTop.indexOf(mine) + 1) || placeOnTop(mine);
+
+// Where the undo steps begin that belong above that of `mine`, or -1. There are none while beneath() has the later changes off, only
+// when it can't, as with a change by hand on top of them.
+function placeAbove(mine) {
+  if (mine.before) {
+    const at = past.indexOf(mine.before) + 1;
+    return at && at < past.length ? at : -1;
+  }
+  const owner = mine.words ?? mine;
+  if (!turn || isAhead(mine) || !(owner === turn || owner.beside)) return -1;
+  const places = turn.onTop.slice(owner === turn ? 0 : firstAbove(owner)).map(({ before }) => past.indexOf(before)).filter((at) => at >= 0);
+  return places.length ? Math.min(...places) : -1;
+}
+
+function stepsAbove(mine) {
+  const at = placeAbove(mine);
+  return at < 0 ? [] : past.slice(at);
+}
+
+// The undo step of an answer goes below those of later sentences.
+function beginStep(mine, before) {
+  const at = placeAbove(mine);
+  if (at < 0) remember((mine.before = before));
+  else remember((mine.before = clone(past[at])), at);
+}
 
 // Puts what has come in of an answer beside the turn on top again, judged anew: what the turn has changed since wins,
 // and what had to give way to something that is gone by now comes in after all. Of two sentences the later one wins. No undo point while nothing of it shows.
@@ -3216,15 +3257,66 @@ function putLanded(mine) {
 }
 
 // Where that cannot be done, as they changed the part by hand since or it is a repair, what the answer changes goes into the undo steps
-// after its own as well, or undoing one of those would take it back too.
+// after its own as well, or undoing one of those would take it back too. For a `line` to words see saidIntoSteps().
 function intoLaterSteps(mine, was, line) {
-  const at = mine.joined ? past.indexOf(mine.before) : -1;
-  if (at < 0 || at === past.length - 1) return;
-  for (const part of past.slice(at + 1)) {
-    const next = withLater(part, was, s.part, line, mine.ended);
-    for (const key of Object.keys(part)) delete part[key]; // in place, as others hold on to it
-    Object.assign(part, next);
+  if (!mine.joined || (mine.task === 'words' && !mine.ended)) return;
+  rewriteSteps(stepsAbove(mine), (part) => withLater(part, was, s.part, line, mine.ended));
+}
+
+// In place, as others hold on to them.
+function rewriteSteps(steps, change) {
+  if (!steps.length) return;
+  const made = steps.map(change);
+  for (const [i, part] of steps.entries()) {
+    if (made[i] === part) continue;
+    for (const key of Object.keys(part)) delete part[key];
+    Object.assign(part, made[i]);
   }
+  stored = [];
+}
+
+// The same for a line to words. Each of those steps gets what is left of the line there: a later sentence or a change by hand
+// holds it back only in the steps after that, so a line may go into some of them and not into the part.
+function saidIntoSteps(given, mine) {
+  if (!(mine.joined || mine.beside) || !CHANGES.some((kind) => given[kind] !== undefined)) return;
+  const at = placeAbove(mine);
+  if (at < 0) return;
+  const steps = past.slice(at);
+  const made = new Map(steps.map((part, i) => [part, withSaid(part, at + i, given, mine)]));
+  if (!mine.before) {
+    if (steps.every((part) => JSON.stringify(made.get(part)) === JSON.stringify(part))) return;
+    beginStep(mine);
+    mine.said.forEach((t) => (t.changed = true));
+  }
+  rewriteSteps(steps, (part) => made.get(part));
+}
+
+function withSaid(part, at, given, mine) {
+  const above = turn.onTop.filter(({ before }) => past.indexOf(before) >= at).map(({ sentence }) => sentence);
+  const { goesIn, replaces } = judgeSaid(given, mine, false, part, orderOf(noted.filter(({ sentence }) => !above.includes(sentence))));
+  const line = goesIn && asTheyLeftIt(given, { ...mine, ...leftAt(at, mine) }, part);
+  if (!line) return part;
+  const now = withRoom(clone(part), line, replaces);
+  for (const name of paramsUsed(line.feature ?? line.joint ?? line.tie ?? {}, s.part)) { // withLater() left it out until something used it
+    if (!Object.hasOwn(now.params, name)) applyLine(now, clone(mine.lines.findLast(({ param }) => param === name) ?? { param: name, ...s.part.params[name] }));
+  }
+  const old = now.params[line.param];
+  const res = applySent(now, clone(line), sentTo(part, mine));
+  if (res.kind === 'param' && res.changed && old) scaleGuesses(now, res.name, old, scaleSide(), mine.sized, new Set([...mine.touched, ...mine.slid]));
+  return withLater(part, part, now, line);
+}
+
+// The joints that the lines of an answer have set in an undo step, until settleSteps().
+function sentTo(part, mine) {
+  if (!mine.sentAbove.has(part)) mine.sentAbove.set(part, new Map());
+  return mine.sentAbove.get(part);
+}
+
+function settleSteps(mine) {
+  const at = placeAbove(mine);
+  if (at < 0) return;
+  for (const [i, part] of past.slice(at).entries()) if (mine.sentAbove?.get(part)?.size) settleSent(part, mine.sentAbove.get(part), leftAt(at + i, mine).turned);
+  mine.sentAbove = new Map();
   stored = [];
 }
 
@@ -3336,9 +3428,14 @@ function settleStandIn(mine) {
   const gone = takeOutStandIns(stand, stand.sent);
   gone.forEach((id) => good.delete(id));
   if (gone.length) rebuild();
+  if (mine.joined) {
+    for (const part of stepsAbove(mine)) takeOutStandIns(stand, stand.sent, part);
+    stored = [];
+  }
   const { before } = stand;
-  if (before && past.at(-1) === before && JSON.stringify({ ...s.part, notes: before.notes }) === JSON.stringify(before)) {
-    past.pop(); // nothing is left to undo
+  const at = before ? past.indexOf(before) : -1;
+  if (at >= 0 && JSON.stringify({ ...(past[at + 1] ?? s.part), notes: before.notes }) === JSON.stringify(before)) {
+    past.splice(at, 1); // nothing is left to undo
     mine.before = null;
     mine.said.forEach((t) => delete t.changed);
   } else if (before) auto.changed = true;
@@ -3428,8 +3525,8 @@ async function ask(task, unprompted = false, beside = false, next = null) {
     own: null, // the part without and with all that it has changed since it was sent, and its first undo point: see noteAll()
     alone: null, known: null, sealed: new Set(), // the part without and with what it has changed since it landed, the same for what is an undo point already, and the lines of that
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
-    turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), emptied: new Set(), // joints moved, joints given an end, joints and ties turned round, steps removed, numbers in a step typed over and groups removed whole by hand since it was sent
-    sent: new Map(), // the joints in its lines, until settleJoints()
+    turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), fixed: new Set(), emptied: new Set(), // joints moved, joints given an end, joints and ties turned round, steps removed, numbers in a step typed over, sizes set and groups removed whole by hand since it was sent
+    sent: new Map(), sentAbove: new Map(), // the joints in its lines, until settleJoints(), also for each undo step above its own
     onTop: [], beside: false, misread: [], // the answers that went in while it was the turn, whether it is going in as one of those, and its lines that could not be read
     sketch: null, redone: new Set(), // the rough sketch made since, if it was given an empty part, and the steps that answers to words have redone since
   };
@@ -4182,7 +4279,8 @@ function takeOutAnswer(mine) {
 // Takes one change out of the undo points: its own, and what it did in those since.
 function forgetStep(before, from, to) {
   const at = past.indexOf(before);
-  past = past.map((p, i) => (i > at && withoutChange(p, from, to)) || p).filter((p) => p !== before);
+  rewriteSteps(at < 0 ? past.slice() : past.slice(at + 1), (p) => withoutChange(p, from, to) ?? p);
+  past = past.filter((p) => p !== before);
 }
 
 // Stops words that are still being answered about a sketch that a whole model replaces. They and their pictures count
@@ -4377,6 +4475,7 @@ async function repair(mine) {
   mine.limited.clear();
   mine.flipped.clear();
   mine.removed.clear();
+  mine.fixed.clear();
   mine.emptied.clear();
   mine.repairing = true; // until it changes something
   mine.mending = true; // until its answer is all in
@@ -4409,7 +4508,7 @@ function makePieces() {
   auto.pieces = 'done';
   const found = piecesOf(s.part, camera.views);
   if (found.length < 2) return;
-  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), emptied: new Set(), sent: new Map() }));
+  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), fixed: new Set(), emptied: new Set(), sent: new Map() }));
   const queue = [...crew];
   const next = async () => {
     for (let mine = queue.shift(); mine; mine = queue.shift()) {
@@ -4459,6 +4558,7 @@ async function makePiece(mine) {
   mine.limited.clear();
   mine.flipped.clear();
   mine.removed.clear();
+  mine.fixed.clear();
   mine.emptied.clear();
   const talk = s.talk.filter((t) => !t.fresh);
   const pics = await piecePictures(found);
@@ -4584,7 +4684,7 @@ async function judge(check) {
   const sent = given.find((p) => p.model);
   const photos = photosToJudge(given);
   if (!(late || sent) || !photos.length || !(steps.length || sizes.length)) return;
-  const mine = (judging = { task: 'judge', late, stop: new AbortController(), held: [], errors: [], turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), emptied: new Set(), sent: new Map() });
+  const mine = (judging = { task: 'judge', late, stop: new AbortController(), held: [], errors: [], turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), fixed: new Set(), emptied: new Set(), sent: new Map() });
   try {
     const picture = async (part) => viewer.sheet(hasInside(part), await engine.unseen(part));
     const earlier = late ? await picture(old) : sent.blob;
@@ -4648,23 +4748,25 @@ function dropJudge() {
 }
 
 // Whether a line adds to a group they have removed whole, or needs it or its joint.
-function needsRemoved({ feature, joint, tie, motion }, mine) {
+function needsRemoved({ feature, joint, tie, motion }, mine, part) {
   const thing = feature ?? joint ?? tie;
   if (thing && groupsIn(thing).some((group) => mine.emptied.has(group))) return true;
   const moved = [motion?.moves ?? []].flat().flatMap((m) => m?.together ?? [m]).map((m) => m?.joint);
-  return [...[tie?.joints ?? []].flat(), ...moved].some((id) => !s.part.joints?.some((j) => j.id === id));
+  return [...[tie?.joints ?? []].flat(), ...moved].some((id) => !part.joints?.some((j) => j.id === id));
 }
 
 // The line without what would undo a change made by hand since its request was sent, or null if nothing is left of it.
 // A name they typed stays however long ago that was, unless what they said since asks for another.
-function asTheyLeftIt(line, mine) {
-  if (typeof line.rename === 'string' && s.part.named && !(mine.naming && s.part.name === mine.part.name)) return null;
+function asTheyLeftIt(line, mine, part = s.part) {
+  if (typeof line.rename === 'string' && part.named && !(mine.naming && part.name === mine.part.name)) return null;
   if (mine.stoodIn?.has((line.feature ?? line.joint)?.id ?? line.remove)) return null; // it saw only the stand-in, which is not its to mend
-  if (mine.removed.has(line.feature?.id) || (mine.emptied.size && needsRemoved(line, mine))) return null;
-  if (line.feature) return mine.typed.size ? { ...line, feature: withTyped(line.feature, mine.typed, s.part) } : line;
-  const tie = mine.flipped.has(line.tie?.id) && s.part.ties?.find((t) => t.id === line.tie.id);
+  if (mine.removed.has(line.feature?.id) || (mine.emptied.size && needsRemoved(line, mine, part))) return null;
+  const size = mine.fixed.has(line.param) && part.params[line.param];
+  if (size && (RANK[line.source] ?? RANK.guess) >= RANK[size.source]) return null; // applyLine() keeps it from a weaker one, and shows what a ruler says
+  if (line.feature) return mine.typed.size ? { ...line, feature: withTyped(line.feature, mine.typed, part) } : line;
+  const tie = mine.flipped.has(line.tie?.id) && part.ties?.find((t) => t.id === line.tie.id);
   if (tie && String(tie.joints) === String(line.tie.joints)) return { ...line, tie: tiedAs(line.tie, tie) };
-  const joint = line.joint && s.part.joints?.find((j) => j.id === line.joint.id);
+  const joint = line.joint && part.joints?.find((j) => j.id === line.joint.id);
   if (!joint) return line;
   const { id, axis, now, min, max } = asWritten(joint);
   return { ...line, joint: { ...line.joint, ...(mine.turned.has(id) && { now }), ...(mine.limited.has(id) && { min, max }), ...(mine.flipped.has(id) && { axis }) } };
@@ -4683,16 +4785,17 @@ function takeSaid(line, mine, mends = false) {
   if (mends && changesLater(order, line, mine.sentence, mine.mends)) return leaveOut();
   const put = () => {
     const { goesIn, replaces, changes } = judgeSaid(line, mine, mends);
-    if (!goesIn) return leaveOut();
-    noteSaid(mine, takeOn(line, mine, replaces), changes);
+    if (goesIn) noteSaid(mine, takeOn(line, mine, replaces), changes);
+    else leaveOut();
+    if (!mends) saidIntoSteps(line, mine);
   };
   if (mine.beside) put();
   else beneath(put);
 }
 
 // A joint that it was told of makes no room for its own, unless that only stands in for an earlier sentence.
-function judgeSaid(line, mine, mends = false) {
-  const judged = judgeOrder(order, line, mine.sentence, s.part, mine.mends);
+function judgeSaid(line, mine, mends = false, part = s.part, since = order) {
+  const judged = judgeOrder(since, line, mine.sentence, part, mine.mends);
   const { replaces } = judged;
   const standsIn = [...standInsOf(turn?.stand), ...(ahead?.stands ?? [])].some(({ joints }) => joints.has(replaces));
   const known = mends || (!standsIn && mine.part.joints?.some((j) => j.id === replaces));
@@ -4714,8 +4817,13 @@ function startOrder() {
 function forgetOrder(said) {
   const gone = said.map((t) => numbers.get(t));
   noted = noted.filter(({ sentence }) => !gone.includes(sentence));
-  order = newOrder();
-  for (const { changes, sentence } of noted) noteOrder(order, changes, sentence);
+  order = orderOf(noted);
+}
+
+function orderOf(all) {
+  const made = newOrder();
+  for (const { changes, sentence } of all) noteOrder(made, changes, sentence);
+  return made;
 }
 
 // A step may have the same id, so it is only looked for among the joints.
@@ -4728,9 +4836,13 @@ function withoutJoint(part, id) {
 
 // `replaces` is the id of a joint that makes room for the one in the line, unless that is no good.
 function makeRoom(line, replaces) {
-  if (!s.part.joints?.some((j) => j.id === replaces)) return; // giveWay() may have given it the new id
-  const bare = withoutJoint(s.part, replaces);
-  if (applyLine(clone(bare), line).kind !== 'error') s.part = bare;
+  s.part = withRoom(s.part, line, replaces);
+}
+
+function withRoom(part, line, replaces) {
+  if (!part.joints?.some((j) => j.id === replaces)) return part; // giveWay() may have given it the new id
+  const bare = withoutJoint(part, replaces);
+  return applyLine(clone(bare), line).kind === 'error' ? part : bare;
 }
 
 // Returns how it went, or null when nothing was left of the line. For `replaces` see makeRoom().
@@ -4748,7 +4860,7 @@ function takeOn(given, mine, replaces = null) {
   if (renamed && res.kind === 'joint') res.changed = true;
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed || res.moves), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
   const visible = res.changed && res.kind !== 'note';
-  if (visible && !mine.before) remember((mine.before = before));
+  if (visible && !mine.before) beginStep(mine, before);
   else if (res.changed) mine.notes ??= before.notes;
   if (visible || res.kind === 'stop') loose = [];
   if (res.changed || res.moves) mine.repairing = false; // never cut off half applied
@@ -4862,8 +4974,9 @@ function settleJoints(mine) {
   const was = clone(s.part);
   const moved = settleSent(s.part, mine.sent, mine.turned);
   mine.sent.clear();
+  if (mine.task === 'words') settleSteps(mine);
   if (!moved) return;
-  if (!mine.before) remember((mine.before = before));
+  if (!mine.before) beginStep(mine, before);
   intoLaterSteps(mine, was);
   loose = [];
   mine.said.forEach((t) => (t.changed = true));

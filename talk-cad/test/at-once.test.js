@@ -407,6 +407,89 @@ test('once they have turned a piece of the later answer by hand, the first goes 
   await newBlock();
 });
 
+const turnTo = (value) => bench.page.locator('#joints input').evaluate((input, to) => {
+  input.value = to;
+  for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true }));
+}, value);
+// What a change by hand and the two answers are about: the width, how far the lid is open and the steps.
+const stateNow = async () => {
+  const { params, joints, features } = await partNow();
+  return [params.w.value, joints[0].now, features.map((f) => f.id).slice(2).join(' ')];
+};
+async function hingedBlock() {
+  await bench.page.click('#new');
+  await count(0);
+  bench.answers = [[width(77), { feature: { ...block[1].feature, shape: { kind: 'rect', w: 'w', h: 20 } } }, { feature: { ...peg('lid', 0).feature, at: [0, 0, 10], group: 'lid' } }, jointFor('lid_hinge')]];
+  bench.quicks = [];
+  await speak('It is a small flat block with a lid.');
+  await idsAre('body', 'lid');
+  await until(() => document.querySelector('#rough-tag').hidden && document.querySelector('#joints input'));
+  await idle();
+}
+async function undoShows(...states) {
+  for (const state of states) {
+    await undo();
+    await idsAre('body', 'lid', ...state[2].split(' ').filter(Boolean));
+    assert.deepEqual(await stateNow(), state);
+  }
+}
+
+test('what they set by hand above a later answer stays when the first one comes, and each undo takes back one', async () => {
+  for (const later of [[], [width(60)]]) {
+    await hingedBlock();
+    const { gates, answers } = pegs(['groove', 'post']);
+    answers.groove.push(width(50), jointFor('lid_hinge', { now: 30, max: 80 }));
+    answers.post.push(...later);
+    bench.answers = answersFor(answers);
+    await say(['groove', 'post']);
+    gates.post.open();
+    await idsAre('body', 'lid', 'post');
+    await bench.page.fill('#size-w', '70');
+    await bench.page.press('#size-w', 'Enter');
+    await widthIs(70);
+    await turnTo(40);
+    await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.joints[0].now === 40);
+    gates.groove.open();
+    await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features.some((f) => f.id === 'groove'));
+    await idle();
+    const { joints } = await partNow();
+    const [size, open, steps] = await stateNow();
+    assert.deepEqual([size, open, steps.split(' ').sort(), joints[0].max], [70, 40, ['groove', 'post'], 80]);
+    const both = later.length ? 60 : 50;
+    await undoShows([70, 30, steps], [both, 30, steps], [50, 30, 'groove'], [77, 0, '']);
+  }
+});
+
+test('a step of the later answer that they removed stays away when the first one sends it too', async () => {
+  await hingedBlock();
+  const { gates, answers } = pegs(['groove', 'post']);
+  answers.groove.push(peg('extra', 20));
+  answers.post.push(peg('extra', 12));
+  bench.answers = answersFor(answers);
+  await say(['groove', 'post']);
+  gates.post.open();
+  await idsAre('body', 'lid', 'post', 'extra');
+  await bench.page.locator('#steps-box').evaluate((d) => (d.open = true));
+  await bench.page.locator('#steps li[data-step="extra"]').getByRole('button', { name: 'Remove', exact: true }).click();
+  await idsAre('body', 'lid', 'post');
+  gates.groove.open();
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features.some((f) => f.id === 'groove'));
+  await idle();
+  assert.deepEqual((await ids()).sort(), ['body', 'groove', 'lid', 'post']);
+  await undo();
+  await count(5);
+  const extra = async () => (await partNow()).features.find((f) => f.id === 'extra')?.at[0];
+  assert.equal(await extra(), 12, 'as the later sentence had it');
+  await undo();
+  await idsAre('body', 'lid', 'groove', 'extra');
+  assert.equal(await extra(), 20, 'as the first one had it');
+  await undo();
+  await idsAre('body', 'lid');
+  await bench.page.click('#new');
+  await count(0);
+  await newBlock();
+});
+
 const flat = (id, x) => ({ feature: { ...peg(id, x).feature, depth: 0 } });
 const repairsSince = (from) => bench.asked.slice(from).filter((a) => /could not build/.test(a.prompt));
 const faultsIn = (prompt) => [...prompt.matchAll(/^error in "(\w+)"/gm)].map(([, id]) => id);

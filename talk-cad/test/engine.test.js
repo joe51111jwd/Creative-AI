@@ -105,3 +105,12 @@ test('tied gears that cannot mesh are in the report', async () => {
   const { problems } = await build([gear('small', 12, 0), gear('big', 24, 40)], () => false, { joints: [turn('small', 0), turn('big', 40)], ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: -0.5 }] });
   assert.deepEqual(problems.map((p) => p.text), ['gears "small" and "big" are 40 mm apart but mesh at 36 mm']);
 });
+
+test('a joint on a piece that does not exist is in the report, also of a part that is not shown', async () => {
+  const turn = { id: 'wrist', group: 'hand', on: 'forarm', axis: '+Z', at: [0, 0, 0], min: 0, max: 90, now: 0 };
+  const steps = [{ ...ball, group: 'forearm' }, { ...ball, id: 'palm', group: 'hand' }];
+  const { problems } = await build(steps, () => false, { joints: [turn] });
+  assert.deepEqual(problems.map((p) => p.id), ['wrist']);
+  const engine = createEngine({ onBuilt() {}, onChecked() {}, onStatus() {}, limit: 20 });
+  assert.deepEqual(await engine.problemsOf({ params: {}, features: steps, joints: [turn] }), problems);
+});

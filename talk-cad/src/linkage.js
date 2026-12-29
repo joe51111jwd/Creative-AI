@@ -455,6 +455,37 @@ export function linkageProblems(part) {
   return last.problems;
 }
 
+// The letters of a name two by two, with its ends, so that a slip leaves most of them as they were.
+function pairsOf(name) {
+  const text = ` ${name.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, ' ')} `;
+  return new Set([...text].slice(1).map((letter, i) => [...text][i] + letter));
+}
+
+// How much two names look like each other, from 0 to 1.
+function likeness(a, b) {
+  const [one, two] = [pairsOf(a), pairsOf(b)];
+  return (2 * [...one].filter((pair) => two.has(pair)).length) / (one.size + two.size);
+}
+
+// What to say in the build report about joints that are on a piece that does not exist, such as after a slip in its name.
+// A helper joint counts as one, though it has no body: it carries what is on it all the same.
+export function carrierProblems({ joints = [], features = [] }) {
+  const pieces = new Set(features.map((f) => f.group).filter(Boolean));
+  const known = new Set([...pieces, ...joints.map((j) => j.group)]);
+  const carriers = (group) => { // the joints that move a group, from its own down
+    const met = [];
+    for (let j; (j = joints.find((x) => x.group === group)) && !met.includes(j); group = j.on) met.push(j);
+    return met;
+  };
+  const working = new Set([...pieces].flatMap(carriers));
+  return joints.filter((j) => j.on && !known.has(j.on) && working.has(j)).map((j) => {
+    const others = [...known].filter((group) => !carriers(group).includes(j)) // what it carries itself cannot carry it
+      .map((group) => ({ group, like: likeness(group, j.on) })).sort((a, b) => b.like - a.like).map(({ group }) => `"${group}"`);
+    const choice = others.length > 1 ? `: the pieces are ${others.join(', ')}` : others.length ? `: the only other piece is ${others[0]}` : '';
+    return { id: j.id, level: 'warning', text: `joint "${j.id}" is on "${j.on}", but there is no such piece, so nothing carries it${choice}` };
+  });
+}
+
 // ---------- joints turned by an answer ----------
 
 const TOGETHER = 1e-4; // of the size of the mechanism: a saved pose is rounded, so it is this near at best

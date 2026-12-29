@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applySent, closeSent, drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent, wayBetween } from '../src/linkage.js';
+import { applySent, carrierProblems, closeSent, drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent, wayBetween } from '../src/linkage.js';
 import { applyLine, clone, emptyPart, scaleWhole, withoutChange } from '../src/model.js';
 
 const hinge = (group, at, more) => ({ id: group, group, type: 'hinge', dir: [0, -1, 0], at, min: -720, max: 720, ...more });
@@ -752,6 +752,57 @@ test('problems_are_worked_out_again_only_when_joints_ties_or_their_sizes_change'
   assert.equal(linkageProblems(structuredClone(part)), first, 'the very same answer');
   part.params.top.value = 45;
   assert.notEqual(linkageProblems(part), first);
+});
+
+// An arm of three pieces, sent line by line as in an answer.
+const armLine = (group) => ({ feature: { id: `${group}_body`, type: 'sphere', group, at: [0, 0, 0], d: 5 } });
+const armJoint = (id, group, on) => ({ joint: { id, group, on, axis: '+Y', at: [0, 0, 0], max: 90 } });
+const arm = (on, lines = ['upper', 'forearm', 'hand'].map(armLine)) => {
+  const part = emptyPart();
+  for (const line of [...lines, armJoint('elbow', 'forearm', 'upper'), armJoint('wrist', 'hand', on)]) assert.notEqual(applyLine(part, line).kind, 'error');
+  return part;
+};
+
+test('carrier_that_does_not_exist_is_one_warning_with_the_most_similar_name_first', () => {
+  const text = (on, names) => `joint "wrist" is on "${on}", but there is no such piece, so nothing carries it: the pieces are ${names}`;
+  for (const on of ['forarm', 'Forearm', 'fore_arm', 'arm']) {
+    assert.deepEqual(carrierProblems(arm(on)), [{ id: 'wrist', level: 'warning', text: text(on, '"forearm", "upper"') }]);
+  }
+  assert.equal(carrierProblems(arm('uper'))[0].text, text('uper', '"upper", "forearm"'));
+});
+
+test('carrier_that_exists_or_is_not_named_gives_no_warning', () => {
+  for (const on of ['forearm', undefined]) assert.deepEqual(carrierProblems(arm(on)), []);
+  const part = arm('forearm');
+  part.features.find((f) => f.group === 'forearm').off = true;
+  assert.deepEqual(carrierProblems(part), [], 'a hidden piece is still there');
+  assert.deepEqual(carrierProblems({ params: {} }), []);
+});
+
+test('carrier_whose_steps_come_after_the_joint_gives_no_warning_once_they_are_in', () => {
+  const part = arm('palm');
+  assert.deepEqual(carrierProblems(part).map((p) => p.id), ['wrist']);
+  applyLine(part, armLine('palm'));
+  assert.deepEqual(carrierProblems(part), []);
+});
+
+test('carrier_is_not_missed_before_the_joint_has_a_piece_of_its_own', () => {
+  assert.deepEqual(carrierProblems(arm('ghost', ['upper', 'forearm'].map(armLine))), []);
+});
+
+test('carrier_is_never_offered_from_what_the_joint_carries_itself', () => {
+  const part = arm('forearm');
+  applyLine(part, armJoint('elbow', 'forearm', 'base'));
+  assert.deepEqual(carrierProblems(part).map((p) => p.text), ['joint "elbow" is on "base", but there is no such piece, so nothing carries it: the only other piece is "upper"'], 'the hand is on the forearm, so it cannot carry it');
+});
+
+test('carrier_that_is_a_helper_joint_counts_and_its_own_carrier_is_looked_at_too', () => {
+  const part = ballRod();
+  assert.deepEqual(carrierProblems(part), []);
+  part.joints.find((j) => j.id === 'sw1').on = 'hron';
+  const problems = carrierProblems(part);
+  assert.deepEqual(problems.map((p) => p.id), ['sw1']);
+  assert.match(problems[0].text, /the pieces are "horn", /);
 });
 
 test('mechanismOf_takes_a_slanted_axis_of_any_length', () => {

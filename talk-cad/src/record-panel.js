@@ -22,9 +22,10 @@ const el = (tag, props = {}, ...kids) => {
   return n;
 };
 
-export function createRecordPanel({ recorder, building, onBuild, onDevice, onGuide, onSide, onStop }) {
+export function createRecordPanel({ recorder, building, onBuild, onDevice, onGuide, onSide, onStop, onCarryOn }) {
   const box = document.getElementById('record');
   let live = null; // the parts that change while recording
+  const more = el('button', { id: 'carry-on', className: 'main', hidden: true, onclick: onCarryOn }, 'Carry on with this part');
 
   // ---------- before ----------
 
@@ -149,7 +150,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     }, name, notes, el('button', { className: 'main' }, 'Save notes'));
     box.replaceChildren(el('div', { className: 'pad' },
       el('h2', {}, done.safe ? `Saved: ${time(done.seconds)}, ${bytes(done.bytes)}` : 'The end of this recording did not reach the disk'),
-      form, said,
+      more, form, said,
       el('div', { className: 'row' }, el('a', { className: 'button', href: `review.html?id=${done.id}` }, 'Watch it back'),
         el('button', { onclick: () => recorder.reveal(done.id) }, 'Show the files'), el('button', { onclick: before }, 'All recordings')),
       el('p', { className: 'where' }, done.folder)));
@@ -163,6 +164,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
 
   return {
     started, stats, finishing, saving, stopped, mark,
+    carryOn: (can) => (more.hidden = !can),
     heard(plain, cause) {
       if (!live) return;
       const shown = sideShown(plain);

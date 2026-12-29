@@ -1183,6 +1183,9 @@ function draw() {
   $('redo').disabled = !future.length;
   $('sample-tag').hidden = !s.example;
   $('rough-tag').hidden = !owed || !s.part.features.length;
+  const saved = Boolean(s.filed && s.part.features.length);
+  $('start-note').hidden = !saved;
+  rec?.carryOn(saved && building);
   $('compare').hidden = !claude || !s.part.features.length || !(camera.live || camera.views.length);
   $('units').textContent = bareUnit();
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
@@ -1319,9 +1322,9 @@ function setMode(m) {
 // Allowing the camera reloads the page once.
 const justAsked = () => Date.now() - (store.get(`${STORE}-camera`) ?? 0) < 60000;
 
-async function startCamera() {
+async function startCamera({ carryOn = false } = {}) {
   leaveExample();
-  if (recorder) return startRecording();
+  if (recorder) return startRecording(carryOn);
   if (store.get(`${STORE}-camera-ok`) || justAsked()) voice.start(); // has to run inside the click
   store.set(`${STORE}-camera`, Date.now());
   $('idle-note').textContent = 'Allow the camera, then the microphone.';
@@ -1393,6 +1396,7 @@ const rec = recorder && createRecordPanel({
   onGuide: (text) => setAsk(text),
   onSide: turnTo,
   onStop: () => stopCamera(),
+  onCarryOn: () => $('start').disabled || startCamera({ carryOn: true }),
 });
 
 function layOut() {
@@ -1405,7 +1409,16 @@ function layOut() {
     : 'Turn the part around as you talk. The whole session is recorded on this computer, so the model can be worked out and fixed afterwards.';
 }
 
-async function startRecording() {
+// The part stays, but its pictures are in the recording before this one, and Stop had ended the looks.
+function lookAgain() {
+  clearTimeout(auto.timer);
+  auto = { ...noLooks(), changed: auto.changed };
+  shots = [];
+  lately = [];
+  shown = new Map();
+}
+
+async function startRecording(carryOn) {
   $('start').disabled = true;
   $('idle-note').textContent = 'Allow this tab to be shared, then the camera and microphone.';
   let screen;
@@ -1415,8 +1428,9 @@ async function startRecording() {
     screen = await recorder.askScreen();
     await camera.start();
     mic = await recorder.askMic();
-    // Each recording is of one part: only an unfinished one is carried on.
-    if (!building || s.filed) newPart();
+    // Each recording is of one part: a saved one is carried on only when they ask for it.
+    if (!building || (s.filed && !carryOn)) newPart();
+    else if (carryOn) lookAgain();
     if (blocked) {
       unblock();
       failedTask = null;
@@ -1430,11 +1444,13 @@ async function startRecording() {
     });
     camera.forget(); // so every side this recording relies on is in it
     trace('build live', { on: building });
+    s.filed = false;
+    save();
   } catch (e) {
     camera.stop();
     for (const shared of [screen, mic]) shared?.getTracks().forEach((t) => t.stop());
     $('idle-note').textContent = e.name === 'NotFoundError' ? 'No camera was found on this computer.'
-      : e.name === 'NotAllowedError' ? 'The camera is not allowed. Click the camera icon in the address bar, allow it, then press Start again. On a Mac, also check System Settings, Privacy & Security, Camera.'
+      : e.name === 'NotAllowedError' ? `The camera is not allowed. Click the camera icon in the address bar, allow it, then press ${carryOn ? '“Carry on with this part”' : 'Start'} again. On a Mac, also check System Settings, Privacy & Security, Camera.`
         : `Recording could not start: ${e.message}`;
     return;
   } finally {
@@ -1466,6 +1482,7 @@ async function finishRecording() {
   if (trouble) problem((trouble = ''));
   setAsk('');
   rec.stopped(done);
+  draw();
 }
 
 // What they said last is still being modelled when they press Stop, so that is
@@ -1677,7 +1694,7 @@ async function openRecording(id) {
 
 // ---------- wiring ----------
 
-$('start').onclick = startCamera;
+$('start').onclick = () => startCamera();
 $('stop').onclick = stopCamera;
 layOut();
 $('photo').onchange = $('more').onchange = (e) => {

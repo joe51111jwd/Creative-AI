@@ -268,6 +268,33 @@ test('each request keeps its own model, also when words are answered during a sl
   for (const e of [look, words]) for (const type of ['jpg', 'json']) assert.ok(kept.includes(`${number(e)}.${type}`), `${number(e)}.${type}`);
 });
 
+test('a saved part is carried on in another recording when they ask for it', async () => {
+  const note = bench.page.locator('#start-note');
+  assert.match(await text('#start-note'), /Start begins a new part. The last one is saved./);
+  const before = readdirSync(HOME).length;
+  const count = await steps();
+  assert.ok(count > 0);
+  await bench.page.getByRole('button', { name: 'Carry on with this part' }).click();
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  assert.equal(readdirSync(HOME).length, before + 1);
+  assert.equal(await note.isVisible(), false);
+  assert.equal(await steps(), count);
+  bench.answers = [[{ say: 'Longer.' }, { param: 'w', value: 81, source: 'said' }]];
+  bench.looks = [];
+  const from = looks();
+  await speak('Stretch it out to my other finger.');
+  await dimsAre('81 mm', '20 mm', '13 mm');
+  assert.equal(await steps(), count);
+  assert.match(bench.asked.findLast((a) => /NEW words:\n.*my other finger/.test(a.prompt)).prompt, /Earlier:\n[^]*there is a peg/);
+  await show(1);
+  for (let i = 0; i < 100 && looks() === from; i++) await wait(100);
+  assert.ok(looks() > from, 'new sides are studied again');
+  await idle();
+  await bench.page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  assert.equal(await note.isVisible(), true);
+});
+
 test('the next recording starts a new part', async () => {
   await bench.page.getByRole('button', { name: 'All recordings' }).click();
   await bench.page.click('#start');

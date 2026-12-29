@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { EXAMPLE } from '../src/example.js';
 import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until, wait } from './page.js';
 
-openPage();
+openPage(`// A CAD engine that takes window.slow ms longer over everything.
+  window.Worker = class extends Worker {
+    postMessage(...given) { setTimeout(() => super.postMessage(...given), window.slow ?? 0); }
+  };`);
 const spoken = (from = 0) => bench.asked.slice(from).filter((a) => /NEW words/.test(a.prompt));
 const heard = (words) => until((t) => document.querySelector('#heard').textContent === t && !document.querySelector('#heard').classList.contains('partial'), words);
 
@@ -242,6 +245,84 @@ test('once a repair has changed the part, words wait for it to end', async () =>
   await idle();
   await speak('Undo that.');
   await until(() => document.querySelectorAll('#steps li').length === 4);
+});
+
+const partNow = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part);
+// The bracket's base again, with an outline that crosses itself and without the width it was made with.
+const crossed = (y) => ({ feature: { id: 'body', label: 'L-shaped body', type: 'extrude', axis: '+X', both: true, at: [0, 0, 0], depth: 60, shape: { kind: 'path', start: [-20, 0], to: [[20, 0], [-20, y], [20, y]] } } });
+const badBase = [{ say: 'Reshaping it.' }, crossed(35), { remove: 'width' }, { feature: { id: 'bump', type: 'sphere', at: [0, -10, 8], d: 9 } }];
+const KEPT = 'I kept the earlier L-shaped body, because the new version could not be built.';
+const baseIsBack = async (before) => {
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  assert.equal(await bench.page.locator('#steps em').count(), 0, 'no step shows a problem');
+  assert.equal(await steps(), 5, 'the rest of the answer stays');
+  const now = await partNow();
+  assert.deepEqual(now.features[0], before.features[0]);
+  assert.deepEqual(now.params, before.params, 'the size only the earlier version used is back');
+};
+
+test('a step keeps its last good version when the new one and its repair both fail', async () => {
+  await idle();
+  const [from, before] = [repairs(), await partNow()];
+  bench.answers = [badBase, [crossed(30)]];
+  await answered('the body has another outline', KEPT);
+  assert.equal(repairs(), from + 1);
+  await baseIsBack(before);
+  await bench.page.click('#undo');
+  await stepsAre(4);
+  assert.deepEqual(await partNow(), before, 'one Undo takes the whole answer back');
+});
+
+test('the last good version is kept too when words drop the repair', async () => {
+  await idle();
+  const [from, before] = [repairs(), await partNow()];
+  bench.answers = [badBase, [{ wait: 5000 }, crossed(30)], [{ say: 'Heard you.' }]];
+  await speak('the body has another outline');
+  await repairBegins(from);
+  const { length } = bench.asked;
+  await answered('And tell me when it is done.', 'Heard you.');
+  assert.ok(bench.asked[length].prompt.includes(KEPT), 'Claude is told');
+  await baseIsBack(before);
+  await speak('Undo that.');
+  await stepsAre(4);
+  assert.deepEqual(await partNow(), before);
+});
+
+// The words go out while the answer is all in and its rebuild is not, so the next answer brings the repair.
+const wordsBeforeRebuild = async (next) => {
+  await idle();
+  const [from, before] = [repairs(), await partNow()];
+  await bench.page.evaluate(() => (window.slow = 3000));
+  bench.answers = [badBase, next, [crossed(30)]];
+  await speak('the body has another outline');
+  await stepsAre(5);
+  await wait(400);
+  await speak('And tell me when it is done.');
+  await until(() => document.querySelector('#said').textContent === 'Heard you.');
+  assert.equal(repairs(), from, 'the words went first');
+  await bench.page.evaluate(() => (window.slow = 0));
+  await until((t) => document.querySelector('#said').textContent === t, KEPT);
+  await idle();
+  assert.equal(repairs(), from + 1);
+  await baseIsBack(before);
+  return before;
+};
+
+test('the last good version is kept too when words go ahead of the rebuild', async () => {
+  const before = await wordsBeforeRebuild([{ say: 'Heard you.' }]);
+  await speak('Undo that.');
+  await stepsAre(4);
+  assert.deepEqual(await partNow(), before);
+});
+
+test('undoing only the words that went ahead does not bring the broken step back', async () => {
+  const before = await wordsBeforeRebuild([{ say: 'Heard you.' }, { rename: 'Bent bracket' }]);
+  await bench.page.click('#undo');
+  await until((name) => document.querySelector('#part-name').value === name, before.name);
+  await baseIsBack(before);
+  await bench.page.click('#undo');
+  await stepsAre(4);
+  assert.deepEqual(await partNow(), before);
 });
 
 test('a dropped connection keeps the words and offers another try', async () => {

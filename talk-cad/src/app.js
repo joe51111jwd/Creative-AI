@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, lineReader, longestSide, onlyFiller, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints } from './model.js';
+import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
@@ -81,8 +81,10 @@ let waitingSince = 0;
 let failedTask = null;
 let latest = null; // the newest picture Claude was given
 let aside = null; // a look at the pictures that words have overtaken, still being thought through
+const good = new Map(); // step id -> its last version that built
 let owed = null; // while the part is only roughed out: what was there before
-let unmended = { touched: [], errors: [] }; // steps and errors of answers that words overtook before they could be repaired
+const nothingLeft = () => ({ touched: [], errors: [], first: null, last: null });
+let unmended = nothingLeft(); // steps and errors of answers that words overtook before they could be repaired, and the part from before the first and the last of them
 let loose = []; // the last phrases that were answered but changed nothing: the next may finish them
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
@@ -110,6 +112,7 @@ const engine = createEngine({
     }
     const before = report?.problems ?? [];
     report = { empty: out.empty, box: out.box, volume: out.volume, pieces: out.pieces, problems: out.problems };
+    for (const f of part.features) if (!f.off && !out.problems.some((p) => isError(p) && p.id === f.id)) good.set(f.id, clone(f));
     const repairable = turn && theirs === false; // Claude is still at it, and mends its own steps
     $('engine').textContent = !out.empty ? '' : !part.features.length ? 'The model appears here.'
       : out.problems.some(isError) && !repairable ? 'Nothing can be built with these sizes.' : '';
@@ -207,6 +210,9 @@ const rebuild = (ghosts = [], cause = why, still = false, theirs = false) => eng
 
 const isError = (p) => p.level === 'error';
 
+// A step's name as it reads inside a sentence, after "the".
+const nameInside = (f) => stepName(f).replace(/^(the|an?) /i, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+
 // Says which step the person's own change broke, and takes that back once the step builds again.
 function tellRefused(part, before, theirs) {
   const errors = report.problems.filter(isError);
@@ -217,8 +223,7 @@ function tellRefused(part, before, theirs) {
   if (!theirs) return;
   const broken = part.features.find((f) => errors.some((p) => p.id === f.id) && !before.some((p) => isError(p) && p.id === f.id));
   if (!broken) return;
-  const name = stepName(broken).replace(/^(the|an?) /i, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
-  refused = { id: broken.id, text: `The ${name} cannot be built ${theirs}. Undo takes it back.` };
+  refused = { id: broken.id, text: `The ${nameInside(broken)} cannot be built ${theirs}. Undo takes it back.` };
   say(refused.text);
 }
 
@@ -291,6 +296,7 @@ function step(from, to, tell) {
   const before = clone(s.part);
   to.push(before);
   s.part = from.pop();
+  good.clear();
   tell(before, s.part);
   if (!s.part.features.length) owed = null;
   setAsk('');
@@ -310,6 +316,7 @@ function newPart() {
   if (s.example) [past, future] = [[], []];
   else if (s.part.features.length || Object.keys(s.part.params).length) remember(clone(s.part));
   s = { ...fresh(), units };
+  good.clear();
   shots = [];
   lately = [];
   shown = new Map();
@@ -337,6 +344,7 @@ function leaveExample() {
 function unshelve() {
   ({ s, past, future } = shelved);
   shelved = null;
+  good.clear();
   setAsk(s.ask.text, s.ask.params);
   rebuild();
   draw();
@@ -659,6 +667,7 @@ async function ask(task, unprompted = false) {
     turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
   });
   const gone = () => mine !== turn && mine !== aside;
+  for (const id of good.keys()) if (!s.part.features.some((f) => f.id === id)) good.delete(id); // removed since: the same id is now a new step
   if (building) busy(true);
   const sent = unprompted ? [] : [...shots]; // before waiting: what is said meanwhile goes in the next one
   const pics = await pictures(task, said).catch(() => []);
@@ -780,15 +789,17 @@ function tryAgain() {
 // each sentence started that over. So words overtake it: it is thought through
 // on the side. Once it is changing the part, it is let finish.
 // A repair that has changed nothing yet is dropped: the next request is told
-// about the refused step anyway. An answer that is all in, with only the rebuild
-// still running, is done: what is left of it is handed on.
+// about the refused step, or that its earlier version was kept. An answer that is all
+// in, with only the rebuild still running, is done: what is left of it is handed on.
 const canOvertake = () => turn.settling || turn.repairing || (turn.unprompted && !turn.before && !turn.notes);
 function overtake() {
   if (!canOvertake()) return false;
   trace('overtaken', { task: turn.settling ? 'rebuild' : turn.repairing ? 'repair' : turn.task }, turn.event);
   if (turn.settling) handOn(turn);
-  else if (turn.repairing) turn.stop.abort();
-  else if (turn.task === 'rough') {
+  else if (turn.repairing) {
+    turn.stop.abort();
+    keepGood(turn);
+  } else if (turn.task === 'rough') {
     turn.stop.abort(); // the words get a rough shape of their own
     auto.count--;
     auto.idle--;
@@ -803,6 +814,8 @@ function handOn(mine) {
   if (mine.task !== 'rough') { // a sketch is not mended, but filled in
     unmended.touched.push(...mine.touched);
     unmended.errors.push(...mine.errors);
+    unmended.first ??= mine.before;
+    unmended.last = mine.before ?? unmended.last;
   }
   const part = clone(s.part);
   engine.caughtUp().then(() => keepModel(mine, part));
@@ -889,14 +902,46 @@ function dropAside() {
   was?.free?.();
 }
 
+// Puts back the last version that built of each step the answer left broken, with the sizes
+// only that version used. Part of the same answer, so it is no undo point of its own, and
+// the undo points since then get it too, or Undo would bring the broken step back.
+function keepGood(mine) {
+  const kept = [];
+  const params = { ...mine.since?.params, ...mine.before?.params };
+  const from = past.indexOf(mine.since ?? mine.before);
+  const parts = [...(from < 0 ? [] : past.slice(from + 1)), s.part];
+  for (const id of mine.touched) {
+    const at = s.part.features.findIndex((f) => f.id === id);
+    const was = good.get(id);
+    if (at < 0 || !was || !report?.problems.some((p) => isError(p) && p.id === id)) continue;
+    if (JSON.stringify(was) === JSON.stringify(s.part.features[at])) continue; // a size broke it, not its new version
+    for (const part of parts) {
+      const i = part.features.findIndex((f) => f.id === id);
+      if (i < 0) continue;
+      part.features[i] = clone(was);
+      for (const name of paramsUsed(was, { params })) if (!Object.hasOwn(part.params, name)) part.params[name] = clone(params[name]);
+    }
+    kept.push(nameInside(was));
+  }
+  if (!kept.length) return;
+  const text = `I kept the earlier ${kept.join(' and ')}, because the new version could not be built.`;
+  say(text);
+  s.talk.push({ who: 'claude', text });
+  rebuild();
+  draw();
+}
+
 // One go at fixing steps the CAD kernel refused. No loops: what is still wrong
-// afterwards shows in the steps list.
+// afterwards goes back to its last good version, or shows in the steps list.
 async function repair(mine) {
   unmended.touched.forEach((id) => mine.touched.add(id));
   mine.errors.unshift(...unmended.errors);
-  unmended = { touched: [], errors: [] };
+  const { first, last } = unmended;
+  unmended = nothingLeft();
   const bad = report?.problems?.filter((p) => p.id === null || mine.touched.has(p.id)) ?? [];
   if (!mine.errors.length && !(mine.touched.size && bad.length)) return;
+  mine.since = first;
+  if (!mine.before && last && past.at(-1) === last) mine.before = last; // nothing changed since, so this still belongs to that answer
   const problems = [...bad, ...mine.errors.map((text) => ({ id: null, level: 'error', text }))];
   mine.errors = [];
   mine.turned.clear(); // it is sent the part as they left it
@@ -905,12 +950,15 @@ async function repair(mine) {
   if (s.talk.some((t) => t.fresh)) schedule(); // said during the answer, and waiting since
   try {
     await send({ task: 'repair', effort: 'medium', mine, causes: [mine.event].filter(Boolean), seen: { ...report, problems } });
-    await engine.settled();
   } catch {
-    /* the part stays as it is, with the problem shown beside the step */
+    /* whatever it changed before it failed stays */
   } finally {
     mine.repairing = false;
   }
+  await engine.settled();
+  if (mine !== turn || mine.stopped) return;
+  keepGood(mine);
+  await engine.settled();
 }
 
 // The model is held the way they hold the part, unless they are turning it themselves.
@@ -927,6 +975,7 @@ function keepEarlier(mine) {
   if (mine.said.length || mine.edits !== edits || JSON.stringify(before) !== JSON.stringify(mine.part)) return false;
   why = trace('kept', { before: faults(mine.report), after: faults(report) }, mine.first) ?? why;
   s.part = before;
+  good.clear();
   past = past.filter((p) => p !== before);
   const text = 'I kept the earlier model, the new one did not hold together.';
   say(text);
@@ -989,6 +1038,7 @@ function take(given, mine) {
     const back = owed ?? mine.before;
     if (back) s.part = back;
     else if (mine.notes) s.part.notes = mine.notes;
+    good.clear();
     past = past.includes(back) ? past.slice(0, past.indexOf(back)) : past;
     owed = null;
     mine.stopped = true;
@@ -1018,7 +1068,7 @@ function take(given, mine) {
 
 function stopTurn() {
   loose = [];
-  unmended = { touched: [], errors: [] };
+  unmended = nothingLeft();
   clearTimeout(timer);
   clearTimeout(tryTimer);
   clearTimeout(auto.timer);
@@ -1393,6 +1443,7 @@ function useReading() {
 
 function showExample() {
   s = { ...fresh(), example: true };
+  good.clear();
   for (const beat of EXAMPLE) for (const line of beat.lines) applyLine(s.part, line);
   rebuild();
   draw();
@@ -1402,6 +1453,7 @@ async function playExample() {
   stopTurn();
   if (!s.example && s.part.features.length) shelved = { s, past, future };
   s = { ...fresh(), example: true };
+  good.clear();
   rebuild();
   draw();
   past = [];

@@ -37,6 +37,9 @@ const EARLY = 0.01; // a hole's tool starts this far before its point, to cut th
 const PAST = 6; // so many sections a closed sweep runs on past its start, to be smooth there
 const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
 const SMOOTH = Math.cos(Math.PI / 60); // faces that look the same way within 3 degrees meet without a crease
+// The ridge of a thread, across: how far its foot goes into the body, as a part of its height; how much each side leans
+// out for each mm of height; and as a part of the pitch, how wide its top is at least and at most, and its foot at most.
+const RIDGE = { sunk: 0.15, slant: Math.tan(Math.PI / 6), top: [0.125, 0.25], widest: 0.95 };
 const FLIP = Symbol('flip'); // on a shape whose texts are drawn mirrored, see readable()
 const isGiven = (v) => (v ?? null) !== null;
 /** Whether a "hollow" leaves its walls closed all round. */
@@ -1029,6 +1032,16 @@ export function createKernel(r) {
     return [...rods, ...balls].reduce((a, s) => a.fuse(s));
   }
 
+  // One edge per turn: swept along a single long edge, OpenCascade quietly gives
+  // a wrong solid from about 35 turns, and is far slower before that.
+  function helixEdges(pitch, turns, rad, start, dir) {
+    const count = Math.ceil(turns);
+    const part = turns / count;
+    return Array.from({ length: count }, (_, i) => (
+      r.makeHelix(pitch, pitch * part, rad, add(start, dir, pitch * part * i), dir).rotate(360 * part * i, start, dir).edges
+    )).flat();
+  }
+
   // "d" and "h" are outside sizes, so the wire's centre line is one wire smaller.
   // Gives the edges of that line and, for a spring with legs, each leg as { from, way, long }.
   function springLine(f, at, dir, num) {
@@ -1042,15 +1055,7 @@ export function createKernel(r) {
     if (wire > coil) throw new Error(`spring wire of ${+wire.toFixed(2)} mm is thicker than the coil radius of ${+Math.max(coil, 0).toFixed(2)} mm`);
     const pitch = (h - wire) / turns;
     if (wire > pitch) throw new Error(`spring wire of ${+wire.toFixed(2)} mm is thicker than the pitch of ${+Math.max(pitch, 0).toFixed(2)} mm: use fewer turns, thinner wire or a longer spring`);
-    // One edge per turn: swept along a single long edge, OpenCascade quietly gives
-    // a wrong solid from about 35 turns, and is far slower before that.
-    const start = add(at, dir, wire / 2);
-    const count = Math.ceil(turns);
-    const part = turns / count;
-    const edges = [];
-    for (let i = 0; i < count; i++) {
-      edges.push(...r.makeHelix(pitch, pitch * part, coil, add(start, dir, pitch * part * i), dir).rotate(360 * part * i, at, dir).edges);
-    }
+    const edges = helixEdges(pitch, turns, coil, add(at, dir, wire / 2), dir);
     if (!lengths.length) return { wire, edges, legs: [] };
     const helix = r.assembleWire(edges);
     const legs = [helix.startPoint, helix.endPoint].map((from, end) => ({
@@ -1066,6 +1071,34 @@ export function createKernel(r) {
     const [first, last] = legs.map(({ from, way, long }) => [from, add(from, way, long)]);
     const line = r.assembleWire(first ? [r.makeLine(first[1], first[0]), ...edges, r.makeLine(...last)] : edges);
     const profile = r.assembleWire([r.makeCircle(wire / 2, line.startPoint, line.tangentAt(0))]);
+    return r.genericSweep(profile, line, { frenet: true });
+  }
+
+  // The ridge of a screw thread: "d" is measured over it, and all of it lies within "h". Its foot goes a little
+  // deeper than "depth", into the body it winds around.
+  function threadSolid(f, at, dir, num) {
+    const [d, pitch, h, depth] = [f.d, f.pitch, f.h, f.depth].map(num);
+    if (![d, pitch, h, depth].every((v) => v > 0)) throw new Error('thread diameter, pitch, length and depth must be more than 0');
+    const mm = (v) => `${+v.toFixed(2)} mm`;
+    const high = depth * (1 + RIDGE.sunk);
+    const foot = d / 2 - high;
+    if (!(foot > 0)) throw new Error(`a ridge ${mm(depth)} high does not fit in a diameter of ${mm(d)}: use a lower ridge or a larger diameter`);
+    const sides = 2 * high * RIDGE.slant;
+    const [least, most] = RIDGE.top.map((share) => share * pitch);
+    const top = Math.min(most, RIDGE.widest * pitch - sides);
+    if (top < least) {
+      throw new Error(`a ridge ${mm(depth)} high would touch the next turn with a pitch of ${mm(pitch)}: make it at most ${mm(Math.floor((100 * depth * (RIDGE.widest * pitch - least)) / sides) / 100)} high, or use a larger pitch`);
+    }
+    const wide = top + sides;
+    const turns = (h - wide) / pitch;
+    if (!(turns > 0.01)) throw new Error(`a thread of ${mm(h)} long has no room for its ridge, which is ${mm(wide)} wide: make it longer or use a smaller pitch`);
+    if (turns > 60) throw new Error('a thread can have at most 60 turns');
+    const start = add(at, dir, wide / 2);
+    const line = r.assembleWire(helixEdges(pitch, turns, foot, start, dir));
+    const out = unit(add(line.startPoint.toTuple(), start, -1));
+    const corners = [[0, -wide / 2], [high, -top / 2], [high, top / 2], [0, wide / 2]]
+      .map(([away, along]) => add(add(start, out, foot + away), dir, along));
+    const profile = r.assembleWire(corners.map((p, i) => r.makeLine(p, corners[(i + 1) % corners.length])));
     return r.genericSweep(profile, line, { frenet: true });
   }
 
@@ -1429,6 +1462,8 @@ export function createKernel(r) {
         }
         case 'spring':
           return springSolid(f, at, ax.dir, num);
+        case 'thread':
+          return threadSolid(f, at, ax.dir, num);
         case 'sphere':
           return (f.size === undefined ? r.makeSphere(num(f.d) / 2) : r.makeEllipsoid(...halfWidths(f.size, num))).translate(at);
         case 'hole':

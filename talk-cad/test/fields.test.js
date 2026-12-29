@@ -130,6 +130,7 @@ test('every field the kernel looks for on a step is known', async () => {
     hole: { d: 2 },
     tube: { d: 2, path: [[0, 0, 0], [0, 0, 9]] },
     spring: { d: 10, wire: 1, h: 20, turns: 5 },
+    thread: { d: 10, pitch: 2, h: 5, depth: 1 },
     loft: { sections: [{ h: 0, shape: rect }, { h: 5, shape: rect }] },
     sweep: { path: [[0, 0, 0], [0, 0, 9]], sections: [{ t: 0, shape: rect }] },
     copy: { of: 'source', group: 'twin', mirror: 'X' },

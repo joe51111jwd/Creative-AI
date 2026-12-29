@@ -76,6 +76,7 @@ function breadth(f, scope) {
 // The same for any step. A copy has no size of its own: it is as broad as the broadest step it copies.
 function broadest(f, part, scope, met = []) {
   if (!adds(f) || met.includes(f)) return 0;
+  if (f.type === 'thread') return 0; // it is part of the neck or rod it winds around
   if (f.type !== 'copy') return breadth(f, scope);
   return Math.max(0, ...part.features.filter((x) => x.group && x.group === f.of).map((x) => broadest(x, part, scope, [...met, f])));
 }

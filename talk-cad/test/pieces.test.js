@@ -106,6 +106,12 @@ test('every kind of body is measured', () => {
   assert.deepEqual(piecesOf(build({}, [plate, ...large])).map((p) => p.id), ['plate', 'knob', 'handle', 'cone', 'ball', 'spout', 'pebble']);
 });
 
+test('a thread goes with the neck it winds around', () => {
+  const neck = { id: 'neck', type: 'cylinder', d: 60, h: 20 };
+  const ridge = { id: 'ridge', type: 'thread', d: 63, pitch: 4, h: 12, depth: 1.5 };
+  assert.deepEqual(steps(piecesOf(build({}, [neck, ridge]))), { neck: ['neck', 'ridge'] });
+});
+
 test('a copy counts as large as what it copies, and a circle of copies does no harm', () => {
   const copy = (id, group, of) => ({ id, type: 'copy', group, of, mirror: 'X' });
   const bud = { id: 'left_bud', group: 'left', type: 'extrude', depth: 20, shape: rect(30, 30) };

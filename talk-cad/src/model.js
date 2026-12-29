@@ -13,7 +13,7 @@ export const UNITS = ['mm', 'cm', 'in', 'deg', ''];
 //   tap:   measured on a frozen photo said:  spoken    typed: typed in the list
 export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
 
-export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
+export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'thread', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
 
 // What a picture can show, in the frame of the model.
 const SEEN_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'inside'];

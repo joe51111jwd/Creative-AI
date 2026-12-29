@@ -44,9 +44,11 @@ onmessage = async ({ data }) => {
   try {
     const kernel = await ready;
     if (type === 'build') {
-      const out = kernel.build(data.part, { ghosts: data.ghosts, onStep: (step) => postMessage({ type: 'step', id: step }) });
+      const out = kernel.build(data.part, { ghosts: data.ghosts, later: true, onStep: (step) => postMessage({ type: 'step', id: step }) });
       const move = out.empty ? [] : [out.vertices, out.normals, out.triangles, out.lines].map((a) => a.buffer);
       postMessage({ type: 'reply', id, out }, move);
+    } else if (type === 'check') {
+      postMessage({ type: 'reply', id, out: kernel.check() });
     } else if (type === 'export') {
       kernel.build(data.part, { forFile: true });
       if (!kernel.body()) throw new Error('there is nothing to export yet');

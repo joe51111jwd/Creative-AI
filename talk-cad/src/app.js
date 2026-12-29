@@ -141,6 +141,11 @@ const engine = createEngine({
     draw();
     tellRefused(part, before, theirs);
   },
+  onChecked(problems) {
+    if (!problems.length) return;
+    report.problems = [...report.problems, ...problems]; // on the same report, which a request may hold on to
+    draw();
+  },
   onStatus(m) {
     if (m.type === 'progress') $('engine').textContent = `Loading the CAD engine, ${Math.round((m.loaded / m.total) * 100)}%`;
     if (m.type === 'ready') $('engine').textContent = '';
@@ -852,6 +857,7 @@ async function ask(task, unprompted = false) {
   if (building) busy(true);
   const sent = unprompted ? [] : [...shots]; // before waiting: what is said meanwhile goes in the next one
   const pics = await pictures(task, said).catch(() => []);
+  if (task === 'check') await engine.checked(); // its answer is held against this report, so that needs every warning
   if (gone()) return;
   mine.report = report; // the pictures waited for the last build
   let ok = false;
@@ -916,6 +922,13 @@ async function ask(task, unprompted = false) {
     mine.showAsk(); // before the repair, which words may cut short
     if (task !== 'rough') await repair(mine);
     if (mine !== turn) return;
+    if (task === 'check' && mine.before) {
+      mine.settling = true; // words need not wait for the warnings
+      if (s.talk.some((t) => t.fresh)) schedule();
+      await engine.checked();
+      mine.settling = false;
+      if (mine !== turn) return;
+    }
     const kept = keepEarlier(mine);
     if (kept) await engine.settled();
     if (mine !== turn) return;

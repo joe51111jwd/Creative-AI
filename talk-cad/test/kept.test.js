@@ -66,13 +66,33 @@ test('a size typed during the check is still there afterwards', async () => {
   assert.equal(await steps(), 3);
 });
 
+test('a part that sticks out counts, also when it did so before the check', async () => {
+  const blade = (id, x) => ({ feature: { id, type: 'cylinder', d: 4, h: 30, at: [x, 20, 0] } });
+  await idle();
+  bench.answers = [[{ say: 'A case.' }, { feature: { id: 'case', type: 'extrude', at: [0, 20, 0], depth: 20, shape: { kind: 'rect', w: 30, h: 20 }, hollow: { t: 2, open: ['-Z'] } } }]];
+  await speak('There is a hollow case on the side.');
+  await count(4);
+  await check([{ say: 'A blade.' }, blade('blade', 0)]);
+  await said(KEPT);
+  await idle();
+  assert.equal(await steps(), 4);
+  bench.answers = [[{ say: 'A blade.' }, blade('blade', 0)]];
+  await speak('There is a blade in that case.');
+  await count(5);
+  await check([{ say: 'Another hole.' }, { feature: { ...hole.feature, id: 'h2', at: [-20, 0, 10] } }]);
+  await count(6);
+  await idle();
+  assert.equal(await steps(), 6);
+});
+
 test('the recording has both counts, caused by the check', async () => {
   await bench.page.click('#stop-recording');
   await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
   const all = events();
   const kept = all.filter((e) => e.type === 'kept');
-  assert.equal(kept.length, 1);
+  assert.equal(kept.length, 2);
   assert.deepEqual([kept[0].before, kept[0].after], [{ errors: 0, warnings: 0 }, { errors: 0, warnings: 1 }]);
+  assert.equal(kept[1].after.warnings, kept[1].before.warnings + 1);
   assert.equal(all.find((e) => e.id === kept[0].cause).task, 'check');
   assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []);
 });

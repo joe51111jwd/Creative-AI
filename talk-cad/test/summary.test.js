@@ -29,6 +29,7 @@ test('each mark says what was said, what the model was, and what was asked', asy
     { t: 2000, type: 'mark' },
     { id: 50, t: 7500, type: 'request', task: 'rough', file: 'requests/001.json', sent: true },
     { t: 9000, type: 'build', steps: 2, ms: 5, problems: [{ id: 'arm_round', level: 'warning', text: 'only 7 of 26 edges could take the fillet' }, { id: null, level: 'warning', text: 'the part is in 2 separate pieces' }] },
+    { t: 9200, type: 'check', ms: 900, problems: [{ id: 'blade', level: 'warning', text: 'it sticks out' }] },
     { t: 9500, type: 'reply', cause: 50, ms: 2000 },
     { t: 9600, type: 'model', cause: 50, file: 'models/001.jpg' },
     { t: 20000, taken: 20000, type: 'still', file: 'stills/000002.jpg', sharp: 1 },
@@ -47,12 +48,12 @@ test('each mark says what was said, what the model was, and what was asked', asy
     '  - Words: `0:21.0` "The hinge is wrong", `0:26.0` "It should be at the back"',
     '  - Model: models/001.jpg',
     '  - Last request: rough (requests/001.json), answered by then',
-    '  - Build problems: arm_round: only 7 of 26 edges could take the fillet; whole part: the part is in 2 separate pieces',
+    '  - Build problems: arm_round: only 7 of 26 edges could take the fillet; whole part: the part is in 2 separate pieces; blade: it sticks out',
   ]);
   assert.deepEqual(marks[0], { t: 2000, still: 'stills/000001.jpg', words: [{ t: 1000, text: 'It is a stapler' }], model: null, model_replaced: null, request: null, problems: [] });
   assert.equal(marks[1].model, 'models/001.jpg');
   assert.deepEqual(marks[1].request, { file: 'requests/001.json', task: 'rough', sent: true, answered: true });
-  assert.deepEqual(marks[1].problems.map((p) => p.id), ['arm_round', null]);
+  assert.deepEqual(marks[1].problems.map((p) => p.id), ['arm_round', null, 'blade']);
 });
 
 test('a late answer and a model picture that was written over are pointed out', async (t) => {

@@ -2,7 +2,7 @@
 // real, but from that step on nothing more is heard from it. After a step that is
 // only slow, the rest is heard a second later.
 import assert from 'node:assert/strict';
-import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until } from './page.js';
+import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until, wait } from './page.js';
 
 openPage(() => {
   localStorage.setItem('talk-cad-build-limit', 3000);
@@ -12,10 +12,9 @@ openPage(() => {
     constructor(...args) {
       super(...args);
       window.workers++;
-      let gone = false;
       let held = null;
       this.addEventListener('message', (e) => {
-        if (gone || held) {
+        if (this.gone || held) {
           held?.push(e.data);
           return e.stopImmediatePropagation();
         }
@@ -28,12 +27,18 @@ openPage(() => {
           }, 1000);
         }
         if (e.data.type !== 'step' || !hard(e.data.id, this.peg)) return;
-        gone = true;
+        this.gone = true;
         if (e.data.id === 'crash') setTimeout(() => this.dispatchEvent(new ErrorEvent('error', { message: 'out of memory' })));
       });
     }
     postMessage(msg, ...rest) {
-      this.peg = msg.part.params.peg?.value;
+      if (msg.type === 'check') {
+        if (window.checks === 'held') return (window.held ??= []).push(() => super.postMessage(msg, ...rest));
+        if (window.checks === 'endless') {
+          this.gone = true;
+          window.checks = null;
+        }
+      } else this.peg = msg.part.params.peg?.value;
       super.postMessage(msg, ...rest);
     }
   };
@@ -122,6 +127,61 @@ test('steps that together pass the limit all stay, as each is within it', async 
   await dimsAre('53 mm', '20 mm', '12 mm'); // the last peg stands out 3
   assert.deepEqual([await steps(), await bench.page.locator('#steps em').allTextContents()], [8, []]);
   assert.equal(await workers(), 5);
+});
+
+const POKES = '"blade" sticks out through the wall of "case"';
+
+test('a part that sticks out shows first, its warning follows, and the next request has it', async () => {
+  await idle();
+  await bench.page.evaluate(() => (window.checks = 'held'));
+  bench.answers = [[
+    { say: 'A case with a blade.' }, { param: 'case_h', value: 20, source: 'guess', label: 'Case height' },
+    { feature: { id: 'case', type: 'extrude', at: [0, 20, 0], depth: 'case_h', shape: { kind: 'rect', w: 30, h: 20 }, hollow: { t: 2, open: ['-Z'] } } },
+    { feature: { id: 'blade', type: 'cylinder', d: 6, h: 35, at: [0, 20, 0] } },
+  ]];
+  await speak('there is a hollow case on the side with a blade in it');
+  await dimsAre('53 mm', '40 mm', '35 mm');
+  assert.deepEqual(await says('blade'), []);
+  await wait(700); // the view has come to rest
+  const place = () => bench.page.evaluate(() => [...document.querySelectorAll('.dim')].map((d) => d.style.transform));
+  const before = await place();
+  await bench.page.evaluate(() => {
+    window.checks = null;
+    window.held.splice(0).forEach((go) => go());
+  });
+  await until((t) => [...document.querySelectorAll('#steps em')].some((e) => e.textContent === t), POKES);
+  assert.deepEqual(await place(), before);
+  await idle();
+  const from = bench.asked.length;
+  await speak('the outside of it is painted blue');
+  for (let i = 0; i < 100 && bench.asked.length === from; i++) await wait(50);
+  assert.ok(bench.asked[from].prompt.includes(`warning in "blade": ${POKES}`));
+  assert.equal(await workers(), 5);
+});
+
+test('a check that never ends only loses its warnings, also when a change waits behind it', async () => {
+  await idle();
+  const tall = async (mm) => {
+    await size('Case height').fill(mm);
+    await size('Case height').press('Enter');
+  };
+  const quiet = async () => assert.deepEqual([await steps(), await bench.page.locator('#steps em').allTextContents(), await bench.page.locator('#problem span').textContent()], [10, [], '']);
+  const hang = () => bench.page.evaluate(() => (window.checks = 'endless'));
+  await hang();
+  await tall('22');
+  await until(() => window.workers === 6);
+  await until(() => document.querySelector('#engine').textContent === '');
+  await quiet();
+  await hang();
+  await tall('24');
+  await until(() => window.checks === null);
+  await tall('45');
+  await dimsAre('53 mm', '40 mm', '45 mm');
+  assert.equal(await workers(), 7);
+  await quiet();
+  await tall('20');
+  await until((t) => [...document.querySelectorAll('#steps em')].some((e) => e.textContent === t), POKES);
+  assert.equal(await workers(), 7);
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

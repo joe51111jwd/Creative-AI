@@ -82,6 +82,7 @@ export const describe = (e, replaced = null, views = new Map()) => ({
   reply: () => `Claude finished in ${(e.ms / 1000).toFixed(1)} s`,
   line: () => `Claude: ${short(JSON.stringify(e.line))}${e.result === 'error' ? ` REJECTED: ${e.error}` : ''}`,
   build: () => `Model rebuilt in ${Math.round(e.ms)} ms: ${e.steps} steps${e.problems?.length ? `, PROBLEMS: ${short(JSON.stringify(e.problems))}` : ''}`,
+  check: () => `Looked for parts that stick out in ${Math.round(e.ms)} ms${e.problems.length ? `, PROBLEMS: ${short(JSON.stringify(e.problems))}` : ''}`,
   model: () => `Model after this answer (${e.file})${replaced === null ? '' : `, but this picture was replaced at \`${clock(replaced)}\``}`,
   kept: () => `Kept the earlier model: ${e.before.errors} errors and ${e.before.warnings} warnings before the check, ${e.after.errors} and ${e.after.warnings} after`,
   overtaken: () => `Put aside for new words: ${e.task}`,
@@ -120,6 +121,8 @@ export async function summarize(dir) {
     const before = (type) => of(type).findLast((e) => e.t <= m.t);
     const model = before('model');
     const request = before('request');
+    const build = before('build');
+    const check = before('check'); // its warnings are about the build before it
     return {
       t: m.t,
       still: near(m.t),
@@ -127,7 +130,7 @@ export async function summarize(dir) {
       model: model?.file ?? null,
       model_replaced: model ? replaced(model.file, m.t) : null,
       request: request ? { file: request.file, task: request.task, sent: request.sent, answered: of('reply').some((e) => e.cause === request.id && e.t <= m.t) } : null,
-      problems: before('build')?.problems ?? [],
+      problems: [...(build?.problems ?? []), ...(check?.t >= build?.t ? check.problems : [])],
     };
   });
   // Which sides Claude recognised, and which kept pictures it never named.

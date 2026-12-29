@@ -2,6 +2,7 @@
 // running only the newest part waits, so a fast talker never builds a backlog.
 // A step that never finishes, or takes the worker down, costs the worker: a new
 // one is started and that step is left out until it or one of its sizes changes.
+// What only gives a warning is looked for once the part shows, while nothing newer waits.
 import { clone, paramsUsed, scopeOf } from './model.js';
 import { trace } from './trace.js';
 
@@ -47,7 +48,8 @@ function startWorker(onStatus, onDown) {
     over = true;
     clearTimeout(clock);
     worker.terminate();
-    for (const { no, step } of waiting.values()) no(Object.assign(new Error(reason), { step, ...more }));
+    const ahead = first();
+    for (const job of waiting.values()) job.no(Object.assign(new Error(reason), { step: job.step, behind: job !== ahead, ...more }));
     waiting.clear();
   }
 
@@ -91,12 +93,14 @@ function startWorker(onStatus, onDown) {
   };
 }
 
-export function createEngine({ onBuilt, onStatus, limit = 30000, exportLimit = 120000 }) {
+export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, exportLimit = 120000 }) {
   const stuck = new Map(); // keyOf a step that cost a worker -> what to say about it
   let builder;
   let next = null;
   let running = null;
   let current = null;
+  let checking = null; // the check of the part that shows, until a newer one is asked for
+  let costly = null; // the steps and sizes whose check cost a worker: it is not tried on them again
 
   const start = () => (builder = startWorker(onStatus, start));
 
@@ -130,6 +134,22 @@ export function createEngine({ onBuilt, onStatus, limit = 30000, exportLimit = 1
     return { part: { ...part, features }, problems };
   }
 
+  // Nobody waits for this but checked(). When it fails, only its warnings are lost.
+  function check(part, cause) {
+    const key = JSON.stringify([part.features, part.params]);
+    if (key === costly) return;
+    const began = performance.now();
+    const mine = (checking = builder.call({ type: 'check' }, limit).then((problems) => {
+      if (mine !== checking) return;
+      trace('check', { ms: +(performance.now() - began).toFixed(1), problems }, cause);
+      onChecked(problems, part);
+    }, (e) => {
+      if (e.restarted) costly = key;
+    }).finally(() => {
+      if (mine === checking) checking = null;
+    }));
+  }
+
   async function run() {
     let again = false;
     while (next) {
@@ -144,13 +164,15 @@ export function createEngine({ onBuilt, onStatus, limit = 30000, exportLimit = 1
         out.problems.push(...problems);
         trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, pieces: out.pieces, problems: out.problems, part: job.part }, job.causes.at(-1));
         onBuilt(out, job.part, job.still, job.theirs);
+        if (!next) check(job.part, job.causes.at(-1));
       } catch (e) {
-        trace('error', { where: 'CAD engine', text: e.message, step: e.step, part: job.part }, job.causes.at(-1));
+        const unbegun = e.restarted && e.behind; // it was the check before it that cost the worker
+        if (!unbegun) trace('error', { where: 'CAD engine', text: e.message, step: e.step, part: job.part }, job.causes.at(-1));
         const bad = job.part.features.find((f) => f.id === e.step);
         if (bad) stuck.set(keyOf(bad, job.part), e.verdict);
         // With no step to blame, one more go: a new worker builds, and names, them all.
-        if (e.restarted && (bad || !again)) {
-          again = !bad;
+        if (unbegun || (e.restarted && (bad || !again))) {
+          again = !bad && !unbegun;
           next = next ? join(job, next) : job;
           retried = true;
         } else {
@@ -173,10 +195,15 @@ export function createEngine({ onBuilt, onStatus, limit = 30000, exportLimit = 1
     build(part, ghosts = [], cause = null, still = false, theirs = false) {
       const job = { part: clone(part), ghosts: [...new Set(ghosts)], causes: cause ? [cause] : [], still, theirs, done: [] };
       next = next ? join(next, job) : job;
+      checking = null;
       return (running ??= run());
     },
     settled: () => running ?? Promise.resolve(),
     busy: () => Boolean(running),
+    // Resolves once nothing is left to build, and the warnings of the check are in or lost.
+    async checked() {
+      while (running || checking) await (running ?? checking);
+    },
     // Resolves once what was asked for so far is built, whatever is asked for after that.
     caughtUp: () => new Promise((ok) => {
       const job = next ?? current;

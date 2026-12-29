@@ -120,6 +120,7 @@ export function createKernel(r) {
   // Gives every body of the last build, moved on its joint: all together, with the springs
   // apart, and one entry for each group: [{ group, solids, springs }].
   let shown = () => ({ bodies: [], body: null, solid: null, springs: [] });
+  let check = () => []; // looks the last built part over, see build()
 
   // ---------- 2D profiles ----------
 
@@ -1672,10 +1673,11 @@ export function createKernel(r) {
 
   // Rebuilds each group from its first step that changed. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
-  // id of each step just before it is built. `forFile` makes only the bodies that step()
-  // and stl() write, without what the screen shows: warnings about how the steps fit
-  // together, the mesh, the sizes and the count of pieces.
-  function build(part, { ghosts = [], fine = false, forFile = false, onStep } = {}) {
+  // id of each step just before it is built. With `later`, parts that stick out and springs
+  // without room are not looked for: check() does that, and returns only those problems.
+  // `forFile` makes only the bodies that step() and stl() write, without what the screen
+  // shows: those same warnings, the mesh, the sizes and the count of pieces.
+  function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const chains = new Map(); // the new cache
@@ -1719,7 +1721,8 @@ export function createKernel(r) {
       if (entry.solid) stepSolids.push(entry.solid);
     });
     cache = chains;
-    if (!forFile) problems.push(...findSticking(stepSolids), ...findSunkSprings(chains, groups, stepSolids));
+    check = once(() => [...findSticking(stepSolids), ...findSunkSprings(chains, groups, stepSolids)]);
+    if (!later && !forFile) problems.push(...check());
     const turn = turns(part, num, problems);
     const turned = (group, s) => turn.get(group)?.move(s) ?? s;
     // An intersect that misses leaves a body with nothing in it, which cannot be measured.
@@ -1797,6 +1800,7 @@ export function createKernel(r) {
 
   return {
     build,
+    check: () => check(),
     step: (name) => r.exportSTEP(named(name), { unit: 'MM', modelUnit: 'MM' }),
     stl,
     body: last,

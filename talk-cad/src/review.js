@@ -9,7 +9,7 @@ const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms / 1000) % 60).toFixed(1)
 
 const LANES = [
   ['Words', ['heard']], ['You pressed or showed', ['press', 'side', 'mark']], ['Stills, taller is sharper', ['still']], ['New sides kept', ['view', 'seen']],
-  ['Asked of Claude', ['request', 'reply']], ['Claude’s lines', ['line', 'edit']], ['Model rebuilt', ['build', 'model', 'kept']], ['Errors', ['error']],
+  ['Asked of Claude', ['request', 'reply']], ['Claude’s lines', ['line', 'edit']], ['Model rebuilt', ['build', 'check', 'model', 'kept']], ['Errors', ['error']],
 ];
 const WORDS = {
   words: (e) => `Speech recognised: ${e.text}`,
@@ -25,6 +25,7 @@ const WORDS = {
   edit: (e) => `Changed on the spot: ${JSON.stringify(e.line)}`,
   command: (e) => `Command: ${e.text}`,
   build: (e) => `Model rebuilt in ${Math.round(e.ms)} ms, ${e.steps} steps${e.problems?.length ? `, ${e.problems.length} problems` : ''}`,
+  check: (e) => `Looked for parts that stick out in ${Math.round(e.ms)} ms${e.problems.length ? `, ${e.problems.length} problems` : ''}`,
   model: (e) => {
     // In older recordings two answers can share a file, and the later one wins.
     const later = events.findLast((x) => x.type === 'model' && x.t > e.t && x.file === e.file);

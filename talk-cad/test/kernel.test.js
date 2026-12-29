@@ -891,6 +891,25 @@ test('looking for parts that poke out costs nothing without a hollow step or a c
   assert.equal(looks, 0);
 });
 
+test('a build can leave the look for parts that stick out to a check of its own', async () => {
+  let looks = 0;
+  const counted = (r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) });
+  const [first, whole] = [await loadKernel(counted), await loadKernel()];
+  assert.deepEqual(first.check(), []);
+  const p = part([openArm, blade(58), channel({ at: [0, 60, 0] }), lying({ at: [-30, 60, 6] })]);
+  const out = first.build(p, { later: true });
+  const before = looks;
+  const all = whole.build(p);
+  const found = all.problems.filter((x) => x.id);
+  assert.deepEqual(found.map((x) => x.id), ['blade', 'coil']);
+  assert.deepEqual(out.problems, all.problems.filter((x) => !x.id));
+  assert.deepEqual([out.triangles.length, out.volume, out.box], [all.triangles.length, all.volume, all.box]);
+  assert.deepEqual(first.check(), found);
+  assert.ok(looks > before, 'only the check looks');
+  first.build(part([openArm, blade(48)]), { later: true });
+  assert.deepEqual(first.check(), []);
+});
+
 test('a wall is trimmed once for all the parts next to it, and not at all for one further off', async () => {
   let rows = 0; // holes that are cut in one go, as the two drilled here are
   const watched = await loadKernel((r) => ({ makeCompound: (list) => (rows++, r.makeCompound(list)) }));

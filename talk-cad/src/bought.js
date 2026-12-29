@@ -9,7 +9,8 @@
 //   shaft: the diameter of the shaft of a motor.
 //   weight: in g, where the maker gives it.    stall: the torque at which a servo stands still, in kgf cm, at the lowest voltage given.
 // A rod or a screw with `clear` is at least that wide in an opening. One with `hole` is pressed or melted into the plastic: its opening
-// is that wide whatever the gap, and what is wider than that sits in the material around it. An entry that is a function takes the "len" of the step.
+// is that wide whatever the gap, and what is wider than that sits in the material around it. One with `core` has a thread, which may bite
+// into the material around it down to that diameter. An entry that is a function takes the "len" of the step.
 
 // A servo with its shaft along Z. "at" is where the middle of the shaft crosses the top of the body, and the
 // body lies towards -X, with `end` mm of it on the other side.
@@ -132,12 +133,18 @@ function flangedNut({ bore, body, flange, collar, screws }) {
   };
 }
 
+// The pitch of the usual coarse thread: ISO 261.
+const PITCH = { 2: 0.4, 2.5: 0.45, 3: 0.5, 4: 0.7, 5: 0.8, 6: 1, 8: 1.25 };
+
+// How wide a screw is at the bottom of its thread: ISO 724 and the root of ISO 68-1.
+const coreOf = (d) => d - 1.22687 * PITCH[d];
+
 // A socket head screw. "at" is the middle of the underside of its head: the head lies the way "axis" points and the rest,
 // `len` long, the other way.   head: { d, h }    key: { af, deep }
 const screw = (d, head, key) => (len) => ({
   solids: [
     { d: head.d, at: [0, 0], from: 0, to: head.h, seat: true },
-    { d, clear: CLEAR[d], at: [0, 0], from: -len, to: 0 },
+    { d, core: coreOf(d), clear: CLEAR[d], at: [0, 0], from: -len, to: 0 },
   ],
   hollows: [{ af: key.af, at: [0, 0], from: head.h - key.deep, to: head.h }],
 });
@@ -511,11 +518,14 @@ export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, open, cl
   return { ...rod, ...across, from: rod.from - deeper, to: open ?? rod.to + deeper };
 });
 
-/** Whether a part is held by the material around its hole, which it is wider than. */
-export const isPressedIn = ({ solids }) => solids.some(({ hole }) => hole);
+// How wide a solid is without what sits in the material around it: what is pressed in, and with `threads` also a thread that bites.
+const heldAt = ({ hole, core }, threads) => hole ?? (threads ? core : undefined);
 
-/** The part as narrow as the holes it is pressed into, so without what sits in the material around them. */
-export const withoutGrip = (part) => ({ ...part, solids: part.solids.map((one) => (one.hole ? { ...one, d: one.hole } : one)) });
+/** Whether a part is held by the material around its hole, which it is wider than. With `threads` a screw may be too. */
+export const isPressedIn = ({ solids }, threads = false) => solids.some((one) => heldAt(one, threads));
+
+/** The part as narrow as the holes it is pressed into, so without what sits in the material around them. With `threads` a screw is only its core. */
+export const withoutGrip = (part, threads = false) => ({ ...part, solids: part.solids.map((one) => ({ ...one, d: heldAt(one, threads) ?? one.d })) });
 
 /** The box around a part, as [low corner, high corner]. */
 export function boxAround({ solids }) {

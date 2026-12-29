@@ -2,7 +2,7 @@ import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { getOC, measureVolume } from 'replicad';
 import { BOUGHT, boughtPart, boxAround, buySaid, hasLength, openingFor, toBuy } from '../src/bought.js';
-import { withoutBought } from '../src/kernel.js';
+import { finish, withoutBought } from '../src/kernel.js';
 import { buyAsked, emptyPart, onlyBought, paramsUsed, partsSaid, scaleWhole } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 
@@ -224,6 +224,47 @@ test('an insert in its hole does not run through the plastic, and one without a 
   const moved = { ...hole, id: 'more', at: at.map(([x, y, z]) => [x, y + 12, z]) };
   assert.deepEqual(overlaps(plate, hole, moved, inserts, twin([0, 12, 0])), []);
   assert.deepEqual(overlaps(plate, hole, inserts, twin([0, 12, 0])), [['twin', '']]);
+});
+
+test('a screw whose thread bites into a narrower hole does not run through the piece, and one without room for its core does', () => {
+  const body = { id: 'body', type: 'extrude', at: [0, 0, -20], depth: 20, shape: { kind: 'rect', w: 60, h: 40 } };
+  const hole = (d, depth = 'through', at = [0, 0, 0]) => ({ id: 'bore', type: 'hole', axis: '-Z', at, d, depth });
+  const overlaps = (...features) => build(...features).problems.filter((p) => p.kind === 'overlap').map((p) => p.groups);
+  const drills = { M2: 1.7, 'M2.5': 2.1, M3: 2.6, M4: 3.4, M5: 4.3, M6: 5.2, M8: 6.9 };
+  assert.deepEqual(Object.keys(drills).map((size) => `screw ${size}`), BOUGHT.filter((part) => part.startsWith('screw ')));
+  const told = [['screws', '']];
+  for (const [size, d] of Object.entries(drills)) {
+    const screw = (more) => ({ id: 'screw', type: 'bought', part: `screw ${size}`, len: 12, axis: '+Z', at: [0, 0, 0], group: 'screws', ...more });
+    assert.deepEqual(build(body, hole(d), screw()).problems, [], size);
+    if (!['M3', 'M8'].includes(size)) continue; // the faults go the same way for every size
+    assert.deepEqual(overlaps(body, screw()), told, `${size} without a hole`);
+    assert.deepEqual(overlaps(body, hole(d, 'through', [d / 2, 0, 0]), screw()), told, `${size} beside its hole`);
+    assert.deepEqual(overlaps(body, hole(0.7 * d), screw()), told, `${size} in a hole narrower than its core`);
+    assert.deepEqual(overlaps(body, hole(d, 8), screw()), told, `${size} too long for its hole`);
+    assert.deepEqual(overlaps(body, hole(d), screw({ at: [0, 0, -1] })), told, `${size} with its head in the piece`);
+  }
+  const screw = { id: 'screw', type: 'bought', part: 'screw M3', len: 12, axis: '+Z', at: [0, 0, 0], group: 'screws' };
+  const twin = { id: 'twin', type: 'copy', group: 'twin', of: 'screws', move: [15, 0, 0] };
+  assert.deepEqual(overlaps(body, hole(2.6), { ...hole(2.6, 'through', [15, 0, 0]), id: 'more' }, screw, twin), []);
+  assert.deepEqual(overlaps(body, hole(2.6), screw, twin), [['twin', '']]);
+  assert.match(build(body, screw).problems[0].text, /by about 3 mm along/);
+});
+
+test('a screw on a moving piece does not run into the hole its thread bites into, and one with no hole on its way does', () => {
+  const body = { id: 'body', type: 'extrude', at: [0, 0, -20], depth: 20, shape: { kind: 'rect', w: 60, h: 40 } };
+  const hole = (d) => ({ id: 'bore', type: 'hole', axis: '-Z', at: [0, 0, 0], d, depth: 'through' });
+  const meets = (part, up, ...features) => {
+    const screw = { id: 'screw', type: 'bought', part, len: 12, axis: '+Z', at: [0, 0, up], group: 'screws' };
+    const joint = { id: 'drive', group: 'screws', type: 'slide', axis: '+Z', at: [0, 0, 0], min: -up, max: 14 - up, now: 0 };
+    const { problems } = kernel.build({ name: 't', params: {}, features: [...features, screw], joints: [joint], notes: [] });
+    assert.deepEqual(problems, []);
+    return finish(kernel.touch()).map((p) => p.id);
+  };
+  for (const [part, d] of [['screw M3', 2.6], ['screw M8', 6.55]]) {
+    for (const up of [0, 12]) assert.deepEqual(meets(part, up, body, hole(d)), [], `${part} from ${up}`);
+    assert.deepEqual(meets(part, 12, body), ['drive'], part);
+  }
+  assert.deepEqual(meets('screw M8', 12, body, hole(4)), ['drive']);
 });
 
 test('a bearing is open in the middle and has a groove between its rings on both faces', () => {

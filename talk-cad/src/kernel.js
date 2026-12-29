@@ -92,7 +92,7 @@ const FLIP = Symbol('flip'); // on a shape whose texts are drawn mirrored, see r
 const ONLY = Symbol('only'); // on a text of which just the letter at this place is drawn, see alone()
 const BLOCK = Symbol('block'); // on a text around a wall that is drawn as one block larger by this much, see blocksAround()
 const DRIVE = Symbol('drive'); // on a cam: { wrong, drive }, the movement it has to make or why there is none
-const UNGRIPPED = Symbol('ungripped'); // on a bought part: made without what it presses into the material around its hole
+const UNGRIPPED = Symbol('ungripped'); // on a bought part: made without what it presses into the material around its hole: { threads }, see ungripped()
 const HALF_ON = Symbol('halfOn'); // on a hollow sweep of which just the half away from this side is made, see thinHalf()
 const isGiven = (v) => (v ?? null) !== null;
 /** Whether a "hollow" leaves its walls closed all round. */
@@ -1821,7 +1821,7 @@ export function createKernel(r) {
   // A bought part, or with "op":"cut" the opening for it: larger by the gap, with a rod for each of its screws.
   function boughtSolid(f, at, ax, num) {
     const sold = boughtPart(f.part, num(f.len ?? 0));
-    const part = f[UNGRIPPED] ? withoutGrip(sold) : sold;
+    const part = f[UNGRIPPED] ? withoutGrip(sold, f[UNGRIPPED].threads) : sold;
     const cuts = f.op === 'cut';
     const gap = cuts ? num(f.gap ?? 0) : 0;
     if (!(gap >= 0)) throw new Error('"gap" must not be less than 0');
@@ -8733,24 +8733,27 @@ export function createKernel(r) {
   }
 
   const looseOf = new WeakMap(); // body -> it without what its bought parts press into the material around them, see ungripped()
+  const coresOf = new WeakMap(); // the same with the screws as thin as their cores
 
   // A finished body in which the bought parts that are pressed or melted in are only as wide as their holes.
   // What is wider sits in the piece that holds them, and is meant to. The same body when it has none.
-  function ungripped(body, steps, num) {
-    if (!looseOf.has(body)) looseOf.set(body, madeWithout(bodySteps(steps), num, (entry) => stepUngripped(entry, num))?.body ?? body);
-    return looseOf.get(body);
+  // With `threads` the bought screws are without their threads too, which may bite into a narrower hole.
+  function ungripped(body, steps, num, threads = false) {
+    const known = threads ? coresOf : looseOf;
+    if (!known.has(body)) known.set(body, madeWithout(bodySteps(steps), num, (entry) => stepUngripped(entry, num, threads))?.body ?? body);
+    return known.get(body);
   }
 
-  function stepUngripped(entry, num) {
+  function stepUngripped(entry, num, threads) {
     const { f, tools: list, solid } = entry;
     if (!solid) return entry;
     if (f.type === 'copy') {
       const from = copiedFrom.get(list[0]);
-      const loose = from && ungripped(from.source.made.body, from.source.chain, num);
+      const loose = from && ungripped(from.source.made.body, from.source.chain, num, threads);
       return loose && loose !== from.source.made.body ? copyOf(entry, from, loose) : entry;
     }
-    if (f.type !== 'bought' || solid.op !== 'add' || !isPressedIn(boughtPart(f.part, num(f.len ?? 0)))) return entry;
-    const own = { ...f, [UNGRIPPED]: true };
+    if (f.type !== 'bought' || solid.op !== 'add' || !isPressedIn(boughtPart(f.part, num(f.len ?? 0)), threads)) return entry;
+    const own = { ...f, [UNGRIPPED]: { threads } };
     const out = placedSolids(own, num, () => null, () => {}, null, null, null);
     return { ...entry, f: own, tools: out.list, solid: { ...solid, ...out.more } };
   }
@@ -11641,28 +11644,32 @@ export function createKernel(r) {
   // Compares the finished bodies of every two groups, before the joints turn them, but not
   // those in `told`, which gets the ones it reports too. Springs are left to findSunkSprings(). Pauses as findSticking() does.
   // A pocket is made for a piece without its text, so there the piece is compared without it too.
-  // An insert is wider than the hole it is melted into, so it is compared as wide as that.
+  // An insert is wider than the hole it is melted into, so it is compared as wide as that. A screw whose core has room only
+  // bites with its thread, which is how it holds.
   function* findRunThrough(groups, chains, told, num) {
     const found = [];
     const seenBy = (group, other) => {
       const { body } = groups.get(group);
       const sits = chains.get(other)?.some(({ f, solid }) => f.type === 'pocket' && f.for === group && solid);
       const seen = sits ? withoutText(body, chains.get(group), num) : { body, chain: chains.get(group) ?? [] };
-      return ungripped(seen.body, seen.chain, num);
+      return [false, true].map((threads) => once(() => ungripped(seen.body, seen.chain, num, threads)));
     };
     const full = [...groups].filter(([, { body }]) => body?.solids.length).sort(([a], [b]) => !a - !b); // the fixed body is named last
     for (const [i, [group]] of full.entries()) {
       for (const [other] of full.slice(i + 1)) {
         if (told.has(bothOf(group, other))) continue;
-        const [body, second] = [seenBy(group, other), seenBy(other, group)];
+        const [[whole, core], [wholeOther, coreOther]] = [seenBy(group, other), seenBy(other, group)];
+        const [body, second] = [whole(), wholeOther()];
         if (!shares.has(body)) shares.set(body, new WeakMap());
         const known = shares.get(body);
         const fresh = !known.has(second);
         if (fresh) {
           let out = null;
           try {
-            out = sharedBy(body, second, () => (
-              madeRoomFor(chains.get(group) ?? [], body, other, second) || madeRoomFor(chains.get(other) ?? [], second, group, body)));
+            const shared = (a, b) => sharedBy(a, b, () => (
+              madeRoomFor(chains.get(group) ?? [], a, other, b) || madeRoomFor(chains.get(other) ?? [], b, group, a)));
+            out = shared(body, second);
+            if (out && (core() !== body || coreOther() !== second) && !shared(core(), coreOther())) out = null;
           } catch {
             // the shapes cannot be compared, and the part itself is fine
           }
@@ -11685,8 +11692,18 @@ export function createKernel(r) {
 
   const pieceNamed = (group) => (group ? `the ${group.replaceAll('_', ' ')}` : 'the fixed body');
 
-  const solidMeshes = (full) => full.filter(([, { solid }]) => solid)
-    .map(([name, { mesh }]) => ({ name, vertices: mesh.body[0].vertices, triangles: mesh.body[0].triangles }));
+  // Gives what makes the meshes of the pieces, without the springs. A bought screw is
+  // without its thread in them, as that may bite into the piece it moves along or out of.
+  function solidMeshes(full, chains, num, off) {
+    const drawn = full.filter(([, { solid }]) => solid).map(([name, { solid, mesh }]) => ({ name, body: solid, mesh }));
+    return () => drawn.map(({ name, body, mesh }) => {
+      if (!mesh.core) {
+        const core = ungripped(body, chains.get(name) ?? [], num, true);
+        mesh.core = core === body ? mesh.body[0] : core.mesh({ tolerance: off, angularTolerance: 0.25 });
+      }
+      return { name, vertices: mesh.core.vertices, triangles: mesh.core.triangles };
+    });
+  }
 
   // What to say about it, and `stop`: the end of the joint, "min" or "max", that could be at `at` instead.
   // It is null when that is no way out: the pieces are in each other as modelled, or could not move at all then.
@@ -11701,9 +11718,10 @@ export function createKernel(r) {
     return { id, level: 'warning', meets: true, text, stop };
   }
 
-  // Each joint is tried from where the moves before its own in `order` leave the others.
-  function* findTouches(meshes, mechanism, off, order) {
+  // Each joint is tried from where the moves before its own in `order` leave the others. `meshesOf` makes the meshes.
+  function* findTouches(meshesOf, mechanism, off, order) {
     const found = [];
+    const meshes = meshesOf();
     for (const { id } of driversIn(mechanism, meshes.map((m) => m.name))) {
       yield;
       const hit = yield* findTouch(meshes, mechanism, id, off, poseBefore(mechanism, order, id));
@@ -11714,25 +11732,25 @@ export function createKernel(r) {
 
   // The look at the pieces as modelled, without the springs, which give way. It is the last one
   // again, as far as that got, until a body, a tie, the order of the moves or anything of a joint but where it stands changes.
-  function touchLook(part, placed, full, off) {
+  function touchLook(part, placed, full, off, chains, num) {
     const solid = full.filter(([, { solid }]) => solid);
     const { joints, ties } = mechanismOf(withPlacedJoints(part, placed));
     const order = orderOf(part.motion);
     const key = JSON.stringify([joints.map(({ now, ...j }) => j), ties, order, solid.map(([group]) => group)]);
     if (lastTouch?.key !== key || solid.some(([, made], i) => made.solid !== lastTouch.bodies[i])) {
-      const meshes = solidMeshes(solid);
+      const meshes = solidMeshes(solid, chains, num, off);
       lastTouch = { key, bodies: solid.map(([, made]) => made.solid), steps: findTouches(meshes, { joints, ties }, off, order), found: null };
     }
     return lastTouch;
   }
 
   // The pieces that are in each other where the joints of the part stand: [{ groups, text }], the deepest first. The one that more joints have moved is named first.
-  function* poseLook(part, placed, full, off) {
+  function* poseLook(part, placed, full, off, chains, num) {
     const mechanism = mechanismOf(withPlacedJoints(part, placed));
     const { joints } = mechanism;
     const values = Object.fromEntries(joints.map((j) => [j.id, isFixed(j) ? 0 : Math.min(Math.max(j.now, j.min), j.max)]));
     const movedBy = (group) => chainOf(joints, group).filter((j) => values[j.id]).length;
-    const found = yield* findInPose(solidMeshes(full), mechanism, values, off);
+    const found = yield* findInPose(solidMeshes(full, chains, num, off)(), mechanism, values, off);
     return found.map(({ groups }) => {
       const [first, second] = groups.toSorted((p, q) => movedBy(q) - movedBy(p));
       return { groups: [first, second], text: `T${pieceNamed(first).slice(1)} ${isPlural(first) ? 'run' : 'runs'} into ${pieceNamed(second)} like this.` };
@@ -12456,9 +12474,9 @@ export function createKernel(r) {
       return { solid, springs: springs.map((b, i) => (stretch.has(made.springs[i]) ? { loose: stretch.get(made.springs[i]).box(), exact: stretch.get(made.springs[i]).box } : b)) };
     }));
     if (part.joints?.length) {
-      pose = () => poseLook(part, joints, full, tolerance);
+      pose = () => poseLook(part, joints, full, tolerance, chains, num);
       try {
-        const look = touchLook(part, joints, full, tolerance);
+        const look = touchLook(part, joints, full, tolerance, chains, num);
         if (look.found) problems.push(...look.found);
         else touch = () => goOn(look);
       } catch {

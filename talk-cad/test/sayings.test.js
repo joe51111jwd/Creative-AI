@@ -132,11 +132,11 @@ test('the example has sizes and views, and undo only after a change', () => {
   assert.ok(['Sizes', 'View'].every((name) => listed.some(({ group }) => group === name)));
   assert.ok(!listed.some(({ group }) => group === 'Start with'));
   assert.equal(undoing(), undefined);
-  assert.deepEqual(undoing({ past: [{}] }), ['undo that']);
-  assert.deepEqual(undoing({ past: [{}, {}] }), ['undo the last two changes']);
+  assert.deepEqual(undoing({ past: [{}] }), ['undo that', 'what did you change']);
+  assert.deepEqual(undoing({ past: [{}, {}] }), ['undo the last two changes', 'what did you change']);
   const waiting = [{ who: 'person', text: 'add a hole', fresh: true }];
   assert.deepEqual(undoing({ waiting }), ['undo that', 'never mind']);
-  assert.deepEqual(undoing({ waiting, past: [{}] }), ['undo the last two changes', 'never mind']);
+  assert.deepEqual(undoing({ waiting, past: [{}] }), ['undo the last two changes', 'what did you change', 'never mind']);
 });
 
 test('"mute" and the like turn the mic off, only as the whole sentence', () => {
@@ -446,6 +446,18 @@ test('asking for the guesses is listed only while a size is one, and what Claude
   const asked = commandsWith({ ...state, asks: 'How wide is the slot?' });
   assert.equal(asked('what do you still need to know'), false);
   assert.equal(asked('what did you guess'), 'sayGuesses');
+});
+
+test('asking what changed is answered at once, but not while Claude asks something, and listed only when there is something to undo', () => {
+  const past = [{}];
+  for (const words of ['What did you change?', 'what did you just change', 'what just changed', 'What did you do?', 'what changed', 'okay, what did you change']) {
+    for (const now of [{ ...STATES[0], past }, STATES[0], STATES[5], { ...STATES[0], past, example: true }]) assert.equal(commandsWith(now)(words), 'sayLastChange', words);
+    assert.ok(appWith(STATES[0]).commandIn(words).viewOnly, words);
+    assert.equal(commandsWith({ ...STATES[0], past, asks: 'How wide is the slot?' })(words), false, words);
+  }
+  assert.ok(listedIn({ ...STATES[0], past }).includes('what did you change'));
+  assert.ok(!listedIn(STATES[0]).includes('what did you change'));
+  assert.ok(!listedIn({ ...STATES[0], past: [{}, { partEnds: true }] }).includes('what did you change'), 'that was another part');
 });
 
 test('asking which sizes there are is answered at once, unless Claude asks about sizes or something is called that', () => {

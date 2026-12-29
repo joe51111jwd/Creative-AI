@@ -112,6 +112,28 @@ test('the guesses are named with their values and no request, until they are con
   assert.equal(bench.asked.length + bench.quick.length, before);
 });
 
+test('what the last change was is answered with no request and no undo step', async () => {
+  await type('new part');
+  await type('what did you change');
+  await said('Nothing has changed yet.');
+  const params = { wall: { label: 'Wall thickness', value: 3, unit: 'mm', source: 'said' } };
+  const part = { name: 'Plate', named: true, params, features: [block], joints: [], notes: [] };
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await size('Wall thickness').waitFor();
+  await type('What did you change?');
+  await said('Nothing has changed yet.');
+  const before = bench.asked.length + bench.quick.length;
+  await type('make the wall 4 mm');
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.params.wall?.value === 4);
+  const undos = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad-undo')).past.length);
+  const steps = await undos();
+  await type('what did you change');
+  await said('Wall thickness went from 3 mm to 4 mm.');
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(await undos(), steps);
+  assert.equal(bench.asked.length + bench.quick.length, before);
+});
+
 test('the size of the whole model is answered with no request, also right after a change', async () => {
   const param = (label, value, source) => ({ label, value, unit: 'mm', source });
   const params = { len: param('Overall length', 160, 'said'), wide: param('Overall width', 80, 'said'), high: param('Overall height', 40, 'guess') };

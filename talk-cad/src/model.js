@@ -1537,33 +1537,76 @@ export function changedNames(a, b) {
 
 const spaced = (name) => name.replaceAll('_', ' ');
 
+// What differs between two versions of a part and has a name in the lists: `named` has each step, joint and size with its name and
+// what it `was` and `is`, and `moved` the pieces of which only a joint stands elsewhere.
+function namedChanges(before, after) {
+  const { steps, joints } = changedNames(before, after);
+  const both = (key, id) => [before, after].map((part) => part[key]?.find((v) => v.id === id));
+  const onlyMoved = ([was, is]) => was && is && same(asWritten({ ...is, now: 0 }), asWritten({ ...was, now: 0 }));
+  const pairs = joints.map((id) => both('joints', id));
+  const sizes = Object.keys({ ...before.params, ...after.params }).map((id) => [id, before.params[id], after.params[id]]).filter(([, was, is]) => !same(was, is));
+  return {
+    named: [
+      ...steps.map((id) => both('features', id)).map(([was, is]) => ({ name: (is ?? was).label ?? spaced((is ?? was).id), was, is })),
+      ...pairs.filter((pair) => !onlyMoved(pair)).map(([was, is]) => ({ name: spaced((is ?? was).id), was, is })),
+      ...sizes.map(([id, was, is]) => ({ name: spaced((is ?? was).label ?? id), was, is, size: true })),
+    ],
+    moved: pairs.filter(onlyMoved).map(([, is]) => spaced(is.group)),
+  };
+}
+
+// The one size that all of `named` is about, with how it reads before and after in the unit they picked, if any. Null when there is more, or it reads the same.
+function oneSizeChanged(named, unit) {
+  const sizes = named.filter(({ size }) => size);
+  if (sizes.length !== 1 || named.some(({ name }) => name !== sizes[0].name)) return null;
+  const [{ name, ...size }] = sizes;
+  const [was, is] = [size.was, size.is].map((p) => p && shownSize(p, unit)).map((p) => p && formatSize(p.value, p.unit));
+  return is && is !== was ? { name: `${name[0].toUpperCase()}${name.slice(1)}`, was, is } : null;
+}
+
+const firstNames = (names, most) => (names.length > most ? `${names.slice(0, most).join(', ')} and ${names.length - most} more` : names.join(', '));
+
 // What one Undo did, or with `again` one Redo, given the part from before and after it: "Wall thickness is back to 3 mm.",
 // "The lid is back where it was." or "Took back: lid, hinge and 6 more.", with sizes in the unit they picked, if any.
 // Null when nothing that differs has a name in the lists.
 export function takenBackSaid(before, after, unit, again = false) {
-  const changed = changedNames(before, after);
-  const find = (key, id) => [after, before].map((part) => part[key]?.find((v) => v.id === id));
-  const moved = changed.joints.filter((id) => {
-    const [is, was] = find('joints', id);
-    return is && was && same(asWritten({ ...is, now: 0 }), asWritten({ ...was, now: 0 }));
-  });
-  const names = [...new Set([
-    ...changed.steps.map((id) => find('features', id).find(Boolean)).map((f) => f.label ?? spaced(f.id)),
-    ...changed.joints.filter((id) => !moved.includes(id)).map(spaced),
-    ...changed.sizes.map(spaced),
-  ])];
-  if (!names.length) {
+  const { named, moved } = namedChanges(before, after);
+  if (!named.length) {
     if (!moved.length) return null;
-    const [which, are, have, they] = moved.length > 1 ? ['pieces', 'are', 'have', 'they were'] : [spaced(find('joints', moved[0])[0].group), 'is', 'has', 'it was'];
+    const [which, are, have, they] = moved.length > 1 ? ['pieces', 'are', 'have', 'they were'] : [moved[0], 'is', 'has', 'it was'];
     return again ? `The ${which} ${have} moved again.` : `The ${which} ${are} back where ${they}.`;
   }
-  if (names.length === 1 && changed.sizes.length === 1) {
-    const id = Object.keys({ ...before.params, ...after.params }).find((name) => !same(before.params[name], after.params[name]));
-    const [was, is] = [before, after].map(({ params }) => params[id] && shownSize(params[id], unit)).map((p) => p && formatSize(p.value, p.unit));
-    if (is && is !== was) return `${names[0][0].toUpperCase()}${names[0].slice(1)} is back to ${is}.`;
+  const size = oneSizeChanged(named, unit);
+  if (size) return `${size.name} is back to ${size.is}.`;
+  const names = [...new Set(named.map(({ name }) => name))];
+  return `${again ? 'Put' : 'Took'} back: ${firstNames(names, 2)}.`;
+}
+
+const ASKS_LAST_CHANGE = [
+  "(?:(?:tell|show) me )?what (?:did you(?: just)? (?:change|do)|you(?: just)? (?:changed|did)|(?:have you|you have|you've)(?: just)? (?:changed|done))",
+  "(?:(?:tell|show) me )?what(?:'s| is| has| was)?(?: just)? (?:changed|different)",
+  "(?:what(?:'s| is| was)|tell me|show me) (?:the|your) (?:last|latest) change",
+].map((asked) => new RegExp(`^${asked}(?: (?:to|on|in|about) (?:it|the (?:model|part)))?(?: just)?$`)); // "just now" has lost its "now"
+
+// Whether a whole sentence in plain words asks what the last change was, as "what did you just change" and "what changed" do.
+export const lastChangeAsked = (plain) => ASKS_LAST_CHANGE.some((pattern) => pattern.test(plain));
+
+// The answer to lastChangeAsked(), given the part from before the last change and as it is: "Wall thickness went from 3 mm to 4 mm.",
+// "The lid has moved." or "Added: hinge. Changed: lid, base, rim and 2 more.", with sizes in the unit they picked, if any.
+// Null when nothing differs that can be told.
+export function lastChangeSaid(before, after, unit) {
+  const { named, moved } = namedChanges(before, after);
+  if (named.length) {
+    const size = oneSizeChanged(named, unit);
+    if (size?.was) return `${size.name} went from ${size.was} to ${size.is}.`;
+    const told = [['Added', ({ was }) => !was], ['Changed', ({ was, is }) => was && is], ['Removed', ({ is }) => !is]]
+      .map(([what, fits]) => [what, [...new Set(named.filter(fits).map(({ name }) => name))]]);
+    return told.filter(([, names]) => names.length).map(([what, names]) => `${what}: ${firstNames(names, 3)}.`).join(' ');
   }
-  const list = names.length > 2 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ');
-  return `${again ? 'Put' : 'Took'} back: ${list}.`;
+  const pieces = [...new Set(moved)]; // a ball joint has several joints for one piece
+  if (pieces.length) return pieces.length > 1 ? `These pieces have moved: ${firstNames(pieces, 3)}.` : `The ${pieces[0]} ${isPlural(pieces[0]) ? 'have' : 'has'} moved.`;
+  if (before.name !== after.name) return `The part is now called ${after.name}.`;
+  return same([before.ties ?? [], before.motion], [after.ties ?? [], after.motion]) ? null : 'The way it moves has changed.';
 }
 
 // How much is wrong with a built part: the errors, and the warnings that it does not hold

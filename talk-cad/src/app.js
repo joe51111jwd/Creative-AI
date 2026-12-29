@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, aloneSteps, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, eachJointAsked, eachJointSaid, emptyPart, factorSaid, faults, faultsAsked, faultsSaid, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isSpring, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceRenamed, pieceSizeAsked, pieceToHide, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, renameGroup, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizesAsked, sizesListed, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, volumeAsked, volumeSaid, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { lastChangeAsked, lastChangeSaid, LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, aloneSteps, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, eachJointAsked, eachJointSaid, emptyPart, factorSaid, faults, faultsAsked, faultsSaid, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isSpring, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceRenamed, pieceSizeAsked, pieceToHide, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, renameGroup, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizesAsked, sizesListed, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, volumeAsked, volumeSaid, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { buySaid, toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
@@ -1426,6 +1426,12 @@ const changesText = (n) => (n === 1 ? '1 change' : `${n} changes`);
 // What the one step that was just taken changed, or null when it crossed into another part. `left` is the version it came from.
 const changeSaid = (left, again) => (left.partEnds ? null : takenBackSaid(left, s.part, s.units, again));
 
+// The answer to "what did you change", from the newest undo step of this part.
+function sayLastChange() {
+  const before = past.at(-1);
+  sayAloud((before && !before.partEnds && lastChangeSaid(before, s.part, s.units)) || 'Nothing has changed yet.');
+}
+
 // What they said that has no whole answer yet, or one that waits for an earlier sentence, in the order it was said: each with its request,
 // if that is out, and its stand-in. An answer that is all in and changes nothing leaves nothing to take back.
 function sentencesInFlight() {
@@ -2122,6 +2128,7 @@ function drawSayings() {
     undone: future.length > 0,
     films: !whyNoFile('film'),
     waiting: canCancel(),
+    changed: past.length > 0 && !past.at(-1).partEnds,
     undos: undosLeft(),
     steps: hasSteps(s.part),
     model: own,
@@ -2443,6 +2450,7 @@ const WHOLE_COMMANDS = [
   [{ exec: faultsAsked }, viewOnly(sayFaults), () => hasSteps(s.part) && !claudeAsks()], // else Claude answers
   [{ exec: (words) => liftAsked(words, s.part) || null }, viewOnly(sayLift)],
   [sizeQuestion(volumeAsked), viewOnly(sayVolume)],
+  [{ exec: (words) => lastChangeAsked(words) || null }, viewOnly(sayLastChange), () => !claudeAsks()], // else it may be about the question
   [{ exec: guessesAsked }, viewOnly(sayGuesses), (asked) => asked !== 'needed' || !claudeAsks()],
   // After a question about sizes, or with a "size plate" on the part, they may be about that.
   [{ exec: (words) => sizesAsked(words) || null }, viewOnly(saySizes), () => !isNameIn('size', { ...s.part, name: '' }) && !isNameIn('sizes', { ...s.part, name: '' }) && !(claudeAsks() && /\bsizes?\b/i.test(s.ask.text))],

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { typedPlace, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, volumeAsked, volumeSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizesAsked, sizesListed, sizeBefore, slidTo, sortLate, spanOf, splitBefore, splitSentence, standsAt, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
+import { lastChangeAsked, lastChangeSaid, typedPlace, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, volumeAsked, volumeSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizesAsked, sizesListed, sizeBefore, slidTo, sortLate, spanOf, splitBefore, splitSentence, standsAt, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -8087,6 +8087,51 @@ test('a question about two joints gives the distance between their pivots as the
   const holes = { ...straight, params: { ...straight.params, s: { value: 50, unit: 'mm', label: 'Hole spacing', source: 'said' } } };
   assert.equal(sizeAsked('how far apart are the holes', holes), 's');
   assert.equal(sizeAsked(plainWords(ASKED), holes), null);
+});
+
+test('a question about the last change is told from other sentences', () => {
+  const asks = (words) => lastChangeAsked(plainWords(words));
+  for (const words of [
+    'What did you change?', 'what did you just change', 'What just changed?', 'what did you do', 'what did you just do', 'what changed', 'what’s changed', 'What has changed?', 'what is different now',
+    'Okay, what have you done?', 'tell me what you changed', 'what did you change on the model', 'what did you do just now', 'what was the last change',
+  ]) assert.ok(asks(words), words);
+  for (const words of [
+    'what did you change the wall to', 'what did you do that for', 'what did you do to the lid', 'what do you do', 'what can you change', 'what should I change', 'undo the last change', 'change it',
+    'what did you guess', 'what would you do', 'what is the change', 'what did you change and make it 4 mm', '',
+  ]) assert.ok(!asks(words), words);
+});
+
+test('the last change is told with its sizes, or with the names of what it added, changed and removed', () => {
+  const wall = (value, more) => ({ wall: { label: 'Wall thickness', value, unit: 'mm', source: 'typed', ...more } });
+  const steps = (...ids) => ids.map((id) => ({ id, type: 'cylinder', group: id }));
+  const part = (params, features = [], joints = []) => ({ ...withParams(params), features, joints });
+  const [three, four] = [part(wall(3)), part(wall(4))];
+  assert.equal(lastChangeSaid(three, four, null), 'Wall thickness went from 3 mm to 4 mm.');
+  assert.equal(lastChangeSaid(part(wall(25.4)), part(wall(50.8)), 'in'), 'Wall thickness went from 1 in to 2 in.');
+  assert.equal(lastChangeSaid(part(wall(1, { unit: 'in' })), part(wall(2, { unit: 'in' })), 'mm'), 'Wall thickness went from 25.4 mm to 50.8 mm.');
+  assert.equal(lastChangeSaid(part({}), three, null), 'Added: Wall thickness.');
+  assert.equal(lastChangeSaid(three, part(wall(3, { source: 'guess' })), null), 'Changed: Wall thickness.', 'it kept its size');
+
+  const all = steps('top_lid', 'hinge', 'a', 'b', 'c');
+  const none = part({});
+  assert.equal(lastChangeSaid(none, part({}, all.slice(0, 1)), null), 'Added: top lid.');
+  assert.equal(lastChangeSaid(part({}, all.slice(0, 1)), none, null), 'Removed: top lid.');
+  assert.equal(lastChangeSaid(none, part({}, all.slice(0, 3)), null), 'Added: top lid, hinge, a.');
+  assert.equal(lastChangeSaid(none, part({}, all), null), 'Added: top lid, hinge, a and 2 more.');
+  const wider = all.slice(1, 3).map((f) => ({ ...f, d: 9 }));
+  assert.equal(lastChangeSaid(part(wall(3), all.slice(0, 3)), part(wall(4), [...wider, { ...all[3], label: 'Rib' }]), null), 'Added: Rib. Changed: hinge, a, Wall thickness. Removed: top lid.');
+
+  const joint = (id, now, max = 90) => ({ id: `${id}_turn`, group: id, axis: 'X', at: [0, 0, 0], min: 0, max, now });
+  const standing = (...joints) => part({}, all, joints);
+  const shut = standing(joint('top_lid', 0), joint('doors', 0));
+  assert.equal(lastChangeSaid(shut, standing(joint('top_lid', 40), joint('doors', 0)), null), 'The top lid has moved.');
+  assert.equal(lastChangeSaid(shut, standing(joint('top_lid', 0), joint('doors', 40)), null), 'The doors have moved.');
+  assert.equal(lastChangeSaid(shut, standing(joint('top_lid', 40), joint('doors', 40)), null), 'These pieces have moved: top lid, doors.');
+  assert.equal(lastChangeSaid(shut, standing(joint('top_lid', 40, 120), joint('doors', 0)), null), 'Changed: top lid turn.');
+
+  assert.equal(lastChangeSaid(three, { ...three, name: 'Phone stand' }, null), 'The part is now called Phone stand.');
+  assert.equal(lastChangeSaid(three, { ...three, ties: [{ id: 'mesh' }] }, null), 'The way it moves has changed.');
+  assert.equal(lastChangeSaid(three, clone(three), null), null);
 });
 
 test('a question about the guesses is told from other sentences', () => {

@@ -4020,7 +4020,8 @@ const MOVE = moveBy(WAY);
 const MOVE_HIGHER = moveBy('higher|lower');
 const RAISE = /^(?<verb>raise|lift|lower) the (?<name>.+?) (?:by )?#$/;
 const NUDGE = new RegExp(`^nudge the (?<name>.+?) (?<before>${WAY})$`);
-const ROUGH_WAY = new RegExp(`(?: (?:${UNSURE}|(?:somewhere )?(?:about|around)|like))+(?= (?:by )?#)`, 'g'); // "by about 5 mm", "maybe by 5 mm"
+const ROUGH = `(?:${UNSURE}|(?:somewhere )?(?:about|around)|like)`;
+const ROUGH_WAY = new RegExp(`(?: ${ROUGH})+(?= (?:by )?#)`, 'g'); // "by about 5 mm", "maybe by 5 mm"
 const BY_A_BIT = new RegExp(`(?<= )${A_BIT}(?= |$)`);
 const WAYS = { left: [0, -1], right: [0, 1], forward: [1, -1], front: [1, -1], back: [1, 1], up: [2, 1], higher: [2, 1], down: [2, -1], lower: [2, -1] }; // the axis, and which way along it
 
@@ -4259,30 +4260,39 @@ export function severalNamed(name, part) {
 
 const FAR = 'half[ -]?way|all the way|fully|completely|(?:a (?:little )?bit|a little)(?: (?:more|further))?|more|further';
 const HOW_FAR = new RegExp(`^(?:open|close) (.+?) (${FAR})$`);
+const BEFORE_PLACE = new RegExp(`(?: (?:to|${ROUGH}))+$`); // "to", "about", "to around", "like"
 
 // "Open the lid halfway", "open it all the way", "close it a bit more", "close it to 20 degrees", "swing it open to 45 degrees": which piece it names, if any, its joints and where each is to stand, held between its ends.
+// "About 45 degrees" and "about halfway" are the same without "about". "A third of the way" is counted from closed to open.
 // "A bit" is a fifth of the whole way from where the joint stands. `where` is "open" or "closed" when they go as far as they can.
 // Null for anything else, also when the unit does not fit a joint: degrees are for a hinge and lengths for a slide.
-// "Close it 20 degrees" is null too: that is by how much, not where to.
+// "Close it 20 degrees" is null too: that is by how much, not where to. So is "close it a third of the way", which can be read both ways.
 export function openedPartly(plain, part) {
-  const said = plain.replace(/^swing (it|the .+?) (open|closed|shut)\b/, (_, piece, way) => `${way === 'open' ? 'open' : 'close'} ${piece}`).replace(/^shut\b/, 'close');
+  const said = plain.replace(/^swing (it|the .+?) (open|closed|shut)\b/, (_, piece, way) => `${way === 'open' ? 'open' : 'close'} ${piece}`).replace(/^shut\b/, 'close').replace(/-(?=(?:third|quarter|fourth)s?\b)/, ' ');
   const far = HOW_FAR.exec(said);
   const { words: w, sizes } = readSizes(said);
   const size = sizes.at(-1);
-  if (!far && (!size?.unit || size.to < w.length || !(w[0] === 'open' || (w[0] === 'close' && w[size.from - 1] === 'to')))) return null;
-  const piece = far ? far[1] : w.slice(1, size.from).join(' ').replace(/ to$/, '');
+  if (!far && !size) return null;
+  const isShare = !far && !size.unit && size.value > 0 && size.value < 1 && w.slice(size.to).join(' ') === 'of the way';
+  const before = far ? far[1] : w.slice(1, size.from).join(' ');
+  const lead = !far || /^half/.test(far[2]) ? BEFORE_PLACE.exec(before)?.[0] ?? '' : '';
+  const closesTo = w[0] === 'close' && !isShare && / to\b/.test(lead);
+  if (!far && !isShare && (!size.unit || size.to < w.length)) return null;
+  if (!far && w[0] !== 'open' && !closesTo) return null;
+  const piece = before.slice(0, before.length - lead.length);
   const m = /^(?:it(?: up)?|the (.+)|(both(?: .+)?|everything))$/.exec(piece);
   if (!m) return null;
   const name = m[1] ?? m[2];
   const joints = name ? jointsNamed(name, part) : jointsOpened(part);
-  if (!joints.length || (!far && joints.some((j) => (j.type === 'slide') !== Object.hasOwn(MM, size.unit)))) return null;
+  if (!joints.length || (!far && !isShare && joints.some((j) => (j.type === 'slide') !== Object.hasOwn(MM, size.unit)))) return null;
+  if (isShare) return { name, joints, places: joints.map((j) => partWay(j, size.value)) };
   if (!far) return { name, joints, places: joints.map((j) => held(j, size)) };
   return { name, joints, ...movedFar(joints, far[2], w[0] === 'open', ['open', 'closed']) };
 }
 
 // Where joints stand after a move as far as one of the words in FAR says, up to `max` or down to `min`, and which of the two `ends` that is when they go all the way.
 function movedFar(joints, far, up, ends) {
-  if (/^half/.test(far)) return { places: joints.map(middle) };
+  if (/^half/.test(far)) return { places: joints.map((j) => partWay(j, 1 / 2)) };
   if (/^(?:all|fully|completely)/.test(far)) return { places: joints.map((j) => (up ? j.max : j.min)), where: ends[up ? 0 : 1] };
   return { places: joints.map((j) => within(j, j.now + ((up ? 1 : -1) * (j.max - j.min)) / 5)) };
 }
@@ -4376,7 +4386,7 @@ export function asOpenOrClose(plain, part) {
   return plain;
 }
 
-const middle = (j) => (j.min + j.max) / 2;
+const partWay = (j, share) => j.min + (j.max - j.min) * share;
 const within = (j, place) => Math.min(Math.max(place, j.min), j.max);
 const held = (j, size) => within(j, toBase(size.value, size.unit));
 

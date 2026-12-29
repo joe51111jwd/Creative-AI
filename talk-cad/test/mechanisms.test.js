@@ -613,6 +613,10 @@ test('the name decides, then what is mentioned most, then first', () => {
   assert.equal(find('', 'a hole punch beside a ballpoint pen'), 'Hole punch');
 });
 
+test('every mechanism has one entry, and every word leads to one', () => {
+  for (const all of [MECHANISMS.map((m) => m.name), MECHANISMS.flatMap((m) => m.words)]) assert.deepEqual(all.filter((x, i) => all.indexOf(x) !== i), []);
+});
+
 test('a named thing that is not listed is not taken for a part of it', () => {
   assert.equal(findMechanism('Stapler', 'the hinge, right, the hinge'), null);
   assert.equal(find('Untitled part', 'the hinge, right, the hinge'), 'Hinge');

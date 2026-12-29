@@ -5761,6 +5761,8 @@ export function slidTo(plain, part) {
 // the name of the whole part: turning all of it is no matter of its hinges.
 // "Set the elbow to 30 degrees" needs its "to". It may also give a size, as twist, bend, tilt, pitch, swing and move may, so with an "Elbow angle" on the part all of these are null.
 // So may twist, roll and pan, which are also null when it is not clear which joint they mean.
+// "Put the elbow at 45 degrees" is a place too. In "move the elbow to 45" the number is in degrees when only one hinge and no size can be meant,
+// but not after "set", which is mostly about sizes.
 // "Turn the base left 45 degrees" goes by turnedAside().
 export function turnedTo(plain, part) {
   return turnedBy(plain, part) ?? turnedAside(plain, part);
@@ -5769,15 +5771,22 @@ export function turnedTo(plain, part) {
 function turnedBy(plain, part) {
   const { words: w, sizes } = readSizes(plain.replace(/ [-−–] ?(?=\.?\d)/g, ' minus ')); // "-30 degrees"
   const size = sizes.at(-1);
-  if (size?.unit !== 'deg' || size.to < w.length) return null;
-  const said = /^(?<verb>turn|rotate|spin|(?<maySize>bend|tilt|pitch|swing|move|twist|roll|pan|set(?=.* to(?: minus| negative)?$))) the (?<name>.+?)(?<back> back)?(?: (?<way>to|by))?(?<minus> minus| negative)?$/.exec(w.slice(0, size.from).join(' '));
+  if (!size || (size.unit && size.unit !== 'deg') || size.to < w.length) return null;
+  const said = /^(?<verb>turn|rotate|spin|(?<maySize>bend|tilt|pitch|swing|move|twist|roll|pan|put|set(?=.* to(?: minus| negative)?$))) the (?<name>.+?)(?<back> back)?(?: (?<way>to|by|at))?(?<minus> minus| negative)?$/.exec(w.slice(0, size.from).join(' '));
   if (!said) return null;
   const { verb, maySize, name, back, way, minus } = said.groups;
-  if (back && minus && way !== 'to') return null; // "back minus 30 degrees" may mean either way
+  if ((verb === 'put') !== (way === 'at')) return null;
+  const toPlace = way === 'to' || way === 'at';
+  if (back && minus && !toPlace) return null; // "back minus 30 degrees" may mean either way
   const joints = jointsTurned(verb, name, part);
+  if (!size.unit) {
+    const isAngle = (size.value === 0 || size.value >= 1) && size.value <= 360 && !workshopFraction(w.slice(size.from, size.to));
+    if (!isAngle || !toPlace || verb === 'set' || joints.length !== 1 || isAngleSize(name, part, verb)) return null;
+    if (/^(?:move|put)$/.test(verb) && isLengthSize(name, part)) return null; // the other verbs only turn
+  }
   if (!joints.length || (maySize && isAngleSize(name, part, verb))) return null;
   const angle = minus ? 0 - size.value : size.value;
-  return { name, joints, places: joints.map((j) => within(j, way === 'to' ? angle : j.now + (back ? -angle : angle))) };
+  return { name, joints, places: joints.map((j) => within(j, toPlace ? angle : j.now + (back ? -angle : angle))) };
 }
 
 const TURN_ASIDE = /^(?<verb>turn|rotate|spin|swing) the (?<name>.+?)(?: (?:by )?#)? (?:to the )?(?<side>left|right)(?: (?:by )?#)?$/; // with # for an angle
@@ -5844,8 +5853,8 @@ export function turnedUpOrDown(plain, part, boxOf) {
 
 const WHICH_WAY = '(?: (?:back|out|in|up|down|open|(?:to the )?(?:left|right)))*';
 // The parts of a sentence that moves a joint by or to a size, with # for that size: "slide the tray out to #".
-const MOVE_FORM = new RegExp(`^(?<verb>[a-z]+)(?<early>${WHICH_WAY}) (?:it|both(?: .+?)?|the .+?)(?<way>${WHICH_WAY})(?<to> to| by)?(?: minus| negative)? #(?<after>${WHICH_WAY})$`);
-const NEXT_MOVE = new RegExp(`^(?<the>(?:the|my) )?(?<name>.+?)(?<way>${WHICH_WAY})(?<to> to| by)?(?<minus> minus| negative)? #(?<after>${WHICH_WAY})$`);
+const MOVE_FORM = new RegExp(`^(?<verb>[a-z]+)(?<early>${WHICH_WAY}) (?:it|both(?: .+?)?|the .+?)(?<way>${WHICH_WAY})(?<to> to| by| at)?(?: minus| negative)? #(?<after>${WHICH_WAY})$`);
+const NEXT_MOVE = new RegExp(`^(?<the>(?:the|my) )?(?<name>.+?)(?<way>${WHICH_WAY})(?<to> to| by| at)?(?<minus> minus| negative)? #(?<after>${WHICH_WAY})$`);
 const SAYS_MORE = / (?:is|are|was|were|has|have|should|must|needs?|can|goes|looks?)\b/; // in "the wall should be 3 mm"
 
 // Words with their only size as #, and that size, or null when they have none or several.
@@ -5980,6 +5989,12 @@ function jointsOfVerb(verb, name, part) {
 function isAngleSize(name, part, verb) {
   const angles = labelled(part).filter(([, p]) => p.unit === 'deg');
   return sizesNamed(angles, words(name), (t) => t === 'angle' || t === verb, false).length > 0;
+}
+
+// Whether a length has this name, with at most its kind or "position" besides: "base" for a "Base height", but not "elbow" for "Shoulder to elbow".
+function isLengthSize(name, part) {
+  const lengths = labelled(part).filter(([, p]) => Object.hasOwn(MM, p.unit));
+  return sizesNamed(lengths, words(name), (t) => NAMES_SIZE.has(t) || GENERAL.has(t) || t === 'position' || t === 'offset', false).length > 0;
 }
 
 const EITHER_WAY = 'open(?:s|ing)?|clos(?:es?|ing)|shut(?:s|ting)?|mov(?:es?|ing)|lift(?:s|ing)?';

@@ -1341,6 +1341,8 @@ test('one sentence moves several joints at once, each by its own angle or distan
     ['Move the shoulder to 30 degrees and the elbow to 45 degrees', 'shoulder 30', 'elbow 45'],
     ['move the shoulder to 30 degrees and the elbow 45 degrees', 'shoulder 30', 'elbow 45'],
     ['move the shoulder to 30 degrees and the elbow back 5 degrees', 'shoulder 30', 'elbow 5'],
+    ['move the shoulder to 30 and the elbow to 45', 'shoulder 30', 'elbow 45'],
+    ['put the shoulder at 30 degrees and the elbow at 45 degrees', 'shoulder 30', 'elbow 45'],
     ['bend the wrist 30 degrees and the elbow to -20 degrees', 'wrist 30', 'elbow -20'],
     ['turn the shoulder back 20 degrees and the wrist 10 degrees', 'shoulder -20', 'wrist -10'],
     ['bend the shoulder 30 degrees, the elbow 45 degrees and the wrist 20 degrees', 'shoulder 30', 'elbow 55', 'wrist 20'],

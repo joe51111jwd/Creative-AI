@@ -6082,6 +6082,38 @@ test('bend, tilt, swing, move and set turn a hinge by or to an angle', () => {
   assert.deepEqual(turned('Turn the elbow 30 degrees', size('Elbow angle', 'deg')), [30]);
 });
 
+test('"move the elbow to 45" and "put the elbow at 45 degrees" turn the one hinge that is meant to that angle', () => {
+  const hinge = (id, group, min, max, more) => ({ id, group, type: 'hinge', min, max, now: 10, ...more });
+  const mm = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const joints = [
+    hinge('base_turn', 'turn', -90, 90), hinge('shoulder', 'upper', -45, 60), hinge('elbow', 'fore', -60, 60), hinge('wrist_tilt', 'wrist', -70, 70), hinge('wrist_twist', 'roll', -90, 90),
+    hinge('tray_slide', 'tray', 0, 60, { type: 'slide' }),
+  ];
+  const params = { base_h: mm('Base height (houses servo)', 50), upper_len: mm('Shoulder to elbow', 120), fore_len: mm('Elbow to wrist pivot', 100), wall: mm('Base wall', 3), hole: mm('Hole diameter', 5) };
+  const arm = (more = {}) => ({ ...emptyPart(), name: 'Robot arm', params: { ...params, ...more }, features: ['base', 'hole', ...joints.map((j) => j.group)].map((group) => ({ id: `${group}_body`, group })), joints });
+  const turned = (said, on = arm()) => {
+    const to = turnedTo(plainWords(said), on);
+    return to && [to.joints.map((j) => j.id).join(), ...to.places];
+  };
+  for (const [said, ...want] of [
+    ['Move the elbow to 45.', 'elbow', 45], ['turn the elbow to 45', 'elbow', 45], ['swing the shoulder to 30', 'shoulder', 30], ['put the elbow at 45 degrees', 'elbow', 45],
+    ['put the elbow at 45', 'elbow', 45], ['Can you move the elbow to forty five, please?', 'elbow', 45], ['move the elbow back to 0', 'elbow', 0], ['put the elbow back at 0 degrees', 'elbow', 0],
+    ['move the elbow to -30', 'elbow', -30], ['put the elbow at minus 30 degrees', 'elbow', -30], ['move the elbow to 90', 'elbow', 60], ['put the shoulder at -80 degrees', 'shoulder', -45],
+    ['tilt the wrist to 20', 'wrist_tilt', 20], ['turn the base to 45', 'base_turn', 45], ['move the base to 45 degrees', 'base_turn', 45],
+  ]) assert.deepEqual(turned(said), want, said);
+  for (const said of [
+    'move the hole to 45', 'set the wall to 3', 'put the hole at 45 degrees', 'put the wall at 3', 'move the tray to 45', 'put the tray at 45 degrees', 'move the robot arm to 45', 'move it to 45',
+    'turn the elbow 45', 'turn the elbow by 45', 'turn the elbow back 45', 'put the elbow 45 degrees', 'put the elbow to 45', 'turn the elbow at 45 degrees', 'set the elbow to 45',
+    'move the elbow to 45 mm', 'move the elbow to 45 percent', 'move the elbow to 400', 'move the elbow to 3/8', 'move the elbow to 0.5', 'move the elbow to 45 and make it red',
+    'move the wrist to 20', 'move the elbow and the shoulder to 20', 'move the base to 45', 'put the base at 45',
+  ]) assert.equal(turned(said), null, said);
+  for (const label of ['Elbow', 'Elbow height', 'Elbow position']) {
+    assert.equal(turned('move the elbow to 45', arm({ size: mm(label, 40) })), null, `may be the ${label}`);
+    assert.deepEqual(turned('swing the elbow to 45', arm({ size: mm(label, 40) })), ['elbow', 45], 'a length does not swing');
+  }
+  for (const said of ['move the elbow to 45', 'turn the elbow to 45', 'put the elbow at 45 degrees']) assert.equal(turned(said, arm({ size: mm('Elbow angle', 20, 'deg') })), null, `${said}, with an angle of that name`);
+});
+
 test('a verb that is in the id of a joint moves that one of several with the same name', () => {
   const joint = (id, group, more) => ({ id, group, type: 'hinge', min: -90, max: 90, now: 10, ...more });
   const part = (name, joints, params = {}) => ({ ...emptyPart(), name, params, features: ['base', ...joints.map((j) => j.group)].map((group) => ({ id: `${group}_body`, group })), joints });

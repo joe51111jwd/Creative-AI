@@ -220,6 +220,12 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.stop.textContent = `Finishing${building() ? ' the model' : ''}. Press to stop now`;
   }
 
+  // The films and the model so far are on disk, while the model is still catching up.
+  function safe() {
+    live.stop.textContent = 'Recording saved. Finishing the model. Press to stop now';
+    live.select.disabled = live.again.disabled = true; // nothing is filmed any more
+  }
+
   // The films have ended; the last files are still being made and written.
   function saving() {
     live.stop.textContent = 'Saving the files';
@@ -293,7 +299,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   before();
 
   return {
-    started, camera, stats, finishing, saving, stopped, mark,
+    started, camera, stats, finishing, safe, saving, stopped, mark,
     carryOn: (can) => (more.hidden = !can),
     offersCarryOn: () => more.isConnected && !more.hidden,
     heard(plain, cause) {

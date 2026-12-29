@@ -19,7 +19,7 @@ Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`
 | `parts/1.json` | a part that was finished before “next part” or New part in the same recording, numbered in order. Only when building live, and only if there was one. `review.html` opens each of them |
 | `frames.csv` | one line per camera frame the page drew: time, capture time, running count, size |
 | `events.ndjson` | everything that happened, one JSON object per line |
-| `project.json`, `model.step`, `model.stl` | the part as it stood when recording stopped. `review.html` saves the last two, and opens the first to go on working on it. The lists of recordings show the name of this part where the person typed none. A recording that was cut off has none of them: there `review.html` opens the newest of `models/` that can be read |
+| `project.json`, `model.step`, `model.stl` | the part as it stood when recording stopped. `review.html` saves the last two, and opens the first to go on working on it. The lists of recordings show the name of this part where the person typed none. When building live, `project.json` is written as soon as the films end, and again once the model is finished. A recording that was cut off before Stop has none of them: there `review.html` opens the newest of `models/` that can be read. It also does that when the page was closed after Stop and a newer model was made by then |
 
 ## Time
 
@@ -55,6 +55,7 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 | `kept` | a check left the model worse, so the one from before it was put back. `before` and `after` each have the number of `errors` and of `warnings` about loose pieces, parts through a wall, cuts that miss the part, hollow bodies left solid and springs inside the solid of a body. The `cause` is the request |
 | `shown` | words the page put on screen |
 | `stats` | once a second: how many of everything, sound level, dropped frames, how busy the page was |
+| `stop` | the films end here. When building live, the model may still be finished after it |
 | `press`, `mic`, `speech`, `visible`, `resize`, `error` | what they sound like |
 
 ## Working from a recording

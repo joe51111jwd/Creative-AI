@@ -31,6 +31,14 @@ export async function newestModel(id, events) {
   return null;
 }
 
+/** The model that was finished after Stop, when the page was closed before project.json was written again. */
+export async function modelAfterStop(id, reading) {
+  if ((await readJson(id, 'session.json'))?.finished !== false) return null;
+  const events = await reading;
+  const stop = events.findIndex((e) => e.type === 'stop');
+  return stop < 0 ? null : newestModel(id, events.slice(stop));
+}
+
 const emptyLines = (events) => events.filter((e) => e.type === 'line' && Array.isArray(e.line?.empty));
 const requestOf = (events, line) => events.find((e) => e.type === 'request' && e.id === line.cause)?.file;
 

@@ -436,6 +436,37 @@ test('pressing Stop lets the model finish first', async () => {
   assert.equal(kept.part.features.length, 2, 'the finished model is in the recording');
 });
 
+test('the recording is safe within 10 seconds of Stop, however long the model takes', async () => {
+  await bench.page.getByRole('button', { name: 'All recordings' }).click();
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  bench.answers = [block(55)];
+  bench.looks = [[{ wait: 12000 }, { say: 'Adding the hole.' }, hole]];
+  const from = looks();
+  await speak('A small block with a hole.');
+  await dimsAre('55 mm', '20 mm', '10 mm');
+  const pressed = Date.now();
+  await bench.page.click('#stop-recording');
+  await until(() => document.querySelector('#stop-recording')?.textContent === 'Recording saved. Finishing the model. Press to stop now');
+  assert.ok(Date.now() - pressed < 10000, `${Date.now() - pressed} ms`);
+  assert.deepEqual(JSON.parse(saved('project.json')).part.features.map((f) => f.id), ['body']);
+  const films = (type) => events().filter((e) => e.type === type).map((e) => e.file).sort();
+  assert.ok(films('film-start').some((f) => f.startsWith('camera-')));
+  assert.deepEqual(films('film-end'), films('film-start'), 'the films have ended');
+  const film = saved(films('film-end')[0]).length;
+  assert.ok(film > 0);
+  for (let i = 0; i < 400 && !/Watch it back/.test(await text('#record')); i++) await wait(50);
+  assert.match(await text('#record'), /Watch it back/);
+  assert.equal(looks(), from + 1);
+  assert.deepEqual(JSON.parse(saved('project.json')).part.features.map((f) => f.id), ['body', 'h']);
+  assert.match(saved('model.step'), /CYLINDRICAL_SURFACE/);
+  assert.equal(saved(films('film-end')[0]).length, film, 'nothing was filmed after that');
+  const all = events();
+  const stop = all.findIndex((e) => e.type === 'stop');
+  assert.equal(all.filter((e) => e.type === 'stop').length, 1);
+  assert.ok(all.slice(stop).some((e) => e.type === 'model'), 'what happened after Stop is written down');
+});
+
 // Records a small block, and returns with another side kept but not studied, as words are still being worked on.
 async function keepOneMore() {
   await bench.page.getByRole('button', { name: 'All recordings' }).click();

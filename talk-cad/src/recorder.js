@@ -77,8 +77,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     s.room = () => s.free - (s.bytes - s.freeAt); // `freeAt`: the bytes written when `free` was read
 
     // Each file is written in order, at a known place, so a retry never doubles anything.
-    s.write = (file, blob) => {
-      const at = s.ends[file] ?? 0;
+    s.write = (file, blob, at = s.ends[file] ?? 0) => {
       s.ends[file] = at + blob.size;
       const job = (s.chains[file] ?? Promise.resolve()).then(async () => {
         for (let pause = 500; ; pause = Math.min(pause * 2, 4000)) {
@@ -98,6 +97,8 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       s.pending.add(job);
       job.finally(() => s.pending.delete(job));
     };
+    // Written over what is there. The server never shortens a file, so spaces cover what is left of a longer one: these are JSON.
+    s.replace = (file, blob) => s.write(file, new Blob([blob, ' '.repeat(Math.max(0, (s.ends[file] ?? 0) - blob.size))]), 0);
     s.flush = () => {
       for (const [key, file] of [['lines', 'events.ndjson'], ['frames', 'frames.csv']]) {
         if (s[key].length) s.write(file, new Blob([s[key].splice(0).join('\n'), '\n']));
@@ -382,14 +383,15 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
 
   function stopWatching(s) {
     s.timers.forEach(clearInterval);
-    document.removeEventListener('click', press, true);
     navigator.mediaDevices.removeEventListener('devicechange', plugged);
     s.over = true;
     s.wrong = { disk: s.wrong.disk };
   }
 
   // Kept until the last file is written: one of the watchers warns against closing the page.
-  function stopWatchingPage() {
+  function stopWatchingPage(s) {
+    clearInterval(s.flushing);
+    document.removeEventListener('click', press, true);
     for (const [k, f] of Object.entries(watchers)) removeEventListener(k, f);
   }
 
@@ -408,13 +410,25 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
   function abandon(s, e) {
     s.event('error', { where: 'start', text: e.message, stack: e.stack });
     stopWatching(s);
-    stopWatchingPage();
+    stopWatchingPage(s);
     closeMeters(s);
     now = null;
     recordTo(null);
     s.flush();
     Promise.all(Object.values(s.films).map((f) => f.stop())).then(s.flush);
   }
+
+  // Nothing more is filmed or measured. What happens is still written down, until stop().
+  const endFilms = (s) => (s.ending ??= (async () => {
+    s.event('stop');
+    const lost = Object.entries(s.wrong).some(([what, text]) => text && what !== 'disk');
+    stopWatching(s);
+    if (lost) onTrouble(s.wrong.disk ?? ''); // the camera or the microphone is no longer needed
+    await Promise.all(Object.values(s.films).map((f) => f.stop()));
+    s.tracks.forEach((t) => t.stop());
+    s.mic?.getTracks().forEach((t) => t.stop());
+    closeMeters(s);
+  })());
 
   async function watch(s, { video, stream, mic, screen, model, redraw, onPress }) {
     s.pressed = onPress;
@@ -455,7 +469,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     every(100, () => s.listen?.());
     every(1000, everySecond(s));
     every(60000, () => checkFree(s));
-    every(500, s.flush);
+    s.flushing = setInterval(s.flush, 500);
     for (const [k, f] of Object.entries(watchers)) addEventListener(k, f);
     document.addEventListener('click', press, true);
     navigator.mediaDevices.addEventListener('devicechange', plugged);
@@ -485,21 +499,28 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     camera: (stream) => now && filmCamera(stream),
     // How loud the microphone is at this moment, or null when it is not recorded.
     loudness: () => now?.loudness?.() ?? null,
-    // Ends the films and saves the files in `ready` at once. Those in `slow` are promises, and follow
+    // Ends the films and saves the JSON files in `ready`, while events and other files are still taken until stop().
+    // Resolves once all that is on disk, however long that takes: true if this recording is still going on then.
+    async endFilms(ready = {}) {
+      const s = now;
+      if (!s) return false;
+      await endFilms(s);
+      for (const [name, blob] of Object.entries(ready)) s.replace(name, blob);
+      s.flush();
+      await Promise.all([...s.pending]);
+      return now === s;
+    },
+    // Ends the films, if they have not ended yet, and saves the JSON files in `ready` at once. Those in `slow` are promises, and follow
     // when they are made; one that fails is left out and named in `missing`. Resolves once everything is on disk (or the
     // disk has not been reached for 15 seconds).
     async stop(ready = {}, slow = {}) {
       const s = now;
       if (!s) return null;
-      s.event('stop');
-      stopWatching(s);
+      const ending = endFilms(s);
       const making = Object.entries(slow).map(([name, made]) => [name, Promise.resolve(made).catch((e) => void s.event('error', { where: name, text: e.message }))]);
-      await Promise.all(Object.values(s.films).map((f) => f.stop()));
-      for (const [name, blob] of Object.entries(ready)) s.write(name, blob);
+      await ending;
+      for (const [name, blob] of Object.entries(ready)) s.replace(name, blob);
       s.flush();
-      s.tracks.forEach((t) => t.stop());
-      s.mic?.getTracks().forEach((t) => t.stop());
-      closeMeters(s);
       const seconds = s.t() / 1000;
       const onDisk = () => Promise.race([Promise.all([...s.pending]).then(() => true), wait(15000).then(() => false)]);
       await onDisk();
@@ -509,10 +530,11 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
         if (blob) s.write(name, blob);
         else missing.push(name);
       }
+      clearInterval(s.flushing); // nothing may be written after the finish
       s.flush();
       const safe = await onDisk();
       const summary = safe ? await post(`/rec/${s.id}/finish`, JSON.stringify({ seconds })).catch(() => null) : null;
-      stopWatchingPage();
+      stopWatchingPage(s);
       now = null;
       recordTo(null);
       return { id: s.id, folder: s.folder, seconds, bytes: s.bytes, safe, summary, missing };

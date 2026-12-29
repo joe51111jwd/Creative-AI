@@ -1,7 +1,7 @@
 // Which pictures of a recording come back when it is opened.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseViews, keptViews, madeFromWords, saidIn } from '../src/newest.js';
+import { chooseViews, keptViews, madeFromWords, modelAfterStop, saidIn } from '../src/newest.js';
 
 const view = (n, more) => ({ id: n * 10, t: n * 1000, type: 'view', view: n, file: `views/${n}.jpg`, ...more });
 const seen = (n, side, more) => ({ type: 'seen', view: n, side, open: false, sure: true, pieces: ['body'], ...more });
@@ -78,4 +78,15 @@ test('the newest 12 are fetched, and one that is missing is skipped', async (t) 
   assert.deepEqual(await Promise.all(views.map((v) => v.blob.text())), [4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15].map((n) => `views/${n}.jpg`));
   assert.equal(views[0].kept, Date.parse(started) + 4000);
   assert.equal(asked.filter((name) => name.startsWith('views/')).length, 12);
+});
+
+test('a page closed after Stop gives the model that was finished after it, and a finished recording its own', async (t) => {
+  const events = [{ type: 'model', part: 'models/001.json' }, { type: 'stop' }, { type: 'model', part: 'models/002.json' }];
+  const files = { 'session.json': { finished: false }, 'models/001.json': { features: [1] }, 'models/002.json': { features: [1, 2] } };
+  t.mock.method(globalThis, 'fetch', async (url) => Response.json(files[url.split('/file/')[1]]));
+  assert.deepEqual(await modelAfterStop('x', events), files['models/002.json']);
+  assert.equal(await modelAfterStop('x', events.slice(0, 2)), null);
+  assert.equal(await modelAfterStop('x', events.slice(0, 1)), null);
+  files['session.json'] = { finished: true };
+  assert.equal(await modelAfterStop('x', events), null);
 });

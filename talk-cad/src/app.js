@@ -25,7 +25,7 @@ import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMen
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { sayingsFor } from './sayings.js';
-import { hasSteps, keptViews, madeFromWords, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
+import { hasSteps, keptViews, madeFromWords, modelAfterStop, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
 
@@ -3054,22 +3054,28 @@ async function startRecording(carryOn) {
 
 let saving = false; // from the last press of Stop until everything is on disk
 const taping = () => Boolean(recorder?.on) && !saving;
+const projectFile = () => ({ 'project.json': new Blob([JSON.stringify(snapshot(), null, 2)]) });
 async function finishRecording() {
   saving = true;
   starting(true);
   stopTurn();
   rec.saving();
-  const project = new Blob([JSON.stringify(snapshot(), null, 2)]);
+  const project = projectFile();
   const files = s.part.features.length ? { 'model.step': engine.export(s.part, 'step'), 'model.stl': engine.export(s.part, 'stl') } : {};
   s.filed = asFiled(s.part);
   save();
-  const done = await recorder.stop({ 'project.json': project }, files);
+  const done = await recorder.stop(project, files);
   saving = false;
   starting(false);
   if (trouble) problem((trouble = ''));
   setAsk('');
   rec.stopped(done);
   draw();
+}
+
+// Whoever closes the page while the model is being finished still has the whole recording.
+async function keepSafe() {
+  if ((await recorder.endFilms(projectFile())) && finishing) rec.safe();
 }
 
 // What they said last is still being modelled when they press Stop, so that is
@@ -3086,6 +3092,7 @@ async function catchUp(lastWords) {
   auto.over = auto.checked = true; // nothing new is started
   rec.finishing();
   await lastWords;
+  if (finishing && building) keepSafe();
   const end = Date.now() + 90000;
   const settled = async () => {
     while (finishing && behind() && Date.now() < end) await wait(150);
@@ -3583,6 +3590,9 @@ async function openRecording(id, part) {
     if (!earlier && !hasSteps(project?.part)) {
       const newest = await newestModel(id, await reading);
       if (newest) project = { part: newest, talk: saidIn(await reading), invented: madeFromWords(await reading) };
+    } else if (!earlier) {
+      const newer = await modelAfterStop(id, reading);
+      if (newer) project = { ...project, part: newer };
     }
     openProject(project);
     opened = true;

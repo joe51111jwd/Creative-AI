@@ -23,6 +23,7 @@ import { findPivots } from './pivot.js';
 import { shadesOf } from './shades.js';
 import { findTightSlides } from './slide-fit.js';
 import { goesAroundClear, holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
+import { writeThreeMF } from './three-mf.js';
 import { findInPose, findTouch, SLIVER } from './touch.js';
 
 const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
@@ -11246,18 +11247,28 @@ export function createKernel(r) {
 
   const stl = () => writeSTL(fileMeshes(shown()));
 
-  // Every piece as modelled, with its joint at 0: next to each other in rows, each standing on z = 0.
+  // The mesh of every piece as modelled, with its joint at 0: next to each other in rows, each standing on z = 0.
   // `centred` puts the middle of them all at x = 0 and y = 0, in place of the corner.
-  function stlApart({ centred = false } = {}) {
+  function layApart(centred) {
     const meshes = shown().rest.map(({ group, made }) => joinMeshes([{ name: group, list: fileMeshes(made).map((m) => [{ ...m, lines: [] }]) }]));
     const boxes = meshes.map((m) => m.groups[0].box);
     const places = inRows(boxes.map(([low, high]) => ({ width: high[0] - low[0], depth: high[1] - low[1] })), PIECE_GAP);
     const middle = [0, 1].map((k) => (centred ? Math.max(...boxes.map(([low, high], i) => places[i][k] + high[k] - low[k])) / 2 : 0));
-    return writeSTL(meshes.map((mesh, i) => {
+    return meshes.map((mesh, i) => {
       const [low] = boxes[i];
       const shift = [places[i][0] - low[0] - middle[0], places[i][1] - low[1] - middle[1], -low[2]];
       return { ...mesh, vertices: mesh.vertices.map((v, k) => v + shift[k % 3]) };
-    }));
+    });
+  }
+
+  const stlApart = ({ centred = false } = {}) => writeSTL(layApart(centred));
+
+  // The pieces lie as in stlApart({ centred: true }), each with its name and the colour it has on screen.
+  function threeMf(part) {
+    const shades = shadesOf(part);
+    return writeThreeMF(layApart(true).map(({ vertices, triangles, groups: [{ name }] }) => ({
+      name: name.replaceAll('_', ' ') || part.name || 'fixed body', color: shades.get(name).color, vertices, triangles,
+    })));
   }
 
   // A joint that could not be placed stands still, as in the other files.
@@ -12180,7 +12191,7 @@ export function createKernel(r) {
   // after each comparison, and may be left there for a newer build.
   // touch() is one more such look, at the ways of the joints. What it found is among the problems
   // of later builds for as long as it holds.
-  // `forFile` makes only the bodies that step(), stl(), stlApart() and glb() write, without what the screen
+  // `forFile` makes only the bodies that step(), stl(), stlApart(), threeMf() and glb() write, without what the screen
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
   // The groups in `part.aside` are built only for what is made from them, and are not in the result.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, singly = false, onStep, onRow } = {}) {
@@ -12556,7 +12567,7 @@ export function createKernel(r) {
     return [...Map.groupBy(found, (one) => JSON.stringify(one)).values()].map((all) => ({ ...all[0], count: all.length }));
   }
 
-  // Builds what is printed of a part, for stl() and stlApart(). Gives what is left out of it, as toBuy() does: a belt is in it.
+  // Builds what is printed of a part, for stl(), stlApart() and threeMf(). Gives what is left out of it, as toBuy() does: a belt is in it.
   function buildToPrint(part) {
     build(withoutBought(part), { forFile: true });
     return toBuy(part).filter((one) => one.part !== 'belt');
@@ -12588,6 +12599,7 @@ export function createKernel(r) {
     step: (name) => r.exportSTEP(named(name), { unit: 'MM', modelUnit: 'MM' }),
     stl,
     stlApart,
+    threeMf,
     glb,
     moving,
     body: last,

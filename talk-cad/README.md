@@ -120,6 +120,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/screw-check.js` | tells when a screw or its nut moves further or less per turn than the pitch of its thread, or the wrong way |
 | `src/worm.js` | tells when a worm does not fit the wheel it is tied to: their pitch, distance, ratio, direction or place is wrong |
 | `src/glb.js` | writes a 3D file (GLB) in which the pieces move |
+| `src/three-mf.js` | writes a file for a printer (3MF) in which each piece is an object with its name and colour |
 | `src/sweep.js` | the box around every place the pieces reach in a movement, for a view that stays still |
 | `src/proportion.js` | measures width against length of a part in a photo that looks straight at it; not used by the app yet |
 | `src/order.js` | which lines of an answer still count when answers come back in any order: the later sentence wins |

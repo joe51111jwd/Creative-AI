@@ -37,14 +37,22 @@ const hardSteps = () => {
       (this.types ??= {})[msg.id] = msg.type;
       window.calls.push(msg.type);
       if (msg.type === 'check') {
-        if (window.checks === 'held') return (window.held ??= []).push(() => super.postMessage(msg, ...rest));
+        if (['held', 'overtaken'].includes(window.checks)) {
+          (window.held ??= []).push(() => super.postMessage(msg, ...rest));
+          return window.onCheck?.();
+        }
         if (window.checks === 'endless') {
           this.gone = true;
           window.checks = null;
         }
-      } else this.peg = msg.part.params.peg?.value;
+      } else {
+        this.peg = msg.part.params.peg?.value;
+        if (window.checks === 'overtaken' && window.held?.length) { // the check has only just begun when this comes, however fast it is
+          window.checks = null;
+          window.held.splice(0).forEach((go) => go());
+        }
+      }
       super.postMessage(msg, ...rest);
-      if (msg.type === 'check') window.onCheck?.();
     }
   };
 };
@@ -202,6 +210,7 @@ test('a change that comes during a long check is built before that check could h
   await size('Case height').fill('22');
   await size('Case height').evaluate((input) => {
     window.calls = [];
+    window.checks = 'overtaken';
     window.onCheck = () => {
       window.onCheck = null;
       setTimeout(() => {

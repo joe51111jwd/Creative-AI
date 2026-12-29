@@ -1,8 +1,8 @@
 // A click on the model says which step made that spot, and marks its sizes. A drag does not.
 import assert from 'node:assert/strict';
-import { bench, dimsAre, idle, openPage, speak, test, until, wait } from './page.js';
+import { bench, dimsAre, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
 
-openPage();
+openPage(steadyCamera);
 const size = (param, label, value) => ({ param, label, value, unit: 'mm', source: 'said' });
 const block = (id, depth, more) => ({ feature: { id, label: id, type: 'extrude', depth, shape: { kind: 'rect', w: 'width', h: 'width' }, ...more } });
 const well = (z, more) => ({ feature: { id: 'well', label: 'Holes', type: 'hole', axis: '-Z', at: [0, 0, z], d: 'hole_d', depth: 5, ...more } });
@@ -10,6 +10,8 @@ const SIZES = [size('width', 'Width', 60), size('hole_d', 'Hole diameter', 30)];
 const SAID = 'Holes: hole diameter 30 mm';
 const marked = () => bench.page.locator('#sizes .picked label').allInnerTexts();
 const markedAre = (...want) => until((w) => [...document.querySelectorAll('#sizes .picked label')].map((l) => l.textContent).join() === w, want.join());
+// Without the looks at a new side, which the page asks for by itself at any moment.
+const worded = () => bench.asked.filter((a) => /^NEW words/m.test(a.prompt));
 const said = () => bench.page.locator('#said').innerText();
 
 // The middle of the view, where the bottom of the hole is seen, or a place beside the part.
@@ -78,11 +80,11 @@ test('"make this thicker" tells Claude which step was clicked on, and only after
   await idle();
   await wait(600);
   const asks = async () => {
-    const before = bench.asked.length;
+    const before = worded().length;
     await speak('Make this thicker.');
-    for (let i = 0; i < 90 && bench.asked.length === before; i++) await wait(100);
+    for (let i = 0; i < 90 && worded().length === before; i++) await wait(100);
     await idle();
-    return bench.asked.at(-1).prompt;
+    return worded().at(-1).prompt;
   };
   assert.doesNotMatch(await asks(), /has just clicked/);
   await bench.page.mouse.click(...(await spot()));
@@ -102,14 +104,14 @@ test('"remove this" takes out the hole that was clicked on at once, and Undo bri
   await wait(600);
   await bench.page.mouse.click(...(await spot()));
   await markedAre('Hole diameter');
-  const before = bench.asked.length;
+  const before = worded().length;
   const holes = (n) => until((want) => [...document.querySelectorAll('#steps li')].filter((li) => li.textContent.includes('Holes')).length === want, n);
   await speak('Remove this.');
   await holes(0);
   await bench.page.click('#undo');
   await holes(1);
   await wait(1500);
-  assert.equal(bench.asked.length, before, 'Claude was not asked');
+  assert.equal(worded().length, before, 'Claude was not asked');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

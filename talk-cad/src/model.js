@@ -942,7 +942,8 @@ const SIZE_KINDS = new Set([...Object.values(DESCRIBES), 'radius', 'size']);
 // A bigger hole is not a deeper one, and 1 mm more across is only half of that in the radius.
 const NOT_BIGGER = new Set(['depth', 'radius']);
 
-const plural = (t) => (/(?:[sxz]|ch|sh)$/.test(t) ? `${t}es` : /[^aeiou]y$/.test(t) ? `${t.slice(0, -1)}ies` : `${t}s`);
+const IRREGULAR = { tooth: 'teeth', foot: 'feet', shelf: 'shelves', leaf: 'leaves' };
+const plural = (t) => (Object.hasOwn(IRREGULAR, t) ? IRREGULAR[t] : /(?:[sxz]|ch|sh)$/.test(t) ? `${t}es` : /[^aeiou]y$/.test(t) ? `${t.slice(0, -1)}ies` : `${t}s`);
 const sameWord = (a, b) => a === b;
 const sameButPlural = (a, b) => a === b || plural(a) === b || a === plural(b);
 
@@ -971,6 +972,23 @@ const pieceWords = (piece) => piece.split(' ').filter((t) => !['the', 'of'].incl
 
 // "Cut depth to 5 mm" may name the size "Cut depth".
 const verbInLabel = (labels, verb) => labels.some(([, , label]) => label.some((t) => sameButPlural(t, verb)));
+
+// The sentences that say how many there are in total, which is the # in them: "there are 5 ribs". "Add 5 ribs" does not.
+const HOW_MANY = /^(?:(?:there are|there should be|it has|make it|make that|i count) )?# (?<thing>.+)$/;
+const COUNT_WORDS = new Set(['number', 'count', 'how', 'many', 'of', 'the']);
+
+// The names of the counts that "there are 5 ribs" can mean. Next to a "Rib count", a "Left rib count" fits as well.
+// Null when it is no such sentence, or when no count is of just that thing.
+function countsMeant(w, { unit, from, to }, part) {
+  const said = unit ? null : HOW_MANY.exec(bareSentence([...w.slice(0, from), '#', ...w.slice(to)]));
+  if (!said) return null;
+  const thing = pieceWords(said.groups.thing);
+  const counts = Object.entries(part.params)
+    .filter(([, p]) => !p.unit)
+    .map(([name, p]) => [name, words(p.label).filter((t) => !COUNT_WORDS.has(t))])
+    .filter(([, label]) => thing.every((t) => label.some((other) => sameButPlural(other, t))));
+  return counts.some(([, label]) => label.length === thing.length) ? counts.map(([name]) => name) : null;
+}
 
 // The one size that the words `named` and a word for a change of these kinds mean, or null.
 function sizeMeant(labels, named, word, kinds, bare) {
@@ -1076,7 +1094,8 @@ function changedBy(text, w, size, part, fallbackUnit) {
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
 // that is near the present size, and so will "the wall is 4 mm thick" or "the walls are 4 mm thick",
 // or "4 mm in thickness". A change by an amount is worked out by changedBy(), and one by a factor by
-// changedByFactor(). Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
+// changedByFactor(). "There are 5 ribs" gives the count of ribs, see countsMeant().
+// Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
 // a "half" without a unit, which may mean half of the present size, and a
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
 // have a few more words around it, see readOff(). The words of a request or a
@@ -1092,6 +1111,12 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   if (!(value > 0)) return null;
   if (QUESTION.test(w.join(' ')) || (!unit && onlyFraction(w.slice(from, to)))) return null;
   if (inKind(w, to - 1)) return null;
+  const counts = countsMeant(w, sizes[0], part);
+  if (counts) {
+    // "5 of the ribs" are not all of them.
+    const clear = counts.length === 1 && Number.isInteger(value) && w[to] !== 'of' && !text.includes('?');
+    return clear ? saidLine(counts[0], sizes[0], w, part, fallbackUnit) : null;
+  }
   const changed = changedBy(text, w, sizes[0], part, fallbackUnit);
   if (changed) return changed;
   const whole = wholeSize(w, from, to, part);

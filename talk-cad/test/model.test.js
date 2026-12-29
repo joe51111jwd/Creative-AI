@@ -567,6 +567,39 @@ test('a size is changed at once by an amount', () => {
   assert.equal(quickEdit('make the arm length 5 mm longer', two), null, 'two sizes fit');
 });
 
+test('a count is changed at once when the total is said with the thing that is counted', () => {
+  const size = (label, value, unit = '') => ({ label, value, unit, source: 'guess' });
+  const things = [
+    ['Number of ribs', 'rib', 'ribs'],
+    ['Rib count', 'rib', 'ribs'],
+    ['Tooth count', 'tooth', 'teeth'],
+    ['Number of teeth', 'tooth', 'teeth'],
+    ['How many cooling fins', 'cooling fin', 'cooling fins'],
+    ['Set screw count', 'set screw', 'set screws'],
+    ['Slots', 'slot', 'slots'],
+  ];
+  for (const [label, one, many] of things) {
+    const p = withParams({ n: size(label, 3), t: size('Wall thickness', 3, 'mm'), h: size(`${one} height`, 4, 'mm'), o: size('Number of bosses', 2) });
+    const line = (value) => ({ param: 'n', value, unit: '', source: 'said', label });
+    const accepted = [`5 ${many}`, `five ${many}`, `There are 5 ${many}.`, `there should be five ${many}`, `it has 5 ${many}`, `make it five ${many}`, `make that 5 ${many}`, `I count 5 ${many}`, `Okay, so there are 5 ${many} now`];
+    for (const said of accepted) assert.deepEqual(quickEdit(said, p), line(5), `${said}: ${label}`);
+    assert.deepEqual(quickEdit(`make it one ${one}`, p), line(1), label);
+    assert.deepEqual(quickEdit(`there are twenty four ${many}`, p), line(24), label);
+    const toClaude = [
+      `add 5 ${many}`, `5 more ${many}`, `there are 5 more ${many}`, `5 ${many} on the left`, `5 mm ${many}`, `make it 5 mm ${many}`, `5 of the ${many}`, `remove 5 ${many}`,
+      `2.5 ${many}`, `half ${many}`, `two and a half ${many}`, `1/2 ${many}`, `0 ${many}`, `there are zero ${many}`,
+      `5 ${many}?`, `there are 5 ${many}?`, `are there 5 ${many}`, `should there be 5 ${many}`, `5 or 6 ${many}`, `there are 5 knobs`, `5 left ${many}`,
+    ];
+    for (const said of toClaude) assert.equal(quickEdit(said, p), null, `${said}: ${label}`);
+    for (const other of [`Number of ${many}`, `Left ${one} count`]) {
+      const two = withParams({ a: size(label, 3), b: size(other, 4) });
+      for (const said of [`5 ${many}`, `make it 5 ${many}`]) assert.equal(quickEdit(said, two), null, `${said}: ${label}, ${other}`);
+    }
+  }
+  assert.equal(quickEdit('there are 5 ribs', withParams({ n: size('Left rib count', 3) })), null, 'only the ribs on the left are counted');
+  assert.equal(quickEdit('there are 5 screws', withParams({ n: size('Set screw count', 3) })), null, 'other screws may be meant');
+});
+
 test('a size is changed at once when it is named in the plural', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
   const p = withParams({ t: size('Wall thickness', 3), d: size('Hole diameter', 6), n: size('Hole count', 3, ''), r: size('Ribs height', 10), b: size('Boss diameter', 9), c: size('Cavity depth', 12), e: size('Edge radius', 2) });

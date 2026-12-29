@@ -1349,7 +1349,7 @@ function drawSayings() {
   const live = mode === 'live';
   const inches = bareUnit() === 'in';
   const own = ownModel(); // on the example only moving a step works, the others would start a new part
-  const firstOf = (kind, works) => TO_TRY[kind](s.part).find((words) => works(plainWords(words)));
+  const firstOf = (kind, works) => TO_TRY[kind](s.part, { inches }).find((words) => works(plainWords(words)));
   const now = {
     joints: hinged(),
     still: meansView(),
@@ -1366,6 +1366,8 @@ function drawSayings() {
     remove: own && firstOf('remove', (words) => removalNamed([words.replace('remove the ', '')], s.part)),
     limit: own && firstOf('limit', (words) => limitSaid(words, s.part)),
     turn: own && firstOf('turn', (words) => turnedRound(words, s.part)),
+    grows: own && firstOf('grows', (words) => wholeFactor(words, s.part)),
+    toLength: own && firstOf('toLength', (words) => wholeToSize(words, s.part, bareUnit())),
     hidden: s.part.features.some((f) => f.off),
     watching: live && building,
     building,

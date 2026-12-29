@@ -165,6 +165,46 @@ test('"check it" asks Claude only about a model of their own, and leaves the exa
   bench.asked.length = 0;
 });
 
+test('letters, threads and resizing all of it are listed only with a model of their own, and each resizing example changes the size at once', async () => {
+  const { page } = bench;
+  const NEW = /All of it|Letters and threads|bit bigger|keep the proportions|raised letters|screw lid/;
+  const look = async () => {
+    await type('help');
+    await opens();
+    return text('#sayings');
+  };
+  const length = (want) => until((w) => document.querySelector('#size-length')?.value === w, want);
+  assert.doesNotMatch(await look(), NEW);
+  await type('new part');
+  await page.locator('#sample-tag').waitFor({ state: 'hidden' });
+  assert.doesNotMatch(await look(), NEW);
+
+  bench.answers = [[
+    { param: 'length', value: 100, unit: 'mm', source: 'said', label: 'Overall length' },
+    { feature: { id: 'body', type: 'extrude', depth: 30, shape: { kind: 'rect', w: 'length', h: 40 } } },
+  ]];
+  await type('it is a block 100 mm long');
+  await length('100 mm');
+  await idle();
+  const asked = bench.asked.length;
+  assert.match(await look(), /All of it[\s\S]*make it a bit bigger[\s\S]*make it 200 mm long and keep the proportions[\s\S]*Letters and threads[\s\S]*put JAMES 24 on the front in raised letters[\s\S]*give it a screw lid/);
+  await type('make it a bit bigger');
+  await length('110 mm');
+  await type('make it 200 mm long and keep the proportions');
+  await length('200 mm');
+  assert.doesNotMatch(await look(), /keep the proportions/); // it is that long now
+  await type('show it in inches');
+  assert.match(await look(), /make it 8 inches long and keep the proportions/);
+  await type('make it 8 inches long and keep the proportions');
+  await length('8 in');
+  assert.equal(bench.asked.length, asked);
+
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  bench.asked.length = 0;
+});
+
 test('undo, redo, hide and show work on the example and leave it on screen', async () => {
   const { page } = bench;
   const does = async (words, said) => {

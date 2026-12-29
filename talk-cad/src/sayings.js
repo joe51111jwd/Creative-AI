@@ -1,10 +1,15 @@
 import { workingJoints } from './model.js';
 
+const GROW = 'make it a bit bigger';
+const lengthWords = ({ inches }) => `make it ${inches ? '8 inches' : '200 mm'} long and keep the proportions`;
+
 // What someone can say, as the page lists it. A new command gets its example here.
 // `when` names what has to be so for these to do anything, as drawSayings() in app.js works it out. An example in a group can have its own.
-// Words that depend on the part are a function of the same conditions. Those of `one`, `move`, `remove`, `limit` and `turn` are found with TO_TRY below.
+// Words that depend on the part are a function of the same conditions. Those of `one`, `move`, `remove`, `limit` and `turn` are found with TO_TRY below,
+// which also tells whether the part takes those of `grows` and `toLength`.
 export const SAYINGS = [
   { group: 'Sizes', examples: ['make the wall 3 mm', { words: 'how thick is the wall', when: 'model' }, { words: 'how big is it', when: 'steps' }, { words: 'which sizes are still guesses', when: 'guesses' }, { words: 'use the ruler', when: 'disagrees' }, { words: 'keep mine', when: 'disagrees' }] },
+  { group: 'All of it', examples: [{ words: GROW, when: 'grows' }, { words: lengthWords, when: 'toLength' }], when: 'model' },
   { group: 'Units', examples: [{ words: 'show it in inches', when: 'metric' }, { words: 'use millimetres', when: 'inches' }] },
   { group: 'Undo', examples: ['undo the last two changes', { words: 'never mind', when: 'waiting' }] },
   { group: 'Trying again', examples: ['try again'], when: 'retry' },
@@ -14,6 +19,7 @@ export const SAYINGS = [
   { group: 'Pieces', examples: [{ words: 'take it apart', when: 'pieces' }, { words: 'put it together', when: 'pieces' }, { words: 'put it back', when: 'out' }] },
   { group: 'Hiding', examples: [{ words: ({ piece }) => `hide the ${piece}`, when: 'piece' }, { words: ({ piece }) => `show only the ${piece}`, when: 'piece' }, { words: 'show everything', when: 'hidden' }] },
   { group: 'Steps', examples: [{ words: ({ move }) => move, when: 'move' }, { words: ({ remove }) => remove, when: 'remove' }] },
+  { group: 'Letters and threads', examples: [{ words: 'put JAMES 24 on the front in raised letters', when: 'building' }, { words: 'give it a screw lid', when: 'building' }], when: 'model' },
   { group: 'Showing a movement', examples: ['it goes like this'], when: 'watching' },
   { group: 'Measuring', examples: ['freeze the picture'], when: 'picture' },
   { group: 'Checking', examples: ['check it'], when: 'model' },
@@ -39,13 +45,15 @@ function limitWords({ type, group, min, max }) {
   return size ? [`the ${spoken(group)} only ${goes} ${size} ${unit}`] : [];
 }
 
-// Examples with a name from the part, the best first. drawSayings() lists the first that the command itself takes.
+// Examples that depend on the part, the best first. drawSayings() lists the first that the command itself takes.
 export const TO_TRY = {
   one: (part) => workingJoints(part).map(({ group }) => `show me how the ${spoken(group)} moves`),
   move: (part) => [...stepNames(part), ...pieceNames(part)].map((name) => `move the ${name} 5 mm to the left`),
   remove: (part) => [...workingJoints(part).map((j) => spoken(j.group)), ...pieceNames(part), ...stepNames(part)].map((name) => `remove the ${name}`),
   limit: (part) => workingJoints(part).flatMap(limitWords),
   turn: (part) => workingJoints(part).map(({ type, group }) => `the ${spoken(group)} ${type === 'slide' ? 'slides out' : 'opens'} the wrong way`),
+  grows: () => [GROW],
+  toLength: (part, now) => [lengthWords(now)],
 };
 
 // The groups that have something to say now, each with the words of its examples.

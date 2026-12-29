@@ -80,10 +80,12 @@ const STATES = [
   { part: { ...partWith([body]), params: { wall: { value: 2, unit: 'mm', label: 'Wall thickness', source: 'said', conflict: { value: 3, unit: 'mm', source: 'ruler' } } } }, pieces: 1 },
   { part: partWith([body, { ...body, id: 'tray', group: 'drawer' }, { ...lid, group: 'top_lid' }], [{ ...joint, group: 'top_lid', type: 'hinge' }, { ...joint, id: 'drawer_joint', type: 'slide', group: 'drawer' }]), pieces: 3 },
   { part: { ...partWith([{ ...body, depth: 'wall' }]), params: { wall: { value: 2, unit: 'mm', label: 'Wall thickness', source: 'guess' } } }, pieces: 1 },
+  { part: { ...partWith([body]), params: { ...partWith([]).params, length: { value: 120, unit: 'mm', label: 'Overall length', source: 'said' } } }, pieces: 1 },
 ];
 
 // "make the wall 3 mm" needs a wall, and is there to show how to say it.
 const doesNothingYet = (words, { part }) => words === 'make the wall 3 mm' && !part.params.wall;
+const LETTERS = ['put JAMES 24 on the front in raised letters', 'give it a screw lid']; // Claude makes these
 
 test('every listed example is a command or a change of size', () => {
   const seen = new Set();
@@ -96,7 +98,7 @@ test('every listed example is a command or a change of size', () => {
     assert.ok(!runs('open sesame'));
     for (const { group, examples } of listed) {
       for (const words of examples) {
-        assert.ok(runs(words) || model.quickEdits(words, state.part) || model.stepsMoved(words, state.part) || (state.mode === 'live' && sides.movementWords(words)) || doesNothingYet(words, state), `${group}: "${words}"`);
+        assert.ok(runs(words) || model.quickEdits(words, state.part) || model.stepsMoved(words, state.part) || (state.mode === 'live' && sides.movementWords(words)) || model.wholeFactor(words, state.part) || model.wholeToSize(words, state.part, state.units) || LETTERS.includes(words) || doesNothingYet(words, state), `${group}: "${words}"`);
       }
     }
   }
@@ -121,12 +123,12 @@ test('a command after "yeah" or "great" is followed at once, unless "yeah" answe
 
 test('a group is listed only when it has something to say', () => {
   const groups = (i) => appWith(STATES[i]).listed.map(({ group }) => group);
-  assert.deepEqual(groups(0), ['Sizes', 'Units', 'Undo', 'View', 'Steps', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
-  assert.deepEqual(groups(1), ['Sizes', 'Units', 'Undo', 'View', 'Steps', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
-  assert.deepEqual(groups(2), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Steps', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
+  assert.deepEqual(groups(0), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
+  assert.deepEqual(groups(1), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Steps', 'Letters and threads', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
+  assert.deepEqual(groups(2), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Pieces', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
   assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Hiding', 'Playing'].includes(group)));
   assert.deepEqual(groups(5), ['Sizes', 'Units', 'Undo', 'View', 'Reading aloud', 'Opening']);
-  assert.deepEqual(groups(7), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Steps', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
+  assert.deepEqual(groups(7), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
 });
 
 test('"mute" and the like turn the mic off, only as the whole sentence', () => {
@@ -144,11 +146,11 @@ test('the light, the units, a sliding piece and "never mind" are listed only whe
   assert.deepEqual(having('light on'), [1, 4]);
   assert.deepEqual(having('light off'), [3]);
   assert.deepEqual(having('stop listening'), [3]);
-  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
   assert.deepEqual(having('use millimetres'), [2]);
   assert.deepEqual(having('pull it out 10 mm'), [4, 12]);
   assert.deepEqual(having('never mind'), [4]);
-  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13]);
+  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
 });
 
 test('several pieces are moved by one command, and that is listed only when two can move', () => {
@@ -249,6 +251,35 @@ test('checking is listed, and asks Claude, only with a model of their own', () =
     assert.equal(listed.some(({ group }) => group === 'Checking'), own);
     for (const words of ['check it', 'Check the model.', 'compare it', 'does it match']) assert.equal(runs(words), own ? 'ask' : 'say', words);
   }
+});
+
+test('letters and a screw lid are listed, and go to Claude, only with a model of their own while the page is building', () => {
+  for (const state of STATES) {
+    const own = !state.example && state.part.features.length > 0;
+    const { runs, splits } = appWith(state);
+    for (const words of LETTERS) {
+      assert.equal(listedIn(state).includes(words), own, words);
+      assert.ok(!listedIn({ ...state, building: false }).includes(words), words);
+      assert.equal(runs(words), false, words);
+      assert.equal(splits(words), null, words);
+      assert.equal(model.quickEdits(words, state.part), null, words);
+    }
+  }
+});
+
+test('resizing all of it is listed with a model of their own, and the length only when the part has one to change', () => {
+  const resizing = (state) => appWith(state).listed.find(({ group }) => group === 'All of it')?.examples;
+  const long = (value, unit = 'mm') => ({ part: { ...partWith([body]), params: { length: { value, unit, label: 'Overall length', source: 'said' } } }, pieces: 1 });
+  const mm = 'make it 200 mm long and keep the proportions';
+  const inches = 'make it 8 inches long and keep the proportions';
+  assert.deepEqual(resizing(long(120)), ['make it a bit bigger', mm]);
+  assert.deepEqual(resizing({ ...long(5, 'in'), units: 'in' }), ['make it a bit bigger', inches]);
+  assert.equal(model.wholeToSize(mm, long(120).part).line.value, 200);
+  assert.equal(model.wholeToSize(inches, long(5, 'in').part, 'in').factor, 1.6);
+  assert.deepEqual(resizing(STATES[0]), ['make it a bit bigger']);
+  assert.deepEqual(resizing(long(200)), ['make it a bit bigger']); // it is that long already
+  assert.equal(resizing({ ...long(120), example: true }), undefined);
+  assert.equal(resizing({ part: model.emptyPart(), pieces: 0 }), undefined);
 });
 
 test('hiding is listed with a piece of this very part, while two named ones are to be seen', () => {

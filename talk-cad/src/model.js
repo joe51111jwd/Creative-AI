@@ -128,6 +128,34 @@ export function paramsUsed(feature, part) {
   return used;
 }
 
+// What a plain number in a step is called. The two sketch directions of a shape lie flat for a Z axis; otherwise the second one stands up.
+const WALL = 'wall thickness';
+const STEP_LABELS = { d: 'diameter', h: 'height', depth: 'depth', t: WALL, r: 'radius' };
+const OWN_LABELS = {
+  cylinder: { depth: 'height' },
+  spring: { h: 'length' },
+  thread: { h: 'length', depth: 'ridge height' },
+  fillet: { d: 'radius' },
+  chamfer: { r: 'width', d: 'width' },
+};
+const SHAPE_LABELS = { len: 'length', w: 'width', d: 'diameter', r: 'corner radius' };
+const shapeLabel = (f, key) => {
+  if (key === 'd' && f.shape.kind === 'polygon') return 'width across corners';
+  if (key !== 'h') return SHAPE_LABELS[key];
+  if (f.shape.kind === 'text') return 'letter height';
+  return /[XY]/.test(f.axis) && !f.shape.angle && !f.rot ? 'height' : 'length';
+};
+
+// The main dimensions of a step that are plain numbers, not named sizes or sums, the most telling first: [{ path, label, value }], in mm.
+export function plainSizes(feature) {
+  const { shape, hollow, type } = feature;
+  const ofShape = (key) => [['shape', key], shape && shapeLabel(feature, key), shape?.[key]];
+  const ofStep = (key) => [[key], OWN_LABELS[type]?.[key] ?? STEP_LABELS[key], feature[key]];
+  return [...['len', 'w', 'h', 'd'].map(ofShape), ...['d', 'h', 'depth', 't', 'r'].map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r')]
+    .filter(([, , value]) => Number.isFinite(value) && value > 0)
+    .map(([path, label, value]) => ({ path, label, value }));
+}
+
 const isUsed = (part, name) => [...part.features, ...(part.joints ?? []), ...(part.ties ?? [])].some((f) => paramsUsed(f, part).has(name));
 
 // The guesses worth measuring, as [name, size]: those a step, joint or tie uses.

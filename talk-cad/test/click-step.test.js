@@ -7,7 +7,7 @@ const size = (param, label, value) => ({ param, label, value, unit: 'mm', source
 const block = (id, depth, more) => ({ feature: { id, label: id, type: 'extrude', depth, shape: { kind: 'rect', w: 'width', h: 'width' }, ...more } });
 const well = (z, more) => ({ feature: { id: 'well', label: 'Holes', type: 'hole', axis: '-Z', at: [0, 0, z], d: 'hole_d', depth: 5, ...more } });
 const SIZES = [size('width', 'Width', 60), size('hole_d', 'Hole diameter', 30)];
-const SAID = 'Holes: hole diameter 30 mm';
+const SAID = 'Holes: hole diameter 30 mm, depth 5 mm';
 const marked = () => bench.page.locator('#sizes .picked label').allInnerTexts();
 const markedAre = (...want) => until((w) => [...document.querySelectorAll('#sizes .picked label')].map((l) => l.textContent).join() === w, want.join());
 // Without the looks at a new side, which the page asks for by itself at any moment.
@@ -112,6 +112,26 @@ test('"remove this" takes out the hole that was clicked on at once, and Undo bri
   await holes(1);
   await wait(1500);
   assert.equal(worded().length, before, 'Claude was not asked');
+});
+
+test('a click on a step made with plain numbers says those, in mm and in inches', async () => {
+  await bench.page.click('#new');
+  const pin = { feature: { id: 'pin', label: 'Pin', type: 'cylinder', at: [0, 0, 10], d: 50.8, h: 12.7 } };
+  bench.answers = [[{ say: 'A plate.' }, SIZES[0], block('plate', 10), pin]];
+  await speak('It is a plate with a pin.');
+  await dimsAre('60 mm', '60 mm', '22.7 mm');
+  await idle();
+  await wait(600);
+  const says = (want) => until((w) => document.querySelector('#said').textContent === w, want);
+  const steps = await bench.page.locator('#steps').innerText();
+  await bench.page.mouse.click(...(await spot()));
+  await says('Pin: diameter 50.8 mm, height 12.7 mm');
+  assert.deepEqual(await marked(), [], 'no named size to mark');
+  await bench.page.click('#units');
+  await bench.page.mouse.click(...(await spot()));
+  await says('Pin: diameter 2 in, height 1/2 in');
+  assert.equal(await bench.page.locator('#steps').innerText(), steps, 'the part is as it was');
+  await bench.page.click('#units');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

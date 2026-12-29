@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -519,6 +519,28 @@ test('the "to" of a spring names a group, and that of a path holds sizes', () =>
   const p = { params: { lever: { value: 5, unit: 'mm' } }, features: [], joints: [] };
   assert.deepEqual([...paramsUsed({ id: 's', type: 'spring', d: 4, to: 'lever' }, p)], []);
   assert.deepEqual([...paramsUsed({ id: 'e', type: 'extrude', shape: { kind: 'path', start: [0, 0], to: [['lever', 0]] } }, p)], ['lever']);
+});
+
+test('plainSizes lists the main dimensions of a step that are plain numbers', () => {
+  const told = (f) => plainSizes(f).map(({ label, value }) => `${label} ${value}`).join(', ');
+  assert.deepEqual(plainSizes({ id: 'feet', type: 'cylinder', at: [58, 0, 0], d: 18, h: 5, blend: 3, repeat: { circle: { count: 4, angle: 360 } } }), [
+    { path: ['d'], label: 'diameter', value: 18 },
+    { path: ['h'], label: 'height', value: 5 },
+  ]);
+  assert.equal(told({ type: 'hole', at: [0, 0, 5], d: 4.5, depth: 'through' }), 'diameter 4.5');
+  assert.equal(told({ type: 'hole', d: 'hole_d', depth: 6 }), 'depth 6');
+  const plate = { type: 'extrude', at: [1, 2, 3], depth: 4, shape: { kind: 'rect', w: 32, h: 24, r: 6, c: [5, 5] } };
+  assert.equal(told(plate), 'width 32, length 24, depth 4, corner radius 6');
+  assert.equal(told({ ...plate, axis: '-Y' }), 'width 32, height 24, depth 4, corner radius 6', 'it stands up');
+  assert.equal(told({ ...plate, depth: 'plate_t+2', shape: { kind: 'slot', len: 49, w: 18, angle: 90 } }), 'length 49, width 18');
+  assert.equal(told({ ...plate, shape: { ...plate.shape, r: 0 } }), 'width 32, length 24, depth 4');
+  const box = plainSizes({ ...plate, hollow: { t: 2, open: ['+Z'] } });
+  assert.deepEqual(box[3], { path: ['hollow', 't'], label: 'wall thickness', value: 2 }, 'before the corner radius');
+  assert.equal(told({ type: 'cylinder', d: 'base_d', h: 'base_h', hollow: { t: 'wall' } }), '');
+  assert.equal(told({ type: 'shell', t: 2 }), 'wall thickness 2');
+  assert.equal(told({ type: 'fillet', r: 3, edges: 'all' }), 'radius 3');
+  assert.equal(told({ type: 'thread', d: 30, pitch: 4, h: 12, depth: 1.5 }), 'diameter 30, length 12, ridge height 1.5');
+  assert.equal(told({ type: 'copy', of: 'left', mirror: 'X' }), '');
 });
 
 test('paramsUsed finds names inside nested expressions', () => {

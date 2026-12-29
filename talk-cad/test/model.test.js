@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -511,6 +511,23 @@ test('a copy is a step, and the group it copies is not a size', () => {
   const names = { sizes: new Map([['left', 'left_2']]) };
   const { feature } = lineForPiece(line, { steps: ['right_bud'], shared: [], group: 'right' }, p, names).line;
   assert.deepEqual([feature.of, feature.shift[0]], ['left', 'left_2']);
+});
+
+test('the sizes that are still guesses are told in one short sentence', () => {
+  const labels = ['Wall thickness', 'Hole diameter', 'Lid height', 'Pin width'];
+  const told = (count) => {
+    const p = withParams(Object.fromEntries(labels.map((label, i) => [`p${i}`, { label, source: i < count ? 'guess' : 'said' }])));
+    p.params.stray = { label: 'Stray size', source: 'guess' };
+    p.features = labels.map((_, i) => ({ id: `f${i}`, type: 'cylinder', d: `p${i}`, h: 2 }));
+    return guessesText(p);
+  };
+  assert.deepEqual([0, 1, 2, 3, 4].map(told), [
+    '',
+    'Wall thickness is still a guess.',
+    'Wall thickness and hole diameter are still guesses.',
+    'Wall thickness, hole diameter and 1 other are still guesses.',
+    'Wall thickness, hole diameter and 2 others are still guesses.',
+  ]);
 });
 
 test('only guesses that nothing uses are dropped, and only used ones are open', () => {

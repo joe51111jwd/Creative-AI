@@ -133,6 +133,18 @@ const isUsed = (part, name) => [...part.features, ...(part.joints ?? []), ...(pa
 // The guesses worth measuring, as [name, size]: those a step, joint or tie uses.
 export const openGuesses = (part) => Object.entries(part.params).filter(([name, p]) => p.source === 'guess' && isUsed(part, name));
 
+// Which sizes are still guesses, as one short sentence to be read or heard, or '' when none is.
+export function guessesText(part) {
+  const labels = openGuesses(part).map(([, p]) => p.label.toLowerCase());
+  if (!labels.length) return '';
+  const names = labels.slice(0, 2);
+  const others = labels.length - names.length;
+  if (others) names.push(`${others} other${others > 1 ? 's' : ''}`);
+  const last = names.pop();
+  const text = names.length ? `${names.join(', ')} and ${last} are still guesses.` : `${last} is still a guess.`;
+  return text[0].toUpperCase() + text.slice(1);
+}
+
 // Takes out those of the named sizes that are guesses nothing uses any more, and returns their names.
 export function dropGuesses(part, names) {
   const gone = [...names].filter((name) => part.params[name]?.source === 'guess' && !isUsed(part, name));

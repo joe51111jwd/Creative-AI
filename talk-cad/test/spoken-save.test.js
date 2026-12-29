@@ -6,6 +6,9 @@ import { bench, dimsAre, idle, openPage, speak, steadyCamera, test, text, until,
 openPage(steadyCamera);
 
 const block = [{ say: 'A block.' }, { rename: 'Block' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 60, h: 20 } } }];
+const sizes = { long: ['Block length', 60], wide: ['Block width', 20], thick: ['Wall thickness', 10] };
+const sized = (guessed) => Object.entries(sizes).map(([param, [label, value]]) => ({ param, label, value, unit: 'mm', source: guessed.includes(param) ? 'guess' : 'said' }));
+const sizedBlock = (guessed) => [{ say: 'A block.' }, { rename: 'Block' }, ...sized(guessed), { feature: { id: 'body', type: 'extrude', depth: 'thick', shape: { kind: 'rect', w: 'long', h: 'wide' } } }];
 const said = (want) => until((t) => document.querySelector('#said').textContent === t, want).catch(async () => assert.equal(await text('#said'), want));
 const sentAsNew = (words) => bench.asked.some((a) => a.prompt.split('NEW words:\n')[1]?.split('\n').includes(words));
 async function type(words) {
@@ -21,8 +24,8 @@ test('typing "save it as an STL" saves the model on screen and asks Claude nothi
   assert.equal(file.suggestedFilename(), 'shelf-bracket.stl');
   const data = readFileSync(await file.path());
   assert.equal(data.length, 84 + 50 * data.readUInt32LE(80));
-  await said('Saved shelf-bracket.stl.');
-  assert.equal(await bench.page.locator('#save-result').textContent(), 'Saved shelf-bracket.stl.');
+  await said('Saved shelf-bracket.stl. Bottom holes from front edge and back hole height are still guesses.');
+  assert.equal(await bench.page.locator('#save-result').textContent(), 'Saved shelf-bracket.stl. Bottom holes from front edge and back hole height are still guesses.');
   await type('Save it.');
   await said('Say which: STEP, STL, GLB or project.');
   let files = 0;
@@ -42,7 +45,7 @@ test('a kind of file alone answers which one to save, and leaves the example on 
   await said('Say which: STEP, STL, GLB or project.');
   await type('STL');
   assert.equal((await saved).suggestedFilename(), 'shelf-bracket.stl');
-  await said('Saved shelf-bracket.stl.');
+  await said('Saved shelf-bracket.stl. Bottom holes from front edge and back hole height are still guesses.');
   await wait(2700);
   assert.equal(bench.asked.length, 0);
 });
@@ -96,10 +99,10 @@ test('a bare kind of file answers "Say which", and without that question goes to
     await said(`Saved ${name}.`);
   };
   await type('save it');
-  await said('Say which: STEP, STL or project.');
+  await said('Say which: STEP, STL, GLB or project.');
   await saves('STL', 'pencil-box.stl');
   await type('save it');
-  await said('Say which: STEP, STL or project.');
+  await said('Say which: STEP, STL, GLB or project.');
   await saves('the project file', 'pencil-box.json');
   await wait(2700); // longer than the page waits before it sends words
   assert.equal(bench.asked.length, 0);
@@ -107,7 +110,7 @@ test('a bare kind of file answers "Say which", and without that question goes to
   const count = () => files++;
   bench.page.on('download', count);
   await type('save it');
-  await said('Say which: STEP, STL or project.');
+  await said('Say which: STEP, STL, GLB or project.');
   await type('zoom in'); // something else, so the question is over
   await type('Step');
   for (let i = 0; i < 90 && !sentAsNew('Step'); i++) await wait(100);
@@ -136,6 +139,23 @@ test('a file is saved during a recording, and "stop and save" still ends the rec
   await speak('Save the project');
   assert.equal((await saved).suggestedFilename(), 'block.json');
   assert.equal(await page.locator('#stage').getAttribute('data-mode'), 'live');
+
+  const all = Object.keys(sizes);
+  for (const [guessed, words, want] of [
+    [all, 'Save it as an STL', 'Saved block.stl. Block length, block width and 1 other are still guesses.'],
+    [all, 'Save it as a project', 'Saved block.json.'],
+    [['thick'], 'Export the STEP file', 'Saved block.step. Wall thickness is still a guess.'],
+    [[], 'Save the STL', 'Saved block.stl.'],
+  ]) {
+    bench.answers = [sizedBlock(guessed)];
+    await speak('Here is another look at the block.');
+    await until((n) => document.querySelectorAll('#sizes label').length === 3 && (document.querySelector('#save-note').hidden ? 0 : document.querySelector('#save-note').textContent.split(',').length) === n, guessed.length);
+    await idle();
+    await speak(words);
+    // Not #said, where Claude's own look at the model may answer meanwhile.
+    await until((w) => document.querySelector('#save-result').textContent === w, want).catch(async () => assert.equal(await page.locator('#save-result').textContent(), want));
+  }
+
   const answered = page.waitForEvent('download');
   await speak('Save it');
   await said('Say which: STEP, STL, GLB or project.');
@@ -160,6 +180,17 @@ test('a file is saved during a recording, and "stop and save" still ends the rec
   assert.equal(files, 0);
   assert.ok(sentAsNew('It is a small flat block.'));
   for (const words of ['Save the project', 'Save it', 'the STL', 'stop and save']) assert.ok(!sentAsNew(words), words);
+});
+
+test('a part made from words alone is saved without a word about guesses', async () => {
+  await bench.page.click('#new');
+  await until(() => document.querySelectorAll('#steps li').length === 0);
+  bench.answers = [sizedBlock(['thick'])];
+  await type('there is a small flat block');
+  await dimsAre('60 mm', '20 mm', '10 mm');
+  await idle();
+  await type('save it as an STL');
+  await said('Saved block.stl.');
 });
 
 test('a part with two pieces is saved with the pieces side by side, and as a GLB', async () => {

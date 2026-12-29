@@ -1823,6 +1823,47 @@ test('a size is set at once from another size', () => {
   assert.deepEqual(Object.values(guessed.params).map((x) => [x.value, x.source]), [[160, 'guess'], [30, 'guess'], [30, 'guess']], 'the other guesses stay as they are');
 });
 
+test('a size is set at once from another one of the same kind', () => {
+  const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), w: size('Wall thickness', 2), t: size('Lid thickness', 3), b: size('Lid width', 40), d: size('Hole diameter', 6), s: size('Slot width', 0.5, 'in'), sd: size('Slot depth', 4), h: size('Post height', 25), g: size('Base height', 8), a: size('Tilt angle', 30, 'deg') });
+  const cases = [
+    ['make the lid as thick as the wall', 't', 2],
+    ['make the lid the same thickness as the wall', 't', 2],
+    ['the wall should be as thick as the lid', 'w', 3],
+    ['Okay, can you make the lid just as thick as the walls please.', 't', 2],
+    ['the lid needs to be the same thickness as the wall', 't', 2],
+    ['set the lid to the same thickness as the wall', 't', 2],
+    ['make the lid thickness as thick as the wall thickness', 't', 2],
+    ['make the lid as wide as the length', 'b', 160],
+    ['make the lid as wide as the slot', 'b', 12.7],
+    ['make the hole as wide as the slot', 'd', 12.7],
+    ['make the post as tall as the base', 'h', 8],
+    ['make the base as high as the post', 'g', 25],
+    ['make the slot as deep as the wall thickness', 'sd', 2],
+    ['make the length as long as the lid width', 'l', 40],
+  ];
+  for (const [said, param, value] of cases) {
+    const { label, unit } = p.params[param];
+    for (const shown of ['mm', 'in']) assert.deepEqual(quickEdits(said, p, shown), [{ param, value, unit, source: 'said', label }], said);
+  }
+
+  const toClaude = [
+    'make the lid as thick as the wall?', 'is the lid as thick as the wall', 'should the lid be the same thickness as the wall', 'why is the lid as thick as the wall', // questions
+    'make the wall twice as thick as the lid', 'make the wall half as thick as the lid', 'make the lid 2 mm as thick as the wall', 'make the lid as thick as the wall plus 1 mm', 'make the lid as thick as 2 walls', // a number
+    'make the lid almost as thick as the wall', 'make the lid nearly the same thickness as the wall', 'make the lid about as thick as the wall', 'make the lid at least as thick as the wall', 'the lid is not as thick as the wall', "don't make the lid as thick as the wall",
+    'make the post as thick as the wall', 'make the lid as thick as the post', 'make the wall as wide as the length', 'make the lid as thick as possible', 'make it as thick as the wall', 'make the lid as thick as it is now', // no known size
+    'make the lid width as thick as the wall', 'make the lid as wide as the tilt angle', 'make the lid as thick as the wall is wide', // another kind
+    'make the lid as big as the wall', 'make the lid the same size as the wall', 'make the lid the same colour as the wall',
+    'make the lid as thick as the lid', 'make the lid as thick as the wall and the post', 'make the lid and the post as thick as the wall', 'make the lid as thick as the wall at the base',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+
+  const two = withParams({ a: size('Lid width', 40), b: size('Lid width', 50), c: size('Wall thickness', 2), e: size('Wall thickness', 4), t: size('Lid thickness', 3), l: size('Overall length', 160) });
+  for (const said of ['make the lid as wide as the length', 'make the lid as thick as the wall', 'make the wall as thick as the lid']) assert.equal(quickEdits(said, two), null, `${said}: two sizes fit`);
+  const long = withParams({ l: size('Overall length', 160), w: size('Lid width', 40), a: size('Lid length', 60) });
+  assert.equal(quickEdits('make the lid as wide as the length', long), null, 'the length of the lid or of the part');
+});
+
 test('a size is changed at once by a factor or a percentage', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'said'), t: size('Wall thickness', 2), s: size('Slot width', 0.5, 'in', 'measured'), a: size('Tilt angle', 30, 'deg'), h: size('Base height', 8), d: size('Hole diameter', 6), n: size('Hole count', 3, '') });

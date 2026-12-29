@@ -2255,15 +2255,28 @@ function overallSizes(spoken, part, fallbackUnit, asked) {
 }
 
 // The sentences that give a size by another one, with # for a number: "make the width the same as the height",
-// "the width equals the height", "make the width half the length", "set the length to two times the width".
-const AS_OTHER = /^(?:(?:(?:make|set|change) (?<made>.+?)(?: to| should be)?|(?<told>.+?) (?:is|are|should be))(?: (?:now|also|just|exactly))* (?:(?:the )?same as|equal to|# (?:(?<times>times) |(?<percent>percent) of |of )?(?=the |its ))|(?<equal>.+?) (?:equals|should equal)) ?(?<other>.+)$/;
+// "the width equals the height", "make the width half the length", "set the length to two times the width",
+// "make the lid as thick as the wall", "make the lid the same thickness as the wall".
+const AS_OTHER = /^(?:(?:(?:make|set|change) (?<made>.+?)(?: to| should be)?|(?<told>.+?) (?:is|are|should be))(?: (?:now|also|just|exactly))* (?:(?:the )?same as|equal to|as (?<word>\w+) as|(?:the )?same (?<kind>\w+) as|# (?:(?<times>times) |(?<percent>percent) of |of )?(?=the |its ))|(?<equal>.+?) (?:equals|should equal)) ?(?<other>.+)$/;
 const NOT_ONE = /(?:^| )(?:and|about|should)(?: |$)/; // more than one size, or not just that size
 
 // The one size with this name, of which only "overall" may be left out, or null.
-function sizeCalled(labels, piece) {
+// With `kinds` it must be of one of these, and the word for that may be left out as well.
+function sizeCalled(labels, piece, kinds = null) {
   const named = piece.split(' ').filter((t) => !FILLER.has(t));
-  const fits = named.length && !NOT_ONE.test(piece) ? sizesNamed(labels, named, isOverall, false) : [];
+  if (!named.length || NOT_ONE.test(piece)) return null;
+  if (kinds) {
+    const meant = sizeMeant(labels, named, null, kinds, false);
+    return meant && { named, meant };
+  }
+  const fits = sizesNamed(labels, named, isOverall, false);
   return fits.length === 1 ? { named, meant: fits[0] } : null;
+}
+
+// The kinds of size that "as thick as" or "the same thickness as" is about. None for "as big as" or "the same colour as".
+function kindsCompared({ word, kind }) {
+  if (word) return Object.hasOwn(TOO_MUCH, word) ? TOO_MUCH[word] : [];
+  return KINDS.has(kind) ? [kind] : [];
 }
 
 // "Make the width half the length" as the line for the width, worked out once from the length as it is now, or null when
@@ -2275,8 +2288,12 @@ function sizeByOther(text, part) {
   if (sizes.length > 1 || size?.unit || QUESTION.test(w.join(' '))) return null;
   const found = AS_OTHER.exec(bareSentence(size ? [...w.slice(0, size.from), '#', ...w.slice(size.to)] : w))?.groups;
   if (!found || (size && !found.times && !found.percent && size.value >= 1)) return null; // "10 the length"
+  const kinds = found.word || found.kind ? kindsCompared(found) : null;
+  if (kinds && (size || !kinds.length)) return null; // "twice as thick as the base"
   const labels = labelled(part);
-  const [first, second] = [found.made ?? found.told ?? found.equal, found.other].map((piece) => sizeCalled(labels, piece));
+  const first = sizeCalled(labels, found.made ?? found.told ?? found.equal, kinds);
+  // "As wide as the length" says itself which size of the other thing it is.
+  const second = sizeCalled(labels, found.other, found.other.split(' ').some((t) => SIZE_KINDS.has(t)) ? null : kinds);
   if (!first || !second || first.meant === second.meant) return null;
   const [[, p], [, other]] = [first.meant, second.meant];
   if (isLength(p) ? !isLength(other) : p.unit !== other.unit) return null;

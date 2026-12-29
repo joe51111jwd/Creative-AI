@@ -6079,6 +6079,162 @@ export function howFarSaid({ name, goes, joint }, part, unit) {
   return `The ${name} ${way} ${size(max)}. It is at ${slides ? size(now) : number(now)} now.`;
 }
 
+const TURN_VERB = '(?:turn|spin|rotate|revolve|go a?round)';
+const FULL_TURN_OF = `(?:for|per|with|in|on) (?:(?:one|1|a|each|every) )?(?:(?:full|whole|complete|single) )?(?:turn|rotation|revolution) of ${THE}`;
+const RPM = '(?<rpm>.+?) (?:rpm|(?:turns|rotations|revolutions|revs) (?:per|a|each) minute)';
+const RATIO = "(?:gear(?:ing)? |drive |transmission |reduction )?ratio";
+// The ways to ask how the turning of one piece moves another, which runs from the piece `by` to the piece `of`.
+const ASKS_GEARING = [
+  { asks: 'ratio', asked: new RegExp(`^(?:what(?:'s| is)|tell me) the ${RATIO}(?: (?:of|in) (?:it|this|the (?:gears|gearbox|gear train))| (?:between|of|from) ${THE}(?<by>.+?) (?:and|to) ${THE}(?<of>.+))?$`) },
+  { asks: 'ratio', asked: /^what gear ratio (?:is (?:it|this)|does (?:it|this) have)$/ },
+  { asks: 'turns', asked: new RegExp(`^how (?:many times|often) does ${THE}(?<of>.+?) ${TURN_VERB} ${FULL_TURN_OF}(?<by>.+)$`) },
+  { asks: 'turns', asked: new RegExp(`^how (?:many times|often) does ${THE}(?<of>.+?) ${TURN_VERB} (?:when|if|(?:each|every) time) ${THE}(?<by>.+?) (?:turns|spins|rotates|goes a?round) once$`) },
+  { asks: 'way', asked: new RegExp(`^how far does ${THE}(?<of>.+?) (?:move|slide|go|travel) ${FULL_TURN_OF}(?<by>.+)$`) },
+  { asks: 'speed', asked: new RegExp(`^how fast does ${THE}(?<of>.+?) (?:${TURN_VERB}|go|run|move|slide|travel)(?: (?:at|with) ${RPM})?$`) },
+  { asks: 'speed', asked: new RegExp(`^how fast does ${THE}(?<of>.+?) (?:${TURN_VERB}|go|run|move|slide|travel) (?:when|if|with) ${THE}(?<by>.+?) (?:(?:turns|spins|rotates|runs|goes|is|turning|spinning|running)(?: at)?|at) ${RPM}$`) },
+];
+
+// The ties of a part that move one joint a fixed number of times as far as another.
+function fixedRatios(part, joints) {
+  const scope = scopeOf(part);
+  return (part.ties ?? []).flatMap((t) => {
+    if (!t.joints || t.follows || !t.joints.every((id) => joints.has(id))) return [];
+    try {
+      const ratio = evaluate(t.ratio, scope);
+      return ratio ? [{ from: t.joints[0], to: t.joints[1], ratio }] : [];
+    } catch {
+      return []; // the engine reports it
+    }
+  });
+}
+
+// How far each joint tied to the joint `id` goes for each degree or mm of that one, multiplied along the ties. With `back` also against their direction.
+function ratesFrom(id, links, back = false) {
+  const rates = new Map([[id, 1]]);
+  for (const at of rates.keys()) { // also those added on the way
+    for (const { from, to, ratio } of links) {
+      if (from === at && !rates.has(to)) rates.set(to, rates.get(at) * ratio);
+      if (back && to === at && !rates.has(from)) rates.set(from, rates.get(at) / ratio);
+    }
+  }
+  return rates;
+}
+
+function carriersOf(joint, part) {
+  const found = [];
+  for (let j = joint; (j = part.joints.find((x) => x.group === j.on)) && !found.includes(j.id);) found.push(j.id);
+  return found;
+}
+
+const isSlide = (j) => j.type === 'slide';
+const ENDS = {
+  small: /^(?:small|smaller|smallest|little|fast|faster)$/, big: /^(?:big|bigger|biggest|large|larger|largest|slow|slower)$/,
+  first: /^(?:input|first|driving|drive)$/, last: /^(?:output|last|driven|final)$/,
+};
+const KIND_OF_WHEEL = / (?:gear|wheel|gearwheel|cog|cogwheel|pulley|sprocket|shaft|one)$/;
+
+// What a whole sentence in plain words such as "what is the gear ratio", "how many times does the small gear turn for one turn of the big one" or
+// "how fast does the output turn at 100 rpm" asks: what it `asks`, the `rpm` it gives, if any, and the `pairs` it is about. Each pair has the joints
+// `from` and `to` with their names, and `rate`: how far the second goes for each degree or mm of the first. Without names these are the two ends of
+// each chain of ties. Null for anything else, when no hinge is in it, and when a name is not clear.
+export function gearingAsked(plain, part) {
+  const [{ asks, said } = {}] = ASKS_GEARING.map(({ asks: kind, asked }) => ({ asks: kind, said: asked.exec(plain) })).filter((way) => way.said);
+  if (!asks || !part.ties?.length) return null;
+  const joints = new Map(placedJoints(part).map((j) => [j.id, j]));
+  const links = fixedRatios(part, joints);
+  // A gear on a carrier that turns along counts from that carrier, so its ratio is not what one sees: Claude explains those.
+  const pairOf = (from, to, names = {}) => {
+    const rates = ratesFrom(from, links, true);
+    const [a, b] = [joints.get(from), joints.get(to)];
+    if (from === to || !rates.has(to) || (isSlide(a) && isSlide(b))) return null;
+    const [under, below] = [carriersOf(a, part), carriersOf(b, part)];
+    const apart = [...under, ...below].filter((id) => !(under.includes(id) && below.includes(id)));
+    if (apart.some((id) => rates.has(id) && !isSlide(joints.get(id)))) return null;
+    return { from: a, to: b, rate: rates.get(to), names: [names.by ?? wheelName(a, part), names.of ?? wheelName(b, part)] };
+  };
+  const firsts = [...new Set(links.map(({ from }) => from))].filter((id) => !links.some(({ to }) => to === id));
+  const chains = firsts.flatMap((id) => [...ratesFrom(id, links).keys()].filter((to) => !links.some(({ from }) => from === to)).map((to) => pairOf(id, to)).filter(Boolean));
+  const { by, of, rpm } = said.groups ?? {};
+  if (!of) return chains.length ? { asks, pairs: chains } : null;
+
+  // A piece by its own name, or else an end of the only chain: "the output", or "the small gear" for the one that turns faster.
+  const meant = (name) => {
+    if (severalNamed(name, part)) return null;
+    const bare = name.replace(KIND_OF_WHEEL, '');
+    const named = [name, bare].map((words) => jointsMoved(words, part)).find((found) => found.length) ?? [];
+    if (named.length) return named.length === 1 ? { id: named[0].id, name } : null;
+    if (chains.length !== 1) return null;
+    const [{ from, to, rate }] = chains;
+    if (ENDS.first.test(bare)) return { id: from.id };
+    if (ENDS.last.test(bare)) return { id: to.id };
+    if (isSlide(from) || isSlide(to) || Math.abs(Math.abs(rate) - 1) < 1e-6) return null;
+    const [fast, slow] = Math.abs(rate) > 1 ? [to, from] : [from, to];
+    return ENDS.small.test(bare) ? { id: fast.id } : ENDS.big.test(bare) ? { id: slow.id } : null;
+  };
+  const driven = meant(of);
+  if (!driven) return null;
+  const drivers = by ? [meant(by)] : firsts.filter((id) => ratesFrom(id, links).has(driven.id)).map((id) => ({ id }));
+  if (drivers.length !== 1 || !drivers[0]) return null;
+  const pair = pairOf(drivers[0].id, driven.id, { by: drivers[0].name, of: driven.name });
+  if (!pair || (asks !== 'ratio' && isSlide(pair.from)) || (asks === 'turns' && isSlide(pair.to)) || (asks === 'way' && !isSlide(pair.to))) return null;
+  if (!rpm) return { asks: asks === 'speed' ? 'ratio' : asks, pairs: [pair] };
+  const { words: w, sizes: [speed] } = readSizes(rpm);
+  return speed?.value > 0 && !speed.unit && speed.from === 0 && speed.to === w.length ? { asks, pairs: [pair], rpm: speed.value } : null;
+}
+
+// The name of a moving piece in an answer. "Small" alone is no name, so that is "small gear", or "small one" when nothing says it is a gear.
+function wheelName({ group }, part) {
+  const name = group.replaceAll('_', ' ').toLowerCase();
+  if (!Object.values(ENDS).some((end) => end.test(name))) return name;
+  const isGear = part.features.some((f) => f.group === group && (f.type === 'gear' || /gear|teeth|tooth/i.test(`${f.id} ${f.label ?? ''}`)));
+  return `${name} ${isGear ? 'gear' : 'one'}`;
+}
+
+// Where one looks from at a hinge along X, Y or Z, and which way a slide goes along it, as seen from the front.
+const LOOKS = [
+  { from: 'the right', dir: [1, 0, 0], ways: ['to the right', 'to the left'] },
+  { from: 'the front', dir: [0, -1, 0], ways: ['forward', 'back'] },
+  { from: 'above', dir: [0, 0, 1], ways: ['up', 'down'] },
+];
+const ALONG = 0.999; // the cosine from which two directions are the same
+
+// Which way the second of a pair goes, as the end of a sentence. Empty when it takes more words, as for a hinge at an angle to the other.
+function wayOfPair({ from, to, rate, names }) {
+  if (!isSlide(from) && !isSlide(to)) {
+    const same = dot(from.axis, to.axis);
+    if (Math.abs(same) < ALONG) return '';
+    return same * rate > 0 ? ', the same way round' : ', the other way round';
+  }
+  const [hinge, slide, name] = isSlide(to) ? [from, to, names[0]] : [to, from, names[1]];
+  const lookAt = ({ axis }) => LOOKS.find(({ dir }) => Math.abs(dot(axis, dir)) > ALONG);
+  const [look, way] = [lookAt(hinge), lookAt(slide)];
+  if (!look || !way) return '';
+  const goes = -dot(hinge.axis, look.dir) * rate * dot(slide.axis, way.dir); // a turn against the clock is positive
+  return `, ${way.ways[goes > 0 ? 0 : 1]} when the ${name} turns clockwise seen from ${look.from}`;
+}
+
+const CHAINS_NAMED = 5; // more than this is too much to listen to
+
+// The answer to gearingAsked(), with lengths in `unit`: "3 to 1: the small gear turns 3 times for one turn of the large gear, the other way round."
+export function gearingSaid({ asks, pairs, rpm }, unit) {
+  const number = (v) => String(+(v < 1 ? v.toPrecision(3) : v.toFixed(2)));
+  const times = (v) => (number(v) === '1' ? 'once' : `${number(v)} times`);
+  const say = (pair) => {
+    const { from, to, names: [first, last] } = pair;
+    const rate = Math.abs(pair.rate);
+    const way = wayOfPair(pair);
+    if (asks === 'speed') return `When the ${first} turns at ${number(rpm)} rpm, the ${last} ${isSlide(to) ? `moves ${inUnit(rate * 360 * rpm, unit)} a minute` : `turns at ${number(rate * rpm)} rpm`}${way}.`;
+    if (isSlide(to)) return `The ${last} moves ${inUnit(rate * 360, unit)} for each full turn of the ${first}${way}.`;
+    if (isSlide(from)) return `The ${first} moves ${inUnit(360 / rate, unit)} for each full turn of the ${last}${way}.`;
+    if (asks === 'turns') return `The ${last} turns ${times(rate)} for one turn of the ${first}${way}.`;
+    const [ratio, fast, slow] = rate > 1 ? [`1 to ${number(rate)}`, last, first] : [`${number(1 / rate)} to 1`, first, last];
+    if (pairs.length > 1) return `From the ${first} to the ${last} ${ratio}${way}.`;
+    return `${ratio}: the ${fast} turns ${times(Math.max(rate, 1 / rate))} for one turn of the ${slow}${way}.`;
+  };
+  const more = pairs.length - CHAINS_NAMED;
+  return [...pairs.slice(0, CHAINS_NAMED).map(say), ...(more > 0 ? [`And ${more} more.`] : [])].join(' ');
+}
+
 const SIZES = '(?:sizes?|measurements?|dimensions?|ones?|numbers?)';
 const ASKS_GUESSES = [
   new RegExp(`^(?:what|which)(?: of the)?(?: ${SIZES})?(?:'s|'re| is| are) (?:still )?(?:(?:a |the |your )?guess(?:es)?|guessed)$`),

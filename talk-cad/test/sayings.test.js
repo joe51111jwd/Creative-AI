@@ -86,6 +86,8 @@ const STATES = [
   { part: partWith([body, { ...lid, group: 'shoulder' }], [{ ...joint, id: 'shoulder_joint', group: 'shoulder', type: 'hinge', min: -45, max: 60 }]), pieces: 2 },
   { part: { ...partWith([body, { ...body, id: 'upper', group: 'upper_arm' }, { ...body, id: 'fore', group: 'forearm' }], [{ ...joint, id: 'shoulder', group: 'upper_arm', type: 'hinge', min: -90 }, { ...joint, id: 'elbow', group: 'forearm', type: 'hinge', min: -60, max: 60, now: 30 }]), name: 'Desk lamp' }, pieces: 3 },
 ];
+const wheels = ['small', 'big'].map((group) => ({ ...joint, id: `${group}_turn`, group, type: 'hinge', axis: '+Z', min: -360, max: 360 }));
+const GEARED = { part: { ...partWith([body, ...wheels.map(({ group }) => ({ ...body, id: `${group}_gear`, group }))], wheels), ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: -0.5 }] }, pieces: 3 };
 
 // "make the wall 3 mm" needs a wall, and is there to show how to say it.
 const doesNothingYet = (words, { part }) => words === 'make the wall 3 mm' && !part.params.wall;
@@ -93,7 +95,7 @@ const LETTERS = ['put JAMES 24 on the front in raised letters', 'give it a screw
 
 test('every listed example is a command or a change of size', () => {
   const seen = new Set();
-  for (const state of STATES) {
+  for (const state of [...STATES, GEARED]) {
     const { runs, listed, now } = appWith(state);
     for (const example of SAYINGS.flatMap(({ examples }) => examples)) {
       const words = example.words ?? example;
@@ -1031,6 +1033,18 @@ test('a question about how far a piece goes is answered on the page, also on the
   }
   assert.equal(commandsWith(state)('how far does the lid open and make it 90 degrees'), false);
   assert.equal(commandsWith(STATES[0])('how far does the lid open'), false, 'nothing moves');
+});
+
+test('a question about a gear ratio is answered on the page and listed, only when a tie gives one', () => {
+  const words = ['What is the gear ratio?', "what's the ratio", 'How many times does the small gear turn for one turn of the big one?', 'how fast does the output turn at 100 rpm'];
+  const listed = (state) => appWith(state).listed.some(({ examples }) => examples.includes('what is the gear ratio'));
+  for (const now of [GEARED, { ...GEARED, example: true }]) for (const said of words) assert.equal(commandsWith(now)(said), 'sayGearing', said);
+  assert.ok(listed(GEARED));
+  assert.equal(commandsWith(GEARED)('what is the gear ratio and make it 3 to 1'), false);
+  for (const state of [STATES[0], STATES[3]]) {
+    for (const said of words) assert.equal(commandsWith(state)(said), false, said);
+    assert.ok(!listed(state));
+  }
 });
 
 test('a turn by some degrees turns the view, but not a crank, what the camera shows or what Claude asked about', () => {

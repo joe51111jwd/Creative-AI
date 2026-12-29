@@ -69,7 +69,14 @@ export function steadyCamera() {
   };
 }
 
-// The page records and builds live unless `build` is false.
+// A page counts as loaded before app.js has asked the server whether it can record. A press is lost until then, and what
+// a test puts in the recording panel is drawn over. The same module again is not run again: this waits until it is through.
+const started = (page) => page.evaluate(async () => {
+  const app = document.querySelector('script[src="src/app.js"]');
+  if (app) await import(app.src);
+});
+
+// The page records and builds live unless `build` is false. Opening it and reload() wait until it has started, goto() does not.
 export function openPage(setUp, { build = true } = {}) {
   let server;
   let browser;
@@ -140,7 +147,14 @@ export function openPage(setUp, { build = true } = {}) {
       };
     });
     if (setUp) await page.addInitScript(setUp);
+    const reload = page.reload.bind(page);
+    page.reload = async (options) => {
+      const response = await reload(options);
+      await started(page);
+      return response;
+    };
     await page.goto(`http://localhost:${server.address().port}/`);
+    await started(page);
   });
   after(async () => {
     await browser?.close();

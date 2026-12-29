@@ -78,7 +78,7 @@ test('words sent before the page is ready are not lost', async () => {
     await ready.opened;
     await route.continue();
   });
-  await page.reload();
+  await page.goto(page.url()); // reload() waits until it is ready
   const { origin } = new URL(page.url());
   await type('there is a groove around it');
   await wait(500);

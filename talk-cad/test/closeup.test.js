@@ -24,7 +24,7 @@ openPage(() => {
 
 const MAIN = 'The camera right now.';
 const CUT = 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.';
-const MODEL = 'MODEL: the current CAD model from four sides. Not a photo.';
+const MODEL = 'MODEL: the current CAD model from six sides. Not a photo.';
 const NEW = 'A new side of the part, not studied yet.';
 const NEW_CUT = 'A closer cut of that same new side, for small details.';
 const OTHER = 'Another side of the part, seen a little earlier.';

@@ -381,7 +381,7 @@ async function pictures(task) {
   if ((task === 'rough' || task === 'words') && out.length) return out;
   await engine.settled();
   const model = s.part.features.length ? await viewer.sheet() : null;
-  if (model) out.push({ blob: model, text: 'MODEL: the current CAD model from four sides. Not a photo.' });
+  if (model) out.push({ blob: model, text: 'MODEL: the current CAD model from six sides. Not a photo.' });
   // The side this look is for goes before the others, so the limit never drops it.
   const side = (task === 'look' || task === 'fill') && waiting();
   if (side && add(side, 'A new side of the part, not studied yet.') && side.close) out.push({ blob: side.close, text: 'A closer cut of that same new side, for small details.' });

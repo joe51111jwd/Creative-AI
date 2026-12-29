@@ -85,7 +85,7 @@ async function runCase(c, run) {
     }
     if (opt.shots) return;
 
-    // The same four-view picture of the model that the app sends.
+    // The same six-view picture of the model that the app sends.
     const sheet = async () => {
       const data = await page.evaluate(async (m) => {
         if (!window.viewer) {
@@ -116,7 +116,7 @@ async function runCase(c, run) {
       await new Promise((ok) => setTimeout(ok, 3000));
       if (task !== 'repair' && report && !report.empty) {
         images = [...images, await sheet()];
-        pictures = [...pictures, 'MODEL: the current CAD model from four sides. Not a photo.'];
+        pictures = [...pictures, 'MODEL: the current CAD model from six sides. Not a photo.'];
         writeFileSync(`${base}-sheet-${sends}.jpg`, Buffer.from(images.at(-1), 'base64'));
       }
       const prompt = buildPrompt({ part, talk, pictures, report, task, lastAsk, asks: asks.slice(-8), units: c.units });

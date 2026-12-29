@@ -12,7 +12,7 @@ Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`
 | `views/001.jpg` | the sides the app itself noticed and kept |
 | `requests/001.json` | everything Claude was sent, or would have been: `prompt` word for word, plus the part, talk and pictures it was made from |
 | `requests/001-1.jpg` | the pictures that went with that request, in order |
-| `models/001.jpg`, `.json` | the model after that request, from four sides, and as data (only when building live) |
+| `models/001.jpg`, `.json` | the model after that request, from six sides, and as data (only when building live) |
 | `frames.csv` | one line per camera frame the page drew: time, capture time, running count, size |
 | `events.ndjson` | everything that happened, one JSON object per line |
 | `project.json`, `model.step`, `model.stl` | the part as it stood when recording stopped |

@@ -3,7 +3,7 @@ import * as T from '../vendor/three.js';
 import { inUnit } from './model.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], back: [0, 1, 0] };
+const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], bottom: [0, 0.0001, -1] };
 
 export function createViewer({ canvas, ruler, labels }) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -245,7 +245,8 @@ export function createViewer({ canvas, ruler, labels }) {
     g.globalAlpha = 1;
   }
 
-  // Four labelled views in one picture, so Claude can see its own model.
+  // Six labelled views in one picture, so Claude can see its own model from all round.
+  // The right side has no view of its own: it is the one the first view shows too.
   let studio = null;
   async function sheet() {
     if (!box) return null;
@@ -260,11 +261,18 @@ export function createViewer({ canvas, ruler, labels }) {
     set.add(new T.Mesh(body.geometry, new T.MeshLambertMaterial({ color: '#b9c2cb', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
     set.add(new T.LineSegments(edges.geometry, new T.LineBasicMaterial({ color: '#000000' })));
     const page = document.createElement('canvas');
-    page.width = w * 2;
+    page.width = w * 3;
     page.height = h * 2;
     const g = page.getContext('2d');
     const centre = new T.Vector3().addVectors(new T.Vector3(...box[0]), new T.Vector3(...box[1])).multiplyScalar(0.5);
-    const names = { iso: 'MODEL from front right above', front: 'MODEL front (seen from -Y)', top: 'MODEL top (front edge at bottom)', right: 'MODEL right side (seen from +X)' };
+    const names = {
+      iso: 'MODEL from front right above (shows the right side, +X)',
+      front: 'MODEL front (seen from -Y, underside at bottom)',
+      back: 'MODEL back (seen from +Y, underside at bottom)',
+      left: 'MODEL left side (seen from -X, underside at bottom)',
+      top: 'MODEL top (seen from +Z, front edge at bottom)',
+      bottom: 'MODEL bottom (seen from -Z, front edge at bottom)',
+    };
     Object.entries(names).forEach(([name, label], i) => {
       const dir = new T.Vector3(...VIEWS[name]).normalize();
       const cam = new T.OrthographicCamera(-1, 1, 1, -1, -5000, 5000);
@@ -279,7 +287,7 @@ export function createViewer({ canvas, ruler, labels }) {
       sun.position.copy(cam.position).add(new T.Vector3(-40, -30, 90));
       sun.target.position.copy(centre);
       studio.render(set, cam);
-      const [x, y] = [(i % 2) * w, Math.floor(i / 2) * h];
+      const [x, y] = [(i % 3) * w, Math.floor(i / 3) * h];
       g.drawImage(studio.domElement, x, y);
       g.fillStyle = '#000';
       g.font = '600 17px sans-serif';

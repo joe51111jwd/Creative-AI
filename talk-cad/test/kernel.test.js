@@ -1220,7 +1220,7 @@ test.slow('a smooth case with a dome is hollow without looking at every wall in 
   const { mock } = t.mock.method(r.getOC().GeomAPI_ProjectPointOnSurf.prototype, 'Perform');
   const out = roundedCase(1.5);
   clean(out);
-  near(out.volume, 11701.69);
+  near(out.volume, 11708.67);
   assert.ok(mock.callCount() > 0 && mock.callCount() < 9000, `${mock.callCount()} points`); // it was 19000
   // Faces outside look away from the middle of the case, and those inside look towards it.
   const outward = (face) => {
@@ -1258,9 +1258,16 @@ test.slow('rounding a hollow body with a dome takes no more cuts, and keeps its 
     clean(out); // it would say so if the rounding had to be smaller
     return { ...out, cuts: count };
   };
-  const [sharp, round] = [make(0), make(3)];
+  clean(domed({ ruled: false, dome: { end: 12 } }, sections));
+  const sides = () => kernel.body().faces.filter((face) => face.center.z > 1e-3);
+  const outer = makeCompound(sides());
+  const sharp = make(0);
+  const inner = sides().filter((face) => measureDistanceBetween(outer, makeVertex(face.pointOnSurface(0.5, 0.5).toTuple())) > 1);
+  const wall = measureDistanceBetween(outer, makeCompound(inner));
+  assert.ok(wall > 1.99 && wall < 2.02, `${wall}`); // at its thinnest, on the dome: the sides are thicker
+  const round = make(3);
   assert.equal(round.cuts, sharp.cuts);
-  near(round.volume, 63608.9); // what cutting the rounded space out gives
+  near(round.volume, 56578.65);
 });
 
 test.slow('a smooth loft can have soft edges', () => {

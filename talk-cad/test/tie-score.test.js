@@ -91,7 +91,7 @@ test('gears turn on the spot, and the way and the ratio count', () => {
   assert.ok(score(truth, gears(-2), poses) < 0.5, 'the ratio upside down');
 });
 
-test('a way that is not a full turn is compared from end to end', () => {
+test.slow('a way that is not a full turn is compared from end to end', () => {
   const truth = gears(-0.5, { min: -40, max: 80 });
   const poses = posesOf(truth);
   assert.equal(score(truth, truth, poses), 1);

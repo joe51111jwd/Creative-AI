@@ -98,10 +98,14 @@ export async function summarize(dir) {
   const seconds = session.seconds ?? (events.at(-1)?.t ?? 0) / 1000;
   const fps = stats.map((e) => e.camera_fps ?? 0);
   const ends = Object.fromEntries(of('film-end').map((e) => [e.file, e.t]));
+  // When the page drew each camera frame, to hold against what reached the disk.
+  const drawn = (await readFile(path.join(dir, 'frames.csv'), 'utf8').catch(() => '')).split('\n').slice(1).filter(Boolean).map((l) => Number(l.split(',')[1]));
   const films = await Promise.all(of('film-start').map(async (e) => {
     const frames = await countFrames(path.join(dir, e.file));
-    const long = ((ends[e.file] ?? seconds * 1000) - e.t) / 1000;
-    return { file: e.file, starts_ms: e.t, size: [e.width, e.height], seconds: +long.toFixed(1), frames, fps: frames && long > 0 ? +(frames / long).toFixed(1) : null };
+    const end = ends[e.file] ?? seconds * 1000;
+    const long = (end - e.t) / 1000;
+    const shown = e.film === 'camera' ? drawn.filter((t) => t >= e.t && t <= end).length : null;
+    return { file: e.file, starts_ms: e.t, size: [e.width, e.height], seconds: +long.toFixed(1), frames, fps: frames && long > 0 ? +(frames / long).toFixed(1) : null, shown };
   }));
   const stills = of('still');
   const near = (t) => stills.reduce((a, b) => (Math.abs(b.taken - t) < Math.abs((a?.taken ?? Infinity) - t) ? b : a), null)?.file ?? null;
@@ -166,7 +170,7 @@ export async function summarize(dir) {
 
 ${session.finished ? '' : 'This recording was cut off; everything up to the last second is here.\n\n'}${session.notes ? `**What the person said afterwards:** ${session.notes}\n\n` : ''}- Length: ${out.seconds} s
 - Camera: ${out.camera.size?.join(' × ') ?? 'unknown'} at ${out.camera.fps} frames a second (slowest second ${out.camera.slowest_second})
-${films.map((f) => `- ${f.file}: ${f.size.join(' × ')}, ${f.seconds} s${f.frames ? `, ${f.frames} frames on disk, ${f.fps} a second` : ''}`).join('\n')}
+${films.map((f) => `- ${f.file}: ${f.size.join(' × ')}, ${f.seconds} s${f.frames ? `, ${f.frames} frames on disk, ${f.fps} a second` : ''}${f.frames !== null && f.frames < f.shown * 2 / 3 ? `\n  - **PROBLEM: this film is jerky.** It holds only ${f.frames} of the ${f.shown} camera frames the page showed, so quick movements are missing` : ''}`).join('\n')}
 - Each second: ${Object.entries(out.per_second).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing counted'}
 - Seconds with no sound at all: ${out.silent_seconds}
 - App version: ${session.app?.commit ?? 'unknown'}${session.app?.edited ? ' with local edits' : ''}

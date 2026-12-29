@@ -76,6 +76,40 @@ test('a recording with no model events still summarises', async (t) => {
   assert.equal(marks[0].model, null);
 });
 
+// The least of an MP4 that still says how many pictures are in it.
+function mp4(frames) {
+  const box = (name, ...inside) => {
+    const body = Buffer.concat(inside);
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length + 8);
+    head.write(name, 4, 'latin1');
+    return Buffer.concat([head, body]);
+  };
+  const numbers = (...n) => Buffer.concat(n.map((x) => Buffer.from(Uint32Array.of(x).buffer).swap32()));
+  return Buffer.concat([
+    box('moov', box('trak', box('tkhd', numbers(0, 0, 0, 1)), box('hdlr', Buffer.from('vide')))),
+    box('moof', box('traf', box('tfhd', numbers(0, 1)), box('trun', numbers(0, frames)))),
+  ]);
+}
+
+test('a camera film that lost many of the frames shown is called a problem', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-summary-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const films = [['camera', 'camera-1.mp4', 0, 10000], ['camera', 'camera-2.mp4', 10000, 20000], ['screen', 'screen-1.mp4', 0, 20000]];
+  writeFileSync(path.join(dir, 'events.ndjson'), films.flatMap(([film, file, from, to]) => [
+    { t: from, type: 'film-start', film, file, width: 1920, height: 1080 }, { t: to, type: 'film-end', film, file },
+  ]).map((e, i) => `${JSON.stringify({ id: i + 1, ...e })}\n`).join(''));
+  writeFileSync(path.join(dir, 'frames.csv'), `frame,t_ms\n${Array.from({ length: 600 }, (_, i) => `${i + 1},${(i + 0.5) * 100 / 3}\n`).join('')}`);
+  writeFileSync(path.join(dir, 'camera-1.mp4'), mp4(70));
+  writeFileSync(path.join(dir, 'camera-2.mp4'), mp4(290));
+  writeFileSync(path.join(dir, 'screen-1.mp4'), mp4(100));
+  const out = await summarize(dir);
+  assert.deepEqual(out.films.map((f) => [f.frames, f.shown]), [[70, 300], [290, 300], [100, null]]);
+  const md = readFileSync(path.join(dir, 'SUMMARY.md'), 'utf8');
+  assert.match(md, /- camera-1\.mp4: .*\n  - \*\*PROBLEM: this film is jerky\.\*\* It holds only 70 of the 300 camera frames/);
+  assert.equal(md.match(/PROBLEM: this film/g).length, 1);
+});
+
 test('the story shows the model after each answer, under its own request', async (t) => {
   const { story } = await summaryOf(t, [
     { id: 50, t: 1000, type: 'request', task: 'rough', pictures: 1, file: 'requests/001.json', sent: true },

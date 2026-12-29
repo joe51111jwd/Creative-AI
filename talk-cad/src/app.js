@@ -1376,7 +1376,7 @@ async function startRecording() {
     requests = 0;
     why = null;
     await recorder.start({
-      video: $('video'), stream: camera.stream, mic, screen, model: $('view'),
+      video: $('video'), stream: camera.stream, mic, screen, model: $('view'), redraw: viewer.redraw,
       onPress: (id, label) => (why = trace('press', { control: id, label })),
     });
     camera.forget(); // so every side this recording relies on is in it

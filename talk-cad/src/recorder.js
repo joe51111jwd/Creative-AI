@@ -14,7 +14,8 @@ const FILM = [
 // The most each H.264 level in FILM may hold: 16-pixel blocks in a picture, and in a second.
 const LEVELS = { '2A': [8704, 522240], 33: [36864, 983040], 34: [36864, 2073600] };
 // A shared tab on a Retina display can be over 5000 pixels wide, more than H.264 here can film.
-const SCREEN = { width: { max: 2560 }, height: { max: 1440 }, frameRate: { ideal: 30 } };
+// Few frames, because the camera film needs the encoder more.
+const SCREEN = { width: { max: 2560 }, height: { max: 1440 }, frameRate: { max: 10 } };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const pad = (n, w = 6) => String(n).padStart(w, '0');
 
@@ -147,9 +148,11 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
     };
   }
 
-  function filmModel(model, text) {
+  // A still view gives no pictures until it is drawn again.
+  function filmModel(model, redraw, text) {
     now.event('no-screen', { text });
     film('model', model.captureStream(30), 6e6);
+    redraw();
   }
 
   // About 0.16 bits a pixel keeps small edges and ruler ticks readable.
@@ -310,7 +313,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
     Promise.all(Object.values(s.films).map((f) => f.stop())).then(s.flush);
   }
 
-  async function watch(s, { video, stream, mic, screen, model, onPress }) {
+  async function watch(s, { video, stream, mic, screen, model, redraw, onPress }) {
     s.mic = mic;
     s.pressed = onPress;
     if (!mic) s.event('error', { where: 'mic', text: 'no microphone: this recording has no sound' });
@@ -322,12 +325,12 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
       film('screen', screen, 8e6, {
         giveUp() {
           screen.getTracks().forEach((t) => t.stop());
-          filmModel(model, 'the screen could not be filmed; the 3D view is filmed instead');
+          filmModel(model, redraw, 'the screen could not be filmed; the 3D view is filmed instead');
           onTrouble('This browser could not film the page. The 3D view is being filmed instead.');
         },
       });
     } else {
-      filmModel(model, 'screen sharing was declined; the 3D view is filmed instead');
+      filmModel(model, redraw, 'screen sharing was declined; the 3D view is filmed instead');
     }
     clockFrames(video);
     if (mic) every(100, listenLevel(mic));

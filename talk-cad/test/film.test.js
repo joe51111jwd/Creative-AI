@@ -89,13 +89,15 @@ test('a 5120 by 2348 screen is filmed no wider than 2560, in proportion', async 
         Object.assign(canvas, { width: Math.round(canvas.width * by), height: Math.round(canvas.height * by) });
         g.fillRect(0, 0, canvas.width, canvas.height);
         await limit(want);
+        await new Promise((ok) => setTimeout(ok, 500)); // a full-size picture still on its way would start the film
       };
       return stream;
     };
   });
   const { id, tried, films, files } = await record();
-  const { width, height } = await bench.page.evaluate(() => window.asked.video);
+  const { width, height, frameRate } = await bench.page.evaluate(() => window.asked.video);
   assert.deepEqual([width.max, height.max], [2560, 1440]);
+  assert.equal(frameRate.max, 10); // the camera film needs the encoder more
   assert.match(tried[0], /avc1\.640033/); // 2560 by 1174 is too big for level 4.2
   assert.equal(films.length, 1);
   assert.deepEqual(files, [films[0].file]);

@@ -43,30 +43,64 @@ export function viewFrom(asked, shown) {
 const tidy = (sentence) => sentence.toLowerCase().replace(/’/g, "'").replace(/[-\s]+/g, ' ').replace(/\b(left|right) hand (?=sides?\b)/g, '$1 ').trim();
 const THE = '(?:the|our|my|its|your)';
 const OPENING = '^(?:(?:oh|ok|okay|also|and|so|now|well|um|uh) )*';
+// Only words that start something new: "the back hinge" is a hinge, not the back.
+const MORE = "(?: (?:of|look|see|and|but|so|now|then|here|there|where|which|with|it|it'?s|that|that'?s|this|there'?s|you|i|we|is|has|okay)(?: .*)?)?";
 const SHOWN = Object.entries(WORDS).map(([id, words]) => [
   id,
   new RegExp(
     OPENING +
     "(this is |here is |here'?s |that is |that'?s |showing |(?:let'?s )?(?:look at|check out) |(?:look at (?:this|that|it) )?(?:(?:and|so|now) )?you can (?:also |now )?see )?" +
     `((?:more )?${THE} )?(?:${words.source})( side| view| face| up)?` +
-    // Only words that start something new: "the back hinge" is a hinge, not the back.
-    "( (?:of|look|see|and|but|so|now|then|here|there|where|which|with|it|it'?s|that|that'?s|this|there'?s|you|i|we|is|has|okay)(?: .*)?)?$",
+    `(${MORE})$`,
   ),
   // "This is what the front looks like". With more after it, it says what is wrong instead.
   new RegExp(`${OPENING}(?:(?:this is|that is|that'?s|here'?s) )?(?:what |how )?${THE} (?:${words.source})(?: side| view| face)?(?: of (?:it|(?:${THE}|this) \\w+))? looks? like(?: this| that)?(?: now| here| right here)?$`),
 ]);
 
+// "That's the back, not the front" and "that's not the front, that's the back": one side is affirmed and another denied.
+// `yes` and `no` are the sides, `the` and `kind` are the words that make a "right" or an "inside" a side.
+const ANY_SIDE = Object.keys(SIDE_NAMES).map((id) => WORDS[id].source).join('|');
+const KIND = '(?: side| view| face)';
+const OF = `(?: of (?:it|(?:${THE}|this|that)(?: \\w+){1,3}?))?`;
+const SURELY = '(?:actually |really |clearly |just )?';
+const POINTED = '(?:this|that|it)(?: one| side)?';
+const IS = `${POINTED}(?: is|'?s) ${SURELY}`;
+const IS_NOT = `${POINTED} (?:${SURELY}isn'?t|is ${SURELY}not) |${POINTED}'?s ${SURELY}not `;
+const YES = `(?:more )?(?<the>${THE} )?(?<yes>${ANY_SIDE})(?<kind>${KIND})?`;
+const NO = `(?:${THE} )?(?<no>${ANY_SIDE})${KIND}?`;
+const CORRECTING = '^(?:(?:oh|ok|okay|also|and|so|now|well|um|uh|no|nope|but|wait|sorry|actually|yeah|yes|i think|i mean|i said) )*';
+const CORRECTED = [
+  `${IS}${YES}${OF} (?:and )?(?:not |${IS_NOT})${NO}${MORE}`,
+  `(?:${IS_NOT})${NO}${OF} (?:no |but )?${IS}${YES}${MORE}`,
+  `(?:${IS_NOT})${NO}${OF} but (?:rather )?${YES}${OF}`,
+].map((words) => new RegExp(`${CORRECTING}${words}$`));
+const SIDE_TOO = new RegExp(`^ and (?:now )?(?:${IS})?(?:${THE} )?(?:${ANY_SIDE})${KIND}?$`); // "the front and the back"
+const sideCalled = (word) => Object.keys(SIDE_NAMES).find((id) => new RegExp(`^(?:${WORDS[id].source})$`).test(word));
+
+function sideCorrected(plain) {
+  for (const pattern of CORRECTED) {
+    const said = pattern.exec(plain)?.groups;
+    if (!said) continue;
+    const side = sideCalled(said.yes);
+    if (side === sideCalled(said.no)) return null;
+    return ['right', 'inside'].includes(side) && !said.the && !said.kind ? null : side;
+  }
+  return null;
+}
+
 // The side a sentence says is being shown, or null. A side that is only
 // mentioned as a place, or a "right" that means yes, is not one.
 export function sideShown(sentence) {
   const plain = tidy(sentence.replace(/[.,!?]/g, ''));
+  const corrected = sideCorrected(plain);
+  if (corrected) return corrected;
   for (const [id, pattern, looksLike] of SHOWN) {
     if (looksLike.test(plain)) return id;
     const m = pattern.exec(plain);
     if (!m) continue;
     const [, lead, the, kind, more] = m;
     const introduced = lead && the;
-    if (more && !introduced) return null;
+    if (more && (!introduced || SIDE_TOO.test(more))) return null;
     if (id === 'right' && !introduced && (!kind || kind === ' up')) return null;
     if (id === 'inside' && !the && !kind) return null; // "that's inside" says where something is
     return id;

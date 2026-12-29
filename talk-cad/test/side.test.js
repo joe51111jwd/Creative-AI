@@ -42,6 +42,35 @@ test('a side that is only mentioned gives nothing', () => check([
   ['back there', null],
 ]));
 
+test('correcting a side gives the one that is affirmed, with or without the commas', () => {
+  for (const [sentence, side] of [
+    ["That's the back, not the front.", 'back'],
+    ['No, this is the left side, not the right.', 'left'],
+    ["This isn't the front, it's the back.", 'back'],
+    ["That's not the top, that's the bottom.", 'bottom'],
+    ['No, that’s the right side, not the left-hand side.', 'right'],
+    ['It is not the bottom, but the top.', 'top'],
+    ["That's the back of the tape measure, not the front.", 'back'],
+    ["Wait, that's actually the underside, not the top.", 'bottom'],
+    ["That's not the back, this is the inside.", 'inside'],
+    ["That's not the front, that's the back, so there's a hole.", 'back'],
+    ["That's not the front.", null],
+    ["No, this isn't the left side.", null],
+    ["That's not the front, not the back.", null],
+    ["That's not the front or the back.", null],
+    ["That's the front and the back.", null],
+    ["That's the front, and that's the back.", null],
+    ['This is the left or the right.', null],
+    ["That's right, not the left.", null],
+    ["That's the back hinge, not the front hinge.", null],
+    ["That's not the front, that's the back hinge.", null],
+    ["That's not the front, but the back is flat.", null],
+    ['The hole is on the back, not the front.', null],
+  ]) {
+    check([[sentence, side], [sentence.replaceAll(',', ''), side], [plainWords(sentence), side]]);
+  }
+});
+
 test('so do the ways they say it in a recording, for every side', () => {
   check([
     ['This is what the front looks like', 'front'],

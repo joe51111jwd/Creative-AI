@@ -1322,6 +1322,7 @@ const BY_AMOUNT = [
   [/^(?:make )?(?<piece>.+?)(?: should be)? # (?<word>\w+)$/, GROWS, SHRINKS], // "make the length 10 mm longer"
   [/^(?:make )?(?<piece>.+?)(?: should be)? (?<word>\w+) by #$/, GROWS, SHRINKS], // "make the wall thicker by 1 mm"
   [/^(?<piece>.+)(?: is| are|'s) # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH], // "it's 10 mm too long"
+  [/^(?<piece>.+)(?: is| are|'s) too (?<word>\w+) by #$/, TOO_LITTLE, TOO_MUCH], // "it's too long by 10 mm"
   [/^(?<adds>add) # to (?<piece>.+)$/, { undefined: [] }, {}],
   [/^(?:take|(?<cuts>remove|cut|shave)) # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
   [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, REDUCE], // "reduce the width by 5 mm", "reduce the width to 40 mm"
@@ -1525,7 +1526,7 @@ const TIMES = { double: 2, triple: 3, halve: 0.5 };
 const WHOLE_PART = new Set(['it', 'the part', 'the model', 'the whole thing', 'the whole part', 'the whole model']);
 
 // "The hole 1 mm bigger" names no kind of size, so the hole must have only one.
-const ANY_KIND = new Set(['bigger', 'larger', 'smaller', 'big', 'large']);
+const ANY_KIND = new Set(['bigger', 'larger', 'smaller', 'big', 'large', 'small']);
 const SIZE_KINDS = new Set([...Object.values(DESCRIBES), 'radius', 'size']);
 const NAMES_SIZE = new Set([...SIZE_KINDS, 'angle', 'count', 'spacing', 'distance', 'pitch']);
 // A bigger hole is not a deeper one, and 1 mm more across is only half of that in the radius.

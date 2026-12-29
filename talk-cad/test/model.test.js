@@ -1078,6 +1078,8 @@ test('a size is changed at once by an amount', () => {
     ['take 5 mm off the width', 'w', 45],
     ['the length is 10 mm too short', 'l', 170],
     ['the length is 10 mm too long', 'l', 150],
+    ['the length is too short by 10 mm', 'l', 170],
+    ['the wall is too thin by 1 mm', 't', 4],
     ['okay, make the length ten millimeters shorter please', 'l', 150],
     ['the wall should be half a millimeter thicker', 't', 3.5],
     ['make the hole 2 mm deeper', 'd', 8],
@@ -1093,7 +1095,7 @@ test('a size is changed at once by an amount', () => {
     'the wall 3 mm thinner', 'take 60 mm off the width', // nothing left
     'make the length 1 mm thinner', 'make the width 5 mm longer', 'the wall is 1 mm too short', 'make the length 5 degrees longer', 'add 5 mm to the tilt angle', // does not fit
     'is the length 10 mm too short', 'the length is 10 mm too short?', 'can you make the length 10 mm longer?', 'should the wall be 1 mm thinner',
-    'do not make the length 10 mm longer', "don't add 10 mm to the length", 'the length is not 10 mm too short', 'make the length not 10 mm longer',
+    'do not make the length 10 mm longer', "don't add 10 mm to the length", 'the length is not 10 mm too short', 'the length is not too short by 10 mm', 'is the length too short by 10 mm', 'the wall is too short by 1 mm', 'make the length not 10 mm longer',
     'the length is 10 mm longer', 'make the length 10 mm longer at the end', 'make the length 10 mm longer and the width 5 mm wider', 'make the length half longer', 'make the length and width 5 mm bigger',
   ];
   for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
@@ -1746,6 +1748,31 @@ test('bigger and smaller change the only size of the thing they name', () => {
   }
 });
 
+test('"too small" and "too thin by 1 mm" change a size at once, as "too big" does', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = withParams({ d: size('Hole diameter', 5), t: size('Wall thickness', 2), w: size('Overall width', 40), h: size('Overall height', 60), l: size('Overall length', 160), s: size('Slot depth', 8), c: size('Corner radius', 4) });
+  const cases = [
+    ['the hole is 1 mm too small', 'd', 6],
+    ['the hole is 1 mm too big', 'd', 4],
+    ['the holes are 1 mm too small', 'd', 6],
+    ['the wall is 1 mm too small', 't', 3],
+    ['it is too wide by 5 mm', 'w', 35],
+  ];
+  const [little, much] = [{ short: 'l', narrow: 'w', low: 'h', thin: 't', shallow: 's', small: 'd' }, { long: 'l', wide: 'w', high: 'h', tall: 'h', thick: 't', deep: 's', big: 'd', large: 'd' }];
+  const names = { l: 'length', w: 'width', h: 'height', t: 'wall', s: 'slot', d: 'hole' };
+  for (const [words, change] of [[little, 1], [much, -1]]) {
+    for (const [word, param] of Object.entries(words)) cases.push([`the ${names[param]} is too ${word} by 1 mm`, param, p.params[param].value + change]);
+  }
+  for (const [said, param, value] of cases) assert.deepEqual(quickEdits(said, p)?.map((l) => [l.param, l.value]), [[param, value]], said);
+  assert.deepEqual(quickEdits('the hole is too small by 1 mm and the wall is too thin by 1 mm', p)?.map((l) => [l.param, l.value]), [['d', 6], ['t', 3]]);
+
+  const toClaude = ['the hole is 1 mm too small?', 'is the hole 1 mm too small', 'the hole is not 1 mm too small', 'the hole is too big by 5 mm', 'the hole is too small by 1 degree', 'the hole is too small by 1 mm at the top',
+    'the corner is 1 mm too small', 'the slot is 1 mm too small', 'the arm is 1 mm too small', 'the hole is too small by 10 percent'];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  const two = withParams({ a: size('Hole diameter', 5), b: size('Large hole diameter', 7) });
+  for (const said of ['the hole is 1 mm too small', 'the hole is too small by 1 mm']) assert.equal(quickEdits(said, two), null, `${said}: two holes fit`);
+});
+
 test('a size is set at once from another size', () => {
   const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'guess'), h: size('Height', 30), t: size('Wall thickness', 2), s: size('Slot width', 0.5, 'in'), a: size('Tilt angle', 30, 'deg'), b: size('Bevel angle', 40, 'deg'), n: size('Hole count', 3, ''), r: size('Rib count', 5, '') });
@@ -2058,6 +2085,8 @@ test('the overall size is changed at once by an amount or a percentage', () => {
     ['the model is 10 mm too long', 'l', 150],
     ['it is 5 mm too narrow', 'w', 45],
     ["the wall's 1 mm too thick", 't', 2],
+    ['it is too wide by 5 mm', 'w', 35],
+    ["it's too narrow by 5 mm", 'w', 45],
     ['make it 10 percent longer', 'l', 176],
     ['10 percent longer', 'l', 176],
     ['it should be 10% wider', 'w', 44],
@@ -2070,11 +2099,12 @@ test('the overall size is changed at once by an amount or a percentage', () => {
 
   const toClaude = [
     'make it 10 mm bigger', 'make it 10 percent bigger', 'increase it by 10 mm', 'add 10 mm to it', // which size?
-    'make it 10 mm shorter', "it's 10 mm too short", // the length or the height
+    'make it 10 mm shorter', "it's 10 mm too short", "it's too short by 10 mm", // the length or the height
     'make it 1 mm thicker', 'make it 5 degrees longer', // does not fit
     'make it 40 mm narrower', "it's 200 mm too long", 'make it 100 percent narrower', // nothing left
     'is it 10 mm too long', 'should it be 10 mm longer', 'it is 10 mm longer', "it's 10 mm longer", "don't make it 10 mm longer", "it's not 10 mm too long",
-    "it's 10 percent too long", '10 percent too long', "it's 10 percent too short",
+    "it's 10 percent too long", '10 percent too long', "it's 10 percent too short", "it's too long by 10 percent", "it's too long by a third",
+    "it's 10 mm too small", "it's too small by 10 mm", "it's too big by 10 mm", // which size?
     'make it 10 mm longer at the end', 'raise it by 5 mm', 'lower it by 5 mm', // may move it
   ];
   for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);

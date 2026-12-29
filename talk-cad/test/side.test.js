@@ -189,6 +189,27 @@ test('asking to see a side works in other everyday words too', () => {
   for (const sentence of ['See inside.', 'See inside it.']) assert.ok(insideAsked(plainWords(sentence)), sentence);
 });
 
+test('the words of people who know CAD ask for the corner view and for the inside', () => {
+  for (const [sentence, view, inside = false] of [
+    ['Isometric view.', 'iso'], ['Show me the isometric view.', 'iso'], ['Show me an isometric view of the stapler.', 'iso'], ['3D view.', 'iso'], ['Show me the 3-D view.', 'iso'],
+    ['Corner view.', 'iso'], ['Go to the corner view.', 'iso'],
+    ['Show it from behind.', 'back'], ['Show me the model from behind.', 'back'], ['Show me the stapler from behind.', 'back'], ['View from behind.', 'back'],
+    ['Look at it from the side.', 'right'], ['Look at it from the top.', 'top'], ['Look at it from above.', 'top'], ['Look at it from behind.', 'back'],
+    ['Look at the part from the left.', 'left'], ['Show me it from below.', 'bottom'],
+    ['Cross section.', null, true], ['Cross-section view.', null, true], ['Section view.', null, true], ['Show me a cross section.', null, true], ['Show me the cross section.', null, true],
+    ['Show me a section view.', null, true], ['Show me a cross section of the stapler.', null, true], ['Show me the cross section of it.', null, true],
+    ['Slice it in half.', null, true], ['Slice it open.', null, true], ['Cut it through the middle.', null, true], ['Slice the model in half.', null, true], ['Cut the stapler open.', null, true],
+    ['Show me a cross section of the lid.', null], ['Section view of the lid.', null], ['Slice the lid in half.', null], ['Cut the lid through the middle.', null],
+    ['The cross section is a U.', null], ['This is the cross section.', null], ['Slice it in half at 20 mm.', null], ['Cut it through the middle of the lid.', null], ['Show me a section.', null],
+    ['Show me the lid from behind.', null], ['Look at the lid from the side.', null], ['Look at it.', null], ['Look at it from the side of the lid.', null], ['Behind.', null],
+    ['Isometric view of the lid.', null], ['Show me the corner.', null], ['Make the 3D view bigger.', null],
+    ['Turn it over.', null], ['Turn it around.', null], ['Flip it.', null],
+  ]) {
+    assert.equal(viewAsked(plainWords(sentence), 'Stapler'), view, sentence);
+    assert.equal(insideAsked(plainWords(sentence), 'Stapler'), inside, sentence);
+  }
+});
+
 test('showing a side yourself is not asking to see it', () => {
   for (const [sentence, side] of [
     ['You can see the back', 'back'], ['Now you can see the inside', 'inside'], ['This is the back', 'back'], ['the back view', 'back'],

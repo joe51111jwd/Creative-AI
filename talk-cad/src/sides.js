@@ -57,21 +57,29 @@ export function sideShown(sentence) {
 }
 
 const FACE = '(front|back|left|right|top|bottom|under ?side|side)';
-const FROM = `from (?:the ${FACE}(?: side)?|(above|below|underneath))`;
+const FROM = `from (?:the ${FACE}(?: side)?|(above|below|underneath|behind))`;
 const THING = '(?<thing>it|the .+)';
 // How people start when they ask to see something. "You can see" is not here: then they show it themselves.
 const ASK = "(?:show(?: me)?|let me see|(?:can|could) i see|(?:i want|i'd like|i would like) to see)";
+const CORNER = '(isometric|3[- ]?d|corner) view';
 const VIEW_ASKED = [
   `${ASK} (?:the ${FACE}(?: side)?(?: view)?|a ${FACE}(?: side)? view)(?: of ${THING})?`,
   `${ASK}(?: ${THING})? ${FROM}`,
+  `look at ${THING} ${FROM}`,
   `view ${FROM}`,
   `turn ${THING} to the ${FACE}(?: side)?(?: view)?`,
   `(?:go to (?:the|a) )?${FACE} view`,
+  `(?:(?:${ASK}|go to) (?:the|an?) )?${CORNER}(?: of ${THING})?`,
   `${ASK} the (whole)(?: thing| model)`,
   'reset the (view)',
 ].map((words) => new RegExp(`^${words}$`));
-const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', whole: 'iso', view: 'iso' };
-const INSIDE_ASKED = new RegExp(`^(?:${ASK} (?:the )?inside(?:(?: of)? ${THING})?|(?:look|see) inside(?: it)?|cut it (?:open|in half))$`);
+const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', behind: 'back', whole: 'iso', view: 'iso', isometric: 'iso', '3d': 'iso', corner: 'iso' };
+const INSIDE_ASKED = [
+  `${ASK} (?:the )?inside(?:(?: of)? ${THING})?`,
+  '(?:look|see) inside(?: it)?',
+  `(?:${ASK} (?:the|a) )?(?:cross[- ]?section(?: view)?|section view)(?: of ${THING})?`,
+  `(?:cut|slice) ${THING} (?:open|in half|through the middle)`,
+].map((words) => new RegExp(`^${words}$`));
 
 // Whether "it" or "the ..." means the whole part, and not one piece of it.
 const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^the /, '');
@@ -82,7 +90,7 @@ export function viewAsked(plain, name = '') {
   for (const pattern of VIEW_ASKED) {
     const m = pattern.exec(plain);
     if (!m || (m.groups?.thing && !isWhole(m.groups.thing, name))) continue;
-    const side = m.slice(1).find((word) => word && word !== m.groups?.thing).replace(' ', '');
+    const side = m.slice(1).find((word) => word && word !== m.groups?.thing).replace(/[- ]/, '');
     return VIEW_OF[side] ?? side;
   }
   return null;
@@ -90,8 +98,10 @@ export function viewAsked(plain, name = '') {
 
 // Whether a whole sentence, in plain words, asks to see the model cut open.
 export function insideAsked(plain, name = '') {
-  const m = INSIDE_ASKED.exec(plain);
-  return Boolean(m) && (!m.groups.thing || isWhole(m.groups.thing, name));
+  return INSIDE_ASKED.some((pattern) => {
+    const m = pattern.exec(plain);
+    return Boolean(m) && (!m.groups?.thing || isWhole(m.groups.thing, name));
+  });
 }
 
 // What can follow a side that is meant itself. After any other word it only says

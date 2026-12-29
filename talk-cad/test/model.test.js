@@ -756,6 +756,42 @@ test('a bare number answers the size Claude just asked for', () => {
   assert.equal(quickEdit('8 mm', part), null);
 });
 
+test('a few words around the size Claude just asked for do not send it to Claude', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ l: size('Overall length', 150), d: size('Hole diameter', 8), a: size('Tilt angle', 150, 'deg') });
+  const answers = [
+    ["I think it's 160", 160],
+    ["no, it's 170", 170],
+    ['No, no, 170.', 170],
+    ['just over six inches', 6, 'in'],
+    ["it's just under 6 inches", 6, 'in'],
+    ['160 millimeters from end to end', 160],
+    ['160 end to end', 160],
+    ['looks like 160', 160],
+    ["it looks like it's 160", 160],
+    ['it comes to 160', 160],
+    ['yeah, I’d say roughly 160 or so', 160],
+    ['yes, around a hundred and sixty', 160],
+    ['maybe 16 cm edge to edge', 16, 'cm'],
+    ['160 mm from edge to edge', 160],
+    ["it's 160 across", 160],
+    ['160 mm in total', 160],
+    ["it's 160 in total", 160],
+    ['160 on the ruler', 160],
+    ['it should be around 160', 160],
+  ];
+  for (const [said, value, unit = 'mm'] of answers) {
+    assert.deepEqual(quickEdit(said, p, 'mm', ['l']), { param: 'l', value, unit, source: 'said', label: 'Overall length' }, said);
+    assert.equal(quickEdit(said, p), null, `${said}, with nothing asked for`);
+    assert.equal(quickEdit(said, p, 'mm', ['l', 'd']), null, `${said}, with two sizes asked for`);
+    assert.equal(quickEdit(said, p, 'mm', ['d']), null, `${said}, too far from the present size`);
+  }
+  const toClaude = ['no, the hole is 170', "it's 160 without the handle", "it's not 160", 'no, not 160', "no, it isn't 160", "I don't think it's 160", "it's no 160", 'maybe 160 or 170', 'I think 160 by 40',
+    'yeah, is it 160', 'I think it is 160?', 'maybe is it 160', 'around half', 'a third in total', '5 feet 6 in total', 'over 160', '160 from the end', 'I think 160 degrees', 'no, 10 longer'];
+  for (const said of toClaude) assert.equal(quickEdit(said, p, 'mm', ['l']), null, said);
+  assert.equal(quickEdit('I think 160 mm', p, 'mm', ['a']), null, 'a length is no angle');
+});
+
 test('filler is told apart from talk', () => {
   for (const t of ['Um', 'Umm...', 'Okay so', 'There you go.', 'Oh, well, right', 'YEAH!', 'Hmm, ok. There you go']) assert.equal(onlyFiller(t), true, t);
   for (const t of ['okay make it longer', 'right side', '', '...', 'so 5', 'there you', 'yes', 'no']) assert.equal(onlyFiller(t), false, t);

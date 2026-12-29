@@ -748,6 +748,12 @@ const FILLER = new Set('the a an is are its it it\'s this that make set change t
 // "Should be 40" is no question.
 const QUESTION = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )*(?:is|are|should(?! be)) /;
 
+// What people say around a number they read off a ruler: "no, I think it's just over 160 from end to end".
+// These count only in the answer to a question for one size. "No" must come first, as "it's no 160" denies it.
+const REPLY = /^(?:(?:okay|ok|so|um|uh|and|now|actually|please|no|yeah|yes) )+/;
+const HEDGES = /(?<=^| )(?:i think|i'd say|looks like|comes to|just over|just under|roughly|around|maybe) /g;
+const SPAN = /(?: (?:(?:from )?(?:end to end|edge to edge)|across|in total|or so|on the ruler))+$/;
+
 // "Half", "two thirds", but not "two and a half" or "3/8".
 const onlyFraction = (said) => said.some((t) => Object.hasOwn(DENOM, t)) && !said.includes('and');
 
@@ -807,7 +813,8 @@ function changedBy(text, w, { value, unit, from, to }, part, fallbackUnit) {
 // that is near the present size, and so will "the wall is 4 mm thick". A change by an amount
 // is worked out by changedBy(). Anything richer goes to Claude, and so do a question,
 // a "half" without a unit, which may mean half of the present size, and a
-// "3/8" that may be inches or millimetres.
+// "3/8" that may be inches or millimetres. The answer to Claude's question may
+// have a few more words around it, see readOff().
 export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const { words: w, sizes } = readSizes(text);
   if (sizes.length !== 1) return null;
@@ -820,6 +827,8 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   if (whole) return saidLine(whole, sizes[0], w, part, fallbackUnit);
   const rest = w.filter((t, i) => (i < from || i >= to) && !FILLER.has(t));
   if (!rest.length) return asked.length === 1 ? answer(asked[0], sizes[0], w, part, fallbackUnit) : null;
+  const read = asked.length === 1 ? readOff(text) : null;
+  if (read) return answer(asked[0], read.size, read.words, part, fallbackUnit);
   const labels = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
   const hits = labels.filter(([, , label]) => label.length === rest.length && label.every((t) => rest.includes(t)));
   if (!hits.length) {
@@ -833,6 +842,20 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   }
   if (hits.length > 1) return null;
   return saidLine(hits[0][0], sizes[0], w, part, fallbackUnit);
+}
+
+// The one size in an answer such as "I think it's 160 or so", with its words, or null when it says anything else.
+function readOff(text) {
+  if (text.includes('?')) return null;
+  // The end goes first, as the "in" of "160 in total" would be read as inches.
+  const { words: w, sizes } = readSizes(words(text).join(' ').replace(SPAN, ''));
+  if (sizes.length !== 1) return null;
+  const { unit, from, to } = sizes[0];
+  if (!unit && onlyFraction(w.slice(from, to))) return null;
+  const before = w.slice(0, from).map((t) => `${t} `).join('').replace(REPLY, '').replace(HEDGES, '');
+  if (QUESTION.test(before)) return null;
+  const rest = [...before.split(' ').filter(Boolean), ...w.slice(to)];
+  return rest.every((t) => FILLER.has(t)) ? { words: w, size: sizes[0] } : null;
 }
 
 const WHOLE = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please|let's|make|set) )*the (?:part|whole thing|whole part)(?: (?:is|to|be|should|now|about|actually|exactly|just|measures))*$/;

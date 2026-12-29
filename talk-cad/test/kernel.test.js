@@ -7119,6 +7119,48 @@ test.slow('a pocket for an oval piece with domes leaves the gap all round it', (
   gapAllRound([domedPiece([[0, { kind: 'ellipse', w: 20, h: 14 }], [12, { kind: 'ellipse', w: 16, h: 11 }]], { ruled: false, dome: { start: 2, end: 4 } })], 0.4);
 });
 
+// A block with a pocket for a piece with two outlines, such as a computer mouse or a tool handle.
+const mouseStep = (more = {}) => ({
+  id: 't', group: 'tool', type: 'extrude', axis: '+Y', both: true, depth: 60, at: [0, 0, 10],
+  shape: { kind: 'path', start: [-60, 0], to: [[60, 0], [60, 14], { curve: [[30, 34], [-20, 38], [-60, 18]] }] },
+  within: { axis: '+Z', shape: { kind: 'path', start: [-60, -24], to: [{ curve: [[0, -30], [60, -18]] }, [60, 18], { curve: [[0, 30], [-60, 24]] }, [-60, -24]] } },
+  ...more,
+});
+const twoOutlines = (steps, gap = 0.4) => {
+  const out = kernel.build(part([block(150, 70, 20, { shape: { kind: 'rect', w: 150, h: 70, r: 8 } }), ...steps, pocketFor('tool', { gap })]));
+  clean(out);
+  const [base, piece, ...more] = kernel.body().solids.sort((a, b) => b.boundingBox.width - a.boundingBox.width);
+  assert.equal(more.length, 0);
+  near(leastGap(base, piece), gap, 0.1);
+  // Only at a corner is the wall further off, and never by more than the corner of a square.
+  const walls = base.faces.filter((face) => {
+    const [x, y, z] = face.center.toTuple();
+    return Math.abs(x) < 70 && Math.abs(y) < 34 && z > 0.01 && z < 19.99;
+  });
+  assert.ok(walls.length > 3);
+  for (const wall of walls) {
+    const { vertices } = wall.mesh({ tolerance: 0.2, angularTolerance: 0.5 });
+    const every = 3 * Math.ceil(vertices.length / 3 / 8);
+    for (let i = 0; i < vertices.length; i += every) {
+      const found = measureDistanceBetween(makeVertex(vertices.slice(i, i + 3)), piece);
+      assert.ok(found > gap * 0.95 && found < gap * 1.5, `the gap is ${found}`);
+    }
+  }
+};
+
+test('a pocket for a piece with two outlines leaves the gap all round it', () => {
+  twoOutlines([mouseStep()]);
+  const side = { kind: 'path', start: [-40, -15], to: [{ curve: [[0, -22], [40, -10]] }, [40, 12], [-40, 18]] };
+  twoOutlines([mouseStep({ axis: '-Y', at: [5, 3, 14], shape: { kind: 'rect', w: 90, h: 12, r: 3 }, within: { axis: '-Z', at: [8, 2, 0], shape: side } })]);
+});
+
+test.slow('a pocket for a piece with two outlines fits when it is turned, shifted, or has more on it or cut out of it', () => {
+  twoOutlines([mouseStep({ rot: { axis: 'Z', deg: 5 } })], 1);
+  twoOutlines([mouseStep({ within: { axis: '+X', at: [0, 0, 20], shape: { kind: 'circle', d: 40 } } })]);
+  twoOutlines([mouseStep(), { id: 'stem', group: 'tool', type: 'cylinder', axis: '-Z', at: [0, 0, 12], d: 10, h: 8 }]);
+  twoOutlines([mouseStep(), { id: 'slot', group: 'tool', type: 'extrude', op: 'cut', axis: '+Z', at: [30, 0, 5], depth: 40, shape: { kind: 'rect', w: 14, h: 6 } }]);
+});
+
 test('a pocket for a piece with a closed space inside leaves nothing standing in it', () => {
   const cube = (id, w, more) => ({ id, type: 'extrude', axis: '+Z', both: true, group: 'bud', at: [0, 0, 15], depth: w, shape: { kind: 'rect', w, h: w }, ...more });
   const out = kernel.build(caseWithBud(12, cube('box', 10), cube('space', 6, { op: 'cut' }), pocketFor('bud')));

@@ -2096,16 +2096,18 @@ export function createKernel(r) {
     }
   }
 
-  // What of a solid also lies inside a second outline, which runs right through it.
-  function cutTo(solid, outline, { axis, at }, num) {
+  // A second outline, extruded so far that it runs right through a solid.
+  function rightThrough(solid, outline, { axis, at }, num) {
     const ax = axisOf(axis);
     const { u, n, sign } = SKETCH[ax.letter];
     const k = 'XYZ'.indexOf(ax.letter);
     const [low, high] = solid.boundingBox.bounds;
     const from = points(at, num)[0].map((v, i) => (i === k ? low[k] - 1 : v));
-    const second = outline.sketchOnPlane(new r.Plane(from, u, n)).extrude((high[k] - low[k] + 2) * sign);
-    return solid.intersect(second);
+    return outline.sketchOnPlane(new r.Plane(from, u, n)).extrude((high[k] - low[k] + 2) * sign);
   }
+
+  // What of a solid also lies inside a second outline.
+  const cutTo = (solid, outline, within, num) => solid.intersect(rightThrough(solid, outline, within, num));
 
   function keepWithin(solid, within, num, warn) {
     const shared = cutTo(solid, drawWithin(within, num, warn), within, num);
@@ -6202,6 +6204,36 @@ export function createKernel(r) {
     return null;
   }
 
+  // One solid larger all round by the gap, or null.
+  function largerSolid(solid, gap) {
+    const straight = largerStraight(solid, gap);
+    if (straight) return straight;
+    const out = offsetSolid(solid, gap);
+    // Where a soft joint curves tighter than the gap, the offset turns inside out and comes too near.
+    return out && keepsClear(outerShell(out), solid, gap) ? out : null;
+  }
+
+  // An extrude with a second outline drawn again, larger all round by the gap: often its edges, where the two outlines
+  // meet, can't be moved. What lies in both larger outlines is clear of the piece when each is clear of its own, so
+  // the slow measuring between the curved sides is not needed. Null for any other step, and when it does not work out.
+  function largerWithin(f, gap, num) {
+    if (!trimmedWithin(f) || [f.round, f.hollow, f.outside].some(isGiven)) return null;
+    const larger = (prism) => {
+      const parts = prism.solids.map((solid) => largerSolid(solid, gap));
+      if (!parts.length || parts.includes(null)) throw new Error('an outline could not be moved');
+      return parts.reduce((a, b) => a.fuse(b));
+    };
+    try {
+      const both = tools({ ...f, within: undefined }, num, () => null).map((own) => {
+        const first = larger(own);
+        return first.intersect(larger(rightThrough(first, drawWithin(f.within, num), f.within, num)));
+      });
+      return both.every((solid) => volumeOf(solid) > 0 && sound(solid)) ? place(both, f, num) : null;
+    } catch {
+      return null;
+    }
+  }
+
   // The body made again from its steps, each larger by the gap. A cut gets smaller by it, and
   // a soft joint curves less by it. Null when that fails or does not give the gap.
   function grownSteps(body, chain, gap, num) {
@@ -6216,7 +6248,7 @@ export function createKernel(r) {
           if (out && smaller.length) out = combine(out, smaller, 'cut');
           continue;
         }
-        const larger = largerDomes(f, gap, num) ?? solids.map((s) => offsetSolid(s, gap));
+        const larger = largerDomes(f, gap, num) ?? largerWithin(f, gap, num) ?? solids.map((s) => offsetSolid(s, gap));
         if (larger.includes(null)) return null;
         if (made.op === 'intersect') {
           out = larger.reduce((a, s) => a.intersect(s), out);
@@ -6413,18 +6445,14 @@ export function createKernel(r) {
   // The solids of a finished body, larger all round by the gap, or null. Only the outside of each is
   // grown, so that a closed space inside the piece is not left standing in the pocket.
   function growAll(finished, steps, gap, num) {
+    const drawn = steps.length === 1 && largerWithin(steps[0].f, gap, num);
+    if (drawn) return drawn.flatMap((s) => s.solids);
     const piece = withoutThreads(finished, steps, num);
     for (const { body, chain } of pocketShapes(piece.body, piece.chain, num)) {
       const whole = [];
       for (const solid of body.solids) {
-        const straight = largerStraight(solid, gap);
-        if (straight) {
-          whole.push(straight);
-          continue;
-        }
-        const out = offsetSolid(solid, gap);
-        // Where a soft joint curves tighter than the gap, the offset turns inside out and comes too near.
-        if (!out || !keepsClear(outerShell(out), solid, gap)) break;
+        const out = largerSolid(solid, gap);
+        if (!out) break;
         whole.push(out);
       }
       const out = whole.length === body.solids.length ? whole : chain && grownSteps(body, chain, gap, num);

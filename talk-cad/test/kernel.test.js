@@ -236,6 +236,88 @@ test('changing one size rebuilds correctly from the cache', () => {
   assert.equal(out.ghosts.base.length, 1);
 });
 
+// A 40 x 20 x 5 base with an arm of 30 x 10 x 4 lying on it, hinged at the base's left end.
+const hinged = (now, more = [], params) => ({
+  ...part([block(40, 20, 5), block(30, 10, 4, { id: 'top', group: 'arm', at: [-5, 0, 5] }), ...more], params),
+  joints: [{ id: 'lid', group: 'arm', axis: '-Y', at: [-20, 0, 5], min: 0, max: 90, now }],
+});
+
+test('a group turns on its hinge as its own body', () => {
+  let out = kernel.build(hinged(0));
+  clean(out);
+  boxIs(out, [[-20, -10, 0], [20, 10, 9]]);
+  near(out.volume, 4000 + 1200);
+  out = kernel.build(hinged(90));
+  clean(out);
+  boxIs(out, [[-24, -10, 0], [20, 10, 35]]);
+  near(out.volume, 4000 + 1200);
+  boxIs(kernel.build(hinged(500)), [[-24, -10, 0], [20, 10, 35]]);
+  const alone = hinged(90);
+  alone.features.shift();
+  boxIs(kernel.build(alone), [[-24, -5, 5], [-20, 5, 35]]);
+});
+
+test('steps change only the body of their own group', () => {
+  const hole = { id: 'h', type: 'hole', at: [0, 0, 9], d: 4 };
+  near(kernel.build(hinged(0, [{ ...hole, group: 'arm' }])).volume, 5200 - PI * 4 * 4);
+  near(kernel.build(hinged(0, [hole])).volume, 5200 - PI * 4 * 5);
+  const out = kernel.build(hinged(0, [{ id: 'f', type: 'fillet', r: 2, edges: { dir: 'Z' }, group: 'arm' }, { id: 's', type: 'shell', t: 1, open: '+Z' }]));
+  clean(out);
+  near(out.volume, 4000 - 38 * 18 * 4 + 1200 - (16 - PI * 4) * 4);
+  assert.match(kernel.build(hinged(0, [{ ...hole, group: 'lever' }])).problems[0].text, /no solid to cut/);
+});
+
+test('pieces are counted within a group, not between groups', () => {
+  const far = { id: 'far', type: 'sphere', at: [100, 0, 0], d: 5 };
+  clean(kernel.build(hinged(0, [{ ...far, group: 'knob' }])));
+  assert.match(kernel.build(hinged(0, [{ ...far, group: 'arm' }])).problems[0].text, /group "arm" is in 2 separate pieces/);
+});
+
+test('turning a hinge rebuilds no steps', async () => {
+  let made = 0;
+  const watched = await loadKernel((r) => ({ drawRoundedRectangle: (...a) => (made++, r.drawRoundedRectangle(...a)) }));
+  const params = { x: { value: -20, unit: 'mm' } };
+  const p = hinged(0, [], params);
+  p.joints[0].at[0] = 'x';
+  watched.build(p);
+  assert.equal(made, 2);
+  for (const now of [30, 90, 0, 90]) {
+    p.joints[0].now = now;
+    near(watched.build(p).volume, 5200);
+  }
+  boxIs(watched.build(p), [[-24, -10, 0], [20, 10, 35]]);
+  params.x.value = -30;
+  boxIs(watched.build(p), [[-34, -10, 0], [20, 10, 45]]);
+  assert.equal(made, 2);
+});
+
+test('highlights turn with their group, also for a row of holes', () => {
+  const row = { id: 'row', type: 'hole', group: 'arm', at: [[-15, 0, 9], [-10, 0, 9], [-5, 0, 9], [0, 0, 9]], d: 2, depth: 2 };
+  const out = kernel.build(hinged(90, [row]), { ghosts: ['top', 'row'] });
+  clean(out);
+  const xs = out.ghosts.top[0].vertices.filter((v, i) => i % 3 === 0);
+  near(Math.min(...xs), -24);
+  near(Math.max(...xs), -20);
+  assert.equal(out.ghosts.row.length, 4);
+});
+
+test('a hinge that cannot be placed is reported and the part still shows', () => {
+  const p = hinged(90);
+  p.joints[0].at[0] = 'nope';
+  const out = kernel.build(p);
+  assert.equal(out.problems[0].id, 'lid');
+  boxIs(out, [[-20, -10, 0], [20, 10, 9]]);
+});
+
+test('exports hold every body where it is turned to', async () => {
+  kernel.build(hinged(90));
+  assert.equal((await kernel.step('stapler').text()).match(/MANIFOLD_SOLID_BREP\(/g).length, 2);
+  const stl = new DataView(await kernel.stl().arrayBuffer());
+  let top = 0;
+  for (let i = 0; i < stl.getUint32(80, true); i++) for (let k = 1; k < 4; k++) top = Math.max(top, stl.getFloat32(84 + i * 50 + k * 12 + 8, true));
+  near(top, 35);
+});
+
 test('exports are real files in millimetres', async () => {
   kernel.build(part([block(40, 30, 10)]));
   const step = await kernel.step('plate').text();

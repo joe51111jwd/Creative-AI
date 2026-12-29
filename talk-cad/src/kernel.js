@@ -34,7 +34,8 @@ const reason = (err) => {
 };
 
 export function createKernel(r) {
-  let cache = []; // [{ key, body, warnings }] after each step of the last build
+  let cache = []; // [{ key, body, problems }] after each step of the last build; body is that of the step's group
+  let shown = null; // every body of the last build, turned on its joint
 
   // ---------- 2D profiles ----------
 
@@ -306,7 +307,7 @@ export function createKernel(r) {
   }
 
   const combine = (body, list, how) => {
-    if (list.length > 3 && how === 'cut' && apart(list)) return body.cut(r.makeCompound(list));
+    if (list.length > 3 && how === 'cut' && apart(list)) return body.cut(r.makeCompound(list.map((s) => s.clone())));
     return list.reduce((acc, t) => acc[how](t), body);
   };
 
@@ -524,6 +525,24 @@ export function createKernel(r) {
     return out;
   }
 
+  // ---------- joints ----------
+
+  // How far each group is turned: group -> a function giving a turned copy.
+  function turns(part, num, problems) {
+    const out = new Map();
+    for (const j of part.joints ?? []) {
+      try {
+        const deg = Math.min(Math.max(num(j.now), num(j.min)), num(j.max));
+        const [about] = points(j.at, num);
+        const { dir } = axisOf(j.axis);
+        if (deg) out.set(j.group, (s) => s.clone().rotate(deg, about, dir));
+      } catch (err) {
+        problems.push({ id: j.id, level: 'error', text: reason(err) });
+      }
+    }
+    return out;
+  }
+
   // ---------- public ----------
 
   // Rebuilds from the first step that changed. A step that fails is skipped
@@ -534,15 +553,17 @@ export function createKernel(r) {
     const chain = [];
     const problems = [];
     const toolShapes = {};
-    let body = null;
+    const bodies = new Map(); // one per group; steps without a group share the fixed body
     let fresh = false;
     part.features.forEach((f, i) => {
       if (f.off) return;
+      const group = f.group ?? '';
+      let body = bodies.get(group) ?? null;
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
       const key = JSON.stringify([f, uses]);
       const hit = !fresh && cache[chain.length]?.key === key ? cache[chain.length] : null;
       if (hit && !ghosts.includes(f.id)) {
-        body = hit.body;
+        bodies.set(group, hit.body);
         problems.push(...hit.problems);
         chain.push(hit);
         return;
@@ -554,6 +575,7 @@ export function createKernel(r) {
           toolShapes[f.id] = list;
         });
         body = next;
+        bodies.set(group, body);
       } catch (err) {
         mine.push({ id: f.id, level: 'error', text: reason(err) });
       }
@@ -562,6 +584,12 @@ export function createKernel(r) {
       if (i > 400) throw new Error('too many steps');
     });
     cache = chain;
+    const turn = turns(part, num, problems);
+    const turned = (group, s) => turn.get(group)?.(s) ?? s;
+    const solid = [...bodies].filter(([, b]) => b);
+    // A compound takes over the shapes it is given, so the cached bodies go in as copies.
+    const body = solid.length > 1 ? r.makeCompound(solid.map(([group, b]) => turned(group, b.clone()))) : solid.length ? turned(...solid[0]) : null;
+    shown = body;
     if (!body) return { empty: true, problems, ghosts: {} };
 
     const box = body.boundingBox.bounds;
@@ -570,12 +598,16 @@ export function createKernel(r) {
     const mesh = body.mesh({ tolerance, angularTolerance: fine ? 0.1 : 0.25 });
     const edges = body.meshEdges({ tolerance, angularTolerance: fine ? 0.1 : 0.2 });
     const pieces = body.solids.length;
-    if (pieces > 1) problems.push({ id: null, level: 'warning', text: `the part is in ${pieces} separate pieces that do not touch` });
+    for (const [group, b] of solid) {
+      const n = b.solids.length;
+      if (n > 1) problems.push({ id: null, level: 'warning', text: `${group ? `group "${group}"` : 'the part'} is in ${n} separate pieces that do not touch` });
+    }
     const ghostMeshes = {};
     for (const id of ghosts) {
       if (!toolShapes[id]) continue;
+      const { group = '' } = part.features.find((f) => f.id === id);
       ghostMeshes[id] = toolShapes[id].slice(0, 60).map((s) => {
-        const m = s.mesh({ tolerance: tolerance * 3, angularTolerance: 0.5 });
+        const m = turned(group, s).mesh({ tolerance: tolerance * 3, angularTolerance: 0.5 });
         return { vertices: new Float32Array(m.vertices), triangles: new Uint32Array(m.triangles) };
       });
     }
@@ -593,7 +625,7 @@ export function createKernel(r) {
     };
   }
 
-  const last = () => cache.at(-1)?.body ?? null;
+  const last = () => shown;
 
   return {
     build,

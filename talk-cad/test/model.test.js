@@ -62,8 +62,44 @@ test('steps are replaced by id, inserted, removed; used sizes are kept', () => {
   assert.equal(applyLine(p, { remove: 'r' }).changed, true);
 });
 
+test('joints are added, replaced by id, clamped and removed', () => {
+  const p = emptyPart();
+  const lid = { id: 'lid', group: 'arm', axis: 'Y', at: ['w/2', 0, 5], min: 0, max: 90, now: 0 };
+  applyLine(p, { param: 'w', value: 40 });
+  assert.equal(applyLine(p, { joint: lid }).isNew, true);
+  assert.equal(applyLine(p, { joint: { ...lid } }).changed, false);
+  assert.equal(applyLine(p, { joint: { ...lid, now: 200 } }).changed, true);
+  assert.deepEqual(p.joints, [{ ...lid, now: 90 }]);
+  applyLine(p, { joint: { ...lid, now: -5 } });
+  assert.equal(p.joints[0].now, 0);
+  assert.equal(applyLine(p, { remove: 'w' }).kind, 'error', 'the hinge still uses it');
+  assert.equal(applyLine(p, { remove: 'lid' }).changed, true);
+  assert.deepEqual(p.joints, []);
+  assert.equal(applyLine(p, { remove: 'w' }).changed, true);
+});
+
+test('joints and groups that make no sense are refused', () => {
+  const p = emptyPart();
+  const lid = { id: 'lid', group: 'arm', axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 0 };
+  for (const more of [{ id: '1' }, { group: undefined }, { axis: 'Q' }, { at: [0, 0] }, { at: [0, null, 0] }, { min: 100 }, { now: 'open' }]) {
+    assert.equal(applyLine(p, { joint: { ...lid, ...more } }).kind, 'error');
+  }
+  assert.equal(applyLine(p, { feature: { id: 'a', type: 'sphere', d: 4, group: 'the arm' } }).kind, 'error');
+  assert.deepEqual(p, emptyPart());
+  applyLine(p, { joint: lid });
+  assert.match(applyLine(p, { joint: { ...lid, id: 'other' } }).text, /"lid" already does/);
+});
+
+test('a part saved before joints existed still takes one', () => {
+  const p = { name: 'old', params: { w: { label: 'w', value: 4, unit: 'mm', source: 'said' } }, features: [], notes: [] };
+  assert.equal(applyLine(p, { remove: 'w' }).changed, true);
+  applyLine(p, { joint: { id: 'lid', group: 'arm', axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 30 } });
+  assert.equal(p.joints[0].now, 30);
+});
+
 test('paramsUsed finds names inside nested expressions', () => {
   const p = withParams({ w: {}, t: {}, base: {} });
+  assert.deepEqual([...paramsUsed({ id: 'x', type: 'sphere', group: 'base', d: 't' }, p)], ['t'], 'a group name is not a size');
   assert.deepEqual([...paramsUsed({ id: 'base', type: 'extrude', depth: 't*2', shape: { kind: 'rect', w: 'w/2', h: 4 } }, p)].sort(), ['t', 'w']);
 });
 

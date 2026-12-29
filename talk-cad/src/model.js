@@ -1,4 +1,5 @@
-// The part as data: named sizes plus an ordered list of CAD steps.
+// The part as data: named sizes, an ordered list of CAD steps, and the hinges
+// that groups of steps turn on.
 // Everything here is plain logic with no DOM and no CAD kernel, so the page,
 // the worker and the tests share it.
 
@@ -13,7 +14,7 @@ export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
 export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'loft', 'fillet', 'chamfer', 'shell'];
 
 export function emptyPart() {
-  return { name: 'Untitled part', params: {}, features: [], notes: [] };
+  return { name: 'Untitled part', params: {}, features: [], joints: [], notes: [] };
 }
 
 export const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -101,7 +102,7 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (k !== 'id' && k !== 'label') walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group'].includes(k)) walk(x);
   };
   walk(feature);
   return used;
@@ -112,11 +113,13 @@ export function paramsUsed(feature, part) {
 // moment it arrives, so the model grows while the answer is still streaming.
 
 const NAME = /^[a-z][a-z0-9_]{0,39}$/i;
+const isName = (v) => typeof v === 'string' && NAME.test(v);
 
 export function applyLine(part, line) {
   if (!line || typeof line !== 'object' || Array.isArray(line)) return { kind: 'ignored' };
   if (typeof line.param === 'string') return applyParam(part, line);
   if (line.feature && typeof line.feature === 'object') return applyFeature(part, line);
+  if (line.joint && typeof line.joint === 'object') return applyJoint(part, line.joint);
   if (typeof line.remove === 'string') return applyRemove(part, line.remove);
   if (typeof line.rename === 'string') {
     part.name = line.rename.slice(0, 80);
@@ -172,6 +175,7 @@ function applyFeature(part, line) {
   const f = line.feature;
   if (typeof f.id !== 'string' || !NAME.test(f.id)) return { kind: 'error', text: 'a step has no usable id' };
   if (!TYPES.includes(f.type)) return { kind: 'error', text: `step "${f.id}" has unknown type "${f.type}"` };
+  if (f.group !== undefined && !isName(f.group)) return { kind: 'error', text: `step "${f.id}" has no usable group name` };
   const at = part.features.findIndex((x) => x.id === f.id);
   if (at >= 0) {
     if (JSON.stringify(part.features[at]) === JSON.stringify(f)) return { kind: 'feature', id: f.id, changed: false };
@@ -184,14 +188,40 @@ function applyFeature(part, line) {
   return { kind: 'feature', id: f.id, changed: true, isNew: true };
 }
 
+// A hinge: the body of `group` turns about `axis` through `at`, in degrees.
+function applyJoint(part, j) {
+  if (!isName(j.id)) return { kind: 'error', text: 'a joint has no usable id' };
+  const bad = (text) => ({ kind: 'error', text: `joint "${j.id}" ${text}` });
+  if (!isName(j.group)) return bad('has no usable group name');
+  if (!/^[+-]?[XYZ]$/i.test(j.axis)) return bad(`has unknown axis "${j.axis}"`);
+  if (!Array.isArray(j.at) || j.at.length !== 3 || !j.at.every((v) => Number.isFinite(v) || typeof v === 'string')) return bad('needs "at" as [x, y, z]');
+  const [min, max, now] = [j.min ?? 0, j.max ?? 90, j.now ?? 0].map(Number);
+  if (![min, max, now].every(Number.isFinite) || min > max) return bad('needs min, max and now in degrees, with min below max');
+  const joints = (part.joints ??= []); // parts saved before there were joints have none
+  const other = joints.find((x) => x.group === j.group && x.id !== j.id);
+  if (other) return bad(`cannot turn "${j.group}": joint "${other.id}" already does`);
+  const joint = { id: j.id, group: j.group, axis: j.axis, at: j.at, min, max, now: Math.min(Math.max(now, min), max) };
+  const at = joints.findIndex((x) => x.id === j.id);
+  if (at < 0) joints.push(joint);
+  else if (JSON.stringify(joints[at]) === JSON.stringify(joint)) return { kind: 'joint', id: j.id, changed: false };
+  else joints[at] = joint;
+  return { kind: 'joint', id: j.id, changed: true, isNew: at < 0 };
+}
+
 function applyRemove(part, id) {
   const at = part.features.findIndex((x) => x.id === id);
   if (at >= 0) {
     part.features.splice(at, 1);
     return { kind: 'remove', id, changed: true };
   }
+  const joints = part.joints ?? [];
+  const hinge = joints.findIndex((x) => x.id === id);
+  if (hinge >= 0) {
+    joints.splice(hinge, 1);
+    return { kind: 'remove', id, changed: true };
+  }
   if (Object.hasOwn(part.params, id)) {
-    if (part.features.some((f) => paramsUsed(f, part).has(id))) {
+    if ([...part.features, ...joints].some((f) => paramsUsed(f, part).has(id))) {
       return { kind: 'error', text: `size "${id}" is still used, so it was kept` };
     }
     delete part.params[id];

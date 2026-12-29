@@ -115,7 +115,7 @@ export function createKernel(r) {
   let cache = new Map();
   let compared = new Map(); // whether one step's solids stick out through another's wall, for each pair of the last build
   let shown = null; // every body of the last build, moved on its joint
-  let bodies = []; // the same, one entry for each group: [{ group, solids, springs }]
+  let bodies = []; // the same, one entry for each group: [{ group, made, stand, solids, springs }]
   let shownParts = { solid: null, springs: [] }; // the same bodies, springs apart
 
   // ---------- 2D profiles ----------
@@ -399,11 +399,11 @@ export function createKernel(r) {
     const rad = num(f.d) / 2;
     if (!(rad > 0)) throw new Error('hole diameter must be more than 0');
     const through = f.depth === undefined || f.depth === 'through';
-    const deep = through ? reach : num(f.depth);
+    const deep = through ? reach() : num(f.depth);
     if (!(deep > 0)) throw new Error('hole depth must be more than 0');
     const stepped = f.cbore || f.csink;
     // A plain through hole runs both ways, so it works from either face.
-    let s = through && !stepped ? -reach : -0.01;
+    let s = through && !stepped ? -deep : -0.01;
     const p = [[0, s]];
     if (f.cbore) {
       const br = num(f.cbore.d) / 2;
@@ -480,8 +480,8 @@ export function createKernel(r) {
     return r.genericSweep(profile, helix, { frenet: true });
   }
 
-  // One solid per position.
-  function tools(f, num, body) {
+  // One solid per position. `box` gives the outer box of the body so far.
+  function tools(f, num, box) {
     if (f.type === 'tube') return [tubeSolid(f, num)];
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const frame = SKETCH[ax.letter];
@@ -516,11 +516,8 @@ export function createKernel(r) {
           return springSolid(f, at, ax.dir, num);
         case 'sphere':
           return r.makeSphere(num(f.d) / 2).translate(at);
-        case 'hole': {
-          const box = body.boundingBox.bounds;
-          const reach = dist(box[0], box[1]) + size(at) + 10;
-          return holeTool(f, at, ax.dir, num, reach);
-        }
+        case 'hole':
+          return holeTool(f, at, ax.dir, num, () => dist(...box()) + size(at) + 10);
         default:
           throw new Error(`unknown type "${f.type}"`);
       }
@@ -931,7 +928,8 @@ export function createKernel(r) {
     }
     const op = f.type === 'hole' ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
-    const sharp = tools(f, num, body);
+    const box = once(() => body.boundingBox.bounds); // slow, and few steps need it
+    const sharp = tools(f, num, box);
     const soft = soften(sharp, f, num, warn);
     const thinned = thin(soft, sharp, f, num, warn);
     let list = place(thinned, f, num);
@@ -958,9 +956,9 @@ export function createKernel(r) {
         // Drilled from a point off the part: start it on the outer face instead.
         const ax = axisOf(f.axis, '-Z');
         const k = 'XYZ'.indexOf(ax.letter);
-        const level = body.boundingBox.bounds[ax.sign > 0 ? 0 : 1][k];
+        const level = box()[ax.sign > 0 ? 0 : 1][k];
         const at = points(f.at, num).map((p) => p.map((v, i) => (i === k ? level : v)));
-        list = place(tools({ ...f, at }, num, body), { ...f, at }, num);
+        list = place(tools({ ...f, at }, num, box), { ...f, at }, num);
         keepTool(list, { solids: () => list });
         out = combine(body, list, 'cut');
         if (Math.abs(before - r.measureVolume(out)) > 1e-6) {
@@ -978,7 +976,8 @@ export function createKernel(r) {
 
   // ---------- joints ----------
 
-  // How far each group is turned or slid: group -> a function giving a moved copy.
+  // How far each group is turned or slid: group -> { stand, move }, where move gives a
+  // moved copy and stand tells one place from another.
   function turns(part, num, problems) {
     const out = new Map();
     for (const j of part.joints ?? []) {
@@ -986,16 +985,48 @@ export function createKernel(r) {
         const now = Math.min(Math.max(num(j.now), num(j.min)), num(j.max));
         const { dir } = axisOf(j.axis);
         if (j.type === 'slide') {
-          if (now) out.set(j.group, (s) => s.clone().translate(dir.map((v) => v * now)));
+          const by = dir.map((v) => v * now);
+          if (now) out.set(j.group, { stand: JSON.stringify([by]), move: (s) => s.clone().translate(by) });
           continue;
         }
         const [about] = points(j.at, num);
-        if (now) out.set(j.group, (s) => s.clone().rotate(now, about, dir));
+        if (now) out.set(j.group, { stand: JSON.stringify([now, about, dir]), move: (s) => s.clone().rotate(now, about, dir) });
       } catch (err) {
         problems.push({ id: j.id, level: 'error', text: reason(err) });
       }
     }
     return out;
+  }
+
+  // ---------- outer box ----------
+
+  const join = (a, b) => [a[0].map((v, k) => Math.min(v, b[0][k])), a[1].map((v, k) => Math.max(v, b[1][k]))];
+  const holds = (a, b) => [0, 1, 2].every((k) => a[0][k] <= b[0][k] && b[1][k] <= a[1][k]);
+
+  // A box that is quick to find and never too small, but may be too large.
+  function looseBox(s) {
+    const box = new r.BoundingBox();
+    s.oc.BRepBndLib.Add(s.wrapped, box.wrapped, false);
+    return box.bounds;
+  }
+
+  // The box around everything, from the moved shapes of each group. What was measured
+  // stays with the group until it changes or moves. A spring is the slowest to measure,
+  // so that is only done when it may reach out of the bodies.
+  function boxAround(list) {
+    const boxes = list.map(({ made, stand, solids: [body], springs }) => {
+      if (made.boxes?.stand !== stand) {
+        made.boxes = {
+          stand,
+          body: body?.boundingBox.bounds,
+          springs: springs.map((s) => ({ loose: looseBox(s), exact: once(() => s.boundingBox.bounds) })),
+        };
+      }
+      return made.boxes;
+    });
+    const none = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+    const solid = boxes.reduce((box, { body }) => (body ? join(box, body) : box), none);
+    return boxes.flatMap((b) => b.springs).reduce((box, s) => (holds(box, s.loose) ? box : join(box, s.exact())), solid);
   }
 
   // ---------- springs ----------
@@ -1193,9 +1224,11 @@ export function createKernel(r) {
     cache = chains;
     problems.push(...findSticking(stepSolids));
     const turn = turns(part, num, problems);
-    const turned = (group, s) => turn.get(group)?.(s) ?? s;
+    const turned = (group, s) => turn.get(group)?.move(s) ?? s;
     bodies = [...groups].map(([group, made]) => ({
       group,
+      made,
+      stand: turn.get(group)?.stand ?? '',
       solids: made.body ? [turned(group, made.body)] : [],
       springs: made.springs.map((s) => turned(group, s)),
     })).filter((b) => b.solids.length || b.springs.length);
@@ -1207,7 +1240,7 @@ export function createKernel(r) {
     shownParts = { solid, springs };
     if (!body) return { empty: true, problems, ghosts: {} };
 
-    const box = body.boundingBox.bounds;
+    const box = boxAround(bodies);
     const diag = dist(box[0], box[1]);
     const tolerance = fine ? Math.min(0.02, diag / 4000) : Math.max(diag / 1500, 0.01);
     const meshOf = (shape, tol, angle, edgeAngle = angle) => ({

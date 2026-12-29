@@ -916,6 +916,67 @@ test('turning a hinge rebuilds no steps', async () => {
   assert.equal(made, 2);
 });
 
+// A kernel that counts how often a shape is measured the slow way.
+async function measured() {
+  const count = { slow: 0 };
+  const kernel = await loadKernel();
+  kernel.build(part([block(1, 1, 1)]));
+  const slow = Object.getOwnPropertyDescriptor(shapeOf(kernel.body()), 'boundingBox');
+  return {
+    kernel,
+    count(run) {
+      count.slow = 0;
+      const proto = shapeOf(kernel.body());
+      Object.defineProperty(proto, 'boundingBox', { ...slow, get() { count.slow++; return slow.get.call(this); } });
+      try { run(); } finally { Object.defineProperty(proto, 'boundingBox', slow); }
+      return count.slow;
+    },
+  };
+}
+const shapeOf = (s) => (Object.hasOwn(s, 'boundingBox') ? s : shapeOf(Object.getPrototypeOf(s)));
+
+test('the outer box is measured again only for a body that changed or turned', async () => {
+  const { kernel: k, count } = await measured();
+  const p = hinged(30);
+  k.build(p);
+  assert.equal(count(() => k.build(p)), 0);
+  p.joints[0].now = 90;
+  assert.equal(count(() => boxIs(k.build(p), [[-24, -10, 0], [20, 10, 35]])), 1);
+  assert.equal(count(() => k.build(p)), 0);
+  p.joints[0].at = [-30, 0, 5];
+  assert.equal(count(() => boxIs(k.build(p), [[-34, -10, 0], [20, 10, 45]])), 1);
+});
+
+test('the outer box follows a group that slides, and is measured once for each place', async () => {
+  const { kernel: k, count } = await measured();
+  const p = hinged(0);
+  p.joints = [{ id: 'j', type: 'slide', group: 'arm', axis: '+X', min: 0, max: 50, now: 0 }];
+  k.build(p);
+  for (const now of [40, 50]) {
+    p.joints[0].now = now;
+    assert.equal(count(() => boxIs(k.build(p), kernel.build(p).box)), 2); // once in each kernel
+    boxIs(k.build(p), k.body().boundingBox.bounds);
+    assert.equal(count(() => k.build(p)), 0);
+  }
+});
+
+test('only a hole that goes through measures the body, once for all its positions', async () => {
+  const { kernel: k, count } = await measured();
+  const row = (depth) => part([block(40, 40, 10), { id: 'h', type: 'hole', at: [[-10, 0, 10], [0, 0, 10], [10, 0, 10]], d: 4, depth }]);
+  const blind = count(() => clean(k.build(row(5))));
+  k.build(part([block(1, 1, 1)]));
+  assert.equal(count(() => clean(k.build(row('through')))), blind + 1);
+});
+
+test('the outer box takes in a spring that reaches out of the bodies, at every angle', () => {
+  for (const now of [0, 40, 40]) {
+    const out = kernel.build(boxed(now, { at: [-30, 0, 30], h: 20, turns: 3 }));
+    boxIs(out, kernel.body().boundingBox.bounds);
+  }
+  const alone = kernel.build(part([{ ...coil, at: [0, 0, 1.5] }]));
+  boxIs(alone, kernel.body().boundingBox.bounds);
+});
+
 // Counts the rectangles drawn, by width, and the fillets tried.
 async function counting() {
   const drawn = [];

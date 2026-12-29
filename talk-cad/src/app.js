@@ -160,10 +160,11 @@ const REST = 150; // ms without a step after which a movement rests
 const TO_START = 400; // ms in which the pieces glide to where a round begins
 let round = null; // one full round of how the model on show works, or null when nothing of it moves
 let roundOfWhat = ''; // all that decides how that goes
+let grabbed = null; // the undo step from a grab that stopped the playing, which the first move after it shares
 let player = null; // while the round plays: where the joints stand on screen, and how far along it is. The part stays as it is.
 let pace = 1; // how fast it plays, kept until the page is loaded again
 
-const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onGrab: stopPlay, onTurn: turnJoint, onRest: () => engine.hurry(), onLift: () => drawLooks() });
+const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onGrab: takeOver, onTurn: turnJoint, onRest: () => engine.hurry(), onLift: () => drawLooks() });
 
 const engine = createEngine({
   limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one
@@ -287,7 +288,7 @@ const panel = createPanel({
     // Cancelling or undoing the answer goes back to these.
     for (const r of inFlight()) if (r.notes) r.notes = r.notes.filter((n) => n !== text);
   }),
-  onGrab: stopPlay,
+  onGrab: takeOver,
   onTurn: turnJoint,
   onRest: () => engine.hurry(),
 });
@@ -299,11 +300,12 @@ function turnJoint(id, angle, first) {
   const joint = s.part.joints?.find((j) => j.id === id);
   if (!joint) return; // an answer took it away during the drag
   if (player) {
-    stopPlay();
+    takeOver();
     first = true;
   }
   edits++;
-  if (first) remember(clone(s.part));
+  if (first && !(grabbed && grabbed === past.at(-1))) remember(clone(s.part));
+  grabbed = null;
   standAt(moveTied(s.part, id, angle), [id]);
   poseJoints();
   engine.build(s.part, [], why, true, null, REST);
@@ -381,7 +383,13 @@ function playFrame(now) {
   const ms = (player.ms += player.ms < TO_START ? passed : passed * pace);
   player.values = ms < TO_START ? onTheWay(ms / TO_START) : withinEnds(valuesAt(round, (ms - TO_START) / 1000));
   poseJoints();
-  panel.pose(player.values);
+  panel.pose(playedValues());
+}
+
+// Where playing has the joints of the part. One that an answer made another kind of joint is left out until it is built.
+function playedValues() {
+  const same = (s.part.joints ?? []).filter((j) => built.joints?.some((x) => x.id === j.id && x.type === j.type));
+  return Object.fromEntries(same.filter((j) => Object.hasOwn(player.values, j.id)).map((j) => [j.id, player.values[j.id]]));
 }
 
 // Where the joints stand `k` of the way to the start of the round, with tied pieces kept together.
@@ -416,7 +424,7 @@ function endPlay() {
 // Leaves the pieces where they are on screen, as one undo step.
 function stopPlay() {
   if (!player) return;
-  const { values } = player;
+  const values = playedValues();
   endPlay();
   const joints = s.part.joints ?? [];
   const stand = Object.fromEntries(joints.map((j) => [j.id, Math.min(Math.max(+(values[j.id] ?? j.now).toFixed(4), j.min), j.max)]));
@@ -429,6 +437,13 @@ function stopPlay() {
   }
   poseJoints();
   draw();
+}
+
+// A hand on a slider or a piece stops the playing, and the move it makes goes on from there.
+function takeOver() {
+  const last = past.at(-1);
+  stopPlay();
+  grabbed = past.at(-1) === last ? null : past.at(-1);
 }
 
 const isError = (p) => p.level === 'error';
@@ -2292,6 +2307,7 @@ function draw() {
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
   viewer.setUnits(bareUnit());
   panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: s.ask.params });
+  if (player) panel.pose(playedValues());
   const open = openGuesses(s.part);
   $('save-note').hidden = !open.length;
   document.querySelector('[data-save=pieces]').hidden = !(report?.bodies > 1);

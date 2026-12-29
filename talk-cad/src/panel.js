@@ -3,6 +3,7 @@ import { MM, formatSize, inUnit, isLength, jointStep, paramsUsed, toBase, typedS
 import { shadesOf } from './shades.js';
 
 const FROM = { guess: 'guess', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
+const MOVES = /^(Arrow|Page|Home$|End$)/; // the keys that move a slider
 const $ = (id) => document.getElementById(id);
 
 const el = (tag, props = {}, ...kids) => {
@@ -208,7 +209,11 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
 
   // Moves the sliders alone, with the joints at `values`, by id, until the next draw().
   function pose(values) {
-    workingJoints(last.part).forEach((j, i) => Object.hasOwn(values, j.id) && standJoint($('joints').children[i], j, values[j.id], last.units));
+    const joints = workingJoints(last.part);
+    for (const row of $('joints').children) {
+      const joint = joints.find((j) => j.id === row.dataset.joint); // an answer may have taken it away since the last draw()
+      if (joint && Object.hasOwn(values, joint.id)) standJoint(row, joint, values[joint.id], last.units);
+    }
   }
 
   // Kept in place while the same joints are there, so a drag is never cut short.
@@ -235,7 +240,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     let begun = false;
     let dragged = false;
     input.onfocus = () => {
-      begun = false;
+      if (!input.matches(':active')) begun = false; // a press moves it before the focus comes
     };
     input.onpointerdown = () => {
       onGrab();
@@ -245,6 +250,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     input.onkeydown = (e) => {
       dragged = false;
       if (!e.repeat) begun = false;
+      if (!e.repeat && MOVES.test(e.key)) onGrab(); // also at an end, where the key moves nothing
     };
     input.oninput = () => {
       onTurn(id, input.valueAsNumber, !begun);

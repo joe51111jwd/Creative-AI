@@ -78,22 +78,45 @@ test('Stop keeps the pose with one build, and one undo brings the one before it 
   await nowIs(30);
 });
 
-test('taking hold of the slider stops it there, and the slider goes on from the pose on screen', async () => {
+// Presses the thumb of the slider where it is by now, and gives where the lid stood at that moment.
+const grabThumb = async () => {
+  await slider().evaluate((input) => input.addEventListener('pointerdown', () => (window.grabbedAt = Number(input.value)), { capture: true, once: true }));
+  const { x, y, width, height } = await slider().boundingBox();
+  const thumb = 16;
+  await bench.page.mouse.move(x + thumb / 2 + ((width - thumb) * (await now())) / 90, y + height / 2);
+  await bench.page.mouse.down();
+  return { at: await bench.page.evaluate(() => window.grabbedAt), end: [x - 20, y + height / 2] };
+};
+
+test('taking hold of the slider stops it there, and one undo brings the pose from before Play back', async () => {
   await play();
   await between(1, 29);
-  await between(40, 80);
-  const { x, y, width, height } = await slider().boundingBox();
-  await bench.page.mouse.move(x + width / 2, y + height / 2);
-  await bench.page.mouse.down();
+  await between(85, 91); // it is slow near its end, so the thumb is still there when the press comes
+  const { at, end } = await grabThumb();
   await reads('Play');
-  await between(40, 50);
-  await staysPut();
-  await bench.page.mouse.move(x + width - 8, y + height / 2);
-  await nowIs(90);
+  assert.ok(Math.abs((await staysPut()) - at) <= 2, 'the lid stays where it was');
+  await bench.page.mouse.move(...end);
+  await nowIs(0);
   await bench.page.mouse.up();
+  await undo();
+  await nowIs(30);
 });
 
-test('taking hold of the lid stops it too', async () => {
+test('a key on the slider takes over from the pose on screen, as one undo step', async () => {
+  await play();
+  await slider().focus();
+  await between(1, 29);
+  await between(40, 80);
+  await slider().evaluate((input) => input.addEventListener('keydown', () => (window.grabbedAt = Number(input.value)), { capture: true, once: true }));
+  await bench.page.keyboard.press('ArrowRight');
+  await reads('Play');
+  const at = await bench.page.evaluate(() => window.grabbedAt);
+  assert.ok(Math.abs((await staysPut()) - at - 1) <= 1);
+  await undo();
+  await nowIs(30);
+});
+
+test('taking hold of the lid stops it too, and pulling it on is the same undo step', async () => {
   const { x, y, width, height } = await bench.page.locator('#view').boundingBox();
   await play();
   await bench.page.mouse.move(x + width / 2, y + height / 2);
@@ -101,8 +124,12 @@ test('taking hold of the lid stops it too', async () => {
   await between(-1, 8); // nearly shut, the lid is what lies in the middle of the view
   await bench.page.mouse.down();
   await reads('Play');
-  await staysPut();
+  const at = await staysPut();
+  await bench.page.mouse.move(x + width / 2, y + height / 2 - 40, { steps: 5 });
+  await until((from) => Number(document.querySelector('#joints input').value) > from + 3, at);
   await bench.page.mouse.up();
+  await undo();
+  await nowIs(30);
 });
 
 test('a command that moves the lid takes over', async () => {

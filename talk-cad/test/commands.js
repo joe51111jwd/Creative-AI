@@ -19,12 +19,13 @@ assert.ok(filming.every(Boolean));
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-export function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], past = [], future = [], invented = false, filmInMaking = false }) {
+export function appWith({ part, pieces, inFlight = [], recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], past = [], future = [], invented = false, filmInMaking = false }) {
   const called = [];
   const known = {
     ...model, ...sides, reachAsked, asksLast, asksLastAlone, earlierAsked, howToAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example, invented, units },
     camera: { live, views },
+    inFlight: () => inFlight,
     turnView: (view) => called.push(`turn ${view}`),
     stage: { dataset: { mode } },
     viewer: { pieces, out, inside, turn: () => called.push('turn'), turnBy: () => called.push('turnBy'), boxOf: () => [[10, 0, 5], [30, 20, 15]] },

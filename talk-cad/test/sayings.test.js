@@ -476,7 +476,17 @@ test('naming the part is listed once it has steps, and counts only as the whole 
   for (const state of STATES) assert.equal(listedIn(state).includes('rename it to phone stand'), state.part.features.length > 0);
   const runs = commandsWith(STATES[0]);
   assert.equal(runs('Okay, rename it to Phone Stand.'), 'nameAloud');
+  assert.equal(commandsWith(STATES[3])('Rename it to phone stand'), 'nameAloud', 'also with a lid on it');
   for (const words of ['call it phone stand', 'rename the lid to cover', 'name it bracket and make it 5 mm thicker']) assert.equal(runs(words), false, words);
+});
+
+test('one piece gets another name only by the whole sentence, and not while Claude answers', () => {
+  const runs = commandsWith(STATES[3]);
+  for (const words of ['Okay, rename the lid to cover.', 'call the lid the cover']) {
+    assert.equal(runs(words), 'renamePiece', words);
+    assert.equal(commandsWith({ ...STATES[3], inFlight: [{}] })(words), false, words);
+  }
+  for (const words of ['rename the lid to cover and make it 5 mm thicker', 'rename the handle to grip', 'call the lid done']) assert.equal(runs(words), false, words);
 });
 
 test('saving under a name counts only as the whole sentence, and a kind of file is no name', () => {

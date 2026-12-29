@@ -4922,7 +4922,20 @@ export function pointsOnly(text, part) {
 }
 
 // The groups that a step, joint or tie names, its own among them.
-export const groupsIn = (v) => [v.group, v.on, v.of, v.for, v.to, ...[v.groups ?? []].flat()].filter((name) => typeof name === 'string');
+const NAMES_GROUP = ['group', 'on', 'of', 'for', 'to'];
+export const groupsIn = (v) => [...NAMES_GROUP.map((key) => v[key]), ...[v.groups ?? []].flat()].filter((name) => typeof name === 'string');
+
+// A copy of the part in which the group `old` is called `name`, wherever a step, joint or tie names it.
+// Ids, labels and sizes stay as they are, also those that are the same word.
+export function renameGroup(part, old, name) {
+  const next = clone(part);
+  const renamed = (group) => (group === old ? name : group);
+  for (const v of [next.features, next.joints ?? [], next.ties ?? []].flat()) {
+    for (const key of NAMES_GROUP) if (v[key] === old) v[key] = name;
+    if (v.groups) v.groups = Array.isArray(v.groups) ? v.groups.map(renamed) : renamed(v.groups);
+  }
+  return next;
+}
 
 // The pieces that a sentence names after a start such as /^hide the /: one, or a list such as "the lid, the spring and base".
 // `words` is the sentence in plain words, and `text` as it was said, with its commas. `fits` tells whether names can be meant.
@@ -7431,12 +7444,55 @@ export function nameToSave(text) {
   return ends.some((end) => fileAsked(`save it ${end}`) || fileRefused(`save it ${end}`)) ? null : name;
 }
 
+const withoutAround = (text) => text.trim().replace(/\s+/g, ' ').replace(NAME_LEAD, '').replace(NAME_TAIL, '');
+const mayBeName = (name) => /[\p{L}\p{N}]/u.test(name) && !NO_NAME.test(name) && !NAME_GOES_ON.test(name) && !readSizes(name).sizes.some((size) => size.unit);
+
 function nameIn(text, pattern) {
-  const said = text.trim().replace(/\s+/g, ' ').replace(NAME_LEAD, '').replace(NAME_TAIL, '');
-  const [, name] = pattern.exec(said) ?? [];
-  if (!name || !/[\p{L}\p{N}]/u.test(name) || NO_NAME.test(name) || NAME_GOES_ON.test(name)) return null;
-  if (readSizes(name).sizes.some((size) => size.unit)) return null;
-  return name[0].toUpperCase() + name.slice(1);
+  const [, name] = pattern.exec(withoutAround(text)) ?? [];
+  return name && mayBeName(name) ? name[0].toUpperCase() + name.slice(1) : null;
+}
+
+const NAMES_ONE = [
+  /^(?:rename|change the name of) (?:(?:the|my) )?(?<old>.+?) (?:to|as) (?:the )?(?<name>\S+(?: \S+){0,3})$/i,
+  /^call (?:the|my) (?<old>.+?) the (?<name>\S+(?: \S+){0,3})$/i, // "call the lid done" gives no name
+];
+// "Call the lid the same as before", "call the lid the other one", "rename the lid to cover the hole".
+const NO_PIECE_NAME = /^(?:same|other)\b|\bone$|\s(?:the|it|them)(?: |$)/i;
+
+// A name as it was said, as one for a group: "top_cover" for "Top cover". Null when it has letters or a length that a group can't have.
+function groupName(said) {
+  const name = said.normalize('NFD').replace(/[\p{M}'’]/gu, '').toLowerCase().replace(/[\s-]+/g, '_');
+  return isName(name) ? name : null;
+}
+
+// The one group that a name means, hidden or not, or null. The body without a group is none.
+function groupCalled(name, part) {
+  const said = plain(name);
+  const groups = [...new Set(part.features.map((f) => f.group).filter(Boolean))];
+  const exact = groups.filter((group) => plain(group) === said);
+  if (exact.length) return exact.length === 1 ? exact[0] : null;
+  const fits = groups.filter((group) => goesBy(group, said) || part.features.every((f) => f.group !== group || isCalled(f, said)));
+  const other = [...part.features, ...(part.joints ?? [])].some((v) => v.group !== fits[0] && isCalled(v, said)); // a step "Lid" beside a "top_lid"
+  return fits.length === 1 && !other ? fits[0] : null;
+}
+
+// Whether a piece other than `group` has just this name. The body without a group goes by "body", and by the name that all its steps have.
+function isTaken(name, group, part) {
+  const said = plain(name);
+  const fixed = part.features.filter((f) => !f.group);
+  if (fixed.length && (FIXED_BODY.test(said) || fixed.every((f) => isCalled(f, said)))) return true;
+  return [...part.features, ...(part.joints ?? [])].some((v) => v.group && v.group !== group && plain(v.group) === said);
+}
+
+// The new name for one piece in a whole sentence such as "rename the lid to cover" or "call the lid the cover": { group, name, taken },
+// with `name` as a group has it and `taken` when another piece is called that already.
+// Null for anything else, and when the old name does not mean just one group.
+export function pieceRenamed(text, part) {
+  const { old, name: said } = NAMES_ONE.map((pattern) => pattern.exec(withoutAround(text))?.groups).find(Boolean) ?? {};
+  if (!said || !mayBeName(said) || NO_PIECE_NAME.test(said)) return null;
+  const group = groupCalled(old, part);
+  const name = groupName(said);
+  return group && name && plain(name) !== plain(group) ? { group, name, taken: isTaken(name, group, part) } : null;
 }
 
 // ---------- display ----------

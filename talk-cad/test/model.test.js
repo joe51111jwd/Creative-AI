@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -2129,6 +2129,19 @@ test('a piece that is out is found by its name, a word of it, or a step on it', 
   assert.deepEqual(found('screw hole in the lid'), [], 'this is about something else');
   assert.deepEqual(found('lid', ['insert']), [], 'it is in its place');
   assert.deepEqual(found('lid', ['top_lid', 'lid']), ['lid']);
+});
+
+test('a name means all steps of a piece, or one step with just that name', () => {
+  const p = { ...emptyPart(), features: [{ id: 'body' }, { id: 'cover', group: 'top_lid', label: 'Clear cover' }, { id: 'knob', group: 'top_lid' }, { id: 'foam', group: 'insert' }] };
+  const found = (name) => stepsNamed(name, p).map((f) => f.id);
+  assert.deepEqual(found('top lid'), ['cover', 'knob']);
+  assert.deepEqual(found('lid'), ['cover', 'knob']);
+  assert.deepEqual(found('clear cover'), ['cover'], 'not the rest of its piece');
+  assert.deepEqual(found('body'), ['body']);
+  assert.deepEqual(found('back'), []);
+  assert.deepEqual(found('screw hole in the lid'), [], 'this is about something else');
+  p.features.push({ id: 'rim', group: 'lid' });
+  assert.deepEqual(found('lid'), ['rim'], 'the whole name goes before a word of it');
 });
 
 test('"open it" means the hinges, or the slides when there is no hinge, and a named slide always moves', () => {

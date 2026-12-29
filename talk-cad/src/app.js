@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -830,6 +830,22 @@ function putPiecesBack(names) {
   drawLooks();
 }
 
+// Hides or shows steps as one edit. `name` is what they said the piece is called, or null for everything.
+function hideSteps(steps, off, name) {
+  const it = name ? `The ${name}` : 'Everything';
+  const changing = steps.filter((f) => Boolean(f.off) !== off);
+  if (!changing.length) return say(`${it} is already hidden.`);
+  const list = changing.map((f) => `"${stepName(f)}"`).join(', ');
+  edit(() => {
+    for (const f of changing) {
+      if (off) f.off = true;
+      else delete f.off;
+    }
+    byHand(off ? `I hid the ${name} myself, which is these steps: ${list}. Keep them hidden unless I ask.` : `I showed these steps again myself: ${list}. Do not hide them unless I ask.`);
+  });
+  say(off ? `${it} is hidden. Saved files leave it out until you show it again.` : `${it} is back.`);
+}
+
 function drawLooks() {
   $('inside').setAttribute('aria-pressed', String(viewer.inside));
   $('apart').setAttribute('aria-pressed', String(viewer.apart));
@@ -864,6 +880,7 @@ function drawSayings() {
 
 const hinged = () => workingJoints(s.part).length > 0;
 const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
+const hiddenNamed = (name) => stepsNamed(name, s.part).filter((f) => f.off);
 const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
 
 // What is said, what it does, and when it counts, if not always. `alone` is false at the start of a longer sentence.
@@ -874,6 +891,9 @@ const COMMANDS = [
   [/^put (it|that|them( all)?|everything|(all )?the pieces?) back( in( its| their)? place)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // else it is redo
   [/^put (?:the (.+?) back(?: (?:on|in|in place|in its place))?|back the (.+))$/, (m) => putPiecesBack(outNamed(m[1] ?? m[2], s.part, viewer.out)), (m) => outNamed(m[1] ?? m[2], s.part, viewer.out).length > 0],
   [/^(redo|redo (it|that( change)?|the last one)|put (it|that( change)?) back)$/, redo],
+  [/^hide the (.+)$/, (m) => hideSteps(stepsNamed(m[1], s.part), true, m[1]), (m) => stepsNamed(m[1], s.part).length > 0],
+  [/^(?:show|unhide) everything$/, () => hideSteps(s.part.features, false), () => s.part.features.some((f) => f.off)],
+  [/^(?:show|unhide) the (.+)$/, (m) => hideSteps(hiddenNamed(m[1]), false, m[1]), (m) => hiddenNamed(m[1]).length > 0], // else "show the back" turns the view
   [{ exec: (words) => viewAsked(words, s.part.name) }, (view) => viewer.turn(view)],
   [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, (m) => zoomView(m[0])],
   [{ exec: (words) => insideAsked(words, s.part.name) }, () => showInside(true)],

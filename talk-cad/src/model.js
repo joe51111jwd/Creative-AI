@@ -1991,15 +1991,24 @@ export function jointsOpened(part) {
 
 const plain = (text) => text.toLowerCase().replace(/[.,!?]/g, '').replace(/[-_\s]+/g, ' ').trim();
 
+const hasWords = (group, said) => said.split(' ').every((w) => plain(group).split(' ').includes(w));
+const isCalled = (f, said) => [f.id, f.label ?? ''].some((n) => plain(n) === said);
+
+// The steps that a name means: all of the group with that name, or else with these words in its name, or else only the step called just that.
+export function stepsNamed(name, part) {
+  const said = plain(name);
+  const ways = [(f) => f.group && plain(f.group) === said, (f) => f.group && hasWords(f.group, said), (f) => isCalled(f, said)];
+  return ways.map((fits) => part.features.filter(fits)).find((steps) => steps.length) ?? [];
+}
+
 const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
 
 // Whether a name that is no group's own still means this one: its words are in the group's name, as "lid" in "top_lid", or a step on it is called just that.
 // A hole or another cut is no piece, so "close the slot" does not mean the lid that the slot is in.
 function meansGroup(name, group, part) {
   const said = plain(name);
-  const words = plain(group).split(' ');
-  return said.split(' ').every((w) => words.includes(w))
-    || part.features.some((f) => f.group === group && !f.off && !cutsAway(f) && [f.id, f.label ?? ''].some((n) => plain(n) === said));
+  return hasWords(group, said)
+    || part.features.some((f) => f.group === group && !f.off && !cutsAway(f) && isCalled(f, said));
 }
 
 // Which of the groups in `out` a name means: the one called that, or else those it can stand for.

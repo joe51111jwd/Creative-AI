@@ -160,7 +160,8 @@ const REST = 150; // ms without a step after which a movement rests
 const TO_START = 400; // ms in which the pieces glide to where a round begins
 let round = null; // one full round of how the model on show works, or null when nothing of it moves
 let roundOfWhat = ''; // all that decides how that goes
-let player = null; // while the round plays: where the joints stand on screen, and since when it does. The part stays as it is.
+let player = null; // while the round plays: where the joints stand on screen, and how far along it is. The part stays as it is.
+let pace = 1; // how fast it plays, kept until the page is loaded again
 
 const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onGrab: stopPlay, onTurn: turnJoint, onRest: () => engine.hurry(), onLift: () => drawLooks() });
 
@@ -364,7 +365,7 @@ function findRound() {
 // Sets off to the start of the round from where the pieces stand on screen.
 function beginRound() {
   const from = Object.fromEntries(built.joints.map((j) => [j.id, player?.values[j.id] ?? s.part.joints?.find((x) => x.id === j.id)?.now ?? j.now]));
-  player = { from, values: from, began: null, drivers: driversOf(built), frame: player?.frame };
+  player = { from, values: from, ms: 0, last: null, drivers: driversOf(built), frame: player?.frame };
 }
 
 function startPlay() {
@@ -375,8 +376,9 @@ function startPlay() {
 
 function playFrame(now) {
   player.frame = requestAnimationFrame(playFrame);
-  player.began ??= now;
-  const ms = now - player.began;
+  const passed = now - (player.last ?? now);
+  player.last = now;
+  const ms = (player.ms += player.ms < TO_START ? passed : passed * pace);
   player.values = ms < TO_START ? onTheWay(ms / TO_START) : withinEnds(valuesAt(round, (ms - TO_START) / 1000));
   poseJoints();
   panel.pose(player.values);
@@ -400,6 +402,10 @@ function withinEnds(values) {
     if (back >= min - 1e-6 && back <= max + 1e-6) near[id] = back;
   }
   return near;
+}
+
+function changePace(by) {
+  pace = Math.min(Math.max(pace * by, 0.25), 4);
 }
 
 function endPlay() {
@@ -886,6 +892,10 @@ const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
 const hiddenNamed = (name) => stepsNamed(name, s.part).filter((f) => f.off);
 const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
 
+// Also the start of many a description, such as "stop and pin are one piece", so in a longer sentence these are no command.
+const ONLY_ALONE = /^(stop|pause|slower|faster|make it move|let it run)$/;
+const isPlaying = (m, alone) => Boolean(player) && (alone || !ONLY_ALONE.test(m[0]));
+
 // What is said, what it does, and when it counts, if not always. `alone` is false at the start of a longer sentence.
 // These also count at the start of a longer sentence.
 const COMMANDS = [
@@ -917,6 +927,10 @@ const COMMANDS = [
     stopPlay(); // the angle is added to where the pieces are on screen
     swingPartly(turnedTo(words, s.part));
   }],
+  [/^(show (me )?how it works|how does it work|play (it|the animation)|animate it|make it move|let it run)$/, () => player || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0]))],
+  [/^(stop( it| the animation)?|pause|hold it there)$/, stopPlay, isPlaying],
+  [/^((play it )?slower|slow (it )?down)$/, () => changePace(1 / 2), isPlaying],
+  [/^((play it )?faster|speed (it )?up)$/, () => changePace(2), isPlaying],
 ];
 
 const SAVE_COMMANDS = [

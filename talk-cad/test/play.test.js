@@ -123,6 +123,75 @@ test('a command that turns the lid by an angle counts from the pose on screen', 
   assert.ok((await staysPut()) < 79.5, 'not 10 less than the 90 it stood at before');
 });
 
+const sent = (words) => bench.asked.some((a) => a.prompt.split('NEW words:\n')[1]?.split('\n').some((line) => line.includes(words)));
+const notSent = (...all) => assert.deepEqual(all.filter(sent), [], 'not for Claude');
+const reaches = async (words) => {
+  await speak(words);
+  for (const end = Date.now() + 9000; !sent(words) && Date.now() < end;) await wait(50);
+  assert.ok(sent(words), words);
+  await idle();
+};
+// How long the lid takes on its way up from 20 to 70 degrees.
+const wayUp = () => bench.page.evaluate(() => new Promise((ok) => {
+  const input = document.querySelector('#joints input');
+  let low = false;
+  let began = null;
+  const look = (t) => {
+    const at = Number(input.value);
+    if (at < 15) [low, began] = [true, null];
+    if (low && at >= 20) began ??= t;
+    if (began && at >= 70) return ok(t - began);
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+}));
+// The furthest the lid gets from one frame to the next, beyond what `fastest` degrees a second allows, while `words` are said.
+const jumpAt = (words, fastest) => bench.page.evaluate(([text, most]) => new Promise((ok) => {
+  const input = document.querySelector('#joints input');
+  let before = null;
+  let jump = 0;
+  const end = performance.now() + 700;
+  const look = (t) => {
+    const now = { t, at: Number(input.value) };
+    if (before) jump = Math.max(jump, Math.abs(now.at - before.at) - (most * (t - before.t)) / 1000);
+    before = now;
+    if (t > end) ok(jump);
+    else requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+  window.speakIn(text);
+}), [words, fastest]);
+
+test('"show me how it works" plays it, and a description of the part still goes to Claude', async () => {
+  await idle();
+  await speak('Show me how it works.');
+  await reads('Stop');
+  await between(20, 60);
+  await reaches('it plays a sound when you press it');
+  await reaches('the slower gear is bigger');
+  notSent('Show me how it works.');
+  await reads('Stop');
+});
+
+test('"slower" halves the pace without a jump, and that is kept after "stop"', async () => {
+  const normal = await wayUp();
+  assert.ok((await jumpAt('Slower.', 95)) < 4);
+  const slow = await wayUp();
+  assert.ok(slow / normal > 1.6 && slow / normal < 2.5, `${normal} ms, then ${slow} ms`);
+  await speak('Stop.');
+  await reads('Play');
+  await staysPut();
+  assert.equal(await bench.page.locator('#stop-recording').innerText(), 'Stop and save', 'the recording goes on');
+  await speak('Play it.');
+  await reads('Stop');
+  const again = await wayUp();
+  assert.ok(again / normal > 1.6, `${normal} ms, then ${again} ms`);
+  await speak('Faster.');
+  await wait(500);
+  notSent('Slower.', 'Stop.', 'Play it.', 'Faster.');
+  await play();
+});
+
 test('a change that lands meanwhile plays on with the new round, until nothing moves any more', async () => {
   await idle();
   await play();
@@ -134,6 +203,15 @@ test('a change that lands meanwhile plays on with the new round, until nothing m
   await between(35, 41);
   await between(-1, 3);
   await idle();
+});
+
+test('"stop and save" still ends the recording while it plays', async () => {
+  await speak('Stop and save.');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  assert.ok(!sent('Stop and save'));
+});
+
+test('a new part has nothing to play', async () => {
   await bench.page.click('#new');
   await until(() => document.querySelector('#play').hidden);
   await reads('Play');

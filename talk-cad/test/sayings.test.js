@@ -12,10 +12,10 @@ const to = app.indexOf('function heard(');
 assert.ok(from > 0 && to > from);
 
 // The app's own tables of commands, for a part in this state. What a command calls in the app is only noted down.
-function commandsWith({ part, pieces, recording }) {
+function commandsWith({ part, pieces, recording, round = {}, player = null, alone = true }) {
   const called = [];
   const known = {
-    ...model, ...sides, part, why: null, finishing: false,
+    ...model, ...sides, part, round, player, why: null, finishing: false,
     s: { part, ask: { text: '' }, asks: [] },
     viewer: { pieces, out: [], inside: false, turn: () => called.push('turn') },
     rec: { mark: () => called.push('mark') },
@@ -28,8 +28,9 @@ function commandsWith({ part, pieces, recording }) {
   const { commandIn, all } = new Function('env', `with (env) { ${app.slice(from, to)}; return { commandIn, all: [...COMMANDS, ...WHOLE_COMMANDS, ...(${recording} ? REC_COMMANDS : [])] }; }`)(env);
   return (words) => {
     called.length = 0;
-    commandIn(words, all)?.run('typed');
-    return called.length > 0;
+    const command = commandIn(words, all, alone);
+    command?.run('typed');
+    return called.length > 0 && called.join();
   };
 }
 
@@ -66,6 +67,34 @@ test('pieces, joints and recording are listed only when they are there', () => {
   assert.deepEqual(groups(1), [...always, 'Recording']);
   assert.deepEqual(groups(2), ['Sizes', 'Undo', 'View', 'Pieces', 'Checking']);
   assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group));
+});
+
+const START = ['show me how it works', 'show how it works', 'how does it work', 'play it', 'play the animation', 'animate it', 'make it move', 'let it run'];
+const STOP = ['stop', 'stop it', 'stop the animation', 'pause', 'hold it there'];
+const PACE = ['slower', 'play it slower', 'slow down', 'faster', 'speed up'];
+
+test('playing is started, stopped and paced by voice only when there is something to play', () => {
+  const still = commandsWith(STATES[3]);
+  const plays = commandsWith({ ...STATES[3], player: {} });
+  const nothing = commandsWith({ ...STATES[3], round: null });
+  for (const words of START) {
+    assert.equal(still(words), 'startPlay', words);
+    assert.equal(plays(words), false, `${words}: it goes on as it was`);
+    assert.equal(nothing(words), false, words);
+  }
+  assert.equal(still('Okay, can you play it again please?'), 'startPlay');
+  for (const words of STOP) assert.equal(plays(words), 'stopPlay', words);
+  for (const words of PACE) assert.equal(plays(words), 'changePace', words);
+  for (const words of [...STOP, ...PACE]) assert.equal(still(words), false, words);
+});
+
+test('what ends the recording and what describes the part is no command for the playing', () => {
+  const plays = commandsWith({ ...STATES[3], player: {} });
+  for (const words of ['stop and save', 'stop recording']) assert.equal(plays(words), 'stopCamera', words);
+  for (const words of ['it plays a sound when you press it', 'the slower gear is bigger', 'make it move up and down', 'stop at the edge']) assert.equal(plays(words), false, words);
+  const starts = commandsWith({ ...STATES[3], player: {}, alone: false });
+  for (const words of ['stop', 'slower', 'make it move']) assert.equal(starts(words), false, `${words}, at the start of a longer sentence`);
+  assert.equal(starts('stop it'), 'stopPlay');
 });
 
 test('asking for the list is a command of its own', () => {

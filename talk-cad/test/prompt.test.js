@@ -535,6 +535,23 @@ test('a phrase that changed nothing is read together with the new words', () => 
   assert.doesNotMatch(conversation({ unfinished: ['the circles on the'] }), /read them together/, 'only new words can finish it');
 });
 
+test('sentences that are worked out elsewhere are named once, apart from the new words, and nothing is to be made for them', () => {
+  const talk = [{ who: 'person', text: 'It is a box.' }, { who: 'person', text: 'make it deeper', fresh: true }];
+  const others = [{ text: 'there is a slot on top', ids: ['new_3', 'new_3_2'] }, { text: 'and the lid is thin', ids: [] }];
+  for (const task of ['words', 'look', 'check']) {
+    const input = { part: emptyPart(), talk: task === 'words' ? talk : talk.slice(0, 1), task };
+    const prompt = buildPrompt({ ...input, others });
+    for (const { text } of others) assert.equal(prompt.split(text).length, 2, `${task}: ${text}`);
+    const [before, after] = prompt.split('Being worked out separately at this moment:\n');
+    assert.match(before, /---- THE CONVERSATION ----\n\nEarlier:\nPerson: It is a box\.\n\n$/, task);
+    assert.match(after, /^- there is a slot on top \(stand-ins: "new_3", "new_3_2"\)\n- and the lid is thin\nMake, change or remove nothing for these sentences, .*Do not touch the steps named as their stand-ins.*what "it" means\.\n\n/, task);
+    if (task === 'words') assert.match(after, /\n\nNEW words:\nmake it deeper\n\n/);
+    assert.equal(buildPrompt({ ...input, others: [] }), buildPrompt(input), task);
+    assert.equal(prompt.replace(/Being worked out separately[^]*?means\.\n\n/, ''), buildPrompt(input), `${task}: the rest stays as it was`);
+  }
+  assert.doesNotMatch(conversation({ others: others.slice(1) }), /stand-ins/);
+});
+
 test('Claude is told to send a body again as a hollow one once its inside is seen', () => {
   for (const task of ['words', 'look', 'check']) {
     const prompt = buildPrompt({ part: twoPieces(), task, pictures: ['The camera now.'] });

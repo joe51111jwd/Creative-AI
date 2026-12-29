@@ -2275,14 +2275,14 @@ async function pictures(task, said, shots, sides, movement) {
 
 // One request. When only recording, everything Claude would have been given is
 // written down exactly as it would have been sent, and goes nowhere.
-async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk, unfinished = [], piece }) {
+async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk, others = [], unfinished = [], piece }) {
   mine.pics = pics; // by number, for the answer to point at
   for (const { shot } of pics) if (shot && shot.id > (latest?.id ?? 0)) latest = shot;
   // The boxes are those of the whole picture, so they say nothing about a cut from it.
   const partIn = ({ blob, shot }) => (blob === shot?.blob ? (shot.box ?? boxOf(shot.seen?.boxes)) : null);
   const blobs = await Promise.all(pics.map((p) => (p.model ? p.blob : brighten(p.blob, partIn(p)))));
   if (!going(mine)) return;
-  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece, real: !s.invented, standIn: task === 'quick' ? mine.stand.id : standInsOf(mine.stand).map(({ id }) => id) };
+  const input = { part, talk, others, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece, real: !s.invented, standIn: task === 'quick' ? mine.stand.id : standInsOf(mine.stand).map(({ id }) => id) };
   const prompt = buildPrompt(input);
   const model = task === 'check' ? CHECK_MODEL : USUAL;
   if (recording()) {
@@ -2335,7 +2335,7 @@ function newStandIn() {
   const used = [s.part, ...past, ...future].flatMap((p) => p.features.map((f) => f.id));
   let id;
   do id = `new_${++standIns}`; while (used.some((other) => isStandIn(id, other)));
-  return { id, before: null, begun: false, sent: new Set(), sizes: new Set(), older: [] }; // `older`: the others that the same request replaces
+  return { id, before: null, begun: false, sent: new Set(), sizes: new Set(), older: [], of: [] }; // `older`: the others that the same request replaces, `of`: the sentences it is for
 }
 
 const standInsOf = (stand) => (stand ? [stand, ...stand.older] : []);
@@ -2347,6 +2347,7 @@ const takeOutStandIns = (stand, sent = new Set()) => standInsOf(stand).flatMap((
 // the turn, so nothing waits for it, and what it changes belongs to the undo step of the words.
 async function askQuick(mine, { stand, said, part, talk, joined = false } = mine) {
   const { touched } = mine;
+  stand.of = said;
   const quick = {
     words: mine, // the request it belongs to
     landed: false, // whether a line of it went into the model
@@ -2608,7 +2609,10 @@ async function ask(task, unprompted = false, beside = false) {
   };
   if (beside) {
     const stands = [turn?.stand, ahead?.stand].flatMap(standInsOf);
-    mine.stoodIn = new Set(mine.part.features.map((f) => f.id).filter((id) => stands.some((stand) => isStandIn(stand.id, id))));
+    const idsOf = (some) => mine.part.features.map((f) => f.id).filter((id) => some.some((stand) => isStandIn(stand.id, id)));
+    mine.stoodIn = new Set(idsOf(stands));
+    // Every sentence without its answer yet: those of the turn, those that wait for it, and those about to be sent.
+    mine.others = s.talk.filter((t) => t.fresh).map((t) => ({ text: t.text, ids: idsOf(stands.filter((stand) => stand.of.includes(t))) }));
     aside.push(mine);
   } else turn = mine;
   const gone = () => !going(mine);
@@ -2629,6 +2633,7 @@ async function ask(task, unprompted = false, beside = false) {
     if (covered.length && others.length && !finishing) {
       if (quickBusy(mine)) {
         const stand = newStandIn(); // already now, as the prompt of this request has to name it
+        stand.of = others;
         mine.stand.older.push(stand);
         quickWaits.unshift(() => { // before words said after these
           if (mine === turn && mine.stand && !mine.answering) askMore(mine, others, covered, stand);
@@ -2663,7 +2668,7 @@ async function ask(task, unprompted = false, beside = false) {
   const began = Date.now();
   try {
     const causes = [...said.map((t) => t.event), ...pics.map((p) => p.shot?.event)].filter(Boolean);
-    await send({ task, pics, effort: task === 'check' ? 'medium' : 'low', lastAsk: s.ask.text, mine, part: mine.part, talk: mine.talk, unfinished: unfinished.map((t) => t.text), causes: said.length ? causes : [...causes, why].filter(Boolean) });
+    await send({ task, pics, effort: task === 'check' ? 'medium' : 'low', lastAsk: s.ask.text, mine, part: mine.part, talk: mine.talk, others: mine.others, unfinished: unfinished.map((t) => t.text), causes: said.length ? causes : [...causes, why].filter(Boolean) });
     if (aside.includes(mine)) {
       await land(mine);
       lasted.add(task, Date.now() - began);

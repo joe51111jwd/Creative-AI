@@ -65,7 +65,7 @@ export function findings(part, report, errors = []) {
 }
 
 async function resendOnce({ request, ask, sheet, kernel }) {
-  const { talk, unfinished, task, lastAsk, asks, units, effort, real = true } = request; // older recordings do not say `real`
+  const { talk, others, unfinished, task, lastAsk, asks, units, effort, real = true } = request; // older recordings do not say `real`
   const replies = [];
   const build = (part) => kernel.build(part, { fine: true });
   const draw = async (report, part) => (report.empty ? null : sheet(report, part));
@@ -88,7 +88,7 @@ async function resendOnce({ request, ask, sheet, kernel }) {
     return answer;
   };
 
-  let answer = await send(request.part, { talk, unfinished, pictures: pictures.map((p) => p.text), report: seen, task, lastAsk, asks }, pictures.map((p) => p.data), effort);
+  let answer = await send(request.part, { talk, others, unfinished, pictures: pictures.map((p) => p.text), report: seen, task, lastAsk, asks }, pictures.map((p) => p.data), effort);
   const gaveUp = answer.failed === null ? [] : [`${task}: ${answer.failed}`];
   const mend = ['rough', 'repair'].includes(task) ? null : toRepair(report, answer); // a sketch is not mended in the app either
   if (mend) {

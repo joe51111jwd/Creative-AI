@@ -511,7 +511,15 @@ function standInText(ids) {
   return `Quick stand-ins for what the NEW words add may already be in the model, with the ids ${ids.map((id) => `"${id}"`).join(', ')}, each for other words. Use the id of each for the main new step that takes its place, give the step a "label" that names it, and send it whole: a stand-in that you do not send again is taken out. The same goes for each of its further steps, which have "_2" or "_3" after that id.`;
 }
 
-export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true, standIn }) {
+// `others` are sentences that other questions work on at this moment, each with the ids of its stand-ins.
+function othersText(others) {
+  if (!others.length) return '';
+  const lines = others.map(({ text, ids = [] }) => `- ${text}${ids.length ? ` (stand-ins: ${ids.map((id) => `"${id}"`).join(', ')})` : ''}`);
+  const standIns = others.some(({ ids }) => ids?.length) ? ' Do not touch the steps named as their stand-ins: those are replaced there.' : '';
+  return `Being worked out separately at this moment:\n${lines.join('\n')}\nMake, change or remove nothing for these sentences, also when a picture shows what they are about.${standIns} They are here only to help you understand the NEW words, if there are any, such as what "it" means.`;
+}
+
+export function buildPrompt({ part, talk = [], others = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true, standIn }) {
   const pictureList = pictures.map((p, i) => `${i + 1}. ${p}`).join('\n');
   if (task === 'judge') return [TASKS.judge, `The part: ${part.name}`, `The pictures:\n${pictureList}`].join('\n\n'); // nothing is modelled, so no guide
   if (task === 'quick') return quickPrompt({ part, talk, report, units, real, standIn });
@@ -534,6 +542,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     canMove({ part, talk, unfinished, pictures, task }) ? (real ? MOVING : WORDS_MOVING) : '',
     '---- THE CONVERSATION ----',
     old || 'This is the start.',
+    othersText(others),
     asksText(asks, lastAsk),
     fresh.length && unfinished.length ? `They had just said this and nothing was changed for it. The new words may finish that sentence, so read them together:\n${unfinished.join('\n')}` : '',
     fresh.length ? `NEW words:\n${fresh.map((t) => t.text).join('\n')}` : '',

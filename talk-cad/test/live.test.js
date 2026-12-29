@@ -268,10 +268,14 @@ test('a guess changed by an amount is asked for when the pictures land with the 
 });
 
 // A block that is filled in, with words that take a while to answer and a new side shown during them.
-async function sideDuringWords(answer, look) {
+// `meanwhile` comes after the words are sent and before that side.
+async function sideDuringWords(answer, look, meanwhile) {
   await idle();
+  await bench.page.evaluate(() => (window.side = 1));
+  await wait(1500); // a side that lies still already is not kept for the new part
   await speak('new part');
-  await bench.page.evaluate(() => (window.side = 0));
+  await until(() => !document.querySelector('#steps li, #views button'));
+  await show(0); // known before the words, or it gets a look of its own during the next ones
   bench.answers = [block(77), answer];
   bench.looks = [];
   await speak('It is a small flat block.');
@@ -284,6 +288,7 @@ async function sideDuringWords(answer, look) {
   const sent = wordsSent();
   await speak('Out to where my finger is.');
   for (let i = 0; i < 50 && wordsSent() === sent; i++) await wait(50);
+  await meanwhile?.();
   await show(1);
   for (let i = 0; i < 60 && looks() === from; i++) await wait(50);
   assert.equal(looks(), from + 1, 'the new side is studied');
@@ -310,6 +315,31 @@ test('a side shown while words are answered is studied next to them', async () =
   const look = all.find((e) => e.type === 'request' && e.task === 'look' && e.t > said.t);
   assert.ok(look.pictures >= 2, 'the side and the model');
   assert.equal(all.filter((e) => e.type === 'landed' && e.cause === look.id).length, 1);
+});
+
+test('that look is told which sentences are being answered, with their stand-ins', async () => {
+  const words = gate();
+  let id;
+  bench.quicks = [(prompt) => {
+    id = /The id of a new step is "(\w+)"/.exec(prompt)[1];
+    return [{ feature: { id, type: 'extrude', at: [0, 0, 9], depth: 6, shape: { kind: 'circle', d: 8 } } }];
+  }];
+  await sideDuringWords([{ wait: words.opened }, { say: 'Wider.' }, { param: 'w', value: 90, source: 'said' }], [{ say: 'Nothing new.' }], async () => {
+    await until(() => document.querySelectorAll('#steps li').length === 2);
+    const quick = bench.quick.length;
+    await speak('And there is a groove along it.');
+    for (let i = 0; i < 60 && bench.quick.length === quick; i++) await wait(50);
+  });
+  const { prompt } = bench.asked.findLast((a) => /No new words: they/.test(a.prompt));
+  assert.ok(prompt.includes(`at this moment:\n- Out to where my finger is. (stand-ins: "${id}")\n- And there is a groove along it.\n`), prompt.split('---- THE CONVERSATION ----')[1]);
+  assert.doesNotMatch(prompt, /NEW words:\n/);
+  await wait(800); // until it is on disk
+  const { file } = events().findLast((e) => e.type === 'request' && e.task === 'look');
+  const saved = JSON.parse(readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1), file), 'utf8'));
+  assert.deepEqual(saved.others, [{ text: 'Out to where my finger is.', ids: [id] }, { text: 'And there is a groove along it.', ids: [] }]);
+  words.open();
+  await dimsAre('90 mm', '20 mm', '10 mm');
+  await idle();
 });
 
 test('when that look fails, the words go on', async () => {

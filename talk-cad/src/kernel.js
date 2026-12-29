@@ -3929,6 +3929,163 @@ export function createKernel(r) {
     }
   }
 
+  // Whether a loft has both round sections and others. OpenCascade's shell takes long on one, or breaks the engine.
+  // One with a rounded rim is left out: the rounding fits the space inside that the shell or an even move gives.
+  const mixesRound = (step, secs) => new Set(secs.map(({ d }) => isRound(d))).size > 1
+    && (!isGiven(step.round) || new Set([step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side)).filter(({ letter }) => letter === axisOf(step.axis).letter).map(nameOf)).size === 2);
+
+  // The space inside a loft whose sides lean differently all round, as they do from a round section to another one.
+  // Each point of each section moves by what the side needs there, and the space runs between the same points as the
+  // body, so its walls are as thick everywhere. Gives what makes the space for a wall, or null when the sides don't tell.
+  function leaningSpace(sides, secs, at, dir, ruled) {
+    const heightOf = (p) => dot(add(p, at, -1), dir);
+    const flat = (v) => add(v, dir, -dot(v, dir));
+    const COUNT = 16;
+    const strips = sides.map((face) => {
+      const surface = r.getOC().BRep_Tool.Surface(face.wrapped);
+      const tools = [new (r.getOC().gp_Pnt)(), new (r.getOC().gp_Vec)(), new (r.getOC().gp_Vec)()];
+      try {
+        const { uMin, uMax, vMin, vMax } = face.UVBounds;
+        const look = (u, v) => {
+          surface.D1(u, v, ...tools);
+          return tools.map((x) => [x.X(), x.Y(), x.Z()]);
+        };
+        const middle = look((uMin + uMax) / 2, (vMin + vMax) / 2);
+        const out = Math.sign(dot(cross(middle[1], middle[2]), face.normalAt(middle[0]).toTuple()));
+        const level = (v) => heightOf(look(uMin, v)[0]);
+        const [from, to] = level(vMin) < level(vMax) ? [vMin, vMax] : [vMax, vMin];
+        const row = (v) => Array.from({ length: COUNT + 1 }, (_, i) => {
+          const [p, along, up] = look(uMin + ((uMax - uMin) * i) / COUNT, v);
+          return { p, along: unit(along), out: unit(cross(along, up)).map((x) => x * out) };
+        });
+        const places = secs.map(({ h }) => {
+          if (h < level(from) - TOL || h > level(to) + TOL) return null;
+          let [a, b] = [from, to];
+          for (let i = 0; i < 40; i++) [a, b] = level((a + b) / 2) < h ? [(a + b) / 2, b] : [a, (a + b) / 2];
+          return (a + b) / 2;
+        });
+        const rows = places.map((v) => v !== null && row(v));
+        // Which way the side faces between its sections, and how much of each section is in it there.
+        const own = places.flatMap((v, i) => (v === null ? [] : [i]));
+        const between = own.slice(1).flatMap((i, k) => Array.from({ length: 15 }, (_, j) => {
+          const v = places[own[k]] + ((places[i] - places[own[k]]) * (j + 1)) / 16;
+          return { row: row(v), mix: mixAt(own.map((one) => places[one]), v).map((share, n) => [own[n], share]) };
+        }));
+        return { rows, between, first: own[0], own, places: own.map((i) => places[i]) };
+      } finally {
+        [surface, ...tools].forEach((x) => x.delete());
+      }
+    });
+    const back = (row) => row && row.toReversed().map((x) => ({ ...x, along: x.along.map((v) => -v) }));
+    const flipped = ({ rows, between, ...rest }) => ({ ...rest, rows: rows.map(back), between: between.map(({ row, mix }) => ({ mix, row: back(row) })) });
+    // Finds the strip with a row that starts, and maybe ends, at these points, whichever way it runs.
+    const starting = (list, i, from, to) => list.flatMap((strip) => [strip, flipped(strip)].map((way) => ({ strip, way })))
+      .find(({ way }) => dist(way.rows[i][0].p, from) < TOL && (!to || dist(way.rows[i].at(-1).p, to) < TOL));
+    const layers = Map.groupBy(strips, ({ first }) => first);
+    const [low] = [...layers.keys()].sort((a, b) => a - b);
+    if (low !== 0) return null;
+    const left = [...layers.get(low)];
+    const ring = [left.shift()];
+    while (left.length) {
+      const next = starting(left, low, ring.at(-1).rows[low].at(-1).p);
+      if (!next) return null;
+      left.splice(left.indexOf(next.strip), 1);
+      ring.push(next.way);
+    }
+    // For each section its strips in order, with the rows of the sides before and after it.
+    const all = secs.map(() => ring.map(() => []));
+    const checks = ring.map(() => []);
+    let top;
+    for (let now = ring; now;) {
+      now.forEach(({ rows, between }, k) => {
+        rows.forEach((row, i) => row && all[i][k].push(row));
+        checks[k].push(...between);
+      });
+      const last = now[0].rows.findLastIndex(Boolean);
+      if (last === secs.length - 1) {
+        top = now;
+        break;
+      }
+      now = now.map(({ rows }) => starting(layers.get(last) ?? [], last, rows[last][0].p, rows[last].at(-1).p)?.way);
+      if (now.includes(undefined)) return null;
+    }
+    // How far each point goes for a wall of 1. In the middle of the loft it also goes up or down, as far from both sides.
+    const first = all.map((section) => section.map((rows) => rows[0].map(({ out: a }, k) => {
+      const b = rows[1]?.[k].out;
+      const way = b ? add(a, b) : flat(a);
+      return way.map((v) => -v / (b ? 1 + dot(a, b) : dot(way, way)));
+    })));
+    // A side that turns on its way from one section to the next comes nearer in between, so there both go further.
+    ring.forEach((_, k) => {
+      for (let j = 0; j <= COUNT; j++) {
+        const limits = checks[k].map(({ row, mix }) => mix.map(([i, share]) => [i, -share * dot(first[i][k][j], row[j].out)]));
+        const by = secs.map(() => 1);
+        for (let n = 0; n < 50; n++) {
+          const lacks = limits.map((limit) => 1 - limit.reduce((sum, [i, v]) => sum + v * by[i], 0));
+          const worst = lacks.indexOf(Math.max(...lacks));
+          if (!(lacks[worst] > 1e-3)) break;
+          const whole = limits[worst].reduce((sum, [, v]) => sum + v * v, 0);
+          for (const [i, v] of limits[worst]) by[i] += (lacks[worst] * v) / whole;
+        }
+        by.forEach((v, i) => { first[i][k][j] = first[i][k][j].map((x) => x * v); });
+      }
+    });
+    const moves = all.map((section, i) => {
+      const own = first[i];
+      // Where two strips meet at a corner, both end where their moved lines cross.
+      const corners = own.map((list, k) => {
+        const [a, b] = [own.at(k - 1).at(-1), list[0]];
+        const [u, v] = [section.at(k - 1)[0].at(-1).along, section[k][0][0].along].map((x) => unit(flat(x)));
+        const turn = dot(cross(u, v), dir);
+        if (Math.abs(turn) < 0.01) return between(a, b);
+        return add(add(flat(a), u, dot(cross(flat(add(b, a, -1)), v), dir) / turn), dir, dot(between(a, b), dir));
+      });
+      return own.map((list, k) => {
+        const [start, end] = [add(corners[k], list[0], -1), add(corners[(k + 1) % corners.length], list.at(-1), -1)];
+        return list.map((move, i) => add(add(move, start, 1 - i / COUNT), end, i / COUNT));
+      });
+    });
+    if (moves.flat(3).some((v) => !Number.isFinite(v))) return null;
+    // Where an end is closed the space stops at the level of its floor, on the way to the next sections.
+    const floorAt = (lines, [strip], i, level) => lines[i].map((line, k) => line.map((_, j) => {
+      const { own, places } = strip;
+      const spot = (v) => mixAt(places, v).reduce((sum, share, n) => add(sum, lines[own[n]][k][j], share), [0, 0, 0]);
+      let [a, b] = i ? [places.at(-1), places.at(-2)] : places;
+      const way = Math.sign(level - heightOf(spot(a)));
+      if ((heightOf(spot(b)) - level) * way < TOL) return [NaN, NaN, NaN];
+      for (let n = 0; n < 50; n++) [a, b] = (heightOf(spot((a + b) / 2)) - level) * way < 0 ? [(a + b) / 2, b] : [a, (a + b) / 2];
+      return spot((a + b) / 2);
+    }));
+    return (by, floors) => {
+      const moved = all.map((section, i) => section.map(([row], k) => row.map(({ p }, j) => add(p, moves[i][k][j], by))));
+      const lines = moved.map((section, i) => (floors[i] === undefined ? section : floorAt(moved, i ? top : ring, i, floors[i])));
+      if (lines.flat(3).some((v) => !Number.isFinite(v))) return null;
+      // A corner that the wall takes up turns inside out.
+      const step = (list, j) => add(list[j + 1], list[j], -1);
+      if (lines.some((section, i) => section.some((line, k) => {
+        const before = all[i][k][0].map(({ p }) => p);
+        return line.slice(1).some((_, j) => dot(step(line, j), step(before, j)) <= 0);
+      }))) return null;
+      const maker = new (r.getOC().BRepOffsetAPI_ThruSections)(true, ruled, 1e-6);
+      try {
+        maker.CheckCompatibility(false); // the strips are in the same order already
+        for (const section of lines) {
+          maker.AddWire(r.assembleWire(section.map((line) => {
+            const way = unit(add(line.at(-1), line[0], -1));
+            const straight = line.every((p) => size(cross(add(p, line[0], -1), way)) < 1e-6);
+            return straight ? r.makeLine(line[0], line.at(-1)) : r.makeBSplineApproximation(line, { tolerance: 1e-4 });
+          })).wrapped);
+        }
+        maker.Build();
+        return r.cast(maker.Shape());
+      } catch {
+        return null;
+      } finally {
+        maker.delete();
+      }
+    };
+  }
+
   // OpenCascade's shell breaks on a loft between circles and fails on many with
   // more sections, so this lofts the space inside through sections moved inwards.
   // With `even` it gives null for a twisted loft whose walls would be thicker in some places than they have to be.
@@ -4002,7 +4159,7 @@ export function createKernel(r) {
     // Far quicker than to join and cut those two: the space goes into the body as a hole that is closed all round,
     // and only slots through its floor are cut. Null where that does not work, as at two open sides that meet
     // or in sections with holes.
-    const slotted = (space, by, parts) => {
+    const slotted = (space, by, parts, gauge) => {
       try {
         if (secs.some(({ d }) => loops(d).length > 1) || long.some((a) => long.some((b) => a !== b && Math.abs(dot(a.dir, b.dir)) < 0.5))) return null;
         const cuts = runs.map((run) => run.slots(by * 1.05, by * 2, by * 1.6));
@@ -4034,6 +4191,53 @@ export function createKernel(r) {
       body.faces.filter((face) => !isCap(face) && face.geomType !== 'PLANE'), ax.dir, (p) => dot(add(p, at, -1), ax.dir), secs.map(({ h }) => h),
       ends.map(({ h, way, cap }) => h + (isOpen(cap) ? 0 : way * t)), t,
     );
+    // Where a wall is still thinner than asked, move the sections further to make up for it, and back where
+    // all of them are thicker. A closed flat end is left out of that: its lid is `t` thick whatever the move.
+    const flat = ends.filter(({ cap, domed }) => !domed && !isOpen(cap)).map(({ cap }) => cap);
+    const walls = body.faces.filter((face) => !isOpen(face) && !flat.some((cap) => cap.isSame(face)));
+    const fit = (level, by, space) => {
+      const gauge = wallGauge(walls, Math.max(by, t * 1.02), t * 0.01);
+      let gap;
+      let quick = null;
+      try {
+        for (let i = 0; i < 4 && space && volumeOf(space) > 1e-6; i++) {
+          const parts = insideOf(body, space, opened);
+          gap = gauge.gap(parts.inner);
+          const thick = by > t && gap > t * 1.005;
+          if (gap > t - TOL && (!thick || i === 3)) {
+            if (flat.length) {
+              const lidGauge = wallGauge(flat, t, t * 0.01);
+              gap = Math.min(gap, lidGauge.gap(parts.inner));
+              if (throughDomes && gap > t - TOL) quick = slotted(space, by, parts, gauge);
+              lidGauge.done();
+            } else if (throughDomes) quick = slotted(space, by, parts, gauge);
+            // Through an open long side the space reaches out of the body, so there it has to be cut.
+            if (long.length || !parts.within || gap < t - TOL) break;
+            // The space touches no wall, so its faces and those of the body are the hollow body.
+            const made = { parts: { ...parts, volume: volumeOf(space) }, space: () => space };
+            const out = without(body, made, isOpen, isClosed(step.hollow));
+            return sound(out) ? { ...made, out } : null;
+          }
+          if (!(gap > TOL)) break;
+          by = Math.max(t, by * (t / gap));
+          space = level(by);
+          gap = undefined;
+        }
+      } finally {
+        gauge.done();
+      }
+      // The gap was measured before the space was opened, so then it is measured again.
+      return space && throughDomes ? quick ?? result(openedBy(space, by)) : result(space, gap);
+    };
+    const mixed = !domed && !long.length && mixesRound(step, secs);
+    const inside = mixed && leaningSpace(body.faces.filter((face) => !isCap(face)), secs, at, ax.dir, step.ruled !== false);
+    const floors = secs.map(({ h }, i) => {
+      const end = ends[i === 0 ? 0 : i === secs.length - 1 ? 1 : -1];
+      return end && !isOpen(end.cap) ? h + end.way * t : undefined;
+    });
+    const leaning = (by) => inside(by, floors);
+    const made = inside && fit(leaning, t * 1.002, leaning(t * 1.002));
+    if (made) return made;
     let by = twist || levelMove(secs, domes, t, throughDomes && step.ruled === false);
     let space = level(by);
     if (!space) {
@@ -4047,7 +4251,7 @@ export function createKernel(r) {
       if (volumeOf(body) - volumeOf(space) > most * 1.02) return null;
     }
     // Sides in one plane, joined into one face, often let the shell work after all, but not where corners get lost.
-    if (!domed && !long.length && !soft && !losesCorners(secs, (i) => isOpen(ends[i ? 1 : 0].cap), t)) {
+    if (!mixed && !domed && !long.length && !soft && !losesCorners(secs, (i) => isOpen(ends[i ? 1 : 0].cap), t)) {
       try {
         const joined = body.simplify();
         // Where nothing was joined, carve() has tried the shell on this very body.
@@ -4056,42 +4260,7 @@ export function createKernel(r) {
         // move the sections instead
       }
     }
-    // Where a wall is still thinner than asked, move the sections further to make up for it, and back where
-    // all of them are thicker. A closed flat end is left out of that: its lid is `t` thick whatever the move.
-    const flat = ends.filter(({ cap, domed }) => !domed && !isOpen(cap)).map(({ cap }) => cap);
-    const walls = body.faces.filter((face) => !isOpen(face) && !flat.some((cap) => cap.isSame(face)));
-    const gauge = wallGauge(walls, Math.max(by, t * 1.02), t * 0.01);
-    let gap;
-    let quick = null;
-    try {
-      for (let i = 0; i < 4 && space && volumeOf(space) > 1e-6; i++) {
-        const parts = insideOf(body, space, opened);
-        gap = gauge.gap(parts.inner);
-        const thick = by > t && gap > t * 1.005;
-        if (gap > t - TOL && (!thick || i === 3)) {
-          if (flat.length) {
-            const lidGauge = wallGauge(flat, t, t * 0.01);
-            gap = Math.min(gap, lidGauge.gap(parts.inner));
-            if (throughDomes && gap > t - TOL) quick = slotted(space, by, parts);
-            lidGauge.done();
-          } else if (throughDomes) quick = slotted(space, by, parts);
-          // Through an open long side the space reaches out of the body, so there it has to be cut.
-          if (long.length || !parts.within || gap < t - TOL) break;
-          // The space touches no wall, so its faces and those of the body are the hollow body.
-          const made = { parts: { ...parts, volume: volumeOf(space) }, space: () => space };
-          const out = without(body, made, isOpen, isClosed(step.hollow));
-          return sound(out) ? { ...made, out } : null;
-        }
-        if (!(gap > TOL)) break;
-        by = Math.max(t, by * (t / gap));
-        space = level(by);
-        gap = undefined;
-      }
-    } finally {
-      gauge.done();
-    }
-    // The gap was measured before the space was opened, so then it is measured again.
-    return space && throughDomes ? quick ?? result(openedBy(space, by)) : result(space, gap);
+    return fit(level, by, space);
   }
 
   // The outline of a full turn, or null for a step that is none.
@@ -4745,9 +4914,12 @@ export function createKernel(r) {
         const opens = [f.open ?? '+Z'].flat().map((side) => axisOf(side).sign * ax.sign);
         const isOpen = (i) => opens.includes(Math.sign(secs[i].h - secs[i ? 0 : secs.length - 1].h));
         // Where the wall takes up a rounded corner the shell is slow to fail, or gives a wrong body.
-        if (!long && (losesCorners(secs, isOpen, t) || twistsSoftly(secs))) {
+        // Between round and other sections it can even break the engine, so there it is never tried.
+        const mixed = mixesRound(step, secs);
+        if (!long && (mixed || losesCorners(secs, isOpen, t) || twistsSoftly(secs))) {
           const made = carveLoft(body, step, at, t, num, true);
           if (made) return made;
+          if (mixed) throw tooThick(t);
         }
         try {
           return carveShell(body, f, t, num);

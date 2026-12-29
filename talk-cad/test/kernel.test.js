@@ -2392,7 +2392,7 @@ test('a loft from a round to a square section is hollow and open underneath alon
   for (const y of [3, 25, 45, 55, 75, 97]) {
     near(lastMetBy([0, y, -40], [0, y, 5]), 0); // open underneath
     thin(lastMetBy([0, y, 0], [0, y, 40]), 1);
-    thin(lastMetBy([-40, y, 2], [40, y, 2]), 2);
+    thin(lastMetBy([-40, y, 2.3], [40, y, 2.3]), 2); // at 2 one rod is lost on the surface
   }
   thin(lastMetBy([0, -10, 5], [0, 110, 5]), 2); // both ends are closed
   thin(lastMetBy([0, 90, -10], [0, 110, -10]), 1);

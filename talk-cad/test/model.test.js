@@ -603,6 +603,47 @@ test('spoken sizes', () => {
   assert.equal(readSizes('there is a hole here').sizes.length, 0);
 });
 
+test('a metric size and a smaller one after it are one size', () => {
+  const read = (said) => readSizes(said).sizes.map((x) => [x.value, x.unit]);
+  const one = {
+    '16 centimetres and 5 millimetres': 16.5, '16 cm 5 mm': 16.5, '16cm 5mm': 16.5, 'sixteen centimeters five millimeters': 16.5,
+    '1 metre 20 centimetres': 120, 'one metre and 20 cm': 120, '2 m 5 mm': 200.5, '1 metre 20 centimetres and 5 millimetres': 120.5,
+    '16 cm and half a millimetre': 16.05, '16 cm 5 mm and a half': 16.55, '16 cm and 9.9 mm': 16.99,
+  };
+  for (const [said, value] of Object.entries(one)) {
+    assert.deepEqual(read(said), [[value, 'cm']], said);
+    assert.deepEqual(typedSize(said), { value, unit: 'cm' }, said);
+  }
+  const two = {
+    '2 mm and 0.5 mm': [[2, 'mm'], [0.5, 'mm']],
+    '16 cm and 40 mm': [[16, 'cm'], [40, 'mm']],
+    '16 cm and 10 mm': [[16, 'cm'], [10, 'mm']],
+    '16 cm wide and 5 mm thick': [[16, 'cm'], [5, 'mm']],
+    '5 mm and 16 cm': [[5, 'mm'], [16, 'cm']],
+    '16 cm by 5 mm': [[16, 'cm'], [5, 'mm']],
+    '16.5 cm and 5 mm': [[16.5, 'cm'], [5, 'mm']],
+    '1 m and 100 cm': [[100, 'cm'], [100, 'cm']],
+    '2 m and 0.5 m': [[200, 'cm'], [50, 'cm']],
+    '16 cm and 5': [[16, 'cm'], [5, null]],
+    '16 cm and 5 degrees': [[16, 'cm'], [5, 'deg']],
+  };
+  for (const [said, sizes] of Object.entries(two)) {
+    assert.deepEqual(read(said), sizes, said);
+    assert.equal(typedSize(said), null, said);
+  }
+
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const p = withParams({ l: size('Overall length', 150), t: size('Wall thickness', 3) });
+  const edits = (said) => quickEdits(said, p)?.map((line) => [line.param, line.value, line.unit]) ?? null;
+  for (const said of ['the length is 16 centimetres and 5 millimetres', 'the length is 16 cm and 5 mm', 'make the length 16 cm 5 mm']) assert.deepEqual(edits(said), [['l', 16.5, 'cm']], said);
+  assert.deepEqual(edits('the length is 16 cm and 5 mm and the wall is 4 mm'), [['l', 16.5, 'cm'], ['t', 4, 'mm']]);
+  assert.deepEqual(edits('the length is 16 cm and the wall is 5 mm'), [['l', 16, 'cm'], ['t', 5, 'mm']]);
+  for (const said of ['the wall is between 1 cm and 5 mm', 'the length and the wall are 16 cm and 5 mm']) assert.equal(edits(said), null, said);
+
+  assert.equal(splitSentence('make the length 16 cm and 5 mm'), null);
+  assert.deepEqual(splitSentence('make the length 16 cm and 5 mm and undo that'), ['make the length 16 cm and 5 mm', 'undo that']);
+});
+
 test('thousands, "oh" as a zero and thousandths of an inch', () => {
   const cases = [
     ['one thousand mm', 1000, 'mm'],

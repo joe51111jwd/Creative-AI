@@ -1161,58 +1161,64 @@ function fractionEnd(w, from, to, unit) {
   return /^an?$/.test(said.at(-1)) ? null : to;
 }
 
+const METRIC = { m: 1000, cm: 10, mm: 1 }; // in millimetres
+
+// Reads one size starting at w[i], with its unit when one was spoken, or null. `said` is that unit as it was spoken.
+function readSize(w, i) {
+  const n = readNumber(w, i);
+  if (!n) return null;
+  let { value, next } = n;
+  if (!Object.hasOwn(UNIT_WORDS, w[next] ?? '')) return { value, unit: null, said: null, next };
+  const said = UNIT_WORDS[w[next++]];
+  let unit = said;
+  // A size is never stored in metres, feet or thousandths of an inch.
+  if (said === 'm') {
+    value = +(value * 100).toFixed(6);
+    unit = 'cm';
+  }
+  if (said === 'ft') {
+    value = +(value * 12).toFixed(6);
+    // "6 feet 2 inches"
+    const more = readNumber(w, w[next] === 'and' ? next + 1 : next);
+    if (more && more.value < 12 && UNIT_WORDS[w[more.next]] === 'in') {
+      value += more.value;
+      next = more.next + 1;
+    }
+    unit = 'in';
+  } else if (said === 'in' && w[next] === 'and') {
+    // "an inch and a half", "2 inches and 3 eighths"
+    const more = readNumber(w, next + 1);
+    if (more && more.value < 1) {
+      value += more.value;
+      next = more.next;
+      if (UNIT_WORDS[w[next]] === 'in' && !inKind(w, next)) next++;
+    }
+  } else if (said === 'thou') {
+    value = +(value / 1000).toFixed(9);
+    unit = 'in';
+  } else if (Object.hasOwn(METRIC, said)) {
+    // "a millimetre and a half", "2 cm and 3 quarters"
+    const part = said !== 'm' && w[next] === 'and' ? readNumber(w, next + 1) : null;
+    const end = part && part.value < 1 ? fractionEnd(w, next + 1, part.next, unit) : null;
+    if (end !== null) return { value: value + part.value, unit, said, next: end };
+    // "16 cm 5 mm", "1 metre and 20 centimetres", but "16.5 cm and 5 mm" are two sizes.
+    const more = said !== 'mm' && Number.isInteger(n.value) ? readSize(w, w[next] === 'and' ? next + 1 : next) : null;
+    if (more && METRIC[more.said] < METRIC[said] && more.value * METRIC[more.unit] < METRIC[said]) {
+      value = +(value + (more.value * METRIC[more.unit]) / METRIC[unit]).toFixed(6);
+      next = more.next;
+    }
+  }
+  return { value, unit, said, next };
+}
+
 // Every number in a phrase, with its unit when one was spoken.
 export function readSizes(text) {
   const w = words(text);
   const out = [];
   for (let i = 0; i < w.length; ) {
-    const n = readNumber(w, i);
-    if (!n) {
-      i++;
-      continue;
-    }
-    let { value, next } = n;
-    let unit = null;
-    if (Object.hasOwn(UNIT_WORDS, w[next] ?? '')) {
-      const metric = isMetric(w[next]);
-      unit = UNIT_WORDS[w[next++]];
-      // A size is never stored in metres, feet or thousandths of an inch.
-      if (unit === 'm') {
-        value = +(value * 100).toFixed(6);
-        unit = 'cm';
-      }
-      if (unit === 'ft') {
-        value = +(value * 12).toFixed(6);
-        // "6 feet 2 inches"
-        const more = readNumber(w, w[next] === 'and' ? next + 1 : next);
-        if (more && more.value < 12 && UNIT_WORDS[w[more.next]] === 'in') {
-          value += more.value;
-          next = more.next + 1;
-        }
-        unit = 'in';
-      } else if (unit === 'in' && w[next] === 'and') {
-        // "an inch and a half", "2 inches and 3 eighths"
-        const more = readNumber(w, next + 1);
-        if (more && more.value < 1) {
-          value += more.value;
-          next = more.next;
-          if (UNIT_WORDS[w[next]] === 'in' && !inKind(w, next)) next++;
-        }
-      } else if (metric && w[next] === 'and') {
-        // "a millimetre and a half", "2 cm and 3 quarters"
-        const more = readNumber(w, next + 1);
-        const end = more && more.value < 1 ? fractionEnd(w, next + 1, more.next, unit) : null;
-        if (end !== null) {
-          value += more.value;
-          next = end;
-        }
-      } else if (unit === 'thou') {
-        value = +(value / 1000).toFixed(9);
-        unit = 'in';
-      }
-    }
-    out.push({ value, unit, from: i, to: next });
-    i = next;
+    const size = readSize(w, i);
+    if (size) out.push({ value: size.value, unit: size.unit, from: i, to: size.next });
+    i = size ? size.next : i + 1;
   }
   return { words: w, sizes: out };
 }

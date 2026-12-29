@@ -3,7 +3,7 @@
 
 import { beltLengths, beltOutline } from './belt.js';
 import { keepsAway } from './clear.js';
-import { boughtPart, hasLength, isPressedIn, openingFor, withoutGrip } from './bought.js';
+import { boughtPart, boxAround as boxOfBought, hasLength, isPressedIn, openingFor, withoutGrip } from './bought.js';
 import { camDrive, camOutline } from './cam.js';
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { ballSides } from './egg.js';
@@ -1825,8 +1825,17 @@ export function createKernel(r) {
     const solid = (one) => (one.box ? block(one.box) : one.af ? hexagon(one) : rod(one));
     const whole = (cuts ? openingFor(part, gap) : part.solids).map(solid).reduce((a, b) => a.fuse(b));
     const { at: spots = [], clear, ...screw } = part.screws ?? {};
-    const holes = spots.map((one) => rod({ ...screw, d: cuts ? clear ?? screw.d : screw.d, at: one }));
-    return cuts ? holes.reduce((a, b) => a.fuse(b), whole) : [...holes, ...(part.hollows ?? []).map(solid)].reduce((a, b) => a.cut(b), whole);
+    const holes = spots.map((one) => ({ ...screw, d: cuts ? clear ?? screw.d : screw.d, at: one }));
+    // Those that lie apart go in at once: one by one, the holes of a long rail take ten times as long.
+    const layers = [];
+    for (const one of cuts ? holes : [...holes, ...(part.hollows ?? [])]) {
+      const [low, high] = boxOfBought({ solids: [one] });
+      const isApart = ({ box: [from, to] }) => low.some((v, k) => v > to[k] + TOL || high[k] < from[k] - TOL);
+      const layer = layers.find((list) => list.every(isApart)) ?? layers[layers.push([]) - 1];
+      layer.push({ box: [low, high], one });
+    }
+    const tools = layers.map((list) => (list.length > 1 ? r.makeCompound(list.map(({ one }) => solid(one))) : solid(list[0].one)));
+    return tools.reduce((a, b) => (cuts ? a.fuse(b) : a.cut(b)), whole);
   }
 
   // Tells joinRidges() how each placed ridge of a thread was made and where it went.
@@ -2537,7 +2546,7 @@ export function createKernel(r) {
     if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
     if (f.type === 'thread' && isGiven(f.gap)) warn('"gap" was left out: it only works on a thread with "op":"cut"');
     if (f.type === 'bought' && isGiven(f.gap) && f.op !== 'cut') warn('"gap" was left out: it only works on a bought part with "op":"cut"');
-    if (f.type === 'bought' && isGiven(f.len) && !hasLength(f.part)) warn('"len" was left out: it only works on a bought screw');
+    if (f.type === 'bought' && isGiven(f.len) && !hasLength(f.part)) warn('"len" was left out: it only works on a bought screw or linear rail');
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const domes = f.type === 'loft' ? domesOf(f, num, warn) : null;
     return points(f.at, num).map((at) => {

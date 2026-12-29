@@ -145,6 +145,45 @@ const nut = (d, af, h) => ({
   hollows: [{ d, at: [0, 0], from: 0, to: h }],
 });
 
+// A linear rail and its carriage are two parts, because the one slides on the other. In both of them "axis" points up, away from the
+// face the rail is screwed to, and "at" is the middle of the underside of the rail at one end. The rail runs from there along X, the
+// first sketch direction: +X for an axis along Z or Y, +Y for one along X, and "rot" about the axis turns it. The carriage starts at
+// "at" too, so with the "at" and "axis" of the rail it is on the rail, flush with that end, and slides along X by `len` less its own length.
+//   rail: { wide, high, pitch, end }, with the least there is from the last hole to the end    head: { d, deep }, the room for a screw head
+// A rail of any other length than the standard ones has the same distance at both ends, and never less than `end`.
+const RAIL_SCREW = { d: 3.5, clear: CLEAR[3] };
+const linearRail = ({ wide, high, pitch, end }, head) => (len) => {
+  const count = Math.max(0, Math.floor((len - 2 * end) / pitch + 1e-6) + 1);
+  const at = Array.from({ length: count }, (_, i) => [len / 2 + (i - (count - 1) / 2) * pitch, 0]);
+  return {
+    solids: [{ box: [[0, -wide / 2, 0], [len, wide / 2, high]], seat: true }],
+    screws: { ...RAIL_SCREW, at, from: -INTO_PIECE, to: high },
+    hollows: at.map((one) => ({ d: head.d, at: one, from: high - head.deep, to: high })),
+  };
+};
+
+// The carriage is a plain block with a channel for the rail, which has this much room at its sides and above it. The data sheet has no
+// number for that room, and the balls that fill it are left out.
+const RAIL_ROOM = 0.2;
+
+//   under: from the underside of the rail to that of the carriage    high: from the underside of the rail to the top
+//   screws: { along, across, deep }, the four threaded M3 holes in the top
+function railCarriage(rail, { long, wide, under, high, screws }) {
+  const side = rail.wide / 2 + RAIL_ROOM;
+  const at = [-1, 1].flatMap((x) => [-1, 1].map((y) => [(long + x * screws.along) / 2, (y * screws.across) / 2]));
+  return {
+    solids: [{ box: [[0, -wide / 2, under], [long, wide / 2, high]], seat: true }],
+    screws: { d: 3, clear: CLEAR[3], at, from: high - screws.deep, to: high + INTO_PIECE },
+    hollows: [{ box: [[0, -side, under], [long, side, rail.high + RAIL_ROOM]] }],
+  };
+}
+
+// HIWIN's catalogue G99TE10-0607, page 59, and page 58 for the lengths that are sold, up to 1000:
+// https://web.archive.org/web/2010/http://www.hiwin.com/catalogs/linear_guideway_G99TE10-0607.pdf
+// The grooves for the balls are left out. Other makers copy these sizes, but some differ by a few tenths, so measure yours.
+const MGN9 = { wide: 9, high: 6.5, pitch: 20, end: 7.5 };
+const MGN12 = { wide: 12, high: 8, pitch: 25, end: 10 };
+
 // A pulley for a toothed GT2 belt, which has a tooth every 2 mm. "at" is the middle of the seat on the line of the shaft, so that
 // pulleys on one belt share that height, and the hub points the way "axis" does. The teeth are a smooth seat as wide as over their
 // tips, where the belt runs. The set screws sit in the hub and are not modelled. An opening leaves the belt room between the rims.
@@ -311,6 +350,10 @@ const PARTS = {
   'lead screw nut T8': flangedNut({
     bore: 8, body: { d: 10.2, h: 10 }, flange: { d: 22, h: 3.5 }, collar: 1.5, screws: { d: 3.5, circle: 16 },
   }),
+  'linear rail MGN9': linearRail(MGN9, { d: 6, deep: 3.5 }),
+  'linear rail MGN12': linearRail(MGN12, { d: 6, deep: 4.5 }),
+  'carriage MGN9H': railCarriage(MGN9, { long: 39.9, wide: 20, under: 2, high: 10, screws: { along: 16, across: 15, deep: 3 } }),
+  'carriage MGN12H': railCarriage(MGN12, { long: 45.4, wide: 27, under: 3, high: 13, screws: { along: 20, across: 20, deep: 3.5 } }),
   // GT2 pulleys for a belt 6 wide. No standard sets the rims and the hub and some sellers have others, so measure yours.
   // All sizes of the one with 16 teeth, and the 0.254, are from https://github.com/nophead/NopSCADlib/blob/master/vitamins/pulleys.scad
   // and belts.scad beside it.
@@ -350,7 +393,8 @@ export const hasLength = (name) => Object.hasOwn(PARTS, name ?? '') && typeof PA
 export function boughtPart(name, len) {
   if (hasLength(name)) {
     if (len > 0) return PARTS[name](len);
-    throw new Error(`"${name}" needs a "len" of more than 0: its length below the head, in mm`);
+    const meant = name.startsWith('screw') ? 'its length below the head' : 'its whole length';
+    throw new Error(`"${name}" needs a "len" of more than 0: ${meant}, in mm`);
   }
   if (Object.hasOwn(PARTS, name ?? '')) return PARTS[name];
   const known = `the known ones are ${BOUGHT.map((one) => `"${one}"`).join(', ')}`;

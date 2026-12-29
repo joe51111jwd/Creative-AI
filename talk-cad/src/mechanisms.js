@@ -666,7 +666,7 @@ Moves: the servo arm or rack takes the rod sideways and both knuckles turn the s
     yields: ['Two-axis table or gantry'],
     about: `Bodies: a base, two end blocks, two guide rods or rails, a carriage, a lead screw with its coupling, and a motor on its plate.
 Base: a flat plate or channel under everything, 0.25 to 0.35 wide and 0.02 to 0.04 thick. The end blocks, 0.03 to 0.05 thick, and the motor plate stand on it.
-Rods: parallel, 0.02 to 0.04 across, 0.15 to 0.25 apart, both ends held in the end blocks. Rails are screwed to the base all along instead.
+Rods: parallel, 0.02 to 0.04 across, 0.15 to 0.25 apart, both ends held in the end blocks. Rails are screwed to the base all along instead: for a precise slide two "bought" linear rails, each with its "bought" carriage, and the moving plate screwed on top of the carriages.
 Carriage: a block 0.2 to 0.25 long that clears the base, with a long bearing, or two short ones, on each rod: bores on the rods' own axes, 0.2 mm wider all round. Its top is higher than the end blocks.
 Screw: midway between the rods and parallel to them, 0.02 to 0.03 across, in a bearing in each end block; the one near the motor also keeps it from sliding. It runs through the nut, which is fixed in the carriage.
 Motor: in line with the screw, on a plate 0.08 to 0.1 outside the end block. In that gap the coupling, a short sleeve, joins its shaft to the screw.
@@ -777,7 +777,7 @@ Moves: each stage slides straight out and takes all the thinner ones along. Full
 Table kind: the base of the second slide is fixed flat on top of the first carriage, crosswise, its middle over the carriage's middle. The second carriage is the table top.
 Gantry kind, as in a plotter: two equal first slides at the left and right edges of a wide base. A foot runs on each, and a stiff beam joins the feet across the work, all one group. The second slide lies along the beam, and its carriage holds the pen or tool. Both feet are driven, by two screws tied at ratio 1 or by belts from one cross shaft.
 Held: rods and screw of each slide by both of its own end blocks, each screw's nut in its own carriage, the second motor on the second slide's base and never on the fixed base.
-Rods: each carriage has bores on the axes of its rods, 0.2 mm wider all round, and its screw midway between them.
+Rods: each carriage has bores on the axes of its rods, 0.2 mm wider all round, and its screw midway between them. On "bought" linear rails, for a precise one, it is a plate screwed on top of their "bought" carriages instead.
 Travel: for each slide the free length between its end blocks minus its carriage's length, less 1 mm at each end.
 Room: the second slide sweeps its whole length along the whole first travel. So the first carriage's top is higher than the first end blocks, rods and motor, or the second slide is no wider than that carriage. Nothing fixed stands where its overhanging ends and motor pass.
 Model it with each carriage 1 mm from the end block near its motor.

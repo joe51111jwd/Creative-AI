@@ -29,7 +29,7 @@ function made(...features) {
 
 const sized = (part) => boxAround(boughtPart(part));
 const hex = (af, h) => [(2 * af) / Math.sqrt(3), af, h];
-const outside = { // from the data sheets and the standards; the screws are 12 long
+const outside = { // from the data sheets and the standards; the screws and rails are 12 long
   'servo micro': [32.2, 11.8, 29],
   'servo standard': [53.6, 20, 42.9],
   'stepper nema14': [35.2, 35.2, 57],
@@ -75,6 +75,10 @@ const outside = { // from the data sheets and the standards; the screws are 12 l
   'heat-set insert M4': [6.3, 6.3, 8.1],
   'heat-set insert M5': [7.1, 7.1, 9.5],
   'lead screw nut T8': [22, 22, 15],
+  'linear rail MGN9': [12, 9, 6.5],
+  'linear rail MGN12': [12, 12, 8],
+  'carriage MGN9H': [39.9, 20, 8], // 10 and 13 high with the room below them
+  'carriage MGN12H': [45.4, 27, 10],
   'pulley GT2-16 5mm': [13, 13, 14],
   'pulley GT2-20 5mm': [16, 16, 16],
   'pulley GT2-20 8mm': [16, 16, 16],
@@ -237,6 +241,63 @@ test('a lead screw nut has its bore and four screw holes in the flange, which li
   near(measureVolume(made(carriage, servo(part, { op: 'cut', gap: 0.1 }))), 8 * (120 * 80 - disc(10.4) - 4 * disc(3.5)));
 });
 
+for (const [rail, carriage, { wide, high, pitch, end, deep, top, long, under, along, across, thread }] of [
+  ['linear rail MGN9', 'carriage MGN9H', { wide: 9, high: 6.5, pitch: 20, end: 7.5, deep: 3.5, top: 10, long: 39.9, under: 2, along: 16, across: 15, thread: 3 }],
+  ['linear rail MGN12', 'carriage MGN12H', { wide: 12, high: 8, pitch: 25, end: 10, deep: 4.5, top: 13, long: 45.4, under: 3, along: 20, across: 20, thread: 3.5 }],
+]) {
+  const len = 5 * pitch + 2 * end; // a standard length, with 6 holes
+  const plate = (z) => ({ ...block, at: [0, 0, z], depth: 5, shape: { kind: 'rect', w: 400, h: 80 } });
+  const pin = ([x, y], d, from, h) => made({ id: 'pin', type: 'cylinder', at: [x, y, from], d, h });
+
+  test(`a ${rail} has the maker's row of screw holes, and so does the piece under it`, () => {
+    const solid = made(servo(rail, { len }));
+    near(measureVolume(solid), len * wide * high - 6 * (disc(6) * deep + disc(3.5) * (high - deep)));
+    const under = made(plate(-5), servo(rail, { len, op: 'cut', gap: 0.2 }));
+    near(measureVolume(under), 5 * (400 * 80 - 6 * disc(3.4)));
+    for (let i = 0; i < 6; i++) {
+      const at = [end + i * pitch, 0];
+      assert.ok(measureVolume(solid.intersect(pin(at, 3.48, 0, high))) < 1e-6);
+      assert.ok(measureVolume(under.intersect(pin(at, 3.38, -5, 5))) < 1e-6);
+    }
+  });
+
+  test(`a ${rail} of any length has the same distance at both ends, and a short one no hole that breaks out`, () => {
+    for (const any of [1, 2 * end - 1, 2 * end, 100, 123.4, 300]) {
+      const xs = boughtPart(rail, any).screws.at.map(([x]) => x);
+      assert.equal(xs.length > 0, any >= 2 * end, `${any} long`);
+      if (!xs.length) continue;
+      near(xs[0], any - xs.at(-1));
+      assert.ok(xs[0] > end - 1e-6 && xs[0] < end + pitch / 2, `${any} long starts at ${xs[0]}`);
+      xs.slice(1).forEach((x, i) => near(x - xs[i], pitch));
+    }
+  });
+
+  test(`a ${carriage} goes along the whole ${rail} without touching it, whichever way it points`, () => {
+    for (const [place, way] of [[{}, [1, 0, 0]], [{ axis: '-Y' }, [1, 0, 0]], [{ axis: '+X' }, [0, 1, 0]], [{ rot: { axis: '+Z', deg: 90 } }, [0, 1, 0]]]) {
+      const [on, slider] = [made(servo(rail, { ...place, len })), made(servo(carriage, place))];
+      const swept = (by) => slider.clone().translate(way.map((v) => v * by));
+      for (const part of [0, 0.25, 0.5, 0.75, 1]) assert.ok(measureVolume(on.intersect(swept(part * (len - long)))) < 1e-6, `${JSON.stringify(place)} at ${part}`);
+      const k = way.indexOf(1);
+      near(swept(len - long).boundingBox.bounds[1][k], on.boundingBox.bounds[1][k]);
+    }
+    const [low, up] = made(servo(carriage)).boundingBox.bounds;
+    near(low[2], under);
+    near(up[2], top);
+  });
+
+  test(`a ${carriage} has four screw holes in its top, and the plate on it gets the same`, () => {
+    const solid = made(servo(carriage));
+    const over = made(plate(top), servo(carriage, { op: 'cut', gap: 0.2 }));
+    near(measureVolume(over), 5 * (400 * 80 - 4 * disc(3.4)));
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      const at = [(long + x * along) / 2, (y * across) / 2];
+      assert.ok(measureVolume(solid.intersect(pin(at, 2.98, top - thread, thread))) < 1e-6);
+      near(measureVolume(solid.intersect(pin(at, 4, top - thread, thread))), (disc(4) - disc(3)) * thread);
+      assert.ok(measureVolume(over.intersect(pin(at, 3.38, top, 5))) < 1e-6);
+    }
+  });
+}
+
 for (const [part, bore, over, seat, hub] of [
   ['pulley GT2-16 5mm', 5, 9.678, 7, 5], ['pulley GT2-20 5mm', 5, 12.224, 7.5, 6.5], ['pulley GT2-20 8mm', 8, 12.224, 7.5, 6.5],
 ]) {
@@ -271,7 +332,8 @@ test('a length that is missing or does nothing is reported', () => {
   const needs = '"screw M3" needs a "len" of more than 0: its length below the head, in mm';
   assert.ok(texts(servo('screw M3')).includes(needs));
   assert.ok(texts(servo('screw M3', { len: -5 })).includes(needs));
-  assert.deepEqual(texts(servo('nut M3', { len: 5 })), ['"len" was left out: it only works on a bought screw']);
+  assert.ok(texts(servo('linear rail MGN12')).includes('"linear rail MGN12" needs a "len" of more than 0: its whole length, in mm'));
+  assert.deepEqual(texts(servo('nut M3', { len: 5 })), ['"len" was left out: it only works on a bought screw or linear rail']);
 });
 
 for (const part of BOUGHT.filter((name) => name.startsWith('servo'))) {
@@ -483,6 +545,7 @@ test('what to buy names every kind of part, and screws by their length', () => {
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 1 }, { part: 'gearmotor TT', count: 1 }]), '1 N20 gearmotor, 1 TT gearmotor');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 2 }, { part: 'gearmotor TT', count: 2 }]), '2 N20 gearmotors, 2 TT gearmotors');
   assert.equal(toBuy([{ part: 'lead screw nut T8', count: 1 }]), '1 T8 lead screw nut');
+  assert.equal(toBuy([{ part: 'linear rail MGN12', len: 300, count: 2 }, { part: 'carriage MGN12H', count: 1 }]), '2 MGN12 linear rails 300 long, 1 MGN12H carriage');
   assert.equal(toBuy([{ part: 'heat-set insert M3', count: 4 }, { part: 'heat-set insert M2.5', count: 1 }]), '4 M3 heat-set inserts, 1 M2.5 heat-set insert');
   assert.equal(
     toBuy(BOUGHT.filter((name) => name.startsWith('coupling')).map((part, i) => ({ part, count: i + 1 }))),
@@ -514,7 +577,12 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('which motors do i need'), 'To buy: 2 standard servos.');
   assert.equal(answer('which motors do i need', partOf(servo('gearmotor TT', { at: [[0, 0, 0], [80, 0, 0]] }))), 'To buy: 2 TT gearmotors.');
   assert.equal(answer('how many bearings do i need'), 'The model has no bearings to buy.');
-  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, pulleys, couplings, screws, nuts or inserts to buy.');
+  const slide = partOf(servo('linear rail MGN9', { len: 195 }), servo('carriage MGN9H', { id: 'carriage', group: 'carriage' }));
+  assert.equal(answer('what do i need to buy', slide), 'To buy: 1 MGN9 linear rail 195 long, 1 MGN9H carriage.');
+  assert.equal(answer('which linear rails do i need', slide), 'To buy: 1 MGN9 linear rail 195 long.');
+  assert.equal(answer('how many rails and carriages do i need', slide), 'To buy: 1 MGN9 linear rail 195 long, 1 MGN9H carriage.');
+  assert.equal(answer('what carriages do i need'), 'The model has no carriages to buy.');
+  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, pulleys, couplings, rails, screws, nuts or inserts to buy.');
   const coupled = partOf(servo('coupling 5x8'), servo('screw M3', { id: 'screw', len: 12, at: [40, 0, 0] }));
   for (const words of ['what couplings do i need', 'which shaft couplers do i need to buy']) assert.equal(answer(words, coupled), 'To buy: 1 5 to 8 mm coupling.');
   assert.equal(answer('what couplings do i need'), 'The model has no couplings to buy.');

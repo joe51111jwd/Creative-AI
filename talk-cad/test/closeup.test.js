@@ -15,7 +15,7 @@ openPage(() => {
     setInterval(() => {
       g.fillStyle = window.side === 6 ? '#fff' : window.side < 6 ? `hsl(${window.side * 60} 100% 75%)` : `hsl(${(window.side - 7) * 60} 100% 85%)`;
       g.fillRect(0, 0, 1920, 1440);
-      g.fillStyle = '#000';
+      g.fillStyle = '#666'; // darker, and the picture would be sent brightened, in other colours
       const [x, y, w = 900, h = 700] = [
         [0, 0], [510, 0], [1020, 0], [0, 740], [510, 740], [1020, 740], [510, 370],
         [0, 0, 450, 1400], [490, 0, 450, 1400], [980, 0, 450, 1400], [1470, 0, 450, 1400], [0, 0, 1400, 450], [0, 990, 1400, 450],

@@ -4,6 +4,7 @@ import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, placedJoints, plainWords, quickEdit, saysWrong, scaleGuesses, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
+import { brighten } from './brighten.js';
 import { createCamera, current, cutPiece } from './camera.js';
 import { createEngine } from './engine.js';
 import { createMeasure } from './measure.js';
@@ -915,12 +916,14 @@ async function pictures(task, said, shots) {
 async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk, unfinished = [], piece }) {
   mine.pics = pics; // by number, for the answer to point at
   for (const { shot } of pics) if (shot && shot.id > (latest?.id ?? 0)) latest = shot;
+  const blobs = await Promise.all(pics.map((p) => (p.model ? p.blob : brighten(p.blob))));
+  if (!going(mine)) return;
   const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece };
   const prompt = buildPrompt(input);
   if (recording()) {
     const n = String(++requests).padStart(3, '0');
     mine.number ??= n; // a repair is part of the same request
-    const files = pics.map((p, i) => ({ file: keepFile(`requests/${n}-${i + 1}.jpg`, p.blob), text: p.text, taken: p.shot?.event ?? null }));
+    const files = pics.map((p, i) => ({ file: keepFile(`requests/${n}-${i + 1}.jpg`, blobs[i]), text: p.text, taken: p.shot?.event ?? null }));
     const file = keepFile(`requests/${n}.json`, new Blob([JSON.stringify({ ...input, pictures: files, effort, sent: building, prompt }, null, 2)]));
     mine.event = trace('request', { task, piece: piece?.id, file, pictures: files.length, effort, sent: building, causes }, causes[0]);
     mine.first ??= mine.event; // the request itself, not its repair
@@ -941,7 +944,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     mine.errors.push(`this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`);
   });
   const full = await claude.ask({
-    prompt, images: pics.map((p) => p.blob), effort, signal: mine.stop.signal,
+    prompt, images: blobs, effort, signal: mine.stop.signal,
     onText(t) {
       first ??= performance.now() - began;
       lineIn.push(t);
@@ -1403,7 +1406,7 @@ async function piecePictures(piece) {
     return { shot, blob: cut || shot.blob, text };
   }));
   const model = engine.busy() ? null : await viewer.sheet(hasInside(s.part));
-  return [...photos.slice(0, Math.max(1, room - 1)), ...(model ? [{ blob: model, text: modelText(s.part) }] : [])].slice(0, room);
+  return [...photos.slice(0, Math.max(1, room - 1)), ...(model ? [{ blob: model, text: modelText(s.part), model: true }] : [])].slice(0, room);
 }
 
 async function makePiece(mine) {
@@ -1513,8 +1516,8 @@ async function judge(check) {
     if (sheet) {
       const pics = [
         ...photos.map((shot) => ({ shot, blob: shot.blob, text: `A photo of the real part${shot.seen ? `, ${seenAs(shot.seen)}` : ''}.` })),
-        { blob: old.blob, text: `BEFORE. ${modelText(before)}` },
-        { blob: sheet, text: `AFTER. ${modelText(s.part)}` },
+        { blob: old.blob, text: `BEFORE. ${modelText(before)}`, model: true },
+        { blob: sheet, text: `AFTER. ${modelText(s.part)}`, model: true },
       ];
       await send({ task: 'judge', pics, effort: 'low', mine, causes: [check.first].filter(Boolean) });
     }

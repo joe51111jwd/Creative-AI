@@ -65,6 +65,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/pieces.js` | the pieces of the part, the best pictures of each, and which kept sides fill up a request that is no check |
 | `src/shades.js` | the colour of each piece, the same for the CAD engine, the 3D view and the lists |
 | `src/choose.js` | which kept pictures the model is compared with |
+| `src/brighten.js` | makes a dark picture of the part brighter on its way to Claude; the kept one stays as filmed |
 | `src/turned.js` | what Claude is told of when a side was shown and what came before it |
 | `src/recorder.js`, `record-panel.js`, `trace.js`, `review.js`, `newest.js` | recording a session and watching it back |
 | `src/awake.js` | keeps the screen on while the camera is live |

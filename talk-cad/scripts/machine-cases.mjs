@@ -2,6 +2,8 @@
 //   say    what a person would say, all in one go
 //   wants  what the machine has to do, whatever its design, in the form that scripts/machine-check.mjs reads
 //   blind  true for one that is only scored and never tuned on
+// The blind ones show whether a change helps all machines and not just those that are looked at. So do not open their parts,
+// ask why one failed, or change anything to suit one of them. scripts/machines.mjs runs them only with --blind.
 export const MACHINES = [
   {
     name: 'gearbox',
@@ -26,5 +28,29 @@ export const MACHINES = [
     say: 'I need a little scissor lift, a platform on crossed arms that stays level. It should rise by 60 mm.',
     wants: [{ joints: 3 }, { stroke: 60 }],
     blind: false,
+  },
+  {
+    name: 'drill-stand',
+    say: 'Make me a bench stand for a drill, with a base, a column and a head that holds the drill. When I pull the lever down, the head should come down by 50 mm.',
+    wants: [{ joints: 2 }, { stroke: 50 }],
+    blind: true,
+  },
+  {
+    name: 'planetary-gears',
+    say: 'I want a planetary gear set where the ring on the outside stays fixed. It should have a ratio of 4 to 1, so the sun gear in the middle turns four times while the carrier with the planets goes around once.',
+    wants: [{ joints: 3 }, { ratio: 4 }],
+    blind: true,
+  },
+  {
+    name: 'tripod-head',
+    say: 'Make a folding head for a camera tripod, with a plate that the camera sits on. It should turn from side to side and tilt up and down, and fold down flat when I put it away.',
+    wants: [{ joints: 2 }],
+    blind: true,
+  },
+  {
+    name: 'cam-follower',
+    say: 'I need a cam on a shaft that pushes a follower up and lets it down again when I turn it. The follower should rise by 12 mm once each turn.',
+    wants: [{ joints: 2 }, { stroke: 12 }],
+    blind: true,
   },
 ];

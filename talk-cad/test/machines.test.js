@@ -1,8 +1,10 @@
 // The machines asked for from words, designed and scored from saved answers. No browser and no Claude.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { MACHINES } from '../scripts/machine-cases.mjs';
 import { machineCheck } from '../scripts/machine-check.mjs';
-import { describe, design, score } from '../scripts/machines.mjs';
+import { choose, describe, design, score } from '../scripts/machines.mjs';
 import { emptyPart } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 import { test } from './part.js';
@@ -31,15 +33,42 @@ async function designed(...answers) {
   return { ...made, requests };
 }
 
-test('machines_are_four_with_wants_that_the_check_can_read', async () => {
-  assert.equal(new Set(MACHINES.map((m) => m.name)).size, 4);
-  for (const { name, say, wants, blind } of MACHINES) {
+test('machines_are_four_to_practise_on_and_four_blind_with_wants_that_the_check_can_read', async () => {
+  assert.equal(new Set(MACHINES.map((m) => m.name)).size, 8);
+  assert.equal(MACHINES.filter((m) => m.blind).length, 4);
+  for (const { name, say, wants } of MACHINES) {
     assert.ok(say.trim(), name);
     assert.ok(say.split(/(?<=[.!?])\s+/).length <= 2, name);
-    assert.equal(blind, false, name);
     const { lines } = await machineCheck(emptyPart(), wants); // throws on a want it does not know
     assert.equal(lines.filter((l) => l.check.startsWith('wanted')).length, wants.length, name);
   }
+});
+
+test('machines_a_run_without_blind_never_lists_the_blind_ones', () => {
+  const blind = MACHINES.filter((m) => m.blind).map((m) => m.name);
+  assert.ok(choose([], false).every((m) => !m.blind));
+  assert.deepEqual(choose([], true).map((m) => m.name), blind);
+  assert.throws(() => choose([blind[0]], false), /no practice machine/);
+  assert.throws(() => choose(['gearbox'], true), /no blind machine/);
+  // As it is typed, with a name that does not exist, so that no machine is asked for.
+  const script = fileURLToPath(new URL('../scripts/machines.mjs', import.meta.url));
+  assert.throws(() => execFileSync(process.execPath, [script, 'no-such'], { encoding: 'utf8', stdio: 'pipe' }), ({ stdout, stderr }) => {
+    assert.match(stderr, /gearbox, piston, gripper, scissor-lift/);
+    return blind.every((name) => !`${stdout}${stderr}`.includes(name));
+  });
+});
+
+test('machines_blind_ones_show_their_score_and_time_but_no_reason', () => {
+  const failed = ['wanted: stroke 12: no slide goes along with another joint'];
+  const text = describe([
+    { machine: 'cam-follower', blind: true, run: 1, seconds: 61.25, passed: 7, checks: 8, failed },
+    { machine: 'drill-stand', blind: true, run: 1, failed: ['modelling took too long'] },
+  ]);
+  assert.deepEqual(text.split('\n').map((line) => line.split(/ {2,}/)), [
+    ['machine', 'run', 'checks passed', 'seconds'],
+    ['cam-follower', '1', '7 of 8', '61.3'],
+    ['drill-stand', '1', '-', '-'],
+  ]);
 });
 
 test('machines_saved_answers_are_designed_as_in_the_app_and_scored', async () => {

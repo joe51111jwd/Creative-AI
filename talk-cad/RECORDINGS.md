@@ -104,7 +104,7 @@ With `--movement .eval/catch/<id>/movement-<minute>-<second>.jpg` that picture g
 
 A practice set is a real thing that changes to the app are tried on: pictures of its sides, and an answer file that says what it really looks like. Any recording made while building live can become one.
 
-1. If the thing is blind, meaning it is only scored and never looked at or tuned on, get its blind score first. Once it is a practice set it can't be blind any more. See `--blind` in `scripts/verdict.mjs`.
+1. If the thing is blind, meaning it is only scored and never looked at or tuned on, get its blind score first. Once it is a practice set it can't be blind any more. See `--blind` in `scripts/verdict.mjs`. Machines made from words have blind ones as well: `node scripts/machines.mjs --blind` runs only those and prints just their scores and times, never what failed.
 2. `node scripts/practice-from.mjs recordings/<id> <name>` makes `recordings/practice-<name>/`. It takes the best picture of each side Claude named, closed and open, ten at most, and copies them into `whole/`. The recording is not changed, and a folder that is already there is never written over.
 3. Look at the pictures. Claude can name a side wrong: rename or delete such a picture, and its line under `pictures` in `answer.json`.
 4. Fill in `answer.json`. Trace each piece in one picture that shows the thing from the side and at rest, as `[x, y]` points in pixels, under `outlines`. Add `tilt_deg`, the widths under `width_over_length`, and under `parts` what a good model has. Go by the real thing, not by the model the app made. The format, with an example, is at the top of `scripts/outline-score.mjs`. To score only the shape, take `parts` out.

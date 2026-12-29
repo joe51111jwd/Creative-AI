@@ -1,5 +1,8 @@
 // Asks Claude for the machines in machine-cases.mjs from words alone, and scores whether each one works when it is moved.
-//   node scripts/machines.mjs [name ...] [--runs 3]
+//   node scripts/machines.mjs [name ...] [--runs 3] [--blind]
+// Without --blind it runs the practice machines and never names the blind ones. With --blind it runs only the blind ones, and
+// prints just the checks passed and the seconds, not what failed or where the part is, so that nobody tunes on them by accident.
+// A blind run without a score shows "-".
 // It asks as the app does for a part made from words: the rough sketch, the full design, and one repair when a step could
 // not be built. Costs two or three Claude calls per run. Every run has its own process, four at a time, and waits for
 // one answer before it asks for the next, so four requests are the most at once.
@@ -62,12 +65,20 @@ export async function score({ wants }, part) {
   return { passed: lines.length - failed.length, checks: lines.length, failed };
 }
 
-/** The rows as a table, with what failed under each. */
+/** The machines to run: all of the practice ones, or with `blind` all of the blind ones, or those of them that are named. */
+export function choose(names, blind) {
+  const open = MACHINES.filter((m) => m.blind === blind);
+  const unknown = names.find((name) => !open.some((m) => m.name === name));
+  if (unknown) throw new Error(`There is no ${blind ? 'blind' : 'practice'} machine "${unknown}". There are: ${open.map((m) => m.name).join(', ')}`);
+  return open.filter((m) => !names.length || names.includes(m.name));
+}
+
+/** The rows as a table, with what failed under each that is not blind. */
 export function describe(rows) {
   const cells = [['machine', 'run', 'checks passed', 'seconds'], ...rows.map((r) => [r.machine, String(r.run), r.checks ? `${r.passed} of ${r.checks}` : '-', r.seconds?.toFixed(1) ?? '-'])];
   const wide = cells[0].map((_, k) => Math.max(...cells.map((row) => row[k].length)));
   const [head, ...lines] = cells.map((row) => row.map((cell, k) => cell.padEnd(wide[k])).join('  ').trimEnd());
-  return [head, ...lines.flatMap((line, i) => [line, ...rows[i].failed.map((text) => `    ${text}`)])].join('\n');
+  return [head, ...lines.flatMap((line, i) => [line, ...(rows[i].blind ? [] : rows[i].failed.map((text) => `    ${text}`))])].join('\n');
 }
 
 const fileOf = (machine, run) => path.join(OUT, `${machine.name}-${run}`);
@@ -92,20 +103,18 @@ async function runAll(machines, runs) {
     const { machine, run } = jobs[i];
     const file = fileOf(machine, run);
     for (const end of ['.json', '.row.json']) rmSync(`${file}${end}`, { force: true }); // of an earlier round
-    const log = await limitedRun([fileURLToPath(import.meta.url), machine.name, '--child', String(run)], LIMITS);
+    const log = await limitedRun([fileURLToPath(import.meta.url), machine.name, '--child', String(run), ...(machine.blind ? ['--blind'] : [])], LIMITS);
     const row = existsSync(`${file}.row.json`) ? JSON.parse(readFileSync(`${file}.row.json`, 'utf8')) : { failed: [] };
     if (!row.checks) row.failed.push(log.trim().split('\n').at(-1) || 'it ended without a word');
-    rows[i] = { machine: machine.name, run, ...row };
+    rows[i] = { machine: machine.name, blind: machine.blind, run, ...row };
   });
   console.log(describe(rows));
 }
 
 async function main() {
-  const { values: opt, positionals: names } = parseArgs({ allowPositionals: true, options: { runs: { type: 'string', default: '1' }, child: { type: 'string' } } });
+  const { values: opt, positionals: names } = parseArgs({ allowPositionals: true, options: { runs: { type: 'string', default: '1' }, child: { type: 'string' }, blind: { type: 'boolean', default: false } } });
   if (!/^[1-9]\d*$/.test(opt.runs)) throw new Error('--runs needs a whole number from 1 up');
-  const unknown = names.find((name) => !MACHINES.some((m) => m.name === name));
-  if (unknown) throw new Error(`There is no machine "${unknown}". There are: ${MACHINES.map((m) => m.name).join(', ')}`);
-  const chosen = MACHINES.filter((m) => !names.length || names.includes(m.name));
+  const chosen = choose(names, opt.blind);
   if (opt.child) await runOne(chosen[0], opt.child);
   else await runAll(chosen, +opt.runs);
 }

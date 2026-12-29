@@ -321,18 +321,29 @@ test('several pieces are hidden, shown or removed in one sentence, or none when 
 test('"zoom to fit" and its like show the whole model, and "center it" only right after the view was turned or zoomed', () => {
   const state = STATES[0];
   const { runs, commandIn } = appWith(state);
-  for (const words of ['Zoom to fit.', 'fit it on the screen', 'Fit the screen', 'fit the model on the screen', 'zoom all the way out', 'okay, zoom out all the way please', 'center the view', 'centre the view', 'center the model on the screen']) {
+  for (const words of ['Zoom to fit.', 'fit it on the screen', 'Fit the screen', 'fit the model on the screen', 'zoom all the way out', 'okay, zoom out all the way please', 'center the view', 'centre the view', 'center the model on the screen',
+    'Fit to screen.', 'fit to the screen', 'fit it to the screen', 'fit the whole model to the screen', 'reset the zoom', 'reset zoom', 'recenter', 'Re-center.', 'recentre', 'recenter the view', 're-center the model', 'recenter it on the screen',
+    "I can't see the model", 'I can’t see the whole model.', 'I cannot see the model anymore', 'Where did the model go?', 'okay, where did the whole model go']) {
     assert.equal(runs(words), 'fit', words);
     assert.ok(commandIn(words).viewOnly, words);
   }
-  for (const words of ['center it', 'center the hole', 'fit the lid', 'make it fit the screen', 'zoom to fit the hole']) assert.equal(runs(words), false, words);
+  for (const words of ['center it', 'center the hole', 'fit the lid', 'make it fit the screen', 'zoom to fit the hole',
+    'recenter it', 're-center it', 'recenter the hole', 'recenter the lid', 'fit the lid to the screen', 'fit to the hole', 'reset the hole', "I can't see the hole", "I can't see the model number", 'I can see the model', 'where did the hole go', 'where did the model go wrong']) assert.equal(runs(words), false, words);
   const phone = { ...state, part: partWith([body, { ...body, id: 'screen' }]) };
-  assert.equal(commandsWith(phone)('fit the screen'), false, 'the part has a screen');
-  assert.equal(commandsWith({ ...state, asks: 'What should the screen do?' })('fit the screen'), false, 'an answer');
+  const asked = { ...state, asks: 'What should the screen do?' };
+  for (const words of ['fit the screen', 'fit to screen', 'fit it to the screen']) {
+    assert.equal(commandsWith(phone)(words), false, `the part has a screen: ${words}`);
+    assert.equal(commandsWith(asked)(words), false, `an answer: ${words}`);
+  }
+  for (const words of ['reset the zoom', 'recenter', "I can't see the model"]) {
+    for (const other of [phone, asked]) assert.equal(commandsWith(other)(words), 'fit', words);
+  }
 
   const after = { ...state, viewMoved: Date.now() };
-  assert.equal(commandsWith(after)('Center it.'), 'fit');
-  for (const more of [{ viewMoved: Date.now() - 60000 }, { clicked: 'body' }, { asks: 'Where should the hole go?' }, { mode: 'live', live: true }]) assert.equal(commandsWith({ ...after, ...more })('center it'), false, JSON.stringify(more));
+  for (const words of ['Center it.', 'Recenter it.', 're-center it']) assert.equal(commandsWith(after)(words), 'fit', words);
+  for (const more of [{ viewMoved: Date.now() - 60000 }, { clicked: 'body' }, { asks: 'Where should the hole go?' }, { mode: 'live', live: true }]) {
+    for (const words of ['center it', 'recenter it']) assert.equal(commandsWith({ ...after, ...more })(words), false, `${words} ${JSON.stringify(more)}`);
+  }
   for (const words of ['zoom in', 'show me the back', 'turn it a bit to the right', 'zoom to fit']) assert.ok(commandIn(words).movesView, words);
   assert.ok(!commandIn('show me the inside').movesView);
 });

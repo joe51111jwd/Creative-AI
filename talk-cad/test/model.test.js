@@ -4713,6 +4713,30 @@ test('a file can be asked for in the words people use for a finished part', () =
   for (const said of ['make a step and a film', 'make a project and a movie']) assert.equal(filesAsked(said), null, said);
 });
 
+test('a file can be asked for with the model named first', () => {
+  const plain = (said) => withoutStart(plainWords(said));
+  const asks = ['Can I get this as', 'Can I have it as', 'Can you give me this as', 'I need this as', 'I want it as', "I'd like the part as", 'Send me this as', 'Okay, send me my model as'];
+  const starts = [...asks, 'Convert it to', 'Can you convert the model into', 'Turn it into', 'Turn this part into'];
+  const kinds = { step: ['STEP', 'S.T.E.P.'], stl: ['STL', 's t l'], glb: ['GLB'], json: ['project'], film: ['video', 'MP4'] };
+  for (const [format, names] of Object.entries(kinds)) for (const name of names) for (const start of starts) {
+    for (const end of [`a ${name} file`, `an ${name} file, please`, `${name} file`]) assert.equal(fileAsked(plain(`${start} ${end}`)), format, `${start} ${end}`);
+    for (const end of [`a ${name}`, `an ${name}`]) assert.equal(fileAsked(plain(`${start} ${end}`)), format === 'step' ? null : format, `${start} ${end}`);
+  }
+  for (const [format, name] of [['step', 'STEP'], ['stl', 'STL'], ['glb', 'GLB']]) {
+    for (const said of [`Convert it to ${name}`, `Can I get this in ${name} format?`, `I need the model in ${name} format`]) assert.equal(fileAsked(plain(said)), format, said);
+  }
+  for (const start of starts) for (const end of ['an OBJ', 'an OBJ file']) {
+    const said = `${start} ${end}`;
+    assert.equal(fileRefused(plain(said)), fileRefused('save it as an obj'), said);
+    assert.equal(fileAsked(plain(said)), null, said);
+  }
+  assert.deepEqual(filesAsked('can i get this as an stl and a step'), ['stl', 'step']);
+  for (const said of ['Turn it into a step', 'Turn it into step', 'Convert it to a step', 'I want it as a step', 'I need it to step', 'I want it to project', 'I want this to film', 'Turn it into a box', 'Turn it into a project box', 'Turn it into a picture frame', 'Convert it to inches', 'Turn it to the left', 'Can I get this as a gift', 'I want it as a step on the left', 'Turn the lid into an STL', 'Turn it into an STL and make it wider', "Don't convert it to STL"]) {
+    assert.equal(fileAsked(plain(said)), null, said);
+    assert.equal(fileRefused(plain(said)), null, said);
+  }
+});
+
 test('a place on the computer in a sentence that saves does not hide the kind of file', () => {
   const cases = {
     stl: ['Save it to my desktop as an STL', 'Save it as an STL on my computer', 'Save the STL to my desktop', 'Export it to this laptop in STL format', 'Save it on my Mac for 3D printing'],

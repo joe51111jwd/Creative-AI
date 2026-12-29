@@ -4439,8 +4439,14 @@ const askedFor = (names, { asks = true, makes = false } = {}) => {
   const kind = `(?: (?:an?|the|my|this))? (?:${names})`;
   return `(?:(?:${ASK_FOR}|${MAKE})${kind}[ -]file${bare && `|(?:${bare})${kind}`})`;
 };
+// The same with the model named first: "can I get this as an STL", "turn it into an STL". "I need it to step" is about the part.
+// Unless `bare`, it takes "file" or "format", as "turn it into a step" may be about the part too. "Convert it to STEP" is not.
+const askedAs = (names, { bare = true } = {}) => {
+  const intoKind = `(?:convert ${THE_MODEL} (?:to|into)|turn ${THE_MODEL} into)(?: (?:an?|the|my))? (?:${names})(?:[ -]file)?(?:[ -]format)?`;
+  return `(?:${ASK_FOR} ${THE_MODEL} (?!to )${asKind(names)}|${intoKind})${bare ? '' : `(?<=[ -](?:file|format)|^convert .+ (?:to|into) (?:${names}))`}`;
+};
 const GIVE_ME = Object.entries(FILE_KINDS).map(([format, names]) => [format, new RegExp(
-  `^${askedFor(names, { asks: format !== 'step', makes: format === 'stl' || format === 'glb' })}$`,
+  `^(?:${askedFor(names, { asks: format !== 'step', makes: format === 'stl' || format === 'glb' })}|${askedAs(names, { bare: format !== 'step' })})$`,
 )]);
 // "Save a film of it moving". "Record a video" alone may be about the session, and "of this" about what the camera sees, so those take more words.
 const FILM_SHOWS = `of (?:it|${THE_MODEL} (?:moving|working|in motion|in action)|how ${THE_MODEL} (?:moves|works)|(?:the|its) (?:movement|motion))`;
@@ -4563,7 +4569,7 @@ const NOT_MADE = [
   ['drawing', `I cannot save a drawing. ${ALL_KINDS}`],
   ['picture|image|screen[ -]?shot|png|p[ -]n[ -]g|jpe?g|j[ -]p[ -](?:e[ -])?g', `I cannot save a picture. ${ALL_KINDS}`],
 ].map(([names, answer]) => [answer, new RegExp(
-  `^(?:${SAVE_IT} ${asKind(names)}|(?:save|export|download)(?: (?:an?|the|my|this))? (?:${names})(?:[ -]file)?|${askedFor(names)})(?: of ${THE_MODEL})?$`,
+  `^(?:${SAVE_IT} ${asKind(names)}|(?:save|export|download)(?: (?:an?|the|my|this))? (?:${names})(?:[ -]file)?|${askedFor(names)}|${askedAs(names)})(?: of ${THE_MODEL})?$`,
 )]);
 
 // What to say to a whole sentence in plain words that asks for a kind of file the app cannot make: "save it as a 3MF", "I want an OBJ", "save a picture of it".

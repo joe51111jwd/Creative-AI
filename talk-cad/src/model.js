@@ -1442,6 +1442,9 @@ const ROUGHLY = 'roughly|approximately';
 const TENTATIVE = "i think|i guess|i'd say|maybe|probably";
 const UNSURE = `${TENTATIVE}|${ROUGHLY}`;
 const AROUND = '(?:somewhere )?(?:around|about|close to|closer to|more like)';
+const ROUGH = `(?:${UNSURE}|(?:somewhere )?(?:about|around)|like)`;
+// Before the number of a sentence where # is a number and % a percentage: "by about 5 mm", "maybe by 5 mm", "like twice as big".
+const ROUGH_WAY = new RegExp(`(?: ${ROUGH})+(?= (?:by )?[#%])`, 'g');
 const HEDGES = new RegExp(`(?<=^| )(?:${UNSURE}|looks like|comes to|just over|just under|nearly|almost|${AROUND}) `, 'g');
 const TOOL = '(?:the|my) (?:ruler|tape measure|tape|callipers?|calipers?)';
 const SPAN = new RegExp(`(?: (?:(?:from )?(?:end to end|edge to edge)|across|in total|or so|on ${TOOL}|${UNSURE}))+$`);
@@ -3331,7 +3334,7 @@ export function wholeFactor(spoken, part) {
     return verb && (theSize ? !isOneSize : isWhole(piece, part)) ? TIMES[verb] : wholeBySome(sentence, part);
   }
   const percent = w[size.to] === 'percent';
-  const said = bareSentence([...w.slice(0, size.from), percent ? '%' : '#', ...w.slice(size.to + (percent ? 1 : 0))]);
+  const said = bareSentence([...w.slice(0, size.from), percent ? '%' : '#', ...w.slice(size.to + (percent ? 1 : 0))]).replace(ROUGH_WAY, '');
   for (const [pattern, factorOf] of WHOLE_BY) {
     const found = pattern.exec(said)?.groups;
     if (!found || !isWhole(found.piece ?? found.other, part)) continue;
@@ -3406,7 +3409,7 @@ export function wholeToSize(spoken, part, fallbackUnit = 'mm') {
   const { words: w, sizes } = readSizes(withLastSize(rest ?? all));
   const [size] = sizes;
   if (sizes.length !== 1 || (!size.unit && onlyFraction(w.slice(size.from, size.to)))) return null;
-  const said = bareSentence([...w.slice(0, size.from), '#', ...w.slice(size.to)]);
+  const said = bareSentence([...w.slice(0, size.from), '#', ...w.slice(size.to)]).replace(ROUGH_WAY, '');
   const found = (rest ? SIZED_IN_SHAPE : SCALES_TO).map((pattern) => pattern.exec(said)?.groups).find((groups) => groups && isWhole(groups.piece ?? 'it', part));
   if (!found) return null;
 
@@ -4020,8 +4023,6 @@ const MOVE = moveBy(WAY);
 const MOVE_HIGHER = moveBy('higher|lower');
 const RAISE = /^(?<verb>raise|lift|lower) the (?<name>.+?) (?:by )?#$/;
 const NUDGE = new RegExp(`^nudge the (?<name>.+?) (?<before>${WAY})$`);
-const ROUGH = `(?:${UNSURE}|(?:somewhere )?(?:about|around)|like)`;
-const ROUGH_WAY = new RegExp(`(?: ${ROUGH})+(?= (?:by )?#)`, 'g'); // "by about 5 mm", "maybe by 5 mm"
 const BY_A_BIT = new RegExp(`(?<= )${A_BIT}(?= |$)`);
 // "The hole needs to go 5 mm to the left" and "put the hole 5 mm higher" as a "move the hole ...". In "should be over 5 mm to the left" it is more than that.
 const WISHED = /^(?:put the (?<put>.+?)|the (?<name>.+?) (?:should|must|(?:needs?|has|have|ought) to) (?:be moved|move|(?<loose>go|be(?! over))))(?= )/;

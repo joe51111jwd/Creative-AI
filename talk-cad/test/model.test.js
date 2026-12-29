@@ -5683,6 +5683,35 @@ test('a sentence that makes the whole part bigger or smaller gives the factor', 
   assert.equal(wholeFactor('make it twice as big', { ...p, features: [] }), null, 'nothing is there to scale');
 });
 
+test('a rough word before the number gives the same factor for the whole part', () => {
+  const p = { ...withParams({ l: { label: 'Overall length', value: 100, unit: 'mm', source: 'said' } }), features: [{ id: 'base', type: 'extrude', label: 'Base plate' }, { id: 'hole', type: 'hole' }] };
+  const factors = {
+    'make it # 10 percent bigger': 1.1,
+    'make it smaller by # 20%': 0.8,
+    'make it # twice as big': 2,
+    'it should be # twice as big': 2,
+    'make it # half the size': 0.5,
+    'make it # 80 percent of its size': 0.8,
+    'scale it by # 1.5': 1.5,
+    'scale it by a factor of # 1.5': 1.5,
+    'scale it down to # 50 percent': 0.5,
+    'scale it up # 10 percent': 1.1,
+  };
+  const rough = ['about', 'around', 'roughly', 'maybe', 'like', ', like,', 'like about'];
+  for (const [pattern, factor] of Object.entries(factors)) {
+    for (const word of rough) assert.equal(wholeFactor(pattern.replace('#', word), p), factor, pattern.replace('#', word));
+  }
+  const not = [
+    'make it about twice as big?', 'is it like twice as big', 'should it be about 10 percent bigger', 'it looks like twice as big', 'make it look like twice as big',
+    'maybe make it twice as big', 'make the hole about twice as big', 'make it about 10 percent longer', 'make it about 10 mm bigger', 'scale it by about 10 percent', "don't make it like twice as big",
+  ];
+  for (const said of not) assert.equal(wholeFactor(said, p), null, said);
+
+  const plain = wholeToSize('scale it to 200 mm long', p);
+  for (const word of rough) assert.deepEqual(wholeToSize(`scale it to ${word} 200 mm long`, p), plain, word);
+  for (const said of ['scale it to like 200 mm long?', 'scale the hole to like 200 mm long']) assert.equal(wholeToSize(said, p), null, said);
+});
+
 test('"double the size" names no piece, and the sentence before tells whether it was about just one', () => {
   for (const said of ['double the size', 'Okay, halve its size please', 'triple the size all round']) assert.equal(saysOnlySize(said), true, said);
   for (const said of ['double the overall size', 'double the size overall', 'double it', 'double the size of the part', 'make it twice as big']) assert.equal(saysOnlySize(said), false, said);

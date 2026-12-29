@@ -158,6 +158,30 @@ test('a chamfer that takes only some edges does not suggest "round"', () => {
   assert.deepEqual(out.problems.map((p) => p.text), ['only 6 of 8 edges could take the chamfer']);
 });
 
+test('edges are listed again only after one could be taken', async () => {
+  const reads = new Map();
+  const watched = await loadKernel((r) => ({
+    measureVolume: (s) => {
+      if (!reads.has(s)) {
+        reads.set(s, 0);
+        Object.defineProperty(s, 'faces', { get: () => (reads.set(s, reads.get(s) + 1), Reflect.get(Object.getPrototypeOf(s), 'faces', s)) });
+      }
+      return r.measureVolume(s);
+    },
+  }));
+  const post = { id: 'post', type: 'extrude', at: [0, 0, 10], depth: 2, shape: { kind: 'rect', w: 10, h: 10 } };
+  const p = part([block(40, 30, 10), post, { id: 'c', type: 'chamfer', r: 6, edges: { dir: 'Z' } }]);
+  const out = watched.build(p);
+  assert.deepEqual(out.problems.map((x) => x.text), ['only 6 of 8 edges could take the chamfer']);
+  near(out.volume, 11408);
+  // The part as it was is listed before it is first measured. Each of the 6 that
+  // follow is read once to check it and at most once to list its edges.
+  const [before, ...after] = reads.values();
+  assert.equal(before, 0);
+  assert.equal(after.length, 6);
+  assert.ok(after.every((n) => n <= 2), `faces read ${after} times`);
+});
+
 // A w x d x h block with every edge rounded: a smaller box grown by the radius.
 const softBlock = (w, d, h, r) => {
   const [a, b, c] = [w, d, h].map((v) => v - 2 * r);

@@ -382,8 +382,7 @@ export function createKernel(r) {
     return area > 1e-9 ? (ab * bc * ca) / (2 * area) : null;
   }
 
-  function pickEdges(body, sel, num) {
-    const all = edgeInfo(body);
+  function pickEdges(body, all, sel, num) {
     if (sel === undefined || sel === 'all') return all;
     const box = body.boundingBox.bounds;
     const picked = new Set();
@@ -438,7 +437,8 @@ export function createKernel(r) {
     const rad = num(f.r ?? f.d ?? f.size);
     if (!(rad > 0)) throw new Error('radius must be more than 0');
     const how = f.type;
-    const edges = pickEdges(body, f.edges, num).filter((e) => !f.skip?.(e.edge));
+    let listed = edgeInfo(body); // the edges of `out` below, until it changes
+    const edges = pickEdges(body, listed, f.edges, num).filter((e) => !f.skip?.(e.edge));
     if (!edges.length) throw new Error('no edge matches its "edges" selection');
     const volume = r.measureVolume(body);
     const [low, high] = body.boundingBox.bounds;
@@ -461,11 +461,13 @@ export function createKernel(r) {
     let out = body;
     for (const e of whole ? [] : edges) {
       try {
-        const now = edgeInfo(out).filter((x) => x.type === e.type).sort((a, b) => dist(a.mid, e.mid) - dist(b.mid, e.mid))[0];
+        listed ??= edgeInfo(out);
+        const now = listed.filter((x) => x.type === e.type).sort((a, b) => dist(a.mid, e.mid) - dist(b.mid, e.mid))[0];
         if (!now || dist(now.mid, e.mid) > rad * 2) continue;
         const next = out[how]((x) => (now.edge.isSame(x) ? rad : null));
         if (ok(next)) {
           out = next;
+          listed = null;
           done++;
         }
       } catch {

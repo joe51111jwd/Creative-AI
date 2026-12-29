@@ -1,39 +1,18 @@
 // The recording side of the screen: what is being captured right now, what to
 // show next so the shape is all there, and the sessions kept so far.
+import { sideShown } from './sides.js';
 import { trace } from './trace.js';
 
 const SHOW = [
-  ['front', 'Front', 'Say what the part is, then show its front.', /front/],
-  ['back', 'Back', 'Turn it round. Show the back.', /back|rear/],
-  ['left', 'Left side', 'Show the left side.', /left/],
-  ['right', 'Right side', 'Show the right side.', /right/],
-  ['top', 'Top', 'Tip it to show the top.', /top/],
-  ['bottom', 'Bottom', 'Now the bottom.', /bottom|underneath|underside/],
-  ['edge', 'Edge-on', 'Hold it edge-on, to show how thick it is and where it bends.', /edge|edge on|profile|side profile/],
-  ['details', 'Holes, slots, steps', 'Bring each hole, slot and step up close, one at a time.', /holes?|slots?|steps?|details?/],
+  ['front', 'Front', 'Say what the part is, then show its front.'],
+  ['back', 'Back', 'Turn it round. Show the back.'],
+  ['left', 'Left side', 'Show the left side.'],
+  ['right', 'Right side', 'Show the right side.'],
+  ['top', 'Top', 'Tip it to show the top.'],
+  ['bottom', 'Bottom', 'Now the bottom.'],
+  ['edge', 'Edge-on', 'Hold it edge-on, to show how thick it is and where it bends.'],
+  ['details', 'Holes, slots, steps', 'Bring each hole, slot and step up close, one at a time.'],
 ];
-const NAMED = SHOW.map(([id, , , words]) => [id, new RegExp(
-  '^(?:(?:oh|ok|okay|also|and|so|now|well|um|uh) )*' +
-  "(this is |here is |here'?s |that is |that'?s |showing |(?:let'?s )?(?:look at|check out) )?" +
-  `((?:more )?the )?(?:${words.source})( side| view| face| up)?` +
-  // Only words that start something new: "the back hinge" is a hinge, not the back.
-  "( (?:of|look|see|and|but|so|now|then|here|there|where|which|with|it|it'?s|that|that'?s|this|there'?s|you|i|we|is|has|okay)(?: .*)?)?$",
-)]);
-// The side a sentence says is being shown, or null. A side that is only
-// mentioned as a place, or a "right" that means yes, is not one.
-export function sideShown(sentence) {
-  const plain = sentence.toLowerCase().replace(/’/g, "'").replace(/[.,!?]/g, '').replace(/[-\s]+/g, ' ').trim();
-  for (const [id, pattern] of NAMED) {
-    const m = pattern.exec(plain);
-    if (!m) continue;
-    const [, lead, the, kind, more] = m;
-    const introduced = lead && the;
-    if (more && !introduced) return null;
-    if (id === 'right' && !introduced && (!kind || kind === ' up')) return null;
-    return id;
-  }
-  return null;
-}
 const time = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const bytes = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
 const el = (tag, props = {}, ...kids) => {

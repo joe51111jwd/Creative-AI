@@ -1,7 +1,7 @@
-// Which side a sentence says is being shown, while recording.
+// Which side a sentence says is being shown, and which it talks about.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sideShown } from '../src/record-panel.js';
+import { sideShown, sidesMentioned } from '../src/sides.js';
 
 const check = (cases) => {
   for (const [sentence, side] of cases) assert.equal(sideShown(sentence), side, sentence);
@@ -40,3 +40,39 @@ test('a side that is only mentioned gives nothing', () => check([
   ["That's the back hinge", null],
   ['back there', null],
 ]));
+
+test('so do the ways they say it in a recording, for every side', () => {
+  check([
+    ['This is what the front looks like', 'front'],
+    ['So the front looks like', 'front'],
+    ['Look at this you can also see the front of the stapler', 'front'],
+    ['This is what the front of the stapler looks like.', 'front'],
+    ['the front looks like it is too flat', null],
+    ['you can see right here', null],
+    ['Look at this you can also see the back hinge', null],
+  ]);
+  for (const [name, side] of [['front', 'front'], ['back', 'back'], ['left side', 'left'], ['right', 'right'], ['top', 'top'], ['bottom', 'bottom'], ['side profile', 'edge']]) {
+    check([[`This is what the ${name} looks like`, side], [`So the ${name} looks like`, side], [`Look at this you can also see the ${name} of the stapler`, side]]);
+  }
+});
+
+test('a side they talk about is known by its name', () => {
+  for (const [sentence, ...sides] of [
+    ['the front is too flat', 'front'],
+    ['The front should be rounder', 'front'],
+    ['Make the top flatter, and the back too', 'top', 'back'],
+    ['the front and back are too flat', 'front', 'back'],
+    ['the left and right sides are the same', 'left', 'right'],
+    ["There's a hole in the bottom", 'bottom'],
+    ['the right side is longer', 'right'],
+    ['The side profile is wrong', 'edge'],
+    ['Right, make it longer'],
+    ["That's right"],
+    ['the hinge right there'],
+    ["That's the right size"],
+    ['the top hinge is too big'],
+    ['the front edge is sharp'],
+    ['it slides back and forth'],
+    ['the front, right, that one', 'front'],
+  ]) assert.deepEqual(sidesMentioned(sentence), sides, sentence);
+});

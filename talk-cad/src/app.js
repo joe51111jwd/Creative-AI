@@ -12,6 +12,7 @@ import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
+import { SIDE_NAMES, sideShown, sidesMentioned } from './sides.js';
 import { keepFile, recording, trace } from './trace.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +28,7 @@ const BETWEEN = 3000; // from one look to the next
 const ASKS = 8; // how many of its own questions Claude is reminded of
 const JOIN = 5000; // how soon the next phrase must be heard to finish the one before
 const RETRY = 200; // how soon to try again when something is in the way
+const REMINDERS = 2; // most pictures of sides shown earlier that go with one request
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
 
 const store = {
@@ -77,6 +79,7 @@ let owed = null; // while the part is only roughed out: what was there before
 let loose = []; // the last phrases that were answered but changed nothing: the next may finish them
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
+let shown = new Map(); // the last picture of each side they named while showing it
 const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0 });
 let auto = noLooks();
 let playing = 0;
@@ -248,6 +251,7 @@ function newPart() {
   else if (s.part.features.length || Object.keys(s.part.params).length) remember(clone(s.part));
   s = { ...fresh(), units };
   shots = [];
+  shown = new Map();
   owed = null;
   auto = noLooks();
   camera.forget();
@@ -328,6 +332,9 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
       return run(m, via);
     }
   }
+  const side = sideShown(text);
+  const now = side && camera.live ? camera.grab() : null;
+  if (now) shown.set(side, now);
   // A plain change to one known size happens on the spot, without waiting for Claude.
   const line = turn && !canOvertake() ? null : quickEdit(text, s.part, bareUnit(), s.ask.params);
   if (line) {
@@ -350,7 +357,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.' });
   else {
     if (pictures?.start) shots.push({ shot: pictures.start, text: `The camera as they began saying "${text.slice(0, 60)}".` });
-    if (camera.live) shots.push({ shot: camera.grab(), text: `The camera as they finished saying "${text.slice(0, 60)}".`, main: true });
+    if (camera.live) shots.push({ shot: now ?? camera.grab(), text: `The camera as they finished saying "${text.slice(0, 60)}".`, main: true });
   }
   save();
   schedule();
@@ -401,7 +408,7 @@ function sawSomething() {
   }, owed ? RETRY : fresh ? Math.max(RETRY, side.kept + SETTLE - Date.now()) : 4000);
 }
 
-async function pictures(task) {
+async function pictures(task, said) {
   const out = [];
   const room = claude?.maxImages ?? 6;
   const add = (shot, text) => {
@@ -417,7 +424,13 @@ async function pictures(task) {
     if (main.shot.close && task !== 'rough') out.push({ blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' });
   }
   // Words go at once, also when the camera has dropped out and there is no picture.
-  if ((task === 'rough' && out.length) || (task === 'words' && (out.length || camera.stream))) return out;
+  const enough = (task === 'rough' && out.length) || (task === 'words' && (out.length || camera.stream));
+  let reminders = 0;
+  for (const side of new Set(said.flatMap((t) => sidesMentioned(t.text)))) {
+    if (reminders === REMINDERS || out.length >= room) break;
+    if (add(await shown.get(side), `${SIDE_NAMES[side]}, as they showed it earlier.`)) reminders++;
+  }
+  if (enough) return out;
   await engine.settled();
   const model = s.part.features.length ? await viewer.sheet() : null;
   if (model) out.push({ blob: model, text: 'MODEL: the current CAD model from six sides. Not a photo.' });
@@ -501,7 +514,7 @@ async function ask(task, unprompted = false) {
   });
   const gone = () => mine !== turn && mine !== aside;
   if (building) busy(true);
-  const pics = await pictures(task).catch(() => []);
+  const pics = await pictures(task, said).catch(() => []);
   if (gone()) return;
   const sent = unprompted ? [] : [...shots];
   let ok = false;

@@ -8,7 +8,7 @@ import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, tu
 import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
 import { gearOutline, PLAY as GEAR_PLAY } from './gear.js';
-import { gearTooth } from './gear-tooth.js';
+import { gearTooth, rackOutline } from './gear-tooth.js';
 import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
@@ -1209,6 +1209,9 @@ export function createKernel(r) {
       }
       case 'gear':
         d = drawGear(gearTooth(s, num));
+        break;
+      case 'rack':
+        d = polyline(rackOutline(s, num));
         break;
       case 'path': {
         const pts = s.to ?? s.points;

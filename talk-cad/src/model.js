@@ -5,6 +5,7 @@
 
 import { beltBox } from './belt.js';
 import { gearAcross } from './gear.js';
+import { rackAside, rackSize } from './gear-tooth.js';
 import { shadesOf } from './shades.js';
 
 export const MM = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
@@ -147,6 +148,7 @@ const shapeLabel = (f, key) => {
   if (key === 't') return 'belt thickness';
   if (key !== 'h') return SHAPE_LABELS[key];
   if (f.shape.kind === 'text') return 'letter height';
+  if (f.shape.kind === 'rack') return 'bar height';
   return /[XY]/.test(f.axis) && !f.shape.angle && !f.rot ? 'height' : 'length';
 };
 
@@ -1111,7 +1113,7 @@ export function standsAt(f, scope) {
   else {
     const shape = f.shape ?? f.sections?.[0]?.shape;
     const drawn = shape?.kind === 'path' ? pointsIn([shape.start, shape.to]) : shape?.kind === 'belt' ? beltBox(shape, num) : [];
-    [0, 1, 2].filter((i) => i !== k).forEach((i, n) => (offset[i] = num(shape?.c?.[n] ?? 0) + mid(drawn, n)));
+    [0, 1, 2].filter((i) => i !== k).forEach((i, n) => (offset[i] = num(shape?.c?.[n] ?? 0) + (shape?.kind === 'rack' ? num(rackMiddle(shape, n, num)) : mid(drawn, n))));
     const length = f.type === 'extrude' || f.type === 'hole' ? f.depth : f.h;
     const along = f.profile ? mid(pointsIn(f.profile), 1) : f.sections ? midway(f.sections.map((x) => num(x.h))) : f.both || length === 'through' ? 0 : num(length ?? 0) / 2;
     offset[k] = along * dir[k];
@@ -1148,7 +1150,7 @@ function sizesAcross(f, scope) {
       return undefined; // not given, or "through"
     }
   };
-  const across = [f.type === 'gear' ? gearAcross(f) : f.d, f.shape?.kind === 'gear' ? gearAcross(f.shape) : undefined, f.d2, f.shape?.d, f.shape?.w, f.shape?.h, f.shape?.af, f.size].flat().map(read);
+  const across = [f.type === 'gear' ? gearAcross(f) : f.d, f.shape?.kind === 'gear' ? gearAcross(f.shape) : f.shape?.kind === 'rack' ? rackSize(f.shape)[0] : undefined, f.d2, f.shape?.d, f.shape?.w, f.shape?.h, f.shape?.af, f.size].flat().map(read);
   return { across, long: read(f.type === 'extrude' || f.type === 'hole' ? f.depth : f.h) };
 }
 
@@ -4798,12 +4800,16 @@ const outlineOf = (shape) => cornersOf([shape.start, ...(shape.to ?? shape.point
 const axisOfStep = (f) => axisVector(f.axis ?? (f.type === 'hole' ? '-Z' : '+Z'));
 const shapesOf = (f) => (f.sections ? f.sections.map((x) => x.shape) : f.shape ? [f.shape] : []);
 
+// Where the middle of a rack that is not turned is along its direction `n`. It is drawn around a tooth on its pitch line, not around its middle.
+const rackMiddle = ({ teeth, module, h }, n, num) => (n ? times(plus(module, h, -1), 0.5) : times(module, rackAside(num(teeth))));
+
 // How far the middle of an outline is from where it is drawn, along its direction `n`.
 function shapeMiddle(shape, n, num) {
   if (shape.also?.length || shape.band || shape.kind === 'belt') unread();
   const c = shape.c?.[n] ?? 0;
-  if (shape.kind !== 'path') return c;
+  if (!['path', 'rack'].includes(shape.kind)) return c;
   if (shape.angle) unread();
+  if (shape.kind === 'rack') return plus(c, rackMiddle(shape, n, num));
   return plus(c, halfwayAmong(outlineOf(shape).map((p) => p[n]), num));
 }
 
@@ -4861,7 +4867,7 @@ function reachOf(f, k, num) {
       const [low, high] = endsAmong(outlineOf(shape).map((p) => p[n]), num);
       return (num(high) - num(low)) / 2;
     }
-    const [w, h] = shape.kind === 'slot' ? [shape.len, shape.w] : [shape.w ?? shape.d ?? shape.af, shape.h ?? shape.d ?? shape.af];
+    const [w, h] = shape.kind === 'rack' ? rackSize(shape) : shape.kind === 'slot' ? [shape.len, shape.w] : [shape.w ?? shape.d ?? shape.af, shape.h ?? shape.d ?? shape.af];
     const turned = (num(shape.angle ?? 0) * Math.PI) / 180;
     const [along, over] = [Math.abs(Math.cos(turned)), Math.abs(Math.sin(turned))];
     return (n ? num(w) * over + num(h) * along : num(w) * along + num(h) * over) / 2;

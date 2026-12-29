@@ -103,8 +103,9 @@ test('every kind of body is measured', () => {
     { id: 'spout', type: 'sweep', path: [[0, 0, 0], [0, 0, 60], [30, 0, 80]], sections: [{ t: 0, shape: { kind: 'ellipse', w: 30, h: 10 } }, { t: 1, shape: { kind: 'circle', d: 10 } }] },
     { id: 'pebble', type: 'sphere', size: [50, 40, 20] },
     { id: 'wheel', type: 'extrude', depth: 5, shape: { kind: 'gear', teeth: 24, module: 2 } },
+    { id: 'bar', type: 'extrude', depth: 40, shape: { kind: 'rack', teeth: 10, module: 2, h: 8 } },
   ];
-  assert.deepEqual(piecesOf(build({}, [plate, ...large])).map((p) => p.id), ['plate', 'knob', 'handle', 'cone', 'ball', 'spout', 'pebble', 'wheel']);
+  assert.deepEqual(piecesOf(build({}, [plate, ...large])).map((p) => p.id), ['plate', 'knob', 'handle', 'cone', 'ball', 'spout', 'pebble', 'wheel', 'bar']);
 });
 
 test('a thread goes with the neck it winds around', () => {

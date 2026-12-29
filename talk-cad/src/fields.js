@@ -42,6 +42,7 @@ const SHAPES = table({
   polygon: 'sides af/d!',
   belt: 'around! t!',
   gear: 'teeth! module! pressure play',
+  rack: 'teeth! module! h! pressure play',
   path: 'start to/points! r',
   text: 'text! h! case',
 });

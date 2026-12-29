@@ -589,6 +589,7 @@ test('plainSizes lists the main dimensions of a step that are plain numbers', ()
   assert.equal(told({ ...plate, depth: 'plate_t+2', shape: { kind: 'slot', len: 49, w: 18, angle: 90 } }), 'length 49, width 18');
   assert.equal(told({ ...plate, shape: { ...plate.shape, r: 0 } }), 'width 32, length 24, depth 4');
   assert.equal(told({ ...plate, shape: { kind: 'gear', teeth: 24, module: 2 } }), 'module 2, depth 4', 'teeth are no length');
+  assert.equal(told({ ...plate, shape: { kind: 'rack', teeth: 10, module: 2, h: 8 } }), 'bar height 8, module 2, depth 4');
   const box = plainSizes({ ...plate, hollow: { t: 2, open: ['+Z'] } });
   assert.deepEqual(box[3], { path: ['hollow', 't'], label: 'wall thickness', value: 2 }, 'before the corner radius');
   assert.equal(told({ type: 'cylinder', d: 'base_d', h: 'base_h', hollow: { t: 'wall' } }), '');

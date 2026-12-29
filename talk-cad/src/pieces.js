@@ -3,6 +3,7 @@
 import { beltBox } from './belt.js';
 import { boughtPart, boxAround } from './bought.js';
 import { gearAcross } from './gear.js';
+import { rackSize } from './gear-tooth.js';
 import { layOut } from './letters.js';
 import { evaluate, paramsUsed, scopeOf } from './model.js';
 
@@ -32,6 +33,7 @@ function outline(s, num) {
     case 'slot': return [num(s.len), num(s.w)];
     case 'polygon': return [num(s.af ?? s.d), num(s.af ?? s.d)];
     case 'gear': return [gearAcross(s), gearAcross(s)].map(num);
+    case 'rack': return rackSize(s).map(num);
     case 'text': return [layOut(s.text, num(s.h), s.case).width, num(s.h)];
     case 'belt': return [0, 1].map((k) => extent(beltBox(s, num).map((p) => p[k])));
     case 'path': return [0, 1].map((k) => extent(pathPoints(s).map((p) => num(p[k]))));

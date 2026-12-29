@@ -171,7 +171,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     noneSeen();
     // While the model builds only the bar is shown, so the choice of camera moves there.
     box.replaceChildren(
-      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), ...(building() ? [live.select] : []), (live.unheard = el('span', { className: 'unheard', role: 'status' })), (live.deaf = el('span', { className: 'deaf', role: 'status' })), live.listen, el('span', { className: 'grow' }), live.again, live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
+      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), ...(building() ? [live.select] : []), (live.unheard = el('span', { className: 'unheard', role: 'status' })), (live.deaf = el('span', { className: 'deaf', role: 'status' })), (live.kept = el('span', { className: 'voice-kept', role: 'status' })), live.listen, el('span', { className: 'grow' }), live.again, live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
       live.glance,
       el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), live.list,
         el('h2', {}, 'Being recorded'), facts));
@@ -192,6 +192,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   // The model is catching up with the last words before the recording ends.
   function finishing() {
     live.deaf.remove(); // listening ends here anyway
+    live.kept.remove();
     live.listen.remove();
     live.stop.textContent = `Finishing${building() ? ' the model' : ''}. Press to stop now`;
   }
@@ -202,8 +203,16 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.stop.disabled = live.select.disabled = live.again.disabled = true;
   }
 
+  // The mic button only ends the listening: the recording has a microphone of its own, once the first stats say so.
+  function drawKept() {
+    const text = live.switchedOff && live.hasMic ? 'Not listening. Your voice is still being recorded.' : '';
+    if (live.kept.textContent !== text) live.kept.textContent = text;
+  }
+
   function stats(m) {
     if (!live) return;
+    live.hasMic = m.mic !== null;
+    drawKept();
     const per = (k) => m.per_second[k] ?? 0;
     live.clock.textContent = time(m.seconds);
     live.camera.textContent = `${m.size ? m.size.join(' × ') : 'No picture'}, ${Math.round(m.camera_fps)} frames a second`;
@@ -327,7 +336,9 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
         const warning = broke ? 'Your words are not being heard' : '';
         if (live.deaf.textContent !== warning) live.deaf.textContent = warning;
         live.listen.hidden = !broke;
-      }
+        live.switchedOff = false;
+      } else if (state === 'off' && ['stopped', 'viewer_stopped'].includes(reason) && !live.deaf.textContent) live.switchedOff = true;
+      drawKept();
       live.words.textContent = state === 'on' ? 'Being written down as you speak' : state === 'pack' ? 'Getting the language ready, the first time only. Your voice is already being recorded.' : reason === 'not_local' ? 'This browser cannot write them down without sending your voice away. Your voice is still recorded.' : state === 'starting' ? 'Starting' : 'Not being written down. Your voice is still recorded.';
     },
   };

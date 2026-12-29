@@ -129,3 +129,23 @@ test('a joint on a piece that does not exist is in the report, also of a part th
   const engine = createEngine({ onBuilt() {}, onChecked() {}, onStatus() {}, limit: 20 });
   assert.deepEqual(await engine.problemsOf({ params: {}, features: steps, joints: [turn] }), problems);
 });
+
+test('checked() tells whether the check went through', async () => {
+  let fails = '';
+  globalThis.Worker = class {
+    constructor() {
+      setTimeout(() => this.onmessage({ data: { type: 'ready' } }));
+    }
+    postMessage({ id, type }) {
+      setTimeout(() => this.onmessage({ data: { type: 'reply', id, ...(type === fails ? { error: 'no luck' } : { out: { problems: [] } }) } }));
+    }
+  };
+  const engine = createEngine({ onBuilt() {}, onChecked() {}, onStatus() {} });
+  for (const [failing, went] of [['', true], ['check', false], ['', true], ['build', false], ['touch', true]]) {
+    fails = failing;
+    engine.build({ name: '', params: {}, features: [], notes: [], joints: [{ id: 'a', now: 0 }] });
+    assert.equal(await engine.checked(), went, failing);
+    await engine.lookedOver();
+    assert.equal(await engine.checked(), went, failing);
+  }
+});

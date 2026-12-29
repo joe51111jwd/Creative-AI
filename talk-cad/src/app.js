@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, aloneSteps, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, eachJointAsked, eachJointSaid, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceRenamed, pieceSizeAsked, pieceToHide, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, renameGroup, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, volumeAsked, volumeSaid, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, aloneSteps, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, eachJointAsked, eachJointSaid, emptyPart, factorSaid, faults, faultsAsked, faultsSaid, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceRenamed, pieceSizeAsked, pieceToHide, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, renameGroup, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, volumeAsked, volumeSaid, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { buySaid, toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
@@ -21,7 +21,7 @@ import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
 import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder } from './order.js';
 import { questionsFrom } from './questions.js';
-import { createPanel, pieceName, stepName, stepsOfPieces, stepsUsing } from './panel.js';
+import { createPanel, faultText, pieceName, stepName, stepsOfPieces, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
 import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
@@ -1137,6 +1137,25 @@ async function sayReach({ found: asked, unit }) {
   for (const group of new Set([...asked.groups, asked.base, asked.first.group])) boxes[group] = await engine.sizeOf(group);
   if (s !== about) return;
   sayAloud(reachSaid(asked, boxes, unit ?? bareUnit()) ?? 'The reach could not be measured.');
+}
+
+// The answer to "does anything collide" and "are there any problems", once a change made just before is built and checked.
+const CHECK_WAIT = 3000; // ms to wait for that before it is said that it still goes on
+async function sayFaults(kind) {
+  const about = s;
+  const checked = await Promise.race([engine.checked(), wait(CHECK_WAIT).then(() => null)]);
+  if (s !== about) return;
+  if (!hasSteps(s.part)) return sayAloud(NO_MODEL);
+  if (s.part.features.every((f) => f.off)) return sayAloud('Everything is hidden, so nothing is checked. Say "show everything" first.');
+  if (engineFailed || checked === false) return sayAloud('The model could not be checked, so I can\'t tell.');
+  if (checked === null) return sayAloud('The model is still being checked. Ask again in a moment.');
+  const wrong = faultsShown(s.part, report.faults).filter((fault) => kind === 'any' || fault[kind]);
+  const found = wrong.map((fault) => faultText(fault, bareUnit()));
+  // What the page tells beside the joints and the steps, or a "no" would go against it.
+  if (kind === 'any' || kind === 'overlap') found.push(...report.problems.filter((p) => p.meets).map((p) => `${p.text}.`));
+  const steps = kind === 'any' ? s.part.features.filter((f) => report.problems.some((p) => p.id === f.id && !p.meets)).length : 0;
+  if (steps) found.push(`${steps} ${steps === 1 ? 'step has' : 'steps have'} a problem, told in the list of steps.`);
+  sayAloud(faultsSaid(kind, found, { fixable: wrong.length > 0 && meansFix(), hidden: s.part.features.some((f) => f.off) }));
 }
 
 // The answer to "what is the gear ratio".
@@ -2354,6 +2373,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => buyAsked(words, s.part) }, viewOnly(sayToBuy), () => hasSteps(s.part)], // with no model yet Claude answers
   [sizeQuestion(wholeSizeAsked), viewOnly(sayWholeSize)],
   [{ exec: (words) => weightAsked(words, s.part) }, viewOnly(sayWeight)],
+  [{ exec: faultsAsked }, viewOnly(sayFaults), () => hasSteps(s.part) && !claudeAsks()], // else Claude answers
   [{ exec: (words) => liftAsked(words, s.part) || null }, viewOnly(sayLift)],
   [sizeQuestion(volumeAsked), viewOnly(sayVolume)],
   [{ exec: guessesAsked }, viewOnly(sayGuesses), (asked) => asked !== 'needed' || !claudeAsks()],

@@ -26,7 +26,7 @@ function drawSwatch(swatch, group = '', shades) {
 }
 
 // What the kernel found wrong with whole pieces, in plain words.
-function faultText({ overlap, loose, floating }, units) {
+export function faultText({ overlap, loose, floating }, units) {
   if (overlap) return `The ${overlap.groups.map(pieceName).join(' and the ')} run into each other by about ${inUnit(overlap.deep, units)}.`;
   if (loose) return `${loose.pieces} separate pieces of the ${pieceName(loose.group)} do not touch each other.`;
   const names = floating.groups.map((group) => `the ${pieceName(group)}`);

@@ -1585,6 +1585,43 @@ export function faultsShown(part, faults = []) {
   return faults.filter((fault) => faultPieces(fault).every((group) => shown.has(group)));
 }
 
+const ANY_PIECES = '(?:anything|something|(?:any(?: of the)?|the) (?:pieces|parts))';
+const IN_IT = '(?: (?:in|on|with) (?:it|this|(?:the|this|my) (?:model|design)))?';
+const EACH_OTHER = '(?: (?:each other|one another|anything))';
+const ASKS_FAULTS = Object.entries({
+  overlap: [
+    `(?:do|does) ${ANY_PIECES} (?:collide(?: with${EACH_OTHER})?|overlap${EACH_OTHER}?|(?:run|bump|cut) into${EACH_OTHER})`,
+    `(?:is|are) ${ANY_PIECES} (?:colliding(?: with${EACH_OTHER})?|overlapping${EACH_OTHER}?|(?:running|bumping|cutting) into${EACH_OTHER})`,
+    'are there(?: any)? (?:collisions|overlaps|(?:colliding|overlapping) (?:pieces|parts))',
+  ],
+  loose: [`(?:is|are) ${ANY_PIECES} loose`, 'are there(?: any)? loose (?:pieces|parts)'],
+  floating: [`(?:is|are) ${ANY_PIECES} floating(?: in the air)?`, `(?:do|does) ${ANY_PIECES} float(?: in the air)?`, 'are there(?: any)? floating (?:pieces|parts)'],
+  any: ['(?:are there(?: any)?|does (?:it|the (?:model|design)) have(?: any)?) (?:problems|issues|faults)', 'is there (?:a|any) (?:problem|issue|fault)'],
+}).map(([kind, ways]) => [kind, new RegExp(`^(?:${ways.join('|')})${IN_IT}$`)]);
+
+// The kind of fault of whole pieces that a whole sentence in plain words such as "does anything collide" asks about: 'overlap', 'loose',
+// 'floating', or 'any' for "are there any problems". Null for anything else.
+export const faultsAsked = (plain) => ASKS_FAULTS.find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
+
+const NO_FAULTS = {
+  overlap: 'No, no pieces run into each other as far as I checked.',
+  loose: 'No, no piece has parts that do not touch each other as far as I checked.',
+  floating: 'No, no pieces float in the air as far as I checked.',
+  any: 'As far as I checked, no pieces run into each other, hang loose or float in the air.',
+};
+const FAULTS_TOLD = 3;
+
+// The answer to faultsAsked(), with the sentence of each fault found. `hidden` is whether some steps are, as those are not checked.
+export function faultsSaid(kind, found, { fixable = false, hidden = false } = {}) {
+  const more = found.length - FAULTS_TOLD;
+  return [
+    ...(found.length ? found.slice(0, FAULTS_TOLD) : [NO_FAULTS[kind]]),
+    ...(more > 0 ? [`And ${more} more.`] : []),
+    ...(hidden && !found.length ? ['What is hidden was not checked.'] : []),
+    ...(fixable ? ['Say "fix it" and Claude mends it.'] : []),
+  ].join(' ');
+}
+
 // Whether the second of two kernel reports is worse than the first.
 export function gotWorse(before, after, every = false) {
   const [a, b] = [faults(before, every), faults(after, every)];

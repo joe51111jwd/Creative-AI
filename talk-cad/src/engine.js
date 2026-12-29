@@ -118,6 +118,7 @@ export function createEngine({ onBuilt, onChecked, onPose = () => {}, onStatus, 
   let running = null;
   let current = null;
   let checking = null; // the check of the part that shows, until a newer one is asked for
+  let checkedWell = false; // whether that check went through, and did not fail
   let touching = null; // the look at the ways of its joints, which comes after the check and the look at where they stand
   let showing = null; // the part that shows, until a newer one is asked for
   const costly = {}; // for each kind of look, the steps and sizes on which it cost a worker: it is not tried on them again
@@ -180,6 +181,7 @@ export function createEngine({ onBuilt, onChecked, onPose = () => {}, onStatus, 
     });
     if (part !== showing) return;
     if (!stopped) trace(type, { ms: +(performance.now() - began).toFixed(1), problems }, cause);
+    if (type === 'check') checkedWell = !stopped;
     tell(problems, part);
   }
 
@@ -189,6 +191,7 @@ export function createEngine({ onBuilt, onChecked, onPose = () => {}, onStatus, 
   // Only checked() waits for the check, and only lookedOver() for the looks at the joints after it.
   function lookOver(part, cause) {
     showing = part;
+    checkedWell = false;
     const mine = (checking = look('check', part, cause).finally(() => {
       if (mine === checking) checking = null;
     }));
@@ -250,19 +253,22 @@ export function createEngine({ onBuilt, onChecked, onPose = () => {}, onStatus, 
       next = next ? join(next, job) : job;
       wake();
       checking = touching = showing = null;
+      checkedWell = false;
       return (running ??= run());
     },
     // A piece is on the move: build() follows when it rests, and until then there is something left to build.
     expect() {
       coming = true;
       checking = touching = showing = null;
+      checkedWell = false;
       running ??= run();
     },
     settled: () => running ?? Promise.resolve(),
     busy: () => Boolean(running),
-    // Resolves once nothing is left to build, and the warnings of the check are in or lost.
+    // Resolves once nothing is left to build, and the warnings of the check are in or lost: to true when they are in.
     async checked() {
       while (running || checking) await (running ?? checking);
+      return checkedWell;
     },
     // The same, and what the look at the ways of the joints found is in too.
     async lookedOver() {

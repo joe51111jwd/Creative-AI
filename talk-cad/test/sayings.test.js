@@ -1506,3 +1506,31 @@ test('one sentence moves several joints at once, each by its own angle or distan
   }
   for (const words of ['make the tray 30 mm and the gripper 20 mm', 'Make the shoulder 30 mm and the elbow 20 mm']) assert.equal(splits(words), null, `${words}: a change of size`);
 });
+
+test('a question about what is wrong is answered on the page once there is a model, unless Claude has just asked something', () => {
+  const asks = {
+    overlap: ['Does anything collide?', 'do any pieces collide', 'does anything run into each other', 'Do any of the parts overlap?', 'are there any collisions', 'is anything colliding'],
+    loose: ['Is anything loose?', 'are any pieces loose', 'are there any loose parts'],
+    floating: ['is anything floating', 'does anything float in the air'],
+    any: ['Are there any problems?', 'are there any problems with the model', 'is there a problem'],
+  };
+  for (const [kind, all] of Object.entries(asks)) {
+    for (const words of all) {
+      assert.equal(model.faultsAsked(model.plainWords(words)), kind, words);
+      for (const state of [STATES[0], STATES[2], { ...STATES[2], example: true }]) assert.equal(commandsWith(state)(words), 'sayFaults', words);
+      for (const state of [STATES[5], { ...STATES[2], asks: 'Should the lid sit loose?' }]) assert.equal(commandsWith(state)(words), false, words);
+    }
+  }
+  for (const words of ['does the lid collide with the box', 'is the lid loose', 'does anything collide and make it wider', 'are there any problems with the lid', 'is anything missing', 'make the lid loose']) assert.equal(commandsWith(STATES[2])(words), false, words);
+  assert.ok(appWith(STATES[2]).listed.some(({ examples }) => examples.includes('does anything collide')));
+  assert.ok(!appWith(STATES[0]).listed.some(({ examples }) => examples.includes('does anything collide')), 'one piece');
+});
+
+test('the answer about what is wrong names three at most, and claims no more than what was looked for', () => {
+  const found = ['A.', 'B.', 'C.', 'D.', 'E.'];
+  assert.equal(model.faultsSaid('any', found, { fixable: true, hidden: true }), 'A. B. C. And 2 more. Say "fix it" and Claude mends it.');
+  assert.equal(model.faultsSaid('any', found.slice(0, 3)), 'A. B. C.');
+  assert.equal(model.faultsSaid('overlap', []), 'No, no pieces run into each other as far as I checked.');
+  assert.equal(model.faultsSaid('floating', [], { hidden: true }), 'No, no pieces float in the air as far as I checked. What is hidden was not checked.');
+  for (const kind of ['overlap', 'loose', 'floating', 'any']) assert.match(model.faultsSaid(kind, []), /as far as I checked/i);
+});

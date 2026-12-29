@@ -36,7 +36,7 @@ export const SAYINGS = [
   { group: 'Looking', examples: ['model this view'], when: 'looks' },
   { group: 'Measuring', examples: ['freeze the picture'], when: 'picture' },
   { group: 'Buying', examples: ['what do I need to buy'], when: 'buys' },
-  { group: 'Checking', examples: ['check it', { words: 'fix it', when: 'faulty' }], when: 'model' },
+  { group: 'Checking', examples: ['check it', { words: 'does anything collide', when: 'pieces' }, 'are there any problems', { words: 'fix it', when: 'faulty' }], when: 'model' },
   { group: 'Reading aloud', examples: [{ words: 'read aloud', does: 'read answers aloud' }, 'stop reading'] },
   { group: 'Mic', examples: ['stop listening'], when: 'listening' },
   { group: 'Light', examples: [{ words: 'light on', when: 'dark', does: 'light' }, { words: 'light off', when: 'lit' }] },

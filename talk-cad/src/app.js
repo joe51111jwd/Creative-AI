@@ -1940,6 +1940,7 @@ async function askQuick(mine) {
   const { stand, said, part, talk, touched } = mine;
   const quick = {
     task: 'quick', stop: new AbortController(), stand, said, part, touched, errors: [], sent: new Map(),
+    expected: clone(part), // `part` with its own lines in it, which are no change that someone made meanwhile
     sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(),
     get before() { return mine.before; },
     set before(was) { mine.before = stand.before = was; },
@@ -1965,12 +1966,13 @@ function endQuick() {
 
 // Only sizes, stand-ins and steps that were there: what it says is left to the full answer.
 function takeQuick(line, quick) {
-  const { stand, part } = quick;
+  const { stand, part, expected } = quick;
   const id = line.feature?.id;
   const size = typeof line.param === 'string';
   if (!size && !isStandIn(stand.id, id) && !part.features.some((f) => f.id === id)) return;
-  if (!stillWanted([line], part, s.part).length) return;
+  if (!stillWanted([line], expected, s.part).length) return;
   if (size && !Object.hasOwn(part.params, line.param)) stand.sizes.add(line.param);
+  applyLine(expected, clone(line));
   take(line, quick);
 }
 

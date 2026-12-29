@@ -6,6 +6,7 @@ import { asksLast, asksLastAlone, earlierAsked } from '../src/earlier-parts.js';
 import { EXAMPLE } from '../src/example.js';
 import { howToAsked } from '../src/how-to.js';
 import * as model from '../src/model.js';
+import { reachAsked } from '../src/reach.js';
 import { ALL_RIGHT, SAYINGS, STARTS, TO_TRY, sayingsFor } from '../src/sayings.js';
 import * as sides from '../src/sides.js';
 
@@ -23,7 +24,7 @@ assert.ok(filming.every(Boolean));
 function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], past = [], future = [], invented = false, filmInMaking = false }) {
   const called = [];
   const known = {
-    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, howToAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
+    ...model, ...sides, reachAsked, asksLast, asksLastAlone, earlierAsked, howToAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example, invented, units },
     camera: { live, views },
     turnView: (view) => called.push(`turn ${view}`),
@@ -93,6 +94,8 @@ const STATES = [
 const wheels = ['small', 'big'].map((group) => ({ ...joint, id: `${group}_turn`, group, type: 'hinge', axis: '+Z', min: -360, max: 360 }));
 const GEARED = { part: { ...partWith([body, ...wheels.map(({ group }) => ({ ...body, id: `${group}_gear`, group }))], wheels), ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: -0.5 }] }, pieces: 3 };
 
+const ARM = { part: partWith([body, { ...lid, group: 'upper_arm' }, { ...body, id: 'fore', group: 'forearm' }], [{ ...joint, id: 'shoulder', group: 'upper_arm', type: 'hinge' }, { ...joint, id: 'elbow', group: 'forearm', on: 'upper_arm', type: 'hinge' }]), pieces: 3 };
+
 const BUYS = { part: partWith([body, { id: 'servo', type: 'bought', group: 'motor', part: 'servo micro', at: [0, 0, 0] }]), pieces: 2 };
 const UNDONE = { part: partWith([body]), pieces: 1, future: [partWith([body, lid])] };
 
@@ -100,7 +103,7 @@ const LETTERS = ['put JAMES 24 on the front in raised letters', 'give it a screw
 
 test('every listed example is a command or a change of size', () => {
   const seen = new Set();
-  for (const state of [...STATES, GEARED, BUYS, UNDONE]) {
+  for (const state of [...STATES, ARM, GEARED, BUYS, UNDONE]) {
     const { runs, listed, now } = appWith(state);
     for (const example of SAYINGS.flatMap(({ examples }) => examples)) {
       const words = example.words ?? example;
@@ -1172,6 +1175,16 @@ test('a question about how far a piece goes is answered on the page, also on the
   }
   assert.equal(commandsWith(state)('how far does the lid open and make it 90 degrees'), false);
   assert.equal(commandsWith(STATES[0])('how far does the lid open'), false, 'nothing moves');
+});
+
+test('a question about reach is answered on the page, and listed only for a chain of joints', () => {
+  const sized = { ...ARM, part: { ...ARM.part, params: { reach: { value: 300, unit: 'mm', label: 'Reach', source: 'said' } } } };
+  const listed = (state) => appWith(state).listed.some(({ examples }) => examples.includes('how far can it reach'));
+  for (const now of [ARM, sized, { ...ARM, example: true }]) for (const said of ['How far can it reach?', 'what is its reach', 'how far does the forearm reach']) assert.equal(commandsWith(now)(said), 'sayReach', said);
+  assert.equal(commandsWith(ARM)('how far can it reach and make it longer'), false);
+  assert.equal(commandsWith(STATES[0])('how far can it reach'), false, 'nothing moves');
+  assert.ok(listed(ARM));
+  for (const state of [STATES[0], STATES[3]]) assert.ok(!listed(state));
 });
 
 test('a question about what to buy is answered on the page once there is a model, and listed only when something is bought', () => {

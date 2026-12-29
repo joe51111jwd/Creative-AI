@@ -122,3 +122,20 @@ test('a sentence that names both ends sets them at once, brings the piece back i
   assert.equal(bench.asked.length, asked);
   assert.deepEqual(bench.errors, []);
 });
+
+test('how far an arm reaches is worked out on the page', async () => {
+  const link = (id, group, x) => ({ ...block(id, { group, at: [x, 0, 20] }), shape: { kind: 'rect', w: 100, h: 10 } });
+  const turn = (id, group, x, more) => ({ id, group, axis: '+Z', at: [x, 0, 0], min: -150, max: 150, now: 40, ...more });
+  const arm = {
+    name: 'Arm', params: {}, notes: [], features: [block('foot'), link('upper', 'upper_arm', 50), link('fore', 'forearm', 150)],
+    joints: [turn('shoulder', 'upper_arm', 0), turn('elbow', 'forearm', 100, { on: 'upper_arm' })],
+  };
+  await bench.page.setInputFiles('#open', { name: 'arm.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: arm })) });
+  await until(() => document.querySelectorAll('#joints input').length === 2);
+  const asked = bench.asked.length + bench.quick.length;
+  await tell('how far can it reach');
+  await until(() => document.querySelector('#said').textContent === 'The forearm reaches 200.1 mm from the middle of the base.');
+  await tell('What is its reach in inches?');
+  await until(() => /^The forearm reaches 7\.8[78]\d in from the middle of the base\.$/.test(document.querySelector('#said').textContent));
+  assert.equal(bench.asked.length + bench.quick.length, asked);
+});

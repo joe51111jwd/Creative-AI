@@ -32,6 +32,7 @@ import { movementText } from './movement.js';
 import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, closerAsked, fitAsked, insideAsked, movementWords, overAsked, sideAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, closeSent, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
+import { reachAsked, reachSaid } from './reach.js';
 import { ALL_RIGHT, STARTS, TO_TRY, sayingsFor } from './sayings.js';
 import { hasSteps, keptViews, madeFromWords, modelAfterStop, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
@@ -1034,6 +1035,16 @@ function sayHowFar(asked) {
   sayAloud(howFarSaid({ ...asked, joint: { ...asked.joint, now } }, s.part, bareUnit()));
 }
 
+// The answer to "how far can it reach", once a change made just before is built.
+async function sayReach({ found: asked, unit }) {
+  const about = s;
+  await engine.caughtUp();
+  const boxes = {};
+  for (const group of new Set([...asked.groups, asked.base, asked.first.group])) boxes[group] = await engine.sizeOf(group);
+  if (s !== about) return;
+  sayAloud(reachSaid(asked, boxes, unit ?? bareUnit()) ?? 'The reach could not be measured.');
+}
+
 // The answer to "what is the gear ratio".
 function sayGearing(asked) {
   sayAloud(gearingSaid(asked, bareUnit()));
@@ -1689,6 +1700,7 @@ function drawSayings() {
     several: jointsNamed('everything', s.part).length > 1,
     slides: workingJoints(s.part).some((j) => j.type === 'slide'),
     bothWays: workingJoints(s.part).some(goesBothWays),
+    reaches: reachAsked('how far can it reach', s.part)?.groups.includes(s.part.joints.find((j) => !j.on)?.group) === false, // more than a lid on its hinge
     geared: gearingAsked('what is the gear ratio', s.part) !== null,
     buys: s.part.features.some((f) => isBought(f) && !f.off),
     playable: Boolean(round) && !player,
@@ -1974,6 +1986,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
   [{ exec: (words) => turnedRound(words, s.part) }, turnRound], // what follows in a longer sentence may say which way, so that goes to Claude
   [sizeQuestion(pieceSizeAsked), viewOnly(sayPieceSize)], // before the one size that a piece may have, such as its thickness
+  [sizeQuestion(reachAsked), viewOnly(sayReach)], // before a size called "Reach", which may only be what was wanted
   [sizeQuestion(sizeAsked), viewOnly(sayKnownSize), ownModel],
   [{ exec: (words) => howFarAsked(words, s.part) }, viewOnly(sayHowFar)],
   [{ exec: (words) => gearingAsked(words, s.part) }, viewOnly(sayGearing)],

@@ -5507,7 +5507,7 @@ export function jointsStraightened(name, part) {
 }
 
 const freeJoints = (part) => workingJoints(part).filter((j) => !movedByTie(j, part));
-const meansWhole = (name, part) => !name || AN_ARM.test(plain(name)) || (isNameIn(plain(name), { name: part.name, features: [] }) && !hasNamed(name, part));
+export const meansWhole = (name, part) => !name || AN_ARM.test(plain(name)) || (isNameIn(plain(name), { name: part.name, features: [] }) && !hasNamed(name, part));
 const isPartName = (name, part) => plain(name) === plain(part.name);
 
 const START_PLACE = '(?:start|starting|rest|resting|home) position';
@@ -6187,7 +6187,7 @@ const ASKED_AS = [
 const UNITS_HEARD = { in: 'inch(?:es)?', mm: 'millimet(?:er|re)s?|mm', cm: 'centimet(?:er|re)s?|cms?' };
 const JUST_NOW = 'at the moment|currently|(?:right )?now';
 const AFTER_QUESTION = new RegExp(`^(?<question>.+?)(?: (?:${JUST_NOW}))?(?: in (?<unit>${Object.values(UNITS_HEARD).join('|')}))?(?: (?:${JUST_NOW})|(?<! (?:the|on|to|my)) right)?$`);
-const withoutAfter = (plain) => AFTER_QUESTION.exec(plain)?.groups.question ?? plain;
+export const withoutAfter = (plain) => AFTER_QUESTION.exec(plain)?.groups.question ?? plain;
 
 // The unit in which a question about a size wants its answer: 'in' for "how tall is it in inches". Null when it names none.
 export function unitOfAnswer(plain) {
@@ -6550,7 +6550,7 @@ const PIECE_MEASURES = new RegExp(`^what (?:does|do) (?<piece>${THE}.+) measure$
 const FIXED_BODY = /^(?:(?:main|fixed) )?body$/;
 
 // The group of the one piece on show that a name means, which is '' for the fixed body, or null.
-function groupMeant(name, part) {
+export function groupMeant(name, part) {
   const said = plain(name);
   const solids = part.features.filter((f) => !f.off && (isBody(f) || f.type === 'spring'));
   const groups = [...new Set(solids.map((f) => f.group ?? ''))];

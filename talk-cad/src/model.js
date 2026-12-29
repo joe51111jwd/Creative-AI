@@ -2472,7 +2472,7 @@ function editOfWhole(spoken, part, fallbackUnit, asked) {
   const found = [...spoken.matchAll(wholeNamed(part))].find(({ groups }) => groups.word || groups.thing);
   if (!found) return null;
   const [word, kind, thing] = ['word', 'kind', 'thing'].map((group) => words(found.groups[group] ?? ''));
-  const name = overallOf(kind[0], part);
+  const name = overallOf(kind[0], part) ?? (spoken.includes('?') ? null : plainOverallOf(kind[0], part));
   if (!name) return null;
   const labels = labelled(part);
   const others = labels.filter(([other, , label]) => other !== name && label.includes(kind[0]));
@@ -2613,6 +2613,9 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
     const said = kind ? [...w.slice(0, from).filter((t) => !FILLER.has(t)), kind] : rest;
     const named = sizesNamed(labels, said, (t) => GENERAL.has(t), !unit && !said.some((t) => KINDS.has(t)));
     const near = !named.length && kind === 'width' ? diametersAsWidth(labels, w.slice(0, from)) : named;
+    // A "Part length" goes ahead of a plain "Length" for "the part is 160 mm long".
+    const plain = near.length || text.includes('?') ? null : wholeSize(w, from, to, part, plainOverallOf);
+    if (plain) return saidLine(plain, sizes[0], w, part, fallbackUnit);
     if (near.length !== 1) return null;
     // "The corners radius" leaves no word of the label out, so any size will do.
     if (!kind && near[0][2].length === said.length) return saidLine(near[0][0], sizes[0], w, part, fallbackUnit);
@@ -3434,15 +3437,25 @@ function readOff(text) {
 const WHOLE = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please|let's|make|set) )*the (?:part|whole thing|whole part)(?: (?:is|to|be|should|now|about|actually|exactly|just|measures))*$/;
 
 // "The whole thing is 30 tall" names the one overall height. Returns the name of that size or null.
-function wholeSize(w, from, to, part) {
+function wholeSize(w, from, to, part, sizeOf = overallOf) {
   const kind = kindSaid(w, to);
-  return kind && WHOLE.test(w.slice(0, from).join(' ')) ? overallOf(kind, part) : null;
+  return kind && WHOLE.test(w.slice(0, from).join(' ')) ? sizeOf(kind, part) : null;
 }
 
 // The name of the one size that is the overall one of this kind, or null.
 function overallOf(kind, part) {
   const fits = labelled(part).filter(([, , label]) => label.length > 1 && label.includes(kind) && label.every((t) => t === kind || isOverall(t)));
   return fits.length === 1 ? fits[0][0] : null;
+}
+
+// The name of the one size that is just called "Length" or the like, or null. Null too when the main thing of the part has
+// such a size of its own, as a "Body length" next to it may be meant. A thickness is mostly that of a wall.
+function plainOverallOf(kind, part) {
+  const [name] = kind === 'thickness' ? [] : overallMeant(labelled(part), [kind], []) ?? [];
+  if (!name) return null;
+  const { [name]: own, ...params } = part.params;
+  const outside = withOutside({ ...part, params }, part.features.find(isBody))?.params ?? params;
+  return Object.keys(params).some((other) => outside[other] !== params[other] && outside[other].label === `Overall ${kind}`) ? null : name;
 }
 
 // The line that gives a size what was said, or null when the unit does not fit it or is not clear.

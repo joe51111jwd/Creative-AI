@@ -2880,6 +2880,45 @@ test('the part may be called by its own name where its overall size is changed',
   for (const said of ['the stapler arm is 100 mm wide', "the stapler's arm is 100 mm wide", 'make a stapler 150 mm long', 'is the stapler 100 mm wide', 'the stapler is not 100 mm wide', 'the staplers are 100 mm wide']) none(said, called('Stapler'));
 });
 
+test('the whole part may be named where its outside sizes are just called "Length", "Width" and "Height"', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const made = (name, params) => ({ ...withParams(params), name, features: [{ id: 'body', type: 'extrude', label: 'Body' }] });
+  const read = (said, p, asked = []) => quickEdits(said, p, 'mm', asked, '')?.map((l) => [l.param, l.value]) ?? null;
+  const outside = (first) => {
+    const label = (kind) => (first ? `${first} ${kind}` : `${kind[0].toUpperCase()}${kind.slice(1)}`);
+    return { l: size(label('length'), 150), w: size(label('width'), 60), h: size(label('height'), 40), t: size('Wall thickness', 3) };
+  };
+  const cases = [
+    ['# is 160 mm long', ['l', 160]],
+    ['make # 70 mm wide', ['w', 70]],
+    ['# should be 45 high', ['h', 45]],
+    ['the length of # is 160 mm', ['l', 160]],
+    ['# is 160 mm long and 70 mm wide', ['l', 160], ['w', 70]],
+    ['# should be 160 long, 70 wide and 45 high', ['l', 160], ['w', 70], ['h', 45]],
+    ['make # 160 mm long and 70 mm wide', ['l', 160], ['w', 70]],
+    ['# is 160 mm long and the wall is 4 mm', ['l', 160], ['t', 4]],
+  ];
+  for (const name of ['Pencil box', 'Stapler']) {
+    const called = ['the part', `the ${name.toLowerCase()}`];
+    for (const first of ['', 'Overall', 'Body']) {
+      const p = made(name, outside(first));
+      for (const thing of called) {
+        for (const [said, ...lines] of cases) assert.deepEqual(read(said.replace('#', thing), p), lines, `${said} for ${thing}, ${p.params.l.label}`);
+        for (const said of ['is # 160 mm long', 'is # 160 mm long and 70 mm wide', 'how long is #', '# is not 160 mm long', '# is 160 mm long at the base']) assert.equal(read(said.replace('#', thing), p), null, `${said} for ${thing}, ${p.params.l.label}`);
+      }
+    }
+    const plain = made(name, outside(''));
+    for (const thing of called) {
+      assert.deepEqual(read(`${thing} is 160 mm long`, made(name, { ...outside(''), s: size('Slot length', 20) })), [['l', 160]], 'the slot is not the part');
+      for (const said of [`${thing} is 160 mm long?`, `the length of ${thing} is 160 mm?`, `${thing} is 5 mm thick`]) assert.equal(read(said, plain), null, said);
+      for (const more of [{ b: size('Body length', 140) }, { b: size('Body length', 140), c: size(`${name} length`, 145) }]) assert.equal(read(`${thing} is 160 mm long and 70 mm wide`, made(name, { ...outside(''), ...more })), null, 'the body has a length of its own');
+      assert.equal(read(`${thing} is 160 mm long`, made(name, { s: size('Slot length', 20) })), null, 'only the slot has a length');
+      assert.equal(read(`${thing} is 160 mm long`, made(name, { a: size('Length', 150), b: size('Length', 140) })), null, 'two lengths fit');
+    }
+    assert.deepEqual(read('the part is 160 mm long', made(name, { ...outside(''), b: size('Part length', 140) })), [['b', 160]], 'a size with that name goes first');
+  }
+});
+
 test('the word "angle" may be left out for a size in degrees, or be all that is said when there is only one', () => {
   const size = (label, value, unit = 'deg') => ({ label, value, unit, source: 'guess' });
   const using = (params, more = {}) => ({ ...withParams(params), features: [{ id: 'body', type: 'extrude', turn: Object.keys(params) }], ...more });

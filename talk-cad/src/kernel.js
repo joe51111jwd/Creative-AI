@@ -1902,8 +1902,9 @@ export function createKernel(r) {
     const oneByOne = () => list.reduce((acc, t) => acc[how](t), body);
     // makeCompound deletes the solids it is given, and the highlight still needs them.
     const plain = lieApart ? () => body[how](r.makeCompound(list.map((s) => s.clone()))) : oneByOne;
-    if (how !== 'cut' || list.length < 2) return plain();
+    if (list.length < 2 || (how !== 'cut' && lieApart)) return plain();
     const atOnce = () => allAtOnce(body, list, how).out;
+    if (how !== 'cut') return firstGood([atOnce], (out) => fusesWell(body, list, out)) ?? plain();
     if (lieApart) return firstGood([plain, atOnce, oneByOne], (out) => staysWithin(body, out)) ?? plain();
     // One after another, copies that run into each other can leave a stray piece or take
     // too much, without a word from OpenCascade. At once it goes well far more often, and is quicker.
@@ -1922,6 +1923,14 @@ export function createKernel(r) {
       }
     }
     return null;
+  }
+
+  // Whether a join lost nothing of the body, added no more than its copies hold, and left a sound body.
+  function fusesWell(body, list, out) {
+    const before = volumeOf(body);
+    const least = Math.max(before * 1e-7, 1e-6);
+    const added = volumeOf(out) - before;
+    return added > -least && added < list.reduce((sum, s) => sum + volumeOf(s), 0) + least && sound(out);
   }
 
   // Whether a cut took no more than its tools can, and left a sound body.

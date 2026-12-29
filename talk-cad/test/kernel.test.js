@@ -165,17 +165,57 @@ test('copies that lie apart are joined or cut in one go, with the same result as
   [out, n] = same({ ...rib, op: 'cut' }, 'cut', 2, 16);
   near(out.volume, 20000 - 2 * 2 * 30);
   assert.equal(n, 1);
-  // Copies that overlap or touch are still joined one by one.
+  // Copies that overlap or touch go in at once too, without replicad's own fuse.
   [out, n] = same(rib, 'fuse', 3, 1);
   near(out.volume, 20000 + 4 * 30 * 10);
-  assert.deepEqual([out.pieces, n], [1, 3]);
+  assert.deepEqual([out.pieces, n], [1, 0]);
   [out, n] = same({ ...rib, at: [-38, 0, 4] }, 'fuse', 3, 2); // elsewhere, as the first copy above is still known
   near(out.volume, 20000 + 6 * 30 * 10);
-  assert.deepEqual([out.pieces, n], [1, 3]);
+  assert.deepEqual([out.pieces, n], [1, 0]);
   // The first of these touches the body, the other two stand clear of it.
   [out, n] = same({ ...rib, at: [40, 0, 4] }, 'fuse', 3, 16);
   near(out.volume, 20000 + 2 * 30 * 10 + 2 * 2 * 30 * 11);
   assert.deepEqual([out.pieces, n], [3, 1]);
+});
+
+test.slow('added copies whose boxes overlap go in at once, with the same result as one by one', async (t) => {
+  const around = (count, more) => ({ id: 'row', type: 'extrude', ...more, repeat: { circle: { count, axis: 'Z' } } });
+  const tooth = { kind: 'path', points: [[28, -3], [36, -1.5], [36, 1.5], [28, 3]] };
+  const cases = {
+    teeth: [{ id: 'disc', type: 'cylinder', d: 60, h: 8 }, around(24, { depth: 8, shape: tooth })],
+    fins: [{ id: 'core', type: 'cylinder', d: 40, h: 40 }, around(12, { depth: 40, shape: { kind: 'rect', w: 14, h: 1.6, c: [24, 0] } })],
+    'copies that overlap each other': [{ id: 'core', type: 'cylinder', d: 20, h: 10 }, around(8, { depth: 14, shape: { kind: 'rect', w: 16, h: 12, c: [12, 0] } })],
+  };
+  // A kernel whose joint operation is changed. Replicad's own fuse, for one copy at a time, stays as it is.
+  const withFuse = (change) => loadKernel((all) => ({ getOC: () => new Proxy(all.getOC(), {
+    get: (oc, name) => (name === 'BRepAlgoAPI_Fuse' ? change(oc[name]) : oc[name]),
+  }) }));
+  const gives = (size) => (Fuse) => class extends Fuse { Shape() { return makeBox([0, 0, 0], [size, size, size]).wrapped; } };
+  const failing = {
+    'it throws': () => class { constructor() { throw new Error('no'); } },
+    'it loses some of the body': gives(1),
+    'it adds more than the copies hold': gives(900),
+  };
+  const fuse = t.mock.method(_3DShape.prototype, 'fuse');
+  const build = (own, features) => {
+    fuse.mock.resetCalls();
+    const out = own.build(part(features));
+    clean(out);
+    return [out, fuse.mock.callCount()];
+  };
+  for (const [name, features] of Object.entries(cases)) {
+    const { count } = features[1].repeat.circle;
+    const [once, n] = build(await loadKernel(), features);
+    assert.equal(n, 0, name);
+    for (const [why, change] of Object.entries(failing)) {
+      const [each, m] = build(await withFuse(change), features);
+      assert.equal(m, count, `${name}, when ${why}`);
+      near(once.volume, each.volume);
+      boxIs(once, each.box);
+      assert.equal(once.pieces, each.pieces);
+      if (name !== 'copies that overlap each other') break; // the quickest case tries every way it can fail
+    }
+  }
 });
 
 test.slow('repeat keeps copies that only share their outer box, and drops real twins', () => {

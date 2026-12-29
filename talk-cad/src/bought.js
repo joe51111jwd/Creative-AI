@@ -5,6 +5,7 @@
 //     each touching the one before it. One with `seat` lies flat against the bracket, so its opening is only wider and not deeper.
 //   screws: { d, at: [[x, y], ...], from, to }, holes through the part. An opening has them from `from` to `to`.
 //   hollows: more solids that are taken out of the part, but not out of its opening. One with `inner` is a ring around that diameter.
+//   shaft: the diameter of the shaft of a motor.
 // A rod or a screw with `clear` is at least that wide in an opening. An entry that is a function takes the "len" of the step.
 
 // A servo with its shaft along Z. "at" is where the middle of the shaft crosses the top of the body, and the
@@ -24,6 +25,7 @@ function servo({ body: [len, wide, high], end, ears, screws, boss, shaft }) {
       { d: shaft.d, at: [0, 0], from: boss.h, to: boss.h + shaft.h },
     ],
     screws: { d: screws.d, at: [-1, 1].flatMap((side) => beside.map((y) => [middle + (side * screws.apart) / 2, y])), from: -high, to: boss.h + shaft.h },
+    shaft: shaft.d,
   };
 }
 
@@ -46,6 +48,7 @@ function stepper({ wide, long, flange = long, notch, boss, shaft, screws }) {
       { d: shaft.d, at: [0, 0], from: boss.h, to: shaft.h },
     ],
     screws: { d: screws.d, clear: CLEAR[screws.d], at: apart.flatMap((x) => apart.map((y) => [x, y])), from: -screws.deep, to: shaft.h },
+    shaft: shaft.d,
   };
 }
 
@@ -64,11 +67,33 @@ function bearing(bore, d, wide) {
   };
 }
 
-// A linear ball bearing, which slides along a rod: a plain sleeve, without the grooves for its clips. "at" is as on a ball bearing.
-const linearBearing = (bore, d, long) => ({
-  solids: [{ d, at: [0, 0], from: 0, to: long, seat: true }],
-  hollows: [{ d: bore, at: [0, 0], from: 0, to: long }],
-});
+// A linear ball bearing. "at" is the centre of one face, and it lies from there the way "axis" points.
+//   groove: { d: at its bottom, wide, apart: over both grooves }, for the rings that keep it in place
+function linearBearing(bore, d, long, groove) {
+  const end = (long - groove.apart) / 2;
+  const ring = (from) => ({ d, inner: groove.d, at: [0, 0], from, to: from + groove.wide });
+  return {
+    solids: [{ d, at: [0, 0], from: 0, to: long, seat: true }],
+    hollows: [{ d: bore, at: [0, 0], from: 0, to: long }, ring(end), ring(long - end - groove.wide)],
+  };
+}
+
+// A nut with a flange for a lead screw. "at" is the centre of the flange face that lies against the carriage: the body goes into
+// the carriage the way "axis" points, and the flange and the short collar behind it lie the other way.
+//   body: { d, h: from the flange }    collar: how far the body sticks out behind the flange    screws: { d, circle }
+function flangedNut({ bore, body, flange, collar, screws }) {
+  const back = -flange.h - collar;
+  const r = screws.circle / 2;
+  return {
+    solids: [
+      { d: body.d, at: [0, 0], from: 0, to: body.h },
+      { d: flange.d, at: [0, 0], from: -flange.h, to: 0, seat: true },
+      { d: body.d, at: [0, 0], from: back, to: -flange.h },
+    ],
+    screws: { d: screws.d, at: [[r, 0], [0, r], [-r, 0], [0, -r]], from: -flange.h, to: body.h },
+    hollows: [{ d: bore, at: [0, 0], from: back, to: body.h }],
+  };
+}
 
 // A socket head screw. "at" is the middle of the underside of its head: the head lies the way "axis" points and the rest,
 // `len` long, the other way.   head: { d, h }    key: { af, deep }
@@ -130,8 +155,10 @@ const PARTS = {
   // The thin ones are not in that table: https://www.ntnglobal.com/en/products/catalog/pdf/2203E.pdf. Some makers call them 61800 and 61805.
   'bearing 6800': bearing(10, 19, 5),
   'bearing 6805': bearing(25, 37, 7),
-  // https://reprap.org/wiki/Linear_bearing
-  'bearing LM8UU': linearBearing(8, 15, 24),
+  // https://github.com/nophead/NopSCADlib/blob/master/vitamins/linear_bearings.scad
+  'bearing LM6UU': linearBearing(6, 12, 19, { d: 11.5, wide: 1.1, apart: 13.5 }),
+  'bearing LM8UU': linearBearing(8, 15, 24, { d: 14.3, wide: 1.1, apart: 17.5 }),
+  'bearing LM10UU': linearBearing(10, 19, 29, { d: 18, wide: 1.3, apart: 22 }),
   // ISO 4762: the plain head at its largest, and the key with the least depth, as in
   // https://github.com/shaise/FreeCAD_FastenersWB/blob/master/FsData/iso4762def.csv. The thread is not modelled.
   'screw M2': screw(2, { d: 3.8, h: 2 }, { af: 1.5, deep: 1 }),
@@ -150,6 +177,11 @@ const PARTS = {
   'nut M5': nut(5, 8, 4.7),
   'nut M6': nut(6, 10, 5.2),
   'nut M8': nut(8, 13, 6.8),
+  // The usual brass nut for an 8 mm lead screw, LSN8x2 in https://github.com/nophead/NopSCADlib/blob/master/vitamins/leadnuts.scad.
+  // No standard sets these sizes and some sellers have others, so measure yours. The thread is not modelled.
+  'lead screw nut T8': flangedNut({
+    bore: 8, body: { d: 10.2, h: 10 }, flange: { d: 22, h: 3.5 }, collar: 1.5, screws: { d: 3.5, circle: 16 },
+  }),
 };
 
 export const BOUGHT = Object.keys(PARTS);
@@ -170,13 +202,13 @@ export function boughtPart(name, len) {
 
 /** What to buy, from a list of { part, len, count }: "4 standard servos, 1 NEMA 17 stepper, 8 M3 screws 12 long". */
 export const toBuy = (list) => list.map(({ part, len, count }) => {
-  const [kind, size] = part.split(' ');
+  const [, kind, size] = part.match(/^(.+) (.+)$/);
   return `${count} ${size.replace('nema', 'NEMA ')} ${kind}${count === 1 ? '' : 's'}${len ? ` ${len} long` : ''}`;
 }).join(', ');
 
 /** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */
 export function buySaid(list, { kinds, named }) {
-  const wanted = kinds ? list.filter(({ part }) => kinds.includes(part.split(' ')[0])) : list;
+  const wanted = kinds ? list.filter(({ part }) => kinds.includes(part.split(' ').at(-2))) : list;
   return wanted.length ? `To buy: ${toBuy(wanted)}.` : `The model has no ${named} to buy.`;
 }
 

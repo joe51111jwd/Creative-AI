@@ -46,7 +46,9 @@ const outside = { // from the data sheets and the standards; the screws are 12 l
   'bearing 6005': [47, 47, 12],
   'bearing 6800': [19, 19, 5],
   'bearing 6805': [37, 37, 7],
+  'bearing LM6UU': [12, 12, 19],
   'bearing LM8UU': [15, 15, 24],
+  'bearing LM10UU': [19, 19, 29],
   'screw M2': [3.8, 3.8, 14],
   'screw M2.5': [4.5, 4.5, 14.5],
   'screw M3': [5.5, 5.5, 15],
@@ -61,6 +63,7 @@ const outside = { // from the data sheets and the standards; the screws are 12 l
   'nut M5': hex(8, 4.7),
   'nut M6': hex(10, 5.2),
   'nut M8': hex(13, 6.8),
+  'lead screw nut T8': [22, 22, 15],
 };
 const lengthOf = (part) => (hasLength(part) ? { len: 12 } : {});
 const block = { id: 'block', type: 'extrude', at: [0, 0, -60], depth: 100, shape: { kind: 'rect', w: 120, h: 80 } };
@@ -103,7 +106,7 @@ test('a bearing is open in the middle and has a groove between its rings on both
 });
 
 const bores = {
-  623: 3, 625: 5, 626: 6, 608: 8, 6000: 10, 6001: 12, 6002: 15, 6004: 20, 6005: 25, 6800: 10, 6805: 25, LM8UU: 8,
+  623: 3, 625: 5, 626: 6, 608: 8, 6000: 10, 6001: 12, 6002: 15, 6004: 20, 6005: 25, 6800: 10, 6805: 25, LM6UU: 6, LM8UU: 8, LM10UU: 10,
 };
 
 test('every bearing goes on its shaft and sits in a seat as wide and deep as it is', () => {
@@ -120,8 +123,32 @@ test('every bearing goes on its shaft and sits in a seat as wide and deep as it 
   }
 });
 
-test('a linear bearing is a plain sleeve', () => {
-  near(measureVolume(made(servo('bearing LM8UU'))), 24 * (disc(15) - disc(8)));
+for (const [part, bore, bottom, wide, apart] of [
+  ['bearing LM6UU', 6, 11.5, 1.1, 13.5], ['bearing LM8UU', 8, 14.3, 1.1, 17.5], ['bearing LM10UU', 10, 18, 1.3, 22],
+]) {
+  test(`a ${part} has its bore and two ring grooves, and cuts a plain bore`, () => {
+    const [d, , long] = outside[part];
+    const solid = made(servo(part));
+    near(measureVolume(solid), long * (disc(d) - disc(bore)) - 2 * wide * (disc(d) - disc(bottom)));
+    const middle = made({ id: 'middle', type: 'cylinder', at: [0, 0, (long - apart) / 2], d: 30, h: apart });
+    near(measureVolume(solid.intersect(middle)), apart * (disc(d) - disc(bore)) - 2 * wide * (disc(d) - disc(bottom)));
+    near(cutOut(part, { gap: 0.1 }), disc(d + 0.2) * long);
+  });
+}
+
+test('a lead screw nut has its bore and four screw holes in the flange, which lies on the carriage', () => {
+  const part = 'lead screw nut T8';
+  const solid = made(servo(part));
+  const [low, high] = solid.boundingBox.bounds;
+  near(low[2], -5);
+  near(high[2], 10);
+  near(measureVolume(solid), 11.5 * disc(10.2) + 3.5 * (disc(22) - 4 * disc(3.5)) - 15 * disc(8));
+  for (const at of [[8, 0, -5], [0, 8, -5], [-8, 0, -5], [0, -8, -5], [0, 0, -5]]) {
+    const pin = made({ id: 'pin', type: 'cylinder', at, d: at[0] || at[1] ? 3.48 : 7.98, h: 15 });
+    assert.ok(measureVolume(solid.intersect(pin)) < 1e-6, `open at ${at}`);
+  }
+  const carriage = { ...block, at: [0, 0, 0], depth: 8 };
+  near(measureVolume(made(carriage, servo(part, { op: 'cut', gap: 0.1 }))), 8 * (120 * 80 - disc(10.4) - 4 * disc(3.5)));
 });
 
 test('a length that is missing or does nothing is reported', () => {
@@ -266,6 +293,7 @@ test('what to buy names every kind of part, and screws by their length', () => {
   const bought = kernel.buildToPrint(partOf(bracket, screws('short', 12, [[0, 0, 0], [20, 0, 0]]), screws('long', 20, [40, 0, 0])));
   assert.equal(toBuy(bought), '2 M3 screws 12 long, 1 M3 screw 20 long');
   assert.equal(toBuy([{ part: 'stepper nema17', count: 1 }, { part: 'bearing 608', count: 2 }]), '1 NEMA 17 stepper, 2 608 bearings');
+  assert.equal(toBuy([{ part: 'lead screw nut T8', count: 1 }]), '1 T8 lead screw nut');
   assert.equal(toBuy([{ part: 'bearing LM8UU', count: 4 }, { part: 'bearing 625', count: 1 }, { part: 'bearing 6805', count: 2 }]), '4 LM8UU bearings, 1 625 bearing, 2 6805 bearings');
 });
 
@@ -291,6 +319,7 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('which motors do i need'), 'To buy: 2 standard servos.');
   assert.equal(answer('how many bearings do i need'), 'The model has no bearings to buy.');
   assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, screws or nuts to buy.');
+  assert.equal(buySaid([{ part: 'lead screw nut T8', count: 1 }], { kinds: ['nut'], named: 'nuts' }), 'To buy: 1 T8 lead screw nut.');
   near(measureVolume(kernel.body()), before);
   assert.deepEqual(kernel.toBuy(part), kernel.buildToPrint(part));
 });

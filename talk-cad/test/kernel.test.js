@@ -933,6 +933,57 @@ test('cylinder, revolve and loft can be hollow too', () => {
   assert.ok(out.volume > 500 && out.volume < 1000, `loft: ${out.volume}`);
 });
 
+// A trough along X whose walls take up `want`: open on top, with the two ends closed unless named.
+const troughs = {
+  cylinder: [{ type: 'cylinder', d: 30, h: 60 }, PI * (15 ** 2 * 60 - 13 ** 2 * 56), PI * 13 ** 2 * 2],
+  cone: [{ type: 'cylinder', d: 30, d2: 20, h: 60 }],
+  'curved revolve': [{ type: 'revolve', profile: [[0, 0], [12, 0], { curve: [[16, 20], [15, 45], [10, 60]] }, [0, 60]] }],
+};
+for (const [name, [f, walls, lid]] of Object.entries(troughs)) {
+  const run = f.type === 'revolve' ? test.slow : test;
+  run(`a lying body that is hollow and open on top is a trough: ${name}`, () => {
+    const make = (open, more = {}, ...rest) => kernel.build(part([{ id: 'a', axis: '+X', ...f, ...more, ...(open && { hollow: { t: 2, open } }) }, ...rest]));
+    const solid = make(null);
+    const out = make(['+Z']);
+    clean(out);
+    assert.equal(out.pieces, 1);
+    boxIs(out, [solid.box[0], [60, solid.box[1][1], 0]]);
+    if (walls) near(out.volume, walls / 2);
+    assert.ok(out.volume > solid.volume * 0.1 && out.volume < solid.volume * 0.2, `${out.volume} of ${solid.volume}`);
+    // Thin rods find 2 mm of floor in the middle, and 2 mm of wall at each end.
+    const met = (open, axis, at) => make(open, {}, { id: 'rod', type: 'cylinder', op: 'intersect', axis, at, d: 0.02, h: 200 }).volume / (PI * 1e-4);
+    near(met(['+Z'], '+Z', [30, 0, -100]), 2, 0.02);
+    near(met(['+Z'], '+X', [-100, 0, -4]), 4, 0.01);
+    near(met(['+Z', '+X'], '+X', [-100, 0, -4]), 2, 0.01);
+    const end = make(['+Z', '+X']);
+    clean(end);
+    if (lid) near(out.volume - end.volume, lid / 2);
+
+    // On another axis, away from the origin, and rounded by less and by more than its wall.
+    const moved = make(['-X'], { axis: '-Y', at: [5, 6, 7] });
+    clean(moved);
+    near(moved.volume, out.volume, 1e-3);
+    near(moved.box[0][0], 5, 1e-3);
+    near(make(['+Z', '-Y']).volume, out.volume / 2, 1e-3);
+    for (const round of [1, 3]) {
+      const soft = make(['+Z'], { round });
+      clean(soft);
+      assert.ok(soft.volume < out.volume && soft.volume > out.volume * 0.85, `round ${round}: ${soft.volume} of ${out.volume}`);
+    }
+  });
+}
+
+test('a trough that cannot be made stays solid, with one warning', () => {
+  for (const [t, open, text] of [
+    [15, ['+Z'], 'it was left solid: a wall of 15 mm does not fit'],
+    [2, ['+Z', '-Z'], 'it was left solid: a turned body cannot be open on two opposite sides of its axis'],
+  ]) {
+    const out = kernel.build(part([{ id: 'c', type: 'cylinder', axis: '+X', d: 30, h: 60, hollow: { t, open } }]));
+    assert.deepEqual(out.problems, [{ id: 'c', level: 'warning', text }]);
+    near(out.volume, PI * 15 ** 2 * 60);
+  }
+});
+
 const eggVolume = (...widths) => (PI / 6) * widths.reduce((a, b) => a * b);
 const eggWalls = (widths, t) => eggVolume(...widths) - eggVolume(...widths.map((v) => v - 2 * t));
 const eggOf = (size, t, open, more = {}) => ({ id: 'egg', type: 'sphere', size, hollow: { t, open }, ...more });

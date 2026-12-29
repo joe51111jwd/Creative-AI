@@ -34,6 +34,8 @@ const EARLY = 0.01; // a hole's tool starts this far before its point, to cut th
 const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
 const SMOOTH = Math.cos(Math.PI / 60); // faces that look the same way within 3 degrees meet without a crease
 const isGiven = (v) => (v ?? null) !== null;
+/** Whether a "hollow" leaves its walls closed all round. */
+const isClosed = ({ open }) => [open ?? '+Z'].flat().length === 0;
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -566,6 +568,14 @@ export function createKernel(r) {
 
   const drawProfile = ({ profile }, num) => drawShape(Array.isArray(profile) ? { kind: 'path', points: profile } : { kind: 'path', ...profile }, num);
 
+  // The profile that turns into a revolve, a cylinder or a cone.
+  function turnedProfile(f, num) {
+    if (f.type === 'revolve') return drawProfile(f, num);
+    const [a, h] = [num(f.d) / 2, num(f.h ?? f.depth)];
+    const b = f.d2 === undefined ? a : Math.max(num(f.d2) / 2, 0);
+    return polyline(b > 1e-6 ? [[0, 0], [a, 0], [b, h], [0, h]] : [[0, 0], [a, 0], [0, h]]);
+  }
+
   // Solid of revolution from [radius, along] points, starting at `at`.
   function spin(profile, at, dir, angle = 360) {
     const letter = Math.abs(dir[0]) > 0.5 ? 'X' : 'O';
@@ -1071,8 +1081,7 @@ export function createKernel(r) {
           const h = num(f.h ?? f.depth);
           if (!(a > 0) || !(h > 0)) throw new Error('diameter and height must be more than 0');
           if (f.d2 === undefined) return r.makeCylinder(a, h, at, ax.dir);
-          const b = Math.max(num(f.d2) / 2, 0);
-          return spin(polyline(b > 1e-6 ? [[0, 0], [a, 0], [b, h], [0, h]] : [[0, 0], [a, 0], [0, h]]), at, ax.dir);
+          return spin(turnedProfile(f, num), at, ax.dir);
         }
         case 'spring':
           return springSolid(f, at, ax.dir, num);
@@ -2227,16 +2236,20 @@ export function createKernel(r) {
     return turn > 1e-3 && turn < 0.3;
   });
 
+  // Whether a step makes a body that is turned all the way round its axis.
+  const fullTurn = (step, num) => step.type === 'cylinder' || (step.type === 'revolve' && (step.angle === undefined || Math.abs(num(step.angle)) === 360));
+
   // OpenCascade's shell runs on straight past a slight corner in the profile, which
-  // makes the wall there too thin. Gives null when the profile does not give the space.
+  // makes the wall there too thin, and it cannot leave a body closed all round.
+  // Gives null when the profile does not give the space.
   function carveTurned(body, step, at, t, num) {
-    if (step.angle !== undefined && Math.abs(num(step.angle)) !== 360) return null;
+    if (!fullTurn(step, num)) return null;
     const { dir } = axisOf(step.axis);
     const isOpen = opening(body, step.hollow.open);
     const levels = body.faces.filter(isOpen).map((face) => dot(add(face.center.toTuple(), at, -1), dir));
-    if (!levels.length) return null;
+    if (!levels.length && !isClosed(step.hollow)) return null;
     try {
-      const inside = insideProfile(drawProfile(step, num), levels, t);
+      const inside = insideProfile(turnedProfile(step, num), levels, t);
       if (!inside) return null;
       const space = spin(inside, at, dir);
       const out = body.cut(space);
@@ -2246,6 +2259,27 @@ export function createKernel(r) {
     } catch {
       return null;
     }
+  }
+
+  // The open sides across the axis of a body turned all the way round. It has no face of its own there.
+  function sidesAcross(step, num) {
+    if (!fullTurn(step, num)) return [];
+    const { letter } = axisOf(step.axis);
+    return [step.hollow.open ?? '+Z'].flat().filter((side) => axisOf(side).letter !== letter);
+  }
+
+  // What is left of a turned body without the half on each of these sides of its axis, which goes through `at`.
+  function withoutHalves(solid, sides, at) {
+    const box = boxOf(solid);
+    const [low, high] = [box[0].map((v) => v - 1), box[1].map((v) => v + 1)];
+    for (const { letter, sign } of sides.map((side) => axisOf(side))) {
+      const k = 'XYZ'.indexOf(letter);
+      (sign > 0 ? high : low)[k] = at[k];
+    }
+    const out = solid.intersect(r.makeBox(low, high));
+    const want = volumeOf(solid) / 2 ** new Set(sides.map((side) => axisOf(side).letter)).size;
+    if (!sound(out) || Math.abs(volumeOf(out) - want) > want * 1e-3) throw new Error('the half on the open side could not be taken away');
+    return out;
   }
 
   // Sweeps the space inside through sections moved inwards, for where OpenCascade's shell fails.
@@ -2426,6 +2460,11 @@ export function createKernel(r) {
     const t = num(f.t);
     if (!(t > 0)) throw new Error('wall must be more than 0');
     if (step.type === 'sphere') return carveBall(body, step, at, t, num);
+    if (isClosed(f) && fullTurn(step, num)) {
+      const made = carveTurned(body, step, at, t, num);
+      if (!made) throw tooThick(t);
+      return made;
+    }
     if (step.type === 'loft') {
       if (!body.faces.some(opening(body, f.open))) throw new Error('no flat face to open on that side');
       const domed = domesOf(step, num).some(Boolean);
@@ -2735,6 +2774,14 @@ export function createKernel(r) {
   // Gives the hollow solid as `made`, what it was before as `whole`, and in `less`
   // what to report when the wall made its rounding smaller.
   function thinOne({ solid: s, used }, sharp, at, f, num) {
+    const across = sidesAcross(f, num);
+    if (across.length) {
+      const ways = across.map((side) => nameOf(axisOf(side)));
+      if (ways.some((way) => ways.includes(`${way[0] === '+' ? '-' : '+'}${way[1]}`))) throw new Error('a turned body cannot be open on two opposite sides of its axis');
+      const ends = [f.hollow.open ?? '+Z'].flat().filter((side) => !across.includes(side));
+      const { whole, made, less } = thinOne({ solid: s, used }, sharp, at, { ...f, hollow: { ...f.hollow, open: ends } }, num);
+      return { whole: withoutHalves(whole, across, at), made: withoutHalves(made, across, at), less };
+    }
     // Whether the wall fits is far quicker to tell without the rounding.
     const plain = carve(sharp, f, at, num);
     if (s === sharp) return { whole: plain.whole ?? s, made: plain.out };
@@ -3882,7 +3929,7 @@ export function createKernel(r) {
 
   // Where a step's hollow solids end up: the outer solid, the walls and the space inside.
   function hollowBodies(whole, walls, f, num) {
-    const closed = [f.hollow.open ?? '+Z'].flat().length === 0;
+    const closed = isClosed(f.hollow);
     const rims = whole.map((s, i) => (closed || s === walls[i] ? s : rim(s, f.hollow, num)));
     const [outer, wall, edge] = [whole, walls, rims].map((list) => copies(list, f, num));
     const kept = distinct(wall, f);

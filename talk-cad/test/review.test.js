@@ -160,6 +160,12 @@ test('with the server gone, the page says how to start it again', async () => {
   }
 });
 
+test('a request whose file is missing still shows the rest of its details', async () => {
+  await bench.page.goto(new URL(`/review.html?id=${ID}`, bench.page.url()).href);
+  await bench.page.locator('#story button', { hasText: 'Asked Claude' }).click();
+  await until(() => /^Asked Claude[^]*Everything recorded[^]*requests\/001\.json/.test(document.querySelector('#detail').textContent));
+});
+
 test('a recording at its end plays again from the start, and from anywhere else it goes on', async () => {
   const { page } = bench;
   const clock = async () => Number((await text('#clock')).split(':')[1]);

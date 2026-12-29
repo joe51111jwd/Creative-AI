@@ -1,7 +1,7 @@
 // Plays a recording back: camera and screen in step, every event on a timeline,
 // and for any event, what caused it and what it caused.
 import { fileName } from './model.js';
-import { hasSteps, nameOf, newestModel, readEvents, recordingFile, viewsOf } from './newest.js';
+import { hasSteps, nameOf, newestModel, readEvents, readJson, recordingFile, viewsOf } from './newest.js';
 import { keepNotes } from './notes.js';
 
 const $ = (id) => document.getElementById(id);
@@ -112,7 +112,7 @@ $('facts').textContent = [
 ].join(' · ');
 
 // A recording that ended without a shape has a project.json too, with no steps in it.
-const project = summary.files['project.json'] && await fetch(file('project.json')).then((r) => r.json()).catch(() => null);
+const project = summary.files['project.json'] && await readJson(id, 'project.json');
 $('open-model').href = `./?open=${id}`;
 $('open-model').hidden = !hasSteps(project?.part) && !await newestModel(id, events);
 $('build-model').href = `./?build=${id}`;
@@ -297,7 +297,7 @@ async function detail(e) {
   if (e.file?.endsWith('.jpg')) out.push(picture(e.file, e.file));
   if (e.type === 'seen' && views.has(e.view)) out.push(picture(views.get(e.view), views.get(e.view)));
   if (e.type === 'request') {
-    const r = await fetch(file(e.file)).then((x) => x.json()).catch(() => null);
+    const r = await readJson(id, e.file);
     if (shown !== e) return;
     if (r) out.push(make('h2', 'The pictures'), ...r.pictures.map((p) => picture(p.file, p.text)), make('h2', 'The exact message'), make('pre', r.prompt));
   }

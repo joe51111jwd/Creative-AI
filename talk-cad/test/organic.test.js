@@ -1,7 +1,7 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { applyLine, clone, emptyPart, scaleGuesses, scaleWhole, scopeOf, spanOf } from '../src/model.js';
-import { patchesOf, sheetNet } from '../src/organic.js';
+import { patchesOf, pointOf, sheetNet } from '../src/organic.js';
 import { loadKernel } from './load-kernel.js';
 
 const near = (a, b, slack, text) => assert.ok(Math.abs(a - b) <= slack, `${text ?? ''} ${a} is not within ${slack} of ${b}`);
@@ -25,12 +25,48 @@ test('patches beside each other share their whole side', () => {
   for (const [key, line] of sides) assert.deepEqual(sides.get(key.split(' ').reverse().join(' ')).toReversed(), line);
 });
 
-test('a sheet goes through its points with its thickness, a little more beside the rim', async () => {
+test('a sheet is equally thick up to its rim, and the rim is round', () => {
+  const steps = Array.from({ length: 33 }, (_, i) => i / 16 - 1); // so close that the sheet is the bowl itself
+  const rowsOf = (deep) => steps.map((v) => steps.map((u) => [40 * u, 30 * v, -deep * (u * u + v * v)]));
+  // How far a point is from the bowl z = -deep * ((x / 40)² + (y / 30)²): along the slope at the nearest place of it.
+  const away = ([x, y, z], deep) => {
+    let [a, b, up] = [x, y, 0];
+    for (let i = 0; i < 20; i++) {
+      up = z + deep * ((a / 40) ** 2 + (b / 30) ** 2);
+      [a, b] = [x - (2 * deep * a * up) / 1600, y - (2 * deep * b * up) / 900];
+    }
+    return Math.hypot(x - a, y - b, up);
+  };
+  const parts = Array.from({ length: 9 }, (_, i) => i / 8);
+  for (const [name, deep] of [['flat', 0], ['curved', 8]]) for (const t of [2, 4]) for (const corners of [0, 0.5, 1]) {
+    const text = `${name}, ${t} mm, corners ${corners}:`;
+    const net = sheetNet(rowsOf(deep), t, corners);
+    const patches = patchesOf(net);
+    assert.equal(patches.length, 384, text);
+    let worst = 0;
+    for (const patch of patches.slice(0, net.rim)) for (const u of parts) for (const v of parts) {
+      worst = Math.max(worst, Math.abs(away(pointOf(patch, u, v), deep) - t / 2));
+    }
+    assert.ok(worst < 0.03, `${text} ${worst} off`);
+    if (name === 'flat') for (const patch of patches.slice(net.rim)) for (const u of parts) {
+      const [x, y, height] = pointOf(patch, u, 0);
+      const [cx, cy] = patch[0][0];
+      near(Math.hypot(x - cx, y - cy, height), t / 2, 0.05, `${text} rim`);
+    }
+  }
+});
+
+test('a sheet goes through its points with its thickness', async () => {
   const kernel = await loadKernel();
   const flat = kernel.build(partOf({ id: 'seat', type: 'sheet', t: 't', rows: flatRows }));
   assert.deepEqual(flat.problems, []);
-  near(flat.box[1][2] - flat.box[0][2], 2, 0.3, 'thickness'); // the curve over the rim swings out by 4% on each side
+  near(flat.box[1][2] - flat.box[0][2], 2, 0.01, 'thickness');
   near(flat.volume, 2 * 80 * 60, 1000, 'volume');
+  assert.equal(flat.pieces, 1);
+  const thick = kernel.build(partOf({ id: 'seat', type: 'sheet', t: 4, rows: flatRows })); // the next test builds the curved ones
+  assert.deepEqual(thick.problems, []);
+  assert.equal(thick.pieces, 1);
+  near(thick.box[1][2] - thick.box[0][2], 4, 0.01, 'thickness');
 });
 
 test('a curved sheet follows the sizes it names, and a hole goes through it', async () => {

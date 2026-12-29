@@ -277,10 +277,22 @@ export function skinOf(field, box, cell, exact = field) {
 /**
  * For each cell the 4 x 4 poles of a cubic patch. Neighbours share the poles of the side between them, so
  * there is no gap. The patches are those of a Catmull-Clark surface, and nearly so round a point where not four cells meet.
- * The surface goes through the points of the net.
+ * The surface goes through the points of the net. That of a sheet keeps its thickness, see evenThick().
  */
-export function patchesOf({ points, cells, around }) {
+export function patchesOf(net) {
+  if (!net.t) return evenOut(net.cells, smooth(net));
+  return evenOut(net.cells, evenThick(smooth(net), smooth(net, net.inward), net), net.rim);
+}
+
+// The patches before they are evened out. A point in `inward`, a Map to the pairs of points at one, two and three steps
+// from it, isn't gone through: the surface runs on there as it curves before it.
+function smooth({ points, cells, around }, inward = new Map()) {
   let poles = points.map((p) => p.slice());
+  const runOn = () => inward.forEach((steps, a) => {
+    const [one, two, three] = steps.map((pair) => mean(pair.map((b) => poles[b])));
+    poles[a] = add(add(three, one, 3), two, -3);
+  });
+  runOn();
   const inner = (n, i) => { // the pole within cell n nearest its corner i
     const cell = cells[n];
     const many = around[cell[i]].length;
@@ -291,6 +303,7 @@ export function patchesOf({ points, cells, around }) {
   for (let i = 0; i < 12; i++) {
     const now = points.map((_, a) => corner(a));
     poles = poles.map((p, a) => add(p, add(points[a], now[a], -1)));
+    runOn();
   }
   const within = cells.map((_, n) => [0, 1, 2, 3].map((i) => inner(n, i)));
   const tips = points.map((_, a) => mean(around[a].map(({ n, i }) => within[n][i])));
@@ -304,7 +317,7 @@ export function patchesOf({ points, cells, around }) {
     const flat = unit(legs.reduce((sum, { p }, k) => add(sum, cross(add(p, tips[a], -1), add(legs[(k + 1) % legs.length].p, tips[a], -1))), [0, 0, 0]));
     for (const { to, p } of legs) beside.set(`${a} ${to}`, add(p, flat, -dot(add(p, tips[a], -1), flat)));
   });
-  return evenOut(cells, cells.map((cell, n) => {
+  return cells.map((cell, n) => {
     const [a, b, c, d] = cell;
     const [ia, ib, ic, id] = within[n];
     const e = (x, y) => beside.get(`${x} ${y}`);
@@ -314,7 +327,36 @@ export function patchesOf({ points, cells, around }) {
       [e(d, a), id, ic, e(c, b)],
       [tips[d], e(d, c), e(c, d), tips[c]],
     ];
-  }));
+  });
+}
+
+const ROUND = (4 / 3) * (Math.SQRT2 - 1); // how far the poles of a quarter circle stand from its ends, for a radius of 1
+
+// A smooth surface swings out just before it turns round the rim of a sheet. So its two sides are taken from patches
+// that run on past the rim, each pole of the upper one and that below it `t` apart. Only the line round the rim, from
+// patch `rim` on, is that of the patches that do turn, with half a circle between it and the two sides.
+function evenThick(turning, patches, { t, rim }) {
+  const made = turning.map((rows) => rows.map((row) => row.slice()));
+  const pair = (a, b) => [mean([a, b]), add([0, 0, 0], unit(add(a, b, -1)), t / 2)];
+  for (let n = 0; n < patches.length; n += 2) {
+    const [top, under] = [patches[n], patches[n + 1]];
+    const put = (x, y, i, j, middle, half) => {
+      made[n][x][y] = add(middle, half);
+      made[n + 1][i][j] = add(middle, half, -1);
+    };
+    for (let y = 0; y < 4; y++) {
+      if (n < rim) {
+        for (let x = 0; x < 4; x++) put(x, y, y, x, ...pair(top[x][y], under[y][x]));
+        continue;
+      }
+      const [middle, half] = pair(top[0][y], under[0][3 - y]);
+      const out = add(turning[n][3][y], middle, -1);
+      put(0, y, 0, 3 - y, middle, half);
+      put(1, y, 1, 3 - y, add(middle, out, ROUND), half);
+      put(2, y, 2, 3 - y, add(middle, out), half.map((v) => v * ROUND));
+    }
+  }
+  return made;
 }
 
 // For each side of a patch, from its corner i on: the places of its own poles and of those next to them within the patch.
@@ -326,12 +368,14 @@ const ALONG = [
 ];
 
 // Near a point where not four cells meet, two patches come to their common side at slightly different slants. This
-// shifts the poles within them until both lie in one plane halfway along it.
-function evenOut(cells, patches) {
+// shifts the poles within them until both lie in one plane halfway along it. The first `still` patches stay as they are,
+// and those beside them follow.
+function evenOut(cells, patches, still = 0) {
   const sides = sidesOf(cells);
   const pairs = [...sides].flatMap(([key, one]) => {
     const [a, b] = key.split(' ');
-    return +a < +b ? [[one, sides.get(`${b} ${a}`)]] : [];
+    const other = sides.get(`${b} ${a}`);
+    return +a < +b && Math.max(one.n, other.n) >= still ? [[one, other]] : [];
   });
   for (let round = 0; round < 10; round++) {
     for (const pair of pairs) {
@@ -347,8 +391,10 @@ function evenOut(cells, patches) {
         const [n0, n1] = next.map(([x, y]) => patch[x][y]);
         return add(add(add([0, 0, 0], add(c0, c1), 1 / 8), add(n0, n1), 3 / 8), middle, -1);
       });
-      const up = unit(add(unit(cross(way, slants[0])), unit(cross(way, slants[1])), -1));
+      const [one, two] = slants.map((slant, k) => (pair[1 - k].n < still ? [0, 0, 0] : unit(cross(way, slant))));
+      const up = unit(add(one, two, -1));
       [p, q].forEach(({ patch, next }, k) => {
+        if (pair[k].n < still) return;
         const by = dot(slants[k], up) / 0.75;
         for (const [x, y] of next) patch[x][y] = add(patch[x][y], up, -by * 0.6);
       });
@@ -396,6 +442,7 @@ export function sheetNet(rows, t, corners = 0, across = 12, along = 12) {
     cells.push([at(tops, i, j), at(tops, i + 1, j), at(tops, i + 1, j + 1), at(tops, i, j + 1)]);
     cells.push([at(unders, i, j), at(unders, i, j + 1), at(unders, i + 1, j + 1), at(unders, i + 1, j)]);
   }
+  const inner = cells.length;
   // Round the rim, one more point halfway down stands out by half the thickness.
   const rim = [
     ...Array.from({ length: across }, (_, i) => [i, 0]), ...Array.from({ length: along }, (_, j) => [across, j]),
@@ -407,6 +454,10 @@ export function sheetNet(rows, t, corners = 0, across = 12, along = 12) {
     const way = add(middles[(k + 1) % rim.length], middles[(k + rim.length - 1) % rim.length], -1);
     return points.push(add(middles[k], unit(cross(way, n)), t / 2)) - 1;
   });
+  const inward = new Map(rim.map(([i, j], k) => {
+    const [x, y] = [[i, across], [j, along]].map(([n, last]) => (n === 0 ? 1 : n === last ? -1 : 0));
+    return [outer[k], [0, 1, 2].map((far) => [tops, unders].map((list) => at(list, i + x * far, j + y * far)))];
+  }));
   rim.forEach(([i, j], k) => {
     const [x, y] = rim[(k + 1) % rim.length];
     const next = outer[(k + 1) % rim.length];
@@ -414,5 +465,5 @@ export function sheetNet(rows, t, corners = 0, across = 12, along = 12) {
     cells.push([at(unders, i, j), at(unders, x, y), next, outer[k]]);
   });
   const net = { points, cells };
-  return { ...net, around: cornersAround(net) };
+  return { ...net, around: cornersAround(net), t, rim: inner, inward };
 }

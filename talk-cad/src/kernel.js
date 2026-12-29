@@ -1670,7 +1670,8 @@ export function createKernel(r) {
 
   // Whether each cut of a row surely takes something from what the ones before it leave. It does when a
   // ball of the volume `least` fits in the cut and in the body, clear of the earlier cuts. Next to
-  // a face that the cut leaves on the result is the place to look. Notes for each part which copies do.
+  // a face that the cut leaves on the result is the place to look. A cut of which no copy is found to do so
+  // that way is measured. Notes for each part which copies do.
   function allReach(body, parts, left, least) {
     const rad = Math.cbrt((3 * least) / (4 * Math.PI)) * 1.01;
     const skinned = (shape) => shape.solids.map((solid) => ({ solid, box: looseBox(solid), skin: once(() => r.makeCompound(solid.faces)) }));
@@ -1680,24 +1681,36 @@ export function createKernel(r) {
     const earlier = [];
     const clear = (p, vertex) => earlier.every(({ solid, box }) => !overlap(box, [p, p].map((q, i) => q.map((v) => v + (i ? rad : -rad))))
       || r.measureDistanceBetween(vertex, solid) > rad);
-    const reaches = (faces, probe) => faces.some((face) => [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]].some(([u, v]) => {
-      const on = face.pointOnSurface(u, v);
-      const way = unit(face.normalAt(on).toTuple());
+    const beside = (p, face, probe) => {
+      const way = unit(face.normalAt(p).toTuple());
       return [1.5, -1.5].some((k) => {
-        const p = add(on.toTuple(), way, k * rad);
-        const vertex = r.makeVertex(p);
-        return holds(probe, p, vertex) && holds(whole, p, vertex) && clear(p, vertex);
+        const q = add(p, way, k * rad);
+        const vertex = r.makeVertex(q);
+        return holds(probe, q, vertex) && holds(whole, q, vertex) && clear(q, vertex);
       });
-    }));
+    };
+    const reaches = (faces, probe) => faces.some((face) => [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]]
+      .some(([u, v]) => beside(face.pointOnSurface(u, v).toTuple(), face, probe)));
+    // Those five spots can all lie off a narrow or bent face. The middles of its largest triangles are on it.
+    const reachesCloser = (faces, probe) => faces.some((face) => trianglesOf(face, rad / 4)
+      .map(([a, b, c]) => ({ area: size(cross(add(b, a, -1), add(c, a, -1))), p: [0, 1, 2].map((k) => (a[k] + b[k] + c[k]) / 3) }))
+      .sort((a, b) => b.area - a.area).slice(0, LOOKS).some(({ p }) => beside(p, face, probe)));
     return parts.every((part) => {
       if (!part.sure) {
         const probes = part.probes();
         if (probes.length !== part.list.length) return false;
-        const sure = [];
         // For a long row of copies only the boxes are compared later, so one that reaches is enough.
-        for (const [i, s] of part.list.entries()) {
-          sure.push(reaches(left.get(s), skinned(probes[i])));
-          if (part.list.length > MANY && sure[i]) break;
+        const lookAt = (reach) => {
+          const found = [];
+          for (const [i, s] of part.list.entries()) {
+            found.push(reach(left.get(s), probes[i]));
+            if (part.list.length > MANY && found[i]) break;
+          }
+          return found;
+        };
+        let sure = lookAt((faces, probe) => reaches(faces, skinned(probe)));
+        if (!sure.includes(true)) {
+          sure = lookAt((faces, probe) => reachesCloser(faces, skinned(probe)) || takesMore(body, probe, earlier, least));
         }
         if (!sure.includes(true)) return false;
         part.sure = sure.length === part.list.length && sure.every(Boolean) ? 'all' : 'some';
@@ -1705,6 +1718,16 @@ export function createKernel(r) {
       earlier.push(...part.list.flatMap(skinned));
       return true;
     });
+  }
+
+  // Whether a cut takes more than the volume `least` from what the `earlier` ones leave of the body. They come off
+  // the cut and not off the body, which has far more faces.
+  function takesMore(body, probe, earlier, least) {
+    const box = looseBox(probe);
+    if (!overlap(box, looseBox(body))) return false;
+    const near = earlier.filter((e) => overlap(box, e.box)).map(({ solid }) => solid);
+    const rest = near.length ? combine(probe, near, 'cut') : probe;
+    return r.measureVolume(rest) > least && r.measureVolume(rest.intersect(body)) > least;
   }
 
   // ---------- edges ----------

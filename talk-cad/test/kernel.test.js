@@ -5786,6 +5786,37 @@ test('a step in a row that goes wrong is still the one that is named', async () 
   }
 });
 
+// The upper half of a hollow rounded body, and then one more cut.
+const lidWith = (last) => [
+  { id: 'cover', type: 'sphere', at: [0, 0, 14.5], size: [72, 54, 32] },
+  { id: 'space', type: 'sphere', op: 'cut', at: [0, 0, 14.5], size: [67, 49, 27] },
+  { id: 'below', type: 'extrude', op: 'cut', axis: '-Z', at: [0, 0, 16.5], depth: 20, shape: { kind: 'rect', w: 80, h: 60 } },
+  { id: 'last', op: 'cut', ...last },
+];
+
+test('a cut in a row on a rounded body that overlaps the one before goes in with it, and one inside that is named', async (t) => {
+  const cut = t.mock.method(_3DShape.prototype, 'cut');
+  const compare = async (last) => {
+    cut.mock.resetCalls();
+    const out = (await loadKernel()).build(part(lidWith(last)));
+    const alone = cut.mock.calls.filter((c) => c.this.boundingBox.width > 70).length; // cuts of the body itself
+    const want = await oneByOne(part(lidWith(last)));
+    near(out.volume, want.volume);
+    assert.equal(out.pieces, want.pieces);
+    assert.deepEqual(out.problems, want.problems);
+    return { out, alone };
+  };
+  // Its half below is gone already, and on the rest it leaves a narrow bent face.
+  const over = await compare({ type: 'cylinder', axis: '+X', at: [-10.5, 27, 16.5], d: 5, h: 21 });
+  clean(over.out);
+  assert.equal(over.alone, 0);
+
+  const inside = await compare({ type: 'sphere', at: [0, 25, 11], d: 6 });
+  assert.deepEqual(inside.out.problems.map((p) => p.id), ['last']);
+  assert.match(inside.out.problems[0].text, /removes nothing/);
+  assert.ok(inside.alone > 0);
+});
+
 test('steps go in one at a time when they cannot go in at once', async () => {
   const broken = await loadKernel((r) => ({ getOC: () => new Proxy(r.getOC(), {
     get: (oc, name) => (/^BRepAlgoAPI_(Fuse|Cut)$/.test(name) ? class { constructor() { throw new Error('no'); } } : oc[name]),

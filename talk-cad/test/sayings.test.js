@@ -1173,3 +1173,43 @@ test('"zoom in on the slot" and its like go closer to a step or piece on show, a
   assert.deepEqual(splits('Look at the slot and zoom in'), ['look at the slot', 'zoom in']);
   for (const words of ['look at the slot and make it wider', 'show me the slot and handle']) assert.equal(splits(words), null, `${words}: Claude gets it whole`);
 });
+
+test('one sentence moves several joints at once, each by its own angle or distance', () => {
+  const hinge = (group, more) => ({ ...joint, id: `${group}_joint`, group, type: 'hinge', min: -90, ...more });
+  const slide = (group) => ({ ...joint, id: `${group}_slide`, group, type: 'slide', max: 60 });
+  const joints = [hinge('shoulder'), hinge('elbow', { now: 10 }), hinge('wrist'), slide('gripper'), slide('tray'), hinge('left_finger'), hinge('right_finger')];
+  const state = { part: { ...partWith([body, ...joints.map(({ group }) => ({ ...lid, id: `${group}_body`, group }))], joints), name: 'Robot' }, pieces: 8 };
+  const { runs, splits } = appWith(state);
+  const { part } = state;
+  const read = (words) => model.openedPartly(words, part) ?? model.slidTo(words, part) ?? model.turnedTo(words, part) ?? model.turnedUpOrDown(words, part, () => [[10, 0, 5], [30, 20, 15]]);
+  const placed = (words) => model.movesTogether(words, read)?.moves.map((move) => [read(move).joints[0].group, read(move).places[0]].join(' '));
+  for (const [words, ...places] of [
+    ['Bend the elbow 30 degrees and the wrist 20 degrees.', 'elbow 40', 'wrist 20'],
+    ['Yeah, bend the elbow 30° and then wrist 20deg', 'elbow 40', 'wrist 20'],
+    ['Move the shoulder to 30 degrees and the elbow to 45 degrees', 'shoulder 30', 'elbow 45'],
+    ['move the shoulder to 30 degrees and the elbow 45 degrees', 'shoulder 30', 'elbow 45'],
+    ['move the shoulder to 30 degrees and the elbow back 5 degrees', 'shoulder 30', 'elbow 5'],
+    ['bend the wrist 30 degrees and the elbow to -20 degrees', 'wrist 30', 'elbow -20'],
+    ['turn the shoulder back 20 degrees and the wrist 10 degrees', 'shoulder -20', 'wrist -10'],
+    ['bend the shoulder 30 degrees, the elbow 45 degrees and the wrist 20 degrees', 'shoulder 30', 'elbow 55', 'wrist 20'],
+    ['slide the tray out 20 mm and the gripper 1 cm', 'tray 20', 'gripper 10'],
+    ['pull out the tray 20 mm, the gripper 10 mm', 'tray 20', 'gripper 10'],
+    ['open the shoulder to 45 degrees and the tray to 20 mm', 'shoulder 45', 'tray 20'],
+    ['Bend the elbow 30 degrees and the gripper 20 mm', 'elbow 40', 'gripper 20'],
+    ['slide the tray out 20 mm and the elbow 30 degrees', 'tray 20', 'elbow 40'],
+  ]) {
+    assert.deepEqual(placed(words), places, words);
+    assert.equal(splits(words)?.[1], null, words);
+    assert.equal(runs(words), false, `${words}: no command of the tables`);
+  }
+  const up = placed('raise the elbow 20 degrees and the wrist 10 degrees');
+  const apart = ['raise the elbow 20 degrees', 'raise the wrist 10 degrees'].map((words) => `${read(words).joints[0].group} ${read(words).places[0]}`);
+  assert.deepEqual(up, apart);
+
+  assert.deepEqual(splits('Bend the elbow 30 degrees and the wrist 20 degrees and make the wall 3 mm'), ['bend the elbow 30 degrees and bend the wrist 20 degrees', 'make the wall 3 mm']);
+  assert.deepEqual(splits('Bend the elbow 30 degrees, the wrist 20 degrees, then show me the back'), ['bend the elbow 30 degrees and bend the wrist 20 degrees', 'show me the back']);
+  for (const rest of ['the handle 20 degrees', 'the finger 20 degrees', 'the elbow 20 degrees', 'the wrist 20 mm', 'the wall 3 mm', 'the wrist 20 degrees and the handle 10 degrees', 'rotate the wrist 20 degrees']) {
+    assert.deepEqual(splits(`Bend the elbow 30 degrees and ${rest}`), ['bend the elbow 30 degrees', rest], rest);
+  }
+  for (const words of ['make the tray 30 mm and the gripper 20 mm', 'Make the shoulder 30 mm and the elbow 20 mm']) assert.equal(splits(words), null, `${words}: a change of size`);
+});

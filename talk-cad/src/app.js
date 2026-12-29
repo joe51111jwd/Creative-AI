@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movesTogether, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { buySaid, toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
@@ -1444,10 +1444,29 @@ function movedIs(name) {
   return `${/^both\b/.test(name) ? `B${name.slice(1)}` : `T${theNames(names).slice(1)}`} are`;
 }
 
+// The same for several sentences at once, as movesTogether() gives them, with one step to undo.
+function swingTogether(sentences) {
+  stopPlay(); // the angles are added to where the pieces are on screen
+  const moves = sentences.map(jointMove);
+  const joints = moves.flatMap((m) => m.joints);
+  const places = moves.flatMap((m) => m.places);
+  const ends = bringTo(joints, places);
+  const at = new Map(joints.map((j, i) => [j.id, (ends ?? places)[i]]));
+  const stand = moves.map((m) => `${movedIs(m.name)} ${ends ? '' : 'already '}${placesText(m.joints, m.joints.map((j) => at.get(j.id)))}`);
+  say(`${stand.map((it, i) => (i ? it[0].toLowerCase() + it.slice(1) : it)).join(', ').replace(/, (?=[^,]*$)/, ' and ')}.`);
+}
+
 function moveJoints(joints, places, name, where) {
-  stopPlay();
+  const ends = bringTo(joints, places);
   const itIs = movedIs(name);
-  if (joints.every((j, i) => arrived(j.now, places[i]))) return say(`${itIs} already ${where}.`);
+  if (!ends) return say(`${itIs} already ${where}.`);
+  say(`${itIs} ${ends.every((end, i) => arrived(end, places[i])) ? where : placesText(joints, ends)}.`);
+}
+
+// Moves joints as near to these places as they can go, and gives where they end, or null when they all stand there already.
+function bringTo(joints, places) {
+  stopPlay();
+  if (joints.every((j, i) => arrived(j.now, places[i]))) return null;
   const ids = joints.map((j) => j.id);
   const move = moveInTurn(s.part, ids.map((id, i) => [id, places[i]]));
   const ends = ids.map((id) => move.values[id]);
@@ -1456,7 +1475,7 @@ function moveJoints(joints, places, name, where) {
     standAt(move, ids);
     draw();
   }
-  say(`${itIs} ${ends.every((end, i) => arrived(end, places[i])) ? where : placesText(joints, ends)}.`);
+  return ends;
 }
 
 const turnView = (asked) => viewer.turn(viewFrom(asked, viewer.view));
@@ -1766,6 +1785,12 @@ function upOrDown(words) {
   return turnedUpOrDown(words, part, (groups) => viewer.boxOf(groups, values));
 }
 
+// Which joints a sentence with an angle or distance moves, and where to, or null.
+function jointMove(words) {
+  const said = asOpenOrClose(words, s.part, bareUnit());
+  return openedPartly(said, s.part, bareUnit()) ?? slidTo(said, s.part) ?? turnedTo(said, s.part) ?? upOrDown(said);
+}
+
 // A single word such as "top" may answer Claude's question, and in front of the camera it names the side being shown.
 const meansView = () => !claudeAsks() && !camera.live;
 
@@ -2010,8 +2035,10 @@ function splitCommand(text) {
   const wanted = afterVerdict(text, claudeAsks() ? s.ask.text : '');
   const undoing = wanted ? splitCommand(wanted) : null;
   if (undoing?.command && stepsToUndo(undoing.command.words) !== null) return undoing; // the verdict is the reason, which must not undo twice
-  const [first, rest] = splitSentence(text) || [];
-  const command = first ? commandIn(first, COMMANDS, false) : null;
+  const together = movesTogether(text, jointMove, claudeAsks() ? s.ask.text : '');
+  const [first, rest] = together ? [null, together.rest] : splitSentence(text) || [];
+  const command = together ? { words: together.moves.join(' and '), run: () => swingTogether(together.moves) } : first ? commandIn(first, COMMANDS, false) : null;
+  if (together && rest === null) return { command, rest };
   if (command?.named) return splitCommand(`${command.words}, ${rest}`); // where "open the lid" ends and what "it" is after it is told by "the"
   if (command && rejectsLast(withoutStart(plainWords(rest)))) return { command, rest: null }; // the reason for "undo that", which must not undo twice
   if (command && asksLastAlone(withoutStart(plainWords(rest)))) return { command: null, rest };

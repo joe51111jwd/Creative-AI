@@ -5818,6 +5818,71 @@ export function turnedUpOrDown(plain, part, boxOf) {
   return places.includes(null) ? null : { name, joints, places };
 }
 
+const WHICH_WAY = '(?: (?:back|out|in|up|down|open|(?:to the )?(?:left|right)))*';
+// The parts of a sentence that moves a joint by or to a size, with # for that size: "slide the tray out to #".
+const MOVE_FORM = new RegExp(`^(?<verb>[a-z]+)(?<early>${WHICH_WAY}) (?:it|both(?: .+?)?|the .+?)(?<way>${WHICH_WAY})(?<to> to| by)?(?: minus| negative)? #(?<after>${WHICH_WAY})$`);
+const NEXT_MOVE = new RegExp(`^(?<the>(?:the|my) )?(?<name>.+?)(?<way>${WHICH_WAY})(?<to> to| by)?(?<minus> minus| negative)? #(?<after>${WHICH_WAY})$`);
+const SAYS_MORE = / (?:is|are|was|were|has|have|should|must|needs?|can|goes|looks?)\b/; // in "the wall should be 3 mm"
+
+// Words with their only size as #, and that size, or null when they have none or several.
+function withOneSize(plain) {
+  const { words: w, sizes } = readSizes(plain.replace(/ [-−–] ?(?=\.?\d)/g, ' minus '));
+  if (sizes.length !== 1) return null;
+  const [{ from, to, unit }] = sizes;
+  return { said: [...w.slice(0, from), '#', ...w.slice(to)].join(' ').replace(ROUGH_WAY, ''), size: w.slice(from, to).join(' '), unit };
+}
+
+// The sentences that "the wrist 20 degrees" may stand for after one of this form. A way or "to" of its own goes before that of the first.
+// What the verb can't do to this kind of joint, as "bend" for a length, is sliding out or turning, when the first one goes forward too.
+function movesMeant({ name, way, to, minus = '', after }, { size, unit }, first) {
+  const own = way || after;
+  const amount = `${to ?? (own ? '' : first.to ?? '')}${minus} ${size}`;
+  const same = own ? `${first.verb} the ${name}${way}${amount}${after}` : `${first.verb}${first.early} the ${name}${first.way}${amount}${first.after}`;
+  const forward = !/^(?:raise|lift|lower|close|shut)$/.test(first.verb) && /^(?: out| open)?$/.test(first.early + first.way + first.after);
+  if (!forward || !unit) return [same];
+  return [same, unit === 'deg' ? `turn the ${name}${way}${amount}${after}` : `slide the ${name}${own || ' out'}${amount}`];
+}
+
+// "Bend the elbow 30 degrees and the wrist 20 degrees, then show me the back" as the `moves` "bend the elbow 30 degrees" and "bend the wrist 20 degrees",
+// and the `rest` "show me the back", or null for that when nothing follows. `read` gives the joints that a sentence moves, as turnedTo() does.
+// Null when only one piece is moved, and when a later name fits no joint, several, or one that is moved already.
+export function movesTogether(text, read, question = '') {
+  const said = text.trim().replace(START, '');
+  let [clause, rest] = firstClause(said, COMMAND_START.exec(said)?.[0].length);
+  const start = withoutStart(plainWords(clause), question);
+  const form = MOVE_FORM.exec(withOneSize(start)?.said)?.groups;
+  const joints = (form && read(start)?.joints.map((j) => j.id)) ?? [];
+  if (!joints.length) return null;
+  const moves = [start];
+  while (rest) {
+    const [next, after] = firstClause(rest);
+    const sized = withOneSize(plainWords(next));
+    const named = NEXT_MOVE.exec(sized?.said)?.groups;
+    if (!named || SAYS_MORE.test(named.name)) break;
+    const move = movesMeant(named, sized, form).find((words) => read(words)?.joints.length);
+    const found = move ? read(move).joints : [];
+    if (found.length !== 1 || joints.includes(found[0].id)) {
+      if (named.the) return null;
+      break; // it has a verb of its own, as "make the wall 3 mm"
+    }
+    moves.push(move);
+    joints.push(found[0].id);
+    rest = after;
+  }
+  return moves.length > 1 ? { moves, rest: rest || null } : null;
+}
+
+// What comes before the first break in a sentence, from this place on, and what comes after it, which may be ''.
+function firstClause(said, from = 0) {
+  const numbers = (words) => readSizes(words).sizes.length;
+  for (const gap of said.matchAll(BREAK)) {
+    const [first, rest] = [said.slice(0, gap.index), afterGap(said, gap)];
+    if (gap.index < from || !first || numbers(first) + numbers(rest) > numbers(said)) continue; // inside "an inch and a half"
+    return [first, rest];
+  }
+  return [said, ''];
+}
+
 // Where a hinge from placedJoints() stands once its piece went up by an angle, or down by one below 0. Null when that is not clear.
 // An upright arm goes neither up nor down itself, so then what it carries tells.
 function placeHigher(hinge, angle, part, boxOf) {

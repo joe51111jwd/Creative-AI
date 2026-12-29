@@ -47,6 +47,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/sides.js` | which side a sentence shows or talks about |
 | `src/pieces.js` | the pieces of the part and the best pictures of each; nothing uses it yet |
 | `src/recorder.js`, `record-panel.js`, `trace.js`, `review.js` | recording a session and watching it back |
+| `src/awake.js` | keeps the screen on while the camera is live |
 | `src/camera.js`, `voice.js`, `measure.js`, `viewer.js`, `panel.js` | the parts of the screen |
 
 ## Running it on your computer

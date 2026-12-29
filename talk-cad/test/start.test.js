@@ -15,6 +15,20 @@ openPage(() => {
   window.shares = [];
   window.mics = [];
   window.films = [];
+  window.locks = [];
+  const wakeLock = {
+    async request() {
+      const lock = { released: false, release: async () => void (lock.released = true) };
+      window.locks.push(lock);
+      return lock;
+    },
+  };
+  Object.defineProperty(navigator, 'wakeLock', { value: wakeLock });
+  window.seen = (visible) => {
+    Object.defineProperty(document, 'hidden', { value: !visible, configurable: true });
+    if (!visible) for (const l of window.locks) l.released = true; // as the browser does
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
   const { mediaDevices } = navigator;
   const ask = mediaDevices.getUserMedia.bind(mediaDevices);
   mediaDevices.getUserMedia = async (want) => {
@@ -48,6 +62,7 @@ openPage(() => {
 }, { build: false });
 
 const states = (name) => bench.page.evaluate((n) => window.states(window[n]), name);
+const locks = () => bench.page.evaluate(() => window.locks.map((l) => (l.released ? 'let go' : 'held')));
 const failed = (words) => until((w) => document.querySelector('#idle-note').textContent.includes(w) && !document.querySelector('#start').disabled, words);
 
 async function recordsNormally() {
@@ -55,7 +70,14 @@ async function recordsNormally() {
   await until(() => document.querySelector('.clock')?.textContent > '0:01');
   assert.equal(await bench.page.locator('#problem').isVisible(), false, await text('#problem'));
   assert.equal((await states('shares')).at(-1), 'live');
+  const before = await locks();
+  assert.deepEqual(before.filter((l) => l === 'held'), ['held'], 'the screen is kept on');
+  await bench.page.evaluate(() => window.seen(false));
+  assert.ok(!(await locks()).includes('held'));
+  await bench.page.evaluate(() => window.seen(true));
+  assert.deepEqual(await locks(), [...before.map(() => 'let go'), 'held'], 'and again after another tab was looked at');
   await bench.page.click('#stop-recording');
+  await until(() => window.locks.every((l) => l.released));
   await bench.page.getByRole('button', { name: 'All recordings' }).click();
   const id = sessions().at(-1);
   const { films } = JSON.parse(readFileSync(path.join(HOME, id, 'summary.json'), 'utf8'));
@@ -71,6 +93,7 @@ test('when the camera is refused, the tab is no longer shared, however often the
     assert.deepEqual(await states('shares'), Array(tries).fill('ended'));
   }
   assert.deepEqual(sessions(), []);
+  assert.deepEqual(await locks(), []);
 });
 
 test('with the camera allowed again, the next press records', async () => {
@@ -86,6 +109,7 @@ test('a recorder that fails to start leaves nothing running', async () => {
   await bench.page.click('#start');
   await failed('Recording could not start: the recorder broke');
   for (const name of ['shares', 'mics']) assert.ok((await states(name)).every((s) => s === 'ended'), name);
+  assert.ok((await locks()).every((l) => l === 'let go'), 'the screen may sleep');
   await until(() => window.films.length === 2 && window.films.every((f) => f.state === 'inactive'));
   await bench.page.evaluate(() => dispatchEvent(new Event('resize'))); // nobody is listening for the recording any more
   await wait(700);

@@ -3,6 +3,7 @@
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, jointsOpened, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
+import { createAwake } from './awake.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
 import { createMeasure } from './measure.js';
@@ -1393,6 +1394,7 @@ function echo(text) {
 
 // ---------- camera, photos, measuring ----------
 
+const awake = createAwake();
 let mode = 'idle';
 function setMode(m) {
   if (m !== 'measure') mode = m;
@@ -1422,6 +1424,7 @@ async function startCamera({ carryOn = false } = {}) {
         : 'The camera could not start. Another app may be using it.';
     return;
   }
+  awake.hold();
   store.set(`${STORE}-camera-ok`, true);
   $('still').hidden = true;
   $('idle-note').textContent = '';
@@ -1429,7 +1432,6 @@ async function startCamera({ carryOn = false } = {}) {
   voice.start();
   if (!s.part.features.length) setAsk('Hold the part up and tell me what it is.');
   draw();
-  navigator.wakeLock?.request('screen').catch(() => {});
 }
 
 async function usePhotos(files) {
@@ -1518,6 +1520,7 @@ async function startRecording(carryOn) {
     if (!building) voice.prepareLocal();
     screen = await recorder.askScreen();
     await camera.start();
+    awake.hold();
     mic = await recorder.askMic();
     // Each recording is of one part: a saved one is carried on only when they ask for it.
     if (!building || (s.filed && !carryOn)) newPart();
@@ -1539,6 +1542,7 @@ async function startRecording(carryOn) {
     save();
   } catch (e) {
     camera.stop();
+    awake.release();
     for (const shared of [screen, mic]) shared?.getTracks().forEach((t) => t.stop());
     $('idle-note').textContent = e.name === 'NotFoundError' ? 'No camera was found on this computer.'
       : e.name === 'NotAllowedError' ? `The camera is not allowed. Click the camera icon in the address bar, allow it, then press ${carryOn ? '“Carry on with this part”' : 'Start'} again. On a Mac, also check System Settings, Privacy & Security, Camera.`
@@ -1554,7 +1558,6 @@ async function startRecording(carryOn) {
   voice.start();
   if (building && !s.part.features.length) setAsk('Hold the part up and tell me what it is.');
   draw();
-  navigator.wakeLock?.request('screen').catch(() => {});
 }
 
 let saving = false; // from the last press of Stop until everything is on disk
@@ -1615,6 +1618,7 @@ async function stopCamera() {
   if (recorder?.on && (await catchUp(lastWords))) return;
   if (recorder?.on) finishRecording();
   camera.stop();
+  awake.release();
   $('still').src = 'example/1.jpg';
   $('still').hidden = false;
   setMode('idle');

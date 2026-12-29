@@ -127,7 +127,7 @@ test('drive_a_whole_turn_is_quick_enough_for_every_frame', () => {
   assert.ok(performance.now() - start < 500);
 });
 
-// Three answers of Claude to one sentence each, as they came.
+// Answers of Claude to one sentence each, as they came.
 const partSaid = (name) => JSON.parse(readFileSync(new URL(`./linkages/${name}.json`, import.meta.url), 'utf8'));
 const said = (name) => mechanismOf(partSaid(name));
 
@@ -148,6 +148,38 @@ test('drive_said_lamp_keeps_its_head_level', () => {
 test('drive_said_gears_turn_against_each_other', () => {
   const gears = said('gears');
   near(drive(gears, still(gears), 'small_turn', 360).values.big_turn, -180);
+});
+
+test('drive_said_scissor_lift_rises_as_its_foot_slides_in', () => {
+  const lift = said('scissor-lift');
+  const { values, stuck } = drive(lift, still(lift), 'foot_slide', 32);
+  assert.equal(stuck, null);
+  // Arms of 100, modelled at 15 degrees.
+  const [across, up] = [Math.cos, Math.sin].map((f) => 100 * f((15 * Math.PI) / 180));
+  near(values.table_rise, Math.sqrt(100 ** 2 - (across - 32) ** 2) - up);
+});
+
+test('drive_said_rack_goes_from_end_to_end_with_its_gear', () => {
+  const rack = said('rack-gear');
+  const start = drive(rack, still(rack), 'gear_turn', -85);
+  const end = drive(rack, start.values, 'gear_turn', 85);
+  assert.deepEqual([start.stuck, end.stuck], [null, null]);
+  near(end.values.rack_slide - start.values.rack_slide, (-170 * Math.PI) / 180 * 20); // a gear of 40 across
+});
+
+test('drive_said_folding_leg_swings_all_the_way_with_its_brace', () => {
+  const leg = said('folding-leg');
+  const { values, stuck } = drive(leg, still(leg), 'leg_hinge', 90);
+  assert.equal(stuck, null);
+  assert.equal(values.leg_hinge, 90);
+  const [a, b] = ['upper', 'lower'].map((g) => pointAt(leg.joints, values, g, leg.ties[0].at));
+  near(apart(a, b), 0);
+});
+
+test('drive_said_screw_press_goes_down_by_its_pitch', () => {
+  const press = said('screw-press');
+  near(drive(press, still(press), 'screw_turn', 360).values.plate_slide, 4);
+  assert.equal(drive(press, still(press), 'screw_turn', 4950).stuck, null);
 });
 
 test('move_tied_turns_the_crank_and_the_rest_follows', () => {
@@ -215,7 +247,7 @@ const locking = (max = 360) => {
 };
 
 test('problems_none_where_everything_goes_its_whole_way', () => {
-  for (const name of ['engine', 'gears', 'lamp']) assert.deepEqual(linkageProblems(partSaid(name)), [], name);
+  for (const name of ['engine', 'gears', 'lamp', 'scissor-lift', 'rack-gear', 'folding-leg', 'screw-press']) assert.deepEqual(linkageProblems(partSaid(name)), [], name);
   assert.deepEqual(linkageProblems({ params: {}, features: [] }), []);
 });
 

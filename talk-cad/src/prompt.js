@@ -13,7 +13,8 @@ Reply with JSON objects only, one per line, no code fence, no other text. Every 
 {"param":"width","value":40,"unit":"mm","source":"said","label":"Overall width"}  Add or change a size. unit is mm, cm, in or deg ("" for a count). Give the value in the unit they used: 3/8 inch is value 0.375, unit "in".
 {"feature":{"id":"base","type":"extrude",...}}  Add a step, or replace the step with the same id. Optional "before":"other_id" beside it to insert it earlier.
 {"joint":{"id":"lid_hinge",...}}  Add, replace or turn a hinge between pieces that move (see STEPS).
-{"remove":"id"}  Remove a step, a hinge, a motion or an unused size.
+{"tie":{"id":"wrist_pin",...}}  Add or replace what makes one moving piece move another (see STEPS).
+{"remove":"id"}  Remove a step, a hinge, a tie, a motion or an unused size.
 {"rename":"Motor bracket"}  Name the part once you know what it is.
 {"note":"..."}  Something you saw that you will need later, such as what a side looks like. You do not see earlier pictures again, only your notes.
 {"empty":[3,4]}  The numbers, from the list under PICTURES, of the photos in which no part can be seen, such as only the person or the room. They are not sent again. Leave out the MODEL picture, and any photo where even a piece of the part shows or you are not sure.
@@ -80,6 +81,10 @@ Any shape also takes "band":{"w":width,"inset":distance}: only a strip of that w
 Build the way a machinist would describe it: main body, then what is added, then pockets and holes, then rounded edges. Make solids that join overlap or share a full face. Give steps short readable ids such as "bolt_holes".
 group     Optional on any step: "group":"lid" makes it part of a moving piece. Each group is its own body, and a step joins, cuts, rounds or hollows only the body of its own group. Steps without a group make the fixed body. To move a step into a group, send it again with the group.
 {"joint":{"id","group","axis":"-X","at":[x,y,z],"min":0,"max":90,"now":0}}  A line of its own, not a step: the hinge a group turns on. "at" is a point on the pivot, in mm or expressions; min, max and now are plain numbers in degrees. 0 is closed and "now" is the angle it stands at. Positive angles turn +Y towards +Z about "+X", +Z towards +X about "+Y" and +X towards +Y about "+Z"; choose the sign of the axis so that opening is positive. One joint for each group. To change the angle, send the whole line again with the new "now". For a piece that slides instead of turning, such as a drawer, a pen's button or a latch bolt, add "type":"slide" and leave out "at": {"joint":{"id":"drawer_slide","type":"slide","group":"drawer","axis":"+X","min":0,"max":30,"now":0}}. Its min, max and now are then plain numbers in mm along the axis, with 0 as closed. When a moving piece sits in or on another moving piece, name the group that carries it in its joint, such as "on":"door" for a drawer in a cabinet door, and it goes along when the door opens, while all positions stay those of the closed pose.
+PIECES THAT MOVE EACH OTHER. A joint moves one group, in one way. When moving one piece also moves another, say how with ties, each a line of its own:
+{"tie":{"id","groups":["rod","piston"],"at":[x,y,z]}}  A pin that holds one point of two groups together while both move, such as the far end of a rod. Every group still has its one joint: give a rod or link its joint at one end, "on" the group that carries that end, and a tie at its other end. "at" is where the pin is as modelled, with every joint at 0. Add "along":"X" when the pin can slide that way in a slot of the first group.
+{"tie":{"id","joints":["small_turn","large_turn"],"ratio":-0.5}}  The second joint moves "ratio" times as far as the first: gears (minus teeth of the first over teeth of the second when both turn about the same axis), belts, a rack or a screw (mm per degree).
+Pieces must fit together with every joint at 0: model them all in that one pose. Set the real ends of the movement on the joint that a person or motor moves. Give every joint that a tie moves, slides too, limits well beyond what that takes it to, such as -360 to 360: a rounded end that only just matches stops the whole movement short.
 {"motion":{"id":"unpack","moves":[{"joint":"lid_hinge","to":110,"s":1},{"joint":"tray_slide","to":40,"s":1}]}}  A line of its own, after the joints: the order in which they move, each to "to" (degrees, or mm for a slide) in "s" seconds, with moves that go at the same time as one entry {"together":[{"joint","to","s"},...]}. Send it only when the order matters or the person says one, such as "first the lid opens, then the tray slides out", and otherwise leave it out, as the app finds a movement by itself. There is one motion, so send it again whole to change it.
 A box with a lid hinged along its back edge, shown half open:
 {"feature":{"id":"box","type":"extrude","at":[0,0,0],"depth":20,"shape":{"kind":"rect","w":60,"h":40}}}
@@ -181,7 +186,11 @@ function jointsList(part) {
   if (!part.joints?.length) return '';
   // A hidden step still counts: showing it again needs the joint.
   const empty = (j) => !part.features.some((f) => f.group === j.group);
-  return `Joints, "now" being the angle, or for a slide the mm, each stands at:\n${part.joints.map((j) => `${JSON.stringify(j)}${empty(j) ? ' (nothing is in its group now)' : ''}`).join('\n')}${part.motion ? `\nMotion, the order in which they move:\n${JSON.stringify(part.motion)}` : ''}`;
+  return [
+    `Joints, "now" being the angle, or for a slide the mm, each stands at:\n${part.joints.map((j) => `${JSON.stringify(j)}${empty(j) ? ' (nothing is in its group now)' : ''}`).join('\n')}`,
+    part.ties?.length ? `Ties, which make pieces move each other:\n${part.ties.map((t) => JSON.stringify(t)).join('\n')}` : '',
+    part.motion ? `Motion, the order in which they move:\n${JSON.stringify(part.motion)}` : '',
+  ].filter(Boolean).join('\n');
 }
 
 // What the kernel measured, so Claude can see the effect of its own steps.

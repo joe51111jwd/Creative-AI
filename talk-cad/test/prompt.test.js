@@ -179,6 +179,24 @@ test('the prompt lists each joint with its angle, and nothing without one', () =
   assert.match(buildPrompt({ part }), /\nJoints, .*\n\{"id":"pivot","group":"arm",.*"now":35\}\n/, 'a hidden step is still in its group');
 });
 
+test('Claude is told how to tie pieces that move each other, and a part with ties lists them', () => {
+  const steps = stepsText();
+  assert.match(steps, /\nPIECES THAT MOVE EACH OTHER\. /);
+  assert.match(steps, /\{"tie":\{"id","groups":\["rod","piston"\],"at":\[x,y,z\]\}\}/);
+  assert.match(steps, /\{"tie":\{"id","joints":\["small_turn","large_turn"\],"ratio":-0\.5\}\}/);
+  assert.match(steps, /every joint that a tie moves, slides too, limits well beyond/);
+  assert.match(GUIDE.slice(0, GUIDE.indexOf('\nSHAPE FIRST')), /\n\{"tie":\{.*\n\{"remove":"id"\}.* a tie,/);
+  const part = emptyPart();
+  for (const id of ['small', 'large', 'rack']) {
+    applyLine(part, { feature: { id, type: 'cylinder', group: id, d: 10, h: 5 } });
+    applyLine(part, { joint: { id: `${id}_turn`, group: id, axis: 'Z', at: [0, 0, 0] } });
+  }
+  assert.doesNotMatch(buildPrompt({ part }), /\nTies, /);
+  applyLine(part, { tie: { id: 'mesh', joints: ['small_turn', 'large_turn'], ratio: -0.5 } });
+  applyLine(part, { tie: { id: 'pin', groups: ['large', 'rack'], at: [5, 0, 0], along: 'X' } });
+  assert.match(buildPrompt({ part }), /\nTies, .*\n\{"id":"mesh","joints":\["small_turn","large_turn"\],"ratio":-0\.5\}\n\{"id":"pin","groups":\["large","rack"\],"at":\[5,0,0\],"along":"X"\}\n/);
+});
+
 test('Claude is told when to send a motion, and a part with one lists it after the joints', () => {
   const steps = stepsText();
   assert.match(steps, /\{"motion":\{"id":"unpack","moves":\[\{"joint":"lid_hinge","to":110,"s":1\},/);

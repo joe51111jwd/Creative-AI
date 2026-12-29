@@ -19,8 +19,8 @@ import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether } from './choose.js';
 import { REMEMBERED, SIDE_NAMES, insideAsked, movementShown, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
+import { arrived, moveInTurn, moveTied, poseOf } from './linkage.js';
 import { hasSteps, keptViews, newestModel, readEvents, recordingFile } from './newest.js';
-import { arrived, moveInTurn, moveTied } from './linkage.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
 
@@ -302,7 +302,12 @@ function drawStopped() {
   if ($('stopped').textContent !== text) $('stopped').textContent = text;
 }
 
-const rebuild = (ghosts = [], cause = why, still = false, theirs = false) => engine.build(s.part, ghosts, cause, still, theirs);
+// Every change of the part comes through here, so this is where tied pieces are brought together again.
+function rebuild(ghosts = [], cause = why, still = false, theirs = false) {
+  const pose = poseOf(s.part);
+  for (const j of s.part.joints ?? []) j.now = pose[j.id];
+  engine.build(s.part, ghosts, cause, still, theirs);
+}
 
 const isError = (p) => p.level === 'error';
 const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'pocket', 'fillet', 'chamfer', 'shell', 'spring'].includes(f.type);
@@ -1431,8 +1436,9 @@ function resume(mine) {
   comeBack(mine);
   mine.now = clone(s.part);
   // An angle set by hand is kept by take(), so it alone is no reason to drop the rest of the joint's line.
+  // Nor is one that only followed a size: rebuild() brings tied pieces together again.
   for (const joint of mine.now.joints ?? []) {
-    const was = mine.turned.has(joint.id) && mine.part.joints?.find((j) => j.id === joint.id);
+    const was = (mine.turned.has(joint.id) || mine.now.ties?.length) && mine.part.joints?.find((j) => j.id === joint.id);
     if (was) joint.now = was.now;
   }
   for (const line of stillWanted(mine.held.splice(0), mine.part, mine.now)) take(line, mine);
@@ -1657,8 +1663,8 @@ async function landPiece(mine) {
   if (mine.errors.length) return pieceFailed(mine, mine.errors.join('; '));
   for (const line of lines) if (!mine.stopped) take(line, mine);
   if (!mine.before || mine.stopped) return save();
-  const landed = JSON.stringify(s.part);
   rebuild([...mine.touched]);
+  const landed = JSON.stringify(s.part); // with the joints where rebuild() has put them
   draw();
   save();
   await engine.caughtUp();

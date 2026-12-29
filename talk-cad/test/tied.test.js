@@ -38,6 +38,32 @@ test('moving the piston turns the crank', async () => {
   await near('crank_turn', 0, 0);
 });
 
+test('a typed size keeps the tied pieces together, and one undo brings size and pose back', async () => {
+  await open(engine());
+  await near('crank_turn', 0, 0);
+  await slideTo('crank_turn', 45, 90);
+  await near('piston_slide', -12.34, 0.21);
+  const rod = bench.page.getByLabel('Rod length between pins', { exact: true });
+  await rod.fill('80');
+  await rod.press('Enter');
+  await until(() => Number(document.querySelector('#joint-piston_slide').value) < -12.6);
+  await near('piston_slide', 80 - 14 - Math.sqrt(80 ** 2 - 14 ** 2), 0.21);
+  await near('crank_turn', 90, 0);
+  await bench.page.click('#undo');
+  await near('piston_slide', -12.34, 0.21);
+  await near('crank_turn', 90, 0);
+});
+
+test('a rod shorter than the crank leaves the pose, and the panel names the pin and its sizes', async () => {
+  const rod = bench.page.getByLabel('Rod length between pins', { exact: true });
+  await rod.fill('10');
+  await rod.press('Enter');
+  await until(() => /"wrist_pin".*rod_len = 10 mm, throw = 14 mm/.test(document.querySelector('#joints').textContent));
+  await near('piston_slide', -12.34, 0.21);
+  await near('crank_turn', 90, 0);
+  await bench.page.click('#undo');
+});
+
 test('a piece at its end stops the others, and a line names it until they move freely', async () => {
   const short = engine();
   short.joints.find((j) => j.id === 'piston_slide').min = -5;

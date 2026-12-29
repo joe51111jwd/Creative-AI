@@ -8,10 +8,11 @@
 //                                      `along`, a unit vector, it may slide that way in a slot of group a.
 //   { id, joints: [a, b], ratio }      b moves `ratio` times as far as a, such as two gears.
 
-import { evaluate, paramsUsed, scopeOf } from './model.js';
+import { evaluate, formatSize, paramsUsed, scopeOf } from './model.js';
 
 const RAD = Math.PI / 180;
 const NEAR = 1e-6; // of the size of the mechanism: closer than this counts as together
+const MET = 0.005; // mm in each direction: pieces this near in a pose count as together, and are left alone
 const ROUNDS = 25;
 const STEPS = 90; // how finely the whole way of a joint is walked, so that no loop flips over
 
@@ -26,13 +27,20 @@ function spin(v, dir, deg) {
 
 const unit = (axis) => ['X', 'Y', 'Z'].map((l) => (axis.slice(-1).toUpperCase() !== l ? 0 : axis[0] === '-' ? -1 : 1));
 
-// The joints and ties of a part with their sizes worked out.
+// The joints and ties of a part with their sizes worked out. An error has the joint or tie it is about as `of`.
 export function mechanismOf(part) {
   const scope = scopeOf(part);
   const point = (at) => at?.map((v) => evaluate(v, scope));
+  const each = (list = [], sized) => list.map((of) => {
+    try {
+      return sized(of);
+    } catch (err) {
+      throw Object.assign(err, { of });
+    }
+  });
   return {
-    joints: (part.joints ?? []).map((j) => ({ ...j, dir: unit(j.axis), at: point(j.at) })),
-    ties: (part.ties ?? []).map((t) => ({ ...t, at: point(t.at), ...(t.along && { along: unit(t.along) }), ...(t.joints && { ratio: evaluate(t.ratio, scope) }) })),
+    joints: each(part.joints, (j) => ({ ...j, dir: unit(j.axis), at: point(j.at) })),
+    ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: unit(t.along) }), ...(t.joints && { ratio: evaluate(t.ratio, scope) }) })),
   };
 }
 
@@ -106,7 +114,7 @@ function sizeOf({ joints, ties }) {
   return Math.max(...wide, 1);
 }
 
-// Brings everything together with the joint `held` left where it is, moving the others as
+// Brings everything together with the joints named in `held` left where they are, moving the others as
 // little as possible. Returns the values, or null when the pieces cannot meet there.
 function settle(mechanism, values, held, size) {
   const now = { ...values };
@@ -115,7 +123,7 @@ function settle(mechanism, values, held, size) {
   for (let round = 0; round < ROUNDS; round++) {
     const rows = gaps(mechanism, now, size);
     if (rows.every((row) => Math.abs(row.gap) < NEAR * size)) return now;
-    const pull = rows.map((row) => joints.map((j) => (j.id === held ? 0 : (row.pulls.get(j.id) ?? 0) * weight.get(j.id))));
+    const pull = rows.map((row) => joints.map((j) => (held.includes(j.id) ? 0 : (row.pulls.get(j.id) ?? 0) * weight.get(j.id))));
     const square = pull.map((a, i) => pull.map((b, k) => a.reduce((sum, v, c) => sum + v * b[c], 0) + (i === k ? 1e-9 : 0)));
     const push = solve(square, rows.map((row) => row.gap));
     joints.forEach((j, c) => {
@@ -130,7 +138,8 @@ const inside = (j, value) => value >= j.min - 1e-6 && value <= j.max + 1e-6;
 // Moves one joint to `to` and everything tied to it along, in small steps from where the
 // joints stand. Returns { values, stuck }: when the pieces lock or one of them reaches the
 // end of its way, they stay at the last place they can reach, and `stuck` names what stopped them.
-export function drive(mechanism, values, id, to) {
+// The joints named in `held` do not move along.
+export function drive(mechanism, values, id, to, held = []) {
   const { joints } = mechanism;
   const mover = joints.find((j) => j.id === id);
   const size = sizeOf(mechanism);
@@ -140,7 +149,7 @@ export function drive(mechanism, values, id, to) {
   let step = Math.sign(goal - now[id]) * stride;
   while (Math.abs(goal - now[id]) > 1e-9) {
     const next = Math.abs(goal - now[id]) <= Math.abs(step) ? goal : now[id] + step;
-    const settled = settle(mechanism, { ...now, [id]: next }, id, size);
+    const settled = settle(mechanism, { ...now, [id]: next }, [id, ...held], size);
     const past = settled && joints.find((j) => j.id !== id && !inside(j, settled[j.id]) && inside(j, now[j.id]));
     if (settled && !past) {
       now = settled;
@@ -225,6 +234,39 @@ function driversOf({ joints, ties }) {
   return free.length ? free : joints.slice(0, 1);
 }
 
+// The joints and ties of one linkage of a part with their sizes worked out.
+function sizedLinkage(part, { joints, ties }) {
+  const lost = ties.flatMap((t) => t.joints ?? []).find((id) => !joints.some((j) => j.id === id));
+  if (lost) throw new Error(`there is no joint "${lost}"`);
+  return mechanismOf({ ...part, joints, ties });
+}
+
+// Where the joints of a part go so that its tied pieces meet, by joint id: after a change of a size, a joint
+// or a tie they may no longer do so where they stand. The joints that lead go back to where they stand,
+// or as near as the pieces can get, and the tied ones follow. A linkage that still meets, or that
+// cannot be worked out, stays as it is.
+export function poseOf(part) {
+  const values = standing(part);
+  if (!part.ties?.length) return values;
+  for (const linkage of linkagesOf(part)) {
+    let mechanism;
+    try {
+      mechanism = sizedLinkage(part, linkage);
+    } catch {
+      continue; // linkageProblems() tells
+    }
+    if (gaps(mechanism, values, sizeOf(mechanism)).every((row) => Math.abs(row.gap) < MET)) continue;
+    let pose = Object.fromEntries(mechanism.joints.map((j) => [j.id, 0])); // as modelled, where all pieces meet
+    const led = [];
+    for (const { id } of driversOf(mechanism)) {
+      pose = drive(mechanism, pose, id, values[id], led).values;
+      led.push(id);
+    }
+    Object.assign(values, pose);
+  }
+  return values;
+}
+
 // Why a linkage cannot take the joint `id` all its way, or null when it can.
 function shortfall({ joints, ties }, id) {
   const own = joints.find((j) => j.id === id);
@@ -243,17 +285,23 @@ function shortfall({ joints, ties }, id) {
   return `joint "${id}" is allowed ${own.min} to ${own.max} but the linkage ${told.join(' and ')}. ${widen} the tie or a length, or set the limits of "${id}" to what it reaches`;
 }
 
-function problemsOf(part, { joints, ties }) {
+// The sizes that a joint or tie uses, as they are now.
+function sizesIn(x, part) {
+  const sizes = [...paramsUsed(x, part)].map((name) => `${name} = ${formatSize(part.params[name].value, part.params[name].unit)}`);
+  return sizes.length ? `, with ${sizes.join(', ')}` : '';
+}
+
+function problemsOf(part, linkage) {
+  const { joints, ties } = linkage;
   try {
-    const lost = ties.flatMap((t) => t.joints ?? []).find((id) => !joints.some((j) => j.id === id));
-    if (lost) throw new Error(`there is no joint "${lost}"`);
-    const mechanism = mechanismOf({ ...part, joints, ties });
+    const mechanism = sizedLinkage(part, linkage);
     return driversOf(mechanism).flatMap(({ id }) => {
       const text = shortfall(mechanism, id);
       return text ? [{ id, level: 'warning', text }] : [];
     });
   } catch (err) {
-    return [{ id: joints[0].id, level: 'warning', text: `how ${names(ties)} moves the joints cannot be worked out: ${err.message}` }];
+    const about = ties.includes(err.of) ? [err.of] : ties;
+    return [{ id: joints[0].id, level: 'warning', text: `how ${names(about)} moves the joints cannot be worked out: ${err.message}${err.of ? sizesIn(err.of, part) : ''}` }];
   }
 }
 

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt } from '../src/linkage.js';
+import { drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf } from '../src/linkage.js';
 
 const hinge = (group, at, more) => ({ id: group, group, type: 'hinge', dir: [0, -1, 0], at, min: -720, max: 720, ...more });
 const slide = (group, dir, more) => ({ id: group, group, type: 'slide', dir, min: -500, max: 500, ...more });
@@ -232,6 +232,83 @@ test('move_in_turn_forgets_a_stop_that_a_later_joint_moved_away_from', () => {
   short.joints.find((j) => j.id === 'piston_slide').min = -5;
   assert.equal(moveInTurn(short, [['crank_turn', 90]]).stuck, 'piston_slide');
   assert.equal(moveInTurn(short, [['crank_turn', 90], ['piston_slide', -2]]).stuck, null);
+});
+
+// The part with a joint moved, with all that is tied to it, and then with other sizes.
+const resized = (part, [id, to], sizes) => {
+  const { values } = moveTied(part, id, to);
+  for (const j of part.joints) j.now = values[j.id];
+  for (const [name, value] of Object.entries(sizes)) part.params[name].value = value;
+  return part;
+};
+const nows = (part) => Object.fromEntries(part.joints.map((j) => [j.id, j.now]));
+const pinGap = (part, values) => {
+  const { joints, ties: [tie] } = mechanismOf(part);
+  return apart(...tie.groups.map((g) => pointAt(joints, values, g, tie.at)));
+};
+
+test('pose_brings_the_pin_together_after_a_size_changed', () => {
+  const part = resized(partSaid('engine'), ['crank_turn', 90], { rod_len: 80 });
+  assert.ok(pinGap(part, nows(part)) > 0.1, 'the old pose is apart');
+  const pose = poseOf(part);
+  near(pinGap(part, pose), 0);
+  assert.equal(pose.crank_turn, 90);
+  near(pose.piston_slide, 80 - 14 - Math.sqrt(80 ** 2 - 14 ** 2));
+});
+
+test('pose_stays_when_a_tie_cannot_be_worked_out_and_the_report_names_it', () => {
+  const part = resized(partSaid('engine'), ['crank_turn', 90], { rod_len: 10 });
+  assert.deepEqual(poseOf(part), nows(part));
+  assert.match(linkageProblems(part)[0].text, /"wrist_pin".*rod_len = 10 mm, throw = 14 mm/);
+});
+
+test('pose_stays_exactly_where_the_pieces_still_meet_or_nothing_is_tied', () => {
+  const met = resized(partSaid('engine'), ['piston_slide', -8], { base_w: 90 });
+  assert.deepEqual(poseOf(met), nows(met));
+  const untied = resized(partSaid('engine'), ['crank_turn', 90], { rod_len: 80 });
+  delete untied.ties;
+  assert.deepEqual(poseOf(untied), nows(untied));
+  assert.deepEqual(poseOf({ params: {}, features: [] }), {});
+});
+
+test('pose_follows_the_first_gear_when_the_ratio_changed', () => {
+  const gears = resized(partSaid('gears'), ['small_turn', 90], {});
+  gears.ties[0].ratio = -0.25;
+  const pose = poseOf(gears);
+  assert.equal(pose.small_turn, 90);
+  near(pose.big_turn, -22.5);
+});
+
+test('pose_stops_at_the_last_place_the_pieces_can_reach', () => {
+  const part = resized(limited(partSaid('engine'), 'piston_slide', -14, 14), ['crank_turn', 90], { throw: 20 });
+  const pose = poseOf(part);
+  near(pinGap(part, pose), 0);
+  near(pose.piston_slide, -14, 0.1);
+  assert.ok(pose.crank_turn > 45 && pose.crank_turn < 90, `${pose.crank_turn}`);
+});
+
+test('pose_puts_each_linkage_right_and_leaves_the_other_joints', () => {
+  const [part, gears] = [resized(partSaid('engine'), ['crank_turn', 90], { rod_len: 10 }), partSaid('gears')];
+  gears.joints[0].now = 40;
+  const lid = { id: 'lid', group: 'lid', axis: '+X', at: [0, 0, 0], min: 0, max: 90, now: 35 };
+  const both = { params: { ...gears.params, ...part.params }, joints: [...part.joints, ...gears.joints, lid], ties: [...part.ties, ...gears.ties] };
+  const pose = poseOf(both);
+  near(pose.big_turn, -20);
+  assert.deepEqual({ ...pose, big_turn: 0 }, nows(both));
+});
+
+test('pose_brings_two_leading_joints_back_to_where_they_stood', () => {
+  // Five bars: a crank at either end, each with a rod, and the rods pinned together.
+  const turn = (group, at, now, on) => ({ id: group, group, ...(on && { on }), axis: '-Y', at, min: -360, max: 360, now });
+  const five = {
+    params: {},
+    joints: [turn('left', [0, 0, 0], 20), turn('right', [100, 0, 0], -15), turn('left_rod', [0, 0, 40], 0, 'left'), turn('right_rod', [100, 0, 40], 0, 'right')],
+    ties: [{ id: 'top_pin', groups: ['left_rod', 'right_rod'], at: [50, 0, 90] }],
+  };
+  const pose = poseOf(five);
+  near(pinGap(five, pose), 0);
+  near(pose.left, 20);
+  near(pose.right, -15);
 });
 
 // The same part with other limits for one joint.

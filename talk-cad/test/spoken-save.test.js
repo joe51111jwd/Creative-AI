@@ -404,7 +404,7 @@ test('"rename it to phone stand" names the part at once, so the file saved right
   await page.click('#undo');
   assert.equal(await page.inputValue('#part-name'), 'Block');
   await wait(2700); // longer than the page waits before it sends words
-  assert.ok(!bench.asked.some((a) => a.prompt.includes('rename it to phone stand'))); // the sketch itself is still followed by a request without words
+  assert.ok(!sentAsNew('rename it to phone stand')); // the words are in every prompt, as an example of what the app does by itself
 });
 
 test('"save it as phone stand" names the part and asks which file, and the answer saves it under that name', async () => {

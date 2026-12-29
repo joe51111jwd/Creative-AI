@@ -3483,19 +3483,20 @@ function rewriteSteps(steps, change) {
 }
 
 // The same for a line to words. Each of those steps gets what is left of the line there: a later sentence or a change by hand
-// holds it back only in the steps after that, so a line may go into some of them and not into the part.
+// holds it back only in the steps after that, so a line may go into some of them and not into the part. Returns whether it went into any.
 function saidIntoSteps(given, mine) {
-  if (!(mine.joined || mine.beside) || !CHANGES.some((kind) => given[kind] !== undefined)) return;
+  if (!(mine.joined || mine.beside) || !CHANGES.some((kind) => given[kind] !== undefined)) return false;
   const at = placeAbove(mine);
-  if (at < 0) return;
+  if (at < 0) return false;
   const steps = past.slice(at);
   const made = new Map(steps.map((part, i) => [part, withSaid(part, at + i, given, mine)]));
+  if (steps.every((part) => JSON.stringify(made.get(part)) === JSON.stringify(part))) return false;
   if (!mine.before) {
-    if (steps.every((part) => JSON.stringify(made.get(part)) === JSON.stringify(part))) return;
     beginStep(mine);
     mine.said.forEach((t) => (t.changed = true));
   }
   rewriteSteps(steps, (part) => made.get(part));
+  return true;
 }
 
 function withSaid(part, at, given, mine) {
@@ -4995,9 +4996,9 @@ function takeSaid(line, mine, mends = false) {
   if (mends && changesLater(order, line, mine.sentence, mine.mends)) return leaveOut();
   const put = () => {
     const { goesIn, replaces, changes } = judgeSaid(line, mine, mends);
-    if (goesIn) noteSaid(mine, takeOn(line, mine, replaces), changes);
-    else leaveOut();
-    if (!mends) saidIntoSteps(line, mine);
+    const res = goesIn ? takeOn(line, mine, replaces) : leaveOut();
+    const below = !mends && saidIntoSteps(line, mine);
+    noteSaid(mine, res ?? (goesIn && below ? {} : null), changes); // held back by a change by hand, it still counts in the undo steps before that
   };
   if (mine.beside) put();
   else beneath(put);

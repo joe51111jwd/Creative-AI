@@ -42,8 +42,8 @@ async function say(names) {
 }
 // A first sketch is filled in by itself a moment after the last answer. Words said while that runs do not go side by side.
 async function filledIn() {
-  await until(() => document.querySelector('#rough-tag').hidden);
-  await idle();
+  // At one moment: the page shows the tag only once the sketch is done, so while it is still busy with that the tag is hidden too.
+  await until(() => document.querySelector('#rough-tag').hidden && !document.querySelector('#said').classList.contains('busy'));
 }
 async function newBlock() {
   bench.answers = [block];
@@ -528,8 +528,8 @@ async function hingedBlock() {
   bench.quicks = [];
   await speak('It is a small flat block with a lid.');
   await idsAre('body', 'lid');
-  await until(() => document.querySelector('#rough-tag').hidden && document.querySelector('#joints [type=range]'));
-  await idle();
+  await until(() => document.querySelector('#joints [type=range]'));
+  await filledIn();
 }
 async function undoShows(...states) {
   for (const state of states) {
@@ -540,20 +540,26 @@ async function undoShows(...states) {
 }
 
 test('what they set by hand above a later answer stays when the first one comes, and each undo takes back one', async () => {
-  for (const later of [[], [width(60)]]) {
+  for (const [later, late] of [[[]], [[width(60)]], [[width(60)], true]]) { // `late`: that line comes after what they set by hand
     await hingedBlock();
     const { gates, answers } = pegs(['groove', 'post']);
+    const rest = gate();
+    if (!late) rest.open();
     answers.groove.push(width(50), jointFor('lid_hinge', { now: 30, max: 80 }));
-    answers.post.push(...later);
+    answers.post.push({ wait: rest.opened }, ...later);
     bench.answers = answersFor(answers);
-    await say(['groove', 'post']);
+    const [, post] = await say(['groove', 'post']);
     gates.post.open();
     await idsAre('body', 'lid', 'post');
+    if (!late) await widthIs(later.length ? 60 : 77); // its lines go in one by one, and this is the last
     await bench.page.fill('#size-w', '70');
     await bench.page.press('#size-w', 'Enter');
     await widthIs(70);
     await turnTo(40);
     await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.joints[0].now === 40);
+    rest.open();
+    await over(post);
+    await wait(100); // it changes nothing on screen, as the size set by hand stays
     gates.groove.open();
     await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features.some((f) => f.id === 'groove'));
     await idle();

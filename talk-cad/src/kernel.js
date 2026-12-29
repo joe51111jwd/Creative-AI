@@ -557,6 +557,8 @@ export function createKernel(r) {
     }
   }
 
+  const corners = new WeakMap(); // drawing -> what roundCorners() made it of
+
   // Rounds the corners of a closed outline, radii[i] between curve i and the next. Not with replicad's own
   // rounding: that fails next to a curve, and where nothing is left of a side. Says which radii did not fit.
   function roundCorners(curves, radii, warn) {
@@ -594,7 +596,9 @@ export function createKernel(r) {
     });
     // The outline starts after the corner it closes with, when that is round.
     if (arcs[n - 1] && left[0].curves.length) out.push(out.shift());
-    return new r.Drawing(new r.Blueprint(out));
+    const d = new r.Drawing(new r.Blueprint(out));
+    corners.set(d, { curves, radii: fitted });
+    return d;
   }
 
   // The curves with the last end of one and the first of the next brought together at
@@ -1066,7 +1070,8 @@ export function createKernel(r) {
     return cutHoles(d, (s.holes ?? []).map((x) => drawShape(x, num, warn, flip)));
   }
 
-  const drawProfile = ({ profile }, num, warn) => drawShape(Array.isArray(profile) ? { kind: 'path', points: profile } : { kind: 'path', ...profile }, num, warn);
+  // A step that is made again with other corners has its profile drawn already, see carveRim().
+  const drawProfile = ({ profile }, num, warn) => (profile instanceof r.Drawing ? profile : drawShape(Array.isArray(profile) ? { kind: 'path', points: profile } : { kind: 'path', ...profile }, num, warn));
 
   // Which way the radius of a turned outline points.
   const radial = (dir) => (Math.abs(dir[0]) > 0.5 ? [0, 1, 0] : [1, 0, 0]);
@@ -5103,6 +5108,59 @@ export function createKernel(r) {
     }
   }
 
+  // Hollows a revolve whose profile has a radius on a corner at an open end, which neither the shell nor the
+  // profile moved inwards can open: hollows it with that corner sharp, and turns it again with the radius there, as
+  // far as the rim has room for it. Gives that body as `whole` and its step as `again`, or null where it does not work out.
+  function carveRim(body, step, at, num) {
+    const { dir } = axisOf(step.axis);
+    const along = (p) => dot(add(p, at, -1), dir);
+    const levels = body.faces.filter(opening(body, step.hollow.open))
+      .filter((face) => face.geomType === 'PLANE' && Math.abs(dot(unit(face.normalAt().toTuple()), dir)) > 0.999).map((face) => along(face.center.toTuple()));
+    const { curves, radii } = corners.get(drawProfile(step, num)) ?? {};
+    if (!curves || !levels.length) return null;
+    const isOpen = (curve) => isLevel(curve) && levels.some((h) => Math.abs(curve.firstPoint[1] - h) < 0.01);
+    const next = (i) => curves[(i + 1) % curves.length];
+    const atRim = radii.map((rad, i) => rad > 0 && isOpen(curves[i]) !== isOpen(next(i)));
+    if (!atRim.includes(true)) return null;
+    const turned = (rads) => {
+      const again = { ...step, profile: roundCorners(curves, rads, () => {}) };
+      return { again, whole: spin(again.profile, at, dir, step.angle === undefined ? 360 : num(step.angle)) };
+    };
+    try {
+      const sharp = turned(radii.map((rad, i) => (atRim[i] ? 0 : rad)));
+      const made = carve(sharp.whole, sharp.again, at, num);
+      const across = (p) => size(add(add(p, at, -1), dir, -along(p)));
+      const spots = made.out.edges.flatMap((e) => [e.startPoint.toTuple(), e.endPoint.toTuple()]);
+      const fitted = radii.map((rad, i) => {
+        if (!atRim[i]) return rad;
+        const [x, h] = curves[i].lastPoint;
+        const widths = spots.filter((p) => Math.abs(along(p) - h) < TOL).map((p) => Math.abs(across(p) - Math.abs(x))).filter((w) => w > TOL);
+        const room = 0.9 * Math.min(...widths); // a rim with nothing flat left would end in a point
+        const end = isOpen(curves[i]) ? 0 : 1;
+        const flat = end ? next(i) : curves[i];
+        const long = Math.abs(flat.firstPoint[0] - flat.lastPoint[0]);
+        const fits = (k) => (touchCorner(curves[i], next(i), k)?.uses[end] ?? Infinity) * long <= room;
+        if (fits(rad)) return rad;
+        let [low, high] = [0, rad];
+        for (let n = 0; n < 30; n++) {
+          const k = (low + high) / 2;
+          if (fits(k)) low = k;
+          else high = k;
+        }
+        return low;
+      });
+      const { again, whole } = turned(fitted);
+      const out = takeOut(whole, made.space());
+      // The rounding may not reach the space inside, so that takes away as much as it did without it.
+      const [taken, want] = [volumeOf(whole) - volumeOf(out), volumeOf(sharp.whole) - volumeOf(made.out)];
+      if (!sound(out) || Math.abs(taken - want) > want * 1e-4) return null;
+      const less = new Set(radii.flatMap((rad, i) => (rad - fitted[i] > TOL ? [lessRound(fitted[i], rad, num(step.hollow.t))] : [])));
+      return { out, whole, space: made.space, again, less: less.size ? `its rim was ${[...less].join(', and ')}` : null };
+    } catch {
+      return null;
+    }
+  }
+
   function opensCurved(body, sides) {
     const isOpen = opening(body, sides);
     return body.faces.some((face) => face.geomType !== 'PLANE' && isOpen(face));
@@ -5703,7 +5761,23 @@ export function createKernel(r) {
     const step = across.length ? { ...f, hollow: { ...f.hollow, open: ends } } : f;
     const opened = (one) => (across.length ? { ...one, space: null, whole: withoutHalves(one.whole, across, at), made: withoutHalves(one.made, across, at) } : one);
     // Whether the wall fits is far quicker to tell without the rounding.
-    const plain = carve(sharp, step, at, num);
+    let plain;
+    try {
+      plain = carve(sharp, step, at, num);
+    } catch (err) {
+      plain = step.type === 'revolve' ? carveRim(sharp, step, at, num) : null;
+      if (!plain) throw err;
+      const rounded = { ...f, at, profile: plain.again.profile };
+      const [again] = soft.solid === sharp ? [{ solid: plain.whole }] : soften([plain.whole], rounded, num, () => {});
+      const made = thinCarved(again, plain.whole, at, plain, rounded, { ...plain.again, at }, opened, num);
+      return { ...made, less: [plain.less, made.less].filter(Boolean).join('; ') || undefined };
+    }
+    return thinCarved(soft, sharp, at, plain, f, step, opened, num);
+  }
+
+  // The rest of thinOne(), once the unrounded solid is hollow: `plain` is what carve() made of it for `step`,
+  // which is `f` without the open sides across its axis, and `opened` opens those.
+  function thinCarved(soft, sharp, at, plain, f, step, opened, num) {
     const bare = () => opened({ whole: plain.whole ?? sharp, made: plain.out, space: plain.space });
     if (soft.solid === sharp) return bare();
     try {

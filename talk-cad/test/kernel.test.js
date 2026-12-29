@@ -1807,6 +1807,89 @@ test.slow('the wall of a rounded body with a sharp rim is as thick as asked', ()
   }
 });
 
+// Turned bodies whose profile has a radius on the corner at the open side. `spots` lie on the outside away from the rim,
+// as [radius, height, degrees], with the way in from there; `widest` is where the side ends without that radius.
+const steep = (from, to) => (Math.atan2(to[0] - from[0], to[1] - from[1]) * 180) / PI;
+const softBowl = (rad) => [[0, 0], [30, 0, 6], [40, 30, rad], [0, 30]];
+const softRing = [[10, 0], [30, 0, 3], [30, 20, 3], [10, 20]];
+const bowlSpots = [[33, 9], [35, 15], [37, 21]].map((p) => [...p, 180 - steep([30, 0], [40, 30])]);
+const ringSpots = [[30, 8, 180], [30, 12, 180], [10, 10, 0]];
+const softRims = {
+  'a slanted bowl': { profile: softBowl(3), spots: bowlSpots, rims: [[40, 30]], less: 3 },
+  'a slanted bowl with a small radius': { profile: softBowl(1), spots: bowlSpots, rims: [[40, 30]] },
+  'a curved bowl': { profile: [[0, 0], [20, 0], { curve: [[32, 12], [36, 30, 2]] }, [0, 30]], spots: [], rims: [[36, 30]], less: 2 },
+  'a ring': { profile: softRing, spots: ringSpots, rims: [[30, 20]], less: 3 },
+  'a ring open underneath': { profile: softRing, open: ['-Z'], spots: ringSpots, rims: [[30, 0]], less: 3 },
+  'a slanted tube': { profile: softBowl(1), open: ['+Z', '-Z'], spots: bowlSpots, rims: [[30, 0], [40, 30]], less: 6 },
+  'a curved ring': { profile: [[15, 0], [30, 0, 3], { curve: [[36, 10], [32, 25]] }, [15, 25, 2]], spots: [[15, 8, 0], [15, 15, 0]], rims: [[15, 25]], less: 2 },
+  'half a turn': { profile: [[0, 0], [30, 0, 3], [30, 20, 3], [0, 20]], more: { angle: 180 }, spots: [[30, 8, 180], [30, 14, 180]], rims: [[30, 20]], less: 3 },
+  'a bell': { profile: [[0, 0], [40, 0, 3], [25, 30, 6], [0, 30]], open: ['-Z'], spots: [[37, 6], [35, 10], [32, 16]].map((p) => [...p, 180 - steep([40, 0], [25, 30])]), rims: [[40, 0]], less: 3 },
+};
+
+for (const [name, { profile, open = ['+Z'], more = {}, spots, rims, less }] of Object.entries(softRims)) {
+  test(`a turned body with a rounded rim can be hollow: ${name}`, () => {
+    const f = { profile, hollow: { t: 2, open }, ...more };
+    const solid = hollowTurn(profile, { ...more, hollow: undefined });
+    const sharpBox = hollowTurn(profile.map((p) => (p.curve ? { curve: p.curve.map((q) => q.slice(0, 2)) } : p.slice(0, 2))), { ...more, hollow: undefined }).box;
+    const out = hollowTurn(profile, f);
+    const body = kernel.body().clone();
+    assert.equal(out.pieces, 1);
+    const [note, ...others] = out.problems.map((p) => p.text);
+    assert.deepEqual(others, []);
+    const used = less ? Number(/^its rim was rounded by ([\d.]+) mm, because /.exec(note)?.[1]) : null;
+    if (less) assert.ok(used > 0.5 && used < less && note.endsWith(` because ${less} mm does not fit with a wall of 2 mm`), note);
+    else assert.equal(note, undefined);
+    assert.ok(out.volume < solid.volume * 0.5, `${out.volume} of ${solid.volume}`);
+    // A rim rounded less reaches a little further out, but never past the sharp one.
+    out.box.flat().forEach((v, i) => {
+      const [low, high] = [solid.box.flat()[i], sharpBox.flat()[i]].sort((a, b) => a - b);
+      assert.ok(v > low - 2e-3 && v < high + 2e-3, `box ${JSON.stringify(out.box)}`);
+    });
+    // Nothing is left where the corner was, and the wall starts close behind it.
+    for (const [x, z] of rims) {
+      const gap = measureDistanceBetween(makeVertex([0, x, z]), body);
+      assert.ok(gap > 0.1 && gap < 1.5, `${gap} from the corner at ${x}, ${z}`);
+    }
+    // In the plane x = 0 a thin rod straight in from the outside meets the wall and then the space.
+    for (const [x, z, deg] of spots) {
+      const way = [Math.cos((deg * PI) / 180), Math.sin((deg * PI) / 180)];
+      const rod = r.makeCylinder(0.01, 6, [0, x - way[0], z - way[1]], [0, ...way]);
+      near(measureVolume(body.clone().intersect(rod)) / (PI * 1e-4), 2, 0.01);
+    }
+  });
+}
+
+test('the wall of a curved bowl with a rounded rim is even', () => {
+  const profile = softRims['a curved bowl'].profile;
+  hollowTurn(profile, { hollow: undefined });
+  const outside = kernel.body().clone();
+  const closed = r.makeCompound(outside.faces.filter((f) => f.geomType !== 'PLANE' || f.center.z < 1).map((f) => f.clone()));
+  hollowTurn(profile, { hollow: { t: 2, open: ['+Z'] } });
+  const space = outside.cut(kernel.body());
+  for (const z of [8, 24]) {
+    const ring = space.clone().intersect(r.makeCylinder(60, 1e-3, [0, 0, z]));
+    near(measureDistanceBetween(makeVertex([ring.boundingBox.bounds[1][0], 0, z]), closed), 2, 2e-3);
+  }
+});
+
+test('a rounded rim goes with another axis, an open long side and rounded edges', () => {
+  const upright = hollowTurn(softBowl(3), { hollow: { t: 2, open: ['+Z'] } });
+  const lying = hollowTurn(softBowl(3), { axis: '-Y', at: [5, 6, 7], hollow: { t: 2, open: ['-Y'] } });
+  near(lying.volume, upright.volume, 1e-3);
+  const half = hollowTurn(softBowl(3), { hollow: { t: 2, open: ['+Z', '+X'] } });
+  near(half.volume, upright.volume / 2, 1e-3);
+  for (const round of [1, 3]) {
+    const out = hollowTurn([[0, 0], [30, 0], [40, 30, 3], [0, 30]], { round, hollow: { t: 2, open: ['+Z'] } });
+    assert.ok(out.problems.every((p) => /rounded by/.test(p.text)), JSON.stringify(out.problems));
+    assert.ok(out.volume < 18500, `${out.volume}`);
+  }
+});
+
+test('a rounded rim does not let through a wall that is too thick', () => {
+  const out = hollowTurn(softBowl(3), { hollow: { t: 35, open: ['+Z'] } });
+  assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: a wall of 35 mm does not fit']);
+});
+
 test('a pointed body with one rounded edge keeps the other corners of its inside sharp', () => {
   const profile = [[0, 0], [30, 0], [30, 10], [20, 20], [0, 30]];
   const make = (round, hollow) => hollowTurn(profile, { round, hollow }).volume;

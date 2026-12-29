@@ -503,11 +503,19 @@ test('Claude is told to name a side by how the part was turned, and to settle an
   const line = before.split('\n').find((l) => l.startsWith('{"seen"'));
   for (const text of [line, now]) {
     assert.match(text, /which way the part was turned between (the )?two pictures.* tell left from right/);
-    assert.match(text, /stands open and shows channels, springs or ribs is the inside, not the bottom/);
     assert.match(text, /"sure":false,? (and )?go on modelling/);
     assert.match(text, /Never ask the person/);
   }
   assert.match(line, /send the line again with the number of the earlier picture, if it is in the list/);
+});
+
+test('A view into a part that stands open is the inside, wherever photos get their sides named', () => {
+  const rule = /When a moving piece stands open, a view into the part is the inside, whichever way the opening points, so neither the top nor the bottom/g;
+  const pictures = ['A new side of the part, not studied yet.'];
+  for (const task of ['fill', 'look', 'check']) {
+    const parts = buildPrompt({ part: emptyPart(), task, pictures }).split('---- NOW ----');
+    assert.deepEqual(parts.map((text) => text.match(rule)?.length), [1, 1], task);
+  }
 });
 
 test('each length is listed with its fraction of the longest outside length', () => {

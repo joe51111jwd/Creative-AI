@@ -1441,3 +1441,57 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
   - rows of `eval.mjs` from before this without `given` had cut pictures, and `verdict.mjs` does not notice when they are compared with new ones
 - Brief conflicts or change requests: none
 - Next step: T-041 stays open. `scripts/practice.mjs` still sends the cut pictures of a set unless it gets `--whole`
+
+### Entry 048
+- Date: 2026-12-29 13:42 PST (begun 03:30)
+- Agent: Claude Code
+- Goal: no longer call an opened inside the top, and measure it on both stapler recordings and the open case with every word left out, T-027n-2 (C-027c, C-027f, card #1130)
+- What changed:
+  - talk-cad/src/prompt.js: the rule on an opened inside now reads "When a moving piece stands open, a view into the part is the inside, whichever way the opening points, so neither the top nor the bottom." It stands in the guide's `seen` line and in SIDES, which `fill`, `look` and `check` share, and replaces the sentence in the guide and in `look` that only said "not the bottom"
+  - talk-cad/test/prompt.test.js: a test that the sentence is once in the guide and once in the task, for all three tasks
+  - talk-cad/TRIED.md: one line
+- Evidence: old and new ran side by side, three runs each, Sonnet at low effort, on top of commit dde251bb, with the commands of entry 018. First recording 13:08 to 13:21, open case 13:26 to 13:29, second recording 13:30 to 13:39. The process list, looked at every 10 seconds, showed no other practice run in that time, only tests
+
+  | object | prompt | run | named right | insides right | mixed up |
+  |---|---|---|---|---|---|
+  | stapler 20261228-173736 | before | 1 | 18 of 18 | 2 of 2 | none |
+  | stapler 20261228-173736 | before | 2 | 15 of 18 | 0 of 2 | inside as top 2, right as left 1 |
+  | stapler 20261228-173736 | before | 3 | 16 of 18 | 0 of 2 | inside as top 2 |
+  | stapler 20261228-173736 | after | 1 | 18 of 18 | 2 of 2 | none |
+  | stapler 20261228-173736 | after | 2 | 16 of 18 | 2 of 2 | left as right 1, right as left 1 |
+  | stapler 20261228-173736 | after | 3 | 18 of 18 | 2 of 2 | none |
+  | stapler 20261228-191812 | before | 1 | 7 of 9 | 2 of 3 | inside as left 1, left as inside 1 |
+  | stapler 20261228-191812 | before | 2 | 7 of 9 | 3 of 3 | front as inside 1, top as bottom 1 |
+  | stapler 20261228-191812 | before | 3 | 6 of 9 | 3 of 3 | front as left 1, top as front 1, left as bottom 1 |
+  | stapler 20261228-191812 | after | 1 | 4 of 9 (7 as written) | 0 of 3 (2 as written) | top as bottom 1, inside as left 1, line dropped 3 |
+  | stapler 20261228-191812 | after | 2 | 7 of 9 | 3 of 3 | front as inside 1, top as bottom 1 |
+  | stapler 20261228-191812 | after | 3 | 7 of 9 | 3 of 3 | front as inside 1, top as bottom 1 |
+  | open case (`shape-open-case`) | before | 1 | 2 of 2 | - | none |
+  | open case (`shape-open-case`) | before | 2 | 0 of 2 (1 as written) | - | top as inside 1, line dropped 1 |
+  | open case (`shape-open-case`) | before | 3 | 0 of 2 (1 as written) | - | top as inside 1, line dropped 1 |
+  | open case (`shape-open-case`) | after | 1, 2, 3 | 2 of 2 each | - | none |
+
+  "Line dropped": Claude named the side, and named it right, but left "sure" out of the line, and `isSeen` in src/model.js drops such an entry. "As written" counts those names too. All the other rows are the same either way
+
+  | object | before, as the app counts | after | before, as written | after | 9 of 10 now? |
+  |---|---|---|---|---|---|
+  | stapler 20261228-173736 | 49 of 54 (91 %) | 52 of 54 (96 %) | 49 | 52 | **yes** |
+  | stapler 20261228-191812 | 20 of 27 (74 %) | 18 of 27 (67 %) | 20 | 21 (78 %) | **no** |
+  | open case | 2 of 6 | 6 of 6 | 4 | 6 | **yes**, on two pictures a run |
+  | insides of both staplers | 10 of 15 | 12 of 15 | 10 | 14 | |
+
+- **Verdict: keep.** The insides are named right more often, and 060 and 066 were the top in 2 of 3 runs before and in none after. The open box seen from straight above, which is a top and not an inside, was right in 1 of 3 runs before and 3 of 3 after
+- Decisions (and why):
+  - **kept although the second recording is 2 lower as the app counts it.** All of that is one line without "sure", whose three names were right. The old prompt left "sure" out twice in the open case, so the new sentence is not the likely cause. This is a judgement: read strictly, by the app's count, the card's rule "no object gets worse" would take the sentence out
+  - "When a moving piece stands open" and not "an opened part", as it was first written. A box without a lid also looks opened, and from above it shows its top. This was changed before anything was measured
+  - **C-027f stays open**: the second recording is not at 9 of 10. C-027c has its rule for the inside against top and bottom, but left and right are still mixed up now and then
+  - the truth of 20261228-191812 was named by eye before any answer was seen: front 014, 102; top 022; left 033, 038, 077; inside 058, 085, 095; none 001, 008, 131, 132. Left out as too slanted: 083. That of 20261228-173736 is the list in entry 026
+- Problems:
+  - what is left on the second recording: 022, the smooth top of the arm, is called the bottom (all three runs after, one before), and 102, the front with the arm lifted, is called the inside (two after, one before). The second may be a side effect of the new sentence. Three runs cannot tell
+  - "Claude printed nothing for 30 seconds" ended 3 requests before and 3 after on the first recording, and 4 before and 2 after on the second. The names that came before the end are counted
+  - the second recording was run twice. The first time, 13:21 to 13:26, something outside closed the browsers and no run was finished, so nothing of it was seen or counted
+  - **why this card waited for hours**: runs that only stand in the app's line for a turn show up in the process list as if they were running, so scripts that wait for a quiet Mac waited for each other. A run in line has a file `card-<process number>` in the folder that `FACTORY_TURNS` names, under `scripts`. Leave those out, and take both turns to be alone
+  - a copy of talk-cad for measuring needs the `vendor` folder too, or the pages never load. And `replay.mjs` does nothing and says nothing when it is started through `/tmp`: use `/private/tmp`
+- Evidence files: answers, models, truth files and scripts are in `/private/tmp/t027n2`, which macOS clears after a while
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: let `isSeen` take an entry without "sure" as not sure, in place of dropping it. It lost right names in 3 of these 18 runs. Then look at 022 and 102

@@ -1797,8 +1797,8 @@ test('words that add nothing to a size do not keep it from changing at once', ()
   for (const [said, factor] of [['make it 10 percent bigger for me', 1.1], ['can you make it twice as big for now please', 2], ['double it again', 2]]) assert.equal(wholeFactor(said, p), factor, said);
 
   for (const said of [
-    'make the wall 3 mm on the left side', 'make the wall 3 mm at the bottom', 'make the wall 3 mm at the bottom for now', 'then make the wall 3 mm', 'make the wall 3 mm then round it', 'make the wall 3 mm and then',
-    'make the wall thinner again', 'make the length half as long again', 'would you say the wall is 3 mm', 'is the wall 3 mm then',
+    'make the wall 3 mm on the left side', 'make the wall 3 mm at the bottom', 'make the wall 3 mm at the bottom for now', 'make the wall 3 mm then round it', 'make the wall 3 mm and then',
+    'make the wall thinner again', 'make the length half as long again', 'would you say the wall is 3 mm', 'is the wall 3 mm then', 'then make the wall 3 mm at the bottom',
   ]) assert.equal(values(said), null, said);
   for (const said of ['make it half as big again', 'make it 10 percent bigger for me?', 'make it 10 percent bigger at the bottom']) assert.equal(wholeFactor(said, p), null, said);
 });
@@ -3231,6 +3231,41 @@ test('a question about a size does not change it', () => {
   assert.equal(quickEdit('okay so the width should be 45', p).value, 45);
   assert.equal(quickEdit('should be 45', p, 'mm', ['w']).value, 45);
   assert.equal(quickEdit('it is 42.5', p, 'mm', ['w']).value, 42.5);
+});
+
+test('a size changes at once after a word such as "yeah", "right" or "then"', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const p = withParams({ t: size('Wall thickness', 4), h: size('Overall height', 40), d: size('Hole diameter', 6) });
+  const edit = (said, part = p, ...more) => quickEdits(said, part, 'mm', ...more)?.map((l) => [l.param, l.value]) ?? null;
+  const starts = ['yeah', 'Yes,', 'right', 'Right, now', 'alright', 'All right,', 'cool', 'great, now', 'Perfect,', 'Perfect!', 'hey', 'then', 'and then', 'next', 'Okay. Yeah,', 'yeah, right, so', 'great, then'];
+  for (const start of starts) {
+    for (const rest of ['make the wall 3 mm', 'the wall is 3 mm', 'set the wall to 3 mm', 'can you make the wall 3 mm', 'make the wall 1 mm thinner']) {
+      assert.deepEqual(edit(`${start} ${rest}`), [['t', 3]], `${start} ${rest}`);
+      assert.equal(quickEdit(`${start} ${rest}`, p)?.value, 3, `${start} ${rest}`);
+    }
+  }
+  assert.deepEqual(edit('yeah make the wall 3 mm and the height 45 mm'), [['t', 3], ['h', 45]]);
+  for (const said of ['yeah', 'yeah 3 mm', 'yes is the wall 3 mm', 'then add a 5 mm hole', 'yeah no wall']) assert.equal(edit(said), null, said);
+
+  for (const said of ['right wall 3 mm', 'next hole 5 mm', 'perfect circle 5 mm', 'right cut 5 mm']) assert.equal(edit(said), null, said);
+  const sides = withParams({ l: size('Left wall thickness', 4), r: size('Right wall thickness', 4) });
+  assert.deepEqual(edit('right wall 3 mm', sides), [['r', 3]]);
+  assert.deepEqual(edit('right, make the left wall 3 mm', sides), [['l', 3]]);
+  assert.equal(edit('right, make the wall 3 mm', sides), null, 'either wall');
+});
+
+test('"yeah" ahead of a size goes to Claude when it answers a question about something else', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const p = withParams({ t: size('Wall thickness', 4), h: size('Overall height', 40) });
+  const edit = (said, asked, question) => quickEdits(said, p, 'mm', asked, question)?.map((l) => [l.param, l.value]) ?? null;
+  for (const said of ['yeah make the wall 3 mm', 'Yes, the wall is 3 mm', 'right, make the wall 3 mm']) {
+    assert.equal(edit(said, [], 'Is the lid flat?'), null, said);
+    assert.equal(edit(said, ['h'], 'Is it 40 mm high?'), null, said);
+    assert.deepEqual(edit(said, ['t'], 'Is the wall 4 mm thick?'), [['t', 3]], said);
+    assert.deepEqual(edit(said, ['h'], 'How high is it?'), [['t', 3]], said);
+    assert.deepEqual(edit(said, [], ''), [['t', 3]], said);
+  }
+  for (const said of ['then make the wall 3 mm', 'make the wall 3 mm']) assert.deepEqual(edit(said, [], 'Is the lid flat?'), [['t', 3]], said);
 });
 
 // Gives one size of a guessed plate, 170 mm long, and returns the part and the sizes that were scaled along.

@@ -1512,6 +1512,12 @@ const LEAD = new RegExp(`^(?:(?:${POLITE}) )+`);
 // The point in "I mean .5 inch" is part of the number.
 const GAP = '(?:[\\s,!]|\\.(?!\\d))+';
 const CORRECTING_START = new RegExp(`^\\s*(?:(?:(?:${POLITE}|no|oh)${GAP})*(?:sorry|wait|i mean)${GAP})+`, 'i');
+// What people say to what they see, or to go on, ahead of the next change: "yeah", "alright then", "great, now". Some of these
+// words may also begin a name, as in "right wall 3 mm", "next hole 5 mm" or "perfect circle 5 mm", so they count only before
+// "the", a request or a verb. A verb that may be a thing too, as in "right cut 5 mm", needs a word such as "the" behind it.
+const THE_CHANGE = `(?:(?:(?:${POLITE})${GAP})*(?:the|make|change|add|take|remove|${VERB}(?:the|its?|this|that|up|down)|(?:can|could|would) you|(?:can|could) we|i want|i['’]d like|i would like)\\b)`;
+const REACTION = `(?:yeah|yes|yep|yup|alright|all right|then|hey)${GAP}|(?:right|next|great|perfect|cool|nice|good)${GAP}(?=(?:(?:yeah|yes|alright|then|right|next)${GAP})*${THE_CHANGE})`;
+const REACTING_START = new RegExp(`^\\s*(?:(?:(?:${POLITE})${GAP})*(?:${REACTION}))+`, 'i');
 const SPACES = '(?:move|put) the .+ (?:apart|together|from the (?:.+ )?edges?)(?= |$)'; // "move the holes 5 mm to the left" is no size
 const REQUEST = new RegExp(`^(?:(?:(?:can|could|would) you|(?:can|could) we) (?:(?:just|please|now) )*(?=${VERB}|space |${SPACES})|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space |${SPACES})|(?!to |you )))`);
 const STATEMENT = new RegExp(`^(?:${VERB}|space the |${SPACES}|it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
@@ -1537,6 +1543,12 @@ function kindFirst(sentence) {
 function sizeFirst(said) {
   const w = said.replace(/^(?:make|set|change) /, '').split(' ');
   return w[0] === 'a' || w[0] === 'an' || !!readNumber(w, w[0] === 'the' ? 1 : 0);
+}
+
+// Such a start of a sentence, or '' when there is none. Before a bare number it stays, as "yeah, 45" gives no full size change.
+function reactingStart(text) {
+  const start = REACTING_START.exec(text)?.[0] ?? '';
+  return readNumber(words(text.slice(start.length)), 0) ? '' : start;
 }
 
 // The sentence without the words of a request or a correction, or as it was when it may mean something else.
@@ -2380,7 +2392,9 @@ function holeSizeNamed(named, part) {
 // "All the holes" are read as "the holes", see EVERY.
 // "The height is wrong, it is 45" is read as "the height is 45", see editOfWrong().
 // "Make it 200 long" is about the box when the sizes are a "Box length" and a "Lid length", see editOfOutside().
-export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
+// "Yeah make the wall 3 mm" is read without its "yeah", see reactingStart().
+export function quickEdit(said, part, fallbackUnit = 'mm', asked = []) {
+  const spoken = said.slice(reactingStart(said).length);
   const plain = uncounted(spoken).replace(EVERY, 'the ');
   if (plain !== spoken) {
     const line = quickEdit(plain, part, fallbackUnit, asked);
@@ -2951,11 +2965,13 @@ function withoutOwnName(spoken, part) {
 // A start such as "sorry" or "no wait" is left out, and the "back" of "put the length back to 150" by withoutBack().
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
 // What is not clear as it was said is read once more with "the part" for the part's own name, see withoutOwnName().
-export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
-  const lines = editsAsSaid(spoken, part, fallbackUnit, asked);
-  if (lines) return lines;
+// After a yes or no `question` that is not about these sizes, "yeah" is its answer, so Claude gets that sentence too.
+export function quickEdits(said, part, fallbackUnit = 'mm', asked = [], question = '') {
+  const start = reactingStart(said);
+  const spoken = said.slice(start.length);
   const plain = withoutOwnName(spoken, part);
-  return plain === spoken ? null : editsAsSaid(plain, part, fallbackUnit, asked);
+  const lines = editsAsSaid(spoken, part, fallbackUnit, asked) ?? (plain === spoken ? null : editsAsSaid(plain, part, fallbackUnit, asked));
+  return lines && answersYesNo(start, question) && !lines.some((l) => asked.includes(l.param)) ? null : lines;
 }
 
 function editsAsSaid(spoken, part, fallbackUnit, asked) {
@@ -3413,7 +3429,7 @@ export function onlyFiller(text) {
 export function answersYesNo(text, question) {
   const asked = spokenWords(question);
   const yesNo = /^(is|are|does|do|did|has|have|can|could|should|would|will|was)$/.test(asked[0]) && !asked.includes('or');
-  return yesNo && spokenWords(text).some((w) => /^(yeah|okay|ok|right|alright|huh|perfect|nice|great|cool|good|better)$/.test(w));
+  return yesNo && spokenWords(text).some((w) => /^(yes|yeah|yep|yup|okay|ok|right|alright|huh|perfect|nice|great|cool|good|better)$/.test(w));
 }
 
 // ---------- commands ----------

@@ -14,7 +14,7 @@ import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck } from './choose.js';
-import { pictureNamed, piecesNamed, piecesOf } from './pieces.js';
+import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { REMEMBERED, SIDE_NAMES, sideShown, sidesMentioned } from './sides.js';
 import { keepFile, recording, trace } from './trace.js';
 
@@ -766,7 +766,9 @@ async function pictures(task, said) {
     again.forEach(addSide);
   } else {
     // Without a live camera the photos are all there is, so they go every time.
-    for (const v of camera.views.toReversed()) if (!v.sent || !camera.live) addSide(v);
+    const there = out.filter((o) => o.shot).map(({ shot }) => shot.seen ?? camera.views.find((v) => v.seen && shows(shot, v))?.seen);
+    const left = camera.views.filter((v) => (!v.sent || !camera.live) && !out.some((o) => o.shot && shows(o.shot, v)));
+    sidesFirst(left, there).forEach(addSide);
   }
   return out.slice(0, room);
 }

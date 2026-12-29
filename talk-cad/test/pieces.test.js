@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyLine, emptyPart } from '../src/model.js';
-import { pictureNamed, piecesNamed, piecesOf } from '../src/pieces.js';
+import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from '../src/pieces.js';
 import { EXAMPLE } from '../src/example.js';
 
 const rect = (w, h) => ({ kind: 'rect', w, h });
@@ -122,6 +122,27 @@ test('a piece no picture names gets the newest of different sides', () => {
   assert.deepEqual(lid([left, front, back, newer]), [newer, back, left]);
   assert.deepEqual(lid([shot('top', []), left, front, back, newer, unknown]), [unknown, newer, back, left]);
   assert.deepEqual(lid([]), []);
+});
+
+const keptAs = (id, side, more = {}) => ({ id, seen: { side, open: false, sure: true, pieces: [], ...more } });
+const order = (views, there) => sidesFirst(views, there).map((v) => v.id);
+
+test('a request takes one picture of every side and state before a second of any', () => {
+  const views = [keptAs(1, 'front'), keptAs(2, 'bottom'), keptAs(3, 'inside', { open: true }), ...[4, 5, 6, 7, 8, 9, 10, 11].map((id) => keptAs(id, 'top'))];
+  assert.deepEqual(order(views), [11, 3, 2, 1, 10, 9, 8, 7, 6, 5, 4]);
+  assert.deepEqual(order(views.slice(0, -1), [views[10].seen, undefined]).slice(0, 4), [3, 2, 1, 10], 'the top is in the request already');
+  assert.deepEqual(order([keptAs(1, 'top', { open: true }), keptAs(2, 'top'), keptAs(3, 'top')]), [3, 1, 2], 'open is a state of its own');
+  assert.deepEqual(order([]), []);
+});
+
+test('of one side the sure and then the sharpest picture goes, and unsure sides wait for the sure ones', () => {
+  const sharp = (v, n) => ({ ...v, sharp: n });
+  assert.deepEqual(order([sharp(keptAs(1, 'top'), 5), sharp(keptAs(2, 'top'), 9), sharp(keptAs(3, 'top'), 7), sharp(keptAs(4, 'top', { sure: false }), 20)]), [2, 3, 1, 4]);
+  assert.deepEqual(order([keptAs(1, 'left'), keptAs(2, 'back', { sure: false }), keptAs(3, 'left')]), [3, 2, 1]);
+});
+
+test('each picture nobody has named is a side of its own', () => {
+  assert.deepEqual(order([{ id: 1 }, keptAs(2, 'top'), keptAs(3, 'top'), { id: 4 }]), [3, 4, 1, 2]);
 });
 
 test('a sentence names pieces by step, label, group or what was seen', () => {

@@ -111,6 +111,22 @@ function bestPictures(names, views) {
   return chosen;
 }
 
+// The kept pictures in the order a request takes them: one of each side, open and closed apart, before a
+// second of any. `there` is what the pictures already in the request show, as their `seen`. Sure ones come
+// first, and a picture nobody has named yet is a side of its own. `views` run from old to new.
+export function sidesFirst(views, there = []) {
+  const state = (seen) => `${seen.side} ${seen.open ? 'open' : 'closed'}`; // said by name, it is not known to be open
+  const doubt = (v) => (v.seen ? (v.seen.sure ? 0 : 1) : 2);
+  const count = new Map();
+  const next = (key) => count.set(key, (count.get(key) ?? 0) + 1).get(key);
+  for (const seen of there) if (seen) next(state(seen));
+  return views.toReversed()
+    .sort((a, b) => doubt(a) - doubt(b) || (b.sharp ?? 0) - (a.sharp ?? 0))
+    .map((v) => ({ v, turn: v.seen ? next(state(v.seen)) : 1 }))
+    .sort((a, b) => a.turn - b.turn || doubt(a.v) - doubt(b.v) || views.indexOf(b.v) - views.indexOf(a.v))
+    .map(({ v }) => v);
+}
+
 const namesOf = (piece) => new Set([piece.group, piece.name, ...piece.steps].filter(Boolean).map(plain));
 
 // Each piece as { id, name, group, steps, sizes, shared, pictures }: the ids of its steps, the names of

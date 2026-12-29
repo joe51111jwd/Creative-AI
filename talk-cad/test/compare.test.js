@@ -9,7 +9,8 @@ import { bench, idle, openPage, speak, steps, test, until, wait } from './page.j
 openPage(() => {
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 480 });
-  window.side = 1;
+  // Until a side is chosen the camera is paused, so none is kept before the session is under way.
+  window.side = null;
   navigator.mediaDevices.getUserMedia = async (want) => {
     if (!want.video) return real(want);
     const g = canvas.getContext('2d');
@@ -19,7 +20,9 @@ openPage(() => {
         g.fillRect((i % 8) * 80, Math.floor(i / 8) * 80, 80, 80);
       }
     }, 50);
-    return canvas.captureStream(20);
+    const stream = canvas.captureStream(20);
+    Object.defineProperty(stream.getVideoTracks()[0], 'muted', { get: () => window.side === null });
+    return stream;
   };
 });
 
@@ -54,11 +57,15 @@ async function record() {
   const again = bench.page.getByRole('button', { name: 'All recordings' });
   if (await again.count()) await again.click();
   bench.answers = [block];
+  const looks = count('look');
+  await bench.page.evaluate(() => (window.side = null));
   await bench.page.click('#start');
   await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  await bench.page.evaluate((n) => (window.side = n), side);
+  await soon(newest, 'the first side is kept');
   await speak('It is a small flat block.');
   await until(() => document.querySelectorAll('#steps li').length === 1 && document.querySelector('#rough-tag').hidden);
-  await soon(newest, 'the first side is kept');
+  await soon(() => count('look') > looks, 'the first side is studied');
   await idle();
   await studied();
   await studied();
@@ -151,6 +158,27 @@ test('Stop sends one check after the last side when the model has changed', asyn
   await saved();
   assert.deepEqual(since(from), ['look', 'check']);
   assert.deepEqual(kept().part.features.map((f) => f.id), ['body']);
+});
+
+test('a check still holds the only picture of the front after many of the top', async () => {
+  const seen = (name) => ({ seen: [{ picture: 1, side: name, open: false, pieces: ['body'], sure: true }] });
+  const top = [{ say: 'The top.' }, seen('top')];
+  // The first look fills in the rough shape, from the first side.
+  bench.looks = [[{ say: 'The front.' }, seen('front')], [...top, hole(1)], top];
+  await record();
+  bench.looks = [[...top, hole(2)], top, top];
+  for (let i = 0; i < 3; i++) await studied();
+  const from = count('check');
+  await bench.page.click('#compare');
+  await soon(() => count('check') > from, 'the check is sent');
+  const { prompt, images } = bench.asked.findLast((a) => kind(a) === 'check');
+  const given = prompt.split('---- PICTURES ----')[1].split('---- NOW ----')[0];
+  assert.match(given, /Another side of the part, seen as the front, closed\./);
+  assert.match(given, /Another side of the part, seen as the top, closed\./);
+  assert.equal(images, 6);
+  await idle();
+  await bench.page.click('#stop-recording');
+  await saved();
 });
 
 test('pressing Stop again ends that check at once', async () => {

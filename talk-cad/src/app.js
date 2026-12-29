@@ -444,9 +444,9 @@ const COMMANDS = [
   [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],
   [/^(use|switch to|change to) (inches|inch)$/, () => setUnits('in')],
   [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, () => setUnits('mm')],
-  [/^show me the (front|top|back|left|bottom)( side)?( view)?( of the model)?$/, (m) => viewer.look(m[1])],
-  [/^show me the under ?side( view)?( of the model)?$/, () => viewer.look('bottom')],
-  [/^show me the (right )?side( view)?( of the model)?$/, () => viewer.look('right')],
+  [/^show me the (front|top|back|left|bottom)( side)?( view)?( of the model)?$/, (m) => viewer.turn(m[1])],
+  [/^show me the under ?side( view)?( of the model)?$/, () => viewer.turn('bottom')],
+  [/^show me the (right )?side( view)?( of the model)?$/, () => viewer.turn('right')],
   [/^open it( up)?$/, () => swing('max'), hinged],
   [/^close it( up)?$/, () => swing('min'), hinged],
   [/^open the (.+)$/, (m) => swing('max', m[1]), moves],
@@ -1094,9 +1094,12 @@ async function repair(mine) {
   await engine.settled();
 }
 
-// The model is held the way they hold the part, unless they are turning it themselves.
-function turnTo(side) {
-  if (building && !viewer.dragging && !['edge', 'details', 'inside'].includes(side)) viewer.look(side);
+// The model is held the way they hold the part, unless they turned it themselves just now.
+// A side they name goes before that, but not while they are dragging.
+function turnTo(side, named = false) {
+  if (!building || viewer.dragging || ['edge', 'details', 'inside'].includes(side)) return;
+  if (named) viewer.letGo();
+  if (!viewer.held) viewer.look(side);
 }
 
 // Nobody asked for what a check changes, so one that leaves the part worse than it was is taken
@@ -1482,7 +1485,7 @@ const rec = recorder && createRecordPanel({
     }
   },
   onGuide: (text) => setAsk(text),
-  onSide: turnTo,
+  onSide: (side) => turnTo(side, true),
   onStop: () => stopCamera(),
   onCarryOn: () => $('start').disabled || startCamera({ carryOn: true }),
 });
@@ -1839,7 +1842,7 @@ $('part-name').onchange = (e) => {
 };
 $('part-name').onblur = showName;
 $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
-for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.look(b.dataset.view);
+for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.turn(b.dataset.view);
 for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);
 $('open').onchange = (e) => {
   const [file] = e.target.files;

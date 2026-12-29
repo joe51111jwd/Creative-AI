@@ -70,6 +70,62 @@ async function reaches(words) {
   await idle();
 }
 
+const press = (name) => bench.page.locator('#angles').getByRole('button', { name, exact: true }).click();
+const sees = (side, ...more) => [{ say: 'Noted.' }, { seen: [{ picture: 1, side, open: false, pieces: ['body'], sure: true }] }, ...more];
+async function answered(words, answer) {
+  bench.answers = [answer];
+  await speak(words);
+  await reaches(words);
+  assert.equal(bench.answers.length, 0, 'the answer was given');
+  await bench.page.waitForTimeout(700); // longer than a turn takes
+}
+// How far the height label stands from the middle: it grows with the part only while the zoom stays.
+const reach = () => bench.page.evaluate(() => {
+  const [pane, label] = ['#pane', '.dim:nth-child(3)'].map((sel) => document.querySelector(sel).getBoundingClientRect());
+  return Math.abs(label.left + label.width / 2 - pane.left - pane.width / 2);
+});
+
+test('a side seen in a picture and a rebuild leave the view alone after a button was pressed', async () => {
+  await press('Back');
+  await turnsTo('back', 'Back');
+  await bench.page.waitForTimeout(700);
+  const before = await reach();
+  await answered('that corner is a bit rounder', sees('front', { param: 'w', value: 120, source: 'guess' }));
+  await dimsAre('120 mm', '40 mm', '30 mm');
+  await bench.page.waitForTimeout(700);
+  assert.equal(await seen(), LABELS.back);
+  const after = await reach();
+  assert.ok(after > before * 1.5, `the zoom stayed: ${before} to ${after}`);
+});
+
+test('after the wait a side seen in a picture turns it again', async () => {
+  await bench.page.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 20000;
+  });
+  await answered('the other corner is rounder too', sees('front'));
+  await turnsTo('front', 'after the wait');
+});
+
+test('naming the side that is shown turns it at once and ends the wait', async () => {
+  await press('Back');
+  await turnsTo('back', 'Back');
+  await speak("Here's the front");
+  await turnsTo('front', "Here's the front");
+  await reaches("Here's the front");
+  await bench.page.evaluate(() => (window.side = 1));
+  await bench.page.waitForTimeout(300);
+  await answered('this corner is a bit flatter', sees('left'));
+  await turnsTo('left', 'seen in the next picture');
+});
+
+test('zooming with the mouse holds the view too', async () => {
+  await bench.page.hover('#view');
+  await bench.page.mouse.wheel(0, -200);
+  await answered('that corner is a bit sharper', sees('back'));
+  assert.equal(await seen(), LABELS.left);
+});
+
 test('saying which side is shown turns the model to it, and Claude still hears it', async () => {
   await bench.page.locator('#angles').getByRole('button', { name: 'Front', exact: true }).click();
   await turnsTo('front', 'Front');

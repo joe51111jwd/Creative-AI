@@ -4,6 +4,7 @@ import { inUnit } from './model.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], bottom: [0, 0.0001, -1] };
+const HOLD = 20000; // how long the view stays the way the person turned it
 
 export function createViewer({ canvas, ruler, labels }) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -34,6 +35,9 @@ export function createViewer({ canvas, ruler, labels }) {
   let ghosts = [];
   let glide = null;
   let dragging = false;
+  let moved = false; // a click alone turns nothing
+  let heldUntil = 0;
+  let unframed = null; // the size last framed, while rebuilds since were left alone
   let queued = false;
   const tags = [0, 1, 2].map(() => {
     const el = document.createElement('span');
@@ -41,6 +45,9 @@ export function createViewer({ canvas, ruler, labels }) {
     labels.append(el);
     return el;
   });
+
+  const hold = () => (heldUntil = Date.now() + HOLD);
+  const held = () => dragging || Date.now() < heldUntil;
 
   const draw = () => {
     if (!queued) {
@@ -98,13 +105,18 @@ export function createViewer({ canvas, ruler, labels }) {
   }
   const watch = new ResizeObserver(resize);
   watch.observe(canvas.parentElement);
-  controls.addEventListener('change', draw);
+  controls.addEventListener('change', () => {
+    if (dragging) moved = true;
+    draw();
+  });
   controls.addEventListener('start', () => {
     glide = null;
     dragging = true;
+    moved = false;
   });
   controls.addEventListener('end', () => {
     dragging = false;
+    if (moved && box) hold();
   });
 
   const corners = (b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new T.Vector3(b[i & 1][0], b[(i >> 1) & 1][1], b[(i >> 2) & 1][2]));
@@ -112,6 +124,7 @@ export function createViewer({ canvas, ruler, labels }) {
   // Turns to a named view (or keeps the current direction, or the one it is turning to) with the part filling the pane.
   function look(name, instant = false) {
     if (!box) return;
+    unframed = null;
     const target = new T.Vector3().addVectors(new T.Vector3(...box[0]), new T.Vector3(...box[1])).multiplyScalar(0.5);
     const held = glide?.to ?? { pos: camera.position, target: controls.target };
     const dir = name ? new T.Vector3(...VIEWS[name]).normalize() : held.pos.clone().sub(held.target).normalize();
@@ -151,7 +164,8 @@ export function createViewer({ canvas, ruler, labels }) {
     const had = box;
     body.visible = edges.visible = frame.visible = !out.empty;
     if (out.empty) {
-      box = null;
+      box = unframed = null;
+      heldUntil = 0;
       tags.forEach((t) => (t.textContent = ''));
       draw();
       return;
@@ -164,8 +178,14 @@ export function createViewer({ canvas, ruler, labels }) {
     layoutDims();
     const diag = (b) => Math.hypot(...b[0].map((v, i) => b[1][i] - v));
     // Re-frame only when the size really changed, so it does not fight the person's own view.
+    // What they turned or zoomed themselves waits for the first rebuild after the hold.
+    const was = unframed ?? had;
     if (!had) look('iso', true);
-    else if (!still && Math.abs(Math.log(diag(box) / diag(had))) > 0.12) look(null);
+    else if (!still) {
+      const grew = Math.abs(Math.log(diag(box) / diag(was))) > 0.12;
+      unframed = grew && held() ? was : null;
+      if (grew && !unframed) look(null);
+    }
     draw();
   }
 
@@ -305,6 +325,17 @@ export function createViewer({ canvas, ruler, labels }) {
 
   return {
     show, flash, look, sheet,
+    // The person turns it themselves.
+    turn(name) {
+      look(name);
+      if (box) hold();
+    },
+    letGo() {
+      heldUntil = 0;
+    },
+    get held() {
+      return held();
+    },
     get dragging() {
       return dragging;
     },

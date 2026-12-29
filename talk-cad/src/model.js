@@ -764,7 +764,7 @@ export function readSizes(text) {
         if (more && more.value < 1) {
           value += more.value;
           next = more.next;
-          if (UNIT_WORDS[w[next]] === 'in') next++;
+          if (UNIT_WORDS[w[next]] === 'in' && !inKind(w, next)) next++;
         }
       }
     }
@@ -824,6 +824,17 @@ const GENERAL = new Set(['overall', 'total', 'thickness', 'diameter']);
 
 // The kind of size that a word after the number stands for: "4 mm thick".
 const DESCRIBES = { thick: 'thickness', wide: 'width', high: 'height', tall: 'height', long: 'length', deep: 'depth', across: 'diameter' };
+
+// "8 mm in diameter" gives the kind itself. Whether that starts at w[i].
+const KINDS = new Set([...Object.values(DESCRIBES), 'radius']);
+const inKind = (w, i) => w[i] === 'in' && KINDS.has(w[i + 1]);
+
+// The kind of size said right after the number, which ends before w[to], or null when more is said after it.
+function kindSaid(w, to) {
+  const at = inKind(w, to) ? to + 1 : to;
+  const kind = at > to ? w[at] : Object.hasOwn(DESCRIBES, w[to] ?? '') ? DESCRIBES[w[to]] : null;
+  return kind && w.slice(at + 1).every((t) => FILLER.has(t)) ? kind : null;
+}
 
 // The kinds of size that a word for a change fits, and which way it goes. Bigger and smaller fit any size.
 const GROWS = { longer: ['length'], wider: ['width', 'diameter'], higher: ['height'], taller: ['height'], thicker: ['thickness'], deeper: ['depth'], bigger: [], larger: [], more: [] };
@@ -943,8 +954,9 @@ function changedBy(text, w, size, part, fallbackUnit) {
 // "make the wall thickness 4 mm" can be applied on the spot when it names
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
-// that is near the present size, and so will "the wall is 4 mm thick" or "the walls are 4 mm thick". A change by an amount
-// is worked out by changedBy(), and one by a factor by changedByFactor(). Anything richer goes to Claude, and so do a question,
+// that is near the present size, and so will "the wall is 4 mm thick" or "the walls are 4 mm thick",
+// or "4 mm in thickness". A change by an amount is worked out by changedBy(), and one by a factor by
+// changedByFactor(). Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
 // a "half" without a unit, which may mean half of the present size, and a
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
 // have a few more words around it, see readOff().
@@ -956,6 +968,7 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;
   if (QUESTION.test(w.join(' ')) || (!unit && onlyFraction(w.slice(from, to)))) return null;
+  if (inKind(w, to - 1)) return null;
   const changed = changedBy(text, w, sizes[0], part, fallbackUnit);
   if (changed) return changed;
   const whole = wholeSize(w, from, to, part);
@@ -967,8 +980,8 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const labels = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
   const hits = labels.filter(([, , label]) => label.length === rest.length && label.every((t) => rest.includes(t)));
   if (!hits.length) {
-    const kind = Object.hasOwn(DESCRIBES, w[to] ?? '') && w.slice(to + 1).every((t) => FILLER.has(t)) ? DESCRIBES[w[to]] : null;
-    const said = kind ? [...rest.slice(0, -1), kind] : rest;
+    const kind = kindSaid(w, to);
+    const said = kind ? [...w.slice(0, from).filter((t) => !FILLER.has(t)), kind] : rest;
     const near = sizesNamed(labels, said, (t) => GENERAL.has(t), !unit && !kind);
     if (near.length !== 1) return null;
     // "It is 8 mm wide" may answer Claude's question about another width.
@@ -997,8 +1010,8 @@ const WHOLE = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please|let's|make|s
 
 // "The whole thing is 30 tall" names the one overall height. Returns the name of that size or null.
 function wholeSize(w, from, to, part) {
-  if (!WHOLE.test(w.slice(0, from).join(' ')) || !Object.hasOwn(DESCRIBES, w[to] ?? '') || !w.slice(to + 1).every((t) => FILLER.has(t))) return null;
-  const kind = DESCRIBES[w[to]];
+  const kind = kindSaid(w, to);
+  if (!kind || !WHOLE.test(w.slice(0, from).join(' '))) return null;
   const fits = Object.entries(part.params).filter(([, p]) => {
     const label = words(p.label).filter((t) => !FILLER.has(t));
     return label.length > 1 && label.includes(kind) && label.every((t) => t === kind || t === 'overall' || t === 'total');

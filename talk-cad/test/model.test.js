@@ -457,6 +457,41 @@ test('a describing word after the number stands for its kind of size', () => {
   assert.deepEqual(edit('it is 80 mm wide', p, 'mm', ['w']), ['w', 80]);
 });
 
+test('"in diameter" after the number names the kind of size, and its "in" is not inches', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ d: size('Hole diameter', 6), w: size('Overall width', 50), h: size('Base height', 12), l: size('Arm length', 50), s: size('Slot depth', 6), t: size('Wall thickness', 3), r: size('Corner radius', 2), b: size('Shaft diameter', 1.25, 'in') });
+  const edit = (...args) => {
+    const line = quickEdit(...args);
+    return line && [line.param, line.value, line.unit];
+  };
+  assert.deepEqual(quickEdit('Make the hole 8 mm in diameter.', p), { param: 'd', value: 8, unit: 'mm', source: 'said', label: 'Hole diameter' });
+  const cases = [
+    ['the holes are eight millimeters in diameter', 'd', 8],
+    ["it's 58 mm in width", 'w', 58],
+    ['the whole thing is 150 mm in width', 'w', 150],
+    ['the base is 14 mm in height', 'h', 14],
+    ['make the arm 6 cm in length please', 'l', 6, 'cm'],
+    ['the slot is 8 mm in depth', 's', 8],
+    ['the wall is 4 mm in thickness', 't', 4],
+    ['the corner is 3 mm in radius', 'r', 3],
+    ['the shaft is 1 in in diameter', 'b', 1, 'in'],
+    ['the shaft is an inch in diameter', 'b', 1, 'in'],
+    ['the shaft is an inch and a half in diameter', 'b', 1.5, 'in'],
+  ];
+  for (const [said, param, value, unit = 'mm'] of cases) assert.deepEqual(edit(said, p), [param, value, unit], said);
+
+  const toClaude = [
+    '8 in diameter', 'make the hole 8 in diameter', 'the shaft is 1 in diameter', "it's 58 in width", 'the whole thing is 58 in width', // inches or not
+    'the hole is 4 mm in radius', 'the hole is 8 mm in depth', '8 mm in diameter', // no such size, or more than one
+    'is the hole 8 mm in diameter', 'the hole is 40 mm in diameter', 'the hole is 8 mm in diameter at the top', 'add a hole 8 mm in diameter', 'the hole is 8 mm in from the edge',
+  ];
+  for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
+  assert.equal(quickEdit('8 in diameter', p, 'mm', ['d']), null, 'also as an answer');
+  assert.equal(quickEdit("it's 58 mm in width", p, 'mm', ['l']), null, 'it may be what Claude asked about');
+  const two = withParams({ a: size('Hole diameter', 6), b: size('Hole diameter', 7) });
+  assert.equal(quickEdit('the hole is 8 mm in diameter', two), null, 'two holes fit');
+});
+
 test('a size is changed at once by an amount', () => {
   const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), w: size('Width', 50), t: size('Wall thickness', 3), s: size('Slot width', 0.5, 'in'), a: size('Tilt angle', 30, 'deg'), d: size('Hole depth', 6) });

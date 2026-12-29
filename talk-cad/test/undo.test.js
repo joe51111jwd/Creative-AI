@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bench, dimsAre, idle, openPage, speak, test, text, until, wait } from './page.js';
+import { bench, dimsAre, idle, openPage, size, speak, test, text, until, wait } from './page.js';
 
 openPage();
 const spoken = () => bench.asked.filter((a) => /NEW words/.test(a.prompt));
@@ -120,6 +120,37 @@ test('the first real length scales the guessed sizes and plain numbers along, an
   assert.equal(await text('#said'), 'Overall length is 85 mm. The other guesses were scaled to match.');
   await bench.page.click('#undo');
   await dimsAre('170 mm', '40 mm', '10 mm');
+});
+
+test('several sizes in one sentence change at once without a request, and one undo takes them all back', async () => {
+  await bench.page.click('#new');
+  await count(0);
+  const guess = (param, value, label) => ({ param, value, unit: 'mm', source: 'guess', label });
+  await told('there is a plate with a hole', [
+    { say: 'A plate with a hole.' }, guess('length', 80, 'Overall length'), guess('width', 50, 'Overall width'), guess('height', 10, 'Overall height'),
+    guess('wall', 4, 'Wall thickness'), guess('hole', 6, 'Hole diameter'),
+    { feature: { id: 'plate', type: 'extrude', depth: 'height', shape: { kind: 'rect', w: 'length', h: 'width' } } },
+    { feature: { id: 'peg', type: 'cylinder', d: 'hole', h: 'height+wall', at: [0, 0, 0], axis: 'Z' } },
+    { ask: 'How wide is it?', params: ['width'] },
+  ]);
+  await count(2);
+  const labels = ['Overall length', 'Overall width', 'Overall height', 'Wall thickness', 'Hole diameter'];
+  const sizes = () => Promise.all(labels.map((label) => size(label).inputValue()));
+  const before = await sizes();
+  const asked = spoken().length;
+  await speak("It's 160 mm long, 60 wide and 15 tall");
+  await saidIs('Overall length is 160 mm, overall width is 60 mm and overall height is 15 mm. The other guesses were scaled to match.');
+  assert.deepEqual(await sizes(), ['160 mm', '60 mm', '15 mm', '8 mm', '12 mm']);
+  await until(() => document.querySelector('#ask-text').textContent === 'Next, measure this: wall thickness.');
+  await speak('Make the wall 5 mm and the hole 10 mm');
+  await saidIs('Wall thickness is 5 mm and hole diameter is 10 mm.');
+  assert.deepEqual(await sizes(), ['160 mm', '60 mm', '15 mm', '5 mm', '10 mm']);
+  await bench.page.click('#undo');
+  assert.deepEqual(await sizes(), ['160 mm', '60 mm', '15 mm', '8 mm', '12 mm']);
+  await bench.page.click('#undo');
+  assert.deepEqual(await sizes(), before);
+  await wait(1500);
+  assert.equal(spoken().length, asked);
 });
 
 test('a removed step takes the guesses only it used along, and no unused size is asked for', async () => {

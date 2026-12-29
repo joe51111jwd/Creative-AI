@@ -232,15 +232,15 @@ export const longestSide = (report) => (report?.box ? Math.max(...report.box[1].
 // Only a guess that was a good part of the longest side counts, never a thin wall.
 // The plain lengths in the steps and joints go along, also how far a slide moves. Sizes
 // in `keep`, and steps and joints in `keepSteps`, stay as they are. Returns the names of
-// the sizes it changed.
-export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSteps = new Set()) {
+// the sizes it changed. `together` holds the guesses that got their size in the same breath.
+export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSteps = new Set(), together = new Set()) {
   const given = part.params[name];
   if (old?.source !== 'guess' || !given || given.source === 'guess' || !isLength(old) || !isLength(given)) return [];
   const before = toBase(old.value, old.unit);
   const ratio = toBase(given.value, given.unit) / before;
   if (!(longest > 0 && before >= 0.4 * longest && ratio > 0) || Math.abs(ratio - 1) < 1e-6) return [];
   const others = Object.entries(part.params).filter(([n, p]) => n !== name && isLength(p));
-  if (others.some(([, p]) => p.source !== 'guess')) return [];
+  if (others.some(([n, p]) => p.source !== 'guess' && !together.has(n))) return [];
   const scaled = others.filter(([n]) => !keep.has(n));
   const scale = (v) => +(v * ratio).toFixed(3);
   for (const [, p] of scaled) p.value = scale(p.value);
@@ -252,6 +252,18 @@ export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSte
     return { ...j, at: scalePlain(j.at, ratio, lengths) }; // a hinge turns in degrees, so only its pivot
   });
   return scaled.map(([n]) => n);
+}
+
+// Sets all the sizes of one sentence, and then scales the other guesses once, by the longest
+// of the guesses that it settled. Returns the names of the sizes that were scaled.
+export function applySizes(part, lines, longest) {
+  const old = { ...part.params };
+  for (const line of lines) applyLine(part, line);
+  const names = lines.map((l) => l.param);
+  const guessed = names.filter((n) => old[n].source === 'guess');
+  const length = (n) => toBase(old[n].value, old[n].unit);
+  const [first] = guessed.filter((n) => isLength(old[n]) && part.params[n].source !== 'guess').sort((a, b) => length(b) - length(a));
+  return first ? scaleGuesses(part, first, old[first], longest, new Set(names), new Set(), new Set(guessed)) : [];
 }
 
 // A step, or a value in it, with its plain lengths times `ratio`. `lengths` names the sizes that are lengths.
@@ -717,8 +729,7 @@ function readNumber(w, i) {
   if (value !== null && value < 100 && scale) {
     value = +(value * scale).toFixed(6);
     i++;
-    if (w[i] === 'and') i++;
-    const rest = readNumber(w, i);
+    const rest = readNumber(w, w[i] === 'and' ? i + 1 : i);
     if (rest && rest.value < scale) return { value: value + rest.value, next: rest.next };
   }
   if (value !== null && !numeral && w[i] === 'point') {
@@ -1102,6 +1113,75 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   }
   if (hits.length > 1) return null;
   return saidLine(hits[0][0], sizes[0], w, part, fallbackUnit);
+}
+
+const COMMA = /(?<!\d),|,(?!\d)/; // not the one in "1,200"
+const CHANGES = new Set(['add', 'take', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
+const STARTS = new Set(['make', 'set', 'change', ...CHANGES]);
+const firstVerb = (w) => w.find((t) => STARTS.has(t) || !FILLER.has(t));
+
+// "It's 160 mm long, 60 wide and 30 tall" as pieces with one size each, or null when it does not come apart
+// like that. A piece that begins with its number gets the words before the number of the piece ahead of it:
+// "the base is 60 wide and 40 long" is about the base twice. "Reduce" and the like count for the later pieces too.
+function splitSizes(text) {
+  const pieces = [];
+  let loose = []; // words such as "okay" that stand alone, and go with the next piece
+  let start = [];
+  const add = (w) => {
+    if (!w.length) return true;
+    const { sizes } = readSizes(w.join(' '));
+    if (!sizes.length && w.every((t) => FILLER.has(t))) return loose.push(...w);
+    if (sizes.length !== 1) return false;
+    const [{ from, to }] = sizes;
+    const before = [...loose, ...w.slice(0, from)];
+    const verb = firstVerb(start);
+    if (!from) before.unshift(...start);
+    else if (CHANGES.has(verb) && !STARTS.has(firstVerb(before))) before.unshift(verb);
+    pieces.push({ text: [...before, ...w.slice(from)].join(' '), units: w.slice(from, to).map((t) => UNIT_WORDS[t]).filter((u) => u && u !== 'deg'), bare: !sizes[0].unit });
+    start = before;
+    loose = [];
+    return true;
+  };
+  for (const chunk of text.split(COMMA)) {
+    const { words: w, sizes } = readSizes(chunk);
+    let from = 0;
+    for (let i = 0; i <= w.length; i++) {
+      if (i < w.length && (w[i] !== 'and' || sizes.some((size) => i > size.from && i < size.to))) continue;
+      if (!add(w.slice(from, i))) return null;
+      from = i + 1;
+    }
+  }
+  return pieces.length > 1 ? pieces : null;
+}
+
+// Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
+// It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
+export function quickEdits(text, part, fallbackUnit = 'mm', asked = []) {
+  const one = quickEdit(text, part, fallbackUnit, asked);
+  if (one) return [one];
+  const pieces = text.includes('?') ? null : splitSizes(text);
+  if (!pieces) return null;
+  // A unit given once counts for the bare numbers after it. With two units, or another one than
+  // the page has only after the number, it is not clear what a bare number is in. Nor is it after thousandths of an inch.
+  const units = new Set(pieces.flatMap((p) => p.units));
+  const [unit = fallbackUnit] = units;
+  const given = pieces.findIndex((p) => p.units.length);
+  if (pieces.some((p, i) => p.bare && (units.size > 1 || units.has('thou') || (i < given && unit !== fallbackUnit)))) return null;
+  const read = (asked) => {
+    const lines = pieces.map((p) => quickEdit(p.text, part, unit, asked));
+    return lines.every(Boolean) && new Set(lines.map((l) => l.param)).size === lines.length ? lines.map(stored) : null;
+  };
+  const lines = read(asked);
+  if (lines || !asked.length) return lines;
+  // "It's 160 long and 60 wide" is about what Claude asked when one of the two answers it.
+  const all = read([]);
+  return all?.some((l) => asked.includes(l.param)) ? all : null;
+}
+
+// A size is never stored in metres or feet.
+function stored(line) {
+  const [times, unit] = { m: [100, 'cm'], ft: [12, 'in'] }[line.unit] ?? [1, line.unit];
+  return times === 1 ? line : { ...line, value: +(line.value * times).toFixed(6), unit };
 }
 
 // The one size in an answer such as "I think it's 160 or so", with its words, or null when it says anything else.

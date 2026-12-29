@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, saysWrong, scaleGuesses, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
@@ -331,15 +331,29 @@ function edit(change, ghosts = [], theirs = 'after that change') {
   save();
 }
 
-// Sets a size the person gave. Returns what to add to the sentence shown when that set the scale of the guesses.
-function setSize(name, change) {
-  const old = s.part.params[name];
+// Sets sizes the person gave, as one edit. `change` returns the names of the guesses that were scaled along.
+// Returns what to add to the sentence shown when there were any.
+function setSizes(names, change) {
   let scaled = [];
   edit(() => {
-    change();
-    scaled = scaleGuesses(s.part, name, old, longestSide(report));
-  }, stepsUsing(s.part, name), SIZED);
+    scaled = change();
+  }, [...new Set(names.flatMap((name) => stepsUsing(s.part, name)))], SIZED);
   return scaled.length ? ' The other guesses were scaled to match.' : '';
+}
+
+function setSize(name, change) {
+  const old = s.part.params[name];
+  return setSizes([name], () => {
+    change();
+    return scaleGuesses(s.part, name, old, longestSide(report));
+  });
+}
+
+// "Overall length is 160 mm, overall width is 60 mm and overall height is 30 mm."
+function sizesSaid(lines) {
+  const said = lines.map((l, i) => `${i ? l.label.toLowerCase() : l.label} is ${formatSize(l.value, l.unit)}`);
+  const last = said.pop();
+  return `${said.length ? `${said.join(', ')} and ` : ''}${last}.`;
 }
 
 let misfit = null; // the sentence about a unit that did not fit, until a size is typed that does
@@ -660,17 +674,19 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   const side = sideShown(text);
   const now = side && camera.live ? camera.grab() : null;
   if (now) nameSide(side, now);
-  // A plain change to one known size happens on the spot, without waiting for Claude.
-  const line = turn && !canOvertake() ? null : quickEdit(text, s.part, bareUnit(), s.ask.params);
-  if (line) {
+  // A plain change to known sizes happens on the spot, without waiting for Claude.
+  const lines = turn && !canOvertake() ? null : quickEdits(text, s.part, bareUnit(), s.ask.params);
+  if (lines) {
     const dropped = turn?.repairing;
     if (turn?.settling) turn.showAsk(); // no request follows, so it stays, to mend its own steps
     else if (turn) overtake();
-    why = trace('edit', { line }, why);
-    const scaled = setSize(line.param, () => applyLine(s.part, line));
-    s.talk.push({ who: 'person', text, event: why, size: line.param });
-    say(`${line.label} is ${formatSize(line.value, line.unit)}.${scaled}`);
-    if (line.source !== 'guess') settleAsk(line.param); // a guess made longer is still to be measured
+    for (const line of lines) why = trace('edit', { line }, why);
+    const names = lines.map((l) => l.param);
+    const scaled = setSizes(names, () => applySizes(s.part, lines, longestSide(report)));
+    s.talk.push({ who: 'person', text, event: why, size: names });
+    say(`${sizesSaid(lines)}${scaled}`);
+    const answered = lines.find((l) => l.source !== 'guess' && s.ask.params.includes(l.param)); // a guess made longer is still to be measured
+    if (answered) settleAsk(answered.param);
     if (dropped) {
       // No request follows to pick up what was waiting for the repair to end.
       sawSomething();
@@ -1317,7 +1333,7 @@ async function land(mine) {
   const madeLonger = (name) => now.params[name]?.source === 'guess' && now.params[name].value !== mine.part.params[name]?.value;
   for (const t of s.talk) {
     if (t.who !== 'person' || mine.talk.includes(t)) continue;
-    if (!t.changed && !(t.size && (!s.part.params[t.size] || madeLonger(t.size)))) continue;
+    if (!t.changed && ![t.size ?? []].flat().some((name) => !s.part.params[name] || madeLonger(name))) continue;
     t.fresh = true;
     delete t.changed; // its next answer decides anew
     delete t.size;

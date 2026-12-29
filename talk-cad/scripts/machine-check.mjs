@@ -280,7 +280,7 @@ export async function machineCheck(project, wants = []) {
     ...(part.ties?.some((t) => t.joints) ? [
       allOf('gears that are tied fit each other', [...meshingProblems(part), ...wormProblems(part)], 'no gears that miss each other or turn at a wrong ratio'),
       allOf('belts turn their pulleys at the right ratio', beltProblems(part), 'no pulleys that turn at a wrong ratio or are left behind'),
-      allOf('racks fit their gears', rackProblems(part), 'no racks that miss their gear or move at a wrong ratio'),
+      allOf('racks fit their gears', rackProblems(part), 'no racks that miss their gear, move at a wrong ratio or are too short for their way'),
       allOf('ring gears fit the gears inside', ringProblems(part), 'no gears that miss the teeth of their ring or turn at a wrong ratio'),
       allOf('screws move as their thread does', screwProblems(part), 'no screws that move at another pitch than their thread'),
     ] : []),

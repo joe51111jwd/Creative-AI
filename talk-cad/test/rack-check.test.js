@@ -77,7 +77,7 @@ test('a wrong distance tells the right one', () => {
 });
 
 test('a rack that is turned or moved in its outline is judged where it stands', () => {
-  quiet(pinion({ shape: { c: [6, 5] }, apart: 25 }));
+  quiet(pinion({ shape: { c: [6, 5] }, apart: 25, slide: { max: 28 } }));
   one(pinion({ shape: { c: [6, 5] } }), /is 15 mm/);
   const aside = { gear: { at: [-20, 0, 0] }, hinge: { at: [-20, 0, 0] }, slide: { axis: '+Y' } };
   quiet(pinion({ ...aside, shape: { angle: 90 } }));
@@ -93,6 +93,59 @@ test('a drawn gear and the step "rack" are judged the same way', () => {
   const drawn = { type: 'extrude', depth: 8, shape: { kind: 'gear', teeth: 20, module: 2 } };
   quiet(pinion({ gear: drawn }));
   one(pinion({ gear: drawn, ratio: 3 }), /need 0\.3491/);
+});
+
+const HALF = (11 * Math.PI * 2) / 2; // mm from the middle of the rack to the end of its teeth
+const FREE = { min: -360, max: 360 };
+
+test('a rack that is moved off its gear tells the end, how far and the teeth it needs', () => {
+  quiet(pinion({ hinge: FREE, slide: { min: -HALF, max: HALF } }), 'just long enough');
+  one(pinion({ hinge: FREE, slide: { max: HALF + 10 } }), /^gear "pinion" runs 10 mm off the -X end of the teeth of rack "rack" with "push" at 44\.56: the rack needs 13 teeth, which is 81\.68 mm, and its "at" moved by \[-6\.28, 0, 0\]/, 'push');
+  one(pinion({ hinge: FREE, slide: { min: -HALF - 10 } }), /runs 10 mm off the \+X end .* at -44\.56: .* 13 teeth.* by \[6\.28, 0, 0\]/, 'push');
+  one(pinion({ hinge: FREE, slide: { min: -HALF - 10, max: HALF + 10 } }), /10 mm off the -X end .* at 44\.56 and 10 mm off the \+X end .* at -44\.56: the rack needs 15 teeth, which is 94\.25 mm$/, 'push');
+  one(pinion({ hinge: FREE, reversed: true, slide: { axis: '-X', max: HALF + 10 }, ratio: -1 / RIGHT }), /10 mm off the \+X end/, 'push');
+  for (const way of everyWay) one(pinion({ ...way, hinge: FREE, slide: { max: HALF + 10 } }), new RegExp(`10 mm off the -${WAYS[way.axis][0][1]} end`), 'push');
+});
+
+test('a gear that moves along a rack which stays is told in the same way', () => {
+  const rolling = (max, more) => pinion({ hinge: { ...FREE, on: 'cart' }, slide: { group: 'cart', max }, ratio: -RIGHT, ...more });
+  quiet(rolling(HALF));
+  one(rolling(HALF + 10), /^gear "pinion" runs 10 mm off the \+X end of the teeth of rack "rack" with "push" at 44\.56: .* 13 teeth/, 'push');
+  one(rolling(HALF + 10, { rack: { group: undefined } }), /10 mm off the \+X end of the teeth of the rack with/, 'push');
+  quiet(rolling(HALF + 10, { hinge: { on: 'cart' } }), 'the gear stops it sooner');
+  quiet(rolling(HALF + 10, { apart: 60 }), 'a rack that it does not touch');
+});
+
+test('a rack that is long enough but lies aside is told to move by whole teeth', () => {
+  const aside = { hinge: FREE, slide: { min: 0, max: HALF + 10 } };
+  one(pinion(aside), /10 mm off the -X end .*: the rack is long enough, so move it by \[-12\.57, 0, 0\]$/, 'push');
+  quiet(pinion({ ...aside, rack: { at: [-4 * Math.PI, 0, 0] } }), 'once it is moved');
+});
+
+test('the teeth and the place that are told are enough, for both kinds of rack', () => {
+  const step = { type: 'rack', axis: '+X', face: '+Y', at: [0, 0, 4], shape: undefined, depth: undefined, teeth: 11, module: 2, w: 8, back: 6 };
+  for (const teeth of [10, 11]) {
+    for (const max of [38, 41, 48]) {
+      for (const kind of ['drawn', 'step']) {
+        const made = (count, at) => pinion({ hinge: FREE, slide: { max }, ...(kind === 'step' ? { rack: { ...step, teeth: count, at } } : { shape: { teeth: count }, rack: { at } }) });
+        const at = [0, 0, kind === 'step' ? 4 : 0];
+        const [{ text }] = rackProblems(made(teeth, at));
+        const x = Number(text.match(/moved by \[([-\d.]+)/)?.[1] ?? 0);
+        quiet(made(Number(text.match(/needs (\d+) teeth/)[1]), [x, 0, at[2]]), `${kind} ${teeth} ${max}: ${text}`);
+      }
+    }
+  }
+});
+
+test('only the way that the joints can really go counts', () => {
+  quiet(pinion({ slide: { min: -100, max: 100 } }), 'the gear stops after 31.4 mm');
+  const lock = { id: 'lock', group: 'lock', type: 'slide', axis: '+Z', min: -10, max: 10, now: 0 };
+  const held = pinion({ hinge: FREE, slide: { min: -60, max: 60 }, joints: [lock] });
+  assert.equal(rackProblems(held).length, 1);
+  held.ties.push({ id: 'stop', joints: ['push', 'lock'], ratio: 0.5 });
+  quiet(held, 'a third joint stops both after 20 mm');
+  quiet(pinion({ hinge: FREE, slide: { min: undefined, max: undefined } }), 'no limits');
+  quiet(pinion({ hinge: { min: undefined, max: undefined }, slide: { max: 60 } }), 'no limits of the gear');
 });
 
 test('what is no plain gear and rack gives nothing', () => {

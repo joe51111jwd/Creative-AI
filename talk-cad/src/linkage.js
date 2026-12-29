@@ -411,6 +411,16 @@ export function poseOf(part) {
   return values;
 }
 
+// How far a joint can really go, as [lowest, highest]: its own limits, or sooner where one that is tied to it stops it.
+export function wayOf(part, id) {
+  const joint = part.joints.find((j) => j.id === id);
+  const linkage = part.ties?.length && linkagesOf(part).find((one) => one.joints.includes(joint));
+  if (!linkage) return [joint.min, joint.max];
+  const mechanism = sizedLinkage(part, linkage);
+  const start = Object.fromEntries(mechanism.joints.map((j) => [j.id, 0])); // as modelled, where all pieces meet
+  return [joint.min, joint.max].map((end) => drive(mechanism, start, id, end).values[id]);
+}
+
 // Why a linkage cannot take the joint `id` all its way, or null when it can.
 function shortfall({ joints, ties }, id) {
   const own = joints.find((j) => j.id === id);

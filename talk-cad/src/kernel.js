@@ -57,6 +57,7 @@ const RIDGE = { sunk: 0.15, slant: Math.tan(Math.PI / 6), top: [0.125, 0.25], wi
 // How a groove for it looks for the walls around it: along so many lines spread around the axis, at so many depths. Less
 // wall than "least" mm behind it counts as none.
 const GROOVE = { around: 24, depths: 6, least: 0.05 };
+const RIDGE_TURNS = 3.02; // so many turns of a long ridge at least are joined with its wall, and the others repeat one of them
 const mm = (v) => `${+v.toFixed(2)} mm`;
 const FLIP = Symbol('flip'); // on a shape whose texts are drawn mirrored, see readable()
 const ONLY = Symbol('only'); // on a text of which just the letter at this place is drawn, see alone()
@@ -338,6 +339,7 @@ export function createKernel(r) {
     return boxes.get(shape);
   }
 
+  const ridges = new WeakMap(); // solid of a thread -> { ridge, frame }, see joinRidges()
   const ringWith = new WeakMap(); // copy -> { dir, center } it was turned around, one and the same for all copies of one solid
   const springMeshes = new WeakMap(); // spring -> { mesh, tolerance, fine } as it was last meshed
   const sleeveOf = new WeakMap(); // spring -> gives the sleeve around it, where the spring is
@@ -1322,18 +1324,151 @@ export function createKernel(r) {
   }
 
   // Winds an outline of [away from the foot, along the axis] points around the axis, from `start` on.
-  function wind(corners, { pitch, foot }, turns, start, dir) {
-    const line = r.assembleWire(helixEdges(pitch, turns, foot, start, dir));
+  // With `whole`, so many full turns come first, each made like the others.
+  function wind(corners, { pitch, foot }, turns, start, dir, whole = 0) {
+    const line = r.assembleWire([
+      ...(whole ? helixEdges(pitch, whole, foot, start, dir) : []),
+      ...helixEdges(pitch, turns - whole, foot, add(start, dir, pitch * whole), dir),
+    ]);
     const out = unit(add(line.startPoint.toTuple(), start, -1));
     const spots = corners.map(([away, along]) => add(add(start, out, foot + away), dir, along));
     const profile = r.assembleWire(spots.map((p, i) => r.makeLine(p, spots[(i + 1) % spots.length])));
     return r.genericSweep(profile, line, { frenet: true });
   }
 
+  function windRidge(ridge, turns, at, dir, whole) {
+    const { high, top, wide } = ridge;
+    return wind([[0, -wide / 2], [high, -top / 2], [high, top / 2], [0, wide / 2]], ridge, turns, add(at, dir, wide / 2), dir, whole);
+  }
+
   function threadSolid(f, at, dir, num) {
     const ridge = ridgeOf(f, num);
-    const { high, top, wide, turns } = ridge;
-    return wind([[0, -wide / 2], [high, -top / 2], [high, top / 2], [0, wide / 2]], ridge, turns, add(at, dir, wide / 2), dir);
+    return windRidge(ridge, ridge.turns, at, dir);
+  }
+
+  // Tells joinRidges() how each placed ridge of a thread was made and where it went.
+  function noteRidges(list, f, num) {
+    const frames = framesOf(f, num).flatMap((one) => one.frames);
+    if (frames.length !== list.length) return;
+    const ridge = ridgeOf(f, num);
+    list.forEach((solid, i) => ridges.set(solid, { ridge, frame: frames[i] }));
+  }
+
+  // Joins ridges with the plain round walls they wind around, or gives null when that is not what they do.
+  function joinRidges(body, list) {
+    const wound = list.map((s) => ridges.get(s));
+    const isMirrored = ({ ways: [dir, u, v] }) => dot(cross(dir, u), v) < 0;
+    if (!wound.every((one) => one && one.ridge.turns >= RIDGE_TURNS + 1 && !isMirrored(one.frame))) return null;
+    try {
+      let { solids } = body;
+      for (const { ridge, frame } of wound) {
+        const under = () => solids.map((solid) => ({ solid, wall: wallUnder(solid, ridge, frame) })).filter(({ wall }) => wall);
+        let found = under();
+        if (!found.length) {
+          solids = solids.map((solid) => solid.simplify()); // an extruded circle has its wall in two halves
+          found = under();
+        }
+        if (found.length !== 1) return null;
+        const [{ solid: rod, wall }] = found;
+        if (!solids.every((solid) => leavesRoom(solid, wall, ridge, frame))) return null;
+        const joined = joinRidge(rod, wall, ridge, frame);
+        if (!joined) return null;
+        solids = solids.map((solid) => (solid === rod ? joined : solid));
+      }
+      return solids.length === 1 ? solids[0] : r.makeCompound(solids.map((solid) => solid.clone())); // it deletes what it is given
+    } catch {
+      return null;
+    }
+  }
+
+  // The round outer wall of a solid that a ridge winds around along its whole length, with nothing cut into it.
+  function wallUnder(solid, { foot, d, h }, { at, ways: [dir] }) {
+    for (const face of solid.faces) {
+      if (face.geomType !== 'CYLINDRE') continue;
+      const { edges } = face;
+      const rims = edges.filter((e) => e.geomType === 'CIRCLE' && e.isClosed);
+      const seam = edges.find((e) => e.geomType === 'LINE');
+      if (rims.length !== 2 || !seam || edges.length > 4) continue;
+      const spots = [[0.1, 0.2], [0.4, 0.8], [0.8, 0.5]].map(([u, v]) => face.pointOnSurface(u, v));
+      const aside = spots.map((p) => {
+        const off = add(p.toTuple(), at, -1);
+        return add(off, dir, -dot(off, dir));
+      });
+      const rad = size(aside[0]);
+      if (!(rad > foot + TOL && rad < d / 2 - TOL) || aside.some((v) => Math.abs(size(v) - rad) > 1e-5)) continue;
+      if (dot(face.normalAt(spots[0]).toTuple(), aside[0]) < 0) continue;
+      const [low, high] = rims.map((e) => dot(add(e.startPoint.toTuple(), at, -1), dir)).sort((a, b) => a - b);
+      if (low < 1e-5 && high > h - 1e-5) return { face, rad, low, high, seam: seam.startPoint.toTuple() };
+    }
+    return null;
+  }
+
+  // Whether nothing of a solid but this wall comes where the ridge goes, on either side of the wall.
+  function leavesRoom(solid, wall, { foot, d, h }, { at, ways: [dir] }) {
+    const inset = h * 1e-4; // what stands at the end of the ridge may touch it
+    const [outer, inner] = [d / 2, foot].map((rad) => r.makeCylinder(rad, h - 2 * inset, add(at, dir, inset), dir));
+    const box = looseBox(outer);
+    const sleeve = once(() => outer.cut(inner));
+    const isPast = (face) => {
+      if (face.geomType !== 'PLANE' || size(cross(face.normalAt().toTuple(), dir)) > 1e-9) return false;
+      const along = dot(add(face.center.toTuple(), at, -1), dir);
+      return along < inset / 2 || along > h - inset / 2;
+    };
+    const isFar = ([low, high]) => size(cross(dir, add(between(low, high), at, -1))) - dist(low, high) / 2 > d / 2;
+    return solid.faces.every((face) => {
+      const around = looseBox(face);
+      return face.isSame(wall.face) || !overlap(around, box) || isFar(around) || isPast(face) || r.measureDistanceBetween(sleeve(), face) > inset / 2;
+    });
+  }
+
+  // Winding a long ridge into its wall is slow, as each turn is cut anew. But all turns are alike: a rod with few of them is
+  // joined, one turn of its skin repeated, and that skin put in the place of the wall. Null when it gives no good solid.
+  function joinRidge(solid, wall, ridge, { at, ways: [dir, u, v] }) {
+    const { pitch, turns, top, d } = ridge;
+    const along = (p) => dot(add(p, at, -1), dir);
+    const angleOf = (p) => Math.atan2(dot(add(p, at, -1), v), dot(add(p, at, -1), u)) * (180 / Math.PI);
+    // The wall falls apart where the ridge crosses its seam, and only between the inner crossings are its pieces alike.
+    const more = Math.floor(turns - RIDGE_TURNS - (((angleOf(wall.seam) + 360 + 1e-6) % 360) / 360));
+    if (more < 1) return null;
+    const few = turns - more;
+    const turnedTo = (shape, from, angle) => shape.rotate(angle - angleOf(from), at, dir);
+    const plain = r.makeCylinder(wall.rad, wall.high - wall.low - more * pitch, add(at, dir, wall.low), dir);
+    const rod = turnedTo(plain, plain.edges.find((e) => e.geomType === 'LINE').startPoint.toTuple(), angleOf(wall.seam));
+    const start = r.assembleWire(helixEdges(1, 1, 1, at, dir)).startPoint.toTuple();
+    const short = rod.fuse(turnedTo(windRidge(ridge, few, at, dir, Math.floor(few - 0.5)), start, 0));
+    if (short.solids.length !== 1) return null;
+
+    const isEnd = (face) => face.geomType === 'PLANE' && face.edges.length === 1;
+    const skin = short.faces.filter((face) => !isEnd(face)).map((face) => ({ face, kind: face.geomType, mid: face.center.toTuple() }));
+    // Faces that are the same but for a turn make a chain. Of each chain one is repeated, and what lies past it moves on.
+    const next = new Map(skin.map((a) => [a, skin.find((b) => b.kind === a.kind && dist(add(a.mid, dir, pitch), b.mid) < pitch * 1e-3)]));
+    const later = new Set(next.values());
+    const middle = (few * pitch) / 2;
+    const [below, again, above] = [[], [], []];
+    for (const first of skin.filter((one) => !later.has(one))) {
+      const chain = [first];
+      while (next.get(chain.at(-1))) chain.push(next.get(chain.at(-1)));
+      if (chain.length === 1) {
+        (along(first.mid) < middle ? below : above).push(first);
+        continue;
+      }
+      const off = chain.map(({ mid }) => Math.abs(along(mid) - middle));
+      const pick = off.indexOf(Math.min(...off));
+      below.push(...chain.slice(0, pick));
+      again.push(chain[pick]);
+      above.push(...chain.slice(pick + 1));
+    }
+    const moved = (list, by) => list.map(({ face }) => face.clone().translate(dir.map((x) => x * pitch * by)));
+    const repeated = Array.from({ length: more + 1 }, (_, i) => moved(again, i)).flat();
+    const others = solid.faces.filter((face) => !face.isSame(wall.face));
+    const out = solidFrom(sew([...others, ...moved(below, 0), ...repeated, ...moved(above, more)], 1e-4));
+
+    // What a turn adds is its section outside the wall, carried around the axis.
+    const proud = d / 2 - wall.rad;
+    const turn = 2 * Math.PI * (top * (d / 2 - proud / 2) * proud + RIDGE.slant * proud ** 2 * (d / 2 - (2 * proud) / 3));
+    const added = volumeOf(short) - volumeOf(rod) + turn * more;
+    const off = Math.abs(volumeOf(out) - volumeOf(solid) - added);
+    return out.solids.length === 1 && off < added * 1e-3 && sound(out) ? out.solids[0] : null;
   }
 
   // The grooves that let the ridge of the same "d", "pitch", "h" and "depth" screw into `body`, one for each "at".
@@ -2113,9 +2248,9 @@ export function createKernel(r) {
   }
 
   // Joins faces and shells whose edges match from end to end, so that no edge has to be split first as replicad does.
-  function sew(shapes) {
+  function sew(shapes, slack = 1e-6) {
     const oc = r.getOC();
-    const sewing = new oc.BRepBuilderAPI_Sewing(1e-6, true, true, false, false);
+    const sewing = new oc.BRepBuilderAPI_Sewing(slack, true, true, false, false);
     try {
       for (const s of shapes) sewing.Add(s.wrapped);
       sewing.Perform();
@@ -2137,7 +2272,7 @@ export function createKernel(r) {
   // Cuts or fuses copies. Each time works through the whole body, so copies that lie apart go in at once.
   // `ring` tells that the copies are spread all the way round, see ringOf().
   const combine = (body, list, how, ring = null) => {
-    const round = how === 'cut' && ring && cutRing(body, list, ring);
+    const round = how === 'cut' ? ring && cutRing(body, list, ring) : joinRidges(body, list);
     if (round) return round;
     const lieApart = list.length > 1 && apart(list);
     const oneByOne = () => list.reduce((acc, t) => acc[how](t), body);
@@ -2202,7 +2337,8 @@ export function createKernel(r) {
   // Such steps in a row can go in at once, and that costs little more than a single one.
   function howJoined(f) {
     if (isCut(f)) return 'cut';
-    if (isGroove(f) || wraps(f)) return null; // it has to know the body it is cut into, or goes around
+    // A thread looks for the wall it winds around or is cut into, and what goes around has to know the body too.
+    if (f.type === 'thread' || wraps(f)) return null;
     if (['fillet', 'chamfer', 'shell', 'copy', 'spring'].includes(f.type) || (f.blend ?? null) !== null) return null;
     return { add: 'fuse', cut: 'cut' }[f.op ?? 'add'] ?? null;
   }
@@ -5593,6 +5729,7 @@ export function createKernel(r) {
     const placed = place(walls, f, num);
     const list = earlier ? keptOutside(placed, f, num, warn, earlier) : placed;
     const anyHollow = walls.some((s, i) => s !== whole[i]);
+    if (f.type === 'thread' && !isGroove(f) && walls.every((s, i) => s === sharp[i])) noteRidges(list, f, num);
     const coil = f.type === 'spring';
     const added = coil && (f.op ?? 'add') === 'add';
     return {

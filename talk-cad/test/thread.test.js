@@ -59,6 +59,53 @@ test('a thread on a neck is one sound solid with it, in under two seconds', () =
   near(out.volume - Math.PI * 30 ** 2 * 20, want, want * 0.01);
 });
 
+// A bolt with many turns, whose join would take several seconds if each were cut into the rod anew.
+const rod = { id: 'rod', type: 'cylinder', d: 17, h: 52 };
+const long = { id: 'long', type: 'thread', d: 20, pitch: 2.5, h: 50, depth: 1.5 };
+
+function near1000th(out, bare, thread) {
+  oneSoundSolid(out);
+  const want = bare + ridgeVolume(thread);
+  near(out.volume, want, want * 1e-3);
+}
+
+test('a long thread is joined with its rod in under two seconds, with the volume it always had', () => {
+  const times = [49.8, 49.9, long.h].map((h) => {
+    const start = process.cpuUsage();
+    const out = build(rod, { ...long, h });
+    const { user, system } = process.cpuUsage(start);
+    if (h === long.h) {
+      near1000th(out, Math.PI * 8.5 ** 2 * 52, long);
+      near(out.volume, 13838.7, 1);
+      out.box.flat().forEach((v, i) => near(v, [-10, -10, 0, 10, 10, 52][i], 1e-3));
+    }
+    return (user + system) / 1e6;
+  });
+  assert.ok(Math.min(...times) < 2, `took ${times} s`);
+});
+
+test.slow('a long thread is right on every kind of round body, wherever its seam is', () => {
+  const [short, bare] = [{ ...long, h: 24 }, Math.PI * 8.5 ** 2 * 26];
+  for (const axis of ['-X', '+Y']) near1000th(build({ ...rod, h: 26, axis }, { ...short, axis }), bare, short);
+  for (const deg of [180, 300]) near1000th(build({ ...rod, h: 26, rot: { axis: 'Z', deg } }, short), bare, short);
+  const tilt = { at: [5, 3, 2], rot: { axis: 'Y', deg: 37 } };
+  near1000th(build({ ...rod, h: 26, ...tilt }, { ...short, ...tilt }), bare, short);
+  near1000th(build({ id: 'rod', type: 'extrude', depth: 26, shape: { kind: 'circle', d: 17 } }, short), bare, short);
+  near1000th(build({ ...rod, h: 26, hollow: { t: 2, open: ['+Z', '-Z'] } }, short), bare - Math.PI * 6.5 ** 2 * 26, short);
+  const fine = { ...long, d: 51, pitch: 1.7, h: 18, depth: 0.6, at: [0, 0, 1] };
+  near1000th(build({ ...rod, d: 49.8, h: 20 }, fine), Math.PI * 24.9 ** 2 * 20, fine);
+});
+
+test('a long thread that runs through something else on its rod is joined with that too', () => {
+  const short = { ...long, h: 24 };
+  const rail = { id: 'rail', type: 'extrude', depth: 26, shape: { kind: 'rect', c: [10, 0], w: 4, h: 4 } };
+  const plain = build({ ...rod, h: 26 }, rail).volume;
+  const out = build({ ...rod, h: 26 }, rail, short);
+  oneSoundSolid(out);
+  const added = out.volume - plain;
+  assert.ok(added > ridgeVolume(short) * 0.85 && added < ridgeVolume(short) * 0.97, `added ${added}`);
+});
+
 test('a thread ends within its length at both ends', () => {
   const { box } = build(ridge);
   near(box[0][2], 4, 1e-3);

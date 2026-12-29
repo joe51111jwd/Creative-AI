@@ -1512,10 +1512,9 @@ export function createKernel(r) {
 
   // It sticks out where a stretch of it inside the wall joins what is in the
   // space inside to what is outside.
-  function sticksOut(solid, body, solidLater, bodyLater) {
-    if (apart([solid, body.outer])) return false;
-    const mine = trim(solid, solidLater);
-    const within = pieces(trim(body.wall(), bodyLater).intersect(mine));
+  function sticksOut(solid, body) {
+    const mine = solid.trimmed();
+    const within = pieces(body.trimmed().intersect(mine));
     if (!within.length) return false;
     const outside = pieces(mine.cut(body.outer));
     if (!outside.length) return false;
@@ -1534,6 +1533,18 @@ export function createKernel(r) {
   // Where a hole starts and how long it is depend on the body it is drilled in.
   const mark = (m) => (m.op === 'add' ? m.key : m.mark ??= m.key + JSON.stringify(boxesOf(m)));
 
+  // What the pairs of one check share of a step, each made when the first pair needs it.
+  function sharedOf(m, made) {
+    const later = laterCuts(m, made);
+    const bodies = once(() => m.bodies().map((b) => ({ ...b, box: b.outer.boundingBox.bounds, trimmed: once(() => trim(b.wall(), later)) })));
+    return {
+      later,
+      solids: once(() => m.solids().map((s, i) => ({ box: boxesOf(m)[i], trimmed: once(() => trim(s, later)) }))),
+      bodies,
+      bulk: once(() => bodies().reduce((sum, b) => sum + r.measureVolume(b.outer), 0)),
+    };
+  }
+
   // Compares every hollow step with every other step that adds a solid, before
   // the joints turn them. `made` has the solids of each step, in order.
   function findSticking(made) {
@@ -1541,18 +1552,19 @@ export function createKernel(r) {
     compared = new Map();
     const hollows = made.filter((m) => m.bodies);
     if (!hollows.length) return [];
-    const bulk = (m) => m.bodies().reduce((sum, b) => sum + r.measureVolume(b.outer), 0);
+    const shared = new Map(made.filter((m) => m.op === 'add' || m.bodies).map((m) => [m, sharedOf(m, made)]));
     const found = [];
     for (const h of hollows) {
       for (const m of made) {
         if (m === h || m.op !== 'add') continue;
-        const [mine, its] = [laterCuts(m, made), laterCuts(h, made)];
-        const pair = JSON.stringify([[m, ...mine], [h, ...its]].map((list) => list.map(mark)));
+        const [mine, its] = [shared.get(m), shared.get(h)];
+        const pair = JSON.stringify([[m, ...mine.later], [h, ...its.later]].map((list) => list.map(mark)));
         let out = known.get(pair);
         if (out === undefined) {
           try {
+            const near = mine.solids().flatMap((s) => its.bodies().filter((b) => overlap(s.box, b.box)).map((b) => [s, b]));
             // Of two hollow steps, the smaller one is the part inside.
-            out = !(m.bodies && bulk(m) > bulk(h)) && m.solids().some((s) => h.bodies().some((b) => sticksOut(s, b, mine, its)));
+            out = near.length > 0 && !(m.bodies && mine.bulk() > its.bulk()) && near.some(([s, b]) => sticksOut(s, b));
           } catch {
             out = false; // the shapes cannot be compared, and the part itself is fine
           }

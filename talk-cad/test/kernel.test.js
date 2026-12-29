@@ -891,6 +891,21 @@ test('looking for parts that poke out costs nothing without a hollow step or a c
   assert.equal(looks, 0);
 });
 
+test('a wall is trimmed once for all the parts next to it, and not at all for one further off', async () => {
+  let rows = 0; // holes that are cut in one go, as the two drilled here are
+  const watched = await loadKernel((r) => ({ makeCompound: (list) => (rows++, r.makeCompound(list)) }));
+  const arm = [openArm, { id: 'h', type: 'hole', axis: '+Y', at: [[-60, -18, 40], [60, -18, 40]], d: 4 }];
+  const post = (id, x, z = 30) => ({ id, type: 'cylinder', group: id, at: [x, 0, z], d: 6, h: 28 });
+  const looks = (...posts) => {
+    rows = 0;
+    const out = watched.build(part([...arm, ...posts]));
+    return [out.problems.filter((p) => p.id).map((p) => p.text), rows];
+  };
+  const text = (id) => `"${id}" sticks out through the wall of "arm"`;
+  assert.deepEqual(looks(post('far', 0, 200)), [[], 1]); // only the arm itself was drilled
+  assert.deepEqual(looks(post('a', -30), post('b', 0), post('c', 30)), [['a', 'b', 'c'].map(text), 1]); // the arm is kept, and its wall drilled
+});
+
 test('parts that may poke out are compared again only after a cut that touches one of them', async () => {
   let looks = 0;
   const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));

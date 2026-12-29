@@ -1941,16 +1941,18 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
   return null;
 }
 
-// The sentences that change a size without a number: "make the wall a little thicker", "the hole should be smaller".
+// The sentences that change a size without a number: "make the wall a little thicker", "the hole should be smaller",
+// "the wall is a bit too thin".
 // In "make the wall much thicker" the "much" is left in the name, so no size fits.
 const SOME = '(?: (?:just )?(?<bit>slightly|a (?:little )?bit|a little|a tad|a touch))?';
 const CHANGE_WORD = '(?<word>(?:less )?\\w+)';
 const BY_SOME_MORE = [
   new RegExp(`^make (?<piece>.+?)${SOME} ${CHANGE_WORD}$`),
   new RegExp(`^(?<piece>.+?) should be${SOME} ${CHANGE_WORD}$`),
+  new RegExp(`^(?<piece>.+?)(?: is| are|'s)${SOME} too (?<wrong>\\w+)$`),
 ];
 const SOME_PERCENT = { bit: 10, plain: 20 };
-const MAY_MOVE = new Set(['higher', 'lower', 'less high']); // "make the shelf lower" may move it, so the height must be named
+const MAY_MOVE = new Set(['higher', 'lower', 'less high', 'high', 'low']); // "make the shelf lower" may move it, and "it is too low" may be about its place, so the height must be named
 
 // The steps that small sizes are rounded to, in their own unit. From 200 steps on, a size is large and its step ten times as big.
 const FINE_STEP = { mm: 0.1, cm: 0.01, in: 0.01, deg: 0.1 };
@@ -1964,24 +1966,49 @@ function someMore(value, unit, percent, grows) {
   return (grows ? Math.max(next, now + 1) : Math.min(next, now - 1)) * step;
 }
 
-// "Make the wall a little thicker" as the new size, when it can only be about one known size. A count never is.
-function changedBySome(text, w, part, asked) {
-  if (text.includes('?')) return null;
-  const sentence = bareSentence(w);
-  const { piece, bit, word } = BY_SOME_MORE.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
-  const grows = Object.hasOwn(GROWS, word ?? '');
-  if (!grows && !Object.hasOwn(SHRINKS, word ?? '')) return null;
-  const kinds = grows ? GROWS[word] : SHRINKS[word];
+// The one known size that such a sentence is about, and which way it is to go, or null. It is never a count.
+function meantBySome(sentence, part, asked) {
+  const { piece, bit, word, wrong } = BY_SOME_MORE.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
+  const [up, down, said = ''] = wrong ? [TOO_LITTLE, TOO_MUCH, wrong] : [GROWS, SHRINKS, word];
+  const grows = Object.hasOwn(up, said);
+  if (!grows && !Object.hasOwn(down, said)) return null;
+  const kinds = grows ? up[said] : down[said];
   const labels = labelled(part).filter(([, p]) => Object.hasOwn(FINE_STEP, p.unit));
   const named = pieceWords(piece);
   const isSaid = (t) => named.some((other) => sameButPlural(other, t));
-  let meant = named.length && !(MAY_MOVE.has(word) && !isSaid('height')) ? sizeMeant(labels, named, word, kinds, false) : null;
+  let meant = named.length && !(MAY_MOVE.has(said) && !isSaid('height')) ? sizeMeant(labels, named, said, kinds, false) : null;
   // "The hole" may also be the one of a "Large hole diameter", but "the hole diameter" is not.
   if (meant && !meant[2].every((t) => isOverall(t) || isSaid(t)) && hasOthers(meant[0], part)) return null;
-  if (!meant && WHOLE_PART.has(piece)) meant = overallMeant(labels, kinds, asked);
-  if (!meant) return null;
+  if (!meant && WHOLE_PART.has(piece) && !(wrong && MAY_MOVE.has(said))) meant = overallMeant(labels, kinds, asked);
+  return meant && { meant, bit, grows };
+}
+
+// "Make the wall a little thicker" as the new size, when it can only be about one known size.
+function changedBySome(text, w, part, asked) {
+  const found = text.includes('?') ? null : meantBySome(bareSentence(w), part, asked);
+  if (!found) return null;
+  const { meant, bit, grows } = found;
   const [, p] = meant;
   return changedLine(meant, someMore(p.value, p.unit, bit ? SOME_PERCENT.bit : SOME_PERCENT.plain, grows));
+}
+
+// What is wrong with a size, and then the new one, which is the # in it: "the wall is too thick, make it 2 mm".
+const WRONG_THEN = /^(?<wrong>.+? too \w+)(?: (?:so|and|then|now|just|please))*(?: (?:(?:can|could|would) you|let's))?(?: (?:just|please))*(?: (?:make|set|change) (?:it|that|them)(?: to)?| (?:(?:it|that|they) )?should be)(?: (?:about|exactly))? #$/;
+
+// The words of such a sentence that say what is wrong, or null. "Make it 2 mm thicker" gives no new size.
+function wrongBefore(w, { from, to }) {
+  if (!w.slice(to).every((t) => FILLER.has(t)) && !kindSaid(w, to)) return null;
+  return WRONG_THEN.exec(`${bareSentence(w.slice(0, from))} #`)?.groups.wrong ?? null;
+}
+
+// The line for the new size of what is wrong, or null when it is not clear which size that is.
+function changedAsWrong(text, w, size, part, fallbackUnit, asked) {
+  const wrong = text.includes('?') ? null : wrongBefore(w, size);
+  const { meant } = (wrong && meantBySome(wrong, part, asked)) ?? {};
+  if (!meant) return null;
+  const [name, , label] = meant;
+  const kind = kindSaid(w, size.to);
+  return kind && !label.includes(kind) ? null : saidLine(name, size, w, part, fallbackUnit);
 }
 
 // "All the holes", "both holes" and "all four holes" are the holes. The words up to the first one in the plural
@@ -2071,7 +2098,7 @@ function holeSizeNamed(named, part) {
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
 // that is near the present size, and so will "the wall is 4 mm thick" or "the walls are 4 mm thick",
 // or "4 mm in thickness". A change by an amount is worked out by changedBy(), and one by a factor by
-// changedByFactor(). "A little thicker" is worked out by changedBySome(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
+// changedByFactor(). "A little thicker" and "too thin" are worked out by changedBySome(), and "too thick, make it 2 mm" by changedAsWrong(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
 // "two more ribs" changes it, see countChangedBy(), and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
 // Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
 // a "half" without a unit, unless it clearly changes the present size, see isShare(), and a
@@ -2191,6 +2218,8 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
   }
   const changed = changedBy(text, w, sizes[0], part, fallbackUnit, asked);
   if (changed) return changed;
+  const corrects = changedAsWrong(text, w, sizes[0], part, fallbackUnit, asked);
+  if (corrects) return corrects;
   const whole = wholeSize(w, from, to, part);
   if (whole) return saidLine(whole, sizes[0], w, part, fallbackUnit);
   const rest = w.filter((t, i) => (i < from || i >= to) && !FILLER.has(t));
@@ -2528,7 +2557,8 @@ export function correctable(spoken, lines, fallbackUnit) {
   if (lines.length !== 1) return null;
   const [{ param: name, value, unit }] = lines;
   const { words: w, sizes } = readSizes(spoken);
-  if (sizes.length && (w.some((t) => BY_SOME.has(t)) || !sizes.some((size) => size.value === value))) return null;
+  const isNew = sizes.length === 1 && wrongBefore(w, sizes[0]);
+  if (sizes.length && ((!isNew && w.some((t) => BY_SOME.has(t))) || !sizes.some((size) => size.value === value))) return null;
   return { name, unit: sizes.length && unit ? unit : fallbackUnit };
 }
 

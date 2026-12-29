@@ -2086,7 +2086,7 @@ test('a size gets a little bigger or smaller at once without a number', () => {
     assert.equal(quickEdits(`${said}?`, p), null, `${said}?`);
   }
   const toClaude = [
-    'make the wall much thicker', 'make the wall a lot thicker', 'make the wall even thicker', 'make the wall a bit too thick', 'the wall is a bit too thick', 'make the wall no thicker',
+    'make the wall much thicker', 'make the wall a lot thicker', 'make the wall even thicker', 'make the wall a bit too thick', 'make the wall no thicker',
     'the wall is thicker', 'is the wall thicker', 'should the wall be thicker', "don't make the wall thicker", 'thicker', 'a bit longer',
     'make the wall thicker at the base', 'make the wall thicker than the lid', 'make the wall thicker and the hole smaller', 'make the wall a bit thicker instead',
     'make it bigger', 'make it a bit smaller', 'make it thicker', 'make the wall longer', 'make the arm longer', // which size?
@@ -2102,6 +2102,54 @@ test('a size gets a little bigger or smaller at once without a number', () => {
     for (const said of ['make the hole bigger', 'make the hole a bit wider', 'make the holes smaller']) assert.equal(quickEdits(said, two), null, `${said}: ${other}`);
     assert.equal(quickEdits(`make the ${one.toLowerCase()} bigger`, two)[0].value, 7.2);
   }
+});
+
+test('"the wall is too thin" changes that size at once, and "make it 3 mm" after it gives the new one', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), h: size('Overall height', 60), t: size('Wall thickness', 2), d: size('Hole diameter', 6, 'mm', 'measured'), i: size('Lid thickness', 5), s: size('Shelf height', 40), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });
+  const some = [
+    ['the wall is too thin', 't', 2.4],
+    ['The walls are too thin.', 't', 2.4],
+    ['the wall is a bit too thin', 't', 2.2],
+    ['No, the wall is slightly too thick.', 't', 1.8],
+    ["the wall's a little too thin", 't', 2.2],
+    ['the hole is too small', 'd', 7.2],
+    ['the hole radius is too big', 'd', 4.8],
+    ['the lid is too thick', 'i', 4],
+    ['it is too long', 'l', 128],
+    ["it's a little bit too short", 'l', null], // the length or the height
+    ['it is too tall', 'h', 48],
+    ['the shelf height is too low', 's', 48],
+    ['the tilt angle is too small', 'a', 36],
+  ];
+  for (const [said, param, value] of some) {
+    const { unit, source, label } = p.params[param];
+    assert.deepEqual(quickEdits(said, p), value && [{ param, value, unit, source, label }], said);
+  }
+  const given = [
+    ['the wall is too thick, make it 3 mm', 't', 3, 'mm'],
+    ['The wall is a bit too thick. Can you make it 1.5?', 't', null],
+    ['The wall is a bit too thick. Make it 1.5 please.', 't', 1.5, 'mm'],
+    ['the walls are too thin so make them 3 mm thick', 't', 3, 'mm'],
+    ['the wall is too thin, it needs to be 3 mm', 't', 3, 'mm'],
+    ['the hole is too small, make it 1 cm', 'd', 1, 'cm'],
+    ['the hole radius is too small, make it 5 mm', 'd', 10, 'mm'],
+    ['it is too long, make it 150', 'l', 150, 'mm'],
+    ['the tilt angle is too big, make it 20 degrees', 'a', 20, 'deg'],
+  ];
+  for (const [said, param, value, unit] of given) assert.deepEqual(quickEdits(said, p), value && [{ param, value, unit, source: 'said', label: p.params[param].label }], said);
+
+  const toClaude = [
+    'Is the wall too thin?', 'is the wall too thin', 'the wall is too thin?', 'the wall is not too thin', "the wall isn't too thin", 'if the wall is too thin', 'I think the wall is too thin',
+    'the wall is much too thin', 'the wall is too thin at the base', 'the wall is too thin for that', 'the wall is too flat', 'the wall is too long', 'the arm is too long',
+    'it is too big', 'it is too thin', // which size?
+    'the ribs are too big', 'the rib count is too small', 'the rib count is too small, make it 6', // a count
+    'it is too high', 'it is too low', 'the shelf is too high', 'the shelf is a bit too low', 'the shelf is too high, make it 30 mm', // may be about the place
+    'the wall is too thick, make it 1 mm thinner', 'the wall is too thick, make it 3 mm long', 'the wall is too thick, make it 20 degrees', 'the wall is too thick, make a 3 mm hole', 'the wall is too thick, make it 3 mm at the base', 'the wall is not too thick, make it 3 mm',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  const two = withParams({ a: size('Hole diameter', 6), b: size('Large hole diameter', 9) });
+  for (const said of ['the hole is too small', 'the hole is too small, make it 8 mm']) assert.equal(quickEdits(said, two), null, `${said}: two holes fit`);
 });
 
 test('"less wide" is narrower, for every direction', () => {
@@ -4501,6 +4549,8 @@ test('a short correction gives the size that was just changed another number', (
   assert.deepEqual(after('make the wall 4 mm'), { name: 't', unit: 'mm' });
   assert.deepEqual(after('make the wall 4 mm', 'in'), { name: 't', unit: 'mm' }, 'the unit just said');
   assert.deepEqual(after('make the wall a little thicker', 'in'), { name: 't', unit: 'in' });
+  assert.deepEqual(after('the wall is too thin'), { name: 't', unit: 'mm' });
+  assert.deepEqual(after('the wall is too thin, make it 4 mm'), { name: 't', unit: 'mm' });
   assert.deepEqual(after('there are 5 ribs'), { name: 'n', unit: 'mm' });
   assert.deepEqual(correctable('no, 5 mm', [correctedSize('no, 5 mm', p, 'mm', 't')], 'mm'), { name: 't', unit: 'mm' });
   for (const said of ['make the wall 1 mm thicker', 'make the wall 1.5 mm thinner', 'the hole radius is 4 mm', 'two more ribs', 'the wall is 4 mm and the hole is 8 mm']) assert.equal(after(said), null, said);

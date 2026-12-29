@@ -777,3 +777,43 @@ test('a browser with nothing kept shows the example', async () => {
   await until(() => !document.querySelector('#sample-tag').hidden && document.querySelector('#steps li'));
   assert.equal(await undoOff(), true);
 });
+
+const oneStep = { name: 'Opened', params: {}, features: [cylinder('one', 0).feature] };
+const opensOverExample = async (part) => {
+  const { page } = bench;
+  await page.click('#example');
+  await page.locator('#skip').waitFor();
+  await until(() => document.querySelector('#steps li'));
+  await openPart(part);
+  await nameIs(part.name);
+  assert.equal(await page.locator('#skip').isVisible(), false);
+  assert.equal(await page.locator('#start').isVisible(), true);
+  await wait(1500); // longer than the example takes to notice that it was ended
+  await nameIs(part.name);
+  await count(part.features.length);
+  assert.equal(await page.locator('#sample-tag').isVisible(), false);
+};
+
+test('a wrong file leaves the example playing', async () => {
+  const { page } = bench;
+  await page.click('#example');
+  await page.locator('#skip').waitFor();
+  for (const wrong of ['no project', 'null', '{"part":{}}']) {
+    await page.evaluate(() => (document.querySelector('#save-result').textContent = ''));
+    await page.setInputFiles('#open', { name: 'wrong.json', mimeType: 'application/json', buffer: Buffer.from(wrong) });
+    await until(() => /not a Talk CAD project/.test(document.querySelector('#save-result').textContent));
+    assert.equal(await page.locator('#skip').isVisible(), true, wrong);
+  }
+  await until(() => document.querySelector('#steps li')); // it goes on to build
+  assert.equal(await page.locator('#skip').isVisible(), true);
+  await page.click('#skip');
+});
+
+test('a project opened while the example plays ends it and stays', async () => {
+  await opensOverExample(twoSteps);
+});
+
+test('one Undo then brings back their own part from before the example', async () => {
+  await opensOverExample(oneStep);
+  await finishedIsBack();
+});

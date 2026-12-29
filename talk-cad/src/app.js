@@ -2608,6 +2608,7 @@ async function saveFile(format) {
 }
 function openProject(data) {
   if (!Array.isArray(data.part?.features) || !data.part.params) throw new Error();
+  if (mode === 'playing') endExample();
   leaveExample();
   startPart(true);
   s = { ...fresh(), ...data, part: { ...emptyPart(), ...data.part }, example: false, filed: false };

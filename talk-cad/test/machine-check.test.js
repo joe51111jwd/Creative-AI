@@ -721,9 +721,9 @@ test('machine_with_a_pin_as_wide_as_its_hole_fails_until_the_hole_is_wider', asy
   assert.equal(free.lines.find((l) => l.check === check).passed, true);
 });
 
-const wheel = (group, teeth, x) => ({ id: `${group}_gear`, type: 'gear', group, at: [x, 0, 5.5], teeth, module: 2, h: 8 });
+const wheel = (group, teeth, x, turn = 0) => ({ id: `${group}_gear`, type: 'gear', group, at: [x, 0, 5.5], teeth, module: 2, h: 8, turn });
 const geared = (ratio, reach = 360) => made({
-  features: [{ ...block('base', '', [0, 0, 0], 100), depth: 5 }, wheel('small', 12, 0), wheel('big', 24, 36)],
+  features: [{ ...block('base', '', [0, 0, 0], 100), depth: 5 }, wheel('small', 12, 0), wheel('big', 24, 36, 187.5)],
   joints: [['small', 0], ['big', 36]].map(([group, x]) => ({ id: `${group}_turn`, group, axis: '+Z', at: [x, 0, 0], min: -reach, max: reach })),
   ties: ratio ? [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio }] : [],
 });

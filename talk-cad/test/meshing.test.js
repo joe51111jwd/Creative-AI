@@ -11,7 +11,7 @@ const hinge = (group, at, more) => ({ id: `${group}_turn`, group, axis: '+Z', at
 function pair({ x = 36, ratio = -0.5, small, big, hinges = {}, extra = [] } = {}) {
   return {
     params: { m: size(2), wide: size(3.6, 'cm') },
-    features: [{ id: 'base', type: 'cylinder', d: 90, h: 3 }, gear('small', 12, [0, 0, 4], small), gear('big', 24, [x, 0, 4], big), ...extra],
+    features: [{ id: 'base', type: 'cylinder', d: 90, h: 3 }, gear('small', 12, [0, 0, 4], small), gear('big', 24, [x, 0, 4], { turn: 187.5, ...big }), ...extra],
     joints: [hinge('small', [0, 0, 0], hinges.small), hinge('big', [x, 0, 0], hinges.big)],
     ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio }],
   };
@@ -30,7 +30,7 @@ test('gears that mesh give nothing', () => {
   quiet(pair({ x: 36.15 }), 'within a tenth of a module');
   quiet(pair({ x: 'wide', ratio: '-12/24', small: { module: 'm' } }), 'sizes by name');
   quiet(pair({ big: { at: [36, 0, 10] } }), 'they still share 2 mm of height');
-  quiet(pair({ big: { rot: { axis: 'Z', deg: 7.5 } } }), 'turned to put a tooth in a gap');
+  quiet(pair({ big: { turn: 0, rot: { axis: 'Z', deg: 7.5 } } }), 'turned to put a tooth in a gap');
 });
 
 test('a wrong distance tells the right one', () => {
@@ -202,7 +202,7 @@ test('two gears with the same slant do not mesh, and with opposite ones they do'
   one(pair({ small: { helix: 20 } }), /slant 20 and 0 degrees/);
   quiet(pair({ small: { helix: 20 }, big: { helix: -20 } }));
   quiet(pair({ small: { helix: 'm*10' }, big: { helix: '-m*10' } }), 'slants by name');
-  quiet(pair({ small: { helix: 20 }, big: { helix: -20, axis: '-Z', at: [36, 0, 12] } }), 'a hand is the same from either end');
+  quiet(pair({ small: { helix: 20 }, big: { helix: -20, axis: '-Z', at: [36, 0, 12], turn: 194.451 } }), 'a hand is the same from either end');
 });
 
 test('herringbone gears mesh with their mirror image only', () => {
@@ -214,4 +214,108 @@ test('herringbone gears mesh with their mirror image only', () => {
   const upsideDown = { axis: '-Z', at: [36, 0, 12] };
   quiet(both({}, { ...upsideDown, helix: 20 }), 'its halves change places');
   one(both({}, upsideDown), /a "helix" of 20$/);
+});
+
+// Two gears that mesh by the rule in the prompt: the second lies `round` degrees round the axis from +X, or from +Y when the axis is X.
+function beside({ teeth = [20, 20], turn1 = 0, round = 0, axis = '+Z', lift = 0, first, second } = {}) {
+  const [z1, z2] = teeth;
+  const [cos, sin] = [Math.cos, Math.sin].map((f) => (z1 + z2) * f((round * Math.PI) / 180));
+  const at = { '+Z': [cos, sin, lift], '-Z': [cos, -sin, -lift], '+X': [lift, cos, sin], '+Y': [cos, lift, -sin] }[axis];
+  const turn = round + 180 + 180 / z2 - ((turn1 - round) * z1) / z2;
+  return {
+    params: {},
+    features: [gear('small', z1, [0, 0, 0], { axis, turn: turn1, ...first }), gear('big', z2, at, { axis, turn, ...second })],
+    joints: [hinge('small', [0, 0, 0], { axis }), hinge('big', at, { axis })],
+    ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: -z1 / z2 }],
+  };
+}
+
+const TOLD = /do not move them, but give "(\w+)" a "turn" of (-?[\d.]+)$/;
+// Does what each warning says, and gives how many there were.
+function obey(part) {
+  const texts = said(part);
+  for (const text of texts) {
+    const [, group, turn] = text.match(TOLD) ?? assert.fail(text);
+    part.features.find((f) => f.group === group).turn = +turn;
+  }
+  return texts.length;
+}
+
+// Fits as made, is told a turn when the second is half a tooth or less off, and fits again with that.
+function turnsRight(sizes, why) {
+  quiet(beside(sizes), why);
+  for (const share of [0.5, 0.2, -0.3]) {
+    const part = beside(sizes);
+    const big = part.features[1];
+    big.turn += (share * 360) / big.teeth;
+    one(part, TOLD);
+    obey(part);
+    quiet(part, `${why}, ${share} of a tooth off, now with turn ${big.turn}`);
+  }
+}
+
+test('teeth that stand on each other tell the turn that puts them in the gaps', () => {
+  quiet(beside({ second: { turn: 189 } }));
+  one(beside({ second: { turn: 180 } }), /^gears "small" and "big" are the right distance apart, but their teeth stand on each other .* give "big" a "turn" of 189$/);
+  quiet(beside({ second: { turn: 189 - 18 * 3 } }), 'whole teeth further');
+  quiet(beside({ second: { turn: 189.5 } }), 'a small part of a tooth');
+  turnsRight({}, 'even');
+  turnsRight({ teeth: [17, 31] }, 'odd');
+  turnsRight({ teeth: [12, 25], turn1: 7 }, 'the first is turned');
+  turnsRight({ teeth: [15, 24], round: 30, turn1: 11 }, 'at 30 degrees round the first');
+  for (const axis of ['+X', '+Y', '-Z']) turnsRight({ teeth: [15, 22], round: 30, turn1: 5, axis }, axis);
+});
+
+test('the turn is counted about the own axis of a gear, with its "rot"', () => {
+  // Seen from the other end, the same teeth are turned the other way.
+  quiet(beside({ teeth: [20, 25], second: { axis: '-Z', at: [45, 0, 8], turn: -187.2 } }));
+  one(beside({ teeth: [20, 25], round: 0, second: { axis: '-Z', at: [45, 0, 8], turn: -184.2 } }), /"turn" of -187\.2$/);
+  quiet(beside({ second: { turn: 0, rot: { axis: 'Z', deg: 189 } } }));
+  one(beside({ second: { turn: 0, rot: { axis: 'Z', deg: 184 } } }), /"turn" of 5$/);
+});
+
+test('slanted teeth are judged where both gears lie', () => {
+  const slanted = { first: { helix: 20 }, second: { helix: -20 } };
+  turnsRight(slanted, 'at one height');
+  for (const [axis, lift] of [['+Z', 4], ['+Z', -3], ['+X', 4], ['-Z', 4]]) {
+    const part = beside({ ...slanted, axis, lift });
+    one(part, TOLD);
+    // The second starts `lift` further, where the first has already turned on by so many degrees.
+    const risen = ((lift * Math.tan(Math.PI / 9)) / 20) * (180 / Math.PI);
+    const big = part.features[1];
+    const own = big.turn;
+    obey(part);
+    const teethOff = (big.turn - (own - risen)) / 18;
+    assert.ok(Math.abs(teethOff - Math.round(teethOff)) < 0.001, `${axis} ${lift}: ${big.turn}`);
+    quiet(part);
+  }
+  const both = { first: { helix: 20, herringbone: true }, second: { helix: -20, herringbone: true } };
+  turnsRight(both, 'herringbone');
+  quiet(beside({ ...both, lift: 4 }), 'no turn makes these fit');
+});
+
+test('gears in a row are told turns that fit together, whichever tie comes first', () => {
+  const row = (ties) => ({
+    params: {},
+    features: [gear('a', 20, [0, 0, 0]), gear('b', 15, [35, 0, 0]), gear('c', 24, [74, 0, 0])],
+    joints: [hinge('a', [0, 0, 0]), hinge('b', [35, 0, 0]), hinge('c', [74, 0, 0])],
+    ties: ties.map(([one, other, ratio]) => ({ id: one + other, joints: [`${one}_turn`, `${other}_turn`], ratio })),
+  });
+  for (const ties of [[['a', 'b', -20 / 15], ['b', 'c', -15 / 24]], [['b', 'c', -15 / 24], ['a', 'b', -20 / 15]], [['a', 'b', -20 / 15], ['c', 'b', -24 / 15]]]) {
+    const part = row(ties);
+    assert.ok(obey(part) > 0);
+    quiet(part, JSON.stringify(ties));
+  }
+});
+
+test('a turn is not judged for gears that do not fit in another way, or are no plain pair', () => {
+  const off = { turn: 180 };
+  one(beside({ second: { ...off, module: 2.5 } }), /have modules/);
+  one(beside({ lift: 20, second: off }), /different heights/);
+  one(beside({ second: { ...off, helix: 20 } }), /slant 0 and 20/);
+  quiet(beside({ second: { ...off, repeat: { circle: { count: 2 } } } }), 'repeated');
+  quiet(drawnPair({ big: { angle: 0 } }), 'drawn');
+  const far = beside({ second: off });
+  far.features[1].at = far.joints[1].at = [41, 0, 0];
+  one(far, /41 mm apart but mesh at 40 mm$/);
 });

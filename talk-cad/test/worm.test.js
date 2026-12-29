@@ -97,7 +97,7 @@ test('a lead screw with a nut and a pair of spur gears give nothing', () => {
   const gear = (group, teeth, x) => ({ id: `${group}_gear`, type: 'gear', group, at: [x, 0, 0], teeth, module: 2, h: 8, bore: 5 });
   const spur = {
     params: {},
-    features: [gear('small', 12, 0), gear('big', 24, 36), { id: 'end', group: 'small', ...bolt }],
+    features: [gear('small', 12, 0), { ...gear('big', 24, 36), turn: 187.5 }, { id: 'end', group: 'small', ...bolt }],
     joints: [hinge('small', '+Z', [0, 0, 0]), hinge('big', '+Z', [36, 0, 0])],
     ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: -0.5 }],
   };

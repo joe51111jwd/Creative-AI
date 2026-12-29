@@ -327,6 +327,7 @@ test('that look is told which sentences are being answered, with their stand-ins
   await sideDuringWords([{ wait: words.opened }, { say: 'Wider.' }, { param: 'w', value: 90, source: 'said' }], [{ say: 'Nothing new.' }], async () => {
     await until(() => document.querySelectorAll('#steps li').length === 2);
     const quick = bench.quick.length;
+    bench.answers = [[{ wait: words.opened }, { say: 'Nothing new.' }]];
     await speak('And there is a groove along it.');
     for (let i = 0; i < 60 && bench.quick.length === quick; i++) await wait(50);
   });

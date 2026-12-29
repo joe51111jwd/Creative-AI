@@ -1,4 +1,5 @@
-// Sentences said while another is being answered get their full request at once, and go in in the order they were said.
+// Sentences said while another is being answered get their full request at once. Each answer goes in as soon as it is all in,
+// and the undo steps keep the order the sentences were said in.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -48,7 +49,7 @@ async function newBlock() {
   await idle();
 }
 
-test('three sentences during one answer have a full request each, and go in in the order they were said', async () => {
+test('three sentences during one answer have a full request each, and each goes in as soon as it has ended', async () => {
   await bench.page.click('#start');
   await until(() => document.querySelector('#stage').dataset.mode === 'live');
   await newBlock();
@@ -63,13 +64,12 @@ test('three sentences during one answer have a full request each, and go in in t
   }
 
   gates.pin.open();
-  await over(requests[3]);
+  await idsAre('body', 'pin');
   gates.knob.open();
-  await over(requests[2]);
-  await wait(300);
-  assert.deepEqual(await ids(), ['body'], 'they wait for the sentences before them');
+  await idsAre('body', 'knob', 'pin');
+  assert.ok(!requests[0].ended && !requests[1].ended, 'those before them are still being answered');
   gates.groove.open();
-  await idsAre('body', 'groove');
+  await idsAre('body', 'groove', 'knob', 'pin');
   gates.post.open();
   await idsAre('body', ...names);
   await idle();
@@ -293,6 +293,120 @@ const width = (value) => ({ param: 'w', label: 'Width', value, unit: 'mm', sourc
 const widthIs = (value) => until((v) => JSON.parse(localStorage.getItem('talk-cad')).part.params.w?.value === v, value);
 const jointFor = (id, more) => ({ joint: { id, group: 'lid', axis: 'X', at: [0, 0, 10], min: 0, max: 90, now: 0, ...more } });
 
+test('of two sentences about one size the later one decides, whichever ends first, and each undo takes back one', async () => {
+  for (const laterFirst of [true, false]) {
+    await idle();
+    const { gates, answers } = pegs(['groove', 'post']);
+    answers.groove.push(width(50));
+    answers.post.push(width(60));
+    bench.answers = answersFor(answers);
+    const [first] = await say(['groove', 'post']);
+    if (laterFirst) {
+      gates.post.open();
+      await idsAre('body', 'post');
+      assert.equal(first.ended, null);
+      gates.groove.open();
+    } else {
+      gates.groove.open();
+      await idsAre('body', 'groove');
+      await widthIs(50);
+      gates.post.open();
+    }
+    await idsAre('body', 'groove', 'post');
+    await widthIs(60);
+    await idle();
+    await undo();
+    await idsAre('body', 'groove');
+    await widthIs(50);
+    await undoEach(1);
+  }
+});
+
+test('a later answer that uses what an earlier one adds is complete once that is in', async () => {
+  await idle();
+  const { gates, answers } = pegs(['groove', 'post']);
+  const lid = { feature: { ...peg('lid', 0).feature, at: [0, 0, 10], group: 'lid' } };
+  answers.groove.push(lid);
+  answers.post.push(jointFor('lid_hinge'));
+  bench.answers = answersFor(answers);
+  const from = bench.asked.length;
+  await say(['groove', 'post']);
+  gates.post.open();
+  await idsAre('body', 'post');
+  gates.groove.open();
+  await idsAre('body', 'groove', 'lid', 'post');
+  await idle();
+  assert.deepEqual((await partNow()).joints.map((j) => j.id), ['lid_hinge']);
+  assert.equal(bench.asked.length, from + 2, 'nothing is left to repair');
+  await undoEach(3, 1);
+});
+
+test('the stand-in of a sentence goes once its answer is in, and those of the others stay', async () => {
+  await idle();
+  const names = NAMES.slice(0, 3);
+  const { gates, answers } = pegs(names);
+  const idIn = (prompt) => /The id of a new step is "(\w+)"/.exec(prompt)[1];
+  bench.quicks = [[{ say: 'It comes.' }], (prompt) => [peg(idIn(prompt), 0)], (prompt) => [peg(idIn(prompt), 9)]];
+  bench.answers = answersFor(answers);
+  await say(names);
+  await count(3);
+  const post = await bench.page.locator('#steps li').nth(1).getAttribute('data-step');
+  gates.knob.open();
+  await idsAre('body', 'knob', post);
+  gates.post.open();
+  await idsAre('body', 'post', 'knob');
+  gates.groove.open();
+  await idsAre('body', ...names);
+  await idle();
+  await undoEach(3, 2, 1);
+});
+
+test('when the first fails after a later one is in, that stays, and the first is tried again', async () => {
+  await idle();
+  const { gates, answers } = pegs(['groove', 'post']);
+  const good = answers.groove;
+  answers.groove = [{ wait: gates.groove.opened }, peg('groove', -28), new Error('gone')];
+  bench.answers = answersFor(answers);
+  const from = bench.asked.length;
+  await say(['groove', 'post']);
+  gates.post.open();
+  await idsAre('body', 'post');
+  answers.groove = good;
+  gates.groove.open();
+  await failing();
+  await idsAre('body', 'post');
+  await idsAre('body', 'post', 'groove');
+  await idle();
+  assert.equal(timesAsked('groove', from).length, 2);
+  assert.equal(timesAsked('post', from).length, 1);
+  await undoEach(2, 1);
+});
+
+test('once they have turned a piece of the later answer by hand, the first goes in all the same, but leaves the size of the later one', async () => {
+  await idle();
+  const { gates, answers } = pegs(['groove', 'post']);
+  answers.groove.push(width(50));
+  answers.post.push(width(60), { feature: { ...peg('lid', 0).feature, at: [0, 0, 10], group: 'lid' } }, jointFor('lid_hinge'));
+  bench.answers = answersFor(answers);
+  await say(['groove', 'post']);
+  gates.post.open();
+  await idsAre('body', 'post', 'lid');
+  await until(() => document.querySelector('#joints input'));
+  await bench.page.locator('#joints input').evaluate((input) => {
+    input.value = 40;
+    for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true }));
+  });
+  gates.groove.open();
+  await idsAre('body', 'post', 'lid', 'groove');
+  await idle();
+  const { params, joints } = await partNow();
+  assert.equal(params.w.value, 60);
+  assert.equal(joints[0].now, 40);
+  await bench.page.click('#new');
+  await count(0);
+  await newBlock();
+});
+
 test('a sentence that is tried again leaves the size a later one has set, until that is undone', async () => {
   await idle();
   const names = NAMES.slice(0, 2);
@@ -404,7 +518,9 @@ test('after a refusal the later sentences are asked anew', async () => {
   const [, first] = await say(['groove', 'post']);
   gates.post.open();
   await over(first);
+  await idsAre('body', 'post');
   gates.groove.open();
+  await sent('post', from + 2);
   await idsAre('body', 'post');
   await idle();
   assert.equal(bench.asked.slice(from).filter((a) => news(a.prompt).includes(sentence('post'))).length, 2);
@@ -512,6 +628,32 @@ test('a new part stops them all', async () => {
   assert.deepEqual(await nothingLeft(requests, gates), []);
 });
 
+async function startAgain() {
+  const again = bench.page.getByRole('button', { name: 'All recordings' });
+  if (await again.count()) await again.click();
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+}
+
+test('a new part clears an answer that is in already too, and Stop pressed twice keeps it', async () => {
+  for (const how of ['new', 'stop']) {
+    await newBlock();
+    const { gates, answers } = pegs(['groove', 'post']);
+    bench.answers = answersFor(answers);
+    const requests = await say(['groove', 'post']);
+    gates.post.open();
+    await idsAre('body', 'post');
+    if (how === 'new') await bench.page.click('#new');
+    else {
+      await bench.page.click('#stop-recording');
+      await until(() => /Finishing the model/.test(document.querySelector('#stop-recording').innerText));
+      await bench.page.click('#stop-recording');
+    }
+    assert.deepEqual(await nothingLeft(requests, gates), how === 'new' ? [] : ['body', 'post']);
+  }
+  await startAgain();
+});
+
 test('Stop pressed twice stops them all', async () => {
   await newBlock();
   const names = NAMES.slice(0, 3);
@@ -534,10 +676,7 @@ async function askedTwice(name, from) {
 }
 // Presses Stop while three sentences are being answered, of which those in `failed` fail once their gate opens.
 async function stopDuring(names, failed) {
-  const again = bench.page.getByRole('button', { name: 'All recordings' });
-  if (await again.count()) await again.click();
-  await bench.page.click('#start');
-  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  await startAgain();
   await newBlock();
   const { gates, answers } = pegs(names);
   const good = { ...answers };

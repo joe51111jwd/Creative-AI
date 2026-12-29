@@ -1,5 +1,6 @@
 // How common mechanisms are usually built, so the inside of one can be
 // worked out from what it is. Fractions are of the longest outside length.
+// `yields` names the entries that say more about the same thing: any of them wins when it is mentioned too.
 
 import { emptyPart } from './model.js';
 
@@ -143,12 +144,57 @@ Moves: turning the screw about its own axis draws the side blocks together. All 
   {
     name: 'Hand crank with gears',
     words: ['hand crank', 'geared crank', 'gear crank', 'crank gear', 'crank and gear', 'crank with gear', 'hand cranked gear'],
+    yields: ['Gearbox or gear train', 'Planetary gears', 'Worm drive', 'Rack and pinion'],
     about: `Bodies: a frame or housing, a crank arm with a knob, a drive shaft, a large gear, a small gear and a driven shaft.
 Frame: one or two flat plates 0.03 to 0.06 thick, or a closed box, with a round hole or a fixed post for each shaft.
 Crank: a flat arm 0.3 to 0.5 long, fixed to the outer end of the drive shaft. The knob, 0.08 to 0.12 across and 0.15 to 0.25 long, stands on a pin at the arm's far end, parallel to the shaft and pointing away from the frame.
 Gears: discs 0.04 to 0.08 thick with teeth of one size, the large one 0.4 to 0.5 across and the small one 0.1 to 0.25, each fixed to its own shaft. They lie in one plane.
 Shafts: parallel, 0.04 to 0.08 across. Their distance is half the sum of the two gears' widths, measured halfway up the teeth, so that the teeth mesh without cutting into each other.
 Moves: the crank arm, drive shaft and large gear turn as one about the drive shaft's axis. The small gear and driven shaft turn the other way about their own axis, faster by the large gear's tooth count divided by the small one's. The knob is carried round and spins freely on its pin. When the shafts are square to each other the gears are cones whose axes meet in a point.`,
+  },
+  {
+    name: 'Gearbox or gear train',
+    words: ['gearbox', 'gear box', 'gear train', 'geartrain', 'reduction gear', 'reduction gearbox', 'gear reduction', 'gear reducer', 'speed reducer'],
+    yields: ['Planetary gears', 'Worm drive'],
+    about: `Bodies: a housing, its cover, an input shaft, an output shaft, often one or more shafts between them, and two or more gears.
+Housing: a closed box with walls 0.03 to 0.05 thick, split so that the shafts can be laid in; the cover is the other half or one wall, screwed on.
+Shafts: parallel, 0.05 to 0.1 across. Each is held at both ends, in a bearing or a round boss in two opposite walls, with the holes in line. Only the input and the output go on through a wall. A shaft never ends in the air.
+Gears: with M one size for all that mesh, a gear is M * teeth wide halfway up its teeth, and M more on each side to the tips. Two meshing gears lie in one plane with their axes M * (teeth_a + teeth_b) / 2 apart, a tooth of one facing a gap of the other. The housing clears all tips.
+Stages: a small gear drives a large one. The next small gear is fixed on the large one's shaft, beside it in another plane, and drives the next large one.
+Ratio: input turns for one output turn = the product over all meshes of driven teeth / driving teeth. A gear that only sits between two others changes the direction, not the ratio.
+Moves: each shaft, with all gears fixed on it, is one group with one hinge about its own axis. One tie for each mesh, from the driving to the driven shaft: ratio -driving / driven, with both axes pointing the same way.`,
+  },
+  {
+    name: 'Planetary gears',
+    words: ['planetary gear', 'planetary gearset', 'planetary gearbox', 'planetary gear box', 'planetary reduction', 'planetary drive', 'planet gear', 'sun gear', 'epicyclic gear', 'epicyclic gearbox', 'epicyclic gear box', 'epicyclic drive'],
+    about: `Bodies: a housing, a ring gear with teeth on its inside, a sun gear on the input shaft, 3 or 4 equal planet gears, and a carrier with a pin for each planet and the output shaft.
+Teeth: all one size, each gear M * teeth wide halfway up its teeth. ring = sun + 2 * planet. (sun + ring) / number of planets is a whole number, or evenly spaced planets do not fit in.
+Places: sun, ring and carrier share one axis. The planets lie in the plane of the sun, evenly round it, their axes M * (sun + planet) / 2 from its axis. Each meshes with the sun inside and the ring outside, and clears the next planet.
+Held: the ring is fixed in the housing. The carrier, a plate on each side of the planets, holds both ends of every planet pin. The input and output shafts stand in bearings in opposite end walls; the inner end of the sun's shaft turns in the carrier.
+Ratio: with the ring fixed and the carrier as output, sun to carrier is 1 + ring / sun, both turning the same way.
+Moves: sun and carrier each have a hinge about the main axis. Each planet has its own hinge about its pin, "on" the carrier, so that it is carried round. All axes point the same way. Ties: sun to carrier, ratio sun / (sun + ring); carrier to each planet, ratio -ring / planet. The ring has no joint.`,
+  },
+  {
+    name: 'Worm drive',
+    words: ['worm gear', 'worm drive', 'worm wheel', 'worm gearbox', 'worm gear box', 'worm reducer', 'worm and wheel', 'worm and gear'],
+    about: `Bodies: a housing with a cover, a worm on the input shaft, and a worm wheel on the output shaft.
+Worm: a screw thread round a shaft, with 1 start, sometimes 2 to 4, and 3 to 6 turns long. From one ridge to the next is pi * M.
+Wheel: M * teeth wide halfway up its teeth, usually with 20 to 60 teeth. They slant a little to follow the thread, and their tips are often hollowed to wrap round the worm.
+Places: the shafts are square to each other and do not meet. Their axes are half the worm's width plus half the wheel's apart, both measured halfway up the teeth. The middle of the worm lies over the middle plane of the wheel, a ridge in a gap.
+Held: each shaft at both ends, in bearings or bosses in opposite walls: the worm's on either side of the wheel, the wheel's on either side of the worm. Collars keep the worm from sliding.
+Ratio: worm turns for one wheel turn = wheel teeth / starts. With 1 start the wheel usually cannot drive the worm.
+Moves: each shaft has one hinge about its own axis. One tie from worm to wheel, ratio -starts / teeth for a right-handed thread with the worm's axis "+X", the wheel's "+Y" and the wheel below the worm (-Z); plus when the wheel is above, and the other sign again for a left-handed thread.`,
+  },
+  {
+    name: 'Rack and pinion',
+    words: ['rack and pinion', 'pinion and rack', 'rack and gear', 'rack gear', 'gear rack', 'toothed rack'],
+    about: `Bodies: a housing, a rack, a pinion and its shaft, often with a knob or crank.
+Rack: a straight bar with teeth along one side, as long as its travel plus the part that stays in the guide. From tooth to tooth is pi * M.
+Pinion: a small gear, usually 12 to 30 teeth, M * teeth wide halfway up its teeth and fixed on its shaft.
+Places: the shaft is square to the rack. Its axis is M * teeth / 2 from the line halfway up the rack's teeth, a tooth of the pinion in a gap of the rack.
+Held: the shaft at both ends, in bosses in two walls on either side of the rack. The rack slides in a close channel in the housing that backs it up opposite the pinion, so that the teeth cannot part, and is open at the ends to let it out.
+Ratio: one turn of the pinion moves the rack by pi * M * teeth, so each degree by pi * M * teeth / 360 mm.
+Moves: the shaft with the pinion has a hinge about its own axis, the rack a slide along its length. One tie from pinion to rack, ratio pi * M * teeth / 360: minus with the pinion's axis "+Y", the rack's "+X" and the rack below the pinion (-Z), plus when the rack is above. The rack's limits keep its teeth at the pinion.`,
   },
   {
     name: 'Crank and piston',
@@ -236,11 +282,11 @@ const plain = (text) => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(
 
 const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((word) => [word, mechanism])));
 
-// Whole words, singular or plural. Longer names go first, so that "ballpoint pen"
+// Whole words, singular or plural, also "gearboxes". Longer names go first, so that "ballpoint pen"
 // is one mention and not two, and "scissors jack" is no mention of scissors.
 // "Robot" has to be all there is: a robot vacuum or a mowing robot has no arm.
 const pattern = (word) => (word === 'robot' ? '(?<=^ )robot(?=s? $)' : word);
-const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})s?(?= )`, 'g');
+const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
 
 // Said of many mechanisms, so it adds nothing to the count: any more exact name wins.
 const VAGUE = new Set(['linkage']);
@@ -252,7 +298,9 @@ function mostNamed(text) {
     const mechanism = byWord.get(word);
     counts.set(mechanism, (counts.get(mechanism) ?? 0) + (VAGUE.has(word) ? 0 : 1));
   }
-  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const named = [...counts.keys()].map((mechanism) => mechanism.name);
+  const left = [...counts].filter(([mechanism]) => !mechanism.yields?.some((name) => named.includes(name)));
+  return left.sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
 // Once the part has a name, only the name decides: someone showing a drill may

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { drive, pointAt } from '../src/linkage.js';
 import { MECHANISMS, findMechanism } from '../src/mechanisms.js';
 import { emptyPart } from '../src/model.js';
 import { buildPrompt } from '../src/prompt.js';
@@ -23,7 +24,11 @@ test('things with linked pieces are found by the names people say', () => {
     'Winged corkscrew': ['corkscrew', 'a wing corkscrew', 'two wine openers'],
     'Toggle clamp': ['toggle clamp', 'a hold-down clamp'],
     'Scissor jack': ['scissor jack', 'a scissors jack', 'the car jack'],
-    'Hand crank with gears': ['hand crank', 'a crank and gears'],
+    'Hand crank with gears': ['hand crank', 'a crank and gears', 'a hand crank with gears'],
+    'Gearbox or gear train': ['a gear train', 'a gearbox', 'two gearboxes', 'a reduction gear'],
+    'Planetary gears': ['a planetary gearbox', 'planetary gears', 'an epicyclic gear train', 'a planetary reduction gearbox'],
+    'Worm drive': ['a worm gear', 'a worm drive', 'a worm gearbox'],
+    'Rack and pinion': ['a rack and pinion', 'a rack-and-pinion'],
     'Crank and piston': ['a piston engine', 'a crank slider', 'a slider-crank', 'the crankshaft'],
     'Four-bar linkage': ['a four bar linkage', 'a 4-bar linkage', 'a rocker linkage', 'some kind of linkage'],
     'Cam and follower': ['a cam and follower', 'a cam follower', 'the camshaft'],
@@ -39,6 +44,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
   for (const text of [
     'the light from the lamp is bad', 'a headphone jack', 'put it in high gear', 'crank it up', 'vice versa',
     'toggle that off', 'clamp it to the bench', 'my arm is in the way', 'a cork and a screw',
+    'a rack for spices', 'a box of worms', 'the planet Mars', 'a train',
     'lift the table', 'a web cam', 'link the two', 'four bars of soap',
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'pick it up and place it there',
   ]) assert.equal(find('', text), undefined, text);
@@ -48,6 +54,58 @@ test('a longer name is not also a mention of the shorter one inside it', () => {
   assert.equal(find('Scissors jack'), 'Scissor jack');
   assert.equal(find('Vise grips'), 'Scissors or pliers');
   assert.equal(find('', 'a scissors jack\nand these scissors, my scissors'), 'Scissors or pliers');
+});
+
+test('a kind of gears that is named wins over the general word for it', () => {
+  assert.equal(find('', 'a planetary gearbox\nthe gearbox is round\nclose the gearbox'), 'Planetary gears');
+  assert.equal(find('', 'a hand crank\nthe hand crank turns a worm gear'), 'Worm drive');
+  assert.equal(find('Hand crank gearbox'), 'Gearbox or gear train');
+  assert.equal(find('', 'a hand crank with gears\nthe small gear and the large gear'), 'Hand crank with gears');
+});
+
+// The stated ties, tried on gears of the stated sizes. Where two gears touch, both must go the same way equally fast.
+const M = 2;
+const turns = (group, dir, at, more) => ({ id: group, group, type: 'hinge', dir, at, min: -3600, max: 3600, ...more });
+const says = (name, ...texts) => texts.forEach((text) => assert.ok(MECHANISMS.find((m) => m.name === name).about.includes(text), text));
+const near = (a, b, off = 1e-3) => assert.ok(Math.abs(a - b) < off, `${a} is not ${b}`);
+const ride = (joints, ties, id, to) => drive({ joints, ties }, Object.fromEntries(joints.map((j) => [j.id, 0])), id, to).values;
+function meshes(joints, ties, id, a, b, touch, along) {
+  const values = ride(joints, ties, id, 0.1);
+  const [p, q] = [a, b].map((group) => pointAt(joints, values, group, touch)[along] - touch[along]);
+  near(p, q);
+  return p;
+}
+
+test('planetary gears turn by the stated ratio and roll without slipping', () => {
+  says('Planetary gears', '1 + ring / sun', 'ratio sun / (sun + ring)', 'ratio -ring / planet', 'M * (sun + planet) / 2', 'ring = sun + 2 * planet', '"on" the carrier');
+  for (const [sun, planet] of [[12, 18], [24, 12]]) {
+    const ring = sun + 2 * planet;
+    const up = [0, 0, 1];
+    const joints = [turns('sun', up, [0, 0, 0]), turns('carrier', up, [0, 0, 0]), turns('planet', up, [(M * (sun + planet)) / 2, 0, 0], { on: 'carrier' })];
+    const ties = [{ id: 'out', joints: ['sun', 'carrier'], ratio: sun / (sun + ring) }, { id: 'roll', joints: ['carrier', 'planet'], ratio: -ring / planet }];
+    near(ride(joints, ties, 'sun', 360 * (1 + ring / sun)).carrier, 360);
+    assert.ok(meshes(joints, ties, 'sun', 'sun', 'planet', [(M * sun) / 2, 0, 0], 1) > 0.01);
+    near(meshes(joints, ties, 'sun', 'ring', 'planet', [(M * ring) / 2, 0, 0], 1), 0);
+  }
+});
+
+test('the stated ties of a gear train and a rack move the teeth that touch together', () => {
+  says('Gearbox or gear train', 'M * (teeth_a + teeth_b) / 2', 'ratio -driving / driven');
+  const shafts = [turns('small', [0, 0, 1], [0, 0, 0]), turns('large', [0, 0, 1], [(M * (12 + 36)) / 2, 0, 0])];
+  assert.ok(meshes(shafts, [{ id: 'mesh', joints: ['small', 'large'], ratio: -12 / 36 }], 'small', 'small', 'large', [M * 6, 0, 0], 1) > 0.01);
+
+  says('Rack and pinion', 'ratio pi * M * teeth / 360: minus', '"+Y"', '"+X"', '(-Z)');
+  const rack = [turns('pinion', [0, 1, 0], [0, 0, 0]), { id: 'rack', group: 'rack', type: 'slide', dir: [1, 0, 0], min: -500, max: 500 }];
+  assert.ok(meshes(rack, [{ id: 'mesh', joints: ['pinion', 'rack'], ratio: (-Math.PI * M * 20) / 360 }], 'pinion', 'pinion', 'rack', [0, 0, -M * 10], 0) < -0.01);
+});
+
+test('the stated tie of a worm drive moves the wheel as the thread does', () => {
+  says('Worm drive', 'ratio -starts / teeth for a right-handed thread', '"+X"', '"+Y"', '(-Z)', 'pi * M');
+  const [starts, teeth] = [2, 40];
+  const joints = [turns('worm', [1, 0, 0], [0, 0, M * 5]), turns('wheel', [0, 1, 0], [0, 0, (-M * teeth) / 2])];
+  const values = ride(joints, [{ id: 'mesh', joints: ['worm', 'wheel'], ratio: -starts / teeth }], 'worm', 10);
+  // A right-handed thread that turns in place moves back along its axis, by all its starts in one turn.
+  near(pointAt(joints, values, 'wheel', [0, 0, 0])[0], (-starts * Math.PI * M * 10) / 360);
 });
 
 test('linkage alone gives way to any more exact name', () => {

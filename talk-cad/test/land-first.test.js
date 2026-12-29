@@ -1,5 +1,5 @@
-// A look that is all in goes into the model before the next sentence is sent, however many are waiting. One that replaces a rough sketch
-// does not even wait for the sentence that is being answered.
+// A look that is all in goes into the model at once, however many sentences are being answered. Beside a rough sketch only one is, and
+// the next is sent once the look that replaces the sketch is in or dropped.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -23,24 +23,24 @@ async function comes(what, ms = 9000) {
   assert.ok(what(), String(what));
 }
 
-// With a look under way: a sentence overtakes it, a second one waits, the look ends and goes in, and only then the first is answered.
-// `anew`: the look replaces a sketch, so the first is asked anew with the second.
+// With a look under way: a sentence overtakes it, a second one is said, the look ends and goes in, and only then the first is answered.
+// `anew`: the look replaces a sketch, so the first is asked anew with the second. Otherwise the second is on its way before the look ends.
 async function twoSentences({ look, name, first, second, anew = false }) {
   const words = gate();
   bench.answers = [[{ wait: words.opened }, ...first.answer], second.answer];
   await speak(first.text);
   await comes(() => sentWith(first.text).length);
   await speak(second.text);
+  if (!anew) await comes(() => sentWith(second.text).length);
   look.open();
   await comes(() => events().some((e) => e.type === 'reply' && e.text.includes(name)));
   await wait(300);
   assert.ok((await names()).includes(name), 'it goes in while the words are being answered');
-  if (!anew) assert.equal(sentWith(second.text).length, 0, 'the second sentence still waits');
   await bench.page.evaluate(() => (window.slow = 1500)); // so the second sentence is due during the rebuild
   words.open();
   await comes(() => sentWith(second.text).length);
   const [next] = sentWith(second.text);
-  assert.ok(next.prompt.includes(name), 'the request is about the model with what the look found');
+  if (anew) assert.ok(next.prompt.includes(name), 'the request is about the model with what the look found');
   await bench.page.evaluate(() => (window.slow = 0));
   await until((id) => document.querySelector(`#steps li[data-step="${id}"]`), second.name);
   await idle();
@@ -49,7 +49,8 @@ async function twoSentences({ look, name, first, second, anew = false }) {
   const asked = all.findLast((e) => e.type === 'request' && ['look', 'fill'].includes(e.task) && all.some((r) => r.type === 'reply' && r.cause === e.id && r.text.includes(name)));
   const landed = all.filter((e) => e.type === 'landed' && e.cause === asked.id);
   assert.equal(landed.length, 1);
-  assert.ok(all.indexOf(landed[0]) < all.findLastIndex((e) => e.type === 'request' && e.task === 'words'), 'it went in before the second sentence was sent');
+  const lastSent = all.findLastIndex((e) => e.type === 'request' && e.task === 'words');
+  assert.equal(all.indexOf(landed[0]) < lastSent, anew, 'only one that replaces a sketch has the words asked after it');
   return next;
 }
 
@@ -78,7 +79,7 @@ test('a look that replaces a rough sketch goes in first, and the words it lacks 
   assert.equal(await size('Width').inputValue(), '95 mm', 'the size set by hand is kept');
 });
 
-test('a look at a new side goes in before the second sentence, as an undo step of its own', async () => {
+test('a look at a new side goes in while two sentences are being answered, as an undo step of its own', async () => {
   await wait(3000); // since the last look
   const look = gate();
   bench.looks = [[{ wait: look.opened }, { say: 'One more.' }, peg('fromlook', 35)]];
@@ -92,7 +93,7 @@ test('a look at a new side goes in before the second sentence, as an undo step o
   });
   const has = async (...want) => assert.deepEqual((await names()).filter((id) => ['endpeg', 'fromlook', 'lastpeg'].includes(id)).sort(), want);
   await has('endpeg', 'fromlook', 'lastpeg');
-  assert.equal(sentWith('There is a peg near the left end').length, 1, 'words that are still in the model are not asked again');
+  for (const words of ['There is a peg near the left end', 'And there is one more beside the middle']) assert.equal(sentWith(words).length, 1, 'neither is asked again');
   await bench.page.click('#undo');
   await has('endpeg', 'fromlook');
   await bench.page.click('#undo');

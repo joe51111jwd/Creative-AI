@@ -998,14 +998,14 @@ test('a quick request adds what is named and missing, and never announces that s
   const rule = (n) => QUICK_GUIDE.split('\n').find((l) => l.startsWith(`${n}. `));
   assert.match(rule(5), /not in the model yet, also in passing .*or in words that seem to take it away .*misheard.*Add a stand-in/);
   assert.match(rule(6), /take away something that is in the model\. .*misheard.*change nothing and never say that it is or will be removed\. .*looking at it/);
-  assert.doesNotMatch(rule(7), /tak(e|ing)|remov/);
+  assert.doesNotMatch(rule(8), /tak(e|ing)|remov/);
 });
 
 test('a quick request hollows the body that is said to be hollow or open, in the form that can be built', async () => {
   const rule = QUICK_GUIDE.split('\n').find((l) => l.startsWith('4. '));
   assert.match(rule, /hollow, empty inside or open on a side .*own step again, with its id and everything else it had, .*wall size from the list .*Never cut an inside out/);
-  assert.match(rule, /Opening, closing or lifting a lid is a movement and makes nothing hollow: that is 3 when its joint is listed, or else 7\./);
-  assert.match(QUICK_GUIDE, /\n7\. Anything else: /);
+  assert.match(rule, /Opening, closing or lifting a lid is a movement and makes nothing hollow: that is 3 when its joint is listed, or else 8\./);
+  assert.match(QUICK_GUIDE, /\n8\. Anything else: /);
   const { hollow } = JSON.parse(`{${rule.match(/"hollow":\{.*?\}/)[0]}}`);
   const part = emptyPart();
   const lid = { id: 'lid', type: 'extrude', depth: 20, shape: { kind: 'rect', w: 60, h: 40 } };
@@ -1027,6 +1027,13 @@ test('a quick request may move and limit the joints that are there, and lists th
   applyLine(part, { feature: { id: 'tray', type: 'extrude', group: 'tray', depth: 5, shape: { kind: 'rect', w: 40, h: 30 } } });
   applyLine(part, { joint: { id: 'tray_slide', type: 'slide', group: 'tray', axis: '-Y', min: 0, max: 35, now: 10 } });
   assert.match(quickAsk({ part }), /Joints, "now" being [^\n]*:\n\{"id":"tray_slide",.*"min":0,"max":35,"now":10\}/);
+});
+
+test('a quick request changes a step they describe differently, but not a size they gave or a step they only point at', () => {
+  const rule = QUICK_GUIDE.split('\n').find((l) => l.startsWith('7. '));
+  assert.match(rule, /how something in the model really is: .*rounder.*deeper.*further forward\. Send its own step again, with its id and all else it had, .*about a quarter/);
+  assert.match(rule, /marked guess may change instead, with "source":"guess"\. When it is marked said, ruler, tap or typed, or they only point at it or call it wrong but not how, go to 8\./);
+  assert.match(QUICK_GUIDE, /\n8\. Anything else: send one \{"say"\} line/);
 });
 
 test('a quick request says how to place a cut so that it can be seen', () => {

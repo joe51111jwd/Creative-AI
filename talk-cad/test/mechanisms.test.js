@@ -52,6 +52,9 @@ test('things with linked pieces are found by the names people say', () => {
     ],
     'Scotch yoke or quick return': ['a scotch yoke', 'a Scotch-yoke engine', 'a slotted yoke', 'a quick return mechanism', 'a quick-return with a slotted lever', 'a crank and slotted lever', 'a shaper mechanism'],
     'Four-bar linkage': ['a four bar linkage', 'a 4-bar linkage', 'a rocker linkage', 'some kind of linkage'],
+    Pantograph: [
+      'a pantograph that copies drawings', 'two pantographs', 'a pantograph linkage', 'a drawing copier', 'a copying linkage', 'a copying arm with a pen', 'a pen on a pantograph', 'a tracing arm',
+    ],
     'Walking leg': ['a walking robot with four legs', 'a hexapod', 'a walking mechanism', 'one robot leg', 'a Strandbeest', 'the Klann linkage', "Jansen's linkage", 'a Jansen linkage', 'a quadruped robot', 'two walking robots'],
     'Cam and follower': ['a cam and follower', 'a cam follower', 'the camshaft'],
     'Scissor lift': ['a scissor lift', 'a scissors lift', 'a lift table', 'a small scissor table'],
@@ -128,6 +131,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a V8 engine cover', 'a V twin engine mount', 'an inline four engine cover', 'car engine mounts', 'a cover for my car engine', 'a mount for an old four cylinder engine', 'a cover for an engine with four cylinders',
     'an inline 4 pin header', 'a straight 4 mm rod', 'four cylinders', 'version V8',
     'bicycle pump holder', 'a holder for a bicycle pump', 'a bike pump', 'a water pump bracket', 'pump it up', 'a soap pump', 'a heat pump', 'a syringe', 'a garden hose',
+    'a train pantograph', 'the pantograph of a model train', 'a copy of this', 'copy the arm', 'trace the drawing',
     'a different gear', 'different gears', 'a robot with differential drive', 'a differential equation',
   ]) assert.equal(find('', text), undefined, text);
 });
@@ -620,6 +624,56 @@ test('the stated ties of a crane lift the hook as fast as the rope runs and keep
   assert.ok(top[2] > 100);
 });
 
+test('the pen of a pantograph with the stated bars copies the way of the tracer at the stated scale', () => {
+  says('Pantograph', 'L / S from the fixed pivot', 'L / S from the apex', 'L / S along short bar 1 and L - L / S along short bar 2', '360 / 120 = 3', 'four hinges about "+Z"',
+    'on the base, -45 to 45', '"on" long bar 1, -45 to 60', 'both -180 to 180', 'groups short bar 1 and short bar 2, at the tracer', '0.05 to 0.06 wide', 'no further than 0.1 from the pivot');
+  const { about } = MECHANISMS.find((m) => m.name === 'Pantograph');
+  const pose = about.match(/\nModel it in this pose.*/)[0];
+  const L = 300;
+  const across = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  for (const S of [1.5, 2, 2.5, 3]) {
+    const stated = (what) => {
+      const place = pose.match(new RegExp(`${what} \\(([^()]+), ([^()]+)\\)`)).slice(1);
+      return [...place.map((v) => evaluate(v, { L, S })), 0];
+    };
+    const [pivot, apex, one, two, tracer, pen] = ['fixed pivot at', 'apex', 'pin of short bar 1', 'pin of short bar 2', 'tracer', 'pen'].map(stated);
+    [[pivot, apex, L], [apex, pen, L], [pivot, one, L / S], [apex, two, L / S], [one, tracer, L / S], [two, tracer, L - L / S]].forEach(([p, q, long]) => near(across(p, q), long));
+
+    const hinge = (group, at, min, max, on) => ({ id: group, group, on, type: 'hinge', axis: '+Z', at, min, max, now: 0 });
+    const part = {
+      ...emptyPart(),
+      joints: [hinge('long_1', pivot, -45, 45), hinge('long_2', apex, -45, 60, 'long_1'), hinge('short_1', one, -180, 180, 'long_1'), hinge('short_2', two, -180, 180, 'long_2')],
+      ties: [{ id: 'tracer', groups: ['short_1', 'short_2'], at: tracer }],
+    };
+    assert.deepEqual(linkageProblems(part), []);
+
+    const mechanism = mechanismOf(part);
+    let values = Object.fromEntries(part.joints.map((j) => [j.id, 0]));
+    const at = (group, p) => pointAt(mechanism.joints, values, group, p);
+    const reached = [[tracer, pen]];
+    for (const [turn, open] of [[-45, -45], [-45, 60], [0, 30], [20, -20], [45, 60], [45, -45]]) {
+      for (const [id, to, held] of [['long_1', turn, 'long_2'], ['long_2', open, 'long_1']]) {
+        const moved = drive(mechanism, values, id, to, [held]);
+        assert.equal(moved.stuck, null, `${id} to ${to} at scale ${S}`);
+        values = moved.values;
+      }
+      const [t, p] = [at('short_2', tracer), at('long_2', pen)];
+      near(across(t, at('short_1', tracer)), 0);
+      near(across(p, pivot) / across(t, pivot), S, S / 100);
+      near(p[0] * t[1] - p[1] * t[0], 0, 0.1);
+      for (const [t0, p0] of reached) {
+        assert.ok(across(t, t0) > 10, 'the tracer goes to another place');
+        near(across(p, p0) / across(t, t0), S, S / 100);
+      }
+      reached.push([t, p]);
+      // Bars in one layer stay apart, and the tracer clears the base.
+      const shut = Math.sin(((open + 2 * Math.asin(0.6) * (180 / Math.PI)) * Math.PI) / 180);
+      assert.ok(Math.min(L / S, L - L / S) * shut > 2 * 0.06 * L);
+      assert.ok(across(t, pivot) > 0.15 * L);
+    }
+  }
+});
+
 test('the stated tie rod turns both front wheels by the same angle', () => {
   says('Wheels on axles', '-360 to 360 degrees', '-30 to 30', '"on" the left upright', 'groups tie rod and right upright, at the end of the right arm');
   const up = [0, 0, 1];
@@ -874,6 +928,8 @@ test('linkage alone gives way to any more exact name', () => {
   assert.equal(find('Toggle clamp linkage'), 'Toggle clamp');
   assert.equal(find('', 'a linkage with a hinge'), 'Hinge');
   assert.equal(find('', 'a four bar linkage beside a hinge'), 'Four-bar linkage');
+  assert.deepEqual(findAll('', 'a four bar linkage'), ['Four-bar linkage']);
+  assert.deepEqual(findAll('', 'a pantograph, a copying linkage with a pen'), ['Pantograph']);
 });
 
 test('no two entries have the same name or share a word', () => {

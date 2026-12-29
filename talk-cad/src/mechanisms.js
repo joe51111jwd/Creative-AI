@@ -55,6 +55,7 @@ Moves: the screw turns about its own axis and travels along it toward the fixed 
   {
     name: 'Ballpoint pen',
     words: ['ballpoint', 'ball point', 'ballpoint pen', 'click pen', 'biro', 'pen'],
+    yields: ['Pantograph'],
     about: `Bodies: a hollow barrel, often in two halves screwed together, a tapered tip, an ink refill, a small spring, a push button with its cam, and a clip. All but the clip are round and share one long axis.
 Barrel: a tube 0.07 to 0.09 across with walls about 0.01, narrowing over the front 0.1 to a hole just wider than the refill's point.
 Refill: a thin tube 0.02 to 0.04 across and 0.7 to 0.8 long, with a finer metal point at the front.
@@ -321,6 +322,25 @@ Model it in a pose where the coupler and the rocker are not in one line, with th
 Joints: the crank turns about its pivot on the base, 0 to 360. The coupler turns about its pin on the crank, "on" the crank. The rocker turns about its own pivot on the base. Coupler and rocker get wide limits.
 Ties: one pin, groups coupler and rocker, at the pin that joins them.
 Moves: the crank goes round, the rocker swings to and fro and the coupler does some of both. With opposite bars equally long, the coupler stays parallel to the base.`,
+  },
+  {
+    name: 'Pantograph',
+    words: [
+      'pantograph', 'pantagraph', 'drawing copier', 'drawing enlarger', 'copying linkage', 'copying arm', 'copying mechanism', 'tracing arm', 'tracing linkage',
+    ],
+    about: `Bodies: a base or table clamp with the fixed pivot, two long bars, two short bars, a tracing pin, a pen holder, a foot, and pins with washers. All bars lie level above the paper.
+Sizes: L is a long bar from end pin to end pin, and the sizes here are shares of it. S is the scale, how many times larger the copy is, from 1.5 to 3.
+Bars: flat strips with round ends, 0.05 to 0.06 wide and 0.015 to 0.025 thick. Long bar 1 goes from the fixed pivot to the apex, long bar 2 from the apex to the pen. Short bar 1 is pinned to long bar 1 at L / S from the fixed pivot, short bar 2 to long bar 2 at L / S from the apex. The two short bars meet at the tracer, L / S along short bar 1 and L - L / S along short bar 2. So the short bars and the parts of the long bars between them and the apex form a parallelogram. Never guess these lengths: with any other the copy is distorted.
+Line: fixed pivot, tracer and pen are always on one straight line, in this order. The scale is the distance from pivot to pen over the distance from pivot to tracer.
+Example: L = 300 and S = 3 give L / S = 100. Short bar 1 is pinned 100 from the fixed pivot, short bar 2 100 from the apex, and the tracer is 100 along short bar 1 and 200 along short bar 2. With the pen 360 from the pivot the tracer is at 120, and 360 / 120 = 3. For a copy 3 times smaller, swap pen and tracer.
+Model it in this pose, as (along, across) from the fixed pivot at (0, 0): apex (0.6 * L, 0.8 * L), pin of short bar 1 (0.6 * L / S, 0.8 * L / S), pin of short bar 2 (0.6 * L + 0.6 * L / S, 0.8 * L - 0.8 * L / S), tracer (1.2 * L / S, 0), pen (1.2 * L, 0).
+Holes: for other scales each bar has a row of equal holes along its middle line, each marked with its scale. On both long bars and on short bar 1 they are at L / S, on short bar 2 at L - L / S from its pin. For L = 300 the scales 1.5, 2, 2.5 and 3 are at 200, 150, 120 and 100, and on short bar 2 at 100, 150, 180 and 200. Both short bars are thus 2 / 3 * L from their pin to the last hole. To change the scale, move all three pins of the short bars to the holes with the same mark.
+Layers: two are enough. Long bar 1 and short bar 2 are in the lower one, long bar 2 and short bar 1 in the upper one, with a washer or a gap of 0.3 to 1 mm between them. Bars in the same layer are parallel and never meet.
+Pins: all upright. Each is fixed in one bar and turns freely in the other, 0.2 mm wider all round, with a flat head above and below. The fixed pivot is a post on the base, up into long bar 1. The base stays below the bars and reaches no further than 0.1 from the pivot, so that the tracer clears it.
+Down to the paper: the tracing pin is the pin of the two short bars, fixed in short bar 2, and ends in a blunt point. The pen holder is an upright tube with a clamp screw at the end of long bar 2. A smooth round foot under the apex, on long bar 1, keeps the bars level.
+Joints: four hinges about "+Z". Long bar 1 turns about the fixed pivot on the base, -45 to 45. Long bar 2 turns about the apex, "on" long bar 1, -45 to 60. Short bar 1 turns about its pin "on" long bar 1, short bar 2 about its pin "on" long bar 2, both -180 to 180. Tracing pin and foot belong to the group of their bar, the pen holder to that of long bar 2.
+Ties: one pin, groups short bar 1 and short bar 2, at the tracer. The other pins are the hinges.
+Moves: it has two free movements, so two joints are driven, those of the two long bars, and the short bars follow. Together they take the tracer anywhere over the drawing, and the pen makes the same path S times as large, the same way up.`,
   },
   {
     name: 'Walking leg',
@@ -819,6 +839,7 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // The iris of an eye and the flower are no mechanism.
 // A clockwork toy is wound up and has no pendulum, and a quartz movement is bought whole.
 // A holder for a pump is no pump.
+// The pantograph on the roof of a train takes current from a wire and copies nothing.
 // A water pump with a piston is a piston pump, not a gear pump.
 // A head for a tripod is no tripod, nor is a tripod mount. A telescopic sight is an optic.
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
@@ -833,6 +854,7 @@ const ONLY = {
   'toy car': `toy car${STEERS}`,
   'model car': `model car${STEERS}`,
   differential: 'differential(?! (?:drives?|equations?|pressures?) )',
+  pantograph: '(?<! (?:train|tram|railway|locomotive|trolley|bus) )pantograph(?!s? (?:of|on|for|from) (?:an?|the|my) (?:\\w+ )?(?:train|tram|locomotive|trolley|bus)s? )',
   iris: '(?<! (?:eye|eyes|his|her) )iris(?! (?:flowers?|scanners?|recognition|of (?:an?|the|my|your) eyes?) )',
   clockwork: '(?<! like )clockwork(?! (?:toy|car|train|mouse|robot|motor)s? )', 'clock movement': '(?<! (?:quartz|battery) )clock movement',
   tripod: TRIPOD, telescopic: 'telescopic(?! (?:sight|lens))',

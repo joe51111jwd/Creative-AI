@@ -4653,6 +4653,43 @@ test('"raise the lid 2 mm", "lower the lid by 2 mm" and "move the lid 2 mm highe
   }
 });
 
+test('a move by a rough distance, as in "about 5 mm" or "over 5 mm", goes as far as the plain one', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
+  const step = (id, group, more) => ({ id, type: 'extrude', at: [1, 2, 30], ...(group && { group }), ...more });
+  const part = { ...emptyPart(), params: { h: size('Height', 40) }, features: [step('body'), step('hole', '', { type: 'hole' }), step('cover', 'lid'), step('seat', 'seat')] };
+  const moved = (said, more = {}, unit = 'mm') => stepsMoved(said, { ...part, ...more }, unit, 100);
+  const same = {
+    'move the hole 5 mm to the left': ['move the hole about 5 mm to the left', 'move the hole around 5 mm to the left', 'move the hole roughly 5 mm to the left', 'move the hole maybe 5 mm to the left', 'Move the hole, like, 5 mm to the left.',
+      'move the hole over 5 mm to the left', 'move the hole over about 5 mm to the left', 'move the hole over by 5 mm to the left', 'move the hole by like maybe 5 mm to the left', 'okay, can you move the hole about five millimetres to the left, please?'],
+    'move the hole left by 5 mm': ['move the hole left by maybe 5 mm', 'move the hole left about 5 mm', 'move the hole left maybe by 5 mm', 'move the hole left over 5 mm'],
+    'shift the hole up half an inch': ['shift the hole up about half an inch', 'shift the hole up by roughly half an inch'],
+    'slide the seat 5 back': ['slide the seat like 5 back', 'slide the seat over 5 back'],
+    'raise the lid by 2 mm': ['raise the lid by about 2 mm', 'raise the lid maybe 2 mm'],
+    'move the lid 2 mm higher': ['move the lid about 2 mm higher'],
+  };
+  for (const [plain, rough] of Object.entries(same)) {
+    assert.ok(moved(plain), plain);
+    for (const said of rough) assert.deepEqual(moved(said), moved(plain), said);
+  }
+  assert.deepEqual(moved('move the hole about 1 to the left', {}, 'in'), moved('move the hole 1 to the left', {}, 'in'));
+
+  for (const said of ['move the hole about 5 mm', 'move the hole over to the left', 'move the hole by over 5 mm to the left', 'move the hole about 5 or 6 mm to the left', 'move the hole about 5 degrees to the left', 'move the hole about 5 mm to the left of the slot',
+    'move the hole like the slot', "don't move the hole about 5 mm to the left", 'move the handle about 5 mm to the left', 'raise the lid to about 10 mm']) assert.equal(moved(said), null, said);
+  const rough = ['move the lid about 5 mm to the left', 'move the lid over 5 mm to the left', 'move the lid left by maybe 5 mm'];
+  for (const said of rough) {
+    assert.ok(moved(said), said);
+    assert.equal(moved(said, { features: [...part.features, step('more', '', { label: 'Lid' })] }), null, `${said}, with two of that name`);
+    for (const type of ['hinge', 'slide']) {
+      const joints = [{ id: 'joint', type, group: 'lid', axis: '+X', at: [0, 0, 0], min: 0, max: 90, now: 0 }];
+      assert.equal(moved(said, { joints }), null, `${said}, on a ${type}`);
+    }
+  }
+  const back = { features: [...part.features, step('pad', 'seat_back')] };
+  for (const said of ['slide the seat back about 5 mm', 'slide the seat back over 5 mm']) assert.equal(moved(said, back), null, 'the piece may be the seat back');
+  const named = { features: [...part.features, step('height', 'height')] };
+  for (const said of ['lower the height by about 5 mm', 'raise the height by maybe 5 mm']) assert.equal(moved(said, named), null, `${said}, which is about the size`);
+});
+
 test('a move that is not clear, or takes more than the step itself, is left to Claude', () => {
   const step = (id, group, more) => ({ id, type: 'extrude', at: [0, 0, 0], ...(group && { group }), ...more });
   const features = [step('body'), step('holes', '', { type: 'hole' }), step('cover', 'lid'), step('knob', 'lid'), step('seat', 'seat'), step('pad', 'seat_back')];

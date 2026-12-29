@@ -3999,11 +3999,13 @@ export function putBackIn(part, was, { steps, groups }) {
 }
 
 const WAY = '(?:to the )?(?:left|right)|up|down|forwards?|back(?:wards?)?|to the (?:front|back)';
-const moveBy = (way) => new RegExp(`^(?:move|shift|slide|nudge) the (?<name>.+?) (?:(?:by )?# (?<after>${way})|(?<before>${way}) (?:by )?#)$`);
+// The "over" of "move the hole over 5 mm to the left" adds nothing. In "by over 5 mm" it is more than that, so there it doesn't fit.
+const moveBy = (way) => new RegExp(`^(?:move|shift|slide|nudge) the (?<name>.+?) (?:(?:over )?(?:by )?# (?<after>${way})|(?<before>${way}) (?:over )?(?:by )?#)$`);
 const MOVE = moveBy(WAY);
 const MOVE_HIGHER = moveBy('higher|lower');
 const RAISE = /^(?<verb>raise|lift|lower) the (?<name>.+?) (?:by )?#$/;
 const NUDGE = new RegExp(`^nudge the (?<name>.+?) (?<before>${WAY})$`);
+const ROUGH_WAY = new RegExp(`(?: (?:${UNSURE}|(?:somewhere )?(?:about|around)|like))+(?= (?:by )?#)`, 'g'); // "by about 5 mm", "maybe by 5 mm"
 const BY_A_BIT = new RegExp(`(?<= )${A_BIT}(?= |$)`);
 const WAYS = { left: [0, -1], right: [0, 1], forward: [1, -1], front: [1, -1], back: [1, 1], up: [2, 1], higher: [2, 1], down: [2, -1], lower: [2, -1] }; // the axis, and which way along it
 
@@ -4033,7 +4035,7 @@ function littleWay(longest, unit) {
 }
 
 // The move that a sentence asks for, or null: { value, unit, name, and the way as `before` or `after` the distance, `before` when there is none }.
-// `mayResize` tells that the words can also be about a size, and `numbered` is the name with a bare number that may belong to it, as in "raise the rib 2".
+// `mayResize` has the words, without "about" and the like, when they can also be about a size, and `numbered` is the name with a bare number that may belong to it, as in "raise the rib 2".
 function moveAsked(spoken, fallbackUnit, longest, question) {
   const { words: w, sizes } = readSizes(withoutStart(plainWords(spoken), question));
   if (!sizes.length) {
@@ -4046,13 +4048,14 @@ function moveAsked(spoken, fallbackUnit, longest, question) {
   const said = w.slice(from, to);
   const unit = given ?? fallbackUnit;
   if (!(value > 0) || !Object.hasOwn(MM, unit) || (!given && (workshopFraction(said) || (saysHundreds(said, 0) && !HUNDREDS_IN.has(unit))))) return null;
-  const sentence = [...w.slice(0, from), '#', ...w.slice(to)].join(' ');
+  const sentence = [...w.slice(0, from), '#', ...w.slice(to)].join(' ').replace(ROUGH_WAY, '');
+  const mayResize = sentence.replace('#', said.join(' '));
   const asked = MOVE.exec(sentence);
   if (asked) return { ...asked.groups, value, unit };
   const higher = MOVE_HIGHER.exec(sentence);
-  if (higher) return { ...higher.groups, value, unit, mayResize: true };
+  if (higher) return { ...higher.groups, value, unit, mayResize };
   const { verb, name } = RAISE.exec(sentence)?.groups ?? {};
-  return name ? { name, after: verb === 'lower' ? 'down' : 'up', value, unit, mayResize: true, numbered: given ? null : `${name} ${value}` } : null;
+  return name ? { name, after: verb === 'lower' ? 'down' : 'up', value, unit, mayResize, numbered: given ? null : `${name} ${value}` } : null;
 }
 
 // What "move the holes 5 mm to the left", "shift the ribs up by 3 mm" or "raise the lid 2 mm" does: { name, steps: as they are after it, value, unit, way }.
@@ -4066,7 +4069,7 @@ export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0, quest
   if (numbered && stepsNamed(numbered, part).length) return null;
   const steps = stepsMeant(name, part);
   if (!steps || leavesRest(steps, part)) return null;
-  if (mayResize && quickEdits(spoken, part, fallbackUnit)) return null; // "lower the height by 5 mm"
+  if (mayResize && quickEdits(mayResize, part, fallbackUnit)) return null; // "lower the height by 5 mm"
 
   const [side] = (before ?? after).split(' ').slice(-1);
   const [k, sign] = WAYS[side.replace(/(?<=back)wards?$|s$/, '')];

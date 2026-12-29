@@ -2172,11 +2172,18 @@ const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); //
 
 const closerNamed = (words, text) => closerAsked(words, text, s.part, camera.live);
 
+const ALONE = /^(?:(?:show (?:me )?(?:only|just)|hide (?:everything|all) (?:except(?: for)?|but)|isolate) the (.+)|show (?:me )?the (.+) (?:only|alone|on its own))$/;
+const HIDES_OTHERS = /^hide (?:everything else|(?:all )?the (?:(rest|others)|(other) pieces))$/;
+
 // The piece that "show only the lid" names, or for "hide everything else" the one named last, if that is on screen.
+// "Hide the rest" may mean an arm rest, so not when a step or piece is called something like it.
 function aloneAsked(words) {
-  const m = /^(?:show (?:me )?(?:(?:only|just) the (.+)|the (.+) (?:only|alone|on its own))|hide everything (?:(?:except(?: for)?|but) the (.+)|else))$/.exec(words);
-  if (!m) return null;
-  const said = m[1] ?? m[2] ?? m[3];
+  const m = ALONE.exec(words);
+  const others = HIDES_OTHERS.exec(words);
+  if (!m && !others) return null;
+  const word = others?.[1] ?? others?.[2];
+  if (word && isNameIn(word, { ...s.part, name: '' })) return null;
+  const said = m?.[1] ?? m?.[2];
   const name = said ?? (lastNamed.of === s ? lastNamed.name : null);
   const alone = name && aloneNamed(name, s.part);
   return alone && (said || alone.shown.some((f) => !f.off)) ? name : null;

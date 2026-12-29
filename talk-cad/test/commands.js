@@ -24,7 +24,7 @@ assert.ok(filming.every(Boolean));
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-export function appWith({ part, pieces, inFlight = [], recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], past = [], future = [], invented = false, filmInMaking = false, records = true, listed = !recording }) {
+export function appWith({ part, pieces, inFlight = [], recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], past = [], future = [], invented = false, filmInMaking = false, records = true, listed = !recording, lastNamed = null }) {
   const called = [];
   let answer = '';
   const known = {
@@ -59,6 +59,7 @@ export function appWith({ part, pieces, inFlight = [], recording = false, mode =
     cancelUnanswered: () => waiting.length && called.push('cancel'),
     newPart: () => (example || part.features.length || waiting.length) && called.push('new part'),
   };
+  known.lastNamed = { name: lastNamed, of: known.s };
   const env = new Proxy(known, {
     has: (_, name) => typeof name === 'string' && !(name in globalThis),
     get: (_, name) => (typeof name === 'symbol' ? undefined : name in known ? known[name] : () => called.push(name)),

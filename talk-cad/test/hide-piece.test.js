@@ -1,5 +1,6 @@
 // A whole piece is hidden and shown again by voice, without a request.
 import assert from 'node:assert/strict';
+import { appWith } from './commands.js';
 import { bench, dimsAre, idle, openPage, speak, test, until, wait } from './page.js';
 
 openPage();
@@ -195,6 +196,15 @@ test('"show only the lid" leaves one of three pieces, and one Undo or "show ever
   await said('Everything is back.');
   await hiddenAre();
   assert.equal(await part(), three);
+  for (const asked of [['Hide all but the lid'], ['Isolate the lid'], ['Zoom in on the lid', 'Hide the others']]) {
+    for (const words of asked) await speak(words);
+    await said(ONLY);
+    await hiddenAre('body', 'foot');
+    await speak('Show everything');
+    await said('Everything is back.');
+    await hiddenAre();
+    assert.equal(await part(), three);
+  }
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 
   bench.answers = [[{ say: 'Which back?' }]];
@@ -204,6 +214,22 @@ test('"show only the lid" leaves one of three pieces, and one Undo or "show ever
   await hiddenAre();
   assert.equal(wordsSent(), from + 1);
   assert.match(bench.asked.findLast((a) => /^NEW words:/m.test(a.prompt)).prompt, /I hid everything except the lid myself, which is these steps: "body", "foot"/);
+});
+
+test('the ways to show one piece alone need a piece that is known, and "hide the rest" may be about a rest', () => {
+  const [base, top] = [{ ...CASE[0], group: 'base' }, { ...CASE[1], group: 'lid' }];
+  const having = (features, lastNamed) => appWith({ part: { name: 'Phone rest', params: [], joints: [], features }, pieces: features.length, lastNamed });
+  const OTHERS = ['Hide everything else', 'Hide all the other pieces', 'Hide the other pieces.', 'Hide the others', 'Hide all the others', 'Okay, hide the rest please'];
+  const { runs, splits } = having([base, top], 'lid');
+  for (const words of ['Hide all but the lid.', 'hide all except the lid', 'hide all, except for the lid', 'Isolate the lid', 'yeah, isolate the lid', ...OTHERS]) assert.equal(runs(words), 'showAlone', words);
+  assert.deepEqual(splits('Hide the others and zoom in'), ['hide the others', 'zoom in']);
+  for (const words of ['hide all but the handle', 'isolate the handle', 'isolate the lid and the base', 'hide the rest of the lid']) assert.equal(runs(words), false, words);
+  for (const [features, last] of [[[base, top]], [[base, { ...top, off: true }], 'lid']]) {
+    for (const words of OTHERS) assert.equal(having(features, last).runs(words), false, `${words}, last named: ${last}`);
+  }
+  for (const group of ['rest', 'arm_rest']) assert.equal(having([base, top, { ...top, id: 'pad', group }], 'lid').runs('Hide the rest'), 'hideSteps', group);
+  assert.equal(having([base, top, { ...top, id: 'arm_rest', group: undefined }], 'lid').runs('Hide the rest'), false, 'Claude knows the arm rest');
+  assert.equal(having([base, top, { ...top, id: 'pad', group: 'other' }], 'lid').runs('Hide the other'), 'hideSteps');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

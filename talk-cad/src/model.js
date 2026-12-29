@@ -4727,7 +4727,7 @@ const POLITE_START = `no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so|${OOPS
 const START = new RegExp(`^(?:(?:${POLITE_START})[\\s,.!]+)+`, 'i');
 const GOING_ON = 'alright|all right|well|then|great|cool|nice|perfect';
 const YES = 'yeah|yes|yep|yup';
-const ACTION = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|erase|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate|straighten|reset|continue|carry on|keep going|pick up where"
+const ACTION = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|isolate|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|erase|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate|straighten|reset|continue|carry on|keep going|pick up where"
   + '|(?:slide|pull|push|scoot|swing|lift|fold|flip|tilt|turn|spin|stop|pause|play|hold|scrap|ditch) (?:the|it|that|this|those|them|both|everything|on|off|listening|reading)|(?:stop|pause)$';
 const COMMAND_VERB = `${ACTION}|make|let|let['’]s|the|its?|that|this|i|we|in|from|what|how|where|which|is|are|does|can|could`;
 // "I want to undo that", "just undo that": a wish counts only before a verb that begins a command. "Make" is not one of them, as

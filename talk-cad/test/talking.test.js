@@ -68,6 +68,81 @@ test('a step the kernel cannot build is sent back once', async () => {
   assert.match(repairs[0].prompt, /error in "big_round"/);
 });
 
+const tooRound = [{ say: 'Rounding more.' }, { feature: { id: 'big_round', type: 'fillet', r: 90, edges: { dir: 'X' } } }, { ask: 'How round is it?' }];
+const repairs = () => bench.asked.filter((a) => /could not build/.test(a.prompt)).length;
+const repairBegins = async (from) => {
+  for (let i = 0; i < 100 && repairs() === from; i++) await wait(50);
+  assert.equal(repairs(), from + 1);
+};
+
+test('words go ahead of a repair that has changed nothing yet', async () => {
+  await idle();
+  const from = repairs();
+  bench.answers = [tooRound, [{ wait: 5000 }, { remove: 'big_round' }], [{ say: 'Longer.' }, { param: 'width', value: 75, source: 'said' }]];
+  await speak('round the long edges far too much');
+  await repairBegins(from);
+  assert.equal(await text('#ask-text'), 'How round is it?', 'its question is not held back by the repair');
+  const began = Date.now();
+  await speak('Stretch it out to where my thumb is.');
+  await until(() => document.querySelector('#said').textContent === 'Longer.');
+  await until(() => [...document.querySelectorAll('.dim')].some((d) => d.textContent === '75 mm'));
+  assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms`);
+  const next = spoken().at(-1).prompt;
+  assert.match(next, /NEW words:\nStretch it out/, 'the words already answered are not new again');
+  assert.match(next, /error in "big_round"/);
+  await idle();
+  await wait(5000);
+  assert.equal(await steps(), 5, 'the dropped repair never lands');
+  assert.equal(await bench.page.locator('#steps em').count(), 1, 'the refused step still shows its problem');
+  await speak('Undo that.');
+  await until(() => ![...document.querySelectorAll('.dim')].some((d) => d.textContent === '75 mm'));
+  assert.equal(await steps(), 5);
+  await speak('Undo that.');
+  await until(() => document.querySelectorAll('#steps li').length === 4);
+});
+
+const thickness = async (want) => {
+  for (let i = 0; i < 60 && (await size('Metal thickness').inputValue()) !== want; i++) await wait(50);
+  assert.equal(await size('Metal thickness').inputValue(), want);
+};
+
+test('a plain size change does not wait for a repair either', async () => {
+  const from = repairs();
+  bench.answers = [tooRound, [{ wait: 5000 }, { remove: 'big_round' }]];
+  await speak('round the long edges far too much');
+  await repairBegins(from);
+  const asked = spoken().length;
+  const began = Date.now();
+  await speak('Make the metal thickness three millimeters');
+  await thickness('3 mm');
+  await idle();
+  assert.ok(Date.now() - began < 1500, `${Date.now() - began} ms`);
+  assert.equal(spoken().length, asked);
+  await speak('Undo that.');
+  await thickness('4 mm');
+  await speak('Undo that.');
+  await until(() => document.querySelectorAll('#steps li').length === 4);
+});
+
+test('once a repair has changed the part, words wait for it to end', async () => {
+  await idle();
+  const from = repairs();
+  const smaller = { feature: { ...tooRound[1].feature, r: 0.5 } };
+  bench.answers = [tooRound, [{ remove: 'big_round' }, { wait: 2500 }, smaller], [{ say: 'Heard you.' }]];
+  await speak('round the long edges far too much');
+  await repairBegins(from);
+  await until(() => document.querySelectorAll('#steps li').length === 4);
+  const asked = spoken().length;
+  await speak('And tell me when it is done.');
+  await wait(1500);
+  assert.equal(spoken().length, asked, 'nothing is asked while the repair is half applied');
+  await until(() => document.querySelector('#said').textContent === 'Heard you.');
+  assert.equal(await steps(), 5);
+  await idle();
+  await speak('Undo that.');
+  await until(() => document.querySelectorAll('#steps li').length === 4);
+});
+
 test('a dropped connection keeps the words and offers another try', async () => {
   bench.answers = [new Error('gone'), [{ say: 'Added a rib.' }, { note: 'rib added' }]];
   await speak('there is a rib in the corner');

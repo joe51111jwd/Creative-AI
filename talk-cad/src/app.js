@@ -259,12 +259,18 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   // A plain change to one known size happens on the spot, without waiting for Claude.
   const line = turn && !canOvertake() ? null : quickEdit(text, s.part, bareUnit(), s.ask.params);
   if (line) {
+    const dropped = turn?.repairing;
     if (turn) overtake();
     why = trace('edit', { line }, why);
     edit(() => applyLine(s.part, line), stepsUsing(s.part, line.param));
     s.talk.push({ who: 'person', text });
     say(`${line.label} is ${formatSize(line.value, line.unit)}.`);
     settleAsk(line.param);
+    if (dropped) {
+      // No request follows to pick up what was waiting for the repair to end.
+      sawSomething();
+      aside?.free?.();
+    }
     return save();
   }
   s.talk.push({ who: 'person', text, fresh: true, event: why });
@@ -425,11 +431,18 @@ async function ask(task, unprompted = false) {
     if (!mine.stopped && task !== 'words') owed = task === 'rough' && s.part.features.length ? mine.before : null;
     await engine.settled();
     if (mine !== turn) return;
+    const showAsk = () => {
+      why = mine.event ?? why;
+      // A look that found nothing to say leaves the last question standing.
+      if (building && !mine.stopped && (mine.ask || mine.before || !unprompted)) setAsk(mine.ask?.text ?? (task === 'rough' && camera.live ? 'Turn it slowly, so every side shows.' : ''), mine.ask?.params ?? []);
+    };
+    showAsk(); // before the repair, which words may cut short
+    const { ask: asked, before } = mine;
     if (task !== 'rough') await repair(mine);
     if (mine !== turn) return;
+    // Not shown twice: they may have answered it during the repair.
+    if (mine.ask !== asked || (!asked && mine.before !== before)) showAsk();
     why = mine.event ?? why;
-    // A look that found nothing to say leaves the last question standing.
-    if (building && !mine.stopped && (mine.ask || mine.before || !unprompted)) setAsk(mine.ask?.text ?? (task === 'rough' && camera.live ? 'Turn it slowly, so every side shows.' : ''), mine.ask?.params ?? []);
     if (building && recording() && s.part.features.length) {
       const name = `models/${String(requests).padStart(3, '0')}`;
       const data = new Blob([JSON.stringify(s.part, null, 2)]);
@@ -450,11 +463,14 @@ async function ask(task, unprompted = false) {
 // Someone who talks without a break would never see their pictures worked in if
 // each sentence started that over. So words overtake it: it is thought through
 // to the end on the side. Once it is changing the part, it is let finish.
-const canOvertake = () => turn.unprompted && !turn.before;
+// A repair that has changed nothing yet is dropped: the next request is told
+// about the refused step anyway.
+const canOvertake = () => turn.repairing || (turn.unprompted && !turn.before);
 function overtake() {
   if (!canOvertake()) return false;
-  trace('overtaken', { task: turn.task }, turn.event);
-  if (turn.task === 'rough') {
+  trace('overtaken', { task: turn.repairing ? 'repair' : turn.task }, turn.event);
+  if (turn.repairing) turn.stop.abort();
+  else if (turn.task === 'rough') {
     turn.stop.abort(); // the words get a rough shape of their own
     auto.count--;
   } else aside = turn;
@@ -501,11 +517,15 @@ async function repair(mine) {
   if (!mine.errors.length && !(mine.touched.size && bad.length)) return;
   const problems = [...bad, ...mine.errors.map((text) => ({ id: null, level: 'error', text }))];
   mine.errors = [];
+  mine.repairing = true;
+  if (s.talk.some((t) => t.fresh)) schedule(); // said during the answer, and waiting since
   try {
     await send({ task: 'repair', effort: 'medium', mine, causes: [mine.event].filter(Boolean), seen: { ...report, problems } });
     await engine.settled();
   } catch {
     /* the part stays as it is, with the problem shown beside the step */
+  } finally {
+    mine.repairing = false;
   }
 }
 
@@ -514,6 +534,7 @@ function take(line, mine) {
   const res = applyLine(s.part, line);
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
   if (res.changed && !mine.before) remember((mine.before = before));
+  if (res.changed) mine.repairing = false; // never cut off half applied
   if (res.kind === 'error') mine.errors.push(res.text);
   if (res.kind === 'say') {
     say(res.text);

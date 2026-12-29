@@ -15,6 +15,13 @@ const ENGINES = [
   ...[...COUNTS, 'a'].flatMap((n) => ['cylinder', 'piston'].flatMap((piece) => [`engine with ${n} ${piece}`, `engine that has ${n} ${piece}`])),
 ];
 
+// "A 6 legged robot" and "a robot with six legs". The robot has to be named: a table has four legs too.
+const LEGGED = [
+  'legged robot', 'leg robot', 'legged crawler', 'humanoid robot', 'robot humanoid', 'biped robot', 'bipedal robot', 'robot biped', 'quadrupedal robot', 'robot quadruped',
+  ...['dog', 'spider'].flatMap((animal) => [`robot ${animal}`, `robotic ${animal}`, `${animal} robot`]), 'spider bot',
+  ...['robot', 'robots', 'crawler robot', 'crawler robots', 'crawler'].flatMap((one) => ['', 'two ', '2 ', 'four ', '4 ', 'six ', '6 ', 'eight ', '8 '].flatMap((n) => [`${one} with ${n}legs`, `${one} on ${n}legs`])),
+];
+
 export const MECHANISMS = [
   {
     name: 'Hinge',
@@ -367,11 +374,11 @@ Moves: it has two free movements, so two joints are driven, those of the two lon
   {
     name: 'Walking leg',
     words: [
-      'walking robot', 'walking mechanism', 'walking machine', 'walking leg', 'robot leg', 'robotic leg', 'hexapod', 'quadruped robot',
+      'walking robot', 'walking mechanism', 'walking machine', 'walking leg', 'robot leg', 'robotic leg', 'hexapod', 'quadruped robot', 'humanoid leg', 'biped leg', 'bipedal leg', ...LEGGED,
       'strandbeest', 'strand beest', 'strandbeast', 'strand beast', 'klann linkage', 'klann mechanism', 'jansen linkage', 'jansen s linkage', 'jansen mechanism',
     ],
     // The pins are the example leg of US patent 6,260,862 (Klann), its two poses divided by the crank's 0.268.
-    about: `Bodies: a frame, one crankshaft and, for each leg, four flat bars: a connecting rod, a lower rocker, an upper rocker and the leg itself. This is the Klann linkage. The Jansen linkage of a strandbeest does the same with more bars; use these proportions unless they ask for that one.
+    about: `Bodies: a robot dog, robot spider, hexapod, humanoid or other robot on legs has a body and jointed legs with a motor in each joint, as in the last four paragraphs, and not the crank linkage. The linkage is for a strandbeest, for a walking toy or machine driven by one crank or motor, or when they ask for it. It has a frame, one crankshaft and, for each leg, four flat bars: a connecting rod, a lower rocker, an upper rocker and the leg itself. This is the Klann linkage. The Jansen linkage of a strandbeest does the same with more bars; use these proportions unless they ask for that one.
 Bars: the rod has three holes, crank pin, elbow and knee. The lower rocker joins its frame pin to the elbow, the upper rocker its frame pin to the hip. The leg is one stiff bar, bent at the knee, from the hip over the knee to the foot.
 Sizes: fractions of the crank, from the shaft's axis to the crank pin, as (along, up) from that axis, for a leg on the minus side. Never guess or round them further: other lengths lock or drag the foot. The whole leg is about 6.5 cranks high.
 Fixed to the frame: shaft (0, 0), lower rocker (-2.2, -0.66), upper rocker (-0.87, 2.3).
@@ -383,7 +390,10 @@ Joints: the shaft with all its cranks is one group and turns about its axis, 0 t
 Ties: two pins for each leg. Groups rod and lower rocker, at the elbow. Groups leg and upper rocker, at the hip.
 Moves: while the crank pin passes above the shaft, the foot goes along the ground in a nearly flat line 3.7 long, within 0.2; while it passes below, the foot is lifted by up to 1.9 and brought back.
 Several legs: spread the cranks evenly round the shaft, two of them half a turn apart, one leg in pose A and one in pose B, so that one foot lands as the other lifts. Two legs on one crank pin, one on each side of the shaft, step at the same time: one is then in pose A and the other in pose B. Eight legs stand firmly: at each end of the shaft two cranks half a turn apart, each with a leg on both sides. With four, each has its own crank, front left and back right step together and the other two half a turn later; only two feet are down then, so make them wide.
-Motor in each joint: such a robot leg has no crank or ties but three hinges, each "on" the piece before it: a hip block turns on the body about an upright axis, 45 each way, the thigh lifts on that block about a level axis, 45 each way, and the shin bends at the knee about an axis parallel to that, 0 to 120. Thigh and shin are about equally long, modelled with the thigh level and the shin straight down; six legs step three at a time, front and back of one side with the middle one of the other, and four legs one at a time.`,
+Motor in each joint: a robot dog, robot spider or humanoid gets this kind. It has no crank, linkage or ties. Each leg is a chain of hinges, each "on" the piece before it and the first on the body, with a motor at each. Thigh and shin are about equally long. All legs are alike, left and right mirrored, and all feet stand on one level.
+Spider or hexapod: six legs unless they say otherwise, eight for a spider with as many as a real one. Three hinges for each leg: a hip block turns on the body about an upright axis, 45 each way, the thigh lifts on that block about a level axis, 45 each way, and the shin bends at the knee about an axis parallel to that, 0 to 120. Model the thigh level, pointing away from the body, and the shin straight down. With four legs the hips sit at the corners of the body, each leg pointing out diagonally. With six or eight, three or four hips are spread evenly along each side, the legs fanned out: with six the middle one points straight out and the others 45 degrees to the front and back, with eight they point 20 and 60 degrees to the front and back, and the hips turn only 15 each way. Six legs step three at a time, front and back of one side with the middle one of the other; eight step four at a time, first and third of one side with second and fourth of the other; four step one at a time.
+Robot dog: four legs under a long body, one hip near each corner, front and back hips at least 2.2 thighs apart. Three hinges for each leg: a hip block tips sideways on the body about a level axis along the body, 30 each way, the thigh swings beside the body about a level axis across it, 45 each way, and the shin bends at the knee about an axis parallel to that. Model all four legs with the thigh sloping 45 degrees down to the back and the shin 45 degrees down to the front, so that the foot is right below the hip. From there the knee straightens by up to 80 and folds by up to 50. Thigh and shin lie outside the body's sides, clear of them. Front left and back right step together, then the other two.
+Humanoid or biped: two legs side by side under the hips, modelled straight down, far enough apart that the feet clear each other. At least four hinges for each leg: a hip block tips sideways about a level axis from front to back, 20 each way, the thigh swings on it about a level axis across the body, 90 forward and 30 back, the shin folds back at the knee, 0 to 120, and the foot tips at the ankle, 30 each way, both about axes parallel to the thigh's. The foot is a flat sole, longer to the front than to the back of the ankle. One leg steps at a time, with the body's weight over the other foot.`,
   },
   {
     name: 'Cam and follower',
@@ -1031,6 +1041,7 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // is one mention and not two, and "scissors jack" is no mention of scissors.
 // "Robot" has to be all there is: a robot vacuum or a mowing robot has no arm. A gantry crane is no table.
 // A paper crane is a bird, and to crane a neck or hoist the sails takes no machine.
+// The hand of a humanoid robot is a robot hand, and a stand for a robot dog has no legs that walk.
 // A gimbal joint is a universal joint.
 // Car steering is not a car steering wheel, and a Land Rover is only the name of a car.
 // A robot with differential drive has a motor for each wheel and no such gears.
@@ -1055,12 +1066,15 @@ const IN_COMPUTER = '(?!s? (?:in|inside|on|from) (?:an?|the|my|your|this) (?:pc|
 const SNAPS = '(?<! (?:lid|cover|cap|case|box|battery|batteries|panel|half|halves|part|parts|piece|pieces|lids|covers|caps|panels) (?:that )?)';
 const HOLDS = '(?:stand|holder|base|foot|rack|hook|handle|grip|clip|clamp|mount|bracket|hanger|weight|cover|sleeve)s?';
 const shade = (word) => `(?<! ${HOLDS} (?:for|of|on|to) (?:(?:an?|the|my|your|our)(?: \\w+)? )?)${word}(?!s? ${HOLDS} )`;
+// The word comes first here, as looking back before each of so many words is slow.
+const legged = (word) => `${word}(?<! ${HOLDS} (?:for|of|on|to) (?:(?:an?|the|my|your|our) (?:\\w+ )?)?${word})(?!s? (?:${HOLDS}|(?:hand|finger|arm|gripper|claw)s?) )`;
 const ONLY = {
   'clicks into place': `${SNAPS}clicks into place`, 'that clicks into place': `${SNAPS}that clicks into place`,
   'click stop': '(?<! (?:i|you|we|they|to|and|then|just|please) )click stop(?! (?:button|recording|sharing) )',
   'ball catch': 'ball catch(?! (?:game|toy)s? )',
   ...Object.fromEntries(['umbrella', 'parasol', 'sunshade', 'sun shade'].map((word) => [word, shade(word)])),
   robot: '(?<=^ )robot(?=s? $)',
+  ...Object.fromEntries(LEGGED.map((word) => [word, legged(word)])),
   gimbal: 'gimbal(?! joint)',
   gantry: 'gantry(?! cranes? )',
   crane: '(?<! (?:paper|origami) )crane(?! (?:my|your|his|her|their|the|fly|flies) )',
@@ -1149,13 +1163,18 @@ function askedFor(said) {
 
 const MOST = 3;
 
+// A part that is just called "Robot" is an arm only until they say what kind of robot it is.
+const ROBOTS = ['SCARA robot', 'Walking leg', 'Vehicle on tracks'];
+const kindOfRobot = (name, counts, text) => (/^ robots? $/.test(name) ? mostNamed(counts, text).filter((mechanism) => ROBOTS.includes(mechanism.name)).slice(0, 1) : []);
+
 // Once the part has a name, the name comes first and the words add only what they ask for: someone
 // showing a drill may well point out its latch. Until then it is whatever they mentioned, most often first.
 export function findMechanisms(name = '', said = '') {
   const text = plain(said);
   const counts = mentions(text);
   if (!name || name === emptyPart().name) return mostNamed(counts, text).slice(0, MOST);
-  const own = mostNamed(mentions(plain(name)), plain(name));
+  const kind = kindOfRobot(plain(name), counts, text);
+  const own = kind.length ? kind : mostNamed(mentions(plain(name)), plain(name));
   const asked = askedFor(said);
   return [...own, ...mostNamed(new Map([...counts].filter(([mechanism]) => asked.has(mechanism))), text, own)].slice(0, MOST);
 }

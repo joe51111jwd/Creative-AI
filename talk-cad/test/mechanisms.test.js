@@ -57,7 +57,9 @@ test('things with linked pieces are found by the names people say', () => {
     Pantograph: [
       'a pantograph that copies drawings', 'two pantographs', 'a pantograph linkage', 'a drawing copier', 'a copying linkage', 'a copying arm with a pen', 'a pen on a pantograph', 'a tracing arm',
     ],
-    'Walking leg': ['a walking robot with four legs', 'a hexapod', 'a walking mechanism', 'one robot leg', 'a Strandbeest', 'the Klann linkage', "Jansen's linkage", 'a Jansen linkage', 'a quadruped robot', 'two walking robots'],
+    'Walking leg': ['a walking robot with four legs', 'a hexapod', 'a walking mechanism', 'one robot leg', 'a Strandbeest', 'the Klann linkage', "Jansen's linkage", 'a Jansen linkage', 'a quadruped robot', 'two walking robots',
+      'make a four legged robot', 'a 6 legged robot', 'a two-legged robot', 'an 8-legged robot', 'a six leg robot', 'a robot with four legs', 'robots with 8 legs', 'a robot on two legs', 'a robot with legs',
+      'a robot dog', 'a robotic dog', 'two robot dogs', 'a spider robot', 'a robot spider', 'a crawler robot with legs', 'a crawler robot with six legs', 'a humanoid robot', 'the legs of a humanoid robot', 'biped robot legs', 'a bipedal robot'],
     'Cam and follower': ['a cam and follower', 'a cam follower', 'the camshaft'],
     'Scissor lift': ['a scissor lift', 'a scissors lift', 'a lift table', 'a small scissor table'],
     'Umbrella or other ribs that open together': [
@@ -138,7 +140,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a toy train on tracks', 'a race track', 'a curtain track', 'keep track of it', 'a water tank', 'a robot that tracks my face',
     'snap a picture', 'it snaps',
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a key fob for my Land Rover', 'a suspension bridge',
-    'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'crane your neck', 'an origami crane', 'hoist it up',
+    'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a stand for my robot dog', 'a robot dog stand', 'a chair with four legs', 'a four legged table', 'a 4-legged stand', 'a stool on three legs', 'a better grip', 'crane your neck', 'an origami crane', 'hoist it up',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross', 'a slotted screw', 'return it quickly',
     'a clock', 'a clock stand', 'a wall clock case', 'a stand for an alarm clock', 'turn it clockwise', 'my hands', 'it runs like clockwork', 'a clockwork toy', 'a case for a quartz clock movement',
     'a lid that clicks into place', 'the battery clicks into place', 'the two halves click into place', 'when I click stop', 'click stop recording', 'click on it', 'a ball', 'catch the ball', 'a position',
@@ -490,6 +492,21 @@ test('the stated tie of a worm drive moves the wheel as the thread does', () => 
   const values = ride(joints, [{ id: 'mesh', joints: ['worm', 'wheel'], ratio: -starts / teeth }], 'worm', 10);
   // A right-handed thread that turns in place moves back along its axis, by all its starts in one turn.
   near(pointAt(joints, values, 'wheel', [0, 0, 0])[0], (-starts * Math.PI * M * 10) / 360);
+});
+
+test('a robot on legs wins over the plain word robot, and keeps an arm or hand that is named too', () => {
+  for (const said of ['make a four legged robot', 'a robot dog', 'a 6 legged robot']) assert.deepEqual(findAll('Robot', said), ['Walking leg'], said);
+  assert.deepEqual(findAll('Robot', 'a robot on tracks'), ['Vehicle on tracks']);
+  assert.deepEqual(findAll('Robot', 'add a gripper'), ['Robot arm', 'Gripper']);
+  assert.deepEqual(findAll('Robot arm', 'it stands beside a robot dog'), ['Robot arm']);
+  assert.deepEqual(findAll('', 'a robot dog with a robot arm on its back'), ['Walking leg', 'Robot arm']);
+  assert.deepEqual(findAll('', 'a humanoid robot hand'), ['Robot hand']);
+  assert.deepEqual(findAll('', 'a crawler robot'), ['Vehicle on tracks']);
+});
+
+test('the notes on legs give a robot dog, spider and humanoid a motor in each joint, and tell where the legs sit', () => {
+  says('Walking leg', 'a motor in each joint, as in the last four paragraphs, and not the crank linkage', 'a robot dog, robot spider or humanoid gets this kind', 'With four legs the hips sit at the corners',
+    'four legs under a long body, one hip near each corner', 'two legs side by side under the hips');
 });
 
 // Two legs on one shaft, half a turn apart, with every pin read from the entry.

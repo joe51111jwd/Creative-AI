@@ -17,7 +17,7 @@ const STEPS = table({
   tube: 'd! wall bend path! smooth',
   spring: 'd! wire! h! turns! legs angle to',
   thread: 'd! pitch! h! depth! gap',
-  gear: 'teeth! module! h! bore! play turn inside cone partner shafts',
+  gear: 'teeth! module! h! bore! play turn helix herringbone inside cone partner shafts',
   cam: 'tie! d! h! roller!',
   rack: 'face! teeth! module! w! back! play',
   bought: 'part! gap len',
@@ -32,7 +32,7 @@ const STEPS = table({
 });
 
 // A gear with "inside": a ring with teeth that point inwards.
-const RING = fieldsOf('teeth! module! h! od! play turn inside');
+const RING = fieldsOf('teeth! module! h! od! play turn helix herringbone inside');
 
 const ANY_SHAPE = 'kind c angle band holes also'.split(' ');
 
@@ -68,7 +68,7 @@ const INSIDE = table({
 });
 
 // Fields that never hold a size: they are true or false, or words.
-const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'side', 'text', 'case', 'outside', 'inside', 'part', 'inner', 'tie'];
+const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'side', 'text', 'case', 'outside', 'inside', 'herringbone', 'part', 'inner', 'tie'];
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isGiven = (v) => (v ?? null) !== null;

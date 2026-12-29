@@ -135,3 +135,23 @@ test('drawn gears that are no plain pair give nothing', () => {
   discs.features.slice(1).forEach((f, i) => (f.shape = { kind: 'circle', d: [24, 48][i] }));
   quiet(discs, 'a belt between two plain discs');
 });
+
+test('two gears with the same slant do not mesh, and with opposite ones they do', () => {
+  one(pair({ small: { helix: 20 }, big: { helix: 20 } }), /slant 20 and 20 degrees, which do not mesh: give "big" a "helix" of -20$/);
+  one(pair({ small: { helix: 20 }, big: { helix: -15 } }), /slant 20 and -15 degrees/);
+  one(pair({ small: { helix: 20 } }), /slant 20 and 0 degrees/);
+  quiet(pair({ small: { helix: 20 }, big: { helix: -20 } }));
+  quiet(pair({ small: { helix: 'm*10' }, big: { helix: '-m*10' } }), 'slants by name');
+  quiet(pair({ small: { helix: 20 }, big: { helix: -20, axis: '-Z', at: [36, 0, 12] } }), 'a hand is the same from either end');
+});
+
+test('herringbone gears mesh with their mirror image only', () => {
+  const both = (small, big, more) => pair({ small: { helix: 20, herringbone: true, ...small }, big: { helix: -20, herringbone: true, ...big }, ...more });
+  quiet(both());
+  one(both({}, { helix: 20 }), /give "big" a "helix" of -20$/);
+  one(both({}, { herringbone: false }), /only "small" is a herringbone gear/);
+  one(both({}, { helix: 0 }), /a "helix" of -20 and "herringbone":true$/);
+  const upsideDown = { axis: '-Z', at: [36, 0, 12] };
+  quiet(both({}, { ...upsideDown, helix: 20 }), 'its halves change places');
+  one(both({}, upsideDown), /a "helix" of 20$/);
+});

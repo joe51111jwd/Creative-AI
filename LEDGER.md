@@ -1495,3 +1495,19 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence files: answers, models, truth files and scripts are in `/private/tmp/t027n2`, which macOS clears after a while
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: let `isSeen` take an entry without "sure" as not sure, in place of dropping it. It lost right names in 3 of these 18 runs. Then look at 022 and 102
+
+### Entry 049
+- Date: 2026-12-29 13:35 PST
+- Agent: Claude Code
+- Goal: slanted teeth on the gear step, for helical and herringbone gears, D-010 (card #1328)
+- What changed:
+  - talk-cad/src/kernel.js: `gearSolid()` takes `helix` (-45 to 45 degrees, positive for right-handed) and `herringbone`. It lofts smoothly through the outline at several heights, turned by at most 15 degrees from one to the next. Without `helix` it extrudes as before
+  - talk-cad/src/meshing.js: warns about tied gears side by side whose slants are not opposite and of the same size, or of which only one is a herringbone gear
+  - talk-cad/src/fields.js, model.js and prompt.js: the two fields are known, a slant is no length, and Claude is told of both
+- Decisions (and why):
+  - a loft and not a sweep along a helix: in a trial with 40 teeth and a helix of 20 it took about as long, and the herringbone gear needs its two halves to share one outline anyway
+  - a herringbone gear without `helix` is refused with a message, as it would come out with straight teeth unnoticed
+- Problems: none
+- Evidence: build of 40 teeth, module 2, height 10, bore 6, in seconds of processor time, first and second build in one process on a very busy Mac (load above 100): straight 0.70 and 0.31, helix 20 1.12 and 0.64, herringbone 20 0.79 and 0.76, helix 45 0.50 and 0.48. Cut out of a disc 100 across: straight 1.2 and 0.9, helix 20 3.5 and 2.3
+- Brief conflicts or change requests: none
+- Next step: `turn` in the rule for two meshing gears fits only gears that start at the same height; the prompt says so, but nothing warns when slanted ones do not

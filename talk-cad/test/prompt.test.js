@@ -70,6 +70,7 @@ test('Claude is told to use the gear step, and how two of them mesh when somethi
   const cones = /^Two gears with "partner" mesh when both cones share one point, .* joints are tied with a ratio as usual/m;
   for (const guide of [GUIDE, WORDS_GUIDE]) {
     assert.match(guide, step);
+    assert.match(guide, /^gear .*"helix" slants the teeth.* -45 to 45 .*right-handed.*"herringbone":true/m);
     assert.match(guide, /^gear .*shafts at an angle to each other add "partner"/m);
     assert.doesNotMatch(guide, mesh);
   }

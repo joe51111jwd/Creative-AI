@@ -82,7 +82,7 @@ test('without any of its sizes, no step says just that a size is missing', async
 });
 
 test('a gear has a bore, and a ring with teeth inside an outer diameter', () => {
-  const ring = { id: 'a', type: 'gear', teeth: 48, module: 1.5, h: 8, inside: true, play: 0.2, turn: 5 };
+  const ring = { id: 'a', type: 'gear', teeth: 48, module: 1.5, h: 8, inside: true, play: 0.2, turn: 5, helix: 20, herringbone: true };
   known({ ...ring, od: 85 });
   known({ ...ring, inside: false, bore: 6 });
   known({ ...ring, inside: false, bore: 6, partner: 20, shafts: 80 });

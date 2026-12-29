@@ -234,6 +234,90 @@ test('making the whole part larger keeps the number of teeth and the turn', () =
   assert.deepEqual({ teeth, turn, module, h, bore }, { teeth: 24, turn: 7.5, module: 4, h: 16, bore: 12 });
 });
 
+const slanted = { ...gear, teeth: 20, h: 10, helix: 20 };
+const degrees = (rad) => (rad * 180) / Math.PI;
+const TURNED = degrees((10 * Math.tan(Math.PI / 9)) / 20);
+
+// The corners of the outline at one height of a gear along Z, and those of the bore left out.
+const cornersAt = (solid, height) => {
+  const spots = solid.edges.flatMap((edge) => [edge.startPoint, edge.endPoint].map((p) => p.toTuple())).filter((p) => Math.abs(p[2] - height) < 1e-4 && !isOnBore(p, '+Z'));
+  return [...new Map(spots.map((p) => [p.map((v) => Math.round(v * 1e3)).join(), p])).values()];
+};
+
+function sameCorners(got, want, deg) {
+  const [cos, sin] = [Math.cos, Math.sin].map((of) => of((deg * Math.PI) / 180));
+  assert.ok(got.length >= 40 && got.length === want.length, `${got.length} and ${want.length} corners`);
+  for (const [x, y] of want) assert.ok(got.some((q) => Math.hypot(q[0] - x * cos + y * sin, q[1] - x * sin - y * cos) < 1e-4), `no corner for ${x}, ${y}`);
+}
+
+// How far the edges between the teeth and the gaps go round the axis on their way up, in degrees for each mm, piece by piece.
+function slantsOf(solid, axis = '+Z') {
+  const k = 'XYZ'.indexOf(axis[1]);
+  const end = axis[0] === '-' ? -1 : 1;
+  const [i, j] = [(k + 1) % 3, (k + 2) % 3];
+  const rising = solid.edges.filter((edge) => Math.abs(edge.startPoint.toTuple()[k] - edge.endPoint.toTuple()[k]) > 1 && !isOnBore(edge.startPoint.toTuple(), axis));
+  assert.ok(rising.length >= 28, `${rising.length} edges`);
+  return rising.flatMap((edge) => {
+    const spots = [0, 0.25, 0.5, 0.75, 1].map((at) => edge.pointAt(at).toTuple());
+    const radius = Math.hypot(spots[0][i], spots[0][j]);
+    for (const p of spots) near(Math.hypot(p[i], p[j]), radius, 0.002);
+    return spots.slice(1).map((p, n) => {
+      const q = spots[n];
+      return degrees(end * Math.atan2(q[i] * p[j] - q[j] * p[i], q[i] * p[i] + q[j] * p[j])) / (end * (p[k] - q[k]));
+    });
+  });
+}
+
+test('with "helix" the outline turns evenly on its way up, right-handed when it is positive', () => {
+  const straight = measureVolume(made({ ...slanted, helix: undefined }));
+  for (const helix of [20, -20]) {
+    const solid = oneSoundSolid(made({ ...slanted, helix }));
+    near(measureVolume(solid) / straight, 1, 0.01);
+    near(across(solid)[2], 10, 0.01);
+    sameCorners(cornersAt(solid, 10), cornersAt(solid, 0), Math.sign(helix) * TURNED);
+    for (const slant of slantsOf(solid)) near(slant, (Math.sign(helix) * TURNED) / 10, 0.01);
+  }
+});
+
+test('slanted teeth reach the top face at heights that do not divide evenly', () => {
+  // A third of 6.4 or 14.8, taken three times, is a little more than the whole.
+  for (const sizes of [{ teeth: 8, module: 1, helix: 20, h: 6.4, bore: 2 }, { teeth: 12, module: 2, helix: 30, h: 14.8, bore: 4 }]) {
+    const { teeth, module, helix, h, bore } = sizes;
+    const solid = oneSoundSolid(made({ ...gear, ...sizes }));
+    const outlineAt = (height) => cornersAt(solid, height).filter(([x, y]) => Math.hypot(x, y) > bore / 2 + 0.01);
+    sameCorners(outlineAt(h), outlineAt(0), degrees((h * Math.tan((helix * Math.PI) / 180)) / ((module * teeth) / 2)));
+    oneSoundSolid(made({ ...gear, ...sizes, herringbone: true }));
+  }
+});
+
+test('a herringbone gear has the same outline at both ends, and is turned the furthest halfway', () => {
+  const solid = oneSoundSolid(made({ ...slanted, herringbone: true }));
+  near(measureVolume(solid) / measureVolume(made({ ...slanted, helix: 0 })), 1, 0.01);
+  sameCorners(cornersAt(solid, 10), cornersAt(solid, 0), 0);
+  sameCorners(cornersAt(solid, 5), cornersAt(solid, 0), TURNED / 2);
+});
+
+test('the slant has the same hand along any axis, also on a long gear that turns far, and a ring takes it too', () => {
+  const small = { ...slanted, teeth: 7, h: 30, helix: 45 };
+  for (const axis of ['-Z', '+Y', '-X']) {
+    for (const slant of slantsOf(oneSoundSolid(made({ ...small, axis })), axis)) near(slant, degrees(1 / 7), 0.1);
+  }
+  const smallRing = { ...ring, teeth: 20, od: 45 };
+  const solid = oneSoundSolid(made({ ...smallRing, helix: 20 }));
+  near(measureVolume(solid) / measureVolume(made(smallRing)), 1, 0.01);
+});
+
+test('the slant may be an expression, stays when the part is made larger, and says why it cannot be', () => {
+  const size = (value, unit) => ({ label: 'x', value, unit, source: 'guess' });
+  assert.deepEqual(build({ slant: size(10, 'deg') }, { ...slanted, teeth: 8, helix: '-slant*2' }).problems, []);
+  const part = { ...emptyPart(), features: [{ ...slanted, herringbone: true }] };
+  scaleWhole(part, 2);
+  assert.deepEqual([part.features[0].helix, part.features[0].herringbone], [20, true]);
+  for (const [bad, text] of [[{ helix: 46 }, 'helix must be from -45 to 45 degrees, not 46'], [{ helix: undefined, herringbone: true }, 'a herringbone gear needs a "helix", the slant of its teeth in degrees']]) {
+    assert.deepEqual(build({}, { ...slanted, ...bad }).problems.filter((p) => p.level === 'error'), [{ id: 'gear', level: 'error', text }]);
+  }
+});
+
 // Two cones that share the point at [0, 0, 0]: the first points up to it along Z, and the second lies on its +X side,
 // with a gap where a tooth of the first is.
 function bevels(one, two, shafts = 90, h = 6) {

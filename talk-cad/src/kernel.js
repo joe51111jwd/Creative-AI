@@ -29,6 +29,8 @@ const SKETCH = {
   Z: { u: [1, 0, 0], n: [0, 0, 1], sign: 1 },
 };
 const TOL = 1e-3;
+const MOST_HELIX = 45; // degrees that the teeth of a gear may slant
+const HELIX_STEP = 15; // degrees that a gear with slanted teeth turns at most from one outline to the next
 const PIECE_GAP = 5; // mm between the pieces in a file that has them side by side
 const SLICES = 8; // a leg of a spring is looked at in so many bits, to find what it touches nearest its tip
 const MESH = 0.02; // how far the mesh that walls are checked with may be off the faces, as a part of the wall
@@ -1696,34 +1698,51 @@ export function createKernel(r) {
 
   // One outline with all the teeth, extruded once: around the gear, or with "inside" around the opening in a ring.
   // A cone is a loft from there to the same outline, scaled towards its point.
-  // Positive "turn" goes round the axis as "rot" does.
+  // Positive "turn" goes round the axis as "rot" does. With "helix" the outline turns evenly on its way up.
   function gearSolid(f, at, ax, num) {
     const inside = Boolean(f.inside);
     const [teeth, module, h, across, play, turn] = [f.teeth, f.module, f.h, inside ? f.od : f.bore, f.play ?? GEAR_PLAY, f.turn ?? 0].map(num);
     if (inside && (f.bore ?? null) !== null) throw new Error('a ring with teeth inside takes no "bore": its teeth leave the opening');
     if (!(h > 0)) throw new Error('gear height must be more than 0');
+    if (f.herringbone && !isGiven(f.helix)) throw new Error('a herringbone gear needs a "helix", the slant of its teeth in degrees');
+    const helix = num(f.helix ?? 0);
+    if (Math.abs(helix) > MOST_HELIX) throw new Error(`helix must be from -${MOST_HELIX} to ${MOST_HELIX} degrees, not ${+helix.toFixed(2)}`);
     const { u, n, sign } = SKETCH[ax.letter];
     const v = cross(n, u);
     const [cone, partner, shafts] = [f.cone, f.partner, f.shafts].map((x) => (isGiven(x) ? num(x) : undefined));
     const bevel = coneOf({ teeth, module, h, inside, cone, partner, shafts });
-    const outline = gearOutline({ teeth, module, play, inside, bevel, [inside ? 'od' : 'bore']: across, turn: turn * ax.sign * sign });
-    const drawn = (from = at, scale = 1) => {
-      const spot = ([x, y]) => add(add(from, u, x * scale), v, y * scale);
-      return r.assembleWire(outline.map(({ line, arc, curve }) => {
+    if (bevel && helix) throw new Error('a gear that is a cone cannot have a "helix": leave it out, or leave out "partner", "shafts" and "cone"');
+    // The outline so far up the axis, turned by `more` degrees or scaled towards the point of a cone.
+    const lineAt = (up, more = 0, scale = 1) => {
+      const spot = ([x, y]) => add(add(add(at, ax.dir, up), u, x * scale), v, y * scale);
+      return r.assembleWire(gearOutline({ teeth, module, play, inside, bevel, [inside ? 'od' : 'bore']: across, turn: (turn + more) * ax.sign * sign }).map(({ line, arc, curve }) => {
         if (line) return r.makeLine(...line.map(spot));
         return arc ? r.makeThreePointArc(...arc.map(spot)) : smoothCurve(curve.map(spot));
       }));
     };
     if (bevel) {
-      const ends = [drawn(), drawn(add(at, ax.dir, h), bevel.end)];
+      const ends = [lineAt(0), lineAt(h, 0, bevel.end)];
       const whole = loftPieces(ends.map((wire) => ({ wire, delete: () => wire.delete() })), true);
       return across > 0 ? whole.cut(r.makeCylinder(across / 2, h, at, ax.dir)) : whole;
     }
-    // A hole has to run the other way round than the outline, or the solid is not sound.
-    const teethLine = drawn();
-    const circle = across > 0 ? [r.assembleWire([r.makeCircle(across / 2, at, n.map((x) => -x))])] : [];
-    const face = inside ? r.makeFace(circle[0], [teethLine]) : r.makeFace(teethLine, circle);
-    return r.basicFaceExtrusion(face, new r.Vector(ax.dir.map((x) => x * h)));
+    const faceAt = (up, more) => {
+      // A hole has to run the other way round than the outline, or the solid is not sound.
+      const circle = across > 0 ? [r.assembleWire([r.makeCircle(across / 2, add(at, ax.dir, up), n.map((x) => -x))])] : [];
+      return inside ? r.makeFace(circle[0], [lineAt(up, more)]) : r.makeFace(lineAt(up, more), circle);
+    };
+    if (!helix) return r.basicFaceExtrusion(faceAt(0, 0), new r.Vector(ax.dir.map((x) => x * h)));
+
+    const long = f.herringbone ? h / 2 : h;
+    const turned = ((long * Math.tan((helix * Math.PI) / 180)) / ((module * Math.round(teeth)) / 2)) * (180 / Math.PI);
+    const steps = Math.max(2, Math.ceil(Math.abs(turned) / HELIX_STEP));
+    // Each from [height, turn] to [height, turn]. The last outline has to lie exactly on the face that closes the end.
+    const flanks = (from, to) => smoothLoft(Array.from({ length: steps + 1 }, (_, i) => {
+      const wire = lineAt(...(i === steps ? to : from.map((v, k) => v + ((to[k] - v) * i) / steps)));
+      return { wire, delete: () => wire.delete() };
+    }), false, true);
+    const round = across > 0 ? r.makeCylinder(across / 2, h, at, ax.dir).faces.filter((face) => face.geomType === 'CYLINDRE') : [];
+    const ends = [[0, 0], [long, turned], ...(f.herringbone ? [[h, 0]] : [])];
+    return r.makeSolid([...ends.slice(1).map((end, i) => flanks(ends[i], end)), faceAt(...ends[0]), faceAt(...ends.at(-1)), ...round]);
   }
 
   // The outline comes from the table of its tie, laid out for the pose with every joint at 0.
@@ -2349,10 +2368,12 @@ export function createKernel(r) {
 
   // One smooth surface through all sketches. With more than cubic curves, which are the
   // default, it can swing far out between two sections and still count as valid.
-  function smoothLoft(sketches, solid = true) {
+  // With `matched`, each piece of an outline goes to the same one of the next, however far that has turned.
+  function smoothLoft(sketches, solid = true, matched = false) {
     const maker = new (r.getOC().BRepOffsetAPI_ThruSections)(solid, false, 1e-6);
     try {
       maker.SetMaxDegree(3);
+      if (matched) maker.CheckCompatibility(false);
       for (const { wire } of sketches) maker.AddWire(wire.wrapped);
       maker.Build();
       return r.cast(maker.Shape());

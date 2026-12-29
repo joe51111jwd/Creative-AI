@@ -5,6 +5,7 @@ import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, formatSize, scopeOf, standsAt } from './model.js';
 
 export const OFF = 0.1; // modules that the axes may be nearer or further than where the teeth fit
+const SLANT_OFF = 0.1; // degrees between the slants of two gears
 export const RATIO_OFF = 0.01; // of the right ratio
 export const MODULE_OFF = 0.001; // of the larger module
 export const PARALLEL = 0.9999; // the cosine between two axes
@@ -57,7 +58,20 @@ export function gearOn(joint, part, scope) {
   const [teeth, h] = drawn ? [Math.round(count), Math.abs(long)] : [count, long]; // as the kernel builds them
   if (!(teeth > 0 && module > 0 && h > 0)) return null; // the build report tells
   if (Math.abs(dot(dir, joint.dir)) < PARALLEL || fromAxis(mid, joint) > (drawn ? OFF * module : across / 2)) return null; // only carried along
-  return { name: joint.group, teeth, module, h, mid, radius: across / 2, drawn };
+  const helix = drawn ? 0 : evaluate(gear.helix ?? 0, scope);
+  return { name: joint.group, teeth, module, h, mid, dir, radius: across / 2, drawn, helix, herringbone: Boolean(helix && gear.herringbone) };
+}
+
+// What is wrong with the slants of the teeth of two gears side by side, or null. A slant is the same seen from either
+// end, but the two halves of a herringbone gear change places when it is seen from the other one.
+function slantFault(a, b) {
+  const both = `gears "${a.name}" and "${b.name}"`;
+  if (a.herringbone !== b.herringbone && a.helix && b.helix) return `${both} cannot mesh, as only "${(a.herringbone ? a : b).name}" is a herringbone gear: make both of them one, or neither`;
+  const way = (a.herringbone || b.herringbone) && dot(a.dir, b.dir) < 0 ? 1 : -1;
+  if (Math.abs(a.helix - way * b.helix) <= SLANT_OFF) return null;
+  const [change, keep] = b.drawn ? [a, b] : [b, a];
+  const alike = keep.herringbone && !change.herringbone ? ' and "herringbone":true' : '';
+  return `${both} have teeth that slant ${short(a.helix)} and ${short(b.helix)} degrees, which do not mesh: give "${change.name}" a "helix" of ${short(way * keep.helix) || 0}${alike}`;
 }
 
 function faultsOf(tie, part, scope) {
@@ -90,6 +104,9 @@ function faultsOf(tie, part, scope) {
   if (carriedAlike(part, pair) && Math.abs(ratio - turns) > RATIO_OFF * Math.abs(turns)) {
     found.push(`${both} are tied by "${tie.id}" with a ratio of ${short(ratio)} but ${a.teeth} and ${b.teeth} teeth turn at ${short(turns)}`);
   }
+
+  const slant = slantFault(a, b);
+  if (slant) found.push(slant);
 
   if (missed) {
     const way = first.dir.map((v) => +(v * (low - high)).toFixed(2) || 0);

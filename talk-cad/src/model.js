@@ -2795,6 +2795,29 @@ function withoutBack(text, part) {
   });
 }
 
+// Words at the end of a name that are no thing of their own: "the top" of a "Table top" may be a side of it.
+const NO_NOUN = new Set([...FILLER, ...NAMES_SIZE, ...[TOO_MUCH, TOO_LITTLE, GROWS, SHRINKS, UNIT_WORDS, ONES, TENS].flatMap(Object.keys),
+  'top', 'bottom', 'left', 'right', 'front', 'back', 'side', 'end', 'middle', 'inside', 'outside']);
+
+// What the part is called, each as a list of words: its name in full, and the last word of it that counts, as "box" for "Hinged box".
+// None that a step, a group or the label of a size has too, as it may mean only that piece, and none before the part is named.
+function ownNames(part) {
+  if (!part.name || part.name === emptyPart().name) return [];
+  const full = spokenWords(part.name);
+  if (['the', 'this'].includes(full[0])) full.shift();
+  const isClear = (name) => name.length > 1 || (/^\p{L}{2,}$/u.test(name[0] ?? '') && !NO_NOUN.has(name[0]));
+  const others = [...part.features.flatMap((f) => [f.id, f.label, f.group]), ...Object.values(part.params).map((p) => p.label)]
+    .map((text) => spokenWords(String(text ?? '').replaceAll('_', ' ')));
+  const isTaken = (name) => others.some((other) => name.every((t) => other.some((o) => sameButPlural(o, t))));
+  return [full, nameWords(part.name).slice(-1)].filter((name) => isClear(name) && !isTaken(name));
+}
+
+// The sentence with "the part" for the part's own name: "the stapler is 160 mm long" as "the part is 160 mm long".
+function withoutOwnName(spoken, part) {
+  const names = ownNames(part).map((name) => name.join('[^\\p{L}\\p{N}]+'));
+  return names.length ? spoken.replace(new RegExp(`\\b(?:the|this)\\s+(?:${names.join('|')})(?=['’]s\\s|(?![\\p{L}\\p{N}'’-]))`, 'giu'), 'the part') : spoken;
+}
+
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
 // "160 by 40 by 30" is read by overallSizes().
 // "Make the width half the length" is read by sizeByOther().
@@ -2803,7 +2826,15 @@ function withoutBack(text, part) {
 // "170, no, 180" is read by withLastSize(), ahead of all of these.
 // A start such as "sorry" or "no wait" is left out, and the "back" of "put the length back to 150" by withoutBack().
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
+// What is not clear as it was said is read once more with "the part" for the part's own name, see withoutOwnName().
 export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
+  const lines = editsAsSaid(spoken, part, fallbackUnit, asked);
+  if (lines) return lines;
+  const plain = withoutOwnName(spoken, part);
+  return plain === spoken ? null : editsAsSaid(plain, part, fallbackUnit, asked);
+}
+
+function editsAsSaid(spoken, part, fallbackUnit, asked) {
   const said = withLastSize(withoutExtras(withoutBack(spoken.replace(CORRECTING_START, ''), part)));
   const text = withoutDoubt(equalsAsWord(uncounted(said)));
   if (changesInstead(text)) return null;

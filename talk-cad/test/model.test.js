@@ -2618,6 +2618,49 @@ test('the overall size is changed at once by an amount or a percentage', () => {
   assert.equal(quickEdit('make the part 10 mm longer', withParams({ a: size('Overall length', 160), b: size('Part length', 50) })).param, 'b', 'a size with that name goes first');
 });
 
+test('the part may be called by its own name where its overall size is changed', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
+  const params = { l: size('Overall length', 120), w: size('Overall width', 80), h: size('Overall height', 40), t: size('Wall thickness', 3) };
+  const called = (name, more = {}) => ({ ...withParams(params), name, ...more });
+  const same = (said, name, part = called(name), word = name.toLowerCase()) => {
+    const lines = quickEdits(said.replace('#', 'the part'), part);
+    assert.ok(lines, said);
+    assert.deepEqual(quickEdits(said.replace('#', `the ${word}`), part), lines, `${said} for ${word}`);
+    return lines.map((l) => [l.param, l.value]);
+  };
+  const cases = [
+    ['# is 100 mm wide', [['w', 100]]],
+    ['# is 60 mm tall', [['h', 60]]],
+    ['make # 150 mm long', [['l', 150]]],
+    ['make # 5 mm longer', [['l', 125]]],
+    ['make # longer', [['l', 144]]],
+    ['Okay, # should be 100 mm wide.', [['w', 100]]],
+    ["#'s 10 mm too long", [['l', 110]]],
+    ['make # twice as long', [['l', 240]]],
+    ['# is 150 mm long and 90 mm wide', [['l', 150], ['w', 90]]],
+    ['# is 130 by 90 by 45', [['l', 130], ['w', 90], ['h', 45]]],
+    ['# is 150 mm long and the wall is 4 mm', [['l', 150], ['t', 4]]],
+  ];
+  for (const [said, lines] of cases) {
+    assert.deepEqual(same(said, 'Stapler'), lines, said);
+    for (const word of ['hinged box', 'box']) assert.deepEqual(same(said, 'Hinged box', undefined, word), lines, said);
+    assert.deepEqual(same(said, 'Bracket with an arm', undefined, 'bracket'), lines, said);
+  }
+
+  const none = (said, part) => assert.equal(quickEdits(said, part), null, `${said} for ${part.name}`);
+  const step = (more) => ({ features: [{ id: 'f1', type: 'extrude', label: 'Body', ...more }] });
+  const taken = [step({ id: 'box' }), step({ label: 'Box' }), step({ label: 'Box lid' }), step({ group: 'box' }), { params: { ...params, b: size('Box lip', 8) } }];
+  for (const [said] of cases) {
+    if (said.includes(' by ')) continue; // three sizes in a row have a rule of their own for the name, see isWhole()
+    for (const more of taken) for (const name of ['Box', 'Hinged box']) none(said.replace('#', 'the box'), called(name, more));
+    none(said.replace('#', 'the stapler'), called(emptyPart().name));
+    none(said.replace('#', 'the untitled part'), called(emptyPart().name));
+    none(said.replace('#', 'the arm'), called('Bracket with an arm'));
+    none(said.replace('#', 'the top'), called('Table top'));
+  }
+  for (const said of ['the stapler arm is 100 mm wide', "the stapler's arm is 100 mm wide", 'make a stapler 150 mm long', 'is the stapler 100 mm wide', 'the stapler is not 100 mm wide', 'the staplers are 100 mm wide']) none(said, called('Stapler'));
+});
+
 test('the word "angle" may be left out for a size in degrees, or be all that is said when there is only one', () => {
   const size = (label, value, unit = 'deg') => ({ label, value, unit, source: 'guess' });
   const using = (params, more = {}) => ({ ...withParams(params), features: [{ id: 'body', type: 'extrude', turn: Object.keys(params) }], ...more });

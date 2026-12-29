@@ -135,6 +135,7 @@ test('Claude is told to follow an outline with a band', () => {
 
 test('Claude is told about groups, joints and matching the pose', () => {
   assert.match(stepsText(), /"group":"lid" makes it part of a moving piece/);
+  assert.match(stepsText(), /never a shortened word or only an adjective, nor a movement \(turntable, not turn or swivel\)/);
   assert.match(MOVING, /\{"joint":\{"id","group","axis":"-X","at":\[x,y,z\],"min":0,"max":90,"now":0\}\}/);
   assert.match(MOVING, /a drawer, a pen's button or a latch bolt, add "type":"slide"/);
   assert.match(MOVING, /in mm along the axis, with 0 as closed/);

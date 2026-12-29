@@ -6147,6 +6147,27 @@ test('raise, lift, up, lower and down turn a hinge the way that its piece goes u
   assert.ok(size('Wrist angle')('raise the elbow 20 degrees'));
 });
 
+test('"raise the upper arm" lifts it whichever way its axis points, also with a motor and screws behind the hinge', () => {
+  const block = (at, depth, w, h) => ({ type: 'extrude', group: 'upper_arm', at, depth, shape: { kind: 'rect', w, h } });
+  const features = [
+    { id: 'beam', ...block([60, 0, 45], 10, 140, 20) }, { id: 'motor', ...block([-25, 0, 35], 30, 30, 30) },
+    { id: 'screws', type: 'cylinder', group: 'upper_arm', d: 4, h: 3, at: [[-35, -10, 65], [-35, 10, 65], [-15, -10, 65], [-15, 10, 65]] },
+  ];
+  const plain = [[-10, -10, 45], [130, 10, 55]];
+  const loaded = [[-40, -15, 35], [130, 15, 68]];
+  for (const [axis, up] of [['+Y', -20], ['-Y', 20]]) {
+    for (const [box, steps] of [[plain, features.slice(0, 1)], [loaded, features]]) {
+      const turned = upDown({ upper_arm: { axis, at: [0, 0, 50], min: -170, max: 170, box } }, {}, { features: steps });
+      for (const said of ['Raise the upper arm 20 degrees', 'lift the upper arm by 20 degrees']) assert.deepEqual(turned(said), { places: [up], up: [1] }, `${said} about ${axis}`);
+      assert.deepEqual(turned('Lower the upper arm 20 degrees'), { places: [-up], up: [-1] }, `about ${axis}`);
+      const part = { ...emptyPart(), features: steps, joints: [{ id: 'shoulder', group: 'upper_arm', type: 'hinge', axis, at: [0, 0, 50], min: -170, max: 170, now: 0 }] };
+      const words = plainWords('Raise the upper arm 20 degrees');
+      assert.equal(turnedTo(words, part), null, 'the box tells which way, not the steps');
+      assert.equal(asOpenOrClose(words, part), words);
+    }
+  }
+});
+
 test('raise and lower are left to Claude when the piece goes sideways or over the top, or the words are not clear', () => {
   const out = [[0, -5, -5], [40, 5, 5]];
   const up = [[-5, -5, 0], [5, 5, 40]];

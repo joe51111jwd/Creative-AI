@@ -7,6 +7,8 @@ const SLOPE = 0.35; // a line that meets a face flatter than this does not tell 
 const LONG = (2.1 * OFF) / SLOPE; // a line between two such faces may only seem to run shorter stretches
 const STEPS = 12; // the lines start about so far apart, as a part of the size of the body they look for
 const MOST = 600; // lines to try
+const PLACES = 40; // of those where two surfaces cross, so many are looked at
+const STRIDES = 60; // a line along the material of a body is followed for so many steps each way
 
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const along = (a, d, k) => [a[0] + d[0] * k, a[1] + d[1] * k, a[2] + d[2] * k];
@@ -53,17 +55,23 @@ function trianglesApart(s, t, gap) {
   return parts(cross(e[0], e[1])) || parts(cross(f[0], f[1])) || e.some((a) => f.some((b) => parts(cross(a, b))));
 }
 
+// The triangles on either side of the middle of a list, along its longest side.
+function halves(triangles) {
+  const box = boxOf(triangles);
+  const sides = minus(box[1], box[0]);
+  const k = sides.indexOf(Math.max(...sides));
+  const sorted = triangles.toSorted((a, b) => a[0][k] + a[1][k] + a[2][k] - b[0][k] - b[1][k] - b[2][k]);
+  const half = sorted.length >> 1;
+  return [sorted.slice(0, half), sorted.slice(half)];
+}
+
 // Whether all triangles of one list are `gap` away from all of the other. Halves the lists until their boxes tell.
 function listsApart(as, bs, gap) {
   const [p, q] = [boxOf(as), boxOf(bs)];
   if (boxesApart(p, q, gap)) return true;
   if (as.length === 1 && bs.length === 1) return trianglesApart(as[0], bs[0], gap);
   if (as.length < bs.length) return listsApart(bs, as, gap);
-  const sides = minus(p[1], p[0]);
-  const k = sides.indexOf(Math.max(...sides));
-  const sorted = as.toSorted((a, b) => a[0][k] + a[1][k] + a[2][k] - b[0][k] - b[1][k] - b[2][k]);
-  const half = sorted.length >> 1;
-  return listsApart(sorted.slice(0, half), bs, gap) && listsApart(sorted.slice(half), bs, gap);
+  return halves(as).every((half) => listsApart(half, bs, gap));
 }
 
 /** Whether the surfaces of two bodies surely do not meet, and `a` does not go around `b`. */
@@ -119,8 +127,8 @@ function stretches({ triangles, box }, from, way) {
 const within = (list, at) => list.some(([from, to]) => from < at && at < to);
 
 // Whether the material along a line goes from the space through the wall to the outside in one stretch.
-function goesThrough({ solid, outer, walls, gone, only, kept }, from, way) {
-  const mine = stretches(solid, from, way);
+// `mine` is where the line runs in the solid.
+function goesThrough({ solid, outer, walls, gone, only, kept }, from, way, mine = stretches(solid, from, way)) {
   if (!mine?.length) return false;
   const others = [walls, outer, ...gone, ...only, ...kept].map((body) => stretches(body, from, way));
   if (others.includes(null)) return false;
@@ -171,6 +179,93 @@ function* spotsOn(triangles, box, step) {
   }
 }
 
+/** How far a point is from a triangle. */
+export function toTriangle(p, [a, b, c]) {
+  const [ab, ac, ap] = [minus(b, a), minus(c, a), minus(p, a)];
+  const n = cross(ab, ac);
+  const nn = dot(n, n);
+  if (nn > 0) {
+    const v = dot(cross(ap, ac), n) / nn;
+    const w = dot(cross(ab, ap), n) / nn;
+    if (v >= 0 && w >= 0 && v + w <= 1) return Math.abs(dot(ap, n)) / Math.sqrt(nn);
+  }
+  return Math.min(...[[a, b], [b, c], [c, a]].map(([from, to]) => {
+    const [side, way] = [minus(to, from), minus(p, from)];
+    const k = Math.min(1, Math.max(0, dot(way, side) / (dot(side, side) || 1)));
+    return Math.hypot(...along(way, side, -k));
+  }));
+}
+
+// How far a point is from the surface of a body.
+function toSurface({ triangles }, p) {
+  let least = Infinity;
+  for (const abc of triangles) {
+    const [a, b, c] = abc;
+    let off = 0; // to the box of the triangle, squared
+    for (let k = 0; k < 3; k++) {
+      const d = Math.max(Math.min(a[k], b[k], c[k]) - p[k], p[k] - Math.max(a[k], b[k], c[k]), 0);
+      off += d * d;
+    }
+    if (off < least * least) least = Math.min(least, toTriangle(p, abc));
+  }
+  return least;
+}
+
+// The middle of the line two triangles share, or null. It lies on no edge, unless the triangles only touch.
+function crossing(s, t) {
+  const ends = [];
+  for (const [edges, [a, b, c]] of [[s, t], [t, s]]) {
+    const n = cross(minus(b, a), minus(c, a));
+    for (let i = 0; i < 3; i++) {
+      const [from, to] = [edges[i], edges[(i + 1) % 3]];
+      const [p, q] = [from, to].map((v) => dot(minus(v, a), n));
+      if (p * q >= 0) continue;
+      const at = along(from, minus(to, from), p / (p - q));
+      if ([[a, b], [b, c], [c, a]].every(([u, v]) => dot(cross(minus(v, u), minus(at, u)), n) >= 0)) ends.push(at);
+    }
+  }
+  return ends.length === 2 ? ends[0].map((v, k) => (v + ends[1][k]) / 2) : null;
+}
+
+// Where the surfaces of two lists of triangles cross: each place with the way both triangles face.
+function* crossings(as, bs) {
+  if (boxesApart(boxOf(as), boxOf(bs), 0)) return;
+  if (as.length === 1 && bs.length === 1) {
+    const [at, mine, its] = [crossing(as[0], bs[0]), unit(normalOf(as[0])), unit(normalOf(bs[0]))];
+    if (at && mine && its) yield { at, mine, its };
+    return;
+  }
+  const [list, first] = as.length < bs.length ? [bs, false] : [as, true];
+  for (const half of halves(list)) yield* first ? crossings(half, bs) : crossings(as, half);
+}
+
+// The part of a line that surely runs in the material of a body, around a place that does. It keeps
+// away from the surface, so it also tells for a thin body that the line leaves at a flat angle.
+function inMaterial(solid, from, way) {
+  const reach = (turn) => {
+    let gone = 0;
+    for (let i = 0; i < STRIDES; i++) {
+      const free = toSurface(solid, along(from, way, turn * gone)) - 2 * CLEAR;
+      if (free < OFF) break;
+      gone += free;
+    }
+    return gone;
+  };
+  return [-reach(-1), reach(1)];
+}
+
+// Lines from where the surface of the solid crosses the outer one, halfway into its material and along it.
+function* linesAlong({ solid, outer }) {
+  const places = [...crossings(solid.triangles, outer.triangles)];
+  const every = Math.max(1, places.length / PLACES);
+  for (let i = 0; i < places.length; i += every) {
+    const { at, mine, its } = places[Math.floor(i)];
+    const way = unit(along(its, mine, -dot(its, mine)));
+    const deep = way && stretches(solid, at, mine)?.find(([from, to]) => from < -CLEAR && Math.abs(to) < CLEAR);
+    if (deep) yield { from: along(at, mine, (deep[0] + deep[1]) / 2), way };
+  }
+}
+
 /**
  * Whether a body surely goes through a wall: a few lines side by side, all in its material, run from
  * the space inside through the wall to the outside. `false` only says that no such lines were found.
@@ -179,6 +274,16 @@ function* spotsOn(triangles, box, step) {
  */
 export function surelyThrough(look) {
   const { solid, outer } = look;
+  // A sliver between two meshes is long but thin, so the lines next to this one have to tell the same.
+  const beside = (from, way, mine) => {
+    const side = unit(cross(way, Math.abs(way[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0]));
+    const up = cross(way, side);
+    return [[side, 1], [side, -1], [up, 1], [up, -1]].every(([d, k]) => goesThrough(look, along(from, d, k * CLEAR), way, mine));
+  };
+  for (const { from, way } of linesAlong(look)) {
+    const mine = [inMaterial(solid, from, way)];
+    if (goesThrough(look, from, way, mine) && beside(from, way, mine)) return true;
+  }
   const step = Math.max(...minus(solid.box[1], solid.box[0])) / STEPS;
   const spots = [...spotsOn(outer.triangles, solid.box, step)];
   const middle = solid.box[0].map((v, k) => (v + solid.box[1][k]) / 2);
@@ -186,11 +291,7 @@ export function surelyThrough(look) {
   for (let i = 0; i < spots.length; i += every) {
     const { at, out } = spots[Math.floor(i)];
     for (const way of [out, unit(minus(at, middle))]) {
-      if (!way || !goesThrough(look, at, way)) continue;
-      const side = unit(cross(way, Math.abs(way[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0]));
-      const up = cross(way, side);
-      // A sliver between two meshes is long but thin.
-      if ([[side, 1], [side, -1], [up, 1], [up, -1]].every(([d, k]) => goesThrough(look, along(at, d, k * CLEAR), way))) return true;
+      if (way && goesThrough(look, at, way) && beside(at, way)) return true;
     }
   }
   return false;

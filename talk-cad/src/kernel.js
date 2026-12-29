@@ -9,7 +9,7 @@ import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, limitFault, paramsUsed, scopeOf } from './model.js';
 import { driversIn, restOf, roundOf } from './motion.js';
 import { shadesOf } from './shades.js';
-import { meshed, OFF, surelyThrough, surfacesApart } from './through.js';
+import { meshed, OFF, surelyThrough, surfacesApart, toTriangle } from './through.js';
 import { findTouch, SLIVER } from './touch.js';
 
 const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
@@ -68,13 +68,6 @@ function toLine(p, a, b) {
   const [ab, ap] = [add(b, a, -1), add(p, a, -1)];
   const k = Math.min(1, Math.max(0, dot(ap, ab) / (dot(ab, ab) || 1)));
   return size(add(ap, ab, -k));
-}
-
-// How far a point is from a triangle.
-function toTriangle(p, [a, b, c]) {
-  const n = cross(add(b, a, -1), add(c, a, -1));
-  const over = size(n) > 0 && [[a, b], [b, c], [c, a]].every(([from, to]) => dot(cross(add(to, from, -1), add(p, from, -1)), n) >= 0);
-  return over ? Math.abs(dot(add(p, a, -1), n)) / size(n) : Math.min(toLine(p, a, b), toLine(p, b, c), toLine(p, c, a));
 }
 
 function axisOf(name, fallback = '+Z') {
@@ -5696,18 +5689,30 @@ export function createKernel(r) {
     }).reduce((a, b) => a.fuse(b));
   }
 
+  // The space inside walls that are closed all round. Cutting them out of the outer solid is slow, and
+  // for an egg it gives a wrong shape, but their inner shells are just what is around the space.
+  function enclosed(walls) {
+    const spaces = walls.solids.flatMap((solid) => {
+      const outside = outerShell(solid);
+      return [...r.iterTopo(solid.wrapped, 'shell')].map((s) => r.cast(s)).filter((s) => !s.isSame(outside)).map(closed);
+    });
+    return spaces.length === 1 ? spaces[0] : r.makeCompound(spaces);
+  }
+
   // Where a step's hollow solids end up: the outer solid, the walls and the space inside.
   function hollowBodies(whole, walls, f, num) {
     const closed = isClosed(f.hollow);
     const rims = whole.map((s, i) => (closed || s === walls[i] ? s : rim(s, f.hollow, num)));
     const [outer, wall, edge] = [whole, walls, rims].map((list) => copies(list, f, num));
     const kept = distinct(wall, f);
+    const spaces = wall.map((w, i) => once(() => (closed ? enclosed(w) : outer[i].cut(w))));
     return wall.flatMap((w, i) => (kept.includes(w) ? [{
       outer: outer[i],
       walls: w,
       rim: closed ? null : edge[i],
       wall: once(() => (closed ? w : w.cut(edge[i]))),
-      space: once(() => outer[i].cut(w)),
+      space: spaces[i],
+      rooms: once(() => spaces[i]().solids),
     }] : []));
   }
 
@@ -5738,6 +5743,9 @@ export function createKernel(r) {
     // Without a place where the surfaces meet it is all inside, all outside or all within the wall.
     const [mine, outer, walls] = [solid, body.outer, body.walls].map(meshOf);
     if (body.outer.solids.length === 1 && [outer, walls].some((other) => surfacesApart(mine, other))) return false;
+    // It may be sunk into the wall from outside, and end there. The space is at hand where the walls are closed.
+    const staysOut = () => body.rooms().every((room) => surfacesApart(mine, meshOf(room)));
+    if (!body.rim && staysOut()) return false;
     const tools = (list, op) => list.filter((m) => (m.op === 'intersect') === (op === 'intersect'))
       .flatMap((m) => m.solids().filter((_, i) => op === 'intersect' || overlap(box, boxesOf(m)[i]) || overlap(body.box, boxesOf(m)[i])).map(meshOf));
     const through = surelyThrough({
@@ -5748,7 +5756,10 @@ export function createKernel(r) {
       only: [...tools(later, 'intersect'), ...tools(body.later, 'intersect')],
       kept: body.rim ? [meshOf(body.rim)] : [],
     });
-    return through || null;
+    if (through) return true;
+    // One within the box of the body hardly comes from outside, so for that the space is not worked out.
+    const comesOut = [0, 1, 2].some((k) => box[0][k] < body.box[0][k] || box[1][k] > body.box[1][k]);
+    return body.rim && comesOut && staysOut() ? false : null;
   }
 
   // It sticks out where a stretch of it inside the wall joins what is in the

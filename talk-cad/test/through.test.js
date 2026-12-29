@@ -42,3 +42,20 @@ test('surfaces are apart only where they surely do not meet', () => {
   assert.equal(surfacesApart(bar, outer), false);
   assert.equal(surfacesApart(solid([-5, -5, -5], [50, 40, 30]), outer), false, 'it goes around the other');
 });
+
+test('a thin pipe that goes slanted through the wall is found, one that ends in the wall is not', () => {
+  // A square pipe of 6 mm with walls of 1 mm, 35 degrees off the way the wall faces.
+  const pipe = (from, to) => {
+    const [cos, sin] = [Math.cos(0.61), Math.sin(0.61)];
+    const [a, b] = [[from, -3, -3], [to, 3, 3]];
+    const ring = [...box(a, b), ...box([from, -2, -2], [to, 2, 2], true)].filter(([p, q, s]) => !(p[0] === q[0] && q[0] === s[0]));
+    const ends = [from, to].flatMap((x, end) => [[-3, -3, 3, -2], [-3, 2, 3, 3], [-3, -2, -2, 2], [2, -2, 3, 2]].flatMap(([y, z, Y, Z]) => {
+      const p = [[x, y, z], [x, Y, z], [x, Y, Z], [x, y, Z]];
+      return [[p[0], p[1], p[2]], [p[0], p[2], p[3]]].map((abc) => (end ? abc : abc.toReversed()));
+    }));
+    return meshed([...ring, ...ends].map((abc) => abc.map(([x, y, z]) => [39 + x * cos - z * sin, 15 + y, 10 + x * sin + z * cos])));
+  };
+  assert.equal(through(pipe(-12, 20)), true);
+  assert.equal(through(pipe(8, 20)), false);
+  assert.equal(through(pipe(-12, 20), { gone: [solid([36, 0.5, 0.5], [41, 29.5, 19.5])] }), false, 'the wall is cut away there');
+});

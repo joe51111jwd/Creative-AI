@@ -2719,6 +2719,27 @@ test('a step that clearly comes out through a curved wall, or clearly stays insi
   assert.deepEqual(found(tube, [0, 0, 8], { kind: 'rect', w: 40, h: 8 }), []);
 });
 
+test.slow('a hollow spout on a hollow round body is told without exact comparing, whether it ends in the wall or comes through', (t) => {
+  const [cuts, meets] = ['cut', 'intersect'].map((how) => t.mock.method(_3DShape.prototype, how).mock);
+  const c = (d) => ({ kind: 'circle', d });
+  const egg = { id: 'egg', type: 'sphere', at: [0, 0, 45], size: [120, 120, 90], hollow: { t: 3, open: [] } };
+  const can = { id: 'egg', type: 'cylinder', d: 120, h: 90, hollow: { t: 3, open: [] } };
+  const found = (body, path, d) => {
+    const spout = { id: 'spout', type: 'sweep', path, sections: [{ t: 0, shape: c(d) }, { t: 1, shape: c(12) }], hollow: { t: 2, open: ['+Z', '-X'] } };
+    clean(kernel.build(part([body, spout]), { later: true }));
+    [cuts, meets].forEach((mock) => mock.resetCalls());
+    const texts = look(kernel).map((p) => p.text);
+    assert.deepEqual([cuts.callCount(), meets.callCount()], [0, 0]);
+    return texts;
+  };
+  const out = ['"spout" sticks out through the wall of "egg"'];
+  for (const body of [egg, can]) {
+    assert.deepEqual(found(body, [[58.2, 0, 45], [75, 0, 47], [90, 0, 85]], 14), []);
+    assert.deepEqual(found(body, [[50, 0, 40], [75, 0, 55], [90, 0, 85]], 24), out); // its end reaches 7 mm into the space
+    assert.deepEqual(found(body, [[-85, 0, 40], [0, 0, 45], [75, 0, 55], [90, 0, 85]], 24), out); // also through the far wall
+  }
+});
+
 const JUST = 52.1; // so little out of the arm that only the exact shapes tell
 
 test('looking for parts that poke out costs nothing without a hollow step or a change', async () => {

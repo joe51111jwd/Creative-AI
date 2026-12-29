@@ -3,14 +3,15 @@
 //
 // A joint moves one group: { id, group, on, type, dir, at, min, max }, as in the part, but
 // with `dir` as a unit vector and `at` as a point, both where the pieces were modelled, which
-// is where every joint stands at 0. A hinge with `rise` also moves that many mm along `dir` for
-// each full turn, as a screw does. Two kinds of ties make joints depend on each other:
+// is where every joint stands at 0. One of the type 'fixed' has neither: its group only goes along with `on`.
+// A hinge with `rise` also moves that many mm along `dir` for each full turn, as a screw does.
+// Two kinds of ties make joints depend on each other:
 //   { id, groups: [a, b], at, along }  a pin that holds a point of both groups together. With
 //                                      `along`, a unit vector, it may slide that way in a slot of group a.
 //   { id, joints: [a, b], ratio }      b moves `ratio` times as far as a, such as two gears.
 //   { id, joints: [a, b], follows }    b stands where a table [[place of a, place of b], ...] says, as on a cam. See followed().
 
-import { applyLine, evaluate, formatSize, jointAxis, movedByTie, paramsUsed, scopeOf, tableOf } from './model.js';
+import { applyLine, evaluate, formatSize, isFixed, jointAxis, movedByTie, paramsUsed, scopeOf, tableOf } from './model.js';
 
 const RAD = Math.PI / 180;
 const NEAR = 1e-6; // of the size of the mechanism: closer than this counts as together
@@ -39,16 +40,17 @@ export function mechanismOf(part) {
     }
   });
   return {
-    joints: each(part.joints, (j) => ({ ...j, dir: jointAxis(j.axis, scope), at: point(j.at), ...(j.rise !== undefined && { rise: evaluate(j.rise, scope) }) })),
+    joints: each(part.joints, (j) => (isFixed(j) ? j : { ...j, dir: jointAxis(j.axis, scope), at: point(j.at), ...(j.rise !== undefined && { rise: evaluate(j.rise, scope) }) })),
     ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: jointAxis(t.along, scope) }), ...(t.joints && (t.follows ? { follows: tableOf(t.follows, scope) } : { ratio: evaluate(t.ratio, scope) })) })),
   };
 }
 
-// The joints that move a group, its own first and then those of the groups that carry it.
+// The joints that move a group, its own first and then those of the groups that carry it. A fixed one
+// moves nothing, so it is left out, and the group goes just where its carrier does.
 export function chainOf(joints, group) {
   const chain = [];
   for (let j = joints.find((x) => x.group === group); j && !chain.includes(j); j = joints.find((x) => x.group === j.on)) chain.push(j);
-  return chain;
+  return chain.filter((j) => !isFixed(j));
 }
 
 // The joints of a part as modelled. One whose pivot or axis cannot be worked out moves nothing, as in the kernel.
@@ -277,7 +279,8 @@ export const SLACK = 0.05; // mm or degrees past its end that a tied joint may g
 
 const names = (list) => list.map((x) => `"${x.id}"`).join(', ');
 
-// The joints and ties of a part that depend on each other, as [{ joints, ties }].
+// The joints and ties of a part that depend on each other, as [{ joints, ties }]. The fixed joints are in each, as they
+// tell what carries what.
 function linkagesOf(part) {
   const joints = part.joints ?? [];
   let found = [];
@@ -293,13 +296,14 @@ function linkagesOf(part) {
     }
     found = [...apart, one];
   }
-  return found.map((one) => ({ ...one, joints: joints.filter((j) => one.joints.has(j)) })).filter((one) => one.joints.length);
+  return found.filter((one) => one.joints.size).map((one) => ({ ...one, joints: joints.filter((j) => isFixed(j) || one.joints.has(j)) }));
 }
 
 // Those of `some` joints of a linkage that a person or a motor would move: the ones that no tie moves, or else the first one.
 function driversOf({ joints, ties }, some = joints) {
-  const free = some.filter((j) => !movedByTie(j, ties));
-  return free.length ? free : some.slice(0, 1);
+  const able = some.filter((j) => !isFixed(j));
+  const free = able.filter((j) => !movedByTie(j, { joints, ties }));
+  return free.length ? free : able.slice(0, 1);
 }
 
 // The joints and ties of one linkage of a part with their sizes worked out.
@@ -369,7 +373,7 @@ function problemsOf(part, linkage) {
     });
   } catch (err) {
     const about = ties.includes(err.of) ? [err.of] : ties;
-    return [{ id: joints[0].id, level: 'warning', text: `how ${names(about)} moves the joints cannot be worked out: ${err.message}${err.of ? sizesIn(err.of, part) : ''}` }];
+    return [{ id: joints.find((j) => !isFixed(j)).id, level: 'warning', text: `how ${names(about)} moves the joints cannot be worked out: ${err.message}${err.of ? sizesIn(err.of, part) : ''}` }];
   }
 }
 
@@ -442,7 +446,7 @@ function settleLinkage(one, sent, kept, goal) {
   const apart = gaps(mechanism, values, size).some((row) => Math.abs(row.gap) > TOGETHER * size);
   const byHand = one.joints.filter((j) => kept.has(j.id));
   if (byHand.length && !apart) return values;
-  const asked = sent.map((id) => one.joints.find((j) => j.id === id)).filter(Boolean);
+  const asked = sent.map((id) => one.joints.find((j) => j.id === id && !isFixed(j))).filter(Boolean);
   const turned = apart ? one.joints.filter((j) => j.now) : [];
   const drivers = driversOf(one, [byHand, asked, turned].find((list) => list.length) ?? []);
   if (apart) values = Object.fromEntries(one.joints.map((j) => [j.id, 0]));

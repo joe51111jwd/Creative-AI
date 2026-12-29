@@ -397,6 +397,7 @@ function scaleSteps(part, ratio, scale, inText, keepSteps = new Set()) {
   const scope = scopeOf(part);
   const longer = new Map(); // each slide that is scaled -> where a place on its way goes
   part.joints = part.joints?.map((old) => {
+    if (isFixed(old)) return old;
     if (keepSteps.has(old.id)) return fitJoint(old, scope);
     const j = mixesLengths(old.axis, part) ? { ...old, axis: scalePlain(old.axis, ratio, inText) } : old;
     if (j.type !== 'slide') return fitJoint({ ...j, at: scalePlain(j.at, ratio, inText), ...(j.rise !== undefined && { rise: scalePlain(j.rise, ratio, inText) }) }, scope); // a hinge turns in degrees, so only its pivot and its rise
@@ -629,8 +630,22 @@ export function limitFault(j, scope) {
   }
 }
 
-// The joint as Claude writes it: an end that follows a size as its expression.
-export const asWritten = ({ ends, ...j }) => ({ ...j, ...ends });
+// Whether a joint only fastens its group to the one that carries it, without a movement of its own.
+export const isFixed = (j) => j.type === 'fixed';
+
+// The group that a group moves as one with: itself, or the one that it is fastened to by fixed joints.
+export function fastenedTo(joints, group) {
+  const met = new Set(); // so that a circle does no harm
+  for (let j; (j = joints.find((x) => x.group === group && isFixed(x))) && !met.has(j); group = j.on) met.add(j);
+  return group;
+}
+
+// The joint as Claude writes it: an end that follows a size as its expression, and none for one that is fixed.
+export function asWritten({ ends, ...j }) {
+  if (!isFixed(j)) return { ...j, ...ends };
+  const { min, max, now, ...fixed } = j;
+  return fixed;
+}
 
 // The line for a joint of the part as it is, with only how far it goes and where it stands taken from `line`.
 // An end that is where it was keeps following its size. Null when the part has no such joint.
@@ -651,7 +666,9 @@ export function firstJointLine(line, part, id) {
 }
 
 // A hinge: the body of `group` turns about `axis` through `at`, in degrees.
-// A slide: it moves along `axis`, in mm. Only a slide keeps its type.
+// A slide: it moves along `axis`, in mm.
+// A fixed one only goes along with the group in `on`. Its ends are 0, so that it stands at 0 wherever joints are gone through.
+// A hinge is kept without its type.
 // A hinge with `rise` also moves along its axis, that many mm for each full turn, as a screw does; it may be an expression.
 // `axis` is a letter with a sign, or for a slanted one a direction [x, y, z] of any length, see jointAxis().
 // `on` names the group that carries this one along when it moves itself.
@@ -660,9 +677,13 @@ function applyJoint(part, j) {
   if (!isName(j.id)) return { kind: 'error', text: 'a joint has no usable id' };
   const bad = (text) => ({ kind: 'error', text: `joint "${j.id}" ${text}` });
   const type = j.type ?? 'hinge';
-  if (!['hinge', 'slide'].includes(type)) return bad(`has unknown type "${type}": leave it out for a hinge, or use "slide"`);
+  if (!['hinge', 'slide', 'fixed'].includes(type)) return bad(`has unknown type "${type}": leave it out for a hinge, or use "slide" or "fixed"`);
   const slides = type === 'slide';
   if (!isName(j.group)) return bad('has no usable group name');
+  if (type === 'fixed') {
+    if (j.on === undefined || j.on === null) return bad(`needs "on": the name of the group that "${j.group}" is fastened to`);
+    return putJoint(part, j, { type, min: 0, max: 0, now: 0 });
+  }
   if (Array.isArray(j.axis)) {
     try {
       jointAxis(j.axis, scopeOf(part));
@@ -689,6 +710,12 @@ function applyJoint(part, j) {
   }
   if (!Number.isFinite(now)) return bad(`needs min, max and now in ${slides ? 'mm' : 'degrees'}, with min below max`);
   const ends = Object.fromEntries(Object.entries(written).filter(([, v]) => paramsUsed(v, part).size)); // "3/8*in" is only a number
+  return putJoint(part, j, { ...(slides && { type }), axis: j.axis, ...(!slides && { at: j.at }), ...(rise !== 0 && { rise }), ...at, now: between(now, at), ...(Object.keys(ends).length && { ends }) });
+}
+
+// Puts a joint in the part, with `how` it moves, when its group can be on the one that is to carry it.
+function putJoint(part, j, { type, ...how }) {
+  const bad = (text) => ({ kind: 'error', text: `joint "${j.id}" ${text}` });
   const joints = (part.joints ??= []); // parts saved before there were joints have none
   const other = joints.find((x) => x.group === j.group && x.id !== j.id);
   if (other) return bad(`cannot move "${j.group}": joint "${other.id}" already does`);
@@ -699,11 +726,12 @@ function applyJoint(part, j) {
   for (let g = carrier(on); g; g = carrier(g)) {
     if (g === j.group) return bad(`cannot put "${g}" on "${on}": "${on}" is itself carried by "${g}", so they would carry each other in a circle`);
   }
-  const joint = { id: j.id, ...(slides && { type }), group: j.group, ...(on && { on }), axis: j.axis, ...(!slides && { at: j.at }), ...(rise !== 0 && { rise }), ...at, now: between(now, at), ...(Object.keys(ends).length && { ends }) };
+  const joint = { id: j.id, ...(type && { type }), group: j.group, ...(on && { on }), ...how };
   const i = joints.findIndex((x) => x.id === j.id);
   if (i < 0) joints.push(joint);
   else if (JSON.stringify(joints[i]) === JSON.stringify(joint)) return { kind: 'joint', id: j.id, changed: false };
   else joints[i] = joint;
+  if (isFixed(joint)) keepTies(part, (t) => !t.joints?.includes(j.id)); // it has no movement left to share
   fitMotion(part);
   return { kind: 'joint', id: j.id, changed: true, isNew: i < 0 };
 }
@@ -740,6 +768,8 @@ function applyTie(part, t) {
       if (t.joints[0] === t.joints[1]) return bad(`names joint "${t.joints[0]}" twice: it ties two different joints`);
       const lost = t.joints.find((id) => !joints.some((j) => j.id === id));
       if (lost) return bad(`names joint "${lost}", which is not in the part`);
+      const still = joints.find((j) => t.joints.includes(j.id) && isFixed(j));
+      if (still) return bad(`names joint "${still.id}", which is fixed and does not move: name the one that moves "${still.on}"`);
       const [ratio, follows] = [t.ratio ?? undefined, t.follows ?? undefined];
       if (ratio !== undefined && follows !== undefined) return bad('has both "ratio" and "follows": send only one of them');
       if (follows !== undefined) {
@@ -799,6 +829,7 @@ function applyMotion(part, motion) {
   if (motion.moves.some((m) => m?.together !== undefined && !filled(m.together))) return bad('needs at least one move in "together"');
   for (const m of motion.moves.flatMap((entry) => entry?.together ?? [entry])) {
     if (!part.joints?.some((j) => j.id === m?.joint)) return bad(`moves joint "${m?.joint}", which is not in the part`);
+    if (isFixed(part.joints.find((j) => j.id === m.joint))) return bad(`moves joint "${m.joint}", which is fixed and does not move`);
     if (!Number.isFinite(m.to)) return bad(`needs a plain number in "to" for joint "${m.joint}"`);
   }
   const seconds = (s) => (Number.isFinite(s) ? Math.min(Math.max(s, SECONDS.min), SECONDS.max) : SECONDS.usual);
@@ -818,12 +849,12 @@ function mapMoves(motion, change) {
   return { ...motion, moves };
 }
 
-// Holds the motion to the joints as they are now: no move past an end, and none of a joint that is gone.
+// Holds the motion to the joints as they are now: no move past an end, and none of a joint that is gone or fixed.
 function fitMotion(part) {
   if (!part.motion) return;
   part.motion = mapMoves(part.motion, (m) => {
     const joint = part.joints.find((j) => j.id === m.joint);
-    return joint ? [{ ...m, to: between(m.to, joint) }] : [];
+    return joint && !isFixed(joint) ? [{ ...m, to: between(m.to, joint) }] : [];
   });
   if (!part.motion.moves.length) delete part.motion;
 }
@@ -992,8 +1023,8 @@ export function modelText(part) {
   return `MODEL: the current CAD model from six sides${hasInside(part) ? ', and twice cut open through the middle' : ''}. Not a photo.${colours.length > 1 ? ` Colours: ${colours.join(', ')}.` : ''}`;
 }
 
-// The joints that have something to turn: a step in their group that is not hidden.
-export const workingJoints = (part) => (part.joints ?? []).filter((j) => part.features.some((f) => f.group === j.group && !f.off));
+// The joints that have something to turn: a step in their group that is not hidden. A fixed one turns nothing.
+export const workingJoints = (part) => (part.joints ?? []).filter((j) => !isFixed(j) && part.features.some((f) => f.group === j.group && !f.off));
 
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0);
@@ -1011,6 +1042,7 @@ function spin(v, axis, deg) {
 export function placedJoints(part) {
   const scope = scopeOf(part);
   const all = new Map((part.joints ?? []).map((j) => {
+    if (isFixed(j)) return [j.group, { ...j, at: null }];
     try {
       return [j.group, { ...j, axis: jointAxis(j.axis, scope), at: (j.at ?? [0, 0, 0]).map((v) => evaluate(v, scope)), ...(j.rise !== undefined && { rise: evaluate(j.rise, scope) }) }];
     } catch {
@@ -5074,8 +5106,8 @@ function jointsOfList(name, part) {
   return found.every((joints) => joints.length) ? [...new Set(found.flat())] : [];
 }
 
-// Whether one of these ties moves a joint along with another.
-export const movedByTie = (j, ties = []) => ties.some((t) => (t.joints ? t.joints[1] === j.id : t.groups.includes(j.group)));
+// Whether a tie of the part moves a joint along with another. A pin in a piece that is fastened to the group of the joint counts as one in that group.
+export const movedByTie = (j, { joints = [], ties = [] }) => ties.some((t) => (t.joints ? t.joints[1] === j.id : t.groups.some((g) => fastenedTo(joints, g) === j.group)));
 
 // Leaves out the joints that another one of them takes along. Sent to its own end, a mirrored door would bring the first one back.
 function withoutTakenAlong(joints, { ties = [] }) {
@@ -5090,7 +5122,7 @@ export function jointsNamed(name, part) {
   if (one.length) return one;
   const said = plain(name);
   const all = workingJoints(part);
-  const free = all.filter((j) => !movedByTie(j, part.ties));
+  const free = all.filter((j) => !movedByTie(j, part));
   if (said === 'everything') return free;
   const several = (words) => {
     const many = jointsOfPlural(words, part);
@@ -5108,7 +5140,7 @@ const AN_ARM = /^(?:(?:whole|entire|robot|robotic) )*(?:arm|robot)$/;
 export function jointsStraightened(name, part) {
   const isWhole = !name || AN_ARM.test(plain(name)) || (isNameIn(plain(name), { name: part.name, features: [] }) && !hasNamed(name, part));
   const joints = workingJoints(part);
-  return isWhole && joints.some(goesBothWays) ? joints.filter((j) => !movedByTie(j, part.ties)) : [];
+  return isWhole && joints.some(goesBothWays) ? joints.filter((j) => !movedByTie(j, part)) : [];
 }
 
 const isPartName = (name, part) => plain(name) === plain(part.name);
@@ -5560,12 +5592,12 @@ export function howFarAsked(plain, part) {
 
 // The answer to howFarAsked(), with lengths in `unit`: "The lid opens to 110 degrees. It is at 45 now."
 // The ends of a piece that a tie moves are only wide limits, so they are left out.
-export function howFarSaid({ name, goes, joint }, { ties }, unit) {
+export function howFarSaid({ name, goes, joint }, part, unit) {
   const { min, max, now } = joint;
   const slides = joint.type === 'slide';
   const number = (v) => String(+v.toFixed(1) || 0); // no "-0"
   const size = (v) => (slides ? inUnit(v, unit) : `${number(v)} ${number(v) === '1' ? 'degree' : 'degrees'}`);
-  if (movedByTie(joint, ties)) return `The ${name} moves along with another piece. It is at ${size(now)} now.`;
+  if (movedByTie(joint, part)) return `The ${name} moves along with another piece. It is at ${size(now)} now.`;
   if (!slides && goesRound({ ...joint, min, max })) return `The ${name} goes all the way round. It is at ${size(now)} now.`;
   const way = min === 0 ? `${goes} to` : `${goes === 'bends' ? goes : 'goes'} from ${slides ? size(min) : number(min)} to`;
   return `The ${name} ${way} ${size(max)}. It is at ${slides ? size(now) : number(now)} now.`;

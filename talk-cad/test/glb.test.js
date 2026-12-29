@@ -122,6 +122,16 @@ test('glb_piece_that_slides_on_a_turning_one_follows_it', () => {
   });
 });
 
+test('glb_piece_fixed_on_a_turning_one_goes_along_with_it', () => {
+  const joints = [
+    { id: 'turn', group: 'arm', type: 'hinge', dir: [0, -1, 0], at: [10, 0, 5] },
+    { id: 'mount', group: 'motor', on: 'arm', type: 'fixed', min: 0, max: 0 },
+  ];
+  const moments = [0, 1, 2].map((t) => ({ t, values: { turn: t * 40, mount: 0 } }));
+  const { track } = read(writeGLB(['arm', 'motor'].map((name) => ({ name, color: '#808080', mesh: box([0, 0, 0], [50, 6, 10]) })), { joints }, moments));
+  for (const what of ['translation', 'rotation']) assert.deepEqual(track('motor', what).rows, track('arm', what).rows);
+});
+
 test('glb_without_moments_stands_still_as_modelled', async () => {
   const bytes = writeGLB(pieces, engine);
   assert.equal(read(bytes).json.animations, undefined);

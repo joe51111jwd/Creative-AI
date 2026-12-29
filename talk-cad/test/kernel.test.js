@@ -6522,6 +6522,21 @@ test('a piece is carried through every piece in between, and stays put on one wi
   boxIs(kernel.build(only(pushed(90, 10, 'shelf'), 'pusher')), [[12, -3, 9], [18, 3, 13]]);
 });
 
+test('a block fixed on an arm that hangs on a turning base ends where the arm takes it', () => {
+  const [base, arm, motor] = [block(20, 20, 10, { id: 'foot', group: 'base' }), block(40, 6, 4, { id: 'beam', group: 'arm', at: [20, 0, 10] }), block(8, 6, 10, { id: 'can', group: 'motor', at: [36, 0, 14] })];
+  const joints = (turn, lift) => [
+    { id: 'motor_mount', type: 'fixed', group: 'motor', on: 'arm', min: 0, max: 0, now: 0 },
+    { id: 'arm_lift', group: 'arm', on: 'base', axis: '-Y', at: [0, 0, 10], min: 0, max: 90, now: lift },
+    { id: 'base_turn', group: 'base', axis: '+Z', at: [0, 0, 0], min: 0, max: 180, now: turn },
+  ];
+  const at = (turn, lift) => kernel.build(only({ ...part([base, arm, motor]), joints: joints(turn, lift) }, 'motor'));
+  boxIs(at(0, 0), [[32, -3, 14], [40, 3, 24]]);
+  boxIs(at(0, 90), [[-14, -3, 42], [-4, 3, 50]]);
+  boxIs(at(90, 90), [[-3, -14, 42], [3, -4, 50]]);
+  const whole = kernel.build({ ...part([base, arm, motor]), joints: joints(90, 90) });
+  assert.deepEqual(whole.problems.filter((p) => p.level === 'error' || p.id === 'motor_mount'), []);
+});
+
 test.slow('an intersect that would leave a group empty is skipped, and harms neither it nor the others', async () => {
   const rod = (id, x, more) => ({ id, type: 'cylinder', axis: '+Z', at: [x, 0, 0], d: 10, h: 6, ...more });
   const lid = rod('lid', 30, { group: 'lid' });

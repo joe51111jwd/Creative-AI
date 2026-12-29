@@ -275,6 +275,13 @@ test('Claude is told that the end of a slide follows a size, and sees it written
   assert.match(buildPrompt({ part }), /\n\{"id":"tray_slide",.*"min":0,"max":"tray_l","now":0\}/);
 });
 
+test('Claude is told how to fasten a body of its own to a moving piece, and gets such a joint back as it was sent', () => {
+  const joint = JSON.parse(/(\{"joint":\{[^}]*"type":"fixed"[^}]*\}\})/.exec(MOVING)[1]);
+  const part = emptyPart();
+  assert.equal(applyLine(part, joint).kind, 'joint');
+  assert.ok(buildPrompt({ part }).includes(`\n${JSON.stringify(joint.joint)}`));
+});
+
 test('Claude is told how to tie pieces that move each other, and a part with ties lists them', () => {
   assert.match(MOVING, /\nPIECES THAT MOVE EACH OTHER\. /);
   assert.match(MOVING, /\{"tie":\{"id","groups":\["rod","piston"\],"at":\[x,y,z\]\}\}/);

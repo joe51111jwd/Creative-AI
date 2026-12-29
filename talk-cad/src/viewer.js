@@ -4,7 +4,7 @@ import { boxAround, fixedOf, shiftBox, spreadOut } from './apart.js';
 import { hungCoil } from './coil.js';
 import { pivotOf, rotationAt, still } from './glb.js';
 import { pointAt, wayBetween } from './linkage.js';
-import { inUnit, jointStop } from './model.js';
+import { fastenedTo, inUnit, jointStop } from './model.js';
 import { createRule } from './rule.js';
 import { SHADES } from './shades.js';
 import { VIEWS, nearestView } from './sides.js';
@@ -235,13 +235,16 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   }
 
   // The piece under the pointer that can be moved: its group, the point on it and, when it goes along one, its joint.
+  // One that is fastened to another piece takes that one along, unless it was taken off by hand.
   function pieceAt(e) {
     const hit = placed.length || groups.length > 1 ? hitAt(e) : null;
     if (!hit) return null;
     const { group, point } = hit;
-    const joint = !out.has(group.name) && placed.find((j) => j.group === group.name && j.max > j.min);
-    if (!joint && group === fixedOf(groups, joints)) return null;
-    return { group: group.name, joint, point: point.sub(shiftOf(group.name)) }; // the joint is where the piece belongs
+    const holder = fastenedTo(joints, group.name);
+    const joint = !out.has(group.name) && !out.has(holder) && placed.find((j) => j.group === holder && j.max > j.min);
+    const name = !out.has(group.name) && (joint || groups.some((g) => g.name === holder)) ? holder : group.name;
+    if (!joint && name === fixedOf(groups, joints)?.name) return null;
+    return { group: name, joint, point: point.sub(shiftOf(group.name)) }; // the joint is where the piece belongs
   }
 
   // Gives how far the joint goes, in mm or degrees, when the pointer has moved x to the right

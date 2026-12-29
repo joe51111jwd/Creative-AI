@@ -13,7 +13,7 @@ import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
-import { evaluate, jointAxis, limitFault, paramsUsed, scopeOf } from './model.js';
+import { evaluate, isFixed, jointAxis, limitFault, paramsUsed, scopeOf } from './model.js';
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { shadesOf } from './shades.js';
 import { holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
@@ -9917,11 +9917,13 @@ export function createKernel(r) {
   // one place from another. `by` lists the joints that move it, a hinge with { about, dir, deg }, also
   // when it moves along its axis as it turns. A group moves on its own joint first, and then with the group
   // that carries it, and so on up. `joints` tells where each joint itself then is:
-  // group -> { type, dir, at, now }, `dir` being the way it opens and `at` null for a slide.
+  // group -> { type, dir, at, now }, `dir` being the way it opens and `at` null for a slide. A fixed one has no place
+  // or turn of its own, and its group just goes along.
   function turns(part, num, problems) {
     const out = new Map();
     const joints = new Map();
     for (const j of part.joints ?? []) {
+      if (isFixed(j)) continue;
       const fault = j.ends && limitFault(j, scopeOf(part));
       if (fault) problems.push({ id: j.id, level: 'error', text: `it ${fault}` });
       try {
@@ -10709,7 +10711,7 @@ export function createKernel(r) {
 
   // A joint that could not be placed stands still, as in the other files.
   const withPlacedJoints = (part, placed) => ({
-    ...part, joints: part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, axis: '+Z', at: [0, 0, 0], rise: undefined, min: 0, max: 0 })),
+    ...part, joints: part.joints?.map((j) => (isFixed(j) || placed.has(j.group) ? j : { ...j, axis: '+Z', at: [0, 0, 0], rise: undefined, min: 0, max: 0 })),
   });
 
   // What a film or a file that shows the movement is made from, of the part as it was last built. Each piece

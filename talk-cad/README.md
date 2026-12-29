@@ -95,7 +95,6 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/gear.js` | works out the outline of a gear with curved teeth that mesh |
 | `src/bought.js` | the real sizes of parts that are bought: hobby servos, stepper motors, ball bearings, screws and nuts |
 | `src/belt.js` | works out the line of a belt or chain that runs tight round its pulleys, and its length |
-| `src/bought.js` | the real sizes of parts that are bought, such as hobby servos |
 | `src/meshing.js` | tells when two gears that turn together cannot mesh: their distance, ratio, module or height does not fit |
 | `src/glb.js` | writes a 3D file (GLB) in which the pieces move |
 | `src/sweep.js` | the box around every place the pieces reach in a movement, for a view that stays still |

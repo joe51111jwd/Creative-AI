@@ -1,6 +1,6 @@
 // Where the pieces of a model go when it is taken apart. Plain logic with no DOM.
 
-import { jointAxis } from './model.js';
+import { isFixed, jointAxis } from './model.js';
 
 const GAP = 0.06; // between two boxes, as a share of the size of the whole model
 const MIDDLE = 0.01; // as near to the middle of the fixed body, as a share of its size, counts as in the middle
@@ -28,7 +28,7 @@ function slideDir(joint, joints) {
   const met = new Set([joint]);
   for (let j = joint; (j = joints.find((x) => x.group === j.on)) && !met.has(j);) {
     met.add(j);
-    if (j.type !== 'slide') dir = turnDir(dir, along(j), j.now);
+    if (j.type !== 'slide' && !isFixed(j)) dir = turnDir(dir, along(j), j.now);
   }
   return dir;
 }

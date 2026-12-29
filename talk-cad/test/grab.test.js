@@ -133,4 +133,25 @@ test('a drawer slides, by mouse and by touch', async () => {
   await nowIs(0);
 });
 
+test('a piece fastened to the drawer has no slider, and dragging it slides the drawer', async () => {
+  await idle();
+  await bench.page.click('#new');
+  bench.answers = [[
+    block('base', 40, 40, 10), block('tray', 40, 40, 10, { group: 'drawer', at: [0, 0, 10] }), block('cover', 40, 40, 4, { group: 'pad', at: [0, 0, 20] }),
+    { joint: { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '-Y', min: 0, max: 30, now: 0 } },
+    { joint: { id: 'pad_mount', type: 'fixed', group: 'pad', on: 'drawer' } },
+  ]];
+  await speak('A chest with a drawer and a pad on it.');
+  await dimsAre('40 mm', '40 mm', '24 mm');
+  await idle();
+  assert.equal(await slider().count(), 1);
+  const to = await press(await spot());
+  await to(-60, 40);
+  await until(() => Number(document.querySelector('#joints input').value) > 3);
+  await bench.page.mouse.up();
+  await undo();
+  await nowIs(0);
+  await dimsAre('40 mm', '40 mm', '24 mm');
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/ERR_INCOMPLETE_CHUNKED|status of 502|fonts\./.test(e)), []));

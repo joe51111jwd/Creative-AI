@@ -1607,8 +1607,9 @@ function asPlainSize(text) {
   return { text: start, bareChoice: false };
 }
 
-// The usual words ahead of a size and its name, which is all that may follow: "give it 2 mm walls", "use a wall thickness of 2 mm".
-const GIVES = new RegExp(`^(?:(?:no|okay|ok|so|um|uh|and|now|actually|just|please) )*(?:(?:(?:can|could) you |let's )?(?:(?:just|please|now) )*(?:give (?:it|the (?:part|model|whole (?:thing|part|model)))|use)|(?:i|we)(?: (?:(?:just|now|actually) )*want|(?:'d| would) like)|with) `);
+// The usual words ahead of a size and its name, which is all that may follow: "give it 2 mm walls", "use a wall thickness of 2 mm",
+// "let's go with a 3 mm wall".
+const GIVES = new RegExp(`^(?:(?:no|okay|ok|so|um|uh|and|now|actually|just|please) )*(?:(?:(?:can|could) you |let's )?(?:(?:just|please|now) )*(?:give (?:it|the (?:part|model|whole (?:thing|part|model)))|use|go with)|(?:i|we)(?: (?:(?:just|now|actually) )*want|(?:'d| would) like)|with) `);
 const GIVEN = /^(?:an? )?(?:(?:about |exactly )?# (?<behind>.+)|(?<ahead>.+?)(?: of)? (?:about |exactly )?#(?: thick| in thickness)?)$/;
 
 // The line for such a sentence, read without those words, or null when it may ask for something new. "A 5 mm hole" and
@@ -1760,6 +1761,15 @@ function sizesNamed(labels, said, mayLack, bare) {
   return [];
 }
 
+// The diameters that "6 mm wide" can mean for a thing without a width of its own: "make the holes 6 mm wide".
+// `before` is what is said ahead of the number. "Make a hole 6 mm wide" and "make holes 6 mm wide" ask for new ones.
+function diametersAsWidth(labels, before) {
+  if (!before.some((t) => ['the', 'its', 'this', 'that'].includes(t)) || before.some((t) => t === 'a' || t === 'an')) return [];
+  const named = before.filter((t) => !FILLER.has(t));
+  const hasWidth = labels.some(([, , label]) => label.includes('width') && named.every((t) => label.some((other) => sameButPlural(other, t))));
+  return named.length && !hasWidth ? sizesNamed(labels, [...named, 'diameter'], isOverall, false) : [];
+}
+
 // Every size with the words of its label that count.
 const labelled = (part) => Object.entries(part.params).map(([name, p]) => [name, p, words(withoutScrew(p.label)).filter((t) => !FILLER.has(t))]);
 
@@ -1775,7 +1785,7 @@ const verbInLabel = (labels, verb) => labels.some(([, , label]) => label.some((t
 
 // The sentences that say how many there are in total, which is the # in them: "there are 5 ribs". "Add 5 ribs" does not.
 // So does a wish: "give it 6 ribs", "I want 6 ribs", "use 6 ribs". "Make 6 ribs" may ask for new ones.
-const WISHES = "(?:no )*(?:(?:(?:(?:can|could|would) you|let's) )?(?:(?:just|please|now) )*(?:give it|use)|(?:i|we) (?:(?:just|now|actually) )*(?:want|need)|(?:i|we)(?:'d| would) like)";
+const WISHES = "(?:no )*(?:(?:(?:(?:can|could|would) you|let's) )?(?:(?:just|please|now) )*(?:give it|use|go with)|(?:i|we) (?:(?:just|now|actually) )*(?:want|need)|(?:i|we)(?:'d| would) like)";
 const HOW_MANY = new RegExp(`^(?:(?:there are|there should be|it has|make it|make that|i count|${WISHES}) )?# (?<thing>.+)$`);
 const COUNT_WORDS = new Set(['number', 'count', 'how', 'many', 'of', 'the']);
 
@@ -2362,6 +2372,7 @@ function holeSizeNamed(named, part) {
 // correction are taken off first, see asStatement(), and so is "instead", see asPlainSize(). Of two numbers, one must be the
 // present size, see changedFrom() and corrected(). A radius said for a size kept as a diameter is
 // worked out too, and the other way round, see inOtherWord().
+// "The holes are 6 mm wide" gives their diameter when they have no width, see diametersAsWidth().
 // "The tilt is 45 degrees" and "set the tilt to 45" are about the "Tilt angle", see angleMeant().
 // "The total length" and "the length of the part" are about the overall length, see editOfWhole().
 // "Give it 2 mm walls" is read as "2 mm walls", see editAsGiven().
@@ -2550,7 +2561,8 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
   if (!hits.length) {
     const kind = kindSaid(w, to);
     const said = kind ? [...w.slice(0, from).filter((t) => !FILLER.has(t)), kind] : rest;
-    const near = sizesNamed(labels, said, (t) => GENERAL.has(t), !unit && !said.some((t) => KINDS.has(t)));
+    const named = sizesNamed(labels, said, (t) => GENERAL.has(t), !unit && !said.some((t) => KINDS.has(t)));
+    const near = !named.length && kind === 'width' ? diametersAsWidth(labels, w.slice(0, from)) : named;
     if (near.length !== 1) return null;
     // "The corners radius" leaves no word of the label out, so any size will do.
     if (!kind && near[0][2].length === said.length) return saidLine(near[0][0], sizes[0], w, part, fallbackUnit);

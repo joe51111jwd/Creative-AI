@@ -1844,6 +1844,40 @@ test('a size is changed at once with "give it", "I want", "use" or "with" ahead 
   assert.equal(edits('give it 2 mm walls', two), null, 'two walls fit');
 });
 
+test('"go with", "bump up to" and "wide" for a round thing change a size at once', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ t: size('Wall thickness', 2.5), d: size('Hole diameter', 5), k: size('Knob diameter', 25), s: size('Slot width', 5), sd: size('Slot diameter', 7), c: size('Corner radius', 2), n: size('Rib count', 4, '') });
+  const cases = [
+    ["let's go with a 3 mm wall", 't', 3],
+    ['Okay, let’s go with 3 mm walls, please.', 't', 3],
+    ['go with a 3 mm wall', 't', 3],
+    ['go with a hole diameter of 6 mm', 'd', 6],
+    ["let's go with a 3 mm corner radius", 'c', 3],
+    ["let's go with 5 ribs", 'n', 5, ''],
+    ['bump the wall up to 3 mm', 't', 3],
+    ['bump the wall down to 2 mm', 't', 2],
+    ['bump the knob down to 20 mm', 'k', 20],
+    ['make the holes 6 mm wide', 'd', 6],
+    ['can you make all the holes 6 mm wide', 'd', 6],
+    ['the hole should be 6 wide', 'd', 6],
+    ['the knob is 30 mm wide', 'k', 30],
+    ['make the slot 6 mm wide', 's', 6], // its width, not its diameter
+  ];
+  for (const [said, param, value, unit = 'mm'] of cases) assert.deepEqual(quickEdits(said, p), [{ param, value, unit, source: 'said', label: p.params[param].label }], said);
+
+  for (const said of [
+    "don't go with a 3 mm wall", "let's not go with a 3 mm wall", 'maybe go with a 3 mm wall', 'should we go with a 3 mm wall', "let's go with a 3 mm wall?", "let's go with a 3 mm wall at the bottom", 'make the wall 3 mm at the bottom',
+    "let's go with a 6 mm hole", 'make a hole 6 mm wide', 'make holes 6 mm wide', 'add a hole 6 mm wide', // may be new
+    "don't bump the wall up to 3 mm", 'bump the wall down to 3 mm', 'bump the wall up to 3 mm at the bottom',
+    'are the holes 6 mm wide', 'the holes are not 6 mm wide', 'make the holes 6 mm wide at the top', 'make the holes 6 mm long', 'make the wall 3 mm wide', 'make the holes 60 mm wide and the wall 3 mm at the bottom',
+  ]) assert.equal(quickEdits(said, p), null, said);
+
+  const both = { ...p.params, w: size('Hole width', 5) };
+  assert.deepEqual(quickEdits('make the holes 6 mm wide', withParams(both))?.map((l) => l.param), ['w']);
+  const two = withParams({ a: size('Left hole diameter', 5), b: size('Right hole diameter', 5) });
+  assert.equal(quickEdits('make the holes 6 mm wide', two), null, 'two holes fit');
+});
+
 test('a size is changed at once when the wrong number is said along with the right one', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ l: size('Overall length', 160), d: size('Hole diameter', 6), t: size('Wall thickness', 3), s: size('Slot width', 0.5, 'in'), b: size('Bolt diameter', 9.525), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });

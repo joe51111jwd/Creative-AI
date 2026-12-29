@@ -6283,6 +6283,45 @@ test('turn, rotate, bend, tilt and swing move a hinge a bit, halfway or all the 
   assert.deepEqual(turned('Bend the elbow a bit', size('Elbow', 'mm')), ['elbow', 'elbow', 24], 'a length is no angle');
 });
 
+test('"all the way to the left" ends on the side that "left 45 degrees" goes to, whichever way the axis points', () => {
+  const joint = (id, group, more) => ({ id, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: -120, max: 90, now: 0, ...more });
+  const part = (name, joints, more) => ({ ...emptyPart(), name, features: ['foot', ...joints.map((j) => j.group)].map((group) => ({ id: `${group}_body`, group })), joints, ...more });
+  const turned = (said, on) => turnedTo(plainWords(said), on);
+  const parts = {
+    base: (more) => part('Robot arm', [joint('base_turn', 'turn', more), joint('elbow', 'fore', { axis: '+Y', on: 'turn' })]),
+    turntable: (more) => part('Display', [joint('table_hinge', 'turntable', more)]),
+    head: (more) => part('Lamp', [joint('head_turn', 'neck', more), joint('head_tilt', 'head', { axis: '+X', on: 'neck' })]),
+  };
+  for (const [name, on] of Object.entries(parts)) {
+    for (const axis of ['+Z', '-Z']) {
+      for (const side of ['left', 'right']) {
+        const by45 = turned(`turn the ${name} ${side} 45 degrees`, on({ axis })).places[0];
+        const end = by45 < 0 ? -120 : 90;
+        for (const said of [
+          `Turn the ${name} all the way to the ${side}.`, `rotate the ${name} all the way ${side}`, `turn the ${name} ${side} all the way`, `Can you turn the ${name} fully to the ${side}, please?`,
+          `turn the ${name} to the ${side} as far as it goes`, `turn the ${name} as far as it will go to the ${side}`, `spin the ${name} as far ${side} as it can go`, `turn the ${name} as far to the ${side} as possible`,
+        ]) {
+          for (const now of [0, 30, end]) {
+            const to = turned(said, on({ axis, now }));
+            assert.deepEqual(to?.places, [end], `${said}, about ${axis} from ${now}`);
+            assert.equal(stoppedShort(to, to.places, on({ axis, now }), 'mm'), ' That is as far as it goes.');
+          }
+        }
+      }
+    }
+  }
+  const said = 'turn the base all the way to the left';
+  assert.equal(turned(said, parts.base({ axis: '+X' })), null, 'left says nothing');
+  assert.equal(turned(said, parts.base({ min: 0, max: 360 })), null, 'it has no end');
+  assert.equal(turned(said, parts.turntable()), null, 'no such piece');
+  for (const words of ['turn it all the way to the left', 'turn the base 45 degrees all the way to the left', 'turn the base all the way to the left and make it red', 'turn the base all the way to the left side']) assert.equal(turned(words, parts.base()), null, words);
+  const wheels = part('Cart', [joint('a', 'wheel_left'), joint('b', 'wheel_2')]);
+  assert.equal(turned('turn the wheel all the way left', wheels), null, 'the piece or the way');
+  const doors = part('Cabinet', [joint('l', 'left_door'), joint('r', 'right_door')], { ties: [{ id: 'tie', joints: ['l', 'r'], ratio: -1 }] });
+  assert.deepEqual(turned('turn the left door and the right door all the way to the left', doors).joints.map((j) => j.id), ['l'], 'the tie moves the other');
+  assert.deepEqual(turnedPartly('bend the elbow as far as it goes', parts.base()).places, [90]);
+});
+
 // A part of blocks, each with its box as it stands with all joints at 0, and what turnedUpOrDown() makes of a sentence on it.
 function upDown(pieces, now = {}, more = {}) {
   const joints = Object.entries(pieces).map(([group, { box: _, ...joint }]) => ({ id: `${group}_hinge`, group, type: 'hinge', at: [0, 0, 0], min: -90, max: 90, now: now[group] ?? 0, ...joint }));
@@ -6323,6 +6362,29 @@ test('raise, lift, up, lower and down turn a hinge the way that its piece goes u
   const size = (label) => arm(0, { params: { bend: { label, value: 20, unit: 'deg', source: 'said' } } });
   assert.equal(size('Elbow angle')('raise the elbow 20 degrees'), null, 'may be about the size');
   assert.ok(size('Wrist angle')('raise the elbow 20 degrees'));
+});
+
+test('"raise the shoulder all the way" goes to the end that is up, and "all the way down" to the other', () => {
+  const out = [[0, -5, -5], [40, 5, 5]];
+  for (const [axis, up, down] of [['+Y', -60, 80], ['-Y', 80, -60]]) {
+    for (const now of [0, 20, up, down]) {
+      const turned = upDown({ shoulder: { axis, min: -60, max: 80, box: out } }, { shoulder: now });
+      for (const said of ['Raise the shoulder all the way.', 'lift the shoulder all the way up', 'tilt the shoulder up as far as it goes', 'bend the shoulder as far up as it goes']) assert.deepEqual(turned(said)?.places, [up], `${said} about ${axis} from ${now}`);
+      for (const said of ['Lower the shoulder all the way', 'tilt the shoulder all the way down', 'lower the shoulder as far as it will go']) assert.deepEqual(turned(said)?.places, [down], `${said} about ${axis} from ${now}`);
+    }
+  }
+  const lid = (now) => upDown({ lid: { axis: '-Y', min: 0, max: 110, box: out } }, { lid: now });
+  assert.deepEqual(lid(0)('tilt the lid all the way up').places, [110]);
+  assert.equal(lid(110)('tilt the lid all the way down'), null, 'over the top, where the other end is lower');
+  assert.equal(upDown({ wheel: { axis: '+Y', min: 0, max: 360, box: out } })('raise the wheel all the way'), null, 'it has no end');
+  assert.equal(upDown({ table: { axis: '+Z', box: out } })('raise the table all the way'), null, 'it goes sideways');
+
+  const part = (min) => ({ ...emptyPart(), name: 'Box', features: [{ id: 'cover', group: 'lid' }], joints: [{ id: 'lid_hinge', group: 'lid', min, max: 90, now: 0 }] });
+  for (const [said, opens] of [['raise the lid all the way', 'open the lid all the way'], ['lower the lid as far as it goes', 'close the lid all the way']]) {
+    assert.equal(asOpenOrClose(said, part(0)), opens, 'a lid has a closed end');
+    assert.equal(asOpenOrClose(said, part(-45)), said, 'a joint that goes both ways has none');
+  }
+  assert.equal(asOpenOrClose('raise the lid halfway', part(-45)), 'open the lid halfway');
 });
 
 test('"raise the upper arm" lifts it whichever way its axis points, also with a motor and screws behind the hinge', () => {

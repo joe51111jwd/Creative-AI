@@ -5829,9 +5829,10 @@ const OTHER_WAYS = [
 // "Lift the lid halfway", "open the lid up" or "flip it shut" as the "open the lid halfway", "open the lid" or "close it" that the rest of the app knows.
 // Lift, raise, lower, flip and fold only count for a piece on a hinge: "raise the shelf" may ask to move it in the design, and so may "lift the box" with the name of the whole part. Any other sentence comes back as it is.
 // "Raise the lid to 30" may be about its height, so there a number needs its unit. "Raise the lid 30 degrees" is by how much, see turnedUpOrDown().
+// So is "raise the shoulder all the way" for a joint that goes both ways: it has no closed end, and either one may be the upper.
 export function asOpenOrClose(plain, part, shownIn = 'mm') {
   for (const { said, way, hinge, lifts } of OTHER_WAYS) {
-    const m = said.exec(plain);
+    const m = said.exec(lifts ? asAllTheWay(plain) : plain);
     if (!m) continue;
     const verb = (way ?? m.groups.way) === 'open' ? 'open' : 'close';
     const { piece } = m.groups;
@@ -5841,6 +5842,7 @@ export function asOpenOrClose(plain, part, shownIn = 'mm') {
     for (const rest of [piece, piece.replace(/ (?:up|down|open|closed|shut)\b/, '')]) {
       const words = `${verb} ${rest}`;
       const joints = openedPartly(words, among, lifts ? null : shownIn)?.joints ?? (rest === 'it' ? jointsOpened(among) : jointsNamed(rest.replace(/^the /, ''), among));
+      if (lifts && joints.some(goesBothWays) && upOrDownSaid(plain)?.angle === Infinity) return plain;
       if (joints.length && !(hinge && joints.some((j) => j.type === 'slide'))) return words;
     }
   }
@@ -5916,23 +5918,37 @@ function turnedBy(plain, part) {
   return { name, joints, ...heldAt(joints, (j) => (toPlace ? angle : j.now + (back ? -angle : angle))) };
 }
 
+// "As far as it goes" and "as far left as it will go" as "all the way" and "left all the way".
+const IT_GOES = '(?:possible|(?:it|they)(?: (?:can|will))? go(?:es)?|(?:it|they) can)(?= |$)';
+const AS_FAR = new RegExp(`\\bas far(?<way> (?:to the )?(?:left|right)| up| down)? as ${IT_GOES}`);
+const asAllTheWay = (plain) => plain.replace(AS_FAR, (_, way) => `${way ? `${way.trim()} ` : ''}all the way`);
+
+// A sentence with # for how far a joint is to turn, and that `angle`, without end for "all the way". Null when it doesn't say.
+function angleSaid(plain) {
+  const words = asAllTheWay(plain);
+  const said = words.replace(/ (?:all the way|fully|completely)(?= |$)/, ' #');
+  if (said !== words) return { said, angle: Infinity };
+  const { words: w, sizes } = readSizes(plain);
+  const size = sizes.findLast(({ unit }) => unit === 'deg');
+  return size ? { said: [...w.slice(0, size.from), '#', ...w.slice(size.to)].join(' '), angle: size.value } : null;
+}
+
 const TURN_ASIDE = /^(?<verb>turn|rotate|spin|swing) the (?<name>.+?)(?: (?:by )?#)? (?:to the )?(?<side>left|right)(?: (?:by )?#)?$/; // with # for an angle
 const ASIDE = 45; // degrees when none are said, as for the view in turnAsked()
 
 // "Turn the base left 45 degrees", "rotate the base 30 degrees to the right" or "turn the base left": the front of the piece, at -Y, goes that way as seen
-// from the front, as when the view is turned. Null when one of its hinges does not stand upright, as left and right then say nothing.
+// from the front, as when the view is turned. "All the way to the left" is to the end on that side, and null for a joint that goes round without one.
+// Null when one of its hinges does not stand upright, as left and right then say nothing.
 function turnedAside(plain, part) {
-  const { words: w, sizes } = readSizes(plain);
-  const size = sizes.findLast(({ unit }) => unit === 'deg');
-  const said = (size ? [...w.slice(0, size.from), '#', ...w.slice(size.to)] : w).join(' ');
+  const { said, angle: far } = angleSaid(plain) ?? { said: plain, angle: ASIDE };
   const { verb, name, side } = TURN_ASIDE.exec(said)?.groups ?? {};
   if (!name || said.split('#').length > 2 || jointsTurned(verb, `${name} ${side}`, part).length) return null; // "the wheel left" may be the "wheel_left"
   const joints = jointsTurned(verb, name, part);
-  if (!joints.length || (verb === 'swing' && isAngleSize(name, part))) return null;
+  if (!joints.length || (verb === 'swing' && isAngleSize(name, part)) || (far === Infinity && joints.some(goesRound))) return null;
   const placed = placedJoints(part);
   const ups = joints.map((j) => placed.find(({ id }) => id === j.id)?.axis[2] ?? 0);
   if (ups.some((up) => Math.abs(up) < 1 - 1e-6)) return null;
-  const angle = (size?.value ?? ASIDE) * (side === 'right' ? 1 : -1); // about +Z the front goes to the right
+  const angle = far * (side === 'right' ? 1 : -1); // about +Z the front goes to the right
   return { name, joints, ...heldAt(joints, (j, i) => j.now + angle * Math.sign(ups[i])) };
 }
 
@@ -5942,7 +5958,7 @@ const goesRound = (j) => !j.rise && j.max - j.min >= 360; // one that rises as i
 // "Bend the elbow a bit", "turn the base a bit more" or "tilt the wrist all the way": the same as openedPartly() gives, for hinges only and towards `max`.
 // Null for all that turnedTo() leaves alone, for a name that is also that of an angle, and for "all the way" on a joint that goes round without an end.
 export function turnedPartly(plain, part) {
-  const { verb, name, far } = TURN_FAR.exec(plain)?.groups ?? {};
+  const { verb, name, far } = TURN_FAR.exec(asAllTheWay(plain))?.groups ?? {};
   const joints = name ? jointsTurned(verb, name, part) : [];
   if (!joints.length || isAngleSize(name, part)) return null;
   const { places, where } = movedFar(joints, far, true, ['at its end']);
@@ -5959,21 +5975,27 @@ const UP_OR_DOWN = [
 ];
 const HARDLY = 0.1; // a middle that rises less than this for each radian, as a share of the size of the piece or of how far it is from the hinge, goes sideways
 
+// Which piece a sentence turns up or `down`, and by what `angle`, or null.
+function upOrDownSaid(plain) {
+  const { said, angle } = angleSaid(plain.replace(/ [-−–] ?(?=\.?\d)/g, ' minus ')) ?? {};
+  if (!(angle > 0)) return null;
+  const words = said.replace(ROUGH_WAY, '');
+  const groups = UP_OR_DOWN.map((way) => way.exec(words)).find(Boolean)?.groups;
+  return groups ? { ...groups, angle } : null;
+}
+
 // "Raise the shoulder 20 degrees", "bend the elbow up 30 degrees" or "tilt the wrist down 20 degrees": the same as turnedTo() gives, with the sign from
 // where the piece goes. `boxOf` gives the box around the groups in a list as they stand now, or null.
+// "Raise the shoulder all the way" is to the end on that side.
 // Null for all that turnedTo() leaves alone, for a name that is also that of an angle, and when a piece would go sideways or over the top.
 export function turnedUpOrDown(plain, part, boxOf) {
-  const { words: w, sizes } = readSizes(plain.replace(/ [-−–] ?(?=\.?\d)/g, ' minus '));
-  const size = sizes.at(-1);
-  if (size?.unit !== 'deg' || !(size.value > 0)) return null;
-  const said = [...w.slice(0, size.from), '#', ...w.slice(size.to)].join(' ').replace(ROUGH_WAY, '');
-  const { name, down } = UP_OR_DOWN.map((way) => way.exec(said)).find(Boolean)?.groups ?? {};
+  const { name, down, angle } = upOrDownSaid(plain) ?? {};
   const joints = name ? jointsTurned('tilt', name, part) : []; // what goes up or down tilts, whatever the verb
-  if (!joints.length || isAngleSize(name, part)) return null;
+  if (!joints.length || isAngleSize(name, part) || (angle === Infinity && joints.some(goesRound))) return null;
   const placed = placedJoints(part);
   const asked = joints.map((j) => {
     const hinge = placed.find((p) => p.id === j.id);
-    return hinge ? placeHigher(hinge, down ? -size.value : size.value, part, boxOf) : null;
+    return hinge ? placeHigher(hinge, down ? -angle : angle, part, boxOf) : null;
   });
   return asked.includes(null) ? null : { name, joints, ...heldAt(joints, (_, i) => asked[i]) };
 }
@@ -6056,6 +6078,8 @@ function placeHigher(hinge, angle, part, boxOf) {
     if (Math.abs(rises) < HARDLY * Math.max(half, Math.hypot(...arm))) continue;
     const asked = hinge.now + Math.sign(rises) * angle;
     const place = within(hinge, asked);
+    const other = place === hinge.max ? hinge.min : hinge.max;
+    if (Math.abs(angle) === Infinity && (height(other - hinge.now) - height(place - hinge.now)) * Math.sign(angle) > 1e-6) return null; // over the top the other end is lower
     return place === hinge.now || (height(place - hinge.now) - height(0)) * angle > 0 ? asked : null;
   }
   return null;
@@ -6332,6 +6356,7 @@ function sayToRaise(joint, to, { name, opens }, part, unit) {
 
 // What to add to where joints ended, `ends`, when an end of their own kept them from the places that were asked for, and how to let them go further.
 // `move` is what openedPartly(), slidTo(), turnedTo() or turnedUpOrDown() gave. '' when nothing did, or when something else stopped them before their end.
+// Joints that were to go all the way have no such place, so for them it only says that this is their end.
 // `canFollow` tells whether a joint would really go on to a place if its own end allowed it, as what is tied to it may hold it too.
 export function stoppedShort(move, ends, part, unit, canFollow = () => true) {
   const { joints, asked } = move;
@@ -6340,7 +6365,7 @@ export function stoppedShort(move, ends, part, unit, canFollow = () => true) {
     const [to, at] = [asked[i], ends[i]];
     const atEnd = (to > joint.max + SAME_END && at > joint.max - SAME_END) || (to < joint.min - SAME_END && at < joint.min + SAME_END);
     if (!atEnd) return '';
-    const words = canFollow(joint, to) ? sayToRaise(joint, to, move, part, unit) : null;
+    const words = Number.isFinite(to) && canFollow(joint, to) ? sayToRaise(joint, to, move, part, unit) : null;
     return ` That is as far as ${joints.length > 1 ? `the ${movedName(joint, part)}` : 'it'} goes.${words ? ` Say "${words}" to let it go further.` : ''}`;
   }).join('');
 }

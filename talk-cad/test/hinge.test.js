@@ -254,6 +254,35 @@ test('"raise the elbow 20 degrees" lifts the piece at once, whichever way its hi
   }
 });
 
+test('"turn the base all the way to the left" goes to the end on the side of "left 45 degrees", and one undo takes it back', async () => {
+  const at = (want) => until((w) => document.querySelector('#joints input')?.value === w, String(want));
+  for (const [axis, by45, left, right] of [['+Z', -45, -120, 90], ['-Z', 45, 90, -120]]) {
+    await idle();
+    await bench.page.click('#new');
+    await sent('An arm on a base that turns.', [
+      block('foot', 40, 20, 5), block('plate', 30, 10, 4, { group: 'base', at: [0, 0, 5] }), { joint: { ...lid, id: 'base_turn', group: 'base', axis, at: [0, 0, 5], min: -120, max: 90 } },
+    ]);
+    await at(0);
+    await idle();
+    const from = wordsSent();
+    for (const [words, place, answer] of [
+      ['Turn the base left 45 degrees.', by45, `The base is at ${by45}°.`],
+      ['Turn the base all the way to the left.', left, `The base is at ${left}°. That is as far as it goes.`],
+      ['Turn the base to the left as far as it goes.', left, `The base is already at ${left}°. That is as far as it goes.`],
+      ['Rotate the base all the way right.', right, `The base is at ${right}°. That is as far as it goes.`],
+    ]) {
+      await speak(words);
+      await at(place);
+      await answered(answer);
+    }
+    for (const place of [left, by45, 0]) {
+      await undo();
+      await at(place);
+    }
+    assert.equal(wordsSent(), from, 'none of it went to Claude');
+  }
+});
+
 test('a sentence that says more than the command still goes to Claude', async () => {
   for (const words of ['Close the gap by 2 mm', 'Open it up to this position', 'Undo the last hole and make it bigger']) {
     await idle();

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3243,6 +3243,9 @@ test('a longer sentence is split where its first half ends', () => {
     'Turn the model to the left and make it wider': ['Turn the model to the left', 'make it wider'],
     'Go back one step and make it wider': ['Go back one step', 'make it wider'],
     'Hide the lid and show me the back': ['Hide the lid', 'show me the back'],
+    'Open the lid and the drawer and show me the back': ['Open the lid and the drawer', 'show me the back'],
+    'Close both the lid and the drawer, then make the wall 3 mm': ['Close both the lid and the drawer', 'make the wall 3 mm'],
+    'Open the lid and make the wall 3 mm': ['Open the lid', 'make the wall 3 mm'],
     'Hide the lid, the spring and the base and show me the back': ['Hide the lid, the spring and the base', 'show me the back'],
   };
   for (const [said, halves] of Object.entries(cases)) assert.deepEqual(splitSentence(said), halves, said);
@@ -3319,6 +3322,44 @@ test('a moving piece is also found by a word of its group or a step on it, after
   p.features.push({ id: 'inner', group: 'lid' });
   p.joints.push(joint('lid'));
   assert.deepEqual(found('lid'), ['lid'], 'an exact name comes first');
+});
+
+test('a list, a plural, "both" and "everything" mean several moving pieces', () => {
+  const joint = (group, type = 'hinge') => ({ id: `${group}_joint`, type, group, min: 0, max: 90, now: 0 });
+  const partOf = (groups, ties) => ({ ...emptyPart(), features: groups.map((group) => ({ id: `${group}_body`, group })), joints: groups.map((g) => joint(g, g === 'drawer' ? 'slide' : 'hinge')), ties });
+  const found = (name, p) => jointsNamed(name, p).map((j) => j.group).join();
+  const four = partOf(['lid', 'drawer', 'left_door', 'right_door']);
+  const cases = {
+    'lid and the drawer': 'lid,drawer', 'lid and drawer': 'lid,drawer', 'lid the drawer and the left door': 'lid,drawer,left_door', 'lid and the lid': 'lid',
+    doors: 'left_door,right_door', 'both doors': 'left_door,right_door', 'both the doors': 'left_door,right_door', 'both of the doors': 'left_door,right_door', 'left and right doors': 'left_door,right_door', 'left and the right door': 'left_door,right_door',
+    'lid and the doors': 'lid,left_door,right_door', 'both doors and the drawer': 'left_door,right_door,drawer', 'both the lid and the drawer': 'lid,drawer',
+    everything: 'lid,drawer,left_door,right_door',
+    both: '', lids: '', 'both lids': '', 'both lid': '', 'both the lid and the doors': '', 'lid and the handle': '', 'handle and the lid': '', 'lid handle and drawer': '', 'lid and': '', 'lid drawer': '', and: '', windows: '',
+  };
+  for (const [name, want] of Object.entries(cases)) assert.equal(found(name, four), want, name);
+
+  assert.equal(found('both', partOf(['lid', 'drawer'])), 'lid,drawer');
+  const three = partOf(['left_door', 'right_door', 'back_door']);
+  assert.equal(found('doors', three), 'left_door,right_door,back_door');
+  for (const name of ['both doors', 'both']) assert.equal(found(name, three), '', `${name} of three`);
+  assert.equal(found('shelves', partOf(['top_shelf', 'low_shelf'])), 'top_shelf,low_shelf');
+  assert.equal(found('doors', partOf(['doors', 'left_door'])), 'doors', 'an exact name comes first');
+  assert.equal(found('nut and bolt', partOf(['nut_and_bolt', 'lid'])), 'nut_and_bolt');
+
+  const mirrored = partOf(['left_door', 'right_door', 'lid'], [{ id: 'gears', joints: ['left_door_joint', 'right_door_joint'], ratio: -1 }]);
+  for (const name of ['doors', 'both doors', 'left door and the right door']) assert.equal(found(name, mirrored), 'left_door', `${name}: the tie moves the other`);
+  assert.equal(found('everything', mirrored), 'left_door,lid');
+  assert.equal(found('right door and the lid', mirrored), 'right_door,lid');
+  assert.equal(found('everything', partOf(['crank', 'rod', 'piston'], [{ id: 'pin', groups: ['rod', 'piston'], at: [0, 0, 0] }])), 'crank');
+
+  const halfway = (said) => openedPartly(said, four) && [openedPartly(said, four).name, ...openedPartly(said, four).places];
+  assert.deepEqual(halfway('open both doors halfway'), ['both doors', 45, 45]);
+  assert.deepEqual(halfway('open the lid and the drawer halfway'), ['lid and the drawer', 45, 45]);
+  assert.equal(halfway('open both halfway'), null);
+  assert.equal(asOpenOrClose('shut both doors', four), 'close both doors');
+  assert.equal(asOpenOrClose('open everything up', four), 'open everything');
+  assert.deepEqual(severalNamed('lid and drawer', four), ['lid', 'drawer']);
+  assert.equal(severalNamed('left door', four), null);
 });
 
 test('a piece that is out is found by its name, a word of it, or a step on it', () => {

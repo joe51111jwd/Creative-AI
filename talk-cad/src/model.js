@@ -2719,6 +2719,9 @@ const PIECE = "(?:(?:the|a|an|both|its|my|these|those) [\\w'-]+(?: [\\w'-]+)?|(?
 // What can't stand alone: "the drawer" in "open the lid and the drawer", "but keep the hole" in "undo that, but keep the hole", "out" in "slide the tray in and out".
 const NO_SENTENCE = new RegExp(`^(?:${PIECE}(?: (?:and )?${PIECE})*|(?:but|except|apart from|only|not|unless|until|if|or|without)\\b.*|(?:back )?(?:in|out))$`);
 
+// The start of a command that may name several pieces.
+export const LISTS_PIECES = /^(?:(?:hide|show|unhide) the|(?:open|close|shut)(?: up)? (?:the|both))\b/;
+
 const afterGap = (said, gap) => said.slice(gap.index + gap[0].length).replace(/^(?:(?:and|then)\b[\s,]*)+/i, '');
 
 // A longer sentence as its first half and the rest: "undo that and make the wall 3 mm" is ["undo that", "make the wall 3 mm"].
@@ -2732,7 +2735,7 @@ export function splitSentence(text) {
     if (!first || !rest) continue;
     if (numbers(first) + numbers(rest) > numbers(said)) continue; // inside "an inch and a half"
     const [plain, after] = [plainWords(first), plainWords(rest)];
-    if (/^(?:hide|show|unhide) the /.test(plain) && NO_SENTENCE.test(plainWords(rest.split(BREAK)[0]))) continue; // one more piece, and then the rest
+    if (LISTS_PIECES.test(plain) && NO_SENTENCE.test(plainWords(rest.split(BREAK)[0]))) continue; // one more piece, and then the rest
     if (plain === 'go back' || NO_SENTENCE.test(after)) return null; // "go back" may mean the back of the real part
     if (/^(?:(?:(?:open|close|shut|lift|raise)(?: up)?|swing|lower|flip|fold|(?:slide|pull|push)(?:(?: back)? (?:out|in))?) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)/.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
     return [first, rest];
@@ -3041,12 +3044,69 @@ export function outNamed(name, part, out) {
   return exact.length ? exact : out.filter((group) => meansGroup(name, group, part));
 }
 
-// The working joints that "the lid" means: those with that name or moving a group with it, for the name of the whole part the same as "it", or else those whose group it can stand for.
-export function jointsNamed(name, part) {
-  const joints = workingJoints(part);
-  const exact = joints.filter((j) => [j.id, j.group].some((n) => plain(n) === plain(name)));
+const jointsCalled = (name, part) => workingJoints(part).filter((j) => [j.id, j.group].some((n) => plain(n) === plain(name)));
+
+// The working joints that "the lid" means as the name of one piece: those with that name or moving a group with it, for the name of the whole part the same as "it", or else those whose group it can stand for.
+function jointsOfOne(name, part) {
+  const exact = jointsCalled(name, part);
   if (exact.length) return exact;
-  return plain(name) === plain(part.name) ? jointsOpened(part) : joints.filter((j) => meansGroup(name, j.group, part));
+  return plain(name) === plain(part.name) ? jointsOpened(part) : workingJoints(part).filter((j) => meansGroup(name, j.group, part));
+}
+
+// "Doors" as the working joints of every "door".
+function jointsOfPlural(name, part) {
+  const [, start, last] = /^(.* )?(.+)$/.exec(plain(name)) ?? [];
+  if (!last) return [];
+  const ones = [last.slice(0, -1), last.slice(0, -2), `${last.slice(0, -3)}y`, ...Object.keys(IRREGULAR)].filter((one) => one && plural(one) === last);
+  return workingJoints(part).filter((j) => ones.some((one) => meansGroup(`${start ?? ''}${one}`, j.group, part)));
+}
+
+const LISTED = / and the | and | the /; // plain words have lost their commas: "lid the drawer and the box"
+
+// The names in "lid and the drawer". A side alone goes with the last word, so "left and right doors" are the "left doors" and the "right doors".
+function namesListed(name, part) {
+  const names = plain(name).replace(/^the /, '').split(LISTED);
+  const kind = names.at(-1).split(' ').at(-1);
+  return names.map((one) => (ONLY_SIDE.test(one) && !jointsCalled(one, part).length ? `${one} ${kind}` : one));
+}
+
+// The joints of a list, or none when one of its names fits no moving piece.
+function jointsOfList(name, part) {
+  if (!/ and /.test(plain(name))) return [];
+  const found = namesListed(name, part).map((one) => [jointsNamed(one, part), jointsOfPlural(one, part)].find((joints) => joints.length) ?? []);
+  return found.every((joints) => joints.length) ? [...new Set(found.flat())] : [];
+}
+
+// Whether one of these ties moves a joint along with another.
+export const movedByTie = (j, ties = []) => ties.some((t) => (t.joints ? t.joints[1] === j.id : t.groups.includes(j.group)));
+
+// Leaves out the joints that another one of them takes along. Sent to its own end, a mirrored door would bring the first one back.
+function withoutTakenAlong(joints, { ties = [] }) {
+  const leaders = (id, seen = [id]) => ties.flatMap(({ joints: tied }) => (tied?.[1] === id && !seen.includes(tied[0]) ? [tied[0], ...leaders(tied[0], [...seen, tied[0]])] : []));
+  return joints.filter((j) => !leaders(j.id).some((id) => joints.some((other) => other.id === id)));
+}
+
+// The working joints that a name means: those of one piece, or else of several, as "lid and the drawer", "doors", "both doors", "both" and "everything" do.
+// Everything is what no tie moves. A plural takes at least two joints, "both" exactly two, and each name in a list at least one.
+export function jointsNamed(name, part) {
+  const one = jointsOfOne(name, part);
+  if (one.length) return one;
+  const said = plain(name);
+  const all = workingJoints(part);
+  const free = all.filter((j) => !movedByTie(j, part.ties));
+  if (said === 'everything') return free;
+  const several = (words) => {
+    const many = jointsOfPlural(words, part);
+    return many.length > 1 ? many : jointsOfList(words, part);
+  };
+  const [both, two] = /^both(?: (?:of )?(?:the )?(.+))?$/.exec(said) ?? [];
+  const pair = both && (two ? [several(two)] : [all, free]).find((joints) => joints.length === 2);
+  return withoutTakenAlong(pair || several(said), part);
+}
+
+// The names of the pieces that a name means, to say what happened to them: ["lid", "drawer"] for "lid and the drawer". Null when it is that of one piece.
+export function severalNamed(name, part) {
+  return jointsOfOne(name, part).length ? null : plain(name).split(LISTED);
 }
 
 const FAR = 'half[ -]?way|all the way|fully|completely|(?:a (?:little )?bit|a little)(?: (?:more|further))?|more|further';
@@ -3063,8 +3123,9 @@ export function openedPartly(plain, part) {
   const size = sizes.at(-1);
   if (!far && (!size?.unit || size.to < w.length || !(w[0] === 'open' || (w[0] === 'close' && w[size.from - 1] === 'to')))) return null;
   const piece = far ? far[1] : w.slice(1, size.from).join(' ').replace(/ to$/, '');
-  const [, name] = /^(?:it(?: up)?|the (.+))$/.exec(piece) ?? [null, null];
-  if (name === null) return null;
+  const m = /^(?:it(?: up)?|the (.+)|(both(?: .+)?|everything))$/.exec(piece);
+  if (!m) return null;
+  const name = m[1] ?? m[2];
   const joints = name ? jointsNamed(name, part) : jointsOpened(part);
   if (!joints.length || (!far && joints.some((j) => (j.type === 'slide') !== Object.hasOwn(MM, size.unit)))) return null;
   if (!far) return { name, joints, places: joints.map((j) => held(j, size)) };
@@ -3079,7 +3140,7 @@ function movedFar(joints, far, up, ends) {
 }
 
 const OTHER_WAYS = [
-  { said: /^(?<way>open|close|shut)(?: up)? (?<piece>the .+)$/ },
+  { said: /^(?<way>open|close|shut)(?: up)? (?<piece>(?:the|both|everything) .+|both|everything)$/ },
   { said: /^(?:lift|raise)(?: up)? (?<piece>the .+)$/, way: 'open', hinge: true, lifts: true },
   { said: /^lower (?<piece>the .+)$/, way: 'close', hinge: true, lifts: true },
   { said: /^(?:flip|fold) (?<piece>(?:it|the .+?) (?<way>open|closed|shut)\b.*)$/, hinge: true },

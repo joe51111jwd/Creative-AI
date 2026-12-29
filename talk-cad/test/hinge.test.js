@@ -593,6 +593,31 @@ test('a slide moves its group along the axis, and a hinge still turns', async ()
   boxIs(build({ ...lid, now: 90 }, base, top), [[-24, -10, 0], [20, 10, 35]]);
 });
 
+test('"open the lid and the drawer" moves both at once, and one undo closes both', async () => {
+  await idle();
+  await bench.page.click('#new');
+  await sent('A base with a lid and a drawer.', [
+    block('base', 40, 20, 5), block('cover', 30, 10, 4, { group: 'lid', at: [-5, 0, 5] }), block('tray', 10, 10, 2, { group: 'drawer', at: [15, 0, 5] }),
+    { joint: { ...lid, id: 'lid_hinge', group: 'lid' } }, { joint: { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '+X', min: 0, max: 30, now: 0 } },
+  ]);
+  const places = (...want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => i.value).join() === w, want.join());
+  await places(0, 0);
+  await idle();
+  const from = wordsSent();
+  await speak('Open the lid and the drawer.');
+  await places(90, 30);
+  await answered('The lid and the drawer are open.');
+  await speak('Undo');
+  await places(0, 0);
+  await speak('Open everything.');
+  await places(90, 30);
+  await answered('Everything is open.');
+  await speak('Close the lid and the drawer and show me the back');
+  await places(0, 0);
+  await until(() => [...document.querySelectorAll('#log li')].some((row) => row.textContent === 'The lid and the drawer are closed.')); // before the second half was heard
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+});
+
 test('the slider of a linkage that cannot go its whole way says where it stops and why', async () => {
   const engine = JSON.parse(readFileSync(new URL('./linkages/engine.json', import.meta.url), 'utf8'));
   Object.assign(engine.joints.find((j) => j.id === 'piston_slide'), { min: -10, max: 10 });

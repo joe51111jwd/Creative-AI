@@ -8,7 +8,7 @@
 //                                      `along`, a unit vector, it may slide that way in a slot of group a.
 //   { id, joints: [a, b], ratio }      b moves `ratio` times as far as a, such as two gears.
 
-import { applyLine, evaluate, formatSize, paramsUsed, scopeOf } from './model.js';
+import { applyLine, evaluate, formatSize, movedByTie, paramsUsed, scopeOf } from './model.js';
 
 const RAD = Math.PI / 180;
 const NEAR = 1e-6; // of the size of the mechanism: closer than this counts as together
@@ -251,8 +251,7 @@ function linkagesOf(part) {
 
 // Those of `some` joints of a linkage that a person or a motor would move: the ones that no tie moves, or else the first one.
 function driversOf({ joints, ties }, some = joints) {
-  const moved = (j) => ties.some((t) => (t.joints ? t.joints[1] === j.id : t.groups.includes(j.group)));
-  const free = some.filter((j) => !moved(j));
+  const free = some.filter((j) => !movedByTie(j, ties));
   return free.length ? free : some.slice(0, 1);
 }
 

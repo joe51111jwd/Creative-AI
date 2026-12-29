@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -953,13 +953,12 @@ function unshelve() {
 function swing(end, name) {
   const joints = name ? jointsNamed(name, s.part) : jointsOpened(s.part);
   const word = end === 'max' ? 'open' : 'closed';
-  const it = name ? `The ${name}` : 'It';
-  moveJoints(joints, joints.map((j) => j[end]), it, word);
+  moveJoints(joints, joints.map((j) => j[end]), name, word);
 }
 
 // Moves joints to a place, as openedPartly(), slidTo() or turnedTo() read it, and says where they stand.
 function swingPartly({ name, joints, places, where }) {
-  moveJoints(joints, places, name ? `The ${name}` : 'It', where ?? placesText(joints, places));
+  moveJoints(joints, places, name, where ?? placesText(joints, places));
 }
 
 function placesText(joints, places) {
@@ -967,9 +966,19 @@ function placesText(joints, places) {
   return `at ${[...new Set(stands)].join(' and ')}`;
 }
 
-function moveJoints(joints, places, it, where) {
+// How a sentence about what was moved starts: "It is", "The lid is", "The lid and the drawer are", "Both doors are".
+function movedIs(name) {
+  if (!name) return 'It is';
+  const names = severalNamed(name, s.part);
+  if (!names) return `The ${name} is`;
+  if (name === 'everything') return 'Everything is';
+  return `${/^both\b/.test(name) ? `B${name.slice(1)}` : `T${theNames(names).slice(1)}`} are`;
+}
+
+function moveJoints(joints, places, name, where) {
   stopPlay();
-  if (joints.every((j, i) => arrived(j.now, places[i]))) return say(`${it} is already ${where}.`);
+  const itIs = movedIs(name);
+  if (joints.every((j, i) => arrived(j.now, places[i]))) return say(`${itIs} already ${where}.`);
   const ids = joints.map((j) => j.id);
   const move = moveInTurn(s.part, ids.map((id, i) => [id, places[i]]));
   const ends = ids.map((id) => move.values[id]);
@@ -978,7 +987,7 @@ function moveJoints(joints, places, it, where) {
     standAt(move, ids);
     draw();
   }
-  say(`${it} is ${ends.every((end, i) => arrived(end, places[i])) ? where : placesText(joints, ends)}.`);
+  say(`${itIs} ${ends.every((end, i) => arrived(end, places[i])) ? where : placesText(joints, ends)}.`);
 }
 
 const turnView = (asked) => viewer.turn(viewFrom(asked, viewer.view));
@@ -1098,6 +1107,7 @@ function drawSayings() {
   const inches = bareUnit() === 'in';
   const now = {
     joints: hinged(),
+    several: jointsNamed('everything', s.part).length > 1,
     slides: workingJoints(s.part).some((j) => j.type === 'slide'),
     playable: Boolean(round) && !player,
     playing: Boolean(player),
@@ -1136,6 +1146,8 @@ const ownModel = () => !s.example && hasSteps(s.part);
 const pictureOn = () => ['live', 'photo'].includes(stage.dataset.mode); // not while it is already being measured on
 const measuring = () => stage.dataset.mode === 'measure';
 const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
+const asList = (names) => names.join(' and the ');
+const allMove = (names) => jointsNamed(asList(names), s.part).length > 0;
 const allNamed = (names) => [...new Set(names.flatMap((name) => stepsNamed(name, s.part)))];
 const eachNamed = (names) => names.every((name) => stepsNamed(name, s.part).length > 0);
 // A pattern for the table of commands that finds the pieces listed after `start`.
@@ -1186,9 +1198,11 @@ const COMMANDS = [
   [/^(open it( up)?|swing it open)$/, () => swing('max'), hinged],
   [/^((close|shut) it( up)?|swing it (closed|shut))$/, () => swing('min'), hinged],
   [/^(close|shut) it$/, viewOnly(() => showInside(false)), () => viewer.inside], // nothing on the part moves, so the cut is meant
-  [/^(?:open the (.+)|swing the (.+) open)$/, (m) => swing('max', m[1] ?? m[2]), moves],
-  [/^(?:(?:close|shut) the (.+)|swing the (.+) (?:closed|shut))$/, (m) => swing('min', m[1] ?? m[2]), moves],
-  [/^(open|close|shut|swing) (it|the) .+$/, (m) => {
+  [/^(?:open (?:the |(?=both\b|everything$))(.+)|swing the (.+) open)$/, (m) => swing('max', m[1] ?? m[2]), moves],
+  [/^(?:(?:close|shut) (?:the |(?=both\b|everything$))(.+)|swing the (.+) (?:closed|shut))$/, (m) => swing('min', m[1] ?? m[2]), moves],
+  [pieces(/^open the /, allMove), (names) => swing('max', asList(names))], // with commas, as in "open the lid, drawer and tray"
+  [pieces(/^(?:close|shut) the /, allMove), (names) => swing('min', asList(names))],
+  [/^(open|close|shut|swing) (it|the|both|everything) .+$/, (m) => {
     stopPlay(); // "a bit more" goes on from where the pieces are on screen
     swingPartly(openedPartly(m[0], s.part));
   }, (m) => openedPartly(m[0], s.part)],
@@ -1280,8 +1294,8 @@ function splitCommand(text) {
   if (whole) return { command: whole, rest: null };
   const [first, rest] = splitSentence(text) || [];
   const command = first ? commandIn(first, COMMANDS, false) : null;
-  // In "hide the lid and handle" the handle is one more piece, that was not found. So nothing is hidden, and Claude gets all of it.
-  const listing = command?.onScreen && /^(?:hide|show|unhide) the /.test(command.words) && mayStartWithName(rest);
+  // In "hide the lid and handle" the handle is one more piece, that was not found. So nothing is hidden or moved, and Claude gets all of it.
+  const listing = command && LISTS_PIECES.test(command.words) && mayStartWithName(rest);
   return { command: listing && !splitCommand(rest).command ? null : command, rest };
 }
 

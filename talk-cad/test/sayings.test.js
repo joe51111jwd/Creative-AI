@@ -76,6 +76,7 @@ const STATES = [
   { part: partWith([body, { ...lid, off: true }]), pieces: 1, inside: true },
   { part: partWith([body, { ...lid, group: 'top_lid' }]), pieces: 2, out: ['top_lid'] },
   { part: { ...partWith([body]), params: { wall: { value: 2, unit: 'mm', label: 'Wall thickness', source: 'said', conflict: { value: 3, unit: 'mm', source: 'ruler' } } } }, pieces: 1 },
+  { part: partWith([body, { ...body, id: 'tray', group: 'drawer' }, { ...lid, group: 'top_lid' }], [{ ...joint, group: 'top_lid', type: 'hinge' }, { ...joint, id: 'drawer_joint', type: 'slide', group: 'drawer' }]), pieces: 3 },
 ];
 
 // "make the wall 3 mm" needs a wall, and is there to show how to say it.
@@ -112,16 +113,29 @@ const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.so
 test('the light, the units, a sliding piece and "never mind" are listed only when they do something', () => {
   assert.deepEqual(having('light on'), [1, 4]);
   assert.deepEqual(having('light off'), [3]);
-  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   assert.deepEqual(having('use millimetres'), [2]);
-  assert.deepEqual(having('pull it out 10 mm'), [4]);
+  assert.deepEqual(having('pull it out 10 mm'), [4, 12]);
   assert.deepEqual(having('never mind'), [4]);
-  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12]);
+});
+
+test('several pieces are moved by one command, and that is listed only when two can move', () => {
+  assert.deepEqual(having('open everything'), [12]);
+  const { runs, splits } = appWith(STATES[12]);
+  for (const words of ['open the lid and the drawer', 'close the lid and drawer', 'Shut the lid, the drawer', 'open both', 'close both', 'open everything', 'shut everything', 'Close everything, please.', 'open both halfway']) assert.match(String(runs(words)), /swing/, words);
+  for (const words of ['open the lid and the handle', 'open the lid and handle', 'open both and handle', 'open the lid, handle and drawer']) {
+    assert.equal(runs(words), false, words);
+    assert.equal(splits(words), null, words);
+  }
+  assert.deepEqual(splits('Open the lid and drawer and show me the back'), null, 'Claude gets what cannot be told apart');
+  assert.deepEqual(splits('Open the lid and the drawer and show me the back'), ['open the lid and the drawer', 'show me the back']);
+  assert.deepEqual(splits('Open the lid and make the wall 3 mm'), ['open the lid', 'make the wall 3 mm']);
 });
 
 test('closing the cut, putting back and playing are listed only when they do something', () => {
   for (const words of ['slower', 'stop']) assert.deepEqual(having(words), [8], words);
-  assert.deepEqual(having('show me how it works'), [3, 4]);
+  assert.deepEqual(having('show me how it works'), [3, 4, 12]);
   assert.deepEqual(having('close the cut'), [9]);
   assert.deepEqual(having('put it back'), [10]);
   assert.equal(commandsWith(STATES[10])('put it back'), 'putPiecesBack');

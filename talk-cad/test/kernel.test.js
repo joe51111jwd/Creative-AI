@@ -4,7 +4,7 @@ import * as r from 'replicad';
 import { _3DShape, importSTEP, makeBox, makeVertex, measureArea, measureDistanceBetween, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 import { finish, groupOrder } from '../src/kernel.js';
-import { clone, longestSide, scaleGuesses } from '../src/model.js';
+import { clone, longestSide, scaleGuesses, scaleWhole } from '../src/model.js';
 import { shadesOf } from '../src/shades.js';
 
 const kernel = await loadKernel();
@@ -4561,4 +4561,32 @@ test('which edges are smooth is found once for a body, also when it is meshed an
   assert.deepEqual(watched.build(part(features)).lines, first.lines);
   watched.build(part(features), { fine: true });
   assert.equal(asked, 0);
+});
+
+test('a part with a hole, a fillet, a hinge, a slide and a repeat doubles in each direction', () => {
+  const size = (value, unit = 'mm') => ({ label: 'x', value, unit, source: 'said' });
+  const p = {
+    ...part([
+      block('w', 30, 10),
+      { id: 'soft', type: 'fillet', r: 2, edges: { dir: 'Z' } },
+      { id: 'hole', type: 'hole', axis: '-Z', at: ['w/2-10', 0, 10], d: 'd', depth: 'through' },
+      { id: 'pegs', type: 'cylinder', axis: '+Z', at: [-20, 0, 9], d: 4, h: 6, repeat: [{ linear: { count: 'n', step: ['5*(n-1)', 0, 0] } }] },
+      { id: 'lid', type: 'extrude', group: 'lid', axis: '+Z', at: [0, 40, 0], depth: 3, shape: { kind: 'rect', w: 20, h: 10 }, rot: { axis: 'Z', deg: 'tilt' } },
+      { id: 'drawer', type: 'extrude', group: 'drawer', axis: '+Z', at: [0, -40, 0], depth: 5, shape: { kind: 'rect', w: 12, h: 10 } },
+    ], { w: size(60), d: size(0.25, 'in'), n: size(3, ''), tilt: size(30, 'deg') }),
+    joints: [
+      { id: 'hinge', group: 'lid', axis: '+X', at: [0, 35, 0], min: 0, max: 90, now: 45 },
+      { id: 'slide', type: 'slide', group: 'drawer', axis: '-Y', min: 0, max: 20, now: 5 },
+    ],
+  };
+  const was = clone(p);
+  const before = kernel.build(p);
+  scaleWhole(p, 2);
+  const after = kernel.build(p);
+  clean(before);
+  clean(after);
+  boxIs(after, before.box.map((corner) => corner.map((v) => v * 2)));
+  near(after.volume, before.volume * 8, 1e-3);
+  assert.deepEqual([p.params.n, p.params.tilt], [was.params.n, was.params.tilt]);
+  assert.deepEqual(p.joints, [{ ...was.joints[0], at: [0, 70, 0] }, { ...was.joints[1], max: 40, now: 10 }]);
 });

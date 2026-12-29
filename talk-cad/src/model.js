@@ -35,6 +35,7 @@ const FN = {
   tan: (d) => Math.tan((d * Math.PI) / 180),
 };
 const CONST = { pi: Math.PI, mm: 1, cm: 10, in: 25.4 };
+const WORDS = /\d+\.?\d*(?:e[+-]?\d+)?|[A-Za-z_]\w*/g; // the numbers and names in an expression
 const TOKENS = /\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[A-Za-z_]\w*|[-+*/(),]|\S/g;
 
 export function evaluate(expr, scope = {}) {
@@ -249,18 +250,56 @@ export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSte
   const scaled = others.filter(([n]) => !keep.has(n));
   const scale = (v) => +(v * ratio).toFixed(3);
   for (const [, p] of scaled) p.value = scale(p.value);
-  const lengths = new Set(Object.keys(part.params).filter((n) => isLength(part.params[n])));
-  part.features = part.features.map((f) => (keepSteps.has(f.id) ? f : scalePlain(f, ratio, lengths)));
+  const lengths = lengthsOf(part);
+  scaleSteps(part, ratio, scale, (expr) => scaleExpression(expr, ratio, lengths), keepSteps);
+  return scaled.map(([n]) => n);
+}
+
+const lengthsOf = (part) => new Set(Object.keys(part.params).filter((n) => isLength(part.params[n])));
+
+// The lengths in the steps, joints, motion and ties times `ratio`: `scale` does it for how far a slide moves, `inText` for an expression.
+function scaleSteps(part, ratio, scale, inText, keepSteps = new Set()) {
+  part.features = part.features.map((f) => (keepSteps.has(f.id) ? f : scalePlain(f, ratio, inText)));
   const longer = new Set((part.joints ?? []).filter((j) => j.type === 'slide' && !keepSteps.has(j.id)).map((j) => j.id));
   part.joints = part.joints?.map((j) => {
     if (keepSteps.has(j.id)) return j;
     if (j.type === 'slide') return { ...j, min: scale(j.min), max: scale(j.max), now: scale(j.now) };
-    return { ...j, at: scalePlain(j.at, ratio, lengths) }; // a hinge turns in degrees, so only its pivot
+    return { ...j, at: scalePlain(j.at, ratio, inText) }; // a hinge turns in degrees, so only its pivot
   });
   if (part.motion && !keepSteps.has(part.motion.id)) part.motion = mapMoves(part.motion, (m) => (longer.has(m.joint) ? [{ ...m, to: scale(m.to) }] : [m]));
   fitMotion(part);
-  if (part.ties) part.ties = part.ties.map((t) => (keepSteps.has(t.id) ? t : scaleTie(part, t, ratio, lengths)));
-  return scaled.map(([n]) => n);
+  if (part.ties) part.ties = part.ties.map((t) => (keepSteps.has(t.id) ? t : scaleTie(part, t, ratio, inText)));
+}
+
+// Makes the whole part `ratio` times as big: every length, whatever its source, and no angle or count.
+// Returns the names of the sizes it changed.
+export function scaleWhole(part, ratio) {
+  const lengths = lengthsOf(part);
+  const before = scopeOf(part);
+  const scale = (v) => timesRatio(v, ratio);
+  for (const name of lengths) {
+    const p = part.params[name];
+    p.value = scale(p.value);
+    if (p.conflict) p.conflict = { ...p.conflict, value: scale(p.conflict.value) };
+  }
+  const after = scopeOf(part);
+  scaleSteps(part, ratio, scale, (expr) => scaleExactly(expr, ratio, lengths, before, after));
+  return [...lengths];
+}
+
+// scaleExpression() leaves what may be a factor, such as the 20 in "20*(holes-1)". Where the result is
+// then not `ratio` times what it was, the whole expression is multiplied, with the sizes in it as they were.
+function scaleExactly(expr, ratio, lengths, before, after) {
+  if (PLAIN_VALUES.includes(expr)) return expr;
+  const text = scaleExpression(expr, ratio, lengths);
+  try {
+    const want = evaluate(expr, before) * ratio;
+    if (Math.abs(evaluate(text, after) - want) <= 1e-5 + 1e-6 * Math.abs(want)) return text;
+  } catch {
+    return text;
+  }
+  const by = +ratio.toPrecision(12);
+  return `(${expr.replace(WORDS, (word) => (lengths.has(word) ? `(${word}/${by})` : word))})*${by}`;
 }
 
 // Sets all the sizes of one sentence, and then scales the other guesses once, by the longest
@@ -277,10 +316,10 @@ export function applySizes(part, lines, longest) {
 
 // The ratio of a tie holds a length only between a hinge and a slide: mm for each degree, or
 // degrees for each mm. One worked out from a size that is a length has changed along with that size.
-function scaleTie(part, t, ratio, lengths) {
-  if (t.groups) return { ...t, at: scalePlain(t.at, ratio, lengths) };
+function scaleTie(part, t, ratio, inText) {
+  if (t.groups) return { ...t, at: scalePlain(t.at, ratio, inText) };
   const [first, second] = t.joints.map((id) => part.joints?.find((j) => j.id === id)?.type === 'slide');
-  if (first === second || [...paramsUsed(t, part)].some((n) => lengths.has(n))) return t;
+  if (first === second || [...paramsUsed(t, part)].some((n) => isLength(part.params[n]))) return t;
   // Not rounded to a fixed place: a fine thread moves a few thousandths of a mm for each degree.
   const exact = (v) => +v.toPrecision(9);
   const by = second ? ratio : 1 / ratio;
@@ -288,14 +327,14 @@ function scaleTie(part, t, ratio, lengths) {
   return { ...t, ratio: paramsUsed(t, part).size ? `(${t.ratio})*${exact(by)}` : evaluate(t.ratio) * by };
 }
 
-// A step, or a value in it, with its plain lengths times `ratio`. `lengths` names the sizes that are lengths.
-function scalePlain(v, ratio, lengths) {
+// A step, or a value in it, with its plain lengths times `ratio`. `inText` does that for an expression.
+function scalePlain(v, ratio, inText) {
   if (typeof v === 'number') return timesRatio(v, ratio);
-  if (typeof v === 'string') return scaleExpression(v, ratio, lengths);
-  if (Array.isArray(v)) return v.map((x) => scalePlain(x, ratio, lengths));
+  if (typeof v === 'string') return inText(v);
+  if (Array.isArray(v)) return v.map((x) => scalePlain(x, ratio, inText));
   if (!v || typeof v !== 'object') return v;
   const isPlace = (k) => k === 't' && v.shape; // how far along a sweep a section is; elsewhere "t" is a wall
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || NOT_LENGTHS.includes(k) || isPlace(k) ? x : scalePlain(x, ratio, lengths)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || NOT_LENGTHS.includes(k) || isPlace(k) || namesGroup(k, x) ? x : scalePlain(x, ratio, inText)]));
 }
 
 // Finer than the sizes people see, so that faces which met still meet.
@@ -532,7 +571,7 @@ const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg'];
 // The step, joint or tie with its sizes under the names in `sizes`, also inside expressions.
 function renameSizes(v, sizes) {
   if (typeof v === 'string') {
-    return PLAIN_VALUES.includes(v) ? v : v.replace(/\d+\.?\d*(?:e[+-]?\d+)?|[A-Za-z_]\w*/g, (word) => sizes.get(word) ?? word);
+    return PLAIN_VALUES.includes(v) ? v : v.replace(WORDS, (word) => sizes.get(word) ?? word);
   }
   if (Array.isArray(v)) return v.map((x) => renameSizes(x, sizes));
   if (!v || typeof v !== 'object') return v;
@@ -1035,7 +1074,7 @@ const BY_AMOUNT = [
 
 // The polite and the corrective ways to say it: "can you make the wall 3 mm", "no, the wall needs to be 3 mm".
 // "Can you" and "no" count only before a sentence that gives a size, as "no wall" denies one.
-const VERB = `(?:make|set|change|add|take|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
+const VERB = `(?:make|set|change|add|take|scale|enlarge|shrink|double|triple|halve|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
 const LEAD = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/;
 const REQUEST = new RegExp(`^(?:(?:can|could|would) you (?:(?:just|please|now) )*(?=${VERB}|space )|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space )|(?!to |you )))`);
 const STATEMENT = new RegExp(`^(?:${VERB}|space the |it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
@@ -1427,6 +1466,64 @@ export function quickEdits(text, part, fallbackUnit = 'mm', asked = []) {
   // "It's 160 long and 60 wide" is about what Claude asked when one of the two answers it.
   const all = read([]);
   return all?.some((l) => asked.includes(l.param)) ? all : null;
+}
+
+// The sentences that change the size of the whole part, where # is a number and % a percentage. Each gives
+// the factor for a number n, or null when it may mean something else, as "scale it by 10 percent" does.
+const THE_SIZE = '(?:of )?(?:(?:the|its) )?(?:(?:current|present|original) )?size';
+const IS = "(?: is| should be|'s)?";
+const less = (n) => 1 - n / 100;
+const more = (n) => 1 + n / 100;
+const WHOLE_BY = [
+  [new RegExp(`^(?:make )?(?<piece>.+?)${IS} (?:(?<times># times)|#) (?:as (?:big|large)|${THE_SIZE})$`), (n, { times }) => (times || n < 1 ? n : null)],
+  [new RegExp(`^(?:make )?(?<piece>.+?)${IS} % (?:as (?:big|large)|${THE_SIZE})$`), (n) => n / 100],
+  [new RegExp(`^(?:make )?(?<piece>.+?)${IS} (?:% (?<word>bigger|larger|smaller)|(?<by>bigger|larger|smaller) by %)$`), (n, { word, by }) => ((word ?? by) === 'smaller' ? less(n) : more(n))],
+  [/^(?:enlarge|increase) (?<piece>.+?) by %$/, more],
+  [/^(?:shrink|reduce|decrease) (?<piece>.+?) by %$/, less],
+  [/^scale (?<piece>.+?) (?<way>up|down) (?:by )?%$/, (n, { way }) => (way === 'up' ? more(n) : less(n))],
+  [/^scale (?<piece>.+?)(?: (?<way>up|down))? to %$/, (n, { way }) => (way && (way === 'up') !== n > 100 ? null : n / 100)],
+  [/^scale (?<piece>.+?) by #(?: times)?$/, (n) => n],
+  [/^scale (?<piece>.+?) up (?:by #(?: times)?|# times)$/, (n) => (n > 1 ? n : null)],
+  [/^scale (?<piece>.+?) down (?:by #(?: times)?|# times)$/, (n) => (n > 1 ? 1 / n : n === 0.5 ? n : null)],
+  [/^(?:scale (?<piece>.+?)(?: down)? to|(?:shrink|reduce) (?<other>.+?) (?:by|to)) #$/, (n) => (n === 0.5 ? n : null)],
+];
+const WHOLE_TIMES = /^(?<verb>double|triple|halve) (?:the size of )?(?<piece>.+)$/;
+
+// Whether these words mean the whole part. Its own name does too, unless a step or a piece has the same one.
+function isWhole(piece, part) {
+  if (WHOLE_PART.has(piece) || ['this', 'everything', 'its size'].includes(piece)) return true;
+  const plainName = (text) => words(String(text ?? '').replaceAll('_', ' ')).join(' ').replace(/^(?:the|this) /, '');
+  const name = plainName(piece);
+  return name !== '' && name === plainName(part.name) && !part.features.some((f) => [f.id, f.label, f.group].some((other) => plainName(other) === name));
+}
+
+// The factor in a sentence that makes the whole part bigger or smaller and says nothing else, or null:
+// 2 for "the whole thing is twice as big", 0.8 for "make it 20 percent smaller".
+export function wholeFactor(spoken, part) {
+  if (spoken.includes('?') || !part.features.length) return null;
+  const { words: w, sizes } = readSizes(asStatement(spoken).replace(/\btwice\b/gi, 'two times').replace(/\bby a factor of\b/gi, 'by'));
+  const [size] = sizes;
+  if (sizes.length > 1 || size?.unit) return null;
+  if (!size) {
+    const { verb, piece } = WHOLE_TIMES.exec(bareSentence(w))?.groups ?? {};
+    return verb && isWhole(piece, part) ? TIMES[verb] : null;
+  }
+  const percent = w[size.to] === 'percent';
+  const said = bareSentence([...w.slice(0, size.from), percent ? '%' : '#', ...w.slice(size.to + (percent ? 1 : 0))]);
+  for (const [pattern, factorOf] of WHOLE_BY) {
+    const found = pattern.exec(said)?.groups;
+    if (!found || !isWhole(found.piece ?? found.other, part)) continue;
+    const factor = factorOf(size.value, found);
+    return factor > 0 && Math.abs(factor - 1) > 1e-6 ? +factor.toPrecision(12) : null;
+  }
+  return null;
+}
+
+// "Everything is twice as big."
+export function factorSaid(factor) {
+  const percent = +(Math.abs(factor - 1) * 100).toFixed(1);
+  const how = factor === 2 ? 'twice as big' : factor === 0.5 ? 'half as big' : factor > 2 ? `${+factor.toFixed(2)} times as big` : `${percent} percent ${factor > 1 ? 'bigger' : 'smaller'}`;
+  return `Everything is ${how}.`;
 }
 
 // A size is never stored in metres or feet.

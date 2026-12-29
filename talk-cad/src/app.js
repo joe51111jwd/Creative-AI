@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut } from './camera.js';
@@ -776,11 +776,29 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   const now = side && camera.live ? camera.grab() : null;
   if (now) nameSide(side, now);
   // A plain change to known sizes happens on the spot, without waiting for Claude.
-  const lines = turn && !canOvertake() ? null : quickEdits(text, s.part, bareUnit(), s.ask.params);
+  const free = !turn || canOvertake();
+  const factor = free ? wholeFactor(text, s.part) : null;
+  if (factor) {
+    const mending = turn?.repairing;
+    makeWay();
+    why = trace('edit', { line: { factor } }, why);
+    let names;
+    edit(() => (names = scaleWhole(s.part, factor)), [], SIZED);
+    const dropped = mending || aside.length || crew.length;
+    // What is still being answered, and the versions kept to fall back on, have the old scale.
+    dropAside();
+    dropPieces();
+    good.clear();
+    s.talk.push({ who: 'person', text, event: why, size: names });
+    say(factorSaid(factor));
+    if (dropped) sawSomething(); // the sides they were about still need their look
+    checkIfWanted();
+    return save();
+  }
+  const lines = free ? quickEdits(text, s.part, bareUnit(), s.ask.params) : null;
   if (lines) {
     const dropped = turn?.repairing;
-    if (turn?.settling) turn.showAsk(); // no request follows, so it stays, to mend its own steps
-    else if (turn) overtake();
+    makeWay();
     for (const line of lines) why = trace('edit', { line }, why);
     const names = lines.map((l) => l.param);
     const scaled = setSizes(names, () => applySizes(s.part, lines, longestSide(report)));
@@ -811,6 +829,12 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   drawUndo();
   save();
   schedule();
+}
+
+// Clears the way for a change made on the spot. One that is all in stays, to mend its own steps, as no request follows.
+function makeWay() {
+  if (turn?.settling) turn.showAsk();
+  else if (turn) overtake();
 }
 
 // The movement they have just shown goes with their words, when the camera saw one.

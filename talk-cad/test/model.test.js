@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, slidTo, splitSentence, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -2178,4 +2178,77 @@ test('a motion that changed since is left alone by a slower answer, named when u
   assert.deepEqual(changedNames(was, now).motions, ['unpack']);
   assert.equal(changedNames(moving(), moving()).motions, undefined);
   for (const line of late) assert.match(lineForPiece(line, { steps: [], shared: [], group: 'lid' }, now, {}).reason, /of the whole part/);
+});
+
+test('a sentence that makes the whole part bigger or smaller gives the factor', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
+  const p = { ...withParams({ l: size('Overall length', 100), d: size('Hole diameter', 6) }), name: 'Motor bracket', features: [{ id: 'base', type: 'extrude', label: 'Base plate' }, { id: 'hole', type: 'hole' }] };
+  const factors = {
+    'The whole thing is twice as big.': 2,
+    'Okay, make it twice as big please': 2,
+    'can you make this three times as large': 3,
+    "no, it's one and a half times as big": 1.5,
+    'make the motor bracket twice the size': 2,
+    'I want it twice as big': 2,
+    'make it half the size': 0.5,
+    'the model should be half as big': 0.5,
+    'make it 80 percent of its size': 0.8,
+    'make it 10 percent bigger': 1.1,
+    'make everything 20% smaller': 0.8,
+    'make it smaller by 20 percent': 0.8,
+    'reduce it by 20 percent': 0.8,
+    'scale it by two': 2,
+    'scale it by a factor of 1.5': 1.5,
+    'could you scale the part by half': 0.5,
+    'scale it to 50 percent': 0.5,
+    'scale it down to 50 percent': 0.5,
+    'scale it up by 10 percent': 1.1,
+    'scale it down by two': 0.5,
+    'double everything': 2,
+    'halve the size of the part': 0.5,
+  };
+  for (const [said, factor] of Object.entries(factors)) assert.equal(wholeFactor(said, p), factor, said);
+  const not = [
+    'make the hole twice as big', 'make the base plate 10 percent bigger', 'double the length', 'scale the hole by two', 'make it half the size of the hole',
+    'twice as long', 'make it twice as long', 'make it 10 percent longer', 'the whole thing is 30 tall',
+    'is it twice as big', 'make it twice as big?', 'should it be half the size', 'can you scale it by two?',
+    'make it bigger', 'scale it', 'scale it up', 'twice as big', '10 percent bigger',
+    'make it 10 mm bigger', 'scale it to 50 mm', 'scale it by 10 percent', 'scale it to two', "it's 10 percent too big", 'make it two times bigger',
+    'make it 100 percent smaller', 'scale it by one', 'scale it by zero', "don't make it twice as big", 'make it twice as big and the hole 5 mm',
+  ];
+  for (const said of not) assert.equal(wholeFactor(said, p), null, said);
+  assert.equal(wholeFactor('make the hole twice as big', { ...p, name: 'Hole' }), null, 'a step has the name of the part');
+  assert.equal(wholeFactor('make it twice as big', { ...p, features: [] }), null, 'nothing is there to scale');
+});
+
+test('what was done to the whole part is said', () => {
+  const said = { 2: 'twice as big', 0.5: 'half as big', 3: '3 times as big', 1.1: '10 percent bigger', 0.8: '20 percent smaller' };
+  for (const [factor, how] of Object.entries(said)) assert.equal(factorSaid(Number(factor)), `Everything is ${how}.`);
+});
+
+test('the whole part is scaled, whatever the source of its sizes, but no angle or count', () => {
+  const size = (value, unit, source) => ({ label: 'x', value, unit, source });
+  const p = {
+    ...tied(),
+    params: { length: { ...size(80, 'mm', 'said'), conflict: { value: 78, unit: 'mm', source: 'ruler' } }, hole: size(0.375, 'in', 'ruler'), pin_x: size(9, 'cm', 'guess'), lid: size(30, 'deg', 'typed'), holes: size(4, '', 'said') },
+    motion: { id: 'go', moves: [{ joint: 'turn', to: 90, s: 1 }, { joint: 'push', to: 40, s: 1 }] },
+  };
+  p.joints[2].now = 12;
+  const at = ['20*(holes-1)', 'length/2-7', 'length+5*holes', '3/8*in', '10*sin(lid)', 'length*hole/10', 'length*0.4', 'max(hole, 4)'];
+  p.features = [{ id: 'coil', type: 'spring', to: 'lid', turns: 'holes', d: 'hole', at }, { id: 'bore', type: 'hole', depth: 'through', thread: 'M6', d: 5 }];
+  const was = clone(p);
+  assert.deepEqual(scaleWhole(p, 0.5), ['length', 'hole', 'pin_x']);
+  assert.deepEqual(p.params, { length: { ...size(40, 'mm', 'said'), conflict: { value: 39, unit: 'mm', source: 'ruler' } }, hole: size(0.1875, 'in', 'ruler'), pin_x: size(4.5, 'cm', 'guess'), lid: was.params.lid, holes: was.params.holes });
+  const { at: places, ...coil } = p.features[0];
+  assert.deepEqual(coil, { id: 'coil', type: 'spring', to: 'lid', turns: 'holes', d: 'hole' });
+  assert.deepEqual(p.features[1], { id: 'bore', type: 'hole', depth: 'through', thread: 'M6', d: 2.5 });
+  assert.deepEqual([places[1], places[6]], ['length/2-3.5', 'length*0.4']);
+  const scope = (part, holes) => Object.fromEntries(Object.entries(part.params).map(([name, { value, unit }]) => [name, name === 'holes' ? holes : value * ({ in: 25.4, cm: 10 }[unit] ?? 1)]));
+  for (const holes of [4, 7]) at.forEach((expr, i) => assert.ok(Math.abs(evaluate(places[i], scope(p, holes)) - evaluate(expr, scope(was, holes)) / 2) < 1e-5, `${expr} became ${places[i]}`));
+  assert.deepEqual(p.joints[0], was.joints[0]);
+  assert.deepEqual(p.joints[1].at, [10, 0, 0]);
+  assert.deepEqual([p.joints[2].min, p.joints[2].max, p.joints[2].now], [-50, 50, 6]);
+  assert.deepEqual(p.motion.moves.map((m) => m.to), [90, 20]);
+  assert.deepEqual(p.ties[0].at, [45, 0, 0]);
+  assert.ok(Math.abs(p.ties[1].ratio - was.ties[1].ratio / 2) < 1e-8);
 });

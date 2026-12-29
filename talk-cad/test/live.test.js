@@ -191,6 +191,27 @@ test('a typed change by an amount is made without a request', async () => {
   assert.equal(sentAsNew('make the length 10 mm longer'), 0);
 });
 
+test('the whole part is made bigger without a request, and one undo brings it back', async () => {
+  const from = bench.asked.length;
+  await bench.page.fill('#words', 'the whole thing is twice as big');
+  await bench.page.press('#words', 'Enter');
+  await caption('Everything is twice as big.');
+  await dimsAre('340 mm', '40 mm', '20 mm');
+  await wait(1500); // longer than it waits before asking about words
+  assert.equal(bench.asked.slice(from).filter((a) => a.prompt.includes('NEW words')).length, 0);
+  await bench.page.click('#undo');
+  await dimsAre('170 mm', '20 mm', '10 mm');
+});
+
+test('a slow look at the old scale does not land once the whole part is scaled', async () => {
+  await slowLook();
+  await speak('Make it twice as big.');
+  await dimsAre('154 mm', '40 mm', '20 mm');
+  await wait(6000); // longer than the look takes
+  assert.equal(await bench.page.locator('#steps li').count(), 1);
+  await dimsAre('154 mm', '40 mm', '20 mm');
+});
+
 test('a guess changed by an amount is asked for when the pictures land with the old one', async () => {
   await slowLook([{ say: 'Longer.' }, { param: 'w', value: 87, source: 'guess' }]);
   await speak('Add 10 mm to the w.');

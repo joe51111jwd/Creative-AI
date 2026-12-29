@@ -511,7 +511,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     if (!live()) return null;
     tally('pictures taken for modelling');
     const cut = closeWindow(change);
-    const place = { at: partWindow(change, cut), box };
+    const place = { at: partWindow(change, cut), box, sharp: sharpIn(cut) };
     return Object.assign(await encode(draw(video, video.videoWidth, video.videoHeight, cut)), place);
   };
 
@@ -549,12 +549,15 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
   }
 
   // How sharp the live picture is on the part, or in the whole window until something has moved.
+  function sharpIn(cut) {
+    const { grey, height } = greyIn(video, video.videoWidth, video.videoHeight, part?.at ?? cut);
+    return sharpness(grey, SHARP_W, height, part && partMask(part, SHARP_W, height));
+  }
   function sharpAt(cut) {
     const found = partCells(change, cut, part);
     if (found && !part) recent = []; // those were of the room, and say nothing about the part
     part = found;
-    const { grey, height } = greyIn(video, video.videoWidth, video.videoHeight, part?.at ?? cut);
-    return sharpness(grey, SHARP_W, height, part && partMask(part, SHARP_W, height));
+    return sharpIn(cut);
   }
 
   const clear = (sharp) => sharp >= Math.max(...recent) * CLEAR;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { picturesToCheck, sidesTogether, toStudy } from '../src/choose.js';
+import { picturesToCheck, sidesTogether, toStudy, withRemembered } from '../src/choose.js';
 
 const view = (id, side, { open = false, sure = true, sharp = 10 } = {}) => ({ id, sharp, ...(side && { seen: { side, open, sure, pieces: [] } }) });
 const ids = (list) => list.map((v) => v.id);
@@ -144,4 +144,25 @@ test('the long sides both go, whichever way the model lies', () => {
   const names = (box) => sidesTogether(all, box).map((v) => v.seen.side).slice(0, 3);
   assert.deepEqual(names([[0, 0, 0], [90, 20, 10]]).slice(0, 2), ['front', 'back']);
   assert.deepEqual(names([[0, 0, 0], [20, 90, 10]]).slice(0, 2), ['left', 'right']);
+});
+
+const looksLike = (...pairs) => (a, b) => a === b || pairs.some(([x, y]) => a.id === x && b.id === y);
+
+test('a side known only from a picture that was not kept counts in every comparison', () => {
+  const kept = [view(1, 'front'), view(3, 'left'), view(5, 'top'), view(6)];
+  assert.equal(sidesTogether(kept), null);
+  const all = withRemembered(kept, [view(2, 'back'), view(4, 'bottom'), view(7, 'right', { sure: false })], looksLike());
+  assert.deepEqual(ids(all), [2, 4, 1, 3, 5, 6], 'only what is known for sure is added');
+  assert.deepEqual(ids(sidesTogether(all)).sort(), [1, 2, 3, 4, 5]);
+  assert.deepEqual(ids(picturesToCheck(all).others).sort(), [1, 2, 3, 4, 5, 6]);
+});
+
+test('a scene goes once, as the picture whose side is known', () => {
+  const [front, unnamed] = [view(1, 'front'), view(2)];
+  assert.deepEqual(ids(withRemembered([front, unnamed], [front, view(8, 'front'), view(9, 'bottom')], looksLike([8, 1], [9, 2]))), [9, 1]);
+});
+
+test('a side they named wins over what Claude saw in a picture like it', () => {
+  const theirs = { id: 1, sharp: 10, seen: { side: 'back', open: false, sure: true, said: true, pieces: [] } };
+  assert.deepEqual(ids(withRemembered([theirs], [view(8, 'front')], looksLike([8, 1]))), [1]);
 });

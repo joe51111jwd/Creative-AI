@@ -21,7 +21,7 @@ import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
-import { picturesToCheck, sidesTogether, toStudy } from './choose.js';
+import { picturesToCheck, sidesTogether, toStudy, withRemembered } from './choose.js';
 import { driversOf, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
 import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, closerAsked, fitAsked, insideAsked, movementWords, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
@@ -1992,6 +1992,8 @@ const saidSide = (shot) => (camera.shows(shot) ? named.findLast((n) => samePictu
 const shownOf = (side) => (shown.get(side) ?? []).map((o) => ({ ...o, shot: current(o.shot) }));
 // Whether they or Claude have named a side for sure, also in a picture that was not kept.
 const sideKnown = () => [...shown.values()].some((old) => old.length > 0);
+// What the model is compared with: the kept pictures, and those of a side known for sure that were not kept.
+const knownViews = () => withRemembered(camera.views, [...shown.keys()].flatMap(shownOf).map((o) => o.shot).filter((shot) => camera.shows(shot) && !takenOut.has(shot)), shows);
 function rememberSide(side, shot, said) {
   const old = shownOf(side);
   if (old.some((o) => o.shot === shot)) return;
@@ -2024,7 +2026,7 @@ function forgetSides() {
 }
 
 // The pictures for the one check against the best sides together, while that is still to come and enough are known.
-const bestSides = () => (camera.stream && !auto.together && comparable() ? sidesTogether(camera.views, report?.box) : null);
+const bestSides = () => (camera.stream && !auto.together && s.part.features.length ? sidesTogether(knownViews(), report?.box) : null);
 
 // Showing a new side is enough: Claude models it unprompted, even mid-phrase,
 // since words can overtake it. While words are being answered or about to be sent, the
@@ -2248,7 +2250,7 @@ async function pictures(task, said, shots, sides, movement) {
   if (task === 'check') {
     const sent = out.filter((o) => o.shot).map((o) => o.shot);
     const covered = sent.flatMap((shot) => [saidSide(shot) && { side: saidSide(shot) }, shot.seen, ...camera.views.filter((v) => shows(shot, v)).map((v) => v.seen)].filter(Boolean));
-    const { others, again } = picturesToCheck(camera.views.filter((v) => !sent.some((shot) => shows(shot, v))), covered);
+    const { others, again } = picturesToCheck(knownViews().filter((v) => !sent.some((shot) => shows(shot, v))), covered);
     others.forEach(addSide);
     // Another side tells more than a closer cut of the camera, and that more than a side sent twice.
     if (cut && out.length > room) out.splice(out.indexOf(cut), 1);
@@ -2643,7 +2645,7 @@ async function ask(task, unprompted = false, beside = false) {
   // One shown without a word goes with a look. While they talk it stays for their sentence, or for the look after it.
   const silent = ['look', 'fill'].includes(task) && !beside && !midPhrase() && !s.talk.some((t) => t.fresh) && !sent.some((p) => p.movement);
   const movement = silent ? camera.endedMovement() : null;
-  const gather = () => pictures(task, said, beside ? [] : own(), together && sidesTogether(camera.views, report?.box), movement).catch(() => []);
+  const gather = () => pictures(task, said, beside ? [] : own(), together && sidesTogether(knownViews(), report?.box), movement).catch(() => []);
   if (together) auto.together = true;
   let pics = await gather();
   while (pics.some((p) => takenOut.has(current(p.shot)))) pics = await gather(); // taken out while the others were gathered
@@ -3366,7 +3368,8 @@ async function judge(check) {
 
 // The best photo of each side, as many as fit beside the two models.
 function photosToJudge(given) {
-  const views = camera.views.length ? camera.views : given.filter((p) => p.shot).map((p) => p.shot);
+  const known = knownViews();
+  const views = known.length ? known : given.filter((p) => p.shot).map((p) => p.shot);
   const { others } = picturesToCheck(views);
   const sides = others.filter((v, i) => !v.seen || others.findIndex((o) => o.seen?.side === v.seen.side) === i);
   return sides.slice(0, Math.max(0, Math.min(JUDGED_SIDES, (claude.maxImages ?? MOST_PICTURES) - 2)));
@@ -4288,14 +4291,16 @@ function removePicture() {
   const shot = frozen;
   closeMeasure();
   keepOut();
-  const sides = [...shown].flatMap(([side, old]) => old.filter((o) => current(o.shot) === shot).map((o) => ({ side, said: o.said })));
+  // Those of the same scene that were not kept go with it, as nothing else can take them out.
+  const goes = (o) => o.shot === shot || (!camera.views.includes(o.shot) && samePicture(o.shot, shot));
+  const sides = [...shown.keys()].flatMap((side) => shownOf(side).filter(goes).map((o) => ({ ...o, side })));
   removed = { shot, sides, at: camera.views.indexOf(shot), last: false, timer: setTimeout(keepOut, BRING_BACK) };
   $('bring-back').hidden = false;
   takenOut.add(shot);
+  for (const side of shown.keys()) shown.set(side, shownOf(side).filter((o) => !goes(o)));
   camera.remove(shot);
   shots = shots.filter((p) => current(p.shot) !== shot);
   lately = lately.filter((p) => current(p.shot) !== shot);
-  for (const [side, old] of shown) shown.set(side, old.filter((o) => current(o.shot) !== shot));
   if (current(latest) === shot) latest = null;
   say('Picture removed.');
   if (mode === 'photo' && $('still').src === shot.url) {
@@ -4318,7 +4323,7 @@ function returnRemoved() {
   const { shot, sides, at, last } = removed;
   keepOut();
   takenOut.delete(shot);
-  for (const { side, said } of sides) rememberSide(side, shot, said);
+  for (const o of sides) rememberSide(o.side, o.shot, o.said);
   camera.putBack([shot], at);
   if (last && ['idle', 'talk'].includes(mode)) setMode('photo');
   showNewest();

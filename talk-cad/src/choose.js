@@ -26,6 +26,15 @@ export function toStudy(views) {
   return [...new Set([...views.slice(-1), ...photos, ...taken])];
 }
 
+// The kept pictures and, before them, so that a kept one wins a tie, the `remembered` ones that add a side known for sure:
+// those that went with a sentence are often not kept. `shows(shot, view)` tells whether one stands for a kept one. A scene
+// goes once, as the picture whose side is known, and never under another side than the one they named themselves.
+export function withRemembered(views, remembered, shows) {
+  const known = (shot, v) => v.seen?.sure && (v.seen.said || sideOf(v.seen) === sideOf(shot.seen)) && shows(shot, v);
+  const more = [...new Set(remembered)].filter((shot) => shot.seen?.sure && !views.some((v) => v === shot || known(shot, v)));
+  return [...more, ...views.filter((v) => v.seen?.sure || !more.some((shot) => shows(shot, v)))];
+}
+
 // `views` run from old to new, and `covered` holds what the pictures already in the request
 // were seen as. Gives all views, the most useful first: `others` add another side, or may do
 // so as nobody said what they show, and `again` are more pictures of the same sides.

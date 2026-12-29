@@ -14,7 +14,8 @@ const SKETCH = {
 };
 const TOL = 1e-3;
 const MESH = 0.1; // how far the mesh that walls are checked with may be off the faces
-const OWN = ['extrude', 'cylinder', 'revolve', 'loft', 'sweep']; // steps that take "round" and "hollow"
+const OWN = ['extrude', 'cylinder', 'revolve', 'loft', 'sweep']; // steps that take "round"
+const HOLLOWS = [...OWN, 'sphere']; // steps that take "hollow"
 const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend"
 const NOTHING = 'it removes nothing: it does not touch the solid';
 const DOME = [16.6, 33.2, 49.8, 66.4, 83]; // where along the quarter turn of a dome its sections lie, in degrees; uneven steps make it bulge
@@ -532,6 +533,8 @@ export function createKernel(r) {
     if (!all.every((v) => v > 0)) throw new Error('every entry of "size" must be more than 0');
     return all.map((v) => v / 2);
   }
+
+  const ballHalves = (f, num) => (f.size === undefined ? Array(3).fill(num(f.d) / 2) : halfWidths(f.size, num));
 
   function holeTool(f, at, dir, num, reach, early) {
     const rad = num(f.d) / 2;
@@ -1284,8 +1287,9 @@ export function createKernel(r) {
   function takes(f, what, warn) {
     if (f[what] === undefined || f[what] === null) return false;
     const op = f.op ?? 'add';
-    if (OWN.includes(f.type) && (op === 'add' || (op === 'cut' && what === 'round'))) return true;
-    warn(`"${what}" was left out: it only works when adding ${what === 'round' ? 'or cutting ' : ''}${OWN.join(', ')}`);
+    const types = what === 'round' ? OWN : HOLLOWS;
+    if (types.includes(f.type) && (op === 'add' || (op === 'cut' && what === 'round'))) return true;
+    warn(`"${what}" was left out: it only works when adding ${what === 'round' ? 'or cutting ' : ''}${types.join(', ')}`);
     return false;
   }
 
@@ -1798,11 +1802,136 @@ export function createKernel(r) {
     && sections.every(({ shape }) => shape.kind === 'circle' && !shape.band && !shape.also && !shape.holes)
     && new Set(sections.map(({ shape }) => JSON.stringify([shape.c ?? [0, 0], shape.angle ?? 0]))).size === 1;
 
+  // The least wall between an egg and the one inside it whose half widths are all smaller by `by`.
+  // It lies between the longest and the shortest direction, and a flat egg has the thinnest.
+  function eggWall(half, by) {
+    const [a, c] = [Math.max(...half), Math.min(...half)];
+    return by * Math.sqrt((4 * a * c - 2 * by * (a + c)) / ((a + c) * (a + c - 2 * by)));
+  }
+
+  // An eighth of the surface of a ball or egg around `at`, on the side of each axis that `signs`
+  // gives. Cutting one from a whole egg is slow, and fails along the seam of its surface.
+  function eighth(half, signs, at) {
+    const oc = r.getOC();
+    const ball = Math.max(...half) - Math.min(...half) < 1e-9;
+    const quarter = Math.PI / 2;
+    const whole = ball ? r.makeSphere(half[0]).translate(at) : r.makeEllipsoid(1, 1, 1);
+    const surface = oc.BRep_Tool.Surface(whole.faces[0].wrapped);
+    let maker;
+    if (ball) {
+      const from = (signs[1] > 0 ? (signs[0] > 0 ? 0 : 1) : (signs[0] > 0 ? 3 : 2)) * quarter;
+      const low = signs[2] > 0 ? 0 : -quarter;
+      maker = new oc.BRepBuilderAPI_MakeFace(surface, from, from + quarter, low, low + quarter, 1e-6);
+    } else {
+      // One stretch of the surface has 3 x 3 poles, and with these it is exactly an eighth.
+      surface.Segment(0, (2 * Math.PI) / 3, -quarter, 0, 1e-9, 1e-9);
+      const [falls, rises, weight] = [[1, 1, 0], [0, 1, 1], [1, Math.SQRT1_2, 1]];
+      for (const u of [0, 1, 2]) {
+        for (const v of [0, 1, 2]) {
+          const way = [falls[u] * falls[v], rises[u] * falls[v], rises[v]];
+          const pole = new oc.gp_Pnt(...at.map((c, k) => c + way[k] * signs[k] * half[k]));
+          surface.SetPole(u + 1, v + 1, pole);
+          surface.SetWeight(u + 1, v + 1, weight[u] * weight[v]);
+          pole.delete();
+        }
+      }
+      maker = new oc.BRepBuilderAPI_MakeFace(surface, 1e-6);
+    }
+    const face = r.cast(maker.Face());
+    [maker, surface].forEach((x) => x.delete());
+    return face;
+  }
+
+  // One wire through edges in any order. An edge that does not meet the ones before it would be lost.
+  function chain(edges) {
+    const [first, ...left] = edges;
+    const done = [first];
+    let end = first.endPoint.toTuple();
+    while (left.length) {
+      const ends = (e) => [e.startPoint, e.endPoint].map((p) => p.toTuple());
+      const i = left.findIndex((e) => ends(e).some((p) => dist(p, end) < 1e-6));
+      if (i < 0) throw new Error('the edges of its rim do not meet');
+      const [next] = left.splice(i, 1);
+      const [a, b] = ends(next);
+      end = dist(a, end) < 1e-6 ? b : a;
+      done.push(next);
+    }
+    return r.assembleWire(done);
+  }
+
+  // A ball or egg without the half on each open side. `open` has the sign of the open side for
+  // each axis, or 0. With `inner`, the half widths of the space inside, only the wall is left.
+  function openBall(half, inner, open, at) {
+    const signs = open.map((s) => (s ? [-s] : [1, -1]));
+    const all = signs[0].flatMap((x) => signs[1].flatMap((y) => signs[2].map((z) => [x, y, z])));
+    const [outside, inside] = [half, inner].map((widths) => (widths ? all.map((s) => eighth(widths, s, at)) : []));
+    const rims = [0, 1, 2].filter((k) => open[k]).map((k) => {
+      const [outer, hole] = [outside, inside].map((faces) => faces.flatMap((face) => face.edges)
+        .filter((e) => e.length > 1e-6 && [0, 0.5, 1].every((v) => Math.abs(e.pointAt(v).toTuple()[k] - at[k]) < 1e-6)));
+      const others = [0, 1, 2].filter((i) => i !== k && open[i]);
+      if (!others.length) {
+        const disc = r.makeFace(chain(outer));
+        return inner ? r.addHolesInFace(disc, [chain(hole)]) : disc;
+      }
+      // Another open side ends the rim, at these two places.
+      const ends = others.length === 2 ? others.map((i) => [i, -open[i]]) : [1, -1].map((s) => [3 - k - others[0], s]);
+      const tip = (widths, [i, s]) => at.map((c, j) => (j === i ? c + s * widths[i] : c));
+      return r.makeFace(chain([...outer, ...hole, ...ends.map((end) => r.makeLine(tip(half, end), inner ? tip(inner, end) : at))]));
+    });
+    return r.makeSolid([...outside, ...inside, ...rims]);
+  }
+
+  // A solid with a closed space in it that is as large as another one.
+  function around(solid, space) {
+    const [outer, inner] = [solid, space].map((s) => r.cast([...r.iterTopo(s.wrapped, 'shell')][0]).wrapped);
+    inner.Reverse();
+    const maker = new (r.getOC().BRepBuilderAPI_MakeSolid)(outer);
+    maker.Add(inner);
+    const out = r.cast(maker.Solid());
+    maker.delete();
+    return out;
+  }
+
+  // The space inside a ball or egg is a smaller one, so it needs no shell. Every open side takes
+  // away the half on that side of the middle. `whole` is the solid that is left of it.
+  function carveBall(body, step, at, t, num) {
+    const half = ballHalves(step, num);
+    const least = Math.min(...half);
+    if (!(t < least - TOL)) throw tooThick(t);
+    let by = t;
+    // Smaller by the wall alone, a very flat egg would be too thin on its slopes.
+    if (eggWall(half, t) < 0.85 * t) {
+      let most = least - TOL;
+      if (eggWall(half, most) < 0.85 * t) throw tooThick(t);
+      while (most - by > TOL / 10) {
+        const mid = (by + most) / 2;
+        if (eggWall(half, mid) < 0.85 * t) by = mid;
+        else most = mid;
+      }
+      by = most;
+    }
+    const smaller = half.map((v) => v - by);
+    const open = [0, 0, 0];
+    for (const { letter, sign } of [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side))) {
+      const k = 'XYZ'.indexOf(letter);
+      if (open[k] === -sign) throw new Error('a ball or egg cannot be open on two opposite sides');
+      open[k] = sign;
+    }
+    const cut = open.some(Boolean);
+    const whole = cut ? openBall(half, null, open, at) : body;
+    const out = cut ? openBall(half, smaller, open, at) : around(...[half, smaller].map((widths) => openBall(widths, null, open, at)));
+    const volume = (widths) => (4 / 3) * Math.PI * widths.reduce((a, b) => a * b) / 2 ** open.filter(Boolean).length;
+    const want = volume(half) - volume(smaller);
+    if (!sound(out) || Math.abs(volumeOf(out) - want) > want * 0.01) throw tooThick(t);
+    return { whole, out };
+  }
+
   // Hollows a step's own solid. `at` is where the step puts this body.
   function carve(body, step, at, num) {
     const f = step.hollow;
     const t = num(f.t);
     if (!(t > 0)) throw new Error('wall must be more than 0');
+    if (step.type === 'sphere') return carveBall(body, step, at, t, num);
     if (step.type === 'loft') {
       if (!body.faces.some(opening(body, f.open))) throw new Error('no flat face to open on that side');
       if (!coaxial(step) && !domesOf(step, num).some(Boolean)) {
@@ -1985,7 +2114,7 @@ export function createKernel(r) {
   function thinOne({ solid: s, used }, sharp, at, f, num) {
     // Whether the wall fits is far quicker to tell without the rounding.
     const plain = carve(sharp, f, at, num);
-    if (s === sharp) return { whole: s, made: plain.out };
+    if (s === sharp) return { whole: plain.whole ?? s, made: plain.out };
     const t = num(f.hollow.t);
     const fits = (made) => sound(made) && r.measureVolume(made) < r.measureVolume(s) - 1e-6;
     // Rounded edges cannot shrink by their radius or more, but then the space
@@ -2666,12 +2795,13 @@ export function createKernel(r) {
 
   // Where a step's hollow solids end up: the outer solid, the walls and the space inside.
   function hollowBodies(whole, walls, f, num) {
-    const rims = whole.map((s, i) => (s === walls[i] ? s : rim(s, f.hollow, num)));
+    const closed = [f.hollow.open ?? '+Z'].flat().length === 0;
+    const rims = whole.map((s, i) => (closed || s === walls[i] ? s : rim(s, f.hollow, num)));
     const [outer, wall, edge] = [whole, walls, rims].map((list) => copies(list, f, num));
     const kept = distinct(wall, f);
     return wall.flatMap((w, i) => (kept.includes(w) ? [{
       outer: outer[i],
-      wall: once(() => w.cut(edge[i])),
+      wall: once(() => (closed ? w : w.cut(edge[i]))),
       space: once(() => outer[i].cut(w)),
     }] : []));
   }

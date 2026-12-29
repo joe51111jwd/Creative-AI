@@ -875,6 +875,109 @@ test('cylinder, revolve and loft can be hollow too', () => {
   assert.ok(out.volume > 500 && out.volume < 1000, `loft: ${out.volume}`);
 });
 
+const eggVolume = (...widths) => (PI / 6) * widths.reduce((a, b) => a * b);
+const eggWalls = (widths, t) => eggVolume(...widths) - eggVolume(...widths.map((v) => v - 2 * t));
+const eggOf = (size, t, open, more = {}) => ({ id: 'egg', type: 'sphere', size, hollow: { t, open }, ...more });
+
+// The flat faces of the egg around the origin that was built last, and how far its inside stays from its outside.
+async function eggFaces(widths) {
+  const { faces } = await importSTEP(kernel.step('Egg'));
+  const flat = faces.filter((face) => face.geomType === 'PLANE');
+  // A STEP file splits a round surface into several faces.
+  const { true: outside, false: inside } = Object.groupBy(faces.filter((face) => !flat.includes(face)), (face) => {
+    const p = face.pointOnSurface(0.5, 0.5).toTuple();
+    return Math.abs(p.reduce((sum, v, k) => sum + (2 * v / widths[k]) ** 2, 0) - 1) < 1e-3;
+  });
+  return { flat: flat.length, level: flat[0]?.center.z, wall: measureDistanceBetween(r.makeCompound(outside), r.makeCompound(inside)) };
+}
+
+test('a ball can be hollow, closed all round or open on a side', async () => {
+  const ball = (open, more = {}) => kernel.build(part([{ id: 'b', type: 'sphere', d: 30, hollow: { t: 2, open }, ...more }]));
+  const want = eggWalls([30, 30, 30], 2);
+  const whole = ball([]);
+  clean(whole);
+  near(whole.volume, want);
+  near((await eggFaces([30, 30, 30])).wall, 2, 1e-3);
+  const boxes = {
+    '+X': [[-15, -15, -15], [0, 15, 15]], '-X': [[0, -15, -15], [15, 15, 15]],
+    '+Y': [[-15, -15, -15], [15, 0, 15]], '-Y': [[-15, 0, -15], [15, 15, 15]],
+    '+Z': [[-15, -15, -15], [15, 15, 0]], '-Z': [[-15, -15, 0], [15, 15, 15]],
+  };
+  for (const [side, box] of Object.entries(boxes)) {
+    const out = ball([side], { at: [0, 0, 0] });
+    clean(out);
+    near(out.volume, want / 2);
+    boxIs(out, box);
+  }
+  near(ball(undefined).volume, want / 2);
+  near(ball(['+Z', '-X']).volume, want / 4);
+});
+
+test('an egg can be hollow and closed all round, and a later cut opens it', async () => {
+  const egg = eggOf([60, 45, 30], 2, []);
+  const out = kernel.build(part([egg]));
+  clean(out);
+  boxIs(out, [[-30, -22.5, -15], [30, 22.5, 15]]);
+  near(out.volume, eggWalls([60, 45, 30], 2), 0.02);
+  const { flat, wall } = await eggFaces([60, 45, 30]);
+  assert.equal(flat, 0);
+  assert.ok(wall >= 0.85 * 2, `wall ${wall}`);
+  const cut = kernel.build(part([egg, { ...block(80, 80, 40), id: 'cut', op: 'cut' }]));
+  clean(cut);
+  near(cut.volume, out.volume / 2, 1e-3);
+});
+
+test('an egg that is open on one side has a flat rim', async () => {
+  const want = eggWalls([60, 45, 30], 2) / 2;
+  const out = kernel.build(part([eggOf([60, 45, 30], 2, ['+Z'])]));
+  clean(out);
+  boxIs(out, [[-30, -22.5, -15], [30, 22.5, 0]]);
+  near(out.volume, want, 0.02);
+  const { flat, level, wall } = await eggFaces([60, 45, 30]);
+  assert.equal(flat, 1);
+  near(level, 0);
+  assert.ok(wall >= 0.85 * 2, `wall ${wall}`);
+
+  const two = kernel.build(part([eggOf([60, 45, 30], 2, ['+Z'], { at: [[0, 0, 10], [100, 0, 10]], rot: { axis: 'X', deg: 180 }, repeat: { linear: { count: 2, step: [0, 60, 0] } } })]));
+  assert.deepEqual(two.problems.map((p) => p.text), ['the part is in 4 separate pieces that do not touch']);
+  boxIs(two, [[-30, -22.5, 10], [130, 82.5, 25]]);
+  near(two.volume, want * 4, 0.02);
+});
+
+test('the wall of a flat egg does not get thin on its slopes', async () => {
+  for (const open of [[], ['-Z']]) {
+    const out = kernel.build(part([eggOf([100, 60, 10], 2, open)]));
+    clean(out);
+    const { wall } = await eggFaces([100, 60, 10]);
+    assert.ok(wall >= 0.85 * 2 - 1e-3 && wall < 2, `wall ${wall}`);
+  }
+});
+
+test('a ball or egg that cannot be hollow stays solid, with one warning', () => {
+  for (const [t, open, text] of [
+    [15, [], 'it was left solid: a wall of 15 mm does not fit'],
+    [20, ['+Z'], 'it was left solid: a wall of 20 mm does not fit'],
+    [0, [], 'it was left solid: wall must be more than 0'],
+    [2, ['+Z', '-Z'], 'it was left solid: a ball or egg cannot be open on two opposite sides'],
+  ]) {
+    const out = kernel.build(part([eggOf([60, 45, 30], t, open)]));
+    assert.deepEqual(out.problems, [{ id: 'egg', level: 'warning', text }]);
+    near(out.volume, eggVolume(60, 45, 30), 1e-3);
+  }
+  const round = kernel.build(part([eggOf([60, 45, 30], 2, [], { round: 1 })]));
+  assert.deepEqual(round.problems.map((p) => p.text), ['"round" was left out: it only works when adding or cutting extrude, cylinder, revolve, loft, sweep']);
+  near(round.volume, eggWalls([60, 45, 30], 2), 0.02);
+});
+
+test('a part inside a hollow ball is reported only when it comes out through the wall', () => {
+  const rod = (h) => ({ id: 'rod', type: 'cylinder', group: 'in', at: [0, 0, -5], d: 4, h });
+  for (const open of [[], ['-Z']]) {
+    const egg = { id: 'egg', type: 'sphere', d: 30, hollow: { t: 2, open } };
+    assert.deepEqual(kernel.build(part([egg, rod(10)])).problems.filter((p) => p.id), []);
+    assert.deepEqual(kernel.build(part([egg, rod(40)])).problems.filter((p) => p.id).map((p) => p.text), ['"rod" sticks out through the wall of "egg"']);
+  }
+});
+
 // The volume inside straight cones through [height, radius] points.
 const cones = (pts) => pts.slice(1).reduce((sum, [h, b], i) => sum + (PI / 3) * (h - pts[i][0]) * (pts[i][1] ** 2 + pts[i][1] * b + b ** 2), 0);
 const loftOf = (list, more = {}) => ({ id: 'l', type: 'loft', sections: list.map(([h, a, b]) => ({ h, shape: b ? { kind: 'rect', w: a, h: b } : { kind: 'circle', d: a } })), ...more });

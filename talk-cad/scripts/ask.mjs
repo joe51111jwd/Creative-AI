@@ -5,7 +5,7 @@ import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
-import { GUIDE } from '../src/prompt.js';
+import { GUIDE, QUICK_GUIDE } from '../src/prompt.js';
 
 const IDLE = 10 * 60000; // a process started ahead is let go after this long unused
 const SILENCE = 30000; // an answer is given up after this long without a sign of life; while it thinks, the CLI prints every second or two
@@ -29,7 +29,10 @@ function reason(message) {
   return 'failed';
 }
 
-function start({ model, effort, guided = true }) {
+// The guide of the app that a prompt starts with, or '' for any other prompt.
+const guideOf = (prompt) => [GUIDE, QUICK_GUIDE].find((guide) => prompt.startsWith(guide)) ?? '';
+
+function start({ model, effort, guide }) {
   const file = command();
   if (!file) throw fail('missing', 'Claude Code is not installed');
   const args = [
@@ -39,7 +42,7 @@ function start({ model, effort, guided = true }) {
     '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
     // The cache only matches from the start, and pictures come first in the
     // message, so what never changes goes ahead of them here.
-    '--system-prompt', guided ? `${SYSTEM}\n\n${GUIDE}` : SYSTEM,
+    '--system-prompt', guide ? `${SYSTEM}\n\n${guide}` : SYSTEM,
   ];
   const child = spawn(file, args, { cwd: tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
   child.log = '';
@@ -53,10 +56,13 @@ function start({ model, effort, guided = true }) {
 }
 
 // Starting the CLI takes over a second, so some are started ahead of need: a
-// new part takes two at once, the rough shape and the full answer.
+// new part takes two at once, the rough shape and the full answer. One more
+// waits with the quick guide, for the quick answer to a sentence.
 const READY = 2;
 const MOST_READY = 5; // four pieces side by side, and the words said meanwhile
+const QUICK_READY = 1;
 let ahead = [];
+const keyOf = ({ model, effort, guide }) => `${model} ${effort} ${guide}`;
 const alive = (one) => one.child.exitCode === null && !one.child.killed;
 function drop(some) {
   for (const one of some) {
@@ -66,21 +72,23 @@ function drop(some) {
   ahead = ahead.filter((one) => !some.includes(one));
 }
 function warm({ model = 'sonnet', effort = 'low', ready = READY } = {}) {
-  const key = `${model} ${effort}`;
-  drop(ahead.filter((one) => one.key !== key || !alive(one)));
+  const kinds = [[GUIDE, Math.min(ready, MOST_READY)], [QUICK_GUIDE, QUICK_READY]].map(([guide, count]) => ({ guide, count, key: keyOf({ model, effort, guide }) }));
+  drop(ahead.filter((one) => !kinds.some((kind) => kind.key === one.key) || !alive(one)));
   try {
-    while (ahead.length < Math.min(ready, MOST_READY)) {
-      const one = { key, child: start({ model, effort }) };
-      one.timer = setTimeout(() => drop([one]), IDLE).unref();
-      ahead.push(one);
+    for (const { guide, count, key } of kinds) {
+      for (let have = ahead.filter((one) => one.key === key).length; have < count; have++) {
+        const one = { key, child: start({ model, effort, guide }) };
+        one.timer = setTimeout(() => drop([one]), IDLE).unref();
+        ahead.push(one);
+      }
     }
   } catch {
     /* status() tells the page what is missing */
   }
 }
-function take({ model, effort }) {
-  const one = ahead.find((o) => o.key === `${model} ${effort}` && alive(o));
-  if (!one) return start({ model, effort });
+function take(wanted) {
+  const one = ahead.find((o) => o.key === keyOf(wanted) && alive(o));
+  if (!one) return start(wanted);
   clearTimeout(one.timer);
   ahead = ahead.filter((o) => o !== one);
   return one.child;
@@ -88,9 +96,9 @@ function take({ model, effort }) {
 
 export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onText = () => {}, signal, silence = SILENCE }) {
   return new Promise((resolve, reject) => {
-    // Another guide (eval --prompt) must not be answered under this one as well.
-    const guided = prompt.startsWith(GUIDE);
-    const child = guided ? take({ model, effort }) : start({ model, effort, guided });
+    // Another guide (eval --prompt) must not be answered under one of these as well.
+    const guide = guideOf(prompt);
+    const child = take({ model, effort, guide });
     let text = '';
     let buf = '';
     let over = false;
@@ -165,7 +173,7 @@ export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onT
       refuse(child.log.trim() || `claude ended with ${code}`); // does nothing once answered
     });
     const content = images.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
-    content.push({ type: 'text', text: guided ? prompt.slice(GUIDE.length).trimStart() : prompt });
+    content.push({ type: 'text', text: guide ? prompt.slice(guide.length).trimStart() : prompt });
     child.stdin.end(`${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`);
   });
 }

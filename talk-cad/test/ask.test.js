@@ -6,7 +6,7 @@ import path from 'node:path';
 import { ask } from '../scripts/ask.mjs';
 import { errorCopy, resetTime } from '../src/claude.js';
 import { emptyPart } from '../src/model.js';
-import { buildPrompt, GUIDE } from '../src/prompt.js';
+import { buildPrompt, GUIDE, QUICK_GUIDE } from '../src/prompt.js';
 
 // A stand-in 'claude' that writes down what it was started with and sent. Like
 // the real one, it reads its sign-in once, when it starts.
@@ -18,7 +18,7 @@ writeFileSync(starts, '');
 writeFileSync(path.join(dir, 'claude'), `#!${process.execPath}
 const fs = require('node:fs');
 const signedIn = fs.readFileSync(${JSON.stringify(signIn)}, 'utf8') === 'in';
-fs.appendFileSync(${JSON.stringify(starts)}, 'x');
+fs.appendFileSync(${JSON.stringify(starts)}, process.argv.some((arg) => arg.includes(${JSON.stringify(QUICK_GUIDE)})) ? 'q' : 'x'); // 'q' for the quick guide
 let sent = '';
 process.stdin.on('data', (d) => (sent += d)).on('end', () => {
   if (!sent) return;
@@ -70,15 +70,26 @@ async function sentBy(request) {
   return { system: args[args.indexOf('--system-prompt') + 1], content: sent.message.content };
 }
 
+// The processes started since the last look at them, such as 'qxx', once there are this many.
+async function startedNow(count) {
+  const now = () => readFileSync(starts, 'utf8');
+  for (let i = 0; i < 300 && now().length < count; i++) await new Promise((ok) => setTimeout(ok, 50));
+  await new Promise((ok) => setTimeout(ok, 300)); // one too many would show up here
+  const all = [...now()].sort().join('');
+  writeFileSync(starts, '');
+  return all;
+}
+
 // On a busy computer a process can take seconds to start, which is no silence of a running one.
 async function startedAhead(ready = 1) {
   ask.close();
   writeFileSync(starts, '');
   ask.warm({ ready });
-  for (let i = 0; i < 300 && readFileSync(starts, 'utf8').length < ready; i++) await new Promise((ok) => setTimeout(ok, 50));
+  return startedNow(ready + 1); // and the quick one
 }
 
 const prompt = buildPrompt({ part: emptyPart(), talk: [{ who: 'you', text: 'a 40 mm “cube” é', fresh: true }] });
+const quick = buildPrompt({ part: emptyPart(), talk: [{ who: 'you', text: 'make it 40 mm wide', fresh: true }], task: 'quick' });
 
 for (const way of ['started on demand', 'started ahead']) {
   test(`the guide goes in the system prompt, not the message: ${way}`, async () => {
@@ -95,8 +106,28 @@ for (const way of ['started on demand', 'started ahead']) {
 test('a prompt with another guide arrives whole, without ours beside it', async () => {
   ask.warm();
   const { system, content } = await sentBy({ prompt: 'Say hello.' });
-  assert.ok(!system.includes(GUIDE));
+  assert.ok(!system.includes(GUIDE) && !system.includes(QUICK_GUIDE));
   assert.equal(content[0].text, 'Say hello.');
+});
+
+test('a quick and a normal prompt each take the process that waits with their own guide', async () => {
+  assert.equal(await startedAhead(2), 'qxx');
+  for (const [asked, guide, letter] of [[quick, QUICK_GUIDE, 'q'], [prompt, GUIDE, 'x']]) {
+    const { system, content } = await sentBy({ prompt: asked });
+    assert.ok(system.endsWith(`\n\n${guide}`));
+    assert.equal(`${guide}\n\n${content[0].text}`, asked, 'the rest arrives whole');
+    assert.equal(await startedNow(0), '', 'none was started for it');
+    ask.warm();
+    assert.equal(await startedNow(1), letter, 'only the one taken is started again');
+  }
+});
+
+test('a quick prompt does not take a process with the long guide', async () => {
+  await startedAhead(2);
+  await sentBy({ prompt: quick });
+  const { system } = await sentBy({ prompt: quick });
+  assert.ok(system.endsWith(QUICK_GUIDE));
+  assert.equal(await startedNow(1), 'q');
 });
 
 test('after a sign-in failure the next try uses the new sign-in', async () => {
@@ -105,17 +136,16 @@ test('after a sign-in failure the next try uses the new sign-in', async () => {
   await assert.rejects(ask({ prompt }), { code: 'signed_out' });
   writeFileSync(signIn, 'in');
   await sentBy({ prompt });
+  await sentBy({ prompt: quick });
 });
 
-test('more are started ahead when the page asks for them, up to five', async () => {
+test('more are started ahead when the page asks for them, up to five and the quick one', async () => {
   ask.close();
   writeFileSync(starts, '');
-  const count = () => readFileSync(starts, 'utf8').length;
   ask.warm({ ready: 50 });
-  for (let i = 0; i < 100 && count() < 5; i++) await new Promise((ok) => setTimeout(ok, 50));
+  assert.equal(await startedNow(6), 'qxxxxx');
   ask.warm();
-  await new Promise((ok) => setTimeout(ok, 300));
-  assert.equal(count(), 5);
+  assert.equal(await startedNow(0), '');
   ask.close();
 });
 

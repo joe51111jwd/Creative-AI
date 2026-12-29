@@ -19,6 +19,7 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const size = (a) => Math.hypot(...a);
 const unit = (a) => a.map((v) => v / size(a));
 const dist = (a, b) => size(add(a, b, -1));
+const between = (a, b) => a.map((v, k) => (v + b[k]) / 2);
 
 function axisOf(name, fallback = '+Z') {
   const m = /^([+-]?)([XYZ])$/i.exec(String(name ?? fallback).trim());
@@ -557,15 +558,61 @@ export function createKernel(r) {
     return body.shell(t, (ff) => ff.when(({ element }) => isOpen(element)));
   }
 
+  const tangent = (f, g, p) => dot(unit(f.normalAt(p).toTuple()), unit(g.normalAt(p).toTuple())) > 0.9998;
+
+  // The rounded corners of an extruded outline that run smoothly into an open
+  // face. OpenCascade cannot open a face up to such a corner. For each: `fill`
+  // makes the corner sharp again, and `wall` is what must stay behind the rounding
+  // (nothing where it lies between two open faces).
+  function roundedCorners(body, isOpen, t) {
+    const faces = body.faces.map((face) => ({ face, edges: face.edges }));
+    return faces.flatMap(({ face, edges }) => {
+      if (face.geomType !== 'CYLINDRE' || edges.length !== 4) return [];
+      const next = edges.map((e) => faces.find((o) => o.face !== face && o.edges.some((x) => x.isSame(e))));
+      const smooth = edges.map((e, i) => next[i] && tangent(face, next[i].face, e.pointAt(0.5)));
+      if (!next.some((o, i) => smooth[i] && isOpen(o.face))) return [];
+      const [arc, end] = edges.filter((e) => e.geomType === 'CIRCLE');
+      if (!end) return [];
+      const [a, mid, b] = [0, 0.5, 1].map((v) => arc.pointAt(v).toTuple());
+      const out = unit(face.normalAt(mid).toTuple());
+      const half = between(a, b);
+      const rise = dot(add(mid, half, -1), out);
+      if (!(rise > 1e-6)) return []; // bends inwards
+      const rad = (rise ** 2 + dist(a, half) ** 2) / (2 * rise);
+      if (rise > rad - 1e-6) return []; // half a turn or more: its sides never meet
+      const center = add(mid, out, -rad);
+      const tip = add(center, out, rad ** 2 / (rad - rise));
+      const along = new r.Vector(add(between(end.startPoint.toTuple(), end.endPoint.toTuple()), half, -1));
+      const prism = (lines) => r.basicFaceExtrusion(r.makeFace(r.assembleWire([r.makeThreePointArc(a, mid, b), ...lines])), along);
+      const fill = prism([r.makeLine(b, tip), r.makeLine(tip, a)]);
+      if (next.every((o, i) => !smooth[i] || isOpen(o.face))) return [{ fill }];
+      const inward = (p) => add(p, add(center, p, -1), t / rad);
+      const wall = t < rad - 1e-6
+        ? prism([r.makeLine(b, inward(b)), r.makeThreePointArc(inward(b), inward(mid), inward(a)), r.makeLine(inward(a), a)])
+        : prism([r.makeLine(b, center), r.makeLine(center, a)]);
+      return [{ fill, wall }];
+    });
+  }
+
   // A wall that is too thick can come back solid, broken or inside out instead
   // of failing, so check that the space inside keeps its distance.
   function carve(body, f, num) {
-    const out = hollow(body, f, num, true);
     const t = num(f.t);
-    const isOpen = opening(body, f.open, true);
-    const space = body.cut(out);
-    const fits = sound(out) && r.measureVolume(space) > 1e-6
-      && body.faces.every((face) => isOpen(face) || r.measureDistanceBetween(face, space) > t - TOL);
+    if (!(t > 0)) throw new Error('wall must be more than 0');
+    const corners = roundedCorners(body, opening(body, f.open, true), t);
+    const full = corners.reduce((acc, { fill }) => acc.fuse(fill), body);
+    let out = hollow(full, f, num, true);
+    const isOpen = opening(full, f.open, true);
+    let space = full.cut(out);
+    let fits = sound(out) && r.measureVolume(space) > 1e-6
+      && full.faces.every((face) => isOpen(face) || r.measureDistanceBetween(face, space) > t - TOL);
+    if (fits && corners.length) {
+      space = corners.reduce((acc, { wall }) => (wall ? acc.cut(wall) : acc), space);
+      out = body.cut(space);
+      // Large corners can leave only a slit between them, which opens nothing.
+      const gap = body.faces.filter(opening(body, f.open, true)).reduce((sum, face) => sum + r.measureArea(face), 0);
+      fits = sound(out) && r.measureVolume(space) > 1e-6 && gap > t * t;
+    }
     if (!fits) throw new Error(`a wall of ${+t.toFixed(2)} mm does not fit`);
     return { out, space };
   }

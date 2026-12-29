@@ -365,6 +365,59 @@ test('a slanted underside can be opened, as on a stapler arm', () => {
   assert.ok(soft.volume < out.volume && soft.volume > out.volume * 0.95, `${soft.volume} of ${out.volume}`);
 });
 
+// Arms lying along X, 36 mm deep along Y, that open downwards. `corners` are the
+// centres of the rounded lower ones, with the way out from there in degrees.
+const arm = (shape, more = {}) => ({ id: 'arm', type: 'extrude', axis: '+Y', depth: 36, shape, ...more });
+const outline = (start, ...to) => ({ kind: 'path', start, to });
+const mainArm = outline([-85, 28], [-83, 52], [83, 40], [86, 28, 4]);
+const right = { at: [85 - Math.sqrt(153) / 3, 18, 32], deg: 45 };
+const left = { at: [-85 + (8 + 4 * Math.sqrt(580)) / 24, 18, 32], deg: 135 };
+const roundedArms = {
+  'one lower corner': { f: arm(mainArm), r: 4, corners: [right] },
+  'a curved top': { f: arm(outline([-85, 28], [-83, 45], { arc: [83, 40], via: [0, 60] }, [86, 28, 4])), r: 4, corners: [right] },
+  'both lower corners': { f: arm(outline([-85, 28, 4], [-83, 52], [83, 40], [86, 28, 4])), r: 4, corners: [left, right] },
+  'rounded edges as well': { f: arm(mainArm, { round: 1 }), r: 4, corners: [right] },
+  'a rounded rectangle': { f: arm({ kind: 'rect', w: 60, h: 30, r: 5 }), r: 5, corners: [{ at: [25, 18, -10], deg: 45 }, { at: [-25, 18, -10], deg: 135 }] },
+};
+
+for (const [name, { f, r, corners }] of Object.entries(roundedArms)) {
+  test(`a body with a rounded corner on its open side can be hollow: ${name}`, () => {
+    const hollow = { t: 2, open: ['-Z'] };
+    const solid = kernel.build(part([f]));
+    const out = kernel.build(part([{ ...f, hollow }]));
+    clean(out);
+    assert.equal(out.pieces, 1);
+    if (!f.round) boxIs(out, solid.box); // the rim of a hollow body is not rounded
+    assert.ok(out.volume < solid.volume * 0.3, `${out.volume} of ${solid.volume}`);
+    // What a thin rod meets on its way through is the wall, or two of them.
+    const rod = (more) => {
+      const met = kernel.build(part([{ ...f, hollow }, { id: 'rod', type: 'cylinder', op: 'intersect', d: 0.02, ...more }]));
+      assert.ok(met.problems.every((p) => p.id === null), JSON.stringify(met.problems));
+      return { ...met, solid: met.volume / (PI * 0.01 ** 2) };
+    };
+    const [x, , z] = corners[0].at;
+    near(rod({ axis: '+Y', at: [0, -1, z + 2], h: 38 }).solid, 4, 0.01);
+    near(rod({ axis: '+Y', at: [x, -1, z + 2], h: 38 }).solid, 4, 0.01);
+    for (const { at, deg } of corners) {
+      for (const turn of [-20, 0, 20, 40]) {
+        const way = deg < 90 ? deg + turn : deg - turn;
+        const met = rod({ axis: '+X', at, h: 10, rot: { axis: 'Y', deg: way } });
+        near(met.solid, 2, 0.01);
+        near(at[2] - met.box[0][2], r * Math.sin((way * PI) / 180), 0.01);
+      }
+    }
+  });
+}
+
+test('a rounded corner on the open side does not let through a wall that is too thick', () => {
+  const nearlyHalfRound = { kind: 'rect', w: 30, h: 60, r: 15 };
+  for (const [shape, t] of [[mainArm, 13], [mainArm, 20], [mainArm, 40], [roundedArms['a rounded rectangle'].f.shape, 18], [nearlyHalfRound, 2]]) {
+    const out = kernel.build(part([arm(shape, { hollow: { t, open: ['-Z'] } })]));
+    assert.deepEqual(out.problems.map((p) => p.text), [`it was left solid: a wall of ${t} mm does not fit`]);
+    near(out.volume, kernel.build(part([arm(shape)])).volume);
+  }
+});
+
 test('hollow on a cut is reported and the cut still made', () => {
   const out = kernel.build(part([block(40, 30, 10), { id: 'c', type: 'cylinder', op: 'cut', d: 10, h: 10, hollow: { t: 1, open: ['+Z'] } }]));
   assert.deepEqual(out.problems.map((p) => [p.id, p.level]), [['c', 'warning']]);

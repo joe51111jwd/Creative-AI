@@ -10,7 +10,7 @@ import { bentTriangles, staysApart } from './gap.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, jointAxis, limitFault, paramsUsed, scopeOf } from './model.js';
-import { driversIn, restOf, roundOf } from './motion.js';
+import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { shadesOf } from './shades.js';
 import { holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
 import { findTouch, SLIVER } from './touch.js';
@@ -10781,25 +10781,27 @@ export function createKernel(r) {
     return { id, level: 'warning', meets: true, text, stop };
   }
 
-  function* findTouches(meshes, mechanism, off) {
+  // Each joint is tried from where the moves before its own in `order` leave the others.
+  function* findTouches(meshes, mechanism, off, order) {
     const found = [];
     for (const { id } of driversIn(mechanism, meshes.map((m) => m.name))) {
       yield;
-      const hit = yield* findTouch(meshes, mechanism, id, off);
+      const hit = yield* findTouch(meshes, mechanism, id, off, poseBefore(mechanism, order, id));
       if (hit) found.push(touchProblem(hit, mechanism));
     }
     return found;
   }
 
   // The look at the pieces as modelled, without the springs, which give way. It is the last one
-  // again, as far as that got, until a body, a tie or anything of a joint but where it stands changes.
+  // again, as far as that got, until a body, a tie, the order of the moves or anything of a joint but where it stands changes.
   function touchLook(part, placed, full, off) {
     const solid = full.filter(([, { solid }]) => solid);
     const { joints, ties } = mechanismOf(withPlacedJoints(part, placed));
-    const key = JSON.stringify([joints.map(({ now, ...j }) => j), ties, solid.map(([group]) => group)]);
+    const order = orderOf(part.motion);
+    const key = JSON.stringify([joints.map(({ now, ...j }) => j), ties, order, solid.map(([group]) => group)]);
     if (lastTouch?.key !== key || solid.some(([, made], i) => made !== lastTouch.bodies[i])) {
       const meshes = solid.map(([name, { mesh }]) => ({ name, vertices: mesh.body[0].vertices, triangles: mesh.body[0].triangles }));
-      lastTouch = { key, bodies: solid.map(([, made]) => made), steps: findTouches(meshes, { joints, ties }, off), found: null };
+      lastTouch = { key, bodies: solid.map(([, made]) => made), steps: findTouches(meshes, { joints, ties }, off, order), found: null };
     }
     return lastTouch;
   }

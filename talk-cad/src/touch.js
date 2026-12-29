@@ -601,21 +601,22 @@ const tied = ({ joints, ties }, a, b) => ties.some((tie) => {
 });
 
 // Moves the joint `id` over its way, from where the pieces were modelled to both of its ends,
+// or from where they stand with the other joints at the values in `start`, by joint id,
 // and gives { joint, at, end, sunk, groups: [a, b] } for the place nearest to the start where two pieces
 // run into each other, or null. `meshes` are the pieces as modelled, { name, vertices,
 // triangles }, where the fixed body has no name. `at` is the last value found where they are
 // still free of each other, on the way to `end`, the end of the joint on that side. `sunk` tells that
-// they were in each other already as modelled. `off` is how far the meshes may be from the real
+// they were in each other already at the start. `off` is how far the meshes may be from the real
 // faces, as round pieces that fit go that much into each other when they turn: it only counts where a face is round. A generator that pauses after each step, so that it can be stopped.
-export function* findTouch(meshes, mechanism, id, off = 0) {
+export function* findTouch(meshes, mechanism, id, off = 0, start = {}) {
   const { joints } = mechanism;
   const joint = joints.find((j) => j.id === id);
   const full = meshes.filter((m) => m.triangles.length).map(meshOf);
   const corners = full.map((m) => cornersOf(m.boxes));
   const turnsAt = (values) => full.map((m) => turnOf(joints, values, m.name));
 
-  const modelled = Object.fromEntries(joints.map((j) => [j.id, 0]));
-  const still = turnsAt(modelled);
+  const rest = Object.fromEntries(joints.map((j) => [j.id, start[j.id] ?? 0]));
+  const still = turnsAt(rest);
   const pairs = full.flatMap((a, i) => full.slice(i + 1).flatMap((b, k) => (tied(mechanism, a.name, b.name) ? [] : [{ a: i, b: i + 1 + k }])));
   const sizes = full.map(({ boxes }) => Math.hypot(...[0, 1, 2].map((k) => boxes[k + 3] - boxes[k])));
   // How deep a fit may be at the deepest point, which is `deep` in the other piece.
@@ -727,7 +728,7 @@ export function* findTouch(meshes, mechanism, id, off = 0) {
     return found && Math.abs(found.at) <= Math.abs(at) ? found : { joint: id, at, end, sunk: pair.sunk, groups: [full[pair.a].name, full[pair.b].name] };
   }
 
-  const begin = drive(mechanism, modelled, id, 0).values; // the nearest to 0 that its way allows
+  const begin = drive(mechanism, rest, id, 0).values; // the nearest to 0 that its way allows
   const up = yield* walk(begin, joint.max);
   // The other way only matters as far as it is nearer.
   const down = yield* walk(begin, up ? Math.max(joint.min, -Math.abs(up.at)) : joint.min, joint.min);

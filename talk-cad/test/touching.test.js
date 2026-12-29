@@ -121,3 +121,23 @@ test('moving the slider keeps the warning, and only a change to the way of the j
   assert.deepEqual(events[0], ['built', 0], 'the old answer no longer holds');
   assert.deepEqual(meets(), [], 'with its limit at that place the lid stays free');
 });
+
+test('pieces are tried in the order in which they move, and another order looks again', async () => {
+  const unpack = (...moves) => ({
+    ...part(),
+    features: [box('case', '', [0, 0, -5], [60, 40], 5), box('tray', 'tray', [-5, 0, 0], [50, 36], 18), box('top', 'lid', [0, 0, 20], [60, 40], 4), box('front', 'lid', [28, 0, 0], [4, 40], 20)],
+    joints: [lid({ at: [-30, 0, 24], axis: '-Y', max: 110 }), { id: 'tray_slide', type: 'slide', group: 'tray', axis: '+X', min: 0, max: 40, now: 0 }],
+    ...(moves.length && { motion: { id: 'unpack', moves } }),
+  });
+  const [open, pull] = [{ joint: 'lid_hinge', to: 110, s: 1 }, { joint: 'tray_slide', to: 40, s: 1 }];
+  const told = async (...moves) => {
+    engine.build(unpack(...moves));
+    await engine.lookedOver();
+    assert.equal(log.at(-1), 'touch done');
+    return meets().map((p) => p.text);
+  };
+  const hit = ['The tray runs into the lid at 6 mm, its joint allows 40'];
+  assert.deepEqual(await told(), hit);
+  assert.deepEqual(await told(open, pull), []);
+  assert.deepEqual(await told(pull, open), hit);
+});

@@ -149,6 +149,24 @@ function reel(start) {
 
 const backwards = ({ from, poses }) => [from, ...poses.slice(0, -1)].reverse();
 
+// The moves of a part's motion without the time they take: a list for each entry, with { id, to } of what goes at the same time.
+export const orderOf = (motion) => (motion?.moves ?? []).map((entry) => (entry.together ?? [entry]).map(({ joint, to }) => ({ id: joint, to })));
+
+// Where every joint stands, by id, when the first entry of an order begins that moves the joint `id`, by itself or by a tie.
+// Undefined, for as modelled, when nothing moves before it or none moves it.
+export function poseBefore(mechanism, order, id) {
+  if (!order.length) return undefined;
+  let now = restOf(mechanism);
+  for (const [i, entry] of order.entries()) {
+    const goals = entry.filter((goal) => mechanism.joints.some((j) => j.id === goal.id));
+    if (!goals.length) continue;
+    const { poses, end } = reachAll(mechanism, now, goals);
+    if (poses.some((pose) => Math.abs(pose[id] - now[id]) > STILL)) return i ? now : undefined;
+    now = end;
+  }
+  return undefined;
+}
+
 // The round of an order that was set, the `moves` of a part's motion, and then the same way back.
 // Left out is a move of a joint that is gone or does not play, and one that moves none of the groups in `names`,
 // those there is something to see of. Null when no move is left.

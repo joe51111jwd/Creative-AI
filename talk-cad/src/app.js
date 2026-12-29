@@ -3933,7 +3933,7 @@ function takeOn(given, mine) {
   const resized = res.kind === 'param' && !res.isNew && mine.task !== 'piece' ? [res.name, ...scaleGuesses(s.part, res.name, old, scaleSide(), mine.sized, new Set([...mine.touched, ...mine.slid]))] : [];
   if (resized.length) noteScale([res.name], { [res.name]: old }, mine);
   const ghosts = res.kind === 'feature' ? [res.id] : [...new Set(resized.flatMap((name) => stepsUsing(s.part, name)))];
-  if (['param', 'feature', 'joint', 'tie', 'remove'].includes(res.kind)) {
+  if (['param', 'feature', 'joint', 'tie', 'motion', 'remove'].includes(res.kind)) {
     auto.idle = 0;
     if (mine.task !== 'piece') rebuild(ghosts); // a piece is shown whole, by landPiece()
   }

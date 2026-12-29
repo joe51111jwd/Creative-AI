@@ -1,6 +1,7 @@
 // Pieces that run into each other while a joint moves, with shapes simple enough to know where.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { orderOf, poseBefore } from '../src/motion.js';
 import { findTouch } from '../src/touch.js';
 
 const RAD = Math.PI / 180;
@@ -32,8 +33,8 @@ const join = (name, ...list) => list.reduce((sum, m) => ({
 const hinge = (group, more) => ({ id: `${group}_turn`, group, type: 'hinge', dir: [0, -1, 0], at: [0, 0, 0], min: 0, max: 180, ...more });
 const slide = (group, more) => ({ id: `${group}_slide`, group, type: 'slide', dir: [1, 0, 0], min: 0, max: 100, ...more });
 
-function find(meshes, joints, ties = [], id = joints[0].id, off = 0) {
-  const steps = findTouch(meshes, { joints, ties }, id, off);
+function find(meshes, joints, ties = [], id = joints[0].id, off = 0, start = undefined) {
+  const steps = findTouch(meshes, { joints, ties }, id, off, start);
   for (;;) {
     const { done, value } = steps.next();
     if (done) return value;
@@ -102,6 +103,37 @@ test('touch_a_piece_that_is_moved_along_by_a_tie', () => {
   const pieces = [box('knob', [0, 90, 0], [10, 95, 10]), box('rack', [0, 0, 0], [10, 10, 10]), box('', [40, 0, 0], [45, 10, 10])];
   const joints = [hinge('knob', { at: [5, 92, 5], max: 360 }), slide('rack')];
   near(find(pieces, joints, [{ id: 'mesh', joints: ['knob_turn', 'rack_slide'], ratio: 0.2 }]), 150, 1, ['', 'rack']);
+});
+
+// The same for a joint of a part whose pieces move in an order.
+const findIn = (moves, meshes, joints, id, ties = []) => find(meshes, joints, ties, id, 0, poseBefore({ joints, ties }, orderOf({ moves }), id));
+
+// The front of the closed lid hangs down before the tray.
+const flap = join('lid', box('', [0, -20, 10], [60, 20, 13]), box('', [60, -20, 0], [63, 20, 13]));
+const tray = box('tray', [0, -18, 0], [50, 18, 8]);
+const lidAndTray = [hinge('lid', { at: [0, 0, 13], max: 110 }), slide('tray', { max: 40 })];
+const [openLid, pullTray] = [{ joint: 'lid_turn', to: 110 }, { joint: 'tray_slide', to: 40 }];
+
+test('touch_tray_that_slides_out_once_the_lid_is_open_is_not_reported', () => {
+  const look = (moves) => findIn(moves, [flap, tray], lidAndTray, 'tray_slide');
+  assert.equal(look([openLid, pullTray]), null);
+  for (const moves of [undefined, [pullTray, openLid], [{ together: [openLid, pullTray] }]]) near(look(moves), 10, 0.2, ['lid', 'tray']);
+});
+
+test('touch_arm_that_hits_a_post_only_after_an_earlier_move_is_reported', () => {
+  const pieces = [box('arm', [0, -5, 0], [50, 5, 10]), box('post', [70, -5, 20], [75, 5, 60])];
+  const joints = [slide('arm'), slide('post', { dir: [0, 0, -1], max: 20 })];
+  const [arm, post] = [{ joint: 'arm_slide', to: 100 }, { joint: 'post_slide', to: 20 }];
+  assert.equal(findIn(undefined, pieces, joints, 'arm_slide'), null);
+  assert.equal(findIn([arm, post], pieces, joints, 'arm_slide'), null);
+  near(findIn([post, arm], pieces, joints, 'arm_slide'), 20, 0.2, ['arm', 'post']);
+});
+
+test('touch_piece_that_a_tie_took_along_in_an_earlier_move_is_met_where_it_is_then', () => {
+  const pieces = [box('arm', [0, -5, 0], [50, 5, 10]), box('knob', [0, 90, 0], [10, 95, 10]), box('post', [70, -5, 20], [75, 5, 60])];
+  const joints = [slide('arm'), hinge('knob', { at: [5, 92, 5] }), slide('post', { dir: [0, 0, -1] })];
+  const moves = [{ joint: 'knob_turn', to: 100 }, { joint: 'arm_slide', to: 100 }];
+  near(findIn(moves, pieces, joints, 'arm_slide', [{ id: 'mesh', joints: ['knob_turn', 'post_slide'], ratio: 0.2 }]), 20, 0.2, ['arm', 'post']);
 });
 
 const guide = lathe('', [[10, 0], [10, 60], [16, 60], [16, 0]].reverse(), 48);

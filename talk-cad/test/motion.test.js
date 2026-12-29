@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { mechanismOf } from '../src/linkage.js';
-import { driversOf, roundOf, valuesAt } from '../src/motion.js';
+import { driversOf, orderOf, poseBefore, roundOf, valuesAt } from '../src/motion.js';
 
 const near = (a, b, off = 0.01) => assert.ok(Math.abs(a - b) < off, `${a} is not ${b}`);
 const said = (name) => JSON.parse(readFileSync(new URL(`./linkages/${name}.json`, import.meta.url), 'utf8'));
@@ -263,6 +263,23 @@ test('motion_order_of_one_piece_alone_keeps_its_own_moves', () => {
     assert.deepEqual(range(of('lid')), [15, 15]);
   }
   near(range(round(unpack([lid]), ['tray']).of('tray'))[1], 30); // it has no move of its own in the order
+});
+
+test('motion_pose_before_a_joint_first_moves', () => {
+  const before = (id, moves, joints, ties) => {
+    const part = unpack(moves, joints, ties);
+    return poseBefore(mechanismOf(part), orderOf(part.motion), id);
+  };
+  const [lid, tray] = lidThenTray;
+  const back = { ...lid, to: 0 };
+  assert.deepEqual(before('tray', [lid, tray, back, tray]), { lid: 80, tray: 0 }, 'only what comes before its first move');
+  assert.deepEqual(before('tray', [lid, { ...tray, to: 0 }, back, tray]), { lid: 0, tray: 0 }, 'a move to where it stands is none');
+  for (const [id, moves] of [['lid', [lid, tray]], ['tray', [{ together: [lid, tray] }]], ['tray', [lid]], ['tray', []]]) assert.equal(before(id, moves), undefined);
+
+  const three = [hinge('lid'), slide('tray'), slide('rack')];
+  const ties = [{ id: 'gear', joints: ['tray', 'rack'], ratio: 0.5 }];
+  assert.deepEqual(before('rack', [lid, tray], three, ties), { lid: 80, tray: 0, rack: 0 }, 'moved by its tie');
+  near(before('lid', [tray, lid], three, ties).rack, 10);
 });
 
 test('motion_values_between_two_moments_repeat_for_ever', () => {

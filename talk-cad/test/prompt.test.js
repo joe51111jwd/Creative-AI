@@ -13,3 +13,11 @@ test('Claude is told how and when to round a step', () => {
   assert.match(prompt, /outer edges in the pictures are sharp or soft/);
   assert.match(prompt, /Moulded and cast bodies .* without being told/);
 });
+
+test('Claude is told to make one body hollow, and to model an inside it was shown', () => {
+  const prompt = buildPrompt({ part: emptyPart() });
+  const steps = prompt.slice(prompt.indexOf('\nSTEPS'), prompt.indexOf('\nLIMITS'));
+  assert.match(steps, /"hollow":\{"t":"wall","open":\["-Z"\]\}/);
+  assert.match(steps, /housings, covers, channels and arms whose inside can be seen in a picture/);
+  assert.match(steps, /shown the inside of something, model it.*\n?.*A note about it is not enough/);
+});

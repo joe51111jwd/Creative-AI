@@ -201,6 +201,97 @@ test('shell leaves walls inside the outer size', () => {
   near(out.volume, 24000 - 36 * 26 * 18);
 });
 
+// A plate with a 20 x 20 x 15 cover standing on it.
+const plate = block(40, 30, 5);
+const cover = (more) => ({ id: 'cover', type: 'extrude', at: [0, 0, 5], depth: 15, shape: { kind: 'rect', w: 20, h: 20 }, ...more });
+const walls = (t) => 20 * 20 * 15 - (20 - 2 * t) ** 2 * (15 - t);
+
+test('a step can be hollow on its own, and joining does not fill it', () => {
+  const hollow = { t: 2, open: ['-Z'] };
+  for (const steps of [[plate, cover({ hollow })], [cover({ hollow }), plate]]) {
+    const out = kernel.build(part(steps));
+    clean(out);
+    assert.equal(out.pieces, 1);
+    boxIs(out, [[-20, -15, 0], [20, 15, 20]]);
+    near(out.volume, 6000 + walls(2));
+  }
+  const out = kernel.build(part([block(200, 30, 5), cover({ hollow, repeat: { linear: { count: 3, step: [50, 0, 0], centered: true } } })]));
+  clean(out);
+  near(out.volume, 30000 + 3 * walls(2));
+});
+
+test('hollow goes before rot', () => {
+  const out = kernel.build(part([block(40, 30, 20, { hollow: { t: 2, open: ['+Z'] }, rot: { axis: 'X', deg: 180 } }), { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 0], d: 6 }]));
+  clean(out);
+  near(out.volume, 24000 - 36 * 26 * 18 - PI * 9 * 2);
+});
+
+test('a wall that does not fit leaves the solid whole, with one warning', () => {
+  for (const t of [10, 12, 15, 40, 0, -1, 'nope']) {
+    const out = kernel.build(part([plate, cover({ hollow: { t, open: ['-Z'] } })]));
+    assert.deepEqual(out.problems.map((p) => [p.id, p.level]), [['cover', 'warning']], `wall ${t}`);
+    near(out.volume, 12000);
+  }
+  // The kernel turns these inside out without complaining.
+  for (const t of [15, 16, 19, 30]) {
+    const out = kernel.build(part([{ id: 'c', type: 'cylinder', d: 30, h: 30, hollow: { t, open: ['-Z'] } }]));
+    assert.match(out.problems[0]?.text ?? '', /left solid/, `wall ${t}`);
+    near(out.volume, PI * 225 * 30);
+  }
+});
+
+test('cylinder, revolve and loft can be hollow too', () => {
+  const rect = (w, h) => ({ kind: 'rect', w, h });
+  const make = (f) => kernel.build(part([{ id: 'a', hollow: { t: 1, open: ['-Z'] }, ...f }]));
+  let out = make({ type: 'cylinder', d: 20, h: 10 });
+  clean(out);
+  near(out.volume, PI * (1000 - 81 * 9));
+  out = make({ type: 'revolve', profile: [[5, 0], [10, 0], [10, 10], [5, 10]] });
+  clean(out);
+  near(out.volume, PI * (750 - (81 - 36) * 9));
+  out = make({ type: 'loft', sections: [{ h: 0, shape: rect(20, 20) }, { h: 10, shape: rect(14, 14) }] });
+  clean(out);
+  assert.ok(out.volume > 500 && out.volume < 1000, `loft: ${out.volume}`);
+});
+
+test('a rounded body can be hollow, with walls thinner or thicker than its radius', () => {
+  const solid = kernel.build(part([block(40, 30, 20, { round: { r: 3, edges: [{ dir: 'Z' }, { face: '+Z' }] } })])).volume;
+  for (const t of [1, 2, 3, 4]) {
+    const out = kernel.build(part([block(40, 30, 20, { round: 3, hollow: { t, open: ['-Z'] } })]));
+    clean(out);
+    boxIs(out, [[-20, -15, 0], [20, 15, 20]]);
+    const space = (40 - 2 * t) * (30 - 2 * t) * (20 - t);
+    if (t >= 3) near(out.volume, solid - space);
+    else assert.ok(out.volume > solid - space && out.volume < solid - space * 0.95, `wall ${t}: ${out.volume}`);
+  }
+});
+
+test('a slanted underside can be opened, as on a stapler arm', () => {
+  const shape = { kind: 'path', start: [0, 10], to: [[60, 0], [60, 20], [0, 30]] };
+  const out = kernel.build(part([{ id: 'arm', type: 'extrude', axis: '+Y', both: true, depth: 20, shape, hollow: { t: 2, open: ['-Z'] } }]));
+  clean(out);
+  const top = 2 * Math.hypot(1, 1 / 6); // 2 mm square to the slope, measured upright
+  near(out.volume, 60 * 20 * 20 - 56 * 16 * (20 - top));
+  // Rounded by as much as the wall is thick.
+  const arm = { id: 'arm', type: 'extrude', axis: '+Y', both: true, depth: 20, shape, round: 2 };
+  const soft = kernel.build(part([{ ...arm, hollow: { t: 2, open: ['-Z'] } }]));
+  clean(soft);
+  assert.ok(soft.volume < out.volume && soft.volume > out.volume * 0.95, `${soft.volume} of ${out.volume}`);
+});
+
+test('hollow on a cut is reported and the cut still made', () => {
+  const out = kernel.build(part([block(40, 30, 10), { id: 'c', type: 'cylinder', op: 'cut', d: 10, h: 10, hollow: { t: 1, open: ['+Z'] } }]));
+  assert.deepEqual(out.problems.map((p) => [p.id, p.level]), [['c', 'warning']]);
+  near(out.volume, 12000 - PI * 250);
+});
+
+test('changing the wall a hollow uses rebuilds the step', () => {
+  const p = part([plate, cover({ hollow: { t: 'wall', open: ['-Z'] } })], { wall: { value: 2, unit: 'mm' } });
+  near(kernel.build(p).volume, 6000 + walls(2));
+  p.params.wall.value = 3;
+  near(kernel.build(p).volume, 6000 + walls(3));
+});
+
 test('bent tube follows its path', () => {
   const out = kernel.build(part([{ id: 't', type: 'tube', d: 10, wall: 1, bend: 20, path: [[0, 0, 0], [0, 0, 60], [80, 0, 60]] }]));
   clean(out);

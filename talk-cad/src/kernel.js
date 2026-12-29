@@ -11,7 +11,7 @@ const SKETCH = {
   Z: { u: [1, 0, 0], n: [0, 0, 1], sign: 1 },
 };
 const TOL = 1e-3;
-const ROUNDS = ['extrude', 'cylinder', 'revolve', 'loft']; // steps that take "round"
+const OWN = ['extrude', 'cylinder', 'revolve', 'loft']; // steps that take "round" and "hollow"
 
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -437,7 +437,7 @@ export function createKernel(r) {
     const rad = num(f.r ?? f.d ?? f.size);
     if (!(rad > 0)) throw new Error('radius must be more than 0');
     const how = f.type;
-    const edges = pickEdges(body, f.edges, num);
+    const edges = pickEdges(body, f.edges, num).filter((e) => !f.skip?.(e.edge));
     if (!edges.length) throw new Error('no edge matches its "edges" selection');
     const volume = r.measureVolume(body);
     const ok = (s) => {
@@ -471,19 +471,26 @@ export function createKernel(r) {
     return out;
   }
 
+  // "round" and "hollow" change the solids a step adds, not the part.
+  function takes(f, what, warn) {
+    if (f[what] === undefined || f[what] === null) return false;
+    if (OWN.includes(f.type) && (f.op ?? 'add') === 'add') return true;
+    warn(`"${what}" was left out: it only works when adding ${OWN.join(', ')}`);
+    return false;
+  }
+
   // Rounds a step's own solids before they are placed and joined, while their
   // edges are still simple. One that cannot take it stays sharp.
   function soften(list, f, num, warn) {
-    if (f.round === undefined || f.round === null) return list;
-    if (!ROUNDS.includes(f.type) || (f.op ?? 'add') !== 'add') {
-      warn(`"round" was left out: it only works when adding ${ROUNDS.join(', ')}`);
-      return list;
-    }
+    if (!takes(f, 'round', warn)) return list;
     const { r: rad, edges } = typeof f.round === 'object' ? f.round : { r: f.round };
     let failed = null;
     const out = list.map((s) => {
       try {
-        return num(rad) === 0 ? s : blend(s, { type: 'fillet', r: rad, edges }, num, warn, true);
+        // A rounded rim cannot be opened, so rounding every edge spares it.
+        const rim = f.hollow && (edges ?? 'all') === 'all' ? s.faces.filter(opening(s, f.hollow.open, true)).flatMap((face) => face.edges) : [];
+        const skip = (e) => rim.some((x) => x.isSame(e));
+        return num(rad) === 0 ? s : blend(s, { type: 'fillet', r: rad, edges, skip }, num, warn, true);
       } catch (err) {
         failed = reason(err);
         return s;
@@ -493,18 +500,63 @@ export function createKernel(r) {
     return out;
   }
 
-  function hollow(body, f, num) {
+  // Tells which faces to open for the named sides: the flat ones at the very
+  // outside. With `lean`, a side without one opens its slanted flat faces.
+  function opening(body, sides, lean = false) {
+    const box = body.boundingBox.bounds;
+    const flat = body.faces.filter((face) => face.geomType === 'PLANE');
+    const open = [sides ?? '+Z'].flat().map((o) => axisOf(o)).flatMap((ax) => {
+      const k = 'XYZ'.indexOf(ax.letter);
+      const facing = (face) => dot(unit(face.normalAt().toTuple()), ax.dir);
+      const square = flat.filter((face) => Math.abs(face.center.toTuple()[k] - box[ax.sign > 0 ? 1 : 0][k]) < 0.01 && Math.abs(facing(face)) > 0.999);
+      return square.length || !lean ? square : flat.filter((face) => facing(face) > 0.7);
+    });
+    return (face) => open.some((x) => x.isSame(face));
+  }
+
+  function hollow(body, f, num, lean = false) {
     const t = num(f.t);
     if (!(t > 0)) throw new Error('wall must be more than 0');
-    const box = body.boundingBox.bounds;
-    const open = [f.open ?? '+Z'].flat().map((o) => axisOf(o));
-    const isOpen = (face) => open.some((ax) => {
-      const k = 'XYZ'.indexOf(ax.letter);
-      if (face.geomType !== 'PLANE') return false;
-      return Math.abs(face.center.toTuple()[k] - box[ax.sign > 0 ? 1 : 0][k]) < 0.01 && Math.abs(dot(unit(face.normalAt().toTuple()), AXES[ax.letter])) > 0.999;
-    });
+    const isOpen = opening(body, f.open, lean);
     if (!body.faces.some(isOpen)) throw new Error('no flat face to open on that side');
     return body.shell(t, (ff) => ff.when(({ element }) => isOpen(element)));
+  }
+
+  // A wall that is too thick can come back solid, broken or inside out instead
+  // of failing, so check that the space inside keeps its distance.
+  function carve(body, f, num) {
+    const out = hollow(body, f, num, true);
+    const t = num(f.t);
+    const isOpen = opening(body, f.open, true);
+    const space = body.cut(out);
+    const fits = sound(out) && r.measureVolume(space) > 1e-6
+      && body.faces.every((face) => isOpen(face) || r.measureDistanceBetween(face, space) > t - TOL);
+    if (!fits) throw new Error(`a wall of ${+t.toFixed(2)} mm does not fit`);
+    return { out, space };
+  }
+
+  // Hollows a step's own solids before they are placed and joined. `sharp` has
+  // them unrounded. One that cannot take the wall stays solid.
+  function thin(list, sharp, f, num, warn) {
+    if (!takes(f, 'hollow', warn)) return list;
+    let failed = null;
+    const out = list.map((s, i) => {
+      try {
+        // Whether the wall fits is far quicker to tell without the rounding.
+        const plain = carve(sharp[i], f.hollow, num);
+        if (s === sharp[i]) return plain.out;
+        // Rounded edges cannot shrink by their radius or more, but then the space
+        // inside the unrounded solid leaves walls that are thick enough.
+        const made = num(f.hollow.t) < num(f.round.r ?? f.round) ? hollow(s, f.hollow, num, true) : s.cut(plain.space);
+        if (!sound(made) || !(r.measureVolume(made) < r.measureVolume(s) - 1e-6)) throw new Error('the wall does not fit its rounded edges');
+        return made;
+      } catch (err) {
+        failed = reason(err);
+        return s;
+      }
+    });
+    if (failed) warn(`it was left solid: ${failed}`);
+    return out;
   }
 
   // ---------- one step ----------
@@ -520,7 +572,8 @@ export function createKernel(r) {
     }
     const op = f.type === 'hole' ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
-    let list = place(soften(tools(f, num, body), f, num, warn), f, num);
+    const sharp = tools(f, num, body);
+    let list = place(thin(soften(sharp, f, num, warn), sharp, f, num, warn), f, num);
     keepTool(list);
     if (op === 'add') {
       if (!body) return list.length === 1 ? list[0] : list.slice(1).reduce((a, t) => a.fuse(t), list[0]);

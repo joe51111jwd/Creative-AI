@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints, withoutStart } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, jointsOpened, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
@@ -419,9 +419,9 @@ function unshelve() {
   save();
 }
 
-// Turns the working joints as far as they go, all of them unless a piece is named: to `max` to open, to `min` to close.
+// Moves the joints of the named piece, or those that open the whole part, as far as they go: to `max` to open, to `min` to close.
 function swing(end, name) {
-  const joints = name ? jointsNamed(name, s.part) : workingJoints(s.part);
+  const joints = name ? jointsNamed(name, s.part) : jointsOpened(s.part);
   const word = end === 'max' ? 'open' : 'closed';
   const it = name ? `The ${name}` : 'It';
   if (joints.every((j) => j.now === j[end])) return say(`${it} is already ${word}.`);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, jointsNamed, lineForPiece, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
+import { answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, jointsNamed, jointsOpened, lineForPiece, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -449,6 +449,21 @@ test('a moving piece is found by its joint, its group or the name of the whole p
   assert.deepEqual(found('lid'), [], 'a hidden piece does not move');
   assert.deepEqual(found('desk stapler'), ['push_lever']);
   assert.deepEqual(jointsNamed('lid', { name: 'Lid', params: {}, features: [] }), []);
+});
+
+test('"open it" means the hinges, or the slides when there is no hinge, and a named slide always moves', () => {
+  const p = { ...emptyPart(), name: 'Stapler', features: [{ id: 'cover', group: 'lid' }, { id: 'block', group: 'pusher' }], joints: [{ id: 'lid_hinge', group: 'lid' }, { id: 'pusher_slide', type: 'slide', group: 'pusher' }] };
+  const ids = (joints) => joints.map((j) => j.id);
+  assert.deepEqual(ids(jointsOpened(p)), ['lid_hinge']);
+  assert.deepEqual(ids(jointsNamed('stapler', p)), ['lid_hinge']);
+  assert.deepEqual(ids(jointsNamed('pusher', p)), ['pusher_slide']);
+  p.features[0].off = true;
+  assert.deepEqual(ids(jointsOpened(p)), ['pusher_slide'], 'a hidden hinge does not count');
+  p.joints.shift();
+  assert.deepEqual(ids(jointsOpened(p)), ['pusher_slide']);
+  assert.deepEqual(ids(jointsNamed('stapler', p)), ['pusher_slide']);
+  p.joints = [];
+  assert.deepEqual(jointsOpened(p), []);
 });
 
 test('what differs between two versions of a part is named', () => {

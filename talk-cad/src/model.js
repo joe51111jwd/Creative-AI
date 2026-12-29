@@ -680,12 +680,18 @@ export function withoutStart(plain) {
   return plainWords(plain.replace(/^(?:(?:no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so) )+/, ''));
 }
 
-// The working joints that "the lid" means: those with that name or turning a group with it, or all of them for the name of the whole part.
+// The working joints that "open it" means: the hinges, or the slides on a part that has nothing else, such as a drawer.
+export function jointsOpened(part) {
+  const joints = workingJoints(part);
+  const hinges = joints.filter((j) => j.type !== 'slide');
+  return hinges.length ? hinges : joints;
+}
+
+// The working joints that "the lid" means: those with that name or moving a group with it, or for the name of the whole part the same as "it".
 export function jointsNamed(name, part) {
   const plain = (text) => text.toLowerCase().replace(/[.,!?]/g, '').replace(/[-_\s]+/g, ' ').trim();
-  const joints = workingJoints(part);
-  const named = joints.filter((j) => [j.id, j.group].some((n) => plain(n) === plain(name)));
-  return named.length || plain(name) !== plain(part.name) ? named : joints;
+  const named = workingJoints(part).filter((j) => [j.id, j.group].some((n) => plain(n) === plain(name)));
+  return named.length || plain(name) !== plain(part.name) ? named : jointsOpened(part);
 }
 
 // Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".

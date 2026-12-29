@@ -125,7 +125,7 @@ test('undo, open and close said in an ordinary way act at once', async () => {
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 
-test('"close the lid" moves only the lid, and the name of the part moves everything', async () => {
+test('"close the lid" moves only the lid, and the name of the part moves every hinge', async () => {
   await idle();
   bench.answers = [[
     { rename: 'Tin' },
@@ -146,6 +146,30 @@ test('"close the lid" moves only the lid, and the name of the part moves everyth
   await angles(90, 0, 45);
   await speak('Close the tin, please.');
   await angles(0, 0, 0);
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+});
+
+test('"open it" leaves a sliding piece where it is, and "open the pusher" moves it', async () => {
+  await idle();
+  await bench.page.click('#new');
+  bench.answers = [[
+    block('base', 40, 20, 5),
+    block('top', 30, 10, 4, { group: 'arm', at: [-5, 0, 5] }),
+    { joint: lid },
+    block('push_block', 4, 4, 2, { group: 'pusher', at: [15, 0, 5] }),
+    { joint: { id: 'pusher_slide', type: 'slide', group: 'pusher', axis: '+X', min: 0, max: 30, now: 15 } },
+  ]];
+  await speak('A base with a lid and a pusher inside.');
+  const places = (...want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => i.value).join() === w, want.join());
+  await places(0, 15);
+  await idle();
+  const from = wordsSent();
+  await speak('Open it.');
+  await places(90, 15);
+  await speak('Open the pusher.');
+  await places(90, 30);
+  await speak('Close it.');
+  await places(0, 30);
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 
@@ -360,9 +384,13 @@ test('a slide reads as a length in the unit of the page, and opens, closes and u
 
   const from = wordsSent();
   await speak('Open it.');
+  await reads('90°', '12 mm');
+  await speak('Open the pusher.');
   await reads('90°', '30 mm');
-  await speak('Close it.');
-  await reads('0°', '0 mm');
+  await speak('Close the pusher.');
+  await reads('90°', '0 mm');
+  await undo();
+  await reads('90°', '30 mm');
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 

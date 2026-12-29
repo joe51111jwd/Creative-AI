@@ -191,3 +191,43 @@ Append-only session log. This is the project's memory.
 - Evidence: the scores above; `node --test test/practice.test.js`, 6 of 6 passed
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: work on choosing pictures first (C-032a, C-032e), above all of the open inside
+
+### Entry 010
+- Date: 2026-12-28 23:10 PST
+- Agent: Claude Code
+- Goal: settle on four blind things whether Opus does the last comparison better than Sonnet, T-034 (card #642)
+- What changed: nothing in the code, the prompts or the test things. Measured at 2314083, everything at low effort, three runs for each thing and model, none missing
+
+Scores are out of 100, runs 1, 2, 3 in order. "Change" is the mean of after minus before, "spread" the highest minus the lowest score after the comparison. In each run both models were given exactly the same model, words and pictures to compare, so the scores before are the same.
+
+| Thing | Check by | Shape before | Shape after | Mean change | Spread after | Form before | Form after | Mean change | Spread after | Check (s) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| shape-bottle | sonnet | 69.5, 68.3, 66.6 | 58.9, 64.7, 67.8 | -4.3 | 8.9 | 70.1, 71.6, 81.2 | 58.9, 64.7, 67.8 | -10.5 | 8.9 | 18.7, 14.4, 25.2 |
+| shape-bottle | opus | 69.5, 68.3, 66.6 | 59.1, 69.8, 69.4 | -2.0 | 10.7 | 70.1, 71.6, 81.2 | 59.1, 69.8, 69.4 | -8.2 | 10.7 | 22.6, 36.5, 22.6 |
+| shape-white-cover | sonnet | 52.5, 63, 70.6 | 73.2, 64.9, 73.6 | 8.5 | 8.7 | 77.2, 81.7, 83.3 | 77.3, 85.6, 88.8 | 3.2 | 11.5 | 26, 20.3, 35.8 |
+| shape-white-cover | opus | 52.5, 63, 70.6 | 90.8, 69, 74 | 15.9 | 21.8 | 77.2, 81.7, 83.3 | 91.9, 92.7, 87.7 | 10.0 | 5.0 | 49, 45.3, 48.1 |
+| shape-clip | sonnet | 0.9, 0.9, 0.6 | 8.4, 8.4, 8.4 | 7.6 | 0.0 | 98.9, 99, 97.8 | 21.2, 21.1, 21.3 | -77.4 | 0.2 | 14.4, 20.2, 25.6 |
+| shape-clip | opus | 0.9, 0.9, 0.6 | 8.4, 8.4, 8.3 | 7.6 | 0.1 | 98.9, 99, 97.8 | 21.2, 21.1, 21.1 | -77.4 | 0.1 | 44.9, 27.6, 39.3 |
+| shape-open-case | sonnet | 84.5, 59.8, 96.9 | 84.5, 83.7, 96.9 | 8.0 | 13.2 | 92.3, 90.3, 97 | 92.3, 94.1, 97 | 1.3 | 4.7 | 39.6, 36.1, 30.8 |
+| shape-open-case | opus | 84.5, 59.8, 96.9 | 84.8, 95.1, 97.1 | 11.9 | 12.3 | 92.3, 90.3, 97 | 93, 96.3, 97.2 | 2.3 | 4.2 | 20.4, 27.6, 24.7 |
+
+The bottle and the clip have a part that moves. The true one is scored shut, and in all 12 runs the comparison opened the model (cap up, arm up), which costs points although the shape is no worse. The same models with that part shut again:
+
+| Thing, shut | Check by | Shape before | Shape after | Form before | Form after |
+|---|---|---|---|---|---|
+| shape-bottle | sonnet | 69.5, 68.3, 66.6 | 69.5, 72.3, 78.8 | 70.1, 71.6, 81.2 | 70.1, 73.1, 80.4 |
+| shape-bottle | opus | 69.5, 68.3, 66.6 | 69.5, 85.1, 76.3 | 70.1, 71.6, 81.2 | 70.1, 85.4, 78.7 |
+| shape-clip | sonnet | 0.9, 0.9, 0.6 | 0.9, 0.9, 0.5 | 98.9, 99.0, 97.8 | 98.9, 99.0, 98.6 |
+| shape-clip | opus | 0.9, 0.9, 0.6 | 0.9, 0.8, 0.8 | 98.9, 99.0, 97.8 | 98.9, 99.2, 99.3 |
+
+**No: Opus is not better by more than the runs differ (mean shape after it 2.3 points higher on the bottle, 7.4 on the cover, 0 on the clip and 4.0 on the open case, against spreads of 9 to 22 on all but the clip), and it makes no thing worse than Sonnet does; the drops on the bottle and the clip are the same with both and come from the opened part.**
+
+- Decisions (and why):
+  - T-034a, b and c are not backed by this. Opus did lead in most runs, clearly in 4 of 12 and never clearly behind in the table, so a small gain is possible; three runs cannot show it
+  - time to answer: mean 34 s for Opus, 26 s for Sonnet, on a very busy Mac, so not three times slower as on the stapler
+- How it was measured: `npm run eval` cannot start two comparisons from the same model, so a wrapper around `claude`, kept outside the repo, gave the second model the first answers of the first one again. The eight Sonnet comparisons of runs 2 and 3 were sent without a browser, from the pictures the Opus runs had saved; each request was checked to be byte for byte the one Opus got
+- Problems (not fixed, this card changes no code):
+  - `scripts/eval.mjs` calls the first of the last five pictures "The camera now.", but that is the oldest turn among them. On the bottle and the clip it shows the part open, which is probably why every comparison opened the model. The app sends the real current picture
+  - the shape score of the clip is under 1 while its form is about 99, also when shut. The exact overlap seems to fail on that model, so the clip says nothing here about shape
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: fix those two in the accuracy check before measuring T-034 again

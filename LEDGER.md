@@ -1195,3 +1195,35 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: answers, rows, logs, the change (`tried.patch`) and the script `first.mjs` are in `/tmp/t040b7.old` and `/tmp/t040b7.new`, the first wording in `/tmp/t040b7.new/v1`. macOS clears them after a while
 - Brief conflicts or change requests: none
 - Next step: body first only while they have given no size, where it was 0.9 s sooner with a photo in 12 of 12. The app would have to pick the text by whether the words hold a number. The score of the box has to be measured again, with more than three runs. Not tried yet
+
+### Entry 039
+- Date: 2026-12-29 03:49 PST
+- Agent: Claude Code
+- Goal: measure width against length of a part from a photo that looks straight at it, T-009i-1 (C-009a, card #1138). The next step of Entry 024
+- What changed:
+  - talk-cad/src/proportion.js: `proportion(data, width, height)` gives `{ ratio, sure }` or null. Plain logic, nothing calls it yet, nothing goes to Claude and no prompt changed
+  - talk-cad/test/proportion.test.js: ten tests with drawn pictures
+  - talk-cad/README.md: a line in the list of files
+- Measured in the pictures of `npm run eval -- <case> --shots`, in the cut that a look would send:
+
+  | picture | measured | true | sure | off by |
+  | --- | --- | --- | --- | --- |
+  | shape-open-case, from above (0-1) | 69.6 % | 70.0 % | yes | 0.6 % |
+  | shape-pebble-case, from above (1-0) | 69.5 % | 69.7 % (66 by 46) | no | 0.2 % |
+  | shape-stepped-pulley, from above (1-0) | 98.6 % | 100 % | no | 1.4 % |
+  | shape-egg-case, slanted (0-0) | 55.8 % | no true value, seen at a slant | no | - |
+  | shape-egg-case, slanted (2-2) | 53.8 % | no true value, seen at a slant | no | - |
+  - bracket-spoken: null in all five pictures. All of them look at it at a slant, so there is no number for a flat thing seen square-on. In the one from the front and above, the convex outline is a clean rectangle of 89 %, though the bracket is not; the dent along both sides gives it away
+  - the other 109 of the 119 cuts, from all 21 cases that were drawn, give null too
+- Hand-held stills of 20261228-191812, read only: null for all 586, whole and cut to the same middle part of 1100 by 700, and for the 104 pictures in requests and views. Every one of the 73 looked at closer stops at the uneven background, so they say little about the hand itself; that is covered by a drawn test
+- Decisions (and why):
+  - `sure` is true only with four straight sides, parallel, as long as each other and square. A round outline can't show a slant: a tilted disc or egg is an ellipse too. **The next card should send only sure numbers**, or say for the others that the photo has to be square-on
+  - opposite sides may differ by 2.5 % in length. In the open case they differ by 1.5 %, as the camera stands 6 degrees off; the length is taken at the middle of the sides, which evens that out
+  - the edge is halfway between the colour of the background and that of the part. With a fixed limit the shadow on the wood counted as part of the case, and the picture gave null
+  - a part with a dent of over 2 % of its outline, such as an L seen from the side, gives null, as that looks the same as a hand holding it
+- Problems:
+  - a camera far away shows hardly any taper, so a rectangle at a slant can still pass as square-on there. The outline alone can't tell
+  - with a hand or a room behind the part it never answers, so it helps only for a part that lies on an even table
+- Evidence: `node --test test/proportion.test.js`, 10 of 10 passed. Pictures in /tmp/t009i1 and /tmp/t009i1b, which macOS clears after a while
+- Brief conflicts or change requests: none
+- Next step: call it on the cut pictures and send Claude the sure number, then compare the scores of shape-open-case with and without

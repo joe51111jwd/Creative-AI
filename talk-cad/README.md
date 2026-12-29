@@ -81,6 +81,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/coil.js` | draws a coil spring at any length without the CAD engine, fast enough for a moving part |
 | `src/glb.js` | writes a 3D file (GLB) in which the pieces move |
 | `src/sweep.js` | the box around every place the pieces reach in a movement, for a view that stays still |
+| `src/proportion.js` | measures width against length of a part in a photo that looks straight at it; not used by the app yet |
 | `src/fields.js` | the fields each step may have, to report one that does nothing |
 | `src/prompt.js` | everything Claude is told |
 | `src/mechanisms.js` | how common mechanisms are usually built, looked up by name |

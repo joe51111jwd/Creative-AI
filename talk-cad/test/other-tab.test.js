@@ -47,6 +47,7 @@ test('a change in a second tab shows the line in the first, until the second tak
   second = await page.context().newPage();
   second.setDefaultTimeout(9000);
   await second.goto(page.url());
+  await second.click('#go-on');
   await sizesAre(second, 40, 20);
   await second.getByLabel('top lid', { exact: true }).fill('30');
   await second.waitForFunction(() => JSON.parse(localStorage.getItem('talk-cad')).part.joints[0].now === 30);

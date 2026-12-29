@@ -99,6 +99,23 @@ const store = {
   },
 };
 
+// The browser keeps this through a reload, and a new tab begins without it.
+const HERE = `${STORE}-here`;
+const thisTab = {
+  hasPart: () => {
+    try {
+      return sessionStorage.getItem(HERE) !== null;
+    } catch {
+      return false;
+    }
+  },
+  keepsPart: () => {
+    try {
+      sessionStorage.setItem(HERE, 'true');
+    } catch {} // then a reload only offers the part
+  },
+};
+
 const earlierParts = createEarlierParts(store, `${STORE}-earlier`, (part) => asFiled(part));
 
 // Served from this computer, the page also records. It builds as they talk unless told only to record.
@@ -119,6 +136,7 @@ let picturesOf = newMark(); // written with the kept pictures and with the part 
 let inStore = null; // the part in the browser's storage as this tab last read or wrote it: any other is from another tab
 let changedAt; // when the part last became another one, if that is known
 let lastPart = null; // the part this page brought back, as asFiled() has it, until they go on with it or begin something else
+let lastOne = null; // what is stored of the last part while this page is empty and only offers it
 let otherPart = null; // that other one, from when its tab saved it until this tab saves
 let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
@@ -257,6 +275,8 @@ const camera = createCamera($('video'), {
   },
 });
 const keptPictures = createKeptPictures(() => ({ mark: picturesOf, views: camera.views }));
+// Those of the part that is only offered stay until something new has begun.
+const picturesChanged = () => lastOne || keptPictures.changed();
 const measure = createMeasure({ canvas: $('measure-canvas'), onChange: drawReading });
 
 let micOn = false; // as the Mic button shows it
@@ -964,7 +984,7 @@ const canCancel = () => unanswered().length > 0 || checkWanted || askedFor().len
 // The sides it was given get no look of their own any more.
 function countAsStudied(mine) {
   for (const v of camera.views) if (mine.given?.some((p) => p.shot && shows(p.shot, v))) v.sent = true;
-  keptPictures.changed();
+  picturesChanged();
 }
 
 // Stops one of those and leaves what the app began by itself alone. It does not come back by itself either.
@@ -1120,9 +1140,14 @@ function keepPart() {
 // The undo steps run out, so a finished part of their own is also listed in the Save menu.
 function listFinished() {
   if (s.example || !hasSteps(s.part)) return;
-  const { part, talk, units, invented, hollowAsk } = snapshot();
-  earlierParts.add({ name: part.name, time: Date.now(), part, talk, units, invented, hollowAsk });
+  listEarlier(snapshot());
+}
+
+function listEarlier({ part, talk = [], units, invented, hollowAsk }) {
+  const lines = talk.map(({ who, text, note }) => ({ who, text, note }));
+  const listed = earlierParts.add({ name: part.name, time: Date.now(), part, talk: lines, units, invented, hollowAsk });
   drawEarlier();
+  return listed;
 }
 
 const newPart = () => startPart();
@@ -2094,7 +2119,7 @@ async function nameSide(side, picture) {
   }
   if (rememberSide(side, shot, true)) markSeen(side);
   dropHollowAsk();
-  keptPictures.changed();
+  picturesChanged();
 }
 
 function forgetSides() {
@@ -2833,7 +2858,7 @@ async function ask(task, unprompted = false, beside = false) {
       if (!camera.stream && pics.some((p) => p.shot?.added && !p.shot.sent)) auto.idle = 0;
       // A check that went before the waiting sides leaves them their look.
       if (!early) for (const v of removed ? [...camera.views, removed.shot] : camera.views) if (pics.some((p) => p.shot && shows(p.shot, v))) v.sent = true;
-      keptPictures.changed();
+      picturesChanged();
     }
     if (task === 'rough') auto.begun = true;
     if (!mine.stopped) tellAside(mine);
@@ -3621,7 +3646,7 @@ function takeOn(given, mine) {
       if (latest && shows(shot, latest)) turnTo(said ?? seen.side);
     }
     dropHollowAsk();
-    keptPictures.changed();
+    picturesChanged();
   }
   if (res.kind === 'stop') {
     const { mend } = auto;
@@ -3765,6 +3790,8 @@ function drawStartNote() {
 
 // They did not ask for the part that is there when the page opens, so it says what it is.
 function drawLastPart() {
+  $('go-on').hidden = !lastOne || s.example || stage.dataset.mode !== 'idle';
+  if (lastOne) $('go-on').textContent = `Go on with ${lastOne.part.name || 'your last part'}`;
   if (lastPart && (stage.dataset.mode !== 'idle' || asFiled(s.part) !== lastPart)) lastPart = null;
   $('last-tag').hidden = !lastPart || !$('rough-tag').hidden; // they stand in the same place
   if (!lastPart) return;
@@ -4014,7 +4041,7 @@ function drawViews(views, back = false) {
   });
   placeRow();
   offerRemove();
-  keptPictures.changed();
+  picturesChanged();
   if (!back) sawSomething(); // a reload is no reason to ask Claude
 }
 
@@ -4656,7 +4683,61 @@ function endExample() {
   $('still').src = 'example/1.jpg';
   setMode('idle');
   if (shelved) unshelve();
+  else if (lastOne) showEmpty();
   else showExample();
+}
+
+// ---------- the last part, in a new tab ----------
+
+const canOffer = (kept) => !kept?.example && hasSteps(kept?.part);
+// Another tab may have changed it since, or have emptied the storage.
+function lastStored() {
+  const kept = store.get(STORE);
+  return canOffer(kept) ? kept : lastOne;
+}
+
+function offerLast(kept) {
+  lastOne = kept;
+  inStore = asFiled(kept.part);
+}
+
+function showEmpty() {
+  s = { ...fresh(), units: lastOne.units ?? null };
+  good.clear();
+  rebuild();
+  draw();
+}
+
+function showKept(kept) {
+  const { mark: _, pictures: __, time, ...state } = kept;
+  lastOne = otherPart = null;
+  s = { ...fresh(), ...state };
+  changedAt = time;
+  if (hasSteps(s.part)) lastPart = asFiled(s.part);
+  thisTab.keepsPart();
+  showTalk();
+  loadPictures(kept.part);
+  setAsk(s.ask.text, s.ask.params);
+  rebuild();
+  draw();
+}
+
+function goOnWithLast() {
+  newPart(); // forgets what the camera saw on the empty page
+  offerLast(lastStored());
+  loadSteps(lastOne);
+  showKept(lastOne);
+  if (building && claude) sendWaiting();
+  $('view').focus(); // the button is gone
+}
+
+// Something new is about to take its place in the browser's storage.
+function leaveLast() {
+  const kept = lastStored();
+  lastOne = null;
+  store.set(UNDO_STORE, null); // they are replaced too, and their room may be needed for the list
+  inStore = listEarlier(kept) ? asFiled(kept.part) : null; // without room for the list, keepOther() makes it an undo step
+  drawLastPart();
 }
 
 // ---------- keeping and saving ----------
@@ -4683,9 +4764,13 @@ const NO_ROOM = 'This browser has no room to keep your model. Save the project f
 
 function save() {
   if (s.example) return;
+  if (lastOne) {
+    if (!hasWork(s.part) && !s.talk.some((t) => !t.note)) return; // nothing has begun yet
+    leaveLast();
+  }
   keepOther();
   if (asFiled(s.part) !== inStore) changedAt = Date.now();
-  keptPictures.changed(); // undo and a new recording forget what was seen in them
+  picturesChanged(); // undo and a new recording forget what was seen in them
   const steps = [...past.slice(-KEPT_UNDOS), null, ...future]; // null: where the redo steps begin
   let changed = steps.length !== stored.length || steps.some((p, i) => p !== stored[i]);
   if (changed) mark = newMark();
@@ -4698,6 +4783,7 @@ function save() {
     changed = true;
   }
   cannotKeep('');
+  thisTab.keepsPart();
   inStore = asFiled(s.part);
   otherPart = null;
   drawOther();
@@ -5243,6 +5329,7 @@ $('new').onclick = () => {
   if (!newPartAsked()) return;
   if (recorder && mode === 'photo') leavePhoto();
 };
+$('go-on').onclick = goOnWithLast;
 $('last-new').onclick = () => {
   $('new').click();
   $('new').focus(); // this one is gone with the part
@@ -5341,36 +5428,40 @@ document.addEventListener('keydown', (e) => {
 // The browser tells only the other tabs of what one of them saves.
 addEventListener('storage', (e) => {
   if (e.key !== STORE) return;
+  if (lastOne) {
+    offerLast(lastStored());
+    return drawLastPart();
+  }
   const part = store.get(STORE)?.part;
   const filed = part && asFiled(part);
   otherPart = filed === inStore ? null : filed;
   drawOther();
 });
 
-const kept = globalThis.claude?.hot?.data ?? store.get(STORE);
-const own = kept?.part && !kept.example;
-if (own) {
-  inStore = asFiled(kept.part);
-  loadSteps(kept);
-}
-if (own && (hasWork(kept.part) || kept.talk?.some((t) => t.fresh))) { // the first words may still wait for their answer
-  const { mark: _, pictures: __, time, ...state } = kept;
-  s = { ...fresh(), ...state };
-  changedAt = time;
-  if (hasSteps(s.part)) lastPart = asFiled(s.part);
-  showTalk();
-  loadPictures(kept.part);
-  setAsk(s.ask.text, s.ask.params);
-  rebuild();
-  draw();
-} else if (building) showExample();
-else {
-  engine.build(s.part);
-  draw();
+const asked = new URLSearchParams(location.search);
+const hot = globalThis.claude?.hot?.data; // what this page held before the app was updated
+const waits = (kept) => kept?.talk?.some((t) => t.fresh); // the first words may still wait for their answer
+const saved = store.get(STORE);
+const goesOn = thisTab.hasPart() || asked.has('open') || asked.has('build') || (!hot?.example && (isPart(hot?.part) || waits(hot)));
+if (!goesOn && canOffer(saved)) {
+  offerLast(saved);
+  showEmpty();
+} else {
+  const kept = hot ?? saved;
+  const own = kept?.part && !kept.example;
+  if (own) {
+    inStore = asFiled(kept.part);
+    loadSteps(kept);
+  }
+  if (own && (hasWork(kept.part) || waits(kept))) showKept(kept);
+  else if (building) showExample();
+  else {
+    engine.build(s.part);
+    draw();
+  }
 }
 setMode('idle');
 if (justAsked() && !store.get(`${STORE}-camera-ok`)) $('idle-note').textContent = 'Press Start camera again. The page reloads once after you allow the camera or mic.';
-const asked = new URLSearchParams(location.search);
 if (asked.get('build')) await buildRecording(asked.get('build'));
 else if (asked.get('open')) await openRecording(asked.get('open'), asked.get('part'));
 showAloud(store.get(`${STORE}-aloud`) === true); // last, or the question that was kept is read out at every reload

@@ -50,7 +50,7 @@ const part = emptyPart();
 for (const line of PRESS) assert.ok(applyLine(part, line).changed, JSON.stringify(line));
 const round = roundOf(part);
 
-openPage({ content: `localStorage.setItem('talk-cad', ${JSON.stringify(JSON.stringify({ part }))})` });
+openPage({ content: `localStorage.setItem('talk-cad', ${JSON.stringify(JSON.stringify({ part }))}); sessionStorage.setItem('talk-cad-here', 'true')` });
 
 // The time the page's own thread worked on each frame, in ms. This is processor time and not time on the
 // clock, so other programs don't count. A task belongs to the frame that was marked last,

@@ -1,6 +1,6 @@
-// A part that is there again when the page opens says that it is their last one.
+// A new tab opens empty and offers the last part. A reload brings it back by itself and says that it is their last one.
 import assert from 'node:assert/strict';
-import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until } from './page.js';
+import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until, wait } from './page.js';
 
 openPage();
 const tag = () => bench.page.locator('#last-tag');
@@ -93,4 +93,107 @@ test('Start talking takes the tag away', async () => {
   await idle();
   assert.equal(await shown(), false);
   assert.deepEqual(bench.errors, []);
+});
+
+const goOn = () => bench.page.locator('#go-on');
+const earlier = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad-earlier') ?? '[]').map((p) => p.name));
+const stored = () => bench.page.evaluate(() => ['talk-cad', 'talk-cad-undo'].map((k) => localStorage.getItem(k)));
+const type = async (words) => {
+  await bench.page.fill('#words', words);
+  await bench.page.press('#words', 'Enter');
+};
+// The tabs before it stay open, as theirs may.
+async function newTab(query = '') {
+  const page = await bench.page.context().newPage();
+  page.setDefaultTimeout(9000);
+  page.on('pageerror', (e) => bench.errors.push(String(e)));
+  await page.goto(new URL(`./${query}`, bench.page.url()).href);
+  await page.evaluate(() => import(document.querySelector('script[src="src/app.js"]').src));
+  bench.page = page;
+}
+async function isEmpty() {
+  assert.equal(await steps(), 0);
+  assert.equal(await bench.page.inputValue('#part-name'), 'Untitled part');
+  assert.equal(await bench.page.locator('#sample-tag').isVisible(), false);
+  assert.equal(await bench.page.locator('#log li').count(), 0);
+  assert.equal(await goOn().innerText(), 'Go on with Bracket');
+}
+
+test('a new tab is empty and offers the last part, also after a reload and the example', async () => {
+  await make('Bracket', 40);
+  bench.answers = [[{ say: 'It hangs well.' }]];
+  await type('it hangs on a wall');
+  await until(() => document.querySelector('#said').textContent === 'It hangs well.');
+  await idle();
+  await size('Width').fill('45');
+  await size('Width').press('Enter');
+  await dimsAre('45 mm', '20 mm', '10 mm');
+  const before = await stored();
+  await newTab();
+  await isEmpty();
+  await bench.page.reload();
+  await isEmpty();
+  await bench.page.click('#example');
+  await bench.page.click('#skip');
+  await isEmpty();
+  await bench.page.click('#new');
+  await isEmpty();
+  assert.deepEqual(await stored(), before);
+});
+
+test('its button brings back the part, its talk and Undo, and then a reload does', async () => {
+  await goOn().click();
+  await dimsAre('45 mm', '20 mm', '10 mm');
+  assert.equal(await goOn().isVisible(), false);
+  assert.equal(await bench.page.inputValue('#part-name'), 'Bracket');
+  assert.match(await text('#log'), /it hangs on a wall[^]*It hangs well\./);
+  await bench.page.reload();
+  await dimsAre('45 mm', '20 mm', '10 mm');
+  assert.equal(await goOn().isVisible(), false);
+  await bench.page.click('#undo');
+  await dimsAre('40 mm', '20 mm', '10 mm');
+});
+
+test('something new leaves the last part under Earlier parts, as the other tab has it by then', async () => {
+  const first = bench.page;
+  await newTab();
+  await isEmpty();
+  await first.getByLabel('Width', { exact: true }).fill('48');
+  await first.getByLabel('Width', { exact: true }).press('Enter');
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.params.w.value === 48);
+  assert.ok(!(await earlier()).includes('Bracket'));
+  bench.answers = [[{ param: 'd', value: 30, unit: 'mm', source: 'said', label: 'Across' }, { feature: { id: 'disc', type: 'extrude', depth: 5, shape: { kind: 'circle', d: 'd' } } }]];
+  await type('a disc 30 across');
+  await until(() => document.querySelectorAll('#steps li').length === 1);
+  await idle();
+  assert.equal(await goOn().isVisible(), false);
+  assert.equal((await earlier())[0], 'Bracket');
+  await bench.page.click('#save > summary');
+  await bench.page.click('#earlier > summary');
+  await bench.page.locator('#earlier-list button', { hasText: 'Bracket' }).first().click();
+  await dimsAre('48 mm', '20 mm', '10 mm');
+  assert.match(await text('#log'), /it hangs on a wall/);
+});
+
+test('words that still waited for an answer are sent once the part is brought back', async () => {
+  await bench.page.evaluate(() => {
+    const kept = JSON.parse(localStorage.getItem('talk-cad'));
+    kept.talk.push({ who: 'person', text: 'round the top', fresh: true });
+    localStorage.setItem('talk-cad', JSON.stringify(kept));
+  });
+  await newTab();
+  const asked = () => bench.asked.filter(({ prompt }) => /round the top/.test(prompt)).length;
+  await wait(1000);
+  assert.equal(asked(), 0);
+  bench.answers = [[{ say: 'Rounded.' }]];
+  await goOn().click();
+  await until(() => document.querySelector('#said').textContent === 'Rounded.');
+  assert.equal(asked(), 1);
+});
+
+test('a link to a recording has the last part beneath it, as before', async () => {
+  await newTab('?open=20200101-000000');
+  await dimsAre('48 mm', '20 mm', '10 mm');
+  assert.equal(await goOn().isVisible(), false);
+  assert.deepEqual(bench.errors.filter((e) => !/404/.test(e)), []);
 });

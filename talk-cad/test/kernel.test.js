@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { loadKernel } from './load-kernel.js';
 

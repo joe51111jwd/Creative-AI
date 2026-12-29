@@ -71,6 +71,7 @@ To update, close the Terminal window it runs in, then `git pull` and start it ag
 The published page is a Claude artifact instead: it uses the viewer's own Claude account, needs no key, and never records.
 
 ```
+npm run test:quick # kernel and logic, in a few seconds; the software factory runs this on every card
 npm test           # kernel, logic, and the whole page in Chromium (needs Playwright)
 npm run eval       # accuracy check against rendered parts; makes real Claude calls
 ```

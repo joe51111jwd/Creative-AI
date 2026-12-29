@@ -1570,7 +1570,7 @@ function drawSayings() {
     hidden: s.part.features.some((f) => f.off),
     watching: live && building,
     building,
-    earlier: earlierParts.besides(s.part).length > 0,
+    earlier: Boolean(lastOne) || earlierParts.besides(s.part).length > 0,
     picture: pictureOn(),
     recording: Boolean(recorder?.on),
     listening: micOn,
@@ -1763,7 +1763,9 @@ const ASKS_OPEN = /^(?:open|load) (?:an?|the|my|another) (?:saved )?(project|fil
 const sayWhereToOpen = () => say(mode === 'idle' ? 'Press “Open a project”, below the two ways to start.' : 'Press Save, then “Open a project”.');
 
 // The list is read from the browser's storage, so only for words that may ask for one of it.
-const earlierNamed = (words) => (asksLast(words, s.part) || /^(?:open|go back to) /.test(words) ? earlierAsked(words, earlierParts.besides(s.part), s.part) : null);
+// The last part is not in it while the empty page offers it, and comes before all of them.
+const partsToOpen = () => [...(lastOne ? [{ name: lastOne.part.name, offered: true }] : []), ...earlierParts.besides(s.part)];
+const earlierNamed = (words) => (asksLast(words, s.part) || /^(?:open|go back to) /.test(words) ? earlierAsked(words, partsToOpen(), s.part) : null);
 // "Go on with the last one" may also answer "which hole do you mean?".
 const meansEarlier = (words) => building && !(asksLastAlone(words) && claudeAsks() && /\b(?:which|last|previous|earlier)\b/i.test(s.ask.text));
 
@@ -1818,7 +1820,7 @@ const WHOLE_COMMANDS = [
   ...SAVE_COMMANDS,
   [{ exec: (_, text) => nameToSave(text) }, saveNamed],
   [ASKS_OPEN, viewOnly(sayWhereToOpen), (m) => building && !stepsNamed(m[1], s.part).length],
-  [{ exec: (words) => (meansEarlier(words) ? earlierNamed(words) : null) }, openEarlier],
+  [{ exec: (words) => (meansEarlier(words) ? earlierNamed(words) : null) }, (entry) => (entry.offered ? goOnWithLast() : openEarlier(entry))],
   [{ exec: (words) => (meansEarlier(words) && asksLast(words, s.part)) || null }, viewOnly(() => say('There is no earlier part in this browser yet.'))],
   [{ exec: (_, text) => nameGiven(text) }, nameAloud],
   // "Make a new part for the lid", "start a new one" and "delete it" may mean a piece of the model, so those go to Claude.
@@ -5377,12 +5379,13 @@ function showKept(kept) {
 }
 
 function goOnWithLast() {
+  if (mode === 'playing') endExample();
+  if (keepsRecorded('open the last part')) return;
   newPart(); // forgets what the camera saw on the empty page
   offerLast(lastStored());
   loadSteps(lastOne);
   showKept(lastOne);
   if (building && claude) sendWaiting();
-  $('view').focus(); // the button is gone
 }
 
 // Something new is about to take its place in the browser's storage.
@@ -6033,7 +6036,10 @@ $('new').onclick = () => {
   if (!newPartAsked()) return;
   if (recorder && mode === 'photo') leavePhoto();
 };
-$('go-on').onclick = goOnWithLast;
+$('go-on').onclick = () => {
+  goOnWithLast();
+  if ($('go-on').hidden) $('view').focus();
+};
 $('last-new').onclick = () => {
   $('new').click();
   $('new').focus(); // this one is gone with the part

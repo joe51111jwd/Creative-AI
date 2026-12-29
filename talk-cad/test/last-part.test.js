@@ -338,6 +338,51 @@ test('a duplicated tab shows the same part', async () => {
   bench.page = first;
 });
 
+test('in words the empty page opens the part it offers, as its button does, and an older one by its own name', async () => {
+  await newTab();
+  await make('Phone stand', 30);
+  await make('Bracket', 40);
+  bench.answers = [[{ say: 'It hangs well.' }]];
+  await type('it hangs on a wall');
+  await until(() => document.querySelector('#said').textContent === 'It hangs well.');
+  await idle();
+  await size('Width').fill('45');
+  await size('Width').press('Enter');
+  await partIs(1, '45 mm', '20 mm', '10 mm');
+  const before = await stored();
+  const older = await bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad-earlier')).filter((p) => p.name === 'Phone stand').slice(0, 1));
+  assert.equal(older.length, 1);
+  const emptyTab = async (list) => {
+    await bench.page.evaluate(([[part, undo], parts]) => {
+      localStorage.setItem('talk-cad', part);
+      localStorage.setItem('talk-cad-undo', undo);
+      localStorage.setItem('talk-cad-earlier', JSON.stringify(parts));
+    }, [before, list]);
+    await newTab();
+    await isEmpty();
+  };
+  const requests = bench.asked.length;
+  for (const list of [older, []]) {
+    for (const said of ['go on with the last one', 'open my last part', 'open the bracket']) {
+      await emptyTab(list);
+      await bench.page.click('#what-to-say');
+      assert.match(await text('#sayings'), /open my last part/);
+      await type(said);
+      await partIs(1, '45 mm', '20 mm', '10 mm');
+      assert.equal(await bench.page.inputValue('#part-name'), 'Bracket');
+      assert.match(await text('#log'), /it hangs on a wall[^]*It hangs well\./);
+      await bench.page.click('#undo');
+      await dimsAre('40 mm', '20 mm', '10 mm');
+    }
+  }
+  await emptyTab(older);
+  await type('open the phone stand');
+  await partIs(1, '30 mm', '20 mm', '10 mm');
+  assert.equal(await bench.page.inputValue('#part-name'), 'Phone stand');
+  assert.equal((await earlier())[0], 'Bracket');
+  assert.equal(bench.asked.length, requests);
+});
+
 test('after New part a reload stays empty, also when another tab has saved a part since', async () => {
   const first = bench.page;
   await first.click('#new');

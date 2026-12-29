@@ -16,10 +16,10 @@ assert.ok(conditions);
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], viewMoved = 0, micOn = false }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false }) {
   const called = [];
   const known = {
-    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, earlierParts: { besides: () => earlier }, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
+    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example },
     camera: { live, views },
     turnView: (view) => called.push(`turn ${view}`),
@@ -303,6 +303,16 @@ test('going on with the last one opens an earlier part, unless it may be a hole 
   assert.equal(commandsWith({ ...STATES[0], earlier: [] })('go on with the last one'), 'say');
   assert.equal(commandsWith({ ...STATES[0], asks: 'Which hole do you mean?' })('go on with the last one'), false);
   assert.equal(commandsWith({ ...STATES[0], asks: 'How deep is the slot?' })('go on with the last one'), 'openEarlier');
+});
+
+test('on the empty page the part it offers is the last one, also when no other is listed', () => {
+  const empty = { part: model.emptyPart(), pieces: 0, lastOne: { part: { ...partWith([body]), name: 'Wall-bracket' } } };
+  for (const earlier of [[], [{ name: 'Phone stand' }]]) {
+    const { runs, listed } = appWith({ ...empty, earlier });
+    for (const words of ['Go on with the last one.', 'open my last part', 'Carry on where I left off', 'open the wall bracket', 'Go back to the wall bracket, please']) assert.equal(runs(words), 'goOnWithLast', words);
+    assert.equal(runs('open the phone stand'), earlier.length ? 'openEarlier' : false);
+    assert.ok(listed.some(({ examples }) => examples.includes('open my last part')));
+  }
 });
 
 test('naming the part is listed once it has steps, and counts only as the whole sentence', () => {

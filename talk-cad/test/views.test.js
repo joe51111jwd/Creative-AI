@@ -62,6 +62,17 @@ test('each phrase turns it too, and none goes to Claude', async () => {
   assert.deepEqual(bench.asked.filter((a) => /show me the/i.test(a.prompt.split('NEW words:\n')[1] ?? '')), []);
 });
 
+test('"show me the right" turns it without a request to Claude', async () => {
+  await press('Front');
+  await turnsTo('front', 'Front');
+  const from = bench.asked.length;
+  await speak('Show me the right.');
+  await turnsTo('right', 'Show me the right.');
+  await bench.page.waitForTimeout(1500); // longer than it waits before asking about words
+  await idle();
+  assert.equal(bench.asked.length, from);
+});
+
 const sent = (words) => bench.asked.some((a) => a.prompt.split('NEW words:\n')[1]?.includes(words));
 async function reaches(words) {
   const end = Date.now() + 9000;

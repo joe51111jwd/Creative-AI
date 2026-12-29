@@ -1,7 +1,8 @@
 // Which side a sentence says is being shown, and which it talks about.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sideShown, sidesMentioned } from '../src/sides.js';
+import { plainWords } from '../src/model.js';
+import { sideShown, sidesMentioned, viewAsked } from '../src/sides.js';
 
 const check = (cases) => {
   for (const [sentence, side] of cases) assert.equal(sideShown(sentence), side, sentence);
@@ -130,4 +131,22 @@ test('the inside counts as a side, but not as a place', () => {
     ['inside you got the spring'],
     ['there is a spring inside'],
   ]) assert.deepEqual(sidesMentioned(sentence), sides, sentence);
+});
+
+test('asking for a view of the model gives that view', () => {
+  for (const [sentence, view] of [
+    ['Show me the right.', 'right'], ['Show me the left.', 'left'], ['Show me the side.', 'right'], ['Show me the right side of the model.', 'right'],
+    ['Show me the back of it.', 'back'], ['Show me the back of the model.', 'back'], ['Show me the underside view.', 'bottom'], ['Show me the under side.', 'bottom'],
+    ['Show me it from the left.', 'left'], ['Show me the model from the left.', 'left'],
+    ['Turn the model to the back.', 'back'], ['Go to the top view.', 'top'], ['Back view.', 'back'], ['Okay, top view please.', 'top'],
+    ['Show it from above.', 'top'], ['Show it from below.', 'bottom'],
+    ['Show me the whole thing.', 'iso'], ['Show me the whole model.', 'iso'],
+  ]) assert.equal(viewAsked(plainWords(sentence)), view, sentence);
+});
+
+test('a sentence that only has a side in it asks for no view', () => {
+  for (const sentence of [
+    'The back is round.', 'Turn the back piece.', 'This is the back.', 'Make the top view window bigger.',
+    'Right.', 'The back.', 'Show me the right hole.', 'Show me the inside.', 'Show me the whole.', 'Turn the model.', 'Close it.',
+  ]) assert.equal(viewAsked(plainWords(sentence)), null, sentence);
 });

@@ -54,6 +54,26 @@ export function sideShown(sentence) {
   return null;
 }
 
+const FACE = '(front|back|left|right|top|bottom|under ?side|side)';
+const MODEL = '(?:it|the (?:whole )?model)';
+const VIEW_ASKED = [
+  `show me the ${FACE}(?: side)?(?: view)?(?: of ${MODEL})?`,
+  `show(?: me)?(?: ${MODEL})? from (?:the ${FACE}(?: side)?|(above|below|underneath))`,
+  `turn the model to the ${FACE}(?: side)?(?: view)?`,
+  `(?:go to the )?${FACE} view`,
+  'show me the (whole)(?: thing| model)',
+].map((words) => new RegExp(`^${words}$`));
+const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', whole: 'iso' };
+
+// The view of the model that a whole sentence, in plain words, asks for, or null.
+export function viewAsked(plain) {
+  for (const pattern of VIEW_ASKED) {
+    const name = pattern.exec(plain)?.slice(1).find(Boolean)?.replace(' ', '');
+    if (name) return VIEW_OF[name] ?? name;
+  }
+  return null;
+}
+
 // What can follow a side that is meant itself. After any other word it only says
 // where something is: "the top hinge", "the right size", "the front edge".
 const AFTER = "of|and|or|but|so|to|at|on|in|from|with|where|which|that|than|then|there|here|it|it's|i|you|we|they|a|the|because|when|if|as|like|for|not|" +

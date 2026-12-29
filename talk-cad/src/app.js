@@ -14,8 +14,8 @@ import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck } from './choose.js';
+import { REMEMBERED, SIDE_NAMES, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
-import { REMEMBERED, SIDE_NAMES, sideShown, sidesMentioned } from './sides.js';
 import { keepFile, recording, trace } from './trace.js';
 
 const $ = (id) => document.getElementById(id);
@@ -494,13 +494,12 @@ const COMMANDS = [
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
   [/^(use|switch to|change to) (inches|inch)$/, () => setUnits('in')],
   [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, () => setUnits('mm')],
-  [/^show me the (front|top|back|left|bottom)( side)?( view)?( of the model)?$/, (m) => viewer.turn(m[1])],
-  [/^show me the under ?side( view)?( of the model)?$/, () => viewer.turn('bottom')],
-  [/^show me the (right )?side( view)?( of the model)?$/, () => viewer.turn('right')],
+  [{ exec: viewAsked }, (view) => viewer.turn(view)],
   [/^(show me the inside( of the model)?|cut it open)$/, () => showInside(true)],
   [/^close the cut$/, () => showInside(false), () => viewer.inside],
   [/^open it( up)?$/, () => swing('max'), hinged],
   [/^close it( up)?$/, () => swing('min'), hinged],
+  [/^close it$/, () => showInside(false), () => viewer.inside], // nothing on the part moves, so the cut is meant
   [/^open the (.+)$/, (m) => swing('max', m[1]), moves],
   [/^close the (.+)$/, (m) => swing('min', m[1]), moves],
   [/^open (it|the) .+$/, (m) => swingPartly(openedPartly(m[0], s.part)), (m) => openedPartly(m[0], s.part)],

@@ -78,6 +78,12 @@ test('the button and the other phrases do the same, and a new part is closed', a
     await speak('Close the cut');
     await pressed(false);
   }
+  const from = bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
+  await bench.page.click('#inside');
+  await speak('Close it.');
+  await pressed(false);
+  await wait(1500); // longer than it waits before asking about words
+  assert.equal(bench.asked.filter((a) => /NEW words/.test(a.prompt)).length, from, 'nothing moves on this part, so it closes the cut');
   await bench.page.click('#inside');
   await bench.page.click('#new');
   await pressed(false);

@@ -16,6 +16,7 @@ mkdirSync(folder);
 writeFileSync(path.join(folder, 'events.ndjson'), [
   { t: 200, type: 'film-start', film: 'screen', file: 'screen-1.mp4' },
   { t: 500, type: 'film-start', film: 'camera', file: 'camera-1.mp4' },
+  { t: 600, type: 'view', view: 0, again: true }, // from the recording before
   { t: 900, type: 'view', view: 1 },
   { t: 1900, type: 'view', view: 2, replaces: 1 },
   { t: 7000, type: 'view', view: 3 },

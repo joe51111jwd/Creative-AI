@@ -131,8 +131,9 @@ let shown = new Map(); // the last pictures of each side, and whether they named
 let named = []; // what each picture they named a side for looks like, with that side
 // steps: how many answers have changed since the last comparison; changed: whether a size or a step has at all
 // told: whether they know that the looks have stopped
+// rest: when a recording went on with this part, and the model then: nothing is compared until one of them is out of date
 // together: whether the model was compared with its best sides in one request
-const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed: false, sideFirst: false, told: false, together: false });
+const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed: false, sideFirst: false, told: false, together: false, rest: null });
 let auto = noLooks();
 let playing = 0;
 let shelved = null; // the person's own part while the example plays
@@ -774,6 +775,9 @@ function schedule() {
 // The newest kept side that was not studied yet.
 const waiting = () => camera.views.findLast((v) => !v.sent);
 const comparable = () => s.part.features.length > 0 && camera.views.length >= 3;
+const modelNow = () => JSON.stringify([s.part.params, s.part.features]);
+// A sharper picture of a side has the time of the one it replaced, so it is not new.
+const resting = () => Boolean(auto.rest) && auto.rest.model === modelNow() && !camera.views.some((v) => v.kept > auto.rest.at);
 const newPhotos = () => camera.views.filter((v) => v.added && !v.sent);
 // Whether a picture that is sent stands for this kept side too. Without a live camera
 // each photo was picked by hand, so one that looks much like another still goes itself.
@@ -833,9 +837,9 @@ function sawSomething() {
   const side = photo || camera.views.find((v) => !v.sent);
   const look = owed || photo || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
   const many = camera.stream && auto.steps >= MANY_STEPS && comparable() && !(look && auto.sideFirst);
-  const due = !owed && !auto.over && (many || bestSides());
+  const due = !owed && !auto.over && !resting() && (many || bestSides());
   const fresh = look && !due;
-  if (!fresh && !due && (auto.checked || !comparable())) return tellPaused();
+  if (!fresh && !due && (auto.checked || resting() || !comparable())) return tellPaused();
   auto.timer = setTimeout(() => {
     const since = Date.now() - auto.last;
     const talking = turn ? turn.task === 'words' : !owed && s.talk.some((t) => t.fresh);
@@ -2110,13 +2114,27 @@ function layOut() {
     : 'Turn the part around as you talk. The whole session is recorded on this computer, so the model can be worked out and fixed afterwards.';
 }
 
-// The part stays, but its pictures are in the recording before this one, and Stop had ended the looks.
+// The part and its sides stay, but Stop had ended the looks, and what was taken with the last words is over.
 function lookAgain() {
   clearTimeout(auto.timer);
-  auto = { ...noLooks(), changed: auto.changed, together: auto.together };
+  auto = { ...noLooks(), changed: auto.changed, together: auto.together, rest: auto.rest };
   shots = [];
   lately = [];
-  forgetSides();
+}
+
+// Every side this recording relies on has to be in it, so the pictures kept earlier are written into it too.
+function keepSides() {
+  // The camera forgets which scenes showed no part, so pictures of those go first.
+  for (const [side, old] of shown) shown.set(side, old.filter((o) => camera.shows(current(o.shot))));
+  named = named.filter((n) => camera.shows(n));
+  camera.keepAgain();
+  // One that is no longer kept has its event in the recording before this one.
+  for (const { shot } of [...shown.keys()].flatMap(shownOf)) if (!camera.views.includes(shot)) shot.event = null;
+}
+
+function tickSides() {
+  for (const { seen, event } of camera.views) if (seen?.sure) rec.known(seen.side, event);
+  for (const side of shown.keys()) if (shownOf(side).length) rec.known(side);
 }
 
 function goOn() {
@@ -2131,12 +2149,17 @@ async function startRecording(carryOn) {
   try {
     if (!building) voice.prepareLocal();
     screen = await recorder.askScreen();
+    auto.rest = { at: Date.now(), model: modelNow() }; // before the camera is on, as that alone can start a comparison
     await camera.start();
     awake.hold();
     mic = await recorder.askMic();
     // Each recording is of one part: a saved one is carried on only when they ask for it.
     if (!building || (s.filed && !carryOn)) newPart();
     else if (carryOn) lookAgain();
+    if (s.part.features.length) {
+      clearTimeout(auto.timer);
+      auto.checked = false;
+    }
     if (blocked) {
       unblock();
       failedTask = null;
@@ -2149,11 +2172,16 @@ async function startRecording(carryOn) {
       video: $('video'), stream: camera.stream, mic, screen, model: $('view'), redraw: viewer.redraw,
       onPress: (id, label) => (why = trace('press', { control: id, label })),
     });
-    camera.forget(); // so every side this recording relies on is in it
+    if (s.part.features.length) keepSides();
+    else {
+      camera.forget();
+      forgetSides();
+    }
     trace('build live', { on: building });
     s.filed = false;
     save();
   } catch (e) {
+    auto.rest = null;
     camera.stop();
     awake.release();
     for (const shared of [screen, mic]) shared?.getTracks().forEach((t) => t.stop());
@@ -2168,6 +2196,7 @@ async function startRecording(carryOn) {
   $('idle-note').textContent = '';
   setMode('live');
   rec.started(camera.stream);
+  tickSides();
   voice.start();
   if (building && !s.part.features.length) setAsk('Hold the part up and tell me what it is.');
   draw();

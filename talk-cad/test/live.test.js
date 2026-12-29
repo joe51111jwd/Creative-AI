@@ -372,7 +372,7 @@ test('a saved part is carried on in another recording when they ask for it', asy
   await dimsAre('81 mm', '20 mm', '13 mm');
   assert.equal(await steps(), count);
   assert.match(bench.asked.findLast((a) => /NEW words:\n.*my other finger/.test(a.prompt)).prompt, /Earlier:\n[^]*there is a peg/);
-  await show(2);
+  await show(5); // the others are known from the recording before
   for (let i = 0; i < 100 && looks() === from; i++) await wait(100);
   assert.ok(looks() > from, 'new sides are studied again');
   await idle();

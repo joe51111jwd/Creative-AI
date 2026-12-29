@@ -271,6 +271,10 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     seen(side, cause) {
       if (live) tick(side, 'picture', cause);
     },
+    // Seen before this recording began.
+    known(side, cause) {
+      if (live) tick(side, 'earlier', cause);
+    },
     newPart() {
       if (live) noneSeen();
     },

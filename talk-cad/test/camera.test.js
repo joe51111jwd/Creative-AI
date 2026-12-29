@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boxToCut, closeWindow, createCamera, current, cutAround, cutPiece, inWhole, leastNeeded, otherSide, partBox, partCells, partLight, partMask, partScale, partWindow, sharpness } from '../src/camera.js';
+import { recordTo } from '../src/trace.js';
 
 const COLS = 40;
 const ROWS = 30;
@@ -292,6 +293,32 @@ test('removing a picture takes only that one, and says nothing about its scene',
   const told = onViews.mock.callCount();
   camera.remove(wrong);
   assert.equal(onViews.mock.callCount(), told, 'a picture that is not kept changes nothing');
+});
+
+test('a recording that goes on with the same part gets every kept picture again', async (t) => {
+  const canvas = () => ({
+    getContext: () => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(COLS * ROWS * 4) }) }),
+    toBlob: (ok) => ok(new Blob(['x'])),
+  });
+  const before = ['document', 'createImageBitmap'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  t.after(() => recordTo(null));
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: canvas } });
+  Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: async () => ({ width: 40, height: 30, close() {} }) });
+  const camera = createCamera({});
+  const [none, studied, waiting] = [await camera.addPhoto(), await camera.addPhoto(), await camera.addPhoto()];
+  camera.remove(none);
+  const seen = { side: 'back', sure: true };
+  Object.assign(studied, { sent: true, seen });
+  const files = new Map();
+  const events = [];
+  recordTo({ file: (name, blob) => (files.set(name, blob), name), event: (type, data) => events.push({ type, ...data }) });
+  camera.keepAgain();
+  assert.deepEqual(camera.views, [studied, waiting]);
+  assert.deepEqual([...files], [['views/002.jpg', studied.blob], ['views/003.jpg', waiting.blob]]);
+  assert.deepEqual(events.map((e) => [e.type, e.view, e.again, e.side]), [['view', 2, true, 'back'], ['view', 3, true, undefined]]);
+  assert.deepEqual([studied.event, waiting.event], [1, 2]);
+  assert.deepEqual([studied.sent, studied.seen, waiting.sent], [true, seen, false]);
 });
 
 test('pictures put back after a reload come before the ones added since, and no two share a number', async (t) => {

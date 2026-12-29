@@ -75,8 +75,8 @@ export const readEvents = async (dir) => (await readFile(path.join(dir, 'events.
 export const describe = (e, replaced = null, views = new Map()) => ({
   heard: () => `${e.via === 'typed' ? 'Typed' : 'Heard'} "${short(e.text)}"`,
   mark: () => 'PROBLEM MARKED',
-  side: () => `Showing: ${e.side}`,
-  view: () => `Kept a picture of a new side (${e.file})`,
+  side: () => `${e.by === 'earlier' ? 'Seen before this recording' : 'Showing'}: ${e.side}`,
+  view: () => (e.again ? `Went on with a side kept before this recording (${e.file})` : `Kept a picture of a new side (${e.file})`),
   seen: () => `Claude saw the ${e.side} in picture ${e.picture}${views.has(e.view) ? ` (${views.get(e.view)})` : ''}, ${e.open ? 'open' : 'closed'}${e.sure ? '' : ', not sure'}`,
   request: () => `${e.sent ? 'Asked Claude' : 'Would have asked Claude'} to ${e.task}${e.piece ? ` ${e.piece}` : ''}, with ${e.pictures} pictures (${e.file})`,
   reply: () => `Claude finished in ${(e.ms / 1000).toFixed(1)} s`,
@@ -140,7 +140,7 @@ export async function summarize(dir) {
   const named = new Set(seen.map((e) => e.file));
   const sides = {
     seen: Object.values(Object.groupBy(seen, (e) => e.side)).map((all) => all.find((e) => e.sure) ?? all[0]),
-    unnamed: of('view').filter((e) => !named.has(e.file)).map((e) => ({ t: e.t, file: e.file, replaced_by: of('view').find((v) => v.replaces !== undefined && v.replaces === e.view)?.file ?? null })),
+    unnamed: of('view').filter((e) => !e.side && !named.has(e.file)).map((e) => ({ t: e.t, file: e.file, replaced_by: of('view').find((v) => v.replaces !== undefined && v.replaces === e.view)?.file ?? null })),
   };
   const files = {};
   for (const f of await readdir(dir, { recursive: true })) {

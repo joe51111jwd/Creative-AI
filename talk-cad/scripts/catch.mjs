@@ -47,7 +47,7 @@ function readFilm(folder) {
   // The sound can go on after the camera dropped out.
   const frames = path.join(folder, 'frames.csv');
   const lastFrame = existsSync(frames) ? Number(readFileSync(frames, 'utf8').trim().split('\n').at(-1).split(',')[1]) / 1000 : NaN;
-  return { file: film.file, lastFrame: lastFrame || Infinity, had: events.filter((e) => e.type === 'view' && !e.replaces).map((e) => (e.t - film.t) / 1000) };
+  return { file: film.file, lastFrame: lastFrame || Infinity, had: events.filter((e) => e.type === 'view' && !e.replaces && !e.again).map((e) => (e.t - film.t) / 1000) };
 }
 
 // Run in the page.

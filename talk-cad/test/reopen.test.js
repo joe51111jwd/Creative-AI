@@ -336,4 +336,93 @@ test('a recording cut off before any model has nothing to open', async () => {
   assert.equal(await bench.page.getByRole('link', { name: 'Open this model' }).count(), 0);
 });
 
+const strip = () => bench.page.locator('#views img').evaluateAll((all) => all.map((i) => i.src));
+const isSeen = (side) => until((id) => document.querySelector(`.glance [data-side=${id}]`).classList.contains('seen'), side);
+const seenAs = (side) => [{ seen: [{ picture: 1, side, open: false, pieces: ['body'], sure: true }] }];
+const askedFor = async (what, from) => {
+  const find = () => bench.asked.slice(from).find((a) => what.test(a.prompt));
+  for (let i = 0; i < 400 && !find(); i++) await wait(50);
+  assert.ok(find(), `${what} is sent`);
+};
+
+test('carrying on keeps the sides already shown, and Start on the saved part does not', async () => {
+  await goTo('./');
+  await bench.page.click('#new');
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  bench.answers = [block('Kept block', 35)];
+  bench.looks = [seenAs('front')];
+  await speak('A small block with a hole.');
+  await dimsAre('35 mm', '20 mm', '10 mm');
+  await isSeen('front');
+  for (const [i, side] of [[1, 'back'], [2, 'top']]) {
+    await idle();
+    bench.looks = [seenAs(side)];
+    await bench.page.evaluate((n) => (window.side = n), i);
+    await isSeen(side);
+  }
+  await bench.page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  const before = await strip();
+  assert.equal(before.length, 3);
+
+  const from = bench.asked.length;
+  await bench.page.getByRole('button', { name: 'Carry on with this part' }).click();
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  for (const side of ['front', 'back', 'top']) await isSeen(side);
+  await wait(6000); // a comparison would begin after 4 seconds
+  assert.equal(bench.asked.length, from, 'nothing is asked before anything new happens');
+  assert.equal((await strip()).length, 3);
+  const inside = (...file) => path.join(process.env.TALK_CAD_RECORDINGS, recordings().at(-1), ...file);
+  const views = readFileSync(inside('events.ndjson'), 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l)).filter((e) => e.type === 'view' && e.again);
+  assert.deepEqual(views.map((e) => e.side), ['front', 'back', 'top']);
+  for (const { file } of views) assert.ok(readFileSync(inside(file)).length > 5000, file);
+
+  bench.looks = [seenAs('left')];
+  await bench.page.evaluate(() => (window.side = 5));
+  await askedFor(/The picture before it, \d+ s earlier, seen as the top\./, from);
+  await askedFor(/Another side of the part, seen as the front/, from); // the comparison, now that there is a new side
+  await idle();
+  await bench.page.click('#stop-recording');
+  await bench.page.getByRole('button', { name: 'All recordings' }).click({ timeout: 30000 });
+
+  const old = await strip();
+  assert.equal(old.length, 4);
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  assert.equal(await steps(), 0);
+  assert.deepEqual((await strip()).filter((src) => old.includes(src)), [], 'only what the camera sees now can be there');
+  await bench.page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+});
+
+test('Start on photos kept over a reload waits with the check of the best sides until a new one comes', async () => {
+  await goTo('./');
+  await bench.page.click('#new');
+  const body = { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 35, h: 20 } } };
+  for (const [i, side] of ['front', 'back', 'left', 'bottom'].entries()) { // enough for that check, which photos alone never start
+    bench.looks = [[...(i ? [] : [body]), ...seenAs(side)]];
+    await bench.page.setInputFiles('#photo', `example/${i + 1}.jpg`);
+    for (let n = 0; n < 300 && bench.looks.length; n++) await wait(50);
+    assert.equal(bench.looks.length, 0, `the ${side} is studied`);
+    await idle();
+  }
+  await wait(1500); // until that is written too
+  await bench.page.reload();
+  await until(() => document.querySelectorAll('#views img').length === 4);
+  await bench.page.evaluate(() => (window.side = 3));
+  const from = bench.asked.length;
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  for (const side of ['front', 'back', 'left', 'bottom']) await isSeen(side);
+  await wait(6000); // that check would begin at once, the ordinary one after 4 seconds
+  assert.equal((await strip()).length, 4);
+  assert.equal(bench.asked.length, from, 'nothing is asked before anything new happens');
+  await bench.page.evaluate(() => (window.side = 5));
+  await askedFor(/whether the model matches the real part/, from);
+  await idle();
+  await bench.page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_|status of 404/.test(e)), []));

@@ -403,11 +403,16 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     return Object.assign(await encode(draw(video, video.videoWidth, video.videoHeight, cut)), place);
   };
 
+  // Writes a kept picture into the recording, if one is running.
+  const record = (shot, more) => {
+    shot.event = trace('view', { view: shot.id, file: keepFile(`views/${String(shot.id).padStart(3, '0')}.jpg`, shot.blob), width: shot.width, height: shot.height, ...(shot.box && { box: shot.box }), ...more });
+  };
+
   // `old` is the picture of the same side that this one takes the place of.
   function keep(shot, old) {
     shot.url = URL.createObjectURL(shot.blob);
     shot.kept = old?.kept ?? Date.now(); // a better picture does not make the side wait longer
-    shot.event = trace('view', { view: shot.id, file: keepFile(`views/${String(shot.id).padStart(3, '0')}.jpg`, shot.blob), width: shot.width, height: shot.height, ...(shot.box && { box: shot.box }), ...(old && { replaces: old.id }) });
+    record(shot, old && { replaces: old.id });
     if (old) {
       // Claude knows this side already, so a better picture of it asks for no new look.
       Object.assign(shot, { sent: old.sent, seen: old.seen });
@@ -611,6 +616,13 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       if (!views.includes(shot)) return;
       URL.revokeObjectURL(shot.url);
       views = views.filter((v) => v !== shot);
+      onViews(views);
+    },
+    // A new recording goes on with the same part: it gets every kept picture too, with what is
+    // known of it. The room may be another one, so its empty scenes are forgotten.
+    keepAgain() {
+      empty = [];
+      for (const v of views) record(v, { again: true, ...(v.seen?.sure && { side: v.seen.side }) });
       onViews(views);
     },
     forget() {

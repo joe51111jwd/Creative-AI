@@ -6159,13 +6159,27 @@ test('a pocket follows loose balls too, and is made for the closed position', ()
   near(out.volume, 27000 - 2 * (4 / 3) * PI * (4.3 ** 3 - 4 ** 3));
 });
 
+// OpenCascade cannot measure between some round faces on one axis. Then every corner of both meshes is measured.
+const leastGap = (a, b) => {
+  try {
+    return measureDistanceBetween(a, b);
+  } catch {
+    return Math.min(...[[a, b], [b, a]].map(([from, to]) => {
+      const { vertices } = from.mesh({ tolerance: 0.02, angularTolerance: 0.2 });
+      const spots = Array.from({ length: vertices.length / 3 }, (_, i) => makeVertex(vertices.slice(i * 3, i * 3 + 3)));
+      return measureDistanceBetween(makeCompound(spots), to);
+    }));
+  }
+};
+
 // Checks the gap at places all over the pocket, as the least distance alone could hide a wide spot.
-const gapAllRound = (steps, gap) => {
+// It may be wider by the share `wider`, but never tighter than a tenth.
+const gapAllRound = (steps, gap, wider = 0.1) => {
   const out = kernel.build(part([block(60, 40, 20), ...steps, pocketFor('egg', { gap })]));
   clean(out);
   const [base, egg] = kernel.body().solids.sort((a, b) => b.boundingBox.width - a.boundingBox.width);
   assert.ok(measureVolume(base) < 48000 - 500, `the block still has ${measureVolume(base)}`);
-  near(measureDistanceBetween(base, egg), gap, 0.1);
+  near(leastGap(base, egg), gap, 0.1);
   const walls = base.faces.filter((face) => face.geomType !== 'PLANE');
   assert.ok(walls.length);
   for (const wall of walls) {
@@ -6173,7 +6187,8 @@ const gapAllRound = (steps, gap) => {
     const { vertices } = wall.mesh({ tolerance: 0.1, angularTolerance: 0.4 });
     const every = 3 * Math.ceil(vertices.length / 3 / 12);
     for (let i = 0; i < vertices.length; i += every) {
-      near(measureDistanceBetween(makeVertex(vertices.slice(i, i + 3)), egg), gap, 0.1);
+      const found = measureDistanceBetween(makeVertex(vertices.slice(i, i + 3)), egg);
+      near(found, gap, found > gap ? wider : 0.1);
     }
   }
 };
@@ -6205,6 +6220,29 @@ test.slow('a pocket for a piece that cannot be made larger in one go is made fro
 
 test.slow('a pocket with a gap wider than the soft joint is not too tight there', () => {
   gapAllRound([eggStep({ at: [0, 0, 20], size: undefined, d: 16 }), softStem({ at: [2, 0, 18], h: 14, blend: 2 })], 3);
+});
+
+const domedPiece = (sections, more) => ({ id: 'egg', type: 'loft', group: 'egg', at: [0, 0, 6], sections: sections.map(([h, shape]) => ({ h, shape })), ...more });
+const discs = [[0, { kind: 'circle', d: 15 }], [14, { kind: 'circle', d: 12 }]];
+const softBlocks = [[0, soft(20, 15, 4)], [15, soft(17, 13, 4)]];
+const softBelly = [[0, soft(20, 15, 4)], [7.5, soft(22, 17, 4.5)], [15, soft(19, 14, 4)]];
+
+test('a pocket for a straight or smooth piece with a soft domed end leaves the gap all round it', () => {
+  gapAllRound([domedPiece(softBlocks, { dome: { end: 3 } })], 0.4);
+  gapAllRound([domedPiece(discs, { ruled: false, dome: { end: 4 } })], 0.4);
+});
+
+test.slow('a pocket for a domed piece fits with other sections, domes, directions and a stem', () => {
+  // Sides that slant towards a dome move further, which leaves a little more elsewhere.
+  gapAllRound([domedPiece(softBelly, { ruled: false, dome: { end: 3 } })], 0.4, 0.25);
+  gapAllRound([domedPiece(softBlocks, { dome: { start: 2, end: 3 } })], 0.4, 0.25);
+  gapAllRound([domedPiece(discs, { dome: { start: 3 } })], 0.4, 0.25);
+  gapAllRound([domedPiece(softBlocks, { axis: '-Y', at: [3, 8, 14], rot: { axis: 'Z', deg: 20 }, dome: { end: 3 } })], 0.4, 0.25);
+  gapAllRound([domedPiece(softBlocks, { dome: { end: 3 } }), { id: 'stem', type: 'cylinder', group: 'egg', axis: '+X', at: [0, 0, 12], d: 5, h: 20 }], 0.4, 0.25);
+});
+
+test.slow('a pocket for an oval piece with domes leaves the gap all round it', () => {
+  gapAllRound([domedPiece([[0, { kind: 'ellipse', w: 20, h: 14 }], [12, { kind: 'ellipse', w: 16, h: 11 }]], { ruled: false, dome: { start: 2, end: 4 } })], 0.4);
 });
 
 test('a pocket for a piece with a closed space inside leaves nothing standing in it', () => {

@@ -1331,20 +1331,33 @@ export function createKernel(r) {
   }
 
   // Copies of an end section that shrink along a quarter ellipse, the last one at the full height.
-  function domeOver({ d, h }, height, way) {
+  // With `more`, each is moved out by that, square to the dome.
+  function domeOver({ d, h }, height, way, more = 0) {
     const rad = (deg) => (deg * Math.PI) / 180;
-    const middle = d.boundingBox.center;
-    return DOME.map((deg) => ({
-      d: d.scale(Math.cos(rad(deg)), middle),
-      h: h + (way * height * Math.sin(rad(deg))) / Math.sin(rad(DOME.at(-1))),
-    }));
+    const { center, width, height: depth } = d.boundingBox;
+    const top = height / Math.sin(rad(DOME.at(-1)));
+    return DOME.map((deg) => {
+      const [cos, sin] = [Math.cos(rad(deg)), Math.sin(rad(deg))];
+      const [out, up] = unit([top * cos, ((width + depth) / 4) * sin]);
+      const level = d.scale(cos, center);
+      return { d: more ? level.offset(more * out) : level, h: h + way * (top * sin + more * up) };
+    });
+  }
+
+  // The same for an end that stays flat: its edge moved out by `more` is a quarter circle.
+  function rimOver({ d, h }, way, more) {
+    return [30, 60, 90].map((deg) => {
+      const turn = (deg * Math.PI) / 180;
+      return { d: deg < 90 ? d.offset(more * Math.cos(turn)) : d, h: h + way * more * Math.sin(turn) };
+    });
   }
 
   // Whether each hole of a section has its counterpart in all others, and no section is in pieces.
   const sameLoops = (sections) => new Set(sections.map(({ d }) => loops(d).length)).size === 1 && loops(sections[0].d).length > 0;
 
   // The holes of the sections are matched in the order they are listed. A dome closes them too.
-  function loftThrough(sections, f, at, domes) {
+  // With `more`, which is for sections without holes, the loft is larger all round by about that.
+  function loftThrough(sections, f, at, domes, more) {
     const all = sections.map(({ d }) => loops(d));
     if (!sameLoops(sections)) {
       const broken = all.findIndex((list) => !list.length);
@@ -1352,30 +1365,36 @@ export function createKernel(r) {
       const counts = all.map((list) => list.length - 1);
       throw new Error(`all sections of a loft need the same number of holes, but these have ${counts.slice(0, -1).join(', ')} and ${counts.at(-1)}: make one loft of the outlines without holes and one of the space inside, and cut the second from the first`);
     }
-    const [body, ...holes] = all[0].map((_, k) => loftOutlines(sections.map(({ h }, i) => ({ d: new r.Drawing(all[i][k]), h })), f, at, k ? undefined : domes));
+    const [body, ...holes] = all[0].map((_, k) => loftOutlines(sections.map(({ h }, i) => ({ d: new r.Drawing(all[i][k]), h })), f, at, k ? undefined : domes, more));
     return holes.reduce((rest, hole) => rest.cut(hole), body);
   }
 
-  function loftOutlines(sections, f, at, [start, end] = [0, 0]) {
+  function loftOutlines(sections, f, at, [start, end] = [0, 0], more = 0) {
     const ax = axisOf(f.axis);
     const { u, n } = SKETCH[ax.letter];
     const loft = (list, ruled) => {
       const [first, ...rest] = list.map(({ d, h }) => d.sketchOnPlane(new r.Plane(add(at, ax.dir, h), u, n)));
       return first.loftWith(rest, { ruled });
     };
-    const [first, last] = [sections[0], sections.at(-1)];
-    const before = start ? domeOver(first, start, Math.sign(first.h - sections[1].h)).reverse() : [];
-    const after = end ? domeOver(last, end, Math.sign(last.h - sections.at(-2).h)) : [];
+    const capOn = (section, next, height) => {
+      const way = Math.sign(section.h - next.h);
+      if (height) return domeOver(section, height, way, more);
+      return more ? rimOver(section, way, more) : [];
+    };
+    const before = capOn(sections[0], sections[1], start).reverse();
+    const after = capOn(sections.at(-1), sections.at(-2), end);
+    const sides = more ? sections.map(({ d, h }) => ({ d: d.offset(more), h })) : sections;
+    const [first, last] = [sides[0], sides.at(-1)];
     // Each cap is a surface of its own: one smooth surface through body and caps swings far outside its sections.
-    const body = loft(sections, f.ruled !== false);
-    if (!start && !end) return body;
+    const body = loft(sides, f.ruled !== false);
+    if (!before.length && !after.length) return body;
     // The caps meet the body in the very same outline, so sewing the faces does, and is far quicker than a fuse.
     const without = (solid, ...levels) => solid.faces.filter((face) => face.geomType !== 'PLANE' || Math.abs(dot(unit(face.normalAt().toTuple()), ax.dir)) < 0.999
       || !levels.some((h) => Math.abs(dot(add(face.center.toTuple(), at, -1), ax.dir) - h) < TOL));
     return r.makeSolid([
-      ...without(body, ...(start ? [first.h] : []), ...(end ? [last.h] : [])),
-      ...(start ? without(loft([...before, first], false), first.h) : []),
-      ...(end ? without(loft([last, ...after], false), last.h) : []),
+      ...without(body, ...(before.length ? [first.h] : []), ...(after.length ? [last.h] : [])),
+      ...(before.length ? without(loft([...before, first], false), first.h) : []),
+      ...(after.length ? without(loft([last, ...after], false), last.h) : []),
     ]);
   }
 
@@ -4784,6 +4803,30 @@ export function createKernel(r) {
     return null;
   }
 
+  // A loft with a dome drawn again, larger all round by the gap: its outside can't be moved in one go.
+  // Null for any other step, and when it does not work out.
+  function largerDomes(f, gap, num) {
+    const domes = f.type === 'loft' ? domesOf(f, num) : [];
+    if (!domes.some(Boolean)) return null;
+    const secs = f.sections.map(({ h, shape }) => ({ h: num(h), d: smoothed(drawShape(shape, num)).d }));
+    if (secs.some(({ d }) => loops(d).length !== 1)) return null;
+    try {
+      const piece = loftThrough(secs, f, [0, 0, 0], domes);
+      // A side that slants comes nearer than its sections moved, so they move further to make up for it.
+      let by = gap;
+      for (let i = 0; i < 3; i++) {
+        const larger = loftThrough(secs, f, [0, 0, 0], domes, by);
+        const left = r.measureDistanceBetween(outerShell(larger), piece);
+        if (left > gap * 0.96) return place(points(f.at, num).map((at) => larger.clone().translate(at)), f, num);
+        if (!(left > gap / 2)) return null;
+        by *= gap / left;
+      }
+    } catch {
+      // null below
+    }
+    return null;
+  }
+
   // The body made again from its steps, each larger by the gap. A cut gets smaller by it, and
   // a soft joint curves less by it. Null when that fails or does not give the gap.
   function grownSteps(body, chain, gap, num) {
@@ -4798,7 +4841,7 @@ export function createKernel(r) {
           if (out && smaller.length) out = combine(out, smaller, 'cut');
           continue;
         }
-        const larger = solids.map((s) => offsetSolid(s, gap));
+        const larger = largerDomes(f, gap, num) ?? solids.map((s) => offsetSolid(s, gap));
         if (larger.includes(null)) return null;
         if (made.op === 'intersect') {
           out = larger.reduce((a, s) => a.intersect(s), out);
@@ -4822,11 +4865,15 @@ export function createKernel(r) {
     try {
       return r.measureDistanceBetween(skin, piece) > gap * 0.95;
     } catch {
-      return [[skin, piece], [piece, skin]].every(([from, to]) => {
-        const spots = new Map(trianglesOf(from, gap / 2).flat().map((p) => [p.map((v) => v.toFixed(4)).join(), p]));
-        // All at once, as OpenCascade then passes over those that are not the nearest.
-        return r.measureDistanceBetween(r.makeCompound([...spots.values()].map((p) => r.makeVertex(p))), to) > gap * 0.95;
-      });
+      try {
+        return [[skin, piece], [piece, skin]].every(([from, to]) => {
+          const spots = new Map(trianglesOf(from, gap / 2).flat().map((p) => [p.map((v) => v.toFixed(4)).join(), p]));
+          // All at once, as OpenCascade then passes over those that are not the nearest.
+          return r.measureDistanceBetween(r.makeCompound([...spots.values()].map((p) => r.makeVertex(p))), to) > gap * 0.95;
+        });
+      } catch {
+        return false; // what cannot be measured either way is not known to be clear
+      }
     }
   }
 

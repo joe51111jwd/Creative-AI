@@ -387,3 +387,19 @@ The point of the app is words and pictures. The person opens the thing, turns th
 - [ ] C-039a "Save the animation" writes an MP4 of one full round, in the view that is on screen
 - [ ] C-039b And a GLB with the movement in it, that plays in other viewers
 - [ ] C-039c STEP and STL stay as they are, in the pose on screen
+
+### T-040: Something on the model within a few seconds of every sentence
+James's second stapler session was played into version 462 again: his film as the camera, his sound, his words at their own times, and Claude itself. The model came out better (84 of 100 against the traced side view, 75 in his own session) and rebuilding takes 0.1 s instead of 0.6 s. But from the end of a sentence to a change in the model it now takes 22 s in the middle and 66 s at worst. In his own session that was 15 s and 35 s. The CAD engine no longer holds it up. The wait is for Claude, nearly all of it before the first word: 11.5 s for spoken sentences, where it was 4.2 s.
+
+What is known, from one run of each, so the numbers are rough:
+- A spoken sentence now sends 36,000 to 52,000 letters, where it was 15,000 to 24,000, and its own instructions (`TASKS.words` in `talk-cad/src/prompt.js`) grew from 669 letters to 4,063. The answers grew from 168 letters to 956 in the middle, so more is also done for each sentence
+- Part of it is not ours. Five requests of the old session, sent again as they were, took about one and a half times as long as that evening
+- With the old short instructions in the new requests, the first word came after 13 s in the middle (5 requests). With the new ones it was 15 s in the session and 22 s when sent again
+- Thinking cannot be switched off from outside. `MAX_THINKING_TOKENS=0`, `CLAUDE_CODE_DISABLE_THINKING=1`, `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1` and `alwaysThinkingEnabled: false` were tried, and Claude still thought for up to 2,500 tokens. What does help is asking for less
+- Asked only for "a simple stand-in, one to three steps, it is worked out properly in a moment", the same model finished in 3 to 10 s. The wording is not right yet: in three of the five tries it only said something and added nothing
+
+- [ ] C-040a Two answers to a sentence. A quick one with short instructions puts a simple stand-in on the model or changes the size that was said. The full one follows and takes the stand-in's place under the same id, so nothing is there twice. When the words are not about the part, there is no stand-in
+- [ ] C-040b A request carries only the rules this moment needs, such as nothing about hinges when no picture shows a movement. It is tried on things that are not the stapler, and the models must not get worse
+- [ ] C-040c An answer that comes late does not undo what was said meanwhile. In this session a check asked for at 108 s was put into the model at 193 s, after a dozen more sentences
+- [ ] C-040d After "Stop and save" the recording is safe within 10 s, and the model is finished after that. Here it was still finishing the model after 89 s, and the limit in `catchUp` in `talk-cad/src/app.js` is 90 s. This belongs with C-016b
+- [ ] C-040e Measured by playing a session back, with both stapler recordings and at least one other thing. The first change after a sentence comes within 6 s in the middle and 15 s at worst, and the finished model scores no lower than before. Speed and score are always given together

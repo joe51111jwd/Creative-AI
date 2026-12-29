@@ -4,16 +4,16 @@ import { gearAcross, isCone } from './gear.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, formatSize, scopeOf, standsAt } from './model.js';
 
-const OFF = 0.1; // modules that the axes may be nearer or further than where the teeth fit
+export const OFF = 0.1; // modules that the axes may be nearer or further than where the teeth fit
 const RATIO_OFF = 0.01; // of the right ratio
-const MODULE_OFF = 0.001; // of the larger module
-const PARALLEL = 0.9999; // the cosine between two axes
-const THIN = 0.01; // mm of shared height that is no more than touching
+export const MODULE_OFF = 0.001; // of the larger module
+export const PARALLEL = 0.9999; // the cosine between two axes
+export const THIN = 0.01; // mm of shared height that is no more than touching
 
-const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0);
+export const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0);
 const minus = (a, b) => a.map((v, k) => v - b[k]);
-const mm = (v) => formatSize(v, 'mm');
-const short = (v) => +v.toPrecision(4);
+export const mm = (v) => formatSize(v, 'mm');
+export const short = (v) => +v.toPrecision(4);
 
 // How far a point is from the line through `at` along the unit vector `dir`.
 export function fromAxis(p, { at, dir }) {

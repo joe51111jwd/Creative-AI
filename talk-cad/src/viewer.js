@@ -293,34 +293,50 @@ export function createViewer({ canvas, ruler, labels }) {
 
   // Six labelled views in one picture, so Claude can see its own model from all round.
   // The right side has no view of its own: it is the one the first view shows too.
+  // With `inside`, two more show the model cut open. The picture stays as large:
+  // a larger one is shrunk on its way to Claude.
   let studio = null;
-  async function sheet() {
+  async function sheet(inside = false) {
     if (!box) return null;
-    const [w, h] = [520, 390];
+    const [columns, w, h] = inside ? [4, 390, 390] : [3, 520, 390];
     studio ??= new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    studio.localClippingEnabled = true;
     studio.setSize(w, h, false);
     const set = new T.Scene();
     set.background = new T.Color('#ffffff');
     set.add(new T.HemisphereLight('#ffffff', '#8890a0', 2.4));
     const sun = new T.DirectionalLight('#ffffff', 1.6);
     set.add(sun);
-    set.add(new T.Mesh(body.geometry, new T.MeshLambertMaterial({ color: '#b9c2cb', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
-    set.add(new T.LineSegments(edges.geometry, new T.LineBasicMaterial({ color: '#000000' })));
+    const skin = new T.MeshLambertMaterial({ color: '#b9c2cb', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    const line = new T.LineBasicMaterial({ color: '#000000' });
+    // Where the cut goes through solid material, the back of its far side is what shows.
+    // It is drawn in front of the edges that lie on it, so that it stays one flat colour.
+    const solid = new T.MeshBasicMaterial({ color: '#ff7a1a', side: T.BackSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 });
+    const filling = new T.Mesh(body.geometry, solid);
+    set.add(new T.Mesh(body.geometry, skin), new T.LineSegments(edges.geometry, line), filling);
     const page = document.createElement('canvas');
-    page.width = w * 3;
+    page.width = w * columns;
     page.height = h * 2;
     const g = page.getContext('2d');
     const centre = new T.Vector3().addVectors(new T.Vector3(...box[0]), new T.Vector3(...box[1])).multiplyScalar(0.5);
-    const names = {
-      iso: 'MODEL from front right above (shows the right side, +X)',
-      front: 'MODEL front (seen from -Y, underside at bottom)',
-      back: 'MODEL back (seen from +Y, underside at bottom)',
-      left: 'MODEL left side (seen from -X, underside at bottom)',
-      top: 'MODEL top (seen from +Z, front edge at bottom)',
-      bottom: 'MODEL bottom (seen from -Z, front edge at bottom)',
-    };
-    Object.entries(names).forEach(([name, label], i) => {
+    const cells = [
+      ['iso', 'MODEL from front right above (shows the right side, +X)'],
+      ['front', 'MODEL front (seen from -Y, underside at bottom)'],
+      ['back', 'MODEL back (seen from +Y, underside at bottom)'],
+      ['left', 'MODEL left side (seen from -X, underside at bottom)'],
+      ['top', 'MODEL top (seen from +Z, front edge at bottom)'],
+      ['bottom', 'MODEL bottom (seen from -Z, front edge at bottom)'],
+      ...(inside ? [
+        ['front', 'MODEL cut through the middle, seen from the front', true],
+        ['right', 'MODEL cut through the middle, seen from the right', true],
+      ] : []),
+    ];
+    cells.forEach(([name, label, cut = false], i) => {
       const dir = new T.Vector3(...VIEWS[name]).normalize();
+      // The half nearest the eye is taken away.
+      const planes = cut ? [new T.Plane().setFromNormalAndCoplanarPoint(dir.clone().negate(), centre)] : null;
+      for (const material of [skin, line, solid]) material.clippingPlanes = planes;
+      filling.visible = cut;
       const cam = new T.OrthographicCamera(-1, 1, 1, -1, -5000, 5000);
       cam.up.set(0, 0, 1);
       cam.position.copy(centre).addScaledVector(dir, 100);
@@ -333,11 +349,11 @@ export function createViewer({ canvas, ruler, labels }) {
       sun.position.copy(cam.position).add(new T.Vector3(-40, -30, 90));
       sun.target.position.copy(centre);
       studio.render(set, cam);
-      const [x, y] = [(i % 3) * w, Math.floor(i / 3) * h];
+      const [x, y] = [(i % columns) * w, Math.floor(i / columns) * h];
       g.drawImage(studio.domElement, x, y);
       g.fillStyle = '#000';
-      g.font = '600 17px sans-serif';
-      g.fillText(label, x + 12, y + 24);
+      g.font = `600 ${inside ? 14 : 17}px sans-serif`;
+      g.fillText(label, x + 12, y + 24, w - 24);
       g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
     });
     return new Promise((ok) => page.toBlob(ok, 'image/jpeg', 0.88));

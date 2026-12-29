@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, jointsNamed, jointsOpened, lineForPiece, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
+import { answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -710,5 +710,17 @@ test('lines that change no shape pass for one piece, and broken ones reach apply
   const { part, piece } = twoPieces();
   for (const line of [{ say: 'Spring' }, { note: 'Steel' }, { seen: [] }, { empty: [1] }, { ask: 'Turn it.' }, { stop: 'No.' }, { param: 'cos', value: 1 }, { feature: { id: 'x', type: 'blob' } }]) {
     assert.deepEqual(lineForPiece(line, piece, part, {}), { line });
+  }
+});
+
+test('a part with a hollow body or a spring has an inside to show, and a hidden step does not count', () => {
+  const block = { id: 'body', type: 'extrude', depth: 5 };
+  const part = (...more) => ({ ...emptyPart(), features: [block, ...more] });
+  assert.equal(hasInside(part()), false);
+  assert.equal(modelText(part()), 'MODEL: the current CAD model from six sides. Not a photo.');
+  for (const step of [{ ...block, hollow: { t: 1, open: ['+Z'] } }, { id: 's', type: 'shell', t: 1 }, { id: 'c', type: 'spring' }]) {
+    assert.equal(hasInside(part(step)), true);
+    assert.match(modelText(part(step)), /six sides, and twice cut open/);
+    assert.equal(hasInside(part({ ...step, off: true })), false);
   }
 });

@@ -393,6 +393,12 @@ export function lineForPiece(line, piece, part, names) {
   return pass();
 }
 
+// Whether the part has something inside that its outside does not show: a hollow body or a spring.
+export const hasInside = (part) => part.features.some((f) => !f.off && (f.hollow || ['shell', 'spring'].includes(f.type)));
+
+// What Claude is told about the picture of its own model.
+export const modelText = (part) => `MODEL: the current CAD model from six sides${hasInside(part) ? ', and twice cut open through the middle' : ''}. Not a photo.`;
+
 // The joints that have something to turn: a step in their group that is not hidden.
 export const workingJoints = (part) => (part.joints ?? []).filter((j) => part.features.some((f) => f.group === j.group && !f.off));
 

@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, jointsOpened, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineReader, longestSide, modelText, onlyFiller, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
@@ -706,10 +706,10 @@ async function pictures(task, said) {
   if (enough) return out;
   const quick = task === 'rough' || task === 'words';
   await (quick ? Promise.race([engine.settled(), wait(GLIMPSE)]) : engine.settled());
-  const model = s.part.features.length && !engine.busy() ? await viewer.sheet() : null;
+  const model = s.part.features.length && !engine.busy() ? await viewer.sheet(hasInside(s.part)) : null;
   // Whole photos come before any closer cut; those that do not fit go in the next look.
   for (const v of photos) if (out.length < Math.max(1, room - (model ? 1 : 0))) add(v, 'A new side of the part, not studied yet.');
-  if (model) out.push({ blob: model, text: 'MODEL: the current CAD model from six sides. Not a photo.' });
+  if (model) out.push({ blob: model, text: modelText(s.part) });
   if (photos.length) {
     for (const [i, { shot }] of [...out].entries()) {
       if (shot?.close && (shot === main?.shot || photos.includes(shot))) out.push({ blob: shot.close, text: `A closer cut of picture ${i + 1}, for small details and for reading a ruler.` });
@@ -917,7 +917,7 @@ function keepModel(mine, part) {
   const name = `models/${mine.number}`;
   const data = new Blob([JSON.stringify(part, null, 2)]);
   // Not waited for: recording never holds the session up.
-  viewer.sheet().then((picture) => trace('model', { file: keepFile(`${name}.jpg`, picture), part: keepFile(`${name}.json`, data) }, mine.event)).catch(() => {});
+  viewer.sheet(hasInside(part)).then((picture) => trace('model', { file: keepFile(`${name}.jpg`, picture), part: keepFile(`${name}.json`, data) }, mine.event)).catch(() => {});
 }
 
 // Signed out, or not installed: every request would fail, so what they say waits.

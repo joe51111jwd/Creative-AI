@@ -1,5 +1,7 @@
 // The picture of the model that Claude gets: a pocket in any side must show in it.
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { hasInside } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 import { bench, openPage, test } from './page.js';
 
@@ -16,17 +18,16 @@ const POCKETS = {
 };
 
 // A block with a pocket in each of the given sides, none of them in the middle.
-async function mesh(sides) {
+const mesh = (sides) => meshOf([
+  { id: 'body', type: 'extrude', depth: 30, shape: { kind: 'rect', w: 80, h: 40 } },
+  ...sides.map((id) => ({ id, type: 'hole', d: 10, depth: 5, ...POCKETS[id] })),
+]);
+
+async function meshOf(features) {
   const kernel = await loadKernel();
-  const out = kernel.build({
-    params: {},
-    features: [
-      { id: 'body', type: 'extrude', depth: 30, shape: { kind: 'rect', w: 80, h: 40 } },
-      ...sides.map((id) => ({ id, type: 'hole', d: 10, depth: 5, ...POCKETS[id] })),
-    ],
-  });
+  const out = kernel.build({ params: {}, features });
   assert.deepEqual(out.problems, []);
-  return { vertices: [...out.vertices], normals: [...out.normals], triangles: [...out.triangles], lines: [...out.lines], box: out.box };
+  return { inside: hasInside({ features }), vertices: [...out.vertices], normals: [...out.normals], triangles: [...out.triangles], lines: [...out.lines], box: out.box };
 }
 
 // Takes the sheet of each model, and counts how many pixels of each cell differ from the first one.
@@ -70,4 +71,70 @@ test('a pocket in any side of the block shows in the sheet, in the cell for that
       assert.ok(seen.includes(cell) ? n > 100 : n < 20, `${side} pocket in ${cell}: ${n} pixels`);
     }
   });
+});
+
+// Draws one sheet: where its cells begin, and how much of each cell is orange (cut material) and grey.
+const drawn = (model) => bench.page.evaluate(async (m) => {
+  const { createViewer } = await import('/src/viewer.js');
+  const box = document.body.appendChild(document.createElement('div'));
+  box.style.cssText = 'position:relative;width:400px;height:300px';
+  const [canvas, ruler] = [0, 1].map(() => box.appendChild(document.createElement('canvas')));
+  const viewer = createViewer({ canvas, ruler, labels: box.appendChild(document.createElement('div')) });
+  viewer.show({ ...m, empty: false, vertices: new Float32Array(m.vertices), normals: new Float32Array(m.normals), triangles: new Uint32Array(m.triangles), lines: new Float32Array(m.lines) });
+  const blob = await viewer.sheet(m.inside);
+  const map = await createImageBitmap(blob);
+  const { width, height } = map;
+  const g = new OffscreenCanvas(width, height).getContext('2d');
+  g.drawImage(map, 0, 0);
+  const { data } = g.getImageData(0, 0, width, height);
+  const dark = (x, y) => data[(y * width + x) * 4] < 110;
+  const isLine = (x) => Array.from({ length: height }, (_, y) => dark(x, y)).filter(Boolean).length > height * 0.95;
+  const starts = Array.from({ length: width }, (_, x) => x).filter((x) => isLine(x) && (!x || !isLine(x - 1))).filter((x) => x < width - 5);
+  const cells = [0, 390].flatMap((top) => starts.map((left, i) => {
+    const count = { orange: 0, grey: 0, middle: 0 };
+    const right = starts[i + 1] ?? width;
+    for (let y = top + 40; y < top + 385; y++) {
+      for (let x = left + 5; x < right - 5; x++) {
+        const [r, , b] = data.subarray((y * width + x) * 4);
+        if (r - b > 100) {
+          count.orange++;
+          // The spring, away from the walls.
+          if (Math.abs(x - (left + right) / 2) < 60 && Math.abs(y - top - 195) < 40) count.middle++;
+        } else if (r < 245 && r > 60) count.grey++;
+      }
+    }
+    return count;
+  }));
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return { size: [width, height], cells, jpeg: btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')) };
+}, model);
+
+test('a closed hollow box with a spring inside is also shown cut open, and a plain block is not', async () => {
+  const shape = { kind: 'rect', w: 60, h: 60 };
+  const box = [
+    { id: 'body', type: 'extrude', depth: 57, shape, hollow: { t: 3, open: ['+Z'] } },
+    { id: 'lid', type: 'extrude', at: [0, 0, 57], depth: 3, shape },
+  ];
+  const spring = { id: 'coil', type: 'spring', at: [0, 0, 2.5], d: 24, wire: 4, h: 55, turns: 6 };
+  const sheets = {};
+  for (const [name, features] of Object.entries({
+    plain: [{ id: 'body', type: 'extrude', depth: 60, shape }],
+    empty: box,
+    sprung: [...box, spring],
+  })) sheets[name] = await drawn(await meshOf(features));
+  if (process.env.SHOTS) for (const [name, { jpeg }] of Object.entries(sheets)) writeFileSync(`${process.env.SHOTS}/${name}.jpg`, jpeg, 'base64');
+
+  assert.equal(sheets.plain.cells.length, 6);
+  for (const { size, cells } of [sheets.empty, sheets.sprung]) {
+    assert.deepEqual(size, [1560, 780]);
+    assert.equal(cells.length, 8);
+  }
+  for (const { cells } of Object.values(sheets)) cells.slice(0, 6).forEach((c, i) => assert.equal(c.orange, 0, `view ${i + 1} is from outside`));
+  for (const i of [6, 7]) {
+    const [without, withSpring] = [sheets.empty.cells[i], sheets.sprung.cells[i]];
+    assert.ok(without.orange > 2000, `the walls show in view ${i + 1}: ${without.orange} pixels`);
+    assert.ok(without.grey > 2 * without.orange, `the space shows in view ${i + 1}: ${without.grey} pixels`);
+    assert.equal(without.middle, 0, `nothing is in the middle of view ${i + 1}`);
+    assert.ok(withSpring.middle > 100, `the spring shows in view ${i + 1}: ${withSpring.middle} pixels`);
+  }
 });

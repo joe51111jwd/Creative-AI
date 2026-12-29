@@ -12,7 +12,7 @@ import { ask as askClaude } from './ask.mjs';
 import { serve } from './serve.mjs';
 import { drawSheet } from './sheet.mjs';
 import { loadKernel } from '../test/load-kernel.js';
-import { applyLine, clone, emptyPart, lineReader } from '../src/model.js';
+import { applyLine, clone, emptyPart, hasInside, lineReader, modelText } from '../src/model.js';
 import { buildPrompt } from '../src/prompt.js';
 
 const OUT = fileURLToPath(new URL('../.eval/replay', import.meta.url));
@@ -75,7 +75,7 @@ async function replayOnce({ views, ask, sheet, kernel }) {
   // Gives what the answer could not do, and the steps it touched.
   async function send(task, sides, effort) {
     const pics = sides.map((view) => ({ view, data: readFileSync(view.file, 'base64'), text: 'A new side of the part, not studied yet.' }));
-    if (task !== 'repair' && report && !report.empty) pics.unshift({ data: await sheet(report), text: 'MODEL: the current CAD model from six sides. Not a photo.' });
+    if (task !== 'repair' && report && !report.empty) pics.unshift({ data: await sheet(report, part), text: modelText(part) });
     const before = clone(part);
     const errors = [];
     const touched = new Set();
@@ -181,7 +181,7 @@ async function main() {
   const openSheet = async () => {
     const page = await browser.newPage();
     await page.goto(`http://localhost:${server.address().port}/scripts/photo.html`);
-    return (report) => drawSheet(page, report);
+    return (report, part) => drawSheet(page, report, hasInside(part));
   };
   try {
     console.log((await replay({ folder, runs: +opt.runs, truth, out: opt.out, openSheet })).text);

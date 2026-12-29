@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -919,10 +919,16 @@ const COMMANDS = [
   }],
 ];
 
+const SAVE_COMMANDS = [
+  [{ exec: fileAsked }, saveAloud],
+  [/^(save|export|download)( (it|this|that|(the|this|my) (model|part|file)))?$/, () => saveAloud(null)],
+];
+
 const ASKS_SAYINGS = /^(what can i say|what can you do|show me the commands)$/;
 
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
+  ...SAVE_COMMANDS,
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, turnView, () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
   [ASKS_SAYINGS, () => showSayings(true)],
@@ -956,7 +962,8 @@ function commandIn(text, commands, alone = true) {
 function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   why = trace('heard', { text, via }, cause);
   const asksSayings = commandIn(text, [[ASKS_SAYINGS]]);
-  if (!asksSayings) leaveExample(); // asking what there is to say is no start on a part of their own
+  // Asking what there is to say is no start on a part of their own, and the example can be saved, as from the menu.
+  if (!asksSayings && !commandIn(text, SAVE_COMMANDS)) leaveExample();
   const filler = via === 'voice' && onlyFiller(text) && !answersYesNo(text, s.ask.text);
   const before = via === 'voice' && cutOff && Date.now() - cutOff.at <= JOIN ? cutOff.text : '';
   if (!filler) cutOff = null; // an "um" does not come between two halves of a sentence
@@ -2948,9 +2955,17 @@ async function filmPart(part, onProgress) {
   }
 }
 
+// Saves what was asked for in words. The menu is closed then, so the page says how it went.
+async function saveAloud(format) {
+  if (!hasSteps(s.part)) return say('There is nothing to save yet.');
+  if (!format) return say('Say which: STEP, STL or project.');
+  say('Preparing the file.');
+  await saveFile(format, true);
+}
+
 let filesInMaking = 0;
 
-async function saveFile(format) {
+async function saveFile(format, aloud = false) {
   const note = $('save-result');
   const without = format === 'json' ? '' : lacking(); // now, as the part may change while the file is made
   const part = clone(s.part);
@@ -2963,10 +2978,12 @@ async function saveFile(format) {
     if (note.textContent === told) note.textContent = told = `Making the film: ${Math.floor(share * 100)}%`;
   };
   if (format === 'film') button.disabled = true;
-  // With the menu closed nobody sees the note, so the page says it instead.
+  // With the menu closed nobody sees the note, so the page says it instead. What was asked for in words
+  // is always answered on the line that said the file was being prepared.
   const tell = (text, onPage) => {
     note.textContent = text;
-    if (!$('save').open) onPage?.(text);
+    if (aloud) say(text);
+    else if (!$('save').open) onPage?.(text);
   };
   filesInMaking++;
   try {

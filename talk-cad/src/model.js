@@ -2013,6 +2013,19 @@ export function stepsToUndo(plain) {
   return UNDO_MANY.test([...w.slice(0, from), '#', ...w.slice(to)].join(' ')) ? value : null;
 }
 
+// Speech recognition also writes the letters apart: "s t l", "s-t-l".
+const FILE_KINDS = { step: 'step|stp|s[ -]t[ -]e[ -]p', stl: 'stl|s[ -]t[ -]l', json: 'project' };
+const SAVE_AS = Object.entries(FILE_KINDS).map(([format, names]) => [format, new RegExp(
+  `^(?:save|export|download)(?:(?: (?:it|this|that|(?:the|this|my) (?:model|part)))? (?:as|to)(?: (?:an?|the|my))?| (?:an?|the|my|this))? (?:${names})(?:[ -]file)?$`,
+)]);
+
+// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL", 'json' for "save the project".
+// Null for anything else. "Save the step" may be about a step of the part, so there it takes "file".
+export function fileAsked(plain) {
+  if (/^save (?:a|the|my|this) step$/.test(plain)) return null;
+  return SAVE_AS.find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
+}
+
 // Whether a sentence says that something came out wrong: "the top is wrong", "that doesn't look right".
 // "Not right at the edge" and "not the right side" are about a place.
 export function saysWrong(text) {

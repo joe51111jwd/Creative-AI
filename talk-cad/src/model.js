@@ -867,11 +867,57 @@ const MOVES = new Set(['raise', 'lower']); // "lower the shelf by 5 mm" may move
 // The sentences that change a size by an amount, or to a new size in that direction, which is the # in them.
 const BY_AMOUNT = [
   [/^(?:make )?(?<piece>.+?)(?: should be)? # (?<word>\w+)$/, GROWS, SHRINKS], // "make the length 10 mm longer"
+  [/^(?:make )?(?<piece>.+?)(?: should be)? (?<word>\w+) by #$/, GROWS, SHRINKS], // "make the wall thicker by 1 mm"
   [/^(?<piece>.+) (?:is|are) # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH],
   [/^add # to (?<piece>.+)$/, { undefined: [] }, {}],
   [/^take # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
   [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, REDUCE], // "reduce the width by 5 mm", "reduce the width to 40 mm"
 ];
+
+// The polite and the corrective ways to say it: "can you make the wall 3 mm", "no, the wall needs to be 3 mm".
+// "Can you" and "no" count only before a sentence that gives a size, as "no wall" denies one.
+const VERB = `(?:make|set|change|add|take|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
+const LEAD = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/;
+const REQUEST = new RegExp(`^(?:(?:can|could|would) you (?:(?:just|please|now) )*(?=${VERB})|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB})|(?!to |you )))`);
+const STATEMENT = new RegExp(`^(?:${VERB}|it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
+const SHOULD_BE = /(?<=^| )(?:(?:(?:needs?|has|have) )?to|must) be(?= |$)/g;
+
+// "Make a 5 mm hole" or "the 5 mm hole": the size comes before the name, so it may be about another hole.
+function sizeFirst(said) {
+  const w = said.replace(/^(?:make|set|change) /, '').split(' ');
+  return w[0] === 'a' || w[0] === 'an' || !!readNumber(w, w[0] === 'the' ? 1 : 0);
+}
+
+// The sentence without the words of a request or a correction, or as it was when it may mean something else.
+function asStatement(text) {
+  const said = words(text).join(' ').replace(SHOULD_BE, 'should be');
+  const start = said.replace(LEAD, '');
+  const yes = start.replace(/^(?:no )+/, '').replace(LEAD, '');
+  const bare = yes.replace(REQUEST, '');
+  const asks = bare !== yes;
+  const denied = start.startsWith('no ');
+  const understood = asks || (denied && STATEMENT.test(yes));
+  return (understood && !sizeFirst(bare) ? bare : said) + (text.includes('?') ? ' ?' : '');
+}
+
+// "Change the wall from 2 mm to 3 mm" as "change the wall 3 mm", or null when the wall is not 2 mm now.
+function changedFrom(w, [old, next], part, fallbackUnit, asked) {
+  if (w[old.from - 1] !== 'from' || w[old.to] !== 'to' || next.from !== old.to + 1) return null;
+  const before = w.slice(0, old.from - 1).join(' ').replace(LEAD, '');
+  if (!/^(?:change|make|set)(?: |$)/.test(before)) return null;
+  // A unit said once counts for both, as it was said: "from 2 to 3 feet".
+  const saidUnit = (size) => w.slice(size.from, size.to).find((t) => Object.hasOwn(UNIT_WORDS, t));
+  const unit = saidUnit(next) ?? saidUnit(old);
+  const withUnit = (size) => [...w.slice(size.from, size.to), ...(unit && !size.unit ? [unit] : [])];
+  const [was, wanted] = [old, next].map((size) => readSizes(withUnit(size).join(' ')));
+  const line = quickEdit([before, ...wanted.words, ...w.slice(next.to)].join(' '), part, fallbackUnit, asked);
+  if (line?.value !== wanted.sizes[0].value) return null; // "from 160 to 10 mm longer"
+  const now = part.params[line.param];
+  const then = saidLine(line.param, was.sizes[0], was.words, part, fallbackUnit);
+  if (!then || (!unit && then.unit !== line.unit)) return null;
+  return Math.abs(toBase(then.value, then.unit) - toBase(now.value, now.unit)) <= SHOWN_WITHIN ? line : null;
+}
+const SHOWN_WITHIN = 0.0501; // sizes are shown to a tenth of a millimetre or degree
 
 // The sentences that multiply a size by the # in them. "The arm is twice as long" may only describe it.
 const TIMES_AS = /^(?:(?:make )?(?<piece>.+?)(?: should be)? )?# (?<times>times )?as (?<word>\w+)$/;
@@ -1022,11 +1068,14 @@ function changedBy(text, w, size, part, fallbackUnit) {
 // changedByFactor(). Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
 // a "half" without a unit, which may mean half of the present size, and a
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
-// have a few more words around it, see readOff().
-export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
-  const multiplied = changedByFactor(text, part, asked);
+// have a few more words around it, see readOff(). The words of a request or a
+// correction are taken off first, see asStatement().
+export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
+  const text = asStatement(spoken);
+  const multiplied = changedByFactor(spoken, part, asked);
   if (multiplied) return multiplied;
   const { words: w, sizes } = readSizes(text);
+  if (sizes.length === 2) return changedFrom(w, sizes, part, fallbackUnit, asked);
   if (sizes.length !== 1) return null;
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;

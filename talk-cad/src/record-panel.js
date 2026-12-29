@@ -153,12 +153,18 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.select.hidden = building() && cameras.length < 2;
     live.select.value = live.device; // none is chosen when it is not there, so any of them can be picked
   }
+  // How to try again when a camera does not start: only what is in the bar now.
+  const again = () => [!live.select.hidden && 'choose the camera again', !live.again.hidden && 'press “Reconnect camera”'].filter(Boolean).join(' or ');
+  async function choose() {
+    await onDevice(live.select.value, again());
+    if (live) live.select.value = live.device; // one that did not start can only be chosen again when it is not chosen now
+  }
   // The camera in use is only preferred, so another one starts when it no longer exists.
   async function reconnect() {
-    const { again, select, device } = live;
-    again.disabled = true;
-    await onDevice(device ?? '');
-    again.disabled = select.disabled; // saving may have begun meanwhile
+    const { again: button, select, device } = live;
+    button.disabled = true;
+    await onDevice(device ?? '', again());
+    button.disabled = select.disabled; // saving may have begun meanwhile
   }
 
   // Without a stream the part is made from words alone, and only the clock and the buttons are shown.
@@ -179,7 +185,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.mark = el('button', { id: 'mark', title: 'Or press M, or say “mark that”', onclick: () => mark() }, 'Mark a problem');
     live.again = el('button', { id: 'reconnect', hidden: true, onclick: reconnect }, 'Reconnect camera');
     live.listen = el('button', { id: 'listen-again', hidden: true, onclick: onListen }, 'Turn the mic on');
-    live.select = el('select', { ariaLabel: 'Camera', hidden: building(), onchange: () => onDevice(live.select.value) });
+    live.select = el('select', { ariaLabel: 'Camera', hidden: building(), onchange: choose });
     live.picture.replaceChildren(live.camera, live.select, (live.tip = el('p', { className: 'where' })));
     live.list = el('ul', { className: 'sides' });
     live.glance = el('ul', { className: 'glance', ariaLabel: 'Sides seen so far', hidden: !stream });

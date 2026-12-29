@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boxToCut, closeWindow, createCamera, current, cutAround, cutPiece, inWhole, leastNeeded, otherSide, partBox, partCells, partLight, partMask, partScale, partWindow, sharpness } from '../src/camera.js';
+import { boxToCut, cameraProblem, closeWindow, createCamera, current, cutAround, cutPiece, inWhole, leastNeeded, otherSide, partBox, partCells, partLight, partMask, partScale, partWindow, sharpness } from '../src/camera.js';
 import { recordTo } from '../src/trace.js';
 
 const COLS = 40;
@@ -684,4 +684,24 @@ test('a picture of a part is scored on the part when it is kept', async (t) => {
   const before = ['document', 'navigator'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
   t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
   assert.ok((await scored(false, true)) < (await scored(true, false)));
+});
+
+test('a camera that does not start says what to do, and other errors are left alone', async (t) => {
+  const before = ['document', 'navigator'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({ getContext: () => ({}) }) } });
+  const again = 'press “Carry on with this part” again';
+  const said = async (name, more) => {
+    const getUserMedia = async () => { throw new DOMException('Could not start video source', name); };
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia } } });
+    return cameraProblem(await createCamera({}).start().catch((e) => e), { again, ...more });
+  };
+  const taken = `The camera could not start. Another app, such as a video call, may be using it. Close that app, then ${again}.`;
+  assert.equal(await said('NotReadableError'), taken);
+  assert.equal(await said('AbortError'), taken);
+  assert.equal(await said('NotFoundError', { without: 'Use a photo.' }), `No camera was found. Connect one, then ${again}. Use a photo.`);
+  assert.match(await said('NotAllowedError'), /^The camera is not allowed\. Click .* then press “Carry on with this part” again\./);
+  assert.equal(await said('NotAllowedError', { refused: 'Allow it.' }), 'Allow it.');
+  assert.equal(await said('OverconstrainedError'), '');
+  for (const name of ['AbortError', 'NotFoundError']) assert.equal(cameraProblem(new DOMException('The disk is full', name), { again }), '');
 });

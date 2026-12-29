@@ -352,6 +352,16 @@ async function openPhoto(file) {
   }
 }
 
+// What to say when the camera did not start, or nothing when `e` does not come from the camera or says no more than its
+// own words. `again` is how to try again there, `refused` what to say there when it is not allowed, and `without` what works with no camera.
+export function cameraProblem(e, { again, refused, without = '' }) {
+  if (!e.camera) return '';
+  if (e.name === 'NotFoundError') return `No camera was found. Connect one, then ${again}.${without && ` ${without}`}`;
+  if (e.name === 'NotAllowedError') return refused ?? `The camera is not allowed. Click the camera icon in the address bar, allow it, then ${again}. On a Mac, also check System Settings, Privacy & Security, Camera.`;
+  if (['NotReadableError', 'AbortError'].includes(e.name)) return `The camera could not start. Another app, such as a video call, may be using it. Close that app, then ${again}.`;
+  return '';
+}
+
 // `onViews` is given the kept pictures at every change, and true when they were put back after a reload.
 // `want` adds to what is asked of the camera (a device, a frame rate).
 // `onDark` is called at every look for as long as the part has been too dark for about 3 seconds.
@@ -617,6 +627,8 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       const next = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { facingMode: { ideal: wanted }, width: { ideal: 2560 }, height: { ideal: 1440 }, ...want() },
+      }).catch((e) => {
+        throw Object.assign(e, { camera: true }); // the same names are used for errors of other things, such as the disk
       });
       stream?.getTracks().forEach((t) => t.stop());
       facing = wanted;

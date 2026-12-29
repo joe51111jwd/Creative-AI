@@ -11,6 +11,7 @@ openPage(() => {
   window.cameras = [['mac', 'MacBook Pro Camera'], ['phone', 'The iPhone with a very long name that someone gave it years ago, Camera']];
   mediaDevices.enumerateDevices = async () => window.cameras.map(([deviceId, label]) => ({ kind: 'videoinput', deviceId, label }));
   mediaDevices.getUserMedia = async (want) => {
+    if (want.video && window.taken) throw new DOMException('Could not start video source', 'NotReadableError');
     const stream = await real(want.video ? { video: true } : want);
     if (!want.video) return stream;
     const [track] = stream.getVideoTracks();
@@ -36,6 +37,15 @@ test('the bar shows which camera is filmed while the model builds', async () => 
   await menu().waitFor();
   assert.equal(await menu().inputValue(), 'mac');
   assert.equal(await bench.page.locator('#record select').count(), 1);
+});
+
+test('a camera that another app is using can be chosen again, and the first is filmed meanwhile', async () => {
+  await bench.page.evaluate(() => (window.taken = true));
+  await menu().selectOption('phone');
+  await until(() => document.querySelector('#problem').textContent.includes('Close that app, then choose the camera again.'));
+  await until(() => document.querySelector('.bar-rec select').value === 'mac');
+  assert.equal(await filming(), 'mac');
+  await bench.page.evaluate(() => (window.taken = false));
 });
 
 test('choosing the other camera films that one, and the recording goes on', async () => {

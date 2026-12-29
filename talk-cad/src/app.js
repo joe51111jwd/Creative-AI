@@ -5,7 +5,7 @@ import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetT
 import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessRatio, guessesConfirmed, guessesText, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
-import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
+import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { createKeptPictures } from './kept-pictures.js';
@@ -2864,6 +2864,9 @@ function resetRecording() {
 // Allowing the camera reloads the page once.
 const justAsked = () => Date.now() - (store.get(`${STORE}-camera`) ?? 0) < 60000;
 
+const startAgain = (carryOn) => `press “${$(carryOn ? 'carry-on-start' : 'start').textContent}” again`;
+const NO_CAMERA_NEEDED = 'A photo or “Start talking” works without a camera.';
+
 async function startCamera({ carryOn = false } = {}) {
   leaveExample();
   if (recorder) return startRecording(carryOn);
@@ -2874,9 +2877,11 @@ async function startCamera({ carryOn = false } = {}) {
     await camera.start();
   } catch (e) {
     voice.stop();
-    $('idle-note').textContent = e.name === 'NotFoundError' ? 'No camera was found on this device. Use a photo instead.'
-      : e.name === 'NotAllowedError' ? 'The camera is not allowed yet. Allow it and press Start camera again. In the Claude phone app, open this page in your browser instead, or use a photo.'
-        : 'The camera could not start. Another app may be using it.';
+    $('idle-note').textContent = cameraProblem(e, {
+      again: startAgain(carryOn),
+      refused: `The camera is not allowed yet. Allow it, then ${startAgain(carryOn)}. In the Claude phone app, open this page in your browser instead, or use a photo.`,
+      without: NO_CAMERA_NEEDED,
+    }) || `The camera could not start: ${e.message}`;
     return;
   }
   s.invented = false;
@@ -2935,7 +2940,7 @@ const rec = recorder && createRecordPanel({
     drawStartNote();
     drawSayings();
   },
-  async onDevice(id) {
+  async onDevice(id, again) {
     store.set(`${STORE}-device`, id);
     try {
       await camera.start();
@@ -2943,7 +2948,7 @@ const rec = recorder && createRecordPanel({
       problem('');
       draw();
     } catch (e) {
-      problem(`That camera could not start (${e.message}).`);
+      problem(cameraProblem(e, { again }) || `That camera could not start (${e.message}).`);
     }
   },
   onGuide: (text) => setAsk(text),
@@ -3031,9 +3036,8 @@ async function startRecording(carryOn) {
     camera.stop();
     awake.release();
     for (const shared of [screen, mic]) shared?.getTracks().forEach((t) => t.stop());
-    $('idle-note').textContent = e.name === 'NotFoundError' ? 'No camera was found on this computer.'
-      : e.name === 'NotAllowedError' ? `The camera is not allowed. Click the camera icon in the address bar, allow it, then press “${$(carryOn ? 'carry-on-start' : 'start').textContent}” again. On a Mac, also check System Settings, Privacy & Security, Camera.`
-        : `Recording could not start: ${e.message}`;
+    $('idle-note').textContent = cameraProblem(e, { again: startAgain(carryOn), without: building ? NO_CAMERA_NEEDED : '' })
+      || `Recording could not start: ${e.message}`;
     return;
   } finally {
     starting(false);

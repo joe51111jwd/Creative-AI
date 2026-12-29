@@ -10,7 +10,7 @@ const sessions = () => readdirSync(HOME).sort();
 const events = (id) => readFileSync(path.join(HOME, id, 'events.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
 openPage(() => {
-  window.refuse = true; // the camera is not allowed yet
+  window.refuse = 'NotAllowedError'; // the camera is not allowed yet
   window.breaks = false; // the next recording fails at its very last step
   window.shares = [];
   window.mics = [];
@@ -32,7 +32,7 @@ openPage(() => {
   const { mediaDevices } = navigator;
   const ask = mediaDevices.getUserMedia.bind(mediaDevices);
   mediaDevices.getUserMedia = async (want) => {
-    if (want.video && window.refuse) throw new DOMException('Permission denied', 'NotAllowedError');
+    if (want.video && window.refuse) throw new DOMException('The browser’s own words', window.refuse);
     const stream = await ask(want);
     if (!want.video) window.mics.push(stream);
     return stream;
@@ -94,6 +94,27 @@ test('when the camera is refused, the tab is no longer shared, however often the
   }
   assert.deepEqual(sessions(), []);
   assert.deepEqual(await locks(), []);
+});
+
+const refuse = (name) => bench.page.evaluate((n) => (window.refuse = n), name);
+const buildLive = (on) => bench.page.locator('#record input[type=checkbox]').setChecked(!on);
+
+test('a camera that another app is using is said to be, with the button to press', async () => {
+  await refuse('NotReadableError');
+  await bench.page.click('#start');
+  await failed('Another app, such as a video call, may be using it. Close that app, then press “Start recording” again.');
+  assert.ok((await states('shares')).every((s) => s === 'ended'));
+});
+
+test('without a camera, a photo or talking is offered while the model builds', async () => {
+  await refuse('NotFoundError');
+  await bench.page.click('#start');
+  await failed('No camera was found. Connect one, then press “Start recording” again.');
+  assert.doesNotMatch(await text('#idle-note'), /photo/);
+  await buildLive(true);
+  await bench.page.click('#start');
+  await failed('then press “Start camera” again. A photo or “Start talking” works without a camera.');
+  await buildLive(false);
 });
 
 test('with the camera allowed again, the next press records', async () => {

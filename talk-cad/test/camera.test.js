@@ -294,6 +294,30 @@ test('removing a picture takes only that one, and says nothing about its scene',
   assert.equal(onViews.mock.callCount(), told, 'a picture that is not kept changes nothing');
 });
 
+test('pictures put back after a reload come before the ones added since, and no two share a number', async (t) => {
+  const canvas = () => ({
+    getContext: () => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(COLS * ROWS * 4) }) }),
+    toBlob: (ok) => ok(new Blob(['x'])),
+  });
+  const before = ['document', 'createImageBitmap'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: canvas } });
+  Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: async () => ({ width: 40, height: 30, close() {} }) });
+  const onViews = t.mock.fn();
+  const camera = createCamera({}, { onViews });
+  const early = await camera.addPhoto();
+  const old = [7, 3].map((id) => ({ id, blob: new Blob(['x']), sig: new Float32Array(COLS * ROWS), sent: true })); // 7 took the place of an older one
+  camera.putBack(old);
+  assert.deepEqual(onViews.mock.calls.at(-1).arguments, [[...old, early], true]);
+  assert.ok(old.every((v) => v.url.startsWith('blob:')));
+  const late = await camera.addPhoto();
+  assert.deepEqual(camera.views.map((v) => v.id), [7, 3, 8, 9]);
+  assert.equal(camera.views.at(-1), late);
+  const told = onViews.mock.callCount();
+  camera.putBack([]);
+  assert.equal(onViews.mock.callCount(), told, 'nothing to put back changes nothing');
+});
+
 test('of 45 pictures 40 stay, the ones Claude has seen go first, and their addresses are freed', async (t) => {
   const canvas = () => ({
     getContext: () => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(COLS * ROWS * 4) }) }),

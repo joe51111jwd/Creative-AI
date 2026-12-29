@@ -7,6 +7,7 @@ import { createAwake } from './awake.js';
 import { brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut } from './camera.js';
 import { createEngine } from './engine.js';
+import { createKeptPictures } from './kept-pictures.js';
 import { createMeasure } from './measure.js';
 import { createPanel, stepName, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
@@ -83,6 +84,8 @@ let past = [];
 let future = [];
 let stored = []; // the undo and redo steps as last written to the browser's storage
 let mark = ''; // written with those steps and with the part they belong to, and new whenever they change
+const newMark = () => `${Date.now()}-${Math.random()}`;
+let picturesOf = newMark(); // written with the kept pictures and with the part they belong to, and new for each part
 let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
 let refused = null; // the step their own change broke, and the sentence that says so
@@ -180,6 +183,7 @@ const camera = createCamera($('video'), {
     return { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 }, ...(id && { deviceId: { ideal: id }, facingMode: undefined }) };
   },
 });
+const keptPictures = createKeptPictures(() => ({ mark: picturesOf, views: camera.views }));
 const measure = createMeasure({ canvas: $('measure-canvas'), onChange: drawReading });
 
 const voice = createVoice({
@@ -515,6 +519,7 @@ function startPart(opened = false) {
   rec?.newPart();
   owed = null;
   auto = noLooks();
+  picturesOf = newMark();
   camera.forget();
   $('still').hidden = true;
   setAsk('');
@@ -729,6 +734,7 @@ async function nameSide(side, picture) {
     for (const [other, old] of shown) if (other !== side) shown.set(other, old.filter((o) => o.said || !samePicture(o.shot, shot)));
   }
   rememberSide(side, shot, true);
+  keptPictures.changed();
 }
 
 function forgetSides() {
@@ -1092,6 +1098,7 @@ async function ask(task, unprompted = false, beside = false) {
       if (!camera.stream && pics.some((p) => p.shot?.added && !p.shot.sent)) auto.idle = 0;
       // A check that went before the waiting sides leaves them their look.
       if (!early) for (const v of camera.views) if (pics.some((p) => p.shot && shows(p.shot, v))) v.sent = true;
+      keptPictures.changed();
     }
     if (task === 'rough') auto.begun = true;
     if (!mine.stopped && task !== 'words') owed = task === 'rough' && s.part.features.length ? mine.before : null;
@@ -1649,6 +1656,7 @@ function take(given, mine) {
       // By the time an older picture is answered they may be holding the part another way.
       if (latest && shows(shot, latest)) turnTo(said ?? seen.side);
     }
+    keptPictures.changed();
   }
   if (res.kind === 'stop') {
     if (mine === aside) stopTurn();
@@ -1844,7 +1852,7 @@ function stripButton(v) {
 }
 
 // Pictures that stay keep their element, so they are not decoded again.
-function drawViews(views) {
+function drawViews(views, back = false) {
   const newest = views.slice(-STRIP);
   for (const [v, b] of strip) {
     if (newest.includes(v)) continue;
@@ -1858,7 +1866,8 @@ function drawViews(views) {
     if (there !== b) $('views').insertBefore(b, there ?? null);
   });
   offerRemove();
-  sawSomething();
+  keptPictures.changed();
+  if (!back) sawSomething(); // a reload is no reason to ask Claude
 }
 
 // ---------- speaking ----------
@@ -2301,10 +2310,11 @@ function endExample() {
 const snapshot = () => ({ ...s, talk: talkToKeep(s.talk).map(({ who, text }) => ({ who, text })) });
 function save() {
   if (s.example) return;
+  keptPictures.changed(); // undo and a new recording forget what was seen in them
   const steps = [...past.slice(-KEPT_UNDOS), null, ...future]; // null: where the redo steps begin
   let changed = steps.length !== stored.length || steps.some((p, i) => p !== stored[i]);
-  if (changed) mark = `${Date.now()}-${Math.random()}`;
-  const savePart = () => store.set(STORE, { ...snapshot(), mark });
+  if (changed) mark = newMark();
+  const savePart = () => store.set(STORE, { ...snapshot(), mark, pictures: picturesOf });
   if (!savePart()) {
     // The part comes first, so the steps make room for it.
     store.set(UNDO_STORE, null);
@@ -2332,6 +2342,17 @@ function loadSteps(part) {
   const steps = store.get(UNDO_STORE);
   if (!steps || steps.mark !== saved?.mark || JSON.stringify(saved.part) !== JSON.stringify(part)) return;
   ({ past, future } = steps);
+}
+
+// And only the pictures of this very part, unless another one was begun while they were read.
+async function loadPictures(part) {
+  const saved = store.get(STORE);
+  if (!saved?.pictures || JSON.stringify(saved.part) !== JSON.stringify(part)) return;
+  picturesOf = saved.pictures;
+  const shots = await keptPictures.read(picturesOf);
+  if (picturesOf !== saved.pictures) return;
+  camera.putBack(shots);
+  draw();
 }
 globalThis.claude?.hot?.snapshot?.(snapshot);
 
@@ -2492,9 +2513,10 @@ document.addEventListener('keydown', (e) => {
 
 const kept = globalThis.claude?.hot?.data ?? store.get(STORE);
 if (kept?.part?.features?.length && !kept.example) {
-  const { mark: _, ...own } = kept;
+  const { mark: _, pictures: __, ...own } = kept;
   s = { ...fresh(), ...own };
   loadSteps(kept.part);
+  loadPictures(kept.part);
   setAsk(s.ask.text, s.ask.params);
   rebuild();
   draw();

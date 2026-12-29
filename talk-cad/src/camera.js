@@ -313,6 +313,7 @@ async function openPhoto(file) {
   }
 }
 
+// `onViews` is given the kept pictures at every change, and true when they were put back after a reload.
 // `want` adds to what is asked of the camera (a device, a frame rate).
 // `onDark` is called at every look for as long as the part has been too dark for about 3 seconds.
 export function createCamera(video, { onViews = () => {}, onDark = () => {}, want = () => ({}) } = {}) {
@@ -593,6 +594,16 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       gone.forEach((v) => URL.revokeObjectURL(v.url));
       views = views.filter((v) => !gone.includes(v));
       onViews(views);
+    },
+    // Pictures kept before a reload, oldest first. Any added since then come after them.
+    putBack(shots) {
+      if (!shots.length) return;
+      const highest = Math.max(...shots.map((v) => v.id));
+      views.forEach((v) => (v.id += highest));
+      serial += highest;
+      shots.forEach((v) => (v.url = URL.createObjectURL(v.blob)));
+      views = [...shots, ...views];
+      onViews(views, true);
     },
     // Only this picture goes: others that look like it stay, and its scene may be kept again.
     remove(shot) {

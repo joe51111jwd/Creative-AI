@@ -70,6 +70,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/brighten.js` | makes a dark picture of the part brighter on its way to Claude; the kept one stays as filmed |
 | `src/turned.js` | what Claude is told of when a side was shown and what came before it |
 | `src/recorder.js`, `record-panel.js`, `trace.js`, `review.js`, `newest.js` | recording a session and watching it back |
+| `src/kept-pictures.js` | keeps the pictures of the part in this browser, so that they outlast a reload |
 | `src/awake.js` | keeps the screen on while the camera is live |
 | `src/camera.js`, `voice.js`, `measure.js`, `viewer.js`, `panel.js` | the parts of the screen |
 

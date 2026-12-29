@@ -221,6 +221,51 @@ test.slow('added copies whose boxes overlap go in at once, with the same result 
   }
 });
 
+test('the rim of a knob, a gear or a cap is rounded in one part of it and repeated', async () => {
+  let most = 0; // edges that OpenCascade got at once
+  const own = await loadKernel((all) => ({ getOC: () => new Proxy(all.getOC(), {
+    get: (oc, name) => (name !== 'BRepFilletAPI_MakeFillet' ? oc[name] : function counted(...args) {
+      const maker = new oc[name](...args);
+      let given = 0;
+      maker.Add = (...edge) => {
+        most = Math.max(most, ++given);
+        return Object.getPrototypeOf(maker).Add.apply(maker, edge);
+      };
+      return maker;
+    }),
+  }) }));
+  const round = (count, center = [0, 0, 0], axis = 'Z') => ({ repeat: { circle: { count, axis, center } } });
+  const knob = [{ id: 'c', type: 'cylinder', d: 40, h: 20 }, { id: 'g', type: 'cylinder', op: 'cut', d: 4, h: 20, at: [21, 0, 0], ...round(24) }];
+  const teeth = (points, more) => ({ id: 't', type: 'extrude', depth: 20, shape: { kind: 'path', points }, ...more });
+  const soft = (r, face = '+Z') => ({ id: 'f', type: 'fillet', r, edges: { face } });
+  // The volumes are those of the rounding all at once, where that goes.
+  const cases = {
+    'a knob': [[...knob, soft(1)], 23963.87],
+    'with a square hole': [[...knob, teeth([[-3, -3], [3, -3], [3, 2], [-3, 2]], { op: 'cut' }), soft(1)], 23358.76],
+    'with a mark on top': [[...knob, { id: 'm', type: 'extrude', op: 'cut', at: [0, 0, 18], depth: 2, shape: { kind: 'rect', w: 2, h: 14, c: [0, 9] } }, soft(1)], 23900.62],
+    'lying down, away from the middle': [[
+      { ...knob[0], axis: '+X', at: [5, 30, 7] }, { ...knob[1], axis: '+X', at: [5, 51, 7], ...round(24, [0, 30, 7], 'X') }, soft(1, '+X'),
+    ], 23963.87],
+    'a gear': [[{ ...knob[0], h: 10 }, teeth([[19, -2.4], [24, -1.2], [24, 1.2], [19, 2.4]], { depth: 10, ...round(20) }), soft(0.5)], 15275.05],
+    'leaning teeth': [[knob[0], teeth([[17, 0], [21, 0], [21, 4]], { op: 'cut', ...round(16) }), soft(0.5)], 23747.4],
+    // All at once, only half of its edges could be rounded.
+    'round teeth': [[knob[0], { ...knob[1], op: 'add', at: [20, 0, 0] }, soft(0.5)], null],
+  };
+  for (const [name, [features, volume]] of Object.entries(cases)) {
+    most = 0;
+    const out = own.build(part(features));
+    assert.deepEqual(out.problems, [], name);
+    assert.equal(out.pieces, 1, name);
+    assert.ok(most > 0 && most < 40, `${name}: ${most} edges at once`);
+    if (volume) near(out.volume, volume, 5e-6);
+    else {
+      const sharp = own.build(part(features.slice(0, -1))).volume;
+      // Along its rim of 197 mm it takes off about (1 - PI / 4) r2, and a bit less in the corners between the teeth.
+      assert.ok(sharp - out.volume > 8 && sharp - out.volume < 12, `${name}: ${sharp - out.volume}`);
+    }
+  }
+});
+
 // A ring of fins on a round body. Each stands in its wall without coming through.
 const drum = { id: 'drum', type: 'cylinder', d: 50, h: 40 };
 const cup = { ...drum, hollow: { t: 3, open: '+Z' } };

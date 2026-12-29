@@ -2606,6 +2606,13 @@ export function createKernel(r) {
     }
   }
 
+  // The wedge between two half planes that go out from an axis these ways, `reach` far from its center.
+  function wedgeOf(ends, { dir, center }, reach) {
+    const base = add(center, dir, -reach);
+    const far = reach / Math.sqrt((1 + dot(...ends)) / 2);
+    return r.basicFaceExtrusion(r.makePolygon([base, ...ends.map((way) => add(base, way, far))]), new r.Vector(dir.map((x) => x * reach * 2)));
+  }
+
   // Cuts a ring of copies out of a round body: one sector is cut, and its skin repeated all the way round.
   // Each cut face is slow to find on a rounded one, so this is far quicker. Null when it does not give one good solid.
   function cutRing(body, list, ring) {
@@ -2624,10 +2631,7 @@ export function createKernel(r) {
     // Between two copies first. Where copies run into each other that is a corner, so elsewhere next.
     const sector = (shift) => () => {
       const ends = [shift - half, shift + half].map((a) => add(u.map((x) => x * Math.cos(a)), w, Math.sin(a)));
-      const base = add(center, dir, -reach);
-      const corners = [base, ...ends.map((way) => add(base, way, reach / Math.cos(half)))];
-      const wedge = r.basicFaceExtrusion(r.makePolygon(corners), new r.Vector(dir.map((x) => x * reach * 2)));
-      const part = body.intersect(wedge);
+      const part = body.intersect(wedgeOf(ends, { dir, center }, reach));
       if (off(volumeOf(part) * n, before)) return null;
       const box = looseBox(part);
       const near = list.filter((s) => overlap(box, looseBox(s)));
@@ -2655,7 +2659,6 @@ export function createKernel(r) {
   // A round face made whole from its sectors can have the outline of a hole a full turn away from the others on its
   // surface. It is in the same place, but the face does not count as sound until all are in the same turn.
   function withHolesInPlace(solid) {
-    const { ShapeFix_Face } = r.getOC();
     const tooWide = (face) => {
       if (face.geomType === 'PLANE') return false;
       const { uMin, uMax } = face.UVBounds;
@@ -2664,16 +2667,18 @@ export function createKernel(r) {
     const faces = solid.faces;
     const wide = faces.map(tooWide);
     if (!wide.includes(true)) return solid;
-    return solidFrom(sew(faces.map((face, i) => {
-      if (!wide[i]) return face;
-      const fixer = new ShapeFix_Face(face.wrapped);
-      try {
-        fixer.FixOrientation();
-        return r.cast(fixer.Face());
-      } finally {
-        fixer.delete();
-      }
-    })));
+    return solidFrom(sew(faces.map((face, i) => (wide[i] ? withWiresInOrder(face) : face))));
+  }
+
+  // A face with its outline and those of its holes each going the right way round.
+  function withWiresInOrder(face) {
+    const fixer = new (r.getOC().ShapeFix_Face)(face.wrapped);
+    try {
+      fixer.FixOrientation();
+      return r.cast(fixer.Face());
+    } finally {
+      fixer.delete();
+    }
   }
 
   // How the copies of a step are turned around an axis, or null. Before that come any copies, and after it only ones that
@@ -3569,6 +3574,119 @@ export function createKernel(r) {
     }
   }
 
+  // Does what blendOnce() does where the edges go round an axis in many equal parts, as on the rim of a knob with
+  // grooves: three of those parts are done, and what is new in the middle one is repeated all the way round. All at once
+  // OpenCascade takes far longer for each part the more there are. Only the rim has to repeat, not the rest of the body.
+  // Null when no edges do, or when it does not give one good solid.
+  function blendRings(body, how, rad, edges) {
+    if (edges.length < RING || body.solids.length !== 1) return null;
+    const rest = [];
+    let out = body;
+    try {
+      const find = (list) => {
+        const all = edgeInfo(out);
+        return list.map((e) => all.find((x) => x.type === e.type && dist(x.mid, e.mid) < 1e-4));
+      };
+      for (const line of linesOf(edges)) {
+        const made = line.length < RING ? null : blendRing(out, how, rad, out === body ? line : find(line));
+        if (made) out = made;
+        else rest.push(...line);
+      }
+      if (out === body || !rest.length) return out === body ? null : out;
+      return blendOnce(out, how, rad, find(rest).map(({ edge }) => edge)).made;
+    } catch {
+      return null; // the usual way does without
+    }
+  }
+
+  // One line of edges that meet, for blendRings().
+  function blendRing(body, how, rad, line) {
+    const { faces } = body;
+    const picked = sameIn(line.map(({ edge }) => edge));
+    const ends = line.flatMap(({ pts }) => [pts[0], pts[4]]);
+    const touches = (edge) => picked(edge) || [edge.startPoint, edge.endPoint].some((p) => ends.some((q) => dist(p.toTuple(), q) < TOL));
+    const met = faces.filter((face) => face.edges.some(touches));
+    // The flat faces that the line goes round get a new outline. All others along it are made anew.
+    const { true: flats = [], false: small = [] } = Object.groupBy(met, (face) => face.edges.filter(picked).length >= RING);
+    if (!flats.length || flats.some((face) => face.geomType !== 'PLANE')) return null;
+    const dir = unit(flats[0].normalAt().toTuple());
+    const isLevel = (face) => face.geomType === 'PLANE' && Math.abs(dot(unit(face.normalAt().toTuple()), dir)) > 1 - 1e-9;
+    if (!flats.every(isLevel)) return null;
+    const outlines = new Map(flats.map((face) => [face, Object.groupBy(face.wires, (wire) => wire.edges.some(picked))]));
+    if ([...outlines.values()].some((wires) => !wires.true.every((wire) => wire.edges.every(picked)))) return null;
+
+    const center = line.reduce((sum, { mid }) => add(sum, mid, 1 / line.length), [0, 0, 0]);
+    const turned = (p, angle) => {
+      const v = add(p, center, -1);
+      const up = dir.map((x) => x * dot(v, dir));
+      return add(add(add(center, up), add(v, up, -1), Math.cos(angle)), cross(dir, v), Math.sin(angle));
+    };
+    const spots = [...line, ...small.flatMap((face) => face.edges).map((edge) => ({ type: edge.geomType, mid: edge.pointAt(0.5).toTuple() }))];
+    const repeats = (n) => spots.every(({ type, mid }) => {
+      const next = turned(mid, (2 * Math.PI) / n);
+      return spots.some((x) => x.type === type && dist(x.mid, next) < 1e-4);
+    });
+    const n = Array.from({ length: line.length - RING + 1 }, (_, i) => line.length - i).find((k) => line.length % k === 0 && repeats(k));
+    if (!n) return null;
+    const step = (2 * Math.PI) / n;
+
+    // Cut through the middle of a long edge, which is far from the corners.
+    const outTo = (p) => unit(add(add(p, center, -1), dir, -dot(add(p, center, -1), dir)));
+    const long = line.filter(({ pts, mid }) => Math.abs(dot(unit(add(pts[3], pts[1], -1)), cross(dir, outTo(mid)))) > 0.5)
+      .map((e) => ({ ...e, length: e.edge.length })).sort((a, b) => b.length - a.length);
+    const starts = long.filter((e, i) => i === 0 || long[i - 1].length - e.length > 1e-4).slice(0, 2);
+    const [low, high] = looseBox(body);
+    const from = (start) => () => {
+      const ways = [0, 3 * step].map((angle) => outTo(turned(start.mid, angle)));
+      const part = body.intersect(wedgeOf(ways, { dir, center }, dist(low, high) + dist(between(low, high), center) + 1));
+      const rooms = line.map(({ edge }) => ({ edge, room: looseBox(edge) }));
+      const isOnLine = (p) => rooms.some(({ edge, room }) => overlap(room, [p, p]) && r.measureDistanceBetween(r.makeVertex(p), edge) < 1e-5);
+      const { made } = blendOnce(part, how, rad, edgeInfo(part).filter(({ mid }) => isOnLine(mid)).map(({ edge }) => edge));
+      if (!made) return null;
+
+      const sides = ways.map((way) => cross(dir, way));
+      const isCut = (edge) => sides.some((side) => [0, 0.5, 1].every((t) => Math.abs(dot(add(edge.pointAt(t).toTuple(), center, -1), side)) < 1e-5));
+      const levelOf = (face) => dot(face.edges[0].startPoint.toTuple(), dir);
+      const isOn = (face, flat) => isLevel(face) && Math.abs(levelOf(face) - levelOf(flat)) < 1e-5;
+      const fresh = leftOut(made.faces, part.faces);
+      const [x, y] = [outTo(start.mid), cross(dir, outTo(start.mid))];
+      const whole = fresh.filter((face) => !flats.some((flat) => isOn(face, flat)) && !face.edges.some(isCut)).map((face) => {
+        const spot = add(face.edges.reduce((sum, edge) => add(sum, edge.pointAt(0.5).toTuple(), 1 / face.edges.length), [0, 0, 0]), center, -1);
+        return { face, at: (((Math.atan2(dot(spot, y), dot(spot, x)) / (2 * Math.PI)) * n) + n) % n }; // in parts from the start
+      });
+      // OpenCascade does the outermost corners in another way, so one part from the middle is kept. It begins where most
+      // room lies between two faces, as none may count twice.
+      const spread = whole.map(({ at }) => at % 1).sort((a, b) => a - b);
+      const gaps = spread.map((at, i) => ({ at, wide: (spread[i + 1] ?? spread[0] + 1) - at }));
+      const { at, wide } = gaps.reduce((a, b) => (b.wide > a.wide ? b : a));
+      const begin = 0.5 + ((at + wide / 2 + 0.5) % 1);
+      const kept = whole.filter((face) => face.at > begin && face.at < begin + 1);
+      const allRound = (shapes) => Array.from({ length: n }, (_, i) => shapes.map((s) => s.clone().rotate((360 / n) * i, center, dir))).flat();
+      const ofKept = sameIn(kept.flatMap(({ face }) => face.edges));
+      const builder = new (r.getOC().TopoDS_Builder)();
+      try {
+        const drawn = flats.map((flat) => {
+          const { true: old, false: others = [] } = outlines.get(flat);
+          const rim = allRound(fresh.filter((face) => isOn(face, flat)).flatMap((face) => face.edges).filter(ofKept));
+          const wires = linesOf(rim.map((edge) => ({ edge, pts: [0, 0.25, 0.5, 0.75, 1].map((t) => edge.pointAt(t).toTuple()) })))
+            .map((some) => r.assembleWire(some.map(({ edge }) => edge)));
+          if (wires.length !== old.length) return null;
+          const copy = r.cast(flat.wrapped.EmptyCopied());
+          for (const wire of [...others, ...wires]) builder.Add(copy.wrapped, wire.wrapped);
+          return withWiresInOrder(copy);
+        });
+        if (drawn.includes(null)) return null;
+        const solid = solidFrom(sew([...leftOut(faces, met), ...allRound(kept.map(({ face }) => face)), ...drawn]));
+        const [taken, want] = [volumeOf(body) - volumeOf(solid), ((volumeOf(part) - volumeOf(made)) * n) / 3];
+        const isGood = solid.solids.length === 1 && Math.abs(taken - want) < Math.abs(want) * 0.03 + volumeOf(body) * 1e-7 && sound(solid);
+        return isGood ? solid : null;
+      } finally {
+        builder.delete();
+      }
+    };
+    return firstGood(starts.map(from), Boolean);
+  }
+
   // The smooth lines that these edges are on, each with those `edges` of it and its whole `length`: OpenCascade
   // rounds such a line as one, whichever of its edges it is given.
   function smoothLines(body, list) {
@@ -3802,6 +3920,7 @@ export function createKernel(r) {
     // OpenCascade can also lose a piece of the part without a word. The most that goes at an edge, or is
     // added there, is this much even where its faces meet at only 12 degrees.
     const wasSound = once(() => sound(body));
+    const lengthOf = (list) => list.reduce((sum, { edge }) => sum + edge.length, 0);
     const keeps = (made, long, by = rad) => Math.abs(volumeOf(made) - volumeOf(out)) < 10 * by * by * long
       && made.solids.length === out.solids.length;
     const failedOn = new Map(); // edge -> the body on which its line did not go by itself
@@ -3917,7 +4036,8 @@ export function createKernel(r) {
       if (onRims.filter((e) => tight.has(e)).length * 3 <= edges.length) return null;
       for (const used of [rad, rad / 2, rad / 4, rad / 8]) {
         if (crowded(used).never) continue;
-        const { made, long } = blendOnce(body, how, used, edges.map(({ edge }) => edge));
+        const ring = blendRings(body, how, used, edges);
+        const { made, long } = ring ? { made: ring, long: lengthOf(edges) } : blendOnce(body, how, used, edges.map(({ edge }) => edge));
         if (!made || !ok(made) || !keeps(made, long, used) || !(sound(made) || !wasSound())) continue;
         if (used < rad) warn(`${how === 'fillet' ? 'rounded' : 'chamfered'} by ${+used.toFixed(3)} mm, because ${+rad.toFixed(3)} mm does not fit`);
         return made;
@@ -3927,6 +4047,8 @@ export function createKernel(r) {
     if (!whole) {
       const all = fitted();
       if (all) return all;
+      const ring = blendRings(body, how, rad, edges);
+      if (ring && ok(ring) && keeps(ring, lengthOf(edges)) && sound(ring)) return ring;
       take(edges);
       // Some fit only once the ones next to them are done.
       for (let was = null; was !== out && out !== body && triesLeft > 0;) {

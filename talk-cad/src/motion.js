@@ -1,7 +1,7 @@
 // One full round of how a part works, to play: in the order that was set, or else with what to
 // move worked out from its joints and ties alone. Plain logic with no DOM and no kernel, like linkage.js.
 import { chainOf, drive, idsOf, mechanismOf } from './linkage.js';
-import { groupsAtPin, isFixed, movedBy, movedByTie, workingJoints } from './model.js';
+import { groupsAtPin, isFixed, jointsNamed, movedBy, movedByTie, workingJoints } from './model.js';
 
 const RATE = 30; // moments a second
 const TURN = 3; // seconds for once around
@@ -274,4 +274,26 @@ export function valuesAt({ seconds: long, moments }, seconds) {
   const [a, b] = [moments[low], moments[high]];
   const k = (t - a.t) / (b.t - a.t);
   return Object.fromEntries(Object.entries(a.values).map(([id, v]) => [id, v + (b.values[id] - v) * k]));
+}
+
+const GOES = '(?:opens?|closes?|shuts?|moves?|works?|lifts?|slides?|pulls?|comes?|go(?:es)?|turns?|rotates?|spins?|swings?|tilts?|folds?|flips?)(?: (?:up|down|out|in|open|closed|shut|back|round|around))?';
+const THE = '(?:the |(?=both\\b))';
+const MOVE = '(?:open|close|shut|move|lift|raise|lower|slide|pull|push|turn|rotate|spin|swing|tilt|fold|flip|bend)';
+const MOVING = '(?:opening|closing|shutting|moving|lifting|raising|lowering|sliding|pulling|pushing|turning|rotating|spinning|swinging|tilting|folding|flipping|bending)';
+const WAYS = '(?: (?:back and forth|up and down|in and out|(?:from )?side to side|round and round))';
+const AGAIN = '(?: (?:over and over|again and(?: again)?))'; // plain words have lost an "again" at the end
+const PLAYS_ONE = [
+  `show (?:me )?how ${THE}(?<name>.+?) ${GOES}(?: and ${GOES})?`,
+  `play (?:(?:only|just) )?${THE}(?<name>.+?)(?: (?:only|alone|on its own|by itself))?`,
+  `${MOVE}(?: and ${MOVE})? ${THE}(?<name>.+?)(?:${WAYS}${AGAIN}?|${AGAIN})`,
+  `keep (?:on )?${MOVING}(?: and ${MOVING})? ${THE}(?<name>.+?)${WAYS}?${AGAIN}?`,
+  `keep ${THE}(?<name>.+?) (?:${MOVING}(?: and ${MOVING})?|going)${WAYS}?${AGAIN}?`,
+].map((said) => new RegExp(`^${said}$`));
+
+// The groups to play for "show me how the lid opens", "play only the lid", "swing the shoulder back and forth" or "keep turning the crank".
+// Null when the name fits no moving piece, and without words for repeating: "turn the crank" asks for one move.
+export function groupsPlayed(plain, part) {
+  const name = PLAYS_ONE.map((said) => said.exec(plain)).find(Boolean)?.groups.name;
+  const joints = name ? jointsNamed(name, part) : [];
+  return joints.length ? joints.map((j) => j.group) : null;
 }

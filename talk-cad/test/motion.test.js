@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { mechanismOf } from '../src/linkage.js';
-import { workingJoints } from '../src/model.js';
-import { driversOf, orderOf, poseBefore, roundOf, slidersOf, valuesAt } from '../src/motion.js';
+import { plainWords, workingJoints } from '../src/model.js';
+import { driversOf, groupsPlayed, orderOf, poseBefore, roundOf, slidersOf, valuesAt } from '../src/motion.js';
 
 const near = (a, b, off = 0.01) => assert.ok(Math.abs(a - b) < off, `${a} is not ${b}`);
 const said = (name) => JSON.parse(readFileSync(new URL(`./linkages/${name}.json`, import.meta.url), 'utf8'));
@@ -340,4 +340,31 @@ test('sliders_of_pieces_with_steps_stay_as_they_were', () => {
   arm.features[0].off = true;
   assert.deepEqual(sliders(arm), [['lower', 'lower']], 'a hidden piece is no helper');
   assert.deepEqual(slidersOf({ features: [] }), []);
+});
+
+test('one piece plays when it is asked for by name with words for repeating', () => {
+  const played = (said, part) => groupsPlayed(plainWords(said), part);
+  const arm = partOf([hinge('upper_arm', { id: 'shoulder' }), hinge('forearm', { id: 'elbow', on: 'upper_arm' })]);
+  const box = partOf([hinge('lid', { id: 'lid_hinge' }), slide('drawer')]);
+  const engine = partOf([hinge('crank', { min: -360, max: 360 }), hinge('wheel', { min: -360, max: 360 }), slide('piston')]);
+  const cases = [
+    [arm, 'Swing the shoulder back and forth.', ['upper_arm']],
+    [arm, 'Move the elbow back and forth', ['forearm']],
+    [arm, 'Can you bend the elbow up and down over and over again, please?', ['forearm']],
+    [box, 'Open and close the lid over and over', ['lid']],
+    [box, 'Open the lid again and again', ['lid']],
+    [box, 'Keep opening and closing the lid', ['lid']],
+    [box, 'Slide the drawer in and out', ['drawer']],
+    [box, 'Swing the lid and the drawer back and forth', ['lid', 'drawer']],
+    [box, 'Show me how the lid opens and closes', ['lid']],
+    [box, 'Play only the drawer', ['drawer']],
+    [engine, 'Keep turning the crank', ['crank']],
+    [engine, 'Keep the wheel spinning', ['wheel']],
+    [engine, 'Move the piston up and down', ['piston']],
+    [engine, 'Keep moving the piston up and down', ['piston']],
+  ];
+  for (const [part, said, groups] of cases) assert.deepEqual(played(said, part), groups, said);
+
+  for (const said of ['turn the crank', 'move the piston up', 'keep the crank', 'keep the wheel from spinning', 'keep moving the piston up', 'keep turning the handle', 'it moves the piston up and down']) assert.equal(played(said, engine), null, said);
+  for (const said of ['open the lid', 'open and close the lid', 'open the lid again', 'keep the lid closed', 'move the holes up and down a bit', 'move the holes up and down', 'move the lid up and down a bit']) assert.equal(played(said, box), null, said);
 });

@@ -815,6 +815,23 @@ test('one piece plays alone by its name, and a name that fits no moving piece go
   assert.deepEqual(having('show me how the lid moves'), [], 'not when only one piece moves');
 });
 
+test('words for repeating play one piece, and without them it moves once', () => {
+  const arm = appWith(ARM);
+  const box = appWith(STATES[12]);
+  const wheels = appWith(GEARED);
+  const plays = [
+    [arm, 'Swing the shoulder back and forth.'], [arm, 'move the elbow back and forth'], [arm, 'bend the elbow up and down over and over'],
+    [box, 'open and close the lid over and over'], [box, 'open the lid again and again'], [box, 'lift the lid up and down'], [box, 'slide the drawer in and out'], [box, 'move the drawer back and forth'],
+    [wheels, 'keep turning the small gear'], [wheels, 'keep the big gear spinning'], [wheels, 'turn the small gear round and round'],
+  ];
+  for (const [{ runs, splits }, words] of plays) {
+    assert.equal(runs(words), 'playAlone', words);
+    assert.equal(splits(words)[1], null, `${words}: all of it is the command`);
+  }
+  for (const words of ['open the lid', 'open the lid again']) assert.equal(box.runs(words), 'swing', words);
+  for (const words of ['move the handle back and forth', 'move the holes up and down a bit', 'keep the lid closed']) assert.equal(box.runs(words), false, words);
+});
+
 test('what ends the recording and what describes the part is no command for the playing', () => {
   const plays = commandsWith({ ...STATES[3], player: {} });
   for (const words of ['stop and save', 'stop recording']) assert.equal(plays(words), 'stopCamera', words);

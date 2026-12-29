@@ -28,7 +28,7 @@ import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether, toStudy, withRemembered } from './choose.js';
-import { driversOf, roundOf, valuesAt } from './motion.js';
+import { driversOf, groupsPlayed, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
 import { wayOf } from './stroke.js';
 import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, closerAsked, fitAsked, insideAsked, movementWords, overAsked, sideAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
@@ -2156,15 +2156,7 @@ function aloneAsked(words) {
   return alone && (said || alone.shown.some((f) => !f.off)) ? name : null;
 }
 
-const GOES = '(?:opens?|closes?|shuts?|moves?|works?|lifts?|slides?|pulls?|comes?|go(?:es)?|turns?|rotates?|spins?|swings?|tilts?|folds?|flips?)(?: (?:up|down|out|in|open|closed|shut|back|round|around))?';
-const PLAYS_ONE = new RegExp(`^(?:show (?:me )?how (?:the |(?=both\\b))(.+?) ${GOES}(?: and ${GOES})?|play (?:(?:only|just) )?(?:the |(?=both\\b))(.+?)(?: (?:only|alone|on its own|by itself))?)$`);
-
-// The groups to play for "show me how the lid opens" or "play only the lid", or null when the name fits no moving piece.
-function playAsked(words) {
-  const m = PLAYS_ONE.exec(words);
-  const joints = m ? jointsNamed(m[1] ?? m[2], s.part) : [];
-  return joints.length ? joints.map((j) => j.group) : null;
-}
+const playAsked = (words) => groupsPlayed(words, s.part);
 
 // What turnedUpOrDown() reads, with the pieces where they are on screen: which way is up depends on that.
 function upOrDown(words) {

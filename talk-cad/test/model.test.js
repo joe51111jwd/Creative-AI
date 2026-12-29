@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyLine, emptyPart, evaluate, formatSize, lineReader, paramsUsed, quickEdit, readSizes } from '../src/model.js';
+import { answersYesNo, applyLine, emptyPart, evaluate, formatSize, lineReader, onlyFiller, paramsUsed, quickEdit, readSizes } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -190,4 +190,18 @@ test('a bare number answers the size Claude just asked for', () => {
   assert.equal(quickEdit('60 mm', part, 'mm', ['hole_d']), null, 'too far from the estimate to be this hole');
   assert.equal(quickEdit('8 mm', part, 'mm', ['hole_d', 'width']), null);
   assert.equal(quickEdit('8 mm', part), null);
+});
+
+test('filler is told apart from talk', () => {
+  for (const t of ['Um', 'Umm...', 'Okay so', 'There you go.', 'Oh, well, right', 'YEAH!', 'Hmm, ok. There you go']) assert.equal(onlyFiller(t), true, t);
+  for (const t of ['okay make it longer', 'right side', '', '...', 'so 5', 'there you', 'yes', 'no']) assert.equal(onlyFiller(t), false, t);
+});
+
+test('"yeah" answers a yes or no question, "um" does not', () => {
+  const question = 'Is the hole all the way through?';
+  for (const t of ['Yeah', 'Um, okay.', 'ok', 'Right']) assert.equal(answersYesNo(t, question), true, t);
+  assert.equal(answersYesNo('Um', question), false);
+  assert.equal(answersYesNo('Yeah', 'Is it round or square?'), false);
+  assert.equal(answersYesNo('Yeah', 'How deep is the hole?'), false);
+  assert.equal(answersYesNo('Yeah', ''), false);
 });

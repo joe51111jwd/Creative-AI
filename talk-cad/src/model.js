@@ -418,6 +418,23 @@ function answer(name, value, unit, part, fallbackUnit) {
   return ratio > 0.4 && ratio < 2.5 ? line : null;
 }
 
+// ---------- talk that says nothing ----------
+
+const spokenWords = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+// "Um", "Okay so", "There you go.": nothing in it for Claude to act on.
+export function onlyFiller(text) {
+  const said = spokenWords(text).join(' ');
+  return /^(?:(?:u+m+|u+h+|h+m+|okay|ok|right|yeah|so|well|oh|there you go)(?: |$))+$/.test(said);
+}
+
+// "Yeah" is a real answer when Claude's last question was a yes or no one.
+export function answersYesNo(text, question) {
+  const asked = spokenWords(question);
+  const yesNo = /^(is|are|does|do|did|has|have|can|could|should|would|will|was)$/.test(asked[0]) && !asked.includes('or');
+  return yesNo && spokenWords(text).some((w) => /^(yeah|okay|ok|right)$/.test(w));
+}
+
 // ---------- display ----------
 
 export function formatSize(value, unit) {

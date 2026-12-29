@@ -4,6 +4,7 @@ import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until, 
 
 openPage();
 const spoken = (from = 0) => bench.asked.slice(from).filter((a) => /NEW words/.test(a.prompt));
+const heard = (words) => until((t) => document.querySelector('#heard').textContent === t && !document.querySelector('#heard').classList.contains('partial'), words);
 
 test('the camera and mic start, and the example makes way', async () => {
   await dimsAre('60 mm', '40 mm', '35 mm');
@@ -146,6 +147,9 @@ test('once a repair has changed the part, words wait for it to end', async () =>
 test('a dropped connection keeps the words and offers another try', async () => {
   bench.answers = [new Error('gone'), [{ say: 'Added a rib.' }, { note: 'rib added' }]];
   await speak('there is a rib in the corner');
+  await bench.page.locator('#retry').waitFor();
+  await speak('Um');
+  await heard('Um');
   await bench.page.click('#retry');
   await until(() => document.querySelector('#said').textContent === 'Added a rib.');
   assert.match(spoken().at(-1).prompt, /NEW words:\nthere is a rib in the corner/);
@@ -158,6 +162,47 @@ test('a refusal leaves the part untouched', async () => {
   await bench.page.click('#type button');
   await until(() => document.querySelector('#said').textContent === 'I will not model that.');
   assert.equal(await steps(), 4);
+});
+
+test('filler is shown but not sent, unless it is typed', async () => {
+  await idle();
+  const from = bench.asked.length;
+  await speak('Um');
+  await heard('Um');
+  await speak('Okay, so');
+  await heard('Okay, so');
+  await wait(2000);
+  assert.equal(spoken(from).length, 0);
+  await bench.page.fill('#words', 'okay');
+  await bench.page.click('#type button');
+  for (let i = 0; i < 40 && !spoken(from).length; i++) await wait(100);
+  assert.equal(spoken(from).length, 1);
+  assert.match(spoken(from)[0].prompt, /NEW words:\nokay/);
+});
+
+test('filler neither holds up nor joins the words before it', async () => {
+  await idle();
+  const from = bench.asked.length;
+  bench.answers = [[{ ask: 'Is the hole all the way through?' }]];
+  await speak('the hole looks deep');
+  await speak('Um');
+  await until(() => /all the way through/.test(document.querySelector('#ask').textContent));
+  await idle();
+  assert.equal(spoken(from).length, 1);
+  assert.match(spoken(from)[0].prompt, /NEW words:\nthe hole looks deep/);
+  assert.doesNotMatch(spoken(from)[0].prompt, /^Um$/m);
+});
+
+test('"yeah" is sent when it answers a yes or no question', async () => {
+  const from = bench.asked.length;
+  await speak('Um');
+  await heard('Um');
+  await wait(2000);
+  assert.equal(spoken(from).length, 0);
+  await speak('Yeah');
+  for (let i = 0; i < 40 && !spoken(from).length; i++) await wait(100);
+  assert.equal(spoken(from).length, 1);
+  assert.match(spoken(from)[0].prompt, /NEW words:\nYeah/);
 });
 
 test('showing sides without a word gets them modelled', async () => {

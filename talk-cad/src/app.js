@@ -1,6 +1,6 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
-import { MM, applyLine, clone, emptyPart, formatSize, lineReader, quickEdit, readSizes, toBase } from './model.js';
+import { MM, answersYesNo, applyLine, clone, emptyPart, formatSize, lineReader, onlyFiller, quickEdit, readSizes, toBase } from './model.js';
 import { buildPrompt } from './prompt.js';
 import { connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
@@ -268,7 +268,8 @@ const REC_COMMANDS = [
 function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   why = trace('heard', { text, via }, cause);
   leaveExample();
-  problem('');
+  const filler = via === 'voice' && onlyFiller(text) && !answersYesNo(text, s.ask.text);
+  if (!filler) problem(''); // an "um" must not take the Try again button away
   caption(text);
   const plain = text.toLowerCase().replace(/[.,!?]/g, '').replace(/^(okay|ok|um|uh|now|please|so) /, '').trim();
   const pictures = phrase;
@@ -298,6 +299,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     }
     return save();
   }
+  if (filler) return;
   s.talk.push({ who: 'person', text, fresh: true, event: why });
   if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.' });
   else {

@@ -8,8 +8,9 @@
 //   { id, groups: [a, b], at, along }  a pin that holds a point of both groups together. With
 //                                      `along`, a unit vector, it may slide that way in a slot of group a.
 //   { id, joints: [a, b], ratio }      b moves `ratio` times as far as a, such as two gears.
+//   { id, joints: [a, b], follows }    b stands where a table [[place of a, place of b], ...] says, as on a cam. See followed().
 
-import { applyLine, evaluate, formatSize, jointAxis, movedByTie, paramsUsed, scopeOf } from './model.js';
+import { applyLine, evaluate, formatSize, jointAxis, movedByTie, paramsUsed, scopeOf, tableOf } from './model.js';
 
 const RAD = Math.PI / 180;
 const NEAR = 1e-6; // of the size of the mechanism: closer than this counts as together
@@ -39,7 +40,7 @@ export function mechanismOf(part) {
   });
   return {
     joints: each(part.joints, (j) => ({ ...j, dir: jointAxis(j.axis, scope), at: point(j.at), ...(j.rise !== undefined && { rise: evaluate(j.rise, scope) }) })),
-    ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: jointAxis(t.along) }), ...(t.joints && { ratio: evaluate(t.ratio, scope) }) })),
+    ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: jointAxis(t.along) }), ...(t.joints && (t.follows ? { follows: tableOf(t.follows, scope) } : { ratio: evaluate(t.ratio, scope) })) })),
   };
 }
 
@@ -96,13 +97,53 @@ function pointAndPull(joints, values, group, p) {
   return { q, pulls };
 }
 
+// How steep a table is at its point `i`. It is flat where it turns back or stands still on either side, and nowhere
+// so steep that the curve would overshoot (a monotone cubic). The table goes round, so its two ends are equally steep.
+function steepAt(table, i) {
+  const count = table.length - 1;
+  const [[before, a], [after, b]] = [(i + count - 1) % count, i % count].map((k) => {
+    const wide = table[k + 1][0] - table[k][0];
+    return [wide, (table[k + 1][1] - table[k][1]) / wide];
+  });
+  if (a * b <= 0) return 0;
+  const [u, v] = [2 * after + before, after + 2 * before];
+  return (u + v) / (u / a + v / b);
+}
+
+// Where a table puts the second joint when the first stands at `x`, and how far it moves there per unit of the first.
+// Past its ends the table starts again from where it got to, so that a Geneva wheel moves on with every turn.
+function followed(table, x) {
+  const [[start, low], [end, high]] = [table[0], table.at(-1)];
+  const round = Math.floor((x - start) / (end - start));
+  const place = x - round * (end - start);
+  const i = Math.max(table.findLastIndex(([at]) => at <= place), 0) % (table.length - 1);
+  const [[from, y], [to, next]] = [table[i], table[i + 1]];
+  const [wide, rise, a, b] = [to - from, next - y, steepAt(table, i), steepAt(table, i + 1)];
+  const t = Math.min(Math.max((place - from) / wide, 0), 1);
+  return {
+    value: round * (high - low) + y + rise * t * t * (3 - 2 * t) + wide * t * (1 - t) * (a * (1 - t) - b * t),
+    slope: (6 * rise * t * (1 - t)) / wide + a * (1 - t) * (1 - 3 * t) + b * t * (3 * t - 2),
+  };
+}
+
+// The first place on the way from `from` to `to` where a table is flat, or else `to`. Going no further in one go keeps
+// a piece that is pushed from skipping to another place of the table that would fit as well.
+function upToFlat(table, from, to) {
+  const wide = table.at(-1)[0] - table[0][0];
+  const round = Math.floor((from - table[0][0]) / wide);
+  const way = Math.sign(to - from);
+  const flat = table.slice(1).filter((_, i) => !steepAt(table, i + 1)).flatMap(([at]) => [-1, 0, 1].map((k) => at + (round + k) * wide));
+  return flat.reduce((stop, at) => ((at - from) * way > 1e-9 && (stop - at) * way > 0 ? at : stop), to);
+}
+
 // What is still apart, one row for each direction: { gap, pulls: joint id -> change per unit }.
 function gaps({ joints, ties }, values, size) {
   return ties.flatMap((tie) => {
     if (tie.joints) {
       const [a, b] = tie.joints;
       const unit = joints.find((j) => j.id === b).type === 'slide' ? 1 : size * RAD;
-      return [{ gap: (values[b] - values[a] * tie.ratio) * unit, pulls: new Map([[b, unit], [a, -tie.ratio * unit]]) }];
+      const { value, slope } = tie.follows ? followed(tie.follows, values[a]) : { value: values[a] * tie.ratio, slope: tie.ratio };
+      return [{ gap: (values[b] - value) * unit, pulls: new Map([[b, unit], [a, -slope * unit]]) }];
     }
     const [a, b] = tie.groups.map((g) => pointAndPull(joints, values, g, tie.at));
     const slot = tie.along && chainOf(joints, tie.groups[0]).reduce((v, j) => moveDir(j, values[j.id], v), tie.along);
@@ -144,7 +185,8 @@ function sizeOf({ joints, ties }) {
 // little as possible. Returns the values, or null when the pieces cannot meet there.
 function settle(mechanism, values, held, size) {
   const now = { ...values };
-  const { joints } = mechanism;
+  const { joints, ties } = mechanism;
+  const tables = ties.filter((t) => t.follows);
   const weight = new Map(joints.map((j) => [j.id, j.type === 'slide' ? 1 : 1 / (size * RAD)]));
   for (let round = 0; round < ROUNDS; round++) {
     const rows = gaps(mechanism, now, size);
@@ -153,7 +195,8 @@ function settle(mechanism, values, held, size) {
     const square = pull.map((a, i) => pull.map((b, k) => a.reduce((sum, v, c) => sum + v * b[c], 0) + (i === k ? 1e-9 : 0)));
     const push = solve(square, rows.map((row) => row.gap));
     joints.forEach((j, c) => {
-      now[j.id] -= weight.get(j.id) * pull.reduce((sum, row, i) => sum + row[c] * push[i], 0);
+      const to = now[j.id] - weight.get(j.id) * pull.reduce((sum, row, i) => sum + row[c] * push[i], 0);
+      now[j.id] = tables.reduce((stop, t) => (t.joints[0] === j.id ? upToFlat(t.follows, now[j.id], stop) : stop), to);
     });
   }
   return null;

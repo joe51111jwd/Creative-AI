@@ -489,9 +489,11 @@ export function applySizes(part, lines, longest) {
 
 // The ratio of a tie holds a length only between a hinge and a slide: mm for each degree, or
 // degrees for each mm. One worked out from a size that is a length has changed along with that size.
+// In a table each column of a slide holds lengths.
 function scaleTie(part, t, ratio, inText) {
   if (t.groups) return { ...t, at: scalePlain(t.at, ratio, inText) };
   const [first, second] = t.joints.map((id) => part.joints?.find((j) => j.id === id)?.type === 'slide');
+  if (t.follows) return { ...t, follows: t.follows.map(([a, b]) => [first ? scalePlain(a, ratio, inText) : a, second ? scalePlain(b, ratio, inText) : b]) };
   if (first === second || [...paramsUsed(t, part)].some((n) => isLength(part.params[n]))) return t;
   // Not rounded to a fixed place: a fine thread moves a few thousandths of a mm for each degree.
   const exact = (v) => +v.toPrecision(9);
@@ -704,9 +706,23 @@ function applyJoint(part, j) {
   return { kind: 'joint', id: j.id, changed: true, isNew: i < 0 };
 }
 
-// What makes joints depend on each other, in one of two forms. A pin holds the point `at` of
+// The table of a tie worked out: [place of the first joint, place of the second] for each point.
+export function tableOf(follows, scope) {
+  const table = follows.map((pair) => pair.map((v) => evaluate(v, scope)));
+  const back = table.findIndex(([at], i) => i && at <= table[i - 1][0]);
+  if (back > 0) throw new Error(`the places of the first joint must rise, but ${table[back][0]} comes after ${table[back - 1][0]}`);
+  return table;
+}
+
+// The tie `t` with its joints moving as in `from`, be that a ratio or a table.
+export function tiedAs({ ratio, follows, ...t }, from) {
+  return { ...t, ...(from.follows ? { follows: from.follows } : { ratio: from.ratio }) };
+}
+
+// What makes joints depend on each other, in one of three forms. A pin holds the point `at` of
 // two groups together; with `along`, an axis, it may slide that way in a slot of the first group.
 // A ratio: the second joint moves `ratio` times as far as the first, such as two gears.
+// A table: `follows` holds pairs of where the first joint stands and where the second one then does, as on a cam.
 function applyTie(part, t) {
   if (!isName(t.id)) return { kind: 'error', text: 'a tie has no usable id' };
   const bad = (text) => ({ kind: 'error', text: `tie "${t.id}" ${text}` });
@@ -716,14 +732,21 @@ function applyTie(part, t) {
   let tie;
   try {
     if (t.joints) {
-      if (t.groups) return bad('has both "groups" and "joints": send a pin with "groups" and "at", or a ratio with "joints" and "ratio"');
+      if (t.groups) return bad('has both "groups" and "joints": send a pin with "groups" and "at", or two joints with "joints" and "ratio" or "follows"');
       if (!isPair(t.joints)) return bad('needs "joints" as the ids of two joints');
       if (t.joints[0] === t.joints[1]) return bad(`names joint "${t.joints[0]}" twice: it ties two different joints`);
       const lost = t.joints.find((id) => !joints.some((j) => j.id === id));
       if (lost) return bad(`names joint "${lost}", which is not in the part`);
-      if (t.ratio === undefined || t.ratio === null) return bad('needs "ratio": how far the second joint moves for each degree or mm of the first');
-      evaluate(t.ratio, scope);
-      tie = { id: t.id, joints: t.joints, ratio: t.ratio };
+      const [ratio, follows] = [t.ratio ?? undefined, t.follows ?? undefined];
+      if (ratio !== undefined && follows !== undefined) return bad('has both "ratio" and "follows": send only one of them');
+      if (follows !== undefined) {
+        if (!Array.isArray(follows) || follows.length < 2 || !follows.every((pair) => Array.isArray(pair) && pair.length === 2)) return bad('needs "follows" as at least two pairs [place of the first joint, place of the second]');
+        tableOf(follows, scope);
+      } else {
+        if (ratio === undefined) return bad('needs "ratio": how far the second joint moves for each degree or mm of the first, or "follows": a table of where both stand');
+        evaluate(ratio, scope);
+      }
+      tie = tiedAs({ id: t.id, joints: t.joints }, { ratio, follows });
     } else {
       if (!isPair(t.groups)) return bad('needs "groups" as the names of two groups, or "joints" as the ids of two joints');
       if (t.groups[0] === t.groups[1]) return bad(`names group "${t.groups[0]}" twice: it ties two different groups`);
@@ -737,7 +760,7 @@ function applyTie(part, t) {
       tie = { id: t.id, groups: t.groups, at: t.at, ...(along && { along }) };
     }
   } catch (err) {
-    return bad(`has a mistake in "${t.joints ? 'ratio' : 'at'}": ${err.message}`);
+    return bad(`has a mistake in "${!t.joints ? 'at' : t.follows ? 'follows' : 'ratio'}": ${err.message}`);
   }
   const ties = (part.ties ??= []); // most parts have none
   const at = ties.findIndex((x) => x.id === t.id);
@@ -5331,12 +5354,12 @@ function movesNoOther(j, { joints, ties = [] }) {
     && !ties.some((t) => (t.joints ? t.joints[0] === j.id : t.groups.some((group) => isOn(group))));
 }
 
-// With the ratio of its tie turned round a joint goes to the other side of 0. Where its ends or the motion don't allow that, its axis is turned round
-// under the same ratio, which looks the same.
+// With the ratio or the table of its tie turned round a joint goes to the other side of 0. Where its ends or the motion don't allow that, its axis is turned round
+// under the same tie, which looks the same.
 function otherWay(j, { ties = [], motion }) {
   const tie = ties.find((t) => t.joints?.[1] === j.id);
   const inMotion = motion?.moves.flatMap((m) => m.together ?? [m]).some((m) => m.joint === j.id);
-  if (tie && j.min === -j.max && !inMotion) return { tie: tie.id, line: { tie: { ...tie, ratio: negative(tie.ratio) } } };
+  if (tie && j.min === -j.max && !inMotion) return { tie: tie.id, line: { tie: tiedAs(tie, tie.follows ? { follows: tie.follows.map(([a, b]) => [a, b === 0 ? 0 : negative(b)]) } : { ratio: negative(tie.ratio) }) } };
   const axis = Array.isArray(j.axis) ? j.axis.map((v) => (v === 0 ? 0 : negative(v)))
     : j.axis.startsWith('-') ? `+${j.axis.slice(1)}` : `-${j.axis.replace('+', '')}`;
   return { tie: tie?.id, line: { joint: { ...asWritten(j), axis } } };

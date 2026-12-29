@@ -83,6 +83,66 @@ test('drive_rack_moves_by_the_way_round_the_gear', () => {
   near(drive(rack, still(rack), 'gear', 90).values.rack, 5 * Math.PI);
 });
 
+const LIFT = [[0, 0], [90, 12], [180, 12], [360, 0]];
+const cam = (follows = LIFT) => ({
+  joints: [hinge('cam', [0, 0, 0]), slide('follower', [0, 0, 1])],
+  ties: [{ id: 'lift', joints: ['cam', 'follower'], follows }],
+});
+const lifted = (model, to) => drive(model, still(model), 'cam', to).values.follower;
+
+test('drive_cam_lifts_its_follower_by_the_table_without_overshoot', () => {
+  for (const [at, height] of [...LIFT, [450, 12], [-270, 12], [-90, lifted(cam(), 270)]]) near(lifted(cam(), at), height, 1e-4);
+  for (const at of [90, 100, 135, 179, 180]) near(lifted(cam(), at), 12, 1e-4);
+  const uneven = [[0, 0], [10, 1], [80, 1.5], [90, 20], [200, 21], [360, 0]];
+  for (const table of [LIFT, uneven]) {
+    const heights = Array.from({ length: 361 }, (_, at) => lifted(cam(table), at));
+    table.slice(1).forEach(([to, high], i) => {
+      const [from, low] = table[i];
+      for (let at = from + 1; at <= to; at++) assert.ok((heights[at] - heights[at - 1]) * Math.sign(high - low) >= -1e-4, `turns back at ${at}`);
+      near(heights[to], high, 1e-4);
+    });
+  }
+});
+
+test('drive_a_table_of_two_points_is_a_ratio', () => {
+  for (const at of [-100, 30, 90, 200]) near(lifted(cam([[0, 0], [90, 9]]), at), at / 10, 1e-4);
+});
+
+test('drive_geneva_wheel_turns_once_in_four_turns_and_rests_in_between', () => {
+  const geneva = {
+    joints: [hinge('driver', [0, 0, 0], { max: 1440 }), hinge('wheel', [40, 0, 0])],
+    ties: [{ id: 'step', joints: ['driver', 'wheel'], follows: [[0, 0], [270, 0], [360, 90]] }],
+  };
+  const wheel = (to) => drive(geneva, still(geneva), 'driver', to).values.wheel;
+  [0, 1, 2, 3, 4].forEach((turn) => near(wheel(turn * 360), turn * 90, 1e-3));
+  for (const at of [100, 200, 270]) near(wheel(360 + at), 90, 1e-3);
+  assert.ok(wheel(675) > 100 && wheel(675) < 170);
+});
+
+test('drive_a_pushed_follower_turns_its_cam_only_where_the_table_is_not_flat', () => {
+  const model = cam();
+  const from = (at) => drive(model, still(model), 'cam', at).values;
+  const back = drive(model, from(45), 'follower', 3);
+  assert.equal(back.stuck, null);
+  assert.ok(back.values.cam > 0 && back.values.cam < 45, `${back.values.cam}`);
+  near(lifted(model, back.values.cam), 3);
+  const top = drive(model, from(45), 'follower', 20);
+  assert.equal(top.stuck, 'follower');
+  assert.ok(top.values.follower <= 12.001 && top.values.cam <= 90.001, 'it stays on its side of the cam');
+  const resting = from(135);
+  assert.deepEqual(drive(model, resting, 'follower', 5), { values: resting, stuck: 'follower' });
+});
+
+test('drive_a_gear_takes_a_cam_past_the_places_where_it_rests', () => {
+  const model = cam();
+  model.joints.push(hinge('motor', [50, 0, 0], { min: -7200, max: 7200 }));
+  model.ties.unshift({ id: 'gears', joints: ['motor', 'cam'], ratio: 2 });
+  const { values, stuck } = drive(model, still(model), 'motor', 270);
+  assert.equal(stuck, null);
+  near(values.cam, 540);
+  near(values.follower, 12);
+});
+
 test('drive_pin_in_a_slot_slides_along_it', () => {
   // A crank pin in the upright slot of a slider, which then moves as a pure cosine.
   const yoke = { joints: [hinge('crank', [0, 0, 0]), slide('slider', [1, 0, 0])], ties: [pin('slider', 'crank', [25, 0, 0], { along: [0, 0, 1] })] };
@@ -275,6 +335,22 @@ test('move_tied_moves_only_the_one_joint_when_there_are_no_ties_or_they_cannot_b
   delete sizeless.params.rod_len;
   jointless.ties.push({ id: 'gone', joints: ['cam_turn', 'crank_turn'], ratio: 1 });
   for (const part of [untied, sizeless, jointless]) assert.deepEqual(moveTied(part, 'crank_turn', 500), alone);
+});
+
+test('move_tied_reports_a_follower_that_rests_on_its_cam_as_locked', () => {
+  const part = { ...emptyPart(), params: { lift: { label: 'Lift', value: 12, unit: 'mm', source: 'said' } } };
+  for (const line of [
+    { joint: { id: 'cam_turn', group: 'cam', axis: 'Z', at: [0, 0, 0], min: 0, max: 360 } },
+    { joint: { id: 'follower_slide', type: 'slide', group: 'follower', axis: 'X', min: -50, max: 50 } },
+    { tie: { id: 'lift_by', joints: ['cam_turn', 'follower_slide'], follows: [[0, 0], [90, 'lift'], [180, 'lift'], [360, 0]] } },
+  ]) assert.equal(applyLine(part, line).changed, true);
+  const { values } = moveTied(part, 'cam_turn', 120);
+  near(values.follower_slide, 12);
+  assert.deepEqual(moveTied(part, 'follower_slide', 4, values), { values, stuck: 'follower_slide', locked: true });
+  assert.deepEqual(linkageProblems(part), []);
+  part.joints.forEach((j) => (j.now = values[j.id]));
+  part.params.lift.value = 20;
+  near(poseOf(part).follower_slide, 20);
 });
 
 test('move_in_turn_leaves_a_joint_that_an_earlier_one_brought_to_its_place', () => {

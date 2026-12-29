@@ -278,6 +278,7 @@ test('Claude is told how to tie pieces that move each other, and a part with tie
   assert.match(MOVING, /\nPIECES THAT MOVE EACH OTHER\. /);
   assert.match(MOVING, /\{"tie":\{"id","groups":\["rod","piston"\],"at":\[x,y,z\]\}\}/);
   assert.match(MOVING, /\{"tie":\{"id","joints":\["small_turn","large_turn"\],"ratio":-0\.5\}\}/);
+  assert.match(MOVING, /\{"tie":\{"id","joints":\["cam_turn","follower_slide"\],"follows":\[\[0,0\],\[90,12\],\[180,12\],\[360,0\]\]\}\}/);
   assert.match(MOVING, /every joint that a tie moves, slides too, limits well beyond/);
   assert.match(GUIDE.slice(0, GUIDE.indexOf('\nSHAPE FIRST')), /\n\{"tie":\{.*\n\{"remove":"id"\}.* a tie,/);
   const part = emptyPart();

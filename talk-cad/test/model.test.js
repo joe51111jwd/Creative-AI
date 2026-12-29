@@ -464,6 +464,10 @@ test('ties that make no sense are refused, and the error names what is missing',
     [{ ...mesh, joints: ['crank_turn'] }, /needs "joints"/], [{ ...mesh, joints: ['crank_turn', 'crank_turn'] }, /"crank_turn" twice/],
     [{ ...mesh, joints: ['crank_turn', 'lid'] }, /joint "lid", which is not in the part/],
     [{ ...mesh, ratio: undefined }, /needs "ratio"/], [{ ...mesh, ratio: 'nope/2' }, /"ratio".*unknown size "nope"/],
+    [{ ...mesh, follows: [[0, 0], [90, 5]] }, /both "ratio" and "follows"/],
+    ...[[[0, 0]], [[0, 0], [90]], 'cam', {}].map((follows) => [{ ...mesh, ratio: undefined, follows }, /needs "follows" as at least two pairs/]),
+    [{ ...mesh, ratio: undefined, follows: [[0, 0], [90, 5], [90, 6]] }, /"follows".*must rise, but 90 comes after 90/],
+    [{ ...mesh, ratio: undefined, follows: [[0, 0], [90, 'nope']] }, /"follows".*unknown size "nope"/],
   ]) {
     const res = applyLine(p, { tie });
     assert.equal(res.kind, 'error', JSON.stringify(tie));
@@ -471,6 +475,37 @@ test('ties that make no sense are refused, and the error names what is missing',
   }
   assert.deepEqual(p, before);
   assert.equal(applyLine(p, { tie: { ...pin, groups: ['foot', 'rod'] } }).isNew, true, 'one of the two may stand still');
+});
+
+test('a tie with a table is kept through saving, undo, scaling and turning round', () => {
+  const follows = [[0, 0], [90, 'lift'], [180, 'lift'], [360, 0]];
+  const p = sent({
+    params: { lift: { value: 12, unit: 'mm', source: 'said' } },
+    features: [],
+    joints: [...['cam', 'wheel'].map((id) => ({ id, group: id, axis: 'Z', at: [0, 0, 0], min: -360, max: 360 })), { id: 'rod', type: 'slide', group: 'rod', axis: 'X', min: -30, max: 30 }],
+    ties: [],
+  });
+  const before = clone(p);
+  const tie = { id: 'lift_by', joints: ['cam', 'rod'], follows };
+  assert.equal(applyLine(p, { tie: clone(tie) }).isNew, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(p)).ties, [tie]);
+  assert.equal(applyLine(p, { tie: clone(tie) }).changed, false);
+  assert.match(applyLine(p, { remove: 'lift' }).text, /still used/);
+  assert.equal(withoutChange(p, before, p).ties, undefined);
+
+  const other = clone(p);
+  applyLine(other, { tie: { ...tie, follows: [[0, 0], [360, 5]] } });
+  assert.deepEqual(withoutChange(other, p, other).ties, [tie]);
+
+  applyLine(p, { tie: { id: 'plain', joints: ['cam', 'rod'], follows: [[0, 0], [90, 5], [360, '2+3']] } });
+  applyLine(p, { tie: { id: 'pushed', joints: ['rod', 'cam'], follows: [[0, 0], [10, 45]] } });
+  applyLine(p, { tie: { id: 'step', joints: ['cam', 'wheel'], follows: [[0, 0], [270, 0], [360, 90]] } });
+  scaleWhole(p, 2);
+  assert.equal(p.params.lift.value, 24);
+  assert.deepEqual(p.ties.map((t) => t.follows), [follows, [[0, 0], [90, 10], [360, '4+6']], [[0, 0], [20, 45]], [[0, 0], [270, 0], [360, 90]]]);
+
+  const turned = turnedRound('the rod slides the wrong way', { ...p, features: [{ id: 'rod_body', group: 'rod' }], ties: [tie] });
+  assert.deepEqual(turned.turns.map((t) => t.line), [{ tie: { ...tie, follows: [[0, 0], [90, '-(lift)'], [180, '-(lift)'], [360, 0]] } }]);
 });
 
 test('a size that only a tie uses is kept, and the names in a tie are not sizes', () => {

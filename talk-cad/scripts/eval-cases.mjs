@@ -32,7 +32,7 @@ export function sideOf({ rot = [0, 0, 0], eye, look = [0, 0, 10] }) {
 // without a picture (--no-pictures). They are one text, said in one go, or a list with one text for each turn.
 // A case may have a `look`, what it is made of: `color`, `metalness` and `roughness`, the last two
 // from 0 to 1. What is left out is as in scripts/photo.html, a grey metal.
-// `ties` make joints move together, in either form that src/linkage.js describes. A part without any has no `ties`.
+// `ties` make joints move together, in any form that src/linkage.js describes. A part without any has no `ties`.
 const P = (features, joints = [], ties = []) => ({
   name: 'truth', params: {}, notes: [], features, joints: joints.map((j) => ({ min: 0, now: 0, ...j })), ...(ties.length && { ties }),
 });

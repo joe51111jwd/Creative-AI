@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -564,7 +564,7 @@ function turnRound({ name, turns }) {
         if (tie) r.flipped.add(tie);
         if (line.tie) r.turned.add(id);
       }
-      byHand(`I turned round the way the joint "${id}" moves by hand: ${line.tie ? `the ratio of the tie "${tie}" is now ${line.tie.ratio}` : `its axis is now ${JSON.stringify(line.joint.axis)}`}. Keep it that way unless I ask.`);
+      byHand(`I turned round the way the joint "${id}" moves by hand: ${line.tie ? `the ${line.tie.follows ? 'table' : 'ratio'} of the tie "${tie}" is now ${line.tie.follows ? JSON.stringify(line.tie.follows) : line.tie.ratio}` : `its axis is now ${JSON.stringify(line.joint.axis)}`}. Keep it that way unless I ask.`);
     }
   });
   const names = severalNamed(name, s.part) ?? [name];
@@ -3338,9 +3338,9 @@ function asItStands(mine) {
     if (was && mine.limited.has(joint.id)) Object.assign(joint, { min: was.min, max: was.max, ends: was.ends });
     if (was && mine.flipped.has(joint.id)) joint.axis = was.axis;
   }
-  for (const tie of part.ties ?? []) {
+  for (const [i, tie] of (part.ties ?? []).entries()) {
     const was = mine.flipped.has(tie.id) && mine.part.ties?.find((t) => t.id === tie.id);
-    if (was) tie.ratio = was.ratio;
+    if (was) part.ties[i] = tiedAs(tie, was);
   }
   return part;
 }
@@ -3682,9 +3682,9 @@ function replaceSketch(mine) {
       mine.turned.add(id);
     }
   }
-  for (const { id, joints, ratio } of now.ties ?? []) {
-    const own = mine.flipped.has(id) && s.part.ties?.find((t) => t.id === id);
-    if (own && String(own.joints) === String(joints)) applyLine(s.part, { tie: { ...own, ratio } });
+  for (const theirs of now.ties ?? []) {
+    const own = mine.flipped.has(theirs.id) && s.part.ties?.find((t) => t.id === theirs.id);
+    if (own && String(own.joints) === String(theirs.joints)) applyLine(s.part, { tie: tiedAs(own, theirs) });
   }
   settleJoints(mine);
   const madeLonger = (name) => now.params[name]?.source === 'guess' && now.params[name].value !== mine.part.params[name]?.value;
@@ -4065,7 +4065,7 @@ function asTheyLeftIt(line, mine) {
   if (mine.removed.has(line.feature?.id) || (mine.emptied.size && needsRemoved(line, mine))) return null;
   if (line.feature) return mine.typed.size ? { ...line, feature: withTyped(line.feature, mine.typed, s.part) } : line;
   const tie = mine.flipped.has(line.tie?.id) && s.part.ties?.find((t) => t.id === line.tie.id);
-  if (tie && String(tie.joints) === String(line.tie.joints)) return { ...line, tie: { ...line.tie, ratio: tie.ratio } };
+  if (tie && String(tie.joints) === String(line.tie.joints)) return { ...line, tie: tiedAs(line.tie, tie) };
   const joint = line.joint && s.part.joints?.find((j) => j.id === line.joint.id);
   if (!joint) return line;
   const { id, axis, now, min, max } = asWritten(joint);

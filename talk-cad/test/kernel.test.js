@@ -244,6 +244,36 @@ test.slow('repeat keeps copies that only share their outer box, and drops real t
   assert.equal(made({ ...coil, at: [0, 0, 4.5] }, both), 1);
 });
 
+test('twins and mirror images are told apart without cutting them with each other', (t) => {
+  const spy = t.mock.method(_3DShape.prototype, 'intersect');
+  const made = (f, repeat = { mirror: 'Y' }) => {
+    const out = kernel.build(part([block(100, 60, 20), { id: 'a', at: [0, 0, 20], ...f, repeat }]), { ghosts: ['a'] });
+    clean(out);
+    return [out.ghosts.a.length, out.volume];
+  };
+  const square = (w, more) => ({ kind: 'rect', w, h: w, ...more });
+  const stud = { type: 'loft', sections: [{ h: 0, shape: square(12) }, { h: 20, shape: square(6) }], round: 1 };
+  const row = { linear: { count: 4, step: [22, 0, 0], centered: true } };
+  const start = process.cpuUsage();
+  let [count, volume] = made({ ...stud, at: [15, 0, 20] });
+  assert.equal(count, 1);
+  near(volume, 121646.57);
+  [count, volume] = made(stud, [row, { mirror: 'Y' }]);
+  assert.equal(count, 4);
+  near(volume, 126586.27);
+  const { user, system } = process.cpuUsage(start);
+  assert.ok((user + system) / 1e6 < 15, `took ${(user + system) / 1e6} s`); // over 100 s when they were cut
+  assert.equal(made({ ...stud, round: undefined, hollow: { t: 1, open: ['+Z'] } })[0], 1);
+
+  // The same box, but another shape: a wedge leans to one side, and a twisted bar only turns the other way.
+  [count, volume] = made({ type: 'extrude', depth: 20, shape: { kind: 'path', points: [[-10, -8], [10, -8], [10, 8]] } });
+  assert.equal(count, 2);
+  near(volume, 120000 + (20 * 16 - (20 * 8) / 2) * 20); // each is half of the box, and a quarter of it is in both
+  const twisted = { type: 'loft', sections: [0, 1, 2, 3].map((i) => ({ h: i * 8, shape: square(14, { angle: i * 15 }) })) };
+  assert.equal(made(twisted)[0], 2);
+  assert.equal(spy.mock.callCount(), 0);
+});
+
 test('profiles: slot, hexagon, ring, path with arc and corner radius', () => {
   const vol = (shape) => {
     const out = kernel.build(part([{ id: 'a', type: 'extrude', depth: 1, shape }]));

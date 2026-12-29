@@ -32,6 +32,10 @@ const NOTHING = 'it removes nothing: it does not touch the solid';
 const DOME = [16.6, 33.2, 49.8, 66.4, 83]; // where along the quarter turn of a dome its sections lie, in degrees; uneven steps make it bulge
 const HIDDEN = 'it adds nothing: it lies wholly inside the body, so remove it or move it to where it shows';
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
+const SPOTS = 60; // on so many points of a copy it is looked at whether it lies on another one
+const MOST_FACES = 200; // a copy with more faces than this is compared with another one by cutting them
+// The lines two copies are weighed about: together they tell every way a weight can be spread, up to its second moments.
+const TURNS = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]];
 const FEW = 4; // edges to round that do not meet are tried at least so many at once, as long as that goes
 const RING = 8; // from so many copies all the way round, a cut in a round body is made in one sector and repeated
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
@@ -314,8 +318,9 @@ export function createKernel(r) {
 
   // The exact box around a body, measured once for the same reason.
   const boxes = new WeakMap();
+  const boxFrom = new WeakMap(); // shifted or mirrored copy -> gives its box from that of its original, which is far quicker
   function boxOf(shape) {
-    if (!boxes.has(shape)) boxes.set(shape, shape.boundingBox.bounds);
+    if (!boxes.has(shape)) boxes.set(shape, boxFrom.get(shape)?.() ?? shape.boundingBox.bounds);
     return boxes.get(shape);
   }
 
@@ -1727,7 +1732,14 @@ export function createKernel(r) {
         const step = rep.linear.step.map(num);
         const from = rep.linear.centered ? -(n - 1) / 2 : 0;
         if (n > 200) throw new Error('too many copies');
-        for (const s of out) for (let i = 0; i < n; i++) next.push(s.clone().translate(step.map((v) => v * (from + i))));
+        for (const s of out) {
+          for (let i = 0; i < n; i++) {
+            const by = step.map((v) => v * (from + i));
+            const copy = s.clone().translate(by);
+            boxFrom.set(copy, () => boxOf(s).map((p) => add(p, by)));
+            next.push(copy);
+          }
+        }
       } else if (rep.circle) {
         const n = Math.round(num(rep.circle.count));
         const ax = axisOf(rep.circle.axis);
@@ -1737,7 +1749,16 @@ export function createKernel(r) {
         if (n > 200) throw new Error('too many copies');
         for (const s of out) for (let i = 0; i < n; i++) next.push(s.clone().rotate(step * i, center, ax.dir));
       } else if (rep.mirror) {
-        for (const s of out) next.push(s, mirrored(s, rep.mirror, num(rep.at ?? 0)));
+        const at = num(rep.at ?? 0);
+        const across = AXES[axisOf(rep.mirror).letter];
+        for (const s of out) {
+          const copy = mirrored(s, rep.mirror, at);
+          boxFrom.set(copy, () => {
+            const [p, q] = boxOf(s).map((c) => c.map((v, k) => (across[k] ? 2 * at - v : v)));
+            return [Math.min, Math.max].map((pick) => p.map((v, k) => pick(v, q[k])));
+          });
+          next.push(s, copy);
+        }
       } else throw new Error('unknown repeat');
       out = next;
     }
@@ -1748,7 +1769,7 @@ export function createKernel(r) {
   // `fills` gives the solids to compare when the boxes of two copies match.
   function distinct(list, f, fills = () => list) {
     if (!f.repeat) return list;
-    const boxes = list.map((s) => s.boundingBox.bounds.flat());
+    const boxes = list.map((s) => boxOf(s).flat());
     const kept = [];
     list.forEach((_, i) => {
       const twin = (j) => boxes[i].every((v, k) => Math.abs(v - boxes[j][k]) < TOL) && sameSpace(fills()[i], fills()[j]);
@@ -1757,16 +1778,90 @@ export function createKernel(r) {
     return kept.map((i) => list[i]);
   }
 
+  // Whether two solids with the same box fill the same space, but for a thousandth of it. Cutting them with
+  // each other can take tens of seconds, so that is only for what their weight and their skins leave open.
   function sameSpace(a, b) {
-    const [va, vb] = [a, b].map((s) => r.measureVolume(s));
-    const slack = va * 1e-3;
-    return Math.abs(va - vb) < slack && r.measureVolume(a.intersect(b)) > va - slack;
+    const box = boxOf(a);
+    const [ma, mb] = [a, b].map((s) => massOf(s, box));
+    const slack = ma.volume * 1e-3;
+    if (Math.abs(ma.volume - mb.volume) >= slack) return false;
+    if (leastApart(ma, mb, box) > slack * 2) return false;
+    return sameSkin(a, b, slack) ?? r.measureVolume(a.intersect(b)) > ma.volume - slack;
+  }
+
+  // The volume of a solid, its middle, and how hard it is to turn about lines through the middle of the box.
+  function massOf(solid, [low, high]) {
+    const oc = r.getOC();
+    const mass = r.measureShapeVolumeProperties(solid);
+    const middle = new oc.gp_Pnt(...between(low, high));
+    const turning = TURNS.map((way) => {
+      const dir = new oc.gp_Dir(...way);
+      const line = new oc.gp_Ax1(middle, dir);
+      const found = mass.wrapped.MomentOfInertia(line);
+      for (const used of [line, dir]) used.delete();
+      return found;
+    });
+    const found = { volume: mass.volume, center: mass.centerOfMass, turning };
+    for (const used of [middle, mass]) used.delete();
+    return found;
+  }
+
+  // How much of one solid at least lies outside the other, when both are as large and lie in the box: moving a bit
+  // of it from end to end shifts the middle by no more than the box is long, and the turning likewise.
+  function leastApart(a, b, [low, high]) {
+    const shifts = a.center.map((v, k) => (a.volume * Math.abs(v - b.center[k])) / (high[k] - low[k]));
+    const turns = a.turning.map((v, i) => Math.abs(v - b.turning[i]) / (dist(low, high) / 2) ** 2);
+    return Math.max(...shifts, ...turns);
+  }
+
+  // Whether the skin of one solid lies on that of another as large, looked at in points spread over its area and one
+  // or more on every face. A distance counts by the area it stands for, as that makes the volume between the skins: two
+  // roundings of a tiny corner differ by a little. Null when that does not tell. Skins and not solids, as a point
+  // inside is no distance away.
+  function sameSkin(a, b, slack) {
+    const [low, high] = boxOf(a);
+    const faces = a.faces;
+    if (faces.length > MOST_FACES) return null;
+    const skin = b.faces.map((face) => ({ face, box: looseBox(face) }));
+    const meshes = faces.map((face) => trianglesOf(face, dist(low, high) / 200));
+    if (meshes.some((m) => !m.length)) return null;
+    const areaOf = ([p, q, s]) => size(cross(add(q, p, -1), add(s, p, -1))) / 2;
+    const area = meshes.flat().reduce((sum, t) => sum + areaOf(t), 0);
+    const enough = slack / area / 10;
+    // Measured to the faces whose boxes are nearest first, until no other can be nearer or it hardly matters.
+    const away = (p) => {
+      const near = skin.map(({ face, box: [from, to] }) => ({ face, least: size(p.map((v, k) => Math.max(from[k] - v, v - to[k], 0))) })).sort((x, y) => x.least - y.least);
+      const spot = r.makeVertex(p);
+      let found = Infinity;
+      for (const { face, least } of near) {
+        if (found <= enough || least >= found) break;
+        found = Math.min(found, r.measureDistanceBetween(spot, face));
+      }
+      spot.delete();
+      return found;
+    };
+    try {
+      let [passed, taken, sum] = [0, 0, 0];
+      for (const t of meshes.flat()) {
+        passed += areaOf(t);
+        for (; taken < SPOTS && passed >= ((taken + 0.5) * area) / SPOTS; taken++) {
+          sum += away(t[taken % 3]); // a corner, as only those lie on the face itself
+        }
+        // What lies between the skins is on both sides, so about twice what one solid has outside the other.
+        if ((sum * area) / SPOTS > slack * 20) return false;
+      }
+      if ((sum * area) / SPOTS > slack) return null;
+      const gaps = meshes.reduce((all, m) => all + m.reduce((n, t) => n + areaOf(t), 0) * Math.max(...m[Math.floor(m.length / 2)].map(away)), 0);
+      return gaps <= slack || null;
+    } catch {
+      return null; // it cannot be measured
+    }
   }
 
   const overlap = (a, b) => [0, 1, 2].every((k) => a[0][k] < b[1][k] + TOL && b[0][k] < a[1][k] + TOL);
 
   function apart(list) {
-    const boxes = list.map((s) => s.boundingBox.bounds);
+    const boxes = list.map(boxOf);
     return boxes.every((a, i) => boxes.slice(i + 1).every((b) => !overlap(a, b)));
   }
 

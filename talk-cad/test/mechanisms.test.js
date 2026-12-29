@@ -64,6 +64,10 @@ test('things with linked pieces are found by the names people say', () => {
     ],
     'Universal joint': ['a universal joint', 'a U-joint', 'two u joints', 'a cardan joint', 'the cardan shaft'],
     Ratchet: ['a ratchet', 'the pawl', 'a ratchet wheel', 'a ratchet and pawl', 'a pawl and a ratchet wheel'],
+    'Click stop': [
+      'a lever that clicks into positions', 'a lever that clicks into three positions', 'a knob that clicks into place', 'an arm which clicks into position', 'a slide that clicks in 7 positions', 'a dial clicking between 12 positions',
+      'a click stop', 'a knob with click stops', 'a detent', 'a ball detent', 'a knob with eight detents', 'an indexing knob', 'an index plunger', 'two indexing pins', 'a ball catch', 'ball catches', 'a spring plunger',
+    ],
     'Geneva drive': ['make a geneva drive with six slots', 'a Geneva wheel', 'the Geneva mechanism', 'a Maltese cross', 'two Maltese crosses', 'an indexing table', 'an indexing wheel', 'an intermittent drive'],
     'Clockwork with a pendulum': ['escapement', 'an anchor escapement', 'a pendulum clock', 'two pendulum clocks', 'clockwork', 'clockwork with a pendulum', 'a clock movement', 'a clock mechanism', 'the clock gears', 'an escape wheel with 30 teeth', 'a pair of clock hands at 12 to 1'],
     'Scissors or pliers': ['scissors'],
@@ -121,6 +125,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'crane your neck', 'an origami crane', 'hoist it up',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross', 'a slotted screw', 'return it quickly',
     'a clock', 'a clock stand', 'a wall clock case', 'a stand for an alarm clock', 'turn it clockwise', 'my hands', 'it runs like clockwork', 'a clockwork toy', 'a case for a quartz clock movement',
+    'a lid that clicks into place', 'the battery clicks into place', 'the two halves click into place', 'when I click stop', 'click stop recording', 'click on it', 'a ball', 'catch the ball', 'a position',
     'a trip to Geneva', 'a Maltese dog', 'my index finger', 'hold it in your hand', 'a notch for your finger', 'bend it with your fingers', 'on the other hand',
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
@@ -475,6 +480,72 @@ test('the load on a ratchet presses the pawl in, and the pawl clicks once for ea
       near(values.pawl, up);
     }
     near(ride(joints, ties, 'wheel', -90).wheel, 0);
+  }
+});
+
+test('a click stop leaves a pen, a ratchet, a Geneva drive and a snap-on lid to their own notes', () => {
+  assert.deepEqual(findAll('', 'a click pen'), ['Ballpoint pen']);
+  assert.deepEqual(findAll('', 'a click pen that clicks into place'), ['Ballpoint pen']);
+  assert.deepEqual(findAll('', 'a ballpoint pen'), ['Ballpoint pen']);
+  assert.deepEqual(findAll('', 'a ratchet'), ['Ratchet']);
+  assert.deepEqual(findAll('', 'a ratchet that clicks into place'), ['Ratchet']);
+  assert.deepEqual(findAll('', 'an indexing table that clicks into six positions'), ['Geneva drive']);
+  assert.deepEqual(findAll('', 'a snap-on lid, it clicks into place'), ['Box with a snap-on lid']);
+  assert.deepEqual(findAll('', 'a ratchet with a ball detent'), ['Ratchet', 'Click stop']);
+  assert.deepEqual(findAll('Box', 'add a lever that clicks into three positions'), ['Click stop']);
+});
+
+test('the ball of a click stop lies in a dimple at every set position and is out of them in between', () => {
+  const name = 'Click stop';
+  says(name, '0.1 to 0.2 of D', 's = 360/n', 's = W/(n - 1)', 'a = 57.3 * sqrt(h * (D - h)) / R', 'a below 0.4 * s', 'D/2 - h outside the face', '0.2 to 0.3 mm wider than D', 'at 0, -s, -2*s', 'at 0, s, 2*s', 'from 0 to (n - 1) * s');
+  const follows = JSON.parse(MECHANISMS.find((m) => m.name === name).about.match(/\[\[0,0\].*?\]\]/)[0]);
+  const lever = { n: 3, s: 90 / 2, D: 6, R: 12 };
+  const knob = { n: 12, s: 360 / 12, D: 4, R: 14 };
+  for (const { n, s, D, R } of [lever, knob]) for (const deep of [0.1, 0.15, 0.2]) for (const carried of [false, true]) {
+    const h = deep * D;
+    const a = (57.3 * Math.sqrt(h * (D - h))) / R;
+    assert.ok(a < 0.4 * s);
+    // The face with the dimples is at z = 0 and the ball comes from below, held by the base or carried by the lever.
+    const seat = [R, 0, h - D / 2];
+    const size = (value) => ({ value, unit: 'mm', source: 'guess' });
+    const part = {
+      ...emptyPart(),
+      params: { a: size(a), h: size(h), s: size(s) },
+      joints: [
+        { id: 'turn', group: 'lever', type: 'hinge', axis: '+Z', at: [0, 0, 0], min: 0, max: (n - 1) * s, now: 0 },
+        { id: 'press', group: 'ball', ...(carried && { on: 'lever' }), type: 'slide', axis: '-Z', min: 0, max: 'h', now: 0 },
+      ],
+      ties: [{ id: 'click', joints: ['turn', 'press'], follows }],
+    };
+    assert.deepEqual(linkageProblems(part), []);
+    const mechanism = mechanismOf(part);
+    const dimples = Array.from({ length: n }, (_, k) => {
+      const at = ((carried ? k : -k) * s * Math.PI) / 180;
+      return [R * Math.cos(at), R * Math.sin(at), seat[2]];
+    });
+    const rim = Math.sqrt((D / 2 + 0.1) ** 2 - seat[2] ** 2);
+    const edge = ([x, y]) => Array.from({ length: 72 }, (_, i) => [x + rim * Math.cos((i * Math.PI) / 36), y + rim * Math.sin((i * Math.PI) / 36), 0]);
+    const at = (turn) => {
+      const { values, stuck } = drive(mechanism, { turn: 0, press: 0 }, 'turn', turn);
+      assert.equal(stuck, null);
+      const holes = (points) => points.map((p) => (carried ? p : pointAt(mechanism.joints, values, 'lever', p)));
+      return { values, holes, ball: pointAt(mechanism.joints, values, 'ball', seat) };
+    };
+    const apart = (p, q) => Math.hypot(...p.map((v, i) => v - q[i]));
+    for (let k = 0; k < n; k += 1) {
+      const { values, holes, ball } = at(k * s);
+      near(values.press, 0);
+      near(apart(ball, holes(dimples)[k]), 0);
+      if (k < n - 1) near(at((k + 0.5) * s).ball[2] + D / 2, 0);
+    }
+    for (let turn = 0; turn <= s; turn += s / 60) {
+      const { holes, ball } = at(turn);
+      const closest = holes(dimples).slice(0, 2);
+      if (closest.some((p) => Math.hypot(p[0] - ball[0], p[1] - ball[1]) < rim)) {
+        const gap = Math.min(...dimples.slice(0, 2).flatMap((p) => holes(edge(p))).map((p) => apart(p, ball))) - D / 2;
+        assert.ok(gap > 0, `the ball runs into the edge by ${-gap} at ${turn}`);
+      } else assert.ok(ball[2] + D / 2 < 1e-3, `the ball runs into the face at ${turn}`);
+    }
   }
 });
 

@@ -406,6 +406,32 @@ Ties: one from wheel to pawl with "follows", one tooth long, which then repeats:
 Moves: the wheel turns the free way, and the pawl rises and drops once for each tooth.`,
   },
   {
+    name: 'Click stop',
+    words: [
+      'click stop', 'click position', 'detent', 'ball catch', 'ball plunger', 'spring plunger', 'index plunger', 'indexing plunger', 'index pin', 'indexing pin', 'index knob', 'indexing knob',
+      'clicks into place', 'that clicks into place',
+    ],
+    yields: ['Ballpoint pen', 'Ratchet', 'Geneva drive', 'Box with a snap-on lid'],
+    apart: / (?:detent|plunger|ball catch|click stop|index(?:ing)? (?:pin|knob))/,
+    // The dimples and the table are tried against each other in test/mechanisms.test.js.
+    about: `Bodies: a base, the moving piece (a knob, lever, arm or slide) with one dimple for each position, a ball that drops into them, a spring behind the ball and a set screw behind the spring.
+Moving piece: it turns on a shaft or bolt in the base, or slides in a guide, with a flat face that passes the base with a gap of 0.2 to 0.4 mm and is held there by a head, washer or clip, or the ball pushes it away instead of clicking.
+Ball: D across, 0.1 to 0.2 of the knob's width, a steel ball of 3, 4, 5 or 6 mm, and at least 4 mm where the dimples are printed. A pin with a round nose does the same.
+Which piece carries it: the base as a rule, with the dimples in the moving piece, so that spring and screw stay in reach. On a long lever or arm over a fixed plate the arm carries ball, spring and screw, and the dimples are in the plate.
+Dimples: h deep, 0.1 to 0.2 of D, 0.15 as a rule, and at least 0.6 mm when printed. Then their sides slant and the ball can be pushed out by hand: at R that takes about 0.75 times the force of the spring at 0.1, once at 0.15 and 1.3 times at 0.2. Beyond 0.25 it jams. Cut each with a "sphere" step, "op":"cut", around the middle of the ball as it lies in the dimple, D/2 - h outside the face, and 0.2 to 0.3 mm wider than D.
+Places: the middles of the dimples lie on a circle of radius R round the axis, 0.3 to 0.42 of the knob's width. For n positions all the way round the step is s = 360/n degrees. For n positions over a sweep of W degrees, both ends counted, it is s = W/(n - 1): three over 90 degrees are 45 apart. On a slide s is in mm, along a straight row.
+Room: the ball climbs out over a = 57.3 * sqrt(h * (D - h)) / R degrees, on a slide a = sqrt(h * (D - h)) mm. Keep a below 0.4 * s, with a larger R or a smaller ball, or the dimples run into each other.
+Which way: the first dimple is at the ball with the joint at 0. Dimples in the moving piece follow each other against its positive way, at 0, -s, -2*s and so on from the ball, as each has to come to the ball. Dimples in the fixed piece go the positive way, at 0, s, 2*s.
+Hole: straight behind the ball, square to the face, 0.2 to 0.3 mm wider than D and 3 to 4 times D deep, with at least 2 mm of wall around it. It is open to the dimples, and the set screw closes its other end, so that turning the screw sets how hard it clicks. 3.3 mm for a ball of 3 mm is also the tapping drill for M4, and 4.2 for one of 4 mm that for M5. Without a screw it is a blind hole with 1.5 to 2 mm of floor.
+Spring: a "spring" step, 0.8 to 0.9 of D across, wire 0.1 of D, 1.5 to 2.5 times D long, from the screw to the ball. It can still be pressed together by more than h.
+Printed instead of ball and spring: a tongue of the same piece, cut free on three sides, 1.2 to 2 mm thick, at least 12 times as long as thick, with a round nose at its free end for the ball. Behind it is room for it to bend by h + 0.5 mm. It is printed lying flat, so that the layers run along it.
+Click or lock: slanted sides give a click that a harder push gets past. For a firm lock use a pin with straight sides, 5 to 10 mm across, in holes 0.2 mm wider and 0.5 to 1 times its width deep, with the spring behind a collar and a pull knob on its outer end. It comes out only when the knob is pulled.
+Ends: with less than a full turn, a stop at each end, such as a pin on the base in a curved slot of the moving piece.
+Joints: the moving piece has one hinge about its shaft, or one slide, modelled in its first position at 0, with limits from 0 to (n - 1) * s, or 0 to 360 when it goes all the way round. The app does not hold a joint at its clicks or behind a lock pin: say so. A lock pin is a group of its own with a slide away from the holes, from 0 to its depth in them + 1 mm, and no tie.
+Ties: none are needed, and then ball and spring are in the group of the piece that carries them. When the ball is to be seen moving, it is a group of its own with a slide straight away from the dimples, from 0 to h, "on" the piece that carries it if that one moves, and one tie from the moving piece to the ball with "follows", one step long, which then repeats: [[0,0],["a/4","0.48*h"],["a/2","0.78*h"],["a","h"],["s-a","h"],["s-a/2","0.78*h"],["s-a/4","0.48*h"],["s",0]], with a, h and s written out as numbers or as expressions of the sizes. The spring stays as it is drawn. A tongue gets a hinge at its root in place of the slide, with 57.3 * h / its length in place of h.
+Moves: the moving piece turns or slides from position to position. The ball lies in a dimple at each, is pushed back into its hole by h on the way, and drops into the next.`,
+  },
+  {
     name: 'Geneva drive',
     words: ['geneva drive', 'geneva wheel', 'geneva mechanism', 'maltese cross', 'indexing table', 'indexing wheel', 'intermittent drive'],
     // Each table is the formula under "Ties", in quarters of the way that the pin is in its slot.
@@ -844,7 +870,10 @@ Moves: the lid comes straight up and off without turning. The lip bends in as th
   },
 ];
 
-const plain = (text) => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+// "Clicks into three positions" and the like all become "clicks into place": one pattern, as a word for each would make every lookup slow.
+// With "that" in the name it stays whole in "add a lever that clicks into place".
+const CLICKS = new RegExp(` (that |which )?click(?:s|ing)? (?:into|in|at|between) (?:places?|(?:(?:set|fixed|different|several|each|its|two|seven|nine|${MORE.join('|')}|\\d+) )?positions?)(?= )`, 'g');
+const plain = (text) => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `.replace(CLICKS, (_, that) => ` ${that ? 'that ' : ''}clicks into place`);
 
 const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((word) => [word, mechanism])));
 
@@ -859,15 +888,20 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // The iris of an eye and the flower are no mechanism.
 // A clockwork toy is wound up and has no pendulum, and a quartz movement is bought whole.
 // A holder for a pump is no pump.
+// A lid or battery that clicks into place is a snap fit, and who clicks stop uses a computer.
 // The pantograph on the roof of a train takes current from a wire and copies nothing.
 // A water pump with a piston is a piston pump, not a gear pump.
 // A head for a tripod is no tripod, nor is a tripod mount. A telescopic sight is an optic.
 // A stand for an umbrella has no ribs.
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
 const TRIPOD = '(?<! (?:(?:for|on|onto|to) (?:an?|the|any)(?: \\w+)?|my|your) )tripod(?! (?:head|mount|adapter|plate|screw|thread|socket))';
+const SNAPS = '(?<! (?:lid|cover|cap|case|box|battery|batteries|panel|half|halves|part|parts|piece|pieces|lids|covers|caps|panels) (?:that )?)';
 const HOLDS = '(?:stand|holder|base|foot|rack|hook|handle|grip|clip|clamp|mount|bracket|hanger|weight|cover|sleeve)s?';
 const shade = (word) => `(?<! ${HOLDS} (?:for|of|on|to) (?:(?:an?|the|my|your|our)(?: \\w+)? )?)${word}(?!s? ${HOLDS} )`;
 const ONLY = {
+  'clicks into place': `${SNAPS}clicks into place`, 'that clicks into place': `${SNAPS}that clicks into place`,
+  'click stop': '(?<! (?:i|you|we|they|to|and|then|just|please) )click stop(?! (?:button|recording|sharing) )',
+  'ball catch': 'ball catch(?! (?:game|toy)s? )',
   ...Object.fromEntries(['umbrella', 'parasol', 'sunshade', 'sun shade'].map((word) => [word, shade(word)])),
   robot: '(?<=^ )robot(?=s? $)',
   gimbal: 'gimbal(?! joint)',

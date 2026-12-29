@@ -566,14 +566,37 @@ export function createKernel(r) {
     return Math.abs(va - vb) < slack && r.measureVolume(a.intersect(b)) > va - slack;
   }
 
+  const overlap = (a, b) => [0, 1, 2].every((k) => a[0][k] < b[1][k] + TOL && b[0][k] < a[1][k] + TOL);
+
   function apart(list) {
     const boxes = list.map((s) => s.boundingBox.bounds);
-    for (let i = 0; i < boxes.length; i++) {
-      for (let j = i + 1; j < boxes.length; j++) {
-        if ([0, 1, 2].every((k) => boxes[i][0][k] < boxes[j][1][k] + TOL && boxes[j][0][k] < boxes[i][1][k] + TOL)) return false;
+    return boxes.every((a, i) => boxes.slice(i + 1).every((b) => !overlap(a, b)));
+  }
+
+  // Says how many copies of a cut do not touch the body. Boxes are compared first;
+  // only a short row is also measured, as that takes longer.
+  function reportMisses(body, list, f, warn) {
+    if (list.length < 2) return;
+    const whole = body.boundingBox.bounds;
+    const solids = once(() => body.solids);
+    const misses = list.filter((s) => {
+      if (!overlap(whole, s.boundingBox.bounds)) return true;
+      if (list.length > 20) return false;
+      try {
+        // Solid by solid: measured to a compound, a copy enclosed in it seems to be away from it.
+        return !solids().some((b) => s.solids.some((t) => r.measureDistanceBetween(b, t) < TOL));
+      } catch {
+        return false; // it cannot be measured, and the cut itself is fine
       }
-    }
-    return true;
+    });
+    if (!misses.length) return;
+    const [low, high] = misses[0].boundingBox.bounds;
+    const center = between(low, high).map((v, k) => {
+      // A stepped through hole is far longer than the part: take the middle of what lies beside the part.
+      const [a, b] = [Math.max(low[k], whole[0][k]), Math.min(high[k], whole[1][k])];
+      return +(f.type === 'hole' && (f.cbore || f.csink) && a < b ? (a + b) / 2 : v).toFixed(2);
+    });
+    warn(`${misses.length} of ${list.length} copies do not touch the part, the first one with its centre at [${center.join(', ')}]`);
   }
 
   const combine = (body, list, how) => {
@@ -922,12 +945,14 @@ export function createKernel(r) {
         out = combine(body, list, 'cut');
         if (Math.abs(before - r.measureVolume(out)) > 1e-6) {
           warn(`its start point missed the part, so it was moved to ${ax.letter.toLowerCase()} = ${+level.toFixed(2)}`);
+          reportMisses(body, list, f, warn);
           return out;
         }
       }
       throw new Error('it removes nothing: it does not touch the solid');
     }
     if (r.measureVolume(out) < 1e-6) throw new Error('it removes the whole part');
+    reportMisses(body, list, f, warn);
     return out;
   }
 

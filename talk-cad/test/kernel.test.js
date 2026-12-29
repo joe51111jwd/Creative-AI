@@ -790,6 +790,40 @@ test('separate pieces and no-op cuts are called out', () => {
   assert.match(out.problems[0].text, /removes nothing/);
 });
 
+test('copies of a cut that miss the part are counted, with the centre of the first', () => {
+  const says = (text, ...steps) => {
+    const out = kernel.build(part([block(60, 40, 20), ...steps]));
+    assert.deepEqual(out.problems, [{ id: steps.at(-1).id, level: 'warning', text }]);
+    return out;
+  };
+  const hole = { id: 'h', type: 'hole', at: [[0, 0, 20], [200, 0, 20]], d: 5 };
+  const groove = { id: 'g', type: 'extrude', op: 'cut', at: [0, 0, 18], depth: 4, shape: { kind: 'rect', w: 2, h: 50 } };
+  const row = (count, step) => ({ repeat: { linear: { count, step: [step, 0, 0] } } });
+  near(says('1 of 2 copies do not touch the part, the first one with its centre at [200, 0, 20]', hole).volume, 48000 - PI * 6.25 * 20);
+  says('1 of 2 copies do not touch the part, the first one with its centre at [200, 0, 10]', { ...hole, cbore: { d: 10, depth: 3 } });
+  says('2 of 6 copies do not touch the part, the first one with its centre at [40, 0, 20]', { ...groove, ...row(6, 10) });
+  says('14 of 30 copies do not touch the part, the first one with its centre at [32, 0, 20]', { ...groove, ...row(30, 2), shape: { kind: 'rect', w: 1, h: 50 } });
+  // The box of the part reaches over the corner that was cut away, so only measuring finds this one.
+  const corner = { id: 'c', type: 'extrude', op: 'cut', at: [20, 10, 0], depth: 20, shape: { kind: 'rect', w: 20, h: 20 } };
+  says('1 of 2 copies do not touch the part, the first one with its centre at [22, 12, 20]', corner, { ...hole, at: [[0, 0, 20], [22, 12, 20]] });
+});
+
+test('a moved row of holes also says which ones still miss', () => {
+  const out = kernel.build(part([block(60, 40, 20), { id: 'h', type: 'hole', at: [[0, 0, 50], [200, 0, 50]], d: 5, depth: 4 }]));
+  assert.deepEqual(out.problems.map((p) => p.text.split(',')[0]), ['its start point missed the part', '1 of 2 copies do not touch the part']);
+});
+
+test('a row of cuts that all touch the part is not reported', () => {
+  const row = { linear: { count: 4, step: [10, 0, 0] } };
+  const groove = { id: 'g', type: 'extrude', op: 'cut', at: [0, 0, 18], depth: 4, shape: { kind: 'rect', w: 2, h: 50 }, repeat: row };
+  clean(kernel.build(part([block(60, 40, 20), groove]))); // the last one runs off the edge
+  const holes = { id: 'h', type: 'hole', at: [[-10, 0, 20], [10, 0, 20]], d: 5 };
+  clean(kernel.build(part([block(60, 40, 20, { hollow: { t: 2, open: '-Z' } }), holes])));
+  clean(kernel.build(part([block(60, 40, 20), { id: 's', type: 'shell', t: 2, open: ['+Z'] }, { ...holes, axis: '+Z', at: [[-10, 0, 0], [10, 0, 0]] }])));
+  // Bubbles wholly inside a body that was cut before.
+  clean(kernel.build(part([block(60, 40, 20), { ...holes, at: [25, 15, 20] }, { id: 'b', type: 'sphere', op: 'cut', at: [-10, 0, 10], d: 4, repeat: { linear: { count: 2, step: [10, 0, 0] } } }])));
+});
+
 test('changing one size rebuilds correctly from the cache', () => {
   const p = part([block('w', 30, 10), { id: 'h', type: 'hole', at: [0, 0, 10], d: 'd' }], { w: { value: 40, unit: 'mm' }, d: { value: 8, unit: 'mm' } });
   near(kernel.build(p).volume, 12000 - PI * 160);

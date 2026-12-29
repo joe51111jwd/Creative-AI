@@ -3326,6 +3326,151 @@ test.slow('a part with a 25-turn spring gives a small STL, in its pose', async (
   }
 });
 
+// ---------- springs between two pieces ----------
+
+const coilUnder = (more = {}) => ({ id: 'coil', type: 'spring', at: [0, 0, 4], d: 8, wire: 1, h: 16, turns: 5.5, ...more });
+// A button on a slide, with a spring from half a wire deep in the base up to its underside at z = 20.
+const buttoned = (now, spring = { to: 'button' }) => ({
+  ...part([block(30, 30, 4.5), block(12, 12, 3, { id: 'cap', group: 'button', at: [0, 0, 20] }), coilUnder(spring)]),
+  joints: [{ id: 'press', type: 'slide', group: 'button', axis: '-Z', min: -10, max: 15, now }],
+});
+// A lever on a hinge at its left end, which rests on a spring near its right end.
+const levered = (now, spring = {}) => ({
+  ...part([block(60, 20, 4.5), block(60, 12, 3, { id: 'bar', group: 'lever', at: [0, 0, 20] }), coilUnder({ at: [20, 0, 4], to: 'lever', ...spring })]),
+  joints: [{ id: 'pivot', group: 'lever', axis: '-Y', at: [-30, 0, 20], min: -20, max: 60, now }],
+});
+const pointsOf = (list) => Array.from({ length: list.length / 3 }, (_, i) => [...list.slice(i * 3, i * 3 + 3)]);
+// The points of the only spring, which has the last mesh of the fixed body, after the 24 corners of the block.
+function springPoints(out, group = '') {
+  const { triangles: [first, count] } = out.groups.find((g) => g.name === group);
+  const used = new Set(out.triangles.slice(first * 3, (first + count) * 3));
+  return pointsOf(out.vertices).filter((_, i) => used.has(i)).slice(24);
+}
+// Checks that a spring of `d` and `wire` runs from one point to the other, and gives how often it goes round.
+function coilBetween(points, from, to, { d, wire }) {
+  const long = Math.hypot(...to.map((v, k) => v - from[k]));
+  const dir = to.map((v, k) => (v - from[k]) / long);
+  const away = points.map((p) => {
+    const off = p.map((v, k) => v - from[k]);
+    const up = off.reduce((sum, v, k) => sum + v * dir[k], 0);
+    return { up, side: off.map((v, k) => v - dir[k] * up) };
+  });
+  const ups = away.map((a) => a.up);
+  assert.ok(Math.abs(Math.min(...ups)) < wire / 10, `starts at ${Math.min(...ups)}`);
+  assert.ok(Math.abs(Math.max(...ups) - long) < wire / 10, `ends at ${Math.max(...ups)}, wanted ${long}`);
+  const radii = away.map((a) => Math.hypot(...a.side));
+  near(Math.max(...radii), d / 2, 0.01);
+  near(Math.min(...radii), d / 2 - wire, 0.02);
+  let angle = 0;
+  const rings = (points.length - 32) / 16; // 16 corners around the wire, and the two ends have their own
+  for (let i = 1; i < rings; i++) {
+    const [a, b] = [away[(i - 1) * 16].side, away[i * 16].side];
+    const over = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    angle += Math.atan2(over.reduce((sum, v, k) => sum + v * dir[k], 0), a.reduce((sum, v, k) => sum + v * b[k], 0));
+  }
+  return angle / (2 * PI);
+}
+const spun = ([x, y, z], deg, [cx, cz]) => {
+  const [c, s] = [Math.cos(deg * PI / 180), Math.sin(deg * PI / 180)];
+  return [cx + (x - cx) * c - (z - cz) * s, y, cz + (x - cx) * s + (z - cz) * c];
+};
+const boxesNear = (a, b, tol) => a.flat().forEach((v, i) => assert.ok(Math.abs(v - b.flat()[i]) < tol, `${JSON.stringify(a)} is not ${JSON.stringify(b)}`));
+
+test('a spring under a button on a slide stays between base and button', () => {
+  for (const now of [-10, 4, 8]) {
+    const out = kernel.build(buttoned(now));
+    clean(out);
+    near(coilBetween(springPoints(out), [0, 0, 4], [0, 0, 20 - now], coilUnder()), 5.5, 1e-3);
+  }
+});
+
+test('a spring under a lever on a hinge slants along with it', () => {
+  for (const now of [-6, 15, 50]) {
+    const out = kernel.build(levered(now));
+    clean(out);
+    near(coilBetween(springPoints(out), [20, 0, 4], spun([20, 0, 20], now, [-30, 20]), coilUnder()), 5.5, 1e-3);
+  }
+});
+
+test('a spring that belongs to the moving piece reaches back to the fixed one', () => {
+  const p = levered(30, { group: 'lever', to: 'post', axis: '-Z', at: [20, 0, 20.5] });
+  p.features[0].group = 'post';
+  const out = kernel.build(p);
+  clean(out);
+  near(coilBetween(springPoints(out, 'lever'), spun([20, 0, 20.5], 30, [-30, 20]), [20, 0, 4.5], coilUnder()), 5.5, 1e-3);
+});
+
+test('the files hold a stretched spring as it is on screen', async () => {
+  for (const p of [levered(25), buttoned(-7), buttoned(12)]) {
+    const out = kernel.build(p);
+    const stl = await readSTL(kernel.stl());
+    assert.equal(stl.badNormals, 0);
+    boxesNear(stl.box, out.box, 0.05);
+    const [, alone] = kernel.bodies()[0].body.solids;
+    const points = springPoints(out);
+    const seen = [Math.min, Math.max].map((pick) => [0, 1, 2].map((k) => pick(...points.map((q) => q[k]))));
+    boxesNear(alone.boundingBox.bounds, seen, 0.1);
+  }
+});
+
+test('mirrored, turned and copied springs stretch on screen as in the file', () => {
+  const twins = levered(20, { at: [20, 5, 4], repeat: { mirror: 'Y' } });
+  const tilted = levered(20, { rot: { axis: 'X', deg: 20 } });
+  const copied = levered(20);
+  copied.features[2].group = 'post';
+  copied.features.push({ id: 'again', type: 'copy', of: 'post', group: 'second', mirror: 'Y', rot: { axis: 'Z', deg: 15 }, move: [-8, 3, 0] });
+  for (const p of [twins, tilted, copied]) {
+    const out = kernel.build(p);
+    const solids = kernel.bodies().flatMap(({ body }) => body.solids).filter((s) => s.faces.length !== 6);
+    assert.equal(solids.length, p === tilted ? 1 : 2);
+    const all = pointsOf(out.vertices);
+    for (const solid of solids) {
+      // Points on the wire of the file lie on that of the picture, so it winds the same way.
+      for (const e of solid.edges.slice(0, 12)) {
+        const at = e.startPoint.toTuple();
+        const off = Math.min(...all.map((q) => Math.hypot(...q.map((v, k) => v - at[k]))));
+        assert.ok(off < 0.35, `${off} mm off`);
+      }
+    }
+  }
+});
+
+test('a spring pressed too short stays at its shortest, with one warning', () => {
+  const out = kernel.build(buttoned(12));
+  assert.deepEqual(out.problems, [{ id: 'coil', level: 'warning', text: 'it cannot get shorter than 6.5 mm, where its turns touch, and "button" comes 2.5 mm too close for that: it is drawn at that length' }]);
+  near(coilBetween(springPoints(out), [0, 0, 4], [0, 0, 10.5], coilUnder()), 5.5, 1e-3);
+});
+
+test('a wrong "to" is reported and changes nothing', () => {
+  const plain = kernel.build(buttoned(5, {}));
+  clean(plain);
+  for (const [spring, why] of [[{ to: 'knob' }, /^"to" was left out.*there is no group "knob"$/], [{ to: 3 }, /must be the name of a group/]]) {
+    const out = kernel.build(buttoned(5, spring));
+    assert.equal(out.problems.length, 1);
+    assert.equal(out.problems[0].id, 'coil');
+    assert.match(out.problems[0].text, why);
+    for (const name of ['vertices', 'normals', 'triangles', 'lines', 'box', 'volume']) assert.deepEqual(out[name], plain[name]);
+  }
+});
+
+test('with every joint at 0 a spring with "to" is the very same as one without', () => {
+  const [plain, linked] = [{}, { to: 'button' }].map((spring) => kernel.build(buttoned(0, spring)));
+  assert.deepEqual(linked, plain);
+});
+
+test('moving a joint builds and meshes nothing again, also with a spring in between', async (t) => {
+  let proto = Solid.prototype;
+  while (!Object.hasOwn(proto, 'mesh')) proto = Object.getPrototypeOf(proto);
+  const swept = t.mock.fn();
+  const k = await loadKernel((all) => ({ genericSweep: (...args) => { swept(); return all.genericSweep(...args); } }));
+  k.build(levered(0));
+  const { mock } = t.mock.method(proto, 'mesh');
+  swept.mock.resetCalls();
+  const built = [];
+  for (const now of [10, 20, 30]) clean(k.build(levered(now), { onStep: (id) => built.push(id) }));
+  assert.deepEqual([built.length, mock.callCount(), swept.mock.callCount()], [0, 0, 0]);
+});
+
 test('an STL without springs is meshed as finely as ever', async () => {
   const hole = { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 6, depth: 'through' };
   for (const p of [part([block(40, 30, 10, { round: { r: 3 } }), hole]), hinged(90)]) {

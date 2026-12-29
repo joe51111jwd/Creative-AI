@@ -1,6 +1,7 @@
 // Turns the part data into a real B-rep solid with replicad / OpenCascade.
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
+import { coilMesh, shortestCoil } from './coil.js';
 import { unknownFields } from './fields.js';
 import { writeGLB } from './glb.js';
 import { mechanismOf } from './linkage.js';
@@ -228,6 +229,7 @@ export function createKernel(r) {
 
   const springMeshes = new WeakMap(); // spring -> { mesh, tolerance, fine } as it was last meshed
   const sleeveOf = new WeakMap(); // spring -> gives the sleeve around it, where the spring is
+  const links = new WeakMap(); // spring with "to" -> { id, to, dir, size, frame }, see linkSprings()
   const touching = new WeakMap(); // spring -> body or other spring -> whether it touches each solid of that, as far as asked
 
   // ---------- 2D profiles ----------
@@ -1016,6 +1018,7 @@ export function createKernel(r) {
     const around = once(() => copies(sleeves(f, num), f, num));
     // As a solid: to a compound, a face enclosed in it seems to be away from it.
     all.forEach((s, i) => sleeveOf.set(s, once(() => around()[i].solids[0])));
+    if (f.to != null) linkSprings(all, f, num);
     return distinct(all, f, around);
   }
 
@@ -2405,6 +2408,8 @@ export function createKernel(r) {
     const springs = source.made.springs.map((s) => {
       const copy = put(s);
       sleeveOf.set(copy, once(() => put(sleeveOf.get(s)())));
+      const link = links.get(s);
+      if (link) links.set(copy, { ...link, frame: once(() => put(link.frame())) });
       return copy;
     });
     keepTool([...solids, ...springs], { op: 'add', solids: () => solids });
@@ -2730,6 +2735,119 @@ export function createKernel(r) {
   function boxAround(boxes) {
     const solid = boxes.reduce((box, b) => (b.solid ? join(box, b.solid) : box), NONE);
     return boxes.flatMap((b) => b.springs).reduce((box, s) => (holds(box, s.loose) ? box : join(box, s.exact())), solid);
+  }
+
+  // ---------- springs between two pieces ----------
+
+  // Notes what it takes to draw these springs at another length. `frame` gives three lines of 1 mm along
+  // X, Y and Z from the start of the spring, placed as the spring is: they tell how it was turned or mirrored.
+  function linkSprings(springs, f, num) {
+    const [d, wire, h, turns] = [f.d, f.wire, f.h, f.turns].map(num);
+    const frames = once(() => copies(points(f.at, num).map((p) => r.makeCompound(Object.values(AXES).map((v) => r.makeLine(p, add(p, v))))), f, num));
+    springs.forEach((s, i) => links.set(s, { id: f.id, to: f.to, dir: axisOf(f.axis).dir, size: { d, wire, h, turns }, frame: once(() => frames()[i]) }));
+  }
+
+  // Why the "to" of a spring does nothing, or null.
+  function wrongEnd(f, features) {
+    if (f.type !== 'spring' || f.to == null) return null;
+    const why = (f.op ?? 'add') !== 'add' ? 'it only works when adding a spring'
+      : typeof f.to !== 'string' ? 'it must be the name of a group'
+        : f.to === (f.group ?? '') ? 'it names the group of the spring itself, and must name the other piece'
+          : !features.some((x) => (x.group ?? '') === f.to) ? `there is no group "${f.to}"` : null;
+    return why && `"to" was left out, so the spring keeps its length: ${why}`;
+  }
+
+  // The turn that brings one unit vector onto another, as rows.
+  function turnOnto(a, b) {
+    const c = dot(a, b);
+    if (c < -1 + 1e-9) { // half a turn, about any line square to it
+      const w = unit(cross(a, Math.abs(a[0]) < 0.9 ? AXES.X : AXES.Y));
+      return w.map((v, i) => w.map((x, k) => 2 * v * x - (i === k ? 1 : 0)));
+    }
+    const w = cross(a, b);
+    const skew = [[0, -w[2], w[1]], [w[2], 0, -w[0]], [-w[1], w[0], 0]];
+    return skew.map((row, i) => row.map((v, k) => (i === k ? c : 0) + v + (w[i] * w[k]) / (1 + c)));
+  }
+
+  const timesRows = (a, b) => a.map((row) => [0, 1, 2].map((k) => dot(row, b.map((other) => other[k]))));
+
+  // A copy of a shape, turned about the origin by `rows`, which may also mirror, and then shifted.
+  function moveShape(shape, rows, shift) {
+    const flips = dot(rows[0], cross(rows[1], rows[2])) < 0;
+    const m = flips ? rows.map(([x, y, z]) => [-x, y, z]) : rows;
+    const about = [m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1]];
+    const deg = Math.atan2(size(about), m[0][0] + m[1][1] + m[2][2] - 1) * 180 / Math.PI;
+    let out = flips ? mirrored(shape, 'X') : shape.clone();
+    if (deg > 1e-9) {
+      // At half a turn `about` is nothing, and the turn itself holds the axis.
+      const sums = m.map((row, i) => row.map((v, k) => v + (i === k ? 1 : 0)));
+      const axis = size(about) > 1e-6 ? about : sums.reduce((a, b) => (size(b) > size(a) ? b : a));
+      out = out.rotate(deg, [0, 0, 0], unit(axis));
+    }
+    return out.translate(shift);
+  }
+
+  // A spring whose two pieces have moved apart, each end with its own: { id, to, close, mesh, box, solid }.
+  // `close` is how much too near its ends are, `mesh` and `solid` make it where it stands. Gives
+  // null for a spring that moves as one with its piece.
+  function stretched(spring, group, turn) {
+    const link = links.get(spring);
+    const [near, far] = [turn.get(group), turn.get(link.to)];
+    if (near?.stand === far?.stand) return null;
+    const put = (t, p) => (t ? t.rows.map((row, k) => dot(row, p) + t.shift[k]) : p);
+    const { dir, size: { d, wire, h, turns } } = link;
+    const lines = link.frame().edges;
+    const start = lines[0].startPoint.toTuple();
+    const sides = lines.map((e) => add(e.endPoint.toTuple(), start, -1));
+    const placed = [0, 1, 2].map((k) => sides.map((v) => v[k]));
+    const from = put(near, start);
+    const apart = add(put(far, add(start, placed.map((row) => dot(row, dir)), h)), from, -1);
+    const carried = near ? timesRows(near.rows, placed) : placed;
+    const way = unit(carried.map((row) => dot(row, dir)));
+    const gap = size(apart);
+    const rows = gap > TOL ? timesRows(turnOnto(way, unit(apart)), carried) : carried;
+    const least = shortestCoil({ wire, turns });
+    const long = Math.max(gap, least * (1 + 1e-9)); // the kernel refuses turns that are a rounding error too close
+    const mesh = once(() => {
+      const made = coilMesh([0, 0, 0], dir.map((v) => v * long), { d, wire, turns });
+      for (const name of ['vertices', 'normals', 'lines']) putTurned(made[name], made[name], 0, { rows }, name === 'normals' ? undefined : from);
+      if (dot(rows[0], cross(rows[1], rows[2])) < 0) made.triangles.reverse(); // mirrored, they would look inwards
+      return made;
+    });
+    return {
+      id: link.id,
+      to: link.to,
+      least,
+      close: least - gap,
+      mesh,
+      box: once(() => {
+        const box = [[...NONE[0]], [...NONE[1]]];
+        mesh().vertices.forEach((v, i) => {
+          box[0][i % 3] = Math.min(box[0][i % 3], v);
+          box[1][i % 3] = Math.max(box[1][i % 3], v);
+        });
+        return box;
+      }),
+      solid: once(() => moveShape(springSolid({ d, wire, h: long, turns }, [0, 0, 0], dir, (v) => v), rows, from)),
+    };
+  }
+
+  // The stretched ones among all springs, with one warning for each step that is pressed too short.
+  function stretchSprings(groups, features, turn, problems) {
+    const known = new Set(features.map((f) => f.group ?? '')); // a wrong name is reported, and changes nothing
+    const out = new Map();
+    for (const [group, { springs }] of groups) {
+      for (const s of springs) {
+        const now = known.has(links.get(s)?.to) ? stretched(s, group, turn) : null;
+        if (now) out.set(s, now);
+      }
+    }
+    const tight = new Map();
+    for (const s of out.values()) if (s.close > TOL && !(tight.get(s.id)?.close >= s.close)) tight.set(s.id, s);
+    for (const { id, to, least, close } of tight.values()) {
+      problems.push({ id, level: 'warning', text: `it cannot get shorter than ${+least.toFixed(2)} mm, where its turns touch, and ${to ? `"${to}"` : 'the fixed body'} comes ${+close.toFixed(2)} mm too close for that: it is drawn at that length` });
+    }
+    return out;
   }
 
   // ---------- springs ----------
@@ -3425,6 +3543,8 @@ export function createKernel(r) {
       if (entry.tools) toolShapes[f.id] = entry.tools;
       if (entry.solid) stepSolids.push(entry.solid);
       if (entry.misses) rows.push(entry.misses);
+      const text = wrongEnd(f, part.features); // hangs on the other steps, so it is not kept with this one
+      if (text) problems.push({ id: f.id, level: 'warning', text });
     }
     keep(chains, changed);
     if (!forFile) {
@@ -3440,7 +3560,8 @@ export function createKernel(r) {
     }
     if (!later) problems.push(...finish(check()));
     const { turn, joints } = turns(part, num, problems);
-    const turned = (group, s) => turn.get(group)?.move(s) ?? s;
+    const stretch = stretchSprings(groups, part.features, turn, problems);
+    const turned = (group, s) => stretch.get(s)?.solid() ?? turn.get(group)?.move(s) ?? s;
     // An intersect that misses leaves a body with nothing in it, which cannot be measured.
     for (const made of groups.values()) made.solid ??= made.body?.solids.length || made.body?.faces.length ? made.body : null;
     const full = [...groups].filter(([, made]) => made.solid || made.springs.length);
@@ -3473,8 +3594,14 @@ export function createKernel(r) {
       if (made.mesh?.key !== meshKey) made.mesh = { key: meshKey, ...meshGroup(made, tolerance, fine) };
     }
     const shades = shadesOf(part);
-    const mesh = joinMeshes(full.map(([name, made]) => ({ name, shade: shades.get(name), list: [...made.mesh.body, ...made.mesh.springs].map((m) => [m, turn.get(name)]) })));
-    const box = boxAround(full.map(([group, made]) => movedBoxes(made, turn.get(group), tolerance * 3)));
+    const mesh = joinMeshes(full.map(([name, made]) => ({ name, shade: shades.get(name), list: [
+      ...made.mesh.body.map((m) => [m, turn.get(name)]),
+      ...made.mesh.springs.map((m, i) => (stretch.has(made.springs[i]) ? [stretch.get(made.springs[i]).mesh()] : [m, turn.get(name)])),
+    ] })));
+    const box = boxAround(full.map(([group, made]) => {
+      const { solid, springs } = movedBoxes(made, turn.get(group), tolerance * 3);
+      return { solid, springs: springs.map((b, i) => (stretch.has(made.springs[i]) ? { loose: stretch.get(made.springs[i]).box(), exact: stretch.get(made.springs[i]).box } : b)) };
+    }));
     let pieces = 0;
     for (const [group, made] of groups) {
       made.pieces ??= countPieces(made);
@@ -3487,6 +3614,7 @@ export function createKernel(r) {
       const { group = '' } = part.features.find((f) => f.id === id);
       ghostMeshes[id] = toolShapes[id].slice(0, 60).flatMap((s) => {
         try {
+          if (stretch.has(s)) return [stretch.get(s).mesh()];
           const m = turned(group, s).mesh({ tolerance: tolerance * 3, angularTolerance: 0.5 });
           return [{ vertices: new Float32Array(m.vertices), triangles: new Uint32Array(m.triangles) }];
         } catch {

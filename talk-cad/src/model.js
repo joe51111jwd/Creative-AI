@@ -110,6 +110,9 @@ export function scopeOf(part) {
   return scope;
 }
 
+// The "to" of a spring is the name of a group, and that of a curve in a path is a point.
+const namesGroup = (key, value) => key === 'to' && typeof value === 'string';
+
 // Names of the sizes a step depends on.
 export function paramsUsed(feature, part) {
   const used = new Set();
@@ -117,7 +120,7 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'on', 'of', 'for'].includes(k)) walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'on', 'of', 'for'].includes(k) && !namesGroup(k, x)) walk(x);
   };
   walk(feature);
   return used;
@@ -411,7 +414,7 @@ function renameSizes(v, sizes) {
   }
   if (Array.isArray(v)) return v.map((x) => renameSizes(x, sizes));
   if (!v || typeof v !== 'object') return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) ? x : renameSizes(x, sizes)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || namesGroup(k, x) ? x : renameSizes(x, sizes)]));
 }
 
 // Whether one line of an answer about one piece may go onto the part, so that it

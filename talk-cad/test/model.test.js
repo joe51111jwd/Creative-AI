@@ -224,6 +224,12 @@ test('a removed note stays out, and other notes still come in', () => {
   assert.deepEqual(p.notes, ['It has a slot.', 'It is steel.']);
 });
 
+test('the "to" of a spring names a group, and that of a path holds sizes', () => {
+  const p = { params: { lever: { value: 5, unit: 'mm' } }, features: [], joints: [] };
+  assert.deepEqual([...paramsUsed({ id: 's', type: 'spring', d: 4, to: 'lever' }, p)], []);
+  assert.deepEqual([...paramsUsed({ id: 'e', type: 'extrude', shape: { kind: 'path', start: [0, 0], to: [['lever', 0]] } }, p)], ['lever']);
+});
+
 test('paramsUsed finds names inside nested expressions', () => {
   const p = withParams({ w: {}, t: {}, base: {} });
   assert.deepEqual([...paramsUsed({ id: 'x', type: 'sphere', group: 'base', d: 't' }, p)], ['t'], 'a group name is not a size');

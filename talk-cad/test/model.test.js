@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { drive, mechanismOf } from '../src/linkage.js';
+import { drive, mechanismOf, pointAt } from '../src/linkage.js';
 import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
@@ -5913,6 +5913,46 @@ test('a piece on a hinge turns by an angle from where it stands, or to one, held
   ]) assert.equal(turned(said), null, said);
   p.name = 'Crank';
   assert.deepEqual(turned('Turn the crank 90 degrees'), ['crank', 'crank', 190], 'a piece with the same name as the part');
+});
+
+test('"turn the base left" brings the front of a piece on an upright hinge that way, whichever way its axis points', () => {
+  const joint = (id, group, more) => ({ id, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: -90, max: 90, now: 0, ...more });
+  const part = (joints, params = {}) => ({ ...emptyPart(), name: 'Arm', params, features: ['base', ...joints.map((j) => j.group)].map((group) => ({ id: `${group}_body`, group })), joints });
+  const base = (more) => part([joint('base_turn', 'turn', more)]);
+  const turned = (said, on) => turnedTo(plainWords(said), on)?.places ?? null;
+  const front = (said, on) => { // how far to the right a point at the front goes
+    const { joints } = mechanismOf(on);
+    const [{ id, group, now }] = joints;
+    return pointAt(joints, { [id]: turned(said, on)[0] }, group, [0, -10, 0])[0] - pointAt(joints, { [id]: now }, group, [0, -10, 0])[0];
+  };
+  for (const axis of ['+Z', '-Z', [0, 0, 2], [0, 0, -2]]) {
+    const way = [axis].flat().join().includes('-') ? -1 : 1;
+    for (const said of ['Turn the base left 45 degrees.', 'turn the base 45 degrees to the left', 'Rotate the base to the left 45 degrees', 'turn the base left by 45 degrees', 'Can you spin the base 45 degrees left, please?', 'turn the base left', 'swing the base to the left']) {
+      assert.deepEqual(turned(said, base({ axis })), [-45 * way], `${said} about ${axis}`);
+      assert.ok(front(said, base({ axis })) < -1, `${said} about ${axis}`);
+    }
+    for (const said of ['Rotate the base to the right 30 degrees', 'turn the base 30 degrees to the right', 'rotate the base to the right']) assert.ok(front(said, base({ axis })) > 1, `${said} about ${axis}`);
+  }
+  assert.deepEqual(turned('rotate the base to the right 30 degrees', base({ now: 20 })), [50], 'from where it stands');
+  assert.deepEqual(turned('turn the base right 80 degrees', base({ now: 20 })), [90], 'held at its end');
+  assert.deepEqual(turned('turn the base left', base({ min: 0, axis: '-Z' })), [45]);
+
+  const carried = (now) => part([joint('head_turn', 'head', { on: 'neck' }), joint('neck_flip', 'neck', { axis: '+Y', max: 180, now })]);
+  assert.deepEqual([0, 180, 90].map((now) => turned('turn the head left', carried(now))), [[-45], [45], null], 'the axis as it stands now');
+
+  const wheels = part([joint('a', 'wheel_left'), joint('b', 'wheel_2')]);
+  assert.deepEqual(turned('turn the wheel left 30 degrees', wheels), [30], 'the name of the piece goes first');
+  assert.equal(turned('turn the wheel left', wheels), null, 'the piece or the way');
+  assert.deepEqual(turned('turn the wheel 2 left 30 degrees', wheels), [-30]);
+
+  for (const axis of ['+X', '-Y', [0, 1, 1]]) assert.equal(turned('turn the base left 45 degrees', base({ axis })), null, `about ${axis}`);
+  assert.equal(turned('turn the base left 45 degrees', base({ type: 'slide' })), null);
+  for (const said of [
+    'turn it left 45 degrees', 'turn it to the left', 'turn the model left 45 degrees', 'turn the arm left 45 degrees', 'turn the shelf left', 'tilt the base left', 'turn the base left 5 mm', 'turn the base left 45', 'turn the base left -45 degrees',
+    'turn the base left to 45 degrees', 'turn the base 45 degrees left 45 degrees', 'turn the base to the left side', 'turn the base left 45 degrees and make it red',
+  ]) assert.equal(turned(said, base()), null, said);
+  const angle = { turn: { label: 'Base angle', value: 20, unit: 'deg', source: 'said' } };
+  assert.equal(turned('swing the base left', part([joint('base_turn', 'turn')], angle)), null);
 });
 
 test('bend, tilt, swing, move and set turn a hinge by or to an angle', () => {

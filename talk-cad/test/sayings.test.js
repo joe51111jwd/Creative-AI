@@ -984,6 +984,9 @@ test('a turn by some degrees turns the view, but not a crank, what the camera sh
     assert.equal(commandsWith({ ...crank, asks: 'Which way does it turn?' })(words), false, `${words}, as an answer`);
   }
   assert.match(runs('turn the crank 90 degrees'), /swingPartly/);
+  const upright = appWith({ ...crank, part: { ...crank.part, joints: crank.part.joints.map((j) => ({ ...j, axis: '+Z' })) } });
+  for (const words of ['turn the crank left 45 degrees', 'rotate the crank to the right']) assert.equal(upright.runs(words), 'stopPlay,swingPartly', words);
+  assert.equal(upright.runs('turn it left 45 degrees'), 'turnBy');
   assert.equal(runs('turn it to the left'), 'turn left');
   assert.equal(runs('rotate the model to the right'), 'turn right');
   assert.equal(runs('turn the model around'), 'turn other');

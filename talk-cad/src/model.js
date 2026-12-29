@@ -5357,7 +5357,12 @@ export function slidTo(plain, part) {
 // Without "to" the angle is added to where the joint stands, or taken away after "back" or "minus". Null for anything else, also for a slide or
 // the name of the whole part: turning all of it is no matter of its hinges.
 // "Set the elbow to 30 degrees" needs its "to". It may also give a size, as bend, tilt, swing and move may, so with an "Elbow angle" on the part all of these are null.
+// "Turn the base left 45 degrees" goes by turnedAside().
 export function turnedTo(plain, part) {
+  return turnedBy(plain, part) ?? turnedAside(plain, part);
+}
+
+function turnedBy(plain, part) {
   const { words: w, sizes } = readSizes(plain.replace(/ [-−–] ?(?=\.?\d)/g, ' minus ')); // "-30 degrees"
   const size = sizes.at(-1);
   if (size?.unit !== 'deg' || size.to < w.length) return null;
@@ -5369,6 +5374,26 @@ export function turnedTo(plain, part) {
   if (!joints.length || (maySize && isAngleSize(name, part))) return null;
   const angle = minus ? 0 - size.value : size.value;
   return { name, joints, places: joints.map((j) => within(j, way === 'to' ? angle : j.now + (back ? -angle : angle))) };
+}
+
+const TURN_ASIDE = /^(?:turn|rotate|spin|swing) the (?<name>.+?)(?: (?:by )?#)? (?:to the )?(?<side>left|right)(?: (?:by )?#)?$/; // with # for an angle
+const ASIDE = 45; // degrees when none are said, as for the view in turnAsked()
+
+// "Turn the base left 45 degrees", "rotate the base 30 degrees to the right" or "turn the base left": the front of the piece, at -Y, goes that way as seen
+// from the front, as when the view is turned. Null when one of its hinges does not stand upright, as left and right then say nothing.
+function turnedAside(plain, part) {
+  const { words: w, sizes } = readSizes(plain);
+  const size = sizes.findLast(({ unit }) => unit === 'deg');
+  const said = (size ? [...w.slice(0, size.from), '#', ...w.slice(size.to)] : w).join(' ');
+  const { name, side } = TURN_ASIDE.exec(said)?.groups ?? {};
+  if (!name || said.split('#').length > 2 || jointsTurned(`${name} ${side}`, part).length) return null; // "the wheel left" may be the "wheel_left"
+  const joints = jointsTurned(name, part);
+  if (!joints.length || (/^swing/.test(said) && isAngleSize(name, part))) return null;
+  const placed = placedJoints(part);
+  const ups = joints.map((j) => placed.find(({ id }) => id === j.id)?.axis[2] ?? 0);
+  if (ups.some((up) => Math.abs(up) < 1 - 1e-6)) return null;
+  const angle = (size?.value ?? ASIDE) * (side === 'right' ? 1 : -1); // about +Z the front goes to the right
+  return { name, joints, places: joints.map((j, i) => within(j, j.now + angle * Math.sign(ups[i]))) };
 }
 
 const TURN_FAR = new RegExp(`^(?:turn|rotate|bend|tilt|swing) the (?<name>.+?)(?: just)? (?<far>${FAR})$`);

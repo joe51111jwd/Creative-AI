@@ -2076,9 +2076,43 @@ function sizeByOther(text, part) {
   return line && other.source !== 'guess' ? { ...line, source: 'said' } : line;
 }
 
+// The words between the names of the sizes and the one number they share, and those that may be in a name.
+const BEFORE_SHARED = new Set([...FILLER, 'both', 'all', 'each'].filter((t) => t !== 'and'));
+const IN_NAME = new Set(['the', 'its', 'of']);
+
+// "The width and height are both 50" as a line for each of the two or three sizes named, each read by quickEdit(), or null
+// when one of them is not clear. A name must say what kind of size it is: "the wall and the hole are 8 mm" may be about others.
+function sameForEach(text, part, fallbackUnit, asked) {
+  if (text.includes('?')) return null;
+  const { words: w, sizes } = readSizes(asStatement(text.split(COMMA).join(' and ')));
+  if (sizes.length !== 1 || QUESTION.test(w.join(' '))) return null;
+  const [{ from, to }] = sizes;
+  if (!w.slice(to).every((t) => FILLER.has(t) || t === 'each')) return null;
+  const end = w.slice(0, from).findLastIndex((t) => !BEFORE_SHARED.has(t)) + 1;
+  const names = bareSentence(w.slice(0, end)).replace(/^(?:make|set|change) /, '').replace(/^both /, '').split(/(?: and)+ /);
+  if (names.length < 2 || names.length > 3) return null;
+  const said = names.map((name) => name.split(' ').filter((t) => !IN_NAME.has(t)));
+  if (said.some((name) => !name.length || name.some((t) => FILLER.has(t)))) return null;
+
+  const lines = names.map((name) => quickEdit(`${name} is ${w.slice(from, to).join(' ')}`, part, fallbackUnit, asked));
+  if (!lines.every(Boolean) || new Set(lines.map((l) => l.param)).size < lines.length || new Set(lines.map((l) => l.unit)).size > 1) return null;
+  const labels = labelled(part);
+  const has = (list, t) => list.some((other) => sameButPlural(other, t));
+  const saysKind = (name, i) => name.some((t) => SIZE_KINDS.has(t)) || labels.find(([param]) => param === lines[i].param)[2].every((t) => isOverall(t) || has(name, t));
+  if (!said.every(saysKind)) return null;
+  // "The base width and height" may mean the height of the base.
+  const others = labels.filter(([param]) => !lines.some((l) => l.param === param));
+  const unclear = said.some((name) => {
+    const more = said.flat().filter((t) => !has(name, t));
+    return others.some(([, , label]) => name.every((t) => has(label, t)) && more.some((t) => has(label, t)));
+  });
+  return unclear ? null : lines.map(stored);
+}
+
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
 // "160 by 40 by 30" is read by overallSizes().
 // "Make the width half the length" is read by sizeByOther().
+// "The width and height are both 50" is read by sameForEach().
 // Words such as "roughly" and "I think" are read by withoutDoubt().
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
 export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
@@ -2090,6 +2124,8 @@ export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
   if (overall) return overall;
   const byOther = sizeByOther(spoken, part); // a typed "length = width" may be meant to hold from then on
   if (byOther) return [byOther];
+  const same = sameForEach(text, part, fallbackUnit, asked);
+  if (same) return same;
   const pieces = text.includes('?') ? null : splitSizes(text);
   if (!pieces) return null;
   // "Two more ribs and two holes" may mean two more holes as well.

@@ -1973,6 +1973,48 @@ test('"160 by 40 by 30" sets the overall sizes, in the order that suits the part
   assert.equal(quickEdits('160 by 40 by 30', p, 'mm', ['al']), null, 'it may be the arm that Claude asked about');
 });
 
+test('one number for two or three named sizes sets each of them', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ l: size('Length', 80), w: size('Width', 40), h: size('Height', 30) });
+  const edits = (said, part = p, ...more) => quickEdits(said, part, ...more)?.map((line) => [line.param, line.value, line.unit]) ?? null;
+  const each = (names, value, unit = 'mm') => [...names].map((name) => [name, value, unit]);
+  const cases = [
+    'the width and height are both 50', 'the width and the height are 50 mm', 'the width and the height are 50', 'width and height 50', 'The width and height are both 50 mm.',
+    'make the width and height 50', 'make both the width and the height 50', 'set the width and height both to 50', 'the width and height should be 50', 'the width and height should both be 50',
+    'can you make the width and height 50', 'okay, the width and height are 50 now', 'no, the width and height are both 50', 'the width and height are 50 each', 'the width and height are fifty', 'I think the width and height are roughly 50',
+  ];
+  for (const said of cases) assert.deepEqual(edits(said), each('wh', 50), said);
+  assert.deepEqual(quickEdits('the width and height are both 50', p), [quickEdit('the width is 50', p), quickEdit('the height is 50', p)]);
+  assert.equal(quickEdits('the width and height are both 50', p)[0].source, 'said');
+  for (const said of ['make the length and width 100', 'the length and width are 100']) assert.deepEqual(edits(said), each('lw', 100), said);
+  for (const said of ['the length, width and height are all 40', 'the length, width, and height are 40', 'length and width and height 40']) assert.deepEqual(edits(said), each('lwh', 40), said);
+  assert.deepEqual(edits('the width and height are 2 inches'), each('wh', 2, 'in'));
+  assert.deepEqual(edits('the width and height are both 2', p, 'in'), each('wh', 2, 'in'));
+
+  const toClaude = [
+    'the width and height are not 50', "the width and height aren't both 50", 'the width and not the height are 50', 'are the width and height both 50', 'the width and height are both 50?', 'is the width and height 50',
+    'the width and height are 50 at the bottom', 'the width and height at the bottom are 50', 'the width or height is 50', 'the width and height are 50 or 60', 'the width and height are both 0',
+    'the width and depth are both 50', 'set the width and make the height 50',
+    'make the width and height 5 mm bigger', 'increase the width and height by 5', 'the width and height are 50 degrees', 'the width and height are both half',
+  ];
+  for (const said of toClaude) assert.equal(edits(said), null, said);
+
+  const twoWidths = withParams({ a: size('Arm width', 40), b: size('Base width', 40), h: size('Height', 30) });
+  assert.equal(edits('the width and height are both 50', twoWidths), null, 'two widths');
+  assert.deepEqual(edits('the arm width and the height are both 50', twoWidths), each('ah', 50));
+
+  const base = { bw: size('Base width', 40), w: size('Overall width', 40), h: size('Overall height', 40) };
+  assert.deepEqual(edits('the base width and height are 50', withParams(base)), [['bw', 50, 'mm'], ['h', 50, 'mm']]);
+  for (const said of ['the base width and height are 50', 'the height and width of the base are 50']) assert.equal(edits(said, withParams({ ...base, bh: size('Base height', 40) })), null, `${said}: of the base or of the part`);
+
+  const others = withParams({ t: size('Wall thickness', 4), d: size('Hole diameter', 6), s: size('Slot depth', 5), a: size('Tilt angle', 30, 'deg'), b: size('Bevel angle', 40, 'deg'), m: size('Hole count', 4, ''), n: size('Rib count', 3, '') });
+  assert.deepEqual(edits('the wall thickness and slot depth are 6 mm', others), each('ts', 6));
+  assert.deepEqual(edits('the tilt angle and the bevel angle are both 45 degrees', others), each('ab', 45, 'deg'));
+  assert.deepEqual(edits('the hole count and the rib count are both 5', others), each('mn', 5, ''));
+  assert.deepEqual(edits('the hole radius and slot depth are 4 mm', others), [['d', 8, 'mm'], ['s', 4, 'mm']]);
+  for (const said of ['the wall and the hole are 6 mm', 'the slot depth and the hole are 6 mm', 'the tilt angle and the slot depth are 6', 'the hole radius and the hole diameter are 6 mm']) assert.equal(edits(said, others), null, said);
+});
+
 test('sizes given together are all kept, and the longest scales the other guesses', () => {
   const guess = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
   for (const said of ['it is 85 long and 30 wide', 'it is 30 wide and 85 long']) {

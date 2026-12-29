@@ -81,6 +81,35 @@ test('"save the animation" makes one film, and says how far it is until somethin
   page.off('download', count);
 });
 
+test('a bare kind of file answers "Say which", and without that question goes to Claude', async () => {
+  const saves = async (words, name) => {
+    const saved = bench.page.waitForEvent('download');
+    await type(words);
+    assert.equal((await saved).suggestedFilename(), name);
+    await said(`Saved ${name}.`);
+  };
+  await type('save it');
+  await said('Say which: STEP, STL or project.');
+  await saves('STL', 'pencil-box.stl');
+  await type('save it');
+  await said('Say which: STEP, STL or project.');
+  await saves('the project file', 'pencil-box.json');
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length, 0);
+  let files = 0;
+  const count = () => files++;
+  bench.page.on('download', count);
+  await type('save it');
+  await said('Say which: STEP, STL or project.');
+  await type('zoom in'); // something else, so the question is over
+  await type('Step');
+  for (let i = 0; i < 90 && !sentAsNew('Step'); i++) await wait(100);
+  assert.ok(sentAsNew('Step'));
+  await idle();
+  bench.page.off('download', count);
+  assert.equal(files, 0);
+});
+
 test('with an empty model there is nothing to save', async () => {
   await bench.page.click('#new');
   await until(() => document.querySelectorAll('#steps li').length === 0);

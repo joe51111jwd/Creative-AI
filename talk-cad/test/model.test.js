@@ -2347,12 +2347,12 @@ test('the kind of file a sentence asks for is read from the whole of it', () => 
 
 test('a kind of file is read from a sentence that names nothing else', () => {
   const cases = {
-    step: ['STEP', 'as STEP', 'STEP file', 'The step.', 'S.T.E.P.', 's t e p'],
-    stl: ['STL', 'the STL', 'an STL please', 'as an STL file', 's t l', 'S-T-L', 'Um, STL', 'No, the STL'],
+    step: ['STEP', 'step please', 'as STEP', 'STEP file', 'The step.', 'S.T.E.P.', 's t e p'],
+    stl: ['STL', 'the STL', 'an STL please', 'as an STL file', 's t l', 'S-T-L', 'S. T. L.', 'Um, STL', 'No, the STL', 'No, wait, STL'],
     json: ['project', 'The project.', 'the project file', 'as a project'],
   };
   for (const [format, sentences] of Object.entries(cases)) for (const said of sentences) assert.equal(fileNamed(withoutStart(plainWords(said))), format, said);
-  for (const said of ['The step is 3 mm high', 'the step on the left', 'two steps', 'STL and make it wider', 'project it forward', 'the file', 'Save it', '']) assert.equal(fileNamed(plainWords(said)), null, said);
+  for (const said of ['The step is 3 mm high', 'the step on the left', 'two steps', 'STL and make it wider', 'project it forward', 'Project it onto the lid', 'the file', 'Save it', 'Um', '']) assert.equal(fileNamed(plainWords(said)), null, said);
 });
 
 test('the unit to show sizes in is asked for in a whole sentence', () => {

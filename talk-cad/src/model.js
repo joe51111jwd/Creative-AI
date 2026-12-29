@@ -155,7 +155,11 @@ export function forgetNotes(part, texts = []) {
 
 export function applyLine(part, line) {
   if (!line || typeof line !== 'object' || Array.isArray(line)) return { kind: 'ignored' };
-  if (typeof line.param === 'string') return applyParam(part, line);
+  if (typeof line.param === 'string') {
+    const res = applyParam(part, line);
+    if (res.changed) fitLimits(part);
+    return res;
+  }
   if (line.feature && typeof line.feature === 'object') return applyFeature(part, line);
   if (line.joint && typeof line.joint === 'object') return applyJoint(part, line.joint);
   if (line.tie && typeof line.tie === 'object') return applyTie(part, line.tie);
@@ -239,7 +243,14 @@ export const longestSide = (report) => (report?.box ? Math.max(...report.box[1].
 // The plain lengths in the steps, joints and ties go along, also how far a slide moves, by itself
 // and in the motion. Sizes in `keep`, and what is named in `keepSteps`, stay as they are. Returns the names of
 // the sizes it changed. `together` holds the guesses that got their size in the same breath.
-export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSteps = new Set(), together = new Set()) {
+// The joints whose ends follow a size are fitted either way, so a size may also be set without applyLine().
+export function scaleGuesses(part, ...how) {
+  const scaled = scaleByFirst(part, ...how);
+  fitLimits(part);
+  return scaled;
+}
+
+function scaleByFirst(part, name, old, longest, keep = new Set(), keepSteps = new Set(), together = new Set()) {
   const given = part.params[name];
   if (old?.source !== 'guess' || !given || given.source === 'guess' || !isLength(old) || !isLength(given)) return [];
   const before = toBase(old.value, old.unit);
@@ -260,13 +271,19 @@ const lengthsOf = (part) => new Set(Object.keys(part.params).filter((n) => isLen
 // The lengths in the steps, joints, motion and ties times `ratio`: `scale` does it for how far a slide moves, `inText` for an expression.
 function scaleSteps(part, ratio, scale, inText, keepSteps = new Set()) {
   part.features = part.features.map((f) => (keepSteps.has(f.id) ? f : scalePlain(f, ratio, inText)));
-  const longer = new Set((part.joints ?? []).filter((j) => j.type === 'slide' && !keepSteps.has(j.id)).map((j) => j.id));
+  const scope = scopeOf(part);
+  const longer = new Map(); // each slide that is scaled -> where a place on its way goes
   part.joints = part.joints?.map((j) => {
-    if (keepSteps.has(j.id)) return j;
-    if (j.type === 'slide') return { ...j, min: scale(j.min), max: scale(j.max), now: scale(j.now) };
-    return { ...j, at: scalePlain(j.at, ratio, inText) }; // a hinge turns in degrees, so only its pivot
+    if (keepSteps.has(j.id)) return fitJoint(j, scope);
+    if (j.type !== 'slide') return fitJoint({ ...j, at: scalePlain(j.at, ratio, inText) }, scope); // a hinge turns in degrees, so only its pivot
+    // An end that follows a size has gone along with it, so only the plain lengths in it are left to scale.
+    const end = (k) => (j.ends?.[k] === undefined ? scale(j[k]) : j[k]);
+    const next = fitJoint({ ...j, min: end('min'), max: end('max'), ...(j.ends && { ends: scalePlain(j.ends, ratio, inText) }) }, scope);
+    const place = (v) => (v === j.max ? next.max : v === j.min ? next.min : between(scale(v), next)); // what stands at an end stays there
+    longer.set(j.id, place);
+    return { ...next, now: place(j.now) };
   });
-  if (part.motion && !keepSteps.has(part.motion.id)) part.motion = mapMoves(part.motion, (m) => (longer.has(m.joint) ? [{ ...m, to: scale(m.to) }] : [m]));
+  if (part.motion && !keepSteps.has(part.motion.id)) part.motion = mapMoves(part.motion, (m) => (longer.has(m.joint) ? [{ ...m, to: longer.get(m.joint)(m.to) }] : [m]));
   fitMotion(part);
   if (part.ties) part.ties = part.ties.map((t) => (keepSteps.has(t.id) ? t : scaleTie(part, t, ratio, inText)));
 }
@@ -306,12 +323,14 @@ function scaleExactly(expr, ratio, lengths, before, after) {
 // of the guesses that it settled. Returns the names of the sizes that were scaled.
 export function applySizes(part, lines, longest) {
   const old = { ...part.params };
-  for (const line of lines) applyLine(part, line);
+  for (const line of lines) applyParam(part, line);
   const names = lines.map((l) => l.param);
   const guessed = names.filter((n) => old[n].source === 'guess');
   const length = (n) => toBase(old[n].value, old[n].unit);
   const [first] = guessed.filter((n) => isLength(old[n]) && part.params[n].source !== 'guess').sort((a, b) => length(b) - length(a));
-  return first ? scaleGuesses(part, first, old[first], longest, new Set(names), new Set(), new Set(guessed)) : [];
+  const scaled = first ? scaleGuesses(part, first, old[first], longest, new Set(names), new Set(), new Set(guessed)) : [];
+  fitLimits(part); // only now that all the sizes are in, so that none is judged beside an old one
+  return scaled;
 }
 
 // The ratio of a tie holds a length only between a hinge and a slide: mm for each degree, or
@@ -405,9 +424,59 @@ function applyFeature(part, line) {
   return { kind: 'feature', id: f.id, changed: true, isNew: true };
 }
 
+const between = (v, { min, max }) => Math.min(Math.max(v, min), max);
+
+// The ends of a joint as numbers, where `ends` holds those that are expressions of the sizes. Throws when they make no sense.
+function endsOf({ type, min, max, ends }, scope) {
+  const end = (key, plain) => {
+    if (ends?.[key] === undefined) return plain;
+    try {
+      return +evaluate(ends[key], scope).toFixed(6);
+    } catch (err) {
+      throw new Error(`has a mistake in "${key}": ${err.message}`);
+    }
+  };
+  const at = { min: end('min', min), max: end('max', max) };
+  if (![at.min, at.max].every(Number.isFinite) || at.min > at.max) throw new Error(`needs min, max and now in ${type === 'slide' ? 'mm' : 'degrees'}, with min below max`);
+  return at;
+}
+
+// The joint with its ends as the sizes are now. It keeps the last ones that made sense; the engine reports it.
+function fitJoint(j, scope) {
+  if (!j.ends) return j;
+  try {
+    const at = endsOf(j, scope);
+    return { ...j, ...at, now: between(j.now, at) };
+  } catch {
+    return j;
+  }
+}
+
+// Works out again how far the joints go whose ends follow a size.
+export function fitLimits(part) {
+  if (!part.joints?.some((j) => j.ends)) return;
+  const scope = scopeOf(part);
+  part.joints = part.joints.map((j) => fitJoint(j, scope));
+  fitMotion(part);
+}
+
+// What is wrong with the ends of a joint at the sizes as they are now, or null.
+export function limitFault(j, scope) {
+  try {
+    endsOf(j, scope);
+    return null;
+  } catch (err) {
+    return err.message;
+  }
+}
+
+// The joint as Claude writes it: an end that follows a size as its expression.
+export const asWritten = ({ ends, ...j }) => ({ ...j, ...ends });
+
 // A hinge: the body of `group` turns about `axis` through `at`, in degrees.
 // A slide: it moves along `axis`, in mm. Only a slide keeps its type.
 // `on` names the group that carries this one along when it moves itself.
+// `min` and `max` are always numbers; `ends` keeps the expressions of those that follow a size.
 function applyJoint(part, j) {
   if (!isName(j.id)) return { kind: 'error', text: 'a joint has no usable id' };
   const bad = (text) => ({ kind: 'error', text: `joint "${j.id}" ${text}` });
@@ -417,8 +486,17 @@ function applyJoint(part, j) {
   if (!isName(j.group)) return bad('has no usable group name');
   if (!/^[+-]?[XYZ]$/i.test(j.axis)) return bad(`has unknown axis "${j.axis}"`);
   if (!slides && (!Array.isArray(j.at) || j.at.length !== 3 || !j.at.every((v) => Number.isFinite(v) || typeof v === 'string'))) return bad('needs "at" as [x, y, z]');
-  const [min, max, now] = [j.min ?? 0, j.max ?? (slides ? NaN : 90), j.now ?? 0].map(Number);
-  if (![min, max, now].every(Number.isFinite) || min > max) return bad(`needs min, max and now in ${slides ? 'mm' : 'degrees'}, with min below max`);
+  const given = { min: j.min ?? 0, max: j.max ?? (slides ? NaN : 90) };
+  const written = Object.fromEntries(Object.entries(given).filter(([, v]) => typeof v === 'string' && Number.isNaN(Number(v))));
+  const now = Number(j.now ?? 0);
+  let at;
+  try {
+    at = endsOf({ type, min: Number(given.min), max: Number(given.max), ends: written }, scopeOf(part));
+  } catch (err) {
+    return bad(err.message);
+  }
+  if (!Number.isFinite(now)) return bad(`needs min, max and now in ${slides ? 'mm' : 'degrees'}, with min below max`);
+  const ends = Object.fromEntries(Object.entries(written).filter(([, v]) => paramsUsed(v, part).size)); // "3/8*in" is only a number
   const joints = (part.joints ??= []); // parts saved before there were joints have none
   const other = joints.find((x) => x.group === j.group && x.id !== j.id);
   if (other) return bad(`cannot move "${j.group}": joint "${other.id}" already does`);
@@ -429,13 +507,13 @@ function applyJoint(part, j) {
   for (let g = carrier(on); g; g = carrier(g)) {
     if (g === j.group) return bad(`cannot put "${g}" on "${on}": "${on}" is itself carried by "${g}", so they would carry each other in a circle`);
   }
-  const joint = { id: j.id, ...(slides && { type }), group: j.group, ...(on && { on }), axis: j.axis, ...(!slides && { at: j.at }), min, max, now: Math.min(Math.max(now, min), max) };
-  const at = joints.findIndex((x) => x.id === j.id);
-  if (at < 0) joints.push(joint);
-  else if (JSON.stringify(joints[at]) === JSON.stringify(joint)) return { kind: 'joint', id: j.id, changed: false };
-  else joints[at] = joint;
+  const joint = { id: j.id, ...(slides && { type }), group: j.group, ...(on && { on }), axis: j.axis, ...(!slides && { at: j.at }), ...at, now: between(now, at), ...(Object.keys(ends).length && { ends }) };
+  const i = joints.findIndex((x) => x.id === j.id);
+  if (i < 0) joints.push(joint);
+  else if (JSON.stringify(joints[i]) === JSON.stringify(joint)) return { kind: 'joint', id: j.id, changed: false };
+  else joints[i] = joint;
   fitMotion(part);
-  return { kind: 'joint', id: j.id, changed: true, isNew: at < 0 };
+  return { kind: 'joint', id: j.id, changed: true, isNew: i < 0 };
 }
 
 // What makes joints depend on each other, in one of two forms. A pin holds the point `at` of
@@ -525,7 +603,7 @@ function fitMotion(part) {
   if (!part.motion) return;
   part.motion = mapMoves(part.motion, (m) => {
     const joint = part.joints.find((j) => j.id === m.joint);
-    return joint ? [{ ...m, to: Math.min(Math.max(m.to, joint.min), joint.max) }] : [];
+    return joint ? [{ ...m, to: between(m.to, joint) }] : [];
   });
   if (!part.motion.moves.length) delete part.motion;
 }
@@ -746,7 +824,7 @@ export function jointStop(j, value) {
 // it is `now`: none that would undo what has been changed in between.
 export function stillWanted(lines, was, now) {
   const step = (part, id) => part.features.find((f) => f.id === id);
-  const joint = (part, id) => part.joints?.find((j) => j.id === id);
+  const joint = (part, id) => part.joints?.filter((j) => j.id === id).map(asWritten)[0]; // an end that only followed a size is no change
   const tie = (part, id) => part.ties?.find((t) => t.id === id);
   const motion = (part, id) => (part.motion?.id === id ? part.motion : undefined);
   const size = (part, id) => (Object.hasOwn(part.params, id) ? part.params[id] : undefined);
@@ -770,7 +848,7 @@ export function changedNames(a, b) {
   const byId = (list = []) => Object.fromEntries(list.map((v) => [v.id, v]));
   return {
     steps: differing(byId(a.features), byId(b.features), (id) => id),
-    joints: differing(byId(a.joints), byId(b.joints), (id) => id),
+    joints: differing(byId(a.joints?.map(asWritten)), byId(b.joints?.map(asWritten)), (id) => id),
     ties: differing(byId(a.ties), byId(b.ties), (id) => id),
     ...((a.motion ?? b.motion) && { motions: differing(byId([a.motion ?? []].flat()), byId([b.motion ?? []].flat()), (id) => id) }),
     sizes: differing(a.params, b.params, (id) => (b.params[id] ?? a.params[id]).label ?? id),

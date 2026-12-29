@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fitLimits, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -156,6 +156,117 @@ test('a joint can slide, and only a slide keeps its type', () => {
   applyLine(p, { joint: { ...lid, type: 'hinge' } });
   assert.equal(JSON.stringify(p.joints[1]), JSON.stringify(lid), 'a hinge is saved as it always was');
   assert.equal(applyLine(p, { joint: lid }).changed, false);
+});
+
+const traySlide = { id: 'tray_slide', type: 'slide', group: 'tray', axis: '+X', min: 0, max: 'tray_l' };
+const withTray = (joint = {}, source = 'said') => {
+  const p = withParams({ tray_l: { label: 'Tray', value: 60, unit: 'mm', source }, gap: { label: 'Gap', value: 5, unit: 'mm', source } });
+  assert.equal(applyLine(p, { joint: { ...traySlide, ...joint } }).kind, 'joint');
+  return p;
+};
+const saidSize = (param, value) => ({ param, value, unit: 'mm', source: 'said' });
+
+test('the end of a joint follows a size, and undo and saving keep that', () => {
+  const p = withTray({ now: 60 });
+  assert.deepEqual(p.joints, [{ ...traySlide, max: 60, now: 60, ends: { max: 'tray_l' } }]);
+  assert.equal(applyLine(p, { joint: { ...traySlide, now: 60 } }).changed, false);
+  const before = clone(p);
+  applyLine(p, saidSize('tray_l', 120));
+  assert.deepEqual([p.joints[0].max, p.joints[0].now], [120, 60]);
+  assert.equal(before.joints[0].max, 60);
+  applyLine(before, saidSize('tray_l', 40));
+  assert.deepEqual([before.joints[0].max, before.joints[0].now], [40, 40], 'held between the new ends');
+
+  applyLine(p, { joint: { ...traySlide, max: 30 } });
+  assert.equal(Object.hasOwn(p.joints[0], 'ends'), false, 'a plain number follows nothing');
+  applyLine(p, saidSize('tray_l', 90));
+  assert.equal(p.joints[0].max, 30);
+  assert.equal(Object.hasOwn(withTray({ max: '2*in' }).joints[0], 'ends'), false, 'nor does an expression without a size');
+
+  const hinge = withTray({ type: 'hinge', at: [0, 0, 0], min: '-gap', max: 'tray_l+30' });
+  applyLine(hinge, saidSize('gap', 10));
+  assert.deepEqual([hinge.joints[0].min, hinge.joints[0].max], [-10, 90]);
+});
+
+test('an end that makes no sense is refused, and one that a size breaks keeps its last place', () => {
+  const p = withTray({ min: 'gap' });
+  const refused = (more, text) => assert.match(applyLine(p, { joint: { ...traySlide, ...more } }).text, text);
+  refused({ max: 'nope-5' }, /mistake in "max": .*unknown size "nope"/);
+  refused({ min: 'tray_l+' }, /mistake in "min": /);
+  refused({ min: 'tray_l', max: 'gap' }, /min below max/);
+  assert.deepEqual(p.joints[0].ends, { min: 'gap', max: 'tray_l' });
+  assert.equal(limitFault(p.joints[0], scopeOf(p)), null);
+  applyLine(p, saidSize('gap', 70));
+  assert.deepEqual([p.joints[0].min, p.joints[0].max], [5, 60]);
+  assert.match(limitFault(p.joints[0], scopeOf(p)), /min below max/);
+  applyLine(p, saidSize('tray_l', 100));
+  assert.deepEqual([p.joints[0].min, p.joints[0].max], [70, 100]);
+});
+
+test('a size that only the end of a joint uses counts as used, and is renamed in it', () => {
+  const p = withTray({}, 'guess');
+  assert.deepEqual([...paramsUsed(p.joints[0], p)], ['tray_l']);
+  assert.match(applyLine(p, { remove: 'tray_l' }).text, /still used/);
+  assert.deepEqual(dropGuesses(p, ['tray_l', 'gap']), ['gap']);
+
+  const names = {};
+  const piece = { steps: [], shared: [], group: 'arm' };
+  const send = (line) => lineForPiece(line, piece, p, names).line;
+  applyLine(p, send({ param: 'tray_l', value: 25 }));
+  const { joint } = send({ joint: { ...traySlide, id: 'arm_slide', group: 'arm', max: 'tray_l-5' } });
+  assert.equal(joint.max, 'tray_l_2-5');
+});
+
+test('an end that follows a size is scaled once along with the guesses', () => {
+  const scaledTo = (value, joint, keepSteps) => {
+    const p = withTray(joint, 'guess');
+    p.motion = { id: 'open', moves: [{ joint: 'tray_slide', to: p.joints[0].max, s: 1 }] };
+    const old = p.params.tray_l;
+    applyLine(p, saidSize('tray_l', value));
+    scaleGuesses(p, 'tray_l', old, 60, new Set(), keepSteps);
+    const { max, now, ends } = p.joints[0];
+    return [max, now, ends.max, p.motion.moves[0].to];
+  };
+  assert.deepEqual(scaledTo(120, { now: 20 }), [120, 40, 'tray_l', 120]);
+  assert.deepEqual(scaledTo(30, { now: 60 }), [30, 30, 'tray_l', 30], 'fully open stays fully open');
+  assert.deepEqual(scaledTo(120, { max: 'tray_l-10' }), [100, 0, 'tray_l-20', 100]);
+  assert.deepEqual(scaledTo(120, { max: 'tray_l-gap' }), [110, 0, 'tray_l-gap', 110]);
+  assert.deepEqual(scaledTo(120, { max: 'tray_l-gap' }, new Set(['tray_slide'])).slice(0, 3), [110, 0, 'tray_l-gap'], 'just sent by Claude');
+});
+
+test('an end follows a size that was measured on a picture, also when nothing is scaled', () => {
+  const measured = (source, others = 'guess', longest = 60) => {
+    const p = withTray({ now: 20 }, source);
+    p.params.gap.source = others;
+    const old = p.params.tray_l;
+    p.params.tray_l = { ...old, value: 120, source: 'tap' }; // set in place, as the page does
+    const scaled = scaleGuesses(p, 'tray_l', old, longest);
+    return [p.joints[0].max, p.joints[0].now, scaled];
+  };
+  assert.deepEqual(measured('said'), [120, 20, []]);
+  assert.deepEqual(measured('guess', 'said'), [120, 20, []], 'another length is known');
+  assert.deepEqual(measured('guess', 'guess', 600), [120, 20, []], 'a small part of the whole');
+  assert.deepEqual(measured('guess'), [120, 40, ['gap']]);
+});
+
+test('sizes said in one breath move an end once', () => {
+  const p = withTray({ max: 'tray_l-gap', now: 55 });
+  applySizes(p, [saidSize('tray_l', 10), saidSize('gap', 2)], 60);
+  assert.deepEqual([p.joints[0].max, p.joints[0].now], [8, 8]);
+  const q = withTray({ max: 'tray_l-gap', now: 20 }, 'guess');
+  applySizes(q, [saidSize('tray_l', 30), saidSize('gap', 4)], 60);
+  assert.deepEqual([q.joints[0].max, q.joints[0].now], [26, 10]);
+});
+
+test('an end that only followed a size is no change of the joint', () => {
+  const was = withTray();
+  const now = clone(was);
+  now.params.tray_l.value = 120;
+  fitLimits(now);
+  assert.equal(now.joints[0].max, 120);
+  const line = { joint: { ...traySlide, max: 'tray_l-5' } };
+  assert.deepEqual(stillWanted([line], was, now), [line]);
+  assert.deepEqual(changedNames(was, now), { steps: [], joints: [], ties: [], sizes: ['Tray'] });
 });
 
 test('a joint keeps the group that carries it, and no group carries itself', () => {

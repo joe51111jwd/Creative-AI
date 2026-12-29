@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, fitLimits, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut } from './camera.js';
@@ -1483,9 +1483,9 @@ function resume(mine) {
   comeBack(mine);
   mine.now = clone(s.part);
   // An angle set by hand is kept by take(), so it alone is no reason to drop the rest of the joint's line.
-  // Nor is one that only followed a size: rebuild() brings tied pieces together again.
+  // Nor is one that only followed a size: rebuild() brings tied pieces together again, and an end may push a piece along.
   for (const joint of mine.now.joints ?? []) {
-    const was = (mine.turned.has(joint.id) || mine.now.ties?.length) && mine.part.joints?.find((j) => j.id === joint.id);
+    const was = (mine.turned.has(joint.id) || joint.ends || mine.now.ties?.length) && mine.part.joints?.find((j) => j.id === joint.id);
     if (was) joint.now = was.now;
   }
   for (const line of stillWanted(mine.held.splice(0), mine.part, mine.now)) take(line, mine);
@@ -1524,6 +1524,7 @@ async function land(mine) {
     const was = mine.part.params[name];
     if (s.part.params[name] && p.source !== 'guess' && (p.value !== was?.value || p.unit !== was.unit || p.source !== was.source)) s.part.params[name] = p;
   }
+  fitLimits(s.part);
   for (const { id, now: angle } of now.joints ?? []) {
     const joint = s.part.joints?.find((j) => j.id === id);
     if (joint && (mine.turned.has(id) || angle !== mine.part.joints?.find((j) => j.id === id)?.now)) {

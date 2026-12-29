@@ -5,7 +5,7 @@ import { coilMesh, shortestCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { unknownFields } from './fields.js';
 import { writeGLB } from './glb.js';
 import { chainOf, mechanismOf } from './linkage.js';
-import { evaluate, paramsUsed, scopeOf } from './model.js';
+import { evaluate, limitFault, paramsUsed, scopeOf } from './model.js';
 import { roundInOrder } from './motion.js';
 import { leadersOf, roundOf } from './round.js';
 import { shadesOf } from './shades.js';
@@ -2991,6 +2991,8 @@ export function createKernel(r) {
     const out = new Map();
     const joints = new Map();
     for (const j of part.joints ?? []) {
+      const fault = j.ends && limitFault(j, scopeOf(part));
+      if (fault) problems.push({ id: j.id, level: 'error', text: `it ${fault}` });
       try {
         const now = Math.min(Math.max(num(j.now), num(j.min)), num(j.max));
         const { dir } = axisOf(j.axis);

@@ -3600,6 +3600,16 @@ test.slow('a part with a 25-turn spring gives a small STL, in its pose', async (
   }
 });
 
+test('a joint whose end no longer makes sense at the new sizes is reported', () => {
+  const sliding = (ends) => ({
+    ...part([block(30, 30, 4), block(10, 10, 3, { id: 'cap', group: 'tray', at: [0, 0, 4] })]),
+    joints: [{ id: 'tray_slide', type: 'slide', group: 'tray', axis: '+X', min: 0, max: 10, now: 0, ends }],
+  });
+  const faultsOf = (ends) => kernel.build(sliding(ends)).problems.filter((p) => p.id === 'tray_slide' && p.level === 'error').map((p) => p.text);
+  assert.deepEqual(faultsOf({ max: '10' }), []);
+  assert.match(faultsOf({ max: '-5' }).join(), /min below max/);
+});
+
 // ---------- springs between two pieces ----------
 
 const coilUnder = (more = {}) => ({ id: 'coil', type: 'spring', at: [0, 0, 4], d: 8, wire: 1, h: 16, turns: 5.5, ...more });

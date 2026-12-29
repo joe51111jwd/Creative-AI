@@ -197,6 +197,15 @@ test('the prompt lists each joint with its angle, and nothing without one', () =
   assert.match(buildPrompt({ part }), /\nJoints, .*\n\{"id":"pivot","group":"arm",.*"now":35\}\n/, 'a hidden step is still in its group');
 });
 
+test('Claude is told that the end of a slide follows a size, and sees it written that way', () => {
+  assert.match(stepsText(), /min and max may be expressions of the sizes/);
+  assert.match(stepsText(), /Let its max follow the length of what slides/);
+  const part = emptyPart();
+  applyLine(part, { param: 'tray_l', value: 60 });
+  applyLine(part, { joint: { id: 'tray_slide', type: 'slide', group: 'tray', axis: '+X', max: 'tray_l' } });
+  assert.match(buildPrompt({ part }), /\n\{"id":"tray_slide",.*"min":0,"max":"tray_l","now":0\}/);
+});
+
 test('Claude is told how to tie pieces that move each other, and a part with ties lists them', () => {
   const steps = stepsText();
   assert.match(steps, /\nPIECES THAT MOVE EACH OTHER\. /);

@@ -149,6 +149,28 @@ test('drive_pin_in_a_slot_slides_along_it', () => {
   near(drive(yoke, still(yoke), 'crank', 130).values.slider, 25 * Math.cos((130 * Math.PI) / 180) - 25);
 });
 
+test('drive_pin_in_a_slanted_slot_goes_as_far_as_its_angle_says', () => {
+  // A block that slides along X lifts a bolt by a pin in its slot, which rises at 30 degrees: by the way times tan(30).
+  const lift = (along) => {
+    const part = emptyPart();
+    for (const group of ['block', 'bolt']) applyLine(part, { feature: { id: group, type: 'sphere', d: 4, group } });
+    applyLine(part, { param: 'slope', value: 30, unit: 'deg', source: 'said' });
+    applyLine(part, { joint: { id: 'push', type: 'slide', group: 'block', axis: '+X', min: -50, max: 50 } });
+    applyLine(part, { joint: { id: 'rise', type: 'slide', group: 'bolt', axis: '+Z', min: -500, max: 500 } });
+    assert.equal(applyLine(part, { tie: { id: 'pin', groups: ['block', 'bolt'], at: [10, 0, 5], along } }).kind, 'tie');
+    const mechanism = mechanismOf(part);
+    near(Math.hypot(...mechanism.ties[0].along), 1, 1e-9);
+    const { values, stuck } = drive(mechanism, { push: 0, rise: 0 }, 'push', -20);
+    assert.equal(stuck, null);
+    return values.rise;
+  };
+  near(lift(['cos(slope)', 0, 'sin(slope)']), 20 * Math.tan(Math.PI / 6));
+  near(lift([Math.sqrt(3), 0, 1]), 20 * Math.tan(Math.PI / 6));
+  near(lift([1, 0, 1]), 20);
+  assert.equal(lift([2, 0, 2]), lift([1, 0, 1]));
+  near(lift('X'), 0);
+});
+
 test('drive_scissor_lift_rises_as_its_foot_slides_in', () => {
   // Two crossed bars of 100, pinned in the middle; one foot is fixed, one slides, one top end slides under the table.
   const [x, z] = [80, 60];

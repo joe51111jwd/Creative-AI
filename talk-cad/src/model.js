@@ -123,7 +123,7 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'text', 'case', 'part'].includes(k) && !namesGroup(k, x)) walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'on', 'of', 'for', 'outside', 'text', 'case', 'part'].includes(k) && !(k === 'along' && !Array.isArray(x)) && !namesGroup(k, x)) walk(x);
   };
   walk(feature);
   return used;
@@ -410,7 +410,7 @@ function scaleSteps(part, ratio, scale, inText, keepSteps = new Set()) {
   if (part.ties) part.ties = part.ties.map((t) => (keepSteps.has(t.id) ? t : scaleTie(part, t, ratio, inText)));
 }
 
-// Whether the direction of a joint has sizes that are lengths beside plain ones, as ["reach", 0, 40] does: only then it
+// Whether the direction of a joint or slot has sizes that are lengths beside plain ones, as ["reach", 0, 40] does: only then it
 // turns when those sizes grow alone. One such as [1, 1, 0] or ["reach", 0, "height"] keeps pointing the same way.
 function mixesLengths(axis, part) {
   if (!Array.isArray(axis)) return false;
@@ -491,7 +491,7 @@ export function applySizes(part, lines, longest) {
 // degrees for each mm. One worked out from a size that is a length has changed along with that size.
 // In a table each column of a slide holds lengths.
 function scaleTie(part, t, ratio, inText) {
-  if (t.groups) return { ...t, at: scalePlain(t.at, ratio, inText) };
+  if (t.groups) return { ...t, at: scalePlain(t.at, ratio, inText), ...(mixesLengths(t.along, part) && { along: scalePlain(t.along, ratio, inText) }) };
   const [first, second] = t.joints.map((id) => part.joints?.find((j) => j.id === id)?.type === 'slide');
   if (t.follows) return { ...t, follows: t.follows.map(([a, b]) => [first ? scalePlain(a, ratio, inText) : a, second ? scalePlain(b, ratio, inText) : b]) };
   if (first === second || [...paramsUsed(t, part)].some((n) => isLength(part.params[n]))) return t;
@@ -720,7 +720,8 @@ export function tiedAs({ ratio, follows, ...t }, from) {
 }
 
 // What makes joints depend on each other, in one of three forms. A pin holds the point `at` of
-// two groups together; with `along`, an axis, it may slide that way in a slot of the first group.
+// two groups together; with `along`, a letter or a direction as for the axis of a joint,
+// it may slide that way in a slot of the first group.
 // A ratio: the second joint moves `ratio` times as far as the first, such as two gears.
 // A table: `follows` holds pairs of where the first joint stands and where the second one then does, as on a cam.
 function applyTie(part, t) {
@@ -756,7 +757,13 @@ function applyTie(part, t) {
       if (!Array.isArray(t.at) || t.at.length !== 3) return bad('needs "at" as [x, y, z]');
       t.at.forEach((v) => evaluate(v, scope));
       const along = t.along ?? undefined;
-      if (along !== undefined && !/^[+-]?[XYZ]$/i.test(along)) return bad(`has unknown axis "${along}" in "along"`);
+      if (Array.isArray(along)) {
+        try {
+          jointAxis(along, scope);
+        } catch (err) {
+          return bad(`has a mistake in "along": ${err.message}`);
+        }
+      } else if (along !== undefined && !/^[+-]?[XYZ]$/i.test(along)) return bad(`has unknown axis "${along}" in "along"`);
       tie = { id: t.id, groups: t.groups, at: t.at, ...(along && { along }) };
     }
   } catch (err) {
@@ -854,8 +861,8 @@ function applyRemove(part, id) {
 // Words in a step, joint or tie that are never sizes: what is under these keys, and these values.
 const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'text', 'case', 'part'];
 const PLAIN_VALUES = ['all', 'through'];
-// The axis of a joint may also be a direction, with sizes in it.
-const isPlain = (key, value) => PLAIN_KEYS.includes(key) && !(key === 'axis' && Array.isArray(value));
+// The axis of a joint and the slot of a tie may also be a direction, with sizes in it.
+const isPlain = (key, value) => PLAIN_KEYS.includes(key) && !(['axis', 'along'].includes(key) && Array.isArray(value));
 // Keys in a step whose numbers are counts or degrees.
 const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg', 'teeth', 'turn', 'pressure'];
 

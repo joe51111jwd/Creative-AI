@@ -40,7 +40,7 @@ export function mechanismOf(part) {
   });
   return {
     joints: each(part.joints, (j) => ({ ...j, dir: jointAxis(j.axis, scope), at: point(j.at), ...(j.rise !== undefined && { rise: evaluate(j.rise, scope) }) })),
-    ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: jointAxis(t.along) }), ...(t.joints && (t.follows ? { follows: tableOf(t.follows, scope) } : { ratio: evaluate(t.ratio, scope) })) })),
+    ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: jointAxis(t.along, scope) }), ...(t.joints && (t.follows ? { follows: tableOf(t.follows, scope) } : { ratio: evaluate(t.ratio, scope) })) })),
   };
 }
 

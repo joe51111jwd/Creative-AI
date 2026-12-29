@@ -461,6 +461,8 @@ test('ties that make no sense are refused, and the error names what is missing',
     [{ ...pin, groups: ['foot', 'cap'] }, /joint that moves "foot" or "cap"/],
     [{ ...pin, at: undefined }, /needs "at"/], [{ ...pin, at: [0, 0] }, /needs "at"/], [{ ...pin, at: [0, null, 0] }, /mistake in "at"/], [{ ...pin, at: ['nope', 0, 0] }, /"at".*unknown size "nope"/],
     [{ ...pin, along: 'Q' }, /unknown axis "Q"/],
+    [{ ...pin, along: [0, 0, 0] }, /mistake in "along": the direction \[0, 0, 0\] points nowhere/], [{ ...pin, along: [1, 0] }, /"along".*three numbers/],
+    [{ ...pin, along: ['nope', 0, 1] }, /"along".*unknown size "nope"/],
     [{ ...mesh, joints: ['crank_turn'] }, /needs "joints"/], [{ ...mesh, joints: ['crank_turn', 'crank_turn'] }, /"crank_turn" twice/],
     [{ ...mesh, joints: ['crank_turn', 'lid'] }, /joint "lid", which is not in the part/],
     [{ ...mesh, ratio: undefined }, /needs "ratio"/], [{ ...mesh, ratio: 'nope/2' }, /"ratio".*unknown size "nope"/],
@@ -6383,6 +6385,36 @@ test('a size that only a tie uses counts as used, and the names in a tie are not
   assert.deepEqual(openGuesses(p).map(([name]) => name), ['pin_x', 'teeth']);
   assert.match(applyLine(p, { remove: 'teeth' }).text, /still used/);
   assert.deepEqual(dropGuesses(p, ['pin_x', 'teeth', 'rod', 'turn', 'Z']), ['rod', 'turn', 'Z']);
+});
+
+test('sizes in the direction of a slot are found, kept and renamed', () => {
+  const p = tied();
+  p.params.rise = { label: 'Rise', value: 30, unit: 'mm', source: 'guess' };
+  const pin = { ...p.ties[0], along: ['rise', 0, 40] };
+  assert.equal(applyLine(p, { tie: pin }).changed, true);
+  assert.deepEqual(p.ties[0], pin);
+  assert.ok(openGuesses(p).some(([name]) => name === 'rise'));
+  assert.match(applyLine(p, { remove: 'rise' }).text, /still used/);
+  assert.deepEqual(dropGuesses(p, ['rise']), []);
+
+  const names = { sizes: new Map([['rise', 'rise_2']]) };
+  const { line } = lineForPiece({ tie: pin }, { steps: [], shared: [], group: 'rod' }, p, names);
+  assert.deepEqual(line.tie.along, ['rise_2', 0, 40]);
+});
+
+test('a slanted slot keeps its direction when the part is scaled', () => {
+  for (const along of [[1, 0, 2], ['rise', 0, 40], ['rise', 0, 'rise*2'], ['cos(30)', 0, 'sin(30)']]) {
+    for (const scaled of [(p) => scaleWhole(p, 2), (p) => lengthOf(p, 160)]) {
+      const p = tied();
+      p.params.rise = { label: 'Rise', value: 30, unit: 'mm', source: 'guess' };
+      p.ties[0].along = along;
+      const way = () => mechanismOf(p).ties[0].along;
+      const before = way();
+      scaled(p);
+      assert.equal(p.params.rise.value, 60);
+      way().forEach((v, k) => assert.ok(Math.abs(v - before[k]) < 1e-6, `${along}: ${way()}`));
+    }
+  }
 });
 
 test('a pin and a rack still fit after the first real length has scaled the guesses', () => {

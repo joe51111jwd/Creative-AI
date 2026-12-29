@@ -164,6 +164,7 @@ test('Claude is told to give a slanted hinge or slide a direction as its axis, a
     const prompt = buildPrompt({ part: emptyPart(), real, talk: [{ text: 'a box with a flap on a slanted hinge', fresh: true }] });
     assert.match(prompt, /clearly stands at an angle to X, Y and Z, and only then, "axis" is a direction \[x,y,z\] of any length: one point on the line minus another, or from the angle they gave/);
   }
+  assert.match(MOVING, /If the slot as modelled clearly stands at an angle to X, Y and Z, and only then, "along" is a direction \[x,y,z\] of any length/);
   assert.match(MOVING, /square to the plane the piece turns in, a direction \[x,y,z\] if that is clearly slanted\./);
 
   const example = JSON.parse(/from the angle they gave, as (\[.*?\])/.exec(MOVING)[1]);

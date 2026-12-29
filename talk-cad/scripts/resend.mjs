@@ -109,7 +109,7 @@ function movesText({ joints, ties }) {
   const place = (at) => `[${at.join(', ')}]`;
   return [
     ...joints.map((j) => `${j.id}: ${j.type ?? 'hinge'}, group ${j.group}${j.on ? ` on ${j.on}` : ''}, axis ${Array.isArray(j.axis) ? place(j.axis) : j.axis}${j.at ? `, point ${place(j.at)}` : ''}, min ${round(j.min)}, max ${round(j.max)}, now ${round(j.now)}`),
-    ...ties.map((t) => `tie ${t.id}: ${t.joints ? `joints ${t.joints.join(' and ')}, ${t.follows ? `table ${JSON.stringify(t.follows)}` : `ratio ${t.ratio}`}` : `groups ${t.groups.join(' and ')}, point ${place(t.at)}${t.along ? `, along ${t.along}` : ''}`}`),
+    ...ties.map((t) => `tie ${t.id}: ${t.joints ? `joints ${t.joints.join(' and ')}, ${t.follows ? `table ${JSON.stringify(t.follows)}` : `ratio ${t.ratio}`}` : `groups ${t.groups.join(' and ')}, point ${place(t.at)}${t.along ? `, along ${Array.isArray(t.along) ? place(t.along) : t.along}` : ''}`}`),
   ].map((line) => `\n    ${line}`).join('') || ' none';
 }
 

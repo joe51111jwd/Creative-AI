@@ -112,6 +112,8 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/load.js` | tells when a servo is too weak to hold up what its hinge carries, from the weight and the furthest reach of that |
 | `src/ring-check.js` | tells when a gear does not fit the ring with teeth inside that it lies in: its distance or module, or the teeth of the ring with a sun and planets |
 | `src/slide-fit.js` | tells when a drawer, lid or rod that slides has no room to move in its guide |
+| `src/shaft-check.js` | tells when the bore of a gear does not fit the shaft of the motor it sits on |
+| `src/servo-check.js` | tells when the shaft of a servo stands beside the hinge it should turn, and where to put it |
 | `src/shaft-check.js` | tells when the bore of a gear does not fit the shaft of the motor or the smooth rod it sits on |
 | `src/bore-check.js` | tells when a bought bearing, pulley or coupling does not fit the bought rod, lead screw or motor shaft in it |
 | `src/screw-check.js` | tells when a screw or its nut moves further or less per turn than the pitch of its thread, or the wrong way |

@@ -6,7 +6,7 @@ import { fromAxis, PARALLEL } from './meshing.js';
 import { evaluate, isBought, jointAxis, movedByTie, PLA, scopeOf, spin, standsAt } from './model.js';
 
 const MOST = 0.5; // of the stall torque: a servo that has to hold more than this all the time gets hot and gives way
-const OFF = 0.5; // mm that a shaft may be from the pivot line
+export const OFF = 0.5; // mm that a shaft may be from the pivot line
 const ROUNDS = 4; // to find the pose that is hardest to hold
 
 const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0);
@@ -14,18 +14,13 @@ const minus = (a, b) => a.map((v, k) => v - b[k]);
 const plus = (a, b) => a.map((v, k) => v + b[k]);
 const short = (v) => +v.toPrecision(2);
 
-// Where the bought parts of a group stand as modelled, also those it copies: { name, at, dir: of the shaft, centre: of the weight }.
-function boughtIn(group, part, scope, met = []) {
+// Where the steps of a group stand as modelled, also those it copies. `placesOf` gives those of one step as a list of { at, dir, centre, ... },
+// or null for a step that does not count. One that a copy makes also has that step as `copy`.
+export function placesIn(group, part, scope, placesOf, met = []) {
   if (met.includes(group)) return [];
   const num = (v) => evaluate(v, scope);
   return part.features.filter((f) => !f.off && (f.group ?? '') === group).flatMap((f) => {
-    if (isBought(f)) {
-      const [x, , z] = middleOf(boughtPart(f.part, hasLength(f.part) ? num(f.len) : 0)); // none has its weight off to the side in y
-      const seen = (c, depth) => standsAt({ ...f, type: 'extrude', depth, shape: { kind: 'circle', d: 1, c } }, scope) ?? [];
-      const centres = seen([x, 0], 2 * z);
-      return seen([0, 0], 0).map(({ mid, dir }, i) => ({ name: f.part, at: mid, dir, centre: centres[i].mid }));
-    }
-    if (f.type !== 'copy') return [];
+    if (f.type !== 'copy') return placesOf(f) ?? [];
     const across = f.mirror && jointAxis(f.mirror);
     const about = (f.rot?.about ?? [0, 0, 0]).map(num);
     const by = (f.move ?? f.shift ?? [0, 0, 0]).map(num);
@@ -34,9 +29,34 @@ function boughtIn(group, part, scope, met = []) {
       return f.rot ? spin(flat, jointAxis(f.rot.axis), num(f.rot.deg)) : flat;
     };
     const place = (p) => plus(turn(p), plus(by, f.rot ? minus(about, spin(about, jointAxis(f.rot.axis), num(f.rot.deg))) : [0, 0, 0]));
-    return boughtIn(f.of, part, scope, [...met, group]).map((one) => ({ ...one, at: place(one.at), dir: turn(one.dir), centre: place(one.centre) }));
+    return placesIn(f.of, part, scope, placesOf, [...met, group]).map((one) => ({ ...one, at: place(one.at), dir: turn(one.dir), centre: place(one.centre), copy: f }));
   });
 }
+
+// Every bought part as modelled: { name, group, step, nth: which place of the step, at, dir: of the shaft, centre: of the weight, copy }.
+export function boughtOf(part, scope) {
+  const placesOf = (f) => {
+    if (!isBought(f)) return null;
+    const [x, , z] = middleOf(boughtPart(f.part, hasLength(f.part) ? evaluate(f.len, scope) : 0)); // none has its weight off to the side in y
+    const seen = (c, depth) => standsAt({ ...f, type: 'extrude', depth, shape: { kind: 'circle', d: 1, c } }, scope) ?? [];
+    const centres = seen([x, 0], 2 * z);
+    return seen([0, 0], 0).map(({ mid, dir }, nth) => ({ name: f.part, step: f, nth, at: mid, dir, centre: centres[nth].mid }));
+  };
+  const groups = [...new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? ''))];
+  return groups.filter((group) => !part.aside?.includes(group)).flatMap((group) => {
+    try {
+      return placesIn(group, part, scope, placesOf).map((one) => ({ ...one, group }));
+    } catch {
+      return []; // a part or a size that is not there: the kernel tells
+    }
+  });
+}
+
+export const hingesOf = (joints) => joints.filter((j) => (j.type ?? 'hinge') === 'hinge' && j.at);
+export const moverOf = (joints, group) => chainOf(joints, group)[0]?.id; // groups with the same one are one body
+// Whether a bought part sits on one of the two pieces that a hinge joins, with its shaft along the hinge.
+export const sitsAlong = ({ group, dir }, j, joints) => [j.id, moverOf(joints, j.on)].includes(moverOf(joints, group)) && Math.abs(dot(dir, j.dir)) > PARALLEL;
+export const drives = (servo, j, joints) => sitsAlong(servo, j, joints) && fromAxis(servo.at, j) <= OFF;
 
 // The most torque in kgf cm that the weight of `items`, a list of { group, grams, centre }, puts on a hinge in any pose of `free`,
 // the joints that go their way by themselves. The others stay as modelled.
@@ -94,19 +114,10 @@ export function loadProblems(part, massesOf) {
   if (!part.joints?.length || !part.features.some((f) => isBought(f) && !f.off)) return [];
   const scope = scopeOf(part);
   const joints = jointsOf(part);
-  const groups = [...new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? ''))];
-  const bought = groups.filter((group) => !part.aside?.includes(group)).flatMap((group) => {
-    try {
-      return boughtIn(group, part, scope).map((one) => ({ ...one, group, grams: boughtPart(one.name).weight ?? 0 }));
-    } catch {
-      return []; // a part or a size that is not there: the kernel tells
-    }
-  });
-  const moverOf = (group) => chainOf(joints, group)[0]?.id; // groups with the same one are one body
-  const drives = ({ group, at, dir }, j) => [j.id, moverOf(j.on)].includes(moverOf(group)) && Math.abs(dot(dir, j.dir)) > PARALLEL && fromAxis(at, j) <= OFF;
-  const hinges = joints.filter((j) => (j.type ?? 'hinge') === 'hinge' && j.at);
+  const bought = boughtOf(part, scope).map((one) => ({ ...one, grams: boughtPart(one.name).weight ?? 0 }));
+  const hinges = hingesOf(joints);
   const driven = bought.filter(({ name }) => boughtPart(name).stall).flatMap((servo) => {
-    const own = hinges.filter((j) => drives(servo, j));
+    const own = hinges.filter((j) => drives(servo, j, joints));
     return own.length ? [{ servo, own }] : [];
   });
   if (!driven.length) return [];
@@ -116,7 +127,7 @@ export function loadProblems(part, massesOf) {
   const carriedBy = (j) => items.filter(({ group }) => chainOf(joints, group).includes(j));
   // On one line with several hinges, a servo turns the one whose own piece is nearest to its shaft.
   const servosOf = Map.groupBy(driven, ({ servo, own }) => {
-    const away = (j) => Math.min(...items.filter(({ group }) => moverOf(group) === j.id && group !== servo.group).map(({ centre }) => Math.hypot(...minus(centre, servo.at))));
+    const away = (j) => Math.min(...items.filter(({ group }) => moverOf(joints, group) === j.id && group !== servo.group).map(({ centre }) => Math.hypot(...minus(centre, servo.at))));
     return own.length > 1 ? own.reduce((a, b) => (away(b) < away(a) ? b : a)) : own[0];
   });
   return hinges.filter((j) => servosOf.has(j)).flatMap((hinge) => {

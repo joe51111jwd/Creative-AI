@@ -1602,7 +1602,13 @@ function editAsGiven(spoken, part, fallbackUnit, asked) {
   const { words: w, sizes } = readSizes(said);
   if (sizes.length !== 1) return null;
   const [{ unit, from, to }] = sizes;
-  const { behind, ahead } = GIVEN.exec([...w.slice(0, from), '#', ...w.slice(to)].join(' '))?.groups ?? {};
+  const given = [...w.slice(0, from), '#', ...w.slice(to)].join(' ');
+  const rounded = ROUNDED.exec(given)?.groups;
+  if (rounded) {
+    const size = roundingMeant(rounded.piece, part);
+    return size && saidLine(size[0], sizes[0], w, part, fallbackUnit);
+  }
+  const { behind, ahead } = GIVEN.exec(given)?.groups ?? {};
   const name = (behind ?? ahead)?.split(' ');
   if (!name || name.some((t) => FILLER.has(t))) return null;
   const saysKind = NAMES_SIZE.has(name.at(-1));
@@ -1675,6 +1681,31 @@ function roundedMeant(piece, part) {
   const named = [...pieceWords(piece), 'radius'];
   const fits = labelled(part).filter(([, p, label]) => Object.hasOwn(MM, p.unit) && named.every((t) => label.some((other) => sameButPlural(other, t))));
   return fits.length === 1 ? fits[0][0] : null;
+}
+
+// The sizes that round corners or edges. A "Corner hole radius" is about a hole.
+const ROUNDING = 'radius|rounding|roundness|fillets?';
+const ROUNDING_WORD = new RegExp(`^(?:${ROUNDING})$`);
+const ROUNDS_LABEL = /\b(?:rounding|roundness|fillets?|(?:corner|edge)s? radius|radius (?:corner|edge)s?)\b/;
+const isRounding = ([, p, label]) => Object.hasOwn(MM, p.unit) && ROUNDS_LABEL.test(label.join(' ')) && !label.some((t) => t !== 'radius' && NAMES_SIZE.has(t));
+
+// "Use a 3 mm radius on the edges" gives the size that rounds them.
+const ROUNDED = new RegExp(`^(?:an? )?(?:(?:about |exactly )?# (?:${ROUNDING})|(?:${ROUNDING})(?: of)? (?:about |exactly )?#) (?:on|for|at) (?<piece>.+)$`);
+
+// The one size that rounds "the corners" or "the lid edges", or null. The only rounding there is may be meant by either word.
+function roundingMeant(piece, part) {
+  const said = pieceWords(piece);
+  const named = said.filter((t) => !ROUNDING_WORD.test(t));
+  const places = ['corner', 'edge'].filter((place) => named.some((t) => sameButPlural(t, place)));
+  if (places.length !== 1) return null;
+  const has = (list, t) => list.some((other) => sameButPlural(other, t));
+  const all = labelled(part).filter(isRounding);
+  const placed = all.length === 1 ? all : all.filter(([, , label]) => has(label, places[0]));
+  const fits = placed.filter(([, , label]) => named.every((t) => sameButPlural(t, places[0]) || has(label, t)));
+  if (fits.length === 1) return fits[0];
+  // "The corner radius" is not the "Top corner radius" when one is called just that.
+  const exact = fits.filter(([, , label]) => label.every((t) => has(said, t)));
+  return exact.length === 1 ? exact[0] : null;
 }
 
 // The sentences that multiply a size by the # in them. "The arm is twice as long" may only describe it.
@@ -1951,7 +1982,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
 // In "make the wall much thicker" the "much" is left in the name, so no size fits.
 const A_BIT = '(?:just )?(?<bit>slightly|a (?:little )?bit|a little|a tad|a touch)';
 const SOME = `(?: ${A_BIT})?`;
-const CHANGE_WORD = '(?<word>(?:less )?\\w+)';
+const CHANGE_WORD = '(?<word>(?:(?:less|more) )?\\w+)';
 // The word may also come first: "thicker walls", "I want a slightly longer slot". "The bigger hole" only points at one,
 // and "more holes" asks for new ones.
 const WORD_FIRST = [...Object.keys(GROWS), ...Object.keys(SHRINKS)].filter((word) => word !== 'more' && word !== 'less').join('|');
@@ -1961,6 +1992,10 @@ const BY_SOME_MORE = [
   new RegExp(`^(?<piece>.+?) should be${SOME} ${CHANGE_WORD}$`),
   new RegExp(`^(?<piece>.+?)(?: is| are|'s)${SOME} too (?<wrong>\\w+)$`),
 ];
+// Those about corners and edges: whether such a word makes them rounder.
+const ROUNDER = { rounder: true, softer: true, 'more round': true, 'more rounded': true, 'less sharp': true, sharper: false, 'less round': false, 'less rounded': false };
+const ROUND_MORE = new RegExp(`^round (?<piece>the .+?)${SOME} (?<word>more|less)$`);
+const RADIUS_BY_SOME = new RegExp(`^(?<word>increase|reduce|decrease) (?<piece>.+? (?:${ROUNDING})(?: (?:of|on) .+?)?)${SOME}$`);
 const SOME_PERCENT = { bit: 10, plain: 20 };
 const MAY_MOVE = new Set(['higher', 'lower', 'less high', 'high', 'low']); // "make the shelf lower" may move it, and "it is too low" may be about its place, so the height must be named
 
@@ -1975,6 +2010,16 @@ function someMore(value, unit, percent, grows) {
   const next = Math.round(+((value * (1 + (grows ? percent : -percent) / 100)) / step).toFixed(6));
   return (grows ? Math.max(next, now + 1) : Math.min(next, now - 1)) * step;
 }
+
+// "Make the corners rounder", "round the edges more" or "increase the corner radius": the piece, how much, and which way, or null.
+function roundedBySome(sentence) {
+  const made = BY_SOME_MORE.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean);
+  if (made && Object.hasOwn(ROUNDER, made.word)) return { ...made, grows: ROUNDER[made.word] };
+  const said = (ROUND_MORE.exec(sentence) ?? RADIUS_BY_SOME.exec(sentence))?.groups;
+  return said ? { ...said, grows: ['more', 'increase'].includes(said.word) } : null;
+}
+
+const changedSome = (meant, bit, grows) => changedLine(meant, someMore(meant[1].value, meant[1].unit, bit ? SOME_PERCENT.bit : SOME_PERCENT.plain, grows));
 
 // The one known size that such a sentence is about, and which way it is to go, or null. It is never a count.
 function meantBySome(sentence, part, asked) {
@@ -1996,11 +2041,15 @@ function meantBySome(sentence, part, asked) {
 
 // "Make the wall a little thicker" as the new size, when it can only be about one known size.
 function changedBySome(text, w, part, asked) {
-  const found = text.includes('?') ? null : meantBySome(bareSentence(w), part, asked);
-  if (!found) return null;
-  const { meant, bit, grows } = found;
-  const [, p] = meant;
-  return changedLine(meant, someMore(p.value, p.unit, bit ? SOME_PERCENT.bit : SOME_PERCENT.plain, grows));
+  if (text.includes('?')) return null;
+  const sentence = bareSentence(w);
+  const rounded = roundedBySome(sentence);
+  if (rounded) {
+    const size = roundingMeant(rounded.piece, part);
+    return size && changedSome(size, rounded.bit, rounded.grows);
+  }
+  const found = meantBySome(sentence, part, asked);
+  return found && changedSome(found.meant, found.bit, found.grows);
 }
 
 // The sentences that change the distance between equal things without a number: "move the holes a bit further apart".
@@ -2520,7 +2569,7 @@ function againCounts(text) {
   const w = words(text);
   if (!w.includes('again')) return false;
   if (w.some((t, i) => t === 'as' && w[i + 2] === 'again')) return true;
-  return w.some((t) => Object.hasOwn(GROWS, t) || Object.hasOwn(SHRINKS, t) || ['further', 'farther', 'closer'].includes(t)) && !readSizes(text).sizes.length;
+  return w.some((t) => Object.hasOwn(GROWS, t) || Object.hasOwn(SHRINKS, t) || /^(?:further|farther|closer|rounder|softer|sharper|round|rounded|sharp)$/.test(t)) && !readSizes(text).sizes.length;
 }
 
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().

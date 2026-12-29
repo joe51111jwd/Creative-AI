@@ -2138,6 +2138,58 @@ test('a size gets a little bigger or smaller at once without a number', () => {
   }
 });
 
+test('corners and edges get rounder or sharper at once', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ c: size('Corner radius', 4), e: size('Edge rounding', 2), t: size('Wall thickness', 3), h: size('Corner hole diameter', 5) });
+  const edit = (said, part = p) => quickEdits(said, part)?.map((l) => [l.param, l.value]) ?? null;
+  const cases = [
+    ['make the corners rounder', 'c', 4.8],
+    ['Can you make the corners a little rounder, please.', 'c', 4.4],
+    ['make all the corners softer', 'c', 4.8],
+    ['the corners should be a bit more rounded', 'c', 4.4],
+    ['make the corners less round', 'c', 3.2],
+    ['make the corners slightly sharper', 'c', 3.6],
+    ['make the edges softer', 'e', 2.4],
+    ['round the edges more', 'e', 2.4],
+    ['round the edges a little more', 'e', 2.2],
+    ['round the corners less', 'c', 3.2],
+    ['increase the corner radius', 'c', 4.8],
+    ['increase the radius of the corners a bit', 'c', 4.4],
+    ['reduce the corner radius', 'c', 3.2],
+    ['decrease the edge radius', 'e', 1.6],
+    ['use a 3 mm radius on the edges', 'e', 3],
+    ['use a radius of 3 mm on all the edges', 'e', 3],
+    ['give it a 5 mm rounding on the corners', 'c', 5],
+  ];
+  for (const [said, param, value] of cases) {
+    assert.deepEqual(edit(said), [[param, value]], said);
+    assert.equal(edit(`${said}?`), null, `${said}?`);
+  }
+  const toClaude = [
+    'make the corners sharp', 'make the corners round', 'round the corners', 'round the edges', 'make the corners much rounder', 'make the corners rounder again',
+    'make it rounder', 'make the wall rounder', 'make the top corners rounder', 'round the wall more', 'make the corners and edges rounder', "don't make the corners rounder",
+    'increase the corners', 'increase the wall radius', 'use a 3 mm radius on the lid', 'use a 3 mm radius on the top edges', 'use a 3 degree radius on the edges',
+  ];
+  for (const said of toClaude) assert.equal(edit(said), null, said);
+
+  for (const label of ['Corner radius', 'Edge radius', 'Fillet radius', 'Rounding']) {
+    const only = withParams({ r: size(label, 4), t: size('Wall thickness', 3) });
+    for (const place of ['corners', 'edges']) {
+      assert.deepEqual(edit(`make the ${place} rounder`, only), [['r', 4.8]], `${place}: ${label}`);
+      assert.deepEqual(edit(`use a 3 mm radius on the ${place}`, only), [['r', 3]], `${place}: ${label}`);
+    }
+  }
+  const none = withParams({ h: size('Corner hole radius', 4), d: size('Edge distance', 10), w: size('Corner width', 5) });
+  const two = withParams({ a: size('Top corner radius', 4), b: size('Bottom corner radius', 3) });
+  for (const said of ['make the corners rounder', 'make the edges sharper', 'increase the corner radius', 'use a 3 mm radius on the edges']) {
+    for (const part of [none, two]) assert.equal(edit(said, part), null, said);
+  }
+  assert.deepEqual(edit('make the top corners rounder', two), [['a', 4.8]]);
+  const inner = withParams({ a: size('Corner radius', 4), b: size('Inner corner radius', 3) });
+  assert.equal(edit('make the corners rounder', inner), null);
+  assert.deepEqual(edit('increase the corner radius', inner), [['a', 4.8]]);
+});
+
 test('a short wish with the word for the change first is done at once too', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), t: size('Wall thickness', 2), d: size('Hole diameter', 5), s: size('Slot length', 20), h: size('Shelf height', 30), n: size('Rib count', 4, '') });

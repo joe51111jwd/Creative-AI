@@ -17,6 +17,10 @@ const part = {
     { id: 'pegs', type: 'cylinder', d: 3, h: 8, at: [6, 0, 0], axis: 'Z', repeat: { circle: { count: 'pegs', axis: 'Z', center: [0, 0, 0], angle: 360 } } },
   ],
 };
+const reopen = async () => {
+  await bench.page.click('#freeze');
+  await until(() => document.querySelector('#stage').dataset.mode === 'measure' && document.querySelector('#marks-todo').textContent);
+};
 const params = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part.params);
 
 test('Measure offers only lengths', async () => {
@@ -49,6 +53,23 @@ test('it says where the ruler must lie, with the buttons still in view', async (
     assert.ok(picture.height > 120, `the picture is ${picture.height} px high at ${width} x ${height}`);
   }
   await page.setViewportSize(full);
+});
+
+test('the ruler distance starts in the unit the page shows', async () => {
+  const { page } = bench;
+  assert.equal(await page.inputValue('#known'), '10 mm');
+  await page.click('#measure-close');
+  await page.click('#units');
+  assert.equal(await text('#units'), 'in');
+  await reopen();
+  assert.equal(await page.inputValue('#known'), '1 in');
+  await dragMark([0.7, 0.42], [0.6, 0.42], [0.7, 0.42]);
+  await dragMark([0.5, 0.68], [0.55, 0.68], [0.5, 0.68]);
+  assert.match(await text('#reading'), /^(1\.99|2|2\.01) in$/);
+  await page.click('#measure-close');
+  await page.click('#units');
+  await reopen();
+  assert.equal(await page.inputValue('#known'), '10 mm');
 });
 
 test('nothing is measured until a mark of each pair was dragged', async () => {
@@ -121,6 +142,20 @@ test('a length is still measured', async () => {
   const { tilt, width } = await params();
   assert.deepEqual([tilt.value, tilt.unit, tilt.source], [30, 'deg', 'guess']);
   assert.deepEqual([width.value, width.unit, width.source], [parseFloat(read), 'mm', 'tap']);
+});
+
+test('a typed ruler distance stays for the next pictures, in either unit', async () => {
+  const { page } = bench;
+  await reopen();
+  await page.fill('#known', '20 mm');
+  for (const unit of ['in', 'mm']) {
+    await page.click('#measure-close');
+    await page.click('#units');
+    assert.equal(await text('#units'), unit);
+    await reopen();
+    assert.equal(await page.inputValue('#known'), '20 mm');
+  }
+  await page.click('#measure-close');
 });
 
 test('a typed unit of another kind changes nothing and says why', async () => {

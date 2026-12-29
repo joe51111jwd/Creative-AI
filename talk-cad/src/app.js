@@ -3959,6 +3959,7 @@ async function freezePicture() {
 async function openMeasure(shot) {
   frozen = shot;
   offerRemove();
+  if (!knownTyped) $('known').value = bareUnit() === 'in' ? '1 in' : '10 mm';
   setMode('measure');
   await measure.open(shot.blob);
   readKnown();
@@ -4020,6 +4021,7 @@ function returnRemoved() {
 
 let reading = null; // { value, unit }
 let ruler = null; // the distance between the white marks, or null while it is not understood
+let knownTyped = false; // what they typed for it stays for the next pictures
 function readKnown() {
   const r = typedSize($('known').value, { decimalComma: true });
   ruler = r?.value > 0 && r.unit !== 'deg' ? { value: r.value, unit: r.unit ?? 'mm' } : null;
@@ -4588,7 +4590,10 @@ $('aloud').onclick = () => setAloud(!readsAloud());
 $('light').onclick = () => setLight(!lit());
 $('retry').onclick = tryAgain;
 $('reload').onclick = () => location.reload();
-$('known').oninput = readKnown;
+$('known').oninput = () => {
+  knownTyped = true;
+  readKnown();
+};
 $('measured-name').oninput = () => ($('name-problem').hidden = true);
 $('measure').onsubmit = (e) => {
   e.preventDefault();

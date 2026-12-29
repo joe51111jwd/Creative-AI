@@ -290,7 +290,7 @@ test('a sentence that says more than the command still goes to Claude', async ()
     await speak(words);
     for (let i = 0; i < 100 && wordsSent() === from; i++) await wait(50);
     assert.equal(wordsSent(), from + 1, words);
-    assert.ok(bench.asked.at(-1).prompt.includes(words), words);
+    assert.ok(bench.asked.some((a) => a.prompt.split('NEW words:\n')[1]?.split('\n').includes(words)), words); // a look may have begun after it
   }
 });
 

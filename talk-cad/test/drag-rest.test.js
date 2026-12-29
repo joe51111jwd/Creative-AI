@@ -124,18 +124,17 @@ test('a held arrow key is one change, and is saved when it rests', async () => {
   const { page } = bench;
   await page.locator('#joint-small_turn').focus();
   const before = await counts();
-  const during = await page.locator('#joint-small_turn').evaluate((input) => new Promise((done) => {
+  const during = await page.locator('#joint-small_turn').evaluate((input) => {
     const saves = window.count.saves;
-    let i = 0;
-    requestAnimationFrame(function frame() {
+    // All at once: between two frames of a slow computer the key would count as resting.
+    for (let i = 0; i < 20; i++) {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', repeat: i > 0 }));
       input.stepDown();
       input.dispatchEvent(new Event('input'));
       input.dispatchEvent(new Event('change'));
-      if (++i < 20) requestAnimationFrame(frame);
-      else done(window.count.saves - saves);
-    });
-  }));
+    }
+    return window.count.saves - saves;
+  });
   assert.equal(during, 0);
   await until((n) => window.count.saves > n, before.saves);
   assert.deepEqual(await saved(), [160, -80]);

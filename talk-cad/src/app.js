@@ -869,8 +869,9 @@ function tellRefused(part, before, theirs) {
 
 // `at` is its place among the undo steps, on top unless later changes stay above it.
 function remember(before, at = past.length) {
-  if (!s.example) keepOther();
-  past.splice(at, 0, before);
+  const above = past.length - at;
+  if (!s.example) keepOther(); // may add a step beneath this one
+  past.splice(past.length - above, 0, before);
   if (past.length > 80) past.shift();
   future = [];
   cleared = cleared.filter((c) => past.includes(c.part));

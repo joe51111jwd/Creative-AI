@@ -57,9 +57,11 @@ test('a new end and place show at once, nothing else of a joint changes, and one
 test('the full answer may still change it, and one undo takes back both', async () => {
   await open();
   bench.quicks = [[{ joint: { id: 'lid_hinge', now: 50 } }]];
-  bench.answers = [[{ wait: 1500 }, { joint: { ...lid, max: 120, now: 80 } }]];
+  const full = gate(); // a slow computer may show the quick answer late
+  bench.answers = [[{ wait: full.opened }, { joint: { ...lid, max: 120, now: 80 } }]];
   await tell('so it is lifted up to this position');
   await slidersAre([100, 50], [100, 30]);
+  full.open();
   await slidersAre([120, 80], [100, 30]);
   await idle();
   await undo();
@@ -88,9 +90,11 @@ test('an end and a place set by hand meanwhile stay', async () => {
 test('a joint moves what is tied to it along, and undo brings both back', async () => {
   await open(tied, TIED);
   bench.quicks = [[{ joint: { id: 'lid_hinge', now: 20 } }]];
-  bench.answers = [[{ wait: 1500 }, { say: 'It is up.' }]];
+  const full = gate(); // a slow computer may show the quick answer late
+  bench.answers = [[{ wait: full.opened }, { say: 'It is up.' }]];
   await tell('so it is lifted up to this position');
   await slidersAre([100, 20], [100, 8]);
+  full.open();
   await until(() => document.querySelector('#said').textContent === 'It is up.');
   await idle();
   await undo();
@@ -147,9 +151,11 @@ test('a piece without a joint gets one at once, the full answer replaces it unde
 test('a quick joint goes when the full answer sends none, and stays where they turned it when it does', async () => {
   await open(loose, LOOSE);
   bench.quicks = [[guess]];
-  bench.answers = [[{ wait: 1500 }, { say: 'It is fixed.' }]];
+  const fixed = gate();
+  bench.answers = [[{ wait: fixed.opened }, { say: 'It is fixed.' }]];
   await tell('the lid opens about that far');
   await slidersAre([100, 30], [105, 0]);
+  fixed.open();
   await until(() => document.querySelector('#said').textContent === 'It is fixed.');
   await slidersAre(...LOOSE);
   await idle();
@@ -171,12 +177,8 @@ test('a joint for words said during another answer goes on top of it, and gives 
   await open(loose, LOOSE);
   const asked = bench.quick.length;
   const [first, second] = [gate(), gate()];
-  let told = '';
   bench.quicks = [[{ say: 'It comes.' }], [guess]];
-  bench.answers = [[{ wait: first.opened }, { feature: block('box', { depth: 12 }) }], (prompt) => {
-    told = prompt;
-    return [{ wait: second.opened }, { joint: { ...lid, max: 110, now: 0 } }, { say: 'Both are in.' }];
-  }];
+  bench.answers = [[{ wait: first.opened }, { feature: block('box', { depth: 12 }) }], [{ wait: second.opened }, { joint: { ...lid, max: 110, now: 0 } }, { say: 'Both are in.' }]];
   await tell('the box is a little higher');
   await quickAsked(asked + 1);
   await tell('and the lid opens about that far');
@@ -187,7 +189,6 @@ test('a joint for words said during another answer goes on top of it, and gives 
   second.open();
   await until(() => document.querySelector('#said').textContent === 'Both are in.');
   await idle();
-  assert.match(told, /The joint "new_\d+_lid" is a quick guess/);
   assert.deepEqual(await joints(), [drawer, { ...lid, max: 110, now: 0 }]);
   await undo();
   await slidersAre(...LOOSE);

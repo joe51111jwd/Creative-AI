@@ -615,6 +615,71 @@ test('a size is changed at once by a verb such as increase or reduce', () => {
   assert.equal(quickEdit('cut depth by 5 mm', cut), null);
 });
 
+test('a size is changed at once by a factor', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'said'), t: size('Wall thickness', 3), d: size('Hole diameter', 6), n: size('Holes', 3, ''), s: size('Slot width', 0.5, 'in'), a: size('Tilt angle', 30, 'deg') });
+  const cases = [
+    ['make it twice as long', 'l', 320],
+    ['Okay, make the whole thing twice as long please.', 'l', 320],
+    ['it should be half as long', 'l', 80],
+    ['make the wall half as thick', 't', 1.5],
+    ['make the walls twice as thick', 't', 6],
+    ['the wall should be one and a half times as thick', 't', 4.5],
+    ['double the wall thickness', 't', 6],
+    ['double the thickness of the wall', 't', 6],
+    ['halve the length', 'l', 80],
+    ['triple the width', 'w', 150],
+    ['three times as wide', 'w', 150],
+    ['make it 1.5 times as wide', 'w', 75],
+    ['make the slot a quarter as wide', 's', 0.125],
+    ['make the hole twice as big', 'd', 12],
+    ['make the holes twice as large', 'd', 12],
+    ['double the tilt angle', 'a', 60],
+  ];
+  for (const [said, param, value] of cases) {
+    const { unit, source, label } = p.params[param];
+    assert.deepEqual(quickEdit(said, p), { param, value, unit, source, label }, said);
+    assert.equal(quickEdit(`${said}?`, p), null, `${said}?`);
+  }
+  assert.equal(quickEdit('twice as wide', p, 'mm', ['s']), null, 'it may be what Claude asked about');
+
+  const toClaude = [
+    'is it twice as long', 'should the wall be half as thick', 'can you make it twice as long', "don't make it twice as long", 'the wall is twice as thick',
+    'make it a bit wider', 'make the hole bigger', 'make the wall as thick', 'make the width half', 'make the width twice', 'make the wall 2 as thick', 'make the wall 2 mm as thick',
+    'make it twice as thick', 'make it twice as big', 'make the arm twice as long', 'make the wall twice as long', 'make the wall twice as thin', 'make it zero times as long', // no size fits
+    'double it', 'double the hole', 'double the holes', 'make the second hole twice as big',
+    'make it twice as long as the width', 'make it twice as long at the end', 'make it twice as long and half as wide', 'double the length and the width', 'double the wall thickness to 6 mm', 'make it three times longer',
+  ];
+  for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
+
+  const two = withParams({ a: size('Length', 50), b: size('Overall length', 60), c: size('Arm height', 5), d: size('Arm height', 6) });
+  for (const said of ['make it twice as long', 'make the arm twice as high', 'double the arm height']) assert.equal(quickEdit(said, two), null, `${said}: two sizes fit`);
+});
+
+test('bigger and smaller change the only size of the thing they name', () => {
+  const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
+  const p = withParams({ d: size('Hole diameter', 6), n: size('Holes', 3, ''), g: size('Hole spacing', 20), t: size('Wall thickness', 0.25, 'in', 'guess'), p: size('Pocket depth', 5), c: size('Corner radius', 4) });
+  const cases = [
+    ['make the hole 1 mm bigger', 'd', 7],
+    ['make the holes 1 mm larger', 'd', 7],
+    ['the hole should be half a millimeter smaller', 'd', 5.5],
+    ['make the wall 2.54 mm bigger', 't', 0.35],
+  ];
+  for (const [said, param, value] of cases) {
+    const { unit, source, label } = p.params[param];
+    assert.deepEqual(quickEdit(said, p), { param, value, unit, source, label }, said);
+  }
+  const toClaude = [
+    'make the hole 1 mm bigger?', 'is the hole 1 mm bigger', 'the hole is 1 mm bigger', 'make the hole a bit bigger', 'make the hole 6 mm smaller', 'make the hole 5 degrees bigger', 'make it 1 mm bigger', 'make the diameter 1 mm bigger', 'make the arm 1 mm bigger',
+    'make the pocket 1 mm bigger', 'make the corner 1 mm bigger', // not what bigger says
+  ];
+  for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
+  for (const other of ['Hole diameter', 'Hole depth', 'Hole radius', 'Large hole diameter', 'Hole top diameter']) {
+    const two = withParams({ a: size('Hole diameter', 6), b: size(other, 7) });
+    for (const said of ['make the hole 1 mm bigger', 'make the hole twice as big']) assert.equal(quickEdit(said, two), null, `${said}: ${other}`);
+  }
+});
+
 test('a size is changed at once by a factor or a percentage', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'said'), t: size('Wall thickness', 2), s: size('Slot width', 0.5, 'in', 'measured'), a: size('Tilt angle', 30, 'deg'), h: size('Base height', 8), d: size('Hole diameter', 6), n: size('Hole count', 3, '') });

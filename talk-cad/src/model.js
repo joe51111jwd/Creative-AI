@@ -854,6 +854,18 @@ const BY_AMOUNT = [
   [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, REDUCE], // "reduce the width by 5 mm", "reduce the width to 40 mm"
 ];
 
+// The sentences that multiply a size by the # in them. "The arm is twice as long" may only describe it.
+const TIMES_AS = /^(?:(?:make )?(?<piece>.+?)(?: should be)? )?# (?<times>times )?as (?<word>\w+)$/;
+const TIMES_VERB = /^(?<verb>double|triple|halve) (?<piece>.+)$/;
+const TIMES = { double: 2, triple: 3, halve: 0.5 };
+const WHOLE_PART = new Set(['it', 'the part', 'the whole thing', 'the whole part']);
+
+// "The hole 1 mm bigger" names no kind of size, so the hole must have only one.
+const ANY_KIND = new Set(['bigger', 'larger', 'smaller', 'big', 'large']);
+const SIZE_KINDS = new Set([...Object.values(DESCRIBES), 'radius', 'size']);
+// A bigger hole is not a deeper one, and 1 mm more across is only half of that in the radius.
+const NOT_BIGGER = new Set(['depth', 'radius']);
+
 const plural = (t) => (/(?:[sxz]|ch|sh)$/.test(t) ? `${t}es` : /[^aeiou]y$/.test(t) ? `${t.slice(0, -1)}ies` : `${t}s`);
 const sameWord = (a, b) => a === b;
 const sameButPlural = (a, b) => a === b || plural(a) === b || a === plural(b);
@@ -871,20 +883,44 @@ function sizesNamed(labels, said, mayLack, bare) {
   return [];
 }
 
+// Every size with the words of its label that count.
+const labelled = (part) => Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
+
+const isOverall = (t) => t === 'overall' || t === 'total';
+
 // A sentence without the polite words around it, for the patterns of a change.
 const bareSentence = (w) => w.join(' ').replace(/^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/, '').replace(/(?: (?:please|now))+$/, '');
 
-// The one size, as [name, size], that `piece` names and that is of one of the `kinds`, if any are given. Null for none or several.
-function sizeMeant(part, piece, kinds, verb, bare) {
-  const named = piece.split(' ').filter((t) => !['the', 'of'].includes(t));
-  if (!named.length || (MOVES.has(verb) && !kinds.some((k) => named.includes(k)))) return null;
-  const all = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
-  // "Cut depth to 5 mm" may name the size "Cut depth".
-  if (verb && all.some(([, , label]) => label.some((t) => sameButPlural(t, verb)))) return null;
-  const labels = all.filter(([, , label]) => !kinds.length || kinds.some((k) => label.includes(k)));
-  const full = sizesNamed(labels, named, () => false, true);
-  const near = full.length ? full : sizesNamed(labels, named, (t) => t === 'overall' || t === 'total' || kinds.includes(t), bare);
-  return near.length === 1 ? near[0] : null;
+const pieceWords = (piece) => piece.split(' ').filter((t) => !['the', 'of'].includes(t));
+
+// "Cut depth to 5 mm" may name the size "Cut depth".
+const verbInLabel = (labels, verb) => labels.some(([, , label]) => label.some((t) => sameButPlural(t, verb)));
+
+// The one size that the words `named` and a word for a change of these kinds mean, or null.
+function sizeMeant(labels, named, word, kinds, bare) {
+  const ofKind = labels.filter(([, , label]) => !kinds.length || kinds.some((k) => label.includes(k)));
+  const full = sizesNamed(ofKind, named, () => false, true);
+  const near = full.length ? full : sizesNamed(ofKind, named, (t) => isOverall(t) || kinds.includes(t), bare);
+  if (near.length) return near.length === 1 ? near[0] : null;
+  return ANY_KIND.has(word) ? onlySizeOf(labels, named) : null;
+}
+
+// The size of a piece that has just one. A "Large hole diameter" next to a "Hole diameter" makes two for "the hole".
+function onlySizeOf(labels, named) {
+  const has = (list, t) => list.some((other) => sameButPlural(other, t));
+  const sizes = labels.filter(([, , label]) => named.every((t) => has(label, t)) && label.some((t) => SIZE_KINDS.has(t)));
+  if (sizes.length !== 1) return null;
+  const others = sizes[0][2].filter((t) => !has(named, t));
+  return others.every((t) => isOverall(t) || (SIZE_KINDS.has(t) && !NOT_BIGGER.has(t))) ? sizes[0] : null;
+}
+
+// The one size to multiply. A count is meant only when no size with a unit has these words:
+// "double the hole count" is clear, but "double the holes" may be about their diameter.
+function sizeToMultiply(labels, named, word, kinds) {
+  const measured = labels.filter(([, p]) => p.unit);
+  const meant = sizeMeant(measured, named, word, kinds, false);
+  if (meant || measured.some(([, , label]) => named.every((t) => label.some((other) => sameButPlural(other, t))))) return meant;
+  return sizeMeant(labels, named, word, kinds, true);
 }
 
 // The line that changes a size to `value` in its own unit. The source stays: a guess made longer is still a guess.
@@ -895,26 +931,28 @@ function changedLine([name, p], value) {
   return { param: name, value: now, unit: p.unit, source: p.source, label: p.label };
 }
 
-const TIMES_AS = /^(?:make )?(?<piece>.+?)(?: should be)? (?<times>twice|# times|#) as (?<word>\w+)$/; // "make the wall twice as thick", "half as thick"
-const MULTIPLY = { double: 2, triple: 3, halve: 0.5 };
-
-// "Make the wall twice as thick" or "halve the width" as the new size, when it names exactly one known size that the word fits.
-function changedByFactor(text, w, sizes, part) {
+// "Make it twice as long" or "halve the length" as the new size, when it names exactly one known size that the word fits.
+function changedByFactor(text, part, asked) {
+  if (text.includes('?')) return null;
+  const { words: w, sizes } = readSizes(text.replace(/\btwice\b/gi, 'two times'));
+  if (sizes.length > 1 || QUESTION.test(w.join(' '))) return null;
   const [size] = sizes;
-  if (text.includes('?') || sizes.length > 1 || size?.unit) return null;
   const said = bareSentence(size ? [...w.slice(0, size.from), '#', ...w.slice(size.to)] : w);
-  const { piece, times, word } = TIMES_AS.exec(said)?.groups ?? {};
-  if (piece) {
-    const factor = times === 'twice' ? 2 : size?.value;
-    if (!factor || (times === '#' && factor >= 1) || !Object.hasOwn(TOO_MUCH, word)) return null;
-    const kinds = TOO_MUCH[word];
-    const meant = sizeMeant(part, piece, kinds, null, !kinds.length);
-    return meant && changedLine(meant, meant[1].value * factor);
+  const { piece = 'it', times, word, verb } = (size ? TIMES_AS : TIMES_VERB).exec(said)?.groups ?? {};
+  if (!verb && (!Object.hasOwn(TOO_MUCH, word ?? '') || size.unit || !(times || size.value < 1))) return null;
+  const kinds = verb ? [] : TOO_MUCH[word];
+  const labels = labelled(part);
+  if (verb && verbInLabel(labels, verb)) return null;
+  let meant;
+  if (!verb && WHOLE_PART.has(piece)) {
+    const fits = labels.filter(([, p, label]) => p.unit && label.some((t) => kinds.includes(t)) && label.every((t) => isOverall(t) || kinds.includes(t)));
+    // "Twice as wide" may answer Claude's question about another width.
+    meant = fits.length === 1 && (!asked.length || asked.includes(fits[0][0])) ? fits[0] : null;
+  } else {
+    const named = pieceWords(piece);
+    meant = named.length ? sizeToMultiply(labels, named, word, kinds) : null;
   }
-  const [verb, ...rest] = said.split(' ');
-  if (!Object.hasOwn(MULTIPLY, verb)) return null;
-  const meant = sizeMeant(part, rest.join(' '), [], verb, true);
-  return meant && changedLine(meant, meant[1].value * MULTIPLY[verb]);
+  return meant && changedLine(meant, meant[1].value * (verb ? TIMES[verb] : size.value));
 }
 
 // "Make the wall 1 mm thinner" or "10 percent thinner" as the new size, when it names exactly one known size
@@ -930,7 +968,13 @@ function changedBy(text, w, size, part, fallbackUnit) {
     if (!kinds) continue;
     // "10 percent too short" may be of the present size or of the right one, and "to 80 percent" is no size.
     if (percent && (how === 'to' || up === TOO_LITTLE)) return null;
-    const meant = sizeMeant(part, piece, kinds, verb, !unit && !kinds.length);
+    const named = pieceWords(piece);
+    if (!named.length || (MOVES.has(verb) && !kinds.some((k) => named.includes(k)))) return null;
+    const all = labelled(part);
+    if (verb && verbInLabel(all, verb)) return null;
+    const meant = percent
+      ? sizeToMultiply(all, named, word, kinds)
+      : sizeMeant(unit ? all.filter(([, p]) => p.unit) : all, named, word, kinds, !unit && !kinds.length);
     if (!meant) return null;
     const [name, p] = meant;
     const grows = Object.hasOwn(up, word);
@@ -961,9 +1005,9 @@ function changedBy(text, w, size, part, fallbackUnit) {
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
 // have a few more words around it, see readOff().
 export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
-  const { words: w, sizes } = readSizes(text);
-  const multiplied = changedByFactor(text, w, sizes, part); // first, as "double" and "twice" are no numbers
+  const multiplied = changedByFactor(text, part, asked);
   if (multiplied) return multiplied;
+  const { words: w, sizes } = readSizes(text);
   if (sizes.length !== 1) return null;
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;
@@ -977,7 +1021,7 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   if (!rest.length) return asked.length === 1 ? answer(asked[0], sizes[0], w, part, fallbackUnit) : null;
   const read = asked.length === 1 ? readOff(text) : null;
   if (read) return answer(asked[0], read.size, read.words, part, fallbackUnit);
-  const labels = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
+  const labels = labelled(part);
   const hits = labels.filter(([, , label]) => label.length === rest.length && label.every((t) => rest.includes(t)));
   if (!hits.length) {
     const kind = kindSaid(w, to);

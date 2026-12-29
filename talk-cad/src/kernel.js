@@ -13,6 +13,8 @@ const SKETCH = {
 const TOL = 1e-3;
 const OWN = ['extrude', 'cylinder', 'revolve', 'loft']; // steps that take "round" and "hollow"
 
+const NOTHING = 'it removes nothing: it does not touch the solid';
+const EARLY = 0.01; // a hole's tool starts this far before its point, to cut the face cleanly
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -395,7 +397,7 @@ export function createKernel(r) {
     return Array.isArray(at[0]) ? at.map(one) : [one(at)];
   }
 
-  function holeTool(f, at, dir, num, reach) {
+  function holeTool(f, at, dir, num, reach, early) {
     const rad = num(f.d) / 2;
     if (!(rad > 0)) throw new Error('hole diameter must be more than 0');
     const through = f.depth === undefined || f.depth === 'through';
@@ -403,7 +405,7 @@ export function createKernel(r) {
     if (!(deep > 0)) throw new Error('hole depth must be more than 0');
     const stepped = f.cbore || f.csink;
     // A plain through hole runs both ways, so it works from either face.
-    let s = through && !stepped ? -deep : -0.01;
+    let s = through && !stepped ? -deep : -early;
     const p = [[0, s]];
     if (f.cbore) {
       const br = num(f.cbore.d) / 2;
@@ -415,7 +417,8 @@ export function createKernel(r) {
       const cr = num(f.csink.d) / 2;
       if (!(cr > rad)) throw new Error('countersink must be wider than its hole');
       const slope = Math.tan((num(f.csink.angle ?? 90) * Math.PI) / 360);
-      p.push([cr, s], [cr, 0], [rad, (cr - rad) / slope]);
+      if (early) p.push([cr, s]);
+      p.push([cr, 0], [rad, (cr - rad) / slope]);
     } else p.push([rad, s]);
     p.push([rad, deep]);
     p.push([0, f.tip && !through ? deep + rad / Math.tan((59 * Math.PI) / 180) : deep]);
@@ -481,7 +484,7 @@ export function createKernel(r) {
   }
 
   // One solid per position. `box` gives the outer box of the body so far.
-  function tools(f, num, box) {
+  function tools(f, num, box, early = EARLY) {
     if (f.type === 'tube') return [tubeSolid(f, num)];
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const frame = SKETCH[ax.letter];
@@ -517,7 +520,7 @@ export function createKernel(r) {
         case 'sphere':
           return r.makeSphere(num(f.d) / 2).translate(at);
         case 'hole':
-          return holeTool(f, at, ax.dir, num, () => dist(...box()) + size(at) + 10);
+          return holeTool(f, at, ax.dir, num, () => dist(...box()) + size(at) + 10, early);
         default:
           throw new Error(`unknown type "${f.type}"`);
       }
@@ -915,6 +918,18 @@ export function createKernel(r) {
 
   // ---------- one step ----------
 
+  // Whether a hole cuts only with the bit by which its tool starts early: then it
+  // points out of the part. `removed` is what its `count` copies took away.
+  function pointsAway(body, box, f, num, removed, count) {
+    if (!f.cbore && !f.csink && (f.depth === undefined || f.depth === 'through')) return false;
+    const rad = num((f.cbore ?? f.csink ?? f).d) / 2;
+    if (removed > Math.PI * rad * rad * EARLY * count * 1.001) return false;
+    // A shallow or grazing hole can take as little, but also cuts beyond its point.
+    const before = r.measureVolume(body);
+    const beyond = combine(body, place(tools(f, num, box, 0), f, num), 'cut');
+    return before - r.measureVolume(beyond) < Math.max(before * 1e-7, 1e-6);
+  }
+
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
   // fused in, its long round wire would be meshed as finely as the rest every time.
   function step(body, f, num, warn, keepTool, keepSprings) {
@@ -951,7 +966,8 @@ export function createKernel(r) {
     if (op !== 'cut') throw new Error(`unknown op "${op}"`);
     const before = r.measureVolume(body);
     let out = combine(body, list, 'cut');
-    if (Math.abs(before - r.measureVolume(out)) < Math.max(before * 1e-7, 1e-6)) {
+    const removed = Math.abs(before - r.measureVolume(out));
+    if (removed < Math.max(before * 1e-7, 1e-6)) {
       if (f.type === 'hole') {
         // Drilled from a point off the part: start it on the outer face instead.
         const ax = axisOf(f.axis, '-Z');
@@ -967,7 +983,16 @@ export function createKernel(r) {
           return out;
         }
       }
-      throw new Error('it removes nothing: it does not touch the solid');
+      throw new Error(NOTHING);
+    }
+    if (f.type === 'hole' && pointsAway(body, box, f, num, removed, list.length)) {
+      const ax = axisOf(f.axis, '-Z');
+      const turned = { ...f, axis: `${ax.sign > 0 ? '-' : '+'}${ax.letter}` };
+      list = place(tools(turned, num, box), turned, num);
+      out = combine(body, list, 'cut');
+      if (before - r.measureVolume(out) < removed * 2) throw new Error(NOTHING);
+      keepTool(list, { solids: () => list });
+      warn('it pointed away from the part, so it was turned round');
     }
     if (r.measureVolume(out) < 1e-6) throw new Error('it removes the whole part');
     reportMisses(body, list, f, warn);

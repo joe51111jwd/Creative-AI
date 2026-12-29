@@ -54,6 +54,53 @@ test('a hole started off the part is moved onto it and reported', () => {
   assert.equal(out.problems[0].level, 'warning');
 });
 
+test('a hole that points away from the part is turned round and reported', () => {
+  const box = block(60, 40, 20);
+  const drill = (h, ...more) => kernel.build(part([box, ...more, { id: 'h', type: 'hole', at: [0, 0, 20], d: 6, ...h }]), { ghosts: ['h'] });
+  const warning = [{ id: 'h', level: 'warning', text: 'it pointed away from the part, so it was turned round' }];
+  const cbore = { d: 12, depth: 3 };
+  const csink = { d: 12, angle: 90 };
+  const holes = [
+    [{ depth: 5 }, PI * 9 * 5],
+    [{ depth: 0.2 }, PI * 9 * 0.2],
+    [{ depth: 'through', cbore }, PI * 36 * 3 + PI * 9 * 17],
+    [{ depth: 'through', csink }, PI * 63 + PI * 9 * 17],
+    [{ depth: 5, at: [[-10, 0, 20], [10, 0, 20]] }, PI * 9 * 10],
+    [{ depth: 5, repeat: { mirror: 'Z', at: 10 } }, PI * 9 * 10],
+  ];
+  for (const [h, want] of holes) {
+    const right = drill({ ...h, axis: '-Z' });
+    clean(right);
+    near(48000 - right.volume, want, 1e-3);
+    const wrong = drill({ ...h, axis: '+Z' });
+    assert.deepEqual(wrong.problems, warning);
+    near(48000 - wrong.volume, want, 1e-3);
+    assert.deepEqual(wrong.ghosts.h.map((g) => g.vertices.length), right.ghosts.h.map((g) => g.vertices.length));
+  }
+  const lowest = (out) => Math.min(...out.ghosts.h[0].vertices.filter((v, i) => i % 3 === 2));
+  near(lowest(drill({ axis: '+Z', depth: 5 })), 15);
+  // Turned onto a side face by `rot`, and pointing out of it.
+  const side = drill({ at: [30, 0, 10], axis: '+Z', depth: 5, rot: { axis: 'Y', deg: 90 } });
+  assert.deepEqual(side.problems, warning);
+  near(48000 - side.volume, PI * 9 * 5);
+});
+
+test('a hole that cuts very little is not turned round', () => {
+  const drill = (h) => kernel.build(part([block(60, 40, 20), { id: 'h', type: 'hole', d: 6, at: [0, 0, 20], ...h }]));
+  const cuts = (h, want) => {
+    const out = drill(h);
+    clean(out);
+    near(48000 - out.volume, want, 1e-2);
+  };
+  cuts({ axis: '+Z', depth: 'through' }, PI * 9 * 20); // runs both ways
+  cuts({ axis: '-Z', depth: 0.01 }, PI * 9 * 0.01);
+  cuts({ axis: '-Z', at: [0, 0, 20.045], depth: 0.05 }, PI * 9 * 0.005);
+  cuts({ axis: '-Z', at: [0, 0, 20.5], depth: 5 }, PI * 9 * 4.5);
+  // Its rim reaches 0.02 mm over the side of the part.
+  const sliver = 9 * Math.acos(2.98 / 3) - 2.98 * Math.sqrt(9 - 2.98 ** 2);
+  cuts({ axis: '-Z', at: [32.98, 0, 20], depth: 5 }, sliver * 5);
+});
+
 test('hole patterns: mirror, circle, grid, list of points', () => {
   const hole = (h) => kernel.build(part([block(100, 100, 5), { id: 'h', type: 'hole', axis: '-Z', d: 4, depth: 'through', ...h }]));
   const one = PI * 4 * 5;

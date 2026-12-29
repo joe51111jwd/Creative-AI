@@ -555,10 +555,11 @@ const tied = ({ joints, ties }, a, b) => ties.some((tie) => {
 });
 
 // Moves the joint `id` over its way, from where the pieces were modelled to both of its ends,
-// and gives { joint, at, end, groups: [a, b] } for the place nearest to the start where two pieces
+// and gives { joint, at, end, sunk, groups: [a, b] } for the place nearest to the start where two pieces
 // run into each other, or null. `meshes` are the pieces as modelled, { name, vertices,
 // triangles }, where the fixed body has no name. `at` is the last value found where they are
-// still free of each other, on the way to `end`. `off` is how far the meshes may be from the real
+// still free of each other, on the way to `end`, the end of the joint on that side. `sunk` tells that
+// they were in each other already as modelled. `off` is how far the meshes may be from the real
 // faces, as round pieces that fit go that much into each other when they turn: it only counts where a face is round. A generator that pauses after each step, so that it can be stopped.
 export function* findTouch(meshes, mechanism, id, off = 0) {
   const { joints } = mechanism;
@@ -580,7 +581,10 @@ export function* findTouch(meshes, mechanism, id, off = 0) {
 
   // How deep a pair was at the start is only worked out once the two move against each other.
   const limitOf = (pair, more) => {
-    pair.start ??= depth(full[pair.a], full[pair.b], between(still[pair.a], still[pair.b]), 0, Infinity);
+    if (pair.start === undefined) {
+      pair.start = depth(full[pair.a], full[pair.b], between(still[pair.a], still[pair.b]), 0, Infinity);
+      pair.sunk = pair.start > DEEP + (deepest.sag && off);
+    }
     return pair.start * MORE + more;
   };
 
@@ -674,7 +678,7 @@ export function* findTouch(meshes, mechanism, id, off = 0) {
   function* nearer(found, pair, seen, end) {
     const at = yield* narrow(pair, seen.get(pair));
     seen.delete(pair);
-    return found && Math.abs(found.at) <= Math.abs(at) ? found : { joint: id, at, end, groups: [full[pair.a].name, full[pair.b].name] };
+    return found && Math.abs(found.at) <= Math.abs(at) ? found : { joint: id, at, end, sunk: pair.sunk, groups: [full[pair.a].name, full[pair.b].name] };
   }
 
   const begin = drive(mechanism, modelled, id, 0).values; // the nearest to 0 that its way allows

@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -290,6 +290,7 @@ const panel = createPanel({
   }),
   onGrab: takeOver,
   onTurn: turnJoint,
+  onStop: (id) => stopThere([id]),
   onRest: () => engine.hurry(),
 });
 
@@ -329,6 +330,40 @@ function standAt({ values, stuck, locked }, asked) {
   const text = !stuck ? '' : locked ? 'The pieces lock here.' : `The ${s.part.joints.find((j) => j.id === stuck).group.replaceAll('_', ' ')} is at its end.`;
   if (text && text !== $('stopped').textContent) trace('shown', { where: 'stopped', text }, why);
   stopped = text ? { text, by: movable() } : null;
+}
+
+// The places where a piece runs into another that can become the end of its joint, by joint id.
+function stopsToSet() {
+  const open = (report?.problems ?? []).filter((p) => p.stop && s.part.joints?.some((j) => j.id === p.id && p.stop.at > j.min && p.stop.at < j.max));
+  return new Map(open.map((p) => [p.id, p.stop]));
+}
+
+// Makes those places the ends of the joints `ids`, as one change.
+function stopThere(ids) {
+  const stops = stopsToSet();
+  const joints = s.part.joints.filter((j) => ids.includes(j.id) && stops.has(j.id));
+  if (!joints.length) return;
+  const said = [];
+  edit(() => {
+    for (const { id, group } of joints) {
+      const { end, at } = stops.get(id);
+      const joint = () => s.part.joints.find((j) => j.id === id);
+      const { now } = joint();
+      if (end === 'max' ? now > at : now < at) standAt(moveTied(s.part, id, at), [id]); // what is tied to it goes along
+      applyLine(s.part, { joint: { ...asWritten(joint()), [end]: at } });
+      inFlight().forEach((r) => r.limited.add(id));
+      byHand(`I set the "${end}" of the joint "${id}" to ${at} by hand, where it runs into another piece. Keep that limit unless I ask.`);
+      said.push(`The ${group.replaceAll('_', ' ')} now stops ${placesText([joint()], [at])}.`);
+    }
+    report.problems = report.problems.filter((p) => !(p.meets && joints.some((j) => j.id === p.id)));
+  });
+  say(said.join(' '));
+}
+
+// The joints that "it", or the piece with that name, means among those.
+function stopsNamed(name) {
+  const stops = stopsToSet();
+  return (name ? jointsNamed(name, s.part) : workingJoints(s.part)).map((j) => j.id).filter((id) => stops.has(id));
 }
 
 // All that decides how far the pieces can go from where they stand.
@@ -939,6 +974,7 @@ const COMMANDS = [
     swingPartly(openedPartly(m[0], s.part));
   }, (m) => openedPartly(m[0], s.part)],
   [{ exec: (words) => slidTo(words, s.part) }, swingPartly],
+  [/^stop (?:it|the (.+)) there$/, (m) => stopThere(stopsNamed(m[1])), (m) => stopsNamed(m[1]).length > 0],
   [{ exec: (words) => turnedTo(words, s.part) && words }, (words) => {
     stopPlay(); // the angle is added to where the pieces are on screen
     swingPartly(turnedTo(words, s.part));
@@ -1495,7 +1531,7 @@ async function ask(task, unprompted = false, beside = false) {
     uncompared: task === 'check' && { steps, changed, together },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
-    turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
+    turned: new Set(), limited: new Set(), removed: new Set(), // joints moved, joints given an end and steps removed by hand since it was sent
     sent: new Map(), // the joints in its lines, until settleJoints()
   };
   if (beside) aside.push(mine);
@@ -1734,11 +1770,12 @@ function freeAside() {
 function resume(mine) {
   comeBack(mine);
   mine.now = clone(s.part);
-  // An angle set by hand is kept by take(), so it alone is no reason to drop the rest of the joint's line.
+  // An angle or an end set by hand is kept by take(), so it alone is no reason to drop the rest of the joint's line.
   // Nor is one that only followed a size: rebuild() brings tied pieces together again, and an end may push a piece along.
   for (const joint of mine.now.joints ?? []) {
-    const was = (mine.turned.has(joint.id) || joint.ends || mine.now.ties?.length) && mine.part.joints?.find((j) => j.id === joint.id);
+    const was = (mine.turned.has(joint.id) || mine.limited.has(joint.id) || joint.ends || mine.now.ties?.length) && mine.part.joints?.find((j) => j.id === joint.id);
     if (was) joint.now = was.now;
+    if (was && mine.limited.has(joint.id)) Object.assign(joint, { min: was.min, max: was.max, ends: was.ends });
   }
   for (const line of stillWanted(mine.held.splice(0), mine.part, mine.now)) take(line, mine);
 }
@@ -1778,8 +1815,12 @@ async function land(mine) {
     if (s.part.params[name] && p.source !== 'guess' && (p.value !== was?.value || p.unit !== was.unit || p.source !== was.source || decided)) s.part.params[name] = p;
   }
   fitLimits(s.part);
-  for (const { id, now: angle } of now.joints ?? []) {
-    const joint = s.part.joints?.find((j) => j.id === id);
+  for (const theirs of now.joints ?? []) {
+    const { id, now: angle } = theirs;
+    const { min, max } = asWritten(theirs);
+    const own = s.part.joints?.find((j) => j.id === id);
+    if (own && mine.limited.has(id)) applyLine(s.part, { joint: { ...own, min, max } });
+    const joint = s.part.joints?.find((j) => j.id === id); // a new one when its ends have changed
     if (joint && (mine.turned.has(id) || angle !== mine.part.joints?.find((j) => j.id === id)?.now)) {
       joint.now = Math.min(Math.max(angle, joint.min), joint.max);
       mine.turned.add(id);
@@ -1869,6 +1910,7 @@ async function repair(mine) {
   const problems = [...bad, ...mine.errors.map((text) => ({ id: null, level: 'error', text }))];
   mine.errors = [];
   mine.turned.clear(); // it is sent the part as they left it
+  mine.limited.clear();
   mine.removed.clear();
   mine.repairing = true;
   sendWaiting();
@@ -1897,7 +1939,7 @@ function makePieces() {
   auto.pieces = 'done';
   const found = piecesOf(s.part, camera.views);
   if (found.length < 2) return;
-  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), removed: new Set(), sent: new Map() }));
+  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), removed: new Set(), sent: new Map() }));
   const queue = [...crew];
   const next = async () => {
     for (let mine = queue.shift(); mine; mine = queue.shift()) {
@@ -1943,6 +1985,7 @@ async function makePiece(mine) {
   const { pictures: _, ...piece } = found;
   Object.assign(mine, { piece, part: clone(s.part) });
   mine.turned.clear();
+  mine.limited.clear();
   mine.removed.clear();
   const talk = s.talk.filter((t) => !t.fresh);
   const pics = await piecePictures(found);
@@ -2056,7 +2099,7 @@ async function judge(check) {
   const sent = given.find((p) => p.model);
   const photos = photosToJudge(given);
   if (!(late || sent) || !photos.length || !(steps.length || sizes.length)) return;
-  const mine = (judging = { task: 'judge', late, stop: new AbortController(), held: [], errors: [], turned: new Set(), removed: new Set(), sent: new Map() });
+  const mine = (judging = { task: 'judge', late, stop: new AbortController(), held: [], errors: [], turned: new Set(), limited: new Set(), removed: new Set(), sent: new Map() });
   try {
     const picture = async (part) => viewer.sheet(hasInside(part), await engine.unseen(part));
     const earlier = late ? await picture(old) : sent.blob;
@@ -2118,8 +2161,10 @@ function dropJudge() {
 function asTheyLeftIt(line, mine) {
   if (typeof line.rename === 'string' && s.part.named && !(mine.naming && s.part.name === mine.part.name)) return null;
   if (mine.removed.has(line.feature?.id)) return null;
-  const joint = mine.turned.has(line.joint?.id) && s.part.joints?.find((j) => j.id === line.joint.id);
-  return joint ? { ...line, joint: { ...line.joint, now: joint.now } } : line;
+  const joint = line.joint && s.part.joints?.find((j) => j.id === line.joint.id);
+  if (!joint) return line;
+  const { id, now, min, max } = asWritten(joint);
+  return { ...line, joint: { ...line.joint, ...(mine.turned.has(id) && { now }), ...(mine.limited.has(id) && { min, max }) } };
 }
 
 // A note does not show, so it is no undo point of its own: `mine.notes` keeps the notes from before

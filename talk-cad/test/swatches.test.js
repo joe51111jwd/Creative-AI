@@ -1,6 +1,6 @@
 // The steps and the sliders show the shade that their piece has in the 3D view.
 import assert from 'node:assert/strict';
-import { bench, openPage, test, until } from './page.js';
+import { bench, gate, idle, openPage, test, text, until } from './page.js';
 
 openPage();
 
@@ -95,13 +95,68 @@ test('the swatches go and come back in the kept rows with the second piece', asy
   assert.ok(await bench.page.evaluate(() => window.kept === document.querySelector('#joints input')), 'the slider is the same one');
 });
 
+const lidWithPost = (y, now) => ({
+  name: 'Case', joints: [{ ...joints[0], max: 170, now }],
+  features: [features[0], features[2], block('foot', 5, { at: [0, 45, 0], shape: { kind: 'rect', w: 10, h: 60 } }), block('stand', 35, { group: 'post', at: [0, y, 5], shape: { kind: 'rect', w: 10, h: 6 } })],
+});
+const told = () => until(() => /^The top lid runs into the post at \d+ degrees, its joint allows 170$/.test(document.querySelector('#joints em')?.textContent));
+// Typed words are taken as spoken ones are.
+const tell = async (words) => {
+  await bench.page.fill('#words', words);
+  await bench.page.press('#words', 'Enter');
+};
+const stopButton = () => bench.page.getByRole('button', { name: 'Stop it there' });
+const slider = () => bench.page.locator('#joints input').evaluate((i) => ({ max: Number(i.max), now: Number(i.value) }));
+
 test('a piece that runs into another says so beside its slider, and not in the steps', async () => {
-  const post = [block('foot', 5, { at: [0, 45, 0], shape: { kind: 'rect', w: 10, h: 60 } }), block('stand', 35, { group: 'post', at: [0, 45, 5], shape: { kind: 'rect', w: 10, h: 6 } })];
-  await open({ name: 'Case', features: [features[0], features[2], ...post], joints: [{ ...joints[0], max: 170 }] });
+  await open(lidWithPost(45, 150));
   await built(4);
-  await until(() => /^The top lid runs into the post at \d+ degrees, its joint allows 170$/.test(document.querySelector('#joints em')?.textContent));
+  await told();
   assert.equal(await bench.page.locator('#joints em').isVisible(), true);
   assert.equal(await bench.page.locator('#steps em').count(), 0);
+});
+
+test('the place where it runs into the other becomes the end of its joint, by the button or in words, as one undo step', async () => {
+  const at = Number(/at (\d+)/.exec(await text('#joints em'))[1]);
+  const ways = [() => stopButton().click(), () => tell('stop it there')];
+  for (const way of ways) {
+    assert.deepEqual(await slider(), { max: 170, now: 150 });
+    await way();
+    await until((max) => Number(document.querySelector('#joints input').max) === max, at);
+    assert.deepEqual(await slider(), { max: at, now: at });
+    assert.equal(await bench.page.locator('#joints em').count(), 0, 'the message goes');
+    assert.equal(await stopButton().count(), 0);
+    assert.match(await text('#said'), new RegExp(`^The top lid now stops at ${at}`));
+    await bench.page.click('#undo');
+    await told();
+  }
+  assert.deepEqual(await slider(), { max: 170, now: 150 });
+});
+
+test('an answer that was under way does not take the new end away, whether the piece stood past it or not', async () => {
+  for (const now of [0, 150]) {
+    const part = lidWithPost(45, now);
+    await open(part);
+    await until((v) => Number(document.querySelector('#joints input').value) === v, now);
+    await told();
+    const held = gate();
+    bench.answers.push([{ say: 'The lid gets a new pivot.' }, { wait: held.opened }, { joint: { ...part.joints[0], at: [0, 20, 19] } }, { note: 'The pivot sits lower.' }]);
+    const at = Number(/at (\d+)/.exec(await text('#joints em'))[1]);
+    await tell('the pivot of the lid sits a little lower');
+    await until(() => document.querySelector('#said').textContent === 'The lid gets a new pivot.');
+    await stopButton().click();
+    held.open();
+    await until(() => /sits lower/.test(document.querySelector('#notes').textContent));
+    await idle();
+    assert.deepEqual(await slider(), { max: at, now: Math.min(now, at) });
+  }
+});
+
+test('pieces that are in each other from the start get no button', async () => {
+  await open(lidWithPost(22, 0));
+  await until(() => document.querySelector('#joints input').value === '0' && !document.querySelector('#joints em'));
+  await told();
+  assert.equal(await stopButton().count(), 0);
 });
 
 test('a single body has no swatches', async () => {

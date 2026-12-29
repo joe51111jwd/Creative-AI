@@ -95,6 +95,15 @@ test('Claude is told about groups, joints and matching the pose', () => {
   assert.match(GUIDE, /says that a piece runs into another .*set the "min" or "max" of that joint to that place, if the real thing stops there, or mend the shape or the pivot\./);
 });
 
+test('Claude may end a joint where pieces meet only when it guessed the limit, and not when they overlap from the start', () => {
+  const told = (stop) => {
+    const problems = [{ id: 'lid_hinge', level: 'warning', meets: true, text: 'The lid runs into the case at 95 degrees, its joint allows 170', stop }];
+    return buildPrompt({ part: emptyPart(), report: { empty: true, problems } }).split('\n').find((l) => l.startsWith('warning in "lid_hinge"'));
+  };
+  assert.match(told({ end: 'max', at: 95 }), /allows 170\. If you guessed the "max" of this joint .* set it to 95\. If the person gave that limit, it stays$/);
+  assert.match(told(null), /allows 170\. Mend the shape or the pivot, not the limit$/);
+});
+
 test('Claude is told how to read a movement', () => {
   const rule = stepsText().split('\n').find((l) => l.startsWith('A MOVEMENT picture'));
   assert.match(rule, /nobody has to name a hinge/);

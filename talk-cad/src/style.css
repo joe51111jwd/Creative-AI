@@ -146,7 +146,8 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 #joints output { flex: 0 0 44px; text-align: right }
 #joints li:has(em) { flex-wrap: wrap }
 #joints li:has(em) input { min-width: 60px }
-#joints em { padding-bottom: 6px }
+#joints .told { flex-basis: 100%; display: flex; align-items: center; gap: 10px; padding-bottom: 6px }
+#joints .told button { flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: #0b1a4580; color: #fff } #joints .told button:hover { background: #0b1a45c0 }
 #joints .slide output { flex-basis: 80px; white-space: nowrap }
 #angles { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 10px }
 #angles button { min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: #0b1a4580; color: #fff } #angles button:hover { background: #0b1a45c0 }
@@ -178,7 +179,7 @@ aside details { border-top: 1px solid var(--line) } aside summary { padding: 11p
 #steps li.off span { text-decoration: line-through; opacity: .6 }
 #steps button, #notes button { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: none; font-size: 14px }
 #steps span button { display: block; width: 100%; padding: 0; border: 0; font-size: inherit; text-align: left }
-#steps em, #joints em { flex-basis: 100%; font-style: normal; font-size: 14px; color: var(--guess-ink) }
+#steps em { flex-basis: 100% } #steps em, #joints em { font-style: normal; font-size: 14px; color: var(--guess-ink) }
 #notes li { padding: 4px 0; font-size: 15px }
 
 @media (max-width: 760px) {

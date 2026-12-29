@@ -208,9 +208,16 @@ function reportText(report) {
   return `x ${n(a[0])} to ${n(b[0])}, y ${n(a[1])} to ${n(b[1])}, z ${n(a[2])} to ${n(b[2])} mm; volume ${n(report.volume / 1000)} cm3\n${problemText(report)}`;
 }
 
+// What to do about pieces that run into each other. A limit the person gave is not Claude's to change.
+function wayOut({ meets, stop }) {
+  if (!meets) return '';
+  if (!stop) return '. Mend the shape or the pivot, not the limit';
+  return `. If you guessed the "${stop.end}" of this joint and the real thing stops there, set it to ${stop.at}. If the person gave that limit, it stays`;
+}
+
 function problemText(report) {
   if (!report.problems?.length) return 'every step built';
-  return report.problems.map((p) => `${p.level}${p.id ? ` in "${p.id}"` : ''}: ${p.text}`).join('\n');
+  return report.problems.map((p) => `${p.level}${p.id ? ` in "${p.id}"` : ''}: ${p.text}${wayOut(p)}`).join('\n');
 }
 
 // Too much to take in for a first stand-in, and no help in mending a step.

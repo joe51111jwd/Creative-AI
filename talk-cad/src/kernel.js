@@ -4032,13 +4032,17 @@ export function createKernel(r) {
 
   // ---------- pieces that run into each other on their way ----------
 
-  function touchText({ joint: id, at, end, groups }, { joints }) {
-    const { type } = joints.find((j) => j.id === id);
+  // What to say about it, and `stop`: the end of the joint, "min" or "max", that could be at `at` instead.
+  // It is null when that is no way out: the pieces are in each other as modelled, or could not move at all then.
+  function touchProblem({ joint: id, at, end, sunk, groups }, { joints }) {
+    const { type, min, max } = joints.find((j) => j.id === id);
     const moved = (group) => chainOf(joints, group).some((j) => j.id === id);
     const [a, b] = groups.toSorted((p, q) => moved(q) - moved(p)).map((group) => (group ? `the ${group.replaceAll('_', ' ')}` : 'the fixed body'));
     // Rounded towards the start, so that the pieces are still free there when it becomes the limit.
-    const place = type === 'slide' ? `${Math.trunc(at * 10) / 10 || 0} mm` : `${Math.trunc(at) || 0} degrees`;
-    return `T${a.slice(1)} runs into ${b} at ${place}, its joint allows ${+end.toFixed(1)}`;
+    const place = (type === 'slide' ? Math.trunc(at * 10) / 10 : Math.trunc(at)) || 0;
+    const text = `T${a.slice(1)} runs into ${b} at ${place} ${type === 'slide' ? 'mm' : 'degrees'}, its joint allows ${+end.toFixed(1)}`;
+    const stop = !sunk && place > min && place < max ? { end: end === max ? 'max' : 'min', at: place } : null;
+    return { id, level: 'warning', meets: true, text, stop };
   }
 
   function* findTouches(meshes, mechanism, off) {
@@ -4046,7 +4050,7 @@ export function createKernel(r) {
     for (const { id } of driversIn(mechanism, meshes.map((m) => m.name))) {
       yield;
       const hit = yield* findTouch(meshes, mechanism, id, off);
-      if (hit) found.push({ id, level: 'warning', meets: true, text: touchText(hit, mechanism) });
+      if (hit) found.push(touchProblem(hit, mechanism));
     }
     return found;
   }

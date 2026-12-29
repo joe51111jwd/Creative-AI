@@ -25,7 +25,7 @@ function drawSwatch(swatch, group = '', shades) {
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
-export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, onPoint, onHide, onRemove, onForget, onGrab, onTurn, onRest }) {
+export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, onPoint, onHide, onRemove, onForget, onGrab, onTurn, onStop, onRest }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -227,9 +227,21 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
       list.children[i].className = j.type === 'slide' ? 'slide' : '';
       Object.assign(input, { min: j.min, max: j.max, step: jointStep(j) });
       standJoint(list.children[i], j, j.now, units);
-      while (out.nextSibling) out.nextSibling.remove();
-      list.children[i].append(...problems.filter((p) => p.id === j.id).map((p) => el('em', { textContent: p.text })));
+      drawJointProblems(list.children[i], out, problems.filter((p) => p.id === j.id));
     });
+  }
+
+  // Left alone while they stay the same, so a press on the button outlasts a change to the part.
+  function drawJointProblems(row, out, problems) {
+    const told = JSON.stringify(problems.map((p) => [p.text, p.stop]));
+    if (row.dataset.told === told) return;
+    row.dataset.told = told;
+    while (out.nextSibling) out.nextSibling.remove();
+    row.append(...problems.map((p) => {
+      const line = el('div', { className: 'told' }, el('em', { textContent: p.text }));
+      if (p.stop) line.append(el('button', { textContent: 'Stop it there', onclick: () => onStop(p.id) }));
+      return line;
+    }));
   }
 
   function jointRow({ id }) {

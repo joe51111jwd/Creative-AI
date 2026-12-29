@@ -89,6 +89,15 @@ test('touch_the_nearest_of_both_ways_counts', () => {
   near(find([block, ...walls], [slide('block', { min: -100 })]), -20, 0.2, ['block', 'left']);
 });
 
+test('touch_names_the_end_it_was_going_to_and_whether_the_pieces_began_in_each_other', () => {
+  const block = box('block', [0, 0, 0], [10, 10, 10]);
+  const walls = [box('right', [40, 0, 0], [45, 10, 10]), box('left', [-25, 0, 0], [-20, 10, 10])];
+  const told = (...args) => (({ end, sunk }) => ({ end, sunk }))(find(...args));
+  assert.deepEqual(told([block, ...walls], [slide('block', { min: -100 })]), { end: -100, sunk: false });
+  assert.deepEqual(told([block, walls[0]], [slide('block', { min: -100 })]), { end: 100, sunk: false });
+  assert.deepEqual(told([block, box('', [9, 0, 0], [30, 10, 10])], [slide('block')]), { end: 100, sunk: true });
+});
+
 test('touch_a_piece_that_is_moved_along_by_a_tie', () => {
   const pieces = [box('knob', [0, 90, 0], [10, 95, 10]), box('rack', [0, 0, 0], [10, 10, 10]), box('', [40, 0, 0], [45, 10, 10])];
   const joints = [hinge('knob', { at: [5, 92, 5], max: 360 }), slide('rack')];

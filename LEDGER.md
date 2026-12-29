@@ -740,3 +740,34 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
 - Evidence: answers, pictures, rows, the change that was tried (`tried.patch`) and the scripts `both.mjs`, `photo.mjs` and `words.mjs` are in `/tmp/t040b5.old`, `/tmp/t040b5.step1` and `/tmp/t040b5.new`, which macOS clears after a while
 - Brief conflicts or change requests: none
 - Next step: do not shorten this request any further. The first words come after 0.7 to 0.9 s and the first shape 1.2 to 1.4 s later, while Claude writes the {"say"}, the name and the sizes. Try having it send the main body before the name and the sizes it does not need yet
+
+### Entry 026
+- Date: 2026-12-29 02:08 PST
+- Agent: Claude Code
+- Goal: measure whether front and back are still swapped now that Claude is told which picture was shown first, T-027m (C-027f, card #1018)
+- What changed: this entry only. **Verdict: keep the caption "Shown first: this side is the front." and the sentence about it in AXES.** Both are in the code as they were measured
+- Evidence: six of six runs, measured at commit 7717c78f, Sonnet at low effort, with the commands of entry 018. The numbers before are those of entry 018, at commit 061124e8
+
+  | object | run | named right before | named right now | mixed up now |
+  |---|---|---|---|---|
+  | stapler 20261228-173736 | 1 | 3 of 18 (17 %) | 17 of 18 (94 %) | left as right 1 |
+  | stapler 20261228-173736 | 2 | 5 of 18 (28 %) | 15 of 18 (83 %) | inside as top 2, left as right 1 |
+  | stapler 20261228-173736 | 3 | 3 of 18 (17 %) | 16 of 18 (89 %) | inside as top 2 |
+  | open case (`shape-open-case`) | 1 | 2 of 2 | 2 of 2 | none |
+  | open case (`shape-open-case`) | 2 | 2 of 2 | 2 of 2 | none |
+  | open case (`shape-open-case`) | 3 | 2 of 2 | 2 of 2 | none |
+
+  - the recording went from 11 to 48 of 54 (20 to 89 %). The worst run now is 10 pictures better than the best one before, and runs of one version differ by 2 at most
+  - **front and back are no longer swapped**: all 12 fronts and all 12 backs are right, and the model lies the right way round in all three runs
+  - the most common mix-up now: the opened inside is called the top, 060 and 066 in runs 2 and 3. The other one is 103, a left side called right in runs 1 and 2, both times with "sure":false
+  - the open case is not worse. Its shape scores are 84.3, 84.2 and 84.4, against 84.8, 79.9 and 86.1 for the old prompt in entry 022
+- Decisions (and why):
+  - kept, as the recording is better by far more than its runs differ and the open case did not get worse
+  - **C-027f stays open**: 48 of 54 is just under 9 of 10, the other stapler recording was not run again, and the pieces are not the same as with the words: base and arm on a hinge in runs 1 and 2, base, arm and staple tray on two hinges in run 3, with words all one body
+  - the truth was named by eye before any answer of these runs was seen: front 003, 076, 082, 085; back 005, 010, 019, 028; right 015, 034; left 088, 092, 103; bottom 043, 046, 048; inside 060, 066; none 106, 109. Left out as too slanted: 016 and 052. Entry 018 did not write its list down, but its counts fit this one. Both pictures without the part were named so in each run
+- Problems:
+  - **the open case tests only the new AXES sentence, not the caption**: `eval.mjs` writes its own words about each photo and never sends "Shown first". So the gain of the caption is proven on one object only, this stapler
+  - three requests ended early with "Claude printed nothing for 30 seconds": the first one in runs 1 and 2, and one look in run 2. The sides in them were still named and are counted
+- Evidence files: pictures, answers, models and the truth file are in `/tmp/t027m`, which macOS clears after a while
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: have `eval.mjs` send the captions of src/turned.js for silent cases, so that the caption is judged on other objects too. Then look at an opened inside that is called the top

@@ -199,3 +199,86 @@ test('a spring between two pieces reaches from one to the other all along the mo
   assert.ok(Math.abs(tall[2] - tall[0] - 14) < 1, `it got ${tall[2] - tall[0]} mm longer`);
   assert.deepEqual(shots.shots[3], shots.shots[0], 'and it comes back');
 });
+
+// A bar on a hinge at its left end, on a spring near its right end.
+const hinged = (now) => ({
+  params: {},
+  features: [
+    { id: 'base', type: 'extrude', depth: 4.5, shape: { kind: 'rect', w: 60, h: 20 } },
+    { id: 'bar', type: 'extrude', depth: 3, shape: { kind: 'rect', w: 60, h: 12 }, group: 'lever', at: [0, 0, 20] },
+    { id: 'coil', type: 'spring', at: [20, 0, 4], d: 8, wire: 1, h: 16, turns: 5.5, to: 'lever' },
+  ],
+  joints: [{ id: 'pivot', type: 'hinge', group: 'lever', axis: '-Y', at: [-30, 0, 20], min: -20, max: 60, now }],
+});
+const slid = (now) => ({ ...sprung, joints: [{ ...sprung.joints[0], now }] });
+
+test('in the live view a spring between two pieces follows them without a new build, and can be clicked', async () => {
+  const kernel = await loadKernel();
+  const plain = (out) => ({ groups: out.groups, box: out.box, springs: out.springs, ...Object.fromEntries(['vertices', 'normals', 'triangles', 'lines'].map((k) => [k, [...out[k]]])) });
+  for (const [make, from, to] of [[hinged, 0, 30], [slid, 2, 12]]) {
+    const [after, before] = [make(to), make(from)];
+    const want = plain(kernel.build(after));
+    const model = plain(kernel.build(before)); // the last one, so that pick() is about it
+    const got = await bench.page.evaluate(async ([m, part, id, to]) => {
+      const T = await import('/vendor/three.js');
+      const { createViewer } = await import('/src/viewer.js');
+      const { jointsOf } = await import('/src/linkage.js');
+      let scene, camera;
+      const { add } = T.Object3D.prototype;
+      T.Object3D.prototype.add = function (...args) {
+        if (this.isScene) scene = this;
+        return add.apply(this, args);
+      };
+      const { project } = T.Vector3.prototype;
+      T.Vector3.prototype.project = function (by) {
+        camera = by;
+        return project.call(this, by);
+      };
+      const pane = document.body.appendChild(document.createElement('div'));
+      pane.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px;z-index:9999';
+      const [canvas, ruler] = [0, 1].map(() => pane.appendChild(document.createElement('canvas')));
+      canvas.style.cssText = 'width:600px;height:400px';
+      window.picked = null;
+      const viewer = createViewer({ canvas, ruler, labels: pane.appendChild(document.createElement('div')), onPick: (hit) => (window.picked = hit) });
+      const frame = () => new Promise((ok) => requestAnimationFrame(ok));
+      for (let i = 0; i < 5; i++) await frame();
+      viewer.show({ ...m, empty: false, vertices: new Float32Array(m.vertices), normals: new Float32Array(m.normals), lines: new Float32Array(m.lines), triangles: new Uint32Array(m.triangles) }, false, part.joints, []);
+      viewer.look('front', true);
+      viewer.pose(jointsOf(part), { [id]: to }, []);
+      for (let i = 0; i < 3; i++) await frame();
+      T.Object3D.prototype.add = add;
+      T.Vector3.prototype.project = project;
+
+      // Every corner that is drawn, piece by piece, where it stands.
+      const skins = scene.children.filter((o) => o.isGroup && o.visible).map(({ children: [skin] }) => {
+        const { index, attributes: { position }, drawRange: { start, count } } = skin.geometry;
+        const corners = [...index.array.slice(start, Math.min(start + count, index.count))];
+        return { name: skin.parent.name, corners: corners.flatMap((i) => new T.Vector3().fromBufferAttribute(position, i).applyMatrix4(skin.matrixWorld).toArray()) };
+      });
+      const spring = skins.at(-1).corners;
+      let nearest = 0;
+      for (let i = 0; i < spring.length; i += 3) if (spring[i + 1] < spring[nearest + 1]) nearest = i;
+      const at = new T.Vector3(...spring.slice(nearest, nearest + 3)).project(camera);
+      const { left, top, width, height } = canvas.getBoundingClientRect();
+      window.done = () => pane.remove();
+      return { skins, spot: [left + ((at.x + 1) / 2) * width, top + ((1 - at.y) / 2) * height] };
+    }, [model, before, before.joints[0].id, to]);
+
+    const cornersOf = (out, [first, count]) => out.triangles.slice(first * 3, (first + count) * 3).flatMap((i) => out.vertices.slice(i * 3, i * 3 + 3));
+    const [{ triangles }] = want.springs;
+    assert.equal(got.skins.length, 3, 'two pieces and the spring');
+    assert.deepEqual(got.skins.slice(0, 2).map((s) => s.corners.length / 9), [12, 12], 'the stiff spring is gone');
+    const [drawn, rebuilt] = [got.skins[2].corners, cornersOf(want, triangles)];
+    assert.equal(drawn.length, rebuilt.length);
+    assert.ok(drawn.every((v, i) => Math.abs(v - rebuilt[i]) < 1e-3), 'the spring is the one of a full build');
+
+    await bench.page.mouse.click(...got.spot);
+    const hit = await bench.page.evaluate(() => {
+      window.done();
+      return window.picked;
+    });
+    assert.equal(hit?.group, '');
+    assert.equal(kernel.pick(hit.group, hit.point), 'coil');
+  }
+  assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []);
+});

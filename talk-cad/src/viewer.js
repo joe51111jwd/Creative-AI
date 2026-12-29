@@ -1,7 +1,7 @@
 // The live 3D view, its overall sizes and the steel rule under it.
 import * as T from '../vendor/three.js';
 import { boxAround, fixedOf, shiftBox, spreadOut } from './apart.js';
-import { stretchCoil, timesRows, turnedCoil } from './coil.js';
+import { hungCoil } from './coil.js';
 import { pivotOf, rotationAt, still } from './glb.js';
 import { pointAt, wayBetween } from './linkage.js';
 import { inUnit, jointStop } from './model.js';
@@ -86,6 +86,8 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   let groups = []; // of the model on show, as build() returns them
   let joints = [];
   let pieces = null; // one for each group, made when they are first wanted
+  let hanging = []; // the springs between two pieces, as build() returns them
+  let coils = []; // one for each of those, made along with the pieces
   let inside = false;
   let units = 'mm';
   let ghosts = [];
@@ -217,15 +219,17 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   const ray = new T.Raycaster();
   const mmPerPixel = () => (camera.right - camera.left) / (canvas.clientWidth * camera.zoom);
 
-  // What the pointer is on: the group, as show() got it, and the point.
+  // What the pointer is on: the group, as show() got it, the point and, on a spring between two pieces, `built`: where the engine has that point.
   function hitAt(e) {
     if (!box) return null;
     const { left, top, width, height } = canvas.getBoundingClientRect();
     camera.updateMatrixWorld();
     ray.setFromCamera(new T.Vector2(((e.clientX - left) / width) * 2 - 1, 1 - ((e.clientY - top) / height) * 2), camera);
     ray.ray.origin.addScaledVector(ray.ray.direction, camera.near); // a large part is also drawn behind the camera
-    const shown = loose() && pieces ? pieces.flatMap(({ object: { children } }) => (inside ? [children[0], children[3]] : [children[0]])) : inside ? [body, lining] : [body];
+    const shown = loose() && pieces ? [...pieces, ...coils].flatMap(({ object: { children } }) => (inside ? [children[0], children[3]] : [children[0]])) : inside ? [body, lining] : [body];
     const hit = ray.intersectObjects(shown).find(({ point }) => !inside || half.distanceToPoint(point) >= 0);
+    const coil = hit && coils.find(({ object }) => object === hit.object.parent);
+    if (coil) return { group: groups.find((g) => g.name === coil.spring.near), point: hit.point, built: builtPoint(coil, hit) };
     const group = hit && groups.find(({ triangles: [start, count] }) => hit.faceIndex >= start && hit.faceIndex < start + count);
     return group ? { group, point: hit.point } : null;
   }
@@ -294,7 +298,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     press = null;
     if (!clicked) return;
     const hit = hitAt(e);
-    onPick(hit && { group: hit.group.name, point: hit.point.sub(shiftOf(hit.group.name)).applyMatrix4(standOf(hit.group.name).invert()).toArray() });
+    onPick(hit && { group: hit.group.name, point: (hit.built ?? hit.point.sub(shiftOf(hit.group.name)).applyMatrix4(standOf(hit.group.name).invert())).toArray() });
   }, { capture: true });
 
   // Before OrbitControls hears of the press. A second finger beside the first is for zooming.
@@ -562,7 +566,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     const whole = Boolean(box) && !loose();
     lining.visible = inside && whole;
     outline.visible = !inside && whole; // cut open, the far side is what the lining shows
-    for (const { object: { children: [, around,, lining] } } of pieces ?? []) {
+    for (const { object: { children: [, around,, lining] } } of [...(pieces ?? []), ...coils]) {
       around.visible = !inside;
       lining.visible = inside;
     }
@@ -578,24 +582,61 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     return g;
   }
 
+  function pieceOf(group, skin, lines) {
+    const object = new T.Group();
+    object.name = group || 'fixed';
+    object.add(new T.Mesh(skin, steels[shadeOf.get(group)]), new T.Mesh(skin, rim.material), new T.LineSegments(lines, ink), new T.Mesh(skin, lining.material));
+    scene.add(object);
+    return object;
+  }
+
   function makePieces() {
     const shifts = spreadOut(groups, joints);
-    pieces = groups.map(({ name: group, box, triangles: [start, count], lines }, i) => {
-      const object = new T.Group();
-      object.name = group || 'fixed';
-      const skin = slice(body.geometry, [start * 3, count * 3]);
-      object.add(new T.Mesh(skin, steels[shadeOf.get(group)]), new T.Mesh(skin, rim.material), new T.LineSegments(slice(edges.geometry, lines), ink), new T.Mesh(skin, lining.material));
-      scene.add(object);
+    pieces = groups.map(({ name: group, box, triangles: [start, count], lines: [first, points] }, i) => {
+      // The springs to other pieces are the last of a group, and are drawn on their own.
+      const own = hanging.filter((s) => s.near === group);
+      const less = (name) => own.reduce((sum, s) => sum + s[name][1], 0);
+      const object = pieceOf(group, slice(body.geometry, [start * 3, (count - less('triangles')) * 3]), slice(edges.geometry, [first, points - less('lines')]));
       return { group, box, shift: shifts[i], object };
+    });
+    const home = new T.Matrix4();
+    coils = hanging.map((spring) => {
+      const made = hungCoil(spring, home.elements, home.elements);
+      const object = pieceOf(spring.near, geometry({ ...made, vertices: made.vertices.slice() }), linesOf(made));
+      for (const o of object.children) o.frustumCulled = false; // that goes by where its points were at first
+      return { spring, object, built: made.vertices, ends: [home, home] };
     });
   }
 
   function dropPieces() {
-    for (const { object } of pieces ?? []) {
+    for (const { object } of [...(pieces ?? []), ...coils]) {
       scene.remove(object);
       object.traverse((o) => o.geometry?.dispose());
     }
     pieces = null;
+    coils = [];
+  }
+
+  // Draws a spring from where one of its pieces is now to where the other is. One to a hidden piece is moved by hand with its own.
+  function hang(coil) {
+    const { near, far } = coil.spring;
+    const seenFar = groups.some((g) => g.name === far) ? far : near;
+    const ends = [[near, near], [far, seenFar]].map(([group, by]) => new T.Matrix4().makeTranslation(shiftOf(by)).multiply(worldOf(by)).multiply(posed.get(group) ?? new T.Matrix4()));
+    if (ends.every((m, i) => m.equals(coil.ends[i]))) return;
+    coil.ends = ends;
+    const now = hungCoil(coil.spring, ...ends.map((m) => m.elements));
+    const [{ geometry: skin },, { geometry: lines }] = coil.object.children;
+    for (const [attribute, points] of [[skin.attributes.position, now.vertices], [skin.attributes.normal, now.normals], [lines.attributes.position, now.lines]]) attribute.copyArray(points).needsUpdate = true;
+    skin.boundingSphere = skin.boundingBox = null; // the pointer goes by these
+  }
+
+  // Where the engine has the point of a spring that was hit: at the same spot of the same triangle.
+  function builtPoint({ object, built }, { point, face }) {
+    const corners = [face.a, face.b, face.c];
+    const { position } = object.children[0].geometry.attributes;
+    const [now, then] = [position, new T.BufferAttribute(built, 3)].map((from) => corners.map((i) => new T.Vector3().fromBufferAttribute(from, i)));
+    const share = new T.Triangle(...now).getBarycoord(point, new T.Vector3());
+    return then.reduce((sum, p, i) => sum.addScaledVector(p, share.getComponent(i)), new T.Vector3());
   }
 
   // Whether the pieces are drawn one by one, as not all of them are in their places.
@@ -627,6 +668,10 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
       object.visible = each;
       put(object, group);
       object.updateMatrixWorld(); // the pointer may look for it before the next frame
+    }
+    for (const coil of coils) {
+      coil.object.visible = each;
+      if (each) hang(coil);
     }
     body.visible = edges.visible = frame.visible = Boolean(box) && !each;
     placeCut();
@@ -666,6 +711,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     const had = box && seen();
     dropPieces();
     groups = built.groups ?? [];
+    hanging = built.springs ?? [];
     joints = moving;
     placed = standing;
     stood = Object.fromEntries(joints.map((j) => [j.id, j.now]));
@@ -716,7 +762,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   function pose(modelled, values, standing) {
     placed = standing;
     posed = new Map();
-    for (const { name } of groups) {
+    for (const name of new Set([...groups.map((g) => g.name), ...hanging.map((s) => s.far)])) {
       const way = wayBetween(modelled, stood, values, name);
       if (way) posed.set(name, new T.Matrix4().fromArray(way));
     }
@@ -901,14 +947,9 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     };
 
     // A spring hangs between the places of its two pieces as they are drawn, also in between two moments.
-    const coilActor = ({ near, far, from, to, coil, dir, rows, color }) => {
-      const ends = [near, far].map((name) => follow(new T.Object3D(), name));
-      const meshNow = () => {
-        const [a, b] = [from, to].map((p, end) => new T.Vector3(...p).applyMatrix4(ends[end].object.matrix).toArray());
-        const m = ends[0].object.matrix.elements;
-        const now = stretchCoil(coil, dir, timesRows([0, 1, 2].map((r) => [m[r], m[r + 4], m[r + 8]]), rows), a, b);
-        return turnedCoil(coil, dir, now.long, now.rows, a);
-      };
+    const coilActor = ({ color, ...spring }) => {
+      const ends = [spring.near, spring.far].map((name) => follow(new T.Object3D(), name));
+      const meshNow = () => hungCoil(spring, ...ends.map(({ object }) => object.matrix.elements));
       for (const end of ends) place(end, 0, 0);
       const skin = geometry(meshNow());
       const object = cast(skin, color);

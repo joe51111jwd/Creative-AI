@@ -5,7 +5,8 @@ import { _3DShape, importSTEP, makeBox, makeCompound, makeVertex, measureArea, m
 import { loadKernel } from './load-kernel.js';
 import { finish, groupOrder } from '../src/kernel.js';
 import { layOut } from '../src/letters.js';
-import { mechanismOf } from '../src/linkage.js';
+import { hungCoil } from '../src/coil.js';
+import { jointsOf, mechanismOf, wayBetween } from '../src/linkage.js';
 import { clone, longestSide, scaleGuesses, scaleWhole } from '../src/model.js';
 import { shadesOf } from '../src/shades.js';
 import { findTouch } from '../src/touch.js';
@@ -6652,6 +6653,33 @@ test('the files hold a stretched spring as it is on screen', async () => {
   }
 });
 
+test('the view gets what it takes to stretch a spring between two pieces without a new build', () => {
+  const matrix = (p, from, to, group) => wayBetween(jointsOf(p), from, to, group) ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const back = (now) => {
+    const p = levered(now, { group: 'lever', to: 'post', axis: '-Z', at: [20, 0, 20.5] });
+    p.features[0].group = 'post';
+    return p;
+  };
+  for (const [make, ways] of [[levered, [[0, 30], [25, -6]]], [buttoned, [[0, 8], [-7, 12]]], [back, [[0, 30], [30, 10]]]]) {
+    for (const [from, to] of ways) {
+      const p = make(from);
+      const { springs: [spring, ...more], groups } = kernel.build(p);
+      assert.equal(more.length, 0);
+      const { triangles: [first, count], lines: [line, points] } = groups.find((g) => g.name === spring.near);
+      assert.equal(spring.triangles[0] + spring.triangles[1], first + count, 'the last of its group');
+      assert.equal(spring.lines[0] + spring.lines[1], line + points);
+      assert.equal(spring.triangles[0] - first, 12, 'after the plain block');
+      const [{ id }] = p.joints;
+      const drawn = hungCoil(spring, ...[spring.near, spring.far].map((group) => matrix(p, { [id]: from }, { [id]: to }, group)));
+      const want = springPoints(kernel.build(make(to)), spring.near);
+      assert.equal(drawn.vertices.length, want.length * 3);
+      want.flat().forEach((v, i) => near(drawn.vertices[i], v, 1e-3));
+    }
+  }
+  assert.deepEqual(kernel.build(levered(10, { to: undefined })).springs, [], 'one within a piece is part of it');
+  assert.deepEqual(kernel.build(levered(10, { to: 'knob' })).springs, [], 'and so is one to a piece that is not there');
+});
+
 test('a film and the 3D file get the springs between two pieces on their own', async () => {
   const meshesOf = async (blob) => {
     const bytes = new DataView(await blob.arrayBuffer());
@@ -6724,7 +6752,8 @@ test('a wrong "to" is reported and changes nothing', () => {
 
 test('with every joint at 0 a spring with "to" is the very same as one without', () => {
   const [plain, linked] = [{}, { to: 'button' }].map((spring) => kernel.build(buttoned(0, spring)));
-  assert.deepEqual(linked, plain);
+  assert.equal(linked.springs.length, 1);
+  assert.deepEqual({ ...linked, springs: [] }, plain);
 });
 
 test('moving a joint builds and meshes nothing again, also with a spring in between', async (t) => {

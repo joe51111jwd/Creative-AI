@@ -197,6 +197,15 @@ export function stretchCoil(coil, dir, rows, from, to) {
   };
 }
 
+// The mesh of a spring as hung() of kernel.js gives it, once the pieces at its two ends have gone these ways, each as the
+// 16 numbers of a matrix, column by column.
+export function hungCoil({ from, to, coil, dir, rows }, near, far) {
+  const rowsOf = (m) => [0, 1, 2].map((r) => [m[r], m[r + 4], m[r + 8]]);
+  const [a, b] = [[near, from], [far, to]].map(([m, p]) => rowsOf(m).map((row, r) => dot(row, p) + m[12 + r]));
+  const now = stretchCoil(coil, dir, timesRows(rowsOf(near), rows), a, b);
+  return turnedCoil(coil, dir, now.long, now.rows, a);
+}
+
 // The mesh of a coil of this length along `dir`, turned by `rows` and with its start at `from`.
 export function turnedCoil(coil, dir, long, rows, from) {
   const made = coilMesh([0, 0, 0], dir.map((v) => v * long), coil);

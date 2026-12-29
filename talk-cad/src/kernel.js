@@ -9562,6 +9562,19 @@ export function createKernel(r) {
     return { id: link.id, close: 0, ...drawnCoil(coil, dir, long, near ? timesRows(near.rows, placed) : placed, putPoint(near, start)) };
   }
 
+  // Whether a spring hangs between its own group and another one of these. A wrong name is reported, and changes nothing.
+  const hangs = (spring, group, known) => known.has(links.get(spring)?.to) && links.get(spring).to !== group;
+
+  // What it takes to draw a spring between two pieces anew: { near, far, from, to, coil, dir, rows }. `near` and `far` are
+  // the groups its ends `from` and `to` go along with, and `coil`, `dir` and `rows` are what stretchCoil() takes. All
+  // of it is as `turn` has put the pieces, or else with every joint at 0.
+  function hung(spring, group, turn = new Map()) {
+    const link = links.get(spring);
+    const { start, end, placed } = placeOf(link);
+    const own = turn.get(group);
+    return { near: group, far: link.to, from: putPoint(own, start), to: putPoint(turn.get(link.to), end), coil: link.spring, dir: link.dir, rows: own ? timesRows(own.rows, placed) : placed };
+  }
+
   // A spring whose two pieces have moved apart, each end with its own: { id, to, close, mesh, box, solid }.
   // `close` is how much too near its ends are, `mesh` and `solid` make it where it stands. Gives
   // null for a spring that moves as one with its piece.
@@ -9569,10 +9582,8 @@ export function createKernel(r) {
     const link = links.get(spring);
     const [near, far] = [turn.get(group), turn.get(link.to)];
     if (near?.stand === far?.stand) return null;
-    const { dir, spring: coil } = link;
-    const { start, end, placed } = placeOf(link);
-    const from = putPoint(near, start);
-    const { rows, long, least, close } = stretchCoil(coil, dir, near ? timesRows(near.rows, placed) : placed, from, putPoint(far, end));
+    const { from, to, coil, dir, rows: placed } = hung(spring, group, turn);
+    const { rows, long, least, close } = stretchCoil(coil, dir, placed, from, to);
     return { id: link.id, to: link.to, least, close, ...drawnCoil(coil, dir, long, rows, from) };
   }
 
@@ -9742,9 +9753,10 @@ export function createKernel(r) {
     };
   }
 
-  // Joins the [mesh, turn] pairs of each { name, shade, list } into new arrays: the worker gives them away.
+  // Joins the [mesh, turn, spring] of each { name, shade, list } into new arrays: the worker gives them away.
   // `groups` says what is whose: { name, shade, triangles: [start, count], lines: [start, count], box },
   // counted in whole triangles and in points of the edge lines, with the box where its joint has put it.
+  // `springs` says the same of each mesh with a `spring`, as hung() gives it.
   function joinMeshes(parts) {
     const list = parts.flatMap((p) => p.list);
     const total = (name) => list.reduce((n, [m]) => n + m[name].length, 0);
@@ -9754,11 +9766,13 @@ export function createKernel(r) {
       triangles: new Uint32Array(total('triangles')),
       lines: new Float32Array(total('lines')),
       groups: [],
+      springs: [],
     };
     let [point, corner, line] = [0, 0, 0];
     for (const { name, shade, list } of parts) {
       const [firstPoint, firstCorner, firstLine] = [point, corner, line];
-      for (const [m, turn] of list) {
+      for (const [m, turn, spring] of list) {
+        if (spring) out.springs.push({ ...spring, triangles: [corner / 3, m.triangles.length / 3], lines: [line / 3, m.lines.length / 3] });
         putTurned(m.vertices, out.vertices, point, turn, turn?.shift);
         putTurned(m.normals, out.normals, point, turn);
         putTurned(m.lines, out.lines, line, turn, turn?.shift);
@@ -9826,26 +9840,19 @@ export function createKernel(r) {
 
   // What a film or a file that shows the movement is made from, of the part as it was last built. Each piece
   // is meshed as modelled, with every joint at 0. The springs between two pieces are in a list of their own, as
-  // they get longer and shorter: { near, far, from, to, coil, dir, rows, color }. `near` and `far` are the groups its
-  // ends `from` and `to` go along with, and `coil`, `dir` and `rows` are what stretchCoil() takes, all with every joint at 0.
+  // they get longer and shorter: each as hung() gives it, with its `color`.
   function moving(part) {
     const { rest, placed } = shown();
     const ready = withPlacedJoints(part, placed);
     const mechanism = mechanismOf(ready);
     const shades = shadesOf(part);
     const known = new Set(part.features.map((f) => f.group ?? ''));
-    const between = (s, group) => known.has(links.get(s)?.to) && links.get(s).to !== group;
     const pieces = rest.map(({ group, made }) => ({
       name: group,
       color: shades.get(group).color,
-      mesh: joinMeshes([{ name: group, list: fileMeshes({ ...made, springs: made.springs.filter((s) => !between(s, group)) }).map((m) => [{ ...m, lines: [] }]) }]),
+      mesh: joinMeshes([{ name: group, list: fileMeshes({ ...made, springs: made.springs.filter((s) => !hangs(s, group, known)) }).map((m) => [{ ...m, lines: [] }]) }]),
     }));
-    const springs = rest.flatMap(({ group, made }) => made.springs.filter((s) => between(s, group)).map((s) => {
-      const link = links.get(s);
-      const { to: far, dir, spring: coil } = link;
-      const { start, end, placed: rows } = placeOf(link);
-      return { near: group, far, from: start, to: end, coil, dir, rows, color: shades.get(group).color };
-    }));
+    const springs = rest.flatMap(({ group, made }) => made.springs.filter((s) => hangs(s, group, known)).map((s) => ({ ...hung(s, group), color: shades.get(group).color })));
     // A group of which nothing was built has nothing to see.
     const features = part.features.filter((f) => pieces.some(({ name }) => name === (f.group ?? '')));
     const round = roundOf({ ...ready, features });
@@ -10905,10 +10912,18 @@ export function createKernel(r) {
       if (made.mesh?.key !== meshKey) made.mesh = { key: meshKey, ...meshGroup(made, tolerance, fine) };
     }
     const shades = shadesOf(part);
-    const mesh = joinMeshes(full.map(([name, made]) => ({ name, shade: shades.get(name), list: [
-      ...made.mesh.body.map((m) => [m, turn.get(name)]),
-      ...made.mesh.springs.map((m, i) => (stretch.has(made.springs[i]) ? [stretch.get(made.springs[i]).mesh()] : [m, turn.get(name)])),
-    ] })));
+    const known = new Set(part.features.map((f) => f.group ?? ''));
+    const mesh = joinMeshes(full.map(([name, made]) => {
+      const coils = made.mesh.springs.map((m, i) => {
+        const s = made.springs[i];
+        const drawn = stretch.get(s);
+        // One whose turns follow a hinge goes along with its piece until the next build.
+        const free = hangs(s, name, known) && (!drawn || drawn.to !== undefined);
+        return [...(drawn ? [drawn.mesh(), undefined] : [m, turn.get(name)]), free ? hung(s, name, turn) : null];
+      });
+      // Those between two pieces come last, so that the rest of the group is in one row.
+      return { name, shade: shades.get(name), list: [...made.mesh.body.map((m) => [m, turn.get(name)]), ...coils.filter(([,, free]) => !free), ...coils.filter(([,, free]) => free)] };
+    }));
     const box = boxAround(full.map(([group, made]) => {
       const { solid, springs } = movedBoxes(made, turn.get(group), tolerance * 3);
       return { solid, springs: springs.map((b, i) => (stretch.has(made.springs[i]) ? { loose: stretch.get(made.springs[i]).box(), exact: stretch.get(made.springs[i]).box } : b)) };

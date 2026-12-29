@@ -80,7 +80,7 @@ export const describe = (e, replaced = null, views = new Map()) => ({
   seen: () => `Claude saw the ${e.side} in picture ${e.picture}${views.has(e.view) ? ` (${views.get(e.view)})` : ''}, ${e.open ? 'open' : 'closed'}${e.sure ? '' : ', not sure'}`,
   request: () => `${e.sent ? 'Asked Claude' : 'Would have asked Claude'} to ${e.task}${e.piece ? ` ${e.piece}` : ''}, with ${e.pictures} pictures (${e.file})`,
   reply: () => `Claude finished in ${(e.ms / 1000).toFixed(1)} s`,
-  line: () => `Claude: ${short(JSON.stringify(e.line))}${e.result === 'error' ? ` REJECTED: ${e.error}` : ''}`,
+  line: () => `Claude: ${short(JSON.stringify(e.line))}${e.result === 'error' ? ` REJECTED: ${e.error}` : e.result === 'outdated' ? ' LEFT OUT: a later sentence has changed that' : ''}`,
   build: () => `Model rebuilt in ${Math.round(e.ms)} ms: ${e.steps} steps${e.problems?.length ? `, PROBLEMS: ${short(JSON.stringify(e.problems))}` : ''}`,
   check: () => `Looked for parts that stick out in ${Math.round(e.ms)} ms${e.problems.length ? `, PROBLEMS: ${short(JSON.stringify(e.problems))}` : ''}`,
   model: () => `Model after this answer (${e.file})${replaced === null ? '' : `, but this picture was replaced at \`${clock(replaced)}\``}`,

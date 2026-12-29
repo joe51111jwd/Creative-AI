@@ -207,6 +207,92 @@ test('one that fails is tried again beside an answer that is still being written
   await undoEach(2, 1);
 });
 
+const partNow = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part);
+const width = (value) => ({ param: 'w', label: 'Width', value, unit: 'mm', source: 'said' });
+const widthIs = (value) => until((v) => JSON.parse(localStorage.getItem('talk-cad')).part.params.w?.value === v, value);
+const jointFor = (id, more) => ({ joint: { id, group: 'lid', axis: 'X', at: [0, 0, 10], min: 0, max: 90, now: 0, ...more } });
+
+test('a sentence that is tried again leaves the size a later one has set, until that is undone', async () => {
+  await idle();
+  const names = NAMES.slice(0, 2);
+  const { gates, answers } = pegs(names);
+  answers.groove = [{ wait: gates.groove.opened }, new Error('gone')];
+  answers.post = [{ wait: gates.post.opened }, width(60), peg('post', 0)];
+  bench.answers = answersFor(answers);
+  await say(names);
+  gates.groove.open();
+  await failing();
+  answers.groove = [width(50), peg('groove', -28)];
+  gates.post.open();
+  await idsAre('body', 'post');
+  await idsAre('body', 'post', 'groove');
+  await idle();
+  assert.equal((await partNow()).params.w.value, 60);
+  await undo();
+  await idsAre('body', 'post');
+  bench.answers = answersFor({ knob: [width(45)] });
+  await speak(sentence('knob'));
+  await widthIs(45);
+  await idle();
+  await undo();
+  await widthIs(60);
+  await undoEach(1);
+});
+
+test('what a failed answer had changed holds back no earlier sentence', async () => {
+  await idle();
+  const names = NAMES.slice(0, 3);
+  const { gates, answers } = pegs(names);
+  answers.groove = [{ wait: gates.groove.opened }, new Error('gone')];
+  answers.post = [width(60), new Error('gone')];
+  bench.answers = answersFor(answers);
+  await say(names);
+  gates.groove.open();
+  await failing();
+  answers.groove = [width(50), peg('groove', -28)];
+  answers.post = [peg('post', 0)];
+  gates.knob.open();
+  await idsAre('body', 'knob', 'groove', 'post');
+  await idle();
+  assert.equal((await partNow()).params.w.value, 50);
+  await undoEach(3, 2, 1);
+});
+
+test('of two joints for one piece the one of the later sentence stays, whichever comes first', async () => {
+  const lid = { feature: { ...peg('lid', 0).feature, group: 'lid' } };
+  const names = NAMES.slice(0, 2);
+  const jointsAfter = async (early, late, ...want) => {
+    await idle();
+    bench.answers = [[lid]];
+    await speak('It has a lid on it.');
+    await idsAre('body', 'lid');
+    await idle();
+    const { gates, answers } = pegs(names);
+    const [first, second] = [early(gates), late(gates)];
+    answers.groove = first.failing;
+    answers.post = second.failing;
+    bench.answers = answersFor(answers);
+    await say(names);
+    gates.groove.open();
+    await failing();
+    Object.assign(answers, { groove: first.answer, post: second.answer });
+    gates.post.open();
+    await idsAre('body', 'lid', ...want);
+    await idle();
+    const { joints } = await partNow();
+    for (let left = 3; left; left--) await undoEach(left);
+    return joints.map(({ id, max }) => [id, max]);
+  };
+  const fails = (gates) => [{ wait: gates.groove.opened }, new Error('gone')];
+  const early = (gates) => ({ failing: fails(gates), answer: [jointFor('lid_hinge'), peg('groove', -28)] });
+  const inTime = (gates) => ({ failing: [{ wait: gates.post.opened }, jointFor('lid_turn', { max: 110 }), peg('post', 8)] });
+  const again = (more) => () => ({ failing: [new Error('gone')], answer: [jointFor('lid_turn', { max: 110, ...more }), peg('post', 8)] });
+
+  assert.deepEqual(await jointsAfter(early, inTime, 'post', 'groove'), [['lid_turn', 110]], 'the later one was in already');
+  assert.deepEqual(await jointsAfter(early, again(), 'groove', 'post'), [['lid_turn', 110]], 'the earlier one makes room');
+  assert.deepEqual(await jointsAfter(early, again({ axis: 'Q' }), 'groove', 'post'), [['lid_hinge', 90]], 'not for one that is no good');
+});
+
 test('three that wait while Claude is signed out all go in once it works again', async () => {
   await idle();
   const names = NAMES.slice(0, 3);

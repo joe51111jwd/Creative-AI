@@ -17,6 +17,7 @@ import { picturesFromText, picturesToText } from './project-pictures.js';
 import { hollowGuesses, hollowQuestion } from './hollow.js';
 import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
+import { judgeOrder, newOrder, noteOrder } from './order.js';
 import { questionsFrom } from './questions.js';
 import { createPanel, stepName, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
@@ -205,6 +206,10 @@ let coming = []; // the full requests for sentences after those of the turn, in 
 let builds = null; // the builds asked for while beneath() has the stand-in off, each as the steps to show
 let standing = null; // the stand-in of words that failed, for when they are tried again
 const tried = new WeakMap(); // the sentences whose request failed -> all that were in it: they are tried again together, and with no others
+const numbers = new WeakMap(); // the sentences that were sent in a full request -> a number that rises, and stays the same when one is tried again
+let lastNumber = 0;
+let order = newOrder(); // which sentence last changed what since Undo or Stop: see takeSaid()
+let noted = []; // what `order` is made of, as { changes, sentence }
 const putOff = new WeakSet(); // the sentences whose question was stopped for a whole model: see stopWords()
 let standIns = 0;
 let judging = null; // the question whether a check made the model better, which nothing they say waits for
@@ -2589,7 +2594,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     } else if (mine === turn && mine.now) beneath(() => takeLate([line], mine));
     else if (aside.includes(mine) || coming.includes(mine) || mine === turn) {
       mine.lines?.push(line);
-      take(line, mine);
+      takeSaid(line, mine, task === 'repair');
     }
   }, (text) => {
     if (gone()) return;
@@ -2761,7 +2766,7 @@ function endTurn() {
   for (const line of mine.held.splice(0)) {
     beginFull(line, mine);
     mine.lines.push(line);
-    take(line, mine);
+    takeSaid(line, mine);
   }
   mine.free?.();
   askComing();
@@ -3118,8 +3123,10 @@ async function ask(task, unprompted = false, beside = false, next = null) {
     standing = null;
     endQuick(stand);
     takeBackStandIn(stand);
+    forgetOrder(stand.said);
     rebuild();
   }
+  for (const t of said) if (!numbers.has(t)) numbers.set(t, ++lastNumber);
   const unfinished = next?.after ?? loose.filter((t) => said[0]?.at - t.at <= JOIN); // only speech has a time, so nothing typed is joined
   const blank = !s.part.features.length;
   if (blank) s.invented = !camera.stream && !camera.views.length && mode !== 'photo';
@@ -3133,7 +3140,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
   settleTurn();
   const mine = {
     task, unprompted, asked: !unprompted && wanted !== 'talk', // what follows their words by itself, with pictures left over, they did not ask for
-    askedAt: Date.now(), stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
+    askedAt: Date.now(), stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, sentence: Math.max(0, ...said.map((t) => numbers.get(t))), edits, report: null,
     uncompared: task === 'check' && { steps, changed, together, mend },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
     lines: [], quickLines: [], whole: false, // what it has said so far, what its quick answers have put in, and whether a whole model took the place of the sketch it was asked about: see takeSketchPlace()
@@ -3593,7 +3600,7 @@ function takeLate(lines, mine, ended = false) {
   for (const line of wanted) {
     if (mine.done.has(line) || waiting.includes(line)) continue;
     mine.done.add(line);
-    take(line, mine);
+    takeSaid(line, mine);
   }
 }
 
@@ -3821,6 +3828,7 @@ function takeOutAnswer(mine) {
   Object.assign(mine, { before: null, notes: null, from: null, to: null, alone: null, known: null }); // what still comes gets an undo step of its own
   mine.sent.clear();
   mine.said.forEach((t) => delete t.changed);
+  forgetOrder(mine.said);
   return true;
 }
 
@@ -3925,6 +3933,7 @@ function replaceSketch(mine) {
     if (t.who !== 'person' || mine.talk.includes(t)) continue;
     if (!t.changed && ![t.size ?? []].flat().some((name) => !s.part.params[name] || madeLonger(name))) continue;
     t.fresh = true;
+    forgetOrder([t]);
     delete t.changed; // its next answer decides anew
     delete t.size;
   }
@@ -4308,15 +4317,59 @@ function asTheyLeftIt(line, mine) {
 // A note does not show, so it is no undo point of its own: `mine.notes` keeps the notes from before
 // the answer's first one, and undoing a later change of the same answer takes its notes back too.
 const take = (line, mine) => (isAhead(mine) || mine.beside ? takeOn(line, mine) : beneath(() => takeOn(line, mine)));
-function takeOn(given, mine) {
+
+// Puts in a line of a full answer. One to words may come after the answers to later sentences, as those that fail are tried
+// again: then it leaves alone what these have changed. A repair is sent the part as it is, so all of it goes in.
+function takeSaid(line, mine, mends = false) {
+  if (mine.task !== 'words') return void take(line, mine);
+  beneath(() => {
+    const { sentence, part } = mine;
+    const { goesIn, replaces, changes } = judgeOrder(order, line, mends ? Infinity : sentence, s.part);
+    if (!goesIn) return void trace('line', { line, result: 'outdated', changed: false }, mine.event);
+    const known = mends || part.joints?.some((j) => j.id === replaces);
+    const res = takeOn(line, mine, known ? null : replaces);
+    if (!res || res.kind === 'error' || !changes.length) return;
+    noted.push({ changes, sentence });
+    noteOrder(order, changes, sentence);
+  });
+}
+
+function startOrder() {
+  order = newOrder();
+  noted = [];
+}
+
+// What the answer to these words has changed is taken out again, so it holds back no other.
+function forgetOrder(said) {
+  const gone = said.map((t) => numbers.get(t));
+  noted = noted.filter(({ sentence }) => !gone.includes(sentence));
+  order = newOrder();
+  for (const { changes, sentence } of noted) noteOrder(order, changes, sentence);
+}
+
+// A step may have the same id, so it is only looked for among the joints.
+function withoutJoint(part, id) {
+  const { features, ...rest } = clone(part);
+  const bare = { ...rest, features: [] };
+  applyLine(bare, { remove: id });
+  return { ...bare, features };
+}
+
+// `replaces` is the id of a joint that makes room for the one in the line, unless that is no good. Returns how it
+// went, or null when nothing was left of the line.
+function takeOn(given, mine, replaces = null) {
   settleTurn();
   const renamed = mine.task !== 'quick' && giveWay(given, mine);
   const line = asTheyLeftIt(mine.said.length ? given : withOwnLabel(given, s.part), mine);
-  if (!line) return;
+  if (!line) return null;
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   const had = s.part.features.length;
   const old = s.part.params[line.param];
   const was = (isNoted(mine) || isAhead(mine) || mine.now || mine.joined) && clone(s.part);
+  if (s.part.joints?.some((j) => j.id === replaces)) { // no longer when giveWay() has given it the new id
+    const bare = withoutJoint(s.part, replaces);
+    if (applyLine(clone(bare), line).kind !== 'error') s.part = bare;
+  }
   const res = applySent(s.part, line, mine.sent);
   if (renamed && res.kind === 'joint') res.changed = true;
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed || res.moves), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
@@ -4384,6 +4437,8 @@ function takeOn(given, mine) {
     } else if (mine.notes) s.part.notes = mine.notes;
     good.clear();
     past = past.includes(back) ? past.slice(0, past.indexOf(back)) : past;
+    if (owed) startOrder();
+    else forgetOrder(mine.said);
     owed = null;
     toSave = [];
     checkWanted = false;
@@ -4397,7 +4452,7 @@ function takeOn(given, mine) {
   }
   if (res.kind === 'param') mine.sized.add(res.name); // chosen knowing the new scale, also when it stays the same
   if (res.kind === 'joint' || res.kind === 'tie' || res.kind === 'motion') mine.slid.add(res.id);
-  if (!res.changed) return;
+  if (!res.changed) return res;
   if (!['check', 'quick'].includes(mine.task)) { // what a check mends needs no check of its own, and a stand-in is replaced
     const isStep = res.kind === 'feature' || (res.kind === 'remove' && s.part.features.length < had);
     if (isStep) auto.steps++;
@@ -4419,6 +4474,7 @@ function takeOn(given, mine) {
   intoLaterSteps(mine, was, line);
   if (mine.now) noteOwn(mine, was);
   draw();
+  return res;
 }
 
 // The first full version of a design is shown and saved closed, unless their words ask for another pose.
@@ -4463,6 +4519,7 @@ function stopTurn() {
   toSave = toSave.filter(({ words }) => !words.fresh && !turn?.said.includes(words));
   endQuick();
   dropComing();
+  startOrder();
   ahead = null;
   standing = null;
   turn?.stop.abort();

@@ -2728,11 +2728,14 @@ const SPOKEN_ORDER = ['length', 'width', 'height'];
 const SAME_SHAPE = 1.6; // how far apart the changes of the sizes may be for the part to keep about its proportions
 const CLOSE = 0.25; // how much of its present value a size may change by to be a close match
 
-// Whether the words before a size are only filler, or name the whole part: "it is", "make the whole thing".
+const ALL_SIZES = /^(?:(?:the|its) )?(?:(?:overall|total|outside|outer) )?(?:size|dimensions|measurements)$/;
+
+// Whether the words before a size are only filler, or name the whole part or its sizes: "it is", "make the whole thing", "the dimensions are".
 function aboutWhole(before, part) {
   if (before.every((t) => FILLER.has(t))) return true;
   const end = before.findLastIndex((t) => !FILLER.has(t)) + 1;
-  return isWhole(before.slice(0, end).join(' ').replace(LEAD, '').replace(/^(?:make|set|change) /, ''), part);
+  const named = before.slice(0, end).join(' ').replace(LEAD, '').replace(/^(?:make|set|change) /, '');
+  return ALL_SIZES.test(named) || isWhole(named, part);
 }
 
 // The two or three sizes joined by "by" or "x", when nothing but filler follows them: the words before them, and how each

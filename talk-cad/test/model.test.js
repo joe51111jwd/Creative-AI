@@ -3120,6 +3120,24 @@ test('"160 by 40 by 30" sets the overall sizes, in the order that suits the part
   assert.equal(quickEdits('160 by 40 by 30', p, 'mm', ['al']), null, 'it may be the arm that Claude asked about');
 });
 
+test('"the dimensions are 90 by 60 by 30" sets the overall sizes, as "make it" does', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
+  const p = withParams({ l: size('Length', 100), w: size('Width', 65), h: size('Height', 28), sl: size('Slot length', 35), sw: size('Slot width', 5) });
+  const lines = quickEdits('make it 90 by 60 by 30', p);
+  assert.deepEqual(lines.map((l) => [l.param, l.value]), [['l', 90], ['w', 60], ['h', 30]]);
+  const openings = ['the size is', 'the dimensions are', 'the measurements are', 'the overall size is', 'the outside dimensions are', 'make the size', 'make the dimensions', 'change the size to', 'set the dimensions to', 'no, the size should be'];
+  for (const opening of openings) {
+    for (const sizes of ['90 by 60 by 30', '90 x 60 x 30', '90x60x30 mm']) assert.deepEqual(quickEdits(`${opening} ${sizes}`, p), lines, `${opening} ${sizes}`);
+    assert.deepEqual(quickEdits(`${opening} 9 by 6 by 3 cm`, p), quickEdits('make it 9 by 6 by 3 cm', p), `${opening}, in cm`);
+  }
+
+  const toClaude = ['the size of the slot is 90 by 60 by 30', 'the slot size is 90 by 60 by 30', 'the inside dimensions are 90 by 60 by 30', 'are the dimensions 90 by 60 by 30', 'the dimensions are 90 by 60 by 30?', "the size isn't 90 by 60 by 30"];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  const slot = quickEdits('the size of the slot is 6 by 40', p) ?? [];
+  assert.ok(!slot.some((l) => ['l', 'w', 'h'].includes(l.param)), 'the slot is not the whole part');
+  assert.equal(quickEdits('the dimensions are 90 by 60 by 30', withParams({ l: size('Length', 100), w: size('Width', 65) })), null, 'no height');
+});
+
 test('"the slot is 6 by 40" sets the width and length of that one thing', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
   const whole = { l: size('Overall length', 150), w: size('Overall width', 90), h: size('Overall height', 45) };

@@ -143,13 +143,15 @@ export function sidesFirst(views, there = []) {
 const namesOf = (piece) => new Set([piece.group, piece.name, ...piece.steps].filter(Boolean).map(plain));
 
 // Each piece as { id, name, group, steps, sizes, shared, pictures }: the ids of its steps, the names of
-// the sizes they use, those of them other pieces use too, and its pictures with the best one first.
+// the sizes they use, those of them other pieces use too, and its pictures with the best one first. A group that
+// is only a copy of another is left out, as there is nothing of its own to redo.
 export function piecesOf(part, views = []) {
   const scope = scopeOf(part);
   const size = new Map(part.features.map((f) => [f, broadest(f, part, scope)]));
   const largest = Math.max(...size.values());
   const groups = Map.groupBy(part.features, (f) => f.group);
-  const pieces = [...groups.values()].flatMap((steps) => split(steps, size, largest)).map(({ body, steps }) => ({
+  const made = [...groups.values()].filter((steps) => steps.some((f) => f.type !== 'copy')); // a mere copy follows its original
+  const pieces = made.flatMap((steps) => split(steps, size, largest)).map(({ body, steps }) => ({
     id: body.id,
     name: body.label || body.id.replaceAll('_', ' '),
     group: body.group,

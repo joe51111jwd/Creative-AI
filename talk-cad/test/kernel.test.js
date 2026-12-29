@@ -2,7 +2,7 @@ import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { _3DShape, importSTEP, makeVertex, measureDistanceBetween, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
-import { finish } from '../src/kernel.js';
+import { finish, groupOrder } from '../src/kernel.js';
 import { clone, longestSide, scaleGuesses } from '../src/model.js';
 
 const kernel = await loadKernel();
@@ -2045,6 +2045,81 @@ test('pieces are counted within a group, not between groups', () => {
   const far = { id: 'far', type: 'sphere', at: [100, 0, 0], d: 5 };
   clean(kernel.build(hinged(0, [{ ...far, group: 'knob' }])));
   assert.match(kernel.build(hinged(0, [{ ...far, group: 'arm' }])).problems[0].text, /group "arm" is in 2 separate pieces/);
+});
+
+// A block of 10 x 8 x 6 beside x = 0 in the group "left", and its twin in the group "right".
+const twin = { id: 'right_bud', type: 'copy', of: 'left', group: 'right', mirror: 'X' };
+const bud = block(10, 8, 6, { id: 'left_bud', group: 'left', at: [-20, 0, 0] });
+
+test('a copy is the finished body of another group, mirrored or moved, wherever its step stands', () => {
+  const corner = block(4, 4, 6, { id: 'corner', group: 'left', op: 'cut', at: [-24, 3, 0] });
+  const left = kernel.build(part([bud, corner]));
+  for (const list of [[bud, corner, twin], [twin, bud, corner], [bud, twin, corner]]) {
+    const out = kernel.build(part(list), { ghosts: ['right_bud'] });
+    clean(out);
+    near(out.volume, 2 * left.volume);
+    boxIs(out, [[-25, -4, 0], [25, 4, 6]]);
+    assert.equal(out.pieces, 2);
+    assert.equal(out.ghosts.right_bud.length, 1);
+    const inCorner = (x) => measureDistanceBetween(kernel.body(), makeVertex([x, 3.5, 3])) > 0.5;
+    assert.deepEqual([-24.5, 24.5, 15.5].map(inCorner), [true, true, false], 'the cut corner is mirrored too');
+  }
+  const { mirror: _, ...moved } = twin;
+  const out = kernel.build(part([bud, { ...moved, shift: ['gap', 0, 5] }], { gap: { value: 3, unit: 'cm' } }));
+  clean(out);
+  boxIs(out, [[-25, -4, 0], [15, 4, 11]]);
+});
+
+test('a change to the first shows in the copy, and a step in the copy leaves the first alone', () => {
+  const hole = (id, group, x) => ({ id, type: 'hole', group, at: [x, 0, 6], d: 4 });
+  const drilled = PI * 4 * 6;
+  near(kernel.build(part([bud, twin])).volume, 960);
+  near(kernel.build(part([bud, twin, hole('h', 'left', -20)])).volume, 960 - 2 * drilled);
+  near(kernel.build(part([bud, twin, hole('h', 'right', 20)])).volume, 960 - drilled);
+  const sized = part([twin, { ...bud, depth: 'h' }], { h: { value: 6, unit: 'mm' } });
+  near(kernel.build(sized).volume, 960);
+  sized.params.h.value = 12;
+  near(kernel.build(sized).volume, 1920);
+});
+
+test('a copy takes the springs along', () => {
+  const coil = { id: 'coil', type: 'spring', group: 'left', at: [-20, 0, 5.5], d: 5, wire: 1, h: 12, turns: 5 };
+  const left = kernel.build(part([bud, coil]));
+  const out = kernel.build(part([bud, coil, twin]));
+  clean(out);
+  near(out.volume, 2 * left.volume, 1e-3);
+  assert.equal(out.pieces, 2);
+  near(out.box[1][2], left.box[1][2]);
+});
+
+test('each of a pair moves by its own joint', () => {
+  const slide = (group, axis, now) => ({ id: `${group}_slide`, type: 'slide', group, axis, min: 0, max: 30, now });
+  const at = (left, right) => kernel.build({ ...part([bud, twin]), joints: [slide('left', '-X', left), slide('right', '+Z', right)] });
+  boxIs(at(0, 0), [[-25, -4, 0], [25, 4, 6]]);
+  boxIs(at(10, 0), [[-35, -4, 0], [25, 4, 6]]);
+  boxIs(at(0, 7), [[-25, -4, 0], [25, 4, 13]]);
+});
+
+test('a copy that cannot be made says why, and the rest is built', () => {
+  const problem = (...list) => {
+    const { problems } = kernel.build(part([bud, ...list]));
+    assert.ok(problems.length > 0 && problems.every((p) => p.level === 'error'));
+    return problems[0].text;
+  };
+  assert.match(problem({ ...twin, of: 'lid' }), /there is no group "lid" to copy/);
+  assert.match(problem({ ...twin, of: undefined }), /needs "of"/);
+  assert.match(problem({ ...twin, group: 'left' }), /group "left" cannot copy itself/);
+  assert.match(problem({ ...twin, id: 'a', of: 'b', group: 'a' }, { ...twin, id: 'b', of: 'a', group: 'b' }), /in a circle/);
+  assert.match(problem({ ...twin, mirror: undefined }), /needs "mirror":"X", "rot" or "move"/);
+  assert.match(problem({ ...twin, mirror: undefined, shift: 5 }), /must be \[x,y,z\]/);
+  near(kernel.build(part([bud, { ...twin, of: 'lid' }])).volume, 480);
+  near(kernel.build(part([bud, twin])).volume, 960, 1e-4); // the refusals leave nothing behind
+});
+
+test('a group is built after the one it copies', () => {
+  const step = (group, of) => ({ id: `${group}_${of}`, group, ...(of ? { type: 'copy', of } : { type: 'sphere' }) });
+  assert.deepEqual(groupOrder([step('c', 'b'), step(), step('b', 'a'), step('a')]), ['a', 'b', 'c', '']);
+  assert.deepEqual(groupOrder([step('a', 'b'), step('b', 'a'), step('d', 'gone')]), ['b', 'a', 'd']);
 });
 
 test('turning a hinge rebuilds no steps', async () => {

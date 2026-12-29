@@ -230,6 +230,23 @@ test('paramsUsed finds names inside nested expressions', () => {
   assert.deepEqual([...paramsUsed({ id: 'base', type: 'extrude', depth: 't*2', shape: { kind: 'rect', w: 'w/2', h: 4 } }, p)].sort(), ['t', 'w']);
 });
 
+test('a copy is a step, and the group it copies is not a size', () => {
+  const p = withParams({ left: { label: 'left', value: 40, unit: 'mm', source: 'guess' }, gap: { label: 'gap', value: 5, unit: 'mm', source: 'guess' } });
+  const copy = { id: 'right_bud', type: 'copy', of: 'left', group: 'right', shift: ['gap', 0, 10] };
+  assert.equal(applyLine(p, { feature: copy }).isNew, true);
+  assert.deepEqual([...paramsUsed(copy, p)], ['gap']);
+  scaleGuesses(p, 'left', { ...p.params.left, value: 20 }, 20); // still a guess, so nothing happens
+  assert.deepEqual(p.features[0], copy);
+  p.params.left = { ...p.params.left, value: 80, source: 'said' };
+  scaleGuesses(p, 'left', { value: 40, unit: 'mm', source: 'guess' }, 40);
+  assert.deepEqual(p.features[0], { ...copy, shift: ['gap', 0, 20] });
+  // An answer about one piece gives its size "left" another name, and the group keeps its own.
+  const line = { feature: { ...copy, shift: ['left', 0, 0] } };
+  const names = { sizes: new Map([['left', 'left_2']]) };
+  const { feature } = lineForPiece(line, { steps: ['right_bud'], shared: [], group: 'right' }, p, names).line;
+  assert.deepEqual([feature.of, feature.shift[0]], ['left', 'left_2']);
+});
+
 test('only guesses that nothing uses are dropped, and only used ones are open', () => {
   const guess = { source: 'guess' };
   const p = withParams({ own: guess, shared: guess, hinge: guess, said: { source: 'said' }, stray: guess });

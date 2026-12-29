@@ -77,6 +77,13 @@ test('Claude is told about groups, joints and matching the pose', () => {
   }
 });
 
+test('Claude is told to model one of a pair and copy it', () => {
+  const rule = stepsText().split('\n').find((l) => l.startsWith('For a pair'));
+  assert.match(rule, /"type":"copy","of":"left","group":"right","mirror":"X"/);
+  assert.match(rule, /"shift":\[x,y,z\]/);
+  assert.match(rule, /give each its own when it moves/);
+});
+
 test('Claude is told to split a group whose pieces come apart, except when it redoes one piece', () => {
   const rule = stepsText().split('\n').find((l) => l.startsWith('When a picture shows two pieces of one group apart'));
   assert.match(rule, /every step of the piece that comes away again, with the same id and a new "group".* cuts, holes and rounded edges/);

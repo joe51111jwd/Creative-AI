@@ -81,6 +81,18 @@ test('steps that come before the body, have no body or cannot be read still get 
   assert.deepEqual(steps(piecesOf(build({}, [{ id: 'broken', type: 'loft' }]))), { broken: ['broken'] });
 });
 
+test('a group that is only a copy is no piece to redo, and one with steps of its own is', () => {
+  const copy = { id: 'right_bud', type: 'copy', of: 'left', group: 'right', mirror: 'X' };
+  const pair = [copy, { id: 'left_bud', group: 'left', type: 'sphere', d: 20 }];
+  const part = build({}, pair);
+  assert.deepEqual(steps(piecesOf(part)), { left_bud: ['left_bud'] });
+  assert.deepEqual(piecesNamed('the right bud', part), ['right bud']);
+  assert.equal(pictureNamed('right bud', part, [shot('front', ['left'])]), null);
+  const more = [...pair, { id: 'nub', group: 'right', type: 'sphere', d: 2 }];
+  assert.deepEqual(steps(piecesOf(build({}, more))), { right_bud: ['right_bud', 'nub'], left_bud: ['left_bud'] });
+  assert.deepEqual(piecesOf(build({}, [copy])), []);
+});
+
 test('every kind of body is measured', () => {
   const plate = { id: 'plate', type: 'extrude', depth: 2, shape: rect(100, 100) };
   const large = [
@@ -99,7 +111,7 @@ test('a copy counts as large as what it copies, and a circle of copies does no h
   const bud = { id: 'left_bud', group: 'left', type: 'extrude', depth: 20, shape: rect(30, 30) };
   const clip = { id: 'clip', group: 'right', type: 'extrude', depth: 2, shape: rect(4, 4) };
   assert.deepEqual(steps(piecesOf(build({}, [bud, copy('right_bud', 'right', 'left'), clip]))), { left_bud: ['left_bud'], right_bud: ['right_bud', 'clip'] });
-  assert.deepEqual(steps(piecesOf(build({}, [copy('a', 'left', 'right'), copy('b', 'right', 'left')]))), { a: ['a'], b: ['b'] });
+  assert.deepEqual(steps(piecesOf(build({}, [copy('a', 'left', 'right'), copy('b', 'right', 'left')]))), {});
 });
 
 test('each piece gets the pictures that name it by group, step or name', () => {

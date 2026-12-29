@@ -45,6 +45,31 @@ export function finish(steps) {
   }
 }
 
+// The groups in the order to build them: what a group is copied from comes before it, wherever its steps stand.
+export function groupOrder(features) {
+  const groups = Map.groupBy(features, (f) => f.group ?? '');
+  const order = new Set();
+  const met = new Set(); // so a circle does no harm
+  const visit = (group) => {
+    if (met.has(group) || !groups.has(group)) return;
+    met.add(group);
+    for (const f of groups.get(group)) if (f.type === 'copy') visit(f.of);
+    order.add(group);
+  };
+  for (const group of groups.keys()) visit(group);
+  return [...order];
+}
+
+// Why a step cannot copy the group it names, or null when it can. Hidden steps count only as a group that is there.
+function copyRefused(f, features) {
+  if (!f.of) return 'a copy needs "of", the name of the group to copy';
+  if (f.of === f.group) return `group "${f.of}" cannot copy itself: "of" names another group`;
+  if (!features.some((x) => x.group === f.of)) return `there is no group "${f.of}" to copy`;
+  const sources = new Set([f.of]); // grows while it is walked
+  for (const group of sources) for (const x of features) if (!x.off && x.type === 'copy' && x.group === group) sources.add(x.of);
+  return f.group && sources.has(f.group) ? `it cannot copy "${f.of}": that group is itself a copy of this one, so they would copy each other in a circle` : null;
+}
+
 const reason = (err) => {
   if (err instanceof Error && err.message) return err.message;
   return 'the shape is not possible with these sizes';
@@ -1566,13 +1591,17 @@ export function createKernel(r) {
   // ---------- copies of a group ----------
 
   // Adds what another group is made of: mirrored first, then turned, then moved. `source` is
-  // { made } with the body and springs of that group, or { wrong } with why there are none.
+  // { made } with the body and springs of that group, and { wrong } with why it cannot be copied. "shift" is another name for "move".
   function copyGroup(body, f, num, source, keepTool, keepSprings) {
     if (source.wrong) throw new Error(source.wrong);
+    if (!source.made?.body?.solids.length && !source.made?.springs.length) throw new Error(`group "${f.of}" is empty, so there is nothing to copy`);
+    const by = f.move ?? f.shift;
+    if (!f.mirror && !f.rot && by === undefined) throw new Error('a copy needs "mirror":"X", "rot" or "move":[x,y,z], or it lies in the same place');
+    if (by !== undefined && !(Array.isArray(by) && by.length === 3)) throw new Error('"move" must be [x,y,z]');
     const put = (s) => {
       let out = f.mirror ? mirrored(s, f.mirror) : s.clone();
       if (f.rot) out = out.rotate(num(f.rot.deg), points(f.rot.about, num)[0], axisOf(f.rot.axis).dir);
-      return f.move ? out.translate(points(f.move, num)[0]) : out;
+      return by ? out.translate(by.map(num)) : out;
     };
     const solids = source.made.body?.solids.length ? [put(source.made.body)] : [];
     const springs = source.made.springs.map(put);
@@ -1598,6 +1627,7 @@ export function createKernel(r) {
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
   // fused in, its long round wire would be meshed as finely as the rest every time.
   // `keepCopies` gets what findMisses() needs of a cut, as only a warning comes of that.
+  // `source` is what a copy is made from.
   function step(body, f, num, warn, keepTool, keepSprings, keepCopies, earlier, source) {
     if (f.type === 'copy') return copyGroup(body, f, num, source, keepTool, keepSprings);
     if (f.type === 'fillet' || f.type === 'chamfer') {
@@ -2235,39 +2265,29 @@ export function createKernel(r) {
     const toolShapes = {};
     const rows = []; // finds the copies that miss the part, for each step that cuts several
     const stepSolids = []; // in step order, whatever their group
-    const groups = new Map(); // the body and springs of each; steps without a group share the fixed one
-    const entries = []; // of each step, by its place in the list
-    const groupOf = (f) => f.group ?? '';
-    const copiesFrom = (from, to, met = new Set()) => from === to || (!met.has(from) && Boolean(met.add(from))
-      && part.features.some((f) => !f.off && f.type === 'copy' && groupOf(f) === from && copiesFrom(f.of, to, met)));
-    // What a copy is made from, built first wherever its steps stand.
-    const sourceOf = (f) => {
-      if (f.of === groupOf(f)) return { wrong: `group "${f.of}" cannot copy itself: "of" names another group` };
-      if (!part.features.some((x) => x.group && x.group === f.of)) return { wrong: `there is no group "${f.of}" to copy` };
-      if (copiesFrom(f.of, groupOf(f))) return { wrong: `it cannot copy "${f.of}": that group is itself a copy of this one, so they would copy each other in a circle` };
-      part.features.forEach((x, i) => x.group === f.of && make(x, i));
-      const made = groups.get(f.of);
-      const keys = (chains.get(f.of) ?? []).map((e) => e.key);
-      return made?.body?.solids.length || made?.springs.length ? { made, keys } : { wrong: `group "${f.of}" is empty, so there is nothing to copy`, keys };
-    };
-    const make = (f, i) => {
-      if (f.off || entries[i]) return;
-      const group = groupOf(f);
-      if (!chains.has(group)) {
-        chains.set(group, []);
-        groups.set(group, { body: null, springs: [] });
-      }
+    const steps = part.features.filter((f) => !f.off);
+    // The body and springs of each, in step order; steps without a group share the fixed one.
+    const groups = new Map(steps.map((f) => [f.group ?? '', { body: null, springs: [] }]));
+    const built = new Map(); // step -> its entry
+    // Groups that are copied go first, and the other steps keep their order.
+    const copied = new Set(steps.filter((f) => f.type === 'copy').map((f) => f.of));
+    const turnOf = new Map(groupOrder(steps).map((group, i) => [group, copied.has(group) ? i : Infinity]));
+    const first = (f) => turnOf.get(f.group ?? '');
+    for (const f of steps.toSorted((a, b) => (first(a) === first(b) ? 0 : first(a) - first(b)))) {
+      const group = f.group ?? '';
+      if (!chains.has(group)) chains.set(group, []);
       const chain = chains.get(group);
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
-      const source = f.type === 'copy' ? sourceOf(f) : null;
-      const key = JSON.stringify(source ? [f, uses, source.wrong, source.keys] : [f, uses]);
+      // A copy is made again when any step of the group it copies changes.
+      const source = f.type === 'copy' ? { wrong: copyRefused(f, part.features), made: groups.get(f.of) } : null;
+      const key = JSON.stringify([f, uses, source && [source.wrong, chains.get(f.of)?.map((e) => e.key)]]);
       // Only good while every earlier step of the group came from the same chain. An entry is
       // only ever reused after the very entries it was built on, so the one before tells.
       const at = chain.length;
       let entry = cache.get(group)?.chains.find((old) => old[at]?.key === key && (at === 0 || chain[at - 1] === old[at - 1]))?.[at];
       if (!entry) {
         changed = true;
-        if (i > 400) throw new Error('too many steps');
+        if (part.features.indexOf(f) > 400) throw new Error('too many steps');
         entry = { key, f, made: groups.get(group), problems: [], tools: null, solid: null, misses: null };
         onStep?.(f.id);
         try {
@@ -2288,17 +2308,15 @@ export function createKernel(r) {
       }
       chain.push(entry);
       groups.set(group, entry.made);
-      entries[i] = entry;
-    };
-    part.features.forEach(make);
-    part.features.forEach((f, i) => {
-      const entry = entries[i];
-      if (!entry) return;
+      built.set(f, entry);
+    }
+    for (const f of steps) {
+      const entry = built.get(f);
       problems.push(...entry.problems);
       if (entry.tools) toolShapes[f.id] = entry.tools;
       if (entry.solid) stepSolids.push(entry.solid);
       if (entry.misses) rows.push(entry.misses);
-    });
+    }
     keep(chains, changed);
     if (!forFile) {
       check = function* () {

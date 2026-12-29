@@ -5009,6 +5009,22 @@ test('the unit to show sizes in is asked for in a whole sentence', () => {
   for (const said of ['5 inches please', 'Metric screws please', 'cm please', 'No, inches please']) assert.equal(unitsAsked(withoutStart(plainWords(said)), said), null, said);
 });
 
+test('the units are asked for without "it" or "the", and with other words for the sizes', () => {
+  const asks = ['show in', 'show me in', 'display in', 'can I see in', 'convert to', 'convert all sizes to', 'convert the dimensions to', 'put the measurements in',
+    ...['sizes', 'all sizes', 'all the sizes', 'all of the sizes', 'dimensions', 'the dimensions', 'measurements', 'the measurements'].flatMap((sizes) => [`show ${sizes} in`, `show me ${sizes} in`, `display ${sizes} in`])];
+  const units = { inches: 'in', mm: 'mm', millimetres: 'mm', cm: null, metres: null, feet: null };
+  for (const ask of asks) for (const [name, unit] of Object.entries(units)) {
+    const said = `${ask} ${name}`;
+    assert.equal(unitsAsked(plainWords(said), said), unit, said);
+    assert.equal(otherUnitsAsked(plainWords(said), said), unit === null, said);
+  }
+  for (const said of ['Make it 5 inches', 'How long is it in inches', 'What are the dimensions in inches', 'Show the feet', 'Show me the feet', 'Put in feet', 'Show in 5 inches', 'Show the lid in inches',
+    'Show the sizes', 'Convert the lid to inches', 'Show sizes in inches and make it wider']) {
+    assert.equal(unitsAsked(plainWords(said), said), null, said);
+    assert.equal(otherUnitsAsked(plainWords(said), said), false, said);
+  }
+});
+
 test('a unit that the page does not show is asked for in a whole sentence', () => {
   for (const said of ['Show it in centimetres', 'use cm', 'Switch to feet', 'In centimeters, please', 'Can I see it in metres?', 'show me the sizes in meters',
     'Show centimetres', 'I want cm', 'I want to see it in feet', 'Work in feet', 'Go to centimetres', 'Put it in cm', 'Display it in feet', 'Convert it to feet', 'Centimetres please']) {

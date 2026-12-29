@@ -4826,7 +4826,9 @@ export function fileNamed(plain) {
   return ONLY_KIND.find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 
-const SHOW_UNITS = '(?:in|(?:(?:can|could) (?:i|we) |let me |i want to )?(?:use|work in|(?:switch|change|go(?: back)?|(?:change|switch) the units|convert (?:it|the sizes)) to|(?:show|see|put|display) (?:it|(?:me )?the sizes) in))';
+const THE_SIZES = '(?:all )?(?:of )?(?:the )?(?:sizes|dimensions|measurements)';
+// "Put in feet" adds feet to the part, so "put" needs to say what to put.
+const SHOW_UNITS = `(?:in|(?:(?:can|could) (?:i|we) |let me |i want to )?(?:use|work in|(?:switch|change|go(?: back)?|(?:change|switch) the units|convert(?: (?:it|${THE_SIZES}))?) to|(?:(?:show|see|display)(?: me)?|(?:show|see|put|display) (?:it|(?:me )?${THE_SIZES})) in))`;
 // These name the unit like a thing, so "feet" after them is what the part stands on: "I want feet".
 const WANT_UNITS = "(?:i want(?: it in)?|(?:(?:can|could) (?:i|we) |let me |i want to )?(?:show(?: me)?|see))";
 const UNITS_ASKED = { in: 'inch(?:es)?|imperial', mm: 'millimet(?:er|re)s?|mm|metric' };

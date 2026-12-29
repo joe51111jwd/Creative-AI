@@ -9,10 +9,14 @@ export function createMeasure({ canvas, onChange }) {
   let marks = null; // in picture pixels: [ruler a, ruler b, part a, part b]
   let held = -1;
   let fit = null;
-  let known = 10; // mm between the ruler marks
+  let known = 10; // mm between the ruler marks, or null while that is not understood
+  let moved = [false, false]; // whether a ruler mark and a part mark were dragged on this picture
 
   const span = (i) => Math.hypot(marks[i].x - marks[i + 1].x, marks[i].y - marks[i + 1].y);
-  const value = () => (marks && span(0) > 1 ? (span(2) / span(0)) * known : null);
+  // Where the marks start says nothing about the part, so a pair counts only once it was dragged.
+  const placed = () => marks && { ruler: moved[0] && span(0) > 1, part: moved[1] };
+  const value = () => (known && placed()?.ruler && placed().part ? (span(2) / span(0)) * known : null);
+  const tell = () => onChange(value(), placed());
 
   function layout() {
     const { clientWidth: w, clientHeight: h } = canvas;
@@ -122,8 +126,9 @@ export function createMeasure({ canvas, onChange }) {
       x: Math.max(0, Math.min(image.width, (p.x - fit.x) / fit.k)),
       y: Math.max(0, Math.min(image.height, (p.y - fit.y) / fit.k)),
     };
+    moved[held >> 1] = true;
     draw();
-    onChange(value());
+    tell();
   });
   const drop = () => {
     held = -1;
@@ -139,22 +144,28 @@ export function createMeasure({ canvas, onChange }) {
   });
   watch.observe(canvas);
 
+  function close() {
+    image?.close();
+    image = marks = null;
+    held = -1;
+    moved = [false, false];
+  }
+
   return {
     async open(blob) {
+      close();
+      tell();
       image = await createImageBitmap(blob);
       const { width: w, height: h } = image;
       marks = [{ x: w * 0.3, y: h * 0.68 }, { x: w * 0.5, y: h * 0.68 }, { x: w * 0.3, y: h * 0.42 }, { x: w * 0.7, y: h * 0.42 }];
       layout();
       draw();
-      onChange(value());
+      tell();
     },
-    close() {
-      image?.close();
-      image = null;
-    },
+    close,
     setKnown(mm) {
       known = mm;
-      onChange(value());
+      tell();
     },
   };
 }

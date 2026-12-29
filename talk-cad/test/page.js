@@ -146,7 +146,19 @@ export function openPage(setUp, { build = true } = {}) {
   export const text = (sel) => bench.page.locator(sel).innerText();
   export const until = (fn, arg) => bench.page.waitForFunction(fn, arg, { timeout: 9000 });
   export const dims = () => bench.page.locator('.dim').allInnerTexts();
-  export const size = (label) => bench.page.getByLabel(label, { exact: true });
+  // Drags a mark on the picture being measured. Places are shares of the width and height of a 4:3 picture.
+export async function dragMark([ax, ay], ...stops) {
+  const { page } = bench;
+  const box = await page.locator('#measure-canvas').boundingBox();
+  const w = Math.min(box.width, (box.height * 4) / 3);
+  const h = (w * 3) / 4;
+  const at = (x, y) => [box.x + (box.width - w) / 2 + w * x, box.y + (box.height - h) / 2 + h * y];
+  await page.mouse.move(...at(ax, ay));
+  await page.mouse.down();
+  for (const [x, y] of stops) await page.mouse.move(...at(x, y), { steps: 4 });
+  await page.mouse.up();
+}
+export const size = (label) => bench.page.getByLabel(label, { exact: true });
   export async function dimsAre(...want) {
     await until((w) => JSON.stringify([...document.querySelectorAll('.dim')].map((d) => d.textContent)) === JSON.stringify(w), want).catch(async () => assert.deepEqual(await dims(), want));
 }

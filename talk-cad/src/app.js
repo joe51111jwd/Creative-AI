@@ -2778,25 +2778,29 @@ function readKnown() {
   ruler = r?.value > 0 && r.unit !== 'deg' ? { value: r.value, unit: r.unit ?? 'mm' } : null;
   $('known').setAttribute('aria-invalid', String(!ruler));
   $('known-problem').hidden = Boolean(ruler);
-  $('use-reading').disabled = !ruler;
-  if (ruler) measure.setKnown(toBase(ruler.value, ruler.unit));
-  else drawReading(null);
+  measure.setKnown(ruler && toBase(ruler.value, ruler.unit));
 }
-function drawReading(mm) {
-  reading = mm === null || !ruler ? null : ruler.unit === 'in' ? { value: +(mm / 25.4).toFixed(2), unit: 'in' } : { value: +mm.toFixed(1), unit: 'mm' };
+// `placed` says which marks were dragged into place, or is null while the picture is still opening.
+function drawReading(mm, placed) {
+  reading = mm === null ? null : ruler.unit === 'in' ? { value: +(mm / 25.4).toFixed(2), unit: 'in' } : { value: +mm.toFixed(1), unit: 'mm' };
   $('reading').textContent = reading ? `${reading.value} ${reading.unit}` : '';
+  $('use-reading').disabled = !reading?.value;
+  const todo = !placed ? '' : !placed.ruler ? 'Drag the white marks onto two ruler lines' : !placed.part ? 'Drag the orange marks to both ends of what you measure' : '';
+  $('marks-todo').textContent = todo;
+  $('across').hidden = Boolean(todo);
+}
+function refuseName(why) {
+  $('name-problem').textContent = why;
+  $('name-problem').hidden = false;
+  $('measured-name').focus();
 }
 function useReading() {
   const name = $('measured-name').value.trim();
   if (!reading?.value) return;
-  if (!name) return $('measured-name').focus();
+  if (!name) return refuseName('Say what this is, such as slot width');
   const named = Object.entries(s.part.params).filter(([, p]) => p.label.toLowerCase() === name.toLowerCase());
   const hit = named.find(([, p]) => isLength(p));
-  if (named.length && !hit) {
-    $('name-problem').textContent = `${named[0][1].label} is not a length, so it can't be measured here. Type it in the list of sizes.`;
-    $('name-problem').hidden = false;
-    return $('measured-name').focus();
-  }
+  if (named.length && !hit) return refuseName(`${named[0][1].label} is not a length, so it can't be measured here. Type it in the list of sizes.`);
   closeMeasure();
   if (!hit) return heard(`I measured the ${name}: ${reading.value} ${reading.unit}.`, { picture: frozen, via: 'measured' });
   // They measured it on purpose, so it replaces whatever was there.

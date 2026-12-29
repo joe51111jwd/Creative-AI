@@ -109,6 +109,8 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 #known[aria-invalid=true], #sizes input[aria-invalid=true] { box-shadow: 0 0 0 3px var(--guess) }
 #known-problem, #name-problem { color: #ffb698 }
 #measured-name { flex: 1 1 200px }
+#orange-line { display: grid; align-content: center; min-height: 48px } /* as high with the hint as with the reading, or the picture would shift under the finger */
+#marks-todo:empty { display: none }
 #reading { white-space: nowrap; font: 600 24px var(--head); color: #ffb698 }
 
 /* typed words */

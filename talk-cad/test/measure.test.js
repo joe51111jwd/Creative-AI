@@ -1,7 +1,7 @@
 // Measuring on a picture reads lengths only, so an angle or a count is never offered or changed.
 // Typing a size does not change what kind of size it is either.
 import assert from 'node:assert/strict';
-import { bench, openPage, size, test, text, until } from './page.js';
+import { bench, dragMark, openPage, size, test, text, until } from './page.js';
 
 openPage();
 
@@ -26,9 +26,55 @@ test('Measure offers only lengths', async () => {
   await page.setInputFiles('#photo', 'example/2.jpg');
   await until(() => document.querySelector('#stage').dataset.mode === 'photo');
   await page.click('#freeze');
-  await until(() => document.querySelector('#reading').textContent === '20 mm');
+  await until(() => document.querySelector('#marks-todo').textContent);
   assert.equal(await page.inputValue('#measured-name'), 'Ramp width');
   assert.deepEqual(await page.locator('#size-names option').evaluateAll((all) => all.map((o) => o.value)), ['Ramp width']);
+});
+
+test('nothing is measured until a mark of each pair was dragged', async () => {
+  const { page } = bench;
+  const waits = async (todo) => {
+    assert.equal(await text('#marks-todo'), todo);
+    assert.equal(await page.isVisible('#reading'), false);
+    assert.equal(await text('#reading'), '');
+    assert.equal(await page.isEnabled('#use-reading'), false);
+  };
+  const [white, orange] = ['Drag the white marks onto two ruler lines', 'Drag the orange marks to both ends of what you measure'];
+  const before = await params();
+  await waits(white);
+  await page.fill('#known', '20 mm');
+  await waits(white);
+  await page.press('#measured-name', 'Enter');
+  await page.fill('#known', '10 mm');
+  await dragMark([0.7, 0.42], [0.6, 0.42]);
+  await waits(white);
+
+  // Every picture starts afresh.
+  await page.click('#measure-close');
+  await page.click('#freeze');
+  await until(() => document.querySelector('#marks-todo').textContent);
+  const { height } = await page.locator('#measure-canvas').boundingBox();
+  await dragMark([0.5, 0.68], [0.55, 0.68], [0.5, 0.68]);
+  await waits(orange);
+  await page.fill('#known', '20 mm');
+  await waits(orange);
+  await page.fill('#known', '10 mm');
+  await dragMark([0.7, 0.42], [0.6, 0.42], [0.7, 0.42]);
+  assert.match(await text('#reading'), /^(19\.9|20|20\.1) mm$/);
+  assert.equal(await page.isVisible('#marks-todo'), false);
+  assert.equal(await page.isEnabled('#use-reading'), true);
+  assert.equal((await page.locator('#measure-canvas').boundingBox()).height, height, 'the picture stays where it is');
+  assert.deepEqual(await params(), before);
+});
+
+test('an empty name says what is missing', async () => {
+  const { page } = bench;
+  await page.fill('#measured-name', '');
+  await page.click('#use-reading');
+  assert.equal(await text('#name-problem'), 'Say what this is, such as slot width');
+  assert.equal(await page.isVisible('#measure'), true);
+  await page.fill('#measured-name', 'R');
+  assert.equal(await page.isVisible('#name-problem'), false);
 });
 
 test('the name of an angle or a count changes nothing and says why', async () => {
@@ -48,12 +94,13 @@ test('the name of an angle or a count changes nothing and says why', async () =>
 test('a length is still measured', async () => {
   const { page } = bench;
   await page.fill('#measured-name', 'Ramp width');
+  const read = await text('#reading');
   await page.click('#use-reading');
-  await until(() => document.querySelector('#size-width').value === '20 mm');
+  await until((r) => document.querySelector('#size-width').value === r, read);
   assert.equal(await page.isVisible('#measure'), false);
   const { tilt, width } = await params();
   assert.deepEqual([tilt.value, tilt.unit, tilt.source], [30, 'deg', 'guess']);
-  assert.deepEqual([width.value, width.unit, width.source], [20, 'mm', 'tap']);
+  assert.deepEqual([width.value, width.unit, width.source], [parseFloat(read), 'mm', 'tap']);
 });
 
 test('a typed unit of another kind changes nothing and says why', async () => {
@@ -63,10 +110,10 @@ test('a typed unit of another kind changes nothing and says why', async () => {
     await size(label).fill(value);
     await size(label).press('Enter');
   };
-  const [before, steps] = [await params(), await undos()];
+  const [before, steps, width0] = [await params(), await undos(), await size('Ramp width').inputValue()];
   for (const [label, typed, shown, sentence] of [
     ['Tilt angle', '30 mm', '30°', 'Tilt angle is an angle. Type it in degrees.'],
-    ['Ramp width', '45 deg', '20 mm', 'Ramp width is a length. Type it in mm or inches.'],
+    ['Ramp width', '45 deg', width0, 'Ramp width is a length. Type it in mm or inches.'],
     ['Peg count', '9 mm', '3', 'Peg count is a number. Type it without a unit.'],
   ]) {
     await type(label, typed);

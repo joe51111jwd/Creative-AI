@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { SIPS } from '../scripts/to-jpeg.mjs';
-import { bench, dimsAre, openPage, size, steps, test, text, until, wait } from './page.js';
+import { bench, dimsAre, dragMark, openPage, size, steps, test, text, until, wait } from './page.js';
 
 openPage();
 
@@ -65,21 +65,15 @@ test('a photo is modelled when there is no camera', async () => {
 test('measuring on a frozen picture sets the size', async () => {
   const { page } = bench;
   await page.click('#freeze');
-  await until(() => document.querySelector('#reading').textContent.length > 0);
+  await until(() => document.querySelector('#marks-todo').textContent);
   // The marks start 0.2 and 0.4 of the width apart, so twice the ruler distance.
-  assert.match(await text('#reading'), /^20 mm$/);
+  await dragMark([0.5, 0.68], [0.55, 0.68], [0.5, 0.68]);
+  await dragMark([0.7, 0.42], [0.65, 0.42], [0.7, 0.42]);
+  assert.match(await text('#reading'), /^(19\.9|20|20\.1) mm$/);
   await page.fill('#known', '1 in');
-  assert.match(await text('#reading'), /^2 in$/);
+  assert.match(await text('#reading'), /^(1\.99|2|2\.01) in$/);
   await page.fill('#known', '10 mm');
-  const box = await page.locator('#measure-canvas').boundingBox();
-  const w = Math.min(box.width, (box.height * 4) / 3);
-  const h = (w * 3) / 4;
-  const x = (k) => box.x + (box.width - w) / 2 + w * k;
-  const y = (k) => box.y + (box.height - h) / 2 + h * k;
-  await page.mouse.move(x(0.7), y(0.42));
-  await page.mouse.down();
-  await page.mouse.move(x(0.6), y(0.42), { steps: 4 });
-  await page.mouse.up();
+  await dragMark([0.7, 0.42], [0.6, 0.42]);
   assert.match(await text('#reading'), /^1(4\.9|5|5\.1) mm$/);
   await page.fill('#measured-name', 'Bottom holes from front edge');
   await page.click('#measure .main');
@@ -94,7 +88,9 @@ test('a ruler distance that cannot be read gives no size', async () => {
     assert.equal(await page.getAttribute('#known', 'aria-invalid'), String(!yes));
   };
   await page.click('#freeze');
-  await until(() => document.querySelector('#reading').textContent === '20 mm');
+  await until(() => document.querySelector('#marks-todo').textContent);
+  await dragMark([0.5, 0.68], [0.55, 0.68], [0.5, 0.68]);
+  await dragMark([0.7, 0.42], [0.65, 0.42], [0.7, 0.42]);
   await usable(true);
   for (const typed of ['0 mm', 'abc', '45°', '']) {
     await page.fill('#known', typed);
@@ -102,16 +98,8 @@ test('a ruler distance that cannot be read gives no size', async () => {
     await usable(false);
   }
   // Dragging a mark a little and back must not bring a number back.
-  const box = await page.locator('#measure-canvas').boundingBox();
-  const w = Math.min(box.width, (box.height * 4) / 3);
-  const x = box.x + (box.width - w) / 2 + w * 0.7;
-  const y = box.y + (box.height - (w * 3) / 4) / 2 + w * 0.75 * 0.42;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x - 40, y, { steps: 2 });
+  await dragMark([0.7, 0.42], [0.65, 0.42], [0.7, 0.42]);
   assert.equal(await text('#reading'), '');
-  await page.mouse.move(x, y, { steps: 2 });
-  await page.mouse.up();
   await usable(false);
   await page.fill('#known', '10 mm');
   const ten = parseFloat(await text('#reading'));
@@ -119,7 +107,7 @@ test('a ruler distance that cannot be read gives no size', async () => {
   await page.fill('#known', '20 mm');
   assert.ok(Math.abs(parseFloat(await text('#reading')) - 2 * ten) <= 0.15);
   await page.fill('#known', '3,5 mm');
-  assert.match(await text('#reading'), /^7 mm$/);
+  assert.match(await text('#reading'), /^(6\.9|7|7\.1) mm$/);
   await page.fill('#known', '10 mm');
   await page.click('#measure-close');
 });

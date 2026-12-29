@@ -3211,6 +3211,75 @@ export function sizeAsked(plain, part) {
   return inFull || !hasOthers(meant[0], part) ? meant[0] : null;
 }
 
+const HOW_BIG_WHOLE = [
+  /^how (?<word>big|large|long|wide|tall|high|deep) (?:is|are) (?<piece>.+)$/,
+  /^what size (?:is|are) (?<piece>.+)$/,
+  /^what(?:'?s| is| are) the (?:size|measurements|dimensions) of (?<piece>.+)$/,
+  /^what(?:'re| are) (?:the|its) (?:measurements|dimensions)$/,
+];
+
+// What a whole sentence in plain words asks about the outside of the whole part: 'length' for "how long is it", 'all' for
+// "how big is the model" and "what are the measurements". Null for anything else, such as "how big is this", which may be a hole.
+export function wholeSizeAsked(plain, part) {
+  const asked = HOW_BIG_WHOLE.map((pattern) => pattern.exec(plain)).find(Boolean);
+  if (!asked) return null;
+  const { word, piece = 'it' } = asked.groups ?? {};
+  if (['this', 'everything', 'its size'].includes(piece) || !isWhole(piece, part)) return null;
+  return DESCRIBES[word] ?? 'all';
+}
+
+const STICKS_OUT = 0.2; // how much an overall size may differ from the side of the model it is about, as when a knob sticks out
+
+// The three sides of the box around the model, along X, Y and Z, each with its size in mm, the kind of size it is and whether
+// that is a guess. A side is what the overall size that fits it is called, so "how long is it" and "make it longer" are about
+// the same one. The others get their usual names: Z is the height, and the longest of the rest the length.
+function sidesNamed(part, box) {
+  const sides = box[1].map((v, k) => ({ size: v - box[0][k], kind: null, guess: false }));
+  const has = (kind) => sides.some((side) => side.kind === kind);
+  const overall = (kind) => {
+    const p = part.params[overallOf(kind, part)] ?? overallMeant(labelled(part), [kind], [])?.[1];
+    return p && isLength(p) ? { mm: toBase(p.value, p.unit), guess: p.source === 'guess' } : null;
+  };
+  const off = (mm, side) => Math.abs(Math.log(mm / side.size));
+  const fits = ['height', 'length', 'width', 'depth'].flatMap((kind) => {
+    const p = overall(kind);
+    if (!p) return [];
+    return sides.filter((side) => off(p.mm, side) < STICKS_OUT)
+      .map((side) => ({ kind, side, guess: p.guess, cost: off(p.mm, side) + ((kind === 'height') === (side === sides[2]) ? 0 : STICKS_OUT) }));
+  });
+  for (const { kind, side, guess } of fits.sort((a, b) => a.cost - b.cost)) if (!side.kind && !has(kind)) Object.assign(side, { kind, guess });
+
+  if (!sides[2].kind && !has('height')) sides[2].kind = 'height';
+  const longest = Math.max(...sides.filter(({ kind }) => kind !== 'height').map(({ size }) => size));
+  for (const side of sides.filter(({ kind }) => !kind).sort((a, b) => b.size - a.size)) {
+    const open = ['length', 'width', 'depth'].filter((kind) => !has(kind));
+    side.kind = open.find((kind) => kind !== 'length' || (side.size === longest && !has('depth'))) ?? open[0];
+  }
+  const across = overall('diameter');
+  if (across?.guess) for (const side of sides) side.guess ||= off(across.mm, side) < 0.001;
+  return sides;
+}
+
+// The answer to wholeSizeAsked(): "It is 160 mm long, 80 mm wide and 40 mm high. The height is still a guess."
+// In a part made from words alone a guess was `invented`.
+export function wholeSizeSaid(asked, part, box, unit, invented = false) {
+  const sides = sidesNamed(part, box);
+  const said = ({ size }, kind) => `${inUnit(size, unit)} ${{ length: 'long', width: 'wide', depth: 'deep', height: 'high' }[kind]}`;
+  if (asked !== 'all') {
+    // A side that goes by another name: seen from the front, X is the width and Y the depth.
+    const [x, y, z] = sides;
+    const side = sides.find(({ kind }) => kind === asked) ?? { length: x.size >= y.size ? x : y, width: x, depth: y, height: z }[asked];
+    return `It is ${said(side, asked)}${side.guess ? (invented ? ', chosen for you' : ', still a guess') : ''}.`;
+  }
+  const inOrder = ['length', 'width', 'depth', 'height'].flatMap((kind) => sides.filter((side) => side.kind === kind));
+  const [first, second, third] = inOrder.map((side) => said(side, side.kind));
+  const guesses = inOrder.filter(({ guess }) => guess).map(({ kind }) => kind);
+  const one = guesses.length === 1;
+  const which = guesses.length === 3 ? 'All three' : `The ${guesses.join(' and ')}`;
+  const unsure = invented ? `${one ? 'was' : 'were'} chosen for you` : one ? 'is still a guess' : 'are still guesses';
+  return `It is ${first}, ${second} and ${third}.${guesses.length ? ` ${which} ${unsure}.` : ''}`;
+}
+
 // Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".
 export const asksForName = (text) => /\b(re|file)?nam(e|ing)|\bcall/i.test(text);
 

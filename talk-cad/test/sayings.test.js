@@ -408,3 +408,11 @@ test('a question about a known size is answered on the page, also right after Cl
   assert.equal(commandsWith({ ...state, example: true })('how thick is the wall'), false, 'the example is not their part');
   assert.equal(commandsWith({ ...state, part: { ...state.part, features: [] } })('how thick is the wall'), false, 'there is no model yet');
 });
+
+test('a question about the size of the whole model is answered on the page, also for the example and before there is a model', () => {
+  const [state] = STATES;
+  for (const now of [state, { ...state, example: true }, { ...state, part: model.emptyPart() }, { ...state, asks: 'How wide is the slot?' }]) {
+    for (const words of ['How big is it?', 'how long is it', 'what are the measurements']) assert.equal(commandsWith(now)(words), 'sayWholeSize', words);
+    assert.equal(commandsWith(now)('how big is the lid'), false);
+  }
+});

@@ -44,3 +44,37 @@ test('a size of a part made from words alone was chosen', async () => {
   await type('what is the wall thickness');
   await said('The wall thickness is 4 mm, chosen for you.');
 });
+
+test('the size of the whole model is answered with no request, also right after a change', async () => {
+  const param = (label, value, source) => ({ label, value, unit: 'mm', source });
+  const params = { len: param('Overall length', 160, 'said'), wide: param('Overall width', 80, 'said'), high: param('Overall height', 40, 'guess') };
+  const part = { name: 'Tray', named: true, params, features: [{ id: 'body', type: 'extrude', depth: 'high', shape: { kind: 'rect', w: 'len', h: 'wide' } }], joints: [], notes: [] };
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await size('Overall length').waitFor();
+  const before = bench.asked.length + bench.quick.length;
+  await type('How big is it?');
+  await said('It is 160 mm long, 80 mm wide and 40 mm high. The height is still a guess.');
+  await type('make it 10 mm longer');
+  await type('how long is the tray');
+  await said('It is 170 mm long.');
+  await type('new part');
+  await type('what are the measurements');
+  await said('There is no model yet. Say what you want made, or show a part.');
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length + bench.quick.length, before);
+});
+
+test('on the example it leaves the example in place', async () => {
+  await bench.page.evaluate(() => localStorage.clear());
+  await bench.page.reload();
+  const isExample = () => bench.page.locator('#sample-tag').isVisible();
+  await until(() => document.querySelector('#part-name').value === 'Shelf bracket' && document.querySelectorAll('#steps li').length > 0);
+  assert.equal(await isExample(), true);
+  const before = bench.asked.length + bench.quick.length;
+  await type('how big is it');
+  await said('It is 60 mm wide, 40 mm deep and 35 mm high.');
+  await wait(2700);
+  assert.equal(await isExample(), true);
+  assert.equal(await bench.page.inputValue('#part-name'), 'Shelf bracket');
+  assert.equal(bench.asked.length + bench.quick.length, before);
+});

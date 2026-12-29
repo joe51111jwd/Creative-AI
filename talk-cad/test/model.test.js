@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -4308,6 +4308,49 @@ test('a question about one known size or count finds it by name', () => {
   assert.equal(two('what is the hole diameter'), 'd');
   assert.equal(two('how wide is the large hole'), 'l');
   assert.equal(two('how many left ribs are there'), 'a');
+});
+
+test('a question about the outside size of the whole part is told from one about a piece', () => {
+  const step = (id) => ({ id, type: 'extrude', depth: 4, shape: { kind: 'rect', w: 9, h: 9 } });
+  const part = { ...withParams({}), name: 'Phone stand', features: [step('body'), { ...step('lid'), label: 'Lid' }] };
+  const asks = (words, of = part) => wholeSizeAsked(plainWords(words), of);
+  const cases = {
+    all: ['How big is it?', 'Okay, how big is the model', 'how big is the phone stand', 'what are the measurements', "What're the dimensions?", 'what are its dimensions', 'What size is it?', 'what are the dimensions of the part', "what's the size of the model"],
+    length: ['how long is it', 'so how long is the part'], width: ['how wide is it'], height: ['how tall is it', 'how high is the Phone Stand'], depth: ['how deep is the model'],
+  };
+  for (const [kind, said] of Object.entries(cases)) for (const words of said) assert.equal(asks(words), kind, words);
+  for (const words of [
+    'how thick is the wall', 'how many ribs are there', 'how big is the lid', 'how long is this', 'how thick is it', 'how long should it be', 'how big is it going to be', 'how long is it and make it 4 mm longer',
+    'how long does it take', 'what are the measurements of the lid', 'what is it', 'make it 10 mm longer', 'it is 10 mm long', '',
+  ]) assert.equal(asks(words), null, words);
+  assert.equal(asks('how big is the lid', { ...part, name: 'Lid' }), null, 'a step has that name too');
+});
+
+test('the outside size is said in the unit on screen, with what is still a guess', () => {
+  const size = (label, value, source = 'said', unit = 'mm') => ({ label, value, unit, source });
+  const box = (x, y, z) => [[-x / 2, 5, 0], [x / 2, 5 + y, z]];
+  const says = (asked, params, sides, unit = 'mm', invented) => wholeSizeSaid(asked, withParams(params), box(...sides), unit, invented);
+  const plate = [160, 80, 40];
+  assert.equal(says('all', {}, plate), 'It is 160 mm long, 80 mm wide and 40 mm high.');
+  assert.equal(says('all', {}, [80, 160, 40]), 'It is 160 mm long, 80 mm wide and 40 mm high.');
+  assert.equal(says('all', {}, [50.8, 25.4, 12.7], 'in'), 'It is 2 in long, 1 in wide and 1/2 in high.');
+  assert.equal(says('height', {}, [50.8, 25.4, 12.7], 'in'), 'It is 1/2 in high.');
+  assert.deepEqual(['length', 'width', 'depth', 'height'].map((kind) => says(kind, {}, plate)), ['It is 160 mm long.', 'It is 80 mm wide.', 'It is 80 mm deep.', 'It is 40 mm high.']);
+
+  // What the overall sizes are called decides, also when the length is not the longest side or stands upright.
+  const short = { l: size('Overall length', 8, 'guess', 'cm'), w: size('Total width', 160), slot: size('Slot height', 40, 'guess') };
+  assert.equal(says('length', short, plate), 'It is 80 mm long, still a guess.');
+  assert.equal(says('width', short, plate), 'It is 160 mm wide.');
+  assert.equal(says('all', short, plate), 'It is 80 mm long, 160 mm wide and 40 mm high. The length is still a guess.');
+  assert.equal(says('length', { l: size('Overall length', 200) }, [20, 30, 200]), 'It is 200 mm long.');
+  assert.equal(says('all', { w: size('Overall width', 60), h: size('Overall height', 35) }, [60, 40, 35]), 'It is 60 mm wide, 40 mm deep and 35 mm high.');
+  assert.equal(says('length', { l: size('Overall length', 160, 'guess') }, [80, 165, 160]), 'It is 165 mm long, still a guess.', 'a knob sticks out');
+
+  const guessed = { l: size('Overall length', 160, 'guess'), w: size('Overall width', 80, 'guess') };
+  assert.equal(says('all', guessed, plate), 'It is 160 mm long, 80 mm wide and 40 mm high. The length and width are still guesses.');
+  assert.match(says('all', { ...guessed, h: size('Overall height', 40, 'guess') }, plate), / All three are still guesses\.$/);
+  assert.match(says('all', guessed, plate, 'mm', true), / The length and width were chosen for you\.$/);
+  assert.equal(says('width', { d: size('Overall diameter', 80, 'guess') }, [80, 80, 5]), 'It is 80 mm wide, still a guess.');
 });
 
 test('a size is shown in the unit that was picked', () => {

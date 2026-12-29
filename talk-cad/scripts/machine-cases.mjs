@@ -36,6 +36,12 @@ export const MACHINES = [
     blind: false,
   },
   {
+    name: 'robot-arm',
+    say: 'Make me a robot arm with five axes and a gripper at the end, driven by servos.',
+    wants: [{ joints: 6 }], // the five axes and the gripper
+    blind: false,
+  },
+  {
     name: 'worm-hoist',
     say: 'Make me a small hoist with a hand crank and a worm gear that winds a rope onto a drum. I want to turn the crank 30 times for one turn of the drum, so that it is easy to lift something heavy.',
     wants: [{ joints: 2 }, { ratio: 30 }],

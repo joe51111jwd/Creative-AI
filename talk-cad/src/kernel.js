@@ -4705,7 +4705,7 @@ export function createKernel(r) {
     const { r: rad, edges } = typeof f.round === 'object' ? f.round : { r: f.round };
     let failed = null;
     let less = null;
-    const out = list.map((s, i) => {
+    const out = withoutSlopes(loftLetters([f]), () => list.map((s, i) => {
       try {
         const wanted = num(rad);
         if (wanted === 0) return { solid: s, used: 0 };
@@ -4764,7 +4764,7 @@ export function createKernel(r) {
         failed = `its edges were left sharp: ${reason(err, f, 'round')}`;
         return { solid: s, used: 0 };
       }
-    });
+    }));
     if (failed || less) warn(failed ?? less);
     return out;
   }
@@ -4800,16 +4800,57 @@ export function createKernel(r) {
     });
   }
 
+  const SLOPE_SHARE = 0.15;
   const openings = new WeakMap(); // body -> sides -> what opening() gave, as looking for them is slow
 
+  let flatOnly = []; // the letters of the sides whose slopes stay closed for now
+  let tookSlope = false; // whether an opening with a slope in it was asked for
+
   // Tells which faces to open for the named sides: the flat ones at the very
-  // outside, or on a side without one its slanted flat faces, or else the curved
-  // ones that mostly face that way and reach furthest.
+  // outside, or on a side without one its slanted flat faces, and the slopes that go
+  // on from either, or else the curved ones that mostly face that way and reach furthest.
   function opening(body, sides) {
     const known = openings.get(body) ?? openings.set(body, new Map()).get(body);
     const key = [sides ?? '+Z'].flat().join();
     if (!known.has(key)) known.set(key, findOpening(body, sides));
+    tookSlope ||= known.get(key).slopes === true;
     return known.get(key);
+  }
+
+  // Does `make` with the slopes on these sides closed. A body whose opening is looked up in there keeps that one.
+  function withoutSlopes(letters, make) {
+    const before = flatOnly;
+    flatOnly = [...before, ...letters];
+    try {
+      return make();
+    } finally {
+      flatOnly = before;
+    }
+  }
+
+  // At the ends of a loft a slanted face is one of its walls, and not a slope of the open side.
+  const loftLetters = (steps) => steps.filter(({ type }) => type === 'loft').map(({ axis }) => axisOf(axis).letter);
+
+  // Does `make`, which hollows these bodies, and once more with the slopes closed where it fails with them open.
+  function openSlopes(bodies, f, warn, make) {
+    const before = tookSlope;
+    tookSlope = false;
+    try {
+      return make();
+    } catch (err) {
+      if (!tookSlope) throw err;
+      bodies.forEach((body) => openings.delete(body));
+      let made;
+      try {
+        made = withoutSlopes(['X', 'Y', 'Z'], make);
+      } catch {
+        throw err;
+      }
+      warn(`the slanted part of its open side stayed closed: ${reason(err, f, 'hollow')}`);
+      return made;
+    } finally {
+      tookSlope = before;
+    }
   }
 
   function keepOpening(body, sides, faces) {
@@ -4819,6 +4860,12 @@ export function createKernel(r) {
 
   function findOpening(body, sides) {
     const flat = body.faces.filter((face) => face.geomType === 'PLANE');
+    let slopes = false;
+    const withSlopes = (faces, ax) => {
+      const more = flatOnly.includes(ax.letter) ? [] : slopesFrom(body, flat, faces, ax.dir);
+      slopes ||= more.length > 0;
+      return [...faces, ...more];
+    };
     const open = [sides ?? '+Z'].flat().map((o) => axisOf(o)).flatMap((ax) => {
       const k = 'XYZ'.indexOf(ax.letter);
       const end = ax.sign > 0 ? 1 : 0;
@@ -4828,10 +4875,10 @@ export function createKernel(r) {
       // The exact box of a curved face is slow, so only one that may reach past the flat ones is measured.
       const past = (box) => box[end][k] * ax.sign > top + 0.01;
       if (square.length && !body.faces.some((face) => past(looseBox(face)) && past(quickBox(face)) && past(boxOf(face)))) {
-        return square.filter(({ level }) => level > top - 0.01).map(({ face }) => face);
+        return withSlopes(square.filter(({ level }) => level > top - 0.01).map(({ face }) => face), ax);
       }
       const slanted = flat.filter((face) => slope(face) > 0.7);
-      if (slanted.length) return slanted;
+      if (slanted.length) return withSlopes(slanted, ax);
       // Which way a curved face looks and how far it reaches are slow to tell, so not where even its quick box ends short of another.
       const curved = [];
       let furthest = -Infinity;
@@ -4845,7 +4892,39 @@ export function createKernel(r) {
       }
       return curved.filter(({ reach }) => reach > furthest - 0.01).map(({ face }) => face);
     });
-    return (face) => open.some((x) => x.isSame(face));
+    return Object.assign((face) => open.some((x) => x.isSame(face)), { slopes });
+  }
+
+  // The flat faces that go on from these open ones, from face to face or over a bend, and mostly face along `dir`
+  // too, with those bends. A slope has to run across more than SLOPE_SHARE of the body, or else it is a chamfer.
+  // One that is drawn in several short stretches counts as a whole.
+  function slopesFrom(body, flat, open, dir) {
+    const isOpen = (face) => open.some((x) => x.isSame(face));
+    const about = (face) => ({ face, out: unit(face.normalAt().toTuple()), edges: face.edges });
+    const rest = flat.map(about).filter(({ face, out }) => dot(out, dir) > 0.7 && !isOpen(face));
+    const from = open.map(about);
+    if (!rest.length && from.every(({ out }) => dot(out, dir) > 0.999)) return [];
+    const bends = body.faces.filter((face) => face.geomType === 'CYLINDRE' && facing(face, dir) > 0.6).map((face) => ({ face, edges: face.edges }));
+    const meets = (a, b) => a.edges.some((e) => b.edges.some((x) => x.isSame(e)));
+    const joins = (a, b) => meets(a, b) || bends.some((bend) => meets(a, bend) && meets(bend, b));
+    const spread = (list, start) => {
+      const found = [...start];
+      for (const one of found) found.push(...list.filter((x) => !found.includes(x) && joins(one, x)));
+      return found;
+    };
+    const [low, high] = body.boundingBox.bounds;
+    const isWide = (one) => {
+      const across = add(one.out, dir, -dot(one.out, dir));
+      if (size(across) < 0.05) return true; // it lies square to the side, further in
+      const lean = unit(across);
+      const alike = rest.filter(({ out }) => dot(out, one.out) > 0.9 && Math.abs(dot(cross(out, one.out), dir)) < 1e-3);
+      const reach = spread(alike, [one]).flatMap(({ edges }) => edges.flatMap((e) => [0, 0.25, 0.5, 0.75, 1].map((k) => dot(e.pointAt(k).toTuple(), lean))));
+      const whole = lean.reduce((sum, v, k) => sum + Math.abs(v) * (high[k] - low[k]), 0);
+      return Math.max(...reach) - Math.min(...reach) > SLOPE_SHARE * whole + TOL;
+    };
+    const all = spread(rest.filter(isWide), from);
+    const over = all.some(({ out }) => dot(out, dir) <= 0.999) ? bends.filter((bend) => all.filter((one) => meets(one, bend)).length > 1) : [];
+    return [...all.slice(from.length), ...over].map(({ face }) => face);
   }
 
   // Tells which edges lie around the faces to open.
@@ -7072,14 +7151,18 @@ export function createKernel(r) {
       const way = [dot(u, side.dir), dot(v, side.dir)];
       const along = (p) => p[0] * way[0] + p[1] * way[1];
       // The other outline may end the body before this one does, so past a square face counts as open.
-      const square = faces.find((face) => face.geomType === 'PLANE' && Math.abs(dot(unit(face.normalAt().toTuple()), side.dir)) > 0.999);
-      const level = square ? dot(add(square.center.toTuple(), o, -1), side.dir) : Infinity;
+      // On a slope the faces themselves tell it.
+      const isSquare = (face) => face.geomType === 'PLANE' && Math.abs(dot(unit(face.normalAt().toTuple()), side.dir)) > 0.999;
+      const levelOf = (face) => dot(add(face.center.toTuple(), o, -1), side.dir);
+      const square = faces.filter(isSquare).map(levelOf);
+      const level = square.length ? Math.max(...square) : Infinity;
+      const others = faces.filter((face) => !isSquare(face) || levelOf(face) < level - 0.01);
       const onOpen = curves.map((curve) => {
         const [first, middle, last] = [0, 0.5, 1].map((k) => curve.value(curve.firstParameter + (curve.lastParameter - curve.firstParameter) * k));
         if ([first, middle, last].every((p) => along(p) > level - TOL)) return true;
-        return !square && [0.5, 0.25, 0.75, 0.1, 0.9].some((k) => {
+        return others.length > 0 && [0.5, 0.25, 0.75, 0.1, 0.9].some((k) => {
           const p = r.makeVertex(add(add(add(o, u, middle[0]), v, middle[1]), dir, ends[0] + (ends[1] - ends[0]) * k));
-          return faces.some((face) => r.measureDistanceBetween(p, face) < TOL);
+          return others.some((face) => r.measureDistanceBetween(p, face) < TOL);
         });
       });
       if (!onOpen.includes(true) || !onOpen.includes(false)) continue;
@@ -7165,7 +7248,8 @@ export function createKernel(r) {
   function carveShell(body, f, t, num) {
     const corners = roundedCorners(body, opening(body, f.open), t);
     const full = corners.reduce((acc, { fill }) => acc.fuse(fill), body);
-    const made = hollowed(full, f, num);
+    // Without its rounded corners a chamfer can be wide enough for a slope, but the same faces have to open.
+    const made = withoutSlopes(opening(body, f.open).slopes ? [] : ['X', 'Y', 'Z'], () => hollowed(full, f, num));
     if (!corners.length) return made;
     const space = corners.reduce((acc, { wall }) => (wall ? acc.cut(wall) : acc), made.space());
     const out = body.cut(space);
@@ -7186,7 +7270,7 @@ export function createKernel(r) {
     const out = soft.map((one, i) => {
       try {
         const at = points(f.at, num)[i];
-        const made = thinOne(one, one.from ?? sharp[i], at, readable(f, at, num, box), num);
+        const made = thinOpen(one, one.from ?? sharp[i], at, readable(f, at, num, box), num, warn);
         less ??= made.less ?? one.tight;
         return made;
       } catch (err) {
@@ -7221,10 +7305,14 @@ export function createKernel(r) {
     const onCore = onRim(core, f.hollow.open);
     const skip = (e) => onCore(e) && rims.reduce((a, b) => (dist(b.at, middle(e)) < dist(a.at, middle(e)) ? b : a)).sharp;
     const soft = blend(core, { type: 'fillet', r: rad, skip }, num, () => {}, true);
-    const ways = upright.flatMap((side) => soft.faces.filter(opening(soft, nameOf(side))));
-    if (!ways.every((face) => face.geomType === 'PLANE' && r.measureArea(face) > t * t)) return null;
-    return ways.reduce((all, face) => {
-      const out = unit(face.normalAt().toTuple()).map((v) => v * t);
+    const ways = upright.flatMap((side) => {
+      const isOpen = opening(soft, nameOf(side));
+      return soft.faces.filter(isOpen).map((face) => ({ face, dir: side.dir, bend: isOpen.slopes && face.geomType === 'CYLINDRE' }));
+    });
+    if (!ways.every(({ face, bend }) => bend || (face.geomType === 'PLANE' && r.measureArea(face) > t * t))) return null;
+    return ways.reduce((all, { face, dir, bend }) => {
+      // Straight out, so that nothing stays between two faces that meet at a bend.
+      const out = dir.map((v) => (v * t) / (bend ? 0.7 : dot(unit(face.normalAt().toTuple()), dir)));
       return all.fuse(r.basicFaceExtrusion(face.clone(), new r.Vector(out)).intersect(space));
     }, soft);
   }
@@ -7285,6 +7373,15 @@ export function createKernel(r) {
   }
 
   const lessRound = (used, asked, t) => `rounded by ${+used.toFixed(3)} mm, because ${+asked.toFixed(3)} mm does not fit with a wall of ${+t.toFixed(3)} mm`;
+
+  // thinOne() with the slopes of its open sides, or without them and a warning where that fails.
+  function thinOpen(soft, sharp, at, f, num, warn) {
+    return withoutSlopes(loftLetters([f]), () => openSlopes([soft.solid, sharp], f, warn, () => {
+      const made = thinOne(soft, sharp, at, f, num);
+      if (f.type !== 'sphere') opening(made.whole, f.hollow.open); // looked up here, so that it is this one later too
+      return made;
+    }));
+  }
 
   // Gives the hollow solid as `made`, what it was before as `whole`, and in `less`
   // what to report when the wall made its rounding smaller or left its edges sharp.
@@ -7420,7 +7517,7 @@ export function createKernel(r) {
       if (!first.problems.some((p) => p.text === text)) warn(text);
     });
     const [at] = points(again.at, num);
-    const { made, less } = thinOne(soft, soft.from ?? sharp[0], at, readable(again, at, num), num);
+    const { made, less } = thinOpen(soft, soft.from ?? sharp[0], at, readable(again, at, num), num, warn);
     if (less) warn(less);
     return place([made], again, num)[0];
   }
@@ -7610,6 +7707,11 @@ export function createKernel(r) {
   // a body that is one rounded step is made again with "hollow", which spares the rim. So is a curved
   // revolve, as nothing can be joined to what OpenCascade's shell makes of it.
   function shell(body, f, num, warn, earlier) {
+    const make = () => shellOnce(body, f, num, warn, earlier);
+    return withoutSlopes(loftLetters(earlier.map((e) => e.f)), () => openSlopes([body], f, warn, make));
+  }
+
+  function shellOnce(body, f, num, warn, earlier) {
     const [first] = earlier;
     const curved = first?.f.type === 'revolve' && !first.f.hollow && isCurved(drawProfile(first.f, num));
     const made = earlier.length === 1 && (curved || onlyRounded(first.f, num)) && madeHollow(first, f, num, warn);

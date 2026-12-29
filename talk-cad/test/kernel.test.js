@@ -1601,6 +1601,87 @@ test('shell opens a slanted side, as hollow does', () => {
   near(out.volume, kernel.build(part([{ ...f, hollow: wall }])).volume);
 });
 
+// A cover whose underside is flat and then slopes, 36 mm deep and open below.
+const slopedCover = (start, to, more) => ({ id: 'cover', type: 'extrude', axis: '+Y', depth: 36, shape: { kind: 'path', start, to }, hollow: { t: 2, open: ['-Z'] }, ...more });
+const slopeOn = [[20, 0], [80, 14], [80, 34], [-80, 34]];
+// How much of the part a thin rod straight up through it meets at each of these places.
+const metAt = (features, places) => places.map((x) => (
+  kernel.build(part([...features, { id: 'rod', type: 'cylinder', op: 'intersect', axis: '+Z', at: [x, 18, -50], d: 0.02, h: 200 }])).volume / (PI * 1e-4)));
+
+test('a slope that goes on from the open side of a hollow body is open too', () => {
+  // The outline less the space inside, which is 2 mm smaller all round but runs out below.
+  const one = 5020 * 36 - (156 * 32 - (58 ** 2 * 14) / 60 / 2) * 32;
+  const both = [[40, 0], [80, 14], [80, 34], [-80, 34], [-80, 14]];
+  for (const [name, start, to, volume] of [
+    ['one end', [-80, 0], slopeOn, one],
+    ['both ends', [-40, 0], both, 4880 * 36 - (156 * 32 - (38 ** 2 * 14) / 40) * 32],
+    ['over a bend', [-80, 0], [[20, 0, 8], ...slopeOn.slice(1)], one],
+    ['down over a bend', [-80, 10], [[20, 10, 8], [80, 0], [80, 34], [-80, 34]], 4140 * 36 - (156 * 22 + (58 ** 2 * 10) / 60 / 2) * 32],
+    ['and on to a flat part', [-80, 0], [[-20, 0], [30, 14], ...slopeOn.slice(1)], 4390 * 36 - (156 * 32 - 14 * 25 - 14 * 48) * 32],
+  ]) {
+    const cover = slopedCover(start, to);
+    const out = kernel.build(part([cover]));
+    assert.deepEqual(out.problems, [], name);
+    near(out.volume, volume, 1e-3);
+    for (const met of metAt([cover], [-60, 0, 50, 70])) near(met, 2, 0.02);
+  }
+});
+
+test('every way of hollowing opens the slope of an open side', () => {
+  const sharp = kernel.build(part([slopedCover([-80, 0], slopeOn)])).volume;
+  const { shape, hollow } = slopedCover([-80, 0], slopeOn);
+  const plain = slopedCover([-80, 0], slopeOn, { hollow: undefined });
+  for (const [name, features] of Object.entries({
+    shell: [plain, { id: 's', type: 'shell', ...hollow }],
+    loft: [{ id: 'cover', type: 'loft', axis: '+Y', sections: [{ h: 0, shape }, { h: 36, shape }], hollow }],
+    turned: [slopedCover([-80, 0], slopeOn, { rot: { axis: 'Z', deg: 180 } })],
+  })) {
+    const out = kernel.build(part(features));
+    assert.deepEqual(out.problems, [], name);
+    near(out.volume, sharp);
+  }
+  // Rounded by less and by more than the wall, also where rounded corners run into the open side.
+  const soft = [[20, 0, 10], [80, 14, 4], [80, 34, 4], [-80, 34, 4]];
+  for (const cover of [slopedCover([-80, 0], slopeOn, { round: 1 }), slopedCover([-80, 0], slopeOn, { round: 3 }), slopedCover([-80, 0, 4], soft, { round: 3 })]) {
+    const out = kernel.build(part([cover]));
+    clean(out);
+    assert.ok(out.volume < sharp && out.volume > sharp * 0.95, `${out.volume} of ${sharp}`);
+    for (const met of metAt([cover], [0, 50])) near(met, 2, 0.02);
+  }
+});
+
+// A slope counts when it runs across more than 15 % of the body, measured the way it leans. A chamfer
+// takes a few percent, and seldom a tenth. Several short stretches in a row, as an arc is often drawn, count as one.
+test('a chamfer or a rounding along the rim of the open side stays closed', () => {
+  const chamfered = kernel.build(part([block(60, 40, 20), { id: 'ch', type: 'chamfer', d: 3, edges: { face: '+Z' } }, { id: 's', type: 'shell', t: 2, open: ['+Z'] }]));
+  clean(chamfered);
+  near(chamfered.volume, 12121.6137, 1e-6); // as it was before slopes were opened
+  const lowest = (cut) => metAt([slopedCover([-80, 0], [[80 - cut, 0], [80, cut / 2], [80, 34], [-80, 34]])], [78.5 - cut / 2])[0];
+  assert.ok(lowest(23) > 4, 'a chamfer of 14 %');
+  near(lowest(26), 2, 0.02);
+  const arc = (rad) => [0, 30, 60, 90].map((deg) => [80 - rad + rad * Math.sin((deg * PI) / 180), rad - rad * Math.cos((deg * PI) / 180)]);
+  assert.ok(metAt([slopedCover([-80, 0], [...arc(10), [80, 34], [-80, 34]])], [73])[0] > 4, 'a rounding in short stretches');
+});
+
+test('the slanted walls of a loft that is open at its ends stay', () => {
+  const rect = (w, h, c) => ({ kind: 'rect', w, h, c });
+  const hopper = { id: 'hopper', type: 'loft', sections: [{ h: 0, shape: rect(20, 20, [0, 0]) }, { h: 20, shape: rect(60, 20, [20, 0]) }] };
+  const hollow = { t: 2, open: ['+Z', '-Z'] };
+  for (const features of [[{ ...hopper, hollow }], [hopper, { id: 's', type: 'shell', ...hollow }]]) {
+    const out = kernel.build(part(features));
+    clean(out);
+    near(out.volume, 5271.0835, 1e-4);
+  }
+});
+
+test('a slope that cannot be opened stays closed, with a warning', () => {
+  const plain = slopedCover([-80, 0], slopeOn, { hollow: undefined });
+  const out = kernel.build(part([plain, { id: 'bore', type: 'hole', axis: '+Z', at: [50, 18, 0], d: 8, depth: 20 }, { id: 'thin', type: 'shell', t: 2, open: ['-Z'] }]));
+  assert.deepEqual(out.problems.map(({ id, level }) => [id, level]), [['thin', 'warning']]);
+  assert.match(out.problems[0].text, /^the slanted part of its open side stayed closed: /);
+  near(out.volume, 38416.6, 1e-3);
+});
+
 test('a shell whose wall does not fit is reported and leaves the body as it was', () => {
   const shell = (t, more) => kernel.build(part([block(60, 40, 20, more), { id: 's', type: 'shell', t, open: ['+Z'] }]));
   // 15 mm still fits: it leaves a space of 30 x 10 x 5 mm.

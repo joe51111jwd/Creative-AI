@@ -3487,6 +3487,8 @@ export function createKernel(r) {
       maker.SetArguments(mine);
       maker.SetTools(others);
       if (fuzz) maker.SetFuzzyValue(fuzz);
+      // Upright boxes around slanted or bent faces reach far past them, so many pairs that never meet would be crossed.
+      maker.SetUseOBB(true);
       maker.Build();
       if (maker.HasErrors() || !maker.IsDone()) throw new Error('the steps cannot be joined at once');
       const left = how === 'cut' ? new Map(list.map((s) => [s, s.faces.flatMap((face) => facesLeft(maker, face))])) : null;

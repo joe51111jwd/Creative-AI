@@ -304,6 +304,38 @@ test('a ring of fins around a round body takes about as long as joining plain fi
   }
 });
 
+test.slow('a rib changed inside a hollow body with a logo is not crossed with faces that it never meets', async (t) => {
+  // Its rounded top bends along the whole arm, so an upright box around any of those faces holds most of the logo and ribs.
+  const outline = { kind: 'path', start: [-78, 42], to: [[19, 24], [74, 20, 3], [80, 27, 4], [75, 37], { curve: [[54, 44], [20, 51], [-15, 56], [-50, 58], [-75, 59, 4]] }] };
+  const rib = (id, x, z, w = 1.2) => ({ id, type: 'extrude', axis: '+Y', at: [0, 9, 0], depth: 6, shape: { kind: 'rect', w, h: 20, c: [x, z] }, repeat: { mirror: 'Y' } });
+  const arm = (w) => part([
+    { id: 'arm', type: 'extrude', axis: '+Y', both: true, depth: 34, round: 2.5, hollow: { t: 2, open: ['-Z'] }, shape: outline },
+    { id: 'logo', type: 'extrude', axis: '-Y', at: [-48, -17, 47], depth: 0.4, shape: { kind: 'text', text: 'AMAZONBASICS', h: 3.2 } },
+    rib('ribs', -40, 45, w), rib('more_ribs', -10, 42), rib('last_ribs', 20, 36),
+    { id: 'window', type: 'extrude', op: 'cut', axis: '-X', at: [92, 0, 28], depth: 24, shape: { kind: 'rect', w: 24, h: 5 } },
+  ]);
+  const upright = await loadKernel((all) => ({ getOC: () => new Proxy(all.getOC(), {
+    get: (oc, name) => (['BRepAlgoAPI_Fuse', 'BRepAlgoAPI_Cut'].includes(name) ? function upright() { return Object.assign(new oc[name](), { SetUseOBB() {} }); } : oc[name]),
+  }) }));
+  const change = (own) => {
+    own.build(arm(1.2), { later: true });
+    const from = now();
+    const out = own.build(arm(1.4), { later: true });
+    return { out, took: minus(now(), from).processor };
+  };
+  const [slow, quick] = [upright, await loadKernel()].map(change);
+  const said = `${Math.round(quick.took)} ms of processor time, ${Math.round(slow.took)} ms with upright boxes`;
+  t.diagnostic(said);
+  const fresh = (await loadKernel()).build(arm(1.4), { later: true });
+  clean(fresh);
+  for (const { out } of [slow, quick]) {
+    clean(out);
+    near(out.volume, fresh.volume);
+    boxIs(out, fresh.box);
+  }
+  assert.ok(quick.took < slow.took * 0.8, said);
+});
+
 test('copies around a hollow body are not each compared with its wall by exact shapes', (t) => {
   const intersect = t.mock.method(_3DShape.prototype, 'intersect');
   const compared = (features) => {

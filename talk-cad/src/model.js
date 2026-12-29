@@ -2662,6 +2662,23 @@ export function rulerSettled(plain, part) {
 // Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".
 export const asksForName = (text) => /\b(re|file)?nam(e|ing)|\bcall/i.test(text);
 
+const NAME_LEAD = /^(?:(?:okay|ok|um|uh|now|please|so|no|oh|wait|actually|hey|can you|could you|let['’]s)[\s,.!]+)+/i;
+const NAME_TAIL = /(?:[\s,.!?]+(?:please|now|for me|again|instead)(?=[\s,.!?]*$))*[\s,.!?]*$/i;
+const NAMES_PART = /^(?:rename (?:it|this|the part) to|name (?:it|the part)|call the part|change the name to) (\S+(?: \S+){0,5})$/i;
+// "Name it after my dog", "rename it to something shorter", "call the part on the left lid", "name it a bracket": no name as such.
+const NO_NAME = /^(?:an?|the|um|uh|to|as|like|after|for|on|in|at|of|from|with|by|under|above|behind|beside|it|that|this|these|those|you|we|i|what\S*|which|who|how|some\S*|any\S*|properly|correctly|differently|better)(?: |$)|\bnames?$/i;
+const NAME_GOES_ON = /[,.;:!?](?!\d)|\s(?:and|then|but|so|or|because|which|if|when)(?: |$)/i;
+
+// The new name in a whole sentence that only names the part, as it was said: "Phone stand" for "rename it to phone stand".
+// Null for anything else, such as "rename the lid to cover", or when the sentence goes on or gives a size.
+export function nameGiven(text) {
+  const said = text.trim().replace(/\s+/g, ' ').replace(NAME_LEAD, '').replace(NAME_TAIL, '');
+  const [, name] = NAMES_PART.exec(said) ?? [];
+  if (!name || !/[\p{L}\p{N}]/u.test(name) || NO_NAME.test(name) || NAME_GOES_ON.test(name)) return null;
+  if (readSizes(name).sizes.some((size) => size.unit)) return null;
+  return name[0].toUpperCase() + name.slice(1);
+}
+
 // ---------- display ----------
 
 export function formatSize(value, unit) {

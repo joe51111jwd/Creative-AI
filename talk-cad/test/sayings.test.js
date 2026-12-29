@@ -92,12 +92,12 @@ test('every listed example is a command or a change of size', () => {
 
 test('a group is listed only when it has something to say', () => {
   const groups = (i) => appWith(STATES[i]).listed.map(({ group }) => group);
-  assert.deepEqual(groups(0), ['Sizes', 'Units', 'Undo', 'View', 'Checking', 'Reading aloud', 'Saving', 'Start again']);
-  assert.deepEqual(groups(1), ['Sizes', 'Units', 'Undo', 'View', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Saving', 'Start again', 'Recording']);
-  assert.deepEqual(groups(2), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Checking', 'Reading aloud', 'Saving', 'Start again']);
+  assert.deepEqual(groups(0), ['Sizes', 'Units', 'Undo', 'View', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Start again']);
+  assert.deepEqual(groups(1), ['Sizes', 'Units', 'Undo', 'View', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Start again', 'Recording']);
+  assert.deepEqual(groups(2), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Start again']);
   assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Hiding', 'Playing'].includes(group)));
   assert.deepEqual(groups(5), ['Sizes', 'Units', 'Undo', 'View', 'Reading aloud']);
-  assert.deepEqual(groups(7), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Checking', 'Reading aloud', 'Saving', 'Start again']);
+  assert.deepEqual(groups(7), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Start again']);
 });
 
 const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.some(({ examples }) => examples.includes(words)) ? [i] : []));
@@ -128,6 +128,13 @@ test('saving is listed once the part has steps, and saves', () => {
     for (const state of STATES) assert.equal(listedIn(state).includes(words), state.part.features.length > 0, words);
     assert.equal(commandsWith(STATES[0])(words), 'saveAloud', words);
   }
+});
+
+test('naming the part is listed once it has steps, and counts only as the whole sentence', () => {
+  for (const state of STATES) assert.equal(listedIn(state).includes('rename it to phone stand'), state.part.features.length > 0);
+  const runs = commandsWith(STATES[0]);
+  assert.equal(runs('Okay, rename it to Phone Stand.'), 'nameAloud');
+  for (const words of ['call it phone stand', 'rename the lid to cover', 'name it bracket and make it 5 mm thicker']) assert.equal(runs(words), false, words);
 });
 
 test('checking is listed, and asks Claude, only with a model of their own', () => {

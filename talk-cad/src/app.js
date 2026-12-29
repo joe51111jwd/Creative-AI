@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessRatio, guessesConfirmed, guessesText, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessRatio, guessesConfirmed, guessesText, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -529,6 +529,19 @@ function edit(change, ghosts = [], theirs = 'after that change') {
   rebuild(ghosts, why, false, theirs);
   draw();
   save();
+}
+
+// A name the person gives stays when Claude sends another.
+function namePart(name) {
+  edit(() => {
+    applyLine(s.part, { rename: name });
+    s.part.named = true;
+  });
+}
+
+function nameAloud(name) {
+  if (name !== s.part.name || !s.part.named) namePart(name);
+  say(`The part is called ${s.part.name}.`);
 }
 
 // The longest side, by which the first real size sets the scale of the guesses. Pictures show how big things are
@@ -1112,6 +1125,7 @@ const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check
 const WHOLE_COMMANDS = [
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
   ...SAVE_COMMANDS,
+  [{ exec: (_, text) => nameGiven(text) }, nameAloud],
   [/^(?:remove|delete|get rid of) the (.+)$/, (m) => removeNamed(m[1]), (m) => removalNamed(m[1], s.part) !== null],
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, viewOnly(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
@@ -1149,7 +1163,7 @@ function commandIn(text, commands, alone = true) {
   for (const words of new Set([plain, withoutStart(plain)])) {
     const said = asOpenOrClose(words, s.part);
     for (const [pattern, run, when] of commands) {
-      const m = pattern.exec(said);
+      const m = pattern.exec(said, text); // a name is taken from the text, with its capitals
       if (m && (!when || when(m, alone))) return { words, viewOnly: Boolean(run?.viewOnly), onScreen: Boolean(run?.onScreen), run: (via) => run(m, via) };
     }
   }
@@ -3619,10 +3633,7 @@ $('part-name').onchange = (e) => {
     if (mode === 'playing') endExample();
     leaveExample();
   }
-  edit(() => {
-    applyLine(s.part, { rename: name });
-    s.part.named = true;
-  });
+  namePart(name);
 };
 $('part-name').onblur = showName;
 $('inside').onclick = () => showInside(!viewer.inside);

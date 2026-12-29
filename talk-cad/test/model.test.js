@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -2650,6 +2650,24 @@ test('a slower answer leaves alone what has changed since it was asked for', () 
 test('a sentence that asks for a name is told from one that only holds those letters', () => {
   for (const t of ['Call it a bracket.', 'The name is Clamp', 'Rename it', "It's called a clip"]) assert.equal(asksForName(t), true, t);
   for (const t of ['It runs vertically', 'It is basically flat', 'There is an ornament on it']) assert.equal(asksForName(t), false, t);
+});
+
+test('a sentence that only names the part gives the name as it was said', () => {
+  const cases = {
+    'rename it to phone stand': 'Phone stand', 'Rename the part to phone stand.': 'Phone stand', 'rename this to Phone Stand': 'Phone Stand',
+    'name the part phone stand': 'Phone stand', 'name it bracket': 'Bracket', 'call the part coat hook': 'Coat hook', 'Change the name to étagère.': 'Étagère',
+    'Okay, can you rename it to Café table, please?': 'Café table', 'No, wait, name it box 2 instead.': 'Box 2', 'Let’s name it Stand v1.5': 'Stand v1.5',
+    'name it Android holder': 'Android holder', 'name it one hand clamp': 'One hand clamp',
+  };
+  for (const [said, name] of Object.entries(cases)) assert.equal(nameGiven(said), name, said);
+});
+
+test('a sentence that may mean more than the name of the part gives none', () => {
+  for (const said of [
+    'call it phone stand', 'rename the lid to cover', 'rename the width to depth', 'change the name of the lid to cover', 'call this part lid', 'call the part on the left lid',
+    'name it bracket and make it 5 mm thicker', 'name it bracket, then add a hole', 'Name it bracket. Make it thicker.', 'name it bracket 5 mm thicker', 'name it clip or clamp', 'name it bracket but keep the hole',
+    "don't rename it to bracket", 'rename it', 'rename it to', 'name it please', 'name it a bracket', 'rename it to something shorter', 'rename it to what it was', 'name it after my dog', 'rename it to the old name', 'rename it to my first name', 'rename it to um bracket', '',
+  ]) assert.equal(nameGiven(said), null, said);
 });
 
 test('the polite words around a command are taken off', () => {

@@ -15,6 +15,7 @@ export const SAYINGS = [
   { group: 'Checking', examples: ['check it'], when: 'model' },
   { group: 'Reading aloud', examples: ['read aloud', 'stop reading'] },
   { group: 'Light', examples: [{ words: 'light on', when: 'dark' }, { words: 'light off', when: 'lit' }] },
+  { group: 'Name', examples: ['rename it to phone stand'], when: 'steps' },
   { group: 'Saving', examples: ['save it as an STL', 'save the project'], when: 'steps' },
   { group: 'Start again', examples: ['new part'], when: 'started' },
   { group: 'Recording', examples: ['mark that', 'stop and save'], when: 'recording' },

@@ -210,3 +210,23 @@ test('a part with two pieces is saved with the pieces side by side, and as a GLB
   }
   assert.equal(bench.asked.length, asked);
 });
+
+test('"rename it to phone stand" names the part at once, so the file saved right after has that name', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  await until(() => document.querySelectorAll('#steps li').length === 0);
+  bench.answers = [block];
+  await type('there is a small flat block');
+  await dimsAre('60 mm', '20 mm', '10 mm');
+  await idle();
+  await type('rename it to phone stand');
+  assert.equal(await page.inputValue('#part-name'), 'Phone stand');
+  await said('The part is called Phone stand.');
+  const saved = page.waitForEvent('download');
+  await type('save it as an STL');
+  assert.equal((await saved).suggestedFilename(), 'phone-stand.stl');
+  await page.click('#undo');
+  assert.equal(await page.inputValue('#part-name'), 'Block');
+  await wait(2700); // longer than the page waits before it sends words
+  assert.ok(!bench.asked.some((a) => a.prompt.includes('rename it to phone stand'))); // the sketch itself is still followed by a request without words
+});

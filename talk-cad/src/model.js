@@ -835,11 +835,28 @@ const MOVES = new Set(['raise', 'lower']); // "lower the shelf by 5 mm" may move
 // The sentences that change a size by an amount, or to a new size in that direction, which is the # in them.
 const BY_AMOUNT = [
   [/^(?:make )?(?<piece>.+?)(?: should be)? # (?<word>\w+)$/, GROWS, SHRINKS], // "make the length 10 mm longer"
-  [/^(?<piece>.+) is # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH],
+  [/^(?<piece>.+) (?:is|are) # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH],
   [/^add # to (?<piece>.+)$/, { undefined: [] }, {}],
   [/^take # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
   [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, REDUCE], // "reduce the width by 5 mm", "reduce the width to 40 mm"
 ];
+
+const plural = (t) => (/(?:[sxz]|ch|sh)$/.test(t) ? `${t}es` : /[^aeiou]y$/.test(t) ? `${t.slice(0, -1)}ies` : `${t}s`);
+const sameWord = (a, b) => a === b;
+const sameButPlural = (a, b) => a === b || plural(a) === b || a === plural(b);
+
+// The sizes whose label has all the words said, and besides them only words that may be left out.
+// "The walls" is the wall when no label says it exactly. It may mean every wall, so an "Inner wall thickness"
+// fits as well as a "Wall thickness". With only a bare number, "the holes are 4" may be how many there are.
+function sizesNamed(labels, said, mayLack, bare) {
+  for (const same of bare ? [sameWord] : [sameWord, sameButPlural]) {
+    const has = (list, t) => list.some((other) => same(other, t));
+    const fits = labels.filter(([, , label]) => said.every((t) => has(label, t)) && label.every((t) => has(said, t) || mayLack(t)));
+    if (fits.length === 1 && same === sameButPlural) return labels.filter(([, , label]) => fits[0][2].every((t) => has(label, t)));
+    if (fits.length) return fits;
+  }
+  return [];
+}
 
 // "Make the wall 1 mm thinner" as the new size, when it names exactly one known size that the word fits.
 // The source stays: a guess made longer is still a guess. "Reduce the width to 40 mm" says the size itself.
@@ -854,13 +871,12 @@ function changedBy(text, w, size, part, fallbackUnit) {
     if (!kinds) continue;
     const named = piece.split(' ').filter((t) => !['the', 'of'].includes(t));
     if (!named.length || (MOVES.has(verb) && !kinds.some((k) => named.includes(k)))) return null;
-    const labels = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
+    const all = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
     // "Cut depth to 5 mm" may name the size "Cut depth".
-    if (verb && labels.some(([, , label]) => label.includes(verb))) return null;
-    const fits = labels
-      .filter(([, , label]) => (!kinds.length || kinds.some((k) => label.includes(k))) && named.every((t) => label.includes(t)));
-    const full = fits.filter(([, , label]) => label.every((t) => named.includes(t)));
-    const near = full.length ? full : fits.filter(([, , label]) => label.every((t) => named.includes(t) || t === 'overall' || t === 'total' || kinds.includes(t)));
+    if (verb && all.some(([, , label]) => label.some((t) => sameButPlural(t, verb)))) return null;
+    const labels = all.filter(([, , label]) => !kinds.length || kinds.some((k) => label.includes(k)));
+    const full = sizesNamed(labels, named, () => false, true);
+    const near = full.length ? full : sizesNamed(labels, named, (t) => t === 'overall' || t === 'total' || kinds.includes(t), !unit && !kinds.length);
     if (near.length !== 1) return null;
     const [name, p] = near[0];
     const grows = Object.hasOwn(up, word);
@@ -884,7 +900,7 @@ function changedBy(text, w, size, part, fallbackUnit) {
 // "make the wall thickness 4 mm" can be applied on the spot when it names
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
-// that is near the present size, and so will "the wall is 4 mm thick". A change by an amount
+// that is near the present size, and so will "the wall is 4 mm thick" or "the walls are 4 mm thick". A change by an amount
 // is worked out by changedBy(). Anything richer goes to Claude, and so do a question,
 // a "half" without a unit, which may mean half of the present size, and a
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
@@ -908,7 +924,7 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   if (!hits.length) {
     const kind = Object.hasOwn(DESCRIBES, w[to] ?? '') && w.slice(to + 1).every((t) => FILLER.has(t)) ? DESCRIBES[w[to]] : null;
     const said = kind ? [...rest.slice(0, -1), kind] : rest;
-    const near = labels.filter(([, , label]) => said.every((t) => label.includes(t)) && label.every((t) => said.includes(t) || GENERAL.has(t)));
+    const near = sizesNamed(labels, said, (t) => GENERAL.has(t), !unit && !kind);
     if (near.length !== 1) return null;
     // "It is 8 mm wide" may answer Claude's question about another width.
     if (kind && said.length === 1 && asked.length && !asked.includes(near[0][0])) return null;

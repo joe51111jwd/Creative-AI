@@ -495,6 +495,43 @@ test('a size is changed at once by an amount', () => {
   assert.equal(quickEdit('make the arm length 5 mm longer', two), null, 'two sizes fit');
 });
 
+test('a size is changed at once when it is named in the plural', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = withParams({ t: size('Wall thickness', 3), d: size('Hole diameter', 6), n: size('Hole count', 3, ''), r: size('Ribs height', 10), b: size('Boss diameter', 9), c: size('Cavity depth', 12), e: size('Edge radius', 2) });
+  const edit = (...args) => {
+    const line = quickEdit(...args);
+    return line && [line.param, line.value];
+  };
+  const cases = [
+    ['the walls are 2 mm thick', 't', 2],
+    ['the walls are 2 thick', 't', 2],
+    ['make the walls 1 mm thinner', 't', 2],
+    ['the walls are 1 mm too thick', 't', 2],
+    ['the holes are 8 mm', 'd', 8],
+    ['the holes are 8 mm across', 'd', 8],
+    ['the rib is 12 mm high', 'r', 12],
+    ['make the rib 2 mm taller', 'r', 12],
+    ['the bosses are 10 mm', 'b', 10],
+    ['the cavities are 14 mm deep', 'c', 14],
+    ['the edges radius is 3 mm', 'e', 3],
+    ['add 1 mm to the edges radius', 'e', 3],
+  ];
+  for (const [said, param, value] of cases) assert.deepEqual(edit(said, p), [param, value], said);
+  for (const said of ['the holes are 4', 'make the holes 4', 'the holes are 40 mm', 'are the walls 2 mm thick', 'the holes are 8 mm apart', 'the walls are 2 mm thick at the base', 'the edges are 3 mm']) {
+    assert.equal(quickEdit(said, p), null, said);
+  }
+  assert.equal(quickEdit('the holes are 4', withParams({ d: size('Hole diameter', 6) })), null, 'it may be how many there are');
+  assert.equal(quickEdit('add 1 to the hole', withParams({ n: size('Holes', 3, '') })), null, 'a count is no size of the hole');
+
+  for (const [a, b] of [['Hole diameter', 'Hole diameter'], ['Left hole diameter', 'Right hole diameter'], ['Hole diameter', 'Large hole diameter']]) {
+    const two = withParams({ a: size(a, 6), b: size(b, 7) });
+    for (const said of ['the holes are 8 mm', 'make the holes 1 mm wider']) assert.equal(quickEdit(said, two), null, `${said}: ${a}, ${b}`);
+  }
+  const both = withParams({ one: size('Wall thickness', 3), all: size('Walls thickness', 4) });
+  assert.deepEqual(edit('the walls are 5 mm thick', both), ['all', 5], 'an exact match goes first');
+  assert.deepEqual(edit('make the wall 1 mm thinner', both), ['one', 2]);
+});
+
 test('a size is changed at once by a verb such as increase or reduce', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Length', 100), w: size('Width', 40), t: size('Wall thickness', 3), h: size('Overall height', 20), b: size('Base height', 8), r: size('Arm length', 50), a: size('Tilt angle', 30, 'deg') });

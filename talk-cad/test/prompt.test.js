@@ -2,7 +2,7 @@ import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { MECHANISMS } from '../src/mechanisms.js';
 import { applyLine, emptyPart } from '../src/model.js';
-import { buildPrompt, GUIDE, talkToKeep, TASKS, tookBackText } from '../src/prompt.js';
+import { buildPrompt, GUIDE, QUICK_GUIDE, talkToKeep, TASKS, tookBackText } from '../src/prompt.js';
 import { loadKernel } from './load-kernel.js';
 
 test('Claude is told how and when to round a step', () => {
@@ -20,6 +20,7 @@ test('Claude is told how and when to round a step', () => {
 test('Nothing Claude is told names a thing the app is practised or tested on', () => {
   const named = /stapl|pusher|bud/i;
   assert.doesNotMatch(GUIDE, named);
+  assert.doesNotMatch(QUICK_GUIDE, named);
   for (const [task, text] of Object.entries(TASKS)) assert.doesNotMatch(text, named, task);
   for (const m of MECHANISMS) assert.doesNotMatch([m.name, ...m.words, m.about].join('\n'), named, m.name);
 });
@@ -715,4 +716,52 @@ test('a check of something made from words alone holds it against what they aske
   assert.match(made, /or say that it does what they asked for/);
   assert.doesNotMatch(made, /photo|"seen"|"empty"|real part/);
   assert.equal(now(true), `\n\n${TASKS.check}\n\nReply with JSON lines only.`, 'a real part is still compared with its photos');
+});
+
+const quickAsk = (input = {}) => {
+  const part = emptyPart();
+  applyLine(part, { rename: 'Door stop' });
+  applyLine(part, { param: 'stop_w', value: 40, unit: 'mm', source: 'said', label: 'Width' });
+  applyLine(part, { feature: { id: 'wedge', type: 'extrude', depth: 12, shape: { kind: 'rect', w: 'stop_w', h: 90 } } });
+  applyLine(part, { note: 'The underside is ribbed.' });
+  const talk = [
+    ...['one', 'two', 'three', 'four', 'five'].map((word) => ({ who: 'person', text: `sentence ${word}` })),
+    { who: 'claude', text: 'Made the wedge.' },
+    { who: 'person', text: 'it has a hole at the thick end', fresh: true },
+  ];
+  const report = { box: [[-20, -45, 0], [20, 45, 12]], volume: 43200, problems: [{ level: 'warning', id: 'wedge', text: 'a long report' }] };
+  return buildPrompt({ part, talk, report, task: 'quick', standIn: 'new_7', ...input });
+};
+
+test('a quick request is short and holds only what a stand-in or a new size needs', () => {
+  assert.ok(QUICK_GUIDE.length < 4000, `${QUICK_GUIDE.length} letters`);
+  for (const real of [true, false]) {
+    const prompt = quickAsk({ real });
+    assert.ok(prompt.startsWith(QUICK_GUIDE));
+    assert.ok(prompt.length < 5000, `${prompt.length} letters`);
+    assert.ok(!prompt.includes(GUIDE.slice(0, 80)));
+    assert.match(prompt, /stop_w = 40 mm \(said\) "Width"/);
+    assert.match(prompt, /"id":"wedge"/);
+    assert.match(prompt, /from \[-20,-45,0\] to \[20,45,12\]/);
+    assert.match(prompt, /sentence two\nsentence three\nsentence four\nsentence five\n\nNEW words, .*:\nit has a hole at the thick end\n/);
+    assert.match(prompt, /new step is "new_7", and of a second and third "new_7_2" and "new_7_3"\. Use no other new id/);
+    assert.doesNotMatch(prompt, /sentence one|Made the wedge|ribbed|a long report|Still solid|USUALLY MADE|PICTURES/);
+  }
+  assert.match(quickAsk({ units: 'in' }), /A bare number is in inches/);
+});
+
+test('a quick request leaves remarks about the app, chat and broken-off words alone', () => {
+  const none = QUICK_GUIDE.split('\n').find((l) => l.startsWith('1. '));
+  assert.match(none, /about the app, the camera, the screen, the recording or the light .*chat, praise or cut off .*Send one \{"say"\} line and nothing else/);
+});
+
+test('the steps shown to a quick request can be built', async () => {
+  const part = emptyPart();
+  const steps = QUICK_GUIDE.split('\n').filter((l) => l.startsWith('{"id","type"')).map((l) => l.split('  ')[0]);
+  assert.equal(steps.length, 3);
+  steps.forEach((step, i) => {
+    const feature = JSON.parse(step.replace('"id"', `"id":"s${i}"`).replaceAll('[x,y,z]', i === 2 ? '[0,0,20]' : '[0,0,0]'));
+    assert.equal(applyLine(part, { feature }).kind, 'feature');
+  });
+  assert.deepEqual((await loadKernel()).build(part).problems, []);
 });

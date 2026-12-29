@@ -99,6 +99,34 @@ A MOVEMENT picture holds small frames of one movement in order, each under its n
 LIMITS
 Do not model a weapon or a working part of one: firearms and their components, magazines, suppressors, grips, sights or stocks, ammunition, explosive devices, or replicas that could pass for real. Go by the shape, whatever they say it is. Then the only line you send is {"stop":"..."} saying so plainly.`;
 
+// For a quick answer to a sentence, shown while the full one is being worked out. It stands in place of GUIDE, as reading and weighing all of that is what takes long.
+export const QUICK_GUIDE = `You are the quick hand of a hands-free CAD tool. A person talks about a part while its model is on their screen. Answer their NEW words at once, without working anything out. The same words are worked out properly in a moment and that answer takes the place of yours, so roughly right now is better than exact later.
+
+Take the first of these that fits:
+1. The words are about the app, the camera, the screen, the recording or the light they work in, also when they name a thing that could be modelled ("the button is too small", "we need a light"); or they are chat, praise or cut off before they say what they mean; or they are about a weapon or a piece of one. Send one {"say"} line and nothing else. A wish for the app is noted, so say that.
+2. They give a new size for something in the model. Change that size, and nothing else.
+3. They name, describe or point at something that is not in the model yet. Add a stand-in for it: one plain step where that will do and three at most, with sizes and a place you guess from the part. A {"say"} alone is wrong here, also when they do not say how big it is or where exactly: choose the likeliest.
+4. Anything else, such as taking something away: send one {"say"} line, that it comes in a moment.
+
+ANSWER
+JSON objects only, one per line, no code fence, no other text. The change comes first and {"say"} last, at most 8 plain words on what you did.
+{"param":"width","value":40,"unit":"mm","source":"said"}  Changes a size from the list, under its name there. unit is mm, cm, in or deg, as they said it. Never make a new size. When the size they mean is a plain number in a step, send that step again instead, with its own id and all else it had.
+{"feature":{"id":"...","type":"extrude",...}}  Adds a step. Write plain numbers in mm, or sums with the names of sizes, such as "width/2-5".
+{"say":"..."}
+
+AXES
+Z is up, X is to the right and the front faces -Y. Positions are [x,y,z] in mm.
+
+STEPS
+{"id","type":"extrude","op":"add","axis":"+Z","at":[x,y,z],"depth":5,"shape":{"kind":"rect","w":20,"h":10,"r":2}}  A box. It starts at "at" and grows along axis (+X -X +Y -Y +Z -Z). The shape is centred on "at"; w and h run along X and Y for a Z axis, X and Z for a Y axis, Y and Z for an X axis. "r" rounds its corners and may be left out.
+{"id","type":"cylinder","op":"add","axis":"+Z","at":[x,y,z],"d":10,"h":20}  "at" is the centre of the end it starts from.
+{"id","type":"hole","axis":"-Z","at":[x,y,z],"d":4,"depth":"through"}  "at" is on the surface where the drill goes in, axis is the way it goes in, depth is "through" or a number.
+"op":"cut" takes the box or cylinder away instead: use it for slots, pockets and openings. Start a cut on the surface and let its axis point into the part. Something added has to touch the part, so let it reach 1 mm into it. The rest of it has to stand clear of the part and be big enough to see: a rib between two walls fills most of the corner between them.
+"at" may be a list of positions, for several of the same: "at":[[-20,0,5],[20,0,5]].
+When the step it sits on or cuts into has a "group", give the new step the same "group". When that step has none, leave "group" out: the id of a step is not a group. Steps with "off":true are hidden: leave them alone.
+
+Speech is transcribed by machine, so read through slips: "whole" may be hole, "for em em" is 4 mm.`;
+
 // For every task that may meet the inside of a body for the first time.
 const OPENED = 'When a picture, their words or your notes show that a body is open or empty inside and its step is still solid, send that body\'s own step again first, with the same id, everything else it had, and "hollow" open on the side you look into. Never cut pockets into a solid body to make it look hollow. Then {"remove"} the pockets and ribs that were only there to imitate the inside, and send the ribs you really see again so that they stand within the new space, from wall to wall.';
 
@@ -310,9 +338,34 @@ export function talkToKeep(talk) {
   return talk.slice(Math.max(0, first - 1));
 }
 
-export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true }) {
+const LAST_SAID = 4; // sentences that come with a quick request
+
+// The box is all of the report that helps to put a stand-in in its place.
+function quickPrompt({ part, talk, report, units, real, standIn }) {
+  const before = talk.filter((t) => !t.fresh && t.who !== 'claude').slice(-LAST_SAID);
+  const n = (v) => +v.toFixed(1);
+  const [a, b] = report?.box ?? [];
+  return [
+    QUICK_GUIDE,
+    '---- THE PART SO FAR ----',
+    `Name: ${part.name}`,
+    `Sizes:\n${sizesTable(part, null)}`,
+    `Steps, in order:\n${stepsList(part)}`,
+    a ? `It reaches from ${JSON.stringify(a.map(n))} to ${JSON.stringify(b.map(n))}.` : '',
+    '---- NOW ----',
+    real ? 'They have the real part in front of them.' : 'There is no real part: they are making it up as they talk.',
+    before.length ? `Said before, and answered already:\n${before.map((t) => t.text).join('\n')}` : '',
+    `NEW words, which may finish the sentence before them:\n${talk.filter((t) => t.fresh).map((t) => t.text).join('\n')}`,
+    `A bare number is in ${units === 'in' ? 'inches' : 'millimetres'}.`,
+    `The id of a new step is "${standIn}", and of a second and third "${standIn}_2" and "${standIn}_3". Use no other new id.`,
+    'Reply with JSON lines only.',
+  ].filter(Boolean).join('\n\n');
+}
+
+export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true, standIn = 'new_1' }) {
   const pictureList = pictures.map((p, i) => `${i + 1}. ${p}`).join('\n');
   if (task === 'judge') return [TASKS.judge, `The part: ${part.name}`, `The pictures:\n${pictureList}`].join('\n\n'); // nothing is modelled, so no guide
+  if (task === 'quick') return quickPrompt({ part, talk, report, units, real, standIn });
   const old = earlierText(talk);
   const fresh = talk.filter((t) => t.fresh);
   return [

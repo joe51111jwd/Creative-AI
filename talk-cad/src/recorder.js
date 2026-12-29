@@ -510,7 +510,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       await Promise.all([...s.pending]);
       return now === s;
     },
-    // Ends the films, if they have not ended yet, and saves the JSON files in `ready` at once. Those in `slow` are promises, and follow
+    // Ends the films, if they have not ended yet, and saves the JSON files in `ready` first. One may be a promise, that does not fail. Those in `slow` are promises, and follow
     // when they are made; one that fails is left out and named in `missing`. Resolves once everything is on disk (or the
     // disk has not been reached for 15 seconds).
     async stop(ready = {}, slow = {}) {
@@ -519,9 +519,9 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       const ending = endFilms(s);
       const making = Object.entries(slow).map(([name, made]) => [name, Promise.resolve(made).catch((e) => void s.event('error', { where: name, text: e.message }))]);
       await ending;
-      for (const [name, blob] of Object.entries(ready)) s.replace(name, blob);
-      s.flush();
       const seconds = s.t() / 1000;
+      for (const [name, blob] of Object.entries(ready)) s.replace(name, await blob);
+      s.flush();
       const onDisk = () => Promise.race([Promise.all([...s.pending]).then(() => true), wait(15000).then(() => false)]);
       await onDisk();
       const missing = [];

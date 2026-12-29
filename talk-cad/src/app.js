@@ -887,7 +887,20 @@ function setSizes(names, change) {
 // After sizes were set, by hand or by the answer `by`. `old` has the sizes from before.
 function noteScale(names, old, by = null) {
   const guessed = names.filter((name) => old[name]?.source === 'guess');
-  if (guessed.some((name) => guessRatio(s.part, name, old[name], scaleSide(), new Set(guessed)))) outOfScale(by);
+  if (!guessed.some((name) => guessRatio(s.part, name, old[name], scaleSide(), new Set(guessed)))) return;
+  outOfScale(by);
+  scaleOwn((part) => {
+    for (const name of names) part.params[name] ??= clone(old[name]);
+    if (!by) return applySizes(part, names.map((param) => ({ param, ...s.part.params[param] })), scaleSide());
+    Object.assign(part.params, Object.fromEntries(names.map((name) => [name, clone(s.part.params[name])])));
+    for (const name of names) scaleGuesses(part, name, old[name], scaleSide(), by.sized, new Set([...by.touched, ...by.slid]));
+  }, by);
+}
+
+// The part without and with what an answer in flight has changed gets the scale the model got, so that this can still be told
+// apart when it is cut off: see takeBackHalf().
+function scaleOwn(change, by = null) {
+  for (const mine of inFlight()) if (mine.own && mine !== by && mine !== by?.words) [mine.own.from, mine.own.to].forEach(change);
 }
 
 // The part has another scale now, so what a comparison changed before that can't be taken back: it would
@@ -2135,6 +2148,7 @@ function changeNow(text, last, clicked, previous) {
     const dropped = mending || aside.length || crew.length;
     // What is still being answered, and the versions kept to fall back on, have the old scale.
     outOfScale();
+    scaleOwn((part) => scaleWhole(part, factor, toSize?.line));
     dropAside();
     dropPieces();
     good.clear();
@@ -2827,18 +2841,20 @@ function takeAhead(mine, left) {
       takeLeft(mine, left);
     });
   }
-  const { stands: [stand, ...others], quicks: asked, lines, before } = ahead;
+  const { stands: [stand, ...others], quicks: asked, lines, before, from, to } = ahead;
   handQuicks(asked, lines, mine);
   ahead = null;
   stand.older.push(...others);
   stand.before = before ?? stand.before;
   mine.stand = stand;
   if (before && past.at(-1) === before) mine.before = before;
+  if (from) mine.own = { from, to, step: before };
   takeLeft(mine, left);
 }
 
 function takeLeft(mine, left) {
   if (!left) return;
+  mine.own = null; // that is without what the words before them put in
   const { stand } = mine;
   if (stand) stand.older.push(...standInsOf(left));
   else mine.stand = left;
@@ -2871,6 +2887,7 @@ function takeSome(mine, stands, apart) {
   if (apart) {
     putOnTop(own);
     mine.before = stand.before = own.before;
+    if (own.from) mine.own = { from: own.from, to: own.to, step: own.before };
     return;
   }
   // They changed the part by hand since, so the stand-ins can't be told apart: the step there is, if any, goes to this request.
@@ -2967,6 +2984,7 @@ function putLanded(mine) {
   mine.before = JSON.stringify({ ...s.part, notes: was.notes }) === JSON.stringify(was) ? null : was;
   if (mine.before) past.push(was);
   mine.alone = { from: clone(was), to: clone(s.part) };
+  mine.own = { from: mine.known ? changedByOthers(was, mine.known.from, mine.known.to) : clone(was), to: clone(s.part), step: mine.known ? mine.own?.step : mine.before };
   if (mine.from) Object.assign(mine, { from: mine.known ? withoutChange(was, mine.known.from, mine.known.to) : clone(was), to: clone(s.part) }); // for judge()
 }
 
@@ -3179,6 +3197,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
     uncompared: task === 'check' && { steps, changed, together, mend },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
     lines: [], quickLines: [], whole: false, // what it has said so far, what its quick answers have put in, and whether a whole model took the place of the sketch it was asked about: see takeSketchPlace()
+    own: null, // the part without and with all that it has changed since it was sent, and its first undo point: see noteAll()
     alone: null, known: null, sealed: new Set(), // the part without and with what it has changed since it landed, the same for what is an undo point already, and the lines of that
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), emptied: new Set(), // joints moved, joints given an end, joints and ties turned round, steps removed, numbers in a step typed over and groups removed whole by hand since it was sent
@@ -3646,6 +3665,15 @@ function noteOwn(mine, was) {
   mine.alone = { from: mine.alone ? changedByOthers(was, mine.alone.from, mine.alone.to) : was, to: clone(s.part) };
 }
 
+// The same for any answer, over all its undo points, for when it is cut off: see takeBackHalf(). What a quick answer changes is its words'.
+function noteAll(mine, was) {
+  if (isAhead(mine)) return; // `ahead` has that itself
+  const owner = mine.words ?? mine;
+  const { own } = owner;
+  const from = own ? changedByOthers(was, own.from, own.to) : { ...was, notes: owner.notes ?? was.notes };
+  owner.own = { from, to: clone(s.part), step: own?.step ?? owner.before };
+}
+
 // What it changed beside an earlier answer stays as it is, as later words know of it. What still comes gets an undo point of its own.
 function seal(mine) {
   if (mine.alone) mine.known = { from: mine.known ? changedByOthers(mine.alone.from, mine.known.from, mine.known.to) : mine.alone.from, to: mine.alone.to };
@@ -3757,6 +3785,45 @@ function landAllEnded() {
   auto.mend = mend;
 }
 
+// The answers that have changed the part and are still being written, the last one to begin first. What has come in of one about
+// a rough sketch is better than the sketch.
+const halfDone = () => (owed ? [] : [turn, ...aside].filter((mine) => mine && !mine.ended && !mine.free && !mine.stopped && (mine.own || mine.before)).sort((a, b) => b.askedAt - a.askedAt));
+
+// The part without what such an answer has changed so far, or null when that cannot be told from what others changed since, or is no model.
+function withoutHalf({ before, own }) {
+  const step = own?.step ?? before;
+  const part = step && past.at(-1) === step ? step : own && withoutChange(s.part, own.from, own.to);
+  return part && hasSteps(part) ? part : null;
+}
+
+// Takes that out of the model, with its undo points. Returns whether it did.
+function takeBackHalf(mine) {
+  if (!withoutHalf(mine)) return false;
+  const { from, to, step } = mine.own ?? { step: mine.before };
+  Object.assign(mine, { from, to, before: step });
+  if (!takeOutAnswer(mine)) return false;
+  while (past.length && JSON.stringify(past.at(-1)) === JSON.stringify(s.part)) past.pop(); // a later undo point of the same answer
+  good.clear();
+  rebuild();
+  draw();
+  return true;
+}
+
+function sayTakenBack() {
+  const text = 'The last change was not finished, so I saved the model from before it.';
+  say(text);
+  s.talk.push({ who: 'claude', text });
+}
+
+// What they asked for stays as far as it has come, unless the part has more wrong with it than without that.
+async function takeBackIfWorse(mine) {
+  const without = withoutHalf(mine);
+  if (!without) return;
+  const worse = !hasSteps(s.part) || await Promise.all([without, s.part].map((part) => engine.problemsOf(clone(part))))
+    .then(([before, after]) => gotWorse({ problems: before }, { problems: after }, true), () => false);
+  if (worse && takeBackHalf(mine)) sayTakenBack();
+}
+
 // Whether something they said that it does not know of has changed the part. replaceSketch() has that asked again.
 const wordsSince = (mine) => s.talk.some((t) => t.who === 'person' && (t.changed || t.size) && !mine.talk.includes(t));
 
@@ -3862,7 +3929,7 @@ function takeOutAnswer(mine) {
     takeOutStandIns(stand);
     stand.before = null;
   }
-  Object.assign(mine, { before: null, notes: null, from: null, to: null, alone: null, known: null }); // what still comes gets an undo step of its own
+  Object.assign(mine, { before: null, notes: null, from: null, to: null, own: null, alone: null, known: null }); // what still comes gets an undo step of its own
   mine.sent.clear();
   mine.said.forEach((t) => delete t.changed);
   forgetOrder(mine.said);
@@ -4402,7 +4469,7 @@ function takeOn(given, mine, replaces = null) {
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   const had = s.part.features.length;
   const old = s.part.params[line.param];
-  const was = (isNoted(mine) || isAhead(mine) || mine.now || mine.joined) && clone(s.part);
+  const was = clone(s.part);
   if (s.part.joints?.some((j) => j.id === replaces)) { // no longer when giveWay() has given it the new id
     const bare = withoutJoint(s.part, replaces);
     if (applyLine(clone(bare), line).kind !== 'error') s.part = bare;
@@ -4507,6 +4574,7 @@ function takeOn(given, mine, replaces = null) {
   noteChange(isAhead(mine) ? ahead : mine, was);
   intoLaterSteps(mine, was, line);
   if (mine.now) noteOwn(mine, was);
+  if (visible || (mine.words ?? mine).own) noteAll(mine, was);
   draw();
   return res;
 }
@@ -4521,7 +4589,7 @@ function settleJoints(mine) {
   if (!(mine.before || mine.sent.size)) return;
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   if (standsClosed(mine)) closeSent(s.part, mine.sent, mine.stood ?? mine.part.joints);
-  const was = (mine.now || mine.joined) && clone(s.part);
+  const was = clone(s.part);
   const moved = settleSent(s.part, mine.sent, mine.turned);
   mine.sent.clear();
   if (!moved) return;
@@ -4532,6 +4600,7 @@ function settleJoints(mine) {
   auto.idle = 0;
   if (mine.task !== 'piece') rebuild();
   if (mine.now) noteOwn(mine, was);
+  noteAll(mine, was);
   draw();
 }
 
@@ -5199,16 +5268,26 @@ async function finishRecording() {
   saving = true;
   starting(true);
   notSaved(); // Stop was pressed twice, or Claude cannot be asked
+  settleTurn();
+  const half = halfDone();
+  const words = half.find((mine) => mine.said.length);
+  const taken = half.filter((mine) => mine !== words && takeBackHalf(mine)); // nobody asked for these
   landAllEnded();
   stopTurn();
+  if (taken.length) sayTakenBack();
   rec.saving();
   forgetKept(); // Stop can't be pressed again
   if (askHidden()) s.ask = { text: '', params: [] }; // or it would show after a reload
-  const project = projectFile();
-  const files = s.part.features.length ? { 'model.step': engine.export(s.part, 'step'), 'model.stl': engine.export(s.part, 'stl') } : {};
-  s.filed = asFiled(s.part);
-  save();
-  const done = await recorder.stop(project, files);
+  const makeFiles = () => {
+    const files = { ...projectFile(), ...(s.part.features.length && { 'model.step': engine.export(s.part, 'step'), 'model.stl': engine.export(s.part, 'stl') }) };
+    s.filed = asFiled(s.part);
+    save();
+    return files;
+  };
+  // The films end now, also when it is still to be found out which model is kept.
+  const made = words && takeBackIfWorse(words).then(makeFiles);
+  const { 'project.json': project, ...models } = made ? Object.fromEntries(['project.json', 'model.step', 'model.stl'].map((name) => [name, made.then((files) => files[name])])) : makeFiles();
+  const done = await recorder.stop({ 'project.json': project }, models);
   saving = false;
   forgetKept();
   starting(false);

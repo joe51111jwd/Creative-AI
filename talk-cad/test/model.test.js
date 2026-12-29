@@ -1408,6 +1408,40 @@ test('the distance between equal things is changed at once', () => {
   assert.equal(quickEdit('the holes are 45 mm center to center', withParams({ a: size('Hole gap', 30), b: size('Hole spacing', 40) })).param, 'b');
 });
 
+test('equal things are moved apart or together at once, with a number or without', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ s: size('Hole spacing', 40), d: size('Hole diameter', 6), g: size('Rib gap', 10), l: size('Slot pitch', 1, 'in'), o: size('Distance between posts', 30), x: size('Peg spacing X', 20), y: size('Peg spacing Y', 20) });
+  const edit = (said) => quickEdits(said, p)?.map((l) => [l.param, l.value, l.source]) ?? null;
+  const cases = [
+    ['move the holes 50 mm apart', 's', 50, 'said'],
+    ['put the holes 50 mm apart', 's', 50, 'said'],
+    ['set the holes 50 mm apart', 's', 50, 'said'],
+    ['can you move the holes 50 mm apart', 's', 50, 'said'],
+    ['no, move the holes 50 mm apart', 's', 50, 'said'],
+    ['make the holes further apart', 's', 48],
+    ['Move the holes farther apart, please.', 's', 48],
+    ['can you move the holes further apart', 's', 48],
+    ['I want to put all the holes further apart', 's', 48],
+    ['the holes should be further apart', 's', 48],
+    ['make the holes closer together', 's', 32],
+    ['make the holes a bit closer together', 's', 36],
+    ['move the holes a little further apart', 's', 44],
+    ['make the ribs slightly further apart', 'g', 11],
+    ['move the slots closer together', 'l', 0.8],
+    ['move the posts further apart', 'o', 36],
+  ];
+  for (const [said, param, value, source = 'guess'] of cases) assert.deepEqual(edit(said), [[param, value, source]], said);
+  assert.deepEqual(edit('move the holes 50 mm apart and the ribs 12 mm apart'), [['s', 50, 'said'], ['g', 12, 'said']]);
+
+  const toClaude = [
+    'move the holes 5 mm to the left', 'can you move the holes 5 mm to the left', 'no, move the holes 5 mm to the left', 'move the holes 5 mm further apart', 'move the holes 5 mm closer together', 'move the holes apart',
+    'move the pegs further apart', 'move the pegs 25 mm apart', 'move the bosses further apart', 'move them further apart', // two spacings, or none
+    'make the holes further apart?', 'are the holes further apart', "don't move the holes further apart", 'maybe move the holes further apart', 'maybe move the holes 50 mm apart',
+    'make the holes much further apart', 'make the holes further apart at the base', 'make the holes further apart again', 'make the holes further apart instead', 'move the holes closer to the edge',
+  ];
+  for (const said of toClaude) assert.equal(edit(said), null, said);
+});
+
 test('a size is changed at once by a verb such as increase or reduce', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Length', 100), w: size('Width', 40), t: size('Wall thickness', 3), h: size('Overall height', 20), b: size('Base height', 8), r: size('Arm length', 50), a: size('Tilt angle', 30, 'deg') });

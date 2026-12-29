@@ -1492,8 +1492,9 @@ const LEAD = new RegExp(`^(?:(?:${POLITE}) )+`);
 // The point in "I mean .5 inch" is part of the number.
 const GAP = '(?:[\\s,!]|\\.(?!\\d))+';
 const CORRECTING_START = new RegExp(`^\\s*(?:(?:(?:${POLITE}|no|oh)${GAP})*(?:sorry|wait|i mean)${GAP})+`, 'i');
-const REQUEST = new RegExp(`^(?:(?:(?:can|could|would) you|(?:can|could) we) (?:(?:just|please|now) )*(?=${VERB}|space )|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space )|(?!to |you )))`);
-const STATEMENT = new RegExp(`^(?:${VERB}|space the |it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
+const SPACES = '(?:move|put) the .+ (?:apart|together)(?= |$)'; // "move the holes 5 mm to the left" is no size
+const REQUEST = new RegExp(`^(?:(?:(?:can|could|would) you|(?:can|could) we) (?:(?:just|please|now) )*(?=${VERB}|space |${SPACES})|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space |${SPACES})|(?!to |you )))`);
+const STATEMENT = new RegExp(`^(?:${VERB}|space the |${SPACES}|it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
 const SHOULD_BE = /(?<=^| )(?:(?:(?:needs?|has|have) )?to|must) be(?= |$)/g;
 const SUPPOSED = /(?: is| are|'s|'re) supposed to be(?= |$)/g;
 // "The hole has a radius of 4 mm" is "the hole radius is 4 mm". "Make a knob that has a radius of 4 mm" asks for a new one.
@@ -1541,7 +1542,7 @@ const equalsAsWord = (text) => (text.includes('?') ? text : text.replace(EQUALS_
 // "maybe make the wall 3 mm", "I think a 5 mm hole". Nor is an amount clear with these: "I think it's 10 mm too long".
 const anyCase = (choices) => new RegExp(`\\b(?:${choices.replaceAll("'", "['’]")})\\b`, 'gi');
 const [ROUGHLY_SAID, AROUND_SAID, TENTATIVE_SAID, OR_SO] = [ROUGHLY, AROUND, TENTATIVE, 'or so'].map(anyCase);
-const SUGGESTS = new RegExp(`^(?:${VERB}|(?:an?|go|use|give|with|let's|can|could|would) )`);
+const SUGGESTS = new RegExp(`^(?:${VERB}|${SPACES}|(?:an?|go|use|give|with|let's|can|could|would) )`);
 const CHOOSES = /\b(?:go with|use|try|(?:want|would like|['’]d like)\b.* for)\b/i;
 function withoutDoubt(text) {
   if (text.includes('?')) return text;
@@ -1612,7 +1613,7 @@ function editAsGiven(spoken, part, fallbackUnit, asked) {
 }
 
 // "Make it 10 mm longer instead" may count from the size before the last change, which is not known here.
-const BY_SOME = new Set(['by', 'add', 'take', 'remove', 'cut', 'shave', 'too', 'as', 'percent', 'times', 'twice', 'fewer', 'double', 'triple', 'halve', ...Object.keys(GROWS), ...Object.keys(SHRINKS)]);
+const BY_SOME = new Set(['by', 'add', 'take', 'remove', 'cut', 'shave', 'too', 'as', 'percent', 'times', 'twice', 'fewer', 'double', 'triple', 'halve', 'further', 'farther', 'together', ...Object.keys(GROWS), ...Object.keys(SHRINKS)]);
 const BY_VERB = new Set(['bring', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
 function changesInstead(text) {
   const w = words(text);
@@ -1791,7 +1792,7 @@ function countChangedBy(text, w, { value, unit, from, to }, part) {
 
 // The sentences that say how far equal things are from each other, which is the # in them: "space the ribs 12 mm apart".
 // "Make holes 45 mm apart" asks for new ones.
-const APART = /^(?:(?:make|set|space) )?the (?<thing>.+?)(?: are| should be)?(?: spaced)? # (?:apart|(?:apart )?(?<centers>cent(?:er|re)[- ]to[- ]cent(?:er|re)|on[- ]cent(?:er|re)s?))$/;
+const APART = /^(?:(?:make|set|space|move|put) )?the (?<thing>.+?)(?: are| should be)?(?: spaced)? # (?:apart|(?:apart )?(?<centers>cent(?:er|re)[- ]to[- ]cent(?:er|re)|on[- ]cent(?:er|re)s?))$/;
 const BETWEEN = new Set(['spacing', 'distance', 'pitch', 'gap', 'apart']);
 // With these a label is about something else as well: "Hole to edge distance", "Distance between hole and slot".
 const ELSEWHERE = new Set(['from', 'to', 'and', 'edge', 'edges']);
@@ -1816,7 +1817,11 @@ function isBetween(label, thing) {
 // A gap is the clear space between two things, so it is not what "center to center" gives.
 function spacingsMeant(w, { from, to }, part) {
   const { thing, centers } = APART.exec(bareSentence([...w.slice(0, from), '#', ...w.slice(to)]))?.groups ?? {};
-  if (!thing) return null;
+  return thing ? spacingsOf(thing, part, centers) : null;
+}
+
+// The names of the lengths between these things, without the gaps when it is about their `centers`.
+function spacingsOf(thing, part, centers) {
   const named = pieceWords(thing.replaceAll('-', ' '));
   return Object.entries(part.params)
     .filter(([, p]) => Object.hasOwn(MM, p.unit) && named.length && isBetween(p.label, named) && !(centers && /\bgap\b/i.test(p.label)))
@@ -1998,6 +2003,25 @@ function changedBySome(text, w, part, asked) {
   return changedLine(meant, someMore(p.value, p.unit, bit ? SOME_PERCENT.bit : SOME_PERCENT.plain, grows));
 }
 
+// The sentences that change the distance between equal things without a number: "move the holes a bit further apart".
+const FURTHER = '(?:(?<further>further|farther) apart|closer together)';
+const SPACED_BY_SOME = [
+  new RegExp(`^(?:make|set|space|move|put) the (?<thing>.+?)${SOME} ${FURTHER}$`),
+  new RegExp(`^the (?<thing>.+?) should be${SOME} ${FURTHER}$`),
+];
+
+// "Make the holes further apart" as the new distance between them, when just one size can be meant.
+function spacedBySome(text, w, part) {
+  if (text.includes('?')) return null;
+  const sentence = bareSentence(w);
+  const { thing, bit, further } = SPACED_BY_SOME.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
+  const spacings = thing ? spacingsOf(thing, part) : [];
+  if (spacings.length !== 1) return null;
+  const p = part.params[spacings[0]];
+  if (!Object.hasOwn(FINE_STEP, p.unit)) return null;
+  return changedLine([spacings[0], p], someMore(p.value, p.unit, bit ? SOME_PERCENT.bit : SOME_PERCENT.plain, Boolean(further)));
+}
+
 // What is wrong with a size, and then the new one, which is the # in it: "the wall is too thick, make it 2 mm".
 const WRONG_THEN = /^(?<wrong>.+? too \w+)(?: (?:so|and|then|now|just|please))*(?: (?:(?:can|could|would) you|let's))?(?: (?:just|please))*(?: (?:make|set|change) (?:it|that|them)(?: to)?| (?:(?:it|that|they) )?should be)(?: (?:about|exactly))? #$/;
 
@@ -2106,6 +2130,7 @@ function holeSizeNamed(named, part) {
 // or "4 mm in thickness". A change by an amount is worked out by changedBy(), and one by a factor by
 // changedByFactor(). "A little thicker" and "too thin" are worked out by changedBySome(), and "too thick, make it 2 mm" by changedAsWrong(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
 // "two more ribs" changes it, see countChangedBy(), and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
+// "Further apart" and "closer together" are worked out by spacedBySome().
 // Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
 // a "half" without a unit, unless it clearly changes the present size, see isShare(), and a
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
@@ -2200,7 +2225,7 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
   const readAnswer = () => read && answer(asked[0], read.size, read.words, part, fallbackUnit);
   // "This one is 45" seems to have two numbers.
   if (sizes.length === 2) return changedFrom(w, sizes, part, fallbackUnit, asked) ?? corrected(text, w, sizes, part, fallbackUnit, asked) ?? readAnswer();
-  if (!sizes.length) return changedBySome(text, w, part, asked);
+  if (!sizes.length) return changedBySome(text, w, part, asked) ?? spacedBySome(text, w, part);
   if (sizes.length !== 1) return null;
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;
@@ -2495,7 +2520,7 @@ function againCounts(text) {
   const w = words(text);
   if (!w.includes('again')) return false;
   if (w.some((t, i) => t === 'as' && w[i + 2] === 'again')) return true;
-  return w.some((t) => Object.hasOwn(GROWS, t) || Object.hasOwn(SHRINKS, t)) && !readSizes(text).sizes.length;
+  return w.some((t) => Object.hasOwn(GROWS, t) || Object.hasOwn(SHRINKS, t) || ['further', 'farther', 'closer'].includes(t)) && !readSizes(text).sizes.length;
 }
 
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().

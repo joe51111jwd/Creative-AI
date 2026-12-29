@@ -74,6 +74,15 @@ function alongArc(a, via, b) {
   });
 }
 
+// A point on the arc that leaves a in the direction `way` and ends at b: its middle.
+function arcMiddle(a, way, b) {
+  const [x, y] = [b[0] - a[0], b[1] - a[1]];
+  const half = Math.atan2(way[0] * y - way[1] * x, way[0] * x + way[1] * y) / 2;
+  const [cos, sin] = [Math.cos(half), Math.sin(half)];
+  const k = Math.hypot(x, y) / (2 * cos * Math.hypot(...way));
+  return [a[0] + (way[0] * cos - way[1] * sin) * k, a[1] + (way[0] * sin + way[1] * cos) * k];
+}
+
 // A row of points along a curve that goes through `spans` + 1 points.
 function alongCurve(curve, spans) {
   const steps = spans * 30;
@@ -117,25 +126,27 @@ export function createKernel(r) {
     return Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-6 ? [...kept, p] : kept;
   }, [from]);
 
-  // One smooth curve through all points: a cubic spline that ends straight. Its
+  // One smooth curve through all points: a cubic spline that ends straight, and
+  // starts straight too unless it has to leave in the direction `way`. Its
   // knots are spaced by the root of the distance, because replicad's own
   // drawPointsInterpolation bulges far out between points at uneven distances.
-  function smoothCurve(points) {
+  function smoothCurve(points, way) {
     const m = points.length - 1;
     const t = [0];
     for (let i = 1; i <= m; i++) t.push(t[i - 1] + Math.sqrt(Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])));
     const step = (i) => t[i + 1] - t[i];
     const bend = [0, 1].map((k) => { // the second derivative at each point
       const slope = (i) => (points[i + 1][k] - points[i][k]) / step(i);
-      const up = [0];
-      const rest = [0];
+      const speed = way && (way[k] / Math.hypot(...way)) * Math.hypot(points[1][0] - points[0][0], points[1][1] - points[0][1]) / step(0);
+      const up = [way ? 0.5 : 0];
+      const rest = [way ? (3 * (slope(0) - speed)) / step(0) : 0];
       for (let i = 1; i < m; i++) {
         const pivot = 2 * (step(i - 1) + step(i)) - step(i - 1) * up[i - 1];
         up[i] = step(i) / pivot;
         rest[i] = (6 * (slope(i) - slope(i - 1)) - step(i - 1) * rest[i - 1]) / pivot;
       }
       const out = Array(m + 1).fill(0);
-      for (let i = m - 1; i > 0; i--) out[i] = rest[i] - up[i] * out[i + 1];
+      for (let i = m - 1; i >= 0; i--) out[i] = rest[i] - up[i] * out[i + 1];
       return out;
     });
     const within = (i, top) => Math.min(Math.max(i, 0), top);
@@ -296,7 +307,7 @@ export function createKernel(r) {
         let closing = list.length + 1;
         const sides = []; // numbered as in the list: side 1 runs from the start to the first point
         const moved = (p) => Math.hypot(p[0] - here[0], p[1] - here[1]) > 1e-6;
-        const curved = list.some((seg) => seg.curve);
+        const curved = list.some((seg) => seg.curve || seg.smooth); // needs roundCorner
         const corner = (rad) => (curved ? roundCorner(rad) : rad);
         const all = curved && s.r !== undefined ? num(s.r) : 0; // the radius on every corner that has none of its own
         let first = s.start?.[2] ? num(s.start[2]) : all; // the radius on the corner it starts and ends at
@@ -306,9 +317,15 @@ export function createKernel(r) {
           const rad = seg.r ?? (seg.arc ? undefined : to[2]);
           const round = rad === undefined ? all : num(rad);
           const through = seg.curve ? curvePoints(here, seg.curve.map((p) => p.slice(0, 2).map(num))) : [];
-          if (through.length > 2) {
+          // The direction to carry on in; the first segment has none.
+          const way = seg.smooth ? pen.pendingCurves.at(-1)?.tangentAt(1) : undefined;
+          const next = through[1] ?? end;
+          const [du, dv] = [next[0] - here[0], next[1] - here[1]];
+          const aside = way && Math.atan2(way[0] * dv - way[1] * du, way[0] * du + way[1] * dv);
+          if (way && moved(next) && Math.PI - Math.abs(aside) < 1e-3) throw new Error(`side ${i + 1} cannot be smooth, because it goes straight back along the side before it`);
+          if (through.length > (way ? 1 : 2)) {
             // Added as one curve, so that it becomes one face.
-            const curve = smoothCurve(through);
+            const curve = smoothCurve(through, way);
             sides.push({ n: i + 1, pts: alongCurve(curve, through.length - 1) });
             pen.saveCurve(curve);
             pen.pointer = here = through.at(-1);
@@ -323,7 +340,9 @@ export function createKernel(r) {
             return;
           }
           if (!moved(end)) return;
-          const via = seg.arc && seg.via.map(num);
+          if (seg.arc && !way && !Array.isArray(seg.via)) throw new Error(`side ${i + 1} is an arc and needs a "via" point, or "smooth":true with a side before it`);
+          const straight = !seg.arc || (way && Math.abs(aside) < 1e-4);
+          const via = straight ? undefined : way ? arcMiddle(here, way, end) : seg.via.map(num);
           if (via) pen.threePointsArcTo(end, via);
           else pen.lineTo(end);
           sides.push({ n: i + 1, pts: via ? alongArc(here, via, end) : [here, end] });

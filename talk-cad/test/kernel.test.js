@@ -1239,3 +1239,74 @@ test('a curve that crosses another side is refused, and a band follows a curve',
   assert.equal(band.pieces, 1);
   assert.ok(band.volume > 0 && band.volume < archOf(archShape).volume * 0.25, `${band.volume}`);
 });
+
+// The angle in degrees between the two side faces that meet at [x, z].
+const kinkAt = (out, [x, z]) => {
+  const found = [];
+  for (let i = 0; i < out.vertices.length; i += 3) {
+    const [vx, , vz] = out.vertices.slice(i, i + 3);
+    const n = out.normals.slice(i, i + 3);
+    if (Math.hypot(vx - x, vz - z) < 1e-3 && Math.abs(n[1]) < 0.5) found.push(Math.atan2(n[2], n[0]));
+  }
+  assert.ok(found.length >= 4, `two faces meet at ${x}, ${z}`);
+  return Math.max(...found.map((a) => Math.abs(Math.atan2(Math.sin(a - found[0]), Math.cos(a - found[0]))))) * (180 / PI);
+};
+const sideFaces = ({ lines }) => segments({ lines }).filter(([a, b]) => Math.abs(a[1] - b[1]) > 1e-3).length;
+
+test('a smooth arc carries on from the side before it', () => {
+  const bend = archOf(outline([0, 0], [40, 0], { arc: [60, 20], smooth: true }, [60, 40], [0, 40]));
+  clean(bend);
+  assert.ok(kinkAt(bend, [40, 0]) < 0.5);
+  near(bend.volume, 20 * (60 * 40 - (400 - PI * 100)));
+  assert.ok(kinkAt(archOf(outline([0, 0], [40, 0], { arc: [60, 20], via: [52, 6] }, [60, 40], [0, 40])), [40, 0]) > 0.5);
+  // From a slanted line, from another arc, and more than half a circle.
+  const chain = archOf(outline([0, 0], [40, -10], { arc: [60, 10], smooth: true }, { arc: [50, 40], smooth: true }, [0, 40]));
+  clean(chain);
+  for (const p of [[40, -10], [60, 10]]) assert.ok(kinkAt(chain, p) < 0.5);
+  const round = archOf(outline([0, 0], [40, 0], { arc: [30, 30], smooth: true }, [0, 30]));
+  clean(round);
+  assert.ok(kinkAt(round, [40, 0]) < 0.5);
+  // Straight ahead it is a line.
+  near(archOf(outline([0, 0], [20, 0], { arc: [40, 0], smooth: true }, [40, 10], [0, 10])).volume, 20 * 400);
+});
+
+test('a smooth curve carries on from the side before it, through all its points', () => {
+  const points = [[60, 8], [75, 25], [80, 50]];
+  const shape = (curve, ...more) => outline([0, 0], [40, 0], ...more, { curve, smooth: true }, [0, 50]);
+  const out = archOf(shape(points), {}, { fine: true });
+  clean(out);
+  assert.ok(kinkAt(out, [40, 0]) < 0.5);
+  assert.equal(sideFaces(out), 4);
+  for (const p of points) assert.ok(Math.min(...segments(out).map((s) => fromLine(p, s))) < 0.05, `misses ${p}`);
+  assert.ok(kinkAt(archOf(outline([0, 0], [40, 0], { curve: points }, [0, 50])), [40, 0]) > 0.5);
+  const single = archOf(shape([[80, 50]]));
+  clean(single);
+  assert.ok(kinkAt(single, [40, 0]) < 0.5);
+  const afterArc = archOf(shape(points, { arc: [50, 3], smooth: true }));
+  clean(afterArc);
+  assert.ok(kinkAt(afterArc, [50, 3]) < 0.5);
+});
+
+test('smooth goes with rounded corners elsewhere in the path', () => {
+  const to = [[40, 0], { arc: [60, 20], smooth: true }, [60, 40], [0, 40]];
+  const sharp = archOf(outline([0, 0], ...to));
+  const all = archOf({ ...outline([0, 0], ...to), r: 4 });
+  clean(all);
+  near(sharp.volume - all.volume, 3 * 20 * 16 * (1 - PI / 4), 1e-3); // three square corners
+  assert.ok(kinkAt(all, [40, 0]) < 0.5);
+  const own = archOf(outline([0, 0], [40, 0, 4], ...to.slice(1)));
+  clean(own);
+  near(own.volume, sharp.volume);
+});
+
+test('smooth is ignored on a first segment, and reported where it cannot be met', () => {
+  const half = (more) => archOf(outline([-5, 0], { arc: [5, 0], via: [0, 5], ...more }, [0, -5])).volume;
+  near(half({ smooth: true }), half({}));
+  near(archOf(outline(arch[0], { ...over, smooth: true }, [80, 0], [-80, 0])).volume, archOf(archShape).volume);
+  const text = (...to) => archOf(outline([0, 0], ...to)).problems[0].text;
+  const back = 'side 2 cannot be smooth, because it goes straight back along the side before it';
+  assert.equal(text([40, 0], { arc: [10, 0], smooth: true }, [0, 40]), back);
+  assert.equal(text([40, 0], { curve: [[10, 0], [0, 20]], smooth: true }, [0, 40]), back);
+  assert.match(text([40, 0], { arc: [60, 20] }, [0, 40]), /^side 2 is an arc and needs a "via" point/);
+  assert.match(text({ arc: [60, 20], smooth: true }, [0, 40]), /^side 1 is an arc and needs a "via" point/);
+});

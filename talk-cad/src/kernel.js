@@ -197,6 +197,7 @@ export function createKernel(r) {
   // For each of the last builds looked over; the first also takes what a look that was cut short found.
   let compared = []; // whether one step's solids stick out through another's wall, by pair
   let sunk = []; // the step whose solid each spring lies in, or null
+  const shares = new WeakMap(); // body -> body -> what the two have in common, or null; a changed body is a new one
   // Gives every body of the last build, moved on its joint: all together, with the springs
   // apart, and one entry for each group: [{ group, solids, springs }].
   let shown = () => ({ bodies: [], body: null, solid: null, springs: [] });
@@ -2104,11 +2105,14 @@ export function createKernel(r) {
     };
   }
 
+  const bothOf = (a, b) => JSON.stringify([a, b].sort());
+
   // Compares every hollow step with every other step that adds a solid, before
   // the joints turn them. `made` has the solids of each step, in order. Pauses after each
   // pair it had to work out. That is noted at once, and old builds are only forgotten at
-  // the end, so that a look which is cut short leaves all that is known.
-  function* findSticking(made) {
+  // the end, so that a look which is cut short leaves all that is known. `told` gets the
+  // groups of each two bodies it reports.
+  function* findSticking(made, told) {
     const now = new Map();
     const hollows = made.filter((m) => m.bodies);
     if (!hollows.length) return [];
@@ -2132,11 +2136,65 @@ export function createKernel(r) {
         }
         now.set(pair, out);
         if (fresh) (compared[0] ??= new Map()).set(pair, out);
-        if (out) found.push({ id: m.id, level: 'warning', text: `"${m.id}" sticks out through the wall of "${h.id}"` });
+        if (out) {
+          found.push({ id: m.id, level: 'warning', text: `"${m.id}" sticks out through the wall of "${h.id}"` });
+          if (!m.core) told.add(bothOf(m.group, h.group));
+        }
         if (fresh) yield;
       }
     }
     compared = remember(compared, now);
+    return found;
+  }
+
+  // ---------- groups that run through each other ----------
+
+  // Bodies that only touch may still share a sliver: less deep than this in mm, or smaller in mm3.
+  const SLIVER = { deep: 0.05, volume: 1 };
+
+  const sidesOf = ([from, to]) => add(to, from, -1);
+
+  // How deep two bodies run through each other, along which axis and with what volume, or null.
+  function sharedBy(a, b) {
+    const [p, q] = [a, b].map(looseBox);
+    const room = [p[0].map((v, k) => Math.max(v, q[0][k])), p[1].map((v, k) => Math.min(v, q[1][k]))];
+    if (Math.min(...sidesOf(room)) < SLIVER.deep) return null;
+    const common = pieces(a.intersect(b, { simplify: false }));
+    const volume = common.reduce((sum, s) => sum + r.measureVolume(s), 0);
+    if (volume < SLIVER.volume) return null;
+    const sides = sidesOf(common.map((s) => s.boundingBox.bounds).reduce(join));
+    const deep = Math.min(...sides);
+    return deep < SLIVER.deep ? null : { deep, axis: 'XYZ'[sides.indexOf(deep)], volume };
+  }
+
+  // Compares the finished bodies of every two groups, before the joints turn them, but not
+  // those in `told`. Springs are left to findSunkSprings(). Pauses as findSticking() does.
+  function* findRunThrough(groups, told) {
+    const found = [];
+    const full = [...groups].filter(([, { body }]) => body?.solids.length).sort(([a], [b]) => !a - !b); // the fixed body is named last
+    for (const [i, [group, { body }]] of full.entries()) {
+      if (!shares.has(body)) shares.set(body, new WeakMap());
+      const known = shares.get(body);
+      for (const [other, { body: second }] of full.slice(i + 1)) {
+        if (told.has(bothOf(group, other))) continue;
+        const fresh = !known.has(second);
+        if (fresh) {
+          let out = null;
+          try {
+            out = sharedBy(body, second);
+          } catch {
+            // the shapes cannot be compared, and the part itself is fine
+          }
+          known.set(second, out);
+        }
+        const shared = known.get(second);
+        if (shared) {
+          const volume = shared.volume.toLocaleString('en-US', { maximumSignificantDigits: 2 });
+          found.push({ id: null, level: 'warning', text: `"${group}" and ${other ? `"${other}"` : 'the fixed body'} run through each other by about ${+shared.deep.toFixed(1)} mm along ${shared.axis}, ${volume} mm3` });
+        }
+        if (fresh) yield;
+      }
+    }
     return found;
   }
 
@@ -2259,9 +2317,9 @@ export function createKernel(r) {
   // Rebuilds each group from the first step that none of its kept chains has. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
   // id of each step just before it is built. With `later`, copies that miss the part, parts
-  // that stick out and springs without room are not looked for: check() does that, and returns
-  // only those problems. It is a generator that pauses after each comparison, and may be left
-  // there for a newer build.
+  // that stick out, groups that run through each other and springs without room are not looked
+  // for: check() does that, and returns only those problems. It is a generator that pauses
+  // after each comparison, and may be left there for a newer build.
   // `forFile` makes only the bodies that step() and stl() write, without what the screen
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
@@ -2329,7 +2387,13 @@ export function createKernel(r) {
     keep(chains, changed);
     if (!forFile) {
       check = function* () {
-        return [...yield* findMissing(rows), ...yield* findSticking(stepSolids), ...yield* findSunkSprings(chains, groups, stepSolids)];
+        const told = new Set();
+        return [
+          ...yield* findMissing(rows),
+          ...yield* findSticking(stepSolids, told),
+          ...yield* findRunThrough(groups, told),
+          ...yield* findSunkSprings(chains, groups, stepSolids),
+        ];
       };
     }
     if (!later) problems.push(...finish(check()));

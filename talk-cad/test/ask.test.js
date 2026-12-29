@@ -13,14 +13,25 @@ import { buildPrompt, GUIDE, QUICK_GUIDE, WORDS_GUIDE } from '../src/prompt.js';
 // the real one, it reads its sign-in once, when it starts.
 const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-ask-'));
 const before = process.env.PATH;
-const [signIn, starts] = ['sign-in', 'starts'].map((f) => path.join(dir, f));
+const signIn = path.join(dir, 'sign-in');
 writeFileSync(signIn, 'in');
-writeFileSync(starts, '');
+
+// Where the processes write that they have started. One that is told to stop may still get to it, so those started
+// after a new round began write in a file of their own.
+let rounds = 0;
+let starts;
+function newRound() {
+  ask.close();
+  starts = path.join(dir, `starts-${++rounds}`);
+  writeFileSync(starts, '');
+  process.env.ASK_TEST_STARTS = starts;
+}
+newRound();
 writeFileSync(path.join(dir, 'claude'), `#!${process.execPath}
 if (process.argv[2] === 'auth') return console.log('{"loggedIn":true}');
 const fs = require('node:fs');
 const signedIn = fs.readFileSync(${JSON.stringify(signIn)}, 'utf8') === 'in';
-fs.appendFileSync(${JSON.stringify(starts)}, [${JSON.stringify(QUICK_GUIDE)}, ${JSON.stringify(WORDS_GUIDE)}].map((guide, i) => process.argv.some((arg) => arg.includes(guide)) && 'qw'[i]).find(Boolean) || 'x'); // 'q' for the quick guide, 'w' for the one for words alone
+fs.appendFileSync(process.env.ASK_TEST_STARTS, [${JSON.stringify(QUICK_GUIDE)}, ${JSON.stringify(WORDS_GUIDE)}].map((guide, i) => process.argv.some((arg) => arg.includes(guide)) && 'qw'[i]).find(Boolean) || 'x'); // 'q' for the quick guide, 'w' for the one for words alone
 let sent = '';
 process.stdin.on('data', (d) => (sent += d)).on('end', () => {
   if (!sent) return;
@@ -61,6 +72,7 @@ process.env.PATH = `${dir}${path.delimiter}${before}`;
 test.after(() => {
   ask.close();
   process.env.PATH = before;
+  delete process.env.ASK_TEST_STARTS;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -84,8 +96,7 @@ async function startedNow(count) {
 
 // On a busy computer a process can take seconds to start, which is no silence of a running one.
 async function startedAhead(ready = 1) {
-  ask.close();
-  writeFileSync(starts, '');
+  newRound();
   ask.warm({ ready });
   return startedNow(ready + 1); // and the quick one
 }
@@ -185,8 +196,7 @@ test('after a sign-in failure the next try uses the new sign-in', async () => {
 });
 
 test('more are started ahead when the page asks for them, up to five and the quick one', async () => {
-  ask.close();
-  writeFileSync(starts, '');
+  newRound();
   ask.warm({ ready: 50 });
   assert.equal(await startedNow(6), 'qxxxxx');
   ask.warm();

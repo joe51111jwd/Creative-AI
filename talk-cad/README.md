@@ -96,7 +96,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/coil.js` | draws a coil spring at any length without the CAD engine, fast enough for a moving part |
 | `src/gear.js` | works out the outline of a gear with curved teeth that mesh, flat or as a cone |
 | `src/gear-tooth.js` | works out the outline of a gear drawn as a shape, and of the toothed rack that fits it |
-| `src/bought.js` | the real sizes of parts that are bought: hobby servos and their horns, stepper motors, small gear motors, ball bearings, screws and nuts |
+| `src/bought.js` | the real sizes of parts that are bought: hobby servos and their horns, stepper motors, small gear motors, ball bearings, toothed belt pulleys, screws and nuts |
 | `src/belt.js` | works out the line of a belt or chain that runs tight round its pulleys, and its length |
 | `src/meshing.js` | tells when two gears that turn together cannot mesh: their distance, ratio, module or height does not fit |
 | `src/belt-check.js` | tells when two pulleys on one belt are tied with the wrong ratio, or not tied at all |

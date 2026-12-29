@@ -145,6 +145,25 @@ const nut = (d, af, h) => ({
   hollows: [{ d, at: [0, 0], from: 0, to: h }],
 });
 
+// A pulley for a toothed GT2 belt, which has a tooth every 2 mm. "at" is the middle of the seat on the line of the shaft, so that
+// pulleys on one belt share that height, and the hub points the way "axis" does. The teeth are a smooth seat as wide as over their
+// tips, where the belt runs. The set screws sit in the hub and are not modelled. An opening leaves the belt room between the rims.
+//   seat: how wide it is between the rims    rim: { d, t }    hub: { d, h: from the rim }
+const GT2 = { pitch: 2, tips: 0.254 }; // tips: from the pitch line, in the middle of the belt's cords, down to the tips of the teeth
+function pulley({ teeth, bore, seat, rim, hub }) {
+  const [inner, outer] = [seat / 2, seat / 2 + rim.t];
+  const end = outer + hub.h;
+  return {
+    solids: [
+      { d: rim.d, at: [0, 0], from: -outer, to: -inner },
+      { d: (teeth * GT2.pitch) / Math.PI - 2 * GT2.tips, clear: rim.d, at: [0, 0], from: -inner, to: inner },
+      { d: rim.d, at: [0, 0], from: inner, to: outer },
+      { d: hub.d, at: [0, 0], from: outer, to: end },
+    ],
+    hollows: [{ d: bore, at: [0, 0], from: -outer, to: end }],
+  };
+}
+
 // A brass insert with a thread, melted into plastic. "at" is the middle of the face that ends flush with the plastic, and "axis" points
 // out of the plastic there, as for the screw that goes in: the body lies from "at" the other way, into the plastic.
 //   d: over the knurls    long    hole: the diameter of the hole it is melted into
@@ -292,6 +311,15 @@ const PARTS = {
   'lead screw nut T8': flangedNut({
     bore: 8, body: { d: 10.2, h: 10 }, flange: { d: 22, h: 3.5 }, collar: 1.5, screws: { d: 3.5, circle: 16 },
   }),
+  // GT2 pulleys for a belt 6 wide. No standard sets the rims and the hub and some sellers have others, so measure yours.
+  // All sizes of the one with 16 teeth, and the 0.254, are from https://github.com/nophead/NopSCADlib/blob/master/vitamins/pulleys.scad
+  // and belts.scad beside it.
+  'pulley GT2-16 5mm': pulley({ teeth: 16, bore: 5, seat: 7, rim: { d: 13, t: 1 }, hub: { d: 13, h: 5 } }),
+  // With 20 teeth as Adafruit sells them: https://www.adafruit.com/product/1251 gives 16 long, 16 across and 12.2 over the teeth, and
+  // https://www.adafruit.com/product/1252 the same 16 across with a bore of 8. Only usual, and not given there: how the length is
+  // shared out, which is as in the Ultimaker pulley of that library, a hub as wide as the rims, and 16 long also with a bore of 8.
+  'pulley GT2-20 5mm': pulley({ teeth: 20, bore: 5, seat: 7.5, rim: { d: 16, t: 1 }, hub: { d: 16, h: 6.5 } }),
+  'pulley GT2-20 8mm': pulley({ teeth: 20, bore: 8, seat: 7.5, rim: { d: 16, t: 1 }, hub: { d: 16, h: 6.5 } }),
 };
 
 // The round horn of the MG996R, 25 teeth. The drawing in its data sheet, linked above, shows it from the side without sizes:
@@ -329,6 +357,7 @@ export function boughtPart(name, len) {
   throw new Error(name === undefined ? `"part" is missing: ${known}` : `unknown part ${JSON.stringify(name)}: ${known}`);
 }
 
+const PULLEY = /^pulley (\S+)-(\d+) (\d+)mm$/;
 const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
 
 /**
@@ -337,6 +366,8 @@ const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
  */
 export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
   const plural = count === 1 ? '' : 's';
+  const [, belt, teeth, bore] = part.match(PULLEY) ?? [];
+  if (belt) return `${count} ${belt} pulley${plural} with ${teeth} teeth and ${bore === '8' ? 'an' : 'a'} ${bore} mm bore`;
   if (part === 'belt') return `${count} belt${plural} ${len} mm long and ${wide} mm wide`;
   const [, kind, size] = part.match(/^(.+) (.+)$/);
   if (HORNS[part]) return `${count} ${HORNS[part]} horn${plural} for a ${size} servo`;
@@ -346,7 +377,8 @@ export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
 
 /** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */
 export function buySaid(list, { kinds, named }) {
-  const wanted = kinds ? list.filter(({ part }) => kinds.includes(part === 'belt' ? part : part.split(' ').at(-2))) : list;
+  const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part === 'belt' ? part : part.split(' ').at(-2));
+  const wanted = kinds ? list.filter(({ part }) => kinds.includes(kindOf(part))) : list;
   return wanted.length ? `To buy: ${toBuy(wanted)}.` : `The model has no ${named} to buy.`;
 }
 

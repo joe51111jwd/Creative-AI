@@ -75,6 +75,9 @@ const outside = { // from the data sheets and the standards; the screws are 12 l
   'heat-set insert M4': [6.3, 6.3, 8.1],
   'heat-set insert M5': [7.1, 7.1, 9.5],
   'lead screw nut T8': [22, 22, 15],
+  'pulley GT2-16 5mm': [13, 13, 14],
+  'pulley GT2-20 5mm': [16, 16, 16],
+  'pulley GT2-20 8mm': [16, 16, 16],
   'horn standard': [21, 21, 6.8], // with the head of the middle screw
   'horn micro': [32, 6.9, 4.5],
 };
@@ -233,6 +236,35 @@ test('a lead screw nut has its bore and four screw holes in the flange, which li
   const carriage = { ...block, at: [0, 0, 0], depth: 8 };
   near(measureVolume(made(carriage, servo(part, { op: 'cut', gap: 0.1 }))), 8 * (120 * 80 - disc(10.4) - 4 * disc(3.5)));
 });
+
+for (const [part, bore, over, seat, hub] of [
+  ['pulley GT2-16 5mm', 5, 9.678, 7, 5], ['pulley GT2-20 5mm', 5, 12.224, 7.5, 6.5], ['pulley GT2-20 8mm', 8, 12.224, 7.5, 6.5],
+]) {
+  const [d, , long] = outside[part];
+
+  test(`a ${part} has its bore, and a seat between two rims with its middle at "at"`, () => {
+    const solid = made(servo(part));
+    const [low, high] = solid.boundingBox.bounds;
+    near(low[2], -seat / 2 - 1);
+    near(high[2], seat / 2 + 1 + hub);
+    near(measureVolume(solid), long * (disc(d) - disc(bore)) - seat * (disc(d) - disc(over)), 0.1);
+    const rod = (across) => made({ id: 'rod', type: 'cylinder', at: [0, 0, low[2]], d: across, h: long });
+    assert.ok(measureVolume(solid.intersect(rod(bore))) < 1e-6, 'open for its shaft');
+    assert.ok(measureVolume(solid.intersect(rod(bore + 0.1))) > 0.1, 'no wider than its shaft');
+  });
+
+  test(`the opening for a ${part} is larger all round, with room for the belt`, () => {
+    const gap = 0.3;
+    near(cutOut(part, { gap }), disc(d + 2 * gap) * (long + 2 * gap) - (seat - 2 * gap) * (disc(d + 2 * gap) - disc(d)));
+    const solid = made(servo(part));
+    const holed = made(block, servo(part, { op: 'cut', gap }));
+    for (const way of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+      const moved = (by) => measureVolume(holed.intersect(solid.clone().translate(way.map((v) => v * by))));
+      assert.ok(moved(gap - 0.01) < 1e-6, `room towards ${way}`);
+      assert.ok(moved(gap + 0.05) > 0.1, `no more than the gap towards ${way}`);
+    }
+  });
+}
 
 test('a length that is missing or does nothing is reported', () => {
   const texts = (step) => build(step).problems.map((p) => p.text);
@@ -457,6 +489,7 @@ test('what to buy names every kind of part, and screws by their length', () => {
     '1 5 to 5 mm coupling, 2 5 to 8 mm couplings, 3 6.35 to 8 mm couplings, 4 8 to 8 mm couplings',
   );
   assert.equal(toBuy([{ part: 'bearing LM8UU', count: 4 }, { part: 'bearing 625', count: 1 }, { part: 'bearing 6805', count: 2 }]), '4 LM8UU bearings, 1 625 bearing, 2 6805 bearings');
+  assert.equal(toBuy([{ part: 'pulley GT2-20 5mm', count: 2 }, { part: 'pulley GT2-20 8mm', count: 1 }]), '2 GT2 pulleys with 20 teeth and a 5 mm bore, 1 GT2 pulley with 20 teeth and an 8 mm bore');
 });
 
 test('"what do I need to buy" is answered with the counts and lengths in the model, without building anything', () => {
@@ -481,10 +514,15 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('which motors do i need'), 'To buy: 2 standard servos.');
   assert.equal(answer('which motors do i need', partOf(servo('gearmotor TT', { at: [[0, 0, 0], [80, 0, 0]] }))), 'To buy: 2 TT gearmotors.');
   assert.equal(answer('how many bearings do i need'), 'The model has no bearings to buy.');
-  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, couplings, screws, nuts or inserts to buy.');
+  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, pulleys, couplings, screws, nuts or inserts to buy.');
   const coupled = partOf(servo('coupling 5x8'), servo('screw M3', { id: 'screw', len: 12, at: [40, 0, 0] }));
   for (const words of ['what couplings do i need', 'which shaft couplers do i need to buy']) assert.equal(answer(words, coupled), 'To buy: 1 5 to 8 mm coupling.');
   assert.equal(answer('what couplings do i need'), 'The model has no couplings to buy.');
+  const drive = partOf(servo('stepper nema17'), servo('pulley GT2-16 5mm', { id: 'pulleys', at: [[0, 0, 10], [80, 0, 10]] }));
+  for (const words of ['which pulleys do i need to buy', 'what pulleys do i need', 'how many timing pulleys should i get']) {
+    assert.equal(answer(words, drive), 'To buy: 2 GT2 pulleys with 16 teeth and a 5 mm bore.', words);
+  }
+  assert.equal(answer('what pulleys do i need'), 'The model has no pulleys to buy.');
   assert.equal(buySaid([{ part: 'lead screw nut T8', count: 1 }], { kinds: ['nut'], named: 'nuts' }), 'To buy: 1 T8 lead screw nut.');
   const melted = partOf(bracket, servo('heat-set insert M3', { group: 'inserts', at: [[0, 0, -4], [20, 0, -4]] }));
   for (const words of ['what do i need to buy', 'what inserts do i need', 'how many heat-set inserts do i need', 'which threaded inserts do i need to buy']) assert.equal(answer(words, melted), 'To buy: 2 M3 heat-set inserts.', words);

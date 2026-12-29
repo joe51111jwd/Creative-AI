@@ -24,7 +24,7 @@ function drawSwatch(swatch, group = '', shades) {
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
-export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, onRemove, onForget, onTurn }) {
+export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, onRemove, onForget, onTurn, onRest }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -199,16 +199,23 @@ export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, 
     input.setAttribute('aria-describedby', swatch.id);
     // One drag, or one key held down, is one change.
     let begun = false;
-    input.onpointerdown = input.onfocus = () => {
+    let dragged = false;
+    input.onfocus = () => {
       begun = false;
     };
+    input.onpointerdown = () => {
+      begun = false;
+      dragged = true;
+    };
     input.onkeydown = (e) => {
+      dragged = false;
       if (!e.repeat) begun = false;
     };
     input.oninput = () => {
       onTurn(id, input.valueAsNumber, !begun);
       begun = true;
     };
+    input.onchange = () => dragged && onRest(); // a held key also ends in this, at every step
     const row = el('li', {}, swatch, el('label', { htmlFor: input.id, textContent: id.replaceAll('_', ' ') }), input, el('output', { htmlFor: input.id }));
     row.dataset.joint = id;
     return row;

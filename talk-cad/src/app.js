@@ -9,6 +9,7 @@ import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut } from './c
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { createKeptPictures } from './kept-pictures.js';
+import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
 import { createPanel, stepName, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
@@ -148,12 +149,17 @@ let spoken = []; // what was read aloud lately: its words, and until when the mi
 
 // ---------- pieces ----------
 
-const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onTurn: turnJoint, onLift: () => drawLooks() });
+let built = null; // the part as the view last got it from the engine
+const REST = 150; // ms without a step after which a movement rests
+
+const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onTurn: turnJoint, onRest: () => engine.hurry(), onLift: () => drawLooks() });
 
 const engine = createEngine({
   limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one
   onBuilt(out, part, still, theirs) {
     viewer.show(out, still || viewer.pulling || Boolean(document.querySelector('#joints input:active')), part.joints, placedJoints(part));
+    built = part;
+    poseJoints(); // they may have moved on since it was asked for
     for (const [id, meshes] of Object.entries(out.ghosts ?? {})) {
       const f = part.features.find((x) => x.id === id);
       viewer.flash(meshes, ['hole', 'pocket', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut', f?.group);
@@ -268,6 +274,7 @@ const panel = createPanel({
     for (const r of inFlight()) if (r.notes) r.notes = r.notes.filter((n) => n !== text);
   }),
   onTurn: turnJoint,
+  onRest: () => engine.hurry(),
 });
 
 // ---------- the part ----------
@@ -279,9 +286,18 @@ function turnJoint(id, angle, first) {
   edits++;
   if (first) remember(clone(s.part));
   standAt(moveTied(s.part, id, angle), [id]);
-  rebuild([], why, true, null);
+  poseJoints();
+  engine.build(s.part, [], why, true, null, REST);
   draw();
   save();
+}
+
+// Stands the pieces of the model on show where the joints are now, without the engine.
+function poseJoints() {
+  if (!built) return;
+  const joints = built.joints?.map((j) => ({ ...j, now: s.part.joints?.find((x) => x.id === j.id && x.type === j.type)?.now ?? j.now }));
+  const part = { ...built, joints };
+  viewer.pose(jointsOf(part), Object.fromEntries((joints ?? []).map((j) => [j.id, j.now])), placedJoints(part));
 }
 
 // Puts the joints where moveTied() found that they go. An answer that is still to come leaves those that moved, and `asked`, as they are.

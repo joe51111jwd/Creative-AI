@@ -54,6 +54,34 @@ test('a step that never finishes without its blend either is left out', async ()
   }
 });
 
+test('a movement is built once it rests, and at once when it ends or something else changes', async () => {
+  const sent = [];
+  globalThis.Worker = class {
+    constructor() {
+      setTimeout(() => this.onmessage({ data: { type: 'ready' } }));
+    }
+    postMessage({ id, type, part }) {
+      if (type === 'build') sent.push(part.name);
+      setTimeout(() => this.onmessage({ data: { type: 'reply', id, out: { problems: [] } } }));
+    }
+  };
+  const engine = createEngine({ onBuilt() {}, onChecked() {}, onStatus() {} });
+  const build = (name, rest) => engine.build({ name, params: {}, features: [], notes: [] }, [], null, true, null, rest);
+  for (const name of ['a', 'b', 'c']) build(name, 40);
+  assert.ok(engine.busy());
+  assert.deepEqual(sent, []);
+  await engine.settled();
+  assert.deepEqual(sent, ['c']);
+  const long = 60000; // the test would run out of time if this were waited for
+  build('d', long);
+  engine.hurry();
+  await engine.settled();
+  build('e', long);
+  build('f');
+  await engine.settled();
+  assert.deepEqual(sent, ['c', 'd', 'f']);
+});
+
 test('a linkage that cannot go its whole way is in the report', async () => {
   const gear = (group, max) => ({ id: `${group}_turn`, group, axis: '+Z', at: [0, 0, 0], min: 0, max, now: 0 });
   const { problems } = await build([ball], () => false, { joints: [gear('small', 360), gear('big', 90)], ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: 0.5 }] });

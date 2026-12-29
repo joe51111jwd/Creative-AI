@@ -2,7 +2,7 @@
 import * as T from '../vendor/three.js';
 import { boxAround, fixedOf, shiftBox, spreadOut } from './apart.js';
 import { pivotOf, rotationAt, still } from './glb.js';
-import { pointAt } from './linkage.js';
+import { pointAt, wayBetween } from './linkage.js';
 import { inUnit, jointStop } from './model.js';
 import { SHADES } from './shades.js';
 import { restBox, sweptBox } from './sweep.js';
@@ -42,7 +42,7 @@ function rimOf(color) {
   return { material, fit };
 }
 
-export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
+export function createViewer({ canvas, ruler, labels, onTurn, onLift, onRest = () => {} }) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.toneMapping = T.NeutralToneMapping;
   const scene = new T.Scene();
@@ -93,6 +93,8 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
   let placed = []; // the joints that can move, as placedJoints() gives them
   let pull = null; // the piece being dragged, along its joint or, without an `id`, freely
   const out = new Map(); // group -> how a piece lifted out of its place has moved, before what carries it moves
+  let stood = {}; // where each joint stood when the model on show was built, by id
+  let posed = new Map(); // group -> its way from there to where its joints stand now, if they have moved
   let hover = null; // where the mouse was last, until the next frame looks what is there
   const tags = [0, 1, 2].map(() => {
     const el = document.createElement('span');
@@ -136,7 +138,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     }
     for (const g of ghosts) {
       const k = (now - g.t0) / g.ms;
-      pose(g.group, g.piece);
+      put(g.group, g.piece);
       g.material.opacity = calm.matches ? (k < 1 ? 0.4 : 0) : 0.6 * Math.max(0, 1 - k) ** 1.4;
       if (k >= 1) {
         scene.remove(g.group);
@@ -199,7 +201,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     camera.updateMatrixWorld();
     ray.setFromCamera(new T.Vector2(((e.clientX - left) / width) * 2 - 1, 1 - ((e.clientY - top) / height) * 2), camera);
     ray.ray.origin.addScaledVector(ray.ray.direction, camera.near); // a large part is also drawn behind the camera
-    const shown = loose() && pieces ? pieces.map((p) => p.object.children[0]) : inside ? [body, lining] : [body];
+    const shown = loose() && pieces ? pieces.flatMap(({ object: { children } }) => (inside ? [children[0], children[3]] : [children[0]])) : inside ? [body, lining] : [body];
     const hit = ray.intersectObjects(shown).find(({ point }) => !inside || half.distanceToPoint(point) >= 0);
     const group = hit && groups.find(({ triangles: [start, count] }) => hit.faceIndex >= start && hit.faceIndex < start + count);
     if (!group) return null;
@@ -312,7 +314,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     const world = worldOf(piece.name);
     const step = new T.Matrix4();
     if (e.shiftKey) {
-      const middle = new T.Vector3(...piece.box[0]).add(new T.Vector3(...piece.box[1])).multiplyScalar(0.5).applyMatrix4(world);
+      const middle = new T.Vector3(...piece.box[0]).add(new T.Vector3(...piece.box[1])).multiplyScalar(0.5).applyMatrix4(standOf(piece.name));
       step.makeRotationAxis(up.multiplyScalar(x).addScaledVector(right, -y).normalize(), Math.hypot(x, y) * 0.01);
       step.setPosition(middle.clone().sub(middle.clone().applyMatrix4(step)));
     } else step.setPosition(right.multiplyScalar(x).addScaledVector(up, y).multiplyScalar(mmPerPixel()));
@@ -326,8 +328,10 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
   }
 
   function release() {
+    const turned = pull.id && pull.begun;
     pull = null;
     controls.enabled = true;
+    if (turned) onRest();
   }
 
   // Puts the pieces of these groups back in their places, or all of them.
@@ -348,7 +352,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
 
   // The box around everything as it is shown, or on its way to.
   const seen = () => (pieces && (apart || out.size) ? boxAround(pieces.map((p) => {
-    const world = worldOf(p.group);
+    const world = standOf(p.group);
     const points = corners(p.box).map((c) => c.applyMatrix4(world).toArray());
     return shiftBox(boxAround(points.map((c) => [c, c])), apart ? p.shift : [0, 0, 0]);
   })) : box);
@@ -456,6 +460,10 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     const whole = Boolean(box) && !loose();
     lining.visible = inside && whole;
     outline.visible = !inside && whole; // cut open, the far side is what the lining shows
+    for (const { object: { children: [, around,, lining] } } of pieces ?? []) {
+      around.visible = !inside;
+      lining.visible = inside;
+    }
     if (box) half.constant = -half.normal.dot(new T.Vector3(...box[0]).add(new T.Vector3(...box[1]))) / 2;
   }
 
@@ -474,7 +482,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
       const object = new T.Group();
       object.name = group || 'fixed';
       const skin = slice(body.geometry, [start * 3, count * 3]);
-      object.add(new T.Mesh(skin, steels[shadeOf.get(group)]), new T.Mesh(skin, rim.material), new T.LineSegments(slice(edges.geometry, lines), ink));
+      object.add(new T.Mesh(skin, steels[shadeOf.get(group)]), new T.Mesh(skin, rim.material), new T.LineSegments(slice(edges.geometry, lines), ink), new T.Mesh(skin, lining.material));
       scene.add(object);
       return { group, box, shift: shifts[i], object };
     });
@@ -489,7 +497,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
   }
 
   // Whether the pieces are drawn one by one, as not all of them are in their places.
-  const loose = () => apart || spread > 0 || out.size > 0;
+  const loose = () => apart || spread > 0 || out.size > 0 || posed.size > 0;
 
   // How far a piece is moved by taking the model apart.
   const shiftOf = (group) => new T.Vector3(...(pieces?.find((p) => p.group === group)?.shift ?? [0, 0, 0])).multiplyScalar(spread);
@@ -501,8 +509,11 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     return !on || met.has(on) ? own : own.premultiply(worldOf(on, met.add(on)));
   }
 
-  function pose(object, group) {
-    worldOf(group).decompose(object.position, object.quaternion, object.scale);
+  // Where a piece is now, from where it was built: moved by its joints and then by hand.
+  const standOf = (group) => worldOf(group).multiply(posed.get(group) ?? new T.Matrix4());
+
+  function put(object, group) {
+    standOf(group).decompose(object.position, object.quaternion, object.scale);
     object.position.add(shiftOf(group));
   }
 
@@ -512,7 +523,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     if (each && !pieces) makePieces();
     for (const { object, group } of pieces ?? []) {
       object.visible = each;
-      pose(object, group);
+      put(object, group);
       object.updateMatrixWorld(); // the pointer may look for it before the next frame
     }
     body.visible = edges.visible = frame.visible = Boolean(box) && !each;
@@ -555,6 +566,8 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
     groups = built.groups ?? [];
     joints = moving;
     placed = standing;
+    stood = Object.fromEntries(joints.map((j) => [j.id, j.now]));
+    posed = new Map();
     for (const name of out.keys()) if (!groups.some((g) => g.name === name)) out.delete(name);
     if (groups.length < 2) {
       apart = false;
@@ -593,6 +606,19 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
       unframed = grew && held() ? was : null;
       if (grew && !unframed) look(null);
     }
+    draw();
+  }
+
+  // Draws each piece where it is with the joints at `values`, by id, until the next build. `modelled`
+  // are the joints of the part on show as jointsOf() gives them, and `standing` as placedJoints() does.
+  function pose(modelled, values, standing) {
+    placed = standing;
+    posed = new Map();
+    for (const { name } of groups) {
+      const way = wayBetween(modelled, stood, values, name);
+      if (way) posed.set(name, new T.Matrix4().fromArray(way));
+    }
+    arrange();
     draw();
   }
 
@@ -855,7 +881,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift }) {
   }
 
   return {
-    show, flash, look, lookAtMoves, zoomBy, sheet, movie, setInside, setApart, putBack,
+    show, pose, flash, look, lookAtMoves, zoomBy, sheet, movie, setInside, setApart, putBack,
     get apart() {
       return apart;
     },

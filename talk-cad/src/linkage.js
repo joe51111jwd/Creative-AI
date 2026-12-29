@@ -51,11 +51,33 @@ export function chainOf(joints, group) {
   return chain;
 }
 
+// The joints of a part as modelled. One whose pivot cannot be worked out moves nothing, as in the kernel.
+export const jointsOf = (part) => (part.joints ?? []).map((j) => {
+  try {
+    return mechanismOf({ ...part, joints: [j], ties: [] }).joints[0];
+  } catch {
+    return { ...j, type: 'slide', dir: [0, 0, 0] };
+  }
+});
+
 const movePoint = (j, value, p) => (j.type === 'slide' ? plus(p, j.dir, value) : plus(j.at, spin(plus(p, j.at, -1), j.dir, value)));
 const moveDir = (j, value, v) => (j.type === 'slide' ? v : spin(v, j.dir, value));
 
 // Where a point of a group is when the joints stand at `values`, by joint id.
 export const pointAt = (joints, values, group, p) => chainOf(joints, group).reduce((q, j) => movePoint(j, values[j.id], q), p);
+
+// The way of a group from where it is with the joints at `from` to where it is with them at `to`:
+// the 16 numbers of a matrix, column by column, or null when it stays.
+export function wayBetween(joints, from, to, group) {
+  if (chainOf(joints, group).every((j) => from[j.id] === to[j.id])) return null;
+  const [[o, ...a], [p, ...b]] = [from, to].map((values) => {
+    const [start, ...ends] = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => pointAt(joints, values, group, v));
+    return [start, ...ends.map((v) => plus(v, start, -1))];
+  });
+  const turn = (v) => a.reduce((sum, side, k) => plus(sum, b[k], dot(side, v)), [0, 0, 0]);
+  const columns = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(turn);
+  return [...columns.flatMap((c) => [...c, 0]), ...plus(p, turn(o), -1), 1];
+}
 
 // The same point, and how fast it goes for each joint of the chain.
 function pointAndPull(joints, values, group, p) {

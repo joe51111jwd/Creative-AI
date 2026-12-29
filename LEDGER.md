@@ -809,3 +809,41 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
   - all shape scores of the clip were read off the meshes, for the exact comparison still fails there, so they may be a few points off. It is the same for both models
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: do not run this again as it is. A new reason would be more runs of each thing, which shrinks what chance can do, or a definition of "the runs differ" for two models that start from the same model, agreed before measuring
+
+### Entry 028
+- Date: 2026-12-29 02:30 PST
+- Agent: Claude Code
+- Goal: have the new side told from how the part was turned over in front of the camera, T-009g (C-027c, card #1051)
+- What changed:
+  - nothing Claude is told: a rule was tried in `UNSAID_MOVEMENT` of talk-cad/src/prompt.js and **taken out again, because the underside was not named right in any run, before or after**
+  - talk-cad/test/prompt.test.js: "the rules about pieces that move go along only when something can move" failed before this card, too. It looked for the rules for a real part also in a request for a part made from words alone, which gets a text of its own. It now looks for the right one
+  - talk-cad/TRIED.md: one line
+- The rule that was tried, in place of "When the whole thing was only turned or carried, or only a hand moved, change nothing because of it.": "When the whole thing was only carried, or only a hand moved, change nothing because of it. When the whole thing was turned, send no {"joint"} for that, but let the frames tell the sides apart: follow one feature or edge from frame to frame, work out from it which side faced the camera first and which does now, and name that one in {"seen"} for the photo taken after the turn, also when both look alike. A side the person names still wins."
+- Result, at commit 89f55c7f, Sonnet at low effort, no `--check`, three runs each. Old and new prompt ran at the same time. "Side named" is for the photo right after the movement, and all of them were sent as sure
+
+  | thing | prompt | run | side named (true one) | sides right in all | joints made | shape | form |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | turned-over-plate | before | 1 | top (bottom) | 1/2 | none | 86.2 | 91.5 |
+  | turned-over-plate | before | 2 | top (bottom) | 1/2 | none | 85.2 | 91.7 |
+  | turned-over-plate | before | 3 | top (bottom) | 1/2 | none | 83.0 | 88.9 |
+  | turned-over-plate | after | 1 | top (bottom) | 1/2 | none | 85.1 | 91.1 |
+  | turned-over-plate | after | 2 | top (bottom) | 1/2 | none | 82.4 | 89.7 |
+  | turned-over-plate | after | 3 | top (bottom) | 1/2 | none | 78.9 | 90.2 |
+  | moving-pebble-case, wordless | before | 1 | front (slanted, not counted) | 6/8 | lid hinge, 2 lift-out slides | 52.9 | 65.9 |
+  | moving-pebble-case, wordless | before | 2 | front (slanted, not counted) | 7/8 | lid hinge, 2 lift-out slides | 45.4 | 61.1 |
+  | moving-pebble-case, wordless | before | 3 | front (slanted, not counted) | 8/8 | lid hinge, 2 lift-out slides | 41.5 | 63.6 |
+  | moving-pebble-case, wordless | after | 1 | front (slanted, not counted) | 7/8 | lid hinge, 2 lift-out slides | 52.6 (from mesh) | 69.3 |
+  | moving-pebble-case, wordless | after | 2 | front (slanted, not counted) | 7/8 | lid hinge, 2 lift-out slides | 48.9 | 79.1 |
+  | moving-pebble-case, wordless | after | 3 | front (slanted, not counted) | 6/8 | lid hinge, 2 lift-out slides | 46.4 | 57.7 |
+
+  - mean shape and (spread): plate 84.8 (3.2) before and 82.1 (6.2) after, pebble 46.6 (11.4) and 49.3 (6.2). Both gaps are smaller than the runs differ. The lid moved the right way (100) in all six pebble runs
+  - in all six plate runs Claude took the deeper pocket underneath for the shallow one on top, and made the top one 6 to 9 mm deep instead of 3. No run has a pocket underneath
+- Decisions (and why):
+  - taken out, as the card asks when the side is not named right more often. No second wording was tried
+  - "wordless" is `moving-pebble-case` without the "it goes like this" said with the movement. With those words the eval sends `movementText()` and never `UNSAID_MOVEMENT`, so old and new would have been the very same requests. The case was changed only in a copy outside the repo
+- Problems:
+  - the copy also gave a run 10 minutes to model instead of 5, and the page 4 minutes to open, for both prompts alike, as the Mac had a load of 200 to 250. No run was cut off
+  - why the rule is not followed was not looked into. One thing to know: the guide tells Claude to compare a photo with the MODEL picture to name its side, and on this plate the underside matches the top there
+- Evidence: pictures, answers, models, `tried.patch` and `table.mjs` are in `/tmp/t009g`, which macOS clears after a while. `node --test test/prompt.test.js`: 76 of 76 passed
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: try the turn in the words of the photo itself instead of the movement picture, such as "taken after the whole thing was turned over", worked out by the app from the frames, and measure it on `turned-over-plate`

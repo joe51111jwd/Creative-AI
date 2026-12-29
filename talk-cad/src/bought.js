@@ -8,6 +8,7 @@
 //   hollows: more solids that are taken out of the part, but not out of its opening. One with `inner` is a ring around that diameter.
 //   shaft: the diameter of the shaft of a motor.
 //   weight: in g, where the maker gives it.    stall: the torque at which a servo stands still, in kgf cm, at the lowest voltage given.
+//   travel: how many degrees a servo turns from end to end, where the maker gives it. A motor without it that is no servo turns on and on.
 //   holds: the holding torque of a stepper motor, the most it can hold up at its full current, in kgf cm.
 // A rod or a screw with `clear` is at least that wide in an opening. One with `hole` is pressed or melted into the plastic: its opening
 // is that wide whatever the gap, and what is wider than that sits in the material around it. One with `core` has a thread, which may bite
@@ -17,7 +18,7 @@
 // body lies towards -X, with `end` mm of it on the other side.
 //   ears: { len: over both, under: from the bottom of the body to their underside, t }
 //   screws: { d, apart: from one ear to the other, across: between the two in one ear, 0 for a single one }
-function servo({ body: [len, wide, high], end, ears, screws, boss, shaft, weight, stall }) {
+function servo({ body: [len, wide, high], end, ears, screws, boss, shaft, weight, stall, travel }) {
   const middle = end - len / 2;
   const block = (long, from, to) => [[middle - long / 2, -wide / 2, from], [middle + long / 2, wide / 2, to]];
   const beside = screws.across ? [-screws.across / 2, screws.across / 2] : [0];
@@ -33,6 +34,7 @@ function servo({ body: [len, wide, high], end, ears, screws, boss, shaft, weight
     shaft: shaft.d,
     weight,
     stall,
+    travel,
   };
 }
 
@@ -261,20 +263,20 @@ const PARTS = {
   // gives the body as 22.2 x 11.8, 32.2 over the ears and 16 to their underside, and
   // https://www.friendlywire.com/projects/ne555-servo-safe/SG90-datasheet.pdf 29 for the height with the shaft.
   // The other sizes have no number there: they are read off the drawing or usual for this servo, so measure yours.
-  // Both give 9 g and a stall torque of 1.8 kgf cm, at 4.8 V.
+  // Both give 9 g and a stall torque of 1.8 kgf cm, at 4.8 V, and say that it turns about 180 degrees, 90 each way.
   'servo micro': servo({
     body: [22.2, 11.8, 22.5], end: 5.9, ears: { len: 32.2, under: 16, t: 2.5 },
     screws: { d: 2, apart: 27.8, across: 0 }, boss: { d: 11.6, h: 4 }, shaft: { d: 4.8, h: 2.5 },
-    weight: 9, stall: 1.8,
+    weight: 9, stall: 1.8, travel: 180,
   }),
   // TowerPro MG996R. https://www.electronicoscaldas.com/datasheet/MG996R_Tower-Pro.pdf gives the body as 40.7 long (40.3 in
   // the drawing), 20 wide and 36.6 high, 53.6 over the ears, 26.6 to their underside and 42.9 for the height with the shaft.
   // The other sizes are read off the drawing or usual for this servo. The screw holes are open at the ends of the ears, as drawn.
-  // It gives 55 g, and a stall torque of 9.4 kgf cm at 4.8 V and 11 at 6 V.
+  // It gives 55 g, and a stall torque of 9.4 kgf cm at 4.8 V and 11 at 6 V. It says that it turns about 120 degrees, 60 each way.
   'servo standard': servo({
     body: [40.7, 20, 36.6], end: 10.35, ears: { len: 53.6, under: 26.6, t: 2.6 },
     screws: { d: 4.4, apart: 49.5, across: 10 }, boss: { d: 17, h: 1.7 }, shaft: { d: 5.9, h: 4.6 },
-    weight: 55, stall: 9.4,
+    weight: 55, stall: 9.4, travel: 120,
   }),
   // DSServo DS3218, of the 20 kg class. https://www.dsservo.com/d_file/DS3218%20datasheet.pdf gives the body as 40 x 20 and 40.4 high
   // (40.5 in the table), 54.5 over the ears, 27.7 to their underside, and the screw holes 49.5 and 10 apart.
@@ -282,10 +284,11 @@ const PARTS = {
   // The holes are open at the ends of the ears there, and here a thin wall is left. The horn hides the shaft: it has the usual 25 teeth,
   // and its size here is that of the MG996R, so measure yours.
   // It gives 60 g, and a stall torque of 18 kgf cm at 5 V, the lowest it lists, and 21.5 at 6.8 V.
+  // It comes in two versions, of 180 and of 270 degrees. Here it is the one of 180, so that nobody counts on more than they get.
   'servo strong': servo({
     body: [40, 20, 40.4], end: 10, ears: { len: 54.5, under: 27.7, t: 3.2 },
     screws: { d: 4.5, apart: 49.5, across: 10 }, boss: { d: 14, h: 1.2 }, shaft: { d: 5.9, h: 5.1 },
-    weight: 60, stall: 18,
+    weight: 60, stall: 18, travel: 180,
   }),
   // Stepper motors as Pololu sells them. NEMA sets the front only, and the same front comes with longer and shorter bodies.
   // The corners are square here and the flat side of the shaft is left out.

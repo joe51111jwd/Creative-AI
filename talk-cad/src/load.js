@@ -135,31 +135,40 @@ function motorsIn(part) {
   return driven.length ? { joints, hinges, bought, driven } : null;
 }
 
-// What each hinge with a motor carries, as { joints, items, loads: [{ hinge, motors, carried, free }] }, or null when no motor sits on one.
-// `massesOf` gives what is printed of each group as modelled, as { group: { volume, centre } }, and is only asked when one does.
+// The motors that turn each hinge, as { joints, hinges, items: all that weighs something, motorsOf: hinge -> motors }, or null when no motor
+// sits on one. `massesOf` gives what is printed of each group as modelled, as { group: { volume, centre } }, and is only asked when one does.
 // A bought part whose weight is not known counts for nothing.
-function loadsOf(part, massesOf) {
+export function motorsByHinge(part, massesOf) {
   const found = motorsIn(part);
   if (!found) return null;
   const { joints, hinges, bought, driven } = found;
   const printed = Object.entries(massesOf()).map(([group, { volume, centre }]) => ({ group, grams: volume * PLA, centre }));
   const items = [...printed, ...bought].filter(({ grams }) => grams > 0);
-  const carriedBy = (j) => items.filter(({ group }) => chainOf(joints, group).includes(j));
   // On one line with several hinges, a motor turns the one whose own piece is nearest to its shaft.
-  const motorsOf = Map.groupBy(driven, ({ motor, own }) => {
+  const byHinge = Map.groupBy(driven, ({ motor, own }) => {
     const away = (j) => Math.min(...items.filter(({ group }) => moverOf(joints, group) === j.id && group !== motor.group).map(({ centre }) => Math.hypot(...minus(centre, motor.at))));
     return own.length > 1 ? own.reduce((a, b) => (away(b) < away(a) ? b : a)) : own[0];
   });
+  return { joints, hinges, items, motorsOf: new Map([...byHinge].map(([hinge, list]) => [hinge, list.map(({ motor }) => motor)])) };
+}
+
+// What each hinge with a motor carries, as { joints, items, loads: [{ hinge, motors, carried, free }] }, or null when no motor sits on one,
+// with `massesOf` as in motorsByHinge().
+function loadsOf(part, massesOf) {
+  const found = motorsByHinge(part, massesOf);
+  if (!found) return null;
+  const { joints, hinges, items, motorsOf } = found;
+  const carriedBy = (j) => items.filter(({ group }) => chainOf(joints, group).includes(j));
   const loads = hinges.filter((j) => motorsOf.has(j)).map((hinge) => {
     const carried = carriedBy(hinge);
     const free = joints.filter((j) => (j === hinge || !movedByTie(j, part)) && Number.isFinite(j.min) && Number.isFinite(j.max)
       && (chainOf(joints, hinge.group).includes(j) || carried.some(({ group }) => chainOf(joints, group).includes(j))));
-    return { hinge, motors: motorsOf.get(hinge).map(({ motor }) => motor), carried, free };
+    return { hinge, motors: motorsOf.get(hinge), carried, free };
   });
   return { joints, items, loads };
 }
 
-// What to say in the build report about hinges whose own motor cannot hold up what they carry, with `massesOf` as in loadsOf().
+// What to say in the build report about hinges whose own motor cannot hold up what they carry, with `massesOf` as in motorsByHinge().
 export function loadProblems(part, massesOf) {
   const { joints, loads } = loadsOf(part, massesOf) ?? { loads: [] };
   return loads.flatMap(({ hinge, motors, carried, free }) => sayWeak(hinge, motors, carried.reduce((sum, { grams }) => sum + grams, 0), mostTorque(hinge, carried, joints, free)));

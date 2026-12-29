@@ -17,6 +17,7 @@ import { findUnheld } from './held.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { loadProblems } from './load.js';
+import { rangeProblems } from './servo-range.js';
 import { evaluate, isBought, isFixed, isPlural, jointAxis, limitFault, onlyBought, paramsUsed, scopeOf } from './model.js';
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { patchesOf, sheetNet } from './organic.js';
@@ -11078,10 +11079,10 @@ export function createKernel(r) {
     return found;
   }
 
-  // Finds the motors that are too weak for what their hinge carries. Weighing that is slow, so it is only done when there is such a motor.
+  // Finds the motors that are too weak for what their hinge carries, or turn less far than it. Weighing that is slow, so it is only done when there is such a motor.
   function* findWeak(part) {
     try {
-      return loadProblems(part, masses);
+      return [...loadProblems(part, masses), ...rangeProblems(part, masses)];
     } catch {
       return []; // a piece cannot be weighed, and the part itself is fine
     }

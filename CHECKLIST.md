@@ -323,3 +323,21 @@ James: "use those two videos as training data to just keep training off of it, t
 - [ ] C-033f It stays cheap: only cards that change one of those three things run it, at most two rounds each, and not while another card runs it
 - [ ] C-033g A new recording that James is happy with can become a practice set in a few steps, which are written down. The earbuds can become one after their blind score
 - [ ] C-033h First question to settle: the sides the app kept itself, sent in the same three requests as the picked ones
+
+### T-034: A slower, stronger look at the whole model in the background, once the sides are in
+James: "the shape of the actual base is a little bit off". The last request of a practice run (T-033), the check of the whole model against six pictures, was done twice from the same two starting points: once by Sonnet and once by Opus, both at low effort.
+
+| Check by | Outline of the base | Total score | Time to answer |
+|---|---|---|---|
+| Sonnet | 88, 85 | 89, 92 | about 31 s |
+| Opus | 91, 91 | 89, 93 | 93 and 99 s |
+
+Opus also gave the base its slanted sides, the bevel around the top and the seam near the bottom, by making it a loft in place of a block. All three are on the real one, and the score does not count them yet. It is three times slower, so nobody may have to wait for it. Two runs on one object prove little: settle it with the blind things in T-033 first.
+- [ ] C-034a Once the main sides are in and the person pauses, one stronger check of the whole model runs beside everything else. Words and new sides never wait for it
+- [ ] C-034b What it changes is laid over what has happened since, and nothing the person said, typed or undid is lost
+- [ ] C-034c It is taken back when it makes the match with the pictures worse (T-020)
+- [ ] C-034d Which model does it is one setting, and it falls back to the usual one when the stronger one is not there
+- [ ] C-034e The scorer in T-033 also compares the outline from the front and from above, so slanted sides and bevels count
+- [ ] C-034f On the busy Mac these finished models took 74 to 122 s to build from nothing. Find out why with the profiler and add it to T-028
+
+Tried and dropped, so do not repeat it: numbered lines drawn over the pictures to measure by. It scored 82 and 87, against 89 and 92 for the same pictures without them.

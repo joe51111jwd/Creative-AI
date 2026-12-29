@@ -25,6 +25,7 @@ Kanban board. The work queue for every agent.
 <!-- Ideas and later work. Not yet committed. -->
 Talk CAD, from James (D-007 in `DECISIONS.md`): only what makes the model better or faster from words and pictures alone, or fixes a fault that spoils a session. Everything else waits.
 
+- T-034 | P1 | unassigned | CHECKLIST.md#t-034 | Talk CAD: a slower, stronger look at the whole model in the background, once the sides are in (no milestone yet, needs the brief)
 - T-032 | P0 | unassigned | CHECKLIST.md#t-032 | Talk CAD: send the best pictures, cut to the part and brightened (no milestone yet, needs the brief)
 - T-033 | P0 | unassigned | CHECKLIST.md#t-033 | Talk CAD: practise on the recorded staplers and keep only what scores better (no milestone yet, needs the brief)
 - T-029 | P1 | unassigned | CHECKLIST.md#t-029 | Talk CAD: organic shapes, rounded all over and hollow (no milestone yet, needs the brief)

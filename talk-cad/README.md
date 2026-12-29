@@ -113,6 +113,8 @@ Three cases show a piece while it is being moved, as one picture of six frames: 
 
 Two parts test other surfaces than the usual grey metal: `shape-white-cover` in glossy white plastic and `shape-polished-knob` in polished metal. The `look` of a case in `scripts/eval-cases.mjs` sets its color, metalness and roughness.
 
+Two parts have tied pieces: `shape-rack-knob`, a knob that pushes out a toothed bar, and `shape-lift-shelf`, a shelf on two arms on each side. They are blind: only scored, never tuned on, so name them after `--blind`.
+
 To see for yourself that a bad request cannot end the server, start Talk CAD and press Start. In a second tab open `http://localhost:4747/%`, which says "bad address", and `http://localhost:4747/rec/%`, which shows `{}`. Go back to the first tab: it is still recording, and Stop and save works.
 
 ## Limits

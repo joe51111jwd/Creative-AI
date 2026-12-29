@@ -1,3 +1,4 @@
+import { arrived, drive, mechanismOf } from '../src/linkage.js';
 import { MOST } from '../src/movement.js';
 
 const CLEAR = 1.5; // how many times more a side must face the camera than the next one
@@ -20,7 +21,8 @@ export function sideOf({ rot = [0, 0, 0], eye, look = [0, 0, 10] }) {
 
 // Each case is a true part and the turns of talk and pictures that show it. A shot has
 // `eye`, `look`, `fov`, `rot` and `rule`, and may also have:
-//   pose   where joints stand, in degrees or mm by id, such as { lid_hinge: 80 }; the others stay as in the true part
+//   pose   where joints stand, in degrees or mm by id, such as { lid_hinge: 80 }; the others stay as in the true part,
+//          and pieces that are tied to these go along
 //   hide   groups that are left out, such as pieces lifted out, with '' for the steps without a group
 //   light  1 is a bright room, as when left out, and about 0.15 a dark one
 // A turn may have a `movement`: its `joint` goes from `from` to `to`, in degrees or mm, in so many `seconds`,
@@ -29,17 +31,37 @@ export function sideOf({ rot = [0, 0, 0], eye, look = [0, 0, 10] }) {
 // without a picture (--no-pictures). They are one text, said in one go, or a list with one text for each turn.
 // A case may have a `look`, what it is made of: `color`, `metalness` and `roughness`, the last two
 // from 0 to 1. What is left out is as in scripts/photo.html, a grey metal.
-const P = (features, joints = []) => ({ name: 'truth', params: {}, notes: [], features, joints: joints.map((j) => ({ min: 0, now: 0, ...j })) });
+// `ties` make joints move together, in either form that src/linkage.js describes. A part without any has no `ties`.
+const P = (features, joints = [], ties = []) => ({
+  name: 'truth', params: {}, notes: [], features, joints: joints.map((j) => ({ min: 0, now: 0, ...j })), ...(ties.length && { ties }),
+});
 const ovals = (...list) => list.map(([h, w, d]) => ({ h, shape: { kind: 'ellipse', w, h: d } }));
 
-/** The part with its joints where `pose` puts them. */
+/** The part with its joints where `pose` puts them, and with what is tied to them moved along. */
 export function posed(part, pose = {}) {
   for (const [id, now] of Object.entries(pose)) {
     const joint = part.joints.find((j) => j.id === id);
     if (!joint) throw new Error(`the pose names "${id}", which is not a joint of the part`);
     if (!(now >= joint.min && now <= joint.max)) throw new Error(`the pose puts "${id}" at ${now}, but it goes from ${joint.min} to ${joint.max}`);
   }
-  return { ...part, joints: part.joints.map((j) => ({ ...j, now: pose[j.id] ?? j.now })) };
+  const values = part.ties?.length ? tiedValues(part, pose) : pose;
+  return { ...part, joints: part.joints.map((j) => ({ ...j, now: values[j.id] ?? j.now })) };
+}
+
+function tiedValues(part, pose) {
+  const mechanism = mechanismOf(part);
+  let values = Object.fromEntries(part.joints.map((j) => [j.id, j.now]));
+  for (const [id, to] of Object.entries(pose)) {
+    const moved = drive(mechanism, values, id, to);
+    if (moved.stuck) {
+      const why = moved.stuck === id ? 'where the tied pieces lock' : `where "${moved.stuck}" reaches its end`;
+      throw new Error(`the pose puts "${id}" at ${to}, but it gets stuck at ${+moved.values[id].toFixed(2)}, ${why}`);
+    }
+    values = moved.values;
+  }
+  const pushed = Object.keys(pose).find((id) => !arrived(values[id], pose[id]));
+  if (pushed) throw new Error(`the pose puts "${pushed}" at ${pose[pushed]}, but a joint tied to it takes it to ${+values[pushed].toFixed(2)}`);
+  return values;
 }
 
 /** The part as one shot shows it: posed, and without the groups it hides. */
@@ -398,6 +420,70 @@ export const CASES = [
     turns: [
       { say: 'this is a metal knob, model it', shots: [{ eye: [70, -120, 80], look: [0, 0, 13] }, { eye: [0, -150, 20], look: [0, 0, 14], fov: 26 }] },
       { shots: [{ eye: [0, -30, 150], look: [0, 0, 14], fov: 28 }, { eye: [150, 0, 30], look: [0, 0, 14], fov: 26 }, { rot: [180, 0, 0], eye: [50, -80, 120], look: [0, 0, 14], fov: 28 }] },
+    ],
+  },
+  // The next two have tied pieces, which move together. They are blind: they are only scored, and nothing,
+  // such as the words of the prompt, is ever tuned on them. They show whether Claude ties pieces on things it was not tried on.
+  {
+    // A knob whose pinion pushes a toothed bar out of its guides: 12 teeth on a pitch circle of 24 mm.
+    name: 'shape-rack-knob',
+    told: 'This is a flat plate, 84 mm long, 52 deep and 5 thick, with a knob that pushes a bar out over its right end. '
+      + 'The knob is 20 mm across, its top is 25 mm above the underside of the plate, and under it, in one piece with it, sits a gear with 12 teeth, 6 mm thick and 27 mm across, turning on an upright pin 22 mm from the front edge. '
+      + 'Behind the gear lies a straight bar, 80 mm long, 8 deep and 6 thick, with teeth on its front that mesh with the gear, and it runs under a small bridge at each end and along a low rail at its back. '
+      + 'When the knob turns clockwise by 90 degrees, the gear pushes the bar about 19 mm to the right.',
+    truth: P([
+      { id: 'plate', type: 'extrude', depth: 5, shape: { kind: 'rect', w: 84, h: 52, r: 4, c: [0, 4] } },
+      { id: 'screws', type: 'hole', at: [34, -15, 5], d: 5, repeat: { mirror: 'X' } },
+      { id: 'pin', type: 'cylinder', at: [0, 0, 4], d: 6, h: 14 },
+      { id: 'rail', type: 'extrude', axis: '+X', both: true, depth: 66, shape: { kind: 'path', start: [22.3, 4], to: [[26, 4], [26, 11], [22.3, 11]] } },
+      { id: 'bridges', type: 'extrude', axis: '+X', both: true, at: [36, 0, 0], depth: 8, shape: { kind: 'path', start: [9.7, 4], to: [[13.7, 4], [13.7, 11.6], [22.3, 11.6], [22.3, 4], [26, 4], [26, 15], [9.7, 15]] }, repeat: { mirror: 'X' } },
+      { id: 'gear', type: 'cylinder', group: 'knob', at: [0, 0, 5.3], d: 20, h: 6 },
+      { id: 'gear_teeth', type: 'extrude', group: 'knob', at: [0, 0, 5.3], depth: 6, shape: { kind: 'path', start: [9, -1.9], to: [[10, -1.8], [12, -1.25], [13.6, -0.6], [13.6, 0.6], [12, 1.25], [10, 1.8], [9, 1.9]] }, repeat: { circle: { count: 12 } } },
+      { id: 'grip', type: 'cylinder', group: 'knob', at: [0, 0, 11], d: 20, h: 14 },
+      { id: 'mark', type: 'extrude', op: 'cut', group: 'knob', at: [0, -6, 23.5], depth: 3, shape: { kind: 'rect', w: 2, h: 10 } },
+      { id: 'bore', type: 'hole', group: 'knob', axis: '+Z', at: [0, 0, 5.3], d: 6.4, depth: 13.2 },
+      { id: 'bar', type: 'extrude', group: 'bar', at: [0, 0, 5.3], depth: 6, shape: { kind: 'path', start: [-40, 14], to: [[40, 14], [40, 22], [-40, 22]] } },
+      { id: 'bar_teeth', type: 'extrude', group: 'bar', at: [-9 * Math.PI, 0, 5.3], depth: 6, shape: { kind: 'path', start: [-2, 14.5], to: [[-1.9, 14], [-0.6, 10.4], [0.6, 10.4], [1.9, 14], [2, 14.5]] }, repeat: { linear: { count: 7, step: [2 * Math.PI, 0, 0] } } },
+    ], [
+      { id: 'knob_turn', group: 'knob', axis: '-Z', at: [0, 0, 0], max: 90 },
+      { id: 'bar_slide', type: 'slide', group: 'bar', axis: '+X', max: 19 },
+    ], [{ id: 'mesh', joints: ['knob_turn', 'bar_slide'], ratio: (12 * Math.PI) / 180 }]),
+    turns: [
+      { say: "here's a little mechanism, model this", shots: [{ eye: [100, -170, 130], look: [0, 4, 8] }, { eye: [0, -30, 230], look: [0, 4, 8], fov: 28 }] },
+      { say: 'when i turn the knob the bar comes out', shots: [{ eye: [110, -170, 130], look: [8, 4, 8], pose: { knob_turn: 45 } }, { eye: [8, -30, 240], look: [8, 4, 8], fov: 30, pose: { knob_turn: 90 } }, { eye: [240, -40, 60], look: [8, 4, 8], pose: { knob_turn: 90 } }] },
+      { shots: [{ eye: [-120, 160, 100], look: [0, 4, 8] }, { eye: [0, -230, 24], look: [8, 4, 10], fov: 28, pose: { knob_turn: 90 } }, { rot: [180, 0, 0], eye: [80, -130, 180], look: [0, -4, 0] }] },
+    ],
+  },
+  {
+    // A shelf that stays level while two arms on each side lift it: a loop of four bars.
+    name: 'shape-lift-shelf',
+    told: 'This is a small stand with a shelf that swings up and stays level, 100 mm wide. '
+      + 'The base is a flat plate, 92 mm deep and 4 thick, with an upright post at each side near the back, 18 deep, 4 thick and about 57 tall. '
+      + 'On each side two flat arms, one 18 mm above the other, 9 mm wide and about 41 long from pin to pin, go from the inside of the post down and forward to the side of the shelf, and a round rod across the width joins the left and the right arm of each pair. '
+      + 'The shelf is a flat plate, 80 mm wide, 59 deep and 4 thick, just above the base, with an upright cheek at the back of each side that holds the front pins of the arms. '
+      + 'The arms swing up by 80 degrees, always side by side, and so the shelf goes up by about 52 mm without tipping.',
+    truth: P([
+      { id: 'base', type: 'extrude', depth: 4, shape: { kind: 'rect', w: 100, h: 92, r: 4, c: [0, -14] } },
+      { id: 'posts', type: 'extrude', axis: '+X', at: [46, 0, 0], depth: 4, shape: { kind: 'path', start: [11, 2], to: [[29, 2], [29, 48], { arc: [11, 48], via: [20, 57] }] }, repeat: { mirror: 'X' } },
+      { id: 'post_pins', type: 'cylinder', axis: '+X', at: [[42, 20, 30], [42, 20, 48]], d: 4, h: 5, repeat: { mirror: 'X' } },
+      ...[['lower', 30], ['upper', 48]].flatMap(([group, z]) => [
+        { id: `${group}_arms`, type: 'extrude', group, axis: '+X', at: [41, 0, z], depth: 4, shape: { kind: 'path', start: [17.815, 3.933], to: [[-18.185, -16.067], { arc: [-13.815, -23.933], via: [-19.933, -22.185] }, [22.185, -3.933], { arc: [17.815, 3.933], via: [23.933, 2.185] }] }, repeat: { mirror: 'X' } },
+        { id: `${group}_rod`, type: 'cylinder', group, axis: '+X', at: [-41.5, 20, z], d: 6, h: 83 },
+        { id: `${group}_back_eyes`, type: 'hole', group, axis: '-X', at: [45, 20, z], d: 4.4, depth: 3.4, repeat: { mirror: 'X' } },
+        { id: `${group}_front_eyes`, type: 'hole', group, axis: '-X', at: [45, -16, z - 20], d: 4.4, depth: 4, repeat: { mirror: 'X' } },
+      ]),
+      { id: 'shelf', type: 'extrude', group: 'shelf', at: [0, 0, 5], depth: 4, shape: { kind: 'rect', w: 80, h: 59, c: [0, -40.5] } },
+      { id: 'cheeks', type: 'extrude', group: 'shelf', axis: '+X', at: [36, 0, 0], depth: 4, shape: { kind: 'path', start: [-21, 5], to: [[-11, 5], [-11, 28], { arc: [-21, 28], via: [-16, 33] }] }, repeat: { mirror: 'X' } },
+      { id: 'shelf_pins', type: 'cylinder', group: 'shelf', axis: '+X', at: [[39, -16, 10], [39, -16, 28]], d: 4, h: 6, repeat: { mirror: 'X' } },
+    ], [
+      { id: 'lower_swing', group: 'lower', axis: '-X', at: [0, 20, 30], max: 80 },
+      { id: 'upper_swing', group: 'upper', axis: '-X', at: [0, 20, 48], max: 85 },
+      { id: 'shelf_level', group: 'shelf', on: 'lower', axis: '+X', at: [0, -16, 10], max: 85 },
+    ], [{ id: 'upper_pin', groups: ['shelf', 'upper'], at: [0, -16, 28] }]),
+    turns: [
+      { say: 'okay model this little stand', shots: [{ eye: [140, -210, 150], look: [0, -10, 25] }, { eye: [280, -10, 40], look: [0, -14, 28], fov: 28 }] },
+      { say: 'the shelf lifts up like this', shots: [{ eye: [150, -220, 160], look: [0, -10, 35], pose: { lower_swing: 40 } }, { eye: [300, -10, 50], look: [0, -14, 42], fov: 30, pose: { lower_swing: 80 } }, { eye: [130, -220, 170], look: [0, -10, 40], pose: { lower_swing: 80 } }] },
+      { shots: [{ eye: [0, -40, 300], look: [0, -14, 20], fov: 28 }, { eye: [-150, 210, 130], look: [0, -10, 40], pose: { lower_swing: 80 } }, { eye: [0, -290, 50], look: [0, -10, 40], fov: 30, pose: { lower_swing: 60 } }] },
     ],
   },
 ];

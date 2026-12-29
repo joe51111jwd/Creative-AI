@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from './part.js';
 import { CASES, framesOf, posed, sideOf, standing, wordTurns } from '../scripts/eval-cases.mjs';
 import { shapeScore } from '../scripts/shape-score.mjs';
+import { arrived, drive, mechanismOf } from '../src/linkage.js';
 import { clone } from '../src/model.js';
 import { piecesOf } from '../src/pieces.js';
 import { movementShown } from '../src/sides.js';
@@ -75,6 +76,40 @@ test.slow('the bottle, the spoon and the clip build without problems, closed and
       assert.equal(out.pieces, pieces, name);
     }
   }
+});
+
+test('the two cases with tied pieces build in every pose, and their first joint goes all its way', () => {
+  for (const [name, second] of [['shape-rack-knob', 'bar_slide'], ['shape-lift-shelf', 'upper_swing']]) {
+    const { truth, turns, told } = CASES.find((c) => c.name === name);
+    assert.ok(told, `${name} is described in words`);
+    const shots = turns.flatMap((t) => t.shots);
+    const poses = new Map([{}, ...shots.map((s) => s.pose ?? {})].map((pose) => [JSON.stringify(pose), pose]));
+    assert.ok(poses.size >= 3, `${name} is shown at rest and in at least two poses`);
+    for (const [at, pose] of poses) {
+      const part = posed(truth, pose);
+      const out = kernel.build(part);
+      assert.deepEqual(out.problems, [], `${name} at ${at}`);
+      assert.equal(kernel.bodies().length, truth.joints.length + 1, `${name} at ${at}`);
+      if (at !== '{}') assert.ok(part.joints.find((j) => j.id === second).now > 1, `${name} at ${at}: "${second}" goes along`);
+    }
+    const [first] = truth.joints;
+    const start = Object.fromEntries(truth.joints.map((j) => [j.id, j.now]));
+    const { values, stuck } = drive(mechanismOf(truth), start, first.id, first.max);
+    assert.equal(stuck, null, name);
+    assert.ok(arrived(values[first.id], first.max), name);
+    const back = drive(mechanismOf(truth), values, first.id, first.min);
+    assert.equal(back.stuck, null, name);
+    for (const j of truth.joints) assert.ok(Math.abs(back.values[j.id] - j.now) < 0.01, `${name}: "${j.id}" comes back`);
+  }
+});
+
+test('a pose that tied pieces cannot take is refused, and says where they stop', () => {
+  const { truth } = CASES.find((c) => c.name === 'shape-rack-knob');
+  const short = clone(truth);
+  short.joints[1].max = 10;
+  assert.throws(() => posed(short, { knob_turn: 90 }), /"knob_turn" at 90, but it gets stuck at 47\.\d+, where "bar_slide" reaches its end/);
+  assert.throws(() => posed(truth, { knob_turn: 90, bar_slide: 5 }), /"knob_turn" at 90, but a joint tied to it takes it to 23\.87/);
+  assert.equal(truth.joints[1].now, 0);
 });
 
 test('the side comes from where the camera stands and looks', () => {

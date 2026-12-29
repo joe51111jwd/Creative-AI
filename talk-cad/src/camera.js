@@ -73,6 +73,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
 
   function keep(shot) {
     shot.url = URL.createObjectURL(shot.blob);
+    shot.kept = Date.now();
     shot.event = trace('view', { view: shot.id, file: keepFile(`views/${String(shot.id).padStart(3, '0')}.jpg`, shot.blob), width: shot.width, height: shot.height });
     views.push(shot);
     if (views.length > 6) URL.revokeObjectURL(views.shift().url);

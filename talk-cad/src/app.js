@@ -21,6 +21,9 @@ const STORE = 'talk-cad';
 const QUIET = 500; // pause after a phrase before Claude is asked
 const PATIENCE = 2500; // longest wait for someone who keeps talking
 const AUTO_LOOKS = 8; // sides modelled without a word, per part
+const SETTLE = 800; // from keeping a new side to studying it
+const BETWEEN = 3000; // from one look to the next
+const RETRY = 200; // how soon to try again when something is in the way
 
 const store = {
   get: (k) => {
@@ -323,20 +326,23 @@ function schedule() {
 
 // ---------- seeing ----------
 
-// Showing a new side is enough: after a quiet moment Claude models it unprompted.
-// Once a few sides are in and nothing new comes, it checks the shape against
-// all of them, one time per part.
+// Showing a new side is enough: Claude models it unprompted, even mid-phrase,
+// since words can overtake it. Once a few sides are in and nothing new comes, it
+// waits for a quiet moment and checks the shape against all of them, one time per part.
 function sawSomething() {
   clearTimeout(auto.timer);
   if (failedTask || !(camera.live || owed)) return;
-  const fresh = owed || (auto.count < AUTO_LOOKS && camera.views.some((v) => !v.sent));
+  const side = camera.views.find((v) => !v.sent); // the one that has waited longest
+  const fresh = owed || (auto.count < AUTO_LOOKS && side);
   if (!fresh && (auto.checked || !s.part.features.length || camera.views.length < 3)) return;
   auto.timer = setTimeout(() => {
-    if (turn || aside || (!owed && (midPhrase() || s.talk.some((t) => t.fresh) || Date.now() - auto.last < 9000))) return sawSomething();
+    const since = Date.now() - auto.last;
+    if (turn || aside || (!owed && (s.talk.some((t) => t.fresh) || since < (fresh ? BETWEEN : 9000)))) return sawSomething();
+    if (!fresh && midPhrase()) return sawSomething();
     auto.last = Date.now();
     if (fresh) auto.count++;
     ask(fresh ? 'look' : 'check', true);
-  }, owed ? 200 : fresh ? 2600 : 4000);
+  }, owed ? RETRY : fresh ? Math.max(RETRY, side.kept + SETTLE - Date.now()) : 4000);
 }
 
 async function pictures(task) {

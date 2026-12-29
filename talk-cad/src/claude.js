@@ -29,7 +29,7 @@ export async function connectClaude() {
   // 'ready', 'missing' or 'signed_out', and gets the next answer off to a quick start.
   const check = () => fetch('/claude').then((r) => r.json()).then((r) => r.state, () => 'ready');
   return {
-    maxImages: 6,
+    maxImages: 7, // six sides and the model
     check,
     // Has the server start this many answers ahead of need.
     ahead: (count) => fetch(`/claude?ahead=${count}`).catch(() => {}),

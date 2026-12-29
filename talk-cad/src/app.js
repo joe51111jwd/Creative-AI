@@ -14,7 +14,7 @@ import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
-import { picturesToCheck } from './choose.js';
+import { picturesToCheck, sidesTogether } from './choose.js';
 import { REMEMBERED, SIDE_NAMES, insideAsked, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { hasSteps, newestModel, readEvents, recordingFile } from './newest.js';
@@ -129,7 +129,8 @@ let shown = new Map(); // the last pictures of each side, and whether they named
 let named = []; // what each picture they named a side for looks like, with that side
 // steps: how many answers have changed since the last comparison; changed: whether a size or a step has at all
 // told: whether they know that the looks have stopped
-const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed: false, sideFirst: false, told: false });
+// together: whether the model was compared with its best sides in one request
+const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed: false, sideFirst: false, told: false, together: false });
 let auto = noLooks();
 let playing = 0;
 let shelved = null; // the person's own part while the example plays
@@ -736,12 +737,16 @@ function forgetSides() {
   for (const v of camera.views) delete v.seen;
 }
 
+// The pictures for the one check against the best sides together, while that is still to come and enough are known.
+const bestSides = () => (camera.stream && !auto.together && comparable() ? sidesTogether(camera.views, report?.box) : null);
+
 // Showing a new side is enough: Claude models it unprompted, even mid-phrase,
 // since words can overtake it. While words are being answered or about to be sent, the
 // look starts beside them, as if they had overtaken it already. Once a few sides are in
 // and nothing new comes, it waits for a quiet moment and checks the shape against all of
 // them, one time per part. After many changed steps a check goes before the waiting sides,
 // beside the words too, or the sides would wait for it, and then a side goes first again.
+// So does the one check against the best sides together, as soon as enough of them are known.
 // Looks that keep changing nothing stop until the person asks for something.
 // Without a live camera only added photos count, and those go on until all were sent.
 // Then the model is compared with them once, and once more when later photos change it.
@@ -753,7 +758,8 @@ function sawSomething() {
   // Timed from the side that has waited longest, or each new one would put the look off again.
   const side = photo || camera.views.find((v) => !v.sent);
   const look = owed || photo || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
-  const due = camera.stream && !owed && !auto.over && auto.steps >= MANY_STEPS && comparable() && !(look && auto.sideFirst);
+  const many = camera.stream && auto.steps >= MANY_STEPS && comparable() && !(look && auto.sideFirst);
+  const due = !owed && !auto.over && (many || bestSides());
   const fresh = look && !due;
   if (!fresh && !due && (auto.checked || !comparable())) return tellPaused();
   auto.timer = setTimeout(() => {
@@ -812,13 +818,22 @@ const cutToPart = (pics) => Promise.all(pics.map(async (p) => {
   return cut ? { ...p, ...cut, text: `${p.text} Cut close around the part.` } : p;
 }));
 
-async function pictures(task, said, shots) {
+async function pictures(task, said, shots, sides) {
   const out = [];
   const room = Math.min(MOST_PICTURES, claude?.maxImages ?? MOST_PICTURES);
   const add = (shot, text, side = shot && saidSide(shot)) => {
     if (!shot || out.some((o) => o.shot && shows(o.shot, shot))) return false;
     return out.push({ shot, blob: shot.blob, text: side ? `${text} They said this is ${SIDE_NAMES[side].toLowerCase()}.` : text });
   };
+  const addSide = (v) => add(v, `Another side of the part, ${v.seen ? seenAs(v.seen) : 'seen a little earlier'}.${takenAfter(v, camera.views)}`);
+  if (sides) {
+    await engine.settled();
+    const model = await viewer.sheet(hasInside(s.part));
+    const most = (claude?.maxImages ?? sides.length + 1) - (model ? 1 : 0);
+    sides.slice(0, Math.max(0, most)).forEach(addSide);
+    if (model) out.push({ blob: model, text: modelText(s.part), model: true });
+    return cutToPart(out);
+  }
   // Words that name the side are quoted with their own picture already.
   const sideOf = ({ shot, quote }) => (shot && !(quote && sideShown(quote)) ? saidSide(shot) : null);
   const addTaken = (p) => {
@@ -905,7 +920,6 @@ async function pictures(task, said, shots) {
     if (known) add(known.view, known.text);
   }
   for (const p of taken.toReversed()) addTaken(p);
-  const addSide = (v) => add(v, `Another side of the part, ${v.seen ? seenAs(v.seen) : 'seen a little earlier'}.${takenAfter(v, camera.views)}`);
   if (task === 'check') {
     const sent = out.filter((o) => o.shot).map((o) => o.shot);
     const covered = sent.flatMap((shot) => [saidSide(shot) && { side: saidSide(shot) }, shot.seen, ...camera.views.filter((v) => shows(shot, v)).map((v) => v.seen)].filter(Boolean));
@@ -992,7 +1006,8 @@ async function ask(task, unprompted = false, beside = false) {
     waitingSince = 0;
   }
   const { steps, changed } = auto;
-  const early = task === 'check' && unprompted && steps >= MANY_STEPS;
+  const together = task === 'check' && unprompted && Boolean(bestSides());
+  const early = together || (task === 'check' && unprompted && steps >= MANY_STEPS);
   if (task === 'check') {
     checkWanted = false;
     Object.assign(auto, { checked: true, steps: 0, changed: false, sideFirst: true });
@@ -1011,7 +1026,7 @@ async function ask(task, unprompted = false, beside = false) {
   const quick = task === 'rough' || task === 'words';
   const mine = {
     task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
-    uncompared: task === 'check' && { steps, changed },
+    uncompared: task === 'check' && { steps, changed, together },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
@@ -1024,7 +1039,8 @@ async function ask(task, unprompted = false, beside = false) {
     if (building) busy(true);
   }
   const sent = unprompted ? [] : [...shots]; // before waiting: what is said meanwhile goes in the next one
-  const gather = () => pictures(task, said, beside ? [] : shots).catch(() => []);
+  const gather = () => pictures(task, said, beside ? [] : shots, together && sidesTogether(camera.views, report?.box)).catch(() => []);
+  if (together) auto.together = true;
   let pics = await gather();
   while (pics.some((p) => takenOut.has(current(p.shot)))) pics = await gather(); // taken out while the others were gathered
   if (task === 'check') await engine.checked(); // its answer is held against this report, so that needs every warning
@@ -1294,6 +1310,7 @@ function notCompared(mine) {
   if (!mine?.uncompared) return;
   auto.steps += mine.uncompared.steps;
   auto.changed ||= mine.uncompared.changed;
+  if (mine.uncompared.together) auto.together = false;
 }
 
 function dropAside() {
@@ -1996,7 +2013,7 @@ function layOut() {
 // The part stays, but its pictures are in the recording before this one, and Stop had ended the looks.
 function lookAgain() {
   clearTimeout(auto.timer);
-  auto = { ...noLooks(), changed: auto.changed };
+  auto = { ...noLooks(), changed: auto.changed, together: auto.together };
   shots = [];
   lately = [];
   forgetSides();

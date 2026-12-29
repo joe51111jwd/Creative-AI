@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { picturesToCheck } from '../src/choose.js';
+import { picturesToCheck, sidesTogether } from '../src/choose.js';
 
 const view = (id, side, { open = false, sure = true, sharp = 10 } = {}) => ({ id, sharp, ...(side && { seen: { side, open, sure, pieces: [] } }) });
 const ids = (list) => list.map((v) => v.id);
@@ -39,4 +39,39 @@ test('each side gets a second picture before any gets a third', () => {
   const views = [view(1, 'top'), view(2, 'top'), ...[3, 4, 5].map((id) => view(id, 'front', { sharp: 20 }))];
   assert.deepEqual(ids(picturesToCheck(views).again), [4, 1, 3]);
   assert.deepEqual(picturesToCheck([]), { others: [], again: [] });
+});
+
+const five = [view(1, 'front'), view(2, 'back'), view(3, 'left'), view(4, 'bottom'), view(5, 'top')];
+
+test('sides go together once four are sure, with the bottom and two opposite ones', () => {
+  assert.equal(sidesTogether([]), null);
+  assert.equal(sidesTogether(five.slice(0, 3)), null);
+  assert.equal(sidesTogether(five.filter((v) => v.seen.side !== 'bottom')), null);
+  assert.equal(sidesTogether(five.filter((v) => v.seen.side !== 'back')), null, 'top and bottom are not the two');
+  assert.deepEqual(ids(sidesTogether(five.slice(0, 4))), [1, 2, 3, 4]);
+  assert.deepEqual(ids(sidesTogether([...five, view(6)])), [1, 2, 3, 4, 5], 'a picture nobody named may be a side twice');
+});
+
+test('a doubtful side does not count, and goes last', () => {
+  const doubtful = view(9, 'back', { sure: false, sharp: 90 });
+  assert.equal(sidesTogether([view(1, 'front'), doubtful, view(3, 'left'), view(4, 'bottom'), view(5, 'top')]), null);
+  assert.deepEqual(ids(sidesTogether([...five.slice(0, 4), view(5, 'top', { sure: false }), doubtful])), [1, 2, 3, 4, 5]);
+});
+
+test('the open inside goes before the top and the second end', () => {
+  const inside = view(7, 'inside', { open: true });
+  assert.deepEqual(ids(sidesTogether([...five, view(6, 'right', { sharp: 20 }), inside])), [1, 2, 6, 4, 7, 5]);
+  assert.deepEqual(ids(sidesTogether([...five, view(6, 'right', { sharp: 20 })])), [1, 2, 6, 4, 5, 3], 'there is none');
+  assert.deepEqual(ids(sidesTogether([...five, view(8, 'top', { open: true, sharp: 50 })])), [1, 2, 3, 4, 8, 5], 'a side seen open shows it too');
+});
+
+test('of two pictures of one side the sharpest goes', () => {
+  assert.deepEqual(ids(sidesTogether([...five, view(6, 'front', { sharp: 20 }), view(7, 'bottom', { sharp: 5 })])), [6, 2, 3, 4, 5]);
+});
+
+test('the long sides both go, whichever way the model lies', () => {
+  const all = [...five, view(6, 'right'), view(7, 'inside', { open: true })];
+  const names = (box) => sidesTogether(all, box).map((v) => v.seen.side).slice(0, 3);
+  assert.deepEqual(names([[0, 0, 0], [90, 20, 10]]).slice(0, 2), ['front', 'back']);
+  assert.deepEqual(names([[0, 0, 0], [20, 90, 10]]).slice(0, 2), ['left', 'right']);
 });

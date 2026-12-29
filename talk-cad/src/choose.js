@@ -34,3 +34,28 @@ export function picturesToCheck(views, covered = []) {
     again: [...second, ...rest.filter((v) => !second.includes(v))],
   };
 }
+
+const OPPOSITE = [['front', 'back'], ['left', 'right']];
+const ENOUGH = 4; // different sides that Claude saw for sure
+const TOGETHER = 6;
+
+// The best pictures of up to six different sides, for one comparison with all of them together, or null while
+// too few are known: it takes four sure ones, with the bottom and two opposite ones among them. `box` is that
+// of the model, [lowest, highest] corner, and tells its long sides from its ends.
+export function sidesTogether(views, box) {
+  const sure = new Set(views.filter((v) => v.seen?.sure).map((v) => sideOf(v.seen)));
+  const whole = (pair) => pair.every((side) => sure.has(side));
+  if (sure.size < ENOUGH || !sure.has('bottom') || !OPPOSITE.some(whole)) return null;
+  const deep = box && box[1][1] - box[0][1] > box[1][0] - box[0][0];
+  const [long, ends] = (deep ? OPPOSITE.toReversed() : OPPOSITE).toSorted((a, b) => whole(b) - whole(a));
+
+  // Of a side seen both ways the closed picture goes, as the inside has a place of its own.
+  const best = views.filter((v) => v.seen).reverse()
+    .sort((a, b) => !!b.seen.sure - !!a.seen.sure || !!a.seen.open - !!b.seen.open || sharpness(b) - sharpness(a));
+  const of = (side) => best.find((v) => v.seen.side === side);
+  const insides = best.filter((v) => v.seen.side === 'inside');
+  const inside = insides.find((v) => v.seen.open && v.seen.sure) ?? insides[0] ?? best.find((v) => v.seen.open && v.seen.sure);
+  const [end, otherEnd] = best.filter((v) => ends.includes(v.seen.side) && v === of(v.seen.side));
+  const chosen = new Set([...long.map(of), end, of('bottom'), inside, of('top'), otherEnd].filter(Boolean));
+  return [...chosen].sort((a, b) => !!b.seen.sure - !!a.seen.sure).slice(0, TOGETHER);
+}

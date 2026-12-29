@@ -6514,6 +6514,63 @@ export function howFarSaid({ name, goes, joint, stands }, part, unit, way = null
   return `The ${name} ${ends} ${size(max)}. It is at ${slides ? size(now) : number(now)} now.`;
 }
 
+// The ways to ask how far one joint is from another. The second one may go without "the": "between the shoulder and elbow".
+const TWO_PIVOTS = { to: `${THE}(?<from>.+?) to (?:${THE})?(?<to>.+)`, and: `${THE}(?<from>.+?) and (?:${THE})?(?<to>.+)` };
+const HOW_FAR_BETWEEN = [
+  `how far(?: away)? is it from ${TWO_PIVOTS.to}`,
+  `how far(?: away)? is it between ${TWO_PIVOTS.and}`,
+  `(?:what(?:'?s| is)|tell me) the distance from ${TWO_PIVOTS.to}`,
+  `(?:what(?:'?s| is)|tell me) the distance between ${TWO_PIVOTS.and}`,
+  `how far apart are ${TWO_PIVOTS.and}`,
+].map((asked) => new RegExp(`^${asked}$`));
+const PIVOT_WORD = /(?<=.) (?:joint|pivot|hinge|axis)$/;
+const JOINT_WORD = /^(?:joint|axis|yaw|swing|flex|lift|rotate)$/; // what a joint may be called after its place, besides a MOVEMENT
+
+// The one placed hinge that a name means, also as "the shoulder joint" for "shoulder" and the other way round. Null for a slide, and when it fits none or several.
+// A joint with just that id goes first. Otherwise "the shoulder" may be the joint "shoulder_pitch" as well as the one that moves the piece "shoulder", so both count.
+// Joints with nothing to turn count too: when one of those is meant, the axis of another is no answer.
+function pivotNamed(name, part) {
+  if (isPartName(name, part) && !jointsCalled(name, part).length) return null; // "the arm" of an "Arm" is all of it, not its upper arm
+  const unnamed = { ...part, name: '' };
+  if (severalNamed(name, unnamed)) return null;
+  const said = plain(name);
+  const bare = said.replace(PIVOT_WORD, '');
+  const all = part.joints ?? [];
+  const exact = [said, bare].find((words) => all.some((j) => plain(j.id) === words));
+  const isOwn = ({ id }) => {
+    const rest = plain(id).startsWith(`${bare} `) && plain(id).slice(bare.length + 1);
+    return rest && (MOVEMENT.test(rest) || JOINT_WORD.test(rest));
+  };
+  const byPiece = () => [said, bare].map((words) => jointsMoved(words, unnamed)).find((joints) => joints.length) ?? [];
+  const fits = exact ? all.filter((j) => [j.id, j.group].some((n) => plain(n) === exact)) : [...all.filter(isOwn), ...byPiece()];
+  const ids = new Set(fits.map((j) => j.id));
+  return ids.size === 1 ? placedJoints(part).find((j) => ids.has(j.id) && !isSlide(j)) ?? null : null;
+}
+
+// How far apart the axes of two placed hinges are, in mm: square across when they are parallel, or else from the one pivot to the other.
+function pivotsApart(a, b) {
+  const between = b.at.map((v, k) => v - a.at[k]);
+  const across = Math.hypot(...cross(a.axis, b.axis)) < 1e-6 ? cross(between, a.axis) : between;
+  return Math.hypot(...across);
+}
+
+// What a whole sentence in plain words such as "how far is it from the shoulder to the elbow" asks about: the names it gives both joints
+// and the ids of those, as { from, to, ids }. Null for anything else, and when a name does not mean one hinge.
+export function pivotsApartAsked(plainSaid, part) {
+  const said = withoutAfter(plainSaid);
+  const { from, to } = HOW_FAR_BETWEEN.map((way) => way.exec(said)?.groups).find(Boolean) ?? {};
+  if (!from) return null;
+  const [a, b] = [from, to].map((name) => pivotNamed(name, part));
+  return a && b && a.id !== b.id ? { from, to, ids: [a.id, b.id] } : null;
+}
+
+// The answer to pivotsApartAsked() for the part as it stands: "From the shoulder to the elbow it is 120 mm."
+export function pivotsApartSaid({ from, to, ids }, part, unit) {
+  const placed = placedJoints(part);
+  const [a, b] = ids.map((id) => placed.find((j) => j.id === id));
+  return `From the ${from} to the ${to} it is ${inUnit(pivotsApart(a, b), unit)}.`;
+}
+
 // What can be counted of the things that move, with the words for one and for more of them.
 const MOVING = {
   axes: ['axis', 'axes'],

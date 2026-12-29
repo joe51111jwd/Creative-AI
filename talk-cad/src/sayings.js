@@ -15,7 +15,7 @@ export const STARTS = [
 // What someone can say, as the page lists it. A new command gets its example here.
 // `when` names what has to be so for these to do anything, as drawSayings() in app.js works it out. An example in a group can have its own.
 // Where one name can't tell, `when` is a function of the same conditions.
-// Words that depend on the part are a function of the same conditions. Those of `size`, `askSize`, `one`, `angle`, `closer`, `move`, `center`, `remove`, `limit`, `howFar` and `turn` are found with TO_TRY below,
+// Words that depend on the part are a function of the same conditions. Those of `size`, `askSize`, `one`, `angle`, `closer`, `move`, `center`, `remove`, `limit`, `howFar`, `pivots` and `turn` are found with TO_TRY below,
 // which also tells whether the part takes those of `grows` and `toLength`.
 // `does` puts an example on the list that Claude gets, see APP_DOES below.
 export const SAYINGS = [
@@ -26,7 +26,7 @@ export const SAYINGS = [
   { group: 'Undo', examples: [{ words: 'undo that', when: ({ undos }) => undos === 1, does: 'undo' }, { words: 'undo the last two changes', when: ({ undos }) => undos > 1 }, { words: 'redo', when: 'undone' }, { words: 'never mind', when: 'waiting' }] },
   { group: 'Trying again', examples: ['try again'], when: 'retry' },
   { group: 'View', examples: [{ words: 'show me the back', does: 'turn the view' }, { words: 'show me the inside', does: 'look inside' }, { words: 'turn it a bit to the right', when: 'still' }, { words: 'close the cut', when: 'cut' }, 'zoom in', { words: ({ closer }) => closer, when: 'closer' }, 'zoom to fit'], when: 'steps' },
-  { group: 'Moving pieces', examples: [{ words: ({ angle }) => angle, when: 'angle' }, { words: 'open it halfway', when: 'opens' }, 'close it', 'go back to the start position', { words: 'straighten it', when: 'bothWays' }, { words: 'open everything', when: 'several' }, { words: 'pull it out 10 mm', when: 'slides' }, { words: 'show me how it works', when: 'playable' }, { words: ({ one }) => one, when: 'one' }, { words: ({ howFar }) => howFar, when: 'howFar' }, { words: 'how far can it reach', when: 'reaches' }, { words: 'what is the gear ratio', when: 'geared' }, { words: ({ limit }) => limit, when: 'limit' }, { words: ({ turn }) => turn, when: 'turn' }], when: 'joints' },
+  { group: 'Moving pieces', examples: [{ words: ({ angle }) => angle, when: 'angle' }, { words: 'open it halfway', when: 'opens' }, 'close it', 'go back to the start position', { words: 'straighten it', when: 'bothWays' }, { words: 'open everything', when: 'several' }, { words: 'pull it out 10 mm', when: 'slides' }, { words: 'show me how it works', when: 'playable' }, { words: ({ one }) => one, when: 'one' }, { words: ({ howFar }) => howFar, when: 'howFar' }, { words: ({ pivots }) => pivots, when: 'pivots' }, { words: 'how far can it reach', when: 'reaches' }, { words: 'what is the gear ratio', when: 'geared' }, { words: ({ limit }) => limit, when: 'limit' }, { words: ({ turn }) => turn, when: 'turn' }], when: 'joints' },
   { group: 'Playing', examples: ['slower', 'stop'], when: 'playing' },
   { group: 'Pieces', examples: [{ words: 'take it apart', when: 'pieces', does: 'spread the pieces' }, { words: 'put it together', when: 'pieces' }, { words: 'put it back', when: 'out' }] },
   { group: 'Hiding', examples: [{ words: ({ piece }) => `hide the ${piece}`, when: 'piece', does: 'hide a piece' }, { words: ({ piece }) => `show only the ${piece}`, when: 'piece' }, { words: 'show everything', when: 'hidden', does: 'show hidden pieces' }] },
@@ -74,6 +74,12 @@ function howFarWords({ id, type, group, min, max }) {
   return [group, id].map((name) => `how far does the ${spoken(name)} ${goes}`);
 }
 
+// From the joint that carries this one, as the shoulder does the elbow.
+function pivotWords({ id, on }, _, joints) {
+  const carrier = joints.find((j) => on && j.group === on);
+  return carrier ? [`how far is it from the ${spoken(carrier.id)} to the ${spoken(id)}`] : [];
+}
+
 // A turn that fits between where a hinge that goes both ways stands and its end, or back when it is at its end. The joint's own name is for when that of the piece is not clear.
 function angleWords({ id, type, group, min, max, now }) {
   if (type === 'slide' || min >= 0 || max <= 0) return [];
@@ -117,6 +123,7 @@ export const TO_TRY = {
   remove: (part) => [...workingJoints(part).map((j) => spoken(j.group)), ...pieceNames(part), ...stepNames(part)].map((name) => `remove the ${name}`),
   limit: (part) => workingJoints(part).flatMap(limitWords),
   howFar: (part) => workingJoints(part).flatMap(howFarWords),
+  pivots: (part) => workingJoints(part).flatMap(pivotWords),
   turn: (part) => workingJoints(part).map(({ type, group }) => `the ${spoken(group)} ${type === 'slide' ? 'slides out' : 'opens'} the wrong way`),
   grows: () => [GROW],
   toLength: (part, now) => [lengthWords(now)],

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, pivotsApartAsked, pivotsApartSaid, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -7590,6 +7590,68 @@ test('a question about how far a piece goes finds its joint and says its ends', 
     'how far should the lid open', 'how far is the lid from the edge', 'how far does the lid open and close it', 'the lid opens 90 degrees', 'open the lid', '',
   ]) assert.equal(told(words), null, words);
   assert.deepEqual(p, before);
+});
+
+test('a question about two joints gives the distance between their pivots as they stand', () => {
+  const feature = (group) => ({ id: `${group}_body`, group, type: 'cylinder', d: 5, h: 5 });
+  const hinge = (id, group, at, more) => ({ id, group, type: 'hinge', axis: '+Y', at, min: -90, max: 90, now: 0, ...more });
+  const arm = (...joints) => ({ ...withParams({ upper: { value: 120, unit: 'mm', label: 'Upper arm length', source: 'said' } }), name: 'Arm', joints, features: joints.map((j) => feature(j.group)) });
+  const shoulder = (more) => hinge('shoulder', 'upper_arm', [0, 0, 40], more);
+  const elbow = (more) => hinge('elbow_joint', 'forearm', ['upper', 0, 40], { on: 'upper_arm', ...more });
+  const told = (words, part, unit = 'mm') => {
+    const asked = pivotsApartAsked(plainWords(words), part);
+    return asked && pivotsApartSaid(asked, part, unit);
+  };
+  const ASKED = 'How far is it from the shoulder to the elbow?';
+  const straight = arm(shoulder(), elbow());
+  for (const words of [
+    ASKED, 'what is the distance from the shoulder to the elbow', 'what’s the distance between the shoulder and the elbow', 'how far apart are the shoulder and the elbow',
+    'tell me the distance between the shoulder and elbow', 'how far is it from the shoulder to the elbow in millimeters',
+  ]) assert.equal(told(words, straight), 'From the shoulder to the elbow it is 120 mm.', words);
+  assert.equal(told('how far apart are the elbow joint and the shoulder joint', straight), 'From the elbow joint to the shoulder joint it is 120 mm.');
+  assert.equal(told('how far is it from the upper arm to the forearm', straight), 'From the upper arm to the forearm it is 120 mm.', 'by their pieces');
+  assert.equal(told(ASKED, straight, 'in'), 'From the shoulder to the elbow it is 4.724 in.');
+
+  const along = { at: ['upper', 15, 40] };
+  for (const now of [0, 35, -90]) {
+    assert.equal(told(ASKED, arm(shoulder({ now }), elbow({ now: 20 }))), 'From the shoulder to the elbow it is 120 mm.', `bent ${now}`);
+    assert.equal(told(ASKED, arm(shoulder({ now }), elbow(along))), 'From the shoulder to the elbow it is 120 mm.', `15 mm further along its axis, bent ${now}`);
+    assert.equal(told(ASKED, arm(shoulder({ now }), elbow({ ...along, axis: '-Y' }))), 'From the shoulder to the elbow it is 120 mm.', 'the other way round');
+  }
+  assert.equal(told(ASKED, arm(shoulder(), elbow({ at: ['upper', 50, 40], axis: '+Z' }))), 'From the shoulder to the elbow it is 130 mm.', 'axes that are not parallel');
+  const jaws = (now) => arm(hinge('left_pivot', 'left_jaw', [0, 0, 0]), { ...hinge('slider', 'sled', [0, 0, 0]), type: 'slide', axis: '+X', now }, hinge('right_pivot', 'right_jaw', [30, 0, 0], { on: 'sled' }));
+  assert.equal(told('how far apart are the left jaw and the right jaw', jaws(20)), 'From the left jaw to the right jaw it is 50 mm.', 'moved apart by a slide');
+
+  assert.equal(told('how far apart are the left jaw and the sled', jaws(0)), null, 'a slide');
+  assert.equal(told('how far is it from the jaw to the left jaw', jaws(0)), null, 'two jaws');
+  const twoElbows = arm(shoulder(), hinge('left_elbow', 'left_fore', [50, 0, 0]), hinge('right_elbow', 'right_fore', [80, 0, 0]));
+  assert.equal(told(ASKED, twoElbows), null, 'two elbows');
+  assert.equal(told(ASKED, arm(shoulder(), elbow({ at: ['gone', 0, 0] }))), null, 'a pivot that cannot be worked out');
+  for (const words of [
+    'how far apart are the holes', 'how far is it from the shoulder to the wrist', 'how far is it from the shoulder to the shoulder', 'how far is it from the arm to the elbow', 'how far is it to the elbow',
+    'how far apart should the shoulder and the elbow be', 'how far is it from the shoulder to the elbow and make it longer', 'how far does the elbow bend', '',
+  ]) assert.equal(told(words, straight), null, words);
+
+  // The base turns a piece called "shoulder", and the shoulder joint itself moves the upper arm.
+  const robot = ([base, pitch, bend], piece = 'shoulder') => arm(
+    hinge(base, piece, [0, 0, 0], { axis: '+Z' }), hinge(pitch, 'upper_arm', [0, 0, 60], { on: piece }), hinge(bend, 'forearm', ['upper', 0, 60], { on: 'upper_arm' }),
+  );
+  for (const ids of [['base_yaw', 'shoulder_pitch', 'elbow_pitch'], ['base_joint', 'shoulder_joint', 'elbow_joint'], ['base_turn', 'shoulder_bend', 'elbow_bend'], ['base', 'shoulder_yaw', 'elbow_yaw']]) {
+    for (const piece of ['shoulder', 'shoulder_bracket']) {
+      const part = robot(ids, piece);
+      assert.equal(told(ASKED, part), null, `${ids[1]} beside the piece ${piece}`);
+      const own = ids[1].replace('_', ' ');
+      assert.equal(told(`how far is it from the ${own} to the elbow`, part), `From the ${own} to the elbow it is 120 mm.`, 'its full name is clear');
+      const hidden = { ...part, features: part.features.map((f) => ({ ...f, off: f.group === 'upper_arm' })) };
+      assert.equal(told(ASKED, hidden), null, 'the base is no answer when the upper arm is hidden either');
+    }
+  }
+  assert.equal(told(ASKED, robot(['base_yaw', 'shoulder', 'elbow'], 'shoulder_bracket')), 'From the shoulder to the elbow it is 120 mm.');
+  assert.equal(told(ASKED, robot(['base_yaw', 'shoulder_pitch', 'elbow_pitch'], 'turret')), 'From the shoulder to the elbow it is 120 mm.');
+
+  const holes = { ...straight, params: { ...straight.params, s: { value: 50, unit: 'mm', label: 'Hole spacing', source: 'said' } } };
+  assert.equal(sizeAsked('how far apart are the holes', holes), 's');
+  assert.equal(sizeAsked(plainWords(ASKED), holes), null);
 });
 
 test('a question about the guesses is told from other sentences', () => {

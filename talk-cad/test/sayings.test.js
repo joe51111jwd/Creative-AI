@@ -1220,6 +1220,16 @@ test('a question about how far a piece goes is answered on the page, also on the
   assert.equal(commandsWith(STATES[0])('how far does the lid open'), false, 'nothing moves');
 });
 
+test('a question about two joints is answered on the page, and listed only when one hinge carries another', () => {
+  const words = 'how far is it from the shoulder to the elbow';
+  const listed = (state) => listedIn(state).filter((said) => said.startsWith('how far is it from'));
+  for (const now of [ARM, { ...ARM, example: true }]) for (const said of [words, 'What is the distance between the shoulder and the elbow in inches?']) assert.equal(commandsWith(now)(said), 'sayPivotsApart', said);
+  assert.equal(commandsWith(ARM)(`${words} and make it longer`), false);
+  assert.equal(commandsWith(STATES[0])(words), false, 'nothing moves');
+  assert.deepEqual(listed(ARM), [words]);
+  assert.deepEqual(listed(SLOTTED), []);
+});
+
 test('a question about what moves is answered on the page once there is a model', () => {
   for (const now of [ARM, STATES[0], { ...ARM, example: true }]) for (const said of ['How many axes does it have?', 'how many joints are there', 'how many moving pieces does it have', 'how many degrees of freedom does it have', 'Which pieces can move?']) assert.equal(commandsWith(now)(said), 'sayMoving', said);
   assert.equal(commandsWith(ARM)('how many axes does it have and add one more'), false);

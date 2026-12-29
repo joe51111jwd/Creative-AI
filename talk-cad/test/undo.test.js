@@ -318,6 +318,26 @@ test('every way to say "new part" starts one at once, and words about a piece of
   assert.equal(spoken().length, asked + 2);
 });
 
+test('"delete everything" starts a new part at once, and with more words it goes to Claude', async () => {
+  await bench.page.click('#new');
+  await count(0);
+  await told('there is a knob on it', [{ say: 'A knob.' }, cylinder('knob', 0)]);
+  await count(1);
+  const asked = spoken().length;
+  await speak('Delete everything.');
+  await count(0);
+  await saidIs('Started a new part. Undo brings the last one back.');
+  await speak('Undo.');
+  await count(1);
+  await wait(2000);
+  assert.equal(spoken().length, asked);
+  const words = 'Delete everything on the left';
+  await told(words, [{ say: 'What is on the left?' }]);
+  assert.equal(spoken().length, asked + 1);
+  assert.ok(spoken().at(-1).prompt.includes(`NEW words:\n${words}\n`));
+  await count(1);
+});
+
 test('an undo before the answer only cancels the request, and a second one takes back the change before it', async () => {
   await bench.page.click('#new');
   await count(0);

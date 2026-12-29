@@ -323,6 +323,20 @@ test('a piece is removed by a whole sentence, when its name leaves no doubt', ()
 
 const BUTTONS = { Front: 'front', Top: 'top', Side: 'right', Back: 'back', Left: 'left', Bottom: 'bottom', '3D': 'iso' };
 
+test('a new part is started by a whole sentence about everything, also when a piece has a similar name', () => {
+  const named = ['whole_thing', 'whole_model', 'whole_part'].map((id, i) => ({ ...body, id, group: id, at: [i * 30, 0, 0] }));
+  for (const features of [[body], [body, ...named]]) {
+    const { runs, splits } = appWith({ part: partWith(features), pieces: features.length });
+    for (const words of ['start over', 'Clear everything.', 'clear it all', 'Delete everything', 'okay, remove everything please', 'Delete the whole thing.', 'delete the whole model', 'No, delete the whole part', 'throw it all away', "Let's start from zero"]) {
+      assert.equal(runs(words), 'nextPart', words);
+    }
+    for (const words of ['delete everything on the left', 'remove everything except the lid', 'clear everything inside', 'delete it', 'remove that', 'delete the whole thing on the left']) {
+      assert.equal(runs(words), false, words);
+      assert.equal(splits(words), null, words);
+    }
+  }
+});
+
 test('the name on a view button does what the button does, only as the whole sentence', () => {
   const runs = commandsWith(STATES[0]);
   for (const [name, view] of Object.entries(BUTTONS)) {

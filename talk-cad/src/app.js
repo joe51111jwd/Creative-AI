@@ -1208,6 +1208,9 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => sizeAsked(words, s.part) }, viewOnly(sayKnownSize), ownModel],
   ...SAVE_COMMANDS,
   [{ exec: (_, text) => nameGiven(text) }, nameAloud],
+  // "Make a new part for the lid", "start a new one" and "delete it" may mean a piece of the model, so those go to Claude.
+  // Before removing a piece, so that no step with a similar name is taken for "the whole thing".
+  [/^((new|next) part|start (over|again|from (scratch|zero))|(start|start on|begin|make|do) a new part|start the next part|(clear|delete|remove) everything|clear it all|throw it all away|delete the whole (thing|model|part))$/, nextPart],
   [pieces(/^(?:remove|delete|get rid of) the /, (names) => removalNamed(names, s.part) !== null), removeNamed],
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, viewOnly(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
@@ -1217,8 +1220,6 @@ const WHOLE_COMMANDS = [
   [ASKS_SAYINGS, () => showSayings(true)],
   [ASKS_CHECK, () => ask('check'), ownModel],
   [ASKS_CHECK, viewOnly(() => say('There is no model to check yet. Say what you want made, or show a part.'))],
-  // "Make a new part for the lid" and "start a new one" may mean a piece of the model, so those go to Claude.
-  [/^((new|next) part|start (over|again|from scratch)|(start|start on|begin|make|do) a new part|start the next part)$/, nextPart],
   [/^(freeze( (it|that|this|the picture))?|(let me )?measure (it|that|this)|measure on the picture)$/, freezePicture, pictureOn],
   [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],

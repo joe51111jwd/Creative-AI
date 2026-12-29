@@ -644,6 +644,76 @@ test('hollow on a cut, and round on an intersect, are reported and left out', ()
   }
 });
 
+const ball = { id: 'ball', type: 'sphere', d: 16 };
+const stem = (more) => ({ id: 'stem', type: 'cylinder', axis: '+Z', at: [2, 0, 0], d: 6, h: 25, ...more });
+const stepProblems = (out) => out.problems.filter((p) => p.id).map((p) => [p.id, p.level, p.text]);
+
+test('a step blends softly into the body it joins', () => {
+  const sharp = kernel.build(part([ball, stem()]));
+  const soft = kernel.build(part([ball, stem({ blend: 'soft' })], { soft: { value: 1.5, unit: 'mm' } }));
+  clean(soft);
+  assert.equal(soft.pieces, 1);
+  assert.ok(soft.volume > sharp.volume + 1 && soft.volume < sharp.volume * 1.1, `${soft.volume} after ${sharp.volume}`);
+  boxIs(soft, sharp.box);
+});
+
+test.slow('every kind of step that adds a solid can blend, also tilted', () => {
+  const rect = (w, h) => ({ kind: 'rect', w, h });
+  for (const f of [
+    { type: 'extrude', at: [0, 0, 5], depth: 20, shape: rect(10, 8) },
+    { type: 'cylinder', at: [0, 0, 5], d: 8, h: 20, rot: { axis: 'X', deg: 25 } },
+    { type: 'revolve', axis: 'Z', at: [0, 0, 5], profile: [[0, 0], [5, 0], [3, 20], [0, 20]] },
+    { type: 'loft', at: [0, 0, 5], sections: [{ h: 0, shape: rect(12, 10) }, { h: 20, shape: rect(6, 6) }] },
+    { type: 'sphere', at: [0, 0, 13], d: 12 },
+    { type: 'tube', d: 5, bend: 6, path: [[-12, 0, 5], [-12, 0, 25], [12, 0, 25], [12, 0, 5]] },
+  ]) {
+    const [sharp, soft] = [undefined, 1].map((blend) => kernel.build(part([block(40, 30, 10), { id: 'a', ...f, blend }])));
+    clean(soft);
+    assert.equal(soft.pieces, 1, f.type);
+    assert.ok(soft.volume > sharp.volume + 1, `${f.type}: ${soft.volume} after ${sharp.volume}`);
+  }
+});
+
+test('a blend softens only the line where the two meet, at every copy', () => {
+  const posts = { id: 'post', type: 'cylinder', at: [[-10, 0, 5], [10, 0, 5]], d: 6, h: 15 };
+  const out = kernel.build(part([block(40, 30, 10), { ...posts, blend: 1 }]));
+  clean(out);
+  // The square of the radius less a quarter disc, turned about the post.
+  const ring = 2 * PI * (3.5 - PI / 4 * (4 - 4 / (3 * PI)));
+  near(out.volume, 12000 + 2 * (PI * 9 * 10 + ring));
+});
+
+test('a blend that does not fit is made smaller, or else left sharp, with one warning', () => {
+  const post = { id: 'post', type: 'cylinder', at: [0, 0, 5], d: 6, h: 15 };
+  const made = (blend) => kernel.build(part([block(20, 20, 10), { ...post, blend }]));
+  const less = made(12);
+  assert.deepEqual(stepProblems(less), [['post', 'warning', 'rounded by 6 mm, because 12 mm does not fit']]);
+  near(less.volume, made(6).volume);
+  for (const blend of [500, -1, 'nope']) {
+    const out = made(blend);
+    assert.equal(stepProblems(out).length, 1);
+    assert.match(stepProblems(out)[0][2], /^its joint was left sharp: /);
+    near(out.volume, 4000 + PI * 9 * 10);
+  }
+  clean(made(0));
+});
+
+test('a blend with nothing to blend into, or on a cut, is reported', () => {
+  const nothing = /^there was nothing to blend into/;
+  for (const [steps, id, text] of [
+    [[{ ...ball, blend: 1 }], 'ball', nothing],
+    [[ball, stem({ at: [30, 0, 0], blend: 1 })], 'stem', nothing],
+    [[ball, stem({ group: 'other', blend: 1 })], 'stem', nothing],
+    [[ball, stem({ op: 'cut', blend: 1 })], 'stem', /^"blend" was left out/],
+  ]) {
+    const out = kernel.build(part(steps));
+    const own = stepProblems(out).filter((p) => p[0] === id && /blend/.test(p[2]));
+    assert.equal(own.length, 1, JSON.stringify(out.problems));
+    assert.match(own[0][2], text);
+    near(out.volume, kernel.build(part(steps.map(({ blend, ...f }) => f))).volume);
+  }
+});
+
 test('changing the size a round uses rebuilds the step', () => {
   for (const round of ['soft', { r: 'soft', edges: 'all' }]) {
     const p = part([block(40, 30, 10, { round })], { soft: { value: 1, unit: 'mm' } });

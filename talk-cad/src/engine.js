@@ -123,11 +123,21 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
   }
 
   // The part as the worker gets it, and what to say about the steps left out of it.
+  // A step with a "blend" first loses only that: its solid may well build without.
   function without(part) {
     const problems = [];
     const features = part.features.map((f) => {
-      const text = stuck.size && stuck.get(keyOf(f, part));
+      let text = stuck.size && stuck.get(keyOf(f, part));
       if (!text) return f;
+      if (f.blend !== undefined) {
+        const { blend, ...sharp } = f;
+        const first = text;
+        text = stuck.get(keyOf(sharp, part));
+        if (!text) {
+          problems.push({ id: f.id, level: 'warning', text: `its joint was left sharp: the blend ${first.replace(', so it was left out', '')}` });
+          return sharp;
+        }
+      }
       problems.push({ id: f.id, level: 'error', text });
       return { ...f, off: true };
     });
@@ -157,9 +167,9 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
       const job = (current = next);
       next = null;
       let retried = false;
+      const { part, problems } = without(job.part);
       try {
         const began = performance.now();
-        const { part, problems } = without(job.part);
         const out = await builder.call({ type: 'build', part, ghosts: job.ghosts }, limit);
         again = false;
         out.problems.push(...problems);
@@ -169,8 +179,8 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
       } catch (e) {
         const unbegun = e.restarted && e.behind; // it was the check before it that cost the worker
         if (!unbegun) trace('error', { where: 'CAD engine', text: e.message, step: e.step, part: job.part }, job.causes.at(-1));
-        const bad = job.part.features.find((f) => f.id === e.step);
-        if (bad) stuck.set(keyOf(bad, job.part), e.verdict);
+        const bad = part.features.find((f) => f.id === e.step); // as it was built, perhaps without its blend
+        if (bad) stuck.set(keyOf(bad, part), e.verdict);
         // With no step to blame, one more go: a new worker builds, and names, them all.
         if (unbegun || (e.restarted && (bad || !again))) {
           again = !bad && !unbegun;

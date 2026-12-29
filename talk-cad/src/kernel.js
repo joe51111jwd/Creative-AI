@@ -14,7 +14,9 @@ const SKETCH = {
 const TOL = 1e-3;
 const OWN = ['extrude', 'cylinder', 'revolve', 'loft']; // steps that take "round" and "hollow"
 
+const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend"
 const NOTHING = 'it removes nothing: it does not touch the solid';
+const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
 const EARLY = 0.01; // a hole's tool starts this far before its point, to cut the face cleanly
 const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -1251,6 +1253,22 @@ export function createKernel(r) {
     };
   }
 
+  // Fillets with the radius asked for, or else a half, a quarter or an eighth of it.
+  // Gives the radius used, and in `less` what to report when it is a smaller one.
+  function filletToFit(body, asked, { edges, skip }, num, warn) {
+    let first = null;
+    for (const used of [asked, asked / 2, asked / 4, asked / 8]) {
+      try {
+        const solid = blend(body, { type: 'fillet', r: used, edges, skip }, num, warn, true);
+        const less = used < asked ? `rounded by ${+used.toFixed(3)} mm, because ${+asked.toFixed(3)} mm does not fit` : null;
+        return { solid, used, less };
+      } catch (err) {
+        first ??= err;
+      }
+    }
+    throw first;
+  }
+
   // Rounds a step's own solids before they are placed and joined, while their
   // edges are still simple. One that cannot take the radius gets a half, a quarter
   // or an eighth of it, or else stays sharp. Gives each solid with the radius used.
@@ -1271,17 +1289,9 @@ export function createKernel(r) {
         }
         const rim = s.faces.filter(open).flatMap((face) => face.edges);
         const skip = (e) => rim.some((x) => x.isSame(e));
-        let first = null;
-        for (const used of [asked, asked / 2, asked / 4, asked / 8]) {
-          try {
-            const solid = blend(s, { type: 'fillet', r: used, edges, skip }, num, warn, true);
-            if (used < asked) less = `rounded by ${+used.toFixed(3)} mm, because ${+asked.toFixed(3)} mm does not fit`;
-            return { solid, used };
-          } catch (err) {
-            first ??= err;
-          }
-        }
-        throw first;
+        const made = filletToFit(s, asked, { edges, skip }, num, warn);
+        less = made.less ?? less;
+        return { solid: made.solid, used: made.used };
       } catch (err) {
         failed = `its edges were left sharp: ${reason(err)}`;
         return { solid: s, used: 0 };
@@ -1867,11 +1877,50 @@ export function createKernel(r) {
     return before - volumeOf(beyond) < Math.max(before * 1e-7, 1e-6);
   }
 
+  function takesBlend(f, warn) {
+    if (f.blend === undefined || f.blend === null) return false;
+    if (BLENDS.includes(f.type) && (f.op ?? 'add') === 'add') return true;
+    warn(`"blend" was left out: it only works when adding ${BLENDS.join(', ')}`);
+    return false;
+  }
+
+  // The edges of the joined body where the old body and the added solids meet: those
+  // that lie on both. Boxes are compared first, as measuring takes longer.
+  function sharedEdges(joined, body, list) {
+    const sides = [body.solids, list].map((solids) => solids.map((solid) => ({ solid, box: looseBox(solid) })));
+    const on = (p, vertex) => ({ solid, box }) => overlap(box, [p, p]) && r.measureDistanceBetween(vertex(), solid) < 0.01;
+    return edgeInfo(joined).filter((e) => e.pts.every((p) => {
+      const vertex = once(() => r.makeVertex(p));
+      return sides.every((side) => side.some(on(p, vertex)));
+    }));
+  }
+
+  // Joins the added solids to the body with a soft hollow curve along the line where they meet.
+  function blendInto(joined, body, list, f, num, warn) {
+    try {
+      const asked = num(f.blend);
+      if (asked === 0) return joined;
+      const shared = sharedEdges(joined, body, list);
+      if (!shared.length) {
+        warn(NO_BLEND);
+        return joined;
+      }
+      const skip = (e) => !shared.some((x) => x.edge.isSame(e));
+      const { solid, less } = filletToFit(joined, asked, { skip }, num, warn);
+      if (less) warn(less);
+      return solid;
+    } catch (err) {
+      warn(`its joint was left sharp: ${reason(err)}`);
+      return joined;
+    }
+  }
+
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
   // fused in, its long round wire would be meshed as finely as the rest every time.
   // `keepCopies` gets what findMisses() needs of a cut, as only a warning comes of that.
   // `source` is what a copy or a pocket is made from.
   function step(body, f, num, warn, keepTool, keepSprings, keepCopies, earlier, source) {
+    const blends = takesBlend(f, warn);
     if (f.type === 'copy') return copyGroup(body, f, num, source, keepTool, keepSprings);
     if (f.type === 'fillet' || f.type === 'chamfer') {
       if (!body) throw new Error('there is no solid yet');
@@ -1903,8 +1952,10 @@ export function createKernel(r) {
       return body;
     }
     if (op === 'add') {
+      if (!body && blends) warn(NO_BLEND);
       if (!body) return list.length === 1 ? list[0] : list.slice(1).reduce((a, t) => a.fuse(t), list[0]);
-      return combine(body, list, 'fuse');
+      const joined = combine(body, list, 'fuse');
+      return blends ? blendInto(joined, body, list, f, num, warn) : joined;
     }
     if (op === 'intersect') {
       const shared = list.reduce((a, t) => a.intersect(t), body);

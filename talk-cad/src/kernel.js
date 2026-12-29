@@ -17,13 +17,13 @@ import { findUnheld } from './held.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { loadProblems } from './load.js';
-import { evaluate, isBought, isFixed, jointAxis, limitFault, onlyBought, paramsUsed, scopeOf } from './model.js';
+import { evaluate, isBought, isFixed, isPlural, jointAxis, limitFault, onlyBought, paramsUsed, scopeOf } from './model.js';
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { findPivots } from './pivot.js';
 import { shadesOf } from './shades.js';
 import { findTightSlides } from './slide-fit.js';
 import { goesAroundClear, holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
-import { findTouch, SLIVER } from './touch.js';
+import { findInPose, findTouch, SLIVER } from './touch.js';
 
 const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
 // Sketch axes per normal: always X,Y / X,Z / Y,Z whichever way the step points.
@@ -383,6 +383,7 @@ export function createKernel(r) {
   const nothing = function* () { return []; };
   let check = nothing; // looks the last built part over, see build()
   let touch = nothing; // looks for pieces of it that run into each other on their way
+  let pose = nothing; // looks for pieces of it that are in each other where its joints stand
   let lastTouch = null; // the last such look, see touchLook()
   let sizeOf = () => null; // the box around a group before its joint moves it
   let pick = () => null; // tells which step made a spot of it, see stepAt()
@@ -11666,12 +11667,17 @@ export function createKernel(r) {
 
   // ---------- pieces that run into each other on their way ----------
 
+  const pieceNamed = (group) => (group ? `the ${group.replaceAll('_', ' ')}` : 'the fixed body');
+
+  const solidMeshes = (full) => full.filter(([, { solid }]) => solid)
+    .map(([name, { mesh }]) => ({ name, vertices: mesh.body[0].vertices, triangles: mesh.body[0].triangles }));
+
   // What to say about it, and `stop`: the end of the joint, "min" or "max", that could be at `at` instead.
   // It is null when that is no way out: the pieces are in each other as modelled, or could not move at all then.
   function touchProblem({ joint: id, at, end, sunk, groups }, { joints }) {
     const { type, min, max } = joints.find((j) => j.id === id);
     const moved = (group) => chainOf(joints, group).some((j) => j.id === id);
-    const [a, b] = groups.toSorted((p, q) => moved(q) - moved(p)).map((group) => (group ? `the ${group.replaceAll('_', ' ')}` : 'the fixed body'));
+    const [a, b] = groups.toSorted((p, q) => moved(q) - moved(p)).map(pieceNamed);
     // Rounded towards the start, so that the pieces are still free there when it becomes the limit.
     const place = (type === 'slide' ? Math.trunc(at * 10) / 10 : Math.trunc(at)) || 0;
     const text = `T${a.slice(1)} runs into ${b} at ${place} ${type === 'slide' ? 'mm' : 'degrees'}, its joint allows ${+end.toFixed(1)}`;
@@ -11698,10 +11704,23 @@ export function createKernel(r) {
     const order = orderOf(part.motion);
     const key = JSON.stringify([joints.map(({ now, ...j }) => j), ties, order, solid.map(([group]) => group)]);
     if (lastTouch?.key !== key || solid.some(([, made], i) => made.solid !== lastTouch.bodies[i])) {
-      const meshes = solid.map(([name, { mesh }]) => ({ name, vertices: mesh.body[0].vertices, triangles: mesh.body[0].triangles }));
+      const meshes = solidMeshes(solid);
       lastTouch = { key, bodies: solid.map(([, made]) => made.solid), steps: findTouches(meshes, { joints, ties }, off, order), found: null };
     }
     return lastTouch;
+  }
+
+  // The pieces that are in each other where the joints of the part stand: [{ groups, text }], the deepest first. The one that more joints have moved is named first.
+  function* poseLook(part, placed, full, off) {
+    const mechanism = mechanismOf(withPlacedJoints(part, placed));
+    const { joints } = mechanism;
+    const values = Object.fromEntries(joints.map((j) => [j.id, isFixed(j) ? 0 : Math.min(Math.max(j.now, j.min), j.max)]));
+    const movedBy = (group) => chainOf(joints, group).filter((j) => values[j.id]).length;
+    const found = yield* findInPose(solidMeshes(full), mechanism, values, off);
+    return found.map(({ groups }) => {
+      const [first, second] = groups.toSorted((p, q) => movedBy(q) - movedBy(p));
+      return { groups: [first, second], text: `T${pieceNamed(first).slice(1)} ${isPlural(first) ? 'run' : 'runs'} into ${pieceNamed(second)} like this.` };
+    });
   }
 
   function* goOn(look) {
@@ -12131,7 +12150,7 @@ export function createKernel(r) {
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
   // The groups in `part.aside` are built only for what is made from them, and are not in the result.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, singly = false, onStep, onRow } = {}) {
-    check = touch = nothing;
+    check = touch = pose = nothing;
     faceBoxes.clear();
     pick = () => null;
     sizeOf = () => null;
@@ -12421,6 +12440,7 @@ export function createKernel(r) {
       return { solid, springs: springs.map((b, i) => (stretch.has(made.springs[i]) ? { loose: stretch.get(made.springs[i]).box(), exact: stretch.get(made.springs[i]).box } : b)) };
     }));
     if (part.joints?.length) {
+      pose = () => poseLook(part, joints, full, tolerance);
       try {
         const look = touchLook(part, joints, full, tolerance);
         if (look.found) problems.push(...look.found);
@@ -12526,6 +12546,7 @@ export function createKernel(r) {
     toBuy,
     check: () => check(),
     touch: () => touch(),
+    pose: () => pose(),
     pick: (group, point) => pick(group, point),
     sizeOf: (group) => sizeOf(group),
     // What is printed of each group of the last built part, as massesOf() gives it. Measured only when asked for, as that is slow.

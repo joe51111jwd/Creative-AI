@@ -54,7 +54,7 @@ const ALIVE = 1000; // ms between two signs of life of a long look, which may ta
 
 let stop = null; // ends the look under way, and answers it
 
-// Works in small pieces, so that a newer part does not wait for the whole look: check() or touch().
+// Works in small pieces, so that a newer part does not wait for the whole look: check(), pose() or touch().
 async function look(kernel, id, type) {
   let over = false;
   const answer = (out) => {
@@ -71,7 +71,7 @@ async function look(kernel, id, type) {
       if (over) return;
       const { done, value } = steps.next();
       if (done) return answer({ problems: value });
-      if (type === 'touch' && performance.now() - told > ALIVE) {
+      if (type !== 'check' && performance.now() - told > ALIVE) {
         told = performance.now();
         postMessage({ type: 'step', id: type });
       }
@@ -92,7 +92,7 @@ onmessage = async ({ data }) => {
       const out = kernel.build(data.part, { ghosts: data.ghosts, later: !data.whole, singly: data.singly, onStep, onRow: () => onStep(null) });
       const move = out.empty ? [] : [out.vertices, out.normals, out.triangles, out.lines].map((a) => a.buffer);
       postMessage({ type: 'reply', id, out }, move);
-    } else if (type === 'check' || type === 'touch') {
+    } else if (['check', 'pose', 'touch'].includes(type)) {
       await look(kernel, id, type);
     } else if (type === 'pick') {
       postMessage({ type: 'reply', id, out: kernel.pick(data.group, data.point) });

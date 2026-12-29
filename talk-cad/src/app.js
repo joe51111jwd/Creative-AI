@@ -173,6 +173,7 @@ let cleared = []; // what each "New part" and each opened project put away besid
 let report = null;
 let picked = null; // the step last clicked on in the model or pressed in the list, or named to see it closer, and when, its sizes, its plain numbers, what was said of it, and the steps and sizes that it is true for
 let stopped = null; // what stopped the pieces where they stand, and the joints and sizes that it is true for
+let meeting = null; // which pieces are in each other where they stand, and the joints and sizes that it is true for
 let refused = null; // the step their own change broke, and the sentence that says so
 let claude = null;
 let blocked = ''; // why Claude cannot be asked at all: it stays on screen until a request succeeds
@@ -304,6 +305,11 @@ const engine = createEngine({
     report.problems = [...report.problems, ...problems]; // on the same report, which a request may hold on to
     report.faults = report.problems.filter((p) => p.overlap || p.loose || p.floating); // until then those of the build before show, so they don't blink
     if (problems.length || faults.length) draw();
+  },
+  // Only shown: a real arm can hit its own base too, so it is no fault for Claude to mend.
+  onPose([deepest], part) {
+    meeting = deepest ? { text: deepest.text, by: movable(part) } : null;
+    drawMeeting();
   },
   onStatus(m) {
     if (m.type === 'failed') engineFailed = true;
@@ -660,12 +666,18 @@ function stopsNamed(name) {
 }
 
 // All that decides how far the pieces can go from where they stand.
-const movable = () => JSON.stringify([s.part.joints, s.part.ties, s.part.params]);
+const movable = (part = s.part) => JSON.stringify([part.joints, part.ties, part.params]);
 
-// The line goes once anything has moved the pieces on, also an undo or an answer.
+// The lines go once anything has moved the pieces on, also an undo or an answer.
 function drawStopped() {
   const text = stopped?.by === movable() ? stopped.text : '';
   if ($('stopped').textContent !== text) $('stopped').textContent = text;
+  drawMeeting();
+}
+
+function drawMeeting() {
+  const text = !player && meeting?.by === movable() ? meeting.text : '';
+  if ($('meeting').textContent !== text) $('meeting').textContent = text;
 }
 
 // Brings tied pieces together again.
@@ -755,6 +767,7 @@ function startPlay(next = round, groups = null) {
   beginRound(next, groups);
   player.frame = requestAnimationFrame(playFrame);
   drawLooks();
+  drawMeeting();
 }
 
 function playFrame(now) {

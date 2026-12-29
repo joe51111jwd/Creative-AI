@@ -109,14 +109,14 @@ function startWorker(onStatus, onDown) {
   };
 }
 
-export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, exportLimit = 120000 }) {
+export function createEngine({ onBuilt, onChecked, onPose = () => {}, onStatus, limit = 30000, exportLimit = 120000 }) {
   const stuck = new Map(); // keyOf a step that cost a worker -> what to say about it
   let builder;
   let next = null;
   let running = null;
   let current = null;
   let checking = null; // the check of the part that shows, until a newer one is asked for
-  let touching = null; // the look at the ways of its joints, which comes after the check
+  let touching = null; // the look at the ways of its joints, which comes after the check and the look at where they stand
   let showing = null; // the part that shows, until a newer one is asked for
   const costly = {}; // for each kind of look, the steps and sizes on which it cost a worker: it is not tried on them again
 
@@ -166,11 +166,11 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     return { part: { ...part, features }, problems };
   }
 
-  // When a look fails, only its warnings are lost, and onChecked() gets none. The worker stops it for a newer build,
+  // When a look fails, only its warnings are lost, and `tell` gets none. The worker stops it for a newer build,
   // whose own looks then follow.
-  async function look(type, part, cause) {
+  async function look(type, part, cause, tell = onChecked) {
     const key = JSON.stringify([part.features, part.params]);
-    if (costly[type] === key) return onChecked([], part);
+    if (costly[type] === key) return tell([], part);
     const began = performance.now();
     const { stopped, problems } = await builder.call({ type }, limit).catch((e) => {
       if (e.restarted) costly[type] = key;
@@ -178,16 +178,19 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     });
     if (part !== showing) return;
     if (!stopped) trace(type, { ms: +(performance.now() - began).toFixed(1), problems }, cause);
-    onChecked(problems, part);
+    tell(problems, part);
   }
 
-  // Only checked() waits for the check, and only lookedOver() for the look at the ways of the joints after it.
+  // Tells onPose() which pieces are in each other where the joints stand. With all of them closed nothing is out of its place.
+  const lookAtPose = (part, cause) => (part.joints?.some((j) => j.now) ? look('pose', part, cause, onPose) : onPose([], part));
+
+  // Only checked() waits for the check, and only lookedOver() for the looks at the joints after it.
   function lookOver(part, cause) {
     showing = part;
     const mine = (checking = look('check', part, cause).finally(() => {
       if (mine === checking) checking = null;
     }));
-    const ways = (touching = mine.then(() => part === showing && part.joints?.length && look('touch', part, cause)).finally(() => {
+    const ways = (touching = mine.then(() => part === showing && lookAtPose(part, cause)).then(() => part === showing && part.joints?.length && look('touch', part, cause)).finally(() => {
       if (ways === touching) touching = null;
     }));
   }

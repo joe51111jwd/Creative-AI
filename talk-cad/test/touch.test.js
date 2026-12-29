@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { orderOf, poseBefore } from '../src/motion.js';
-import { findTouch } from '../src/touch.js';
+import { findInPose, findTouch } from '../src/touch.js';
 
 const RAD = Math.PI / 180;
 
@@ -237,6 +237,52 @@ test('touch_large_round_piston_that_enters_its_guide_is_not_reported', () => {
   const wheel = turned(lathe('piston', [[0.01, -260], [0.01, -10], [r, -10], [r, -260]].reverse(), round));
   assert.ok(r * (1 - Math.cos(PIECE / 2)) > 0.9);
   assert.equal(find([wide, wheel], [slide('piston', { max: 250 })]), null);
+});
+
+function inPose(meshes, joints, values, ties = []) {
+  const steps = findInPose(meshes, { joints, ties }, values);
+  for (;;) {
+    const { done, value } = steps.next();
+    if (done) return value.map(({ groups }) => [...groups].sort());
+  }
+}
+
+// An arm on a base that is wide in front. With both joints at 90 the forearm points down in front, 15 deep in the base.
+const twoJointArm = [
+  join('', box('', [-10, -20, -40], [10, 20, -6]), box('', [10, -20, -40], [120, 20, -25])),
+  box('upper_arm', [-5, -5, 0], [5, 5, 60]),
+  box('forearm', [-5, 5, 55], [5, 15, 100]),
+];
+const twoJoints = [
+  { id: 'shoulder', group: 'upper_arm', type: 'hinge', dir: [0, 1, 0], at: [0, 0, 0], min: 0, max: 90 },
+  { id: 'elbow', group: 'forearm', on: 'upper_arm', type: 'hinge', dir: [0, 1, 0], at: [0, 0, 60], min: 0, max: 90 },
+];
+
+test('pose_forearm_that_is_in_the_base_only_with_both_joints_bent_is_found_there', () => {
+  const at = (shoulder, elbow) => inPose(twoJointArm, twoJoints, { shoulder, elbow });
+  for (const pose of [[0, 0], [90, 0], [0, 90]]) assert.deepEqual(at(...pose), [], `${pose}`);
+  assert.deepEqual(at(90, 90), [['', 'forearm']]);
+  for (const { id } of twoJoints) assert.equal(find(twoJointArm, twoJoints, [], id), null, `${id} alone`);
+});
+
+test('pose_pin_in_its_hole_is_not_found', () => {
+  for (const angle of [0, 3.75, 90]) {
+    for (const over of [0, 0.4]) { // as modelled, the pin may be a little too wide
+      const pin = lathe('pin', [[0.01, 5], [0.01, 45], [10 + over, 45], [10 + over, 5]].reverse(), 48);
+      assert.deepEqual(inPose([guide, pin], [hinge('pin', { dir: [1, 0, 0] })], { pin_turn: angle }), [], `${angle} ${over}`);
+    }
+  }
+  assert.deepEqual(inPose([drawer, join('', ...rails(0.4))], [slide('drawer')], { drawer_slide: 60 }), []);
+});
+
+test('pose_leaves_out_tied_pieces_and_what_was_modelled_that_deep', () => {
+  const wheels = [box('small', [-5, 0, -5], [5, 4, 5]), box('large', [6, 0, -10], [26, 4, 10])];
+  const joints = [hinge('small', { max: 360 }), hinge('large', { at: [16, 0, 0], min: -360, max: 360 })];
+  const values = { small_turn: 45, large_turn: 0 };
+  assert.deepEqual(inPose(wheels, joints, values), [['large', 'small']]);
+  assert.deepEqual(inPose(wheels, joints, values, [{ id: 'teeth', joints: ['small_turn', 'large_turn'], ratio: -0.5 }]), []);
+  const sunk = [box('block', [0, 0, 0], [10, 10, 10]), box('', [-50, -50, -30], [50, 50, 2])];
+  assert.deepEqual(inPose(sunk, [slide('block')], { block_slide: 20 }), []);
 });
 
 test('touch_can_be_stopped_after_any_step', () => {

@@ -84,7 +84,7 @@ test('a newer build ends the look at once, and the next look gives the warning o
   await engine.build(part(lid()));
   await engine.checked();
   await looked();
-  assert.deepEqual(log, ['build', 'build done', 'check', 'check done', 'touch', 'build', 'touch stopped', 'build done', 'check', 'check done', 'touch', 'touch done']);
+  assert.deepEqual(log, ['build', 'build done', 'check', 'check done', 'touch', 'build', 'touch stopped', 'build done', 'check', 'check done', 'pose', 'pose done', 'touch', 'touch done']);
   assert.deepEqual(events, [['built', 0], ['checked', 0], ['built', 0], ['checked', 0], ['checked', 1]]);
   assert.equal(meets().length, 1);
   assert.match(meets()[0].text, /^The lid runs into the post at \d+ degrees, its joint allows 170$/);

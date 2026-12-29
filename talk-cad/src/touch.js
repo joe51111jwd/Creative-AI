@@ -602,6 +602,44 @@ const tied = ({ joints, ties }, a, b) => ties.some((tie) => {
   return pairs.some((groups) => [a, b].every((name) => groups.some((g) => (g || '') === (name || ''))));
 });
 
+// The pairs of meshes that are not tied to each other, by their places in the list.
+const pairsOf = (mechanism, full) => full.flatMap((a, i) => full.slice(i + 1).flatMap((b, k) => (tied(mechanism, a.name, b.name) ? [] : [{ a: i, b: i + 1 + k }])));
+
+const sizeOf = ({ boxes }) => Math.hypot(...[0, 1, 2].map((k) => boxes[k + 3] - boxes[k]));
+
+// How deep a fit of two meshes may be at the deepest point, which is `deep` in the other piece. `off` is as in findTouch().
+const thinAt = (a, b, deep, off) => Math.min(
+  THIN.deep + (deepest.sag && Math.max(off, Math.min(deepest.sag, THIN.facets * Math.min(sizeOf(a), sizeOf(b))))),
+  THIN.material * thickness(deep),
+);
+
+const prepared = new WeakMap(); // the vertices of a piece -> its mesh, as a pose is looked at each time that a joint comes to rest
+
+// Finds the pieces that are in each other with the joints at `values`, by joint id, and gives [{ groups: [a, b], deep }],
+// the deepest first. What is no deeper than a fit, or than where the pieces were modelled, is left out, and so are tied
+// pieces. `meshes`, `mechanism` and `off` are as in findTouch(), and it pauses after each pair, so that it can be stopped.
+export function* findInPose(meshes, mechanism, values, off = 0) {
+  const { joints } = mechanism;
+  const full = meshes.filter((m) => m.triangles.length).map((m) => {
+    if (!prepared.has(m.vertices)) prepared.set(m.vertices, meshOf(m));
+    return { mesh: prepared.get(m.vertices), name: m.name };
+  });
+  const closed = Object.fromEntries(joints.map((j) => [j.id, 0]));
+  const [still, turns] = [closed, values].map((at) => full.map(({ name }) => turnOf(joints, at, name)));
+  const found = [];
+  for (const { a, b } of pairsOf(mechanism, full)) {
+    const [before, now] = [still, turns].map((list) => between(list[a], list[b]));
+    if (same(before, now)) continue;
+    yield;
+    const [one, two] = [full[a].mesh, full[b].mesh];
+    const deep = depth(one, two, now, DEEP, Infinity);
+    if (deep <= DEEP) continue;
+    const fit = Math.max(DEEP, thinAt(one, two, deep, off));
+    if (deep > fit && deep > depth(one, two, before, 0, Infinity) * MORE + fit) found.push({ groups: [full[a].name, full[b].name], deep });
+  }
+  return found.sort((p, q) => q.deep - p.deep);
+}
+
 // Moves the joint `id` over its way, from where the pieces were modelled to both of its ends,
 // or from where they stand with the other joints at the values in `start`, by joint id,
 // and gives { joint, at, end, sunk, groups: [a, b] } for the place nearest to the start where two pieces
@@ -619,13 +657,7 @@ export function* findTouch(meshes, mechanism, id, off = 0, start = {}) {
 
   const rest = Object.fromEntries(joints.map((j) => [j.id, start[j.id] ?? 0]));
   const still = turnsAt(rest);
-  const pairs = full.flatMap((a, i) => full.slice(i + 1).flatMap((b, k) => (tied(mechanism, a.name, b.name) ? [] : [{ a: i, b: i + 1 + k }])));
-  const sizes = full.map(({ boxes }) => Math.hypot(...[0, 1, 2].map((k) => boxes[k + 3] - boxes[k])));
-  // How deep a fit may be at the deepest point, which is `deep` in the other piece.
-  const thinAt = ({ a, b }, deep) => Math.min(
-    THIN.deep + (deepest.sag && Math.max(off, Math.min(deepest.sag, THIN.facets * Math.min(sizes[a], sizes[b])))),
-    THIN.material * thickness(deep),
-  );
+  const pairs = pairsOf(mechanism, full);
   const deepIn = ({ a, b }, turn, limit) => depth(full[a], full[b], turn, limit, limit) > limit;
 
   // How deep a pair was at the start is only worked out once the two move against each other.
@@ -664,7 +696,7 @@ export function* findTouch(meshes, mechanism, id, off = 0, start = {}) {
       seen.delete(pair);
       return false;
     }
-    const thin = thinAt(pair, deep);
+    const thin = thinAt(full[pair.a], full[pair.b], deep, off);
     const { far, along } = wayIn(from, to);
     let now = old;
     if (!old || (!along && deep > limit(DEEP))) {

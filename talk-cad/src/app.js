@@ -2441,7 +2441,7 @@ async function repair(mine) {
 
 // ---------- piece by piece ----------
 
-// Off unless switched on in this browser, until it is shown to be better and not slower.
+// Off unless switched on in this browser: measured, it was slower and no better (D-009 in DECISIONS.md).
 const byPiece = () => store.get(`${STORE}-pieces`) === true;
 
 // Once the first full pass is in, each piece is worked out again from its own pictures,

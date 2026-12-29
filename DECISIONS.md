@@ -80,3 +80,41 @@ A decision may never contradict the locked `PROJECT_BRIEF.md`. If it needs to, r
 - Why: he said "there should be a mode where it should just be like talk in CAD, talk to CAD, where I don't have to show a part and it models it. I can make CAD from scratch, just by talking."
 - How: the same page, tools and prompt for both. With words alone Claude designs the thing, picks sensible sizes itself, says which it picked, and asks only what changes the design.
 - Consequences: a new feature has to work, or stay out of sight, in both. Nothing may ask for the camera when a part is made from words alone.
+
+### D-009: Making the pieces side by side stays off
+- Date: 2026-12-29
+- Status: Accepted
+- Decided by: Claude (T-019i), by the rule of C-019d
+- Context: `byPiece()` in `talk-cad/src/app.js` was off by default until shown to be better and not slower. Measured on 4 things, 3 runs each way, all 24 finished: commit 84f7e51, sonnet at low effort.
+- Measured, as the mean of 3 runs. Spread is the highest score minus the lowest:
+
+| Thing | Way | Shape score | Spread | Kernel errors | Every piece made (s) | Finished model (s) |
+|---|---|---|---|---|---|---|
+| shape-pebble-case | off | 62.7 | 1.9 | 0 | 190 | 257 |
+| shape-pebble-case | on | 50.8 | 11.7 | 0 | 270 | 376 |
+| shape-hinged-box | off | 82.4 | 5.1 | 0 | 63 | 85 |
+| shape-hinged-box | on | 73.4 | 38.0 | 0 | 62 | 87 |
+| 20261228-173736 | off | 79.7 | 9 | 0 | 301 | 422 |
+| 20261228-173736 | on | 77.0 | 11 | 0 | 340 | 466 |
+| 20261228-191812 | off | 82.7 | 1 | 0 | 192 | 258 |
+| 20261228-191812 | on | 75.3 | 6 | 0 | 299 | 369 |
+| Mean of the four | off | 76.9 | | 0 | 187 | 256 |
+| Mean of the four | on | 69.1 | | 0 | 243 | 324 |
+
+- Each run, 1 / 2 / 3:
+
+| Thing | Way | Shape score | Every piece made (s) | Finished model (s) |
+|---|---|---|---|---|
+| shape-pebble-case | off | 61.6 / 63.5 / 62.9 | 270 / 100 / 199 | 366 / 137 / 268 |
+| shape-pebble-case | on | 54.4 / 43.1 / 54.8 | 248 / 326 / 235 | 401 / 397 / 330 |
+| shape-hinged-box | off | 79.9 / 85.0 / 82.4 | 62 / 69 / 59 | 81 / 95 / 79 |
+| shape-hinged-box | on | 49.2 / 83.7 / 87.2 | 70 / 58 / 58 | 99 / 87 / 76 |
+| 20261228-173736 | off | 82 / 74 / 83 | 320 / 321 / 262 | 454 / 423 / 388 |
+| 20261228-173736 | on | 76 / 83 / 72 | 234 / 447 / 339 | 341 / 552 / 504 |
+| 20261228-191812 | off | 82 / 83 / 83 | 235 / 160 / 182 | 309 / 217 / 249 |
+| 20261228-191812 | on | 72 / 78 / 76 | 291 / 371 / 234 | 326 / 450 / 330 |
+
+- Decision: off by default. `talk-cad-pieces` = true still switches it on in one browser.
+- Why: the rule asks for a higher mean, nothing worse by more than the runs differ, and a finished model that is not later. With it on, the mean is 7.7 lower. shape-pebble-case is 11.9 worse at a spread of 11.7, and 20261228-191812 is 7.4 worse at a spread of 6. The finished model is later for 4 of 4 things, by 2 to 119 s.
+- How to read it: the scores of the first two things are from `eval.mjs`, those of the recordings from `outline-score.mjs` with one traced answer for both. Kernel errors are those left in the finished model. The times are on the clock of a busy computer, so small differences in them say little.
+- Consequences: measure again, the same way, after a change to how pieces are made. `eval.mjs` ends a run after 300 s without `--pieces` and after 600 s with it, so on a busy computer use `--child <run>`, which has no such limit.

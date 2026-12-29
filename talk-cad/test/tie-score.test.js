@@ -1,10 +1,10 @@
 // The score for pieces that move each other, on parts built here instead of by Claude.
-import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { pieceScore, shapeScore } from '../scripts/shape-score.mjs';
 import { tieScore } from '../scripts/tie-score.mjs';
 import { applyLine, emptyPart } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
+import { test } from './part.js';
 
 const kernel = await loadKernel();
 const rect = (w, h) => ({ kind: 'rect', w, h });
@@ -76,13 +76,13 @@ test.slow('a model that is turned, larger, standing elsewhere or written the oth
   assert.equal(score(truth, engine({ crank: { axis: '-Z' } }), poses), 1);
 });
 
-test('a linkage that gets stuck at once gets nothing', () => {
+test.slow('a linkage that gets stuck at once gets nothing', () => {
   const truth = engine();
   const locked = engine({ ties: [{ id: 'pin', groups: ['rod', 'piston'], at: [90, 0, 0] }, { id: 'glue', groups: ['crank', 'piston'], at: [15, 0, 0] }] });
   assert.equal(score(truth, locked, posesOf(truth)), 0);
 });
 
-test('gears turn on the spot, and the way and the ratio count', () => {
+test.slow('gears turn on the spot, and the way and the ratio count', () => {
   const truth = gears(-0.5);
   const poses = posesOf(truth);
   assert.equal(score(truth, truth, poses), 1);
@@ -99,7 +99,7 @@ test.slow('a way that is not a full turn is compared from end to end', () => {
   assert.equal(score(truth, gears(0.5, { min: 0, max: 120 }), poses), 0);
 });
 
-test('a part without ties gets no tie score', () => {
+test.slow('a part without ties gets no tie score', () => {
   const plain = gears(0);
   assert.equal(score(plain, plain, posesOf(plain)), null);
 });

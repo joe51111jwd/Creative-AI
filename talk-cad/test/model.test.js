@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -4815,6 +4815,67 @@ test('a sentence that makes the whole part bigger or smaller gives the factor', 
   for (const said of not) assert.equal(wholeFactor(said, p), null, said);
   assert.equal(wholeFactor('make the hole twice as big', { ...p, name: 'Hole' }), null, 'a step has the name of the part');
   assert.equal(wholeFactor('make it twice as big', { ...p, features: [] }), null, 'nothing is there to scale');
+});
+
+test('one overall size with the wish to keep the shape gives the factor for the whole part', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const params = { l: size('Overall length', 100), w: size('Overall width', 40), t: size('Wall thickness', 4), lid: size('Lid length', 60) };
+  const p = { ...withParams(params), name: 'Motor bracket', features: [{ id: 'base', type: 'extrude' }, { id: 'lid', type: 'extrude' }] };
+  const read = (said, part = p, unit = 'mm') => {
+    const { factor, line } = wholeToSize(said, part, unit) ?? {};
+    return line ? [factor, line.param, line.value, line.unit, line.source] : null;
+  };
+  const long = [2, 'l', 200, 'mm', 'said'];
+  const sentences = {
+    'make it 200 mm long and keep the proportions': long,
+    'Make the length 200, but keep the proportions.': long,
+    'scale it to 200 mm long': long,
+    'scale it so it is 200 long': long,
+    "Scale it up so that it's 200 mm long, please": long,
+    'scale it so the length is 200': long,
+    'scale it to a width of 80': [2, 'w', 80, 'mm', 'said'],
+    'scale the motor bracket down to 20 mm wide': [0.5, 'w', 20, 'mm', 'said'],
+    'can you make the whole thing 200 long with the same proportions': long,
+    'keep the proportions and make it 200 long': long,
+    'reduce the overall length to 50 and keep everything in proportion': [0.5, 'l', 50, 'mm', 'said'],
+    'set the length of the part to 20 cm while keeping the proportions the same': [2, 'l', 20, 'cm', 'said'],
+    'make it 150, no, 200 mm long and keep the proportions': long,
+    'make it 8 inches long and keep the proportions': [2.032, 'l', 8, 'in', 'said'],
+    'scale it to 5 in long': [1.27, 'l', 5, 'in', 'said'],
+  };
+  for (const [said, want] of Object.entries(sentences)) assert.deepEqual(read(said), want, said);
+  assert.deepEqual(read('scale it so it is 8 long', p, 'in'), [2.032, 'l', 8, 'in', 'said'], 'a bare number is in the unit of the page');
+  const box = { ...p, name: 'Storage box', params: { l: size('Box length', 4, 'in'), lid: params.lid } };
+  assert.deepEqual(read('scale it to 8 inches long', box), [2, 'l', 8, 'in', 'said']);
+
+  const not = [
+    'make it 200 long', 'make the length 200', 'scale the length to 200', 'the whole thing is 200 long', // only that size
+    'make it 200 long and 80 wide and keep the proportions', 'scale it to 200 by 80', 'make it 200 long, keep the proportions and make the wall 5 mm', // two sizes
+    'make the lid 200 long and keep the proportions', 'scale the lid to 200 mm long', 'make the lid length 200 and keep the proportions', 'make it 200 long and keep the proportions of the lid',
+    'make it 200 long and keep the proportions?', 'can you scale it to 200 mm long?', 'should it be 200 long and keep the proportions', 'is it 200 long with the same proportions',
+    'make it 200 mm high and keep the proportions', 'scale it to 20 thick', // not known
+    "make it 200 long but don't keep the proportions", 'make it 200 long without keeping the proportions', "don't scale it to 200 mm long",
+    'scale it to 200 mm', 'make it 200 and keep the proportions', 'keep the proportions', 'scale it to 200 degrees wide', 'scale it to 0 mm long', 'make the length half and keep the proportions',
+    'scale it to 100 mm long', 'scale it up to 50 mm long', 'shrink it to 200 mm long and keep the proportions', 'make it 10 mm longer and keep the proportions',
+  ];
+  for (const said of not) assert.equal(wholeToSize(said, p), null, said);
+  const two = { ...p, params: { ...params, total: size('Total length', 120) } };
+  assert.equal(wholeToSize('scale it to 200 mm long', two), null, 'two overall lengths');
+  assert.equal(wholeToSize('scale it to 200 mm long', { ...p, features: [] }), null, 'nothing is there to scale');
+  assert.deepEqual(quickEdits('make it 200 long', p).map((l) => [l.param, l.value]), [['l', 200]]);
+});
+
+test('the size that was said is just that after scaling, and the rest goes along', () => {
+  const size = (label, value, unit, source) => ({ label, value, unit, source });
+  const p = { ...withParams({ l: { ...size('Overall length', 70, 'mm', 'typed'), conflict: { value: 71, unit: 'mm', source: 'ruler' } }, t: size('Wall thickness', 3, 'mm', 'said'), a: size('Tilt angle', 30, 'deg', 'said'), n: size('Hole count', 4, '', 'said') }), features: [{ id: 'base', type: 'extrude', depth: 7, shape: { kind: 'rect', w: 'l', h: 'l/2-7' } }] };
+  const found = wholeToSize('scale it to 8 inches long', p);
+  scaleWhole(p, found.factor, found.line);
+  assert.deepEqual(p.params.l, size('Overall length', 8, 'in', 'said'));
+  assert.deepEqual([p.params.t.value, p.params.a.value, p.params.n.value], [8.708571, 30, 4]);
+  assert.equal(p.features[0].depth, 20.32);
+  assert.ok(Math.abs(evaluate(p.features[0].shape.h, scopeOf(p)) - 81.28) < 1e-4);
+  assert.equal(wholeSizedSaid(found), 'The overall length is now 8 in, and everything else grew with it.');
+  assert.equal(wholeSizedSaid({ ...found, factor: 0.5 }), 'The overall length is now 8 in, and everything else shrank with it.');
 });
 
 test('what was done to the whole part is said', () => {

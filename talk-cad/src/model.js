@@ -334,8 +334,8 @@ function scaleSteps(part, ratio, scale, inText, keepSteps = new Set()) {
 }
 
 // Makes the whole part `ratio` times as big: every length, whatever its source, and no angle or count.
-// Returns the names of the sizes it changed.
-export function scaleWhole(part, ratio) {
+// Returns the names of the sizes it changed. The size in `line` was said, so it becomes just that and no rounded result.
+export function scaleWhole(part, ratio, line = null) {
   const lengths = lengthsOf(part);
   const before = scopeOf(part);
   const scale = (v) => timesRatio(v, ratio);
@@ -346,6 +346,7 @@ export function scaleWhole(part, ratio) {
     if (p.conflict) p.conflict = { ...p.conflict, value: scale(p.conflict.value) };
     if (p.refused) p.refused = p.refused.map((r) => ({ ...r, value: scale(r.value) }));
   }
+  if (line) part.params[line.param] = { label: line.label, value: line.value, unit: line.unit, source: line.source };
   const after = scopeOf(part);
   scaleSteps(part, ratio, scale, (expr) => scaleExactly(expr, ratio, lengths, before, after));
   return [...lengths];
@@ -3038,6 +3039,69 @@ export function wholeFactor(spoken, part) {
     return factor > 0 && Math.abs(factor - 1) > 1e-6 ? +factor.toPrecision(12) : null;
   }
   return null;
+}
+
+// The wish to keep the shape, before or after the size: "and keep the proportions", "with the same proportions", "but keep it in proportion".
+const IN_SHAPE = '(?:(?:keep|keeping|maintain|maintaining|with) (?:(?:all|the|its|same) )*(?:proportions?|aspect ratio|shape)(?: (?:the same|as (?:it|they) (?:is|are)))?|(?:keep(?:ing)? (?:everything(?: else)?|it|all|the rest) )?(?:in proportion|proportional|proportionally|to scale))';
+const SHAPE_AFTER = new RegExp(`^(?<rest>.+?)(?: (?:and|but|while|also|just|please|still))* ${IN_SHAPE}$`);
+const SHAPE_BEFORE = new RegExp(`^${IN_SHAPE}(?: (?:and|but))* (?<rest>.+)$`);
+
+// The sentences that give the whole part one overall size, which is the # in them. "Scale" is about all of it by itself,
+// but "scale the length to 200" may be about the length only, so that one needs the wish as well, as all the others do.
+const TO_NUMBER = '(?:(?:about|exactly) )?#';
+const ITS_KIND = `(?:(?:overall|total|full|entire|whole) )?(?<kind>${[...new Set(Object.values(DESCRIBES))].join('|')})`;
+const OF_SIZE = [`${TO_NUMBER} (?<kind>${Object.keys(DESCRIBES).join('|')})`, `${TO_NUMBER} in ${ITS_KIND}`, `an? ${ITS_KIND} of ${TO_NUMBER}`];
+const RESIZES = '(?<verb>make|set|change|bring|take|scale|enlarge|shrink|increase|reduce|decrease)';
+const UP_DOWN = '(?: (?<way>up|down))?';
+const SO_IT_IS = "so (?:that )?it(?: is|'s| has| should be| becomes| will be|'ll be)";
+const SCALES_TO = [
+  ...OF_SIZE.map((size) => new RegExp(`^scale (?<piece>.+?)${UP_DOWN} (?:to(?: be)?|${SO_IT_IS}) ${size}$`)),
+  new RegExp(`^scale (?<piece>.+?)${UP_DOWN} so (?:that )?(?:the|its) ${ITS_KIND} (?:is|should be|becomes) ${TO_NUMBER}$`),
+];
+const SIZED_IN_SHAPE = [
+  ...SCALES_TO,
+  new RegExp(`^(?:${RESIZES} )?(?:(?:the|its) )?${ITS_KIND}(?: of (?<piece>.+?))?${UP_DOWN}(?: to(?: be)?| is| should be| equals)? ${TO_NUMBER}$`),
+  ...OF_SIZE.map((size) => new RegExp(`^(?:${RESIZES} )?(?<piece>.+?)${UP_DOWN}(?: to(?: be)?| is|'s| should be)? ${size}$`)),
+];
+const GROWS_TO = new Set(['up', 'enlarge', 'increase']);
+const SHRINKS_TO = new Set(['down', 'shrink', 'reduce', 'decrease']);
+
+// "Make it 200 mm long and keep the proportions" or "scale it to a width of 80" as the factor for the whole part and the line
+// for the size that was said, or null when it says anything else, or when that overall size is not known or not clear.
+export function wholeToSize(spoken, part, fallbackUnit = 'mm') {
+  if (spoken.includes('?') || !part.features.length) return null;
+  const all = bareSentence(words(asStatement(withoutDoubt(withoutExtras(spoken.replace(CORRECTING_START, '')))))).replace(/^let's /, '');
+  const { rest } = (SHAPE_AFTER.exec(all) ?? SHAPE_BEFORE.exec(all))?.groups ?? {};
+  const { words: w, sizes } = readSizes(withLastSize(rest ?? all));
+  const [size] = sizes;
+  if (sizes.length !== 1 || (!size.unit && onlyFraction(w.slice(size.from, size.to)))) return null;
+  const said = bareSentence([...w.slice(0, size.from), '#', ...w.slice(size.to)]);
+  const found = (rest ? SIZED_IN_SHAPE : SCALES_TO).map((pattern) => pattern.exec(said)?.groups).find((groups) => groups && isWhole(groups.piece ?? 'it', part));
+  if (!found) return null;
+
+  const name = outsideSize(DESCRIBES[found.kind] ?? found.kind, part);
+  const p = name && part.params[name];
+  if (!p || !isLength(p) || !(p.value > 0) || !(size.value > 0)) return null;
+  const line = saidLine(name, size, w, part, fallbackUnit);
+  if (!line) return null;
+  const factor = +(toBase(line.value, line.unit) / toBase(p.value, p.unit)).toPrecision(12);
+  if (Math.abs(factor - 1) < 1e-6) return null;
+  const wrongWay = factor > 1 ? SHRINKS_TO : GROWS_TO;
+  return wrongWay.has(found.way) || wrongWay.has(found.verb) ? null : { factor, line };
+}
+
+// The name of the one size of this kind that the whole part has, also when it goes by the name of its main thing, or null.
+// A thickness is mostly that of a wall, so it counts only when it is called the overall one.
+function outsideSize(kind, part) {
+  const overall = overallOf(kind, part);
+  if (overall || kind === 'thickness') return overall;
+  const outside = withOutside(part, part.features.find(isBody)) ?? part;
+  return overallMeant(labelled(outside), [kind], [])?.[0] ?? null;
+}
+
+// "The overall length is now 200 mm, and everything else grew with it."
+export function wholeSizedSaid({ factor, line }) {
+  return `The ${line.label.toLowerCase().replace(/^the /, '')} is now ${formatSize(line.value, line.unit)}, and everything else ${factor > 1 ? 'grew' : 'shrank'} with it.`;
 }
 
 // "Everything is twice as big."

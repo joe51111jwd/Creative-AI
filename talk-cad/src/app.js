@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1498,7 +1498,7 @@ function keepsExample(text) {
 // Not while it plays, or once a camera, photo or talk session has begun: words are about their own part then.
 function resizesExample(text) {
   if (!s.example || shelved || mode !== 'idle' || splitCommand(text).command) return false;
-  return Boolean(wholeFactor(text, s.part) || stepsMoved(text, s.part, bareUnit(), longestSide(report)) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params) || sizeBefore(text, s.part, past));
+  return Boolean(wholeFactor(text, s.part) || wholeToSize(text, s.part, bareUnit()) || stepsMoved(text, s.part, bareUnit(), longestSide(report)) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params) || sizeBefore(text, s.part, past));
 }
 
 // The line for "no, 4 mm" or "a bit more" right after `last` was changed, or null, also when anything else has changed the model since.
@@ -1593,13 +1593,14 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
 // `clicked` is the step they point at, which "make this twice as big" is about then, and not the whole part.
 function changeNow(text, last, clicked) {
   if (turn && !canOvertake()) return false;
-  const factor = clicked ? null : wholeFactor(text, s.part);
+  const toSize = clicked ? null : wholeToSize(text, s.part, bareUnit());
+  const factor = clicked ? null : toSize?.factor ?? wholeFactor(text, s.part);
   if (factor) {
     const mending = turn?.repairing;
     makeWay();
-    why = trace('edit', { line: { factor } }, why);
+    why = trace('edit', { line: { factor, ...toSize?.line } }, why);
     let names;
-    edit(() => (names = scaleWhole(s.part, factor)), [], SIZED);
+    edit(() => (names = scaleWhole(s.part, factor, toSize?.line)), [], SIZED);
     const dropped = mending || aside.length || crew.length;
     // What is still being answered, and the versions kept to fall back on, have the old scale.
     outOfScale();
@@ -1607,7 +1608,8 @@ function changeNow(text, last, clicked) {
     dropPieces();
     good.clear();
     s.talk.push({ who: 'person', text, event: why, size: names });
-    say(factorSaid(factor));
+    say(toSize ? wholeSizedSaid(toSize) : factorSaid(factor));
+    if (toSize) settleAsk(toSize.line.param);
     if (dropped) sawSomething(); // the sides they were about still need their look
     checkIfWanted();
     save();

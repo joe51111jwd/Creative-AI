@@ -909,3 +909,54 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: the scores above; `node --test test/choose.test.js`, 13 of 13 passed
 - Brief conflicts or change requests: none
 - Next step: none for this change. For more inner parts, work on which picture of the inside is picked, not on how many go
+
+### Entry 031
+- Date: 2026-12-29 02:55 PST
+- Agent: Claude Code
+- Goal: show whether hollow things now come out hollow with their inside parts inside, T-018g-2 (C-018d, card #1034)
+- What changed:
+  - this entry, and the ticks and notes at C-018a to C-018d in CHECKLIST.md. **No app code and no prompt was changed: no fault showed in both objects**
+  - talk-cad/test/prompt.test.js: one line. T-040b-2 and T-040b-3 crossed, so its test looked for the full rules about moving pieces in a part made from words alone, and the quick tests failed before this card too. The line is the one that newer branches already have
+- Result, stapler. Requests 004, 028, 030, 033 and 034 of recording 20261228-191812, three runs each, with the instructions of commit 4aa98eb0. All 15 are there. Before, every body was solid in all five requests. "Arm" is the black top cover, "channel" the metal staple channel; both should be hollow. "Parts inside" asks whether every spring, rod and slider in the model lies in its hollow
+
+  | request | run | arm hollow | channel hollow | parts inside | what is wrong with them | could not be built |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 004 | 1 | yes | yes | none in the model yet | the channel cuts through the arm's closed slope | nothing |
+  | 004 | 2 | yes | yes | none in the model yet | the same, also the nose plate | nothing |
+  | 004 | 3 | yes | yes | none in the model yet | the same, also the rear post; the pivot pin cuts through the channel | nothing |
+  | 028 | 1 | yes | **no** | yes, the short spring stands in its seat | the channel and its crossbar cut through the arm's closed slope | nothing |
+  | 028 | 2 | yes | **no** | yes, the short spring | the channel cuts through the slope | nothing |
+  | 028 | 3 | yes | **no** | yes, the short spring | the same | nothing, but the repair got no answer for 30 s |
+  | 030 | 1 | yes | **no** | **no** | the short spring's top is in the solid channel | nothing |
+  | 030 | 2 | yes | **no** | **no** | the same | nothing |
+  | 030 | 3 | yes | **no** | **no** | the same | nothing |
+  | 033 | 1 | yes | **no** | **no** | short spring in the solid channel; the long one runs from a post on top of the channel to the arm | nothing |
+  | 033 | 2 | yes | **no** | **no** | short spring in the solid channel; the long one starts on top of it and goes through the arm's closed slope | nothing |
+  | 033 | 3 | yes | yes | **no** | short spring goes through the channel's floor; the long one starts in the channel but its other end hangs in the air | nothing |
+  | 034 | 1 | **no** | **no** | **no** | long spring, rod and slider lie along the outside of the solid channel | nothing |
+  | 034 | 2 | **no** | **no** | **no** | the same, and the short spring is in the solid arm | nothing |
+  | 034 | 3 | yes | yes | **no** | long spring, rod and slider do lie in the channel, but the short spring goes through its floor. The arm is in 3 loose pieces and ribs cut through its wall | nothing |
+
+  - counted: arm hollow 13 of 15, channel hollow 5 of 15, both 5 of 15. Long spring in the channel 1 of the 6 runs that have one (033 and 034)
+- Result, other object. `npm run eval -- shape-egg-case`, three finished runs. In the true part the lid is hollow, the lower half is solid with two pockets, and an earbud sits in each
+
+  | run | lid hollow | lower half | both pieces in their pockets | could not be built | shape / form |
+  | --- | --- | --- | --- | --- | --- |
+  | 1 | yes | solid, as it should be | yes | nothing | 80.6 / 85.4 |
+  | 2 | yes | solid, as it should be | yes | one pocket at first, mended by the end | not scored, stopped after its last answer |
+  | 3 | yes | solid, as it should be | yes | nothing | 84.7 / 87.1 |
+
+  - in all three the lower half was hollow while the case was closed, and was sent again as solid once the open case was seen. So the decision does follow the pictures
+- Faults, all seen on the stapler only, so written down and not patched:
+  - **The channel stays solid when the request starts with it solid** (028, 030, 033, 034: 10 of 12), although the rule in `OPENED` covers it. Claude hollows the arm and leaves the body inside it. From an early request, 004, it is hollow 3 of 3
+  - **"hollow" with "open":["-Z"] leaves a slanted part of the underside closed.** This is the kernel, not Claude: `findOpening` in talk-cad/src/kernel.js opens only the outermost flat face when there is one, and slanted faces only when there is none. The arm's underside is flat, then slanted. A 160 mm test cover with such an underside kept a 2 mm wall along the whole slope, without a warning. It is behind most "sticks out through the wall" lines above. Only 034 run 3 cut the slope open, with an extra step
+  - in 034 runs 1 and 2 Claude only added the slider and touched neither solid body
+- Decisions (and why):
+  - prompt.js left as it is: the egg case shows none of these faults, and the card asks for a change only when both objects do. So nothing was sent a second time
+  - C-018a and C-018d ticked, C-018b and C-018c left open
+- Problems:
+  - the Mac was busy (load 57 to 146), so `resend.mjs` missed the 30 s limit three times for opening its drawing page, and was started again for what was missing. 034 ran in the end through a wrapper outside the repo that waits longer; the requests and the code were the same. The first `shape-egg-case` round was stopped by its limit of 300 s in all three runs, and one more run at 600 s, so the three above are from later rounds with `--at-once 1`
+  - whether the stapler's base should be hollow was not judged
+- Evidence: pictures before and after, answers and models are in `/tmp/t018g2`, which macOS clears after a while. Nothing of the recording is in the commit
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: let "open" also open the slanted faces that go on from the flat one on that side, or say so in the report when a slope stays closed. Then have the report name a body that is solid inside a hollow one when parts lie in or on it

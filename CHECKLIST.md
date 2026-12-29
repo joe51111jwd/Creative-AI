@@ -185,10 +185,10 @@ The top of the arm is one long smooth curve. The model has three straight lines 
 
 ### T-018: Hollow from the start, with the inside inside
 The inside was in view from 1:51, but `top_arm` and `magazine` (the metal staple channel, really a thin U of bent sheet) began as solid blocks and were never made hollow. Pockets and ribs were cut into and stuck onto the solid arm later, so the grooves have no depth. `pusher_spring` lies half in the channel's outer face, because there is no room inside it.
-- [ ] C-018a For every body, Claude decides from the pictures whether it is a shell, bent sheet or solid, and sends it that way in the first full pass
-- [ ] C-018b When a later picture shows the inside of a body that is still solid, that body is sent again as a hollow one, instead of pockets being cut into it
-- [ ] C-018c Springs, rods and sliders lie inside the hollow they belong to
-- [ ] C-018d Shown by sending requests 004, 028, 030, 033 and 034 of the recording to Claude again, at least 3 times each, with pictures of the models before and after, plus one other hollow object
+- [x] C-018a For every body, Claude decides from the pictures whether it is a shell, bent sheet or solid, and sends it that way in the first full pass. Seen in 3 of 3 runs of request 004 and in the lid of the egg case (LEDGER entry 031)
+- [ ] C-018b When a later picture shows the inside of a body that is still solid, that body is sent again as a hollow one, instead of pockets being cut into it. Not yet: the stapler's arm was in 10 of 12 runs, its metal channel in 2 of 12 (entry 031)
+- [ ] C-018c Springs, rods and sliders lie inside the hollow they belong to. Not yet: the long spring did in 1 of 6 runs (entry 031)
+- [x] C-018d Shown by sending requests 004, 028, 030, 033 and 034 of the recording to Claude again, at least 3 times each, with pictures of the models before and after, plus one other hollow object. Done, all 15 and 3 results are in entry 031; they do not come out right every time
 
 ### T-019: Each piece from its own pictures, at the same time
 - [ ] C-019a After the first full pass the app knows the pieces (such as base, arm, channel and springs) and which of the kept pictures show each one best

@@ -32,6 +32,45 @@ test('the button opens the list, and Escape, a press outside and a second press 
   }
 });
 
+test('looking at the example leaves it on screen, and describing a part replaces it', async () => {
+  const { page } = bench;
+  const stays = async (words) => {
+    await page.waitForTimeout(300); // a request would go out after 100 ms
+    assert.equal(await page.locator('#sample-tag').isVisible(), true, words);
+    assert.equal(bench.asked.length, 0, words);
+  };
+  for (const words of ['show me the back', 'zoom in', 'show me the inside', 'show me the front and zoom out']) {
+    await type(words);
+    await stays(words);
+    await dimsAre('60 mm', '40 mm', '35 mm');
+  }
+  assert.equal(await page.getAttribute('#inside', 'aria-pressed'), 'true');
+  await type('close the cut');
+  await stays('close the cut');
+  assert.equal(await page.getAttribute('#inside', 'aria-pressed'), 'false');
+  await type('use inches');
+  await stays('use inches');
+  assert.equal(await text('#units'), 'in');
+  await type('use millimeters');
+  await stays('use millimeters');
+  await dimsAre('60 mm', '40 mm', '35 mm');
+
+  bench.answers = [[{ say: 'A box.' }], [{ say: 'A box.' }]];
+  await type('it is a box 40 mm wide');
+  await page.locator('#sample-tag').waitFor({ state: 'hidden' });
+  await until(() => document.querySelectorAll('#steps li').length === 0);
+
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  await type('show me the back and it is a box 40 mm wide');
+  await page.locator('#sample-tag').waitFor({ state: 'hidden' });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  bench.asked.length = 0;
+});
+
 test('typing the question opens it, asks Claude nothing and leaves the example alone', async () => {
   await type('What can I say?');
   await opens();

@@ -972,6 +972,9 @@ const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
 const hiddenNamed = (name) => stepsNamed(name, s.part).filter((f) => f.off);
 const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
 
+// Marks a command that only changes how the part is shown, so the example stays on screen for it.
+const viewOnly = (run) => Object.assign((m, via) => run(m, via), { viewOnly: true });
+
 // Also the start of many a description, such as "stop and pin are one piece", so in a longer sentence these are no command.
 const ONLY_ALONE = /^(stop|pause|slower|faster|make it move|let it run)$/;
 const isPlaying = (m, alone) => Boolean(player) && (alone || !ONLY_ALONE.test(m[0]));
@@ -987,15 +990,15 @@ const COMMANDS = [
   [/^hide the (.+)$/, (m) => hideSteps(stepsNamed(m[1], s.part), true, m[1]), (m) => stepsNamed(m[1], s.part).length > 0],
   [/^(?:show|unhide) everything$/, () => hideSteps(s.part.features, false), () => s.part.features.some((f) => f.off)],
   [/^(?:show|unhide) the (.+)$/, (m) => hideSteps(hiddenNamed(m[1]), false, m[1]), (m) => hiddenNamed(m[1]).length > 0], // else "show the back" turns the view
-  [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, turnView],
-  [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, (m) => zoomView(m[0])],
-  [{ exec: (words) => insideAsked(words, s.part.name) }, () => showInside(true)],
-  [/^close the cut$/, () => showInside(false), () => viewer.inside],
-  [/^((take|pull) it apart|show me the pieces)$/, () => showApart(true), () => viewer.pieces > 1],
-  [/^put it (back )?together$/, () => showApart(false), () => viewer.pieces > 1],
+  [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, viewOnly(turnView)],
+  [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, viewOnly((m) => zoomView(m[0]))],
+  [{ exec: (words) => insideAsked(words, s.part.name) }, viewOnly(() => showInside(true))],
+  [/^close the cut$/, viewOnly(() => showInside(false)), () => viewer.inside],
+  [/^((take|pull) it apart|show me the pieces)$/, viewOnly(() => showApart(true)), () => viewer.pieces > 1],
+  [/^put it (back )?together$/, viewOnly(() => showApart(false)), () => viewer.pieces > 1],
   [/^(open it( up)?|swing it open)$/, () => swing('max'), hinged],
   [/^((close|shut) it( up)?|swing it (closed|shut))$/, () => swing('min'), hinged],
-  [/^(close|shut) it$/, () => showInside(false), () => viewer.inside], // nothing on the part moves, so the cut is meant
+  [/^(close|shut) it$/, viewOnly(() => showInside(false)), () => viewer.inside], // nothing on the part moves, so the cut is meant
   [/^(?:open the (.+)|swing the (.+) open)$/, (m) => swing('max', m[1] ?? m[2]), moves],
   [/^(?:(?:close|shut) the (.+)|swing the (.+) (?:closed|shut))$/, (m) => swing('min', m[1] ?? m[2]), moves],
   [/^(open|close|shut|swing) (it|the) .+$/, (m) => {
@@ -1025,7 +1028,7 @@ const ASKS_SAYINGS = /^(what can i say|what can you do|show me the commands)$/;
 const WHOLE_COMMANDS = [
   ...SAVE_COMMANDS,
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
-  [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, turnView, () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
+  [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, viewOnly(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
   [ASKS_SAYINGS, () => showSayings(true)],
   [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
   // "Make a new part for the lid" and "start a new one" may mean a piece of the model, so those go to Claude.
@@ -1035,8 +1038,8 @@ const WHOLE_COMMANDS = [
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
   [/^(read (it )?aloud|read it to me|turn on read aloud)$/, () => setAloud(true)],
   [/^(stop reading( aloud)?|turn off read aloud)$/, () => setAloud(false)],
-  [/^(use|switch to|change to) (inches|inch)$/, () => setUnits('in')],
-  [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, () => setUnits('mm')],
+  [/^(use|switch to|change to) (inches|inch)$/, viewOnly(() => setUnits('in'))],
+  [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, viewOnly(() => setUnits('mm'))],
 ];
 
 const REC_COMMANDS = [
@@ -1052,17 +1055,32 @@ function commandIn(text, commands, alone = true) {
   for (const words of new Set([plain, withoutStart(plain)])) {
     for (const [pattern, run, when] of commands) {
       const m = pattern.exec(words);
-      if (m && (!when || when(m, alone))) return { words, run: (via) => run(m, via) };
+      if (m && (!when || when(m, alone))) return { words, viewOnly: Boolean(run?.viewOnly), run: (via) => run(m, via) };
     }
   }
   return null;
 }
 
+// The command in a sentence, and what is said after it: null when the command is all of it.
+function splitCommand(text) {
+  const whole = commandIn(text, [...COMMANDS, ...WHOLE_COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]);
+  if (whole) return { command: whole, rest: null };
+  const [first, rest] = splitSentence(text) || [];
+  return { command: first ? commandIn(first, COMMANDS, false) : null, rest };
+}
+
+// Whether all of a sentence only changes the view, as in "show me the back and zoom in".
+function onlyViews(text) {
+  const { command, rest } = splitCommand(text);
+  return Boolean(command?.viewOnly) && (rest === null || onlyViews(rest));
+}
+
 function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   why = trace('heard', { text, via }, cause);
   const asksSayings = commandIn(text, [[ASKS_SAYINGS]]);
-  // Asking what there is to say is no start on a part of their own, and the example can be saved, as from the menu.
-  if (!asksSayings && !commandIn(text, SAVE_COMMANDS)) leaveExample();
+  // Asking what there is to say, or looking at the example, is no start on a part of their own, and the example can be saved, as from the menu.
+  // One that plays over their own part makes way for a view command, and the view of that part changes.
+  if (!asksSayings && !commandIn(text, SAVE_COMMANDS) && (shelved || !onlyViews(text))) leaveExample();
   const filler = via === 'voice' && onlyFiller(text) && !answersYesNo(text, s.ask.text);
   const before = via === 'voice' && cutOff && Date.now() - cutOff.at <= JOIN ? cutOff.text : '';
   if (!filler) cutOff = null; // an "um" does not come between two halves of a sentence
@@ -1074,13 +1092,11 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   const pictures = phrase;
   phrase = null;
   if (recorder?.on) rec.heard(plain, why);
-  const whole = commandIn(text, [...COMMANDS, ...WHOLE_COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]);
-  const [first, rest] = (!whole && splitSentence(text)) || [];
-  const command = whole ?? (first && commandIn(first, COMMANDS, false));
+  const { command, rest } = splitCommand(text);
   if (command) {
     why = trace('command', { text: command.words }, why);
     command.run(via);
-    if (whole) return;
+    if (rest === null) return;
     phrase = pictures;
     return heard(rest, { picture, via, cause });
   }

@@ -1360,6 +1360,49 @@ test('a size is changed at once by a verb such as increase or reduce', () => {
   assert.equal(quickEdit('cut depth by 5 mm', cut), null);
 });
 
+test('a verb that names a direction changes the matching size at once', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const sizes = { l: size('Overall length', 160), w: size('Overall width', 40), h: size('Overall height', 30), t: size('Wall thickness', 3), s: size('Slot width', 5), d: size('Slot depth', 8) };
+  const p = withParams(sizes);
+  const edit = (said, part = p) => quickEdits(said, part)?.map((l) => [l.param, l.value]) ?? null;
+  const cases = [
+    ['shorten it to 150', ['l', 150]],
+    ['shorten it by 10 mm', ['l', 150]],
+    ['can you shorten the whole thing to 15 cm', ['l', 15]],
+    ['shorten it by 10 percent', ['l', 144]],
+    ['lengthen it to 170', ['l', 170]],
+    ['lengthen it by 10 mm', ['l', 170]],
+    ['stretch it to 170', ['l', 170]],
+    ['Stretch the part by 10 mm.', ['l', 170]],
+    ['widen it by 5 mm', ['w', 45]],
+    ['widen it to 50', ['w', 50]],
+    ['narrow it to 35', ['w', 35]],
+    ['narrow the part by 5 mm', ['w', 35]],
+    ['widen the slot to 6 mm', ['s', 6]],
+    ['narrow the slot by 1 mm', ['s', 4]],
+    ['shorten the height to 20', ['h', 20]],
+    ['shorten it to 150 and widen it to 50', ['l', 150], ['w', 50]],
+  ];
+  for (const [said, ...want] of cases) assert.deepEqual(edit(said), want, said);
+
+  const toClaude = [
+    'shorten it to 200', 'shorten it to 160', 'lengthen it to 150', 'stretch it to 150', 'widen it to 30', 'narrow it to 50', 'widen the slot to 4 mm', // not in that direction
+    'shorten it', 'widen it', 'stretch the part', 'shorten it by 160 mm', // no number, or nothing left
+    'widen the wall by 1 mm', 'stretch the slot to 6 mm', 'widen the lid by 5 mm', // no such size
+    'widen it to 50 mm?', "don't shorten it to 150", 'widen it to 50 at the top',
+  ];
+  for (const said of toClaude) assert.equal(edit(said), null, said);
+  const { l, ...noLength } = sizes;
+  for (const said of ['shorten it by 10 mm', 'shorten it to 20', 'stretch it by 10 mm']) assert.equal(edit(said, withParams(noLength)), null, 'no overall length');
+  const round = withParams({ ...sizes, r: size('Overall diameter', 50) });
+  for (const said of ['widen it by 5 mm', 'narrow it to 35']) assert.equal(edit(said, round), null, 'two sizes fit');
+  assert.equal(edit('widen the slot to 6 mm', withParams({ ...sizes, u: size('Slot width', 4) })), null, 'two slots');
+
+  const narrow = withParams({ l, n: size('Narrow slot width', 5), w: size('Wide slot width', 9) });
+  assert.deepEqual(edit('the narrow slot is 6 wide, and the length 150', narrow), [['n', 6], ['l', 150]], 'a name, not a verb');
+  assert.deepEqual(edit('I think the narrow slot width is 6 mm', narrow), [['n', 6]]);
+});
+
 test('a size is changed at once in other everyday words for it', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
   const p = withParams({ t: size('Wall thickness', 2), l: size('Overall length', 160), d: size('Hole diameter', 6), s: size('Shelf thickness', 18), n: size('Rib count', 4, '') });

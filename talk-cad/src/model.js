@@ -1301,8 +1301,9 @@ const GROWS = { longer: ['length'], wider: ['width', 'diameter'], higher: ['heig
 const SHRINKS = { shorter: ['length', 'height'], narrower: ['width', 'diameter'], lower: ['height'], thinner: ['thickness'], shallower: ['depth'], smaller: [], less: [] };
 const TOO_LITTLE = { short: SHRINKS.shorter, narrow: SHRINKS.narrower, low: SHRINKS.lower, thin: SHRINKS.thinner, shallow: SHRINKS.shallower, small: [] };
 const TOO_MUCH = { long: GROWS.longer, wide: GROWS.wider, high: GROWS.higher, tall: GROWS.taller, thick: GROWS.thicker, deep: GROWS.deeper, big: [], large: [] };
-const INCREASE = { increase: [], extend: [], raise: GROWS.higher, lengthen: GROWS.longer };
-const REDUCE = { reduce: [], decrease: [], cut: [], shave: [], lower: SHRINKS.lower, shorten: SHRINKS.shorter };
+const INCREASE = { increase: [], extend: [], raise: GROWS.higher, lengthen: GROWS.longer, stretch: GROWS.longer, widen: GROWS.wider };
+const REDUCE = { reduce: [], decrease: [], cut: [], shave: [], lower: SHRINKS.lower, shorten: SHRINKS.shorter, narrow: SHRINKS.narrower };
+const OF_WHOLE = { shorten: ['length'] }; // "shorten it" is about the length, "shorten the post" may be about its height
 // With these the general words of a label may be left out: "increase the wall by 1 mm". "Extend the wall" or "cut the wall" may be about another size.
 const PLAIN_CHANGES = new Set(['increase', 'reduce', 'decrease']);
 const MOVES = new Set(['raise', 'lower']); // "lower the shelf by 5 mm" may move it, so the height must be named
@@ -1393,7 +1394,7 @@ function withoutDoubt(text) {
     .replace(ROUGHLY_SAID, 'about')
     .replace(AROUND_SAID, (said, at, all) => (readNumber(words(all.slice(at + said.length)), 0) ? 'about' : said));
   if (suggests || (CHOOSES.test(text) && text.search(TENTATIVE_SAID) >= 0)) return text;
-  return drops && words(plain).some((t) => t !== 'by' && (BY_SOME.has(t) || BY_VERB.has(t))) ? text : plain;
+  return drops && words(plain).some((t, i, w) => t !== 'by' && (BY_SOME.has(t) || (BY_VERB.has(t) && w[i - 1] !== 'the'))) ? text : plain;
 }
 
 // The clear ways to choose a size, which is the # in them, before its name: "let's go with 165 for the length",
@@ -1713,7 +1714,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
     // "Bring the shelf down by 5 mm" may move it.
     const mayLack = !percent && (adds || PLAIN_CHANGES.has(verb) || (brings && how === 'to'));
     const near = !byName && mayLack ? sizesNamed(unit ? all.filter(([, p]) => p.unit) : all, named, (t) => GENERAL.has(t), !unit) : [];
-    const meant = byName ?? (WHOLE_PART.has(piece) ? overallMeant(all, kinds, asked) : near.length === 1 ? near[0] : null);
+    const meant = byName ?? (WHOLE_PART.has(piece) ? overallMeant(all, OF_WHOLE[verb] ?? kinds, asked) : near.length === 1 ? near[0] : null);
     if (!meant) return null;
     const clear = (line) => (line && near.length && !isNear(line, meant[1]) ? null : line);
     const [name, p] = meant;
@@ -1946,8 +1947,11 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
 const COMMA = /(?<!\d),|,(?!\d)|\.(?=\s+[A-Z])/; // or the end of a sentence, but not the comma in "1,200"
 const CHANGES = new Set(['round', 'add', 'take', 'remove', 'bring', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
 const STARTS = new Set(['make', 'set', 'change', ...CHANGES]);
-// "Round the corners" has a verb, "the round hole" has none.
-const firstVerb = (w) => w.find((t, i) => (t === 'round' ? w[i + 1] === 'the' : STARTS.has(t) || !FILLER.has(t)));
+// "Round the corners" and "narrow the slot" have a verb, "the round hole" and "the narrow slot" have none.
+const firstVerb = (w) => {
+  const at = w.findIndex((t, i) => (t === 'round' ? w[i + 1] === 'the' : STARTS.has(t) || !FILLER.has(t)));
+  return w[at - 1] === 'the' ? undefined : w[at];
+};
 
 // "It's 160 mm long, 60 wide and 30 tall" as pieces with one size each, or null when it does not come apart
 // like that. A piece also ends after a word such as "long" behind its number: "160 long 60 wide".

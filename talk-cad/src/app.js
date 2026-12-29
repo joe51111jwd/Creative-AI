@@ -11,6 +11,7 @@ import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { createKeptPictures } from './kept-pictures.js';
 import { picturesFromText, picturesToText } from './project-pictures.js';
+import { hollowGuesses, hollowQuestion } from './hollow.js';
 import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
 import { createPanel, stepName, stepsUsing } from './panel.js';
@@ -104,7 +105,7 @@ let mayRetry = false; // whether the Try again button was on offer when the sent
 const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem((trouble = text)), onCamera: (track) => rec.camera(track) });
 
 const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, asks: [], units: null, example: false, invented: false });
-let s = fresh(); // everything worth keeping over a reload; `filed` is the part as the last recording saved it, `invented` whether it is made from words alone
+let s = fresh(); // everything worth keeping over a reload; `filed` is the part as the last recording saved it, `invented` whether it is made from words alone, `hollowAsk` the one question whether a body is really hollow, once it was asked
 let past = [];
 let future = [];
 let stored = []; // the undo and redo steps as last written to the browser's storage
@@ -215,6 +216,7 @@ const engine = createEngine({
     const repairable = turn && theirs === false; // Claude is still at it, and mends its own steps
     $('engine').textContent = !out.empty ? '' : !part.features.length ? 'The model appears here.'
       : out.problems.some(isError) && !repairable ? 'Nothing can be built with these sizes.' : '';
+    if (!turn) dropHollowAsk(); // an answer that is still coming may put the body back
     draw();
     tellRefused(part, before, theirs);
   },
@@ -960,7 +962,7 @@ function redo(steps = 1) {
 
 // What belongs to the part on screen besides the part itself.
 const conversation = () => ({
-  talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, units: s.units, invented: s.invented, shown, named,
+  talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, units: s.units, invented: s.invented, hollowAsk: s.hollowAsk, shown, named,
   picturesOf, pictures: camera.views.map((shot) => ({ shot, seen: shot.seen })), // forgetSides() takes `seen` off them
 });
 
@@ -982,10 +984,10 @@ function showNewest() {
 
 // "New part" was undone: `blank` is what it had made, and `since` what was said and shown after it.
 function bringBack(c, blank) {
-  const { talk, asks, ask, filed, invented } = c;
+  const { talk, asks, ask, filed, invented, hollowAsk } = c;
   for (const t of s.talk) t.id ??= newMark(); // tells after a reload which lines the redo leaves
-  Object.assign(c, { blank, since: { talk: s.talk, invented: s.invented, views: camera.views, picturesOf } });
-  Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), filed, invented });
+  Object.assign(c, { blank, since: { talk: s.talk, invented: s.invented, hollowAsk: s.hollowAsk, views: camera.views, picturesOf } });
+  Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), filed, invented, hollowAsk });
   showTalk();
   shown = new Map([...shown, ...c.shown]);
   named = [...named, ...c.named];
@@ -999,7 +1001,7 @@ function clearAgain(c, part, left) {
   const later = new Set(since.views.map(current));
   const stay = left.pictures.filter((p) => later.has(p.shot));
   Object.assign(c, left, { part, talk: s.talk.filter((t) => !since.talk.includes(t)), pictures: left.pictures.filter((p) => !stay.includes(p)) });
-  Object.assign(s, { talk: since.talk, asks: [], filed: false, invented: since.invented });
+  Object.assign(s, { talk: since.talk, asks: [], filed: false, invented: since.invented, hollowAsk: since.hollowAsk });
   showTalk();
   lately = [];
   cutOff = null;
@@ -1010,9 +1012,9 @@ function clearAgain(c, part, left) {
 
 // Opening a project was undone or redone. What was said about the one is not about the other, so nothing is mixed.
 function swapTalk(c, parts, left) {
-  const { talk, asks, ask, filed, units, invented, shown: sides, named: names, pictures, picturesOf: of } = c;
+  const { talk, asks, ask, filed, units, invented, hollowAsk, shown: sides, named: names, pictures, picturesOf: of } = c;
   Object.assign(c, left, parts);
-  Object.assign(s, { talk, asks, filed, units, invented });
+  Object.assign(s, { talk, asks, filed, units, invented, hollowAsk });
   showTalk();
   owed = null;
   lately = [];
@@ -1034,8 +1036,8 @@ function keepPart() {
 // The undo steps run out, so a finished part of their own is also listed in the Save menu.
 function listFinished() {
   if (s.example || !hasSteps(s.part)) return;
-  const { part, talk, units, invented } = snapshot();
-  earlierParts.add({ name: part.name, time: Date.now(), part, talk, units, invented });
+  const { part, talk, units, invented, hollowAsk } = snapshot();
+  earlierParts.add({ name: part.name, time: Date.now(), part, talk, units, invented, hollowAsk });
   drawEarlier();
 }
 
@@ -1914,6 +1916,7 @@ async function nameSide(side, picture) {
     for (const [other, old] of shown) if (other !== side) shown.set(other, old.filter((o) => o.said || !samePicture(o.shot, shot)));
   }
   rememberSide(side, shot, true);
+  dropHollowAsk();
   keptPictures.changed();
 }
 
@@ -2460,7 +2463,7 @@ async function ask(task, unprompted = false, beside = false) {
       why = mine.event ?? why;
       if (mine.ask) setAsk(mine.ask.text, mine.ask.params, true);
       // Words, or a look that found nothing to say, leave the last question standing.
-      else if (task !== 'words' && (mine.before || !unprompted)) setAsk(task === 'rough' && camera.live ? 'Turn it slowly, so every side shows.' : '');
+      else if (task !== 'words' && (mine.before || !unprompted) && !hollowWaits()) setAsk(task === 'rough' && camera.live ? 'Turn it slowly, so every side shows.' : '');
       why = was;
     };
     mine.settling = true;
@@ -2481,8 +2484,9 @@ async function ask(task, unprompted = false, beside = false) {
     const kept = keepEarlier(mine);
     if (kept) await engine.settled();
     if (mine !== turn) return;
-    if (kept) setAsk(''); // it was about the model that is gone
-    else mine.showAsk();
+    if (!kept) mine.showAsk();
+    else if (!hollowWaits()) setAsk(''); // it was about the model that is gone
+    askHollow(mine);
     why = mine.event ?? why;
     keepModel(mine, s.part);
   }
@@ -2499,6 +2503,34 @@ async function ask(task, unprompted = false, beside = false) {
   sawSomething(); // also with more to send: a side may be studied beside it
   freeAside();
   checkIfWanted();
+}
+
+const textsOf = (talk) => talk.filter((t) => t.who === 'person' && !t.note).map((t) => t.text);
+function guessedHollow(said) {
+  const seen = [...camera.views.map((v) => v.seen), ...(shown.get('inside')?.length ? [{ side: 'inside' }] : [])];
+  return hollowGuesses({ part: s.part, report, seen, said: textsOf(said) });
+}
+
+const hollowShown = () => Boolean(s.hollowAsk) && s.ask.text === s.hollowAsk.text;
+// Looks that ask nothing leave the question standing until the person has said something.
+const hollowWaits = () => hollowShown() && !s.hollowAsk.heard;
+
+// Takes the question away once the inside is known, from a picture or from what they `said` to it, or the hollow is gone.
+function dropHollowAsk(said = []) {
+  if (hollowShown() && !guessedHollow(said).some((f) => f.id === s.hollowAsk.id)) setAsk('');
+}
+
+// The guide has Claude make a moulded body hollow without seeing inside, so the page asks about it, once for each part.
+// Not in a design, where Claude chooses, and not while words wait that are no reply to it.
+function askHollow(mine) {
+  if (mine.said.length && hollowShown()) s.hollowAsk.heard = true;
+  dropHollowAsk(mine.said);
+  if (s.hollowAsk || s.invented || !camera.views.length) return;
+  if (mine.ask || mine.stopped || !building || owed || s.talk.some((t) => t.fresh)) return;
+  const [body] = guessedHollow(s.talk);
+  if (!body) return;
+  s.hollowAsk = { id: body.id, text: hollowQuestion(nameInside(body)) };
+  setAsk(s.hollowAsk.text);
 }
 
 // Saves the files whose change is in the model: answered, mended, and no longer a rough sketch.
@@ -3033,7 +3065,7 @@ async function judge(check) {
   if (better) why = trace('judged', { better, kept: Boolean(back) }, mine.event) ?? why;
   if (back) {
     takeBack(back, check, 'I kept the earlier model, it matched the pictures better.', mixed);
-    if (!mixed || s.ask.params.some((name) => !s.part.params[name])) setAsk(''); // it was about the model that is gone
+    if (!hollowWaits() && (!mixed || s.ask.params.some((name) => !s.part.params[name]))) setAsk(''); // it was about the model that is gone
     save();
     await engine.settled();
     if (mine !== judging) return;
@@ -3135,6 +3167,7 @@ function take(given, mine) {
       // By the time an older picture is answered they may be holding the part another way.
       if (latest && shows(shot, latest)) turnTo(said ?? seen.side);
     }
+    dropHollowAsk();
     keptPictures.changed();
   }
   if (res.kind === 'stop') {
@@ -4127,9 +4160,9 @@ function clearedForReload(steps) {
     const undone = steps.future.includes(c.blank);
     const at = undone ? steps.future.indexOf(c.blank) : steps.past.indexOf(c.part);
     if (at < 0) return [];
-    const { opened, talk, asks, ask, filed, units, invented, since } = c;
-    const after = undone && since && { talk: linesForReload(since.talk), invented: since.invented };
-    return { at, undone, opened, talk: linesForReload(talk), asks, ask, filed, units, invented, ...(after && { since: after }) };
+    const { opened, talk, asks, ask, filed, units, invented, hollowAsk, since } = c;
+    const after = undone && since && { talk: linesForReload(since.talk), invented: since.invented, hollowAsk: since.hollowAsk };
+    return { at, undone, opened, talk: linesForReload(talk), asks, ask, filed, units, invented, hollowAsk, ...(after && { since: after }) };
   });
 }
 

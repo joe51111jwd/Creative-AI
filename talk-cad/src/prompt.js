@@ -245,7 +245,7 @@ const DESIGN_TASKS = {
 };
 
 const CAN_BE_HOLLOW = ['extrude', 'cylinder', 'revolve', 'loft', 'sphere', 'sweep'];
-const OF_AN_INSIDE = /\b(inside|insides|inner|interior|hollow|hollowed|open|opens|opened|opening|empty)\b/i;
+export const OF_AN_INSIDE = /\b(inside|insides|inner|interior|hollow|hollowed|open|opens|opened|opening|empty)\b/i;
 const isMovement = (picture) => picture.startsWith('A MOVEMENT picture');
 const isModel = (picture) => picture.startsWith('MODEL:');
 

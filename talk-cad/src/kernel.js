@@ -1813,7 +1813,9 @@ export function createKernel(r) {
         const isOpen = (solid) => {
           if ((edges ?? 'all') !== 'all') return () => false;
           if (f.op === 'cut') return mouth(f, points(f.at, num)[i], num);
-          return f.hollow ? openingOf(solid, f, points(f.at, num)[i], num) : () => false;
+          if (!f.hollow) return () => false;
+          const half = halved(f, num);
+          return half ? opening(solid, half.ends) : openingOf(solid, f, points(f.at, num)[i], num);
         };
         const skip = (solid) => {
           const rim = solid.faces.filter(isOpen(solid)).flatMap((face) => face.edges);
@@ -2770,7 +2772,7 @@ export function createKernel(r) {
       // The shell takes long to fail on a long side, so it only gets what the sections cannot do.
       const long = [f.open ?? '+Z'].flat().some((side) => axisOf(side).letter !== axisOf(step.axis).letter);
       if (long) {
-        if (step.sections.some(({ shape }) => isRound(drawShape(shape, num)))) throw new Error('a round section has no side of its own to open; open an end, or cut the body open with a later step');
+        if (step.sections.some(({ shape }) => isRound(drawShape(shape, num)))) throw new Error('a loft of both round and other sections cannot open on a long side; open an end, or cut the body open with a later step');
         const made = carveLoft(body, step, at, t, num);
         if (made) return made;
       }
@@ -2853,6 +2855,59 @@ export function createKernel(r) {
       const [[x, y], [x2, y2]] = [curve.tangentAt(1), curves[(i + 1) % curves.length].tangentAt(0)];
       return Math.abs(Math.atan2(x * y2 - y * x2, x * x2 + y * y2)) < 0.01;
     });
+  }
+
+  // How far along `way` a round outline is widest: halfway between the tips of its two sides.
+  function widestAt(d, way) {
+    const { curves } = loops(d)[0];
+    const [a, b] = [1, -1].map((side) => {
+      const reach = ([x, y]) => side * (x * way[1] - y * way[0]);
+      const tips = curves.map((curve) => {
+        const [from, to] = [curve.firstParameter, curve.lastParameter];
+        const better = (k, other) => (reach(curve.value(other)) > reach(curve.value(k)) ? other : k);
+        let k = Array.from({ length: 65 }, (_, i) => from + ((to - from) * i) / 64).reduce(better);
+        for (let by = (to - from) / 64; by > (to - from) * 1e-9; by /= 2) k = [Math.max(from, k - by), Math.min(to, k + by)].reduce(better, k);
+        return curve.value(k);
+      });
+      return tips.reduce((p, q) => (reach(q) > reach(p) ? q : p));
+    });
+    return ((a[0] + b[0]) * way[0] + (a[1] + b[1]) * way[1]) / 2;
+  }
+
+  // A loft of round sections has no side of its own to open along its length. It is hollowed with only its open
+  // `ends`, and `away` then gives what lies beyond the widest line of its sections. Null for any other step.
+  function halved(step, num) {
+    if (step.type !== 'loft') return null;
+    const ax = axisOf(step.axis);
+    const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
+    const [ends, long] = [true, false].map((along) => sides.filter(({ letter }) => (letter === ax.letter) === along));
+    if (!long.length) return null;
+    const secs = step.sections.map(({ h, shape }) => ({ h: num(h), d: drawShape(shape, num) }));
+    if (!secs.every(({ d }) => isRound(d))) return null;
+    const away = (at) => {
+      if (long.some((a) => long.some((b) => a.letter === b.letter && a.sign !== b.sign))) throw new Error('a loft of round sections cannot be open on two opposite sides');
+      const { u, n } = SKETCH[ax.letter];
+      const v = cross(n, u);
+      const domes = domesOf(step, num);
+      const far = 4 * Math.max(...secs.flatMap(({ d }) => d.boundingBox.bounds.flat().map(Math.abs)));
+      return long.flatMap(({ dir }) => {
+        const way = [dot(u, dir), dot(v, dir)];
+        const levels = secs.map(({ d }) => widestAt(d, way));
+        const beyond = (level) => polyline([[level, -far], [level + far, -far], [level + far, far], [level, far]].map(([k, w]) => [way[0] * k - way[1] * w, way[1] * k + way[0] * w]));
+        const from = (h, level, length) => prism(beyond(level), ax, add(at, ax.dir, h), length);
+        if (Math.max(...levels) - Math.min(...levels) < TOL) {
+          const heights = secs.map(({ h }) => h);
+          const [low, more] = [Math.min(...heights), Math.max(...domes) + 1];
+          return [from(low - more, levels[0], Math.max(...heights) - low + 2 * more)];
+        }
+        const caps = domes.flatMap((height, i) => {
+          const [end, next] = i ? [secs.at(-1), secs.at(-2)] : secs;
+          return height ? [from(end.h, levels.at(-i), Math.sign(end.h - next.h) * (height + 1))] : [];
+        });
+        return [loftThrough(secs.map(({ h }, i) => ({ h, d: beyond(levels[i]) })), step, at), ...caps];
+      });
+    };
+    return { ends: ends.map(nameOf), away };
   }
 
   // The curves of an outline that lie on open faces, one true or false for each. `place` puts
@@ -3114,18 +3169,26 @@ export function createKernel(r) {
   // Gives the hollow solid as `made`, what it was before as `whole`, and in `less`
   // what to report when the wall made its rounding smaller or left its edges sharp.
   function thinOne(soft, sharp, at, f, num) {
+    const half = halved(f, num);
+    if (half) {
+      const beyond = half.away(at);
+      const all = thinOne(soft, sharp, at, { ...f, hollow: { ...f.hollow, open: half.ends } }, num);
+      const [whole, made] = [all.whole, all.made].map((solid) => beyond.reduce((rest, tool) => rest.cut(tool), solid));
+      if (!sound(made) || !(volumeOf(made) > 1e-6)) throw tooThick(num(f.hollow.t));
+      return { ...all, whole, made };
+    }
     const across = sidesAcross(f, num);
     const ways = across.map((side) => nameOf(axisOf(side)));
     if (ways.some((way) => ways.includes(`${way[0] === '+' ? '-' : '+'}${way[1]}`))) throw new Error('a turned body cannot be open on two opposite sides of its axis');
     const ends = [f.hollow.open ?? '+Z'].flat().filter((side) => !across.includes(side));
     const step = across.length ? { ...f, hollow: { ...f.hollow, open: ends } } : f;
-    const halved = (one) => (across.length ? { ...one, whole: withoutHalves(one.whole, across, at), made: withoutHalves(one.made, across, at) } : one);
+    const opened = (one) => (across.length ? { ...one, whole: withoutHalves(one.whole, across, at), made: withoutHalves(one.made, across, at) } : one);
     // Whether the wall fits is far quicker to tell without the rounding.
     const plain = carve(sharp, step, at, num);
-    const bare = () => halved({ whole: plain.whole ?? sharp, made: plain.out });
+    const bare = () => opened({ whole: plain.whole ?? sharp, made: plain.out });
     if (soft.solid === sharp) return bare();
     try {
-      return halved(thinSoft(soft, sharp, at, plain, step, num));
+      return opened(thinSoft(soft, sharp, at, plain, step, num));
     } catch (err) {
       const t = num(f.hollow.t);
       if (!soft.some && soft.used > t) {
@@ -3133,7 +3196,7 @@ export function createKernel(r) {
           const [again] = soften([sharp], { ...f, at, round: { ...(typeof f.round === 'object' && f.round), r: t } }, num, () => {});
           if (again.used) {
             const from = again.from ?? sharp;
-            const made = halved(thinSoft(again, from, at, from === sharp ? plain : carve(from, step, at, num), step, num));
+            const made = opened(thinSoft(again, from, at, from === sharp ? plain : carve(from, step, at, num), step, num));
             return { ...made, less: again.some ? again.less : lessRound(again.used, soft.used, t) };
           }
         } catch {

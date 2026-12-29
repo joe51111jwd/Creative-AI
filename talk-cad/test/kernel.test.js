@@ -1240,9 +1240,10 @@ test('a loft that cannot pair its holes, or has a section in pieces, says what t
   }
 });
 
-test('a loft without a flat face on the open side stays solid and says so', () => {
+test('a cone without a flat face on the open side opens at its widest line', () => {
   const out = hollowLoft([[0, 40], [20, 30]], '+X');
-  assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: no flat face to open on that side']);
+  clean(out);
+  boxIs(out, [[-20, -20, 0], [0, 20, 20]]);
 });
 
 test('a funnel and a bottle keep an even wall past a steep shoulder', () => {
@@ -1531,12 +1532,84 @@ test('a straight body with two uneven domes opens on a side, but not at a dome',
   assert.deepEqual(make(['-Z', '+Y']).problems.map((p) => p.text), ['it was left solid: no flat face to open on that side']);
 });
 
-test('a loft of round sections says that it has no side to open', () => {
-  for (const kind of ['ellipse', 'circle']) {
-    const sections = [[0, 50, 30], [50, 56, 34]].map(([h, w, d]) => [h, kind === 'circle' ? { kind, d } : { kind, w, h: d }]);
-    const out = coverLoft({ hollow: { t: 2, open: ['-Z'] } }, sections);
-    assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: a round section has no side of its own to open; open an end, or cut the body open with a later step']);
-    near(out.volume, coverLoft({}, sections).volume);
+const ellipse = (w, h, c) => ({ kind: 'ellipse', w, h, c });
+const bowlLoft = (more, sections = [[0, ellipse(20, 14)], [30, ellipse(40, 20)], [60, ellipse(24, 14)]]) => domed({ axis: '+X', ruled: false, ...more }, sections);
+
+test('a loft of ellipses opens at its widest line, as a bowl with an even wall', () => {
+  const solid = bowlLoft();
+  const out = bowlLoft({ hollow: { t: 1.5, open: ['+Z'] } });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  assert.ok(out.volume > solid.volume * 0.1 && out.volume < solid.volume * 0.2, `${out.volume} of ${solid.volume}`);
+  boxIs(out, [[0, solid.box[0][1], solid.box[0][2]], [60, solid.box[1][1], 0]]);
+  near(lastMetBy([30, 0, -5], [30, 0, 30]), 0); // empty inside, and open above
+  const wall = (from, to, walls) => { const got = lastMetBy(from, to); assert.ok(got > 1.5 * walls * 0.99 && got < 1.5 * walls * 1.25, `${got} for ${walls} walls`); };
+  // The sections all move in by what the steepest slope needs, so the wall is a little thicker where nothing slants.
+  wall([30, 0, -30], [30, 0, 30], 1);
+  wall([30, -40, -1], [30, 40, -1], 2);
+  wall([-10, 0, -2], [70, 0, -2], 2); // both ends are closed
+});
+
+for (const ruled of [true, false]) {
+  test.slow(`lofts of circles and ellipses open on all four long sides, ${ruled ? 'straight' : 'smooth'}`, () => {
+    const shapes = { circle: [30, 40, 34].map((d) => ({ kind: 'circle', d })), ellipse: [[30, 20], [40, 28], [34, 22]].map(([w, h]) => ellipse(w, h)) };
+    for (const list of Object.values(shapes)) {
+      const sections = list.map((shape, i) => [i * 30, shape]);
+      const solid = bowlLoft({ ruled }, sections);
+      for (const [open, k, way] of [['+Z', 2, 1], ['-Z', 2, -1], ['+Y', 1, 1], ['-Y', 1, -1]]) {
+        const out = bowlLoft({ ruled, hollow: { t: 2, open: [open] } }, sections);
+        clean(out);
+        assert.equal(out.pieces, 1);
+        assert.ok(out.volume < solid.volume * 0.2, `${open}: ${out.volume} of ${solid.volume}`);
+        const want = structuredClone(solid.box);
+        want[way > 0 ? 1 : 0][k] = 0;
+        boxIs(out, want);
+        const spot = (v) => [28, 0, 0].map((x, i) => (i === k ? v * way : x));
+        near(lastMetBy(spot(-5), spot(40)), 0);
+        const wall = lastMetBy(spot(-40), spot(40));
+        assert.ok(wall > 1.98 && wall < 2.3, `${open}: ${wall}`);
+      }
+    }
+  });
+}
+
+test.slow('a round loft on its side can open with soft edges', () => {
+  const hollow = { t: 1.5, open: ['+Z'] };
+  const [sharp, soft] = [0, 1].map((round) => bowlLoft({ ruled: true, hollow, round }));
+  clean(soft);
+  assert.ok(soft.volume < sharp.volume && soft.volume > sharp.volume * 0.95, `${soft.volume} of ${sharp.volume}`);
+  near(soft.box[1][2] + 1, 1);
+});
+
+test.slow('a round loft on its side opens between domes', () => {
+  const out = bowlLoft({ hollow: { t: 1.5, open: ['+Z'] }, dome: { start: 6, end: 6 } });
+  clean(out);
+  near(out.box[1][0] - out.box[0][0], 72);
+  near(out.box[1][2] + 1, 1);
+});
+
+test.slow('a round loft on its side opens with an open end, or with a rim that rises', () => {
+  const hollow = { t: 1.5, open: ['+Z'] };
+  const spout = bowlLoft({ hollow: { t: 1.5, open: ['+Z', '+X'] } });
+  clean(spout);
+  near(lastMetBy([30, 0, -2], [70, 0, -2]), 0);
+  for (const ruled of [true, false]) {
+    const rising = bowlLoft({ ruled, hollow }, [[0, ellipse(20, 14)], [30, ellipse(40, 20, [0, 3])], [60, ellipse(24, 14, [0, 10])]]);
+    clean(rising);
+    near(rising.box[1][2], 10, 1e-3);
+    near(lastMetBy([30, 0, -2], [30, 0, 30]), 0);
+  }
+});
+
+test('a round loft that cannot open on its long sides stays solid and says why', () => {
+  const circle = { kind: 'circle', d: 30 };
+  for (const [open, sections, why] of [
+    [['+Z', '-Z'], [[0, circle], [50, circle]], 'a loft of round sections cannot be open on two opposite sides'],
+    [['+Z'], [[0, circle], [50, soft(30, 30, 4)]], 'a loft of both round and other sections cannot open on a long side; open an end, or cut the body open with a later step'],
+  ]) {
+    const out = bowlLoft({ ruled: true, hollow: { t: 2, open } }, sections);
+    assert.deepEqual(out.problems.map((p) => p.text), [`it was left solid: ${why}`]);
+    near(out.volume, bowlLoft({ ruled: true }, sections).volume);
   }
 });
 

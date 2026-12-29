@@ -262,6 +262,7 @@ test('Claude is told to make one body hollow, and to model an inside it was show
   assert.match(steps, /"hollow":\{"t":"wall","open":\["-Z"\]\}/);
   assert.match(steps, /On an extrude, cylinder, revolve or loft "open":\[\] keeps the walls closed all round/);
   assert.match(steps, /from the first step for housings, covers, channels and arms that are hollow on the real thing/);
+  assert.match(steps, /all circles or ellipses opens on a long side at the widest line of each section/);
   assert.match(steps, /the open rim stays sharp\. Corners of the outline along the open side may keep their cornerRadius/);
   assert.match(steps, /shown the inside of something, model it.*\n?.*A note about it is not enough/);
 });

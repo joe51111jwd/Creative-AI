@@ -151,6 +151,61 @@ Shafts: parallel, 0.04 to 0.08 across. Their distance is half the sum of the two
 Moves: the crank arm, drive shaft and large gear turn as one about the drive shaft's axis. The small gear and driven shaft turn the other way about their own axis, faster by the large gear's tooth count divided by the small one's. The knob is carried round and spins freely on its pin. When the shafts are square to each other the gears are cones whose axes meet in a point.`,
   },
   {
+    name: 'Crank and piston',
+    words: ['crank and piston', 'crank with piston', 'piston and crank', 'piston engine', 'crank slider', 'slider crank', 'crankshaft', 'crank shaft'],
+    about: `Bodies: a fixed block with a cylinder, a crankshaft, a connecting rod and a piston with its wrist pin.
+Block: holds the crankshaft in a round bearing at each end and has a round bore, open toward the shaft. The middle line of the bore crosses the shaft's axis at a right angle.
+Crankshaft: one body. Two round journals on the axis turn in the bearings; between them one or two flat webs carry the crank pin, parallel to the axis and off it by the crank radius.
+Rod: a flat bar with a round eye at each end, the big one around the crank pin, the small one around the wrist pin.
+Piston: a short cylinder, a close sliding fit in the bore, hollow from below so that the rod can swing in it. The wrist pin goes across it, parallel to the crankshaft.
+Sizes: the stroke is twice the crank radius. The rod, from pin to pin, is at least three times the crank radius; one that is not longer than the radius locks. The bore is at least the stroke plus the piston's height long. At the bottom the wrist pin is the rod's length minus the radius from the shaft's axis, and the piston must still clear the webs there. The space around the shaft clears the webs and the big eye all the way round.
+Model it with the crank pin at the top, in line with the bore, and the piston at its highest.
+Joints: the crank turns about the shaft's axis, 0 to 360. The rod turns about the crank pin, "on" the crank. The piston slides along the bore. Rod and piston get wide limits.
+Ties: one pin, groups rod and piston, at the wrist pin.
+Moves: turning the crank carries the big eye round and the piston goes down and up once in each turn. Each further cylinder has its own crank pin on the same shaft, and its own rod, piston, joints and tie.`,
+  },
+  {
+    name: 'Four-bar linkage',
+    words: ['four bar linkage', '4 bar linkage', 'four bar mechanism', '4 bar mechanism', 'linkage', 'rocker linkage', 'crank rocker'],
+    about: `Bodies: a fixed base, a crank, a coupler, a rocker and four pins. The base counts as the fourth bar: its length is the distance between its two pivots.
+Bars: flat strips with round ends and a hole at each end, 0.03 to 0.06 thick.
+Pins: all parallel. One holds the crank to the base, one the crank to the coupler, one the coupler to the rocker and one the rocker to the base. Each is fixed in one body and turns freely in the hole of the other, with a head or clip at the end.
+Layers: bars that cross while they move lie side by side along the pins, not in one plane, with a small gap or washer between them. No pin or post reaches into the layer of a bar that sweeps over it.
+Sizes, from pin to pin: for a crank that goes all the way round, the crank is the shortest, and the shortest and the longest bar together are no longer than the other two together. Keep them clearly shorter: when both sums are equal, all bars come into one line, where the linkage can flip over. When the sum is longer, no bar goes all the way round and the crank locks partway. Lengths that work: crank 30, base 100, coupler 90, rocker 70.
+Model it in a pose where the coupler and the rocker are not in one line, with the pin between them exactly at its distance from both others.
+Joints: the crank turns about its pivot on the base, 0 to 360. The coupler turns about its pin on the crank, "on" the crank. The rocker turns about its own pivot on the base. Coupler and rocker get wide limits.
+Ties: one pin, groups coupler and rocker, at the pin that joins them.
+Moves: the crank goes round, the rocker swings to and fro and the coupler does some of both. With opposite bars equally long, the coupler stays parallel to the base.`,
+  },
+  {
+    name: 'Cam and follower',
+    words: ['cam and follower', 'cam follower', 'camshaft', 'cam shaft'],
+    about: `Bodies: a frame, a camshaft with one or more cams, a follower for each cam and often a return spring.
+Frame: a round bearing at each end of the shaft, and above each cam a straight guide, a hole or sleeve that the follower's stem fits closely.
+Cam: a thick disc fixed to the shaft, so both are one group. Its outline is a round base circle about the shaft's axis with a smooth nose on one side, or a plain round disc set off its centre.
+Follower: a straight stem with a flat foot, a rounded end or a small roller that rests on the cam's edge. Its line crosses the shaft's axis at a right angle.
+Spring: a coil around the stem, between the guide and a collar, pressing the follower onto the cam.
+Sizes: the lift is the cam's largest distance from the shaft's axis minus its smallest, twice the offset for a disc set off its centre. The guide is at least twice as long as the stem is wide, or the stem jams. The base circle is wider than the shaft. The space around the shaft clears the nose all the way round, and the foot stays clear of the guide at full lift.
+Model it with the nose pointing away from the follower and the follower resting on the base circle.
+Joints: the cam turns about the shaft's axis, 0 to 360. The follower has its own slide along its stem, from 0 to the lift.
+Ties: none between cam and follower. A tie cannot follow a cam's outline: a pin holds one point and a ratio is the same all the way, while the follower goes up and down again in one turn. Send a {"motion"} instead.
+Motion: a list of moves that each take the cam on by 30 to 45 degrees "together" with the follower, to the height that the outline has below it at that angle, back at 0 after 360. Where the base circle passes, only the cam moves. For a flat foot on a round disc set off its centre, the height is the offset times (1 - cos(angle)): with an offset of 10 and steps of 45 degrees 2.9, 10, 17.1, 20, 17.1, 10, 2.9 and 0.
+Moves: the cam turns with its shaft, and the follower slides up as the nose comes round and down again after it, without turning.`,
+  },
+  {
+    name: 'Scissor lift',
+    words: ['scissor lift', 'scissors lift', 'lift table', 'lifting table'],
+    about: `Bodies: a base, a table, two crossed bars on each side, a sliding foot, and pins. A screw or a cylinder often pushes the foot.
+Bars: all equally long from pin to pin, 0.7 to 0.9, each pinned in its exact middle to the one it crosses. The two of a pair lie side by side, not in one plane. The bars on the left and right sides that move alike are one group, joined by cross rods.
+Fixed end: at one end of the base a pin through two ears holds the lower end of the first bar. Straight above it, a pin in ears under the table holds the upper end of the second bar.
+Sliding end: the lower end of the second bar is pinned to a foot, a block or roller that runs in a level rail on the base. The upper end of the first bar has a pin or roller in a level slot under the table.
+Sizes: when the bars stand at an angle to the base, the pins at the two ends of a bar are its length times sin(angle) apart in height and its length times cos(angle) along the base. Use 10 to 60 degrees: flat bars lock, since pushing the foot cannot lift them, and near upright the table tips. Rail and slot are at least as long as the foot's way, the difference between the two cos lengths, plus the pin.
+Model it lowered, with the bars at 10 to 15 degrees and not flat.
+Joints: the foot slides along the rail toward the fixed end, from 0 to its way; this is the one that a person or motor moves. The first bar turns about its fixed pin on the base. The second bar turns about its pin on the foot, "on" the foot. The table slides straight up. All but the foot get wide limits.
+Ties: three pins. Groups first bar and second bar, at the middle pin. Groups table and second bar, at the upper fixed pin. Groups table and first bar, at the upper sliding pin, with "along" the slot.
+Moves: pulling the foot in turns the two bars by equal angles in opposite directions and lifts the table without tilting it. For more height a second pair stands on the first: each of its bars turns about the upper end of a lower bar, "on" that bar, a middle pin ties the two, and the table's two ties go to their upper ends instead.`,
+  },
+  {
     name: 'Robot arm',
     words: [
       'robot arm', 'robotic arm', 'robotics arm', 'mechanical arm', 'robot', 'industrial robot', 'pick and place arm', 'pick and place robot',
@@ -187,10 +242,16 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 const pattern = (word) => (word === 'robot' ? '(?<=^ )robot(?=s? $)' : word);
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})s?(?= )`, 'g');
 
+// Said of many mechanisms, so it adds nothing to the count: any more exact name wins.
+const VAGUE = new Set(['linkage']);
+
 // A Map keeps the order of first mention, and so does the sort when counts are equal.
 function mostNamed(text) {
   const counts = new Map();
-  for (const [, word] of text.matchAll(MENTION)) counts.set(byWord.get(word), (counts.get(byWord.get(word)) ?? 0) + 1);
+  for (const [, word] of text.matchAll(MENTION)) {
+    const mechanism = byWord.get(word);
+    counts.set(mechanism, (counts.get(mechanism) ?? 0) + (VAGUE.has(word) ? 0 : 1));
+  }
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 

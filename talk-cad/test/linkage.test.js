@@ -106,6 +106,63 @@ test('drive_scissor_lift_rises_as_its_foot_slides_in', () => {
   near(values.table, Math.sqrt(100 ** 2 - 60 ** 2) - z);
 });
 
+// The next ones are built as src/mechanisms.js tells Claude to, by the sizes it gives.
+test('drive_crank_and_piston_built_as_told_goes_round', () => {
+  for (const radius of [4, 25]) {
+    const rod = 3 * radius;
+    const model = {
+      joints: [hinge('crank', [0, 0, 0], { min: 0, max: 360 }), hinge('rod', [0, 0, radius], { on: 'crank' }), slide('piston', [0, 0, 1])],
+      ties: [pin('rod', 'piston', [0, 0, radius + rod])],
+    };
+    const half = drive(model, still(model), 'crank', 180);
+    assert.equal(half.stuck, null);
+    near(half.values.piston, -2 * radius);
+    const { values, stuck } = drive(model, half.values, 'crank', 360);
+    assert.equal(stuck, null);
+    near(values.crank, 360);
+    near(values.piston, 0);
+  }
+});
+
+test('drive_four_bars_of_the_told_lengths_go_round', () => {
+  const [crank, base, coupler, rocker] = [30, 100, 90, 70];
+  // The crank points straight up; the coupler's far pin is where the circles about both its neighbours meet.
+  const span = Math.hypot(base, crank);
+  const along = (coupler ** 2 - rocker ** 2 + span ** 2) / (2 * span);
+  const off = Math.sqrt(coupler ** 2 - along ** 2);
+  const far = [(along * base + off * crank) / span, 0, crank + (off * base - along * crank) / span];
+  const model = {
+    joints: [hinge('crank', [0, 0, 0]), hinge('coupler', [0, 0, crank], { on: 'crank' }), hinge('rocker', [base, 0, 0])],
+    ties: [pin('coupler', 'rocker', far)],
+  };
+  near(apart(far, [base, 0, 0]), rocker);
+  const { values, stuck } = drive(model, still(model), 'crank', 360);
+  assert.equal(stuck, null);
+  near(values.rocker, 0);
+});
+
+test('drive_scissor_lift_built_as_told_rises_with_one_pair_or_two', () => {
+  const [long, wide] = [15, 60].map((deg) => 100 * Math.cos((deg * Math.PI) / 180));
+  const [low, high] = [15, 60].map((deg) => 100 * Math.sin((deg * Math.PI) / 180));
+  const joints = [
+    slide('foot', [-1, 0, 0], { min: 0, max: long - wide }),
+    hinge('first', [0, 0, 0]),
+    hinge('second', [long, 0, 0], { on: 'foot' }),
+    slide('table', [0, 0, 1]),
+  ];
+  const middle = pin('first', 'second', [long / 2, 0, low / 2]);
+  const one = { joints, ties: [middle, pin('table', 'second', [0, 0, low]), pin('table', 'first', [long, 0, low], { along: [1, 0, 0] })] };
+  const two = {
+    joints: [...joints, hinge('third', [0, 0, low], { on: 'second' }), hinge('fourth', [long, 0, low], { on: 'first' })],
+    ties: [middle, pin('third', 'fourth', [long / 2, 0, low * 1.5]), pin('table', 'fourth', [0, 0, 2 * low]), pin('table', 'third', [long, 0, 2 * low], { along: [1, 0, 0] })],
+  };
+  [one, two].forEach((lift, i) => {
+    const { values, stuck } = drive(lift, still(lift), 'foot', long - wide);
+    assert.equal(stuck, null);
+    near(values.table, (i + 1) * (high - low));
+  });
+});
+
 test('drive_joints_that_are_not_tied_stay_where_they_are', () => {
   const two = { joints: [...engine.joints, hinge('lid', [0, 50, 0])], ties: engine.ties };
   assert.equal(drive(two, { ...still(two), lid: 35 }, 'crank', 90).values.lid, 35);

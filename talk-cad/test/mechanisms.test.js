@@ -24,6 +24,11 @@ test('things with linked pieces are found by the names people say', () => {
     'Toggle clamp': ['toggle clamp', 'a hold-down clamp'],
     'Scissor jack': ['scissor jack', 'a scissors jack', 'the car jack'],
     'Hand crank with gears': ['hand crank', 'a crank and gears'],
+    'Crank and piston': ['a piston engine', 'a crank slider', 'a slider-crank', 'the crankshaft'],
+    'Four-bar linkage': ['a four bar linkage', 'a 4-bar linkage', 'a rocker linkage', 'some kind of linkage'],
+    'Cam and follower': ['a cam and follower', 'a cam follower', 'the camshaft'],
+    'Scissor lift': ['a scissor lift', 'a scissors lift', 'a lift table'],
+    'Scissors or pliers': ['scissors'],
     'Robot arm': ['can we make a robotic arm', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
     Gripper: ['a gripper with two fingers that close together', 'a robot claw', 'a robotic arm gripper', 'a gripper for a robot arm'],
   };
@@ -34,6 +39,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
   for (const text of [
     'the light from the lamp is bad', 'a headphone jack', 'put it in high gear', 'crank it up', 'vice versa',
     'toggle that off', 'clamp it to the bench', 'my arm is in the way', 'a cork and a screw',
+    'lift the table', 'a web cam', 'link the two', 'four bars of soap',
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'pick it up and place it there',
   ]) assert.equal(find('', text), undefined, text);
 });
@@ -42,6 +48,13 @@ test('a longer name is not also a mention of the shorter one inside it', () => {
   assert.equal(find('Scissors jack'), 'Scissor jack');
   assert.equal(find('Vise grips'), 'Scissors or pliers');
   assert.equal(find('', 'a scissors jack\nand these scissors, my scissors'), 'Scissors or pliers');
+});
+
+test('linkage alone gives way to any more exact name', () => {
+  assert.equal(find('', 'a linkage, this linkage\nthe linkage of a scissor lift'), 'Scissor lift');
+  assert.equal(find('Toggle clamp linkage'), 'Toggle clamp');
+  assert.equal(find('', 'a linkage with a hinge'), 'Hinge');
+  assert.equal(find('', 'a four bar linkage beside a hinge'), 'Four-bar linkage');
 });
 
 test('every entry says what moves', () => {

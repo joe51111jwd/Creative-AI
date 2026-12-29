@@ -10241,7 +10241,7 @@ export function createKernel(r) {
 
   // ---------- groups that nothing holds ----------
 
-  const PLAY = { least: 2, share: 1 / 200 }; // how far pieces that belong together may be apart: in mm, and as a share of the whole part
+  const LOOSE = { least: 2, share: 1 / 200 }; // how far pieces that belong together may be apart: in mm, and as a share of the whole part
   const farOff = new WeakMap(); // made -> made -> { gap, near, most }: what is known of how far two groups are apart
 
   // How far apart two boxes are. What is in them is at least as far apart.
@@ -10303,7 +10303,7 @@ export function createKernel(r) {
     };
     try {
       for (const one of all) one.box = lumpsOf(one.made).map(({ box }) => box).reduce(join);
-      const most = Math.max(PLAY.least, dist(...all.map(({ box }) => box).reduce(join)) * PLAY.share);
+      const most = Math.max(LOOSE.least, dist(...all.map(({ box }) => box).reduce(join)) * LOOSE.share);
       const ground = Math.min(...all.map(({ made }) => lowestOf(made)));
       const stands = ({ made }) => lowestOf(made) <= ground + most;
       let left = all.filter((one) => !stands(one));

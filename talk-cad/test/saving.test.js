@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { bench, dimsAre, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
+import { bench, dimsAre, gate, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
 
 openPage(steadyCamera);
 const HOME = process.env.TALK_CAD_RECORDINGS;
@@ -177,4 +177,70 @@ test('leaving the page keeps them too', async () => {
   await bench.page.reload();
   await listed();
   await until(async () => (await fetch('/rec/list').then((r) => r.json()))[0].notes === 'The lid slides.');
+});
+
+const ROUGH = ' It is still the rough shape, so save it again when the details are in.';
+const WAITING = ' What you asked for last is not in it yet, so save it again in a moment.';
+const type = async (words) => {
+  await bench.page.fill('#words', words);
+  await bench.page.press('#words', 'Enter');
+};
+const result = (want) => until((t) => document.querySelector('#save-result').textContent === t, want)
+  .catch(async () => assert.equal(await bench.page.locator('#save-result').textContent(), want));
+async function saveFromMenu(format) {
+  await bench.page.locator('#save').evaluate((d) => (d.open = true));
+  await bench.page.click(`[data-save=${format}]`);
+}
+
+test('a file saved during the rough shape says so, also when the details come in while it is made', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  await until(() => document.querySelectorAll('#steps li').length === 0);
+  const details = gate();
+  const hole = { feature: { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 5 } };
+  bench.answers = [[{ rename: 'Block' }, ...block(55)], [{ wait: details.opened }, hole]]; // without pictures the details come from words too
+  await type('there is a small flat block');
+  await until(() => !document.querySelector('#rough-tag').hidden);
+  for (const [format, name] of [['step', 'block.step'], ['glb', 'block.glb'], ['json', 'block.json']]) {
+    await saveFromMenu(format);
+    await result(`Saved ${name}.${ROUGH}`);
+  }
+  await type('save it as an STL');
+  await result(`Saved block.stl.${ROUGH}`);
+  await until((t) => document.querySelector('#said').textContent === t, `Saved block.stl.${ROUGH}`);
+  await page.evaluate(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (msg, ...rest) {
+      if (msg.type !== 'export') return send.call(this, msg, ...rest);
+      Worker.prototype.postMessage = send;
+      window.letGo = () => send.call(this, msg, ...rest);
+    };
+    window.letGo = null;
+  });
+  await saveFromMenu('stl');
+  await until(() => window.letGo);
+  details.open();
+  await until(() => document.querySelector('#rough-tag').hidden);
+  await page.evaluate(() => window.letGo());
+  await result(`Saved block.stl.${ROUGH}`);
+  await idle();
+});
+
+test('a file saved while a later sentence waits for its answer says so, and one saved after it does not', async () => {
+  const answer = gate();
+  bench.answers = [[{ wait: answer.opened }, { param: 'w', value: 90, source: 'said' }]];
+  await type('Stretch it out to where my thumb is.');
+  for (const [format, name] of [['stl', 'block.stl'], ['json', 'block.json']]) {
+    await saveFromMenu(format);
+    await result(`Saved ${name}.${WAITING}`);
+  }
+  await type('save it as a STEP file');
+  await result(`Saved block.step.${WAITING}`);
+  answer.open();
+  await dimsAre('90 mm', '20 mm', '10 mm');
+  await idle();
+  for (const [format, name] of [['stl', 'block.stl'], ['json', 'block.json']]) {
+    await saveFromMenu(format);
+    await result(`Saved ${name}.`);
+  }
 });

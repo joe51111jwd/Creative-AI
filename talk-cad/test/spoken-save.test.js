@@ -19,6 +19,8 @@ async function sent(words) {
   assert.ok(sentAsNew(words), words);
   await idle();
 }
+// The rough shape is followed by a request for the details, and until then a saved file says so.
+const detailed = () => until(() => document.querySelector('#rough-tag').hidden);
 async function type(words) {
   await bench.page.fill('#words', words);
   await bench.page.press('#words', 'Enter');
@@ -161,7 +163,9 @@ test('a file is saved during a recording, and "stop and save" still ends the rec
   assert.equal((await saved).suggestedFilename(), 'block.json');
   assert.equal(await page.locator('#stage').getAttribute('data-mode'), 'live');
 
+  await detailed();
   const all = Object.keys(sizes);
+  let look = 0;
   for (const [guessed, words, want] of [
     [all, 'Save it as an STL', 'Saved block.stl. Block length, block width and 1 other are still guesses.'],
     [all, 'Save it as a project', 'Saved block.json.'],
@@ -169,7 +173,9 @@ test('a file is saved during a recording, and "stop and save" still ends the rec
     [[], 'Save the STL', 'Saved block.stl.'],
   ]) {
     bench.answers = [sizedBlock(guessed)];
-    await speak('Here is another look at the block.');
+    const again = `Here is look ${++look} at the block.`;
+    await speak(again);
+    await sent(again);
     await until((n) => document.querySelectorAll('#sizes label').length === 3 && (document.querySelector('#save-note').hidden ? 0 : document.querySelector('#save-note').textContent.split(',').length) === n, guessed.length);
     await idle();
     await speak(words);
@@ -206,6 +212,7 @@ test('a part made from words alone is saved without a word about guesses', async
   bench.answers = [sizedBlock(['thick'])];
   await type('there is a small flat block');
   await dimsAre('60 mm', '20 mm', '10 mm');
+  await detailed();
   await idle();
   await type('save it as an STL');
   await result('Saved block.stl.');
@@ -218,6 +225,7 @@ test('a part with two pieces is saved with the pieces side by side, and as a GLB
   bench.answers = [[...block, { feature: { id: 'lid', type: 'extrude', depth: 4, shape: { kind: 'rect', w: 60, h: 20 }, at: [0, 0, 20], group: 'lid' } }]];
   await type('A block with a loose lid above it.');
   await until(() => !document.querySelector('[data-save=pieces]').hidden);
+  await detailed();
   await idle();
   const asked = bench.asked.length;
   for (const [words, name] of [['Save the pieces side by side', 'block-pieces.stl'], ['Save it as a GLB', 'block.glb']]) {

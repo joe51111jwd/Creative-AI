@@ -3503,6 +3503,12 @@ function lacking() {
   return reasons.length ? ` without ${reasons.join(', and ')}` : '';
 }
 
+// Why a file made now should be saved again later, or nothing when all they asked for is in it.
+function notInYet() {
+  if (owed && hasSteps(s.part)) return ' It is still the rough shape, so save it again when the details are in.';
+  return unanswered().length ? ' What you asked for last is not in it yet, so save it again in a moment.' : '';
+}
+
 const ALL_HIDDEN = 'Everything is hidden, so there is nothing to save. Say "show everything" first.';
 const allHidden = (format) => format !== 'json' && hasSteps(s.part) && s.part.features.every((f) => f.off); // a project keeps what is hidden
 
@@ -3551,6 +3557,7 @@ async function saveFile(format, aloud = false) {
   const without = format === 'json' ? '' : lacking(); // now, as the part may change while the file is made
   // The menu shows the guesses, but it is closed when a file is asked for in words.
   const guesses = aloud && !s.invented && !['json', 'film'].includes(format) ? guessesText(s.part) : '';
+  const later = notInYet();
   const part = clone(s.part);
   const button = document.querySelector(`[data-save=${format}]`);
   let told = 'Preparing the file';
@@ -3591,7 +3598,7 @@ async function saveFile(format, aloud = false) {
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
     const other = format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '';
-    tell(`Saved ${filename}${without}.${other}${guesses && ` ${guesses}`}`, say);
+    tell(`Saved ${filename}${without}.${other}${guesses && ` ${guesses}`}${later}`, say);
   } catch (e) {
     if (e.code === 'declined') tell('Not saved.');
     else tell(`Could not save: ${e.message || e.code}.`, problem);

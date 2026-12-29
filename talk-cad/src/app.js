@@ -25,7 +25,7 @@ import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMen
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { sayingsFor } from './sayings.js';
-import { hasSteps, keptViews, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
+import { hasSteps, keptViews, madeFromWords, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
 
@@ -3426,7 +3426,7 @@ async function openRecording(id, part) {
     let project = await fetch(recordingFile(id, earlier ? `parts/${part}.json` : 'project.json')).then((r) => r.json()).catch(() => null);
     if (!earlier && !hasSteps(project?.part)) {
       const newest = await newestModel(id, await reading);
-      if (newest) project = { part: newest, talk: saidIn(await reading) };
+      if (newest) project = { part: newest, talk: saidIn(await reading), invented: madeFromWords(await reading) };
     }
     openProject(project);
     opened = true;

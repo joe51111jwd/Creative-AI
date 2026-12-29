@@ -336,6 +336,28 @@ test('a recording cut off by a reload still opens its newest model', async () =>
   assert.doesNotMatch(prompt.split('NEW words:\n')[1], /A small block with a hole/);
 });
 
+test('a talk recording cut off by a reload opens as a design, with its guessed sizes as choices', async () => {
+  await bench.page.click('#new');
+  await bench.page.click('#talk');
+  await until(() => document.querySelector('#mic').getAttribute('aria-pressed') === 'true');
+  bench.answers = [[...block('Talked block', 85), { param: 'gap', label: 'Gap', value: 3, source: 'guess' }]];
+  await speak('Make me a small block with a hole.');
+  await dimsAre('85 mm', '20 mm', '10 mm');
+  await idle();
+  const id = recordings().at(-1);
+  const inside = (...file) => path.join(process.env.TALK_CAD_RECORDINGS, id, ...file);
+  const written = () => (existsSync(inside('events.ndjson')) ? readFileSync(inside('events.ndjson'), 'utf8') : '');
+  for (let i = 0; i < 90 && !(/"type":"model"/.test(written()) && /"type":"film-start"/.test(written())); i++) await wait(100);
+  await bench.page.reload();
+  await dimsAre('85 mm', '20 mm', '10 mm');
+  await bench.page.click('#new');
+  assert.equal(existsSync(inside('project.json')), false);
+
+  await goTo(`./?open=${id}`);
+  await dimsAre('85 mm', '20 mm', '10 mm');
+  assert.equal(await size('Gap').locator('xpath=..').locator('.from').textContent(), 'chosen for you');
+});
+
 test('a recording cut off before any model has nothing to open', async () => {
   await bench.page.click('#new');
   await bench.page.click('#start');

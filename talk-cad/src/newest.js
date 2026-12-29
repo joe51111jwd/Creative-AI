@@ -84,6 +84,12 @@ export function saidIn(events) {
     .filter((e) => e.type === 'heard' && e.text && !commands.has(e.id)).map(({ text }) => ({ who: 'person', text }));
 }
 
+/** Whether the part was made from words alone: the model was filmed, and no camera or kept side showed a real one. */
+export function madeFromWords(events) {
+  const films = events.filter((e) => e.type === 'film-start');
+  return films.length > 0 && !films.some((e) => e.film === 'camera') && !events.some((e) => e.type === 'view');
+}
+
 /** The newest of those with their pictures, oldest side first: { blob, box, seen, kept }. One that is not on disk is left out. */
 export async function keptViews(id, events, part) {
   const views = (await viewsOf(id, events, part)).slice(-MOST_PICTURES);

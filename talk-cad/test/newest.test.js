@@ -1,7 +1,7 @@
 // Which pictures of a recording come back when it is opened.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseViews, keptViews, saidIn } from '../src/newest.js';
+import { chooseViews, keptViews, madeFromWords, saidIn } from '../src/newest.js';
 
 const view = (n, more) => ({ id: n * 10, t: n * 1000, type: 'view', view: n, file: `views/${n}.jpg`, ...more });
 const seen = (n, side, more) => ({ type: 'seen', view: n, side, open: false, sure: true, pieces: ['body'], ...more });
@@ -53,6 +53,14 @@ test('what was said about the last part comes back without the commands', () => 
   const events = [heard(1, 'a cup'), part(1), heard(2, 'a hinge'), heard(3, 'show me the back'), { id: 4, type: 'command', cause: 3 }, heard(5, '')];
   assert.deepEqual(saidIn(events), [{ who: 'person', text: 'a hinge' }]);
   assert.deepEqual(saidIn([view(1)]), []);
+});
+
+test('a part is made from words alone when only the model was filmed', () => {
+  const film = (name) => ({ type: 'film-start', film: name, file: `${name}-1.webm` });
+  assert.equal(madeFromWords([film('model'), film('model')]), true);
+  assert.equal(madeFromWords([film('model'), film('camera')]), false);
+  assert.equal(madeFromWords([film('model'), view(1)]), false, 'a side of a real part was kept');
+  assert.equal(madeFromWords([{ type: 'heard', text: 'a cup' }]), false, 'nothing is known without a film');
 });
 
 test('the newest 12 are fetched, and one that is missing is skipped', async (t) => {

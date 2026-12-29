@@ -2069,28 +2069,41 @@ export function createKernel(r) {
     });
     const isCap = (face) => ends.some(({ cap }) => cap?.isSame(face));
     if (ends.some(({ cap, domed }) => domed && cap && isOpenEnd(cap))) throw new Error('no flat face to open on that side');
-    if (ends.some(({ cap }) => !cap) || (long.length && domed)) return null;
+    if (ends.some(({ cap }) => !cap)) return null;
     const runs = long.length ? secs.map(({ d, h }) => runThrough(d, long, ax, add(at, ax.dir, h))) : [];
     if (runs.includes(null)) return null;
     const spots = runs.flatMap((run) => run.spots.map((p) => r.makeVertex(p)));
-    const opened = body.faces.filter((face) => (isCap(face) ? isOpenEnd(face) : spots.some((p) => r.measureDistanceBetween(p, face) < TOL)));
+    // A dome meets the open side in an edge, but stays closed itself.
+    const onDome = (face) => domed && ends.some((end) => end.domed && (dot(add(face.center.toTuple(), at, -1), ax.dir) - end.h) * end.way < 0);
+    const opened = body.faces.filter((face) => (isCap(face) ? isOpenEnd(face) : !onDome(face) && spots.some((p) => r.measureDistanceBetween(p, face) < TOL)));
     const isOpen = (face) => opened.some((x) => x.isSame(face));
     const [low, high] = looseBox(body);
     const { u, n, sign } = SKETCH[ax.letter];
-    const lids = ends.filter(({ cap, domed }) => !domed && !isOpen(cap)).map(({ h, way }) => {
+    const lidsAt = (list) => list.map(({ h, way }) => {
       const middle = add(between(low, high), ax.dir, dot(add(at, between(low, high), -1), ax.dir) + h);
       return r.drawCircle(dist(low, high)).sketchOnPlane(new r.Plane(middle, u, n)).extrude(t * way * ax.sign * sign);
     });
+    const lids = lidsAt(ends.filter(({ cap, domed }) => !domed && !isOpen(cap)));
+    const stops = long.length ? lidsAt(ends.filter((end) => end.domed)) : [];
     const spaceFor = (moves) => {
-      const inner = secs.map(({ d, h }, i) => ({ d: inwards(runs[i]?.out(2 * moves[i].by) ?? d, moves[i].by), h: h + moves[i].up }));
+      const inner = secs.map(({ d, h }, i) => ({ d: inwards((!domed && runs[i]?.out(2 * moves[i].by)) || d, moves[i].by), h: h + moves[i].up }));
       const upright = inner.every(({ h }, i) => !i || (h - inner[i - 1].h) * (secs[i].h - secs[i - 1].h) > 0);
       if (!upright || inner.some(({ d }) => !d)) return null;
       const within = domes.map((height, i) => height && height - moves.at(-i).by);
       if (within.some((height) => height < 0)) return null;
       return lids.reduce((space, lid) => space.cut(lid), loftThrough(inner, step, at, within));
     };
+    // The space between domes is closed all round, and a second one opens it. That one is a little
+    // narrower, so that no two faces nearly lie in one another, and stops a wall before a dome.
+    const openedBy = (space, by) => {
+      const way = secs.map(({ d, h }, i) => ({ d: inwards(runs[i].out(2 * by), by * 1.05), h }));
+      if (way.some(({ d }) => !d)) return null;
+      return space.fuse([...stops, ...lids].reduce((rest, lid) => rest.cut(lid), loftThrough(way, step, at)));
+    };
+    const throughDomes = long.length > 0 && domed;
     const result = (space, gap) => {
-      const out = space && takeOut(body, space, step.ruled !== false); // merging faces is slow, and a smooth side is one face already
+      // Merging faces is slow, and a smooth side is one face already, unless a second space opened it.
+      const out = space && takeOut(body, space, step.ruled !== false || throughDomes);
       if (!out || !sound(out)) return null;
       const parts = insideOf(body, space, body.faces.filter(isOpen));
       // A space that comes out through a wall takes away less than its volume.
@@ -2146,7 +2159,8 @@ export function createKernel(r) {
     } finally {
       gauge.done();
     }
-    return result(space, gap);
+    // The gap was measured before the space was opened, so then it is measured again.
+    return space && throughDomes ? result(openedBy(space, by)) : result(space, gap);
   }
 
   // The outline of the space inside a turned body: its profile moved inwards by the
@@ -2415,7 +2429,7 @@ export function createKernel(r) {
       const long = [f.open ?? '+Z'].flat().some((side) => axisOf(side).letter !== axisOf(step.axis).letter);
       if (long) {
         if (step.sections.some(({ shape }) => isRound(drawShape(shape, num)))) throw new Error('a round section has no side of its own to open; open an end, or cut the body open with a later step');
-        const made = !domed && carveLoft(body, step, at, t, num);
+        const made = carveLoft(body, step, at, t, num);
         if (made) return made;
       }
       if (!coaxial(step) && !domed) {

@@ -1311,6 +1311,38 @@ test.slow('a loft that widens all along opens over its whole length, on another 
   isWall(lastMetBy([-10, 0, 0], [110, 0, 0]), 1);
 });
 
+// The wall goes on around a dome, also underneath, and is a little thicker where that keeps its slopes thick enough.
+const isDomeWall = (got, walls) => assert.ok(got > walls * 1.998 && got < walls * 2.25, `${got} for ${walls} walls`);
+const mouseLoft = (more) => coverLoft({ ruled: false, ...more }, [[0, soft(50, 30, 8)], [50, soft(62, 38, 8)], [100, soft(46, 26, 8)]]);
+
+for (const [name, dome, open] of [['two domes', { start: 12, end: 12 }, ['-Z']], ['one dome and an open end', { start: 12 }, ['-Z', '+Y']], ['one dome and a flat end', { end: 12 }, ['-Z']]]) {
+  test.slow(`a smooth loft on its side can be open underneath with ${name}`, () => {
+    const solid = mouseLoft({ dome });
+    const out = mouseLoft({ dome, hollow: { t: 2, open } });
+    clean(out);
+    assert.equal(out.pieces, 1);
+    boxIs(out, solid.box);
+    for (const y of [5, 45, 90]) {
+      isDomeWall(lastMetBy([-40, y, 0], [40, y, 0]), 2);
+      isDomeWall(lastMetBy([0, y, -40], [0, y, 40]), 1); // only the top
+    }
+    isDomeWall(lastMetBy([0, -20, 0], [0, 120, 0]), open.length > 1 ? 1 : 2);
+    const y = dome.start ? -3 : 103;
+    const roofAndFloor = lastMetBy([0, y, -40], [0, y, 40]); // more than two walls, as it meets them at a slant
+    assert.ok(roofAndFloor > 4 && roofAndFloor < 6, `${roofAndFloor}`);
+  });
+}
+
+test('a straight body with two uneven domes opens on a side, but not at a dome', () => {
+  const sections = [[0, soft(50, 30, 0)], [100, soft(50, 30, 0)]];
+  const make = (open) => coverLoft({ dome: { start: 25, end: 6 }, hollow: { t: 2, open } }, sections);
+  const out = make(['-Z']);
+  clean(out);
+  assert.ok(lastMetBy([0, 50, -40], [0, 50, 40]) < 3);
+  assert.ok(lastMetBy([0, -5, -40], [0, -5, 40]) > 4);
+  assert.deepEqual(make(['-Z', '+Y']).problems.map((p) => p.text), ['it was left solid: no flat face to open on that side']);
+});
+
 test('a loft of round sections says that it has no side to open', () => {
   for (const kind of ['ellipse', 'circle']) {
     const sections = [[0, 50, 30], [50, 56, 34]].map(([h, w, d]) => [h, kind === 'circle' ? { kind, d } : { kind, w, h: d }]);

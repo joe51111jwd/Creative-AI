@@ -15,6 +15,64 @@ async function sent(words, answer) {
   await idle();
 }
 
+const isExample = () => bench.page.locator('#sample-tag').isVisible();
+async function typeName(name) {
+  await box().fill(name);
+  await box().press('Tab');
+}
+
+test('on the first visit, focusing the box and leaving it keeps the example', async () => {
+  await until(() => document.querySelectorAll('#steps li').length > 0);
+  const before = await steps();
+  await box().focus();
+  await box().press('Tab');
+  assert.equal(await isExample(), true);
+  assert.equal(await steps(), before);
+  assert.equal(await box().inputValue(), 'Shelf bracket');
+  assert.equal(await bench.page.evaluate(() => localStorage.getItem('talk-cad')), null);
+});
+
+test('a name typed on the first visit begins their own part, also after a reload', async () => {
+  await typeName('Coat hook');
+  await count(0);
+  assert.equal(await isExample(), false);
+  // Without the undo steps, which would count as work too.
+  await bench.page.evaluate(() => localStorage.removeItem('talk-cad-undo'));
+  await bench.page.reload();
+  await until(() => document.querySelector('#part-name').value === 'Coat hook');
+  assert.equal(await isExample(), false);
+  assert.equal(await steps(), 0);
+});
+
+test('a name typed while the example plays goes to the part that was there before', async () => {
+  await bench.page.click('#example');
+  await until(() => document.querySelector('#stage').dataset.mode === 'playing');
+  assert.equal(await isExample(), true);
+  await typeName('Towel hook');
+  await until(() => document.querySelector('#stage').dataset.mode === 'idle');
+  assert.equal(await isExample(), false);
+  assert.equal(await box().inputValue(), 'Towel hook');
+  assert.deepEqual([(await kept()).name, (await kept()).named], ['Towel hook', true]);
+  await bench.page.click('#undo');
+  assert.equal(await box().inputValue(), 'Coat hook');
+});
+
+test('a name typed before the first words stays when Claude sends another', async () => {
+  await bench.page.evaluate(() => localStorage.clear());
+  await bench.page.reload();
+  await until(() => document.querySelector('#part-name').value === 'Shelf bracket' && document.querySelectorAll('#steps li').length > 0);
+  await typeName('Coat hook');
+  await bench.page.click('#talk');
+  await until(() => document.querySelector('#stage').dataset.mode === 'talk' && document.querySelector('#mic').getAttribute('aria-pressed') === 'true');
+  await sent('there is a peg on it', [{ rename: 'Peg' }, peg('peg', 0), { say: 'A peg.' }]);
+  await count(1);
+  assert.equal(await box().inputValue(), 'Coat hook');
+  assert.deepEqual([(await kept()).name, (await kept()).named], ['Coat hook', true]);
+  await bench.page.evaluate(() => localStorage.clear());
+  await bench.page.reload();
+  await until(() => document.querySelector('#part-name').value === 'Shelf bracket');
+});
+
 test('letters typed while an answer streams in stay', async () => {
   await bench.page.click('#start');
   await until(() => document.querySelector('#stage').dataset.mode === 'live' && document.querySelector('#mic').getAttribute('aria-pressed') === 'true');

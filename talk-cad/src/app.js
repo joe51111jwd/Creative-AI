@@ -840,7 +840,7 @@ function startPart(opened = false) {
 
 // Whether there is anything of their own to go back to: after "New part" the finished part is only in the undo steps.
 const isPart = (part) => hasSteps(part) || Object.keys(part?.params ?? {}).length > 0;
-const hasWork = (part) => isPart(part) || past.length > 0 || future.length > 0;
+const hasWork = (part) => isPart(part) || Boolean(part?.named) || past.length > 0 || future.length > 0;
 
 // The example is a demonstration: the first real thing someone does replaces it.
 function leaveExample() {
@@ -3457,6 +3457,10 @@ $('new').onclick = () => {
 $('part-name').onchange = (e) => {
   const name = e.target.value.trim();
   if (!name) return;
+  if (s.example) { // the name is for what they are going to make
+    if (mode === 'playing') endExample();
+    leaveExample();
+  }
   edit(() => {
     applyLine(s.part, { rename: name });
     s.part.named = true;

@@ -9,7 +9,7 @@ const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms / 1000) % 60).toFixed(1)
 
 const LANES = [
   ['Words', ['heard']], ['You pressed or showed', ['press', 'side', 'mark']], ['Stills, taller is sharper', ['still']], ['New sides kept', ['view']],
-  ['Asked of Claude', ['request', 'reply']], ['Claude’s lines', ['line', 'edit']], ['Model rebuilt', ['build', 'model']], ['Errors', ['error']],
+  ['Asked of Claude', ['request', 'reply']], ['Claude’s lines', ['line', 'edit']], ['Model rebuilt', ['build', 'model', 'kept']], ['Errors', ['error']],
 ];
 const WORDS = {
   words: (e) => `Speech recognised: ${e.text}`,
@@ -29,6 +29,7 @@ const WORDS = {
     const later = events.findLast((x) => x.type === 'model' && x.t > e.t && x.file === e.file);
     return `Model after this answer${later ? `, but this picture was replaced at ${clock(later.t)}` : ''}`;
   },
+  kept: (e) => `Kept the earlier model: ${e.before.errors} errors and ${e.before.warnings} warnings before the check, ${e.after.errors} and ${e.after.warnings} after`,
   shown: (e) => `Page showed: ${e.text}`,
   error: (e) => `Error in ${e.where}: ${e.text}`,
   mic: (e) => `Mic ${e.state}${e.reason ? ` (${e.reason})` : ''}`,

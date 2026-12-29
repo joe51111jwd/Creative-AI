@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, formatSize, jointsNamed, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints } from '../src/model.js';
+import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, jointsNamed, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -408,4 +408,23 @@ test('what differs between two versions of a part is named', () => {
   assert.deepEqual(changedNames(was, now), { steps: ['base', 'rim', 'lid'], joints: ['pivot'], sizes: ['Wall'] });
   delete was.joints; // saved before there were joints
   assert.deepEqual(changedNames(was, now).joints, ['pivot']);
+});
+
+test('a report is worse with more errors, or more warnings that the part does not hold together', () => {
+  const error = { id: 'a', level: 'error', text: 'it removes nothing: it does not touch the solid' };
+  const pieces = { id: null, level: 'warning', text: 'the part is in 2 separate pieces that do not touch' };
+  const poking = { id: 'a', level: 'warning', text: '"a" sticks out through the wall of "b"' };
+  const missing = { id: 'a', level: 'warning', text: '1 of 4 copies do not touch the part, the first one with its centre at [0, 0, 0]' };
+  const small = { id: 'a', level: 'warning', text: 'only 2 of 4 edges could take the fillet' };
+  const worse = (a, b) => gotWorse({ problems: a }, { problems: b });
+  assert.deepEqual(faults({ problems: [error, pieces, poking, missing, small] }), { errors: 1, warnings: 3 });
+  assert.deepEqual(faults(null), { errors: 0, warnings: 0 });
+  for (const p of [error, pieces, poking, missing]) {
+    assert.equal(worse([], [p]), true, p.text);
+    assert.equal(worse([p], [p]), false, p.text);
+    assert.equal(worse([p], []), false, p.text);
+  }
+  assert.equal(worse([], [small]), false);
+  assert.equal(worse([error], [pieces]), true, 'fewer errors do not make up for a loose piece');
+  assert.equal(worse([error, pieces], [error]), false);
 });

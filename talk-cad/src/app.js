@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, fileName, formatSize, jointsNamed, lineReader, longestSide, onlyFiller, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints } from './model.js';
+import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, lineReader, longestSide, onlyFiller, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
@@ -73,6 +73,7 @@ const connecting = connectClaude().then((c) => {
 let building = !recorder || store.get(`${STORE}-record-only`) !== true;
 let why = null; // the event behind whatever happens next
 let requests = 0;
+let edits = 0; // changes the person made themselves
 let turn = null; // the request in flight
 let timer = 0;
 let waitingSince = 0;
@@ -187,6 +188,7 @@ const panel = createPanel({
     inFlight().forEach((r) => r.removed.add(id));
   }, [], 'without that step'),
   onTurn(id, angle, first) {
+    edits++;
     if (first) remember(clone(s.part));
     s.part.joints.find((j) => j.id === id).now = angle;
     inFlight().forEach((r) => r.turned.add(id));
@@ -232,6 +234,7 @@ const byHand = (text) => s.talk.push({ who: 'person', text });
 const SIZED = 'with that size';
 function edit(change, ghosts = [], theirs = 'after that change') {
   loose = [];
+  edits++;
   remember(clone(s.part));
   change();
   rebuild(ghosts, why, false, theirs);
@@ -585,6 +588,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     const files = pics.map((p, i) => ({ file: keepFile(`requests/${n}-${i + 1}.jpg`, p.blob), text: p.text, taken: p.shot?.event ?? null }));
     const file = keepFile(`requests/${n}.json`, new Blob([JSON.stringify({ ...input, pictures: files, effort, sent: building, prompt }, null, 2)]));
     mine.event = trace('request', { task, file, pictures: files.length, effort, sent: building, causes }, causes[0]);
+    mine.first ??= mine.event; // the request itself, not its repair
   }
   if (!building) return;
   const began = performance.now();
@@ -637,7 +641,7 @@ async function ask(task, unprompted = false) {
   if (building && task === 'talk') task = 'words';
   const quick = task === 'rough' || task === 'words';
   const mine = (turn = {
-    task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), errors: [], ask: null, said,
+    task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), errors: [], ask: null, said, edits, report: null,
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
     turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
   });
@@ -646,6 +650,7 @@ async function ask(task, unprompted = false) {
   const sent = unprompted ? [] : [...shots]; // before waiting: what is said meanwhile goes in the next one
   const pics = await pictures(task, said).catch(() => []);
   if (gone()) return;
+  mine.report = report; // the pictures waited for the last build
   let ok = false;
   try {
     const causes = [...said.map((t) => t.event), ...pics.map((p) => p.shot?.event)].filter(Boolean);
@@ -704,7 +709,11 @@ async function ask(task, unprompted = false) {
     mine.showAsk(); // before the repair, which words may cut short
     if (task !== 'rough') await repair(mine);
     if (mine !== turn) return;
-    mine.showAsk();
+    const kept = keepEarlier(mine);
+    if (kept) await engine.settled();
+    if (mine !== turn) return;
+    if (kept) setAsk(''); // it was about the model that is gone
+    else mine.showAsk();
     why = mine.event ?? why;
     keepModel(mine, s.part);
   }
@@ -879,6 +888,24 @@ async function repair(mine) {
   } finally {
     mine.repairing = false;
   }
+}
+
+// Nobody asked for what a check changes, so one that leaves the part worse than it was is taken
+// back, with its undo point. Not when the person changed the part meanwhile, or had words in
+// the same request: that would be lost.
+function keepEarlier(mine) {
+  const { before } = mine;
+  if (mine.task !== 'check' || mine.stopped || !before?.features.length || !gotWorse(mine.report, report)) return false;
+  if (mine.said.length || mine.edits !== edits || JSON.stringify(before) !== JSON.stringify(mine.part)) return false;
+  why = trace('kept', { before: faults(mine.report), after: faults(report) }, mine.first) ?? why;
+  s.part = before;
+  past = past.filter((p) => p !== before);
+  const text = 'I kept the earlier model, the new one did not hold together.';
+  say(text);
+  s.talk.push({ who: 'claude', text });
+  rebuild();
+  draw();
+  return true;
 }
 
 // The line without what would undo a change made by hand since its request was sent, or null if nothing is left of it.

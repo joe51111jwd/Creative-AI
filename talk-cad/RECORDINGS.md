@@ -44,6 +44,7 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 | `reply` | the whole answer, with `first_ms` and `ms` |
 | `build` | the CAD engine rebuilt the part: time, volume, size, problems, and the whole part as data |
 | `model` | the model as it stood after a request |
+| `kept` | a check left the model worse, so the one from before it was put back. `before` and `after` each have the number of `errors` and of `warnings` about loose pieces, parts through a wall and cuts that miss the part. The `cause` is the request |
 | `shown` | words the page put on screen |
 | `stats` | once a second: how many of everything, sound level, dropped frames, how busy the page was |
 | `press`, `mic`, `speech`, `visible`, `resize`, `error` | what they sound like |

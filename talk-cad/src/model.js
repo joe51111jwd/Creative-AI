@@ -298,6 +298,22 @@ export function changedNames(a, b) {
   };
 }
 
+// How much is wrong with a built part: the errors, and the warnings that it does not hold
+// together (loose pieces, parts through a wall, copies of a cut that miss it).
+export function faults(report) {
+  const problems = report?.problems ?? [];
+  return {
+    errors: problems.filter((p) => p.level === 'error').length,
+    warnings: problems.filter((p) => p.level === 'warning' && /do not touch|sticks out/.test(p.text)).length,
+  };
+}
+
+// Whether the second of two kernel reports is worse than the first.
+export function gotWorse(before, after) {
+  const [a, b] = [faults(before), faults(after)];
+  return b.errors > a.errors || b.warnings > a.warnings;
+}
+
 // Splits a growing answer into complete JSON lines. Tolerates code fences and
 // an object that was pretty-printed over several lines. A line with brackets
 // too many is mended; one that cannot be read goes to `onBad`, never taking the

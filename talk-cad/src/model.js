@@ -7470,13 +7470,14 @@ const ASKS_GUESSES = [
   new RegExp(`^(?:what|which)(?: ${SIZES})? (?:did you guess|have you guessed)$`),
   new RegExp(`^(?:what|which)(?: ${SIZES})? are you (?:still )?(?:not (?:so )?sure|unsure) (?:about|of)$`),
 ];
+const ASKS_MEANING = /^what(?:'s| is) a guess$/; // about the word, see how-to.js
 const ASKS_NEEDED = /^what (?:else )?do you (?:still )?need to know$/;
 
 // Whether a whole sentence in plain words asks which sizes are guesses: 'guesses' for "what did you guess", and 'needed' for
 // "what do you still need to know", which may also be about something Claude has just asked. Null for anything else.
 export function guessesAsked(plain) {
   if (ASKS_NEEDED.test(plain)) return 'needed';
-  return ASKS_GUESSES.some((pattern) => pattern.test(plain)) ? 'guesses' : null;
+  return !ASKS_MEANING.test(plain) && ASKS_GUESSES.some((pattern) => pattern.test(plain)) ? 'guesses' : null;
 }
 
 const onlyBelts = (shape) => shape?.kind === 'belt' && [shape.also ?? []].flat().every(onlyBelts);

@@ -1,9 +1,9 @@
 // Answers questions about using the page, such as "how do I save this" or "where is the undo button", with where to press and what to say.
 
 import { jointsByHand } from './linkage.js';
-import { FILE_KINDS, cutsAway, fileAsked, isFixed, jointsNamed, movedName, piecesListed, plainWords, printAsked, removalNamed, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, workingJoints } from './model.js';
+import { FILE_KINDS, cutsAway, fileAsked, guessesConfirmed, isFixed, jointsNamed, movedName, piecesListed, plainWords, printAsked, removalNamed, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, workingJoints } from './model.js';
 import { fitAsked, insideAsked } from './sides.js';
-import { TO_TRY, pieceNames, stepNames } from './sayings.js';
+import { ALL_RIGHT, TO_TRY, pieceNames, stepNames } from './sayings.js';
 
 const WHO = '(?:i|we|you)';
 const WAYS = [
@@ -57,6 +57,17 @@ const FINDS_RECORDING = whole(
   `watch ${IT} again`,
 );
 const ENDS_RECORDING = whole('(?:stop|end|finish)(?: the| this| my)? recording(?: and save(?: it)?)?', 'save (?:the|this|my) recording');
+
+// The words beside a size that nobody has confirmed: "guess", or "chosen for you" in a part made from words alone.
+const QUOTE = `["'“”]?`;
+const MARK = `(?:(?:the|a|this|that) )?(?:(?:word|mark|label|text)s? )?${QUOTE}(?:(?:still )?(?:a )?guess(?:es|ed)?|chosen for (?:you|me))${QUOTE}(?: (?:mark|label)s?)?(?: (?:beside|next to|by|behind|after|on|at) (?:(?:the|a|this|that|my|some|these|those) )?(?:size|number)s?)?`;
+const MARKED = '(?:it|this|that|they|these|those|(?:(?:the|a|this|that|my|some|these|those|all|all the|some of the|so many) )?(?:size|number|dimension|measurement)s?)';
+const ASKS_MARK = whole(...[
+  `what (?:does|do) ${MARK} (?:mean|stand for)`,
+  `what(?:'s| is) (?:meant by ${MARK}|a ${QUOTE}guess${QUOTE})`, // "what is still a guess" asks for the sizes
+  `why (?:does|do) ${MARKED} (?:all )?say ${MARK}`,
+  `why (?:is|are) ${MARKED} (?:all )?(?:(?:marked|labell?ed|called)(?: as)? )?${MARK}`,
+].map((way) => `${way}${HERE}`));
 
 // The buttons for the camera and photos are in a box on the start screen, and under the picture once there is one.
 // While the example plays or a size is measured neither is on screen, so the way there comes first.
@@ -200,6 +211,7 @@ function nothingMoves({ part, own }, name) {
 // Those marked `pieces` are about working with the model. Their answers also get the `part`, whether it is their `own` or the example, how many `pieces` are drawn, whether they are spread
 // `apart` or some are lifted `out`, whether the model is cut open (`inside`), and whether it has a movement that `plays` or is `playing` now.
 // `recordings` is there when the page can record: the folder they are in (`home`), whether one is running (`on`) or being saved (`ending`), whether the panel has the list (`listed`), and whether it does not build (`only`).
+// `guesses` is how many sizes are still guesses, and `invented` whether the part is made from words alone: then there is nothing to confirm, and no button for it.
 // `mode` is what stands beside the model: 'idle' for the start screen, 'playing' for the example, 'talk' for the mic alone, 'live' for the camera, 'photo', or 'measure' while measuring.
 // `back` is the button that leads from there to the start screen, `live` whether the camera is on, also while measuring, and `unit` the one that sizes are shown in.
 const TOPICS = {
@@ -278,6 +290,22 @@ const TOPICS = {
   size: {
     asks: whole(`(?:change|edit|adjust|set|correct|fix|modify) (?:(?:an?|the|its|my|one of the) )?(?:size|dimension|measurement)s?(?: of ${IT})?`, `resize ${IT}`),
     answer: () => 'Type over the number under Sizes, or say it, as in "make the wall 3 mm".',
+  },
+  guess: { // before `remove`, for "how do I get rid of the guesses"
+    asks: whole(
+      '(?:confirm|accept|approve) (?:(?:an?|the|my|this|that|these|those|all|all the|all of the|one of the) )?(?:size|guess|dimension|measurement|number)(?:e?s)?',
+      "(?:confirm|say|tell you)(?: that)? (?:a|the|all the) (?:size|guess|dimension|measurement|number)(?:e?s)? (?:is|are) (?:right|correct)",
+      '(?:get rid of|remove|delete|clear|fix|settle|change|correct) (?:(?:an?|the|my|this|that|these|those|all|all the|all of the) )?guess(?:es)?(?: (?:mark|label)s?)?',
+    ),
+    answer: (words, { empty, part, own, guesses, invented }) => {
+      const chosen = /\bchosen\b/.test(words) || (invented && !empty);
+      const means = chosen ? '“Chosen for you” beside a size means that Claude chose it, for a part made from words alone.' : '“Guess” beside a size means that Claude judged it by eye.';
+      if (empty) return `${means} There is no model yet, so no size has that mark.`;
+      if (invented) return `${means} There is nothing to confirm: to change a size, type over its number under Sizes.`;
+      if (!guesses) return `${means} No size is a guess now: to change one, type over its number under Sizes.`;
+      const press = "To settle a guess, press “That's right” beside it";
+      return own && guessesConfirmed(ALL_RIGHT, part) ? `${means} ${press}, type over the number, or say "${ALL_RIGHT}".` : `${means} ${press} or type over the number.`;
+    },
   },
   turn: {
     asks: whole(
@@ -467,7 +495,7 @@ const TOPICS = {
   },
 };
 
-const NOUNS = /\b(?:model|part|thing|design|project|file|view|size|dimension|measurement|recording|mic|mike|microphone|camera|webcam|photo|picture|image|unit|name|title|read aloud|voice|sound|light)(?=s?\b)/g;
+const NOUNS = /\b(?:model|part|thing|design|project|file|view|size|dimension|measurement|number|guess|recording|mic|mike|microphone|camera|webcam|photo|picture|image|unit|name|title|read aloud|voice|sound|light)(?=(?:e?s)?\b)/g;
 const FILE_NOUNS = new RegExp(`\\b(?:model|part|thing|design|file|download|piece|work|${KINDS})(?=s?\\b)`, 'g');
 const sameName = (name, said) => (name ?? '').toLowerCase().replace(/[-_\s]+/g, ' ').trim() === said;
 const isOnPart = (name, part) => stepsNamed(name, part).length > 0 || Object.entries(part.params).some(([id, { label }]) => sameName(id, name) || sameName(label, name));
@@ -479,6 +507,7 @@ export function howToAsked(plain, part, onScreen = true, playing = false) {
   const named = (words, nouns) => (words.match(nouns) ?? []).some((noun) => isOnPart(noun, part) || isOnPart(`${noun}s`, part));
   if (ASKS_FILE.test(plain)) return named(plain, FILE_NOUNS) ? null : { topic: 'file', words: plain };
   if (ASKS_RECORDINGS.test(plain)) return named(plain, NOUNS) ? null : { topic: 'recordings', words: plain };
+  if (ASKS_MARK.test(plain)) return named(plain, NOUNS) ? null : { topic: 'guess', words: plain };
   const [, how] = ASKS_HOW.exec(plain) ?? [];
   const [, where] = ASKS_WHERE.exec(plain) ?? [];
   const [, button] = /^(.+) (?:button|menu)$/.exec(where ?? '') ?? [];

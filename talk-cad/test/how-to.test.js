@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asksLast } from '../src/earlier-parts.js';
+import { emptyPart, fileAsked, guessesConfirmed, nameGiven, plainWords, printAsked, quickEdits, stepsMoved, stepsToRedo, stepsToUndo, unitsAsked, workingJoints } from '../src/model.js';
 import { howToAsked, howToSaid, otherFileSaid } from '../src/how-to.js';
-import { emptyPart, fileAsked, nameGiven, plainWords, printAsked, quickEdits, stepsMoved, stepsToRedo, stepsToUndo, unitsAsked, workingJoints } from '../src/model.js';
 import { viewAsked } from '../src/sides.js';
 import { appWith } from './commands.js';
 
@@ -313,6 +313,47 @@ test('the units button is named as it is now', () => {
 
 test('the page takes each question for one about itself', () => {
   for (const words of Object.values(ASKED).flat()) assert.match(String(appWith({ part: block }).runs(words)), /sayAloud$/, words);
+});
+
+// ---------- the marks beside the sizes ----------
+
+const MARKS = [
+  'What does guess mean?', 'what does "guess" mean', 'what does the word guess mean', 'what does guess mean here', 'what does guess next to the size mean', 'what is a guess', "what's a guess", 'why does it say guess', 'why do the sizes say guess', 'why are some sizes marked as guesses',
+  'how do I confirm a size', 'how do I confirm the guesses', 'how can I confirm all the sizes', 'how do I say that a size is right', 'how do I get rid of the guesses', 'how do I remove the guess marks',
+];
+const CHOSEN = ['what does chosen for you mean', 'what does “chosen for you” mean', 'why does it say chosen for you'];
+const sized = (source, label = 'Wall thickness') => partWith([{ ...body, depth: '=wall' }], { wall: { value: 2, unit: 'mm', label, source } });
+const BY_EYE = '“Guess” beside a size means that Claude judged it by eye.';
+const BY_CHOICE = '“Chosen for you” beside a size means that Claude chose it, for a part made from words alone.';
+
+test('the marks beside the sizes are explained, and the button is named only when it shows', () => {
+  const settle = `To settle a guess, press “That's right” beside it, type over the number, or say "all the sizes are right".`;
+  const none = 'No size is a guess now: to change one, type over its number under Sizes.';
+  for (const [state, does, about = BY_EYE] of [
+    [{ part: sized('guess') }, settle],
+    [{ part: sized('guess'), example: true }, "To settle a guess, press “That's right” beside it or type over the number."], // saying it would leave the example
+    [{ part: sized('said') }, none],
+    [{ part: sized('guess'), invented: true }, 'There is nothing to confirm: to change a size, type over its number under Sizes.', BY_CHOICE],
+    [{ part: emptyPart() }, 'There is no model yet, so no size has that mark.'],
+  ]) {
+    const app = appWith(state);
+    for (const words of MARKS) assert.equal(app.answers(words), `${about} ${does}`, words);
+    for (const words of CHOSEN) assert.equal(app.answers(words), `${BY_CHOICE} ${does}`, words);
+  }
+  assert.ok(guessesConfirmed('all the sizes are right', sized('guess')));
+  const panel = readFileSync(new URL('../src/panel.js', import.meta.url), 'utf8');
+  for (const words of ["That's right", "guess: 'guess'", "'chosen for you'"]) assert.ok(panel.includes(words), words);
+});
+
+test('which sizes are guesses, and a piece or size called so, are something else', () => {
+  for (const words of ['which sizes are still guesses', 'what is still a guess', 'what are the guesses', 'which one is a guess', 'what did you guess']) {
+    assert.equal(topic(words, sized('guess')), null, words);
+    assert.match(appWith({ part: sized('guess') }).runs(words), /^sayGuesses$|sayAloud$/, words);
+    assert.doesNotMatch(String(appWith({ part: sized('guess') }).answers(words)), /means that/, words);
+  }
+  for (const words of ['what does the lid mean', 'why does it say hello', 'how do I confirm the lid', 'how do I get rid of the hole', 'guess the size']) assert.notEqual(topic(words), 'guess', words);
+  for (const words of ['what does guess mean', 'how do I confirm the guesses']) assert.equal(topic(words, sized('said', 'Guess')), null, words);
+  assert.equal(topic('how do I change a size'), 'size');
 });
 
 // ---------- working with pieces ----------

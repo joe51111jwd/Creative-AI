@@ -8094,7 +8094,7 @@ test('a question about the guesses is told from other sentences', () => {
   ]) assert.equal(asks(words), 'guesses', words);
   for (const words of ['What do you still need to know?', 'what do you need to know', 'what else do you need to know']) assert.equal(asks(words), 'needed', words);
   for (const words of [
-    'guess the sizes', 'did you guess', 'what did you guess for the wall', 'the wall is still a guess', 'is the wall a guess', 'which sizes are right', 'what did you change',
+    'what is a guess', "what's a guess", 'guess the sizes', 'did you guess', 'what did you guess for the wall', 'the wall is still a guess', 'is the wall a guess', 'which sizes are right', 'what did you change',
     'what are you doing', 'what do you need to know about the hole', 'what did you guess and make it 4 mm', '',
   ]) assert.equal(asks(words), null, words);
 });

@@ -100,7 +100,7 @@ test('watching back shows the words, and what they led to', async () => {
   await bench.page.goto(new URL(`review.html?id=${sessions()[0]}`, bench.page.url()).href);
   await bench.page.getByRole('button', { name: /Heard: It is an L shaped/ }).click();
   assert.ok(readdirSync(path.join(HOME, sessions()[0])).includes('project.json'));
-  assert.equal(await bench.page.locator('header .button:visible').count(), 0, 'nothing was modelled, so there is nothing to open or save');
+  assert.deepEqual(await bench.page.locator('header .button:visible').allTextContents(), ['Build the model from this'], 'nothing was modelled, so there is nothing to open or save');
   await until(() => /It led to/.test(document.querySelector('#detail').textContent));
   await bench.page.locator('#detail').getByRole('button', { name: /Would have asked Claude/ }).click();
   await until(() => document.querySelector('#detail img')?.naturalWidth > 300);
@@ -229,7 +229,8 @@ test('saying it is wrong marks the problem and asks Claude, and "mark that" only
   assert.equal(spoken().length, from + 2);
   await page.click('#stop-recording');
   await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
-  assert.equal(events(sessions().at(-1)).filter((e) => e.type === 'mark').length, 7);
+  const id = sessions().findLast((s) => s < '2099'); // the made-up one of that year is not this one
+  assert.equal(events(id).filter((e) => e.type === 'mark').length, 7);
 });
 
 test('another website cannot use the recorder', async () => {

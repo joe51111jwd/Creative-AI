@@ -2,9 +2,9 @@
 // real, but from that step on nothing more is heard from it. After a step that is
 // only slow, the rest is heard a second later.
 import assert from 'node:assert/strict';
-import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until, wait } from './page.js';
+import { bench, dimsAre, idle, openPage, size, speak, steadyCamera, steps, test, text, until, wait } from './page.js';
 
-openPage(() => {
+const hardSteps = () => {
   localStorage.setItem('talk-cad-build-limit', 3000);
   window.workers = 0;
   window.calls = []; // what the workers were asked, and how each ended
@@ -47,7 +47,9 @@ openPage(() => {
       if (msg.type === 'check') window.onCheck?.();
     }
   };
-});
+};
+// With one side to see the page never compares by itself, which would take an answer meant for words and may start a worker.
+openPage(`(${steadyCamera})(); (${hardSteps})();`);
 
 const peg = (id, d, x) => ({ feature: { id, type: 'cylinder', d, h: 12, at: [x, 0, 0] } });
 const says = (id) => bench.page.locator('#steps li', { hasText: id }).locator('em').allTextContents();

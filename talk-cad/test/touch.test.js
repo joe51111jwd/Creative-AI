@@ -210,20 +210,25 @@ test('touch_can_be_stopped_after_any_step', () => {
 
 test('touch_two_pieces_of_5000_triangles_take_less_than_a_second', (t) => {
   const ring = (r, x0, x1, n) => Array.from({ length: n }, (_, i) => [r, x0 + ((x1 - x0) * i) / (n - 1)]);
-  const tube = lathe('', [...ring(10, 0, 60, 25), ...ring(16, 60, 0, 25)].reverse(), 50);
-  const piston = lathe('piston', [...ring(0.01, 5, 45, 25), ...ring(10, 45, 5, 25)].reverse(), 50);
-  const swung = lathe('arm', [...ring(0.01, 5, 45, 25), ...ring(10, 45, 5, 25)].reverse(), 50, [0, 30]);
-  const limit = process.env.GITHUB_ACTIONS ? 2000 : 1000; // the computers there are slower than this Mac
-  for (const [name, meshes, joint] of [['slide', [tube, piston], slide('piston', { min: -40, max: 60 })], ['swing', [tube, swung], hinge('arm', { max: 360 })]]) {
-    assert.ok(meshes.every((m) => m.triangles.length === 15000));
-    let best = Infinity; // of three, as other work on the computer slows this down too
-    for (let i = 0; i < 3 && best >= limit; i++) {
-      const start = process.cpuUsage();
-      find(meshes, [joint]);
-      const { user, system } = process.cpuUsage(start);
-      best = Math.min(best, (user + system) / 1000);
+  const rod = (name, n, at) => lathe(name, [...ring(0.01, 5, 45, n), ...ring(10, 45, 5, n)].reverse(), n * 2, at);
+  const pieces = (n, name, at) => [lathe('', [...ring(10, 0, 60, n), ...ring(16, 60, 0, n)].reverse(), n * 2), rod(name, n, at)];
+  const time = (meshes, joint) => {
+    const start = process.cpuUsage();
+    find(meshes, [joint]);
+    const { user, system } = process.cpuUsage(start);
+    return (user + system) / 1000;
+  };
+  for (const [name, at, joint] of [['slide', [0, 0], slide('piston', { min: -40, max: 60 })], ['swing', [0, 30], hinge('arm', { max: 360 })]]) {
+    const [large, small] = [25, 13].map((n) => pieces(n, joint.group, at));
+    assert.ok(large.every((m) => m.triangles.length === 15000));
+    // The computers of GitHub are several times slower on one day than on another, so there a quarter of the triangles is the measure.
+    const limit = () => (process.env.GITHUB_ACTIONS ? 8 * Math.min(...Array.from({ length: 3 }, () => time(small, joint))) : 1000);
+    let [best, most] = [Infinity, 0]; // of three, as other work on the computer slows this down too
+    for (let i = 0; i < 3 && best >= most; i++) {
+      most = limit();
+      best = Math.min(best, time(large, joint));
     }
-    t.diagnostic(`${name}: ${Math.round(best)} ms`);
-    assert.ok(best < limit, `${name} took ${best} ms`);
+    t.diagnostic(`${name}: ${Math.round(best)} ms, at most ${Math.round(most)}`);
+    assert.ok(best < most, `${name} took ${best} ms`);
   }
 });

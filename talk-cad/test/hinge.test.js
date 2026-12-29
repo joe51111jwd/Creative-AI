@@ -14,6 +14,11 @@ const OPEN = ['44 mm', '20 mm', '35 mm'];
 const wordsSent = () => bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
 const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt)).length;
 const undo = () => bench.page.click('#undo');
+// What the page answered to the last sentence. A look that ends just after it may already have put its own words on the line.
+const answered = (want) => until((w) => {
+  const rows = [...document.querySelectorAll('#log li')];
+  return rows.slice(rows.findLastIndex((row) => row.className === 'you') + 1).some((row) => row.textContent === w);
+}, want);
 
 const drag = (...stops) => dragOn(slider(), ...stops);
 async function dragOn(input, ...stops) {
@@ -404,39 +409,38 @@ test('"open it halfway" and "open the lid to 45 degrees" act at once, each as on
     { joint: { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '+X', min: 0, max: 40, now: 0 } },
   ]);
   const places = (...want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => i.value).join() === w, want.join());
-  const said = (want) => until((w) => document.querySelector('#said').textContent === w, want);
   await places(0, 0);
   await idle();
   const from = wordsSent();
   await speak('Open it halfway.');
   await places(55, 0);
-  await said('It is at 55°.');
+  await answered('It is at 55°.');
   await speak('Open the lid to 45 degrees.');
   await places(45, 0);
-  await said('The lid is at 45°.');
+  await answered('The lid is at 45°.');
   await undo();
   await places(55, 0);
   await speak('Open it 300 degrees.');
   await places(110, 0);
   await speak('Open the drawer 20 millimeters.');
   await places(110, 20);
-  await said('The drawer is at 20 mm.');
+  await answered('The drawer is at 20 mm.');
   await speak('Close it.');
   await places(0, 20);
   await speak('Open it.');
   await places(110, 20);
   await speak('Slide the drawer out.');
   await places(110, 40);
-  await said('The drawer is out.');
+  await answered('The drawer is out.');
   await speak('Pull it out 10 mm.');
   await places(110, 10);
-  await said('It is at 10 mm.');
+  await answered('It is at 10 mm.');
   await speak('Pull out the drawer a bit more.');
   await places(110, 18);
-  await said('The drawer is at 18 mm.');
+  await answered('The drawer is at 18 mm.');
   await speak('Push the drawer back in.');
   await places(110, 0);
-  await said('The drawer is in.');
+  await answered('The drawer is in.');
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 
@@ -454,7 +458,7 @@ test('"turn the crank 90 degrees" adds to where it stands, "to 45 degrees" is a 
   await at(90);
   await speak('Turn the crank 90 degrees.');
   await at(180);
-  await until(() => document.querySelector('#said').textContent === 'The crank is at 180°.');
+  await answered('The crank is at 180°.');
   await speak('Rotate the crank to 45 degrees.');
   await at(45);
   await undo();
@@ -487,12 +491,13 @@ test('"close the lid halfway", "shut the lid" and "swing the lid open" act at on
     ['Flip it open.', '90', 'It is open.'],
   ]) {
     await speak(words);
-    await until(([a, w]) => document.querySelector('#joints input').value === a && document.querySelector('#said').textContent === w, [at, answer]);
+    await until((a) => document.querySelector('#joints input').value === a, at);
+    await answered(answer);
   }
   assert.equal(wordsSent(), from, 'none of it went to Claude');
   bench.answers = [[{ say: 'Which gap?' }]];
   await speak('Close the gap halfway.');
-  await until((w) => document.querySelector('#said').textContent === w, 'Which gap?');
+  await answered('Which gap?');
   assert.equal(wordsSent(), from + 1);
 });
 

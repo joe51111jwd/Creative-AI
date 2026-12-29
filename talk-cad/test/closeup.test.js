@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { UNSAID_MOVEMENT } from '../src/prompt.js';
 import { bench, idle, openPage, speak, steps, test, until, wait } from './page.js';
 
 openPage(() => {
@@ -40,6 +41,7 @@ const CUT = 'A closer cut of that same picture, where the part is being moved, f
 const MODEL = 'MODEL: the current CAD model from six sides. Not a photo.';
 const NEW = 'A new side of the part, not studied yet.';
 const NEW_CUT = 'A closer cut of that same new side, for small details.';
+const MOVED = UNSAID_MOVEMENT; // going from one side to another is a movement, which goes last and once
 
 const block = [{ say: 'A rough block.' }, { param: 'w', value: 77, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
 const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt));
@@ -103,21 +105,21 @@ test('a new side is studied with its close-up, though the camera shows something
     await bench.page.evaluate(() => (window.side = 0));
   });
   const look = await nextLook(from);
-  assert.deepEqual(labels(look), [MAIN, CUT, MODEL, NEW, NEW_CUT]);
-  assert.equal(look.images, 5);
+  assert.deepEqual(labels(look), [MAIN, CUT, MODEL, NEW, NEW_CUT, MOVED]);
+  assert.equal(look.images, 6);
   assert.deepEqual(await seen(look, [0, 1, 3, 4]), [{ width: 1920, side: 0 }, { width: 960, side: 0 }, { width: 1920, side: 1 }, { width: 960, side: 1 }]);
 });
 
-test('three waiting sides all go in one look, newest first, in place of the closer cut of the camera', async () => {
+test('two waiting sides both go in one look, newest first, in place of the closer cut of the camera', async () => {
   const from = await whileBusy(async () => {
-    for (const side of [2, 3, 4]) await show(side);
+    for (const side of [2, 3]) await show(side);
     await bench.page.evaluate(() => (window.side = 0));
     await wait(600);
   });
   const look = await nextLook(from);
-  assert.deepEqual(labels(look), [MAIN, MODEL, NEW, NEW_CUT, NEW, NEW]);
+  assert.deepEqual(labels(look), [MAIN, MODEL, NEW, NEW_CUT, NEW, MOVED]);
   assert.equal(look.images, 6);
-  assert.deepEqual(await seen(look, [0, 2, 3, 4, 5]), [{ width: 1920, side: 0 }, { width: 1920, side: 4 }, { width: 960, side: 4 }, { width: 1920, side: 3 }, { width: 1920, side: 2 }]);
+  assert.deepEqual(await seen(look, [0, 2, 3, 4]), [{ width: 1920, side: 0 }, { width: 1920, side: 3 }, { width: 960, side: 3 }, { width: 1920, side: 2 }]);
   await idle();
   await wait(4500); // longer than from one look to the next
   assert.equal(looks().length, from + 1, 'no second look for the same sides');
@@ -125,11 +127,11 @@ test('three waiting sides all go in one look, newest first, in place of the clos
 
 test('sides that do not fit wait for the next look, and the newest keeps its close-up when it is on camera', async () => {
   const from = await whileBusy(async () => {
-    for (const side of [5, 6, 7, 8, 9]) await show(side);
+    for (const side of [5, 6, 7, 8]) await show(side);
   });
   const look = await nextLook(from);
-  assert.deepEqual(labels(look), [MAIN, CUT, MODEL, NEW, NEW, NEW]);
-  assert.deepEqual(await seen(look, [0, 1, 3, 4, 5]), [{ width: 1920, side: 9 }, { width: 960, side: 9 }, { width: 1920, side: 8 }, { width: 1920, side: 7 }, { width: 1920, side: 6 }]);
+  assert.deepEqual(labels(look), [MAIN, CUT, MODEL, NEW, NEW, MOVED]);
+  assert.deepEqual(await seen(look, [0, 1, 3, 4]), [{ width: 1920, side: 8 }, { width: 960, side: 8 }, { width: 1920, side: 7 }, { width: 1920, side: 6 }]);
   const next = await nextLook(from + 1);
   assert.deepEqual(labels(next), [MAIN, CUT, MODEL, NEW, NEW_CUT]);
   assert.deepEqual(await seen(next, [3, 4]), [{ width: 1920, side: 5 }, { width: 960, side: 5 }]);
@@ -138,31 +140,31 @@ test('sides that do not fit wait for the next look, and the newest keeps its clo
 test('a new side that is still in front of the camera is not sent twice', async () => {
   await idle();
   const from = looks().length;
-  await bench.page.evaluate(() => (window.side = 10));
+  await bench.page.evaluate(() => (window.side = 9));
   const look = await nextLook(from);
-  assert.deepEqual(labels(look), [MAIN, CUT, MODEL]);
-  assert.deepEqual(await seen(look, [0, 1]), [{ width: 1920, side: 10 }, { width: 960, side: 10 }]);
+  assert.deepEqual(labels(look), [MAIN, CUT, MODEL, MOVED]);
+  assert.deepEqual(await seen(look, [0, 1]), [{ width: 1920, side: 9 }, { width: 960, side: 9 }]);
 });
 
 test('the last side Claude was sure of goes along with a new one, with the seconds between', async () => {
   await idle();
   const says = (picture, side, sure) => [{ say: 'I see it.' }, { seen: [{ picture, side, open: false, pieces: ['body'], sure }] }];
   const first = looks().length;
-  bench.looks = [says(1, 'front', true), says(4, 'left', false)];
-  await bench.page.evaluate(() => (window.side = 11));
+  bench.looks = [says(1, 'front', true), says(3, 'left', false)];
+  await bench.page.evaluate(() => (window.side = 10));
   await nextLook(first);
   await idle();
   const from = await whileBusy(async () => {
-    await show(12);
+    await show(11);
     await bench.page.evaluate(() => (window.side = 0));
     await wait(600);
   });
   const look = await nextLook(from);
-  assert.deepEqual(labels(look).slice(0, 5), [MAIN, CUT, MODEL, NEW, NEW_CUT]);
-  assert.match(given(look)[3], TAKEN);
-  assert.match(given(look)[5], /^The picture before it, [1-9]\d* s earlier, seen as the front\.$/);
+  assert.deepEqual(labels(look).toSpliced(4, 1), [MAIN, MODEL, NEW, NEW_CUT, MOVED]);
+  assert.match(given(look)[2], TAKEN);
+  assert.match(given(look)[4], /^The picture before it, [1-9]\d* s earlier, seen as the front\.$/);
   assert.equal(look.images, 6);
-  assert.deepEqual(await seen(look, [3, 4, 5]), [{ width: 1920, side: 12 }, { width: 960, side: 12 }, { width: 1920, side: 11 }]);
+  assert.deepEqual(await seen(look, [2, 3, 4]), [{ width: 1920, side: 11 }, { width: 960, side: 11 }, { width: 1920, side: 10 }]);
   await idle();
 });
 

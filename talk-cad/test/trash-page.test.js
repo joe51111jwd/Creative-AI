@@ -50,7 +50,7 @@ test('the review page says that a recording is gone, or that there are none', as
   await review(`?id=${LID}`);
   await until(() => /That recording is not here any more\./.test(document.body.innerText));
   await bench.page.selectOption('#which', BRACKET);
-  await until(() => document.querySelector('#title')?.textContent === 'Shelf bracket');
+  await until(() => /^Shelf bracket /.test(document.querySelector('#title').textContent)); // and when it was made
   await bench.page.goto(new URL('/', bench.page.url()).href);
   await button('Delete Shelf bracket').click();
   await button('Move to Trash? Shelf bracket').click();

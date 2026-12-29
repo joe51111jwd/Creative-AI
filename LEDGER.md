@@ -120,3 +120,45 @@ Append-only session log. This is the project's memory.
 - Evidence: SUMMARY.md, events.ndjson, the models and the request pictures of that recording
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: the factory builds these. James tests again when T-016, T-017, T-018 and T-021 are in, with cards #378 and #379 for the hinge slider
+
+### Entry 008
+- Date: 2026-12-28 22:50 PST
+- Agent: Claude Code
+- Goal: scores before and after T-029 and T-030, C-031d. T-031
+- What changed: nothing in the app. This entry only
+- What was compared: **the instructions Claude gets, not the old kernel.** "Old" is `talk-cad/src/prompt.js` of 9171d1a, "new" is the one of be4ea22. The kernel, test things, pictures and scoring are those of be4ea22 on both sides. `npm run eval -- <thing> --runs 2 --out <temporary folder>`, for "old" with `--prompt <old prompt.js>`. The old file fitted without changes. Sonnet, effort low, old and new started together
+
+| Thing | Measure | Old, run 1 | Old, run 2 | New, run 1 | New, run 2 | Mean, old > new |
+| --- | --- | --- | --- | --- | --- | --- |
+| Bottle | shape | 78.9 | 79.5 | 71.8 | 70.6 | 79.2 > 71.2, **worse** |
+| | form | 78.9 | 82.6 | 77.4 | 86.0 | 80.8 > 81.7 |
+| | piece: bottle | 88.1 | 84.1 | 76.6 | 71.7 | 86.1 > 74.2, **worse** |
+| | piece: cap | 28.8 | 45.3 | 40.7 | 64.3 | 37.1 > 52.5, better |
+| | movement: cap | 100 | 100 | 100 | 100 | 100 > 100 |
+| | first shape / last change, s | 3.5 / 58.4 | 2.9 / 63.2 | 2.2 / 54.2 | 2.3 / 54.8 | 3.2 / 60.8 > 2.3 / 54.5 |
+| Spoon (one piece, nothing moves) | shape | 81.5 | 71.0 | 79.0 | 50.2 (a) | 76.3 > 64.6, **worse** |
+| | form | 82.3 | 76.3 | 80.6 | 50.2 (a) | 79.3 > 65.4, **worse** |
+| | first shape / last change, s | 3.1 / 52.9 | 2.5 / 64.8 | 2.3 / 58.9 | 2.5 / 55.4 | 2.8 / 58.9 > 2.4 / 57.2 |
+| Clip | shape (b) | 90.3 | 90.5 | 84.6 | 91.2 | 90.4 > 87.9, worse in one run |
+| | form | 97.1 | 99.1 (a) | 98.4 (a) | 98.8 (a) | 98.1 > 98.6 |
+| | piece: lower arm with spring (b) | 88.1 | 88.5 | 81.7 | 89.2 | 88.3 > 85.5, worse in one run |
+| | piece: upper arm (b) | 90.0 | 91.7 | 85.4 | 91.4 | 90.9 > 88.4, worse in one run |
+| | movement: upper arm | 100 | 100 (a) | 100 (a) | 100 (a) | 100 > 100 |
+| | first shape / last change, s | 7.8 / 88.7 | 4.8 / 82.3 | 5.1 / 74.8 | 4.3 / 91.3 | 6.3 / 85.5 > 4.7 / 83.1 |
+
+  - (a) The run finished modelling and saved its model, then hit the 300 s limit in `eval.mjs` while it was being scored. The saved model was scored afterwards with the same kernel and `shape-score.mjs`. That way gave 81.5 and 82.3 again for old spoon run 1
+  - (b) Not the number `eval.mjs` gives. Its exact solid intersection fails on the clip, old and new, and says 20.4, 0.3, 0.9 and 0.8 for shape while form is 97 to 99. These rows count the overlap on the meshes instead, in a temporary copy of the scorer. On old bottle run 1 and old spoon run 1, where both ways work, the two differ by less than 2 points
+  - Seconds are Claude's answers added up, from the first request: until the first step of the first answer, and until the last answer ended. Building, scoring and the waits of the check are left out
+- What got worse:
+  - the bottle: shape in both runs, because of its body. The cap got better
+  - the spoon: shape and form. Run 1 is about level with the old ones, run 2 is far lower. There Claude used the new smooth curves, gave the straight handle a sideways bend of 5 mm that is not there, and made the wall too thick
+  - the clip: shape and both pieces in run 1 only, so this may be chance
+  - time to build, seen on the spoon: the model of new run 2 took 117 s to build, that of old run 1 3.5 s. Bowl and handle take 2 s each alone, so joining them is what is slow. Measured once, on a very busy Mac
+- What did not get worse: every movement is 100, and the times are about the same
+- Problems:
+  - two runs each are few. The bottle is the only thing where both new runs are below both old ones
+  - an old prompt sent with `--prompt` goes after the pictures and to a Claude that was not started ahead, the new one goes before them to one that was. That makes the old times about a second or more longer per answer, and may touch the scores as well
+  - the MODEL picture is today's on both sides, with a colour for each piece, which the old instructions do not explain
+  - earlier attempts were cut off when the session restarted. They gave no scores and none are used here
+- Brief conflicts or change requests: none
+- Next step: find out with more runs of the bottle and the spoon which new instruction costs shape. Before that, `eval.mjs` needs a limit that does not count scoring, and `shape-score.mjs` needs to notice when the exact intersection fails. Neither is on the board yet

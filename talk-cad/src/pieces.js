@@ -7,7 +7,7 @@ const MOST_PICTURES = 4;
 // On the recorded staplers the channel is about 0.3, and pins, ribs and the anvil stay below 0.1.
 const LARGE = 0.15;
 
-const plain = (text) => String(text ?? '').toLowerCase().replace(/[-_\s]+/g, ' ').trim();
+export const plain = (text) => String(text ?? '').toLowerCase().replace(/[-_\s]+/g, ' ').trim();
 const wordsOf = (text) => plain(text).match(/[a-z]{3,}/g) ?? [];
 const adds = (f) => !['hole', 'fillet', 'chamfer', 'shell'].includes(f.type) && (f.op ?? 'add') === 'add';
 

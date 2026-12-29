@@ -102,6 +102,36 @@ test('an added photo stays until Claude has seen it', () => {
   assert.equal(leastNeeded([photo, photo, side]), -1, 'nor does the newest side go at once');
 });
 
+const placed = (side, { open = false, pieces = ['base'], sure = true, sharp = 100, sent = true } = {}) => ({ sent, sharp, seen: { side, open, pieces, sure } });
+const newest = { sent: false, sharp: 100 };
+
+test('the only picture of a side stays, and the least sharp of the side shown most goes', () => {
+  assert.equal(leastNeeded([placed('front'), placed('top'), placed('top', { sharp: 40 }), placed('top'), newest]), 2);
+  assert.equal(leastNeeded([placed('front', { sharp: 10 }), placed('front'), placed('top'), placed('top'), placed('top'), newest]), 2, 'the oldest when they are as sharp');
+  assert.equal(leastNeeded([placed('top', { sharp: 40 }), placed('top'), placed('top', { sure: false }), newest]), 2, 'an unsure one before that');
+  assert.equal(leastNeeded([placed('top', { open: true }), placed('top'), placed('top'), newest]), 1, 'open is another state');
+  assert.equal(leastNeeded([placed('front'), placed('top'), placed('top', { sent: false })]), 1, 'the newest counts as another of its side');
+});
+
+test('the only picture that names a piece goes later than others', () => {
+  const spring = placed('top', { pieces: ['base', 'Spring'], sharp: 10 });
+  assert.equal(leastNeeded([placed('front'), spring, placed('top'), placed('top'), newest]), 2);
+  assert.equal(leastNeeded([spring, placed('top', { pieces: ['spring'] }), placed('top'), newest]), 0, 'another one names it too');
+  assert.equal(leastNeeded([placed('front'), spring, placed('top', { pieces: ['pin'] }), newest]), 1, 'but before the only one of a side');
+});
+
+test('a picture Claude did not place goes before the only one of a side', () => {
+  assert.equal(leastNeeded([placed('front'), placed('top'), { sent: true }, newest]), 2);
+  assert.equal(leastNeeded([{ sent: true }, placed('top'), placed('top'), newest]), 1, 'but after one of several');
+  assert.equal(leastNeeded([placed('front'), placed('top'), newest]), 0, 'the oldest when nothing else is left');
+});
+
+test('pictures that were not sent stay, however many show the side', () => {
+  const waiting = placed('top', { sent: false, sharp: 1 });
+  assert.equal(leastNeeded([waiting, waiting, placed('front'), placed('top'), newest]), 3);
+  assert.equal(leastNeeded([{ ...waiting, added: true }, placed('front'), newest]), 1);
+});
+
 test('a piece is cut out with a margin, inside the picture, and never enlarged', async (t) => {
   let from;
   let canvas;

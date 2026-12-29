@@ -1,6 +1,7 @@
 // The live camera: keeps a sharp picture of each side as the part is turned,
 // and grabs the frame that goes with what was just said.
 
+import { plain } from './pieces.js';
 import { keepFile, tally, trace } from './trace.js';
 
 const SIG_W = 40;
@@ -21,12 +22,23 @@ const DARK = 20; // of 255; a black stapler's inside stayed under this for secon
 const AROUND = 0.15; // of a piece's size, left on each side of it in its own picture
 const PIECE_MOST = 1600; // px, the longest side of that picture
 
-// Which picture to let go of for the newest: the oldest Claude has seen, or else the
-// oldest the camera kept. -1 when only added photos are left that it has not seen.
+// Which picture to let go of for the newest. Of those Claude has seen, one whose side is shown
+// by another too goes first, then one it did not place, then one that alone names a piece, and
+// the oldest only when each is the only one of its side. When it has seen none, the oldest the
+// camera kept goes. -1 when only added photos are left that it has not seen.
 export function leastNeeded(views) {
   const old = views.slice(0, -1);
-  const seen = old.findIndex((v) => v.sent);
-  return seen < 0 ? old.findIndex((v) => !v.added) : seen;
+  const sent = old.filter((v) => v.sent);
+  if (!sent.length) return old.findIndex((v) => !v.added);
+  const alike = ({ seen }) => views.filter((v) => v.seen?.side === seen.side && v.seen.open === seen.open).length;
+  const names = (v) => (v.seen?.pieces ?? []).map(plain);
+  const alone = (v) => names(v).some((name) => views.every((o) => o === v || !names(o).includes(name)));
+  const spare = sent
+    .filter((v) => v.seen && alike(v) > 1)
+    .map((v) => ({ v, alone: alone(v), alike: alike(v), sure: Boolean(v.seen.sure), sharp: v.sharp ?? Number.MAX_VALUE })) // an added photo has no `sharp`, and was chosen by hand
+    .sort((a, b) => a.alone - b.alone || b.alike - a.alike || a.sure - b.sure || a.sharp - b.sharp);
+  const next = spare[0]?.alone === false ? spare[0].v : (sent.find((v) => !v.seen) ?? spare[0]?.v ?? sent[0]);
+  return views.indexOf(next);
 }
 
 // Where to cut the close-up: the half-width, half-height window holding the

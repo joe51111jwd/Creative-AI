@@ -32,9 +32,10 @@ const openSheet = async () => async () => 'SHEET';
 function standIn(answers) {
   const asked = [];
   const ask = async ({ prompt, images, effort, onText }) => {
-    const task = prompt.includes('The current model is only a sketch') ? 'fill' : prompt.includes('The CAD kernel could not build') ? 'repair' : 'look';
-    asked.push({ task, prompt, images, effort });
-    const lines = answers[task];
+    const piece = prompt.match(/The piece to work on: (.*)/)?.[1];
+    const task = piece ? 'piece' : prompt.includes('The current model is only a sketch') ? 'fill' : prompt.includes('The CAD kernel could not build') ? 'repair' : 'look';
+    asked.push({ task, piece, prompt, images, effort });
+    const lines = piece ? await answers.piece(piece) : answers[task];
     if (lines instanceof Error) throw lines;
     const text = lines.map((l) => JSON.stringify(l)).join('\n');
     onText(text.slice(0, 30));
@@ -50,7 +51,7 @@ test('the sides go in looks of three without words, and are counted against the 
   const truth = { '001': 'none', '007': 'front', '004': 'bottom', '012': 'back' };
   const { text } = await replay({ folder, runs: 2, truth, out, ask, openSheet });
 
-  assert.equal(text, `picture  shows   run 1    run 2
+  assert.equal(text.split('\n\nRun 1: ')[0], `picture  shows   run 1    run 2
 001      none    none ✓   none ✓
 007      front   front ✓  front ✓
 004      bottom  top ✗    top ✗
@@ -60,6 +61,9 @@ Named right, of the pictures that show the part: 67% (4 of 6). run 1 67% (2 of 3
 
 Pieces in run 1: lid (lid_top, lid_rim), base
 Pieces in run 2: lid (lid_top, lid_rim), base`);
+  assert.match(text, /\nRun 2: first full pass after \d+\.\d s, every piece made after \d+\.\d s, .*\nRun 2: 3 steps, kernel errors 0, warnings \d+/);
+  assert.doesNotMatch(text, /on their own/);
+  assert.deepEqual(readFileSync(path.join(out, 'recording-2.jpg')), Buffer.from('SHEET', 'base64'));
   assert.equal(asked.length, 4);
   const [fill, look] = ['fill', 'look'].map((task) => asked.find((a) => a.task === task));
   assert.deepEqual(fill.images, [1, 2, 3].map(picture));
@@ -109,4 +113,58 @@ test('it refuses to write in the recording, and a truth file with a mistake', as
   assert.equal(existsSync(out), false);
   assert.equal(asked.length, 0);
   assert.deepEqual(files(), before);
+});
+
+const NAMES = ['base', 'lid', 'arm', 'foot', 'cap', 'knob'];
+const groupOf = (name) => (name === 'base' ? undefined : `${name}_group`);
+const peg = (name) => box(`${name}_peg`, NAMES.indexOf(name) * 5, groupOf(name));
+const SIX = [
+  { seen: [{ picture: 2, side: 'front', open: false, pieces: NAMES, sure: true, boxes: { lid: [0.2, 0.2, 0.4, 0.4] } }] }, { empty: [1, 3] },
+  ...NAMES.map((name, i) => box(name, i * 5, groupOf(name))),
+];
+
+test('with --pieces each piece is asked for once, four at a time, and goes in whole or not at all', async () => {
+  let [now, most] = [0, 0];
+  const piece = async (name) => {
+    most = Math.max(most, ++now);
+    await new Promise((ok) => setTimeout(ok, 50));
+    now--;
+    if (name === 'cap') throw new Error('it broke off');
+    if (name === 'arm') return [peg(name), { feature: { ...peg(name).feature, id: 'arm_bad', depth: 'nowhere' } }];
+    if (name === 'foot') return [peg(name), { feature: { id: 'foot_bad', type: 'nonsense', group: groupOf(name) } }];
+    if (name === 'knob') return [peg(name), { ...box('base', 0), feature: { ...box('base', 0).feature, depth: 99 } }];
+    return [{ say: 'Done.' }, peg(name)];
+  };
+  const { ask, asked } = standIn({ fill: SIX, look: LOOK.slice(0, 2), piece });
+  const cuts = [];
+  const cutting = async () => Object.assign(async () => 'SHEET', { cut: async (data, at) => cuts.push([data, at]) && 'CUT' });
+  const out = path.join(dir, 'pieces');
+  const { text, runs } = await replay({ folder, runs: 2, out, ask, openSheet: cutting, pieces: true });
+
+  assert.equal(most, 4);
+  assert.deepEqual(asked.map((a) => a.task), [1, 2].flatMap(() => ['fill', ...NAMES.map(() => 'piece'), 'look']), 'the later sides wait for the pieces');
+  const own = asked.slice(1, 7);
+  assert.deepEqual(own.map((a) => a.piece).sort(), NAMES.toSorted());
+  assert.deepEqual(own.find((a) => a.piece === 'lid').images, ['CUT', 'SHEET']);
+  assert.deepEqual(own.find((a) => a.piece === 'base').images, [picture(2), 'SHEET'], 'no box, so the whole picture');
+  assert.deepEqual(cuts[0], [picture(2), [0.2, 0.2, 0.4, 0.4]]);
+  assert.match(own.find((a) => a.piece === 'lid').prompt, /1\. This piece, cut from a picture of the part, seen as the front, closed\.\n2\. MODEL: /);
+
+  const { features } = runs[0].part;
+  assert.deepEqual(features.map((f) => f.id).filter((id) => !NAMES.includes(id)).sort(), ['base_peg', 'knob_peg', 'lid_peg']);
+  assert.equal(features.find((f) => f.id === 'base').depth, 5, 'a piece does not change another');
+  assert.match(text, /first full pass after \d+\.\d s, every piece made after \d+\.\d s/);
+  assert.ok(runs[0].seconds.pieces > runs[0].seconds.first);
+  assert.match(text, /Run 1: 9 steps, kernel errors 0, .*[^]*Run 1: 6 pieces asked for on their own\n/);
+  assert.match(text, /kept as it was, cap: it broke off/);
+  assert.match(text, /kept as it was, arm: the new version could not be built/);
+  assert.match(text, /kept as it was, foot: /);
+  assert.ok(existsSync(path.join(out, 'recording-pieces-1.jpg')));
+});
+
+test('pictures that cannot be cut close are sent whole, and the output says so', async () => {
+  const { ask, asked } = standIn({ fill: SIX, look: LOOK.slice(0, 2), piece: (name) => [peg(name)] });
+  const { text } = await replay({ folder, runs: 1, out: path.join(dir, 'whole'), ask, openSheet, pieces: true });
+  assert.deepEqual(asked.find((a) => a.piece === 'lid').images, [picture(2), 'SHEET']);
+  assert.match(text, /6 pieces asked for on their own, with 1 pictures sent whole that could not be cut close/);
 });

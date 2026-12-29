@@ -1,18 +1,21 @@
 // Sends the kept sides of a recording to Claude again, without any words, to
 // count how many sides it names right and see which pieces it models.
-//   node scripts/replay.mjs <recording folder> [--runs 3] [--truth file.json] [--out .eval/replay]
+//   node scripts/replay.mjs <recording folder> [--runs 3] [--truth file.json] [--pieces] [--out .eval/replay]
 // The truth file says what each picture shows: {"014":"front","001":"none"}.
+// With --pieces each piece is made again from its own pictures after the first full pass, as
+// byPiece in src/app.js does. The runs then go one by one, so that four calls stay the most at once.
 // The recording is only read. Costs a few Claude calls per run, four runs at a time.
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ask as askClaude } from './ask.mjs';
 import { serve } from './serve.mjs';
-import { drawSheet } from './sheet.mjs';
+import { cutPicture, drawSheet } from './sheet.mjs';
 import { loadKernel } from '../test/load-kernel.js';
-import { applyLine, clone, emptyPart, hasInside, lineReader, modelText } from '../src/model.js';
+import { applyLine, clone, emptyPart, hasInside, lineForPiece, lineReader, modelText, plainWords, stillWanted } from '../src/model.js';
+import { piecesOf as findPieces } from '../src/pieces.js';
 import { buildPrompt } from '../src/prompt.js';
 
 const OUT = fileURLToPath(new URL('../.eval/replay', import.meta.url));
@@ -66,11 +69,43 @@ export function piecesOf(part) {
   return [...named, ...(groups.get('') ?? []).map((f) => f.id)].join(', ') || 'nothing';
 }
 
-// One session without words. `sheet` draws the model as it was last built.
-async function replayOnce({ views, ask, sheet, kernel }) {
+const seenAs = ({ side, open, sure }) => `seen as the ${side}${open ? ', open' : ', closed'}${sure ? '' : ', but not sure'}`;
+
+// Where a picture shows a piece, as piecePictures in src/app.js looks it up.
+function boxOf(piece, seen) {
+  const same = (a, b) => plainWords(a.replaceAll('_', ' ')) === plainWords(b.replaceAll('_', ' '));
+  const boxes = Object.entries(seen?.boxes ?? {});
+  return [piece.id, piece.name, piece.group].filter(Boolean).map((name) => boxes.find(([of]) => same(of, name))?.[1]).find(Boolean);
+}
+
+// One session without words. `sheet` draws the model as it was last built, and `sheet.cut`,
+// where there is one, cuts a box out of a picture.
+async function replayOnce({ views, ask, sheet, kernel, byPiece }) {
   let part = emptyPart();
   let report = null;
-  const [talk, asks, named, replies, failed] = [[], [], {}, [], []];
+  const [talk, asks, named, replies, failed, unchanged] = [[], [], {}, [], [], []];
+  const seen = new Map(); // what each picture shows, by its name
+  const began = performance.now();
+  const seconds = { first: null, pieces: null, all: null };
+  const time = () => (performance.now() - began) / 1000;
+  const known = new Set();
+  const own = { asked: 0, whole: 0 }; // requests for one piece, and the pictures in them that were not cut though they have a box
+
+  // Gives the error when there is no whole answer.
+  async function request({ task, about, pics, effort, piece, onLine, onBad }) {
+    const reader = lineReader(onLine, onBad);
+    const prompt = buildPrompt({ part, talk, pictures: pics.map((p) => p.text), report, task, lastAsk: piece ? '' : asks.at(-1), asks: asks.slice(-ASKS), piece });
+    try {
+      const raw = await ask({ prompt, images: pics.map((p) => p.data), effort, onText: (text) => reader.push(text) });
+      reader.push(raw, true);
+      replies.push(`---- ${task} ${about}\n${raw}\n`);
+      return null;
+    } catch (err) {
+      // Every other answer would fail the same way, and say nothing about the pictures.
+      if (['missing', 'signed_out', 'usage_limit'].includes(err.code)) throw err;
+      return err;
+    }
+  }
 
   // Gives what the answer could not do, and the steps it touched.
   async function send(task, sides, effort) {
@@ -80,51 +115,135 @@ async function replayOnce({ views, ask, sheet, kernel }) {
     const errors = [];
     const touched = new Set();
     let stopped = false;
-    const reader = lineReader((line) => {
+    const onLine = (line) => {
       if (stopped) return;
       const res = applyLine(part, line);
       if (res.kind === 'error') errors.push(res.text);
       if (res.changed && ['feature', 'joint'].includes(res.kind)) touched.add(res.id);
       if (res.kind === 'say') talk.push({ who: 'claude', text: res.text });
       if (res.kind === 'ask') asks.push(res.text);
-      const name = (picture, side) => {
+      const name = (picture, side, shown = null) => {
         const view = pics[picture - 1]?.view; // the MODEL picture has none
-        if (view) named[view.name] = side;
+        if (!view) return;
+        named[view.name] = side;
+        seen.set(view.name, shown);
       };
       if (res.kind === 'empty') res.numbers.forEach((n) => name(n, NONE));
-      if (res.kind === 'seen') res.pictures.forEach((p) => name(p.picture, p.side));
+      if (res.kind === 'seen') res.pictures.forEach(({ picture, ...shown }) => name(picture, shown.side, shown));
       if (res.kind === 'stop') {
         stopped = true;
         part = before;
       }
-    }, (text) => errors.push(`this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`));
-    const prompt = buildPrompt({ part, talk, pictures: pics.map((p) => p.text), report, task, lastAsk: asks.at(-1), asks: asks.slice(-ASKS) });
-    try {
-      const raw = await ask({ prompt, images: pics.map((p) => p.data), effort, onText: (text) => reader.push(text) });
-      reader.push(raw, true);
-      replies.push(`---- ${task} ${sides.map((v) => v.name).join(' ')}\n${raw}\n`);
-    } catch (err) {
-      // Every other answer would fail the same way, and say nothing about the pictures.
-      if (['missing', 'signed_out', 'usage_limit'].includes(err.code)) throw err;
-      failed.push(`${task} ${sides.map((v) => v.name).join(' ')}`.trim() + `: ${err.message}`);
-    }
+    };
+    const about = sides.map((v) => v.name).join(' ');
+    const err = await request({ task, about, pics, effort, onLine, onBad: (text) => errors.push(`this line was not valid JSON and was skipped, send it again: ${text.slice(0, 600)}`) });
+    if (err) failed.push(`${task} ${about}`.trim() + `: ${err.message}`);
     report = kernel.build(part, { fine: true });
-    return { errors: stopped ? [] : errors, touched };
+    return { errors: stopped ? [] : errors, touched, whole: !err && !stopped };
+  }
+
+  // Of the sides sent so far, without those that do not show the part.
+  const shots = () => views.filter((v) => named[v.name] && named[v.name] !== NONE).map((v) => ({ ...v, seen: seen.get(v.name) }));
+
+  async function piecePictures(piece) {
+    const photos = await Promise.all(piece.pictures.map(async (shot) => {
+      const data = readFileSync(shot.file, 'base64');
+      const box = boxOf(piece, shot.seen);
+      const cut = box && (await sheet.cut?.(data, box).catch(() => null));
+      if (box && !cut) own.whole++;
+      return { data: cut || data, text: `${cut ? 'This piece, cut from a picture of the part' : 'A side of the part'}, ${seenAs(shot.seen)}.` };
+    }));
+    const [model, now] = [report, part];
+    return model.empty ? photos : [...photos, { data: await sheet(model, now), text: modelText(now) }];
+  }
+
+  // Asks for one piece and puts the whole answer in, or nothing of it. Gives why it stays as it was.
+  async function makePiece(id) {
+    const found = findPieces(part, shots()).find((p) => p.id === id); // as it is by now
+    if (!found?.pictures.length) return 'no picture shows it';
+    const { pictures: _, ...piece } = found;
+    const pics = await piecePictures(found);
+    const was = part; // never changed in place while pieces are made
+    const held = [];
+    const errors = [];
+    own.asked++;
+    const err = await request({ task: 'piece', about: id, pics, effort: 'low', piece, onLine: (line) => held.push(line), onBad: (text) => errors.push(`not readable as JSON: ${text.slice(0, 200)}`) });
+    if (err) return err.message;
+    const draft = clone(part);
+    const names = {};
+    const touched = new Set();
+    for (const given of held) {
+      if (given.say || given.ask || given.seen || given.empty) continue;
+      if (given.stop) return 'the answer stopped';
+      const { line } = lineForPiece(given, piece, draft, names);
+      if (!line || !stillWanted([line], was, part).length) continue;
+      const res = applyLine(draft, line);
+      if (res.kind === 'error' && !line.remove) errors.push(res.text);
+      if (res.changed && ['feature', 'joint'].includes(res.kind)) touched.add(res.id);
+    }
+    if (errors.length) return errors.join('; ');
+    const built = kernel.build(draft, { fine: true });
+    if (built.problems.some((p) => p.level === 'error' && touched.has(p.id))) return 'the new version could not be built, so the earlier one was kept';
+    part = draft;
+    report = built;
+    return null;
+  }
+
+  async function makePieces() {
+    const queue = findPieces(part, shots()).map((p) => p.id);
+    if (queue.length < 2) return;
+    await Promise.all(Array.from({ length: Math.min(AT_ONCE, queue.length) }, async () => {
+      while (queue.length) {
+        const id = queue.shift();
+        const reason = await makePiece(id);
+        if (reason) unchanged.push(`${id}: ${reason}`);
+      }
+    }));
+    seconds.pieces = time();
+  }
+
+  // Without requests of their own, the pieces are all made once the last new one is in.
+  function notePieces() {
+    const fresh = findPieces(part).filter((p) => !known.has(p.id));
+    fresh.forEach((p) => known.add(p.id));
+    if (fresh.length) seconds.pieces = time();
   }
 
   for (let i = 0; i < views.length; i += LOOK) {
-    const { errors, touched } = await send(i ? 'look' : 'fill', views.slice(i, i + LOOK), 'low');
+    const { errors, touched, whole } = await send(i ? 'look' : 'fill', views.slice(i, i + LOOK), 'low');
     // As in the app: one go at mending what could not be built.
     const problems = [...report.problems.filter((p) => p.id === null || touched.has(p.id)), ...errors.map((text) => ({ id: null, level: 'error', text }))];
     if (errors.length || (touched.size && problems.length)) {
       report = { ...report, problems };
       await send('repair', [], 'medium');
     }
+    if (!i && whole) seconds.first = time();
+    notePieces();
+    if (!i && whole && byPiece) {
+      await makePieces();
+      findPieces(part).forEach((p) => known.add(p.id));
+    }
   }
-  return { named, pieces: piecesOf(part), failed, part, replies };
+  seconds.all = time();
+  const picture = report.empty ? null : await sheet(report, part);
+  return { named, pieces: piecesOf(part), failed, unchanged, own: byPiece ? own : null, seconds, steps: part.features.length, problems: report.problems, part, replies, picture };
 }
 
 const percent = (right, all) => `${all ? Math.round((right / all) * 100) : 0}% (${right} of ${all})`;
+
+const after = (s) => (s === null ? 'never' : `after ${s.toFixed(1)} s`);
+
+function describeRun(run, n) {
+  const { seconds, steps, problems, own, unchanged } = run;
+  const count = (level) => problems.filter((p) => p.level === level).length;
+  return [
+    `Run ${n}: first full pass ${after(seconds.first)}, every piece made ${after(seconds.pieces)}, all sides worked in ${after(seconds.all)}`,
+    `Run ${n}: ${steps} steps, kernel errors ${count('error')}, warnings ${count('warning')}`,
+    ...problems.map((p) => `  ${p.level}${p.id ? ` in ${p.id}` : ''}: ${p.text}`),
+    ...(own ? [`Run ${n}: ${own.asked} pieces asked for on their own${own.whole ? `, with ${own.whole} pictures sent whole that could not be cut close` : ''}`] : []),
+    ...unchanged.map((text) => `  kept as it was, ${text}`),
+  ];
+}
 
 // The table, the share that is right and the pieces, as text.
 export function describe(views, truth, runs) {
@@ -141,26 +260,29 @@ export function describe(views, truth, runs) {
   }
   lines.push('', ...runs.map((r, i) => `Pieces in run ${i + 1}: ${r.pieces}`));
   runs.forEach((r, i) => r.failed.forEach((text) => lines.push(`No whole answer in run ${i + 1}, ${text}`)));
+  lines.push('', ...runs.flatMap((r, i) => describeRun(r, i + 1)));
   return lines.join('\n');
 }
 
 // `openSheet` gives each run its own way to draw its model.
-export async function replay({ folder, runs = 3, truth = null, out = OUT, ask = askClaude, openSheet }) {
+export async function replay({ folder, runs = 3, truth = null, out = OUT, ask = askClaude, openSheet, pieces = false }) {
   if (!Number.isInteger(runs) || runs < 1) throw new Error('--runs needs a whole number from 1 up');
   refuseInside(folder, out);
   const views = readViews(folder);
   if (truth) checkTruth(truth, views);
   mkdirSync(out, { recursive: true });
-  const base = path.join(out, path.basename(path.resolve(folder)));
+  const base = path.join(out, path.basename(path.resolve(folder)) + (pieces ? '-pieces' : ''));
   const done = [];
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(AT_ONCE, runs) }, async () => {
+  await Promise.all(Array.from({ length: pieces ? 1 : Math.min(AT_ONCE, runs) }, async () => {
     while (next < runs) {
       const i = next++;
-      const { replies, ...run } = await replayOnce({ views, ask, sheet: await openSheet(), kernel: await loadKernel() });
+      const { replies, picture, ...run } = await replayOnce({ views, ask, sheet: await openSheet(), kernel: await loadKernel(), byPiece: pieces });
       done[i] = run;
       writeFileSync(`${base}-${i + 1}.json`, JSON.stringify(run, null, 1));
       writeFileSync(`${base}-${i + 1}-replies.txt`, replies.join('\n'));
+      if (picture) writeFileSync(`${base}-${i + 1}.jpg`, picture, 'base64');
+      else rmSync(`${base}-${i + 1}.jpg`, { force: true }); // one of an earlier replay
     }
   }));
   const text = describe(views, truth, done);
@@ -171,7 +293,7 @@ export async function replay({ folder, runs = 3, truth = null, out = OUT, ask = 
 async function main() {
   const { values: opt, positionals: [folder] } = parseArgs({
     allowPositionals: true,
-    options: { runs: { type: 'string', default: '3' }, truth: { type: 'string' }, out: { type: 'string', default: OUT } },
+    options: { runs: { type: 'string', default: '3' }, truth: { type: 'string' }, pieces: { type: 'boolean', default: false }, out: { type: 'string', default: OUT } },
   });
   if (!folder) throw new Error('Say which recording: node scripts/replay.mjs <recording folder>');
   const truth = opt.truth ? JSON.parse(readFileSync(opt.truth, 'utf8')) : null;
@@ -181,10 +303,13 @@ async function main() {
   const openSheet = async () => {
     const page = await browser.newPage();
     await page.goto(`http://localhost:${server.address().port}/scripts/photo.html`);
-    return (report, part) => drawSheet(page, report, hasInside(part));
+    let last = Promise.resolve();
+    // One at a time, because pieces made side by side share the page.
+    const sheet = (report, part) => (last = last.then(() => drawSheet(page, report, hasInside(part))));
+    return Object.assign(sheet, { cut: (data, box) => cutPicture(page, data, box) });
   };
   try {
-    console.log((await replay({ folder, runs: +opt.runs, truth, out: opt.out, openSheet })).text);
+    console.log((await replay({ folder, runs: +opt.runs, truth, out: opt.out, openSheet, pieces: opt.pieces })).text);
   } finally {
     await browser.close();
     server.close();

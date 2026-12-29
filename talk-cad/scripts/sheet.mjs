@@ -19,3 +19,11 @@ export const drawSheet = (page, report, inside) => page.evaluate(async ([m, insi
   const bytes = new Uint8Array(await blob.arrayBuffer());
   return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
 }, [plainMesh(report), inside]);
+
+// Cuts one piece out of a picture as the app does. Takes and gives a JPEG in base64.
+export const cutPicture = (page, data, box) => page.evaluate(async ([data, box]) => {
+  const { cutPiece } = await import('/src/camera.js');
+  const blob = await cutPiece({ blob: new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }) }, box);
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
+}, [data, box]);

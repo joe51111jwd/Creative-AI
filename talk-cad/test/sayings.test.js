@@ -619,6 +619,31 @@ test('"take out the" and "remove all the" remove a piece too, but what may mean 
   for (const words of ['take the lid off', 'take off the lid', 'take the lid out']) for (const runs of [hinged, sliding]) assert.equal(runs(words), false, words);
 });
 
+test('a piece is removed in other words too, and "that" in front of the camera needs a name that only one thing has', () => {
+  const slot = { id: 'slot', label: 'Slot', type: 'cut' };
+  const hole = (id, label = 'Hole') => ({ id, label, type: 'hole' });
+  const features = [body, slot, { ...body, id: 'rib' }, hole('holes', 'Holes')];
+  const [runs, live] = [false, true].map((on) => commandsWith({ part: partWith(features), pieces: 1, live: on }));
+  const verbs = ['remove', 'delete', 'get rid of', 'erase', 'take away', 'scrap', 'ditch', 'take out', 'lose'];
+  const removes = [
+    ...verbs.flatMap((verb) => ['the slot', 'that slot.', 'those holes, please', 'that slot and the rib', 'the slot, the rib'].map((rest) => `${verb} ${rest}`)),
+    'Take the slot away.', 'okay, take that slot away please', 'take those holes away', 'Take the slot, the rib away', 'right, erase the slot', 'Right, scrap the rib', 'right, ditch those holes', 'erase all the holes', 'take away all of the holes',
+  ];
+  for (const words of removes) for (const [where, run] of Object.entries({ runs, live })) assert.equal(run(words), 'removeNamed', `${where}: ${words}`);
+  for (const words of ['take off the rib', 'take the rib off', 'cut out the slot', 'cut the slot out', 'erase that', 'scrap it', 'take that away', 'delete that handle', 'erase the edge of the slot', 'take the slot away from the edge', 'take away the slot and make it wider']) {
+    for (const run of [runs, live]) assert.equal(run(words), false, words);
+  }
+
+  for (const more of [{ ...slot, id: 'side_slot', label: 'Side slot' }, { ...slot, id: 'opening', label: 'Opening', type: 'slot' }]) {
+    const [still, shown] = [false, true].map((on) => commandsWith({ part: partWith([...features, more]), pieces: 1, live: on }));
+    assert.equal(still('delete that slot'), 'removeNamed');
+    for (const words of ['delete that slot', 'take that slot away', 'lose that slot', 'take out that slot']) assert.equal(shown(words), false, words);
+    for (const words of ['delete the slot', 'delete that rib']) assert.equal(shown(words), 'removeNamed', words);
+  }
+  for (const on of [false, true]) assert.equal(commandsWith({ part: partWith([body, hole('hole_1'), hole('hole_2')]), pieces: 1, live: on })('delete that hole'), false, 'which of the two?');
+  assert.equal(commandsWith(STATES[4])('take out that lid'), false, 'it may mean sliding it');
+});
+
 test('"remove this" takes out the step that was clicked on, unless something that stays needs it', () => {
   const part = partWith([body, { ...body, id: 'rib' }]);
   const [rib, plate, none] = ['rib', 'body', null].map((clicked) => commandsWith({ part, pieces: 1, clicked }));

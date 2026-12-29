@@ -3601,8 +3601,8 @@ const POLITE_START = 'no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so';
 const START = new RegExp(`^(?:(?:${POLITE_START})[\\s,.!]+)+`, 'i');
 const GOING_ON = 'alright|all right|well|then|great|cool|nice|perfect';
 const YES = 'yeah|yes|yep|yup';
-const COMMAND_VERB = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|make|let|let['’]s|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate"
-  + '|(?:slide|pull|push|swing|lift|fold|flip|tilt|turn|spin|stop|pause|play|hold) (?:the|it|that|this|them|both|everything|on|off|listening|reading)|(?:stop|pause)$'
+const COMMAND_VERB = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|make|let|let['’]s|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|erase|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate"
+  + '|(?:slide|pull|push|swing|lift|fold|flip|tilt|turn|spin|stop|pause|play|hold|scrap|ditch) (?:the|it|that|this|those|them|both|everything|on|off|listening|reading)|(?:stop|pause)$'
   + '|the|its?|that|this|i|we|in|from|what|how|where|which|is|are|does|can|could';
 const startWith = (reactions) => {
   const before = `(?:${POLITE_START}|${reactions})[\\s,.!]+`;
@@ -3955,6 +3955,13 @@ function stepsMeant(name, part) {
   // "The hole" is not all of "hole_plate", though "the lid" is all of "top_lid".
   if (!(steps.length === 1 && isCalled(first, said)) && !plain(first.group ?? '').endsWith(said)) return null;
   return others.some((f) => isCalled(f, said)) ? null : steps;
+}
+
+// Whether one name to remove means one whole group or one step, and nothing else has these words in its name or is of that type.
+export function isOnlyNamed(name, part) {
+  const steps = stepsMeant(name, part);
+  const has = (f, t) => [f.group, f.label, f.id, f.type].some((own) => plain(own ?? '').split(' ').some((w) => sameButPlural(w, t)));
+  return steps !== null && !part.features.some((f) => !steps.includes(f) && plain(name).split(' ').every((t) => has(f, t)));
 }
 
 // Whether these steps hold the first body of a piece without all the rest of it, which is built on that body.

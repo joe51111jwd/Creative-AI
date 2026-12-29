@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1421,6 +1421,17 @@ const canReturn = (names) => eachNamed(names) && (allNamed(names).some((f) => f.
 // A pattern for the table of commands that finds the pieces listed after `start`.
 const pieces = (start, fits) => ({ exec: (words, text) => piecesListed(start, words, text, fits) });
 const canRemove = (names) => removalNamed(names, s.part) !== null;
+const REMOVE = 'remove|delete|get rid of|erase|take away|scrap|ditch';
+// The pieces listed after one of these verbs. In front of the camera "that slot" may be one they point at, so then only one thing may have the name.
+const removing = (verbs, fits = canRemove) => {
+  const known = pieces(new RegExp(`^(?:${verbs}) the `), fits);
+  const pointed = pieces(new RegExp(`^(?:${verbs}) (?:that|those) `), (names) => fits(names) && (!camera.live || names.every((name) => isOnlyNamed(name, s.part))));
+  return { exec: (words, text) => known.exec(words, text) ?? pointed.exec(words, text) };
+};
+const REMOVING = removing(REMOVE);
+// "Take the slot away" as "take away the slot".
+const awayFirst = (said) => said.replace(/\btake\s+((?:the|that|those)\s.+)\saway\b/is, 'take away $1');
+const takenAway = (words, text) => (/^take (?:the|that|those) .+ away$/.test(words) ? REMOVING.exec(awayFirst(words), awayFirst(text)) : null);
 const NOT_WANTED = pieces(/^(?:i|we) (?:don't|do not) (?:want|need) the /, canRemove);
 const ANY_MORE = /,?\s+any\s?more(?=(?:[\s,.!]+(?:please|now|for me|again))*[\s,.!]*$)/i;
 // The pieces that "we don't need the lid any more" says can go. "We don't need the lid?" is a question.
@@ -1581,11 +1592,12 @@ const WHOLE_COMMANDS = [
   // Before removing a piece, so that no step with a similar name is taken for "the whole thing".
   NEW_PART,
   NEW_PROJECT,
-  [pieces(/^(?:remove|delete|get rid of) the /, canRemove), (names) => removeNamed(names)],
-  [pieces(/^lose the /, canRemove), (names) => removeNamed(names), () => !claudeAsks()],
+  [REMOVING, (names) => removeNamed(names)],
+  [{ exec: takenAway }, (names) => removeNamed(names)],
+  [removing('lose'), (names) => removeNamed(names), () => !claudeAsks()],
   [{ exec: notWanted }, (names) => removeNamed(names), () => !claudeAsks()], // else it is an answer
-  [pieces(/^take out the /, (names) => canRemove(names) && !anySlides(names)), (names) => removeNamed(names)], // "take out the drawer" may mean sliding it
-  [pieces(/^(?:remove|delete|get rid of|take out) all (?:of )?the /, (names) => removalNamed(names, s.part, true) !== null), (names) => removeNamed(names, true)],
+  [removing('take out', (names) => canRemove(names) && !anySlides(names)), (names) => removeNamed(names)], // "take out the drawer" may mean sliding it
+  [pieces(new RegExp(`^(?:${REMOVE}|take out) all (?:of )?the `), (names) => removalNamed(names, s.part, true) !== null), (names) => removeNamed(names, true)],
   [/^(?:remove|delete|get rid of) this$/, removeClicked, () => clickedStep() !== null && removalOf([clickedStep()], s.part) !== null],
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, movesView(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],

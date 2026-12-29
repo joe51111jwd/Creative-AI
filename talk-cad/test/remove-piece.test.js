@@ -174,4 +174,32 @@ test('"remove all the holes" and "take out the holes" take them out at once, and
   assert.equal(wordsSent(), sent + 1, 'only the change in between went to Claude');
 });
 
+test('"take away", "erase", "scrap" and "delete that" remove a feature at once, and "take off" and "cut out" go to Claude', async () => {
+  const slot = block('slot', 5, { label: 'Slot', op: 'cut', axis: '-Z', at: [0, -12, 25], shape: { kind: 'slot', len: 20, w: 6 } });
+  const rib = block('rib', 5, { label: 'Rib', at: [0, 12, 25], shape: { kind: 'rect', w: 40, h: 4 } });
+  bench.answers = [[slot, rib, block('cover', 4, { group: 'lid', at: [0, 0, 30] })]];
+  await speak('It has a slot, a rib and a lid.');
+  await until(() => document.querySelectorAll('#steps li').length === 5);
+  await idle();
+  const [before, all, sent] = [await part(), await steps(), wordsSent()];
+  for (const [words, name] of [['Take away the slot.', 'slot'], ['Erase the slot.', 'slot'], ['Delete that slot.', 'slot'], ['Scrap the rib.', 'rib'], ['Take the slot away.', 'slot']]) {
+    await speak(words);
+    await saidIs(`The ${name} is removed. Say undo to bring it back.`);
+    assert.deepEqual(await steps(), all.filter((id) => id !== name), words);
+    await speak('Undo.');
+    await until(() => document.querySelectorAll('#steps li').length === 5);
+    assert.deepEqual(await part(), before, words);
+  }
+  assert.equal(wordsSent(), sent, 'none of it went to Claude');
+
+  for (const [i, words] of ['Take the lid off.', 'Cut out the slot.'].entries()) {
+    bench.answers = [[{ say: `What about ${words}` }]];
+    await speak(words);
+    await saidIs(`What about ${words}`);
+    await idle();
+    assert.equal(wordsSent(), sent + i + 1);
+    assert.deepEqual(await steps(), all);
+  }
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

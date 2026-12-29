@@ -3765,25 +3765,33 @@ export function plainWords(text) {
 // What people say to what they see, or to go on, ahead of a command: "yeah, undo that", "great, now open it".
 // "Right" may also begin a name, as in "right side view" or "right door", so it counts only before what begins a command.
 // A verb that may be a thing too, as in "right slide", needs a word such as "the" behind it.
-const POLITE_START = 'no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so';
+const OOPS = "oops|oopsie|whoops|whoopsie|(?:i['’]?m )?sorry(?: about that)?|my bad|h+m+|a+h+|u+gh+|argh";
+const POLITE_START = `no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so|${OOPS}`;
 const START = new RegExp(`^(?:(?:${POLITE_START})[\\s,.!]+)+`, 'i');
 const GOING_ON = 'alright|all right|well|then|great|cool|nice|perfect';
 const YES = 'yeah|yes|yep|yup';
-const COMMAND_VERB = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|make|let|let['’]s|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|erase|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate"
-  + '|(?:slide|pull|push|scoot|swing|lift|fold|flip|tilt|turn|spin|stop|pause|play|hold|scrap|ditch) (?:the|it|that|this|those|them|both|everything|on|off|listening|reading)|(?:stop|pause)$'
-  + '|the|its?|that|this|i|we|in|from|what|how|where|which|is|are|does|can|could';
+const ACTION = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|erase|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate"
+  + '|(?:slide|pull|push|scoot|swing|lift|fold|flip|tilt|turn|spin|stop|pause|play|hold|scrap|ditch) (?:the|it|that|this|those|them|both|everything|on|off|listening|reading)|(?:stop|pause)$';
+const COMMAND_VERB = `${ACTION}|make|let|let['’]s|the|its?|that|this|i|we|in|from|what|how|where|which|is|are|does|can|could`;
+// "I want to undo that", "just undo that": a wish counts only before a verb that begins a command. "Make" is not one of them, as
+// "I want to make the lid open" is about the design, and "just show the lid" may mean only the lid. "Let me open the lid" tells what they do with the real part.
+const HANDLES = "open|close|shut|take(?! (?:it|that|everything) back)|put|pull|push|scoot|slide|swing|lift|raise|lower|fold|flip|tilt|turn|spin|rotate|move|shift|nudge|hold|show|get|bring|remove";
+const WISH_START = "(?:i|we)(?: just)? (?:want|need)(?: you)? to|(?:i|we)(?:['’]d| would)(?: just)? like(?: you)? to|(?:can|could) (?:i|we|you)|(?:would|will) you|go ahead and"
+  + `|let me(?! (?:just )?(?:${HANDLES})\\b)|just(?! show\\b)`;
 const startWith = (reactions) => {
-  const before = `(?:${POLITE_START}|${reactions})[\\s,.!]+`;
+  const wish = `(?:${WISH_START})[\\s,]+`;
+  const before = `(?:(?:${POLITE_START}|${reactions})[\\s,.!]+|${wish}(?=(?:${wish}|(?:${POLITE_START})[\\s,]+)*(?:${ACTION})(?![\\w'’-])))`;
   return new RegExp(`^(?:${before}|right[\\s,.!]+(?=(?:${before}|right[\\s,.!]+)*(?:${COMMAND_VERB})(?![\\w'’-])))+`, 'i');
 };
 const COMMAND_START = startWith(`${GOING_ON}|${YES}`);
 const START_BUT_YES = startWith(GOING_ON);
+const commandStart = (question) => (answersYesNo('yes', question) ? START_BUT_YES : COMMAND_START);
 
 // What is left of plain words after a start such as "no, wait" or "yeah": "no undo that" is "undo that".
 // Only for finding a command, because in "no holes on this side" the "no" matters.
 // After a yes or no `question` a "yes" or "yeah" is its answer, so that stays.
 export function withoutStart(plain, question = '') {
-  return plainWords(plain.replace(answersYesNo('yes', question) ? START_BUT_YES : COMMAND_START, ''));
+  return plainWords(plain.replace(commandStart(question), ''));
 }
 
 const BREAK = /\s*[,.;!?]+(?!\d)\s*|\s+(?:and|then)\b[\s,]*/gi;
@@ -3837,10 +3845,21 @@ const UNDO_ONE = /^(undo( once)?|(undo|revert) (it|that|this)|(undo|revert|take 
 const UNDO_ALL = /^((undo|revert) (everything|it all|all(( of)? (it|that|this))?|all( of)?( the| my| your)? changes)|take (everything|it all) back)$/;
 const UNDO_MANY = /^((undo|revert|take back) ((the )?(last|previous) )?#( (changes?|things?|steps?|edits?))?( you( just)? (made|did))?|(undo|revert)( it| that)? # times?|go back # ?(steps?|changes?|versions?|times?)?)$/;
 
-const REJECTS = /^(i (didn't|did not) mean that|(that's|that is|that was) not what i meant|that wasn't what i meant|(it|that) (was|looked) better before|i liked (it|that) better before|i liked the old (one|version) better|the old (one|version) was better|that made it worse|(that's|that is) worse|change (it|that) back|(put it back (to )?|go back to )(the way|how) it was( before)?)$/;
+const REJECTING = "i (didn't|did not) mean that|(that's|that is|that was) not what i meant|that wasn't what i meant|(it|that) (was|looked) better before|i liked (it|that) better before|i liked the old (one|version) better|the old (one|version) was better|that made it worse|(that's|that is) worse|change (it|that) back|(put it back (to )?|go back to )(the way|how) it was( before)?";
+const REJECTS = new RegExp(`^(?:${REJECTING})$`);
 
 // Whether a whole sentence in plain words rejects the last change without saying undo. What follows it in a longer one says what they do want.
 export const rejectsLast = (plain) => REJECTS.test(plain);
+
+const VERDICT = "(?:(?:that|this|it)(?:'s| is| was| looks| looked)(?: (?:just|all|so|still|completely|totally))* (?:wrong|not right|not it|bad|worse|a mistake)|(?:that|this|it) (?:isn't|wasn't|is not|was not) (?:right|it)|wrong|(?:i|we) (?:don't|do not|didn't|did not) (?:like|want) (?:it|that|this))";
+const VERDICT_START = new RegExp(`^(?:(?:${VERDICT}|${REJECTING})[\\s,.;!]+(?:(?:so|and)[\\s,]+)?)+(?=\\S)`, 'i');
+
+// What follows a verdict, "undo it" in "no, that's wrong, undo it", or null when the sentence starts with none.
+export function afterVerdict(text, question = '') {
+  const said = text.trim().replace(commandStart(question), '');
+  const verdict = VERDICT_START.exec(said.replace(/’/g, "'"));
+  return verdict && said.slice(verdict[0].length);
+}
 
 // How many steps a whole sentence in plain words asks to undo: 2 for "undo the last two changes", Infinity for "undo everything".
 // Null for anything else, such as "undo the two holes on the left".

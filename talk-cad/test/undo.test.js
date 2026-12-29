@@ -586,6 +586,31 @@ test('"never mind" cancels only words without an answer, and is an answer itself
   assert.equal(spoken().length, asked + 4);
 });
 
+test('an undo after an "oops", a wish or a verdict takes back one change and asks nothing', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  await count(0);
+  await told('there is a plate with a wall', [
+    { say: 'A plate.' }, { param: 'wall', value: 2, unit: 'mm', source: 'said', label: 'Wall' },
+    { feature: { id: 'plate', type: 'extrude', depth: 'wall', shape: { kind: 'rect', w: 40, h: 20 } } },
+  ]);
+  const wall = (mm) => dimsAre('40 mm', '20 mm', `${mm} mm`);
+  await wall(2);
+  const asked = spoken().length;
+  await speak('Make the wall 3 mm');
+  await wall(3);
+  for (const words of ['Oops, undo that', 'Sorry, undo that', "That's wrong, undo it", 'No, that is wrong, undo that', 'I want to undo that', 'Just undo that', 'Let me undo that']) {
+    await speak('Make the wall 5 mm');
+    await wall(5);
+    await speak(words);
+    await saidIs('Took that back.');
+    await wall(3);
+  }
+  await wait(2000);
+  await wall(3);
+  assert.equal(spoken().length, asked);
+});
+
 test('a sentence that rejects the last change takes it back, or cancels what has no answer yet, and a longer one goes to Claude', async () => {
   const { page } = bench;
   await page.click('#new');

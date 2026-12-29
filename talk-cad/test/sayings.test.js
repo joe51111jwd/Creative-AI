@@ -122,6 +122,20 @@ test('a command after "yeah" or "great" is followed at once, unless "yeah" answe
   for (const words of ['yeah', 'right', 'right side']) assert.equal(runs(words), false, words);
 });
 
+test('an undo after an "oops", a wish or a verdict is one undo, and a plain "sorry" or a wish for the design is none', () => {
+  const state = STATES[3];
+  const { splits, runs } = appWith(state);
+  const answering = appWith({ ...state, asks: 'Is the lid flat?' });
+  for (const words of ['oops, undo that', 'sorry, undo that', 'I want to undo that', 'just undo that', 'let me undo that', "that's wrong, undo that", 'That was wrong. Undo that.', 'no, that is wrong, undo that', "that's not what I meant, undo that", "that's wrong, undo that, it was better before"]) {
+    assert.deepEqual(splits(words), ['undo that', null], words);
+    assert.deepEqual(answering.splits(words), ['undo that', null], words);
+  }
+  assert.deepEqual(splits("that's wrong, undo that and make the wall 3 mm"), ['undo that', 'make the wall 3 mm']);
+  assert.equal(runs('I want to hide the lid'), 'hideSteps');
+  for (const words of ['sorry', 'oops', "that's wrong", "that's wrong, open the lid", 'I want to make the lid open', 'just the lid', 'let me open the lid']) assert.equal(splits(words), null, words);
+  assert.equal(answering.splits("yeah, that's wrong, undo it"), null);
+});
+
 test('a group is listed only when it has something to say', () => {
   const groups = (i) => appWith(STATES[i]).listed.map(({ group }) => group);
   assert.deepEqual(groups(0), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);

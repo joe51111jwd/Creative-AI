@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -4281,6 +4281,25 @@ test('a "yeah", "right" or "then" before a command is taken off', () => {
   assert.deepEqual(splitSentence('Yeah, undo that and make the wall 3 mm'), ['Yeah, undo that', 'make the wall 3 mm']);
   assert.equal(splitSentence('great, undo that'), null);
   assert.equal(splitSentence('Right, hide the lid and the drawer'), null);
+});
+
+test('an "oops" or a wish before a command is taken off, and stays before anything else', () => {
+  const starts = ['oops,', 'Whoops', 'sorry,', "I'm sorry,", 'Hmm.', 'hm', 'ah,', 'ugh', 'I want to', 'I’d like to', 'let me just', 'just', 'go ahead and', 'can we', 'would you please', 'will you', 'oops, sorry, can you just', 'can you go ahead and'];
+  for (const start of starts) {
+    for (const rest of ['undo that', 'zoom in', 'save it as an stl']) assert.equal(withoutStart(plainWords(`${start} ${rest}`)), rest, `${start} ${rest}`);
+  }
+  for (const said of ['sorry', 'oops', 'hmm', 'just', 'just the lid', 'just a bit more', 'just show the lid', 'i want to make the lid open', 'i want a lid', 'let me see', 'let me open the lid', 'let me just turn it around', 'can we have a lid', 'would you say the wall is 3 mm']) {
+    assert.equal(withoutStart(plainWords(said)), said, said);
+  }
+  assert.equal(withoutStart('sorry yes undo that', 'Is the lid flat?'), 'yes undo that');
+  assert.deepEqual(splitSentence('Go ahead and undo that and make the wall 3 mm'), ['Go ahead and undo that', 'make the wall 3 mm']);
+});
+
+test('what follows a verdict is told from the verdict', () => {
+  const cases = { "That's wrong, undo it": 'undo it', 'That was wrong. Undo that': 'Undo that', 'No, that is wrong, undo that': 'undo that', 'That’s not right, so undo it': 'undo it', "That's not what I meant, undo that": 'undo that' };
+  for (const [said, left] of Object.entries(cases)) assert.equal(afterVerdict(said), left, said);
+  for (const said of ["That's wrong", 'The lid is wrong, undo that', 'Undo that']) assert.equal(afterVerdict(said), null, said);
+  assert.equal(afterVerdict("Yeah, that's wrong, undo it", 'Is the lid flat?'), null);
 });
 
 test('how many steps a sentence asks to undo is read from the whole of it', () => {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -4954,6 +4954,58 @@ test('a size corrected within the sentence counts as last said', () => {
   for (const said of ['make the length 170, no holes', 'make the length 170, no, make a new lid', 'make the length 170, no, 40 for the width', 'make the length 170, no, the width 40',
     'make the wall 3 mm, no, 4 mm holes', 'make the wall 3 mm, no, 4 mm thicker', 'make the wall 3 mm, no, half', 'make the wall 3 mm, no, half a', 'make the wall 3 mm, no, 0 mm', 'make the wall 3 mm, no, -4 mm',
     'make the wall 3 mm, no, 45 degrees', 'make the length 170, no, 180 or 190', 'make the length 170, no', 'is the length 170, no, 180?', 'make the length 170. No, 180']) assert.equal(read(said), null, said);
+});
+
+test('"put the length back to 150" sets it, as "set the length to 150" does', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = withParams({ l: size('Overall length', 160), t: size('Wall thickness', 4), b: size('Box length', 170) });
+  const read = (said, part = p) => quickEdits(said, part)?.map((x) => [x.param, x.value, x.unit]) ?? null;
+  for (const [said, ...lines] of [
+    ['put the length back to 150', ['l', 150, 'mm']],
+    ['set the length back to 150 mm', ['l', 150, 'mm']],
+    ['put the box length back to 150', ['b', 150, 'mm']],
+    ['Change the box length back to 150', ['b', 150, 'mm']],
+    ['can you bring the wall back to 3 mm please?', ['t', 3, 'mm']],
+    ['bring the length back down to 150', ['l', 150, 'mm']],
+    ['put the length back to 150, no, 155', ['l', 155, 'mm']],
+    ['put the length back to 150 and make the wall 3 mm', ['l', 150, 'mm'], ['t', 3, 'mm']],
+    ['make the wall 3 mm and put the length back to 150', ['t', 3, 'mm'], ['l', 150, 'mm']],
+  ]) assert.deepEqual(read(said), lines, said);
+  for (const said of ['move the holes back 5 mm', 'move the wall back to 5 mm', 'put the wall back 5 mm', 'set the back to 5 mm', 'put the lid back', "don't put the length back to 150",
+    'put the wall back to 5 mm from the edge']) assert.equal(read(said), null, said);
+  const back = withParams({ t: size('Wall thickness', 4), b: size('Back wall thickness', 5) });
+  assert.equal(read('put the wall back to 3 mm', back), null, 'either wall may be meant');
+});
+
+test('"put the length back to what it was" gives the size from before its last change', () => {
+  const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
+  const version = (l, t, more = {}) => withParams({ l, t: size('Wall thickness', t), d: size('Hole diameter', 6), ...more });
+  const long = (value, unit) => size('Overall length', value, unit);
+  const past = [version(long(150), 2), version(long(16, 'cm'), 3), version(long(170), 3)];
+  const now = version(long(170), 4);
+  const read = (said, part = now, steps = past) => {
+    const line = sizeBefore(said, part, steps);
+    return line && [line.param, line.value, line.unit];
+  };
+  for (const said of ['put the length back', 'Put the length back to what it was.', 'make the length what it was before', 'change the length back to how it was', 'set the length back to the old value',
+    'bring the overall length back please', 'no, put the length back', 'can you put the length back to what it was?']) assert.deepEqual(read(said), ['l', 16, 'cm'], said);
+  assert.deepEqual(read('change the wall back to what it was'), ['t', 3, 'mm']);
+  for (const said of ['put the lid back', 'put the wall back', 'set the wall back', 'put the wall back to how it was', 'put it back', 'put the hole diameter back', 'put the width back',
+    'put the length and the wall thickness back', 'move the length back', 'put the length back to the wall', 'put the length back?', 'put the length back to 150', "don't put the length back"]) assert.equal(read(said), null, said);
+
+  const said = 'put the length back';
+  assert.equal(read(said, now, []), null, 'it never changed');
+  assert.equal(read(said, now, [version(long(17, 'cm'), 3)]), null, 'only its unit changed');
+  assert.equal(read(said, now, [past[0], { ...past[1], partEnds: true }, past[2]]), null, 'that was another part');
+  assert.deepEqual(read(said, now, [{ ...past[0], partEnds: true }, past[1], past[2]]), ['l', 16, 'cm']);
+  assert.equal(read(said, now, [version(size('Overall length', 3, ''), 3)]), null, 'it was no length then');
+  const two = { x: size('Slot length', 20), y: size('Arm length', 30) };
+  assert.equal(read(said, withParams(two), [withParams({ x: size('Slot length', 10), y: size('Arm length', 10) })]), null, 'two lengths fit');
+
+  const guess = (value) => version(size('Overall length', value, 'mm', 'guess'), 4, { w: size('Overall width', 50, 'mm', 'guess') });
+  const part = guess(170);
+  assert.deepEqual(applySizes(part, [sizeBefore(said, part, [guess(160)])], 170), [], 'the other guesses keep their size');
+  assert.equal(part.params.l.value, 160);
 });
 
 test('"it" is the main thing of a part whose pieces have sizes of their own', () => {

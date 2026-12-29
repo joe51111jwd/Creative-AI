@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1447,7 +1447,7 @@ function keepsExample(text) {
 // Not while it plays, or once a camera, photo or talk session has begun: words are about their own part then.
 function resizesExample(text) {
   if (!s.example || shelved || mode !== 'idle' || splitCommand(text).command) return false;
-  return Boolean(wholeFactor(text, s.part) || stepsMoved(text, s.part, bareUnit()) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params));
+  return Boolean(wholeFactor(text, s.part) || stepsMoved(text, s.part, bareUnit()) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params) || sizeBefore(text, s.part, past));
 }
 
 // The line for "no, 4 mm" right after `last` was changed, or null, also when anything else has changed the model since.
@@ -1568,7 +1568,8 @@ function changeNow(text, last, clicked) {
     return true;
   }
   const corrected = correction(text, last);
-  const sized = corrected ? [corrected] : quickEdits(text, s.part, bareUnit(), s.ask.params);
+  const before = corrected ? null : sizeBefore(text, s.part, past);
+  const sized = corrected || before ? [corrected ?? before] : quickEdits(text, s.part, bareUnit(), s.ask.params);
   const lines = sized ?? guessesConfirmed(text, s.part);
   if (!lines) return false;
   const next = sized && correctable(text, sized, corrected ? last.unit : bareUnit());

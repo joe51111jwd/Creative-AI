@@ -86,6 +86,29 @@ test('"no, 4 mm" corrects the size just changed, as one undo step', async () => 
   await undone();
 });
 
+test('"put the length back to what it was" keeps the change made in between, as one undo step', async () => {
+  const long = { ...part, params: { ...part.params, long: { value: 160, unit: 'mm', label: 'Overall length', source: 'said' } } };
+  long.features = [{ ...part.features[0], shape: { kind: 'rect', w: 'long', h: 20 } }];
+  const sizesAre = (length, wall) => dimsAre(`${length} mm`, '20 mm', `${wall} mm`);
+  const open = (opened) => bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: opened })) });
+  const asked = bench.asked.length;
+  await open(long);
+  await sizesAre(160, 3);
+  await type('make the length 170');
+  await sizesAre(170, 3);
+  await type('make the wall 4 mm');
+  await sizesAre(170, 4);
+  await type('put the length back to what it was');
+  await sizesAre(160, 4);
+  await until(() => document.querySelector('#said').textContent === 'Overall length is 160 mm.');
+  await type('undo');
+  await sizesAre(170, 4);
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length, asked);
+  await open(part);
+  await wallIs(3);
+});
+
 test('with another sentence between the two, the correction goes to Claude', async () => {
   await type('make the wall 5 mm');
   await wallIs(5);

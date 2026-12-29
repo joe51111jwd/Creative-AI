@@ -2690,16 +2690,27 @@ function againCounts(text) {
   return w.some((t) => Object.hasOwn(GROWS, t) || Object.hasOwn(SHRINKS, t) || /^(?:further|farther|closer|rounder|softer|sharper|round|rounded|sharp)$/.test(t)) && !readSizes(text).sizes.length;
 }
 
+// "Put the length back to 150" as "set the length to 150", and "bring the length back up to 150" as "bring the length up to 150".
+// "Set the back to 150" is about the back itself, and so may "set the wall back to 4" be when there is a "Back wall thickness".
+const BACK_TO = /\b(?:put|set|change|bring)\s+(?<name>(?:(?!\b(?:and|then|put|set|change|bring|make)\b)[^\d,.;:!?])+?)(?<!\b(?:the|its|left|right|at|on|of))\s+back\s+(?<way>(?:up|down)\s+)?(?=to\s)/gi;
+function withoutBack(text, part) {
+  return text.replace(BACK_TO, (all, name, way) => {
+    const named = words(name).filter((t) => !FILLER.has(t));
+    if (labelled(part).some(([, , label]) => label.includes('back') && named.every((t) => label.some((other) => sameButPlural(other, t))))) return all;
+    return `${way ? 'bring' : 'set'} ${name} ${way ?? ''}`;
+  });
+}
+
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
 // "160 by 40 by 30" is read by overallSizes().
 // "Make the width half the length" is read by sizeByOther().
 // "The width and height are both 50" is read by sameForEach().
 // Words such as "roughly" and "I think" are read by withoutDoubt(), and those that add nothing are dropped by withoutExtras().
 // "170, no, 180" is read by withLastSize(), ahead of all of these.
-// A start such as "sorry" or "no wait" is left out.
+// A start such as "sorry" or "no wait" is left out, and the "back" of "put the length back to 150" by withoutBack().
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
 export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
-  const said = withLastSize(withoutExtras(spoken.replace(CORRECTING_START, '')));
+  const said = withLastSize(withoutExtras(withoutBack(spoken.replace(CORRECTING_START, ''), part)));
   const text = withoutDoubt(equalsAsWord(uncounted(said)));
   if (changesInstead(text)) return null;
   const one = quickEdit(text, part, fallbackUnit, asked);
@@ -2780,6 +2791,32 @@ function sizeConfirmed(name, labels) {
   const exact = labelledJust(said, labels);
   const fits = exact.length ? exact : sizesNamed(labels, said, (t) => GENERAL.has(t), false);
   return fits.length === 1 ? fits[0] : null;
+}
+
+// The ways to ask for the size from before without its number: "put the length back", "change the wall back to what it was",
+// "make the length what it was before". Without a `value` in it the sentence may be about a place, as in "set the shelf back".
+const PLEASE = new RegExp(`^(?:(?:${POLITE}|no|oh) )*(?<asks>(?:(?:can|could|would) you|(?:can|could) we|i(?: want|'d like| would like)(?: you)? to) (?:(?:just|please|now) )*)?`);
+const IT_WAS = '(?:it|they) (?:was|were|used to be|had been)';
+const SIZE_BACK = new RegExp(`^(?:put|set|change|bring|make) (?<name>.+?) (?:(?:back )?(?:to )?(?:(?<value>what ${IT_WAS}|(?:the|its|their) (?:old|previous|last|former) (?:size|value))|how ${IT_WAS}|the way ${IT_WAS})(?: before)?|back)$`);
+
+// The line that gives the size named in such a sentence the value it had before its last change, or null when it says
+// anything else, when the name fits no size or several, or when the size never changed. `past` holds the undo steps, the newest last.
+export function sizeBefore(spoken, part, past) {
+  const said = words(withoutExtras(spoken.replace(CORRECTING_START, ''))).join(' ');
+  const [start, asks] = PLEASE.exec(said);
+  const { name, value } = SIZE_BACK.exec(said.slice(start.length))?.groups ?? {};
+  if (!name || (spoken.includes('?') && !asks)) return null;
+  if (!value && !name.split(' ').some((t) => NAMES_SIZE.has(t))) return null;
+  const [param, now] = sizeConfirmed(name, labelled(part)) ?? [];
+  if (!param) return null;
+  for (const version of past.toReversed()) {
+    if (version.partEnds) return null; // from here on it is another part
+    const old = Object.hasOwn(version.params, param) ? version.params[param] : null;
+    if (!old || Math.abs(toBase(old.value, old.unit) - toBase(now.value, now.unit)) < 1e-6) continue;
+    // The source stays as it is: a guess put back is no measurement, which would scale the other guesses.
+    return wrongKind(now, old.unit) ? null : { param, value: old.value, unit: old.unit, source: now.source, label: withoutScrew(now.label) };
+  }
+  return null;
 }
 
 // The guesses that a sentence such as "the wall thickness is right" confirms, as lines with the values they have.

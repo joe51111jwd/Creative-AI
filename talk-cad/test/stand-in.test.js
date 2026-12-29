@@ -106,6 +106,10 @@ test('when the full answer fails the stand-in stays, and the next try takes its 
 
 const at = (x, line) => ({ feature: { ...line.feature, at: [x, 0, 9] } });
 const left = (prompt) => [at(-25, boss(idIn(prompt), 5)), { say: 'A post.' }];
+// A full request waits for its pictures, so on a slow computer the quick answer may show before it goes out.
+const fullAsked = async (n) => {
+  for (const end = Date.now() + 9000; bench.asked.length < n; await wait(50)) assert.ok(Date.now() < end, 'no full request went out');
+};
 const hasStep = (id) => until((want) => JSON.parse(localStorage.getItem('talk-cad')).part.features.some((f) => f.id === want), id);
 
 test('a sentence shows while the answer before it is still on its way, and each keeps an undo of its own', async () => {
@@ -119,6 +123,7 @@ test('a sentence shows while the answer before it is still on its way, and each 
   const full = bench.asked.length;
   await speak('There is a hole near the edge of it.');
   await count(3);
+  await fullAsked(full + 1);
   const began = Date.now();
   await speak('There is a tall post at the left end.');
   await count(4);
@@ -208,6 +213,7 @@ test('every sentence during a long answer gets its stand-in, and one answer then
   ];
   await speak('There is a hole near the edge of it.');
   await until(() => document.querySelector('#said').classList.contains('busy'));
+  await fullAsked(full + 1);
   for (const [words, steps] of [['There is a tall post at the left end.', 2], ['There is a round knob at the right end.', 3]]) {
     const began = Date.now();
     await speak(words);
@@ -325,9 +331,6 @@ test('a quick answer that has begun to show, or is for words already being answe
 });
 
 const idsIn = (prompt) => [...new Set(news(prompt).match(/\bnew_\d+(?=")/g))];
-const askedAgain = async (n) => {
-  for (const end = Date.now() + 9000; bench.asked.length < n; await wait(50)) assert.ok(Date.now() < end, 'no full request went out');
-};
 
 test('the full request names the stand-in of a sentence whose quick question still has to wait', async () => {
   await idle();
@@ -350,7 +353,7 @@ test('the full request names the stand-in of a sentence whose quick question sti
   await speak('There is a round knob at the right end.');
   await wait(400);
   first.open();
-  await askedAgain(full + 2);
+  await fullAsked(full + 2);
   assert.equal(bench.quick.length, asked + 2, 'the third quick question still waits');
   half.open();
   await count(3);
@@ -536,7 +539,7 @@ test('a quick question is stopped once at most, also when the full answer for it
   await speak('There is a small pin on top of it.');
   await wait(400);
   first.open();
-  await askedAgain(full + 2);
+  await fullAsked(full + 2);
   await speak('There is a short peg on top of it.');
   await wait(400);
   assert.equal(bench.quick.length, asked + 3, 'the shared one is left to finish');

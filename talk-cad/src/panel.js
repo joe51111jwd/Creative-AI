@@ -54,12 +54,17 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     let before; // what the box said, and the size it stood for, when they went into it
     const input = el('input', { id: `size-${name}`, inputMode: 'text', autocomplete: 'off', spellcheck: false });
     input.onfocus = () => {
-      before = { text: input.value, p };
+      before = { text: input.value, p: { ...p } };
       input.select();
       onFocus(name);
     };
     input.onkeydown = (e) => {
-      if (e.key === 'Enter') input.blur();
+      if (e.key === 'Enter') {
+        // The browser reports no change when the text is the same, so a guess that is right is confirmed here.
+        const right = input.value === before.text && last.part.params[name]?.source === 'guess';
+        input.blur();
+        if (right) onSize(name, before.p.value, before.p.unit);
+      }
       if (e.key === 'Escape') {
         input.value = before.text;
         input.blur();
@@ -83,6 +88,7 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
       row.className = `${p.source === 'guess' ? 'guess' : ''} ${asked ? 'asked' : ''}`;
       label.textContent = p.label;
       if (input !== document.activeElement) input.value = text(p);
+      input.title = p.source === 'guess' ? 'Press Enter if this is right' : '';
       from.textContent = FROM[p.source];
       if (p.conflict) ruler.textContent = `The ruler looked like ${formatSize(p.conflict.value, p.conflict.unit)}. `;
       if (!p.conflict) conflict.remove();

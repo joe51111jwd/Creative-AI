@@ -72,6 +72,50 @@ test('a spoken size and a hidden step say so too', async () => {
   await dimsAre(...WHOLE);
 });
 
+test('Enter on a guess that is right confirms it, and leaving the box does not', async () => {
+  const { page } = bench;
+  const part = emptyPart();
+  for (const beat of EXAMPLE) for (const line of beat.lines) applyLine(part, line);
+  part.params.back_up.value = 20.123456;
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  const box = size('Back hole height');
+  const from = (words) => until((w) => document.querySelector('#size-back_up').parentNode.querySelector('.from').textContent === w, words);
+  const left = (words) => until((w) => document.querySelector('#guess-count').textContent === w, words);
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part.params.back_up);
+  await until(() => document.querySelector('#size-back_up').value.startsWith('20.1'));
+  await left('2 still guesses');
+  const shown = await box.inputValue();
+  assert.equal(await box.getAttribute('title'), 'Press Enter if this is right');
+
+  for (const leave of [() => box.press('Tab'), () => box.press('Escape'), () => page.click('#guess-count')]) {
+    await box.focus();
+    await leave();
+    await until(() => document.activeElement.id !== 'size-back_up');
+    await from('guess');
+    await left('2 still guesses');
+  }
+
+  await box.press('Enter');
+  await from('typed');
+  await left('1 still a guess');
+  assert.equal(await box.inputValue(), shown);
+  assert.equal(await box.getAttribute('title'), '');
+  const { value, unit, source } = await kept();
+  assert.deepEqual({ value, unit, source }, { value: 20.123456, unit: 'mm', source: 'typed' });
+  await dimsAre(...WHOLE);
+
+  await box.press('Enter'); // no longer a guess, so there is nothing more to undo
+  await page.click('#undo');
+  await from('guess');
+  await left('2 still guesses');
+
+  await type('Back hole height', '21');
+  await from('typed');
+  await page.click('#undo');
+  await from('guess');
+  assert.equal(await box.inputValue(), shown);
+});
+
 test('a step Claude gets wrong is counted, not said', async () => {
   const { page } = bench;
   bench.answers = [[{ say: 'A peg.' }, { feature: { id: 'peg', label: 'Peg', type: 'extrude', depth: 0, shape: { kind: 'rect', w: 5, h: 5 } } }], [{ say: 'Left as it is.' }]];

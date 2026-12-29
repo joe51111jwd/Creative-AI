@@ -10,6 +10,7 @@ const MOST = 600; // lines to try
 const FEW = 8; // triangles that are looked at one by one
 const PAD = 1e-3; // mm around a box of triangles, far more than a line that just touches one can be off
 const PLACES = 40; // of those where two surfaces cross, so many are looked at
+const AROUND = 0.4137; // mm around a place where surfaces may meet, odd so that its sides hardly lie in a face
 const STRIDES = 60; // a line along the material of a body is followed for so many steps each way
 
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -20,6 +21,8 @@ const unit = (a) => {
   const long = Math.hypot(...a);
   return long > 1e-12 ? a.map((v) => v / long) : null;
 };
+// Lines to look along from a point, off the ways that faces often lie.
+const WAYS = [[0.36, 0.48, 0.8], [0.81, -0.33, 0.48], [-0.47, 0.79, 0.39], [0.13, 0.21, -0.97], [0.97, 0.17, 0.11], [-0.19, -0.96, 0.2]].map(unit);
 const normalOf = ([a, b, c]) => cross(minus(b, a), minus(c, a));
 
 function boxOf(triangles) {
@@ -36,6 +39,9 @@ function boxOf(triangles) {
 }
 
 const boxesApart = (a, b, gap) => [0, 1, 2].some((k) => a[0][k] > b[1][k] + gap || b[0][k] > a[1][k] + gap);
+
+const goesAround = (a, b) => [0, 1, 2].every((k) => a[0][k] < b[0][k] && b[1][k] < a[1][k]);
+const size = ([low, high]) => Math.hypot(...minus(high, low));
 
 /** The triangles of a closed body, all facing outwards. */
 export function meshed(triangles) {
@@ -80,8 +86,56 @@ function listsApart(as, bs, gap) {
 
 /** Whether the surfaces of two bodies surely do not meet, and `a` does not go around `b`. */
 export function surfacesApart(a, b) {
-  const goesAround = [0, 1, 2].every((k) => a.box[0][k] < b.box[0][k] && b.box[1][k] < a.box[1][k]);
-  return !goesAround && listsApart(a.triangles, b.triangles, CLEAR);
+  return !goesAround(a.box, b.box) && listsApart(a.triangles, b.triangles, CLEAR);
+}
+
+const joined = (a, b) => [a[0].map((v, k) => Math.min(v, b[0][k])), a[1].map((v, k) => Math.max(v, b[1][k]))];
+
+// The boxes with this one added, and all that it touches made one with it.
+function withBox(boxes, box) {
+  const touched = boxes.find((other) => !boxesApart(other, box, 0));
+  return touched ? withBox(boxes.filter((other) => other !== touched), joined(touched, box)) : [...boxes, box];
+}
+
+/**
+ * Boxes outside which the surfaces of two bodies surely do not meet, none of them touching another.
+ * Null as soon as one of them has more than `most` mm3.
+ */
+export function meetingPlaces(a, b, most) {
+  let places = [];
+  const left = [[treeFor(a), treeFor(b)]];
+  while (left.length) {
+    const [s, t] = left.pop();
+    if (boxesApart(s.box, t.box, CLEAR)) continue;
+    if (s.halves && (!t.halves || size(s.box) >= size(t.box))) {
+      left.push(...s.halves.map((half) => [half, t]));
+      continue;
+    }
+    if (t.halves) {
+      left.push(...t.halves.map((half) => [s, half]));
+      continue;
+    }
+    for (const one of s.triangles) {
+      for (const two of t.triangles) {
+        const [p, q] = [boxOf([one]), boxOf([two])];
+        if (boxesApart(p, q, CLEAR) || trianglesApart(one, two, CLEAR)) continue;
+        const place = [p[0].map((v, k) => Math.max(v, q[0][k]) - AROUND), p[1].map((v, k) => Math.min(v, q[1][k]) + AROUND)];
+        if (places.some((box) => goesAround(box, place))) continue;
+        places = withBox(places, place);
+        if (places.some((box) => minus(box[1], box[0]).reduce((all, v) => all * v, 1) > most)) return null;
+      }
+    }
+  }
+  return places;
+}
+
+/** Whether a point lies in a body, or null when the mesh does not tell for sure. */
+export function holdsPoint(body, p) {
+  for (const way of WAYS) {
+    const found = stretches(body, p, way);
+    if (found && found.flat().every((at) => Math.abs(at) > LONG)) return within(found, 0);
+  }
+  return null;
 }
 
 // Whether a line runs through a box that is `pad` larger on every side.
@@ -110,13 +164,17 @@ function treeOf(triangles) {
   return { box, halves: [treeOf(sorted.slice(0, half)), treeOf(sorted.slice(half))] };
 }
 
-const trees = new WeakMap(); // body -> its tree, made for the first line
+const trees = new WeakMap(); // body -> its tree, made when it is first needed
+
+function treeFor(body) {
+  if (!trees.has(body)) trees.set(body, treeOf(body.triangles));
+  return trees.get(body);
+}
 
 // The triangles that a line may meet.
 function alongLine(body, from, way) {
-  if (!trees.has(body)) trees.set(body, treeOf(body.triangles));
   const found = [];
-  const left = [trees.get(body)];
+  const left = [treeFor(body)];
   while (left.length) {
     const { box, triangles, halves } = left.pop();
     if (!crosses(box, from, way, PAD)) continue;

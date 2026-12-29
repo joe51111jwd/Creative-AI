@@ -187,6 +187,31 @@ test('a lid with the groove closes on the neck without touching it, and screws o
   assert.ok(build(lid, inside).volume - measureVolume(cap) > 100);
 });
 
+const winds = { type: 'thread', at: [0, 0, 55], d: 63, pitch: 4, h: 13, depth: 1.5 };
+const jar = [{ id: 'jar', type: 'cylinder', d: 60, h: 70, hollow: { t: 3, open: '+Z' } }, { id: 'winds', ...winds }];
+const cap = { id: 'cap', group: 'lid', type: 'cylinder', at: [0, 0, 54], d: 70, h: 19 };
+const room = { id: 'room', group: 'lid', type: 'cylinder', op: 'cut', at: [0, 0, 53], d: 60.8, h: 17 };
+const slot = { id: 'slot', group: 'lid', ...winds, op: 'cut', gap: 0.4 };
+
+test('a jar with a screw lid is built in under six seconds of processor time', () => {
+  const start = process.cpuUsage();
+  const out = build(...jar, cap, room, slot);
+  const { user, system } = process.cpuUsage(start);
+  assert.ok((user + system) / 1e6 < 6, `took ${(user + system) / 1e6} s`);
+  assert.deepEqual(texts(out), []);
+  assert.equal(kernel.body().solids.length, 2);
+  near(out.volume, 70359, 5);
+});
+
+test.slow('a screw lid that runs into its jar is reported', () => {
+  const crash = /"lid" and the fixed body run through each other/;
+  const told = (...lid) => texts(build(...jar, ...lid)).join();
+  assert.match(told(cap, { ...room, d: 58 }, slot), crash, 'too narrow for the neck');
+  assert.match(told(cap, room, { ...slot, at: [0, 0, 57] }), crash, 'a groove half a turn off');
+  const pin = { id: 'pin', group: 'lid', type: 'cylinder', at: [28.5, 0, 69], d: 2, h: 3 };
+  assert.match(told(cap, room, slot, pin), crash, 'a pin that goes into the rim');
+});
+
 test('the groove comes out at the open end, whichever way the thread points', () => {
   const [, cap] = twoPieces(neck, { ...ridge, axis: '-Z', at: [0, 0, 16] }, lid, inside, { ...groove, axis: '-Z', at: [0, 0, 16] });
   const [bottle] = kernel.body().solids;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { meshed, surelyThrough, surfacesApart } from '../src/through.js';
+import { holdsPoint, meetingPlaces, meshed, surelyThrough, surfacesApart } from '../src/through.js';
 
 // A box from one corner to the other, as twelve triangles.
 function box([x, y, z], [X, Y, Z], inwards = false) {
@@ -53,6 +53,26 @@ test('surfaces are apart only where they surely do not meet', () => {
   assert.equal(surfacesApart(solid([5, 5, 0.1], [30, 20, 15]), outer), false);
   assert.equal(surfacesApart(bar, outer), false);
   assert.equal(surfacesApart(solid([-5, -5, -5], [50, 40, 30]), outer), false, 'it goes around the other');
+});
+
+test('the places where surfaces may meet are told one by one', () => {
+  const block = solid([0, 0, 0], [40, 30, 20]);
+  assert.deepEqual(meetingPlaces(block, solid([0, 0, 20.3], [40, 30, 30]), Infinity), []);
+  const table = meshed([...box([1, 1, 20], [5, 5, 30]), ...box([30, 20, 19], [35, 25, 30])]);
+  const places = meetingPlaces(block, table, Infinity).sort((a, b) => a[0][0] - b[0][0]);
+  assert.equal(places.length, 2);
+  const holds = ([low, high], p) => p.every((v, k) => low[k] < v && v < high[k]);
+  for (const p of [[1, 1, 20], [5, 5, 20]]) assert.ok(holds(places[0], p), 'where they touch');
+  for (const p of [[30, 20, 20], [35, 25, 20]]) assert.ok(holds(places[1], p), 'where one goes into the other');
+  assert.ok(places.every(([low, high]) => low[2] > 17 && high[2] < 22));
+  assert.equal(meetingPlaces(block, table, 5), null, 'they are too large');
+});
+
+test('a point is in the material of a body, out of it, or too close to its surface to tell', () => {
+  assert.equal(holdsPoint(walls, [1, 15, 10]), true);
+  assert.equal(holdsPoint(walls, [20, 15, 10]), false, 'in the space inside');
+  assert.equal(holdsPoint(walls, [50, 15, 10]), false);
+  assert.equal(holdsPoint(walls, [0.01, 15, 10]), null);
 });
 
 test('a gap is seen whichever way two bodies are turned', () => {

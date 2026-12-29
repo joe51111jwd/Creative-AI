@@ -10,7 +10,7 @@ import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, limitFault, paramsUsed, scopeOf } from './model.js';
 import { driversIn, restOf, roundOf } from './motion.js';
 import { shadesOf } from './shades.js';
-import { meshed, OFF, surelyThrough, surfacesApart, toTriangle } from './through.js';
+import { holdsPoint, meetingPlaces, meshed, OFF, surelyThrough, surfacesApart, toTriangle } from './through.js';
 import { findTouch, SLIVER } from './touch.js';
 
 const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
@@ -7121,11 +7121,36 @@ export function createKernel(r) {
 
   const sidesOf = ([from, to]) => add(to, from, -1);
 
+  // Whether two bodies surely have nothing in common, though they may touch. Cutting curved surfaces that wind closely
+  // past each other, as a thread does in its groove, takes seconds. So only the places where the meshes come close are cut.
+  function surelyClear(a, b, room) {
+    const [p, q] = [a, b].map(meshOf);
+    const places = meetingPlaces(p, q, sidesOf(room).reduce((all, v) => all * v, 1) / 4);
+    if (!places) return false;
+    for (const place of places) {
+      const [one, two] = [a, b].map((s) => s.intersect(r.makeBox(...place)));
+      // Both have a surface there, so a part that is empty went wrong.
+      if (![one, two, one.intersect(two)].every((s, i) => (r.measureVolume(s) > 1e-6) === i < 2)) return false;
+    }
+    // Where no surfaces cross, one can still lie wholly in the other.
+    const outOf = (body, mesh) => [...r.iterTopo(body.wrapped, 'shell')].every((shell) => {
+      for (const edge of r.cast(shell).edges.slice(0, LOOKS)) {
+        const held = holdsPoint(mesh, edge.pointAt(0.37).toTuple());
+        if (held !== null) return !held;
+      }
+      return false;
+    });
+    return outOf(a, q) && outOf(b, p);
+  }
+
+  const isFreeform = (body) => body.faces.some((face) => /BSPLINE|BEZIER|OTHER/.test(face.geomType));
+
   // How deep two bodies run through each other, along which axis and with what volume, or null.
   function sharedBy(a, b) {
     const [p, q] = [a, b].map(looseBox);
     const room = [p[0].map((v, k) => Math.max(v, q[0][k])), p[1].map((v, k) => Math.min(v, q[1][k]))];
     if (Math.min(...sidesOf(room)) < SLIVER.deep) return null;
+    if ([a, b].every(isFreeform) && surelyClear(a, b, room)) return null; // the others are cut quickly
     // A thin skin around a tight pin has a large box, so its thickness is what tells.
     const thick = (s) => 2 * r.measureVolume(s) / r.measureArea(s);
     const common = pieces(a.intersect(b, { simplify: false })).filter((s) => thick(s) >= SLIVER.deep);

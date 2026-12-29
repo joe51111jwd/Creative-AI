@@ -4765,6 +4765,20 @@ export function jointsNamed(name, part) {
   return withoutTakenAlong(pair || several(said), part);
 }
 
+const isPartName = (name, part) => plain(name) === plain(part.name);
+
+const MOVEMENT = /^(?:turn|rotation|swivel|spin|pan|tilt|twist|bend|hinge|pivot|slide)$/;
+
+// The joints that a name means where it can only be about moving: as jointsNamed(), or else the one joint called that and a movement, as "the base"
+// is for "base_turn", which moves what stands on the base. Not for what is removed, hidden or saved: there "the base" is the body itself.
+function jointsMoved(name, part) {
+  const named = jointsNamed(name, part);
+  if (named.length) return named;
+  const start = `${plain(name)} `;
+  const fits = workingJoints(part).filter(({ id }) => plain(id).startsWith(start) && MOVEMENT.test(plain(id).slice(start.length)));
+  return fits.length === 1 ? fits : [];
+}
+
 // Whether a name means one moving piece, all of the part, or in the plural every piece of a kind. "Door" is not clear with a left and a right one.
 function movesOnePiece(name, part) {
   const joints = jointsOfOne(name, part);
@@ -4774,7 +4788,8 @@ function movesOnePiece(name, part) {
 
 // The names of the pieces that a name means, to say what happened to them: ["lid", "drawer"] for "lid and the drawer". Null when it is that of one piece.
 export function severalNamed(name, part) {
-  return jointsOfOne(name, part).length ? null : plain(name).split(LISTED);
+  const isOne = jointsOfOne(name, part).length || (!jointsNamed(name, part).length && jointsMoved(name, part).length);
+  return isOne ? null : plain(name).split(LISTED);
 }
 
 const FAR = 'half[ -]?way|all the way|fully|completely|(?:a (?:little )?bit|a little)(?: (?:more|further))?|more|further';
@@ -4966,7 +4981,7 @@ export function turnedTo(plain, part) {
   if (!said) return null;
   const { name, back, way, minus } = said.groups;
   if (back && minus && way !== 'to') return null; // "back minus 30 degrees" may mean either way
-  const joints = jointsNamed(name, { ...part, name: '' });
+  const joints = (isPartName(name, part) ? jointsNamed : jointsMoved)(name, { ...part, name: '' });
   if (!joints.length || joints.some((j) => j.type === 'slide')) return null;
   const angle = minus ? 0 - size.value : size.value;
   return { name, joints, places: joints.map((j) => within(j, way === 'to' ? angle : j.now + (back ? -angle : angle))) };
@@ -5158,7 +5173,7 @@ export function howFarAsked(plain, part) {
     const said = asked.exec(plain)?.groups;
     if (!said) continue;
     const name = said.piece ?? said.moved;
-    const joints = jointsNamed(name, part);
+    const joints = jointsMoved(name, part);
     if (joints.length !== 1 || severalNamed(name, part)) continue; // "both doors" may be one joint that takes the other along
     const joint = placedJoints(part).find((j) => j.id === joints[0].id);
     if (joint && (!type || (type === 'slide') === (joint.type === 'slide'))) return { name, goes, joint };

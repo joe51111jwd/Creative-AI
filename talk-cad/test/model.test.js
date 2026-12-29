@@ -5620,6 +5620,36 @@ test('a piece on a hinge turns by an angle from where it stands, or to one, held
   assert.deepEqual(turned('Turn the crank 90 degrees'), ['crank', 'crank', 190], 'a piece with the same name as the part');
 });
 
+test('a joint called after the piece it stands on and a movement is meant by the name of that piece, only to move it', () => {
+  const joint = (id, group, more) => ({ id, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: 0, max: 180, now: 0, ...more });
+  const arm = (...joints) => ({ ...emptyPart(), name: 'Arm', features: ['base', ...joints.map((j) => j.group)].map((group) => ({ id: `${group}_body`, group, type: 'cylinder', d: 5, h: 5 })), joints });
+  const p = arm(joint('base_turn', 'turn'), joint('wrist_tilt', 'hand'), joint('wrist_twist', 'gripper'), joint('rail_slide', 'carriage', { type: 'slide' }), joint('elbow_cover', 'cap'));
+  const turned = (said, part = p) => {
+    const to = turnedTo(plainWords(said), part);
+    return to && [to.name, to.joints.map((j) => j.id).join(), ...to.places];
+  };
+  const asked = (said, part = p) => {
+    const found = howFarAsked(plainWords(said), part);
+    return found && howFarSaid(found, part, 'mm');
+  };
+  assert.deepEqual(turned('Turn the base 90 degrees'), ['base', 'base_turn', 90]);
+  assert.deepEqual(turned('Rotate the base to 45 degrees'), ['base', 'base_turn', 45]);
+  assert.deepEqual(turned('Turn the wrist tilt 30 degrees'), ['wrist tilt', 'wrist_tilt', 30]);
+  assert.equal(asked('How far does the base turn?'), 'The base turns to 180 degrees. It is at 0 now.');
+  assert.equal(asked('how far does the rail slide'), 'The rail slides out to 180 mm. It is at 0 mm now.');
+  assert.equal(severalNamed('base', p), null, '"the base is", not "the base are"');
+  for (const said of ['Turn the wrist 90 degrees', 'Turn the rail 90 degrees', 'Turn the elbow 90 degrees', 'Turn the bas 90 degrees']) assert.equal(turned(said), null, said);
+  for (const said of ['how far does the wrist turn', 'how far does the elbow turn']) assert.equal(asked(said), null, said);
+
+  for (const word of ['rotation', 'swivel', 'spin', 'pan', 'tilt', 'twist', 'bend', 'hinge', 'pivot']) assert.deepEqual(turned('turn the lamp foot 90 degrees', arm(joint(`lamp_foot_${word}`, 'head'))), ['lamp foot', `lamp_foot_${word}`, 90], word);
+  assert.equal(turned('turn the arm 90 degrees', arm(joint('arm_turn', 'top'))), null, 'the whole part');
+  assert.deepEqual(turned('turn the base 90 degrees', arm(joint('base_turn', 'turn'), joint('foot', 'base'))), ['base', 'foot', 90], 'a joint that moves the base itself goes first');
+
+  assert.deepEqual(jointsNamed('base', p), []);
+  assert.deepEqual(stepsNamed('base', p).map((f) => f.id), ['base_body']);
+  assert.deepEqual(removalNamed(['base'], p).steps, ['base_body']);
+});
+
 test('a piece on a hinge turns to an angle below 0, or takes one away, with the sign spoken or written', () => {
   const turned = (said, min, max, now) => {
     const joint = { id: 'shoulder_hinge', group: 'shoulder', min, max, now };

@@ -40,13 +40,17 @@ async function say(names) {
   }
   return requests;
 }
+// A first sketch is filled in by itself a moment after the last answer. Words said while that runs do not go side by side.
+async function filledIn() {
+  await until(() => document.querySelector('#rough-tag').hidden);
+  await idle();
+}
 async function newBlock() {
   bench.answers = [block];
   bench.quicks = [];
   await speak('It is a small flat block.');
   await dimsAre('77 mm', '20 mm', '10 mm');
-  await until(() => document.querySelector('#rough-tag').hidden);
-  await idle();
+  await filledIn();
 }
 
 test('three sentences during one answer have a full request each, and each goes in as soon as it has ended', async () => {
@@ -109,7 +113,7 @@ test('two sentences that wait for the first sketch get a full request each as so
   gates.post.open();
   gates.groove.open();
   await idsAre('body', ...names);
-  await idle();
+  await filledIn();
   for (const left of [2, 1]) {
     await undo();
     await count(left);
@@ -125,7 +129,7 @@ test('two that belong together share one', async () => {
   assert.ok(news(prompt).includes('It is 6 mm wide.'));
   gates.groove.open();
   await idsAre('body', 'groove');
-  await idle();
+  await filledIn();
   assert.equal(bench.asked.slice(from).filter((a) => news(a.prompt).includes('It is 6 mm wide.')).length, 1);
   await undo();
   await count(1);

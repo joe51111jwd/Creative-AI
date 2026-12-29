@@ -12,6 +12,7 @@ const SKETCH = {
   Z: { u: [1, 0, 0], n: [0, 0, 1], sign: 1 },
 };
 const TOL = 1e-3;
+const MESH = 0.1; // how far the mesh that walls are checked with may be off the faces
 const OWN = ['extrude', 'cylinder', 'revolve', 'loft']; // steps that take "round" and "hollow"
 
 const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend"
@@ -1375,6 +1376,137 @@ export function createKernel(r) {
 
   const tooThick = (t) => new Error(`a wall of ${+t.toFixed(2)} mm does not fit`);
 
+  // Points along the edges of a face, about `step` apart.
+  const alongEdges = (face, step) => face.edges.flatMap((e) => {
+    const [least, most] = e.geomType === 'LINE' ? [2, 8] : [12, 24];
+    const n = Math.min(most, Math.max(least, Math.ceil(e.length / step)));
+    return Array.from({ length: n + 1 }, (_, i) => e.pointAt(i / n).toTuple());
+  });
+
+  // Points spread over a face, one for each cube of `step`: from its mesh and between the far corners of that.
+  function across(face, foot, step) {
+    const { vertices, triangles } = face.mesh({ tolerance: MESH, angularTolerance: 0.5 });
+    r.getOC().BRepTools.Clean(face.wrapped, false); // a coarse mesh would make the boxes of the body inexact
+    const found = new Map();
+    const keep = (p, exact) => {
+      const cube = p.map((v) => Math.floor(v / step)).join();
+      if (!found.has(cube)) found.set(cube, exact ? p : foot(p)?.at ?? p);
+    };
+    const split = (a, b, c) => {
+      const [far, p, q, o] = [[a, b, c], [b, c, a], [c, a, b]].map(([x, y, z]) => [dist(x, y), x, y, z]).sort((x, y) => y[0] - x[0])[0];
+      if (far <= step) return;
+      const mid = between(p, q);
+      keep(mid, false);
+      split(p, mid, o);
+      split(mid, q, o);
+    };
+    const corners = Array.from({ length: vertices.length / 3 }, (_, i) => vertices.slice(i * 3, i * 3 + 3));
+    corners.forEach((p) => keep(p, true));
+    for (let i = 0; i < triangles.length; i += 3) split(...[0, 1, 2].map((k) => corners[triangles[i + k]]));
+    return [...found.values()];
+  }
+
+  // Finds the nearest point on the surface of a face, or null where that lies past its ends.
+  function footOn(face) {
+    const oc = r.getOC();
+    const surface = oc.BRep_Tool.Surface(face.wrapped);
+    const { UMin, UMax, VMin, VMax } = oc.BRepTools.UVBounds(face.wrapped, 0, 0, 0, 0);
+    const tool = new oc.GeomAPI_ProjectPointOnSurf();
+    tool.Init(surface, UMin, UMax, VMin, VMax, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
+    const foot = (p) => {
+      const from = new oc.gp_Pnt(...p);
+      try {
+        tool.Perform(from);
+        if (!tool.IsDone() || !tool.NbPoints()) return null;
+        const near = tool.NearestPoint();
+        const at = [near.X(), near.Y(), near.Z()];
+        near.delete();
+        return { at, away: dist(p, at) };
+      } finally {
+        from.delete();
+      }
+    };
+    const done = () => [tool, surface].forEach((x) => x.delete());
+    return { foot, done };
+  }
+
+  // The least distance between two lists of faces, or `enough` when it is no less than that.
+  // Points on both tell which two faces may be closer, and only those are measured exactly.
+  function gapBetween(ones, others, enough) {
+    const [as, bs] = [ones, others].map((faces) => faces.map((face) => {
+      const { foot, done } = footOn(face);
+      const box = face.boundingBox.bounds;
+      const step = Math.max(enough, dist(...box) / 8);
+      const pts = alongEdges(face, step);
+      if (faces === others) pts.push(...across(face, foot, step));
+      return { face, foot, done, pts, box };
+    }));
+    const near = (p, { box: [a, b] }) => p.every((v, k) => v > a[k] - enough && v < b[k] + enough);
+    const least = (a, b) => a.pts.reduce((min, p) => {
+      if (!near(p, b)) return min;
+      return Math.min(min, b.foot(p)?.away ?? b.pts.reduce((v, q) => Math.min(v, dist(p, q)), Infinity));
+    }, Infinity);
+    const close = as.flatMap((a) => bs.map((b) => ({ a, b, away: Math.min(least(a, b), least(b, a)) })))
+      .filter(({ away }) => away < enough).sort((x, y) => x.away - y.away);
+    [...as, ...bs].forEach(({ done }) => done());
+    let gap = enough;
+    for (const { a, b, away } of close) {
+      if (away > gap - TOL) break;
+      gap = Math.min(gap, r.measureDistanceBetween(a.face, b.face));
+    }
+    return gap;
+  }
+
+  // The faces around the space inside. The rest of a hollow body is its outside and its `rims`,
+  // which lie in the open faces.
+  function insideOf(body, solid, open) {
+    const flat = open.map((face) => ({ at: face.center.toTuple(), out: unit(face.normalAt().toTuple()) }));
+    const rims = [];
+    const inner = [];
+    for (const face of solid.faces) {
+      const lies = ({ at, out }) => Math.abs(dot(add(face.center.toTuple(), at, -1), out)) < TOL && Math.abs(dot(unit(face.normalAt().toTuple()), out)) > 0.9999;
+      if (face.geomType === 'PLANE' && flat.some(lies)) rims.push(face);
+      else if (!body.faces.some((x) => x.isSame(face))) inner.push(face);
+    }
+    // Past an open face the space inside would be outside the body. A curved one does not tell.
+    const within = open.every((face) => face.geomType === 'PLANE') && inner.every((face) => face.edges.every((e) => [0, 0.5, 1].every((v) => {
+      const p = e.pointAt(v).toTuple();
+      return flat.every(({ at, out }) => dot(add(p, at, -1), out) < TOL);
+    })));
+    return { inner, rims, within };
+  }
+
+  // Sews faces to a solid, far quicker than a cut. Null unless it is sound and has the volume.
+  function sewn(make, volume) {
+    try {
+      const solid = r.makeSolid(make());
+      return Math.abs(volumeOf(solid) - volume) < volume * 1e-5 && sound(solid) ? solid : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // The outlines of the openings in the rims of a hollow body.
+  function mouths({ inner, rims }) {
+    const edges = inner.flatMap((face) => face.edges);
+    return rims.flatMap((rim) => rim.wires).filter((w) => w.edges.every((e) => edges.some((x) => x.isSame(e))));
+  }
+
+  // Takes the space inside `plain` out of a solid with rounded edges.
+  function without(solid, plain, sides) {
+    const { parts } = plain;
+    return (parts && sewn(() => {
+      const isOpen = opening(solid, sides);
+      const holes = mouths(parts);
+      const rims = solid.faces.filter(isOpen).map((face) => {
+        const [at, out] = [face.center.toTuple(), unit(face.normalAt().toTuple())];
+        const own = holes.filter((w) => Math.abs(dot(add(w.startPoint.toTuple(), at, -1), out)) < TOL);
+        return own.length ? r.addHolesInFace(face, own) : face;
+      });
+      return [...solid.faces.filter((face) => !isOpen(face)), ...rims, ...parts.inner];
+    }, volumeOf(solid) - parts.volume)) ?? solid.cut(plain.space());
+  }
+
   // Whether two lists of shapes stay at least `limit` apart. Two points at just that distance,
   // far beyond `size` from the origin, go along: OpenCascade then skips every face and edge
   // whose quick boxes are not nearer than that, instead of measuring all of them exactly.
@@ -1385,21 +1517,30 @@ export function createKernel(r) {
     return r.measureDistanceBetween(withPoint(some, far), withPoint(others, far + limit)) > limit - 1e-6;
   }
 
-  // Whether the space inside keeps its distance from every closed face.
-  function keepsWall(body, out, space, isOpen, t) {
-    if (!sound(out) || !(r.measureVolume(space) > 1e-6)) return false;
+  // Whether the space inside keeps its distance from every closed face. `parts` comes from insideOf.
+  // Points on the faces tell it quickly; where they don't, the space itself is measured.
+  function keepsWall(body, out, parts, space, isOpen, t) {
+    const closed = body.faces.filter((face) => !isOpen(face));
+    const taken = volumeOf(body) - volumeOf(out);
+    if (parts.inner.length && parts.within && volumeOf(out) > 0 && taken > 1e-6
+      && gapBetween(closed, parts.inner, t - TOL) >= t - TOL) return true;
+    if (!(volumeOf(space()) > 1e-6)) return false;
     const size = Math.max(...body.boundingBox.bounds.flat().map(Math.abs));
-    return staysClear(body.faces.filter((face) => !isOpen(face)), [space.clone()], t - TOL, size);
+    return staysClear(closed, [space().clone()], t - TOL, size);
   }
 
   // A wall that is too thick can come back solid, broken or inside out instead
-  // of failing, so check the result.
+  // of failing, so check the result. `space` is made only when it is asked for.
   function hollowed(body, f, num) {
     const t = num(f.t);
     const out = hollow(body, f, num);
-    const space = body.cut(out);
-    if (!keepsWall(body, out, space, opening(body, f.open), t)) throw tooThick(t);
-    return { out, space };
+    const isOpen = opening(body, f.open);
+    const cut = once(() => body.cut(out));
+    const parts = insideOf(body, out, body.faces.filter(isOpen));
+    if (!sound(out) || !keepsWall(body, out, parts, cut, isOpen, t)) throw tooThick(t);
+    const volume = volumeOf(body) - volumeOf(out);
+    const space = once(() => sewn(() => [...parts.inner, ...mouths(parts).map((w) => r.makeFace(w))], volume) ?? cut());
+    return { out, space, parts: { ...parts, volume } };
   }
 
   // Straight cones on one axis: how far each section moves in and along the axis
@@ -1445,7 +1586,11 @@ export function createKernel(r) {
     };
     const result = (space) => {
       const out = space && body.cut(space);
-      return out && keepsWall(body, out, space, isOpen, t) ? { out, space } : null;
+      if (!out || !sound(out)) return null;
+      const parts = insideOf(body, space, body.faces.filter(isOpen));
+      // A space that comes out through a wall takes away less than its volume.
+      parts.within &&= Math.abs(volumeOf(body) - volumeOf(out) - volumeOf(space)) < volumeOf(space) * 1e-5;
+      return keepsWall(body, out, parts, () => space, isOpen, t) ? { out, space: () => space } : null;
     };
     if (coaxial(step)) return result(spaceFor(coneMoves(secs.map(({ h, shape }) => ({ h, rad: num(shape.d) / 2 })), t)));
     const level = (by) => spaceFor(secs.map(() => ({ by, up: 0 })));
@@ -1461,8 +1606,9 @@ export function createKernel(r) {
     const sides = body.faces.filter((face) => !isCap(face));
     let by = t;
     let space = level(by);
+    const open = body.faces.filter(isOpen);
     for (let i = 0; i < 4 && space && r.measureVolume(space) > 1e-6; i++) {
-      const gap = Math.min(...sides.map((face) => r.measureDistanceBetween(face, space)));
+      const gap = gapBetween(sides, insideOf(body, space, open).inner, t);
       if (!(gap > TOL) || gap > t - TOL) break;
       by *= t / gap;
       space = level(by);
@@ -1543,7 +1689,9 @@ export function createKernel(r) {
       if (!inside) return null;
       const space = spin(inside, at, dir);
       const out = body.cut(space);
-      return keepsWall(body, out, space, isOpen, t) ? { out, space } : null;
+      if (!sound(out)) return null;
+      const parts = insideOf(body, out, body.faces.filter(isOpen));
+      return keepsWall(body, out, parts, () => space, isOpen, t) ? { out, space: () => space } : null;
     } catch {
       return null;
     }
@@ -1648,22 +1796,24 @@ export function createKernel(r) {
     const full = prism(inner, ax, add(o, ax.dir, up * lid(-up)), up * length);
     const space = body.intersect(trimmedWithin(step) ? keepWithin(full, step.within, num, t) : full);
     const out = body.cut(space);
-    return keepsWall(body, out, space, opening(body, step.hollow.open), t) ? { out, space } : null;
+    if (!sound(out)) return null;
+    const isOpen = opening(body, step.hollow.open);
+    const parts = insideOf(body, out, body.faces.filter(isOpen));
+    return keepsWall(body, out, parts, () => space, isOpen, t) ? { out, space: () => space } : null;
   }
 
   // Also works where rounded corners run into the open side.
   function carveShell(body, f, t, num) {
     const corners = roundedCorners(body, opening(body, f.open), t);
     const full = corners.reduce((acc, { fill }) => acc.fuse(fill), body);
-    let { out, space } = hollowed(full, f, num);
-    if (corners.length) {
-      space = corners.reduce((acc, { wall }) => (wall ? acc.cut(wall) : acc), space);
-      out = body.cut(space);
-      // Large corners can leave only a slit between them, which opens nothing.
-      const gap = body.faces.filter(opening(body, f.open)).reduce((sum, face) => sum + r.measureArea(face), 0);
-      if (!(sound(out) && r.measureVolume(space) > 1e-6 && gap > t * t)) throw tooThick(t);
-    }
-    return { out, space };
+    const made = hollowed(full, f, num);
+    if (!corners.length) return made;
+    const space = corners.reduce((acc, { wall }) => (wall ? acc.cut(wall) : acc), made.space());
+    const out = body.cut(space);
+    // Large corners can leave only a slit between them, which opens nothing.
+    const gap = body.faces.filter(opening(body, f.open)).reduce((sum, face) => sum + r.measureArea(face), 0);
+    if (!(sound(out) && r.measureVolume(space) > 1e-6 && gap > t * t)) throw tooThick(t);
+    return { out, space: () => space };
   }
 
   // Hollows a step's own solids before they are placed and joined. `soft` comes
@@ -1731,7 +1881,7 @@ export function createKernel(r) {
     // Rounded edges cannot shrink by their radius or more, but then the space
     // inside the unrounded solid leaves walls that are thick enough.
     if (t >= used) {
-      const made = s.cut(plain.space);
+      const made = without(s, plain, f.hollow.open);
       if (!fits(made)) throw new Error('the wall does not fit its rounded edges');
       return { whole: s, made };
     }
@@ -1742,7 +1892,7 @@ export function createKernel(r) {
     } catch {
       // the space inside is rounded instead
     }
-    const rounded = thinRounded(s, sharp, plain.space, used, f, num);
+    const rounded = thinRounded(s, sharp, plain.space(), used, f, num);
     if (rounded.used === used) return rounded;
     return { ...rounded, less: `rounded by ${+rounded.used.toFixed(3)} mm, because ${+used.toFixed(3)} mm does not fit with a wall of ${+t.toFixed(3)} mm` };
   }

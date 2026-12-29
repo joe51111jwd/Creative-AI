@@ -1149,21 +1149,48 @@ test('a rounded corner on the open side does not let through a wall that is too 
   }
 });
 
-test('the wall of a hollow body with a smooth curve is checked in one go, and a thin spot is not let through', async () => {
-  const f = armOf(outline([-85, 28], [-83, 52], { curve: [[-60, 58], [0, 60], [50, 54], [83, 40]] }, [86, 28]), { hollow: { t: 2, open: ['-Z'] } });
+test('the wall of a curved body is checked without measuring its faces, and one too thick is still found', async () => {
+  let measured = 0;
+  const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => { measured++; return r.measureDistanceBetween(...a); } }));
+  const vase = (waist, hollow) => ({
+    id: 'v', type: 'revolve', hollow, profile: { start: [0, 0], to: [[20, 0], { curve: [[waist, 30], [20, 60]] }, [0, 60]] },
+  });
+  const make = (f) => watched.build(part([f]));
+  const hollow = { t: 2, open: ['+Z'] };
+  const out = make(vase(10, hollow));
+  clean(out);
+  assert.equal(measured, 0);
+  assert.ok(out.volume < make(vase(10)).volume * 0.4, `${out.volume}`);
+  const arm = watched.build(part([armOf(outline([-85, 28], [-83, 52], { curve: [[-60, 58], [0, 60], [50, 54], [83, 40]] }, [86, 28]), { hollow: { t: 2, open: ['-Z'] } })]));
+  clean(arm);
+  near(arm.volume, 31935.7566);
+  assert.equal(measured, 0);
+  // It fits at both ends, but not at the waist.
+  const thick = make(vase(4, { ...hollow, t: 5 }));
+  assert.deepEqual(thick.problems.map((p) => p.level), ['warning']);
+  assert.match(thick.problems[0].text, /left solid/);
+  near(thick.volume, make(vase(4)).volume);
+});
+
+test('the wall of a hollow body that opens on a smooth curve is checked in one go, and a thin spot is not let through', async () => {
+  const f = { ...splineTopArm, hollow: { t: 2, open: ['+Z'] } };
   // `move` shifts the space inside towards a wall just before it is measured.
   const make = async (move) => {
     let looks = 0;
-    const watched = await loadKernel((r) => ({ measureDistanceBetween: (a, b) => (looks++, r.measureDistanceBetween(a, b.clone().translate(move))) }));
+    const watched = await loadKernel((r) => ({ measureDistanceBetween: (a, b) => {
+      if (!a.faces.length) return r.measureDistanceBetween(a, b); // a point, to find the open side
+      looks++;
+      return r.measureDistanceBetween(a, b.clone().translate(move));
+    } }));
     return { ...watched.build(part([f])), looks };
   };
   const out = await make([0, 0, 0]);
   clean(out);
-  near(out.volume, 31935.7566);
-  assert.equal(out.looks, 1);
-  for (const move of [[0, 0, 0.1], [0, 0.1, 0], [0, -0.1, 0]]) {
+  assert.ok(out.looks > 0 && out.looks <= 2, `${out.looks}`); // once for each way to hollow it, not for each face
+  for (const move of [[0, 0, -0.1], [0, 0.1, 0], [0, -0.1, 0]]) {
     const thin = await make(move);
-    assert.deepEqual(thin.problems.map((p) => p.text), ['it was left solid: a wall of 2 mm does not fit'], `moved ${move}`);
+    assert.equal(thin.problems.length, 1, `moved ${move}`);
+    assert.match(thin.problems[0].text, /^it was left solid/);
   }
 });
 

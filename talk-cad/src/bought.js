@@ -64,6 +64,12 @@ function bearing(bore, d, wide) {
   };
 }
 
+// A linear ball bearing, which slides along a rod: a plain sleeve, without the grooves for its clips. "at" is as on a ball bearing.
+const linearBearing = (bore, d, long) => ({
+  solids: [{ d, at: [0, 0], from: 0, to: long, seat: true }],
+  hollows: [{ d: bore, at: [0, 0], from: 0, to: long }],
+});
+
 // A socket head screw. "at" is the middle of the underside of its head: the head lies the way "axis" points and the rest,
 // `len` long, the other way.   head: { d, h }    key: { af, deep }
 const screw = (d, head, key) => (len) => ({
@@ -113,9 +119,19 @@ const PARTS = {
   }),
   // Bore, outside and width from ISO 15, as in https://github.com/boltsparts/BOLTS/blob/master/data/bearings.blt
   'bearing 623': bearing(3, 10, 4),
+  'bearing 625': bearing(5, 16, 5),
+  'bearing 626': bearing(6, 19, 6),
   'bearing 608': bearing(8, 22, 7),
   'bearing 6000': bearing(10, 26, 8),
   'bearing 6001': bearing(12, 28, 8),
+  'bearing 6002': bearing(15, 32, 9),
+  'bearing 6004': bearing(20, 42, 12),
+  'bearing 6005': bearing(25, 47, 12),
+  // The thin ones are not in that table: https://www.ntnglobal.com/en/products/catalog/pdf/2203E.pdf. Some makers call them 61800 and 61805.
+  'bearing 6800': bearing(10, 19, 5),
+  'bearing 6805': bearing(25, 37, 7),
+  // https://reprap.org/wiki/Linear_bearing
+  'bearing LM8UU': linearBearing(8, 15, 24),
   // ISO 4762: the plain head at its largest, and the key with the least depth, as in
   // https://github.com/shaise/FreeCAD_FastenersWB/blob/master/FsData/iso4762def.csv. The thread is not modelled.
   'screw M2': screw(2, { d: 3.8, h: 2 }, { af: 1.5, deep: 1 }),

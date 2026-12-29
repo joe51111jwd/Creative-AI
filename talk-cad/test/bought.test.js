@@ -36,9 +36,17 @@ const outside = { // from the data sheets and the standards; the screws are 12 l
   'stepper nema17': [42.3, 42.3, 62],
   'stepper nema23': [56.4, 56.4, 61.6],
   'bearing 623': [10, 10, 4],
+  'bearing 625': [16, 16, 5],
+  'bearing 626': [19, 19, 6],
   'bearing 608': [22, 22, 7],
   'bearing 6000': [26, 26, 8],
   'bearing 6001': [28, 28, 8],
+  'bearing 6002': [32, 32, 9],
+  'bearing 6004': [42, 42, 12],
+  'bearing 6005': [47, 47, 12],
+  'bearing 6800': [19, 19, 5],
+  'bearing 6805': [37, 37, 7],
+  'bearing LM8UU': [15, 15, 24],
   'screw M2': [3.8, 3.8, 14],
   'screw M2.5': [4.5, 4.5, 14.5],
   'screw M3': [5.5, 5.5, 15],
@@ -92,6 +100,28 @@ test('each kind cuts the room it needs', () => {
 test('a bearing is open in the middle and has a groove between its rings on both faces', () => {
   const wide = 7;
   near(measureVolume(made(servo('bearing 608'))), wide * (disc(22) - disc(8)) - 0.2 * wide * (disc(17.8) - disc(12.2)));
+});
+
+const bores = {
+  623: 3, 625: 5, 626: 6, 608: 8, 6000: 10, 6001: 12, 6002: 15, 6004: 20, 6005: 25, 6800: 10, 6805: 25, LM8UU: 8,
+};
+
+test('every bearing goes on its shaft and sits in a seat as wide and deep as it is', () => {
+  const bearings = BOUGHT.filter((name) => name.startsWith('bearing'));
+  assert.deepEqual(bearings.map((name) => name.split(' ')[1]).sort(), Object.keys(bores).sort());
+  for (const part of bearings) {
+    const bore = bores[part.split(' ')[1]];
+    const [d, , wide] = outside[part];
+    const solid = made(servo(part));
+    const rod = (across) => made({ id: 'rod', type: 'cylinder', at: [0, 0, 0], d: across, h: wide });
+    assert.ok(measureVolume(solid.intersect(rod(bore))) < 1e-6, `${part} is open for its shaft`);
+    assert.ok(measureVolume(solid.intersect(rod(bore + 0.1))) > 0.1, `${part} is no wider than its shaft`);
+    near(cutOut(part, { gap: 0.1 }), disc(d + 0.2) * wide);
+  }
+});
+
+test('a linear bearing is a plain sleeve', () => {
+  near(measureVolume(made(servo('bearing LM8UU'))), 24 * (disc(15) - disc(8)));
 });
 
 test('a length that is missing or does nothing is reported', () => {
@@ -236,6 +266,7 @@ test('what to buy names every kind of part, and screws by their length', () => {
   const bought = kernel.buildToPrint(partOf(bracket, screws('short', 12, [[0, 0, 0], [20, 0, 0]]), screws('long', 20, [40, 0, 0])));
   assert.equal(toBuy(bought), '2 M3 screws 12 long, 1 M3 screw 20 long');
   assert.equal(toBuy([{ part: 'stepper nema17', count: 1 }, { part: 'bearing 608', count: 2 }]), '1 NEMA 17 stepper, 2 608 bearings');
+  assert.equal(toBuy([{ part: 'bearing LM8UU', count: 4 }, { part: 'bearing 625', count: 1 }, { part: 'bearing 6805', count: 2 }]), '4 LM8UU bearings, 1 625 bearing, 2 6805 bearings');
 });
 
 test('"what do I need to buy" is answered with the counts and lengths in the model, without building anything', () => {

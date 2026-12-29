@@ -65,19 +65,19 @@ const charsOf = (text) => [...String(text).trim().replace(/\s+/g, ' ').toUpperCa
 export const unknownChars = (text) => [...new Set(charsOf(text).filter((char) => !LETTERS.has(char)))];
 
 /**
- * A text in capitals `h` high, centred on [0, 0]: { width, letters }, with the loops of each letter as
- * { outer, inner }. Letters never overlap. What is not drawn is left out.
+ * A text in capitals `h` high, centred on [0, 0]: { width, letters }, with each letter and its loops as
+ * { char, outer, inner }. Letters never overlap. What is not drawn is left out.
  */
 export function layOut(text, h) {
   const k = h / HIGH;
-  const known = charsOf(text).flatMap((char) => LETTERS.get(char) ?? []);
+  const known = charsOf(text).flatMap((char) => (LETTERS.has(char) ? { char, ...LETTERS.get(char) } : []));
   const width = known.reduce((sum, letter) => sum + letter.width + GAP, -GAP);
   let x = -width / 2;
   const letters = known.map((letter) => {
     const from = x;
     x += letter.width + GAP;
     const placed = (loops) => loops.map((loop) => loop.map(([u, v]) => [(from + u) * k, (v - HIGH / 2) * k]));
-    return { outer: placed(letter.outer), inner: placed(letter.inner) };
+    return { char: letter.char, outer: placed(letter.outer), inner: placed(letter.inner) };
   });
   return { width: Math.max(width, 0) * k, letters: letters.filter(({ outer }) => outer.length) };
 }

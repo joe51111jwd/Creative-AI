@@ -115,3 +115,51 @@ test('twenty letters are put on a plate in under a second', () => {
   });
   assert.ok(Math.min(...times) < 1000, `${times} ms`);
 });
+
+const missing = (names, many = true) => `the letter${many ? 's' : ''} ${names} ${many ? 'miss' : 'misses'} the surface: make the text smaller or place it where the body is flat`;
+const said = (...features) => kernel.build(part(features)).problems.map(({ id, text }) => [id, text]);
+const slab = (w, h, depth = 5) => ({ id: 'plate', type: 'extrude', depth, shape: { kind: 'rect', w, h } });
+const hole = { id: 'hole', type: 'hole', at: [0, -12, 5], d: 2 };
+
+test('letters that miss the round body they are cut into are named in one warning', () => {
+  const rod = { id: 'rod', type: 'cylinder', d: 80, h: 100 };
+  const name = words('JAMES 24', { op: 'cut', axis: '+Y', at: [0, -40, 50] }, 12);
+  const found = [['words', missing('"J", "A", "M", "S", "2" and "4"')]];
+  assert.deepEqual(said(rod, name), found);
+  assert.deepEqual(said(rod, name, { ...hole, op: 'cut', at: [0, 0, 100] }), found, 'also when it goes in together with the next cut');
+  assert.deepEqual(said(rod, { ...name, axis: '-Y', at: [0, 0, 50], rot: { axis: 'Z', deg: 90, about: [0, 0, 0] }, depth: 100 }).filter(([id]) => id), [], 'turned, and cut right through');
+  const tilted = { ...name, at: [0, -40, 50], rot: { axis: 'Z', deg: 30, about: [0, 0, 0] }, repeat: { circle: { count: 2, axis: 'Z' } } };
+  assert.deepEqual(said(rod, tilted), found, 'on two sides at a slant');
+  assert.deepEqual(said({ ...rod, d: 4000 }, { ...name, at: [0, -2000, 50] }), []);
+  kernel.build(part([rod, name]), { later: true });
+  const look = kernel.check();
+  let step = look.next();
+  while (!step.done) step = look.next();
+  assert.deepEqual(step.value.map(({ text }) => text), [found[0][1]]);
+});
+
+test('raised letters beside the plate are named, and none when all are on it', () => {
+  const loose = said(slab(60, 30), words('HELLO WORLD', {}, 12));
+  assert.deepEqual(loose.filter(([id]) => id), [['words', missing('"H", "E", "L" and "D"')]]);
+  assert.deepEqual(said(slab(100, 30), words('HELLO WORLD')), []);
+  assert.deepEqual(said(words('AB', { at: [0, 0, 0] })).filter(([id]) => id), [], 'there is no body to miss');
+});
+
+test('a text cut into a flat face gives no warning, however deep it goes and whatever comes next', () => {
+  const cut = (more) => words('HELLO WORLD', { op: 'cut', axis: '-Z', ...more });
+  for (const more of [{}, { both: true }, { at: [0, 0, 5.5] }, { depth: 20 }, { at: [0, 0, 4], axis: '+Z' }, { at: [[0, 7, 5], [0, -7, 5]] }]) {
+    // Cut right through, the insides of "O", "R" and "D" come loose, which is told of the whole part.
+    for (const next of [[], [hole]]) assert.deepEqual(said(slab(100, 30), cut(more), ...next).filter(([id]) => id), [], JSON.stringify(more));
+  }
+  // Cut right through a wedge, the letters at the thin end take less and are there all the same.
+  const wedge = { id: 'wedge', type: 'extrude', axis: '-Y', at: [0, 15, 0], depth: 30, shape: { kind: 'path', points: [[-50, 0], [50, 0], [50, 30], [-50, 2]] } };
+  assert.deepEqual(said(wedge, cut({ at: [0, 0, 40], depth: 50 })).filter(([id]) => id), []);
+});
+
+test('letters beside a narrow plate are named, for one copy and for a text beside another shape', () => {
+  const cut = (more) => words('AIB', { op: 'cut', axis: '-Z', ...more });
+  assert.deepEqual(said(slab(16, 30), cut()), []);
+  assert.deepEqual(said(slab(6, 30), cut()), [['words', missing('"A" and "B"')]]);
+  assert.deepEqual(said(slab(80, 30), cut({ at: [[0, 0, 5], [37, 0, 5]] })), [['words', missing('"B"', false)]]);
+  assert.deepEqual(said(slab(80, 30), cut({ shape: { kind: 'circle', d: 5, also: [{ kind: 'text', text: 'A', h: 5, c: [60, 0] }] } })), [['words', missing('"A"', false)]]);
+});

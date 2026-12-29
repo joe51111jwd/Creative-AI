@@ -59,6 +59,7 @@ const RIDGE = { sunk: 0.15, slant: Math.tan(Math.PI / 6), top: [0.125, 0.25], wi
 const GROOVE = { around: 24, depths: 6, least: 0.05 };
 const mm = (v) => `${+v.toFixed(2)} mm`;
 const FLIP = Symbol('flip'); // on a shape whose texts are drawn mirrored, see readable()
+const ONLY = Symbol('only'); // on a text of which just the letter at this place is drawn, see alone()
 const isGiven = (v) => (v ?? null) !== null;
 /** Whether a "hollow" leaves its walls closed all round. */
 const isClosed = ({ open }) => [open ?? '+Z'].flat().length === 0;
@@ -287,11 +288,11 @@ function remember(builds, now) {
 
 export function createKernel(r) {
   // group -> { chains, idle }: its last few different chains, the newest first, and how many builds
-  // made something new since the group last had a step. A chain is [{ key, f, made, problems, tools, solid, misses }]
+  // made something new since the group last had a step. A chain is [{ key, f, made, problems, tools, solid, misses, letters }]
   // after each step. Chains that start with the same steps share those entries.
   // `made` is the group's body, see held(), and springs with what was measured of them, `tools` the step's own shapes to light up,
   // `solid` what the step itself is, to find parts that stick out and springs without room,
-  // `misses` looks for copies of a cut that do not touch the part, and keeps what it found.
+  // `misses` looks for copies of a cut that do not touch the part, and keeps what it found, and `letters` the same for letters of a text.
   const cache = new Map();
   // step key -> { made, said, box }: what a step makes by itself, apart from the body it goes into, see ownOf().
   // Kept for as long as a chain in the cache has the step.
@@ -708,8 +709,8 @@ export function createKernel(r) {
   }
 
   // Letters side by side never overlap, so their loops go into one drawing as they are.
-  function drawText(text, h) {
-    const drawn = layOut(text, h).letters.flatMap(({ outer, inner }) => {
+  function drawText(text, h, only) {
+    const drawn = layOut(text, h).letters.filter((_, i) => only === undefined || i === only).flatMap(({ outer, inner }) => {
       const [first, ...rest] = [...outer, ...inner].map((loop) => polyline(loop).innerShape);
       return inner.length ? [new r.CompoundBlueprint([first, ...rest])] : [first, ...rest];
     });
@@ -877,7 +878,7 @@ export function createKernel(r) {
       }
       case 'text':
         if (!isGiven(s.text)) throw new TypeError('text needs "text"');
-        d = drawText(s.text, pos(s.h, 'text height'));
+        d = drawText(s.text, pos(s.h, 'text height'), s[ONLY]);
         if (flip) d = d.mirror([0, 1], [0, 0], 'plane');
         break;
       default:
@@ -6635,7 +6636,120 @@ export function createKernel(r) {
     }
   }
 
-  // `rows` has the `misses` of each step that cuts several copies.
+  // ---------- letters that miss the part ----------
+
+  // The texts that a step adds or cuts, each as a shape of its own. Also those in "also", which lie in the same sketch.
+  const textShapes = (s) => (!s || typeof s !== 'object' ? [] : [...(s.kind === 'text' ? [{ ...s, also: undefined, holes: undefined }] : []), ...[s.also ?? []].flat().flatMap(textShapes)]);
+
+  // The solids of an extrude with another shape in place of its own, one for each copy, twins too.
+  const alone = (f, shape, num, box) => copies(tools({ ...f, shape }, num, box, () => {}), f, num);
+
+  const lettersOf = (text, num) => layOut(text.text, num(text.h)).letters.map(({ char }, i) => ({ char, shape: { ...text, [ONLY]: i } }));
+
+  function sayMissed(chars) {
+    const names = [...new Set(chars)].map((char) => `"${char}"`);
+    const many = names.length > 1;
+    return `the letter${many ? 's' : ''} ${many ? `${names.slice(0, -1).join(', ')} and ` : ''}${names.at(-1)} ${many ? 'miss' : 'misses'} the surface: make the text smaller or place it where the body is flat`;
+  }
+
+  // From where to where a shape reaches along a direction.
+  function reachAlong(shape, dir) {
+    const k = dir.findIndex((v) => Math.abs(v) > 1 - 1e-9);
+    if (k < 0) {
+      const [low, high] = shape.clone().rotate(Math.acos(dir[2]) * 180 / Math.PI, [0, 0, 0], unit(cross(dir, AXES.Z))).boundingBox.bounds;
+      return [low[2], high[2]];
+    }
+    const [low, high] = shape.boundingBox.bounds;
+    return dir[k] > 0 ? [low[k], high[k]] : [-high[k], -low[k]];
+  }
+
+  // The letters of a cut that take away nothing, or less than half of what they would where the body is flat.
+  // `box` gives the box that the texts were turned by, see readable().
+  function missedLetters(f, num, body, box) {
+    const around = looseBox(body);
+    const { dir } = axisOf(f.axis);
+    const depth = Math.sign(num(f.depth));
+    // The way each copy goes in, as turning and repeating leave it.
+    const ways = copies(points(f.at, num).map((at) => r.makeLine(at, add(at, dir, depth))), f, num)
+      .map((line) => unit(add(line.endPoint.toTuple(), line.startPoint.toTuple(), -1)));
+    // How much of a solid the body fills, along how much of its depth, and whether that goes on to its end.
+    const filled = (solid, i) => {
+      const none = { share: 0, reach: 0, ends: false };
+      if (!overlap(around, looseBox(solid))) return none;
+      const shared = solid.intersect(body);
+      const share = r.measureVolume(shared) / r.measureVolume(solid);
+      if (!(share > 1e-6)) return none;
+      const [[from, to], [low, high]] = [solid, shared].map((s) => reachAlong(s, ways[i]));
+      return { share, reach: (high - low) / (to - from), ends: high > to - TOL };
+    };
+    const whole = once(() => alone(f, f.shape, num, box));
+    return textShapes(f.shape).flatMap((text) => {
+      const { width } = layOut(text.text, num(text.h));
+      // The block around the text comes first: where the body fills it evenly, no letter is in doubt.
+      const blocks = alone(f, { ...text, kind: 'rect', w: width }, num, box).map(filled);
+      const doubt = blocks.flatMap(({ share, reach }, i) => {
+        if (share > 0) return share < reach * 0.99 ? [i] : [];
+        return blocks.length > 1 && !filled(whole()[i], i).share ? [] : [i]; // a whole copy that misses is told by findMisses()
+      });
+      if (!doubt.length) return [];
+      const letters = lettersOf(text, num).map(({ char, shape }) => ({ char, solids: alone(f, shape, num, box) }));
+      return doubt.flatMap((i) => {
+        const got = letters.map(({ char, solids }) => ({ char, ...filled(solids[i], i) }));
+        const best = Math.max(...got.map(({ reach }) => reach));
+        // One that is cut right through takes less where the body is thinner, and is there all the same.
+        return got.filter(({ share, reach, ends }) => share <= (ends ? best : reach) / 2).map(({ char }) => char);
+      });
+    });
+  }
+
+  function missedText(f, num, body, box) {
+    try {
+      const chars = missedLetters(f, num, body(), box);
+      return chars.length ? [{ id: f.id, level: 'warning', text: sayMissed(chars) }] : [];
+    } catch {
+      return []; // the shapes cannot be compared, and the cut itself is fine
+    }
+  }
+
+  // Finds the added letters that touch nothing: each is a piece by itself. Only a group in several
+  // pieces can have them, so findLoose() goes first. Pauses after each group it looked at.
+  function* findLooseLetters(chains, groups) {
+    const found = [];
+    for (const [group, made] of groups) {
+      const steps = (chains.get(group) ?? []).filter((e) => e.letters?.added);
+      if (!steps.length || !made.body || !(made.pieces > 1)) continue;
+      if (!made.looseLetters) {
+        try {
+          made.looseLetters = looseLetters(steps, made.body);
+        } catch {
+          made.looseLetters = []; // the shapes cannot be compared, and the part itself is fine
+        }
+        yield;
+      }
+      found.push(...made.looseLetters);
+    }
+    return found;
+  }
+
+  function looseLetters(steps, body) {
+    const pieces = body.solids.map((solid) => ({ solid, box: solid.boundingBox.bounds }));
+    const loose = new Set();
+    const found = steps.flatMap(({ f, letters: { added } }) => {
+      const chars = textShapes(f.shape).flatMap((text) => lettersOf(text, added.num)).filter(({ shape }) => {
+        const own = alone(f, shape, added.num, added.box).flatMap((s) => s.solids);
+        const mine = own.flatMap((s) => {
+          const box = s.boundingBox.bounds;
+          return pieces.filter((p) => p.box.every((corner, i) => dist(corner, box[i]) < TOL) && volumeOf(p.solid) < r.measureVolume(s) * 1.001);
+        });
+        mine.forEach((p) => loose.add(p));
+        return mine.length;
+      }).map(({ char }) => char);
+      return chars.length ? [{ id: f.id, level: 'warning', text: sayMissed(chars) }] : [];
+    });
+    return loose.size < pieces.length ? found : []; // letters by themselves have no body to miss
+  }
+
+  // `rows` has the `misses` of each step that cuts several copies, and the `letters` of each that cuts a text.
   function* findMissing(rows) {
     const found = [];
     for (const misses of rows) {
@@ -6704,7 +6818,7 @@ export function createKernel(r) {
 
   // Rebuilds each group from the first step that none of its kept chains has. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
-  // id of each step just before it is built. With `later`, copies that miss the part, parts
+  // id of each step just before it is built. With `later`, copies and letters that miss the part, parts
   // that stick out, groups that run through each other, springs without room, steps that add
   // nothing and groups in several pieces are not looked for, and `pieces` is left out:
   // check() does that, and returns only those problems. It is a generator that pauses
@@ -6755,7 +6869,7 @@ export function createKernel(r) {
       const last = groups.get(group);
       const { row } = last.held;
       const from = row ? row.from : last.held;
-      const entry = { key, f, made: last, problems: [], tools: null, solid: null, misses: null };
+      const entry = { key, f, made: last, problems: [], tools: null, solid: null, misses: null, letters: null };
       let { springs } = last;
       let next = last.held;
       const wait = how && ((list, probes = () => list) => {
@@ -6778,6 +6892,11 @@ export function createKernel(r) {
           if (list.length > 1) entry.misses = { found: null, look: () => missed(f, () => before, box, list) };
         }, chains.get(group), source, wait);
         entry.made = madeOf(body === from.body ? next : held(body), springs);
+        if (f.type === 'extrude' && textShapes(f.shape).length) {
+          const box = once(() => from.body?.boundingBox.bounds);
+          if (f.op === 'cut') entry.letters = { found: null, look: () => missedText(f, num, () => bodyOf(last.held), box) };
+          else if ((f.op ?? 'add') === 'add') entry.letters = { added: { num, box } };
+        }
         const unknown = unknownFields(f, entry.problems.map((p) => p.text));
         if (unknown) entry.problems.push({ id: f.id, level: 'warning', text: unknown });
       } catch (err) {
@@ -6850,6 +6969,7 @@ export function createKernel(r) {
       if (entry.tools) toolShapes[f.id] = entry.tools;
       if (entry.solid) stepSolids.push(entry.solid);
       if (entry.misses) rows.push(entry.misses);
+      if (entry.letters?.look) rows.push(entry.letters);
       const text = wrongEnd(f, part.features); // hangs on the other steps, so it is not kept with this one
       if (text) problems.push({ id: f.id, level: 'warning', text });
     }
@@ -6864,6 +6984,7 @@ export function createKernel(r) {
           ...yield* findSunkSprings(chains, groups, stepSolids),
           ...yield* findHidden(chains, stepSolids),
           ...yield* findLoose(groups),
+          ...yield* findLooseLetters(chains, groups),
         ];
       };
     }

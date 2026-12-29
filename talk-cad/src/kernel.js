@@ -2525,7 +2525,7 @@ export function createKernel(r) {
 
   // How the copies of a step are turned around an axis, or null. Before that come any copies, and after it only ones that
   // are moved along the axis, `after` for each: then the first copies, turned, give all the others too. `count` is how many there are.
-  function turnsOf(f, num) {
+  function copyTurnsOf(f, num) {
     const reps = [f.repeat ?? []].flat();
     const at = reps.findIndex((rep) => rep.circle);
     if (at < 0) return null;
@@ -2676,7 +2676,7 @@ export function createKernel(r) {
   }
 
   // Cuts or fuses copies. Each time works through the whole body, so copies that lie apart go in at once.
-  // `ring` tells that the copies are spread all the way round, see ringOf(), and `turns` how they are turned, see turnsOf().
+  // `ring` tells that the copies are spread all the way round, see ringOf(), and `turns` how they are turned, see copyTurnsOf().
   const combine = (body, list, how, ring = null, turns = null) => {
     const round = how === 'cut'
       ? (turns && firstGood([() => cutTurned(body, list, turns)], Boolean)) || (ring && cutRing(body, list, ring))
@@ -7852,7 +7852,7 @@ export function createKernel(r) {
     // The bit by which a hole starts early does not count, see pointsAway().
     if (wait) return wait(list, f.type === 'hole' ? () => place(tools(f, num, box, () => {}, 0), f, num) : undefined);
     const before = volumeOf(body);
-    const [ring, turns] = [ringOf(f, num), turnsOf(f, num)];
+    const [ring, turns] = [ringOf(f, num), copyTurnsOf(f, num)];
     let out = combine(body, list, 'cut', ring, turns);
     const removed = Math.abs(before - volumeOf(out));
     if (removed < Math.max(before * 1e-7, 1e-6)) {
@@ -9478,7 +9478,7 @@ export function createKernel(r) {
         const alone = (shape) => {
           try {
             if (how !== 'cut' || !shape) return false;
-            const [ring, turns] = [ringOf(f, num), turnsOf(f, num)];
+            const [ring, turns] = [ringOf(f, num), copyTurnsOf(f, num)];
             return Boolean((ring && slowAndRound(shape, ring)) || (turns && sameAllRound(shape, turns)));
           } catch {
             return false; // making the step tells what is wrong with it

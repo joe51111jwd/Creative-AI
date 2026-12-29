@@ -1069,3 +1069,42 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: pictures, answers, models, rows, logs and the scripts `go.sh` and `table.mjs` are in `/tmp/t041b1.D5zO`, which macOS clears after a while
 - Brief conflicts or change requests: none
 - Next step: the pebble case the same way, then the verdict in talk-cad/TRIED.md, both later parts of #1037
+
+### Entry 035
+- Date: 2026-12-29 03:16 PST
+- Agent: Claude Code
+- Goal: measure the wait from sentence to change on a session that is not a stapler, before and after T-042, T-042d-2 (C-042d, card #1108)
+- What changed:
+  - talk-cad/scripts/say-case.mjs: new, 72 lines. Makes a session from words alone of any thing in `eval-cases.mjs`, for `play-again.mjs` to play, and scores the finished model with `posedScore` of `shape-score.mjs`. Test in talk-cad/test/say-case.test.js, use in talk-cad/RECORDINGS.md
+  - no app code and no prompt
+- Result. `shape-egg-case`, a pebble-shaped case with a hinged lid and two egg-shaped pieces that lift out. 12 sentences, 3.0 to 6.0 s apart, "Start talking", real Claude answers, recording on. **One run each, so this is a sign and not a proof**
+
+  | | Before T-042 (6fef4e7d) | Today (e3dae5ab) | Aim | Reached today |
+  | --- | --- | --- | --- | --- |
+  | sentence to change, middle | 21.0 s | **5.9 s** | 6 s | yes, only just |
+  | sentence to change, worst | 38.9 s | **30.1 s** | 15 s | **no** |
+  | sentences that changed nothing | 0 of 12 | 0 of 12 | | |
+  | rebuild, middle / worst | 0.4 / 7.5 s | 0.9 / 11.4 s | | |
+  | shape score | 94.5 | 94.5 | no lower | yes |
+  | form / size score | 94.8 / 87.8 | 95.5 / 87.8 | | |
+  | quick requests sent | 5 | 12 | | |
+  | new detail in passing (thumb dent) | 26.9 s | 9.6 s | | |
+  | text on the lid ("put the word POD on top of the lid"), first change | 23.6 s | 6.3 s, a plain block | | |
+  | the same, until real letters were there | 36.8 s | 41.1 s | | |
+
+- What it shows:
+  - the gain is in the quick request. Before, a sentence waited up to 31.3 s until one went out. Today it is at most 4.2 s
+  - **the two slow sentences today are the last ones**, "the two eggs mirror each other and lift straight up out of their pockets" (30.1 s) and "and the lid opens about 100 degrees" (27.1 s). Their quick answers came within 1.5 s but only said something ("Lid opening 100 degrees, coming in a moment."). The change came with the full answer, which went out 11.6 and 8.6 s after them, once the one before it was done. The other ten took 9.9 s at worst. Both are about how a piece moves, which rule 5 of `QUICK_GUIDE` only lets it announce
+  - the full `words` answer is about as slow as before: it ends after 21.9 s before and 20.2 s today in the middle, 33.5 and 38.5 s at worst
+  - the slowest rebuild today, 11.4 s, is the hinge going in at 20 steps. Rebuilds are not faster than before in this session
+- Decisions (and why):
+  - the egg case, because it has a spoken description, a lid, and pieces that sit in pockets. Its description became 11 short sentences, and the one with the text was added
+  - "change" is the first one that `delay.mjs` finds, so a stand-in counts. The rows about the letters show the difference
+  - both models were scored with today's `shape-score.mjs`. The true thing has no text on its lid, which costs both models a little
+  - the equal scores were checked without rounding: 94.491 and 94.496. The models differ, in steps and in volume (50,973 and 50,862 mm³)
+- Problems:
+  - busy Mac: load 86 to 89 around the first run and 89 to 145 around the second. The runs were one after the other, the old code first. The old model was being scored while today's code played, so if anything today's seconds are too high
+  - no camera and no real voice, so this says nothing about sentences that are misheard
+- Evidence: words, both recordings and models are in `/tmp/t042d2`, which macOS clears after a while. Commands: `say-case.mjs shape-egg-case --words <file> --out <folder>`, `play-again.mjs <folder>` in each copy, `delay.mjs` on both, `say-case.mjs shape-egg-case --score <recording>`
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: let the quick answer also set how a piece moves (a joint and how far it goes), or send the full request without waiting for the one before it. That is what stands between 30 s and the 15 s. Try it on more than one thing

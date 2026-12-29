@@ -960,3 +960,43 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: pictures before and after, answers and models are in `/tmp/t018g2`, which macOS clears after a while. Nothing of the recording is in the commit
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: let "open" also open the slanted faces that go on from the flat one on that side, or say so in the report when a slope stays closed. Then have the report name a body that is solid inside a hollow one when parts lie in or on it
+
+### Entry 032
+- Date: 2026-12-29 03:15 PST
+- Agent: Claude Code
+- Goal: measure on the second stapler session whether sentences now show within 6 s, and 15 s at worst, T-042d-1 (C-042d, C-040e, card #1107)
+- What changed: only this entry. No code and no prompt. C-042d and C-040e stay open
+- **The three goals, on commit bdd56c92 (version 763):**
+  - 6 s in the middle: **no**, 21.0 s
+  - 15 s at worst: **no**, 46.7 s. 31 of the 46 sentences that changed the model took longer than 15 s
+  - a model that is no worse: **yes**, 92 of 100, the same as the best before it
+- Result. Recording 20261228-191812, played once with `play-again.mjs`. Times are from `delay.mjs`. "Score" is `score.mjs` of the private practice set, which the known numbers came from. `outline-score.mjs`, which the card names, uses another scale, so all models at hand were scored with it too:
+
+  | Version | Sentence to change, middle | worst | Changed nothing | Rebuild, middle / worst | Score | `outline-score.mjs` |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 31, his own session | 15.0 s | 34.8 s | 19 of 59 | 575 / 13,193 ms | 75 | 76 |
+  | 462 | 22 s | 66 s | not at hand | about 100 ms in the middle | 84 | 79 |
+  | 649 (97ec60d0) | 12.2 s | 31.2 s | not at hand | not at hand | 91 | model not at hand |
+  | 692 (e4ace555) | 18 s | 49 s | not at hand | not at hand | 92 | 81 |
+  | **763 (bdd56c92)** | **21.0 s** | **46.7 s** | **14 of 60** | **88 / 2,102 ms** | **92** | **84** |
+
+- The three slowest sentences, from `events.ndjson`. Each got a quick answer that only said something, so its first change came from the full `words` answer. That one waited in line behind the `words` answer before it:
+
+  | Sentence | Total | Waiting in line | Claude, to its first word | Claude, from there to the change | Rebuild | Held up most by |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | "So the front looks like" | 46.7 s | 20.4 s | 24.5 s | 1.5 s | 0.3 s | Claude, then the line |
+  | "And he never talked to those it's symmetrical a lot of symmetry down the middle right here" | 44.4 s | 29.5 s | 13.6 s | 1.3 s | 0.0 s | the line |
+  | "It separates this part" | 42.1 s | 26.1 s | 14.5 s | 1.4 s | 0.1 s | the line |
+
+- What the numbers say:
+  - **T-042a works.** The quick question goes out 0.1 s after a sentence in the middle. The 14 sentences whose quick answer changed the model took 4.2 s in the middle and 7.2 s at worst
+  - **Most quick answers change nothing.** Of the 51 sentences with a quick answer 14 got a change from it and 37 only got words. 30 of those 37 then waited for the full answer. All 31 sentences that a full answer showed first took 25.2 s in the middle: 8.5 s in line and 14.1 s until Claude's first word
+  - this also answers the question in Entry 029. The sentences without a stand-in either name nothing to add ("Like this", "Okay now I'm gonna open it up one more time") or name something already in the model. Before every one about grooves the model had grooves, and before "This spring" it had springs
+  - so part of the 21 s is a matter of counting: for a sentence that asks for no change, `delay.mjs` counts the time to whatever the full answer that covers it changes first
+  - the rebuild no longer holds anything up. The worst was 2.1 s
+- Problems:
+  - one run, on a busy Mac (load 78 to 149), so the seconds are rough. It is slower than version 649, and one run can't tell whether that is the code, the load or chance
+  - 5 of the 51 quick requests got no answer. Why was not looked into
+- Evidence: the recording and the scripts that split the times are in `/tmp/t042d.OpJ1`, which macOS clears after a while. It holds film of a person, so nothing of it is in the commit. The owner's recording was only read
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: shorten the wait for the full `words` answer, both the line and the time to its first word (its prompt has 47,164 letters in the middle). And have `delay.mjs` show sentences that ask for no change apart from the others, so that the goal is measured on those that do

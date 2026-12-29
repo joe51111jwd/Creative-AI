@@ -1071,7 +1071,7 @@ const WHOLE_COMMANDS = [
   [ASKS_SAYINGS, () => showSayings(true)],
   [/^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/, () => ask('check')],
   // "Make a new part for the lid" and "start a new one" may mean a piece of the model, so those go to Claude.
-  [/^((new|next) part|start (over|again|from scratch)|(start|start on|begin|make|do) a new part|start the next part)$/, newPart],
+  [/^((new|next) part|start (over|again|from scratch)|(start|start on|begin|make|do) a new part|start the next part)$/, nextPart],
   [/^(freeze( (it|that|this|the picture))?|(let me )?measure (it|that|this)|measure on the picture)$/, freezePicture, pictureOn],
   [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
@@ -1666,7 +1666,7 @@ async function ask(task, unprompted = false, beside = false) {
       // Showing a side or saying it once is enough, as both hands may be on the part.
       const words = wanted === 'talk' && said.length > 0;
       const again = finishing ? words && !triedLast : words || unprompted;
-      if (mine === turn && again && !blocked && ['live', 'talk'].includes(mode) && passes(e)) {
+      if (mine === turn && again && !blocked && (['live', 'talk'].includes(mode) || taping()) && passes(e)) {
         triedLast = finishing;
         tryAgainSoon();
       } else problem(errorCopy(e), true);
@@ -2626,7 +2626,7 @@ function setMode(m) {
   $('flip').hidden = m !== 'live';
   $('light').hidden = m !== 'live';
   if (mode !== 'live') setLight(false);
-  $('stop').hidden = !['live', 'talk', 'photo'].includes(m);
+  $('stop').hidden = !['live', 'talk', 'photo'].includes(m) || (m === 'photo' && taping());
   $('stop').textContent = recorder && m === 'photo' ? 'Back to start' : 'Stop';
   $('measure').hidden = m !== 'measure';
   $('skip').hidden = m !== 'playing';
@@ -2884,6 +2884,7 @@ async function startRecording(carryOn) {
 }
 
 let saving = false; // from the last press of Stop until everything is on disk
+const taping = () => Boolean(recorder?.on) && !saving;
 async function finishRecording() {
   saving = true;
   starting(true);
@@ -2949,18 +2950,26 @@ async function stopCamera() {
   showStart();
 }
 
-function showStart() {
+function showStart(m = 'idle') {
   $('still').src = 'example/1.jpg';
   $('still').hidden = false;
-  setMode('idle');
+  setMode(m);
   draw();
 }
 
 // On this computer, where Stop belongs to the recording. A recording being saved is left to finish.
+// One that is still running goes on listening, as only its own Stop ends it.
 function leavePhoto() {
   if (stage.dataset.mode === 'measure') measure.close();
+  if (taping()) return showStart('talk');
   voice.stop();
   showStart();
+}
+
+// Said out loud. Without a recording the photo's own screen stays.
+function nextPart() {
+  newPart();
+  if (taping() && mode === 'photo') leavePhoto();
 }
 
 let frozen = null;
@@ -3024,7 +3033,7 @@ function returnRemoved() {
   takenOut.delete(shot);
   for (const { side, said } of sides) rememberSide(side, shot, said);
   camera.putBack([shot], at);
-  if (last && mode === 'idle') setMode('photo');
+  if (last && ['idle', 'talk'].includes(mode)) setMode('photo');
   showNewest();
   say('Put it back.');
   if (!shot.sent) sawSomething(); // it went before Claude had it

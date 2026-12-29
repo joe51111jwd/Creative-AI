@@ -375,15 +375,26 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
     await filmCamera(stream);
     if (screen) {
       s.tracks.push(...screen.getTracks());
+      const [track] = screen.getVideoTracks();
+      let replaced = false;
+      const filmModelInstead = (text, trouble) => {
+        if (s.over || replaced) return;
+        replaced = true;
+        filmModel(model, redraw, text);
+        onTrouble(trouble);
+      };
+      track.addEventListener('ended', () => filmModelInstead('screen sharing was stopped; the 3D view is filmed instead', 'Screen sharing was stopped. The 3D view is being filmed instead.'));
       // Asked again here in case the browser ignored the limit when sharing began.
-      await screen.getVideoTracks()[0].applyConstraints(SCREEN).catch((e) => s.event('error', { where: 'screen size', text: e.message }));
-      film('screen', screen, 8e6, {
-        giveUp() {
-          screen.getTracks().forEach((t) => t.stop());
-          filmModel(model, redraw, 'the screen could not be filmed; the 3D view is filmed instead');
-          onTrouble('This browser could not film the page. The 3D view is being filmed instead.');
-        },
-      });
+      await track.applyConstraints(SCREEN).catch((e) => s.event('error', { where: 'screen size', text: e.message }));
+      // Sharing may have been stopped during that wait, and an ended track cannot be filmed.
+      if (!replaced) {
+        film('screen', screen, 8e6, {
+          giveUp() {
+            screen.getTracks().forEach((t) => t.stop());
+            filmModelInstead('the screen could not be filmed; the 3D view is filmed instead', 'This browser could not film the page. The 3D view is being filmed instead.');
+          },
+        });
+      }
     } else {
       filmModel(model, redraw, 'screen sharing was declined; the 3D view is filmed instead');
     }

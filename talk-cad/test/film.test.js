@@ -1,5 +1,6 @@
 // Filming the screen when the browser's encoder will not have it: another type
-// is used, a huge display is made smaller, and the 3D view is the last resort.
+// is used, a huge display is made smaller, and the 3D view is the last resort. It
+// also takes over when screen sharing is stopped.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -40,10 +41,11 @@ openPage(() => {
 }, { build: false });
 
 // Records for a moment and gives back what was kept.
-async function record() {
+async function record(midway = () => {}) {
   await bench.page.evaluate(() => (window.tried = []));
   await bench.page.click('#start');
   await until(() => document.querySelector('.clock')?.textContent > '0:01');
+  await midway();
   await wait(1500);
   const problem = await text('#problem');
   await bench.page.click('#stop-recording');
@@ -121,6 +123,54 @@ test('when no film type works for the screen, the 3D view is filmed and the page
   assert.deepEqual(files, [films[0].file]);
   assert.match(problem, /could not film the page/);
   assert.equal(events.filter((e) => e.type === 'shown' && /could not film the page/.test(e.text)).length, 1);
+});
+
+test('when screen sharing is stopped, the 3D view is filmed from there and the page says so', async () => {
+  await bench.page.evaluate(() => {
+    window.fails = () => false;
+    window.retina = () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 });
+      const g = canvas.getContext('2d');
+      const paint = () => {
+        g.fillStyle = `hsl(${performance.now() % 360} 80% 50%)`;
+        g.fillRect(0, 0, 1280, 720);
+      };
+      paint();
+      setInterval(paint, 100);
+      const stream = canvas.captureStream(30);
+      const [track] = stream.getVideoTracks();
+      const limit = track.applyConstraints.bind(track);
+      track.applyConstraints = async (want) => {
+        await limit(want);
+        await new Promise((ok) => setTimeout(ok, 500)); // filmed any sooner, a new canvas makes the encoder complain
+      };
+      const stop = track.stop.bind(track);
+      // Told every time it ends, so that a normal stop is seen to be left alone too.
+      track.stop = () => {
+        stop();
+        track.dispatchEvent(new Event('ended'));
+      };
+      return stream;
+    };
+  });
+  const stopped = await record(async () => {
+    await bench.page.evaluate(() => {
+      const [track] = window.shared.getVideoTracks();
+      track.stop();
+      track.dispatchEvent(new Event('ended')); // a second time changes nothing
+    });
+    await until(() => /Screen sharing was stopped\. The 3D view is being filmed instead\./.test(document.querySelector('#problem').textContent));
+  });
+  const without = ({ events }) => events.filter((e) => e.type === 'no-screen').map((e) => e.text);
+  assert.match(stopped.problem, /Screen sharing was stopped/);
+  assert.deepEqual(without(stopped), ['screen sharing was stopped; the 3D view is filmed instead']);
+  assert.deepEqual(stopped.files.map((f) => f.split('.')[0]).sort(), ['model-1', 'screen-1']);
+
+  const normal = await record();
+  assert.doesNotMatch(normal.problem, /being filmed instead/);
+  assert.deepEqual(without(normal), []);
+  assert.deepEqual(normal.files.map((f) => f.split('.')[0]), ['screen-1']);
+  assert.ok(!normal.events.some((e) => e.type === 'shown' && /sharing was stopped/.test(e.text)));
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []));

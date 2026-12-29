@@ -1,14 +1,15 @@
-// The page's side of the CAD worker. Rebuilds are coalesced: while one is
+// The page's side of the CAD workers. Rebuilds are coalesced: while one is
 // running only the newest part waits, so a fast talker never builds a backlog.
 import { clone } from './model.js';
 import { trace } from './trace.js';
 
-export function createEngine({ onBuilt, onStatus }) {
+const FILES_IDLE = 10000; // ms the file worker is kept after its last file: it holds a whole CAD engine in memory
+
+// One CAD worker. `onStatus` hears of its loading, and of its failure.
+function startWorker(onStatus) {
   const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
   const waiting = new Map();
   let serial = 0;
-  let next = null;
-  let running = null;
 
   worker.onmessage = ({ data }) => {
     if (data.type !== 'reply') return onStatus(data);
@@ -18,10 +19,42 @@ export function createEngine({ onBuilt, onStatus }) {
     else job.ok(data.out);
   };
   worker.onerror = (e) => onStatus({ type: 'failed', text: e.message || 'the CAD engine could not start' });
-  const call = (msg) => new Promise((ok, no) => {
-    waiting.set(++serial, { ok, no });
-    worker.postMessage({ ...msg, id: serial });
-  });
+  return {
+    call: (msg) => new Promise((ok, no) => {
+      waiting.set(++serial, { ok, no });
+      worker.postMessage({ ...msg, id: serial });
+    }),
+    busy: () => waiting.size > 0,
+    end(reason) {
+      worker.terminate();
+      for (const job of waiting.values()) job.no(new Error(reason));
+      waiting.clear();
+    },
+  };
+}
+
+export function createEngine({ onBuilt, onStatus }) {
+  const { call } = startWorker(onStatus);
+  let next = null;
+  let running = null;
+
+  // Files are made in a worker of their own, so the model keeps moving meanwhile.
+  let files = null;
+  let idle;
+  function endFiles(reason) {
+    clearTimeout(idle);
+    files?.end(reason);
+    files = null;
+  }
+  async function makeFile(msg) {
+    clearTimeout(idle);
+    const mine = (files ??= startWorker((m) => m.type === 'failed' && endFiles(m.text)));
+    try {
+      return await mine.call(msg);
+    } finally {
+      if (files === mine && !mine.busy()) idle = setTimeout(endFiles, FILES_IDLE);
+    }
+  }
 
   async function run() {
     while (next) {
@@ -50,6 +83,6 @@ export function createEngine({ onBuilt, onStatus }) {
       return (running ??= run());
     },
     settled: () => running ?? Promise.resolve(),
-    export: (part, format) => call({ type: 'export', part: clone(part), format }),
+    export: (part, format) => makeFile({ type: 'export', part: clone(part), format }),
   };
 }

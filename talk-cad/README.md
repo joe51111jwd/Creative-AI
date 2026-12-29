@@ -22,7 +22,7 @@ camera, mic ──> app.js ──> prompt.js ──> Claude ──> one JSON lin
               viewer.js <── kernel.js in worker.js <───────┘
 ```
 
-The part is a list of named sizes and a list of steps (extrude, hole, fillet and so on) that refer to them. Claude streams changes to that list, and each line is rebuilt the moment it arrives. The solid comes from OpenCascade through [replicad](https://replicad.xyz), so it is real CAD geometry and not a mesh. Simple edits such as "wall thickness four mil" never leave the page.
+The part is a list of named sizes and a list of steps (extrude, hole, fillet and so on) that refer to them. Claude streams changes to that list, and each line is rebuilt the moment it arrives. The solid comes from OpenCascade through [replicad](https://replicad.xyz), so it is real CAD geometry and not a mesh. Simple edits such as "wall thickness four mil" never leave the page. STEP and STL files are made in a second worker, started only when a file is asked for, so the model keeps moving meanwhile (`engine.js`).
 
 Claude is asked in different ways, because a careful answer takes 10 to 40 seconds and nobody wants to stare at an empty screen that long:
 

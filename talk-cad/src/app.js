@@ -1017,8 +1017,9 @@ async function startRecording() {
 
 async function finishRecording() {
   stopTurn();
-  const solid = s.part.features.length > 0;
-  const made = async (format) => (solid ? engine.export(s.part, format).catch(() => null) : null);
+  const part = clone(s.part); // a joint can be moved while the files are made
+  const solid = part.features.length > 0;
+  const made = async (format) => (solid ? engine.export(part, format).catch(() => null) : null);
   const done = await recorder.stop({
     'project.json': new Blob([JSON.stringify(snapshot(), null, 2)]), 'model.step': await made('step'), 'model.stl': await made('stl'),
   });

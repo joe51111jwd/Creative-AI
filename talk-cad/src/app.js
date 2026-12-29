@@ -24,6 +24,7 @@ const AUTO_LOOKS = 8; // sides modelled without a word, per part
 const SETTLE = 800; // from keeping a new side to studying it
 const BETWEEN = 3000; // from one look to the next
 const ASKS = 8; // how many of its own questions Claude is reminded of
+const JOIN = 5000; // how soon the next phrase must be heard to finish the one before
 const RETRY = 200; // how soon to try again when something is in the way
 
 const store = {
@@ -67,6 +68,7 @@ let waitingSince = 0;
 let failedTask = null;
 let aside = null; // a look at the pictures that words have overtaken, still being thought through
 let owed = null; // while the part is only roughed out: what was there before
+let loose = []; // the last phrases that were answered but changed nothing: the next may finish them
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
 let auto = { count: 0, last: 0, timer: 0 };
@@ -177,6 +179,7 @@ function remember(before) {
 }
 
 function edit(change, ghosts = []) {
+  loose = [];
   remember(clone(s.part));
   change();
   rebuild(ghosts);
@@ -185,6 +188,7 @@ function edit(change, ghosts = []) {
 }
 
 function step(from, to) {
+  loose = [];
   if (!from.length) return false;
   stopTurn();
   to.push(clone(s.part));
@@ -305,7 +309,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     return save();
   }
   if (filler) return;
-  s.talk.push({ who: 'person', text, fresh: true, event: why });
+  s.talk.push({ who: 'person', text, fresh: true, event: why, ...(via === 'voice' && { at: Date.now() }) });
   if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.' });
   else {
     if (pictures?.start) shots.push({ shot: pictures.start, text: `The camera as they began saying "${text.slice(0, 60)}".` });
@@ -382,8 +386,8 @@ async function pictures(task) {
 
 // One request. When only recording, everything Claude would have been given is
 // written down exactly as it would have been sent, and goes nowhere.
-async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk }) {
-  const input = { part, talk, pictures: pics.map((p) => p.text), report: seen, task, lastAsk, asks: s.asks, units: bareUnit() };
+async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk, unfinished = [] }) {
+  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, task, lastAsk, asks: s.asks, units: bareUnit() };
   const prompt = buildPrompt(input);
   if (recording()) {
     const n = String(++requests).padStart(3, '0');
@@ -429,6 +433,7 @@ async function ask(task, unprompted = false) {
   failedTask = null;
   const wanted = task;
   const said = unprompted ? [] : s.talk.filter((t) => t.fresh);
+  const unfinished = loose.filter((t) => said[0]?.at - t.at <= JOIN); // only speech has a time, so nothing typed is joined
   const blank = !s.part.features.length;
   if (task === 'talk' && !said.length) task = 'look';
   if (task === 'look' && owed) task = 'fill';
@@ -447,7 +452,7 @@ async function ask(task, unprompted = false) {
   let ok = false;
   try {
     const causes = [...said.map((t) => t.event), ...pics.map((p) => p.shot?.event)].filter(Boolean);
-    await send({ task, pics, effort: task === 'check' ? 'medium' : 'low', lastAsk: s.ask.text, mine, part: mine.part, talk: mine.talk, causes: said.length ? causes : [...causes, why].filter(Boolean) });
+    await send({ task, pics, effort: task === 'check' ? 'medium' : 'low', lastAsk: s.ask.text, mine, part: mine.part, talk: mine.talk, unfinished: unfinished.map((t) => t.text), causes: said.length ? causes : [...causes, why].filter(Boolean) });
     if (mine === aside) await land(mine);
     if (mine !== turn) return;
     ok = true;
@@ -460,6 +465,7 @@ async function ask(task, unprompted = false) {
   }
   if (ok) {
     said.forEach((t) => delete t.fresh);
+    if (building && said.length && !mine.before && !mine.stopped) loose = [...unfinished, ...said].slice(-2);
     shots = shots.filter((p) => !sent.includes(p));
     if (!quick) for (const v of camera.views) if (pics.some((p) => p.shot && camera.same(p.shot, v))) v.sent = true;
     if (task === 'rough') auto.begun = true;
@@ -582,6 +588,7 @@ function take(line, mine) {
   const res = applyLine(s.part, line);
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
   if (res.changed && !mine.before) remember((mine.before = before));
+  if (res.changed || res.kind === 'stop') loose = [];
   if (res.changed) mine.repairing = false; // never cut off half applied
   if (res.kind === 'error') mine.errors.push(res.text);
   if (res.kind === 'say') {
@@ -613,6 +620,7 @@ function take(line, mine) {
 }
 
 function stopTurn() {
+  loose = [];
   clearTimeout(timer);
   clearTimeout(auto.timer);
   turn?.stop.abort();

@@ -240,6 +240,51 @@ test('a session saved before the questions were listed still opens', async () =>
   assert.doesNotMatch(spoken(from).at(-1).prompt, /You have already asked/);
 });
 
+const together = (prompt) => /read them together:\n([^]*?)\n\nNEW words:/.exec(prompt)?.[1] ?? null;
+const answered = async (words, say) => {
+  await speak(words);
+  await until((t) => document.querySelector('#said').textContent === t, say);
+  await idle();
+  return spoken().at(-1).prompt;
+};
+
+test('a sentence cut in two is read as one', async () => {
+  await idle();
+  await wait(5200); // clear of what was said before
+  const from = bench.asked.length;
+  bench.answers = [[{ say: 'Which ones?' }, { ask: 'Which circles do you mean?' }], [{ say: 'The staple part?' }]];
+  assert.equal(together(await answered('the circles on the', 'Which ones?')), null);
+  const second = await answered('staple part', 'The staple part?');
+  assert.equal(together(second), 'the circles on the');
+  assert.match(second, /NEW words:\nstaple part\n/, 'the first half is not new again');
+  await wait(1000);
+  assert.equal(spoken(from).length, 2, 'no extra request');
+});
+
+test('an unfinished phrase is forgotten after a while', async () => {
+  await wait(5200);
+  bench.answers = [[{ say: 'Go on.' }], [{ say: 'What about it?' }]];
+  await answered('the circles on the', 'Go on.');
+  await wait(5200);
+  assert.equal(together(await answered('staple part', 'What about it?')), null);
+});
+
+test('an unfinished phrase is forgotten once something changes', async () => {
+  await wait(5200);
+  bench.answers = [[{ say: 'Go on then.' }], [{ say: 'Wider now.' }, { param: 'width', value: 66, source: 'said' }], [{ say: 'Is it?' }], [{ say: 'Fine then.' }], [{ say: 'Sure.' }]];
+  await answered('the circles on the', 'Go on then.');
+  assert.equal(together(await answered('stretch it to my finger', 'Wider now.')), 'the circles on the');
+  assert.equal(together(await answered('staple part', 'Is it?')), null, 'neither the old half nor the words that changed the model');
+  await speak('Make the metal thickness five millimeters');
+  await thickness('5 mm');
+  assert.equal(together(await answered('that side there', 'Fine then.')), null, 'nor over a change made on the spot');
+  await speak('Undo that.');
+  await thickness('4 mm');
+  assert.equal(together(await answered('this side here', 'Sure.')), null, 'nor over an undo');
+  await speak('Undo that.');
+  await until(() => ![...document.querySelectorAll('.dim')].some((d) => d.textContent === '66 mm'));
+});
+
 test('showing sides without a word gets them modelled', async () => {
   await idle();
   await bench.page.click('#new');

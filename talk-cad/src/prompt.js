@@ -131,7 +131,7 @@ function asksText(asks, lastAsk) {
   ].filter(Boolean).join('\n\n');
 }
 
-export function buildPrompt({ part, talk = [], pictures = [], report = null, task = 'talk', lastAsk = '', asks = [], units = 'mm' }) {
+export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, task = 'talk', lastAsk = '', asks = [], units = 'mm' }) {
   const old = talk.filter((t) => !t.fresh).slice(-12);
   const fresh = talk.filter((t) => t.fresh);
   return [
@@ -145,6 +145,7 @@ export function buildPrompt({ part, talk = [], pictures = [], report = null, tas
     '---- THE CONVERSATION ----',
     old.length ? `Earlier:\n${old.map((t) => `${t.who === 'claude' ? 'You' : 'Person'}: ${t.text}`).join('\n')}` : 'This is the start.',
     asksText(asks, lastAsk),
+    fresh.length && unfinished.length ? `They had just said this and nothing was changed for it. The new words may finish that sentence, so read them together:\n${unfinished.join('\n')}` : '',
     fresh.length ? `NEW words:\n${fresh.map((t) => t.text).join('\n')}` : '',
     `If they say a bare number without a unit, they mean ${units === 'in' ? 'inches' : 'millimetres'} unless the ruler or the size of the part says otherwise.`,
     mechanismText(part, talk, task),

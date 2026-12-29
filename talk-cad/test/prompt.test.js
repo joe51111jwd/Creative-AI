@@ -47,3 +47,10 @@ test('Claude is told to stop repeating itself, and that words need no question',
   assert.match(prompt, /Never ask for something that is twice or more in the list/);
   assert.match(prompt.slice(prompt.indexOf('---- NOW')), /\{"ask"\} is optional/);
 });
+
+test('a phrase that changed nothing is read together with the new words', () => {
+  const talk = [{ who: 'person', text: 'staple part', fresh: true }];
+  assert.match(conversation({ talk, unfinished: ['the circles on the'] }), /read them together:\nthe circles on the\n\nNEW words:\nstaple part\n/);
+  assert.doesNotMatch(conversation({ talk }), /read them together/);
+  assert.doesNotMatch(conversation({ unfinished: ['the circles on the'] }), /read them together/, 'only new words can finish it');
+});

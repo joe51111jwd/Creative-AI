@@ -1,5 +1,5 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
-import { MM, formatSize, inUnit, paramsUsed, toBase, typedSize, workingJoints } from './model.js';
+import { MM, formatSize, inUnit, isLength, paramsUsed, toBase, typedSize, workingJoints } from './model.js';
 
 const FROM = { guess: 'guess', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
 const $ = (id) => document.getElementById(id);
@@ -174,7 +174,7 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     $('guess-count').textContent = n ? `${n} still ${n === 1 ? 'a guess' : 'guesses'}` : '';
     $('notes').replaceChildren(...part.notes.map((n) => el('li', { textContent: n })));
     $('notes-box').hidden = !part.notes.length;
-    $('size-names').replaceChildren(...order.map((name) => el('option', { value: part.params[name].label })));
+    $('size-names').replaceChildren(...order.filter((name) => isLength(part.params[name])).map((name) => el('option', { value: part.params[name].label })));
   }
   // The box they leave shows its size again.
   $('sizes').addEventListener('focusout', () => setTimeout(() => draw(last)));

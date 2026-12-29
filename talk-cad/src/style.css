@@ -102,7 +102,7 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 #measure input { height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: #fff; color: #14171a }
 #known { width: 86px; height: 36px !important; text-align: center }
 #known[aria-invalid=true] { box-shadow: 0 0 0 3px var(--guess) }
-#known-problem { color: #ffb698 }
+#known-problem, #name-problem { color: #ffb698 }
 #measured-name { flex: 1 1 200px }
 #reading { white-space: nowrap; font: 600 24px var(--head); color: #ffb698 }
 

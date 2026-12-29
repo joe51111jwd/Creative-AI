@@ -93,6 +93,8 @@ export function evaluate(expr, scope = {}) {
 }
 
 export const toBase = (value, unit) => value * (MM[unit] ?? 1);
+// Not an angle or a count.
+export const isLength = (p) => Object.hasOwn(MM, p.unit);
 
 export function scopeOf(part) {
   const scope = {};
@@ -217,7 +219,6 @@ export const longestSide = (report) => (report?.box ? Math.max(...report.box[1].
 // in `keep`, and steps and joints in `keepSteps`, stay as they are. Returns the names of
 // the sizes it changed.
 export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSteps = new Set()) {
-  const isLength = (p) => Object.hasOwn(MM, p.unit);
   const given = part.params[name];
   if (old?.source !== 'guess' || !given || given.source === 'guess' || !isLength(old) || !isLength(given)) return [];
   const before = toBase(old.value, old.unit);

@@ -66,12 +66,13 @@
       <p id="known-problem" role="alert" hidden>Type the distance between the white marks, such as 10 mm</p>
       <p><i class="orange"></i> Orange marks across the part: <output id="reading"></output></p>
       <div class="row">
-        <input id="measured-name" list="size-names" placeholder="What is this? e.g. slot width" aria-label="Name of this size" autocomplete="off">
+        <input id="measured-name" list="size-names" placeholder="What is this? e.g. slot width" aria-label="Name of this size" aria-describedby="name-problem" autocomplete="off">
         <datalist id="size-names"></datalist>
         <button class="main" id="use-reading">Use it</button>
         <button type="button" id="measure-close">Cancel</button>
         <button type="button" id="remove-picture" hidden>Remove this picture</button>
       </div>
+      <p id="name-problem" role="alert" hidden></p>
     </form>
   </section>
 

@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, inUnit, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
@@ -1972,8 +1972,9 @@ async function openMeasure(shot) {
   setMode('measure');
   await measure.open(shot.blob);
   readKnown();
-  const [next] = openGuesses(s.part);
-  $('measured-name').value = s.ask.params.map((n) => s.part.params[n]?.label).find(Boolean) ?? next?.[1].label ?? '';
+  const sizes = [...s.ask.params.map((n) => s.part.params[n]), ...openGuesses(s.part).map(([, p]) => p)];
+  $('measured-name').value = sizes.find((p) => p && isLength(p))?.label ?? '';
+  $('name-problem').hidden = true;
 }
 function closeMeasure() {
   measure.close();
@@ -2020,7 +2021,13 @@ function useReading() {
   const name = $('measured-name').value.trim();
   if (!reading?.value) return;
   if (!name) return $('measured-name').focus();
-  const hit = Object.entries(s.part.params).find(([, p]) => p.label.toLowerCase() === name.toLowerCase());
+  const named = Object.entries(s.part.params).filter(([, p]) => p.label.toLowerCase() === name.toLowerCase());
+  const hit = named.find(([, p]) => isLength(p));
+  if (named.length && !hit) {
+    $('name-problem').textContent = `${named[0][1].label} is not a length, so it can't be measured here. Type it in the list of sizes.`;
+    $('name-problem').hidden = false;
+    return $('measured-name').focus();
+  }
   closeMeasure();
   if (!hit) return heard(`I measured the ${name}: ${reading.value} ${reading.unit}.`, { picture: frozen, via: 'measured' });
   // They measured it on purpose, so it replaces whatever was there.
@@ -2226,6 +2233,7 @@ $('aloud').onclick = (e) => {
 $('light').onclick = () => setLight(!lit());
 $('retry').onclick = tryAgain;
 $('known').oninput = readKnown;
+$('measured-name').oninput = () => ($('name-problem').hidden = true);
 $('measure').onsubmit = (e) => {
   e.preventDefault();
   useReading();

@@ -366,3 +366,32 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
   - hinged-box scores low before and after: in all six runs the lid is modelled as a thin plate and its piece scores 0
 - Brief conflicts or change requests: none
 - Next step: time it on a recorded session with long talk, as C-040e asks
+
+### Entry 016
+- Date: 2026-12-29 00:52 PST
+- Agent: Claude Code
+- Goal: measure on both stapler films whether the front and the open inside are caught. T-026h (C-026e)
+- What changed: only this entry. **Nothing was missed**, so talk-cad/src/camera.js and its tests stay as they were
+- Result, from `node scripts/sides.mjs` on each whole film, at commit a30da5de:
+
+  | | 20261228-191812 | 20261228-173736 |
+  |---|---|---|
+  | kept by the recording itself (its `views` folder) | 14 | 22 |
+  | of those, showing the open inside | 4 | 2 |
+  | kept now | 253, 2 of them in place of a less sharp one | 157 |
+  | of those, showing the open inside (by eye, about) | 137 | 26 |
+  | longest gap between two pictures | 8.6 s, from 281.8 to 290.4 s | 6.0 s, from 178.9 to 184.9 s |
+
+  - **the front near 3:38 was caught**: at 218.6, 219.9 and 220.6 s, sharp and seen straight on, as in views/102
+  - **the open inside from 1:51 was caught**: 13 pictures from 111 to 125 s. The first two, at 111.4 and 112.7 s, show only the open base with its staple plate, as the film does then. The other 11, from 114.6 s on, show the metal inside
+  - in 20261228-173736 the open inside is in the pictures from about 126 to 161 s
+  - "open inside" means folded open with the metal rail or the staple channel in sight, also at a slant or partly behind a hand. Sides and details are counted together, as the script does not tell them apart. Many of the kept pictures are near repeats, and some show no stapler
+- Decisions (and why):
+  - none lasting
+- Problems:
+  - the counts are of every picture ever kept. The app holds 40 at a time (`MOST_VIEWS`), and the script asks Claude nothing, so it cannot show which 40 are left at the end. In the app `leastNeeded()` protects the only picture of a side once Claude has named it. While none has been sent, the oldest goes first. That was not measured here
+  - the frames of 20261228-191812 end at 294 s, though the file says 347 s. The script prints 346.9 s as the end, but nothing was lost after the last picture at 291.9 s
+  - the Mac was very busy (load 97 to 194), but the script did not warn, so the camera looked at least 3 times a second
+- Evidence: the script's own lines, `front (215 to 222 s): caught` and `inside (111 to 125 s): caught`, and every kept picture was looked at in overview sheets. The temporary pictures were deleted, and nothing was written into the recordings
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: measure which 40 pictures are left at the end of a session of over 200, with the sides named as Claude names them

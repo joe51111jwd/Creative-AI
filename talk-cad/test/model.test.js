@@ -4851,13 +4851,38 @@ test('a sentence that makes the whole part bigger or smaller gives the factor', 
     'make the hole twice as big', 'make the base plate 10 percent bigger', 'double the length', 'scale the hole by two', 'make it half the size of the hole',
     'twice as long', 'make it twice as long', 'make it 10 percent longer', 'the whole thing is 30 tall',
     'is it twice as big', 'make it twice as big?', 'should it be half the size', 'can you scale it by two?',
-    'make it bigger', 'scale it', 'scale it up', 'twice as big', '10 percent bigger',
+    'scale it', 'twice as big', '10 percent bigger',
     'make it 10 mm bigger', 'scale it to 50 mm', 'scale it by 10 percent', 'scale it to two', "it's 10 percent too big", 'make it two times bigger',
     'make it 100 percent smaller', 'scale it by one', 'scale it by zero', "don't make it twice as big", 'make it twice as big and the hole 5 mm',
   ];
   for (const said of not) assert.equal(wholeFactor(said, p), null, said);
   assert.equal(wholeFactor('make the hole twice as big', { ...p, name: 'Hole' }), null, 'a step has the name of the part');
   assert.equal(wholeFactor('make it twice as big', { ...p, features: [] }), null, 'nothing is there to scale');
+});
+
+test('the whole part is made bigger or smaller without a number, by the same shares as a single size', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
+  const p = { ...withParams({ l: size('Overall length', 100), d: size('Hole diameter', 6) }), name: 'Motor bracket', features: [{ id: 'base', type: 'extrude', label: 'Base plate' }, { id: 'lid', type: 'extrude' }, { id: 'hole', type: 'hole' }] };
+  const sentences = {
+    1.2: ['make it bigger', 'Okay, can you make it larger please', 'scale it up', 'the whole thing is too small', "it's too small", 'the model should be bigger', 'it needs to be bigger', 'make the motor bracket bigger', 'enlarge it'],
+    1.1: ['make it a bit bigger', 'make it slightly larger', "it's a bit too small", 'scale it up a little', 'scale the part a bit up'],
+    0.8: ['make everything smaller', 'scale it down', 'it is too big', 'the part is too large', 'shrink the whole thing'],
+    0.9: ['make it a bit smaller', 'it is a little too big', 'scale it down a bit', 'shrink it a little bit'],
+  };
+  for (const [factor, all] of Object.entries(sentences)) for (const said of all) assert.equal(wholeFactor(said, p), Number(factor), said);
+  for (const [whole, one] of [['make it bigger', 'make it longer'], ['make it a bit smaller', 'make it a bit shorter'], ['it is too big', 'it is too long']]) {
+    assert.equal(wholeFactor(whole, p), quickEdits(one, p)[0].value / 100, `${whole}, as ${one}`);
+  }
+
+  const not = [
+    'make the lid bigger', 'make the lid a bit smaller', 'the hole is too small', 'scale the lid up', 'shrink the hole', 'make the base plate bigger',
+    'is it too big?', 'is it too big', 'it is too big?', 'make it bigger?', 'should it be bigger', 'it is not too big', "don't make it bigger",
+    'make it longer', 'it is too long', 'it is too high', 'make it more', 'make it much bigger', 'it is bigger', 'bigger', 'I want a bigger motor bracket',
+    'make it bigger at the bottom', 'make it bigger and the hole smaller', 'make it bigger than the lid', 'it is too big for the box', 'make it bigger again', 'make it smaller instead',
+  ];
+  for (const said of not) assert.equal(wholeFactor(said, p), null, said);
+  assert.equal(wholeFactor('make it bigger', { ...p, features: [] }), null, 'nothing is there to scale');
+  assert.equal(wholeFactor('make the lid bigger', { ...p, name: 'Lid' }), null, 'a step has the name of the part');
 });
 
 test('one overall size with the wish to keep the shape gives the factor for the whole part', () => {

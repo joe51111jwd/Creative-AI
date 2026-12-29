@@ -3041,6 +3041,12 @@ const WHOLE_BY = [
   [/^(?:scale (?<piece>.+?)(?: down)? to|(?:shrink|reduce) (?<other>.+?) (?:by|to)) #$/, (n) => (n === 0.5 ? n : null)],
 ];
 const WHOLE_TIMES = /^(?<verb>double|triple|halve) (?:the size of )?(?<piece>.+)$/;
+// Those without a number, besides the ones in BY_SOME_MORE: "scale it up a bit", "shrink it".
+const WHOLE_BY_SOME = [
+  new RegExp(`^scale (?<piece>.+?) ${A_BIT} (?<way>up|down)$`),
+  new RegExp(`^scale (?<piece>.+?) (?<way>up|down)${SOME}$`),
+  new RegExp(`^(?<way>enlarge|shrink) (?<piece>.+?)${SOME}$`),
+];
 
 // Whether these words mean the whole part. Its own name does too, unless a step or a piece has the same one.
 function isWhole(piece, part) {
@@ -3050,16 +3056,26 @@ function isWhole(piece, part) {
   return name !== '' && name === plainName(part.name) && !part.features.some((f) => [f.id, f.label, f.group].some((other) => plainName(other) === name));
 }
 
+// The factor for "make it bigger", "it is a bit too big" or "scale it down", by the same shares as for a single size, or null.
+function wholeBySome(sentence, part) {
+  const { piece, bit, way, word, wrong } = [...WHOLE_BY_SOME, ...BY_SOME_MORE].map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
+  const said = way ?? word ?? wrong;
+  if (!said || !(way || ANY_KIND.has(said)) || !isWhole(piece, part)) return null;
+  const grows = way ? ['up', 'enlarge'].includes(way) : Object.hasOwn(wrong ? TOO_LITTLE : GROWS, said);
+  return (grows ? more : less)(bit ? SOME_PERCENT.bit : SOME_PERCENT.plain);
+}
+
 // The factor in a sentence that makes the whole part bigger or smaller and says nothing else, or null:
-// 2 for "the whole thing is twice as big", 0.8 for "make it 20 percent smaller".
+// 2 for "the whole thing is twice as big", 0.8 for "make it 20 percent smaller" and for "make it smaller".
 export function wholeFactor(spoken, part) {
   if (spoken.includes('?') || !part.features.length) return null;
   const { words: w, sizes } = readSizes(asStatement(withoutExtras(spoken)).replace(/\btwice\b/gi, 'two times').replace(/\bby a factor of\b/gi, 'by'));
   const [size] = sizes;
   if (sizes.length > 1 || size?.unit) return null;
   if (!size) {
-    const { verb, piece } = WHOLE_TIMES.exec(bareSentence(w))?.groups ?? {};
-    return verb && isWhole(piece, part) ? TIMES[verb] : null;
+    const sentence = bareSentence(w);
+    const { verb, piece } = WHOLE_TIMES.exec(sentence)?.groups ?? {};
+    return verb && isWhole(piece, part) ? TIMES[verb] : wholeBySome(sentence, part);
   }
   const percent = w[size.to] === 'percent';
   const said = bareSentence([...w.slice(0, size.from), percent ? '%' : '#', ...w.slice(size.to + (percent ? 1 : 0))]);

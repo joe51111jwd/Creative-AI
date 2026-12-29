@@ -165,7 +165,7 @@ test('the buttons fit beside the camera and on a phone', async () => {
       return { model: box(document.querySelector('#model')), buttons: [...document.querySelectorAll('#angles button')].map(box), wide: document.documentElement.scrollWidth };
     });
     assert.ok(wide <= width, `the page is ${wide} wide in ${width}`);
-    assert.equal(buttons.length, 9);
+    assert.equal(buttons.length, 10);
     for (const b of buttons) {
       assert.ok(b.left >= model.left && b.right <= model.right && b.top >= model.top && b.bottom <= model.bottom, `${b.name} is cut off at ${width}`);
       assert.ok(b.right - b.left >= 44 && b.bottom - b.top >= 44, `${b.name} is small at ${width}`);

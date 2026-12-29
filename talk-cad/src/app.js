@@ -390,6 +390,7 @@ function newPart() {
     cleared = { part, talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, shown, named };
   }
   s = { ...fresh(), units };
+  showInside(false);
   good.clear();
   shots = [];
   lately = [];
@@ -436,6 +437,11 @@ function swing(end, name) {
   say(`${it} is ${word}.`);
 }
 
+function showInside(on) {
+  viewer.setInside(on);
+  $('inside').setAttribute('aria-pressed', String(on));
+}
+
 // ---------- hearing ----------
 
 const hinged = () => workingJoints(s.part).length > 0;
@@ -454,6 +460,8 @@ const COMMANDS = [
   [/^show me the (front|top|back|left|bottom)( side)?( view)?( of the model)?$/, (m) => viewer.turn(m[1])],
   [/^show me the under ?side( view)?( of the model)?$/, () => viewer.turn('bottom')],
   [/^show me the (right )?side( view)?( of the model)?$/, () => viewer.turn('right')],
+  [/^(show me the inside( of the model)?|cut it open)$/, () => showInside(true)],
+  [/^close the cut$/, () => showInside(false), () => viewer.inside],
   [/^open it( up)?$/, () => swing('max'), hinged],
   [/^close it( up)?$/, () => swing('min'), hinged],
   [/^open the (.+)$/, (m) => swing('max', m[1]), moves],
@@ -1902,6 +1910,7 @@ $('part-name').onchange = (e) => {
   });
 };
 $('part-name').onblur = showName;
+$('inside').onclick = () => showInside(!viewer.inside);
 $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.turn(b.dataset.view);
 for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);

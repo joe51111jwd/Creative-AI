@@ -27,10 +27,15 @@ export function createViewer({ canvas, ruler, labels }) {
   const body = new T.Mesh(new T.BufferGeometry(), steel);
   const edges = new T.LineSegments(new T.BufferGeometry(), ink);
   const frame = new T.LineSegments(new T.BufferGeometry(), chalk);
-  body.visible = edges.visible = frame.visible = false;
-  scene.add(body, edges, frame);
+  // Cut open, the front half is left out and the back of each face shows in one flat colour.
+  const half = new T.Plane(new T.Vector3(0, 1, 0), 0);
+  const lining = new T.Mesh(body.geometry, new T.MeshBasicMaterial({ color: '#e0a458', side: T.BackSide, clippingPlanes: [half], polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  renderer.localClippingEnabled = true;
+  body.visible = edges.visible = frame.visible = lining.visible = false;
+  scene.add(body, edges, frame, lining);
 
   let box = null;
+  let inside = false;
   let units = 'mm';
   let ghosts = [];
   let glide = null;
@@ -160,21 +165,36 @@ export function createViewer({ canvas, ruler, labels }) {
     return g;
   }
 
+  // Cuts the model open through its middle, or closes it again.
+  function setInside(on) {
+    inside = on;
+    steel.clippingPlanes = ink.clippingPlanes = on ? [half] : null;
+    placeCut();
+    draw();
+  }
+
+  function placeCut() {
+    lining.visible = inside && Boolean(box);
+    if (box) half.constant = -(box[0][1] + box[1][1]) / 2;
+  }
+
   function show(out, still = false) {
     const had = box;
     body.visible = edges.visible = frame.visible = !out.empty;
     if (out.empty) {
       box = unframed = null;
       heldUntil = 0;
+      placeCut();
       tags.forEach((t) => (t.textContent = ''));
       draw();
       return;
     }
     body.geometry.dispose();
     edges.geometry.dispose();
-    body.geometry = geometry(out);
+    body.geometry = lining.geometry = geometry(out);
     edges.geometry = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(out.lines, 3));
     box = out.box;
+    placeCut();
     layoutDims();
     const diag = (b) => Math.hypot(...b[0].map((v, i) => b[1][i] - v));
     // Re-frame only when the size really changed, so it does not fight the person's own view.
@@ -324,7 +344,10 @@ export function createViewer({ canvas, ruler, labels }) {
   }
 
   return {
-    show, flash, look, sheet,
+    show, flash, look, sheet, setInside,
+    get inside() {
+      return inside;
+    },
     // The person turns it themselves.
     turn(name) {
       look(name);

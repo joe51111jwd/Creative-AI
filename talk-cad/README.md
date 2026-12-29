@@ -8,6 +8,8 @@ Hold a real part up to the camera, turn it around, put a ruler on it and say wha
 - **Light it:** press **Light** under the camera, or say "light on", and a wide white frame around the camera picture lights the part with the screen. Say "light off" to end it. It works best close to a bright screen.
 - **Measure it:** lay a ruler on the part and Claude reads it, or freeze the picture and drag marks for a more careful reading.
 - **Fix it:** say "make the wall three millimetres", or type over any size. "Undo" and "check it" work by voice too.
+- **Turn it:** press Front, Top, Side, Back, Left or Bottom under the 3D view, or say "show me the back" or "show me the underside". While recording it also turns by itself to the side you say you are showing, as in "let's check out the bottom".
+- **Look inside:** press Inside, or say "show me the inside" or "cut it open", and the front half is cut away. Press it again or say "close the cut" to close the model.
 - **Turn it:** press Front, Top, Side, Back, Left or Bottom under the 3D view, or say "show me the back" or "show me the underside". While recording it also turns by itself to the side you say you are showing, as in "let's check out the bottom", or that Claude sees in the newest picture. After you turn or zoom it yourself it stays that way for 20 seconds, unless you name a side you are showing.
 - **Open it:** a part with a hinge or a sliding piece gets a slider under the 3D view, in degrees or in your unit. Drag it, or say "open it" and "close it". "Close the lid" moves only the piece with that name.
 - **Save it:** STEP for any CAD program, STL for printing, or a project file to open here again.

@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
@@ -1675,6 +1675,7 @@ function drawSayings() {
     waiting: canCancel(),
     steps: hasSteps(s.part),
     model: own,
+    faulty: meansFix(),
     retry: retryOffered(),
     started: s.example || hasSteps(s.part) || Object.keys(s.part.params).length > 0 || s.talk.length > 0,
   };
@@ -1691,6 +1692,7 @@ function drawSayings() {
 
 const hinged = () => workingJoints(s.part).length > 0;
 const ownModel = () => !s.example && hasSteps(s.part);
+const mayFix = () => Boolean(claude) && building && !s.example;
 const pictureOn = () => ['live', 'photo'].includes(stage.dataset.mode); // not while it is already being measured on
 const measuring = () => stage.dataset.mode === 'measure';
 const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
@@ -1867,12 +1869,19 @@ const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check
 // "It's missing a lot of the details" and "it doesn't look right" name nothing to change, so the pictures have to tell what is meant.
 // Not after a click on a step, as they may mean that one.
 const picturesTell = () => building && ownModel() && !s.invented && camera.views.length > 0 && clickedStep() === null && !(claudeAsks() && asksAboutFault(s.ask.text));
+function checkAfter(text) {
+  s.talk.push({ who: 'person', text, event: why }); // so that the check knows of it
+  ask('check');
+}
 function compareAfter(text) {
   if (recorder?.on && WRONG.test(plainWords(text))) rec.mark(why);
-  s.talk.push({ who: 'person', text, event: why }); // so that the comparison knows of it
-  ask('check');
+  checkAfter(text);
   if (turn?.task === 'check' && !checkWanted) say(WORKING.compare);
 }
+
+// The words on the Fix it button do the same as a press on it, while it shows. After a question or a click on a step they may be about that.
+const ASKS_FIX = /^(?:fix|repair) (?:it|that|this|the (?:problem|collision|overlap)s?)$/;
+const meansFix = () => mayFix() && faultsShown(s.part, report?.faults).length > 0 && !claudeAsks() && clickedStep() === null;
 
 // Plain words have lost the "again" at their end, and "try that" alone means something else.
 const retryAsked = (words, text) => words === 'retry' || (/^try( that)?$/.test(words) && /\bagain\b/i.test(text));
@@ -1936,6 +1945,7 @@ const WHOLE_COMMANDS = [
   [ASKS_SAYINGS, () => showSayings(true)],
   [ASKS_CHECK, () => ask('check'), ownModel],
   [ASKS_CHECK, viewOnly(() => say('There is no model to check yet. Say what you want made, or show a part.'))],
+  [{ exec: (words, text) => (ASKS_FIX.test(words) ? text : null) }, checkAfter, meansFix],
   [{ exec: (words, text) => (findsFault(words) && !text.includes('?') ? text : null) }, compareAfter, picturesTell],
   [/^(freeze( (it|that|this|the picture))?|(let me )?measure (it|that|this)|measure on the picture)$/, freezePicture, pictureOn],
   [/^(stop listening|(don't|do not) listen|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off|mute( (yourself|the (mic|microphone)))?)$/, viewOnly(() => turnMicOff())],
@@ -1997,7 +2007,7 @@ function splitCommand(text) {
   const near = command && closerNamed(command.words, command.words);
   const listing = command && (near || LISTS_PIECES.test(command.words)) && mayStartWithName(rest);
   const goesOn = near && /\b(?:it|its|them|they|their)\b/i.test(rest);
-  const unclear = goesOn && findsFault(plainWords(rest)); // in "look at the lid, it doesn't look right" only the lid is meant
+  const unclear = goesOn && (findsFault(plainWords(rest)) || ASKS_FIX.test(plainWords(rest))); // in "look at the lid, it doesn't look right" only the lid is meant
   return { command: unclear || ((listing || goesOn) && !splitCommand(rest).command) ? null : command, rest };
 }
 
@@ -2020,7 +2030,7 @@ const mayBeUnitOfSize = (words, text) => (UNITS_OR_ANSWER.test(words) && unitsAs
 function commandAfter(text) {
   const [first, rest] = splitSentence(text) || [];
   const command = first ? wholeCommand(rest) : null;
-  if (!command || UNCLEAR_AFTER.test(command.words) || asksLastAlone(command.words) || rejectsLast(command.words) || findsFault(command.words) || mayBeUnitOfSize(command.words, rest) || mayTurnPiece(command.words)) return null;
+  if (!command || UNCLEAR_AFTER.test(command.words) || asksLastAlone(command.words) || rejectsLast(command.words) || findsFault(command.words) || ASKS_FIX.test(command.words) || mayBeUnitOfSize(command.words, rest) || mayTurnPiece(command.words)) return null;
   return [text.includes(`${first}?`) ? `${first}?` : first, rest]; // some changes don't count as a question
 }
 
@@ -4731,7 +4741,7 @@ function draw() {
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
   viewer.setUnits(bareUnit());
   const marks = picked?.by === stepsAndSizes() ? picked : undefined;
-  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, faults: report?.faults, asked: askHidden() ? [] : s.ask.params, picked: marks?.sizes, plain: marks?.id ? plainRows(marks) : [], designed: s.invented, fixable: Boolean(claude) && building && !s.example });
+  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, faults: report?.faults, asked: askHidden() ? [] : s.ask.params, picked: marks?.sizes, plain: marks?.id ? plainRows(marks) : [], designed: s.invented, fixable: mayFix() });
   if (player) panel.pose(playedValues());
   const open = s.invented ? [] : openGuesses(s.part);
   $('save-note').hidden = !open.length;

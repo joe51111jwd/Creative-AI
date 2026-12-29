@@ -16,10 +16,10 @@ assert.ok(conditions);
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [] }) {
   const called = [];
   const known = {
-    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
+    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, shelved: null, part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example },
     camera: { live, views },
     turnView: (view) => called.push(`turn ${view}`),
@@ -70,7 +70,7 @@ const partWith = (features, joints = []) => ({ ...model.emptyPart(), params: { w
 const STATES = [
   { part: partWith([body]), pieces: 1, earlier: [{ name: 'Phone stand' }] },
   { part: partWith([body]), pieces: 1, recording: true, mode: 'live' },
-  { part: partWith([body, lid]), pieces: 2, units: 'in' },
+  { part: partWith([body, lid]), pieces: 2, units: 'in', faults: [{ overlap: { groups: ['', 'lid'], deep: 10 } }] },
   { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, recording: true, mode: 'live', lit: true, retry: true, micOn: true },
   { part: partWith([body, lid], [{ ...joint, type: 'slide' }]), pieces: 2, mode: 'live', waiting: [{ who: 'person', text: 'add a hole', fresh: true }] },
   { part: model.emptyPart(), pieces: 0 },
@@ -675,6 +675,26 @@ test('the model is compared with the part or the pictures only by the whole sent
   const asks = seen.flatMap((it) => [`compare it with the ${it}`, `compare it to the ${it}`, `check it against the ${it}`, `does it match the ${it}`, `does the model match the ${it}`]);
   for (const words of [...asks, 'Check it.', 'check the model', 'compare', 'compare with the photos', 'Okay, compare the model with the pictures please.', 'does it match?', 'is it right']) assert.equal(runs(words), 'ask', words);
   for (const words of ['check the hole', 'compare the two sides', 'check the hole against the pictures', 'does the lid match the part', 'does it match the lid', 'compare it with the pictures and add a hole']) assert.equal(runs(words), false, words);
+});
+
+test('the words on the Fix it button have the model checked while the button shows', () => {
+  const state = STATES[2];
+  const { runs, splits, commandAfter } = appWith(state);
+  const hidden = { part: partWith([body, { ...lid, off: true }]) };
+  for (const words of ['Fix it.', 'fix that', 'fix this', 'repair it', 'fix the problem', 'fix the problems', 'fix the collision', 'fix the overlap', 'Okay, can you fix it please?', 'yeah, fix it']) {
+    assert.equal(runs(words), 'ask', words);
+    for (const other of [{ faults: [] }, hidden, { example: true }, { building: false }, { clicked: 'body' }, { asks: 'How wide is the slot?' }]) assert.equal(commandsWith({ ...state, ...other })(words), false, `${words}, with ${Object.keys(other)}`);
+  }
+  for (const faults of [[{ loose: { group: 'lid', pieces: 2 } }], [{ floating: { groups: ['lid'], nearest: '', gap: 5 } }]]) {
+    assert.equal(commandsWith({ ...state, faults })('fix it'), 'ask');
+    assert.equal(commandsWith({ ...state, ...hidden, faults })('fix it'), false);
+  }
+  for (const words of ['fix the hole at 5 mm', 'fix the hole', 'fix the lid', 'fix it to the wall', 'repair the hinge', 'fix it at 5 mm']) {
+    assert.equal(runs(words), false, words);
+    assert.equal(splits(words), null, words);
+  }
+  assert.equal(splits('zoom in on the lid and fix it'), null, 'only the lid is meant');
+  assert.equal(commandAfter('make the wall 3 mm and fix it'), null);
 });
 
 const FAULTS = ["it's missing a lot of the details", "it's missing details", 'there are parts missing', "we're missing some parts", 'you missed something', "it doesn't look right", "that's not correct"];

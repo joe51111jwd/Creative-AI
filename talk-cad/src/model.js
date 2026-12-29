@@ -1498,6 +1498,15 @@ export function faults(report, every = false) {
   };
 }
 
+// The pieces that a fault of whole pieces is about.
+export const faultPieces = ({ overlap, loose, floating }) => overlap?.groups ?? (loose ? [loose.group] : [...floating.groups, floating.nearest]);
+
+// Those of the `faults` of whole pieces, as the page keeps them in its report, that are told: none of their pieces is hidden.
+export function faultsShown(part, faults = []) {
+  const shown = new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? ''));
+  return faults.filter((fault) => faultPieces(fault).every((group) => shown.has(group)));
+}
+
 // Whether the second of two kernel reports is worse than the first.
 export function gotWorse(before, after, every = false) {
   const [a, b] = [faults(before, every), faults(after, every)];

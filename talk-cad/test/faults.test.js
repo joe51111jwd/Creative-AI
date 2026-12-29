@@ -136,6 +136,50 @@ test('undo takes back what it mended, and the button returns', async () => {
   assert.equal(await fix().isEnabled(), true);
 });
 
+const say = async (words) => {
+  await bench.page.fill('#words', words);
+  await bench.page.press('#words', 'Enter');
+};
+// The request that these words lead to, and whether it is a check.
+const askedBy = async (words, answer) => {
+  await idle();
+  const before = bench.asked.length;
+  const checked = checks().length;
+  bench.answers = [answer];
+  await say(words);
+  for (let i = 0; i < 100 && bench.asked.length === before; i++) await wait(50);
+  await idle();
+  return { prompt: bench.asked[before].prompt, checks: checks().length - checked };
+};
+const asSentence = async (words, answer = [{ say: 'Which one?' }]) => {
+  const { prompt, checks: checked } = await askedBy(words, answer);
+  assert.equal(checked, 0, words);
+  assert.ok(prompt.includes(words), words);
+  assert.match(prompt, /^NEW words/m);
+};
+
+test('typing "fix it" has one check mend it, as the button does', async () => {
+  const { prompt, checks: checked } = await askedBy('fix it', [{ say: 'I moved the slab away.' }, slab(60)]);
+  await told(0);
+  assert.equal(checked, 1);
+  assert.match(prompt, /"slab" and the fixed body run through each other by about 10 mm/);
+  assert.match(prompt, /fix it/);
+});
+
+test('without a fault, with more words, after a question or after a click on a step, Claude gets the sentence', async () => {
+  await asSentence('fix it');
+  await bench.page.click('#undo');
+  await told(1, SLAB);
+  const { x, y, width, height } = await bench.page.locator('#view').boundingBox();
+  await bench.page.mouse.click(x + width / 2, y + height / 2);
+  await until(() => /^(base|slab)\b/i.test(document.querySelector('#said').textContent));
+  await asSentence('fix this');
+  await bench.page.mouse.click(x + 20, y + height - 20); // beside the model, so no step is meant any more
+  await asSentence('fix the hole at 5 mm', [{ say: 'There is no hole.' }, { ask: 'Where is the hole?' }]);
+  await asSentence('fix it');
+  await told(1, SLAB);
+});
+
 test('the button keeps the focus while the lines change', async () => {
   await fix().focus();
   await bench.page.evaluate(() => document.querySelector('#units').click());

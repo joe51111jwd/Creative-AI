@@ -1,5 +1,5 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
-import { formatSize, inUnit, isBody, isLength, jointStep, paramsUsed, shownSize, typedSize, workingJoints } from './model.js';
+import { faultPieces, faultsShown, formatSize, inUnit, isBody, isLength, jointStep, paramsUsed, shownSize, typedSize, workingJoints } from './model.js';
 import { shadesOf } from './shades.js';
 
 const FROM = { guess: 'guess', chosen: 'chosen for you', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
@@ -33,8 +33,6 @@ function faultText({ overlap, loose, floating }, units) {
   if (names.length === 1) return `The ${pieceName(floating.groups[0])} floats in the air, ${away}.`;
   return `T${names.slice(0, -1).join(', ').slice(1)} and ${names.at(-1)} float in the air together: the ${pieceName(floating.closest)} is ${away}.`;
 }
-
-const piecesOf = ({ overlap, loose, floating }) => overlap?.groups ?? (loose ? [loose.group] : [...floating.groups, floating.nearest]);
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
@@ -158,10 +156,10 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
   function drawFaults(faults, units) {
     const list = $('faults');
     const kept = new Map([...list.children].map((row) => [row.dataset.fault, row]));
-    const keys = faults.map((fault) => JSON.stringify([fault.kind, piecesOf(fault)]));
+    const keys = faults.map((fault) => JSON.stringify([fault.kind, faultPieces(fault)]));
     for (const [key, row] of kept) if (!keys.includes(key)) row.remove();
     faults.forEach((fault, i) => {
-      const row = kept.get(keys[i]) ?? el('li', {}, el('button', { title: 'Light it up in the model', onclick: () => onPointPieces(piecesOf(fault)) }));
+      const row = kept.get(keys[i]) ?? el('li', {}, el('button', { title: 'Light it up in the model', onclick: () => onPointPieces(faultPieces(fault)) }));
       row.dataset.fault = keys[i];
       row.firstChild.textContent = faultText(fault, units);
       if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
@@ -319,8 +317,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     const problems = all.filter((p) => !p.meets); // pieces that meet are told beside the joint only
     const shades = shadesShown(part);
     drawJoints(workingJoints(part), all, units, shades);
-    const shown = new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? ''));
-    const wrong = faults.filter((fault) => piecesOf(fault).every((group) => shown.has(group)));
+    const wrong = faultsShown(part, faults);
     drawFaults(wrong, units);
     $('fix').hidden = !fixable || !wrong.length;
     const bad = wrong.length + part.features.filter((f) => problems.some((p) => p.id === f.id)).length;

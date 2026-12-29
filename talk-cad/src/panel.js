@@ -320,7 +320,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     const wrong = faultsShown(part, faults);
     drawFaults(wrong, units);
     $('fix').hidden = !fixable || !wrong.length;
-    const bad = wrong.length + part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
+    const bad = part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
     drawSteps(part.features, problems, shades);
     $('steps-box').hidden = !part.features.length;

@@ -1,4 +1,4 @@
-// Pieces that run into each other, hang loose or float in the air are told above the steps, in plain words.
+// Pieces that run into each other, hang loose or float in the air are told between the sizes and the steps, in plain words, also while the list of steps is closed.
 import assert from 'node:assert/strict';
 import { bench, dimsAre, gate, idle, openPage, size, test, until, wait } from './page.js';
 
@@ -15,20 +15,23 @@ const type = async (label, value) => {
   await size(label).press('Enter');
 };
 const open = (...features) => bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: { params, joints: [], notes: [], features } })) });
-const told = async (count, ...lines) => {
-  const want = [count ? `Steps, ${count} with a problem` : 'Steps', ...lines];
-  const now = () => bench.page.evaluate(() => [document.querySelector('#steps-box summary').textContent, ...[...document.querySelectorAll('#faults li')].map((row) => row.textContent)]);
-  await until((w) => JSON.stringify([document.querySelector('#steps-box summary').textContent, ...[...document.querySelectorAll('#faults li')].map((row) => row.textContent)]) === w, JSON.stringify(want)).catch(async () => assert.deepEqual(await now(), want));
+const told = async (...lines) => {
+  const now = () => bench.page.evaluate(() => [...document.querySelectorAll('#faults li')].map((row) => row.textContent));
+  await until((w) => JSON.stringify([...document.querySelectorAll('#faults li')].map((row) => row.textContent)) === w, JSON.stringify(lines)).catch(async () => assert.deepEqual(await now(), lines));
 };
+const heading = () => bench.page.locator('#steps-box summary').textContent();
+const stepsOpen = (open) => bench.page.evaluate((want) => (document.querySelector('#steps-box').open = want), open);
+const isClosed = async () => assert.equal(await bench.page.evaluate(() => document.querySelector('#steps-box').open), false);
 const OVERLAP = 'The paper roll and the fixed body run into each other by about 10 mm.';
 const LOOSE = '2 separate pieces of the arm do not touch each other.';
 
-test('two pieces that overlap and one that hangs loose each get a line, which counts', async () => {
+test('two pieces that overlap and one that hangs loose each get a line that shows while the steps are closed', async () => {
   await idle();
   await open(base, roll('roll_x'), ...arm('tip_x'));
-  await told(2, OVERLAP, LOOSE);
-  const above = await bench.page.evaluate(() => Boolean(document.querySelector('#faults').compareDocumentPosition(document.querySelector('#steps')) & Node.DOCUMENT_POSITION_FOLLOWING));
-  assert.ok(above);
+  await told(OVERLAP, LOOSE);
+  await isClosed();
+  for (const line of [OVERLAP, LOOSE]) assert.equal(await bench.page.getByText(line).isVisible(), true);
+  assert.equal(await heading(), 'Steps', 'only the problems of single steps count there');
 });
 
 test('a line stays in place while it stays the same, and goes when the fault is gone', async () => {
@@ -38,19 +41,21 @@ test('a line stays in place while it stays the same, and goes when the fault is 
     new MutationObserver((changes) => (window.moved += changes.filter((c) => [...c.removedNodes].includes(window.line)).length)).observe(document.querySelector('#faults'), { childList: true });
   });
   await type('Tip place', '40'); // the tip now meets the arm
-  await told(1, OVERLAP);
+  await told(OVERLAP);
   assert.deepEqual(await bench.page.evaluate(() => [window.line.isConnected, window.moved]), [true, 0]);
   await type('Roll place', '60');
-  await told(0);
+  await told();
+  assert.equal(await bench.page.locator('#faults').evaluate((list) => list.offsetHeight), 0);
   await dimsAre('100 mm', '80 mm', '20 mm');
 });
 
 test('a hidden piece runs into nothing', async () => {
   await type('Roll place', '30');
-  await told(1, OVERLAP);
-  await bench.page.click('#steps-box summary');
+  await told(OVERLAP);
+  await stepsOpen(true);
   await bench.page.locator('#steps li[data-step="roll"]').getByRole('button', { name: 'Hide' }).click();
-  await told(0);
+  await told();
+  await stepsOpen(false);
 });
 
 const line = (text) => bench.page.locator('#faults').getByRole('button', { name: text, exact: true });
@@ -77,12 +82,12 @@ test('pressing a line lights up all steps of the pieces it names, and changes no
   const features = [base, hole, lid, spare, roll('roll_x'), ...arm('tip_x')];
   params.tip_x.value = 60;
   await open(...features);
-  await told(2, OVERLAP, LOOSE);
+  await told(OVERLAP, LOOSE);
   await idle();
   const before = await kept();
   assert.deepEqual(await litBy(() => line(OVERLAP).click()), { ghosts: ['base', 'lid', 'roll'], features });
   assert.deepEqual(await litBy(() => line(LOOSE).press('Enter')), { ghosts: ['arm', 'tip'], features });
-  await told(2, OVERLAP, LOOSE);
+  await told(OVERLAP, LOOSE);
   assert.deepEqual(await kept(), before);
 });
 
@@ -90,11 +95,11 @@ test('a line keeps the focus when the unit changes, and still lights up its own 
   await line(OVERLAP).focus();
   await bench.page.evaluate(() => document.querySelector('#units').click());
   const inches = OVERLAP.replace('10 mm', '0.394 in');
-  await told(2, inches, LOOSE);
+  await told(inches, LOOSE);
   assert.equal(await bench.page.evaluate(() => document.activeElement.textContent), inches);
   assert.deepEqual((await litBy(() => bench.page.keyboard.press('Enter'))).ghosts, ['base', 'lid', 'roll']);
   await bench.page.evaluate(() => document.querySelector('#units').click());
-  await told(2, OVERLAP, LOOSE);
+  await told(OVERLAP, LOOSE);
 });
 
 const fix = () => bench.page.locator('#fix');
@@ -111,18 +116,19 @@ test('Fix it stands under the lines of a part made from words, and has one check
   bench.answers = [lone, [{ say: 'Two pieces.' }, { feature: base }, slab(30), { wait: 800 }], nothing, nothing]; // the last two are the repair and the check that come by themselves
   await bench.page.fill('#words', 'Make me two blocks.');
   await bench.page.press('#words', 'Enter');
-  await told(1, SLAB);
+  await told(SLAB);
   for (let i = 0; i < 180 && !checks().length; i++) await wait(50);
   assert.equal(checks().length, 1);
   await idle();
-  await bench.page.evaluate(() => (document.querySelector('#steps-box').open = true));
+  await isClosed();
+  assert.equal(await bench.page.getByText(SLAB).isVisible(), true);
   assert.equal(await bench.page.locator('#compare').isVisible(), false);
   const held = gate();
   bench.answers = [[{ wait: held.opened }, { say: 'I moved the slab away.' }, slab(60)]];
   await fix().click();
   await until(() => document.querySelector('#fix').disabled);
   held.open();
-  await told(0);
+  await told();
   await until(() => document.querySelector('#fix').hidden);
   await idle();
   assert.equal(checks().length, 2);
@@ -131,7 +137,7 @@ test('Fix it stands under the lines of a part made from words, and has one check
 
 test('undo takes back what it mended, and the button returns', async () => {
   await bench.page.click('#undo');
-  await told(1, SLAB);
+  await told(SLAB);
   assert.equal(await fix().isVisible(), true);
   assert.equal(await fix().isEnabled(), true);
 });
@@ -204,27 +210,34 @@ const floats = (gap) => `The turn table floats in the air, ${gap} away from the 
 test('a piece that floats in the air gets a line with the gap in the unit of the page, and Fix it', async () => {
   params.disc_z = mm('Disc height', 30);
   await open(base, disc('disc_z'));
-  await told(1, floats('10 mm'));
+  await told(floats('10 mm'));
   assert.equal(await fix().isVisible(), true);
   await bench.page.click('#units');
-  await told(1, floats('0.394 in'));
+  await told(floats('0.394 in'));
   await bench.page.click('#units');
-  await told(1, floats('10 mm'));
+  await told(floats('10 mm'));
   await type('Disc height', '20'); // it now lies on the block
-  await told(0);
+  await told();
   assert.equal(await fix().isVisible(), false);
 });
 
 test('what floats together is told in one line, and nothing is told while it is hidden', async () => {
   const cap = block('cap', [0, 0, 35], { group: 'cap' });
   await open(base, disc(30), cap);
-  await told(1, 'The turn table and the cap float in the air together: the turn table is 10 mm away from the fixed body.');
+  await told('The turn table and the cap float in the air together: the turn table is 10 mm away from the fixed body.');
   await open(base, disc(30));
-  await told(1, floats('10 mm'));
-  await bench.page.evaluate(() => (document.querySelector('#steps-box').open = true));
+  await told(floats('10 mm'));
+  await stepsOpen(true);
   await bench.page.locator('#steps li[data-step="disc"]').getByRole('button', { name: 'Hide' }).click();
-  await told(0);
+  await told();
   assert.equal(await fix().isVisible(), false);
+  await stepsOpen(false);
+});
+
+test('a step that cannot be built is counted at the steps, and a fault beside it is not', async () => {
+  await open(base, disc(30), block('peg', [0, 0, 20], { depth: 0 }));
+  await told(floats('10 mm'));
+  assert.equal(await heading(), 'Steps, 1 with a problem');
 });
 
 test('Fix it tells Claude which pieces float', async () => {
@@ -234,7 +247,7 @@ test('Fix it tells Claude which pieces float', async () => {
   const before = bench.asked.length;
   bench.answers = [[{ say: 'I put them on the block.' }, { feature: disc(20) }, { feature: block('cap', [0, 0, 25], { group: 'cap' }) }]];
   await fix().click();
-  await told(0);
+  await told();
   await idle();
   assert.match(bench.asked[before].prompt, /"turn_table" and "cap" float in the air together, nothing holds them: "turn_table" is 10 mm away from the fixed body/);
 });

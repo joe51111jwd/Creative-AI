@@ -1,10 +1,12 @@
 // How alike two built parts are. The display meshes are searched for the best
 // way to lay one part on the other, which is quick, and then one exact solid
-// intersection gives the score.
+// intersection gives the score. Where the CAD engine fails at that, the meshes do.
 import * as r from 'replicad';
 
 const GRID = 160;
 const ALIKE = 0.02; // overlaps read off the mesh that differ less may be the same
+const OFF = 0.15; // an exact overlap this far below the one of the meshes is a failed one
+const NONE = 0.05; // an exact overlap of two pieces that may be a failed one
 
 function boxOf(v) {
   const lo = [Infinity, Infinity, Infinity];
@@ -96,6 +98,63 @@ function exact(a, b) {
   return both / (r.measureVolume(a) + r.measureVolume(b) - both);
 }
 
+// The engine sometimes throws, or finds next to nothing in common between two solids that
+// overlap well. `solids` gives the exact overlap and `meshes` the one to hold it against, which
+// is only asked for when `doubt` says so.
+function checked(solids, meshes, doubt = () => true) {
+  let score = NaN;
+  try {
+    score = solids();
+  } catch {
+    // such as a boolean that failed: the meshes tell
+  }
+  const failed = !Number.isFinite(score);
+  if (!failed && !doubt(score)) return { score, fromMesh: false };
+  const seen = meshes();
+  return failed || score < seen - OFF ? { score: seen, fromMesh: true } : { score, fromMesh: false };
+}
+
+const grids = new WeakMap(); // body -> its voxels, for a piece is held against several others
+function gridOf(body) {
+  if (!grids.has(body)) {
+    const { bounds: [lo, hi] } = body.boundingBox;
+    grids.set(body, voxels(body.mesh({ tolerance: Math.max(...minus(hi, lo)) / 1000, angularTolerance: 0.3 })));
+  }
+  return grids.get(body);
+}
+
+// The overlap of two bodies where they stand, read off their meshes.
+function meshOverlap(a, b) {
+  const [A, B] = [gridOf(a), gridOf(b)];
+  // For each cell of A along each axis, the cell of B that its middle is in.
+  const [xs, ys, zs] = [0, 1, 2].map((k) => Array.from({ length: GRID }, (_, i) => {
+    const n = Math.floor((A.box.lo[k] + (i + 0.5) * A.cell[k] - B.box.lo[k]) / B.cell[k]);
+    return n >= 0 && n < GRID ? n : -1;
+  }));
+  let count = 0;
+  for (let z = 0; z < GRID; z++) {
+    if (zs[z] < 0) continue;
+    for (let y = 0; y < GRID; y++) {
+      if (ys[y] < 0) continue;
+      const from = (z * GRID + y) * GRID;
+      const to = (zs[z] * GRID + ys[y]) * GRID;
+      for (let x = 0; x < GRID; x++) if (xs[x] >= 0 && A.full[from + x]) count += B.full[to + xs[x]];
+    }
+  }
+  const both = count * A.cell[0] * A.cell[1] * A.cell[2];
+  return both / (A.volume + B.volume - both) || 0;
+}
+
+// Whether the boxes of two bodies share more than half of the smaller one.
+function boxesShare(a, b) {
+  const [[lo, hi], [low, high]] = [a, b].map((body) => body.boundingBox.bounds);
+  const room = (from, to) => from.reduce((all, x, i) => all * Math.max(0, to[i] - x), 1);
+  const both = room(lo.map((x, i) => Math.max(x, low[i])), hi.map((x, i) => Math.min(x, high[i])));
+  return both > Math.min(room(lo, hi), room(low, high)) / 2;
+}
+
+const pieceOverlap = (a, b) => checked(() => exact(a, b), () => meshOverlap(a, b), (score) => score < NONE && boxesShare(a, b));
+
 // truth and model are what the kernel built, each with its solid as `body`.
 // Each score is the best overlap over those 24 turns, so a model in a different
 // orientation is not marked wrong for that.
@@ -103,6 +162,7 @@ function exact(a, b) {
 // shape: after one uniform scale and a nudge, so only proportions and features count.
 // form:  with each side stretched to fit too, so mostly the features count. Read
 //        off the mesh, so a few points low on thin walls.
+// fromMesh: which of `size` and `shape` had to be read off the mesh, for the solids could not be compared.
 // turn:  how the model is turned for `shape`, for turnMesh().
 // poses: finds how the model lies best on the truth, for pieceScore(). More than one when
 //        the whole looks about the same from several sides, such as a box with its lid closed.
@@ -164,13 +224,12 @@ export function shapeScore(truth, model) {
     starts.sort((x, y) => y.score - x.score);
     return starts.slice(0, 3).map((s) => climb(s, uniform)).sort((x, y) => y.score - x.score)[0];
   };
-  const fit = (pose) => exact(truth.body, lay(model.body, B.box, pose, A.box));
+  const fit = (pose) => checked(() => exact(truth.body, lay(model.body, B.box, pose, A.box)), () => pose.score);
   const asIs = TURNS.map((turn) => ({ turn, k: [1, 1, 1], shift: [0, 0, 0] })).map((p) => ({ ...p, score: iou(p.turn, p.k, p.shift) })).sort((x, y) => y.score - x.score)[0];
   const size = fit(asIs);
   const scaled = search(true);
   const scaledFit = fit(scaled);
-  const shape = Math.max(size, scaledFit);
-  const best = scaledFit > size ? scaled : asIs;
+  const [best, shape] = scaledFit.score > size.score ? [scaled, scaledFit] : [asIs, size];
   const poses = () => {
     const few = points.filter((_, i) => i % 8 === 0); // enough to tell a good start from a bad one
     // A missing piece moves the box centre and spoils the scale, so each turn also starts flush with every side.
@@ -188,7 +247,14 @@ export function shapeScore(truth, model) {
     const most = Math.max(...all.map((p) => p.score));
     return all.filter((p) => p.score > most - ALIKE).map(({ turn, k, shift }) => ({ turn, k, shift, from: B.box, onto: A.box }));
   };
-  return { size, shape, form: Math.min(1, Math.max(shape, search(false).score)), turn: best.turn, poses };
+  return {
+    size: size.score,
+    shape: shape.score,
+    form: Math.min(1, Math.max(shape.score, search(false).score)),
+    fromMesh: Object.entries({ size, shape }).filter(([, s]) => s.fromMesh).map(([name]) => name),
+    turn: best.turn,
+    poses,
+  };
 }
 
 // How alike two joints are, as the share of what is right: the type, the axis, for a
@@ -225,17 +291,17 @@ function piecesAt(truth, model, pose) {
       at: joint.at && apply(m, minus(joint.at, from.mid)).map((x, i) => x * k[0] + shift[i] + onto.mid[i]),
     },
   }));
-  const pairs = truth.bodies.flatMap((t) => laid.map((l) => ({ t, l, score: t.body.boundingBox.isOut(l.body.boundingBox) ? 0 : exact(t.body, l.body) })));
+  const pairs = truth.bodies.flatMap((t) => laid.map((l) => ({ t, l, ...(t.body.boundingBox.isOut(l.body.boundingBox) ? { score: 0, fromMesh: false } : pieceOverlap(t.body, l.body)) })));
   const match = new Map();
   const used = new Set();
-  for (const { t, l, score } of pairs.filter((p) => p.score > 0).sort((x, y) => y.score - x.score)) {
+  for (const { t, l, score, fromMesh } of pairs.filter((p) => p.score > 0).sort((x, y) => y.score - x.score)) {
     if (match.has(t) || used.has(l)) continue;
-    match.set(t, { l, score });
+    match.set(t, { l, score, fromMesh });
     used.add(l);
   }
   const long = Math.max(...onto.size);
   return {
-    pieces: truth.bodies.map((t) => ({ group: t.group, score: match.get(t)?.score ?? 0 })),
+    pieces: truth.bodies.map((t) => ({ group: t.group, score: match.get(t)?.score ?? 0, fromMesh: match.get(t)?.fromMesh ?? false })),
     moves: truth.bodies.filter((t) => t.joint).map((t) => ({ group: t.group, score: moveScore(t.joint, match.get(t)?.l.joint, t.body, long), as: match.get(t)?.l.group })),
     bodies: truth.bodies,
     pairs: [...match].map(([t, { l }]) => ({ truth: t, model: { group: l.group, body: l.own, joint: l.joint } })),
@@ -247,7 +313,8 @@ function piecesAt(truth, model, pose) {
 // that one moves. Both parts also have `bodies` from the kernel. The whole model is laid
 // on the truth once, as for `shape`, and no piece is moved on its own. Where the whole
 // looks the same from several sides, the pieces tell which it is, and then the joints.
-// `as` is the group of the model that was taken for a moving piece.
+// `as` is the group of the model that was taken for a moving piece. `fromMesh` says that the
+// score of a piece was read off the meshes, for the solids could not be compared.
 // For tieScore() it also hands out the `bodies` of the truth, the `pairs` that belong together,
 // and the `pose` that lays the model on the truth. In a pair the model's body is as it was built,
 // and its joint is laid on the truth.

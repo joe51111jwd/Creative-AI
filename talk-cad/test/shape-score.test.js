@@ -119,3 +119,38 @@ test('the scores of the whole are what they were', () => {
   const { size, shape, form } = shapeScore(truth, built(box));
   assert.deepEqual([size, shape, form].map((x) => +x.toFixed(4)), [0.2552, 0.6258, 0.6258]);
 });
+
+// The part with a CAD engine that fails whenever its solids are intersected.
+const failing = (part, intersect) => {
+  const spoil = (body) => {
+    const bad = body.clone();
+    const { clone } = bad;
+    bad.clone = () => Object.assign(clone.call(bad), { intersect });
+    return bad;
+  };
+  return { ...part, body: spoil(part.body), bodies: part.bodies.map((b) => ({ ...b, body: spoil(b.body) })) };
+};
+const failures = {
+  'finds nothing': () => ({ solids: [] }),
+  throws: () => { throw new Error('the boolean failed'); },
+};
+
+for (const [what, intersect] of Object.entries(failures)) {
+  test(`the meshes give the score when the exact intersection ${what}`, () => {
+    const bad = failing(truth, intersect);
+    const whole = shapeScore(bad, truth);
+    assert.ok(whole.size > 0.9 && whole.shape > 0.9, `${whole.size}, ${whole.shape}`);
+    assert.deepEqual(whole.fromMesh, ['size', 'shape']);
+    const { pieces, moves } = pieceScore(bad, turnedAndScaled([{ id: 'lip', type: 'extrude', group: 'top', at: [34.5, 0, 30], depth: 6, shape: rect(9, 24) }]));
+    for (const p of pieces) assert.ok(p.score > 0.9 && p.fromMesh, `${p.group}: ${p.score}`);
+    assert.equal(moves[0].score, 1);
+  });
+}
+
+test('a score of the solids is not marked, also when pieces only touch or one is missing', () => {
+  assert.deepEqual(shapeScore(truth, truth).fromMesh, []);
+  const pin = { id: 'pin_body', type: 'extrude', group: 'pin', at: [0, 0, 3], depth: 17, shape: rect(10, 10) }; // stands free in the room of the box
+  const { pieces } = pieceScore(built([...box, pin]), built(box));
+  assert.deepEqual(pieces.map((p) => p.fromMesh), [false, false]);
+  assert.equal(pieces[1].score, 0);
+});

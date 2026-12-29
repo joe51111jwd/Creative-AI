@@ -30,6 +30,8 @@
 // so slanted sides and bevels show in them. They are of the last model, after --check if given.
 // "ties" says, for a part with pieces that move each other, how much of that movement the model
 // gets right: a crank that leaves its piston standing still gets 0.
+// "scored from mesh" names the scores that were read off the meshes, for the CAD engine could not
+// compare the solids. They are about as good, but may be a few points off on thin walls.
 // "sides right" counts the photos whose side Claude named as the camera saw it, of those
 // it was asked to name. Slanted photos that show two sides about equally are left out.
 // "answers (clock)" gives, for each of Claude's answers, the seconds on the clock until its first
@@ -269,11 +271,17 @@ async function runCase(c, run) {
     };
     const pct = (x) => +(x * 100).toFixed(1);
     const shape = () => (report.empty ? { size: 0, shape: 0, form: 0 } : shapeScore(truthOut, { ...report, body: kernel.body() }));
+    const meshed = new Set();
+    // A score as it stands in `column`, noted when it came from the mesh.
+    const scored = (column, scores, name = 'shape') => {
+      if (scores.fromMesh?.includes(name)) meshed.add(column);
+      return pct(scores[name]);
+    };
 
     // Gives the columns that --pieces adds.
     const byPiece = async (photos) => {
       const t0 = Date.now();
-      const before = pct(shape().shape);
+      const before = scored('shape before pieces', shape());
       aside += Date.now() - t0;
       const own = await makePieces({
         shots: () => photos.toReversed().filter((p) => p.named !== null).map((p) => ({ data: p.data, seen: p.named })), // the newest comes first in a turn
@@ -290,7 +298,7 @@ async function runCase(c, run) {
       const seconds = +((Date.now() - began - aside) / 1000).toFixed(1);
       report = kernel.build(part, { fine: true }); // the last one built may be a version that was not kept
       console.log(`${c.name} ${run} pieces: all done after ${seconds}s${own.unchanged.map((text) => `\n   kept as it was, ${text}`).join('')}`);
-      return { 'pieces remade': `${own.all - own.unchanged.length} of ${own.all} made`, 'pieces made (s)': seconds, 'shape before pieces': before, 'shape after pieces': pct(shape().shape) };
+      return { 'pieces remade': `${own.all - own.unchanged.length} of ${own.all} made`, 'pieces made (s)': seconds, 'shape before pieces': before, 'shape after pieces': scored('shape after pieces', shape()) };
     };
 
     // As in the app, the new model stays when no answer comes.
@@ -316,11 +324,11 @@ async function runCase(c, run) {
       if (turn.say) await send(part.features.length ? 'words' : 'rough', names.slice(0, 1), turn.photos.slice(0, 1), opt.effort);
       if (!turn.say || turn.photos.length > 1 || turn === turns[0] || moved.length) await send(turn === turns[0] ? 'fill' : 'look', names, turn.photos, opt.effort);
       if (opt.pieces && turn === turns[0]) pieceColumns = await byPiece(turn.photos);
-      turn.shape = pct(shape().shape);
+      turn.shape = scored('shape by turn', shape());
     }
     const before = shape();
     let after = before;
-    const row = { case: c.name, run, ...given, 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: pct(before.shape), form: pct(before.form), ...pieceColumns };
+    const row = { case: c.name, run, ...given, 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: scored('shape', before), form: pct(before.form), ...pieceColumns };
     if (opt.check) {
       const sent = checkPictures(turns, { model: !report.empty });
       // Built without the clock running, as only the check needs them. Unlike `report` they leave out lines that could not be used, as in the app.
@@ -350,7 +358,7 @@ async function runCase(c, run) {
       }
       console.log(`${c.name} ${run} after the check: ${decision}`);
       after = shape();
-      Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'sides sent': sent.map((p) => p.side).join(', ') || '-', 'after the check': decision, 'shape checked': pct(after.shape), 'form checked': pct(after.form) });
+      Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'sides sent': sent.map((p) => p.side).join(', ') || '-', 'after the check': decision, 'shape checked': scored('shape checked', after), 'form checked': pct(after.form) });
     }
     const outlines = report.empty ? { side: 0, front: 0, above: 0 } : outlineScores(truthOut, turnMesh(report, after.turn));
     for (const [from, score] of Object.entries(outlines)) row[`outline ${from}`] = pct(score);
@@ -360,12 +368,14 @@ async function runCase(c, run) {
       const found = pieceScore(truthOut, { ...report, bodies: report.empty ? [] : kernel.bodies() }, after.poses?.());
       const list = (scores) => scores.map((s) => `${s.group || 'fixed'} ${pct(s.score)}`).join(', ') || '-';
       Object.assign(row, { pieces: list(found.pieces), moves: list(found.moves), limits: limitsText(c.truth, part, found.moves) });
+      for (const p of found.pieces) if (p.fromMesh) meshed.add(`piece ${p.group || 'fixed'}`);
       const ties = tieScore(c.truth, part, found);
       if (ties !== null) row.ties = pct(ties);
     }
     Object.assign(row, {
       'sides right': `${clear.filter((p) => p.named?.side === p.side).length}/${clear.length}`,
-      size: pct(after.size),
+      size: scored('size', after, 'size'),
+      'scored from mesh': [...meshed].join(', ') || '-',
       openings: `${report.empty ? 0 : throughHoles(report)}/${throughHoles(truthOut)}`,
       faces: `${report.empty ? 0 : kernel.body().faces.length}/${truthOut.body.faces.length}`,
       truth: dims(truthOut.box),

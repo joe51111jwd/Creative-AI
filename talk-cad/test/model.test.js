@@ -390,6 +390,30 @@ test('a size is changed at once when only general words of its label are left ou
   assert.equal(quickEdit('the width is 60', full).param, 'a', 'a label that matches in full wins');
 });
 
+test('a describing word after the number stands for its kind of size', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const p = withParams({ t: size('Wall thickness', 3), h: size('Base height', 12), w: size('Overall width', 70), l: size('Arm length', 50), s: size('Slot depth', 6), d: size('Hole diameter', 5) });
+  const edit = (...args) => {
+    const line = quickEdit(...args);
+    return line && [line.param, line.value];
+  };
+  assert.deepEqual(quickEdit('The wall is 4 mm thick.', p), { param: 't', value: 4, unit: 'mm', source: 'said', label: 'Wall thickness' });
+  assert.deepEqual(edit('the base is 14 mm high', p), ['h', 14]);
+  assert.deepEqual(edit('make the base 14 tall please', p), ['h', 14]);
+  assert.deepEqual(edit('it is 80 mm wide', p), ['w', 80]);
+  assert.deepEqual(edit('the arm is 60 mm long', p), ['l', 60]);
+  assert.deepEqual(edit('the slot is 8 mm deep', p), ['s', 8]);
+  assert.deepEqual(edit('the hole is 6 mm across', p), ['d', 6]);
+  for (const said of ['make it 5 mm thicker', 'make the wall 4 mm thicker', 'it is 80 mm wider', 'the arm is 60 mm longer', 'the arm is twice as long', 'the wall is 40 mm thick', 'the wall is 1 mm thick', 'it is 4 mm thick', 'the wall is 4 mm wide', 'the wall is 4 mm thick at the base', 'the wall is 4 mm too thick', 'add a 4 mm thick wall', 'make a 4 mm thick wall', 'is the wall 4 mm thick', 'the arm is half long']) {
+    assert.equal(quickEdit(said, p), null, said);
+  }
+
+  const two = withParams({ a: size('Width', 70), b: size('Overall width', 75) });
+  assert.equal(quickEdit('it is 80 mm wide', two), null, 'two widths fit');
+  assert.equal(quickEdit('it is 80 mm wide', p, 'mm', ['s']), null, 'it may be what Claude asked about');
+  assert.deepEqual(edit('it is 80 mm wide', p, 'mm', ['w']), ['w', 80]);
+});
+
 test('a fraction word without a unit is not read as a size', () => {
   const p = withParams({ w: { label: 'Overall width', value: 40, unit: 'mm', source: 'guess' }, t: { label: 'Slot', value: 0.5, unit: 'in', source: 'guess' } });
   for (const said of ['half', 'a half', 'a third', 'a quarter', 'two thirds', 'three quarters']) {

@@ -724,10 +724,13 @@ const onlyFraction = (said) => said.some((t) => Object.hasOwn(DENOM, t)) && !sai
 // Label words that people leave out when they speak.
 const GENERAL = new Set(['overall', 'total', 'thickness', 'diameter']);
 
+// The kind of size that a word after the number stands for: "4 mm thick".
+const DESCRIBES = { thick: 'thickness', wide: 'width', high: 'height', tall: 'height', long: 'length', deep: 'depth', across: 'diameter' };
+
 // "make the wall thickness 4 mm" can be applied on the spot when it names
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
-// that is near the present size. Anything richer goes to Claude, and so do a
+// that is near the present size, and so will "the wall is 4 mm thick". Anything richer goes to Claude, and so do a
 // question and a "half" without a unit, which may mean half of the present size.
 export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const { words: w, sizes } = readSizes(text);
@@ -740,8 +743,13 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const labels = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
   const hits = labels.filter(([, , label]) => label.length === rest.length && label.every((t) => rest.includes(t)));
   if (!hits.length) {
-    const near = labels.filter(([, , label]) => rest.every((t) => label.includes(t)) && label.every((t) => rest.includes(t) || GENERAL.has(t)));
-    return near.length === 1 ? answer(near[0][0], value, unit, part, fallbackUnit) : null;
+    const kind = Object.hasOwn(DESCRIBES, w[to] ?? '') && w.slice(to + 1).every((t) => FILLER.has(t)) ? DESCRIBES[w[to]] : null;
+    const said = kind ? [...rest.slice(0, -1), kind] : rest;
+    const near = labels.filter(([, , label]) => said.every((t) => label.includes(t)) && label.every((t) => said.includes(t) || GENERAL.has(t)));
+    if (near.length !== 1) return null;
+    // "It is 8 mm wide" may answer Claude's question about another width.
+    if (kind && said.length === 1 && asked.length && !asked.includes(near[0][0])) return null;
+    return answer(near[0][0], value, unit, part, fallbackUnit);
   }
   if (hits.length > 1) return null;
   const [name, p] = hits[0];

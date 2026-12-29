@@ -115,7 +115,8 @@ test('an answer that never comes is given up, and its process is gone', async ()
       return false;
     }
   };
-  for (let i = 0; i < 40 && running(); i++) await new Promise((ok) => setTimeout(ok, 50));
+  // On a busy computer a killed process can take seconds to go. One that ignored the signal would never go.
+  for (let i = 0; i < 300 && running(); i++) await new Promise((ok) => setTimeout(ok, 50));
   assert.equal(running(), false);
 });
 

@@ -524,7 +524,8 @@ const inFlight = () => [turn, quickOne, ...aside, judging, ...crew].filter(Boole
 const going = (mine) => inFlight().includes(mine);
 
 // Not `fresh`, so it goes along with the next request instead of causing one.
-const byHand = (text) => s.talk.push({ who: 'person', text });
+// They never said it, so its `note` keeps it out of the list of what was said.
+const byHand = (text) => s.talk.push({ who: 'person', text, note: true });
 const removedNote = (text) => `I removed your note "${text}" because it is wrong. Do not note it again unless I say so.`;
 
 const SIZED = 'with that size';
@@ -801,6 +802,7 @@ function bringBack(c, blank) {
   const { talk, asks, ask, filed, invented } = c;
   Object.assign(c, { blank, since: { talk: s.talk, invented: s.invented, views: camera.views, picturesOf } });
   Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), filed, invented });
+  showTalk();
   shown = new Map([...shown, ...c.shown]);
   named = [...named, ...c.named];
   returnPictures(c.pictures, c.picturesOf);
@@ -814,6 +816,7 @@ function clearAgain(c, part, left) {
   const stay = left.pictures.filter((p) => later.has(p.shot));
   Object.assign(c, left, { part, talk: s.talk.filter((t) => !since.talk.includes(t)), pictures: left.pictures.filter((p) => !stay.includes(p)) });
   Object.assign(s, { talk: since.talk, asks: [], filed: false, invented: since.invented });
+  showTalk();
   lately = [];
   cutOff = null;
   forgetSides();
@@ -826,6 +829,7 @@ function swapTalk(c, parts, left) {
   const { talk, asks, ask, filed, units, invented, shown: sides, named: names, pictures, picturesOf: of } = c;
   Object.assign(c, left, parts);
   Object.assign(s, { talk, asks, filed, units, invented });
+  showTalk();
   owed = null;
   lately = [];
   cutOff = null;
@@ -897,7 +901,9 @@ const hasWork = (part) => isPart(part) || Boolean(part?.named) || past.length > 
 function newPartAsked() {
   const theirs = !s.example && isPart(s.part);
   newPart();
-  if (theirs) say('Started a new part. Undo brings the last one back.');
+  if (!theirs) return;
+  say('Started a new part. Undo brings the last one back.');
+  showTalk(); // that line is about the last part, and would stand in the place of the example sentences
 }
 
 // The example is a demonstration: the first real thing someone does replaces it.
@@ -2784,6 +2790,7 @@ function draw() {
   drawStopped();
   $('sample-tag').hidden = !s.example;
   $('rough-tag').hidden = !owed || !s.part.features.length;
+  $('hints').hidden = !s.example && isPart(s.part);
   drawStartNote();
   drawOther();
   $('compare').hidden = !claude || !s.part.features.length || !(camera.live || camera.views.length);
@@ -2809,6 +2816,12 @@ function tell(who, text) {
   list.append(Object.assign(document.createElement('li'), { className: who, textContent: text }));
   if (list.children.length > SHOWN_LINES) list.firstChild.remove();
   list.scrollTop = list.scrollHeight;
+}
+// The conversation so far, for a part that comes back or is opened.
+function showTalk() {
+  $('log').replaceChildren();
+  const said = s.talk.filter((t) => t.who !== 'undo' && !t.note);
+  for (const { who, text } of said.slice(-SHOWN_LINES)) tell(who === 'claude' ? 'cad' : 'you', text);
 }
 function say(text) {
   if (text) trace('shown', { where: 'said', text }, why);
@@ -2994,6 +3007,7 @@ function setMode(m) {
   $('stop').textContent = recorder && m === 'photo' ? 'Back to start' : 'Stop';
   $('measure').hidden = m !== 'measure';
   $('skip').hidden = m !== 'playing';
+  $('log').scrollTop = $('log').scrollHeight; // it can't be scrolled while it is hidden
   drawSayings();
 }
 
@@ -3452,7 +3466,7 @@ function useReading() {
   const scaled = setSize(hit[0], () => {
     s.part.params[hit[0]] = { label: hit[1].label, value: reading.value, unit: reading.unit, source: 'tap' };
   });
-  s.talk.push({ who: 'person', text: `${hit[1].label} measures ${reading.value} ${reading.unit}.`, size: [hit[0]] });
+  s.talk.push({ who: 'person', text: `${hit[1].label} measures ${reading.value} ${reading.unit}.`, size: [hit[0]], note: true });
   say(`${hit[1].label} is ${reading.value} ${reading.unit}.${scaled}`);
   settleAsk(hit[0]);
   save();
@@ -3522,9 +3536,9 @@ function endExample() {
 
 // ---------- keeping and saving ----------
 
-const snapshot = () => ({ ...s, talk: talkToKeep(s.talk).map(({ who, text }) => ({ who, text })) });
+const snapshot = () => ({ ...s, talk: talkToKeep(s.talk).map(({ who, text, note }) => ({ who, text, note })) });
 // The same for this page after a reload, which still sends what was not answered. A file never holds that mark, or opening it would send old words.
-const forReload = () => ({ ...s, talk: talkToKeep(s.talk).map((t) => ({ who: t.who, text: t.text, ...(t.fresh && { fresh: true }) })) });
+const forReload = () => ({ ...s, talk: talkToKeep(s.talk).map((t) => ({ who: t.who, text: t.text, note: t.note, ...(t.fresh && { fresh: true }) })) });
 
 // A part that another tab saved since is about to be replaced by this tab's, so it becomes an undo step.
 function keepOther() {
@@ -3742,6 +3756,7 @@ function openProject({ pictures, ...data }) { // the pictures would fill the bro
   leaveExample();
   startPart(true);
   s = { ...fresh(), ...data, part: { ...emptyPart(), ...data.part }, example: false, filed: false };
+  showTalk();
   setAsk(s.ask.text, s.ask.params);
   rebuild();
   draw();
@@ -3831,6 +3846,7 @@ async function buildRecording(id) {
   leaveExample();
   startPart(true);
   s.talk = project?.talk?.length ? project.talk : saidIn(events);
+  showTalk();
   auto.begun = true; // nobody is waiting for a first sketch, which is made from one picture
   camera.putBack(shots.map((shot) => Object.assign(shot, { added: true, sent: false })));
   setMode('photo');
@@ -3980,6 +3996,7 @@ if (own) {
 if (own && (hasWork(kept.part) || kept.talk?.some((t) => t.fresh))) { // the first words may still wait for their answer
   const { mark: _, pictures: __, ...state } = kept;
   s = { ...fresh(), ...state };
+  showTalk();
   loadPictures(kept.part);
   setAsk(s.ask.text, s.ask.params);
   rebuild();

@@ -11,7 +11,7 @@ const KINDS = [['linear bearing', /^bearing LM/], ['bearing', /^bearing /], ['pu
 const ROD = /^(rod|lead screw) \S+$/; // not the nut of a lead screw
 
 const fits = (hole, d) => Math.abs(hole - d) <= OFF + 1e-6;
-const kindOf = (name) => KINDS.find(([, named]) => named.test(name))?.[0];
+export const kindOf = (name) => KINDS.find(([, named]) => named.test(name))?.[0];
 const teethOf = (name) => name.match(/-(\d+) /)?.[1];
 const thickOf = (f) => (ROD.test(f.part) ? ({ solids }) => solids[0].d : undefined);
 
@@ -20,7 +20,7 @@ const holesIn = ({ hollows }) => hollows.filter(({ d, inner, at }) => d && !inne
 const holesOf = (f, scope) => holesIn(partOf(f, scope));
 
 // A straight tube as the cylinder it is, and any other step as it is.
-function straightened(f, scope) {
+export function straightened(f, scope) {
   if (f.type !== 'tube' || f.rot || f.path?.length !== 2) return f;
   const [from, to] = f.path.map((p) => p.map((v) => evaluate(v, scope)));
   const ways = to.map((v, k) => v - from[k]);

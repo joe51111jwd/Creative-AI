@@ -1,11 +1,13 @@
 // Practice on two invented sets, a box and a box with a lid, with a stand-in for Claude.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { findSets, practice } from '../scripts/practice.mjs';
+import { addRound, checkRounds, lock } from '../scripts/practice-rounds.mjs';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-practice-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -30,7 +32,7 @@ mkdirSync(path.join(folder, 'a-recording', 'views'), { recursive: true });
 
 const step = (id, depth) => ({ feature: { id, type: 'extrude', axis: '+Z', depth, shape: { kind: 'rect', w: 100, h: 60 } } });
 const openSheet = async () => async () => 'SHEET';
-const files = () => readdirSync(folder, { recursive: true }).sort().map((f) => [f, statSync(path.join(folder, f)).mtimeMs]);
+const files = () => readdirSync(folder, { recursive: true }).filter((f) => f !== 'practice-rounds.jsonl').sort().map((f) => [f, statSync(path.join(folder, f)).mtimeMs]);
 
 // The first answer is a box of the right size, or `first`. The later ones change nothing.
 function standIn(first = [step('box', 30)]) {
@@ -48,7 +50,7 @@ test('both sets are found, run three times and scored, and nothing is written in
   const out = path.join(dir, 'out');
   const { ask, asked } = standIn();
   const said = [];
-  const rows = await practice({ folder, out, ask, openSheet, say: (line) => said.push(line) });
+  const rows = await practice({ label: 'as it is', folder, out, ask, openSheet, say: (line) => said.push(line) });
 
   assert.deepEqual(rows.map((r) => [r.case, r.run]), ['lidded', 'plain'].flatMap((name) => [1, 2, 3].map((run) => [name, run])));
   const [lidded, plain] = [rows[0].score, rows[3].score];
@@ -81,27 +83,71 @@ test('both sets are found, run three times and scored, and nothing is written in
 
 test('what could not be built gets one repair', async () => {
   const { ask, asked } = standIn([step('box', 30), step('bad', 'no_such_size')]);
-  await practice({ folder, runs: 1, out: path.join(dir, 'repair'), ask, openSheet, say() {} });
+  await practice({ label: 'repair', folder, runs: 1, out: path.join(dir, 'repair'), ask, openSheet, say() {} });
   assert.deepEqual(asked.filter((a) => a.task === 'repair').map((a) => [a.images, a.effort]), Array(2).fill([[], 'medium']));
 });
 
-test('a second run at the same time is refused, and a lock left behind does not count', async () => {
-  const out = path.join(dir, 'locked');
+const LOCK = path.join(folder, 'practice.lock');
+const gone = () => spawnSync(process.execPath, ['--version']).pid;
+
+test('a second run at the same time is refused, and a lock left behind is taken over', async () => {
   const { ask, asked } = standIn();
-  const go = () => practice({ folder, runs: 1, out, ask, openSheet, say() {} });
-  const first = go();
-  await assert.rejects(go(), /Another practice run is under way/);
+  const go = (out) => practice({ label: 'locked', folder, runs: 1, out: path.join(dir, out), ask, openSheet, say() {} });
+  const first = go('one');
+  const { pid, started } = JSON.parse(readFileSync(LOCK, 'utf8'));
+  assert.equal(pid, process.pid);
+  await assert.rejects(go('two'), (err) => err.message.includes(`under way since ${started} (process ${pid})`));
   assert.equal((await first).length, 2);
   assert.equal(asked.length, 5, 'the refused run asked nothing');
 
-  writeFileSync(path.join(out, 'lock'), String(spawnSync(process.execPath, ['--version']).pid));
-  assert.equal((await go()).length, 2);
-  assert.ok(!existsSync(path.join(out, 'lock')));
+  writeFileSync(LOCK, JSON.stringify({ pid: gone(), started }));
+  assert.equal((await go('one')).length, 2);
+  assert.ok(!existsSync(LOCK));
+});
+
+test('the lock is gone after Control-C, and after a kill it is taken over', async () => {
+  const home = mkdtempSync(path.join(dir, 'signals-'));
+  const file = path.join(home, 'practice.lock');
+  const script = `import { lock } from ${JSON.stringify(new URL('../scripts/practice-rounds.mjs', import.meta.url).href)};
+    lock(${JSON.stringify(home)}); console.log('held'); setInterval(() => {}, 1000);`;
+  const end = async (signal) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+    await once(child.stdout, 'data');
+    assert.throws(() => lock(home), new RegExp(`process ${child.pid}\\)`));
+    child.kill(signal);
+    return (await once(child, 'exit'))[0];
+  };
+  assert.equal(await end('SIGINT'), 130);
+  assert.ok(!existsSync(file));
+  await end('SIGKILL');
+  assert.ok(existsSync(file));
+  lock(home)();
+  assert.deepEqual(readdirSync(home), []);
+});
+
+test('a third round with one label is refused with the scores of the first two, unless it is asked for', async () => {
+  const { ask, asked } = standIn();
+  const go = (more) => practice({ label: 'Darker  pictures', folder, runs: 1, out: path.join(dir, 'rounds'), ask, openSheet, say() {}, ...more });
+  await assert.rejects(go({ label: undefined }), /--label/);
+  await assert.rejects(go({ label: ' ' }), /--label/);
+  addRound(folder, 'darker pictures', 41.26);
+  const rows = await go();
+  const rounds = readFileSync(path.join(folder, 'practice-rounds.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const last = rounds.at(-1);
+  assert.deepEqual(Object.keys(last), ['label', 'time', 'mean']);
+  assert.ok(Math.abs(last.mean - (rows[0].score + rows[1].score) / 2) < 0.06, `${last.mean}`);
+
+  const before = asked.length;
+  await assert.rejects(go(), (err) => err.message.includes('41.3 (') && err.message.includes(`${last.mean.toFixed(1)} (`) && err.message.includes('--again'));
+  assert.equal(asked.length, before);
+  assert.ok(!existsSync(LOCK));
+  checkRounds(folder, 'another change');
+  assert.equal((await go({ again: true })).length, 2);
 });
 
 test('it stops and says so when Claude is missing, signed out or at its limit', async () => {
   const out = path.join(dir, 'stopped');
-  const go = (ask) => practice({ folder, out, ask, openSheet, say() {} });
+  const go = (ask) => practice({ label: 'stopped', folder, out, ask, openSheet, say() {} });
   const without = (status) => Object.assign(() => assert.fail('asked all the same'), { status: async () => status });
   await assert.rejects(go(without('missing')), /not installed/);
   await assert.rejects(go(without('signed_out')), /signed out/);
@@ -114,12 +160,13 @@ test('it stops and says so when Claude is missing, signed out or at its limit', 
   }), /^Error: Stopped with [1-5] of 6 runs finished: Claude is at its usage limit \(resets at 5pm\)$/);
   assert.ok(calls <= 15, `${calls}`); // no more than the four that were under way
   assert.ok(JSON.parse(readFileSync(path.join(out, 'rows.json'), 'utf8')).length < 6, 'the finished runs are kept');
-  assert.ok(!existsSync(path.join(out, 'lock')));
+  assert.ok(!existsSync(LOCK));
+  assert.ok(!readFileSync(path.join(folder, 'practice-rounds.jsonl'), 'utf8').includes('stopped'), 'no round without all its scores');
 });
 
 test('a set that cannot be used and a place inside the recordings are refused at once', async () => {
   const { ask, asked } = standIn();
-  await assert.rejects(practice({ folder, out: path.join(folder, 'plain', 'out'), ask, openSheet }), /only read/);
+  await assert.rejects(practice({ label: 'inside', folder, out: path.join(folder, 'plain', 'out'), ask, openSheet }), /only read/);
   const other = path.join(dir, 'other');
   makeSet(other, 'odd', { ...PLAIN, requests: [{ task: 'fill', pictures: ['back'] }] }, ['front']);
   assert.throws(() => findSets(other), /answer\.json of odd .*"back", which is not there/);

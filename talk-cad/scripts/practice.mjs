@@ -1,5 +1,5 @@
 // Has Claude model every practice set a few times from its pictures alone, without a word, and scores each model.
-//   node scripts/practice.mjs [--folder recordings] [--runs 3] [--out .eval/practice]
+//   node scripts/practice.mjs --label "what is being tried" [--again] [--folder recordings] [--runs 3] [--out .eval/practice]
 // A practice set is a folder with an answer.json and JPEG pictures of a real thing in cut/, or else in whole/. As in
 // the app, the pictures cut to the part are the ones to send. The format of the answer is at the top of
 // outline-score.mjs. Its optional "requests" says which pictures go together, by their names without .jpg:
@@ -8,12 +8,14 @@
 // "check" with the first six again. Each gets one repair when something could not be built.
 // The sets are only read. The models and rows.json, which verdict.mjs compares, go to --out. Costs three to six Claude
 // calls per run, four runs at a time. The models are scored after the last answer, as that work would slow the others.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+// Only one practice at a time, and two finished rounds for one label unless --again is given: see practice-rounds.mjs.
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ask as askClaude } from './ask.mjs';
 import { outlineScore, readAnswer } from './outline-score.mjs';
+import { addRound, checkLabel, checkRounds, lock } from './practice-rounds.mjs';
 import { refuseInside } from './read-only.mjs';
 import { fourAtATime, takeAnswer, toRepair, withSheets } from './replay.mjs';
 import { minus, now, plus } from './stopwatch.mjs';
@@ -67,32 +69,6 @@ export function findSets(folder) {
   return sets;
 }
 
-function isRunning(pid) {
-  if (!(pid > 0)) return false;
-  try {
-    process.kill(pid, 0); // only asks whether it is there
-    return true;
-  } catch (err) {
-    return err.code === 'EPERM'; // someone else's
-  }
-}
-
-// Gives what takes the lock away again.
-function lock(out) {
-  const file = path.join(out, 'lock');
-  const take = () => writeFileSync(file, String(process.pid), { flag: 'wx' });
-  try {
-    take();
-  } catch (err) {
-    if (err.code !== 'EEXIST') throw err;
-    const pid = Number(readFileSync(file, 'utf8'));
-    if (isRunning(pid)) throw new Error(`Another practice run is under way (process ${pid}). If that is not so, delete ${file}`);
-    rmSync(file, { force: true });
-    take();
-  }
-  return () => rmSync(file, { force: true });
-}
-
 // One session without words. Gives the part and the times of its requests and builds.
 async function model({ requests, ask, sheet, kernel, signal }) {
   let part = emptyPart();
@@ -141,14 +117,16 @@ function describe({ name, run, times, built, failed, score }) {
   ].join(', ') + (failed.length ? `. No whole answer to ${failed.join(', ')}` : '');
 }
 
-/** Runs every set and gives the rows. `openSheet` opens a way to draw models, and `say` prints a line. */
-export async function practice({ folder = FOLDER, runs = 3, out = OUT, ask = askClaude, openSheet, say = console.log }) {
+/** Runs every set and gives the rows. `label` names the change being tried, `openSheet` opens a way to draw models, and `say` prints a line. */
+export async function practice({ label, again = false, folder = FOLDER, runs = 3, out = OUT, ask = askClaude, openSheet, say = console.log }) {
   if (!Number.isInteger(runs) || runs < 1) throw new Error('--runs needs a whole number from 1 up');
+  checkLabel(label);
   const sets = findSets(folder);
   for (const dir of [folder, ...sets.map((set) => set.dir)]) refuseInside(dir, out);
   mkdirSync(out, { recursive: true });
-  const unlock = lock(out);
+  const unlock = lock(folder);
   try {
+    if (!again) checkRounds(folder, label);
     const status = await ask.status?.();
     if (STOPPED[status]) throw new Error(`${STOPPED[status]}, so nothing was run.`);
     const jobs = sets.flatMap((set) => Array.from({ length: runs }, (_, i) => ({ ...set, run: i + 1 })));
@@ -185,6 +163,7 @@ export async function practice({ folder = FOLDER, runs = 3, out = OUT, ask = ask
       const why = STOPPED[err.code] ? `${STOPPED[err.code]} (${err.message})` : err.message;
       throw new Error(`Stopped with ${rows.length} of ${jobs.length} runs finished: ${why}`, { cause: err });
     }
+    addRound(folder, label, mean(rows.map((row) => row.score)));
     return rows;
   } finally {
     unlock();
@@ -193,9 +172,10 @@ export async function practice({ folder = FOLDER, runs = 3, out = OUT, ask = ask
 
 async function main() {
   const { values: opt } = parseArgs({
-    options: { folder: { type: 'string', default: FOLDER }, runs: { type: 'string', default: '3' }, out: { type: 'string', default: OUT } },
+    options: { label: { type: 'string' }, again: { type: 'boolean', default: false }, folder: { type: 'string', default: FOLDER }, runs: { type: 'string', default: '3' }, out: { type: 'string', default: OUT } },
   });
-  await withSheets((openSheet) => practice({ folder: opt.folder, runs: +opt.runs, out: opt.out, openSheet }));
+  checkLabel(opt.label); // before a browser is opened
+  await withSheets((openSheet) => practice({ label: opt.label, again: opt.again, folder: opt.folder, runs: +opt.runs, out: opt.out, openSheet }));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

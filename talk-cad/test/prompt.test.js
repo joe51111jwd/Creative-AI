@@ -1,7 +1,7 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { MECHANISMS } from '../src/mechanisms.js';
-import { applyLine, emptyPart } from '../src/model.js';
+import { applyLine, emptyPart, firstJointLine } from '../src/model.js';
 import { buildPrompt, GUIDE, MOVING, QUICK_GUIDE, talkToKeep, TASKS, tookBackText, WORDS_GUIDE, WORDS_MOVING } from '../src/prompt.js';
 import { newSide, seenAs } from '../src/turned.js';
 import { loadKernel } from './load-kernel.js';
@@ -963,11 +963,11 @@ const quickAsk = (input = {}) => {
 };
 
 test('a quick request is short and holds only what a stand-in or a new size needs', () => {
-  assert.ok(QUICK_GUIDE.length < 5900, `${QUICK_GUIDE.length} letters`);
+  assert.ok(QUICK_GUIDE.length < 6700, `${QUICK_GUIDE.length} letters`);
   for (const real of [true, false]) {
     const prompt = quickAsk({ real });
     assert.ok(prompt.startsWith(QUICK_GUIDE));
-    assert.ok(prompt.length < 6900, `${prompt.length} letters`);
+    assert.ok(prompt.length < 7700, `${prompt.length} letters`);
     assert.ok(!prompt.includes(GUIDE.slice(0, 80)));
     assert.match(prompt, /stop_w = 40 mm \(said\) "Width"/);
     assert.match(prompt, /"id":"wedge"/);
@@ -1004,7 +1004,7 @@ test('a quick request adds what is named and missing, and never announces that s
 test('a quick request hollows the body that is said to be hollow or open, in the form that can be built', async () => {
   const rule = QUICK_GUIDE.split('\n').find((l) => l.startsWith('4. '));
   assert.match(rule, /hollow, empty inside or open on a side .*own step again, with its id and everything else it had, .*wall size from the list .*Never cut an inside out/);
-  assert.match(rule, /Opening, closing or lifting a lid is a movement and makes nothing hollow: that is 3 when its joint is listed, or else 8\./);
+  assert.match(rule, /Opening, closing or lifting a lid is a movement and makes nothing hollow: that is 3\./);
   assert.match(QUICK_GUIDE, /\n8\. Anything else: /);
   const { hollow } = JSON.parse(`{${rule.match(/"hollow":\{.*?\}/)[0]}}`);
   const part = emptyPart();
@@ -1021,12 +1021,30 @@ test('a quick request hollows the body that is said to be hollow or open, in the
 test('a quick request may move and limit the joints that are there, and lists them', () => {
   const rule = QUICK_GUIDE.split('\n').find((l) => l.startsWith('3. '));
   assert.match(rule, /how far a piece under Joints goes .*new end\. .*opened, moved or closed now .*new "now", halfway if they give no amount/);
-  assert.match(QUICK_GUIDE, /\{"joint":\{"id":"\.\.\.","max":80,"now":40\}\} .*Never make a new joint/);
+  assert.match(QUICK_GUIDE, /\{"joint":\{"id":"\.\.\.","max":80,"now":40\}\} .*Send only those of the three that change/);
   assert.doesNotMatch(quickAsk(), /Joints, "now" being/);
   const part = emptyPart();
   applyLine(part, { feature: { id: 'tray', type: 'extrude', group: 'tray', depth: 5, shape: { kind: 'rect', w: 40, h: 30 } } });
   applyLine(part, { joint: { id: 'tray_slide', type: 'slide', group: 'tray', axis: '-Y', min: 0, max: 35, now: 10 } });
   assert.match(quickAsk({ part }), /Joints, "now" being [^\n]*:\n\{"id":"tray_slide",.*"min":0,"max":35,"now":10\}/);
+});
+
+test('a quick request may give a joint to a piece that has none, only when it is a group of its own', () => {
+  const rule = QUICK_GUIDE.split('\n').find((l) => l.startsWith('3. '));
+  assert.match(rule, /no joint there but its steps have a "group" of their own, send a new joint .*When they have none, this is 8/);
+  const lines = QUICK_GUIDE.split('\n').filter((l) => l.startsWith('{"joint":{"') && !l.includes('"id"')).map((l) => JSON.parse(l.split('  ')[0]));
+  assert.deepEqual(lines.map(({ joint }) => joint.type ?? 'hinge'), ['hinge', 'slide']);
+  for (const line of lines) {
+    const part = emptyPart();
+    applyLine(part, { feature: { id: 'piece', type: 'extrude', group: line.joint.group, depth: 5, shape: { kind: 'rect', w: 40, h: 30 } } });
+    assert.ok(firstJointLine(line, part, 'new_7_piece'), JSON.stringify(line));
+  }
+});
+
+test('the full request for words hears of a joint that a quick answer guessed', () => {
+  const told = /The joint "new_7_lid" is a quick guess .*Send the right joint for that group whole, under any id/;
+  assert.match(quickAsk({ task: 'words', standInJoints: ['new_7_lid'] }), told);
+  for (const other of [{ task: 'words' }, { task: 'repair', standInJoints: ['new_7_lid'] }]) assert.doesNotMatch(quickAsk(other), /quick guess at how a piece moves/);
 });
 
 test('a quick request changes a step they describe differently, but not a size they gave or a step they only point at', () => {

@@ -599,6 +599,15 @@ export function reachLine(line, part) {
   return { joint: { ...asWritten(own), ...Object.fromEntries(given.map((key) => [key, line.joint[key]])) } };
 }
 
+// The line that gives a piece its first joint, under `id` and closed, made from that of a quick answer.
+// Null when there is no such piece, when it has a joint already, or when the line makes no sense.
+export function firstJointLine(line, part, id) {
+  const { type, group, axis, at, min, max } = line.joint ?? {};
+  if (!group || !part.features.some((f) => f.group === group && !f.off) || hasJoint(part.joints ?? [], group)) return null;
+  const first = { joint: { id, ...(type && { type }), group, axis, ...(at && { at }), min: min ?? 0, max, now: 0 } };
+  return applyJoint(clone(part), first.joint).kind === 'joint' ? first : null;
+}
+
 // A hinge: the body of `group` turns about `axis` through `at`, in degrees.
 // A slide: it moves along `axis`, in mm. Only a slide keeps its type.
 // `axis` is a letter with a sign, or for a slanted one a direction [x, y, z] of any length, see jointAxis().

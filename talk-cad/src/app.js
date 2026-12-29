@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -2288,7 +2288,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   const partIn = ({ blob, shot }) => (blob === shot?.blob ? (shot.box ?? boxOf(shot.seen?.boxes)) : null);
   const blobs = await Promise.all(pics.map((p) => (p.model ? p.blob : brighten(p.blob, partIn(p)))));
   if (!going(mine)) return;
-  const input = { part, talk, others, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece, real: !s.invented, standIn: task === 'quick' ? mine.stand.id : standInsOf(mine.stand).map(({ id }) => id) };
+  const input = { part, talk, others, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece, real: !s.invented, standIn: task === 'quick' ? mine.stand.id : standInsOf(mine.stand).map(({ id }) => id), standInJoints: task === 'quick' ? [] : standInsOf(mine.stand).flatMap(({ joints }) => [...joints]).filter((id) => part.joints?.some((j) => j.id === id)) };
   const prompt = buildPrompt(input);
   const model = task === 'check' ? CHECK_MODEL : USUAL;
   if (recording()) {
@@ -2341,13 +2341,17 @@ function newStandIn() {
   const used = [s.part, ...past, ...future].flatMap((p) => p.features.map((f) => f.id));
   let id;
   do id = `new_${++standIns}`; while (used.some((other) => isStandIn(id, other)));
-  return { id, before: null, begun: false, sent: new Set(), sizes: new Set(), older: [], of: [] }; // `older`: the others that the same request replaces, `of`: the sentences it is for
+  return { id, before: null, begun: false, sent: new Set(), sizes: new Set(), joints: new Set(), older: [], of: [] }; // `joints`: those it gave to pieces that had none. `older`: the others that the same request replaces. `of`: the sentences it is for
 }
 
 const standInsOf = (stand) => (stand ? [stand, ...stand.older] : []);
 
-// Returns the ids of the steps taken out.
-const takeOutStandIns = (stand, sent = new Set()) => standInsOf(stand).flatMap(({ id, sizes }) => dropStandIns(s.part, id, sent, sizes));
+// Returns the ids of the steps and joints taken out.
+const takeOutStandIns = (stand, sent = new Set()) => standInsOf(stand).flatMap(({ id, sizes, joints }) => {
+  const loose = [...joints].filter((joint) => s.part.joints?.some((j) => j.id === joint));
+  loose.forEach((joint) => applyLine(s.part, { remove: joint }));
+  return [...loose, ...dropStandIns(s.part, id, sent, sizes)];
+});
 
 // Goes out beside the words of `mine`, so that something shows while those are worked out. It is not
 // the turn, so nothing waits for it, and what it changes belongs to the undo step of the words.
@@ -2482,8 +2486,10 @@ function putOnTop(early) {
   const sent = new Map();
   for (const { line, quick } of early.lines) {
     if (line.joint) {
-      const reach = reachLine(line, s.part); // the later words decide on this too
-      if (reach) applySent(s.part, reach, sent);
+      const { joint } = line;
+      const own = s.part.joints?.find((j) => j.id === joint.id) ?? s.part.joints?.find((j) => j.group === joint.group); // the earlier answer may have made its own
+      const theirs = own ? reachLine({ joint: { ...joint, id: own.id } }, s.part) : joint.axis && firstJointLine(line, s.part, joint.id); // the later words decide on this too
+      if (theirs) applySent(s.part, theirs, sent);
       continue;
     }
     const old = s.part.params[line.param];
@@ -2501,9 +2507,11 @@ function putOnTop(early) {
 // How far a joint goes or stands open, but nothing else of it. What they set by hand since the words were sent stays.
 function takeReach(line, quick) {
   const kept = asTheyLeftIt(line, quick);
-  const reach = reachLine(kept, s.part);
+  const reach = kept && reachLine(kept, s.part);
   if (!reach) return;
-  if (isAhead(quick)) ahead.lines.push({ line: kept, quick });
+  const { min, max, now } = kept.joint;
+  const { id, group } = reach.joint;
+  if (isAhead(quick)) ahead.lines.push({ line: { joint: { id, group, min, max, now } }, quick });
   quick.landed = true;
   take(reach, quick);
   if (!isAhead(quick)) return beneath(() => settleJoints(quick));
@@ -2512,9 +2520,36 @@ function takeReach(line, quick) {
   noteChange(ahead, was);
 }
 
-// Only sizes, stand-ins, and steps and joints that were there: what it says is left to the full answer.
+// A joint for a piece that has none, until the full answer sends its own: see giveWay().
+function takeFirstJoint(line, quick) {
+  const { stand } = quick;
+  const first = firstJointLine(line, s.part, `${stand.id}_${line.joint.group}`.slice(0, 40));
+  if (!first || !asTheyLeftIt(first, quick)) return;
+  stand.joints.add(first.joint.id);
+  if (isAhead(quick)) ahead.lines.push({ line: { joint: { ...first.joint, now: undefined } }, quick });
+  quick.landed = true;
+  take(first, quick);
+}
+
+// The full answer sends a joint for a piece that has one of a quick answer. That one takes over its id, so that the new one
+// replaces it and what they set by hand stays. Returns whether the id changed.
+function giveWay({ joint }, mine) {
+  const own = joint && s.part.joints?.find((j) => j.group === joint.group);
+  const stand = own && [turn, ahead, mine].flatMap((r) => standInsOf(r?.stand)).find(({ joints }) => joints.has(own.id));
+  if (!stand) return false;
+  const others = s.part.joints.filter((j) => j !== own);
+  if (applyLine({ ...clone(s.part), joints: clone(others) }, { joint }).kind !== 'joint') return false; // it stays until a line that makes sense
+  stand.joints.delete(own.id);
+  if (own.id === joint.id) return false;
+  for (const r of new Set([...inFlight(), mine])) for (const ids of [r.turned, r.limited, r.flipped]) if (ids?.has(own.id)) ids.add(joint.id);
+  if (others.some((j) => j.id === joint.id)) s.part.joints = others;
+  else own.id = joint.id;
+  return true;
+}
+
+// Only sizes, stand-ins, steps and joints that were there, and a joint for a piece without one: what it says is left to the full answer.
 function takeQuick(line, quick) {
-  if (line.joint) return takeReach(line, quick);
+  if (line.joint) return s.part.joints?.some((j) => j.id === line.joint.id) ? takeReach(line, quick) : takeFirstJoint(line, quick);
   const { stand, part, expected } = quick;
   const id = line.feature?.id;
   const size = typeof line.param === 'string';
@@ -2615,7 +2650,7 @@ async function ask(task, unprompted = false, beside = false) {
   };
   if (beside) {
     const stands = [turn?.stand, ahead?.stand].flatMap(standInsOf);
-    const idsOf = (some) => mine.part.features.map((f) => f.id).filter((id) => some.some((stand) => isStandIn(stand.id, id)));
+    const idsOf = (some) => [...mine.part.features.map((f) => f.id).filter((id) => some.some((stand) => isStandIn(stand.id, id))), ...some.flatMap(({ joints }) => [...joints])];
     mine.stoodIn = new Set(idsOf(stands));
     // Every sentence without its answer yet: those of the turn, those that wait for it, and those about to be sent.
     mine.others = s.talk.filter((t) => t.fresh).map((t) => ({ text: t.text, ids: idsOf(stands.filter((stand) => stand.of.includes(t))) }));
@@ -3413,7 +3448,7 @@ function needsRemoved({ feature, joint, tie, motion }, mine) {
 // A name they typed stays however long ago that was, unless what they said since asks for another.
 function asTheyLeftIt(line, mine) {
   if (typeof line.rename === 'string' && s.part.named && !(mine.naming && s.part.name === mine.part.name)) return null;
-  if (mine.stoodIn?.has(line.feature?.id ?? line.remove)) return null; // it saw only the stand-in, which is not its to mend
+  if (mine.stoodIn?.has((line.feature ?? line.joint)?.id ?? line.remove)) return null; // it saw only the stand-in, which is not its to mend
   if (mine.removed.has(line.feature?.id) || (mine.emptied.size && needsRemoved(line, mine))) return null;
   const tie = mine.flipped.has(line.tie?.id) && s.part.ties?.find((t) => t.id === line.tie.id);
   if (tie && String(tie.joints) === String(line.tie.joints)) return { ...line, tie: { ...line.tie, ratio: tie.ratio } };
@@ -3427,6 +3462,7 @@ function asTheyLeftIt(line, mine) {
 // the answer's first one, and undoing a later change of the same answer takes its notes back too.
 const take = (line, mine) => (isAhead(mine) ? takeOn(line, mine) : beneath(() => takeOn(line, mine)));
 function takeOn(given, mine) {
+  const renamed = mine.task !== 'quick' && giveWay(given, mine);
   const line = asTheyLeftIt(mine.said.length ? given : withOwnLabel(given, s.part), mine);
   if (!line) return;
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
@@ -3434,6 +3470,7 @@ function takeOn(given, mine) {
   const old = s.part.params[line.param];
   const was = (isCheck(mine) || isAhead(mine)) && clone(s.part);
   const res = applySent(s.part, line, mine.sent);
+  if (renamed && res.kind === 'joint') res.changed = true;
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed || res.moves), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
   const visible = res.changed && res.kind !== 'note';
   if (visible && !mine.before) remember((mine.before = before));

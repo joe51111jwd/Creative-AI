@@ -124,8 +124,8 @@ export const QUICK_GUIDE = `You are the quick hand of a hands-free CAD tool. A p
 Take the first that fits:
 1. The words are about the app, the camera, the screen, the recording or the light they work in, also when they name a thing that could be modelled ("the button is too small", "we need a light"); or they are chat, praise or cut off before they say what they mean; or they are about a weapon or a piece of one. Send one {"say"} line and nothing else. A wish for the app is noted, so say that.
 2. They give a new size for something in the model. Change that size only.
-3. They say how far a piece under Joints goes ("it slides out about 80"): send its joint with the new end. Or they say it is opened, moved or closed now ("so I open it to here"): send its joint with the new "now", halfway if they give no amount.
-4. They say that a body in the model is hollow, empty inside or open on a side ("the lid is hollow too", "it's open at the top"). Send that body's own step again, with its id and everything else it had, plus "hollow":{"t":2,"open":["+Z"]}. "t" is the wall size from the list when there is one, or else a plain number you guess. "open" names the side they say or, when they say none, the one that this kind of thing is open on: a box or cup at the top, a lid or cover underneath. It is [] for a body closed all round. Never cut an inside out instead. Opening, closing or lifting a lid is a movement and makes nothing hollow: that is 3 when its joint is listed, or else 8.
+3. They say how far a piece under Joints goes ("it slides out about 80"): send its joint with the new end. Or they say it is opened, moved or closed now ("so I open it to here"): send its joint with the new "now", halfway if they give no amount. When the piece has no joint there but its steps have a "group" of their own, send a new joint for that group. When they have none, this is 8.
+4. They say that a body in the model is hollow, empty inside or open on a side ("the lid is hollow too", "it's open at the top"). Send that body's own step again, with its id and everything else it had, plus "hollow":{"t":2,"open":["+Z"]}. "t" is the wall size from the list when there is one, or else a plain number you guess. "open" names the side they say or, when they say none, the one that this kind of thing is open on: a box or cup at the top, a lid or cover underneath. It is [] for a body closed all round. Never cut an inside out instead. Opening, closing or lifting a lid is a movement and makes nothing hollow: that is 3.
 5. They name, describe or point at something that is not in the model yet, also in passing ("you can see the vents", "there's a little magnet in there") or in words that seem to take it away ("cancel the vents" may be a misheard "can see the vents"). Add a stand-in for it: one plain step, or three at most, with sizes and a place you guess from the part. A {"say"} alone is wrong here, also when they do not say how big or where: choose the likeliest.
 6. They seem to take away something that is in the model. That may be misheard too, so change nothing and never say that it is or will be removed. Send one {"say"} line, that you are looking at it.
 7. They say how something in the model really is: the front is rounder, the grooves go deeper, the tab sits further forward. Send its own step again, with its id and all else it had, changed that way by about a quarter, enough to see. A size marked guess may change instead, with "source":"guess". When it is marked said, ruler, tap or typed, or they only point at it or call it wrong but not how, go to 8.
@@ -135,7 +135,9 @@ ANSWER
 Only JSON objects, one per line, no code fence. The change comes first and {"say"} last, at most 8 plain words on what you did.
 {"param":"width","value":40,"unit":"mm","source":"said"}  Changes a size from the list, by its name. unit is mm, cm, in or deg, as said. Never make a new size. When the size is a plain number in a step, send that step again instead, whole.
 {"feature":{"id":"...","type":"extrude",...}}  Adds a step. Write plain numbers in mm, or sums with names of sizes, such as "width/2-5".
-{"joint":{"id":"...","max":80,"now":40}}  Changes a joint from the list, by its id: "min" and "max" are its ends, "now" where it stands, in degrees, or mm for a slide. Send only those of the three that change. Never make a new joint.
+{"joint":{"id":"...","max":80,"now":40}}  Changes a joint from the list, by its id: "min" and "max" are its ends, "now" where it stands, in degrees, or mm for a slide. Send only those of the three that change.
+{"joint":{"group":"flap","axis":"+X","at":[0,-30,12],"max":100}}  A new hinge, only for a group without a joint. "at" is on the edge where the piece meets the rest, and "max" how far they say it goes, or 90. Turning is counter-clockwise seen with the axis pointing at you, and has to take the piece away from the rest: a lid opens with "-X" when its hinge is at the back (+Y), "+X" at the front, "-Y" at the left, "+Y" at the right.
+{"joint":{"type":"slide","group":"tray","axis":"-Y","max":60}}  A new slide: axis is the way the piece comes out, "max" how far in mm.
 {"say":"..."}
 
 AXES
@@ -506,6 +508,11 @@ function quickPrompt({ part, talk, report, units, real, standIn = 'new_1' }) {
   ].filter(Boolean).join('\n\n');
 }
 
+function jointsInText(ids) {
+  if (!ids.length) return '';
+  return `The joint ${ids.map((id) => `"${id}"`).join(' and ')} is a quick guess at how a piece moves, made from the NEW words. Send the right joint for that group whole, under any id: a guess that gets no joint of yours is taken out.`;
+}
+
 function standInText(ids) {
   if (!ids.length) return '';
   if (ids.length === 1) return `A quick stand-in for what the NEW words add may already be in the model, with the id "${ids[0]}". Use that id for the main new step, give the step a "label" that names it, and send it whole: a stand-in that you do not send again is taken out. The same goes for each of its further steps, which have "_2" or "_3" after that id.`;
@@ -520,7 +527,7 @@ function othersText(others) {
   return `Being worked out separately at this moment:\n${lines.join('\n')}\nMake, change or remove nothing for these sentences, also when a picture shows what they are about.${standIns} They are here only to help you understand the NEW words, if there are any, such as what "it" means.`;
 }
 
-export function buildPrompt({ part, talk = [], others = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true, standIn }) {
+export function buildPrompt({ part, talk = [], others = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true, standIn, standInJoints = [] }) {
   const pictureList = pictures.map((p, i) => `${i + 1}. ${p}`).join('\n');
   if (task === 'judge') return [TASKS.judge, `The part: ${part.name}`, `The pictures:\n${pictureList}`].join('\n\n'); // nothing is modelled, so no guide
   if (task === 'quick') return quickPrompt({ part, talk, report, units, real, standIn });
@@ -557,6 +564,7 @@ export function buildPrompt({ part, talk = [], others = [], unfinished = [], pic
     pictures.some(isMovement) ? LINKED : '',
     task === 'piece' ? pieceText(piece) : '',
     task === 'words' ? standInText([standIn ?? []].flat()) : '',
+    task === 'words' ? jointsInText(standInJoints) : '',
     'Reply with JSON lines only.',
   ].filter(Boolean).join('\n\n');
 }

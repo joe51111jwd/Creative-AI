@@ -122,3 +122,75 @@ for (const [more, start, along] of [[{}, START, 30], [tied, TIED, 10]]) {
     assert.deepEqual(bench.errors, []);
   });
 }
+
+// The lid is a piece of its own, but nothing says yet how it moves.
+const LOOSE = [[100, 30]];
+const loose = { joints: [drawer] };
+const guess = { joint: { group: 'lid', axis: '-X', at: [0, 20, 20], max: 105, now: 60 } };
+
+test('a piece without a joint gets one at once, the full answer replaces it under another id, and one undo takes back both', async () => {
+  await open(loose, LOOSE);
+  const full = gate();
+  bench.quicks = [[{ joint: { ...guess.joint, group: 'box' } }, { joint: { ...guess.joint, group: 'drawer' } }, guess]];
+  bench.answers = [[{ wait: full.opened }, { joint: { ...lid, max: 110, now: 0 } }, { say: 'The lid swings.' }]];
+  await tell('the lid opens about that far');
+  await slidersAre([100, 30], [105, 0]);
+  full.open();
+  await until(() => document.querySelector('#said').textContent === 'The lid swings.');
+  await idle();
+  assert.deepEqual(await joints(), [drawer, { ...lid, max: 110, now: 0 }]);
+  await undo();
+  await slidersAre(...LOOSE);
+  assert.deepEqual(await joints(), [drawer]);
+});
+
+test('a quick joint goes when the full answer sends none, and stays where they turned it when it does', async () => {
+  await open(loose, LOOSE);
+  bench.quicks = [[guess]];
+  bench.answers = [[{ wait: 1500 }, { say: 'It is fixed.' }]];
+  await tell('the lid opens about that far');
+  await slidersAre([100, 30], [105, 0]);
+  await until(() => document.querySelector('#said').textContent === 'It is fixed.');
+  await slidersAre(...LOOSE);
+  await idle();
+
+  const full = gate();
+  bench.quicks = [[guess]];
+  bench.answers = [[{ wait: full.opened }, { joint: { ...lid, max: 110, now: 0 } }]];
+  await tell('no, the lid does open that far');
+  await slidersAre([100, 30], [105, 0]);
+  await bench.page.locator('#joints input').nth(1).fill('40');
+  await slidersAre([100, 30], [105, 40]);
+  full.open();
+  await slidersAre([100, 30], [110, 40]);
+  await idle();
+  assert.deepEqual(await joints(), [drawer, { ...lid, max: 110, now: 40 }]);
+});
+
+test('a joint for words said during another answer goes on top of it, and gives way to that of their own answer', async () => {
+  await open(loose, LOOSE);
+  const asked = bench.quick.length;
+  const [first, second] = [gate(), gate()];
+  let told = '';
+  bench.quicks = [[{ say: 'It comes.' }], [guess]];
+  bench.answers = [[{ wait: first.opened }, { feature: block('box', { depth: 12 }) }], (prompt) => {
+    told = prompt;
+    return [{ wait: second.opened }, { joint: { ...lid, max: 110, now: 0 } }, { say: 'Both are in.' }];
+  }];
+  await tell('the box is a little higher');
+  await quickAsked(asked + 1);
+  await tell('and the lid opens about that far');
+  await slidersAre([100, 30], [105, 0]);
+  first.open();
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features[0].depth === 12);
+  await slidersAre([100, 30], [105, 0]);
+  second.open();
+  await until(() => document.querySelector('#said').textContent === 'Both are in.');
+  await idle();
+  assert.match(told, /The joint "new_\d+_lid" is a quick guess/);
+  assert.deepEqual(await joints(), [drawer, { ...lid, max: 110, now: 0 }]);
+  await undo();
+  await slidersAre(...LOOSE);
+  assert.equal(await bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part.features[0].depth), 12);
+  assert.deepEqual(bench.errors, []);
+});

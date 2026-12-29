@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -278,6 +278,23 @@ test('only how far a joint goes and where it stands is taken from a quick line',
   assert.deepEqual(reach({ id: 'tray_slide', max: 35, now: 0 }).joint, { ...slide, now: 0 }, 'an end that stays keeps following its size');
   assert.equal(reach({ id: 'lid_hinge', max: 50 }), null);
   assert.equal(reachLine({ joint: { id: 'lid_hinge', max: 50 } }, emptyPart()), null);
+});
+
+test('a quick line gives a joint only to a piece that is there and has none', () => {
+  const part = emptyPart();
+  const block = (id, more) => applyLine(part, { feature: { id, type: 'extrude', depth: 5, shape: { kind: 'rect', w: 40, h: 30 }, ...more } });
+  block('box');
+  block('cover', { group: 'lid' });
+  block('tray', { group: 'drawer' });
+  block('knob', { group: 'dial', off: true });
+  applyLine(part, { joint: { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '-Y', max: 60 } });
+  const was = clone(part);
+  const first = (joint) => firstJointLine({ joint: { axis: '-X', at: [0, 15, 5], max: 100, ...joint } }, part, 'new_1_lid');
+  assert.deepEqual(first({ group: 'lid', id: 'mine', now: 50 }).joint, { id: 'new_1_lid', group: 'lid', axis: '-X', at: [0, 15, 5], min: 0, max: 100, now: 0 }, 'shown closed');
+  assert.equal(first({ group: 'lid', type: 'slide', at: undefined, axis: '-Y' }).joint.type, 'slide');
+  for (const group of [undefined, 'box', 'door', 'drawer', 'dial']) assert.equal(first({ group }), null, String(group));
+  for (const wrong of [{ axis: 'up' }, { at: undefined }, { type: 'slide', max: undefined }, { max: -5 }]) assert.equal(first({ group: 'lid', ...wrong }), null, JSON.stringify(wrong));
+  assert.deepEqual(part, was);
 });
 
 test('a size that only the end of a joint uses counts as used, and is renamed in it', () => {

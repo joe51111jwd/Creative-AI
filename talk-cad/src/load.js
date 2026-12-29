@@ -1,13 +1,16 @@
-// Tells when a servo is too weak to hold up what its hinge carries, worked out from weights and distances alone: no DOM and no kernel.
+// Tells when a servo is too weak to hold up what its hinge carries, and how much more it can hold, worked out from weights and distances alone: no DOM and no kernel.
 
 import { BOUGHT, boughtPart, hasLength, middleOf } from './bought.js';
 import { chainOf, jointsOf, pointAt } from './linkage.js';
 import { fromAxis, PARALLEL } from './meshing.js';
-import { evaluate, isBought, jointAxis, movedByTie, PLA, scopeOf, spin, standsAt } from './model.js';
+import { evaluate, fastenedTo, GRAMS_PER_OUNCE, groupMeant, isBought, JOINT_WORD, jointAxis, meansWhole, movedByTie, MOVEMENT, PLA, scopeOf, spin, standsAt, withoutAfter } from './model.js';
+import { lastPieces } from './reach.js';
 
 const MOST = 0.5; // of the stall torque: a servo that has to hold more than this all the time gets hot and gives way
 export const OFF = 0.5; // mm that a shaft may be from the pivot line
 const ROUNDS = 4; // to find the pose that is hardest to hold
+const TRIES = 12; // to find the weight that a servo can just hold
+const CLOSE = 0.99; // of what a servo can hold: near enough to stop
 
 const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0);
 const minus = (a, b) => a.map((v, k) => v - b[k]);
@@ -96,8 +99,10 @@ function mostTorque(hinge, items, joints, free) {
   }));
 }
 
+const stallOf = (servos) => servos.reduce((sum, { name }) => sum + boughtPart(name).stall, 0);
+
 function sayWeak(hinge, servos, grams, need) {
-  const has = servos.reduce((sum, { name }) => sum + boughtPart(name).stall, 0);
+  const has = stallOf(servos);
   if (need <= MOST * has) return [];
   const own = [...new Set(servos.map(({ name }) => `"${name}"`))].join(' and ');
   const stronger = BOUGHT.filter((name) => !hasLength(name) && MOST * boughtPart(name).stall * servos.length >= need)
@@ -107,11 +112,10 @@ function sayWeak(hinge, servos, grams, need) {
   return [{ id: hinge.id, level: 'warning', text }];
 }
 
-// What to say in the build report about hinges whose own servo cannot hold up what they carry. `massesOf` gives what is printed
-// of each group as modelled, as { group: { volume, centre } }, and is only asked when a servo sits on a hinge. A bought part
-// whose weight is not known counts for nothing.
-export function loadProblems(part, massesOf) {
-  if (!part.joints?.length || !part.features.some((f) => isBought(f) && !f.off)) return [];
+// The servos that sit on a hinge, as `driven`, a list of { servo, own: the hinges on its line }, with all that is `bought` and the
+// `hinges` and `joints` of the part. Null when there are none.
+function servosIn(part) {
+  if (!part.joints?.length || !part.features.some((f) => isBought(f) && !f.off)) return null;
   const scope = scopeOf(part);
   const joints = jointsOf(part);
   const bought = boughtOf(part, scope).map((one) => ({ ...one, grams: boughtPart(one.name).weight ?? 0 }));
@@ -120,8 +124,16 @@ export function loadProblems(part, massesOf) {
     const own = hinges.filter((j) => drives(servo, j, joints));
     return own.length ? [{ servo, own }] : [];
   });
-  if (!driven.length) return [];
+  return driven.length ? { joints, hinges, bought, driven, moverOf } : null;
+}
 
+// What each hinge with a servo carries, as { joints, items, loads: [{ hinge, servos, carried, free }] }, or null when no servo sits on one.
+// `massesOf` gives what is printed of each group as modelled, as { group: { volume, centre } }, and is only asked when one does.
+// A bought part whose weight is not known counts for nothing.
+function loadsOf(part, massesOf) {
+  const found = servosIn(part);
+  if (!found) return null;
+  const { joints, hinges, bought, driven, moverOf } = found;
   const printed = Object.entries(massesOf()).map(([group, { volume, centre }]) => ({ group, grams: volume * PLA, centre }));
   const items = [...printed, ...bought].filter(({ grams }) => grams > 0);
   const carriedBy = (j) => items.filter(({ group }) => chainOf(joints, group).includes(j));
@@ -130,10 +142,114 @@ export function loadProblems(part, massesOf) {
     const away = (j) => Math.min(...items.filter(({ group }) => moverOf(joints, group) === j.id && group !== servo.group).map(({ centre }) => Math.hypot(...minus(centre, servo.at))));
     return own.length > 1 ? own.reduce((a, b) => (away(b) < away(a) ? b : a)) : own[0];
   });
-  return hinges.filter((j) => servosOf.has(j)).flatMap((hinge) => {
+  const loads = hinges.filter((j) => servosOf.has(j)).map((hinge) => {
     const carried = carriedBy(hinge);
     const free = joints.filter((j) => (j === hinge || !movedByTie(j, part)) && Number.isFinite(j.min) && Number.isFinite(j.max)
       && (chainOf(joints, hinge.group).includes(j) || carried.some(({ group }) => chainOf(joints, group).includes(j))));
-    return sayWeak(hinge, servosOf.get(hinge).map(({ servo }) => servo), carried.reduce((sum, { grams }) => sum + grams, 0), mostTorque(hinge, carried, joints, free));
+    return { hinge, servos: servosOf.get(hinge).map(({ servo }) => servo), carried, free };
   });
+  return { joints, items, loads };
+}
+
+// What to say in the build report about hinges whose own servo cannot hold up what they carry, with `massesOf` as in loadsOf().
+export function loadProblems(part, massesOf) {
+  const { joints, loads } = loadsOf(part, massesOf) ?? { loads: [] };
+  return loads.flatMap(({ hinge, servos, carried, free }) => sayWeak(hinge, servos, carried.reduce((sum, { grams }) => sum + grams, 0), mostTorque(hinge, carried, joints, free)));
+}
+
+// The end of the chain, which is what lifts: its `groups`, and as `group` the one that carries the others and gives the name. Null when it is not clear.
+function endOf(part, joints) {
+  const last = lastPieces(joints, [...new Set(part.features.filter((f) => f.group && !f.off).map((f) => f.group))]);
+  if (!last) return null;
+  const root = fastenedTo(joints, last.groups[0]);
+  return { groups: last.groups, group: last.name ?? (last.groups.includes(root) ? root : last.groups[0]) };
+}
+
+// The extra weight in grams that brings the torque on a hinge to `most`, by `torqueWith`, which gives the torque with so many grams more.
+// `perGram` is what one gram puts on it alone.
+function gramsUntil(most, torqueWith, perGram) {
+  const own = torqueWith(0);
+  let [low, high] = [0, (most + own) / perGram]; // even a counterweight takes off no more than its own torque
+  let grams = (most - own) / perGram; // right when the pose that is hardest for the load is so for the arm too
+  for (let i = 0; i < TRIES; i++) {
+    const torque = torqueWith(grams);
+    if (torque <= most) low = grams;
+    else high = grams;
+    if (torque <= most && torque >= CLOSE * most) break;
+    grams = (low + high) / 2;
+  }
+  return low;
+}
+
+// How much more the end of the chain can hold in the pose that is hardest for its servos, with the `masses` that the kernel gives:
+// { grams, group: the end, hinge: the one that gives out first }. `grams` is 0 when that hinge cannot even hold up what it carries now,
+// and `hinge` is null when the load pulls on none of them, as on a turntable. Null when no servo carries the end or its middle is not known.
+export function liftOf(part, masses) {
+  const { joints, items, loads } = loadsOf(part, () => masses) ?? {};
+  const end = loads && endOf(part, joints);
+  if (!end) return null;
+  const { group, groups } = end;
+  const carrying = loads.filter(({ hinge }) => chainOf(joints, group).includes(hinge));
+  const own = items.filter((item) => groups.includes(item.group));
+  if (!carrying.length || !own.length) return null;
+  const weight = own.reduce((sum, { grams }) => sum + grams, 0);
+  const centre = [0, 1, 2].map((k) => own.reduce((sum, item) => sum + item.grams * item.centre[k], 0) / weight);
+  const found = carrying.flatMap(({ hinge, servos, carried, free }) => {
+    const most = MOST * stallOf(servos);
+    const torqueOf = (list) => mostTorque(hinge, list, joints, free);
+    const used = torqueOf(carried) / most;
+    if (used >= 1) return [{ hinge, grams: 0, used }];
+    const perGram = torqueOf([{ group, grams: 1, centre }]);
+    if (perGram < 1e-7) return []; // its weight goes straight through the axis or along it
+    return [{ hinge, grams: gramsUntil(most, (grams) => torqueOf([...carried, { group, grams, centre }]), perGram), used }];
+  });
+  const [first] = found.sort((a, b) => a.grams - b.grams || b.used - a.used);
+  return { grams: first?.grams ?? null, group, hinge: first?.hinge ?? null };
+}
+
+const LIFTER = '(?:it|(?:the|this|that|my) (?<piece>.+?))';
+const ASKS_LIFT = [
+  `(?:how much(?: weight)?|what) (?:can|could|will|does) ${LIFTER} (?:lift|carry|hold|support|pick up)(?: up)?`,
+  `how strong is ${LIFTER}`,
+  '(?:is|are) (?:the|its|my) (?:servo|motor)s? (?:strong|powerful) enough',
+].map((asked) => new RegExp(`^${asked}$`));
+
+// Whether a whole sentence in plain words asks how much the end of the chain can hold: "how much can it lift", "is the servo strong enough".
+// Not when no servo with a known strength carries that end, or when the name is that of another piece.
+export function liftAsked(plain, part) {
+  const asked = ASKS_LIFT.map((pattern) => pattern.exec(withoutAfter(plain))).find(Boolean);
+  if (!asked) return false;
+  try {
+    const { joints, driven } = servosIn(part) ?? {};
+    const end = driven && endOf(part, joints);
+    const piece = asked.groups?.piece;
+    if (!end || !(meansWhole(piece, part) || groupMeant(piece, part) === end.group)) return false;
+    return driven.some(({ own }) => own.some((j) => chainOf(joints, end.group).includes(j)));
+  } catch {
+    return false; // such as a size that is missing
+  }
+}
+
+const spoken = (name) => name.replaceAll('_', ' ').toLowerCase();
+
+// "Shoulder" for the joint "shoulder_turn", unless another joint would get the same name.
+function placeName({ id }, joints) {
+  const placeIn = (name) => {
+    const words = spoken(name).split(' ');
+    return words.length > 1 && [MOVEMENT, JOINT_WORD].some((kind) => kind.test(words.at(-1))) ? words.slice(0, -1).join(' ') : words.join(' ');
+  };
+  return joints.some((j) => j.id !== id && placeIn(j.id) === placeIn(id)) ? spoken(id) : placeIn(id);
+}
+
+// The answer to liftAsked(): "About 120 g at the gripper, stretched out. The shoulder servo is the limit." In ounces when the page shows inches.
+// Null when it could not be worked out.
+export function liftSaid(part, masses, unit) {
+  const lift = liftOf(part, masses);
+  if (!lift) return null;
+  const end = spoken(lift.group);
+  if (!lift.hinge) return `No servo has to hold up the ${end}, so none of them sets a limit.`;
+  const servo = `The ${placeName(lift.hinge, part.joints)} servo`;
+  if (!lift.grams) return `Nothing more. ${servo} cannot even hold up what it carries now, stretched out.`;
+  const [amount, shown] = unit === 'in' ? [lift.grams / GRAMS_PER_OUNCE, 'oz'] : [lift.grams, 'g'];
+  return `${amount < 0.1 ? 'Less than 0.1' : `About ${short(amount)}`} ${shown} at the ${end}, stretched out. ${servo} is the limit.`;
 }

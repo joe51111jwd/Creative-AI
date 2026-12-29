@@ -5943,7 +5943,7 @@ function jointsReset(name, part) {
   return isPart || meansWhole(name, part) ? freeJoints(part) : [];
 }
 
-const MOVEMENT = /^(?:turn|rotation|swivel|spin|pan|tilt|twist|roll|bend|pitch|hinge|pivot|slide)$/;
+export const MOVEMENT = /^(?:turn|rotation|swivel|spin|pan|tilt|twist|roll|bend|pitch|hinge|pivot|slide)$/;
 
 // The joints that a name means where it can only be about moving: as jointsNamed(), or else the one joint called that and a movement, as "the base"
 // is for "base_turn", which moves what stands on the base. Not for what is removed, hidden or saved: there "the base" is the body itself.
@@ -7020,7 +7020,7 @@ const HOW_FAR_BETWEEN = [
   `how far apart are ${TWO_PIVOTS.and}`,
 ].map((asked) => new RegExp(`^${asked}$`));
 const PIVOT_WORD = /(?<=.) (?:joint|pivot|hinge|axis)$/;
-const JOINT_WORD = /^(?:joint|axis|yaw|swing|flex|lift|rotate)$/; // what a joint may be called after its place, besides a MOVEMENT
+export const JOINT_WORD = /^(?:joint|axis|yaw|swing|flex|lift|rotate)$/; // what a joint may be called after its place, besides a MOVEMENT
 
 // The one placed hinge that a name means, also as "the shoulder joint" for "shoulder" and the other way round. Null for a slide, and when it fits none or several.
 // A joint with just that id goes first. Otherwise "the shoulder" may be the joint "shoulder_pitch" as well as the one that moves the piece "shoulder", so both count.
@@ -7609,7 +7609,7 @@ export function volumeAsked(plainSaid, part) {
 }
 
 export const PLA = 1.24 / 1000; // g per mm3
-const GRAMS_PER_OUNCE = 28.349523125;
+export const GRAMS_PER_OUNCE = 28.349523125;
 const FILAMENT_AREA = Math.PI * (1.75 / 2) ** 2; // mm2
 
 // What the bought parts in some steps, or in what those copy, are called together: "motors and screws", with "other bought parts" for

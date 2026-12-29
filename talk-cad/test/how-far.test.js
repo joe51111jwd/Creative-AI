@@ -216,3 +216,24 @@ test('how far an arm reaches is worked out on the page', async () => {
   await until(() => /^The forearm reaches 7\.8[78]\d in from the middle of the base\.$/.test(document.querySelector('#said').textContent));
   assert.equal(bench.asked.length + bench.quick.length, asked);
 });
+
+test('how much an arm can lift is worked out on the page, from what its pieces weigh', async () => {
+  const arm = {
+    name: 'Arm', params: {}, notes: [],
+    features: [
+      block('foot', { at: [0, 60, -60] }), { ...block('link', { group: 'gripper', at: [30, 0, -10], depth: 20 }), shape: { kind: 'rect', w: 60, h: 20 } },
+      { id: 'motor', type: 'bought', group: 'motor', part: 'servo micro', axis: '-Y', at: [0, 14, 0] },
+    ],
+    joints: [{ id: 'shoulder', group: 'gripper', axis: '-Y', at: [0, 0, 0], min: -90, max: 90, now: 0 }],
+  };
+  await bench.page.setInputFiles('#open', { name: 'arm.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: arm })) });
+  await until(() => document.querySelectorAll('#joints [type=range]').length === 1);
+  const asked = bench.asked.length + bench.quick.length;
+  await tell('show it in mm');
+  await tell('How much can it lift?');
+  await until(() => document.querySelector('#said').textContent === 'About 270 g at the gripper, stretched out. The shoulder servo is the limit.');
+  await tell('show it in inches');
+  await tell('is the servo strong enough');
+  await until(() => document.querySelector('#said').textContent === 'About 9.5 oz at the gripper, stretched out. The shoulder servo is the limit.');
+  assert.equal(bench.asked.length + bench.quick.length, asked);
+});

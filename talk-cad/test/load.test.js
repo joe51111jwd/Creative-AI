@@ -1,7 +1,7 @@
 // What the build report says of a servo that cannot hold up what its hinge carries.
 import assert from 'node:assert/strict';
 import { finish } from '../src/kernel.js';
-import { loadProblems } from '../src/load.js';
+import { liftAsked, liftOf, liftSaid, loadProblems } from '../src/load.js';
 import { loadKernel } from './load-kernel.js';
 import { test } from './part.js';
 
@@ -87,6 +87,55 @@ test('an upright hinge that another one tips over has to hold its load', () => {
   const tipped = (more) => arm({ turn: { axis: '+Z', on: 'tilt' }, motor: { axis: '+Z', at: [0, 0, -20] }, joints: [hinge('tilt', [0, 0, 0], more), { id: 'motor_fixed', type: 'fixed', group: 'motor', on: 'tilt' }] });
   needs(tipped({ axis: '+X' }), 0.992);
   quiet(tipped({ axis: '+Z' }));
+});
+
+// A link of 60 mm weighs 29.76 g, which puts 892.8 of the 9000 gf mm on the hinge that a micro servo can hold for long.
+const near = (got, want) => assert.ok(Math.abs(got - want) <= 0.011 * want, `${got}, wanted ${want}`);
+const second = (part) => ({
+  extra: [bar('fore', 60, 60), servo([60, 14, 0], { id: 'elbow_motor', group: 'elbow_motor', part })],
+  joints: [hinge('fore', [60, 0, 0], { on: 'arm', id: 'elbow' }), { id: 'elbow_motor_fixed', type: 'fixed', group: 'elbow_motor', on: 'arm' }],
+  masses: { fore: mass(60, 60) },
+});
+
+test('what a servo can lift at the middle of its link is the weight worked out by hand', () => {
+  const made = arm({ long: 60 });
+  const { grams, group, hinge: limit } = liftOf(...made);
+  near(grams, (9000 - 892.8) / 30);
+  assert.deepEqual([group, limit.id], ['arm', 'arm_turn']);
+  assert.equal(liftSaid(...made, 'mm'), 'About 270 g at the arm, stretched out. The arm servo is the limit.');
+  assert.equal(liftSaid(...made, 'in'), 'About 9.5 oz at the arm, stretched out. The arm servo is the limit.');
+});
+
+test('of two hinges the one that gives out first is the limit', () => {
+  const strong = { long: 60, motor: { part: 'servo standard' } };
+  const weakElbow = arm({ ...strong, ...second('servo micro') });
+  const lift = liftOf(...weakElbow);
+  near(lift.grams, (9000 - 892.8) / 30);
+  assert.deepEqual([lift.group, lift.hinge.id], ['fore', 'elbow']);
+  assert.equal(liftOf(...arm({ long: 60, ...second('servo standard') })).hinge.id, 'arm_turn');
+});
+
+test('a counterweight lets it lift more, and the pose that is hardest with the load counts', () => {
+  const block = { extra: [bar('block', -60, 60)], joints: [{ id: 'block_fixed', type: 'fixed', group: 'block', on: 'arm' }], masses: { block: mass(-60, 60) } };
+  const [part, masses] = arm({ long: 60, ...block });
+  // Both ends move as one, so the load hangs in the middle of the two, right on the hinge.
+  assert.equal(liftOf(part, masses).hinge, null);
+  const [jointed, all] = arm({ long: 60, ...block, extra: [...block.extra, bar('fore', 60, 60)], joints: [...block.joints, hinge('fore', [60, 0, 0], { on: 'arm' })], masses: { ...block.masses, fore: mass(60, 60) } });
+  near(liftOf(jointed, all).grams, (9000 - 29.76 * 90) / 90);
+});
+
+test('a servo that cannot hold the arm itself, one that holds up nothing and none at all', () => {
+  assert.equal(liftSaid(...arm({ long: 200 }), 'mm'), 'Nothing more. The arm servo cannot even hold up what it carries now, stretched out.');
+  assert.equal(liftSaid(...arm({ turn: { axis: '+Z' }, motor: { axis: '+Z', at: [0, 0, -20] } }), 'mm'), 'No servo has to hold up the arm, so none of them sets a limit.');
+  const asks = (words, made = arm()) => liftAsked(words, made[0]);
+  assert.ok(asks('how much can it lift'));
+  for (const motor of [null, { part: 'stepper nema17' }, { off: true }]) {
+    assert.equal(asks('how much can it lift', arm({ motor })), false);
+    assert.equal(liftOf(...arm({ motor })), null);
+  }
+  const two = arm({ long: 60, ...second('servo micro') });
+  assert.ok(asks('how much can the fore lift', two));
+  assert.equal(asks('how much can the elbow motor lift', two), false);
 });
 
 test('the engine weighs the pieces itself and tells it with its later checks', async () => {

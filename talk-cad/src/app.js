@@ -34,6 +34,7 @@ import { wayOf } from './stroke.js';
 import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, closerAsked, fitAsked, insideAsked, movementWords, overAsked, sideAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, closeSent, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
+import { liftAsked, liftSaid } from './load.js';
 import { reachAsked, reachSaid } from './reach.js';
 import { ALL_RIGHT, STARTS, TO_TRY, sayingsFor } from './sayings.js';
 import { hasSteps, keptViews, madeFromWords, modelAfterStop, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
@@ -1204,6 +1205,17 @@ async function sayFromMasses(asked, answer, unit, done) {
   sayAloud((masses && answer(asked, built, masses, unit)) ?? `${asked.name ? `The ${asked.name}` : 'It'} could not be ${done}.`);
 }
 
+// The answer to "how much can it lift", once a change made just before is built.
+async function sayLift() {
+  const about = s;
+  await engine.caughtUp();
+  if (s !== about) return;
+  if (!report?.box) return sayAloud(NO_MODEL);
+  const masses = await engine.masses();
+  if (s !== about) return;
+  sayAloud((masses && liftSaid(built, masses, bareUnit())) ?? 'What it can lift could not be worked out.');
+}
+
 // Claude is told what they took back, or its next look would make the same change again.
 // Undos and redos in a row share one line, which says what is still taken back.
 const PUT_BACK = 'I put that change back.';
@@ -1997,6 +2009,7 @@ function drawSayings() {
     slides: workingJoints(s.part).some((j) => j.type === 'slide'),
     bothWays: workingJoints(s.part).some(goesBothWays),
     reaches: reachAsked('how far can it reach', s.part)?.groups.includes(s.part.joints.find((j) => !j.on)?.group) === false, // more than a lid on its hinge
+    lifts: liftAsked('how much can it lift', s.part),
     geared: gearingAsked('what is the gear ratio', s.part) !== null,
     buys: s.part.features.some((f) => isBought(f) && !f.off),
     playable: Boolean(round) && !player,
@@ -2328,6 +2341,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => buyAsked(words, s.part) }, viewOnly(sayToBuy), () => hasSteps(s.part)], // with no model yet Claude answers
   [sizeQuestion(wholeSizeAsked), viewOnly(sayWholeSize)],
   [{ exec: (words) => weightAsked(words, s.part) }, viewOnly(sayWeight)],
+  [{ exec: (words) => liftAsked(words, s.part) || null }, viewOnly(sayLift)],
   [sizeQuestion(volumeAsked), viewOnly(sayVolume)],
   [{ exec: guessesAsked }, viewOnly(sayGuesses), (asked) => asked !== 'needed' || !claudeAsks()],
   // After "which pieces should be printed?" or "what material is it?" they may be part of the talk with Claude.

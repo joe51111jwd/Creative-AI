@@ -38,6 +38,7 @@ const GEARED = { part: { ...partWith([body, ...wheels.map(({ group }) => ({ ...b
 const ARM = { part: partWith([body, { ...lid, group: 'upper_arm' }, { ...body, id: 'fore', group: 'forearm' }], [{ ...joint, id: 'shoulder', group: 'upper_arm', type: 'hinge' }, { ...joint, id: 'elbow', group: 'forearm', on: 'upper_arm', type: 'hinge' }]), pieces: 3 };
 
 const BUYS = { part: partWith([body, { id: 'servo', type: 'bought', group: 'motor', part: 'servo micro', at: [0, 0, 0] }]), pieces: 2 };
+const LIFTS = { part: partWith([body, { ...body, id: 'link', group: 'arm' }, { id: 'servo', type: 'bought', group: 'motor', part: 'servo micro', axis: '-Y', at: [0, 14, 0] }], [{ ...joint, id: 'arm_turn', group: 'arm', type: 'hinge', axis: '-Y' }]), pieces: 3 };
 const UNDONE = { part: partWith([body]), pieces: 1, future: [partWith([body, lid])] };
 
 const slot = { ...body, id: 'cable_slot', op: 'cut', shape: { kind: 'rect', w: 4, h: 4 }, at: [5, 0, 0] };
@@ -47,7 +48,7 @@ const LETTERS = ['put JAMES 24 on the front in raised letters', 'give it a screw
 
 test('every listed example is a command or a change of size', () => {
   const seen = new Set();
-  for (const state of [...STATES, ARM, GEARED, BUYS, UNDONE, SLOTTED]) {
+  for (const state of [...STATES, ARM, GEARED, BUYS, LIFTS, UNDONE, SLOTTED]) {
     const { runs, listed, now } = appWith(state);
     for (const example of SAYINGS.flatMap(({ examples }) => examples)) {
       const words = example.words ?? example;
@@ -95,6 +96,17 @@ test('an undo after an "oops", a wish or a verdict is one undo, and a plain "sor
   assert.equal(runs('I want to hide the lid'), 'hideSteps');
   for (const words of ['sorry', 'oops', "that's wrong", "that's wrong, open the lid", 'I want to make the lid open', 'just the lid', 'let me open the lid']) assert.equal(splits(words), null, words);
   assert.equal(answering.splits("yeah, that's wrong, undo it"), null);
+});
+
+test('what an arm can lift is told by one command, and listed only when a servo carries it', () => {
+  const listed = (state) => listedIn(state).includes('how much can it lift');
+  for (const said of ['How much can it lift?', 'how much weight can it lift', 'how much can the arm carry', 'How strong is it?', 'is the servo strong enough']) {
+    assert.equal(commandsWith(LIFTS)(said), 'sayLift', said);
+    assert.equal(commandsWith(ARM)(said), false, `${said}, without a servo`);
+  }
+  for (const said of ['how much can it lift and make it stronger', 'how strong is the motor', 'how much can the body carry']) assert.equal(commandsWith(LIFTS)(said), false, said);
+  assert.ok(listed(LIFTS));
+  assert.ok(!listed(ARM));
 });
 
 test('a group is listed only when it has something to say', () => {

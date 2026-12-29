@@ -55,7 +55,7 @@ const fromFirstTurn = (joints, group) => {
 
 // The pieces that are furthest out, as { groups, name }: those with the most joints under them that move. When these are several, such
 // as the fingers of a gripper, they count as one with the piece that carries them all, and that gives the name. Null when it is not clear.
-function lastPieces(joints, shown) {
+export function lastPieces(joints, shown) {
   const deep = (group) => chainOf(joints, group).length;
   const root = (group) => fastenedTo(joints, group);
   const most = Math.max(0, ...shown.map(deep));

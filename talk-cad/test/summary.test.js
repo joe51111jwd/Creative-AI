@@ -14,6 +14,7 @@ async function summaryOf(t, events) {
   const md = readFileSync(path.join(dir, 'SUMMARY.md'), 'utf8');
   return {
     marks: JSON.parse(readFileSync(path.join(dir, 'summary.json'), 'utf8')).marks,
+    story: md.split('## What led to what\n')[1].split('\n\n## Files')[0].split('\n'),
     lines: md.split('## Problems the person marked\n')[1].split('\n\n## Errors')[0].split('\n'),
   };
 }
@@ -73,4 +74,32 @@ test('a recording with no model events still summarises', async (t) => {
   ]);
   assert.deepEqual(lines, ['- `0:40.0` see no still', '  - Model: nothing built yet', '  - Last request: talk (requests/001.json), written down but not sent']);
   assert.equal(marks[0].model, null);
+});
+
+test('the story shows the model after each answer, under its own request', async (t) => {
+  const { story } = await summaryOf(t, [
+    { id: 50, t: 1000, type: 'request', task: 'rough', pictures: 1, file: 'requests/001.json', sent: true },
+    { id: 60, t: 2000, type: 'request', task: 'words', pictures: 2, file: 'requests/002.json', sent: true },
+    { id: 61, t: 3000, type: 'model', cause: 60, file: 'models/002.jpg', part: 'models/002.json' },
+    { id: 51, t: 4000, type: 'model', cause: 50, file: 'models/001.jpg', part: 'models/001.json' },
+  ]);
+  assert.deepEqual(story, [
+    '- `0:01.0` #50 Asked Claude to rough, with 1 pictures (requests/001.json)',
+    '  - `0:04.0` #51 Model after this answer (models/001.jpg)',
+    '- `0:02.0` #60 Asked Claude to words, with 2 pictures (requests/002.json)',
+    '  - `0:03.0` #61 Model after this answer (models/002.jpg)',
+  ]);
+});
+
+test('of two answers that share a model file, the earlier is marked as replaced', async (t) => {
+  const { story } = await summaryOf(t, [
+    { id: 50, t: 1000, type: 'request', task: 'rough', pictures: 1, file: 'requests/001.json', sent: true },
+    { id: 60, t: 2000, type: 'request', task: 'words', pictures: 2, file: 'requests/002.json', sent: true },
+    { id: 61, t: 3000, type: 'model', cause: 60, file: 'models/002.jpg' },
+    { id: 51, t: 4000, type: 'model', cause: 50, file: 'models/002.jpg' },
+  ]);
+  assert.deepEqual(story.filter((l) => /Model/.test(l)), [
+    '  - `0:04.0` #51 Model after this answer (models/002.jpg)',
+    '  - `0:03.0` #61 Model after this answer (models/002.jpg), but this picture was replaced at `0:04.0`',
+  ]);
 });

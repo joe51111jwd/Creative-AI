@@ -22,6 +22,11 @@ const WORDS = {
   edit: (e) => `Changed on the spot: ${JSON.stringify(e.line)}`,
   command: (e) => `Command: ${e.text}`,
   build: (e) => `Model rebuilt in ${Math.round(e.ms)} ms, ${e.steps} steps${e.problems?.length ? `, ${e.problems.length} problems` : ''}`,
+  model: (e) => {
+    // In older recordings two answers can share a file, and the later one wins.
+    const later = events.findLast((x) => x.type === 'model' && x.t > e.t && x.file === e.file);
+    return `Model after this answer${later ? `, but this picture was replaced at ${clock(later.t)}` : ''}`;
+  },
   shown: (e) => `Page showed: ${e.text}`,
   error: (e) => `Error in ${e.where}: ${e.text}`,
   mic: (e) => `Mic ${e.state}${e.reason ? ` (${e.reason})` : ''}`,
@@ -241,7 +246,12 @@ async function detail(e) {
   }
   const { part, ...rest } = e;
   out.push(make('h2', 'Everything recorded'), make('pre', JSON.stringify(rest, null, 2)));
-  if (part) out.push(make('h2', 'The model at that moment'), make('pre', JSON.stringify(part, null, 1)));
+  // A build event holds the part itself, a model event the name of the file it is in.
+  if (typeof part === 'string') {
+    const p = make('p');
+    p.append(Object.assign(make('a', part), { href: file(part), target: '_blank' }));
+    out.push(make('h2', 'The model as data'), p);
+  } else if (part) out.push(make('h2', 'The model at that moment'), make('pre', JSON.stringify(part, null, 1)));
   $('detail').replaceChildren(...out);
   $('detail').scrollTop = 0;
 }

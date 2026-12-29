@@ -1,7 +1,7 @@
 // Recording: everything reaches the disk, nothing reaches Claude, and what was
 // kept can be watched back and traced from cause to effect.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { bench, openPage, speak, test, text, until, wait } from './page.js';
 
@@ -103,6 +103,33 @@ test('watching back shows the words, and what they led to', async () => {
     return Math.abs(c.currentTime - s.currentTime);
   });
   assert.ok(apart < 0.6, `the two films are ${apart} s apart`);
+});
+
+test('watching back shows the model after each answer', async () => {
+  const id = '20990101-000000';
+  for (const sub of ['models', 'requests']) mkdirSync(path.join(HOME, id, sub), { recursive: true });
+  writeFileSync(path.join(HOME, id, 'requests/001.json'), JSON.stringify({ prompt: 'Make it longer', pictures: [] }));
+  for (const n of ['001', '002']) {
+    copyFileSync(new URL('../example/1.jpg', import.meta.url), path.join(HOME, id, `models/${n}.jpg`));
+    writeFileSync(path.join(HOME, id, `models/${n}.json`), '{}');
+  }
+  writeFileSync(path.join(HOME, id, 'session.json'), JSON.stringify({ started: '2099-01-01T00:00:00Z', finished: true, seconds: 5 }));
+  writeFileSync(path.join(HOME, id, 'events.ndjson'), [
+    { id: 1, t: 1000, type: 'request', task: 'words', pictures: 0, file: 'requests/001.json', sent: true },
+    { id: 2, t: 2000, type: 'model', cause: 1, file: 'models/001.jpg', part: 'models/001.json' },
+    { id: 3, t: 3000, type: 'model', cause: 1, file: 'models/002.jpg', part: 'models/002.json' },
+    { id: 4, t: 4000, type: 'model', cause: 1, file: 'models/002.jpg', part: 'models/002.json' },
+  ].map((e) => `${JSON.stringify(e)}\n`).join(''));
+  await bench.page.goto(new URL(`review.html?id=${id}`, bench.page.url()).href);
+  const models = bench.page.locator('#story').getByRole('button', { name: /Model after this answer/ });
+  await until(() => document.querySelectorAll('#story button').length === 4);
+  assert.deepEqual((await models.allTextContents()).map((x) => /replaced at 0:04\.0/.test(x)), [false, true, false]);
+  await bench.page.locator('#story').getByRole('button', { name: /Asked Claude/ }).click();
+  await bench.page.locator('#detail').getByRole('button', { name: /Model after this answer/ }).first().click();
+  await until(() => document.querySelector('#detail img')?.naturalWidth > 300);
+  assert.match(await bench.page.locator('#detail img').getAttribute('src'), /models\/001\.jpg$/);
+  assert.match(await bench.page.locator('#detail a').getAttribute('href'), /models\/001\.json$/);
+  assert.doesNotMatch(await text('#detail'), /The model at that moment/);
 });
 
 test('the notes can be read and changed while watching back', async () => {

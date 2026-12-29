@@ -71,7 +71,7 @@ export const readEvents = async (dir) => (await readFile(path.join(dir, 'events.
   }
 });
 
-export const describe = (e) => ({
+export const describe = (e, replaced = null) => ({
   heard: () => `${e.via === 'typed' ? 'Typed' : 'Heard'} "${short(e.text)}"`,
   mark: () => 'PROBLEM MARKED',
   side: () => `Showing: ${e.side}`,
@@ -80,6 +80,7 @@ export const describe = (e) => ({
   reply: () => `Claude finished in ${(e.ms / 1000).toFixed(1)} s`,
   line: () => `Claude: ${short(JSON.stringify(e.line))}${e.result === 'error' ? ` REJECTED: ${e.error}` : ''}`,
   build: () => `Model rebuilt in ${Math.round(e.ms)} ms: ${e.steps} steps${e.problems?.length ? `, PROBLEMS: ${short(JSON.stringify(e.problems))}` : ''}`,
+  model: () => `Model after this answer (${e.file})${replaced === null ? '' : `, but this picture was replaced at \`${clock(replaced)}\``}`,
   edit: () => `Changed on the spot: ${short(JSON.stringify(e.line))}`,
   command: () => `Command: ${e.text}`,
   shown: () => `Page ${e.where === 'ask' ? 'asked' : 'said'} "${short(e.text)}"`,
@@ -104,6 +105,8 @@ export async function summarize(dir) {
   }));
   const stills = of('still');
   const near = (t) => stills.reduce((a, b) => (Math.abs(b.taken - t) < Math.abs((a?.taken ?? Infinity) - t) ? b : a), null)?.file ?? null;
+  // Two answers to one request number share a file, and the later one wins.
+  const replaced = (file, t) => of('model').findLast((e) => e.t > t && e.file === file)?.t ?? null;
   // What was said around each mark, and what the person was looking at.
   const marks = of('mark').map((m) => {
     const before = (type) => of(type).findLast((e) => e.t <= m.t);
@@ -114,8 +117,7 @@ export async function summarize(dir) {
       still: near(m.t),
       words: of('heard').filter((e) => e.t >= m.t - 15000 && e.t <= m.t + 5000).map((e) => ({ t: e.t, text: e.text })),
       model: model?.file ?? null,
-      // Two answers to one request number share a file, and the later one wins.
-      model_replaced: (model && of('model').findLast((e) => e.t > m.t && e.file === model.file)?.t) ?? null,
+      model_replaced: model ? replaced(model.file, m.t) : null,
       request: request ? { file: request.file, task: request.task, sent: request.sent, answered: of('reply').some((e) => e.cause === request.id && e.t <= m.t) } : null,
       problems: before('build')?.problems ?? [],
     };
@@ -147,7 +149,7 @@ export async function summarize(dir) {
   const known = new Set(events.map((e) => e.id));
   const story = [];
   const tell = (e, depth) => {
-    const text = describe(e);
+    const text = describe(e, e.type === 'model' ? replaced(e.file, e.t) : null);
     if (text) story.push(`${'  '.repeat(depth)}- \`${clock(e.t)}\` #${e.id} ${text}`);
     for (const k of kids.get(e.id) ?? []) tell(k, depth + (text ? 1 : 0));
   };

@@ -804,6 +804,7 @@ function showNewest() {
 // "New part" was undone: `blank` is what it had made, and `since` what was said and shown after it.
 function bringBack(c, blank) {
   const { talk, asks, ask, filed, invented } = c;
+  for (const t of s.talk) t.id ??= newMark(); // tells after a reload which lines the redo leaves
   Object.assign(c, { blank, since: { talk: s.talk, invented: s.invented, views: camera.views, picturesOf } });
   Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), filed, invented });
   showTalk();
@@ -3582,7 +3583,8 @@ function endExample() {
 
 const snapshot = () => ({ ...s, talk: talkToKeep(s.talk).map(({ who, text, note }) => ({ who, text, note })) });
 // The same for this page after a reload, which still sends what was not answered. A file never holds that mark, or opening it would send old words.
-const forReload = () => ({ ...s, talk: talkToKeep(s.talk).map((t) => ({ who: t.who, text: t.text, note: t.note, ...(t.fresh && { fresh: true }) })) });
+const linesForReload = (talk) => talkToKeep(talk).map((t) => ({ who: t.who, text: t.text, note: t.note, ...(t.fresh && { fresh: true }), ...(t.id && { id: t.id }) }));
+const forReload = () => ({ ...s, talk: linesForReload(s.talk) });
 
 // A part that another tab saved since is about to be replaced by this tab's, so it becomes an undo step.
 function keepOther() {
@@ -3629,9 +3631,38 @@ function cannotKeep(text) {
   drawProblem();
 }
 
+// What was put away with the steps that are kept, each with the place of its step. Its pictures do not outlast a reload.
+function clearedForReload(steps) {
+  return cleared.flatMap((c) => {
+    const undone = steps.future.includes(c.blank);
+    const at = undone ? steps.future.indexOf(c.blank) : steps.past.indexOf(c.part);
+    if (at < 0) return [];
+    const { opened, talk, asks, ask, filed, units, invented, since } = c;
+    const after = undone && since && { talk: linesForReload(since.talk), invented: since.invented };
+    return { at, undone, opened, talk: linesForReload(talk), asks, ask, filed, units, invented, ...(after && { since: after }) };
+  });
+}
+
+// The code tells steps and lines apart by identity, so a line that is in several lists becomes one again.
+function clearedFrom(steps, talk) {
+  const lines = new Map(talk.filter((t) => t.id).map((t) => [t.id, t]));
+  const joined = (list) => list.map((t) => {
+    if (!t.id) return t;
+    if (!lines.has(t.id)) lines.set(t.id, t);
+    return lines.get(t.id);
+  });
+  return (steps.cleared ?? []).map(({ at, undone, since, ...c }) => ({
+    ...c,
+    talk: joined(c.talk),
+    ...(undone ? { blank: steps.future[at] } : { part: steps.past[at] }),
+    ...(since && { since: { ...since, talk: joined(since.talk), views: [], picturesOf: newMark() } }),
+    shown: new Map(), named: [], pictures: [], picturesOf: newMark(),
+  }));
+}
+
 function saveSteps() {
   const steps = { mark, past: past.slice(-KEPT_UNDOS), future: [...future] };
-  while (!store.set(UNDO_STORE, steps)) {
+  while (!store.set(UNDO_STORE, { ...steps, cleared: clearedForReload(steps) })) {
     const longer = steps.past.length < steps.future.length ? steps.future : steps.past;
     if (!longer.length) return;
     longer.shift(); // the one furthest from the part as it is now
@@ -3639,11 +3670,12 @@ function saveSteps() {
 }
 
 // Only the steps that led to this very part: another tab may have saved a different one since.
-function loadSteps(part) {
+function loadSteps({ part, talk = [] }) {
   const saved = store.get(STORE);
   const steps = store.get(UNDO_STORE);
   if (!steps || steps.mark !== saved?.mark || JSON.stringify(saved.part) !== JSON.stringify(part)) return;
   ({ past, future } = steps);
+  cleared = clearedFrom(steps, talk);
 }
 
 // And only the pictures of this very part, unless another one was begun while they were read.
@@ -4035,7 +4067,7 @@ const kept = globalThis.claude?.hot?.data ?? store.get(STORE);
 const own = kept?.part && !kept.example;
 if (own) {
   inStore = asFiled(kept.part);
-  loadSteps(kept.part);
+  loadSteps(kept);
 }
 if (own && (hasWork(kept.part) || kept.talk?.some((t) => t.fresh))) { // the first words may still wait for their answer
   const { mark: _, pictures: __, ...state } = kept;

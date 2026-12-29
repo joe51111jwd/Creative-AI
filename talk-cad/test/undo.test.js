@@ -666,7 +666,7 @@ test('a moving slider writes the undo steps once', async () => {
 test('a full storage drops the oldest undo steps, and still saves the part', async () => {
   const { page } = bench;
   for (let i = 1; i <= 5; i++) await rename(`Full ${i}`);
-  const before = (await keptSteps()).past.length;
+  const before = (await keptSteps()).past;
   await page.evaluate(() => {
     const real = Storage.prototype.setItem;
     const taken = (without) => Object.keys(localStorage).filter((k) => k !== without).reduce((sum, k) => sum + localStorage[k].length, 0);
@@ -679,7 +679,8 @@ test('a full storage drops the oldest undo steps, and still saves the part', asy
   const long = 'A name so long that the part itself no longer fits beside its undo steps';
   await rename(long);
   const steps = await keptSteps();
-  assert.ok(steps.past.length > 0 && steps.past.length < before, `${steps.past.length} of ${before}`);
+  assert.ok(steps.past.length > 0 && steps.past.length <= before.length, `${steps.past.length} of ${before.length} and the new one`);
+  assert.notDeepEqual(steps.past[0], before[0], 'the oldest is gone');
   await page.reload();
   await nameIs(long);
   await page.click('#undo');
@@ -890,6 +891,98 @@ test('a part with only sizes is kept over a reload too, and comes back after "Ne
   await page.click('#undo');
   await nameIs('Sizes');
   assert.equal(await size('Width').inputValue(), '40 mm');
+});
+
+// Types a phrase, and gives the request it caused.
+const typed = async (words, answer = [{ say: `Noted: ${words}.` }]) => {
+  bench.answers = [answer];
+  await bench.page.fill('#words', words);
+  await bench.page.press('#words', 'Enter');
+  await saidIs(answer[0].say);
+  await idle();
+  return spoken().at(-1).prompt;
+};
+const holds = (prompt, own, others) => {
+  for (const words of own) assert.ok(prompt.includes(words), `"${words}" is in: ${prompt}`);
+  for (const words of others) assert.ok(!prompt.includes(words), `"${words}" is not in: ${prompt}`);
+};
+const SHELF = 'it is a shelf for spices';
+const makeShelf = async () => {
+  await bench.page.click('#new');
+  await count(0);
+  await typed(SHELF, [
+    { say: 'A shelf.' }, { param: 'long', value: 170, unit: 'mm', source: 'guess', label: 'Shelf length' },
+    { feature: { id: 'plate', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'long', h: 40 } } },
+  ]);
+  await shelfIsChosen();
+};
+const shelfIsChosen = async () => {
+  await count(1);
+  await size('Shelf length').waitFor();
+  assert.equal(await size('Shelf length').locator('xpath=..').locator('.from').textContent(), 'chosen for you');
+};
+
+test('after "New part" and a reload, Undo and Redo bring back what was said about each part, and that it was made from words', async () => {
+  const { page } = bench;
+  await makeShelf();
+  await newPartAndReload();
+  await page.click('#undo');
+  await shelfIsChosen();
+  holds(await typed('the shelf is shiny'), [SHELF], []);
+
+  await page.reload();
+  await shelfIsChosen();
+  await page.click('#redo');
+  await count(0);
+  holds(await typed('this one is brass'), [], [SHELF, 'the shelf is shiny']);
+
+  await page.click('#undo');
+  await shelfIsChosen();
+  await page.reload();
+  await shelfIsChosen();
+  await page.click('#redo');
+  await count(0);
+  holds(await typed('it is heavy'), ['this one is brass'], [SHELF, 'the shelf is shiny']);
+
+  await page.reload();
+  await isEmpty();
+  await page.click('#undo');
+  await shelfIsChosen();
+  holds(await typed('the shelf is old'), [SHELF, 'the shelf is shiny', 'this one is brass'], []);
+});
+
+test('the same holds for a project opened over the part', async () => {
+  const { page } = bench;
+  const clamp = 'This is a red clamp.';
+  await makeShelf();
+  const project = { part: { ...twoSteps, name: 'Clamp' }, talk: [{ who: 'person', text: clamp }] };
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+  await nameIs('Clamp');
+  await page.reload();
+  await nameIs('Clamp');
+  await page.click('#undo');
+  await shelfIsChosen();
+  holds(await typed('the shelf is wide'), [SHELF], [clamp]);
+
+  await page.reload();
+  await shelfIsChosen();
+  await page.click('#redo');
+  await nameIs('Clamp');
+  holds(await typed('the clamp is dull'), [clamp], [SHELF, 'the shelf is wide']);
+});
+
+test('undo steps stored without what was said still load', async () => {
+  const { page } = bench;
+  await page.evaluate(() => {
+    const { cleared, ...older } = JSON.parse(localStorage.getItem('talk-cad-undo'));
+    if (!cleared.length) throw new Error('nothing was put away');
+    localStorage.setItem('talk-cad-undo', JSON.stringify(older));
+  });
+  await page.reload();
+  await nameIs('Clamp');
+  await page.click('#undo');
+  await count(1);
+  await size('Shelf length').waitFor();
 });
 
 test('a browser with nothing kept shows the example', async () => {

@@ -2340,6 +2340,40 @@ function sameForEach(text, part, fallbackUnit, asked) {
   return unclear ? null : lines.map(stored);
 }
 
+// The words between a size and the one that replaces it: "170, no, 180", "170 no wait 180", "170... I mean 180".
+// A full stop is no such pause, as the sentence ends there, nor is the minus of "-4".
+const PAUSE = '(?:[\\s,;–—…]|\\.{2,}|-(?!\\.?\\d))+';
+const SLIP = new RegExp(`${PAUSE}(?:(?:um|uh|oh)${PAUSE})*(?:(?:no|wait|sorry|i mean|i meant|actually|or rather)${PAUSE}(?:(?:um|uh|oh)${PAUSE})*)+`, 'gi');
+
+// "Make the length 170, no, 180" as "make the length 180": the last size said takes the place of the one before it, and
+// the words around that one stay. The sentence as it was when more than a size follows, as in "170, no holes".
+function withLastSize(text) {
+  const slip = [...text.matchAll(SLIP)].at(-1);
+  if (!slip) return text;
+  const ahead = text.slice(0, slip.index);
+  if (/[.!?]$/.test(ahead)) return text;
+  // The pieces before a comma are other sizes, and stay as they are.
+  const tail = ahead.split(COMMA).at(-1);
+  const { words: w, sizes } = readSizes(equalsAsWord(tail));
+  const { words: next, sizes: [last] } = readSizes(text.slice(slip.index + slip[0].length).replace(/(?:\s+(?:please|now|instead))+(?=\W*$)/i, ''));
+  const old = sizes.at(-1);
+  if (!old || last?.from !== 0) return text;
+
+  const [behind, after] = [w.slice(old.to), next.slice(last.to)];
+  if (behind.some((t) => /^(?:and|is|are)$/.test(t))) return text; // "the wall is 3 mm and the length actually 170"
+  const sameWords = !after.length || after.join(' ') === behind.join(' ');
+  if (!sameWords && (behind.length || !kindSaid(next, last.to))) return text;
+  const [was, said] = [w.slice(old.from, old.to), next.slice(0, last.to)];
+  if (!last.unit && onlyFraction(said) && !onlyFraction(was)) return text; // "3 mm, no, half" may be half of it
+  if (!last.unit && old.unit) {
+    const units = was.filter((t) => Object.hasOwn(UNIT_WORDS, t));
+    if (units.length !== 1 || /^an?$/.test(said.at(-1))) return text; // "6 feet 2 inches, no, 3"
+    said.push(units[0]);
+  }
+  const fixed = [...w.slice(0, old.from), ...said, ...(after.length ? after : behind)].join(' ');
+  return withLastSize(`${ahead.slice(0, ahead.length - tail.length)} ${fixed}${text.includes('?') ? '?' : ''}`);
+}
+
 // The words around a sentence that add nothing to a size: "let's say the wall is 3 mm", "make the wall 3 mm for me then".
 // After "and then" more is to come. The commas and the end mark stay, as they tell sizes apart and mark a question.
 const SAY = /^((?:(?:okay|ok|so|um|uh|oh|and|now|actually|just|please|no|yeah|yes)[\s,.]+)*)(?:let['’]?s\s+)?(?:(?:just|now)\s+)?say[\s,:]+/i;
@@ -2362,10 +2396,11 @@ function againCounts(text) {
 // "Make the width half the length" is read by sizeByOther().
 // "The width and height are both 50" is read by sameForEach().
 // Words such as "roughly" and "I think" are read by withoutDoubt(), and those that add nothing are dropped by withoutExtras().
+// "170, no, 180" is read by withLastSize(), ahead of all of these.
 // A start such as "sorry" or "no wait" is left out.
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
 export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
-  const said = withoutExtras(spoken.replace(CORRECTING_START, ''));
+  const said = withLastSize(withoutExtras(spoken.replace(CORRECTING_START, '')));
   const text = withoutDoubt(equalsAsWord(uncounted(said)));
   if (changesInstead(text)) return null;
   const one = quickEdit(text, part, fallbackUnit, asked);

@@ -2443,9 +2443,10 @@ test('a size is also changed at once after a start such as "sorry" or "no wait"'
   assert.deepEqual(edit('Wait, no, the wall is 4 mm'), [['t', 4, 'mm']], 'what is left starts with "no", as before');
   assert.deepEqual(edit('I mean .25 inches', ['d']), [['d', 0.25, 'in']], 'the point is part of the number');
 
+  for (const said of ['the wall is 3, sorry, 4 mm', 'the wall is 3 mm, no wait, 4 mm', 'sorry, the wall is 3, I mean 4 mm']) assert.deepEqual(edit(said), [['t', 4, 'mm']], said);
+
   const toClaude = [
     'wait, is the wall 4 mm?', 'wait is the wall 4 mm', 'I mean the wall on the left is 4 mm', 'no holes on this side', 'wait, no holes on this side',
-    'the wall is 3, sorry, 4 mm', 'the wall is 3 mm, no wait, 4 mm', 'sorry, the wall is 3, I mean 4 mm',
     'sorry', 'no wait', 'I mean the wall', 'wait, add a slot', 'waiting, the wall is 4 mm',
   ];
   for (const said of toClaude) assert.equal(edit(said), null, said);
@@ -4145,4 +4146,46 @@ test('a short correction gives the size that was just changed another number', (
   assert.deepEqual(after('there are 5 ribs'), { name: 'n', unit: 'mm' });
   assert.deepEqual(correctable('no, 5 mm', [correctedSize('no, 5 mm', p, 'mm', 't')], 'mm'), { name: 't', unit: 'mm' });
   for (const said of ['make the wall 1 mm thicker', 'make the wall 1.5 mm thinner', 'the hole radius is 4 mm', 'two more ribs', 'the wall is 4 mm and the hole is 8 mm']) assert.equal(after(said), null, said);
+});
+
+test('a size corrected within the sentence counts as last said', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ l: size('Overall length', 160), w: size('Overall width', 60), h: size('Overall height', 30), t: size('Wall thickness', 2), d: size('Hole diameter', 6), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });
+  const read = (said, unit = 'mm', asked = []) => quickEdits(said, p, unit, asked)?.map((l) => [l.param, l.value, l.unit]) ?? null;
+  assert.deepEqual(quickEdits('make the length 170, no, 180', p), [{ param: 'l', value: 180, unit: 'mm', source: 'said', label: 'Overall length' }]);
+  for (const slip of [', no, ', ', no wait, ', ', wait, ', ', sorry, ', ', I mean ', ' actually ', ', or rather ', ' no ', '... no, ', ' — no, no, ', ', oh sorry, um, ']) {
+    const said = `make the length 170${slip}180`;
+    assert.deepEqual(quickEdits(said, p)?.map((l) => [l.param, l.value, l.source]), [['l', 180, 'said']], said);
+  }
+
+  const cases = [
+    ['make the wall 3 mm, no, 4 mm', ['t', 4, 'mm']],
+    ['make the wall 3, no, 4 mm', ['t', 4, 'mm']],
+    ['make the wall 3 mm thick, no, 4', ['t', 4, 'mm']],
+    ['make the wall 3, no, 4 mm thick please', ['t', 4, 'mm']],
+    ['make the wall 3 mm thick, no, 4 mm thick', ['t', 4, 'mm']],
+    ['make the wall three millimeters, sorry, four', ['t', 4, 'mm']],
+    ['make the length 170, no, 175, no, 180', ['l', 180, 'mm']],
+    ['can you make the length 170, no, 180?', ['l', 180, 'mm']],
+    ['length = 170, no, 180', ['l', 180, 'mm']],
+    ["let's go with 170 for the length, no, 180", ['l', 180, 'mm']],
+    ['give it 3 mm walls, no, 4 mm', ['t', 4, 'mm']],
+    ['add 10 mm to the length, no, 20', ['l', 180, 'mm']],
+    ['make the length 10 mm longer, actually 20 mm', ['l', 180, 'mm']],
+    ['the hole radius is 4 mm, no, 5 mm', ['d', 10, 'mm']],
+    ['set the tilt angle to 40 degrees, no, 45', ['a', 45, 'deg']],
+    ['there are 5 ribs, no, 6', ['n', 6, '']],
+    ['the length is 170, the width is 70, no, 65', ['l', 170, 'mm'], ['w', 65, 'mm']],
+    ['the width and height are both 50, no, 40', ['w', 40, 'mm'], ['h', 40, 'mm']],
+    ['it is 170 by 65 by 35, no, 32', ['l', 170, 'mm'], ['w', 65, 'mm'], ['h', 32, 'mm']],
+    ['the wall is 3 mm, the length is actually 170', ['t', 3, 'mm'], ['l', 170, 'mm']],
+  ];
+  for (const [said, ...lines] of cases) assert.deepEqual(read(said), lines, said);
+  assert.deepEqual(read('make the wall 3 mm, no, 4', 'in'), [['t', 4, 'mm']], 'the unit said once counts for both');
+  assert.deepEqual(read('make the wall thickness half an inch, no, a quarter'), [['t', 0.25, 'in']]);
+  assert.deepEqual(read('170, no, 165', 'mm', ['l']), [['l', 165, 'mm']]);
+
+  for (const said of ['make the length 170, no holes', 'make the length 170, no, make a new lid', 'make the length 170, no, 40 for the width', 'make the length 170, no, the width 40',
+    'make the wall 3 mm, no, 4 mm holes', 'make the wall 3 mm, no, 4 mm thicker', 'make the wall 3 mm, no, half', 'make the wall 3 mm, no, half a', 'make the wall 3 mm, no, 0 mm', 'make the wall 3 mm, no, -4 mm',
+    'make the wall 3 mm, no, 45 degrees', 'make the length 170, no, 180 or 190', 'make the length 170, no', 'is the length 170, no, 180?', 'make the length 170. No, 180']) assert.equal(read(said), null, said);
 });

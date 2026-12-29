@@ -2,7 +2,7 @@
 // running only the newest part waits, so a fast talker never builds a backlog.
 // A step that never finishes, or takes the worker down, costs the worker: a new
 // one is started and that step is left out until it or one of its sizes changes.
-// What only gives a warning is looked for once the part shows, while nothing newer waits.
+// What only gives a warning is looked for once the part shows, until something newer comes.
 import { clone, paramsUsed, scopeOf } from './model.js';
 import { trace } from './trace.js';
 
@@ -134,13 +134,14 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     return { part: { ...part, features }, problems };
   }
 
-  // Nobody waits for this but checked(). When it fails, only its warnings are lost.
+  // Nobody waits for this but checked(). When it fails, only its warnings are lost. The worker
+  // stops it for a newer build, whose own check then follows.
   function check(part, cause) {
     const key = JSON.stringify([part.features, part.params]);
     if (key === costly) return;
     const began = performance.now();
-    const mine = (checking = builder.call({ type: 'check' }, limit).then((problems) => {
-      if (mine !== checking) return;
+    const mine = (checking = builder.call({ type: 'check' }, limit).then(({ stopped, problems }) => {
+      if (stopped || mine !== checking) return;
       trace('check', { ms: +(performance.now() - began).toFixed(1), problems }, cause);
       onChecked(problems, part);
     }, (e) => {

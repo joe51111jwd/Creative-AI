@@ -39,16 +39,49 @@ const ready = (async () => {
 })();
 ready.then(() => postMessage({ type: 'ready' }), (err) => postMessage({ type: 'failed', text: err.message }));
 
+// Lets the messages that came in meanwhile go first. A timer would add 4 ms each time.
+const { port1, port2 } = new MessageChannel();
+const letGo = () => new Promise((ok) => {
+  port1.onmessage = ok;
+  port2.postMessage(null);
+});
+
+let stop = null; // ends the check under way, and answers it
+
+// Works in small pieces, so that a newer part does not wait for the whole check.
+async function check(kernel, id) {
+  let over = false;
+  const answer = (out) => {
+    over = true;
+    stop = null;
+    postMessage({ type: 'reply', id, out });
+  };
+  stop = () => answer({ stopped: true });
+  try {
+    const steps = kernel.check();
+    for (;;) {
+      await letGo();
+      if (over) return;
+      const { done, value } = steps.next();
+      if (done) return answer({ problems: value });
+    }
+  } catch (err) {
+    stop = null; // it is answered with the error
+    throw err;
+  }
+}
+
 onmessage = async ({ data }) => {
   const { id, type } = data;
   try {
     const kernel = await ready;
     if (type === 'build') {
+      stop?.(); // before the first step is named, as the page takes that for the call it waits for
       const out = kernel.build(data.part, { ghosts: data.ghosts, later: true, onStep: (step) => postMessage({ type: 'step', id: step }) });
       const move = out.empty ? [] : [out.vertices, out.normals, out.triangles, out.lines].map((a) => a.buffer);
       postMessage({ type: 'reply', id, out }, move);
     } else if (type === 'check') {
-      postMessage({ type: 'reply', id, out: kernel.check() });
+      await check(kernel, id);
     } else if (type === 'export') {
       kernel.build(data.part, { forFile: true });
       if (!kernel.body()) throw new Error('there is nothing to export yet');

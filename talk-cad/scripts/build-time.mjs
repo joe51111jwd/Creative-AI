@@ -5,6 +5,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { availableParallelism, loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { finish } from '../src/kernel.js';
 import { loadKernel } from '../test/load-kernel.js';
 
 const RUNS = 3;
@@ -54,7 +55,7 @@ export function grow(kernel, part, clock = () => performance.now()) {
     const start = clock();
     const { problems } = kernel.build(grown, { later: true });
     const shown = clock();
-    kernel.check();
+    finish(kernel.check());
     return { id, build: shown - start, checks: clock() - shown, failed: problems.some((p) => p.id === id && p.level === 'error') };
   });
 }

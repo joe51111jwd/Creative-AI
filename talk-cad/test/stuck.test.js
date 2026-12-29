@@ -7,11 +7,13 @@ import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until, 
 openPage(() => {
   localStorage.setItem('talk-cad-build-limit', 3000);
   window.workers = 0;
+  window.calls = []; // what the workers were asked, and how each ended
   const hard = (id, peg) => id === 'crash' || (id === 'endless' && [6, 8].includes(peg)); // 7 is no trouble
   window.Worker = class extends Worker {
     constructor(...args) {
       super(...args);
       window.workers++;
+      this.addEventListener('message', ({ data }) => data.type === 'reply' && window.calls.push(`${data.out?.stopped ? 'stopped' : 'answered'} ${this.types[data.id]}`));
       let held = null;
       this.addEventListener('message', (e) => {
         if (this.gone || held) {
@@ -32,6 +34,8 @@ openPage(() => {
       });
     }
     postMessage(msg, ...rest) {
+      (this.types ??= {})[msg.id] = msg.type;
+      window.calls.push(msg.type);
       if (msg.type === 'check') {
         if (window.checks === 'held') return (window.held ??= []).push(() => super.postMessage(msg, ...rest));
         if (window.checks === 'endless') {
@@ -40,6 +44,7 @@ openPage(() => {
         }
       } else this.peg = msg.part.params.peg?.value;
       super.postMessage(msg, ...rest);
+      if (msg.type === 'check') window.onCheck?.();
     }
   };
 });
@@ -181,6 +186,36 @@ test('a check that never ends only loses its warnings, also when a change waits 
   await quiet();
   await tall('20');
   await until((t) => [...document.querySelectorAll('#steps em')].some((e) => e.textContent === t), POKES);
+  assert.equal(await workers(), 7);
+});
+
+test('a change that comes during a long check is built before that check could have ended', async () => {
+  await idle();
+  const pins = Array.from({ length: 12 }, (_, i) => ({ feature: { id: `pin${i}`, type: 'cylinder', d: 1, h: 35, at: [i - 5.5, 26, 0] } }));
+  bench.answers = [[{ say: 'A row of pins.' }, ...pins]];
+  await speak('there is a row of twelve thin pins in the case');
+  const warned = () => until(() => [...document.querySelectorAll('#steps em')].filter((e) => /sticks out through/.test(e.textContent)).length === 13);
+  await warned();
+  await idle();
+  await size('Case height').fill('22');
+  await size('Case height').evaluate((input) => {
+    window.calls = [];
+    window.onCheck = () => {
+      window.onCheck = null;
+      setTimeout(() => {
+        input.value = '24';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    };
+  });
+  await size('Case height').press('Enter');
+  await until(() => window.calls.includes('answered check'));
+  assert.deepEqual(await bench.page.evaluate(() => window.calls), [
+    'build', 'answered build', 'check', 'build', 'stopped check', 'answered build', 'check', 'answered check',
+  ]);
+  await warned();
+  assert.equal(await size('Case height').inputValue(), '24 mm');
   assert.equal(await workers(), 7);
 });
 

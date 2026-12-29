@@ -36,6 +36,14 @@ const once = (make) => {
   return () => (made ??= make());
 };
 
+// Runs a generator to its end, and gives what it returns.
+export function finish(steps) {
+  for (;;) {
+    const { done, value } = steps.next();
+    if (done) return value;
+  }
+}
+
 const reason = (err) => {
   if (err instanceof Error && err.message) return err.message;
   return 'the shape is not possible with these sizes';
@@ -115,12 +123,13 @@ export function createKernel(r) {
   // `made` is the group's body and springs with what was measured of them, `tools` the step's own shapes to light up,
   // `solid` what the step itself is, to find parts that stick out and springs without room.
   let cache = new Map();
-  let compared = new Map(); // whether one step's solids stick out through another's wall, for each pair of the last build
-  let sunk = new Map(); // the step whose solid each spring of the last build lies in, or null
+  let compared = new Map(); // whether one step's solids stick out through another's wall, for each pair of the last build looked over
+  let sunk = new Map(); // the step whose solid each spring of the last build looked over lies in, or null
   // Gives every body of the last build, moved on its joint: all together, with the springs
   // apart, and one entry for each group: [{ group, solids, springs }].
   let shown = () => ({ bodies: [], body: null, solid: null, springs: [] });
-  let check = () => []; // looks the last built part over, see build()
+  const nothing = function* () { return []; };
+  let check = nothing; // looks the last built part over, see build()
 
   // The volume of a body, measured once: slow, and each step asks for what the one before it left.
   // Only for shapes that are never changed in place.
@@ -1728,12 +1737,16 @@ export function createKernel(r) {
   }
 
   // Compares every hollow step with every other step that adds a solid, before
-  // the joints turn them. `made` has the solids of each step, in order.
-  function findSticking(made) {
-    const known = compared;
-    compared = new Map();
+  // the joints turn them. `made` has the solids of each step, in order. Pauses after each
+  // pair it had to work out. What is no longer needed is only forgotten at the end, so
+  // that a look which is cut short leaves all that is known.
+  function* findSticking(made) {
+    const mentioned = new Map();
     const hollows = made.filter((m) => m.bodies);
-    if (!hollows.length) return [];
+    if (!hollows.length) {
+      compared = mentioned;
+      return [];
+    }
     const shared = new Map(made.filter((m) => m.op === 'add' || m.bodies).map((m) => [m, sharedOf(m, made)]));
     const found = [];
     for (const h of hollows) {
@@ -1741,8 +1754,9 @@ export function createKernel(r) {
         if (m === h || m.op !== 'add') continue;
         const [mine, its] = [shared.get(m), shared.get(h)];
         const pair = JSON.stringify([[m, ...mine.later], [h, ...its.later]].map((list) => list.map(mark)));
-        let out = known.get(pair);
-        if (out === undefined) {
+        let out = compared.get(pair);
+        const fresh = out === undefined;
+        if (fresh) {
           try {
             const near = mine.solids().flatMap((s) => its.bodies().filter((b) => overlap(s.box, b.box)).map((b) => [s, b]));
             // Of two hollow steps, the smaller one is the part inside.
@@ -1752,9 +1766,12 @@ export function createKernel(r) {
           }
         }
         compared.set(pair, out);
+        mentioned.set(pair, out);
         if (out) found.push({ id: m.id, level: 'warning', text: `"${m.id}" sticks out through the wall of "${h.id}"` });
+        if (fresh) yield;
       }
     }
+    compared = mentioned;
     return found;
   }
 
@@ -1796,14 +1813,14 @@ export function createKernel(r) {
   }
 
   // Compares every spring with the bodies as they stand at the end, before the
-  // joints turn them.
-  function findSunkSprings(chains, groups, made) {
-    const known = sunk;
-    sunk = new Map();
+  // joints turn them. Pauses and forgets as findSticking() does.
+  function* findSunkSprings(chains, groups, made) {
+    const mentioned = new Map();
     const found = [];
     for (const m of made) {
       if (!m.core) continue;
       let id = null;
+      let fresh = false;
       try {
         const room = m.core().map(looseBox);
         const near = (x) => x.op === 'intersect' || boxesOf(x).some((a) => room.some((b) => overlap(a, b)));
@@ -1815,16 +1832,20 @@ export function createKernel(r) {
           return steps.filter((e, i) => i <= whole || near(e.solid));
         });
         const key = JSON.stringify([m.key, ...around.map((e) => (e.solid ? mark(e.solid) : e.key))]);
-        if (known.has(key)) id = known.get(key);
+        if (sunk.has(key)) id = sunk.get(key);
         else {
+          fresh = true;
           m.core().forEach((sleeve, i) => { id ??= solidAround(sleeve, m.threads()[i], groups, made); });
         }
         sunk.set(key, id);
+        mentioned.set(key, id);
       } catch {
         // the shapes cannot be compared, and the part itself is fine
       }
       if (id) found.push({ id: m.id, level: 'warning', text: `"${m.id}" lies inside the solid of "${id}": make that body hollow, or move the spring into its space` });
+      if (fresh) yield;
     }
+    sunk = mentioned;
     return found;
   }
 
@@ -1836,11 +1857,12 @@ export function createKernel(r) {
   // Rebuilds each group from its first step that changed. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
   // id of each step just before it is built. With `later`, parts that stick out and springs
-  // without room are not looked for: check() does that, and returns only those problems.
+  // without room are not looked for: check() does that, and returns only those problems. It is
+  // a generator that pauses after each comparison, and may be left there for a newer build.
   // `forFile` makes only the bodies that step() and stl() write, without what the screen
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
-    check = () => [];
+    check = nothing;
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const chains = new Map(); // the new cache
@@ -1884,8 +1906,12 @@ export function createKernel(r) {
       if (entry.solid) stepSolids.push(entry.solid);
     });
     cache = chains;
-    if (!forFile) check = once(() => [...findSticking(stepSolids), ...findSunkSprings(chains, groups, stepSolids)]);
-    if (!later) problems.push(...check());
+    if (!forFile) {
+      check = function* () {
+        return [...yield* findSticking(stepSolids), ...yield* findSunkSprings(chains, groups, stepSolids)];
+      };
+    }
+    if (!later) problems.push(...finish(check()));
     const turn = turns(part, num, problems);
     const turned = (group, s) => turn.get(group)?.move(s) ?? s;
     // An intersect that misses leaves a body with nothing in it, which cannot be measured.

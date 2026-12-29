@@ -15,7 +15,7 @@ test('a part grows by one step at a time, and the checks are timed apart', () =>
       now += 10;
       return { problems: part.features.length === 2 ? [{ id: 'c', level: 'error', text: 'no' }] : [] };
     },
-    check: () => (now += 5),
+    * check() { now += 5; },
   };
   const steps = grow(kernel, { features: [{ id: 'a' }, { id: 'b', off: true }, { id: 'c' }] }, () => now);
   assert.deepEqual(seen, [[true, ['a']], [true, ['a', 'c']]]);

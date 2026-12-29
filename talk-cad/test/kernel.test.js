@@ -2,6 +2,7 @@ import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { _3DShape, importSTEP, makeVertex, measureDistanceBetween, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
+import { finish } from '../src/kernel.js';
 import { clone, longestSide, scaleGuesses } from '../src/model.js';
 
 const kernel = await loadKernel();
@@ -11,6 +12,9 @@ const near = (got, want, tol = 1e-4) => assert.ok(Math.abs(got - want) <= Math.a
 const clean = (out) => assert.deepEqual(out.problems, []);
 const block = (w, d, h, more = {}) => ({ id: 'base', type: 'extrude', op: 'add', axis: '+Z', depth: h, shape: { kind: 'rect', w, h: d }, ...more });
 const boxIs = (out, want) => out.box.flat().forEach((v, i) => assert.ok(Math.abs(v - want.flat()[i]) < 1e-3, `box ${JSON.stringify(out.box)}`));
+
+// Runs a check to its end.
+const look = (k) => finish(k.check());
 
 test('plate driven by named sizes', () => {
   const p = part([block('w', 'w/2', 't')], { w: { value: 2, unit: 'in' }, t: { value: 5, unit: 'mm' } });
@@ -965,14 +969,14 @@ test('the checks can be left for later, and then say the same', async () => {
   const p = part([openArm, blade(58)]);
   const now = (await loadKernel()).build(p);
   const k = await loadKernel();
-  assert.deepEqual(k.check(), []);
+  assert.deepEqual(look(k), []);
   const { problems, volume } = k.build(p, { later: true });
   assert.equal(volume, now.volume);
   assert.deepEqual(problems.filter((w) => w.id), []);
-  assert.deepEqual(k.check(), now.problems.filter((w) => w.id));
-  assert.equal(k.check().length, 1);
+  assert.deepEqual(look(k), now.problems.filter((w) => w.id));
+  assert.equal(look(k).length, 1);
   k.build(p, { forFile: true });
-  assert.deepEqual(k.check(), []);
+  assert.deepEqual(look(k), []);
 });
 
 test('a part that fits, or leaves where it is meant to, is not reported', () => {
@@ -1031,7 +1035,7 @@ test('a build can leave the look for parts that stick out to a check of its own'
   let looks = 0;
   const counted = (r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) });
   const [first, whole] = [await loadKernel(counted), await loadKernel()];
-  assert.deepEqual(first.check(), []);
+  assert.deepEqual(look(first), []);
   const p = part([openArm, blade(58), channel({ at: [0, 60, 0] }), lying({ at: [-30, 60, 6] })]);
   const out = first.build(p, { later: true });
   const before = looks;
@@ -1040,10 +1044,42 @@ test('a build can leave the look for parts that stick out to a check of its own'
   assert.deepEqual(found.map((x) => x.id), ['blade', 'coil']);
   assert.deepEqual(out.problems, all.problems.filter((x) => !x.id));
   assert.deepEqual([out.triangles.length, out.volume, out.box], [all.triangles.length, all.volume, all.box]);
-  assert.deepEqual(first.check(), found);
+  assert.deepEqual(look(first), found);
   assert.ok(looks > before, 'only the check looks');
   first.build(part([openArm, blade(48)]), { later: true });
-  assert.deepEqual(first.check(), []);
+  assert.deepEqual(look(first), []);
+});
+
+test('a check that is cut short keeps what it and the ones before it worked out', async () => {
+  const measured = [];
+  const counted = (r) => ({ measureDistanceBetween: (a, b) => {
+    measured.push(a.boundingBox.center[0]);
+    return r.measureDistanceBetween(a, b);
+  } });
+  const k = await loadKernel(counted);
+  const post = (id, x) => ({ id, type: 'cylinder', at: [x, 0, 30], d: 6, h: 28 });
+  const spring = [channel({ at: [0, 60, 0] }), lying({ at: [-30, 60, 6] })];
+  const seen = () => [...new Set(measured.splice(0).map(Math.round))];
+  const built = (steps) => {
+    const out = k.build(part(steps), { later: true });
+    measured.length = 0; // a build measures too, to count the pieces
+    return out;
+  };
+  const steps = [openArm, post('a', -60), post('b', -20)];
+  built(steps);
+  assert.deepEqual(look(k).map((p) => p.id), ['a', 'b']);
+  assert.deepEqual(seen(), [-60, -20]);
+
+  steps.push(post('c', 20), post('d', 60), ...spring);
+  built(steps);
+  assert.equal(k.check().next().done, false);
+  assert.deepEqual(seen(), [20], 'it pauses after the first pair that is new');
+
+  steps[4] = post('d', 50);
+  const out = built(steps);
+  assert.deepEqual(out.problems.filter((p) => p.id), []);
+  assert.deepEqual(look(k).map((p) => p.id), ['a', 'b', 'c', 'd', 'coil']);
+  assert.deepEqual(seen(), [50], 'only the changed step is compared');
 });
 
 test('a wall is trimmed once for all the parts next to it, and not at all for one further off', async () => {

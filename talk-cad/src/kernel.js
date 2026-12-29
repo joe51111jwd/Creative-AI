@@ -851,7 +851,23 @@ export function createKernel(r) {
     }));
   }
 
-  function loftThrough(sections, f, at, [start, end] = [0, 0]) {
+  // Whether each hole of a section has its counterpart in all others, and no section is in pieces.
+  const sameLoops = (sections) => new Set(sections.map(({ d }) => loops(d).length)).size === 1 && loops(sections[0].d).length > 0;
+
+  // The holes of the sections are matched in the order they are listed. A dome closes them too.
+  function loftThrough(sections, f, at, domes) {
+    const all = sections.map(({ d }) => loops(d));
+    if (!sameLoops(sections)) {
+      const broken = all.findIndex((list) => !list.length);
+      if (broken >= 0) throw new Error(`section ${broken + 1} of the loft is not one connected outline: give each separate outline a loft of its own`);
+      const counts = all.map((list) => list.length - 1);
+      throw new Error(`all sections of a loft need the same number of holes, but these have ${counts.slice(0, -1).join(', ')} and ${counts.at(-1)}: make one loft of the outlines without holes and one of the space inside, and cut the second from the first`);
+    }
+    const [body, ...holes] = all[0].map((_, k) => loftOutlines(sections.map(({ h }, i) => ({ d: new r.Drawing(all[i][k]), h })), f, at, k ? undefined : domes));
+    return holes.reduce((rest, hole) => rest.cut(hole), body);
+  }
+
+  function loftOutlines(sections, f, at, [start, end] = [0, 0]) {
     const ax = axisOf(f.axis);
     const { u, n } = SKETCH[ax.letter];
     const loft = (list, ruled) => {
@@ -2110,7 +2126,7 @@ export function createKernel(r) {
     const spaceFor = (moves) => {
       const inner = secs.map(({ d, h }, i) => ({ d: inwards((!domed && runs[i]?.out(2 * moves[i].by)) || d, moves[i].by), h: h + moves[i].up }));
       const upright = inner.every(({ h }, i) => !i || (h - inner[i - 1].h) * (secs[i].h - secs[i - 1].h) > 0);
-      if (!upright || inner.some(({ d }) => !d)) return null;
+      if (!upright || inner.some(({ d }) => !d) || !sameLoops(inner)) return null;
       const within = domes.map((height, i) => height && height - moves.at(-i).by);
       if (within.some((height) => height < 0)) return null;
       return lids.reduce((space, lid) => space.cut(lid), loftThrough(inner, step, at, within));
@@ -2119,7 +2135,7 @@ export function createKernel(r) {
     // narrower, so that no two faces nearly lie in one another, and stops a wall before a dome.
     const openedBy = (space, by) => {
       const way = secs.map(({ d, h }, i) => ({ d: inwards(runs[i].out(2 * by), by * 1.05), h }));
-      if (way.some(({ d }) => !d)) return null;
+      if (way.some(({ d }) => !d) || !sameLoops(way)) return null;
       return space.fuse([...stops, ...lids].reduce((rest, lid) => rest.cut(lid), loftThrough(way, step, at)));
     };
     const throughDomes = long.length > 0 && domed;

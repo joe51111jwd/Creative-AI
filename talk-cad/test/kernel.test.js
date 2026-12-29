@@ -1110,6 +1110,78 @@ test('a loft between circles can be hollow, open at either end', () => {
   }
 });
 
+// The volume of a straight taper whose sections have areas a and c, and b halfway.
+const simpson = (h, a, b, c) => (h / 6) * (a + 4 * b + c);
+const disc = (d, more = {}) => ({ kind: 'circle', d, ...more });
+const taperOf = (from, to, more = {}) => kernel.build(part([{ id: 'l', type: 'loft', sections: [{ h: 0, shape: from }, { h: 40, shape: to }], ...more }]));
+
+test('a loft takes sections with holes or a band, and stays open at both ends', () => {
+  const ring = (d, w) => (PI / 4) * (d ** 2 - (d - 2 * w) ** 2);
+  const tube = simpson(40, ring(40, 2), ring(50, 2), ring(60, 2));
+  const soft = (w, h, holes) => ({ kind: 'rect', w, h, r: 6, holes });
+  const softArea = (w, h) => w * h - (4 - PI) * 36;
+  const [a, b] = [[60, 40], [40, 30]];
+  const cases = [
+    [disc(40, { holes: [disc(36)] }), disc(60, { holes: [disc(56)] }), tube],
+    [disc(40, { band: { w: 2 } }), disc(60, { band: { w: 2 } }), tube],
+    [disc(40, { band: { w: 2 } }), disc(60, { holes: [disc(56)] }), tube],
+    [soft(...a, [disc(20)]), soft(...b, [disc(10)]), simpson(40, softArea(...a), softArea(50, 35), softArea(...b)) - simpson(40, PI * 100, PI * 56.25, PI * 25)],
+  ];
+  for (const ruled of [true, false]) {
+    for (const [from, to, want] of cases) {
+      const out = taperOf(from, to, { ruled });
+      clean(out);
+      assert.equal(out.pieces, 1);
+      near(out.volume, want, 0.01);
+      const ends = kernel.body().faces.filter((face) => face.geomType === 'PLANE' && Math.abs(face.normalAt().toTuple()[2]) > 0.999);
+      assert.deepEqual(ends.map((face) => face.wires.length), [2, 2]);
+    }
+  }
+});
+
+test('each hole of a loft runs to the hole at the same place in the list', () => {
+  const plate = (w, holes) => ({ kind: 'rect', w, h: 40, holes: holes.map(([d, x, y]) => disc(d, { c: [x, y] })) });
+  const first = [[4, -20, 10], [6, 20, -10], [8, 0, 0]];
+  const last = [[8, -10, 10], [6, 10, -10], [4, 0, 0]];
+  for (const axis of ['+Z', '-Y']) {
+    const out = taperOf(plate(60, first), plate(40, last), { axis });
+    clean(out);
+    const holes = first.reduce((sum, [d], i) => sum + cones([[0, d / 2], [40, last[i][0] / 2]]), 0);
+    near(out.volume, 40 * 50 * 40 - holes, 0.001);
+  }
+});
+
+test('a loft with holes goes through more sections, cuts, and closes under a dome', () => {
+  const ring = (d) => disc(d, { holes: [disc(d - 4)] });
+  const sections = [[0, 60], [20, 20], [50, 16]].map(([h, d]) => ({ h, shape: ring(d) }));
+  const want = cones([[0, 30], [20, 10], [50, 8]]) - cones([[0, 28], [20, 8], [50, 6]]);
+  let out = kernel.build(part([{ id: 'l', type: 'loft', sections }]));
+  clean(out);
+  near(out.volume, want, 0.001);
+  out = kernel.build(part([block(80, 80, 60), { id: 'l', type: 'loft', op: 'cut', at: [0, 0, 20], sections }]));
+  near(out.volume, 80 * 80 * 60 - (cones([[0, 30], [20, 10], [40, 26 / 3]]) - cones([[0, 28], [20, 8], [40, 20 / 3]])), 0.001);
+  const [flat, domed] = [{}, { dome: { end: 10 } }].map((more) => taperOf(ring(60), ring(40), more));
+  clean(domed);
+  near(domed.volume - flat.volume, (PI * 400 * 10 * 2) / 3, 0.02);
+});
+
+test('a loft that cannot pair its holes, or has a section in pieces, says what to send instead', () => {
+  const apart = disc(10, { also: [disc(10, { c: [30, 0] })] });
+  const holed = disc(40, { holes: [disc(20)] });
+  for (const [from, to, says] of [
+    [holed, disc(60), /same number of holes, but these have 1 and 0: .*cut the second from the first/],
+    [disc(60), holed, /these have 0 and 1/],
+    [apart, apart, /section 1 of the loft is not one connected outline: .*a loft of its own/],
+    [holed, disc(40, { band: { w: 2 }, also: [disc(4)] }), /section 2 of the loft is not one connected outline/],
+  ]) {
+    const out = kernel.build(part([block(5, 5, 5), { id: 'l', type: 'loft', sections: [{ h: 0, shape: from }, { h: 40, shape: to }] }]));
+    assert.equal(out.problems.length, 1);
+    assert.match(out.problems[0].text, says);
+    assert.doesNotMatch(out.problems[0].text, /is not a function/);
+    near(out.volume, 125);
+  }
+});
+
 test('a loft without a flat face on the open side stays solid and says so', () => {
   const out = hollowLoft([[0, 40], [20, 30]], '+X');
   assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: no flat face to open on that side']);

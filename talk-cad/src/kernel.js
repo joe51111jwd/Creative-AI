@@ -3086,6 +3086,7 @@ export function createKernel(r) {
     const atOnce = () => allAtOnce(body, list, how).out;
     // replicad's own fuse and cut work everything out twice, which counts for a text with all its letters.
     if (how !== 'cut' && list.length === 1 && list[0].solids.length > 1) return firstGood([atOnce], isReal) ?? plain();
+    if (how !== 'cut' && list.length === 1 && isRod(list[0])) return firstGood([atOnce], (out) => joinsWell(body, list, out)) ?? plain();
     if (how !== 'cut' && (list.length < 2 || lieApart)) return plain();
     if (how !== 'cut') return firstGood([atOnce], (out) => fusesWell(body, list, out)) ?? plain();
     // replicad's own cut works everything out twice, which takes seconds on a freely curved face.
@@ -3551,14 +3552,26 @@ export function createKernel(r) {
     if (!inBox(looseBox(out), looseBox(body)) && !inBox(boxOfFaces(out.faces, [0, 1, 2]), boxOf(body))) return false;
     const [was, now] = [body.solids, out.solids];
     if (now.length <= was.length) return true;
-    const sides = body.faces.map((face) => ({ face, box: looseBox(face) }));
-    return now.every((piece) => piece.edges.slice(0, LOOKS).every((edge) => {
-      const at = edge.pointAt(0.5).toTuple();
-      const spot = r.makeVertex(at);
-      // Many lie on one face, which is far quicker to measure than the whole body.
-      const beside = sides.filter(({ box }) => at.every((v, k) => v > box[0][k] - TOL && v < box[1][k] + TOL));
-      return beside.some(({ face }) => r.measureDistanceBetween(spot, face) < TOL) || was.some((solid) => r.measureDistanceBetween(spot, solid) < TOL);
-    }));
+    const isOn = spotsOn(was);
+    return now.every((piece) => eachOf(piece, 'edge').slice(0, LOOKS).every((edge) => isOn(edge, was)));
+  }
+
+  // Gives what tells whether the middle of an edge lies on or in any of `some`, which are among these solids. Measuring to
+  // a whole solid is slow, so their own edges, their boxes and the faces close by tell it for most.
+  function spotsOn(solids) {
+    const known = new Map(solids.map((solid) => [solid, {
+      box: looseBox(solid),
+      has: sameIn(eachOf(solid, 'edge')),
+      sides: once(() => eachOf(solid, 'face').map((face) => ({ face, box: looseBox(face) }))),
+    }]));
+    return (edge, some) => {
+      if (some.some((solid) => known.get(solid).has(edge))) return true;
+      const p = edge.pointAt(0.5).toTuple();
+      const spot = r.makeVertex(p);
+      const isAt = (shape) => r.measureDistanceBetween(spot, shape) < TOL;
+      const around = some.filter((solid) => overlap(known.get(solid).box, [p, p]));
+      return around.some((solid) => known.get(solid).sides().some(({ face, box }) => overlap(box, [p, p]) && isAt(face))) || around.some(isAt);
+    };
   }
 
   // ---------- rows of steps ----------
@@ -8395,7 +8408,10 @@ export function createKernel(r) {
   function largerSolid(hollow, gap) {
     const solid = shellsOf(hollow).length > 1 ? closed(outerShell(hollow)) : hollow;
     const straight = largerStraight(solid, gap);
-    if (straight) return straight;
+    if (straight) {
+      squared.add(straight);
+      return straight;
+    }
     const out = offsetSolid(solid, gap);
     // Where a soft joint curves tighter than the gap, the offset turns inside out and comes too near.
     return out && keepsClear(outerShell(out), solid, gap) ? out : null;
@@ -9198,6 +9214,7 @@ export function createKernel(r) {
     return [copy ? [JSON.parse(keys[0]).slice(0, 2), pocketKeys(roomOf(copy.source, gap, num).chain, gap, num)] : keys, split?.key];
   }
 
+  const squared = new WeakSet(); // solids made larger from their outline, with sharp corners: any other way rounds those by the gap
   const grownOf = new WeakMap(); // body -> gap -> its solids larger by that, or null when that failed
 
   // The solids of a piece larger by the gap, or null. A plain copy of another group gets those of that one, put where the copy is.
@@ -9206,7 +9223,7 @@ export function createKernel(r) {
   function largerBy(piece, gap, num, marked = false) {
     const split = marked ? marksOn(piece.chain, gap, num) : null;
     if (split) {
-      split.larger ??= withBlocks(split, gap, num);
+      split.larger ??= withRods(piece, piece.chain, gap, num, true) ?? withBlocks(split, gap, num);
       if (split.larger) return split.larger;
     }
     const { body, chain } = withoutText(piece.made.body, piece.chain, num);
@@ -9214,8 +9231,62 @@ export function createKernel(r) {
     const known = grownOf.get(body);
     const copy = copiedFrom.get(body);
     const name = copy && marked ? `${gap} marked` : gap;
-    if (!known.has(name)) known.set(name, copy ? largerBy(roomOf(copy.source, gap, num), gap, num, marked)?.map(copy.put) ?? null : growPlain(body, chain, gap, num) ?? growAll(body, chain, gap, num));
+    const putCopy = (s) => stillSquared([s], [copy.put(s)])[0];
+    if (!known.has(name)) known.set(name, copy ? largerBy(roomOf(copy.source, gap, num), gap, num, marked)?.map(putCopy) ?? null : withRods(piece, chain, gap, num, marked) ?? growPlain(body, chain, gap, num) ?? growAll(body, chain, gap, num));
     return known.get(name);
+  }
+
+  // The solids made from these larger ones, which have sharp corners when one of those has.
+  function stillSquared(from, made) {
+    if (from.some((s) => squared.has(s))) made.forEach((s) => squared.add(s));
+    return made;
+  }
+
+  // Whether a solid is a plain cylinder: round sides between two flat ends.
+  function isRod(solid) {
+    const types = solid.faces.map((face) => face.geomType);
+    return types.filter((type) => type === 'PLANE').length === 2 && types.includes('CYLINDRE')
+      && types.every((type) => type === 'PLANE' || type === 'CYLINDRE') && straightEnds(solid) !== null;
+  }
+
+  // A piece whose last step joins plain cylinders to it, larger by the gap: the piece before that step made larger, which
+  // is mostly known already, with the larger cylinders joined to it. All else about the piece stays as it was, so only the
+  // cylinders are moved out and measured. `chain` has its steps, or those that are left without its text. Null for any
+  // other piece, and when the result cannot be trusted.
+  function withRods(piece, chain, gap, num, marked) {
+    const last = chain.at(-1);
+    if (chain.length < 2 || last.f.type === 'shell' || last.solid?.op !== 'add' || !isPlainStep(last)) return null;
+    try {
+      const rods = last.tools.flatMap((s) => s.solids);
+      if (rods.length > MANY || !rods.every(isRod)) return null;
+      // With its text the piece before is the one that is known. When the text came last, there is none like that.
+      const steps = piece.chain.at(-1).key === last.key ? piece.chain : chain;
+      const before = { made: { body: bodyOf(steps.at(-2).made.held) }, chain: steps.slice(0, -1) };
+      if (!before.made.body?.solids.length || isMark(before.made.body, last, gap)) return null;
+      if (marked) {
+        // The cylinder can also change which other steps are marks, as that hangs on the size of the piece.
+        const [was, now] = [before.chain, steps].map((all) => {
+          const split = marksOn(all, gap, num);
+          return [split?.plain.keys ?? all.map((e) => e.key), split?.key ?? null];
+        });
+        if (JSON.stringify([[...was[0], last.key], was[1]]) !== JSON.stringify(now)) return null;
+      }
+      const larger = rods.map((rod) => {
+        const out = offsetSolid(rod, gap);
+        // Each of its few faces is the same way off all over, so one spot on each tells.
+        const isOff = (face) => Math.abs(r.measureDistanceBetween(r.makeVertex(face.pointOnSurface(0.5, 0.5).toTuple()), rod) - gap) < gap * 0.05;
+        return out?.faces.every(isOff) ? out : null;
+      });
+      const room = larger.includes(null) ? null : largerBy(before, gap, num, marked);
+      if (!room || room.some((s) => squared.has(s))) return null;
+      const [first, ...others] = room;
+      const list = [...others, ...larger];
+      const joined = allAtOnce(first, list, 'fuse').out;
+      const out = joined.solids.map((solid) => (shellsOf(solid).length > 1 ? closed(outerShell(solid)) : solid));
+      return joinsWell(first, list, joined) && out.every(sound) ? out : null;
+    } catch {
+      return null;
+    }
   }
 
   // A piece without its marks larger by the gap, with the blocks for the high ones, or null.
@@ -9225,7 +9296,7 @@ export function createKernel(r) {
     if (!out || !blocks.length) return out;
     // As one solid it goes in quicker, and so does every later look at it.
     const whole = out.length === 1 && firstGood([() => combine(out[0], blocks, 'fuse')], (one) => one.solids.length === 1 && sound(one.solids[0]));
-    return whole ? whole.solids : [...out, ...blocks];
+    return whole ? stillSquared(out, whole.solids) : [...out, ...blocks];
   }
 
   const rooms = new WeakMap(); // step of a chain -> gap -> what counts for the pocket up to there, see roomAfter()
@@ -9372,7 +9443,11 @@ export function createKernel(r) {
   // grown, so that a closed space inside the piece is not left standing in the pocket.
   function growAll(finished, steps, gap, num) {
     const drawn = steps.length === 1 && largerWithin(steps[0].f, gap, num);
-    if (drawn) return drawn.flatMap((s) => s.solids);
+    if (drawn) {
+      const solids = drawn.flatMap((s) => s.solids);
+      solids.forEach((s) => squared.add(s));
+      return solids;
+    }
     const piece = withoutThreads(finished, steps, num);
     for (const { body, chain } of pocketShapes(piece.body, piece.chain, num)) {
       const whole = [];
@@ -9387,9 +9462,10 @@ export function createKernel(r) {
     return null;
   }
 
-  // Tells whether a solid lies within what a tight wrap around this one would hold: it reaches no further, whichever way
-  // one looks. The flat faces are looked at squarely, as the opening of a hollow piece lies along one.
+  // Tells whether a solid lies within what a tight wrap around this one would hold: it reaches no further than this one,
+  // whichever way one looks. The flat faces are looked at squarely, as the opening of a hollow piece lies along one.
   function hollowOf(around) {
+    const [low, high] = looseBox(around);
     const reach = (pts, way) => pts.reduce((most, p) => Math.max(most, dot(p, way)), -Infinity);
     const spotsOf = (s) => [...new Map(trianglesOf(s, 0.1).flat().map((p) => [p.join(), p])).values()];
     const ends = once(() => {
@@ -9398,8 +9474,12 @@ export function createKernel(r) {
       return [...flat, ...ALL_ROUND].map((way) => ({ way, end: reach(spots, way) + 0.1 }));
     });
     const holdsAll = (pts) => ends().every(({ way, end }) => reach(pts, way) < end);
-    // The corners tell for most that reach out of it, without a mesh.
-    return (solid) => holdsAll(solid.edges.map((edge) => edge.startPoint.toTuple())) && holdsAll(spotsOf(solid));
+    return (solid) => {
+      // The corners tell for most that reach out of it, without a mesh, and one far outside the box without a mesh of either.
+      const corners = eachOf(solid, 'edge').map((edge) => edge.startPoint.toTuple());
+      if (corners.some((p) => p.some((v, k) => v > high[k] + 1 || v < low[k] - 1))) return false;
+      return holdsAll(corners) && holdsAll(spotsOf(solid));
+    };
   }
 
   // What a pocket leaves of a body, without the blocks that it cut loose in the hollow of the piece it is for.
@@ -9407,18 +9487,20 @@ export function createKernel(r) {
   function withoutCores(body, out, list) {
     const now = out.solids;
     if (now.length < 2) return out;
-    const was = body.solids;
-    const from = Map.groupBy(now, (piece) => {
-      if (was.length < 2) return was[0];
-      const spots = piece.edges.slice(0, LOOKS).map((edge) => r.makeVertex(edge.pointAt(0.5).toTuple()));
-      return was.find((solid) => spots.every((spot) => r.measureDistanceBetween(spot, solid) < TOL));
-    });
     const hollows = list.map(hollowOf);
+    const cores = new Set(now.filter((piece) => hollows.some((holds) => holds(piece))));
+    if (!cores.size) return out;
+    const was = body.solids;
+    const isOn = spotsOn(was);
+    const from = Map.groupBy(now, (piece) => {
+      const edges = eachOf(piece, 'edge').slice(0, LOOKS);
+      return was.length < 2 ? was[0] : was.find((solid) => edges.every((edge) => isOn(edge, [solid])));
+    });
     const loose = new Set();
     for (const [solid, pieces] of from) {
       if (!solid || pieces.length < 2) continue;
-      const cores = pieces.filter((piece) => hollows.some((lies) => lies(piece)));
-      if (cores.length < pieces.length) cores.forEach((core) => loose.add(core));
+      const inside = pieces.filter((piece) => cores.has(piece));
+      if (inside.length < pieces.length) inside.forEach((core) => loose.add(core));
     }
     return loose.size ? together(now.filter((piece) => !loose.has(piece))) : out;
   }

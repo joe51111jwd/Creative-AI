@@ -8089,6 +8089,62 @@ for (const [name, { body, piece, inside, blind, boss }] of Object.entries(MOVING
   });
 }
 
+// Hollow pieces with details that get a pin or roller which reaches out of them, and the body with a pocket for them.
+const flatRect = (w, h) => ({ kind: 'rect', w, h });
+const PINNED = {
+  drawer: {
+    body: block(90, 64, 40, { hollow: { t: 2, open: '+Z' } }),
+    piece: [own('tray', { type: 'extrude', axis: '+Z', at: [0, -4, 4], depth: 24, shape: flatRect(76, 58), hollow: { t: 1.6, open: '+Z' } }),
+      own('front', { type: 'extrude', axis: '-Y', at: [0, -31, 16], depth: 3, shape: flatRect(84, 30) })],
+    detail: own('walls', { type: 'extrude', axis: '+Z', at: [[-14, -4, 5], [14, -4, 5]], depth: 18, shape: flatRect(1.6, 56) }),
+    pin: own('pin', { type: 'cylinder', axis: '+X', at: [-41, 18, 14], d: 5, h: 82 }),
+  },
+  lid: {
+    body: block(104, 70, 40, { hollow: { t: 2.4, open: '+Z' } }),
+    piece: [own('lid', { type: 'extrude', axis: '+Y', both: true, at: [0, 0, 0], depth: 60, shape: outline([-50, 30], [50, 30], [50, 44], { curve: [[30, 52], [0, 56], [-30, 52], [-50, 44]] }), hollow: { t: 2, open: '-Z' } })],
+    detail: own('ribs', { type: 'extrude', axis: '+Z', at: [[-25, 0, 40], [25, 0, 40]], depth: 11, shape: flatRect(1.6, 57) }),
+    pin: own('roller', { type: 'extrude', axis: '+X', at: [-46, 28, 34], depth: 92, shape: { kind: 'circle', d: 8 } }),
+  },
+};
+for (const [name, { body, piece, detail, pin }] of Object.entries(PINNED)) {
+  test(`a pin on a hollow ${name} only makes the pocket larger around the pin`, async () => {
+    let offsets = 0;
+    let fails = 0;
+    const wrap = (lib) => ({
+      makeOffset: (...args) => {
+        offsets++;
+        if (fails-- > 0) throw new Error('no offset');
+        return lib.makeOffset(...args);
+      },
+    });
+    const build = (k, ...steps) => {
+      offsets = 0;
+      const out = k.build(inBody(body, ...steps), { later: true });
+      assert.deepEqual(out.problems, []);
+      return { ...out, offsets, solids: k.body().solids };
+    };
+    const k = await loadKernel(wrap);
+    build(k, ...piece, detail);
+    const added = build(k, ...piece, detail, pin);
+    assert.equal(added.offsets, 1, 'nothing but the pin is moved out');
+    const same = (other) => {
+      near(other.volume, added.volume, 1e-6);
+      boxIs(other, added.box);
+    };
+    same(build(await loadKernel(), ...piece, detail, pin)); // opened from a file
+    const whole = build(await loadKernel(wrap), ...piece, pin, detail); // with the pin further up, all steps are moved out
+    assert.ok(whole.offsets > 1);
+    same(whole);
+
+    const careful = await loadKernel(wrap);
+    build(careful, ...piece, detail);
+    fails = 1; // the pin cannot be moved out by itself
+    const again = build(careful, ...piece, detail, pin);
+    assert.ok(again.offsets > 2, 'the whole piece is moved out instead');
+    same(again);
+  });
+}
+
 test('a pocket is made again when in doubt', () => {
   const { body, piece, inside } = MOVING.lever;
   const made = (steps, gap = 0.3) => {

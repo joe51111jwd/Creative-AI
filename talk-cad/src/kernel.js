@@ -1719,6 +1719,7 @@ export function createKernel(r) {
   // `forFile` makes only the bodies that step() and stl() write, without what the screen
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
+    check = () => [];
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const chains = new Map(); // the new cache
@@ -1762,8 +1763,8 @@ export function createKernel(r) {
       if (entry.solid) stepSolids.push(entry.solid);
     });
     cache = chains;
-    check = once(() => [...findSticking(stepSolids), ...findSunkSprings(chains, groups, stepSolids)]);
-    if (!later && !forFile) problems.push(...check());
+    if (!forFile) check = once(() => [...findSticking(stepSolids), ...findSunkSprings(chains, groups, stepSolids)]);
+    if (!later) problems.push(...check());
     const turn = turns(part, num, problems);
     const turned = (group, s) => turn.get(group)?.move(s) ?? s;
     // An intersect that misses leaves a body with nothing in it, which cannot be measured.

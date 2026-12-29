@@ -85,6 +85,7 @@ npm run test:server # one bad request or stray line cannot end the server; a few
 npx playwright install chromium   # once: the browser the page tests run in
 npm test           # kernel, logic, and the whole page in Chromium
 npm run eval       # accuracy check against rendered parts; makes real Claude calls
+node scripts/build-time.mjs [recordings/<id>/project.json]   # how long each step of a part takes, with and without the checks; about a minute
 ```
 
 To see for yourself that a bad request cannot end the server, start Talk CAD and press Start. In a second tab open `http://localhost:4747/%`, which says "bad address", and `http://localhost:4747/rec/%`, which shows `{}`. Go back to the first tab: it is still recording, and Stop and save works.

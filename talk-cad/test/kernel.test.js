@@ -940,6 +940,20 @@ test.slow('a part inside that comes out through the wall around it is reported',
   pokesOut([{ ...openArm, round: 3 }, blade(58)]);
 });
 
+test('the checks can be left for later, and then say the same', async () => {
+  const p = part([openArm, blade(58)]);
+  const now = (await loadKernel()).build(p);
+  const k = await loadKernel();
+  assert.deepEqual(k.check(), []);
+  const { problems, volume } = k.build(p, { later: true });
+  assert.equal(volume, now.volume);
+  assert.deepEqual(problems.filter((w) => w.id), []);
+  assert.deepEqual(k.check(), now.problems.filter((w) => w.id));
+  assert.equal(k.check().length, 1);
+  k.build(p, { forFile: true });
+  assert.deepEqual(k.check(), []);
+});
+
 test('a part that fits, or leaves where it is meant to, is not reported', () => {
   staysIn([openArm, blade(48)]);
   staysIn([openArm, blade(48, { group: 'magazine' }, 10)]); // through the open side

@@ -1,4 +1,4 @@
-// Pieces that run into each other or hang loose are told above the steps, in plain words.
+// Pieces that run into each other, hang loose or float in the air are told above the steps, in plain words.
 import assert from 'node:assert/strict';
 import { bench, dimsAre, gate, idle, openPage, size, test, until, wait } from './page.js';
 
@@ -108,6 +108,47 @@ test('it is not there while only recording', async () => {
   await until(() => document.querySelector('#fix').hidden);
   await only(false);
   await until(() => !document.querySelector('#fix').hidden);
+});
+
+const disc = (z) => ({ id: 'disc', type: 'cylinder', group: 'turn_table', at: [0, 0, z], d: 16, h: 5 });
+const floats = (gap) => `The turn table floats in the air, ${gap} away from the fixed body.`;
+
+test('a piece that floats in the air gets a line with the gap in the unit of the page, and Fix it', async () => {
+  params.disc_z = mm('Disc height', 30);
+  await open(base, disc('disc_z'));
+  await told(1, floats('10 mm'));
+  assert.equal(await fix().isVisible(), true);
+  await bench.page.click('#units');
+  await told(1, floats('0.394 in'));
+  await bench.page.click('#units');
+  await told(1, floats('10 mm'));
+  await type('Disc height', '20'); // it now lies on the block
+  await told(0);
+  assert.equal(await fix().isVisible(), false);
+});
+
+test('what floats together is told in one line, and nothing is told while it is hidden', async () => {
+  const cap = block('cap', [0, 0, 35], { group: 'cap' });
+  await open(base, disc(30), cap);
+  await told(1, 'The turn table and the cap float in the air together: the turn table is 10 mm away from the fixed body.');
+  await open(base, disc(30));
+  await told(1, floats('10 mm'));
+  await bench.page.evaluate(() => (document.querySelector('#steps-box').open = true));
+  await bench.page.locator('#steps li[data-step="disc"]').getByRole('button', { name: 'Hide' }).click();
+  await told(0);
+  assert.equal(await fix().isVisible(), false);
+});
+
+test('Fix it tells Claude which pieces float', async () => {
+  await idle();
+  await open(base, disc(30), block('cap', [0, 0, 35], { group: 'cap' }));
+  await until(() => / float in the air together: /.test(document.querySelector('#faults li')?.textContent));
+  const before = bench.asked.length;
+  bench.answers = [[{ say: 'I put them on the block.' }, { feature: disc(20) }, { feature: block('cap', [0, 0, 25], { group: 'cap' }) }]];
+  await fix().click();
+  await told(0);
+  await idle();
+  assert.match(bench.asked[before].prompt, /"turn_table" and "cap" float in the air together, nothing holds them: "turn_table" is 10 mm away from the fixed body/);
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors, []));

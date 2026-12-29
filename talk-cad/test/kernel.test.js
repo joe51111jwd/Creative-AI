@@ -6027,6 +6027,12 @@ test('a piece that hangs in the air is reported with what is nearest and the gap
   saysFloating([base, floater(30), { ...post, off: true }]);
 });
 
+test('what floats, how far and from what are told as fields too', () => {
+  const arm = block(10, 10, 30, { id: 'arm', group: 'arm', at: [0, 0, 35.5] });
+  const [{ floating }] = kernel.build(part([block(40, 40, 20), floater(30.04), arm])).problems;
+  assert.deepEqual(floating, { groups: ['turn', 'arm'], closest: 'turn', nearest: '', gap: 10 });
+});
+
 test('a spring holds the piece on top of it', () => {
   const spring = { id: 'coil', type: 'spring', at: [0, 0, 19.95], d: 12, wire: 1.5, h: 20.1, turns: 6 };
   saysFloating([block(40, 40, 20), spring, floater(40)]);

@@ -25,9 +25,16 @@ function drawSwatch(swatch, group = '', shades) {
 }
 
 // What the kernel found wrong with whole pieces, in plain words.
-const faultText = ({ overlap, loose }, units) => (overlap
-  ? `The ${overlap.groups.map(pieceName).join(' and the ')} run into each other by about ${inUnit(overlap.deep, units)}.`
-  : `${loose.pieces} separate pieces of the ${pieceName(loose.group)} do not touch each other.`);
+function faultText({ overlap, loose, floating }, units) {
+  if (overlap) return `The ${overlap.groups.map(pieceName).join(' and the ')} run into each other by about ${inUnit(overlap.deep, units)}.`;
+  if (loose) return `${loose.pieces} separate pieces of the ${pieceName(loose.group)} do not touch each other.`;
+  const names = floating.groups.map((group) => `the ${pieceName(group)}`);
+  const away = `${inUnit(floating.gap, units)} away from the ${pieceName(floating.nearest)}`;
+  if (names.length === 1) return `The ${pieceName(floating.groups[0])} floats in the air, ${away}.`;
+  return `T${names.slice(0, -1).join(', ').slice(1)} and ${names.at(-1)} float in the air together: the ${pieceName(floating.closest)} is ${away}.`;
+}
+
+const piecesOf = ({ overlap, loose, floating }) => overlap?.groups ?? (loose ? [loose.group] : [...floating.groups, floating.nearest]);
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
@@ -310,7 +317,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     const shades = shadesShown(part);
     drawJoints(workingJoints(part), all, units, shades);
     const shown = new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? ''));
-    const wrong = faults.filter(({ overlap, loose }) => (overlap?.groups ?? [loose.group]).every((group) => shown.has(group)));
+    const wrong = faults.filter((fault) => piecesOf(fault).every((group) => shown.has(group)));
     drawFaults(wrong.map((fault) => faultText(fault, units)));
     $('fix').hidden = !fixable || !wrong.length;
     const bad = wrong.length + part.features.filter((f) => problems.some((p) => p.id === f.id)).length;

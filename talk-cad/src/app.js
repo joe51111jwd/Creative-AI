@@ -297,7 +297,7 @@ const engine = createEngine({
   onChecked(problems) {
     const { faults } = report;
     report.problems = [...report.problems, ...problems]; // on the same report, which a request may hold on to
-    report.faults = report.problems.filter((p) => p.overlap || p.loose); // until then those of the build before show, so they don't blink
+    report.faults = report.problems.filter((p) => p.overlap || p.loose || p.floating); // until then those of the build before show, so they don't blink
     if (problems.length || faults.length) draw();
   },
   onStatus(m) {

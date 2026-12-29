@@ -10653,14 +10653,16 @@ export function createKernel(r) {
     }
   }
 
-  function sayFloating(set, { a, b, gap }) {
+  function sayFloating(set, { a, b, gap: exact }) {
+    const gap = +exact.toFixed(1);
     const name = ({ group }) => (group ? `"${group}"` : 'the fixed body');
-    const away = `${+gap.toFixed(1)} mm away from ${name(b)}`;
+    const away = `${gap} mm away from ${name(b)}`;
     const names = set.map(name);
     const text = names.length > 1
       ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} float in the air together, nothing holds them: ${name(a)} is ${away}`
       : `${names[0]} floats ${away}, nothing holds it`;
-    return { id: null, level: 'warning', kind: 'floating', groups: set.map(({ group }) => group), text };
+    const groups = set.map(({ group }) => group);
+    return { id: null, level: 'warning', kind: 'floating', groups, floating: { groups, closest: a.group, nearest: b.group, gap }, text };
   }
 
   // The ids of the edges where a body runs on without a crease: both faces beside the edge, or

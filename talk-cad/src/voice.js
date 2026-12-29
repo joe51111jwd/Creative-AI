@@ -7,7 +7,22 @@ const LAST_WORDS = 1500; // longest wait after stopping for the final version of
 const REALLY_LISTENED = 1000; // a session that ran longer than this did work, and only ended after a silence
 const MARKS = /(?:\s*<\/?[a-z]{1,10}>)+\s*/gi; // the recogniser's own, such as </S> or <unk>, with the spaces around them
 
+const SENTENCE = 4; // words: a dropped guess this long is worth keeping
+
 const words = (text) => text.replace(MARKS, ' ').trim();
+const split = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, '').split(/\s+/).filter(Boolean);
+
+/** Whether most words of `part` are in `text`, each counted once. */
+function holds(text, part) {
+  const left = split(text);
+  const all = split(part);
+  const found = all.filter((word) => {
+    const i = left.indexOf(word);
+    if (i >= 0) left.splice(i, 1);
+    return i >= 0;
+  });
+  return found.length > all.length / 2;
+}
 
 // `local` keeps speech on this computer: the browser's own recogniser or none.
 export function createVoice({ onStart, onPartial, onFinal, onState, local = () => false }) {
@@ -18,12 +33,15 @@ export function createVoice({ onStart, onPartial, onFinal, onState, local = () =
   let ending = null; // { done, free, timer } from stopping until the session has ended
   let speaking = false; // inside a phrase
   let guess = ''; // the phrase so far, until its final version comes
+  let dropped = []; // long guesses that a much shorter one took the place of, until a final version shows whether they were lost
   let restarts = 0; // sessions in a row that ended at once or with a network error
 
   const partial = (raw) => {
     const text = words(raw);
     if (raw && !text) return; // nothing heard, so the last guess stands
     tally('guesses at the words');
+    const had = split(guess).length;
+    if (had >= SENTENCE && split(text).length < had / 2) dropped = [...dropped.filter((d) => !holds(guess, d)), guess];
     guess = text;
     if (text) trace('partial', { text });
     if (text && !speaking) {
@@ -32,22 +50,28 @@ export function createVoice({ onStart, onPartial, onFinal, onState, local = () =
     }
     onPartial(text);
   };
-  const final = (text) => {
-    const t = words(text);
-    if (!t) return;
-    if (!speaking) onStart();
-    speaking = false;
+  // Passes on the final text, after any dropped guess that is neither in it nor in what is still being guessed.
+  const settle = (text) => {
+    const lost = dropped.filter((d) => !holds(`${text} ${guess}`, d));
+    dropped = [];
     guess = '';
-    onPartial('');
-    onFinal(t);
+    for (const t of [...lost, text].filter(Boolean)) {
+      if (!speaking) onStart();
+      speaking = false;
+      onPartial('');
+      onFinal(t);
+    }
+  };
+  const final = (raw) => {
+    const text = words(raw);
+    if (text) settle(text);
   };
   // The session has ended. A phrase that never got its final version goes on as
   // last guessed; whatever that session still sends is ignored, so it goes on once.
   function ended() {
     live = false;
     recognizer = null;
-    if (guess) final(guess);
-    guess = '';
+    settle(guess);
     speaking = false;
     clearTimeout(ending?.timer);
     ending?.free();

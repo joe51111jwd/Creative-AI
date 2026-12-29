@@ -88,6 +88,17 @@ test('Claude is told to stop repeating itself, and that words need no question',
   assert.match(prompt.slice(prompt.indexOf('---- NOW')), /\{"ask"\} is optional/);
 });
 
+test('Claude is told to model a detail the person points out, and to leave chat alone', () => {
+  const prompt = buildPrompt({ part: emptyPart(), task: 'words' });
+  const now = prompt.slice(prompt.indexOf('---- NOW'));
+  assert.match(now, /Naming or pointing at a feature .* asks you to model it: add it at once with guessed sizes, also when it is inside or hidden/);
+  assert.match(now, /\{"say"\} or \{"note"\} alone is not enough/);
+  assert.match(now, /already has it, .* send its step again with the number, shape and place the picture shows, and leave it only where the picture does not clearly differ/);
+  assert.match(now, /simplest likely form and \{"ask"\} for a closer look/);
+  assert.match(now, /only chat, praise or are cut off mid-sentence, send just \{"say"\}/);
+  assert.match(now, /moving piece the picture shows at another angle: send its \{"joint"\} line/);
+});
+
 test('a phrase that changed nothing is read together with the new words', () => {
   const talk = [{ who: 'person', text: 'staple part', fresh: true }];
   assert.match(conversation({ talk, unfinished: ['the circles on the'] }), /read them together:\nthe circles on the\n\nNEW words:\nstaple part\n/);

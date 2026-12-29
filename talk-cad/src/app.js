@@ -203,7 +203,7 @@ const engine = createEngine({
       viewer.flash(meshes, ['hole', 'pocket', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut', f?.group);
     }
     const before = report?.problems ?? [];
-    report = { empty: out.empty, box: out.box, volume: out.volume, pieces: out.pieces, bodies: out.bodies, problems: out.problems };
+    report = { empty: out.empty, box: out.box, volume: out.volume, bodies: out.bodies, problems: out.problems };
     for (const f of part.features) if (!f.off && !out.problems.some((p) => isError(p) && p.id === f.id)) good.set(f.id, clone(f));
     const repairable = turn && theirs === false; // Claude is still at it, and mends its own steps
     $('engine').textContent = !out.empty ? '' : !part.features.length ? 'The model appears here.'

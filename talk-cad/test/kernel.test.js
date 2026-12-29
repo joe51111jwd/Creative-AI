@@ -2702,7 +2702,7 @@ test('a step that clearly comes out through a curved wall, or clearly stays insi
     watched.build(part([body, { id: 'step', type: 'extrude', at, depth: 10, shape }, ...more]), { later: true });
     looks = 0;
     [cuts, meets].forEach((mock) => mock.resetCalls());
-    const texts = look(watched).map((p) => p.text);
+    const texts = look(watched).filter((p) => p.id).map((p) => p.text);
     assert.deepEqual([looks, meets.callCount()], [0, 0]);
     // Only the rim of an open side may take a cut or two.
     assert.ok(cuts.callCount() <= 1, `${cuts.callCount()} cuts`);
@@ -2749,14 +2749,14 @@ test('a build can leave the look for parts that stick out to a check of its own'
   const out = first.build(p, { later: true });
   const before = looks;
   const all = whole.build(p);
-  const found = all.problems.filter((x) => x.id);
-  assert.deepEqual(found.map((x) => x.id), ['blade', 'coil']);
-  assert.deepEqual(out.problems, all.problems.filter((x) => !x.id));
+  const found = all.problems;
+  assert.deepEqual(found.map((x) => x.id), ['blade', 'coil', null]);
+  clean(out);
   assert.deepEqual([out.triangles.length, out.volume, out.box], [all.triangles.length, all.volume, all.box]);
   assert.deepEqual(look(first), found);
   assert.ok(looks > before, 'only the check looks');
   first.build(part([openArm, blade(48)]), { later: true });
-  assert.deepEqual(look(first), []);
+  assert.deepEqual(look(first).filter((x) => x.id), []);
 });
 
 test('a check that is cut short keeps what it and the ones before it worked out', async () => {
@@ -2772,7 +2772,7 @@ test('a check that is cut short keeps what it and the ones before it worked out'
   const seen = () => [...new Set(measured.splice(0).map(Math.round))];
   const built = (steps) => {
     const out = k.build(part(steps), { later: true });
-    measured.length = 0; // a build measures too, to count the pieces
+    measured.length = 0; // a build may measure too
     return out;
   };
   const steps = [openArm, post('a', -60), post('b', -20)];
@@ -2788,8 +2788,8 @@ test('a check that is cut short keeps what it and the ones before it worked out'
   steps[4] = post('d', 50);
   const out = built(steps);
   assert.deepEqual(out.problems.filter((p) => p.id), []);
-  assert.deepEqual(look(k).map((p) => p.id), ['a', 'b', 'c', 'd', 'coil']);
-  assert.deepEqual(seen(), [50], 'only the changed step is compared');
+  assert.deepEqual(look(k).map((p) => p.id), ['a', 'b', 'c', 'd', 'coil', null]); // the spring floats free
+  assert.deepEqual(seen(), [50, 0], 'only the changed step is compared, and the group with the spring counted');
 });
 
 test('a wall is trimmed once for all the parts next to it, and not at all for one further off', async () => {
@@ -4057,7 +4057,7 @@ test('springs in a hollow count as they stand, and only a coil near a face is me
   const short = { ...coil, h: 8, turns: 2 };
   const count = (...steps) => {
     [coils, all] = [0, 0];
-    return watched.build(part(steps), { later: true }).pieces;
+    return watched.build(part(steps)).pieces;
   };
   const floor = { ...short, id: 'floor', at: [-20, 0, 1.95] };
   const free = { ...short, id: 'free', at: [0, 0, 6] };
@@ -4205,6 +4205,29 @@ test('a ring of holes that run into each other leaves no stray piece and takes n
     boxIs(out, [[-40, -40, 0], [40, 40, 40]]);
     near(whole - out.volume, each * count, 0.01);
   }
+});
+
+test('separate pieces are only counted once the model is shown, and once for each group', async () => {
+  let looks = 0;
+  const k = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
+  const steps = [block(10, 10, 5), { ...coil, id: 'loose', at: [50, 0, 0] }, { ...coil, group: 'arm', at: [100, 0, -0.05] }, block(10, 10, 5, { id: 'foot', group: 'arm', at: [100, 0, -5] })];
+  const found = [{ id: null, level: 'warning', text: 'the part is in 2 separate pieces that do not touch' }];
+  const out = k.build(part(steps), { later: true });
+  clean(out);
+  assert.equal(out.pieces, undefined);
+  assert.equal(looks, 0);
+  assert.deepEqual(look(k), found);
+  assert.ok(looks > 0);
+  looks = 0;
+  const now = k.build(part(steps));
+  assert.deepEqual([now.pieces, now.problems], [3, found]);
+  assert.equal(looks, 0, 'no group changed');
+
+  // One plain block leaves nothing else to look at.
+  k.build(part([block(20, 10, 5)]), { later: true });
+  const check = k.check();
+  assert.deepEqual([check.next().done, check.next().done], [false, true], 'it pauses after a group, so a newer build can stop it');
+  assert.equal(k.check().next().done, true, 'the group is not counted again');
 });
 
 test('a row of cuts that goes right through a plate still leaves two pieces', () => {
@@ -6230,7 +6253,7 @@ const ghostsOf = (out) => Object.entries(out.ghosts).map(([id, list]) => [id, li
 const sameAs = (out, want) => {
   near(out.volume, want.volume);
   boxIs(out, want.box);
-  assert.equal(out.pieces, want.pieces);
+  if ('pieces' in out) assert.equal(out.pieces, want.pieces); // left out of a build with `later`
   assert.deepEqual(out.problems, want.problems);
   assert.deepEqual(ghostsOf(out), ghostsOf(want));
 };

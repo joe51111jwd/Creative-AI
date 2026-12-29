@@ -199,7 +199,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
         const out = await builder.call({ type: 'build', part, ghosts: job.ghosts }, limit);
         again = false;
         out.problems.push(...problems, ...linkageProblems(job.part));
-        trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, pieces: out.pieces, problems: out.problems, part: job.part }, job.causes.at(-1));
+        trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, problems: out.problems, part: job.part }, job.causes.at(-1));
         onBuilt(out, job.part, job.still, job.theirs);
         if (!next) lookOver(job.part, job.causes.at(-1));
       } catch (e) {

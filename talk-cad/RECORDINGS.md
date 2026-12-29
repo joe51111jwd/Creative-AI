@@ -49,7 +49,7 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 | `seen` | what Claude says one picture of a `request` shows. `picture` is its number there and `view` the kept side it stands for, or null if none was kept. `side` is `front`, `back`, `left`, `right`, `top`, `bottom` or `inside`, in the frame of the model. `open` says whether a moving piece stands open, `pieces` which pieces show, and `sure` is false when it could not tell. A later sure answer for the same `view` replaces an unsure one, never the other way round |
 | `reply` | the whole answer, with `first_ms` and `ms` |
 | `build` | the CAD engine rebuilt the part: time, volume, size, problems, and the whole part as data |
-| `check` | the look for parts that stick out and springs without room, after the build it follows: time and warnings. Missing when a newer build came first |
+| `check` | the look for parts that stick out, springs without room and loose pieces, after the build it follows: time and warnings. Missing when a newer build came first |
 | `model` | the model as it stood after a request |
 | `part` | a finished part was put aside because the person began another: its `file` in `parts/` and its `name` |
 | `kept` | a check left the model worse, so the one from before it was put back. `before` and `after` each have the number of `errors` and of `warnings` about loose pieces, parts through a wall, cuts that miss the part, hollow bodies left solid and springs inside the solid of a body. The `cause` is the request |

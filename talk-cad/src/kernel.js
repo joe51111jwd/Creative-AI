@@ -5381,6 +5381,18 @@ export function createKernel(r) {
     return holds(spring.box, box) && r.measureDistanceBetween(r.makeVertex(solid.edges[0].startPoint.toTuple()), spring.solid) < TOL;
   }
 
+  // Finds the groups that are in several pieces. Pauses after each group it had to count.
+  function* findLoose(groups) {
+    const found = [];
+    for (const [group, made] of groups) {
+      const fresh = made.pieces === undefined;
+      made.pieces ??= countPieces(made);
+      if (made.pieces > 1) found.push({ id: null, level: 'warning', text: `${group ? `group "${group}"` : 'the part'} is in ${made.pieces} separate pieces that do not touch` });
+      if (fresh) yield;
+    }
+    return found;
+  }
+
   // How many pieces a group is in. Springs join whatever they touch.
   function countPieces({ body, springs }) {
     // `of` is the shape that stays the same object while it is unchanged, and `i` the place of the solid in it.
@@ -6079,8 +6091,9 @@ export function createKernel(r) {
   // Rebuilds each group from the first step that none of its kept chains has. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
   // id of each step just before it is built. With `later`, copies that miss the part, parts
-  // that stick out, groups that run through each other, springs without room and steps that add
-  // nothing are not looked for: check() does that, and returns only those problems. It is a generator that pauses
+  // that stick out, groups that run through each other, springs without room, steps that add
+  // nothing and groups in several pieces are not looked for, and `pieces` is left out:
+  // check() does that, and returns only those problems. It is a generator that pauses
   // after each comparison, and may be left there for a newer build.
   // touch() is one more such look, at the ways of the joints. What it found is among the problems
   // of later builds for as long as it holds.
@@ -6234,6 +6247,7 @@ export function createKernel(r) {
           ...yield* findRunThrough(groups, told),
           ...yield* findSunkSprings(chains, groups, stepSolids),
           ...yield* findHidden(chains, stepSolids),
+          ...yield* findLoose(groups),
         ];
       };
     }
@@ -6281,12 +6295,6 @@ export function createKernel(r) {
       const { solid, springs } = movedBoxes(made, turn.get(group), tolerance * 3);
       return { solid, springs: springs.map((b, i) => (stretch.has(made.springs[i]) ? { loose: stretch.get(made.springs[i]).box(), exact: stretch.get(made.springs[i]).box } : b)) };
     }));
-    let pieces = 0;
-    for (const [group, made] of groups) {
-      made.pieces ??= countPieces(made);
-      pieces += made.pieces;
-      if (made.pieces > 1) problems.push({ id: null, level: 'warning', text: `${group ? `group "${group}"` : 'the part'} is in ${made.pieces} separate pieces that do not touch` });
-    }
     if (part.joints?.length) {
       try {
         const look = touchLook(part, joints, full, tolerance);
@@ -6315,7 +6323,7 @@ export function createKernel(r) {
       ...mesh,
       box,
       volume: full.reduce((sum, [, made]) => sum + made.volume, 0),
-      pieces,
+      ...(!later && { pieces: full.reduce((sum, [, made]) => sum + made.pieces, 0) }),
       bodies: full.filter(([, made]) => made.solid).length, // groups with more than springs
       problems,
       ghosts: ghostMeshes,

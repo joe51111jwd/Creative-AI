@@ -624,8 +624,9 @@ export function createKernel(r) {
     let out = list;
     if (f.rot) {
       const ax = axisOf(f.rot.axis);
-      const about = (f.rot.about ?? (Array.isArray(f.at?.[0]) ? f.at[0] : f.at) ?? [0, 0, 0]).map(num);
-      out = out.map((s) => s.clone().rotate(num(f.rot.deg), about, ax.dir));
+      const about = f.rot.about?.map(num);
+      const own = about ? [] : points(f.at, num); // the solids come in the order of "at"
+      out = out.map((s, i) => s.clone().rotate(num(f.rot.deg), about ?? own[i], ax.dir));
     }
     for (const rep of [f.repeat ?? []].flat()) {
       const next = [];

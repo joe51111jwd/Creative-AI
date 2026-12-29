@@ -1418,6 +1418,30 @@ test('loft and rotated steps', () => {
   boxIs(out, [[-5, -10, 0], [5, 10, 5]]);
 });
 
+test('a step with several positions tilts each copy in place, or all of them about a given point', () => {
+  const at = [[-30, 0, 0], [0, 0, 0], [30, 0, 0]];
+  const [cos, sin] = [Math.cos(PI / 6), Math.sin(PI / 6)];
+  const [x, y] = [1.5 * cos + 10 * sin, 1.5 * sin + 10 * cos]; // half the box of a tilted rib
+  const ribs = (rot, more) => block(3, 20, 10, { id: 'ribs', at, rot: { axis: 'Z', deg: 30, ...rot }, ...more });
+  const plate = block(80, 30, 5);
+
+  let out = kernel.build(part([plate, ribs()]));
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, 80 * 30 * 5 + 3 * 3 * 20 * 5);
+  boxIs(out, [[-40, -15, 0], [40, 15, 10]]);
+  boxIs(kernel.build(part([ribs()])), [[-30 - x, -y, 0], [30 + x, y, 10]]);
+  // Each rib alone, cut out of the row by a block around its own position.
+  for (const [c] of at) {
+    out = kernel.build(part([ribs(), block(20, 40, 10, { id: 'only', op: 'intersect', at: [c, 0, 0] })]));
+    boxIs(out, [[c - x, -y, 0], [c + x, y, 10]]);
+  }
+  boxIs(kernel.build(part([ribs({}, { repeat: { linear: { count: 2, step: [0, 50, 0] } } })])), [[-30 - x, -y, 0], [30 + x, 50 + y, 10]]);
+
+  out = kernel.build(part([ribs({ about: at[0] })]));
+  boxIs(out, [[-30 - x, -y, 0], [-30 + 60 * cos + x, 60 * sin + y, 10]]);
+});
+
 test('separate pieces and no-op cuts are called out', () => {
   let out = kernel.build(part([block(10, 10, 5), { id: 'b', type: 'cylinder', at: [50, 0, 0], d: 5, h: 5 }]));
   assert.equal(out.pieces, 2);

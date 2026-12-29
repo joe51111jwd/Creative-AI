@@ -62,7 +62,7 @@ function dimensions(f, num) {
     case 'sphere': return (f.size ?? [f.d, f.d, f.d]).map(num);
     case 'gear': return [gearAcross(f), gearAcross(f), f.h].map(num);
     case 'bought': {
-      const [low, high] = boxAround(boughtPart(f.part));
+      const [low, high] = boxAround(boughtPart(f.part, num(f.len ?? 0)));
       return high.map((v, k) => v - low[k]);
     }
     default: { // cylinder and spring

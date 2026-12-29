@@ -3,7 +3,7 @@
 
 import { beltLengths, beltOutline } from './belt.js';
 import { keepsAway } from './clear.js';
-import { boughtPart, openingFor } from './bought.js';
+import { boughtPart, hasLength, openingFor } from './bought.js';
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
@@ -1670,21 +1670,31 @@ export function createKernel(r) {
 
   // A bought part, or with "op":"cut" the opening for it: larger by the gap, with a rod for each of its screws.
   function boughtSolid(f, at, ax, num) {
-    const part = boughtPart(f.part);
+    const part = boughtPart(f.part, num(f.len ?? 0));
     const cuts = f.op === 'cut';
     const gap = cuts ? num(f.gap ?? 0) : 0;
     if (!(gap >= 0)) throw new Error('"gap" must not be less than 0');
     const { u } = SKETCH[ax.letter];
     const v = cross(ax.dir, u);
     const spot = ([x, y, z]) => add(add(add(at, u, x), v, y), ax.dir, z);
-    const rod = ({ d, at: [x, y], from, to }) => r.makeCylinder(d / 2, to - from, spot([x, y, from]), ax.dir);
+    const rod = ({ d, inner, at: [x, y], from, to }) => {
+      const [whole, core] = [d, inner].map((across) => across && r.makeCylinder(across / 2, to - from, spot([x, y, from]), ax.dir));
+      return core ? whole.cut(core) : whole;
+    };
+    const hexagon = ({ af, at: [x, y], from, to }) => {
+      const corners = [0, 1, 2, 3, 4, 5].map((i) => (i * Math.PI) / 3).map((a) => spot([x + (af / Math.sqrt(3)) * Math.cos(a), y + (af / Math.sqrt(3)) * Math.sin(a), from]));
+      const edges = corners.map((p, i) => r.makeLine(p, corners[(i + 1) % 6]));
+      return r.basicFaceExtrusion(r.makeFace(r.assembleWire(edges)), new r.Vector(ax.dir.map((c) => c * (to - from))));
+    };
     const block = (corners) => {
       const [a, b] = corners.map(spot);
       return r.makeBox(a.map((p, k) => Math.min(p, b[k])), a.map((p, k) => Math.max(p, b[k])));
     };
-    const whole = (cuts ? openingFor(part, gap) : part.solids).map((one) => (one.box ? block(one.box) : rod(one))).reduce((a, b) => a.fuse(b));
-    const { at: spots, ...screw } = part.screws;
-    return spots.map((one) => rod({ ...screw, at: one })).reduce((a, b) => (cuts ? a.fuse(b) : a.cut(b)), whole);
+    const solid = (one) => (one.box ? block(one.box) : one.af ? hexagon(one) : rod(one));
+    const whole = (cuts ? openingFor(part, gap) : part.solids).map(solid).reduce((a, b) => a.fuse(b));
+    const { at: spots = [], clear, ...screw } = part.screws ?? {};
+    const holes = spots.map((one) => rod({ ...screw, d: cuts ? clear ?? screw.d : screw.d, at: one }));
+    return cuts ? holes.reduce((a, b) => a.fuse(b), whole) : [...holes, ...(part.hollows ?? []).map(solid)].reduce((a, b) => a.cut(b), whole);
   }
 
   // Tells joinRidges() how each placed ridge of a thread was made and where it went.
@@ -2393,6 +2403,7 @@ export function createKernel(r) {
     if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
     if (f.type === 'thread' && isGiven(f.gap)) warn('"gap" was left out: it only works on a thread with "op":"cut"');
     if (f.type === 'bought' && isGiven(f.gap) && f.op !== 'cut') warn('"gap" was left out: it only works on a bought part with "op":"cut"');
+    if (f.type === 'bought' && isGiven(f.len) && !hasLength(f.part)) warn('"len" was left out: it only works on a bought screw');
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const domes = f.type === 'loft' ? domesOf(f, num, warn) : null;
     return points(f.at, num).map((at) => {

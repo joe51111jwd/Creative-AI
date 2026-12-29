@@ -511,7 +511,7 @@ function scalePlain(v, ratio, inText) {
   if (Array.isArray(v)) return v.map((x) => scalePlain(x, ratio, inText));
   if (!v || typeof v !== 'object') return v;
   const isPlace = (k) => k === 't' && v.shape; // how far along a sweep a section is; elsewhere "t" is a wall
-  const isReal = (k) => k === 'gap' && v.type === 'bought'; // the part keeps its size, and so does the room around it
+  const isReal = (k) => ['gap', 'len'].includes(k) && v.type === 'bought'; // the part keeps its size, and so does the room around it
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || NOT_LENGTHS.includes(k) || isPlace(k) || isReal(k) || namesGroup(k, x) ? x : scalePlain(x, ratio, inText)]));
 }
 

@@ -1,9 +1,11 @@
 // Parts that are bought and not printed, at their real size. Plain data with no DOM and no kernel.
 // A new kind is a new entry in PARTS, made of boxes and cylinders in mm. In all of them Z is the way "axis" points and
 // [0, 0, 0] is "at"; X is the first sketch direction of that axis (X, or Y for an axis along X).
-//   solids: { box: [low corner, high corner] } or { d, at: [x, y], from, to }, each touching the one before it.
-//     One with `seat` lies flat against the bracket, so its opening is only wider and not deeper.
+//   solids: { box: [low corner, high corner] }, { d, at: [x, y], from, to } or a hexagon { af: across flats, at, from, to },
+//     each touching the one before it. One with `seat` lies flat against the bracket, so its opening is only wider and not deeper.
 //   screws: { d, at: [[x, y], ...], from, to }, holes through the part. An opening has them from `from` to `to`.
+//   hollows: more solids that are taken out of the part, but not out of its opening. One with `inner` is a ring around that diameter.
+// A rod or a screw with `clear` is at least that wide in an opening. An entry that is a function takes the "len" of the step.
 
 // A servo with its shaft along Z. "at" is where the middle of the shaft crosses the top of the body, and the
 // body lies towards -X, with `end` mm of it on the other side.
@@ -25,6 +27,59 @@ function servo({ body: [len, wide, high], end, ears, screws, boss, shaft }) {
   };
 }
 
+// The hole a screw goes through freely: ISO 273, medium.
+const CLEAR = { 2: 2.4, 2.5: 2.9, 3: 3.4, 4: 4.5, 5: 5.5, 6: 6.6, 8: 9 };
+
+// A stepper motor with its shaft along Z. "at" is the middle of its front face, where the boss and the shaft come out.
+//   flange: how thick the front is where nuts fit behind its corners, which are `notch` wide. Without it the body is a plain block.
+//   screws: { d, apart, deep }    shaft: { d, h: from the front face }
+function stepper({ wide, long, flange = long, notch, boss, shaft, screws }) {
+  const block = (x, y, from, to) => ({ box: [[-x, -y, from], [x, y, to]], seat: true });
+  const half = wide / 2;
+  const behind = flange < long ? [[half, half - notch], [half - notch, half]].map(([x, y]) => block(x, y, -long, -flange)) : [];
+  const apart = [-screws.apart / 2, screws.apart / 2];
+  return {
+    solids: [
+      block(half, half, -flange, 0),
+      ...behind,
+      { d: boss.d, at: [0, 0], from: 0, to: boss.h },
+      { d: shaft.d, at: [0, 0], from: boss.h, to: shaft.h },
+    ],
+    screws: { d: screws.d, clear: CLEAR[screws.d], at: apart.flatMap((x) => apart.map((y) => [x, y])), from: -screws.deep, to: shaft.h },
+  };
+}
+
+// A ball bearing. "at" is the centre of one face, and it lies from there the way "axis" points. The standard has no size for
+// the rings and the groove: here each ring is 0.3 of the way from the bore to the outside, and the groove is 0.1 of the width deep.
+function bearing(bore, d, wide) {
+  const ring = 0.3 * (d - bore);
+  const groove = { d: d - ring, inner: bore + ring, at: [0, 0] };
+  return {
+    solids: [{ d, at: [0, 0], from: 0, to: wide, seat: true }],
+    hollows: [
+      { d: bore, at: [0, 0], from: 0, to: wide },
+      { ...groove, from: 0, to: 0.1 * wide },
+      { ...groove, from: 0.9 * wide, to: wide },
+    ],
+  };
+}
+
+// A socket head screw. "at" is the middle of the underside of its head: the head lies the way "axis" points and the rest,
+// `len` long, the other way.   head: { d, h }    key: { af, deep }
+const screw = (d, head, key) => (len) => ({
+  solids: [
+    { d: head.d, at: [0, 0], from: 0, to: head.h, seat: true },
+    { d, clear: CLEAR[d], at: [0, 0], from: -len, to: 0 },
+  ],
+  hollows: [{ af: key.af, at: [0, 0], from: head.h - key.deep, to: head.h }],
+});
+
+// A hex nut. "at" is the centre of one face, and it lies from there the way "axis" points.
+const nut = (d, af, h) => ({
+  solids: [{ af, at: [0, 0], from: 0, to: h }],
+  hollows: [{ d, at: [0, 0], from: 0, to: h }],
+});
+
 const PARTS = {
   // TowerPro SG90. https://components101.com/sites/default/files/component_datasheet/SG90%20Servo%20Motor%20Datasheet.pdf
   // gives the body as 22.2 x 11.8, 32.2 over the ears and 16 to their underside, and
@@ -41,26 +96,75 @@ const PARTS = {
     body: [40.7, 20, 36.6], end: 10.35, ears: { len: 53.6, under: 26.6, t: 2.6 },
     screws: { d: 4.4, apart: 49.5, across: 10 }, boss: { d: 17, h: 1.7 }, shaft: { d: 5.9, h: 4.6 },
   }),
+  // Stepper motors as Pololu sells them. NEMA sets the front only, and the same front comes with longer and shorter bodies.
+  // The corners are square here and the flat side of the shaft is left out.
+  // SY35ST36-1004A. https://www.pololu.com/file/0J689/SY35ST36-1004A.pdf
+  'stepper nema14': stepper({
+    wide: 35.2, long: 36, boss: { d: 22, h: 2 }, shaft: { d: 5, h: 21 }, screws: { d: 3, apart: 26, deep: 3.5 },
+  }),
+  // SY42STH38-1684A. https://www.pololu.com/file/0J714/SY42STH38-1684A.pdf has no number for the height of the boss: 2 is usual.
+  'stepper nema17': stepper({
+    wide: 42.3, long: 38, boss: { d: 22, h: 2 }, shaft: { d: 5, h: 24 }, screws: { d: 3, apart: 31, deep: 4.5 },
+  }),
+  // SY57STH41-1006A. https://www.pololu.com/file/0J627/SY57STH41-1006A.pdf rounds the shaft to 6.3: it is a quarter inch, says
+  // https://www.pololu.com/product/1476. The width of the notches behind the corners is read off the drawing.
+  'stepper nema23': stepper({
+    wide: 56.4, long: 41, flange: 5, notch: 10, boss: { d: 38.1, h: 1.6 }, shaft: { d: 6.35, h: 20.6 }, screws: { d: 5, apart: 47.1, deep: 5 },
+  }),
+  // Bore, outside and width from ISO 15, as in https://github.com/boltsparts/BOLTS/blob/master/data/bearings.blt
+  'bearing 623': bearing(3, 10, 4),
+  'bearing 608': bearing(8, 22, 7),
+  'bearing 6000': bearing(10, 26, 8),
+  'bearing 6001': bearing(12, 28, 8),
+  // ISO 4762: the plain head at its largest, and the key with the least depth, as in
+  // https://github.com/shaise/FreeCAD_FastenersWB/blob/master/FsData/iso4762def.csv. The thread is not modelled.
+  'screw M2': screw(2, { d: 3.8, h: 2 }, { af: 1.5, deep: 1 }),
+  'screw M2.5': screw(2.5, { d: 4.5, h: 2.5 }, { af: 2, deep: 1.1 }),
+  'screw M3': screw(3, { d: 5.5, h: 3 }, { af: 2.5, deep: 1.3 }),
+  'screw M4': screw(4, { d: 7, h: 4 }, { af: 3, deep: 2 }),
+  'screw M5': screw(5, { d: 8.5, h: 5 }, { af: 4, deep: 2.5 }),
+  'screw M6': screw(6, { d: 10, h: 6 }, { af: 5, deep: 3 }),
+  'screw M8': screw(8, { d: 13, h: 8 }, { af: 6, deep: 4 }),
+  // ISO 4032: across flats, and the largest height, as in
+  // https://github.com/shaise/FreeCAD_FastenersWB/blob/master/FsData/iso4032def.csv. The hole is as wide as the screw, without a thread.
+  'nut M2': nut(2, 4, 1.6),
+  'nut M2.5': nut(2.5, 5, 2),
+  'nut M3': nut(3, 5.5, 2.4),
+  'nut M4': nut(4, 7, 3.2),
+  'nut M5': nut(5, 8, 4.7),
+  'nut M6': nut(6, 10, 5.2),
+  'nut M8': nut(8, 13, 6.8),
 };
 
 export const BOUGHT = Object.keys(PARTS);
 
-/** The solids and screw holes of a part. Throws with the names there are when it is not one of them. */
-export function boughtPart(name) {
+/** Whether a part comes in any length, so that its step needs a "len". */
+export const hasLength = (name) => Object.hasOwn(PARTS, name ?? '') && typeof PARTS[name] === 'function';
+
+/** The solids and holes of a part. Throws with the names there are when it is not one of them, and when it lacks its length. */
+export function boughtPart(name, len) {
+  if (hasLength(name)) {
+    if (len > 0) return PARTS[name](len);
+    throw new Error(`"${name}" needs a "len" of more than 0: its length below the head, in mm`);
+  }
   if (Object.hasOwn(PARTS, name ?? '')) return PARTS[name];
   const known = `the known ones are ${BOUGHT.map((one) => `"${one}"`).join(', ')}`;
   throw new Error(name === undefined ? `"part" is missing: ${known}` : `unknown part ${JSON.stringify(name)}: ${known}`);
 }
 
 /** The solids of the opening for a part, with `gap` mm of room around it. */
-export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, ...rod }) => {
+export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, clear = 0, ...rod }) => {
   const deeper = seat ? 0 : gap;
   if (box) return { box: box.map((corner, i) => corner.map((v, k) => v + (i ? 1 : -1) * (k === 2 ? deeper : gap))) };
-  return { ...rod, d: rod.d + 2 * gap, from: rod.from - deeper, to: rod.to + deeper };
+  const across = rod.af ? { af: rod.af + 2 * gap } : { d: Math.max(rod.d + 2 * gap, clear) };
+  return { ...rod, ...across, from: rod.from - deeper, to: rod.to + deeper };
 });
 
 /** The box around a part, as [low corner, high corner]. */
 export function boxAround({ solids }) {
-  const corners = solids.flatMap(({ box, d, at, from, to }) => box ?? [[...at.map((v) => v - d / 2), from], [...at.map((v) => v + d / 2), to]]);
+  const corners = solids.flatMap(({ box, d, af, at, from, to }) => {
+    const half = af ? [af / Math.sqrt(3), af / 2] : [d / 2, d / 2]; // a hexagon has two corners on X
+    return box ?? [[...at.map((v, k) => v - half[k]), from], [...at.map((v, k) => v + half[k]), to]];
+  });
   return [Math.min, Math.max].map((pick) => [0, 1, 2].map((k) => pick(...corners.map((c) => c[k]))));
 }

@@ -465,3 +465,40 @@ Not tried: whether the finished model is as good. Two of the five answers sent t
 - [ ] C-043d A sentence about how a piece moves ("the lid opens about 100 degrees") changes the model within 10 s too. Today the quick answer only announces it
 - [ ] C-043e `scripts/delay.mjs` shows sentences that ask for no change ("Like this", "Okay") apart from the others, so that the goal is measured on those that do
 - [ ] C-043f Measured before and after with `scripts/play-again.mjs` on this session and on two things that are not a stapler, two runs each, as one run can be off by 6 points. The goal of C-040e stays: 6 s in the middle, 15 s at worst, and the models score no lower
+
+### T-044: A finished answer never lies waiting
+James showed his stapler a third time (178 s, at f6e1f06b). The body came out closer than ever, but he said "It's very slow". For 75 s he looked at three plain boxes, although the right shape was ready after 38 s.
+
+**Why:** the first `look`, with six pictures, was asked at 4.9 s and overtaken by his words at 8.4 s. Its answer was complete at 38.4 s and went into the model at 83.4 s. `freeAside()` in `talk-cad/src/app.js` begins with `if (turn) return;`, so what was overtaken only goes in when no other question is running. Someone who keeps talking keeps one running all the time.
+
+| Session | Question | Finished at | In the model at | Lay ready |
+| --- | --- | --- | --- | --- |
+| third stapler session | look | 38 s | 83 s | 45 s |
+| third stapler session | look | 126 s | 153 s | 28 s |
+| second session played again at f6e1f06b | look | 11 s | 33 s | 22 s |
+| | check | 74 s | 128 s | 54 s |
+| | check | 236 s | 281 s | 45 s |
+| | look | 229 s | 286 s | 57 s |
+| | look | 318 s | never | session ended |
+| | check | 356 s | never | session ended |
+
+T-043 lets the answers to several sentences go in side by side. As its card for sending them is written, the first sketch, `look`, `fill` and `check` stay as they are, so this delay would remain.
+
+- [ ] C-044a A failing test first: a `look` is overtaken by words, ends while the answer to those words is still running, and goes into the model right then, not when the other has ended
+- [ ] C-044b Its lines go in while they arrive, also when another answer is running. What the person has said or set since then wins, as `src/order.js` decides it for sentences. Nothing they removed comes back
+- [ ] C-044c An answer that replaces the rough sketch takes its place in one step, and what the words have added to the sketch since is kept or asked again, as `land()` does today
+- [ ] C-044d Undo takes back such an answer as one step, without what the person said in between
+- [ ] C-044e When the session ends, a finished answer still goes in. "Stop" gives the model as good as it is known
+- [ ] C-044f `scripts/delay.mjs` also shows how long finished answers lay waiting: middle and worst, for each kind of question. The goal is under 1 s
+- [ ] C-044g Measured before and after with `scripts/play-again.mjs`, on a stapler session and on two other things, two runs each. The models score no lower
+
+### T-045: An empty start, and pieces that follow the hand
+James, as the page opened: "do we have a random stapler in the middle? It doesn't even look like the correct stapler." It was the last part, and its name was still in the title. He had to find "New part" first. Later, about a joint slider: "It doesn't update instantly. When I move it, it then updates after I move it, after I stop moving it".
+
+What happens on each small movement of a slider: `turnJoint()` in `talk-cad/src/app.js` calls `poseJoints()`, `engine.build()`, `draw()` and `save()`. The first one is enough to move the piece. In his film the model moved during the drag, but in jumps. Which of the four takes the time has not been measured yet.
+
+- [ ] C-045a Opening the page shows an empty view, ready to talk to or to show a part to. The last part is one press or one sentence away ("go on with the last one"), with a small picture of it and its name. Nothing is ever lost by this
+- [ ] C-045b A reload in the middle of a session, or an update of the app by itself, still brings back the part that was being worked on
+- [ ] C-045c Measured first: milliseconds for each of the four calls per movement, on a model of 50 steps with joints
+- [ ] C-045d While a slider or a piece is dragged, only its place is worked out and shown, on every frame. Saving, the list of steps, the sizes and the engine come when the hand rests, at most a quarter second later
+- [ ] C-045e The sizes shown in the view follow during the drag or fade out, so that they never show the old value beside a moved piece

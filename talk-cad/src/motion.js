@@ -140,7 +140,7 @@ function way(mechanism, from, goals, seconds, pace) {
 }
 
 // How far each joint is from where it was, when that is whole turns and so looks the same. Null when it isn't.
-function wholeTurns({ joints }, from, to) {
+export function wholeTurns({ joints }, from, to) {
   const turns = joints.map((j) => [j.id, comesRound(j) ? Math.round((to[j.id] - from[j.id]) / 360) * 360 : 0]);
   return turns.every(([id, by]) => Math.abs(to[id] - from[id] - by) < 0.05) ? Object.fromEntries(turns) : null;
 }

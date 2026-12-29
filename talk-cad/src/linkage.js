@@ -149,7 +149,7 @@ export function followed(table, x) {
   const [[start, low], [end, high]] = [table[0], table.at(-1)];
   const round = Math.floor((x - start) / (end - start));
   const place = x - round * (end - start);
-  const i = Math.max(table.findLastIndex(([at]) => at <= place), 0) % (table.length - 1);
+  const i = Math.min(Math.max(table.findLastIndex(([at]) => at <= place), 0), table.length - 2); // a hair before the start is rounded to the very end
   const [[from, y], [to, next]] = [table[i], table[i + 1]];
   const [wide, rise, a, b] = [to - from, next - y, steepAt(table, i), steepAt(table, i + 1)];
   const t = Math.min(Math.max((place - from) / wide, 0), 1);

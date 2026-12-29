@@ -138,14 +138,16 @@ test('the size of one piece is that of the closed piece, with no request', async
 });
 
 test('how far a piece goes is answered with no request, and a name that fits two pieces goes to Claude', async () => {
-  const groups = ['lid', 'drawer', 'crank', 'gear', 'left_door', 'right_door'];
+  const groups = ['lid', 'drawer', 'crank', 'gear', 'left_door', 'right_door', 'piston'];
   const hinge = (group, max, now, min = 0) => ({ id: `${group}_hinge`, group, axis: '+X', at: [0, 0, 0], min, max, now });
   const joints = [
     hinge('lid', 110, 45), { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '-Y', min: 0, max: 101.6, now: 25.4 },
     hinge('crank', 360, 90, -360), hinge('gear', 360, 45, -360), hinge('left_door', 90, 0), hinge('right_door', 90, 0),
+    { id: 'piston_slide', type: 'slide', group: 'piston', axis: '+Z', min: -200, max: 200, now: 25.4 },
   ];
   const features = [{ ...block, depth: 3 }, ...groups.map((group, i) => ({ id: `${group}_body`, group, type: 'cylinder', d: 5, h: 5, at: [100 * (i + 1), 0, 0] }))];
-  const part = { name: 'Case', named: true, params: {}, features, joints, ties: [{ id: 'mesh', joints: ['crank_hinge', 'gear_hinge'], ratio: 0.5 }], notes: [] };
+  const ties = [{ id: 'mesh', joints: ['crank_hinge', 'gear_hinge'], ratio: 0.5 }, { id: 'push', joints: ['crank_hinge', 'piston_slide'], follows: [[0, 0], [180, 50.8], [360, 0]] }];
+  const part = { name: 'Case', named: true, params: {}, features, joints, ties, notes: [] };
   await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
   await until(() => document.querySelectorAll('#joints input').length > 0);
   await type('show it in inches');
@@ -157,6 +159,7 @@ test('how far a piece goes is answered with no request, and a name that fits two
     ['how far does the drawer slide out', 'The drawer slides out to 4 in. It is at 1 in now.'],
     ['how far does the crank turn', 'The crank goes all the way round. It is at 90 degrees now.'],
     ['how far does the gear turn', 'The gear moves along with another piece. It is at 45 degrees now.'],
+    ['What is the stroke of the piston?', 'The piston moves 2 in back and forth when the crank turns.'],
   ]) {
     await type(words);
     await said(answer);

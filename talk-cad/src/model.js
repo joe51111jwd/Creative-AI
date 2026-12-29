@@ -6231,11 +6231,27 @@ const WAYS_TO_GO = [
   { goes: 'slides out', does: 'slide(?: out)?|(?:pull|come) out', is: '(?:(?:slid|pulled) )?out', type: 'slide' },
   { goes: 'turns', does: '(?:turn|rotate|spin)(?: a?round)?', is: '(?:turned|rotated)(?: a?round)?', type: 'hinge' },
   { goes: 'bends', does: 'bend', is: 'bent', type: 'hinge' },
-  { goes: 'goes', does: 'go|move|swing|lift|tilt', is: 'moved|lifted|tilted' },
+  { goes: 'goes', does: 'go|move|travel|rise|swing|lift|tilt', is: 'moved|lifted|tilted' },
 ].map(({ does, is, ...way }) => ({ ...way, asked: new RegExp(`^how far (?:(?:does|can) ${THE}(?<piece>.+?) (?:${does})|is ${THE}(?<moved>.+?) (?:${is}))$`) }));
 
+// The ways to ask for the stroke, of a named piece or of the only one that has it.
+const HOW_LONG_STROKE = [
+  new RegExp(`^(?:what(?:'?s| is)|tell me|how (?:long|big) is) the (?:stroke|travel)(?: length)?(?: of ${THE}(?<piece>.+))?$`),
+  new RegExp(`^(?:what(?:'?s| is)|tell me|how (?:long|big) is) ${THE}(?<piece>.+?)(?:'s)? stroke(?: length)?$`),
+];
+
+function strokeAsked(plain, part) {
+  const said = HOW_LONG_STROKE.map((way) => way.exec(withoutAfter(plain))).find(Boolean);
+  if (!said) return null;
+  const { piece } = said.groups;
+  const slides = placedJoints(part).filter(isSlide);
+  const meant = piece ? jointsMoved(piece, part) : slides.filter((j) => movedByTie(j, part));
+  const joint = meant.length === 1 && !(piece && severalNamed(piece, part)) && slides.find((j) => j.id === meant[0].id);
+  return joint ? { name: piece ?? wheelName(joint, part), goes: 'goes', joint } : null;
+}
+
 // What a whole sentence in plain words such as "how far does the lid open" or "how far is the drawer out" asks about: the `name` it
-// gives the piece, how that `goes`, and its placed `joint`. Null for anything else, and when the name fits no joint or several.
+// gives the piece, how that `goes`, its placed `joint`, and whether it asks where that `stands`. "What is the stroke of the piston" asks the same. Null for anything else, and when the name fits no joint or several.
 export function howFarAsked(plain, part) {
   for (const { goes, type, asked } of WAYS_TO_GO) {
     const said = asked.exec(plain)?.groups;
@@ -6244,22 +6260,26 @@ export function howFarAsked(plain, part) {
     const joints = jointsMoved(name, part);
     if (joints.length !== 1 || severalNamed(name, part)) continue; // "both doors" may be one joint that takes the other along
     const joint = placedJoints(part).find((j) => j.id === joints[0].id);
-    if (joint && (!type || (type === 'slide') === (joint.type === 'slide'))) return { name, goes, joint };
+    if (joint && (!type || (type === 'slide') === (joint.type === 'slide'))) return { name, goes, joint, stands: Boolean(said.moved) };
   }
-  return null;
+  return strokeAsked(plain, part);
 }
 
 // The answer to howFarAsked(), with lengths in `unit`: "The lid opens to 110 degrees. It is at 45 now."
-// The ends of a piece that a tie moves are only wide limits, so they are left out.
-export function howFarSaid({ name, goes, joint }, part, unit) {
+// The ends of a piece that a tie moves are only wide limits, so they are left out. Its real `way` is what wayOf() in stroke.js gives.
+export function howFarSaid({ name, goes, joint, stands }, part, unit, way = null) {
   const { min, max, now } = joint;
   const slides = joint.type === 'slide';
   const number = (v) => String(+v.toFixed(1) || 0); // no "-0"
   const size = (v) => (slides ? inUnit(v, unit) : `${number(v)} ${number(v) === '1' ? 'degree' : 'degrees'}`);
+  if (way) {
+    const told = `The ${name} ${slides ? 'moves' : 'swings'} ${size(way.far)} back and forth when the ${wheelName(way.by, part)} ${isSlide(way.by) ? 'slides' : 'turns'}.`;
+    return stands ? `${told} It is at ${size(now)} now.` : told;
+  }
   if (movedByTie(joint, part)) return `The ${name} moves along with another piece. It is at ${size(now)} now.`;
   if (!slides && goesRound({ ...joint, min, max })) return `The ${name} goes all the way round. It is at ${size(now)} now.`;
-  const way = min === 0 ? `${goes} to` : `${goes === 'bends' ? goes : 'goes'} from ${slides ? size(min) : number(min)} to`;
-  return `The ${name} ${way} ${size(max)}. It is at ${slides ? size(now) : number(now)} now.`;
+  const ends = min === 0 ? `${goes} to` : `${goes === 'bends' ? goes : 'goes'} from ${slides ? size(min) : number(min)} to`;
+  return `The ${name} ${ends} ${size(max)}. It is at ${slides ? size(now) : number(now)} now.`;
 }
 
 const TURN_VERB = '(?:turn|spin|rotate|revolve|go a?round)';

@@ -115,6 +115,8 @@ let mark = ''; // written with those steps and with the part they belong to, and
 const newMark = () => `${Date.now()}-${Math.random()}`;
 let picturesOf = newMark(); // written with the kept pictures and with the part they belong to, and new for each part
 let inStore = null; // the part in the browser's storage as this tab last read or wrote it: any other is from another tab
+let changedAt; // when the part last became another one, if that is known
+let lastPart = null; // the part this page brought back, as asFiled() has it, until they go on with it or begin something else
 let otherPart = null; // that other one, from when its tab saved it until this tab saves
 let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
@@ -3595,6 +3597,16 @@ function drawStartNote() {
     : `Start goes on with ${s.part.name}. Press New part first to begin another one.`;
 }
 
+// They did not ask for the part that is there when the page opens, so it says what it is.
+function drawLastPart() {
+  if (lastPart && (stage.dataset.mode !== 'idle' || asFiled(s.part) !== lastPart)) lastPart = null;
+  $('last-tag').hidden = !lastPart || !$('rough-tag').hidden; // they stand in the same place
+  if (!lastPart) return;
+  const sameYear = new Date(changedAt).getFullYear() === new Date().getFullYear();
+  const day = changedAt && new Date(changedAt).toLocaleDateString([], { month: 'short', day: 'numeric', ...(!sameYear && { year: 'numeric' }) });
+  $('last-tag').firstElementChild.textContent = `Your last part: ${s.part.name}${day ? `, changed ${day}` : ''}`;
+}
+
 function draw() {
   showName();
   drawUndo();
@@ -3604,6 +3616,7 @@ function draw() {
   $('sample-tag').hidden = !s.example;
   drawOwn();
   $('rough-tag').hidden = !owed || !s.part.features.length;
+  drawLastPart();
   $('hints').hidden = !s.example && isPart(s.part);
   drawStartNote();
   drawOther();
@@ -3844,6 +3857,7 @@ function setMode(m) {
   $('skip').hidden = m !== 'playing';
   scrollTalk(); // it can't be scrolled while it is hidden
   drawSayings();
+  drawLastPart();
 }
 
 // A white frame around the camera picture, for the screen to light the part with.
@@ -4424,7 +4438,7 @@ function endExample() {
 const snapshot = () => ({ ...s, talk: talkToKeep(s.talk).map(({ who, text, note }) => ({ who, text, note })) });
 // The same for this page after a reload, which still sends what was not answered. A file never holds that mark, or opening it would send old words.
 const linesForReload = (talk) => talkToKeep(talk).map((t) => ({ who: t.who, text: t.text, note: t.note, ...(t.fresh && { fresh: true, clicked: t.clicked }), ...(t.id && { id: t.id }) }));
-const forReload = () => ({ ...s, talk: linesForReload(s.talk) });
+const forReload = () => ({ ...s, talk: linesForReload(s.talk), time: changedAt });
 
 // A part that another tab saved since is about to be replaced by this tab's, so it becomes an undo step.
 function keepOther() {
@@ -4444,6 +4458,7 @@ const NO_ROOM = 'This browser has no room to keep your model. Save the project f
 function save() {
   if (s.example) return;
   keepOther();
+  if (asFiled(s.part) !== inStore) changedAt = Date.now();
   keptPictures.changed(); // undo and a new recording forget what was seen in them
   const steps = [...past.slice(-KEPT_UNDOS), null, ...future]; // null: where the redo steps begin
   let changed = steps.length !== stored.length || steps.some((p, i) => p !== stored[i]);
@@ -4987,6 +5002,10 @@ $('new').onclick = () => {
   if (!newPartAsked()) return;
   if (recorder && mode === 'photo') leavePhoto();
 };
+$('last-new').onclick = () => {
+  $('new').click();
+  $('new').focus(); // this one is gone with the part
+};
 $('part-name').onchange = (e) => {
   const name = e.target.value.trim();
   if (!name) return;
@@ -5094,8 +5113,10 @@ if (own) {
   loadSteps(kept);
 }
 if (own && (hasWork(kept.part) || kept.talk?.some((t) => t.fresh))) { // the first words may still wait for their answer
-  const { mark: _, pictures: __, ...state } = kept;
+  const { mark: _, pictures: __, time, ...state } = kept;
   s = { ...fresh(), ...state };
+  changedAt = time;
+  if (hasSteps(s.part)) lastPart = asFiled(s.part);
   showTalk();
   loadPictures(kept.part);
   setAsk(s.ask.text, s.ask.params);

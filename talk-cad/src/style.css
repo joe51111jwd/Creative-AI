@@ -197,6 +197,10 @@ body:not([data-record=only]) #side[data-own]:has(> #log:not(:empty)) { .voice, #
 #engine { position: absolute; inset: 0; margin: auto; height: fit-content; padding: 0 24px 40px; text-align: center; font: 500 22px/1.3 var(--head); color: var(--pale); pointer-events: none }
 #engine:empty { display: none }
 #sample-tag, #rough-tag { position: absolute; left: 11px; top: 8px; font: 500 17px var(--head); color: var(--pale) }
+#last-tag { position: absolute; left: 11px; right: 10px; top: 8px; display: flex; align-items: center; gap: 12px; font: 500 17px/1.2 var(--head); color: var(--pale); pointer-events: none } /* the model can be turned through it */
+#last-tag p { min-width: 0; overflow-wrap: anywhere }
+#last-tag button { flex: none; min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: #0b1a4580; color: #fff; font-weight: 600; pointer-events: auto } #last-tag button:hover { background: #0b1a45c0 }
+#pane:has(#put-back:not([hidden])) #last-tag { right: 130px }
 #rough-tag::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #fff; animation: wait 1s ease-in-out infinite alternate }
 @keyframes wait { to { opacity: .2 } }
 #put-back { position: absolute; right: 10px; top: 10px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 9px; background: #fff; color: var(--deep); font-weight: 600 }

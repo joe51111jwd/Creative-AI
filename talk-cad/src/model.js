@@ -2874,6 +2874,7 @@ function holeSizeNamed(named, part) {
 // "Make it 200 long" is about the box when the sizes are a "Box length" and a "Lid length", see editOfOutside().
 // "Yeah make the wall 3 mm" is read without its "yeah", see reactingStart().
 // "The wall's 3 mm" is read as "the wall is 3 mm", see withFullIs().
+// "Make the upper arm longer" is about its "Shoulder to elbow", see editByOtherName().
 export function quickEdit(said, part, fallbackUnit = 'mm', asked = []) {
   const spoken = withFullIs(said.slice(reactingStart(said).length));
   const plain = uncounted(spoken).replace(EVERY, 'the ');
@@ -2881,8 +2882,177 @@ export function quickEdit(said, part, fallbackUnit = 'mm', asked = []) {
     const line = quickEdit(plain, part, fallbackUnit, asked);
     return line && !hasOthers(line.param, part) ? line : null;
   }
+  return editInWords(spoken, part, fallbackUnit, asked) ?? editByOtherName(spoken, part, fallbackUnit, asked);
+}
+
+// The line for a sentence that names the size by the words of its label, or null.
+function editInWords(spoken, part, fallbackUnit, asked) {
   const line = editOfWrong(spoken, part, fallbackUnit, asked) ?? screwHole(spoken, part) ?? editAsNamed(spoken, part, fallbackUnit, asked) ?? editOfWhole(spoken, part, fallbackUnit, asked);
   return line ?? editInOtherWord(spoken, part, fallbackUnit, asked) ?? editOfOutside(spoken, part, fallbackUnit, asked);
+}
+
+// The line for a sentence whose size goes by another name than its label, or null: without the remark in "Base height (houses servo)",
+// or by the piece that the size belongs to, when its label says something else.
+function editByOtherName(spoken, part, fallbackUnit, asked) {
+  for (const renamed of [withoutRemarks(part), withPieceSize(spoken, withoutRemarks(part) ?? part)]) {
+    const line = renamed && editInWords(spoken, renamed, fallbackUnit, asked);
+    if (line) return { ...line, label: withoutScrew(part.params[line.param].label) };
+  }
+  return null;
+}
+
+// The part with its labels as they are without a remark in brackets at the end, or null when none has one. It stays where it may
+// tell two sizes apart: "Diameter (inner)" next to an "Outer diameter".
+const REMARK = /\s*\([^()]*\)\s*$/;
+function withoutRemarks(part) {
+  const labels = labelled(part);
+  const found = Object.entries(part.params).flatMap(([name, p]) => {
+    const label = withoutScrew(p.label).replace(REMARK, '');
+    if (!label || label === withoutScrew(p.label)) return [];
+    const own = words(label).filter((t) => !FILLER.has(t));
+    const isShared = labels.some(([other, , theirs]) => other !== name && own.every((t) => theirs.some((o) => sameButPlural(o, t))));
+    return own.length && !isShared ? [[name, { ...p, label }]] : [];
+  });
+  return found.length ? { ...part, params: { ...part.params, ...Object.fromEntries(found) } } : null;
+}
+
+// The kinds of size that a piece has by the way it is drawn, and those that a sentence is about: "shorter" may be either of two.
+// "Higher" and "too high" may be about its place, as in MAY_MOVE.
+const DRAWN_KINDS = ['length', 'height', 'width', 'thickness'];
+const LYING = ['length', 'width', 'depth']; // which of these is which is for the label to say
+const KIND_TABLES = [GROWS, SHRINKS, TOO_LITTLE, TOO_MUCH, INCREASE, REDUCE];
+function kindsIn(w) {
+  const saysPlace = (t) => MOVES.has(t) || (t === 'high' ? w.includes('too') || w.includes('less') : MAY_MOVE.has(t));
+  const kinds = w.filter((t) => !saysPlace(t)).flatMap((t) => [t, Object.hasOwn(DESCRIBES, t) ? DESCRIBES[t] : t, ...KIND_TABLES.flatMap((table) => (Object.hasOwn(table, t) ? table[t] : []))]);
+  return DRAWN_KINDS.filter((kind) => kinds.includes(kind));
+}
+
+// The part with the one size that gives the named piece its length, height, width or thickness called just that, such as
+// "upper arm length" for a "Shoulder to elbow", or null when the sentence names no such piece or not exactly one size fits.
+function withPieceSize(spoken, part) {
+  const w = words(spoken);
+  const found = new Map(); // by its steps
+  w.forEach((word, i) => {
+    if (word !== 'the') return;
+    for (let end = Math.min(i + 5, w.length); end > i + 1; end--) {
+      const name = w.slice(i + 1, end);
+      const steps = stepsOfPiece(name, part);
+      if (steps.length) return found.set(steps.map((f) => f.id).join(), { name, steps, rest: [...w.slice(0, i), ...w.slice(end)] });
+    }
+  });
+  if (found.size !== 1) return null;
+  const [{ name, steps, rest }] = found.values();
+  const fits = kindsIn(rest).flatMap((kind) => sizesDrawing(kind, steps, part).map((param) => ({ kind, param })));
+  if (new Set(fits.map((fit) => fit.param)).size !== 1) return null;
+  const [{ kind, param }] = fits;
+  const p = part.params[param];
+  const says = words(p.label).filter((t) => LYING.includes(t));
+  if (LYING.includes(kind) && says.length && !says.includes(kind)) return null; // the "Top depth" is not its width
+  return { ...part, params: { ...part.params, [param]: { ...p, label: `${name.join(' ')} ${kind}` } } };
+}
+
+// The solid steps that a name means. "The upper arm" of a robot arm may be the piece "upper", "the forearm" the piece "fore" and
+// "the table legs" the "legs": a word for any piece, or one from the name of the part, says nothing about which one it is.
+const ANY_PIECE = ['arm', 'link', 'piece', 'part', 'section', 'segment'];
+const FUSED = new RegExp(`^(.{3,})(?:${ANY_PIECE.join('|')})$`);
+function stepsOfPiece(name, part) {
+  const solid = (steps) => steps.filter((f) => isBody(f) && !f.off);
+  const inFull = solid(stepsNamed(name.join(' '), part));
+  if (inFull.length) return inFull;
+  const general = [...ANY_PIECE, ...nameWords(part.name)];
+  const own = name.filter((t) => !general.some((other) => sameButPlural(other, t))).map((t) => t.replace(FUSED, '$1'));
+  const isOwn = (called) => {
+    const its = words(String(called ?? '').replaceAll('_', ' '));
+    return [name, own].some((said) => said.length > 0 && said.length === its.length && said.every((t, i) => sameButPlural(t, its[i])));
+  };
+  const ofGroup = solid(part.features.filter((f) => isOwn(f.group)));
+  return ofGroup.length ? ofGroup : solid(part.features.filter((f) => isOwn(f.id) || isOwn(f.label)));
+}
+
+// How far the solid of a step reaches along X, Y and Z, each copy for itself, or null when that is not worked out here.
+const MEASURED = ['extrude', 'cylinder', 'sphere', 'hole', 'revolve', 'loft', 'gear', 'thread'];
+function spanOf(f, scope) {
+  if (!MEASURED.includes(f.type) || f.within || f.wrap || shapesOf(f).some((shape) => shape.kind === 'text' || shape.also || shape.band)) return null;
+  const num = (v) => evaluate(v, scope);
+  let half;
+  try {
+    half = [0, 1, 2].map((k) => reachOf(withHeight(f), k, num));
+  } catch {
+    return null; // a curved outline, or a hole right through
+  }
+  if (!f.rot) return half.map((v) => 2 * v);
+  const corners = [0, 1, 2, 3].map((n) => [half[0], n & 1 ? half[1] : -half[1], n & 2 ? half[2] : -half[2]]);
+  const turned = corners.map((corner) => spin(corner, axisVector(f.rot.axis), num(f.rot.deg)));
+  return [0, 1, 2].map((k) => 2 * Math.max(...turned.map((corner) => Math.abs(corner[k]))));
+}
+const withHeight = (f) => (f.type === 'cylinder' && f.h === undefined ? { ...f, h: f.depth } : f);
+const reach = (points) => [0, 1, 2].map((i) => Math.max(...points.map((p) => p[i])) - Math.min(...points.map((p) => p[i])));
+
+// The same for several steps together, with all their copies.
+function spanTogether(steps, scope) {
+  const ends = steps.map((f) => {
+    const span = spanOf(f, scope);
+    const places = span && standsAt(withHeight(f), scope);
+    return places && places.flatMap(({ mid }) => [-0.5, 0.5].map((side) => mid.map((v, i) => v + side * span[i])));
+  });
+  return ends.every(Boolean) ? reach(ends.flat()) : null;
+}
+
+// Which of X, Y and Z is the length, height, width or thickness of something with this span, or -1 when that is not clear.
+const alike = (a, b) => Math.abs(a - b) < 1e-6 * Math.max(a, b);
+function directionOf(kind, span) {
+  const [most, middle, least] = [...span].sort((a, b) => b - a);
+  const [x, y, z] = span;
+  if (kind === 'height') return 2;
+  if (kind === 'thickness') return span.indexOf(least);
+  if (kind === 'length') return alike(most, middle) ? -1 : span.indexOf(most);
+  return span.indexOf(z === most && !alike(most, middle) ? Math.max(x, y) : Math.min(x, y));
+}
+
+// The names of the sizes that alone give all of these steps their length, height, width or thickness, so that 1 mm more of one is
+// 1 mm more of the other. None when another piece or step gets another size with it, and all when more than one has a say.
+function sizesDrawing(kind, steps, part) {
+  const scope = scopeOf(part);
+  const own = new Set(steps);
+  const groups = new Set(steps.map((f) => f.group));
+  const inPiece = (f) => own.has(f) || (cutsAway(f) && groups.has(f.group));
+  // "Thicker" may be about the walls of something hollow.
+  const usesWall = (f) => f.hollow || [...paramsUsed(f, part)].some((name) => words(part.params[name].label).includes('wall'));
+  if (kind === 'thickness' && part.features.some((f) => inPiece(f) && usesWall(f))) return [];
+  // The four legs in "legs" are measured one by one, and the plates of an "upper" together.
+  const isOne = (group) => group && steps.every((f) => f.group) && !isPlural(plain(group)) && part.features.filter((f) => f.group === group && isBody(f) && !f.off).every((f) => own.has(f));
+  const things = [...groups].flatMap((group) => {
+    const its = steps.filter((f) => f.group === group);
+    return isOne(group) ? [(s) => spanTogether(its, s)] : its.map((f) => (s) => spanOf(f, s));
+  });
+  const others = part.features.filter((f) => !inPiece(f) && !f.off);
+  const changes = (f, name, more) => {
+    if (f.type === 'copy') return groups.has(f.of);
+    const { at, rot, repeat, ...drawn } = f;
+    if (!paramsUsed(drawn, part).has(name)) return false;
+    const [was, now] = [scope, more].map((s) => spanOf(f, s));
+    return !was || !now || was.some((v, i) => !alike(v, now[i]));
+  };
+  try {
+    const spans = things.map((span) => span(scope));
+    if (!spans.every(Boolean)) return [];
+    const ways = spans.map((span) => directionOf(kind, span));
+    if (ways.includes(-1)) return [];
+    const fits = Object.keys(part.params).filter((name) => isLength(part.params[name])).flatMap((name) => {
+      const by = scope[name] / 100;
+      const more = { ...scope, [name]: scope[name] + by };
+      const grown = things.map((span, n) => span(more).map((v, i) => v - spans[n][i]));
+      return grown.some((g, n) => Math.abs(g[ways[n]]) > 1e-6) ? [{ name, by, more, grown }] : [];
+    });
+    if (fits.length !== 1) return fits.map((fit) => fit.name);
+    const [{ name, by, more, grown }] = fits;
+    // A round bar gets wider both ways, but what makes a cube longer makes it another size all over.
+    const isSame = (n, i) => i === ways[n] || (['width', 'thickness'].includes(kind) && alike(spans[n][i], spans[n][ways[n]]));
+    const isAlone = grown.every((g, n) => Math.abs(g[ways[n]] - by) < 1e-6 && g.every((v, i) => Math.abs(v) < 1e-6 || isSame(n, i)));
+    return isAlone && !others.some((f) => changes(f, name, more)) ? [name] : [];
+  } catch {
+    return []; // the engine tells what is wrong with such a step
+  }
 }
 
 // The line for a round size said by the other word for it, or null.

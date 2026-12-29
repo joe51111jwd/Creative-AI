@@ -7596,3 +7596,88 @@ test('a word for open or an angle keeps the pose of a design, unless it clearly 
     'a box 80 mm wide with a sliding drawer and a cut-out in the front', 'holes in the lid at 30 degrees', 'the lid can stop at 90 or 110 degrees', 'a lid that opens to 90 or 110 degrees',
   ]) assert.equal(asksToSeeOpen(text), false, text);
 });
+
+const guess = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+const block = (id, at, w, h, depth, more) => ({ id, type: 'extrude', at, depth, shape: { kind: 'rect', w, h }, ...more });
+const editsOf = (part) => (said) => quickEdits(said, part)?.map((l) => [l.param, l.value]) ?? null;
+
+test('a size of an arm changes at once by the name of its piece when its label says something else', () => {
+  const plate = (id, group, at, len, angle) => ({ id, type: 'extrude', group, axis: '+Y', at, depth: 'plate_t', shape: { kind: 'slot', len, w: 36, angle } });
+  const arm = {
+    ...emptyPart(),
+    name: 'Servo robot arm',
+    params: { base_h: guess('Base height (houses servo)', 50), upper_len: guess('Shoulder to elbow', 120), fore_len: guess('Elbow to wrist pivot', 100), plate_t: guess('Arm plate thickness', 4) },
+    features: [
+      { id: 'base', type: 'cylinder', at: [0, 0, 0], d: 100, h: 'base_h' },
+      plate('upper_horn', 'upper', [0, 31, 'base_h+54+upper_len/2'], 'upper_len+36', 90),
+      plate('upper_idler', 'upper', [0, -29, 'base_h+54+upper_len/2'], 'upper_len+36', 90),
+      plate('fore_horn', 'fore', ['fore_len/2-20', 48, 'base_h+54+upper_len'], 'fore_len-6', 0),
+      // Its outline moves along with the forearm and stays as large as it is.
+      { id: 'finger', type: 'extrude', group: 'jaw', at: [0, 0, 'base_h+upper_len'], depth: 6, shape: { kind: 'path', start: ['fore_len+44', 17], to: [['fore_len+87', 6], ['fore_len+117', 13]] } },
+    ],
+  };
+  const edit = editsOf(arm);
+  for (const said of ['make the upper arm 150 mm long', 'the upper arm is 150 mm long', 'the length of the upper arm is 150 mm']) assert.deepEqual(edit(said), [['upper_len', 150]], said);
+  assert.deepEqual(edit('make the upper arm longer'), [['upper_len', 144]]);
+  assert.deepEqual(edit('make the upper arm 10 mm shorter'), [['upper_len', 110]]);
+  assert.deepEqual(edit('make the forearm 120 mm long'), [['fore_len', 120]]);
+  assert.deepEqual(edit('make the upper arm 150 mm long and the forearm 120 mm long'), [['upper_len', 150], ['fore_len', 120]]);
+  assert.equal(quickEdits('make the upper arm longer', arm)[0].label, 'Shoulder to elbow');
+  for (const said of ['make the arm longer', 'make the upper arm bigger', 'make the upper arm wider', 'make the upper arm bracket longer', 'make the upper horn longer', 'is the upper arm 150 mm long?', 'make the upper arm 10 mm higher']) assert.equal(edit(said), null, said);
+
+  const follows = { ...arm, features: [...arm.features, block('cover', [0, 80, 0], 20, 5, 'upper_len')] };
+  assert.equal(editsOf(follows)('make the upper arm longer'), null, 'the cover would get longer too');
+  const twoSizes = { ...arm, params: { ...arm.params, end: guess('Elbow margin', 36) }, features: arm.features.map((f) => (f.group === 'upper' ? { ...f, shape: { ...f.shape, len: 'upper_len+end' } } : f)) };
+  assert.equal(editsOf(twoSizes)('make the upper arm longer'), null, 'either size makes it longer');
+});
+
+test('a remark in brackets at the end of a label is not needed to name the size, and stays on screen', () => {
+  const p = withParams({ h: guess('Base height (houses servo)', 50), l: guess('Overall length', 200) });
+  for (const said of ['make the base 60 mm tall', 'the base height is 60 mm']) assert.deepEqual(quickEdits(said, p), [{ param: 'h', value: 60, unit: 'mm', source: 'said', label: 'Base height (houses servo)' }], said);
+  assert.equal(p.params.h.label, 'Base height (houses servo)');
+
+  for (const other of ['Hole diameter (outer)', 'Outer hole diameter']) {
+    assert.equal(editsOf(withParams({ i: guess('Hole diameter (inner)', 5), o: guess(other, 9) }))('make the hole diameter 6 mm'), null, other);
+  }
+});
+
+test('the size of the legs or the top of a table changes at once by the name of the piece', () => {
+  const at = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => [`${x}*(span/2-30)`, `${y}*250`, 0]);
+  const table = {
+    ...emptyPart(),
+    name: 'Side table',
+    params: { span: guess('Side to side', 1000), floor: guess('Floor to top', 700), stock: guess('Timber', 40), slab: guess('Slab', 20) },
+    features: [block('top', [0, 0, 'floor'], 'span', 600, 'slab'), block('legs', at, 'stock', 'stock', 'floor')],
+  };
+  const apart = { ...table, features: [{ ...table.features[0], group: 'top' }, ...at.map((spot, i) => block(`leg_${i + 1}`, spot, 'stock', 'stock', 'floor', { group: 'legs' }))] };
+  for (const edit of [table, apart].map(editsOf)) {
+    for (const said of ['make the legs 650 mm long', 'make the table legs 650 mm tall']) assert.deepEqual(edit(said), [['floor', 650]], said);
+    assert.deepEqual(edit('make the legs 50 mm thick'), [['stock', 50]]);
+    assert.deepEqual(edit('make the table top 1200 mm long'), [['span', 1200]]);
+    assert.deepEqual(edit('make the top thicker'), [['slab', 24]]);
+    for (const said of ['make the top wider', 'make the top shorter', 'make the table longer', 'make the legs bigger']) assert.equal(edit(said), null, said);
+  }
+  const railed = { ...table, features: [...table.features, block('rail', [0, 0, 600], 'span-100', 20, 60)] };
+  assert.equal(editsOf(railed)('make the top longer'), null, 'the rail would get longer too');
+  const unlike = { ...table, params: { ...table.params, low: guess('Floor to shelf', 300) }, features: [table.features[0], ...['floor', 'low'].map((h, i) => block(`leg_${i}`, at[i], 40, 40, h, { group: 'legs' }))] };
+  assert.equal(editsOf(unlike)('make the legs longer'), null, 'which leg?');
+});
+
+test('the lid of a box changes at once only in a size that is its own', () => {
+  const box = {
+    ...emptyPart(),
+    name: 'Box with a lid',
+    params: { across: guess('Left to right', 120), front: guess('Front to back', 80), rise: guess('Floor to rim', 50), cap: guess('Rim to top', 6), side: guess('Wall thickness', 2) },
+    features: [
+      block('box', [0, 0, 0], 'across', 'front', 'rise', { hollow: { t: 'side', open: ['+Z'] } }),
+      block('lid', [0, 0, 'rise'], 'across', 'front', 'cap', { group: 'lid' }),
+      { id: 'knob', type: 'cylinder', group: 'knob', at: [0, 0, 'rise+cap'], d: 12, h: 10 },
+    ],
+  };
+  const edit = editsOf(box);
+  assert.deepEqual(edit('make the lid 8 mm thick'), [['cap', 8]]);
+  assert.deepEqual(edit('make the box lid 8 mm tall'), [['cap', 8]]);
+  for (const said of ['make the lid longer', 'make the lid wider', 'make the lid 100 mm wide', 'make the knob taller', 'make the lid 5 mm higher']) assert.equal(edit(said), null, said);
+  const walls = { ...box, params: { ...box.params, across: guess('Lid width', 120) }, features: box.features.slice(1) };
+  assert.equal(editsOf(walls)('make the lid longer'), null, 'its label calls that the width');
+});

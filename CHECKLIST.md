@@ -122,6 +122,14 @@ Before you say "done", "finished", or "complete", all of these are true:
 - [x] C-007c A clean clone installs and starts
 - [x] C-007d All tests pass from the clean clone (58 of 58)
 
+### T-011: Build the part live as James talks (milestone M0)
+- [x] C-011a Building is on by default, and records at the same time
+- [x] C-011b A first shape within 5 s of the first words (2 to 3 s in 16 of 16 scored runs)
+- [x] C-011c Talking without a pause neither waits for the pictures nor stops them being worked in
+- [x] C-011d Stop lets the model finish before the recording is saved
+- [x] C-011e Says so when Claude Code is missing or signed out
+- [ ] C-011f James has seen it build on his Mac with a real part. Not done: only he can do this
+
 ### T-008: Fix what the first real recordings show
 - [ ] C-008a James records two or three real parts on his Mac
 - [ ] C-008b Read each `SUMMARY.md`, then list problems with the event ids behind them (see `talk-cad/RECORDINGS.md`)

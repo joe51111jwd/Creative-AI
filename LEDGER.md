@@ -57,3 +57,23 @@ Append-only session log. This is the project's memory.
 - Evidence: from a clean clone, `./start.command` was ready in 2 s and `npm test` passed 58 of 58
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: T-008, once James has made recordings
+
+### Entry 004
+- Date: 2026-12-28 20:30 America/New_York
+- Agent: Claude Code
+- Goal: make Talk CAD build the part while James talks, T-011
+- What changed:
+  - talk-cad/src/app.js: building on by default; `rough`, `words` and `fill` requests; words overtake picture work (`overtake`, `land`); Stop waits for the model (`catchUp`)
+  - talk-cad/src/prompt.js: wording for those three requests
+  - talk-cad/scripts/ask.mjs: two Claude processes kept ready, an answer ends when the text does, clear reasons for failure
+  - talk-cad/scripts/serve.mjs: `/claude` tells the page whether Claude can be reached; refuses to reopen an older copy that is still running
+  - talk-cad/src/kernel.js: a rounding on the last or first corner of a drawn outline was silently dropped. Fixed with tests.
+  - talk-cad/test/live.test.js: new, the default path from Start to a saved recording
+- Decisions (and why):
+  - D-006, from James
+- Problems:
+  - working in the pictures still takes 10 to 40 s, up to about 50 s on the forked lever
+  - thin walls and forked parts are still wrong (T-009)
+- Evidence: `npm test` passed 65 of 65. Real Claude, simulated camera and voice, four sentences 5 s apart: first shape 2.6 s after the first words, each later sentence visible in about 2 to 5.5 s. Eight rendered parts, 2 runs each: 99.1% mean shape score with sizes spoken or a ruler, 87.0% with neither.
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: T-008, once James has tried it on real parts

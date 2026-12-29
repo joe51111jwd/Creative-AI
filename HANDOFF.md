@@ -3,10 +3,10 @@
 Read this when you come back. Rewrite it fully at the end of every session. Facts only, no history (history lives in `LEDGER.md`).
 
 ## Current status
-`talk-cad/` holds Talk CAD on branch `claude/talk-cad`: a local web app that films a part, records the whole session, and can build a CAD model live with Claude. 58 of 58 tests pass from a clean clone. It has never been run on a Mac or with a real camera, voice or part. The elasticity study is separate work by Codex in [PR #1](https://github.com/joe51111jwd/Creative-AI/pull/1).
+`talk-cad/` holds Talk CAD on branch `claude/talk-cad`: a local web app that builds a CAD model live with Claude while James talks and shows the part, and records the whole session at the same time. All tests pass. No agent has run it on a Mac or with a real camera, voice or part. The elasticity study is separate work by Codex in [PR #1](https://github.com/joe51111jwd/Creative-AI/pull/1).
 
 ## What's next (ordered)
-1. James records two or three real parts, including one with thin walls or a hidden pocket.
+1. James updates his copy and tries it on two or three real parts, including one with thin walls or a hidden pocket.
 2. T-008: go through those recordings and fix what they show. Start with each `SUMMARY.md`.
 3. T-009: thin walls, post heights and forked parts.
 4. T-001: settle the brief with James. No milestone covers Talk CAD until then.
@@ -22,7 +22,7 @@ Read this when you come back. Rewrite it fully at the end of every session. Fact
 | --- | --- |
 | Install | `npm install && npm run vendor` |
 | Run locally | `./start.command` (installs on first run), or `npm run serve` |
-| Test | `npm test` (about 40 s, needs Playwright with Chromium) |
+| Test | `npm test` (about 60 s, needs Playwright with Chromium) |
 | Accuracy check | `npm run eval -- shape-open-case --runs 3 --check medium` (real Claude calls) |
 | Lint / format | none set up |
 | Deploy | none, it runs locally |
@@ -53,7 +53,10 @@ Read this when you come back. Rewrite it fully at the end of every session. Fact
 - [ ] James decided this repo should be private ("make it private", 2026-12-28). An agent could not change the setting, so he has to: Settings, General, Danger Zone, Change visibility. Check that it is done.
 
 ## Gotchas and landmines
-- Live building uses the `claude` command signed in on the computer. Recording does not need it.
+- Live building is on by default (D-006). It uses the `claude` command signed in on the computer and that plan's usage. Recording alone does not need it.
+- A server that is already running keeps its old code. Close its Terminal window before starting an updated copy.
+- A sentence must never wait for the pictures to be worked in. See `overtake` and `land` in `talk-cad/src/app.js`, and `test/live.test.js`.
+- `record.test.js` checks the camera's frame rate, so it can fail when other browsers run at the same time. Run it alone before believing it.
 - Recordings are large and may show a person's face, voice and room. They are ignored by git. Never commit one.
 - Never call `SpeechRecognition.available()`. It crashes headless Chromium.
 - Shape scores for the same part differ by up to 11 points between runs. Use at least 3 runs before calling a change better.
@@ -62,5 +65,5 @@ Read this when you come back. Rewrite it fully at the end of every session. Fact
 
 ## Last updated
 - By: Claude Code
-- Date: 2026-12-28 19:45 America/New_York
-- Last Talk CAD commit: `eed3e19`
+- Date: 2026-12-28 20:30 America/New_York
+- Last Talk CAD commit: `0ebaa3a`

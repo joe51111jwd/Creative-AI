@@ -69,4 +69,4 @@ The mean went from 88.4% (old prompt, no self-check) to 90.5% (new prompt with i
 - "the length": measured sizes, as opposed to the shape
 
 ## Update log
-- none
+- 2026-12-28, later: James corrected the default. He said: "it should be making the part as I say it, so I can see how good or bad it is, not just recording it and then we go back and we make the CAD later. That's not what we want to do." This replaces the first decision above about building being off by default. Recordings still stay on his computer. See D-006 and T-011.

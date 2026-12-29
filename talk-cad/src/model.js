@@ -1006,19 +1006,48 @@ function changedFrom(w, [old, next], part, fallbackUnit, asked) {
   if (w[old.from - 1] !== 'from' || w[old.to] !== 'to' || next.from !== old.to + 1) return null;
   const before = w.slice(0, old.from - 1).join(' ').replace(LEAD, '');
   if (!/^(?:change|make|set)(?: |$)/.test(before)) return null;
+  return inPlaceOf(w, [old, next], [before, w.slice(next.to).join(' ')], part, [fallbackUnit], asked);
+}
+
+// The line for `next` said between the words `before` and `after`, or null when the size it is for is not `old` now.
+// Bare numbers are in the first of `pageUnits`, or in a later one when that is the size's own.
+function inPlaceOf(w, [old, next], [before, after], part, pageUnits, asked) {
   // A unit said once counts for both, as it was said: "from 2 to 3 feet".
   const saidUnit = (size) => w.slice(size.from, size.to).find((t) => Object.hasOwn(UNIT_WORDS, t));
   const unit = saidUnit(next) ?? saidUnit(old);
   const withUnit = (size) => [...w.slice(size.from, size.to), ...(unit && !size.unit ? [unit] : [])];
   const [was, wanted] = [old, next].map((size) => readSizes(withUnit(size).join(' ')));
-  const line = quickEdit([before, ...wanted.words, ...w.slice(next.to)].join(' '), part, fallbackUnit, asked);
-  if (line?.value !== wanted.sizes[0].value) return null; // "from 160 to 10 mm longer"
-  const now = part.params[line.param];
-  const then = saidLine(line.param, was.sizes[0], was.words, part, fallbackUnit);
-  if (!then || (!unit && then.unit !== line.unit)) return null;
-  return Math.abs(toBase(then.value, then.unit) - toBase(now.value, now.unit)) <= SHOWN_WITHIN ? line : null;
+  for (const [i, pageUnit] of pageUnits.entries()) {
+    const line = quickEdit([before, ...wanted.words, after].join(' '), part, pageUnit, asked);
+    if (line?.value !== wanted.sizes[0].value) continue; // "from 160 to 10 mm longer"
+    const now = part.params[line.param];
+    if (i > 0 && now.unit !== pageUnit) continue;
+    const then = saidLine(line.param, was.sizes[0], was.words, part, pageUnit);
+    if (!then || (!unit && then.unit !== line.unit)) continue;
+    if (Math.abs(toBase(then.value, then.unit) - toBase(now.value, now.unit)) <= SHOWN_WITHIN) return line;
+  }
+  return null;
 }
 const SHOWN_WITHIN = 0.0501; // sizes are shown to a tenth of a millimetre or degree
+
+// "The length is 170, not 160" and "it's not 160 long, it's 170" as "the length is 170" and "it's 170 long",
+// or null when the size is not 160 now.
+const DENIES = { not: '', "isn't": ' is', "aren't": ' are' };
+const INSTEAD = /(?:^| )(?:but|(?:but )?(?:it's|its|it is|it should be|that's|they're|they are|make it))$/;
+function corrected(text, w, [first, second], part, fallbackUnit, asked) {
+  if (text.includes('?')) return null;
+  const between = w.slice(first.to, second.from).join(' ');
+  const denied = w[first.from - 1];
+  const wrongFirst = Object.hasOwn(DENIES, denied ?? '');
+  const joint = wrongFirst ? INSTEAD : /(?:^| )(?:and )?not$/;
+  if (!joint.test(between)) return null;
+  const before = wrongFirst ? w.slice(0, first.from - 1).join(' ') + DENIES[denied] : w.slice(0, first.from).join(' ');
+  // What is said behind either number, such as "long", is about both.
+  const [behind, after] = [between.replace(joint, ''), w.slice(second.to).join(' ')];
+  if (behind.split(' ').some((t) => FILLER.has(t)) || (behind && after && behind !== after)) return null;
+  const pageUnits = [fallbackUnit, ...UNITS.filter((unit) => Object.hasOwn(MM, unit) && unit !== fallbackUnit)];
+  return inPlaceOf(w, wrongFirst ? [first, second] : [second, first], [before, behind || after], part, pageUnits, asked);
+}
 
 // The sentences that multiply a size by the # in them. "The arm is twice as long" may only describe it.
 const TIMES_AS = /^(?:(?:make )?(?<piece>.+?)(?: should be)? )?# (?<times>times )?as (?<word>\w+)$/;
@@ -1196,13 +1225,14 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
 // a "half" without a unit, which may mean half of the present size, and a
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
 // have a few more words around it, see readOff(). The words of a request or a
-// correction are taken off first, see asStatement().
+// correction are taken off first, see asStatement(). Of two numbers, one must be the
+// present size, see changedFrom() and corrected().
 export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   const text = asStatement(spoken);
   const multiplied = changedByFactor(spoken, part, asked);
   if (multiplied) return multiplied;
   const { words: w, sizes } = readSizes(text);
-  if (sizes.length === 2) return changedFrom(w, sizes, part, fallbackUnit, asked);
+  if (sizes.length === 2) return changedFrom(w, sizes, part, fallbackUnit, asked) ?? corrected(text, w, sizes, part, fallbackUnit, asked);
   if (sizes.length !== 1) return null;
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;

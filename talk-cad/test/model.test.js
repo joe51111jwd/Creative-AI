@@ -745,6 +745,47 @@ test('a polite or corrective sentence changes a size at once', () => {
   for (const said of ['the arm length needs to be 55 mm', 'change the arm length from 50 to 55 mm', 'make the arm length longer by 5 mm']) assert.equal(quickEdit(said, two), null, 'two sizes fit');
 });
 
+test('a size is changed at once when the wrong number is said along with the right one', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ l: size('Overall length', 160), d: size('Hole diameter', 6), t: size('Wall thickness', 3), s: size('Slot width', 0.5, 'in'), b: size('Bolt diameter', 9.525), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });
+  const cases = [
+    ['the length is 170, not 160', 'l', 170],
+    ["it's 170, not 160 long", 'l', 170],
+    ['the hole is 8 mm, not 6', 'd', 8],
+    ["it's not 160 mm long, it's 170", 'l', 170],
+    ['No, the length is 170 mm, not 160 mm.', 'l', 170],
+    ["it's 17 cm long, not 16", 'l', 17, 'cm'],
+    ['the hole is 8, not 6 mm', 'd', 8],
+    ['the hole is 8 mm in diameter, not 6', 'd', 8],
+    ["the hole isn't 6 mm, it's 8", 'd', 8],
+    ['the length should be 170 and not 160', 'l', 170],
+    ['the wall is not 3 but 4 mm thick', 't', 4],
+    ['the slot is 0.6 inches wide, not 0.5', 's', 0.6, 'in'],
+    ['the slot is 0.6 wide, not 0.5', 's', 0.6, 'in'],
+    ['the bolt is 1/2 inch, not 3/8', 'b', 0.5, 'in'],
+    ['the bolt is 10 mm, not 9.5', 'b', 10],
+    ['the tilt angle is 35, not 30 degrees', 'a', 35, 'deg'],
+    ['there are 5 ribs, not 4', 'n', 5, ''],
+  ];
+  for (const [said, param, value, unit = 'mm'] of cases) {
+    assert.deepEqual(quickEdits(said, p), [{ param, value, unit, source: 'said', label: p.params[param].label }], said);
+  }
+  assert.equal(quickEdits('the length is 170, not 160', p, 'in')[0].unit, 'mm', 'the unit of the size on a page in inches');
+  assert.equal(quickEdits("it's 170, not 160", p, 'mm', ['l'])[0].value, 170);
+
+  const toClaude = [
+    'the length is 170, not 150', 'the hole is 8 mm, not 6 inches', "it's not 150 mm long, it's 170", 'the slot is 0.6 mm wide, not 0.5', // not the present size
+    'the wall is not 3 mm', "it's not 160 long", "it's 170, not 160", // no new size, or none named
+    'the length is 170, not 160?', 'is the length 170, not 160', "the length is not 170, not 160", 'the length was 170, not 160',
+    'the hole is 8 mm, not 6 mm from the edge', 'the length is 170, not 160 at the base', 'the length is 170, not 160, and round the end',
+    "it's not 160 long, it's 170 wide", "it's not 160 long, the hole is 170", 'the hole is 8, the wall is not 3', 'the length is 10 mm longer, not 160',
+    'the holes are 8, not 6', 'make it 8 holes, not 6', // may be how many
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  const two = withParams({ a: size('Arm length', 50), b: size('Arm length', 60) });
+  assert.equal(quickEdits('the arm length is 55, not 50', two), null, 'two sizes fit');
+});
+
 test('a size is changed at once by a factor', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'said'), t: size('Wall thickness', 3), d: size('Hole diameter', 6), n: size('Holes', 3, ''), s: size('Slot width', 0.5, 'in'), a: size('Tilt angle', 30, 'deg') });

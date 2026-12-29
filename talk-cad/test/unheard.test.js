@@ -8,9 +8,10 @@ const warning = () => bench.page.locator('.bar-rec .unheard[role=status]');
 const deaf = () => bench.page.locator('.bar-rec .deaf[role=status]');
 const listen = () => bench.page.getByRole('button', { name: 'Turn the mic on' });
 const listening = () => until(() => document.querySelector('#mic').textContent === 'Mic on');
-const hear = (mic, seconds = 1) => bench.page.evaluate(([level, n]) => {
-  for (let i = 0; i < n; i++) window.panel.stats({ mic: level, seconds: i, per_second: {}, totals: {}, stills: 0, camera_fps: 30, size: [1920, 1440], written: 120e6, free: 50e9, waiting: 0 });
-}, [mic, seconds]);
+const sound = () => bench.page.locator('.level + span').textContent(); // beside the level, in the list of what is recorded
+const hear = (mic, seconds = 1, name = '') => bench.page.evaluate(([level, n, label]) => {
+  for (let i = 0; i < n; i++) window.panel.stats({ mic: level, mic_name: label, seconds: i, per_second: {}, totals: {}, stills: 0, camera_fps: 30, size: [1920, 1440], written: 120e6, free: 50e9, waiting: 0 });
+}, [mic, seconds, name]);
 
 test('ten seconds without a sound bring up the warning, once', async () => {
   await bench.page.evaluate(async () => {
@@ -68,6 +69,18 @@ test('it goes away with the first sound', async () => {
   assert.equal(await warning().textContent(), '');
 });
 
+test('a microphone with a name is named in the warning, until sound comes back', async () => {
+  const name = 'Default - MacBook Pro Microphone';
+  await hear(0, 9, name);
+  assert.equal(await warning().textContent(), '');
+  await hear(0, 1, name);
+  assert.equal(await warning().innerText(), 'Nothing heard from MacBook Pro Microphone. Choose another in your sound settings, then stop and start again.');
+  await nothingCovered();
+  await hear(0.1, 1, name);
+  assert.equal(await warning().textContent(), '');
+  assert.equal(await sound(), 'MacBook Pro Microphone');
+});
+
 test('a missing microphone is said at once', async () => {
   await hear(null);
   assert.ok(await warning().isVisible());
@@ -85,6 +98,7 @@ test('listening that broke off is said until it listens again', async () => {
   await bench.page.click('#start');
   await until(() => document.querySelector('.clock')?.textContent === '0:01');
   await listening();
+  assert.match(await sound(), /Fake/, 'the recorder passes on the name of the microphone');
   assert.equal(await deaf().textContent(), '');
   await breakOff();
   assert.equal(await deaf().innerText(), 'Your words are not being heard');

@@ -173,7 +173,9 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     const loud = m.mic ?? 0;
     live.level.style.width = `${Math.min(100, Math.sqrt(loud) * 200)}%`;
     live.silent = loud < 0.002 ? (live.silent ?? 0) + 1 : 0;
-    live.soundText.textContent = m.mic === null ? 'No microphone' : live.silent > 4 ? 'Nothing heard. Is the right mic on?' : '';
+    const name = m.mic_name?.replace(/^Default - /, '') ?? ''; // Chrome puts that before the microphone the computer is set to
+    const unheard = name ? `Nothing heard from ${name}. Choose another in your sound settings, then stop and start again.` : 'Nothing heard. Is the right mic on?';
+    live.soundText.textContent = m.mic === null ? 'No microphone' : live.silent > 4 ? unheard : name;
     const warning = m.mic === null || live.silent >= 10 ? live.soundText.textContent : '';
     if (live.unheard.textContent !== warning) live.unheard.textContent = warning; // each write may be read aloud again
     live.saved.textContent = `${bytes(m.written)}, ${bytes(m.free)} free${m.waiting > 60e6 ? `, ${bytes(m.waiting)} still to write` : ''}`;

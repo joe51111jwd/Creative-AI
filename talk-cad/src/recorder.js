@@ -269,7 +269,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       paints = slow = 0;
       if (s.loud !== undefined) s.loud = 0;
       s.event('stats', stats);
-      onStats({ ...stats, seconds: s.t() / 1000, stills: s.stills, totals: s.totals, free: s.free - s.bytes });
+      onStats({ ...stats, mic_name: s.mic?.getAudioTracks()[0]?.label, seconds: s.t() / 1000, stills: s.stills, totals: s.totals, free: s.free - s.bytes });
     };
   }
 

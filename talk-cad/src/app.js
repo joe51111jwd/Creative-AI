@@ -3504,7 +3504,7 @@ async function saveIfReady() {
   toSave = toSave.filter((file) => !files.includes(file));
   const different = new Map();
   for (const { format, piece, toPrint, words } of files) {
-    const key = `${kindToSave(format, piece, toPrint)} ${piece ?? ''}`;
+    const key = `${kindToSave(format, piece, toPrint)} ${piece ?? ''}${piece && toPrint ? ' to print' : ''}`; // a piece to print lies flat, so it is another file
     different.set(key, { format, piece, toPrint: toPrint || different.get(key)?.toPrint, words });
   }
   for (const together of Map.groupBy(different.values(), ({ words }) => words).values()) {
@@ -6093,13 +6093,14 @@ async function saveAllAloud(formats) {
 }
 
 // All that a file needs from the part as it is now, as the part may change before and while the file is made.
-function fileNow(format, aloud, piece = null) {
+function fileNow(format, aloud, piece = null, toPrint = false) {
   settleTurn();
   const alone = piece && pieceAlone(piece, s.part);
   const part = alone?.part ?? clone(s.part);
   return {
     format,
     piece,
+    toPrint,
     part,
     steps: alone?.steps,
     unseen: alone?.steps.some(({ id }) => s.part.features.some((f) => f.id === id && f.off)), // nobody knows yet whether those can be built
@@ -6113,7 +6114,7 @@ function fileNow(format, aloud, piece = null) {
 }
 
 // Makes the file and hands it to the browser. `line` is what the page said when it began, which the progress of a film may replace.
-async function writeFile({ format, piece, part, steps, unseen, without, project, views }, line = '') {
+async function writeFile({ format, piece, toPrint, part, steps, unseen, without, project, views }, line = '') {
   const note = $('save-result');
   const button = document.querySelector(`[data-save=${format}]`);
   let told = note.textContent;
@@ -6132,7 +6133,7 @@ async function writeFile({ format, piece, part, steps, unseen, without, project,
     if (format === 'json') {
       data = new Blob([JSON.stringify({ ...project, pictures: await picturesToText(views) }, null, 2)], { type: 'application/json' });
     } else if (format === 'film') ({ blob: data, extension } = await filmPart(part, progress));
-    else if (TO_PRINT.includes(format)) ({ data, ...printed } = await engine.toPrint(part, format));
+    else if (TO_PRINT.includes(format)) ({ data, ...printed } = await engine.toPrint(part, toPrint && format === 'stl' ? 'flat' : format));
     else data = await engine.export(part, format);
     const lacks = unseen ? lacking(steps, [], (await engine.unseen(part)).problems) : without;
     const what = piece ? `, with only the ${piece}${lacks && ` but${lacks}`}` : lacks;
@@ -6167,7 +6168,7 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
     await early.over; // what cannot be built is told with the file
     filesInMaking--;
   }
-  const file = fileNow(format, aloud, piece);
+  const file = fileNow(format, aloud, piece, toPrint);
   // With the menu closed nobody sees the note, so the page says it instead. What was asked for in words
   // is always answered on the line that said the file was being prepared.
   const tell = (text, onPage) => {

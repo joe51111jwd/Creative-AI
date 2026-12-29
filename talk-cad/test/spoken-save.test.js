@@ -352,7 +352,35 @@ test('a part with two pieces is saved with the pieces side by side, also to prin
   const heights = Array.from({ length: data.readUInt32LE(80) }, (_, i) => [20, 32, 44].map((at) => data.readFloatLE(84 + 50 * i + at))).flat();
   assert.ok(Math.abs(Math.max(...heights) - Math.min(...heights) - 4) < 0.01, 'only the lid, which is 4 mm thick');
   await wait(2700); // longer than the page waits before it sends words
-  assert.equal(bench.asked.length, asked);
+  assert.ok(!bench.asked.slice(asked).some(({ prompt }) => prompt.includes('NEW words:\n'))); // the page may look over the design by itself meanwhile
+});
+
+test('"print the lid" lays an open lid flat, and "save the lid as an STL" keeps it as it is on screen', async () => {
+  const { page } = bench;
+  const plate = (id, depth, more) => ({ id, type: 'extrude', depth, shape: { kind: 'rect', w: 60, h: 40 }, ...more });
+  const part = {
+    name: 'Box',
+    named: true,
+    params: {},
+    features: [plate('body', 30), plate('lid', 4, { group: 'lid', at: [0, 0, 30] })],
+    joints: [{ id: 'hinge', group: 'lid', type: 'hinge', axis: '-X', at: [0, 20, 30], min: 0, max: 110, now: 45 }],
+  };
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await until(() => document.querySelector('#part-name').value === 'Box' && !document.querySelector('[data-save=pieces]').hidden);
+  const boxAfter = async (words, want) => {
+    const saved = page.waitForEvent('download');
+    await type(words);
+    const file = await saved;
+    assert.equal(file.suggestedFilename(), 'box-lid.stl');
+    await result(want);
+    const data = readFileSync(await file.path());
+    const along = (k) => Array.from({ length: data.readUInt32LE(80) }, (_, i) => [12, 24, 36].map((at) => data.readFloatLE(84 + 50 * i + at + 4 * k))).flat();
+    return [0, 1, 2].map((k) => [Math.min(...along(k)), Math.max(...along(k))].map((v) => +v.toFixed(2) + 0));
+  };
+  const flat = await boxAfter('print the lid', "Saved box-lid.stl, with only the lid. To print it, open this file in your printer's own program.");
+  assert.deepEqual(flat, [[-30, 30], [-20, 20], [0, 4]]);
+  const [, , [low, high]] = await boxAfter('save the lid as an STL', 'Saved box-lid.stl, with only the lid.');
+  assert.ok(low > 29 && high - low > 30, `the lid stands open from ${low} to ${high}`);
 });
 
 test('"rename it to phone stand" names the part at once, so the file saved right after has that name', async () => {

@@ -7,7 +7,7 @@ import { finish, groupOrder, inRows } from '../src/kernel.js';
 import { layOut } from '../src/letters.js';
 import { hungCoil } from '../src/coil.js';
 import { jointsOf, mechanismOf, wayBetween } from '../src/linkage.js';
-import { clone, longestSide, scaleGuesses, scaleWhole } from '../src/model.js';
+import { clone, longestSide, pieceAlone, scaleGuesses, scaleWhole } from '../src/model.js';
 import { shadesOf } from '../src/shades.js';
 import { findTouch } from '../src/touch.js';
 import { minus, now } from '../scripts/stopwatch.mjs';
@@ -7262,6 +7262,19 @@ test('the STL with the pieces apart has each one closed, standing on z = 0, in r
   boxesNear(second.box, [[0, 45, 0], [60, 85, 6]], 1e-3);
   near(first.volume, kernel.build(part([box])).volume);
   near(second.volume, kernel.build(part([lid])).volume);
+});
+
+test('a piece to print lies flat in the middle as modelled, on a hinge, on a slide and carried by another piece', async () => {
+  const box = block(60, 40, 30);
+  const arm = block(20, 10, 5, { id: 'arm', group: 'arm', at: [0, 0, 40] });
+  const lid = block(60, 40, 4, { id: 'lid', group: 'lid', at: [0, 0, 50] });
+  const hinge = { id: 'hinge', group: 'lid', axis: '-X', at: [0, 20, 50], min: 0, max: 110, now: 45 };
+  const slide = { id: 'slide', group: 'lid', type: 'slide', axis: '+Z', min: 0, max: 40, now: 25 };
+  const carrier = { id: 'turn', group: 'arm', axis: '+Y', at: [0, 0, 40], min: 0, max: 90, now: 30 };
+  for (const joints of [[hinge], [slide], [carrier, { ...hinge, on: 'arm' }], [carrier, { ...slide, on: 'arm' }]]) {
+    kernel.buildToPrint(pieceAlone('lid', { ...part([box, arm, lid]), joints }).part);
+    boxesNear((await readSTL(kernel.stlApart({ centred: true }))).box, [[-30, -20, 0], [30, 20, 4]], 1e-3);
+  }
 });
 
 test('seven unlike pieces lie in rows in the STL with the pieces apart, less than half as long as a single row', async () => {

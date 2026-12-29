@@ -10891,13 +10891,15 @@ export function createKernel(r) {
   const stl = () => writeSTL(fileMeshes(shown()));
 
   // Every piece as modelled, with its joint at 0: next to each other in rows, each standing on z = 0.
-  function stlApart() {
+  // `centred` puts the middle of them all at x = 0 and y = 0, in place of the corner.
+  function stlApart({ centred = false } = {}) {
     const meshes = shown().rest.map(({ group, made }) => joinMeshes([{ name: group, list: fileMeshes(made).map((m) => [{ ...m, lines: [] }]) }]));
     const boxes = meshes.map((m) => m.groups[0].box);
     const places = inRows(boxes.map(([low, high]) => ({ width: high[0] - low[0], depth: high[1] - low[1] })), PIECE_GAP);
+    const middle = [0, 1].map((k) => (centred ? Math.max(...boxes.map(([low, high], i) => places[i][k] + high[k] - low[k])) / 2 : 0));
     return writeSTL(meshes.map((mesh, i) => {
       const [low] = boxes[i];
-      const shift = [places[i][0] - low[0], places[i][1] - low[1], -low[2]];
+      const shift = [places[i][0] - low[0] - middle[0], places[i][1] - low[1] - middle[1], -low[2]];
       return { ...mesh, vertices: mesh.vertices.map((v, k) => v + shift[k % 3]) };
     }));
   }

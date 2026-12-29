@@ -5916,7 +5916,7 @@ function otherWay(j, { ties = [], motion }) {
 
 const negative = (size) => (typeof size === 'number' ? -size : /^-\(([^()]*)\)$/.exec(size)?.[1] ?? `-(${size})`);
 
-const GOES = '(?:opens?|swings?(?: open)?|(?:slides?|pulls?|comes?)(?: out)?|turns?|rotates?)';
+const GOES = '(?:opens?|swings?(?: open)?|(?:slides?|pulls?|comes?)(?: out)?|turns?|rotates?|bends?|tilts?|twists?|swivels?)';
 const AT_MOST = 'at (?:the )?most|max(?:imum)?|and no (?:more|further)';
 const MAY = '(?:can|should|must|may|has to|needs to)';
 // The ways to say how far a piece can go, with # for the size. It is `beyond` where the words may also say where to put the piece.
@@ -5927,7 +5927,7 @@ const LIMITS = [
   /^limit the (?<name>.+?)(?<to> to) #$/,
   new RegExp(`^(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})?(?: (?:be )?able to)? ${GOES} all the way(?<to> (?:up )?to) #$`),
   new RegExp(`^(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY}| is)? (?:be )?able to ${GOES}(?<to> (?:up )?to)? #$`),
-  new RegExp(`^(?=let |make |the .+ ${MAY} )(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})? ${GOES}(?<to> (?:up )?to)? (?<beyond>#)$`),
+  new RegExp(`^(?=let |make |the .+ ${MAY} )(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})? (?<verb>${GOES})(?<to> (?:up )?to)? (?<beyond>#)$`),
 ];
 const TURNS_OR_GOES = '(?<verb>turn|rotate|go|move|bend|tilt|twist|swing|swivel|slide)(?:e?s)?';
 const BOTH_START = `^(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})?(?: (?:be )?able to)? ${TURNS_OR_GOES}`;
@@ -5937,6 +5937,8 @@ const BOTH_LIMITS = [
   [2, new RegExp(`${BOTH_START}(?: all the way)? from # to #$`)],
 ];
 const SURE_LIMITS = 2; // the first ones can only mean a limit, so there a hinge needs no "degrees"
+const SETS_BOTH = new RegExp(`^limit | only | (?:more|further|wider) than #|# (?:${AT_MOST})$`);
+const MAY_SHAPE = /^(?:bend|tilt|twist)$/; // "the handle should twist 45 degrees" may be about its shape
 
 // The words with # for each of the last `count` sizes, a "minus" before one included, and those sizes. Null when there are fewer.
 function lastSizes(plain, count) {
@@ -5987,7 +5989,8 @@ function bothLimitsSaid(plain, part) {
 // when the unit does not fit the joint, and for "limit the drawer to 60 mm", which may be about its size.
 // "About 90 degrees" counts as 90 degrees, and so does the 90 of "the lid only opens to 90". A slide needs its unit.
 // "The lid should open to 45 degrees" and "let the lid open to 45 degrees" are null too, unless the lid can't go that far yet: that may be where to put it.
-// Where the words name both ends, as bothLimitsSaid() reads them, there is also the other end `from` and the `name` that was said.
+// A joint that goes both ways gets both ends from the sentences that can only mean a limit. Neither end moves away from 0.
+// With both ends, also where the words name them, as bothLimitsSaid() reads them, there is also the other end `from` and the `name` that was said.
 export function limitSaid(plain, part) {
   const both = bothLimitsSaid(plain, part);
   if (both) return both;
@@ -6005,9 +6008,14 @@ export function limitSaid(plain, part) {
     const slides = joint.type === 'slide';
     const unit = size.unit ?? (!slides && i < SURE_LIMITS && bareAngle ? 'deg' : null);
     if (!unit || slides !== Object.hasOwn(MM, unit) || (slides && said.startsWith('limit '))) return null;
+    const at = +toBase(size.value, unit).toFixed(6);
+    if (goesBothWays(joint)) {
+      // "Out" is only one of its two ways.
+      return at > 0 && SETS_BOTH.test(said) && !/ out\b/.test(said) ? { joint, name: m.name, from: Math.max(joint.min, -at), at: Math.min(joint.max, at) } : null;
+    }
+    if (m.verb && MAY_SHAPE.test(m.verb) && isAngleSize(m.name, part, m.verb)) return null;
     // From a closed end that is not 0, "90 degrees" may be counted from there or from 0.
     if (joint.min < 0 || (joint.min > 0 && !m.to?.endsWith(' to'))) return null;
-    const at = +toBase(size.value, unit).toFixed(6);
     return at > (m.beyond ? joint.max : joint.min) ? { joint, at } : null;
   }
   return null;

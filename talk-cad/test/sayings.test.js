@@ -554,7 +554,7 @@ test('one piece is shown alone by its name, or as the one named last', () => {
 });
 
 test('moving, removing, limiting and turning round are listed with a name from the part, only while they work', () => {
-  const NEW = /^(?:move|remove) the |only (?:opens|slides)|the wrong way$/;
+  const NEW = /^(?:move|remove) the |only (?:opens|turns|slides)|the wrong way$/;
   const shows = (state) => listedIn(state).filter((words) => NEW.test(words));
   const box = { ...body, id: 'box' };
   const holes = { ...body, id: 'screw_holes', op: 'cut' };
@@ -573,7 +573,8 @@ test('moving, removing, limiting and turning round are listed with a name from t
   const limits = (more) => shows({ part: partWith([box, lid], [{ ...hinge, ...more }]), pieces: 2 }).filter((words) => /only/.test(words));
   assert.deepEqual(limits({ max: 90 }), ['the lid only opens 45 degrees'], 'it stops at 90 already');
   assert.deepEqual(limits({ type: 'slide', max: 60 }), ['the lid only slides out 50 mm']);
-  assert.deepEqual(limits({ min: -90 }), [], 'which end is meant is not clear');
+  assert.deepEqual(limits({ min: -90 }), ['the lid only turns 90 degrees'], 'both ends');
+  assert.deepEqual(limits({ min: -90, type: 'slide' }), [], 'out is only one of its ways');
   const tied = partWith([box, lid, { ...lid, id: 'flap', group: 'flap' }], [hinge, { ...hinge, id: 'flap_joint', group: 'flap' }]);
   tied.ties = [{ id: 'link', joints: ['lid_joint', 'flap_joint'], ratio: 1 }];
   assert.ok(shows({ part: tied, pieces: 3 }).includes('the flap opens the wrong way'), 'the lid takes the flap along');

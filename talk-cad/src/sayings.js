@@ -1,4 +1,4 @@
-import { workingJoints } from './model.js';
+import { goesBothWays, workingJoints } from './model.js';
 
 const GROW = 'make it a bit bigger';
 const lengthWords = ({ inches }) => `make it ${inches ? '8 inches' : '200 mm'} long and keep the proportions`;
@@ -40,7 +40,7 @@ const pieceNames = (part) => [...new Set(part.features.filter((f) => f.group && 
 
 // A limit that is less than how far the joint goes now, so that saying it changes something.
 function limitWords({ type, group, min, max }) {
-  const [sizes, goes, unit] = type === 'slide' ? [[50, 20, 10, 5, 2], 'slides out', 'mm'] : [[90, 45, 20, 10, 5], 'opens', 'degrees'];
+  const [sizes, goes, unit] = type === 'slide' ? [[50, 20, 10, 5, 2], 'slides out', 'mm'] : [[90, 45, 20, 10, 5], goesBothWays({ min, max }) ? 'turns' : 'opens', 'degrees'];
   const size = sizes.find((v) => v > min && v < max);
   return size ? [`the ${spoken(group)} only ${goes} ${size} ${unit}`] : [];
 }

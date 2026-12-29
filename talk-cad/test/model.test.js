@@ -6288,7 +6288,7 @@ test('a sentence about how far a piece can go gives its joint and the new open e
   for (const [said, want] of Object.entries(cases)) assert.deepEqual(limited(said), want, said);
   for (const said of [
     'Open the lid to 45 degrees', 'the lid should open to 45 degrees', 'the lid is open 90 degrees', 'the lid opens 90', 'the lid opens 90 mm', 'the drawer slides out 60 degrees', 'limit the drawer to 60 mm', 'the drawer slides in 60 mm',
-    'the doors only open 90 degrees', 'the door only opens 90 degrees', 'the window only opens 90 degrees', 'the lid only opens 0 degrees', 'the flap only opens 80 degrees', 'the flap opens to 5 degrees at most', 'the wheel only turns 45 degrees',
+    'the doors only open 90 degrees', 'the door only opens 90 degrees', 'the window only opens 90 degrees', 'the lid only opens 0 degrees', 'the flap only opens 80 degrees', 'the flap opens to 5 degrees at most', 'the wheel turns 45 degrees',
     'does the lid only open 90 degrees', 'the lid only opens 90 degrees when it is empty', 'the lid only opens', 'the lid is 60 mm at most',
     'the drawer only slides out 60', 'the drawer slides out about 60 at most', 'the lid only opens about 90 mm', 'the lid opens about 90', 'limit the lid to 90', 'open the lid to about 45 degrees', 'open the lid to 45', 'does the lid only open to 90',
     'the lid only opens half', 'the lid only opens a quarter', 'the lid only opens 1 1/2', 'the lid only opens to 900', 'the lid only opens to 80 or 90', 'the flap only opens 80',
@@ -6309,6 +6309,35 @@ test('a sentence about how far a piece can go gives its joint and the new open e
     'let the door open to 180 degrees', 'let the doors open to 180 degrees', 'let the window open to 180 degrees', 'let the flap open 120 degrees', 'let the wheel turn to 180 degrees', 'make the lid 180 mm', 'let the lid open to 180 degrees when it is empty',
   ]) assert.equal(limited(said, small), null, said);
   assert.deepEqual(limited('the case opens to 90 degrees at most', part(joint('lid'))), ['lid', 90], 'the whole part, when one piece opens it');
+});
+
+test('a limit on a joint that goes both ways sets both ends, and never gives more room', () => {
+  const armWith = (min, max, more) => ({ ...emptyPart(), name: 'Arm', features: [{ id: 'elbow_body', group: 'elbow' }], joints: [{ id: 'elbow_joint', group: 'elbow', type: 'hinge', min, max, now: 0, ...more }] });
+  const ends = (said, ...way) => {
+    const to = limitSaid(plainWords(said), armWith(...way));
+    return to && [to.from, to.at];
+  };
+  for (const said of [
+    'The elbow only bends 45 degrees.', 'limit the elbow to 45 degrees', 'the elbow bends 45 degrees at most', 'the elbow should bend no more than 45 degrees', "the elbow can't bend more than 45 degrees",
+    'the elbow can only tilt 45 degrees', 'the elbow twists only 45 degrees', 'the elbow swivels 45 degrees max', 'the elbow only turns to 45', 'the elbow bends 45 degrees and no more',
+  ]) {
+    assert.deepEqual(ends(said, -60, 60), [-45, 45], said);
+    assert.deepEqual(ends(said, -30, 60), [-30, 45], said);
+    assert.deepEqual(ends(said, -60, 30), [-45, 30], said);
+    assert.deepEqual(ends(said, -30, 20), [-30, 20], said);
+    assert.deepEqual(ends(said, 0, 120), [undefined, 45], said);
+    assert.equal(ends(said, -60, 0), null, said);
+  }
+  for (const said of [
+    'the elbow should bend 120 degrees', 'the elbow bends 45 degrees', 'the elbow bends up to 45 degrees', 'the elbow should be able to bend to 120 degrees', 'let the elbow bend 120 degrees', 'the elbow should bend all the way to 120 degrees',
+    'the elbow only bends 0 degrees', 'the elbow only bends minus 45 degrees', 'the elbow only bends 45 mm', 'the elbow only bends 45 degrees to the left',
+  ]) assert.equal(ends(said, -60, 60), null, said);
+  assert.deepEqual(ends('the elbow only slides 40 mm', -60, 60, { type: 'slide' }), [-40, 40]);
+  assert.equal(ends('the elbow only slides out 40 mm', -60, 60, { type: 'slide' }), null, 'out is only one of its ways');
+
+  assert.deepEqual(ends('the elbow should bend 120 degrees', 0, 90), [undefined, 120]);
+  const twisted = { ...armWith(0, 20), params: { twist: { label: 'Elbow twist', value: 30, unit: 'deg', source: 'said' } } };
+  assert.equal(limitSaid('the elbow should twist 45 degrees', twisted), null, 'that is its size');
 });
 
 test('a sentence that names both ends of a joint gives them both', () => {

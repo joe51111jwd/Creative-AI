@@ -51,6 +51,25 @@ test('each sentence sets the end at once, brings the piece back inside, and is o
   assert.equal(bench.asked.length, asked);
 });
 
+test('a piece that goes both ways gets both ends, in one undo step', async () => {
+  const elbow = { id: 'elbow_hinge', group: 'elbow', axis: '+Z', at: [0, 0, 0], min: -60, max: 60, now: -50 };
+  const arm = { name: 'Arm', params: {}, notes: [], joints: [elbow], features: [block('base'), block('forearm', { group: 'elbow', at: [0, 0, 20] })] };
+  await bench.page.setInputFiles('#open', { name: 'arm.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: arm })) });
+  const slider = (want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => [i.min, i.max, i.value].join()).join(' ') === w, want);
+  await slider('-60,60,-50');
+  const asked = bench.asked.length;
+  await tell('the elbow only bends 45 degrees');
+  await slider('-45,45,-45');
+  assert.match(await text('#said'), /^The elbow now goes from -45° to 45°/);
+  await tell('limit the elbow to 50 degrees');
+  assert.match(await text('#said'), /^The elbow already goes from -45° to 45°/);
+  await bench.page.click('#undo');
+  await slider('-60,60,-50');
+  assert.equal(bench.asked.length, asked);
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await slidersAre(...START);
+});
+
 test('an answer that was under way does not overwrite the new end', async () => {
   const held = gate();
   bench.answers.push([{ say: 'The lid gets a new pivot.' }, { wait: held.opened }, { joint: { ...lid, at: [0, 20, 19] } }, { note: 'The pivot sits lower.' }]);

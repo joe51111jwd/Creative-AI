@@ -9,7 +9,7 @@ import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, tu
 import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
 import { gearOutline, PLAY as GEAR_PLAY, rackOutline as barOutline } from './gear.js';
-import { gearTooth, rackOutline } from './gear-tooth.js';
+import { gearTooth, rackOutline, ringSpace } from './gear-tooth.js';
 import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
@@ -1210,7 +1210,7 @@ export function createKernel(r) {
         break;
       }
       case 'gear':
-        d = drawGear(gearTooth(s, num));
+        d = drawGear((s.inner ? ringSpace : gearTooth)(s, num));
         break;
       case 'rack':
         d = polyline(rackOutline(s, num));

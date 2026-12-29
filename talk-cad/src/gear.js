@@ -17,8 +17,8 @@ export const PLAY = 0.1; // mm between the teeth of two gears; each gives half o
 
 const involute = (angle) => Math.tan(angle) - angle;
 
-// The outside diameter of a step, as an expression of its sizes.
-export const gearAcross = ({ teeth, module, inside, od }) => (inside ? od : `(${module})*((${teeth})+${2 * TIP})`);
+// The outside diameter of a step or an outline, as an expression of its sizes. The "inner" outline goes out to the roots of a ring.
+export const gearAcross = ({ teeth, module, inside, od, inner }) => (inside ? od : `(${module})*((${teeth})+${2 * (inner ? ROOT : TIP)})`);
 
 // The length of a rack, and its height from the back to the tips, as expressions of its sizes.
 export const rackLong = ({ teeth, module }) => `(${teeth})*(${module})*${Math.PI}`;

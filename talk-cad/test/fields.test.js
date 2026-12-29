@@ -114,7 +114,7 @@ test('other spellings, and fields that are on their way, are known', () => {
   known({ id: 'a', type: 'extrude', depth: 5, shape: rect, within: { axis: '+X', at: [0, 0, 0], shape: rect } });
   known({ id: 'a', type: 'extrude', depth: 5, shape: { kind: 'path', points: [[0, 0], [5, 0], [0, 5]], r: 1 } });
   known({ id: 'a', type: 'extrude', depth: 5, shape: { kind: 'polygon', d: 5, c: [1, 1], angle: 30 } });
-  known({ id: 'a', type: 'extrude', depth: 5, shape: { kind: 'gear', teeth: 24, module: 2, pressure: 25, play: 0.2 } });
+  known({ id: 'a', type: 'extrude', depth: 5, shape: { kind: 'gear', teeth: 24, module: 2, pressure: 25, play: 0.2, inner: true } });
   known({ id: 'a', type: 'extrude', depth: 5, shape: { kind: 'rack', teeth: 10, module: 2, h: 8, pressure: 25, play: 0.2 } });
   known({ id: 'a', type: 'revolve', profile: { start: [0, 0], to: [[5, 0], [0, 5]], r: 1 }, angle: 90 });
   known({ id: 'a', type: 'revolve', profile: [[0, 0], [5, 0, 1], { curve: [[6, 3], [4, 6]], smooth: true }, { arc: [2, 8], via: [3, 7.5] }, [0, 8]] });

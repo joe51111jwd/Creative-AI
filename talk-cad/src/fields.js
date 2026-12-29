@@ -43,7 +43,7 @@ const SHAPES = table({
   slot: 'len! w!',
   polygon: 'sides af/d!',
   belt: 'around! t!',
-  gear: 'teeth! module! pressure play',
+  gear: 'teeth! module! pressure play inner',
   rack: 'teeth! module! h! pressure play',
   path: 'start to/points! r',
   text: 'text! h! case',
@@ -68,7 +68,7 @@ const INSIDE = table({
 });
 
 // Fields that never hold a size: they are true or false, or words.
-const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'side', 'text', 'case', 'outside', 'inside', 'part', 'tie'];
+const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'side', 'text', 'case', 'outside', 'inside', 'part', 'inner', 'tie'];
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isGiven = (v) => (v ?? null) !== null;

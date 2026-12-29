@@ -238,6 +238,9 @@ const insert = (thread, d, long, hole) => ({
   hollows: [{ d: thread, at: [0, 0], from: -long, to: 0 }],
 });
 
+// A round magnet. "at" is the middle of the face that shows, and "axis" points out of the material there: the body lies the other way.
+const magnet = (d, t) => ({ solids: [{ d, at: [0, 0], from: -t, to: 0 }] });
+
 const PARTS = {
   // TowerPro SG90. https://components101.com/sites/default/files/component_datasheet/SG90%20Servo%20Motor%20Datasheet.pdf
   // gives the body as 22.2 x 11.8, 32.2 over the ears and 16 to their underside, and
@@ -380,6 +383,15 @@ const PARTS = {
   'heat-set insert M3': insert(3, 4.6, 5.7, 4),
   'heat-set insert M4': insert(4, 6.3, 8.1, 5.6),
   'heat-set insert M5': insert(5, 7.1, 9.5, 6.4),
+  // Neodymium discs, named by diameter x thickness as they are sold. Their strength is not in the name.
+  'magnet 5x2': magnet(5, 2),
+  'magnet 6x2': magnet(6, 2),
+  'magnet 6x3': magnet(6, 3),
+  'magnet 8x3': magnet(8, 3),
+  'magnet 10x2': magnet(10, 2),
+  'magnet 10x3': magnet(10, 3),
+  'magnet 12x3': magnet(12, 3),
+  'magnet 20x3': magnet(20, 3),
   // The usual lead screw of 8 mm. It is a plain cylinder at its outside diameter: the thread is not drawn.
   'lead screw T8': rod(8),
   // The usual brass nut for an 8 mm lead screw, LSN8x2 in https://github.com/nophead/NopSCADlib/blob/master/vitamins/leadnuts.scad.
@@ -441,6 +453,7 @@ export function boughtPart(name, len) {
 }
 
 const PULLEY = /^pulley (\S+)-(\d+) (\d+)mm$/;
+const MAGNET = /^magnet ([\d.]+)x([\d.]+)$/;
 const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
 
 /**
@@ -452,6 +465,8 @@ export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
   const [, belt, teeth, bore] = part.match(PULLEY) ?? [];
   if (belt) return `${count} ${belt} pulley${plural} with ${teeth} teeth and ${bore === '8' ? 'an' : 'a'} ${bore} mm bore`;
   if (part === 'belt') return `${count} belt${plural} ${len} mm long and ${wide} mm wide`;
+  const [, across, thick] = part.match(MAGNET) ?? [];
+  if (across) return `${count} magnet${plural} ${across} mm wide, ${thick} mm thick`;
   const [, kind, size] = part.match(/^(.+) (.+)$/);
   if (HORNS[part]) return `${count} ${HORNS[part]} horn${plural} for a ${size} servo`;
   const said = size.replace('nema', 'NEMA ').replace(/mm$/, ' mm').replace(/^([\d.]+)x([\d.]+)$/, '$1 to $2 mm');

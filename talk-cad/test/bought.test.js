@@ -81,6 +81,14 @@ const outside = { // from the data sheets and the standards; the screws, rods, p
   'heat-set insert M3': [4.6, 4.6, 5.7],
   'heat-set insert M4': [6.3, 6.3, 8.1],
   'heat-set insert M5': [7.1, 7.1, 9.5],
+  'magnet 5x2': [5, 5, 2],
+  'magnet 6x2': [6, 6, 2],
+  'magnet 6x3': [6, 6, 3],
+  'magnet 8x3': [8, 8, 3],
+  'magnet 10x2': [10, 10, 2],
+  'magnet 10x3': [10, 10, 3],
+  'magnet 12x3': [12, 12, 3],
+  'magnet 20x3': [20, 20, 3],
   'lead screw T8': [8, 8, 12],
   'lead screw nut T8': [22, 22, 15],
   'profile 2020': [20, 20, 12],
@@ -142,6 +150,16 @@ test('the hole for an insert is as wide as its maker says, whatever the gap', ()
   const [low, high] = made(servo('heat-set insert M3')).boundingBox.bounds;
   near(low[2], -5.7);
   near(high[2], 0);
+});
+
+test('a magnet lies behind the face that shows, in a pocket as deep as it is plus the gap', () => {
+  const [low, high] = made(servo('magnet 6x3')).boundingBox.bounds;
+  near(low[2], -3);
+  near(high[2], 0);
+  const plate = { ...block, at: [0, 0, -10], depth: 10 };
+  const pocket = servo('magnet 6x3', { id: 'pocket', op: 'cut', gap: 0.2 });
+  near(measureVolume(made(plate, pocket)), 120 * 80 * 10 - disc(6.4) * 3.2);
+  assert.deepEqual(build(plate, pocket, servo('magnet 6x3', { group: 'magnets' })).problems, []);
 });
 
 test('the opening of every other part still grows by the gap', () => {
@@ -665,7 +683,7 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('which linear rails do i need', slide), 'To buy: 1 MGN9 linear rail 195 long.');
   assert.equal(answer('how many rails and carriages do i need', slide), 'To buy: 1 MGN9 linear rail 195 long, 1 MGN9H carriage.');
   assert.equal(answer('what carriages do i need'), 'The model has no carriages to buy.');
-  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts or inserts to buy.');
+  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, inserts or magnets to buy.');
   const coupled = partOf(servo('coupling 5x8'), servo('screw M3', { id: 'screw', len: 12, at: [40, 0, 0] }));
   for (const words of ['what couplings do i need', 'which shaft couplers do i need to buy']) assert.equal(answer(words, coupled), 'To buy: 1 5 to 8 mm coupling.');
   assert.equal(answer('what couplings do i need'), 'The model has no couplings to buy.');
@@ -678,6 +696,10 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   const melted = partOf(bracket, servo('heat-set insert M3', { group: 'inserts', at: [[0, 0, -4], [20, 0, -4]] }));
   for (const words of ['what do i need to buy', 'what inserts do i need', 'how many heat-set inserts do i need', 'which threaded inserts do i need to buy']) assert.equal(answer(words, melted), 'To buy: 2 M3 heat-set inserts.', words);
   assert.equal(answer('what inserts do i need'), 'The model has no inserts to buy.');
+  const held = partOf(bracket, servo('magnet 6x3', { group: 'magnets', at: [[0, 0, 0], [20, 0, 0], [40, 0, 0], [60, 0, 0]] }));
+  for (const words of ['what do i need to buy', 'what magnets do i need', 'how many disc magnets do i need to buy']) assert.equal(answer(words, held), 'To buy: 4 magnets 6 mm wide, 3 mm thick.', words);
+  assert.equal(answer('what magnets do i need'), 'The model has no magnets to buy.');
+  assert.equal(toBuy([{ part: 'magnet 10x2', count: 1 }]), '1 magnet 10 mm wide, 2 mm thick');
   near(measureVolume(kernel.body()), before);
   assert.deepEqual(kernel.toBuy(part), kernel.buildToPrint(part));
 });

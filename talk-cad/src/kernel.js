@@ -3989,16 +3989,32 @@ export function createKernel(r) {
     return null;
   }
 
+  // What a flat end of a solid has to go on by to lie in the body. In a thin wall its far side comes
+  // out at the back before the near side is in. Then this is only what closes the gap at the front:
+  // the bits that start at the end and run out in the wall. None of them lies behind the wall, where
+  // the end may be out already: there the solid has only a stub, and at the front the most of it.
+  function reachIn(face, solid, body, most) {
+    const dir = unit(face.normalAt().toTuple());
+    const longer = (way) => r.basicFaceExtrusion(face, new r.Vector(dir.map((v) => v * way)));
+    const way = wayIn(face, dir, body, most);
+    if (way !== null) return way ? [longer(way)] : [];
+    const start = face.center.toTuple();
+    const bits = longer(most).cut(body).solids.filter((bit) => {
+      const levels = edgeInfo(bit).flatMap((e) => e.pts).map((p) => dot(add(p, start, -1), dir));
+      return Math.min(...levels) < TOL && Math.max(...levels) < most - TOL;
+    });
+    if (!bits.length) return [];
+    const [front] = solid.cut(body).solids.map((s) => ({ s, size: r.measureVolume(s) })).sort((a, b) => b.size - a.size);
+    return front ? bits.filter((bit) => r.measureDistanceBetween(bit, front.s) < TOL) : [];
+  }
+
   // Where a corner of a flat end just comes out through the wall, the joint runs over slivers
   // that no fillet fits on. This lets such ends go on until they lie in the body, as long as
   // that adds less than the blend itself would. Null when there is none.
   function sinkEnds(joined, body, list, shared, rad) {
     const on = (face) => shared.some((e) => [e.pts[1], e.mid, e.pts[3]].every((p) => r.measureDistanceBetween(r.makeVertex(p), face) < 0.01));
-    const more = list.flatMap((solid) => solid.faces.filter((face) => face.geomType === 'PLANE' && on(face)).flatMap((face) => {
-      const dir = unit(face.normalAt().toTuple());
-      const way = wayIn(face, dir, body, rad);
-      return way ? [r.basicFaceExtrusion(face, new r.Vector(dir.map((v) => v * way)))] : [];
-    }));
+    const more = list.flatMap((solid) => solid.faces.filter((face) => face.geomType === 'PLANE' && on(face))
+      .flatMap((face) => reachIn(face, solid, body, rad)));
     if (!more.length) return null;
     const filled = (1 - Math.PI / 4) * rad * rad * shared.reduce((sum, e) => sum + r.measureLength(e.edge), 0);
     // Measured on the small pieces: the volume of a whole part with smooth surfaces is not exact enough.

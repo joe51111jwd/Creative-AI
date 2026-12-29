@@ -796,13 +796,60 @@ test.slow('a flat curved handle blends into a hollow and a bent body, and with a
 
 test.slow('where only some places of a joint can be blended, those are, with one warning', () => {
   // This wall is thinner than the end of the handle, which comes out on the inside too.
-  const body = { ...mug, hollow: { t: 3, open: '+Z' } };
+  const body = { ...mug, hollow: { t: 3.5, open: '+Z' } };
   const [sharp, soft] = [undefined, 3].map((blend) => kernel.build(part([body, { ...flatHandle, blend }])));
   const own = stepProblems(soft).filter((p) => /blend|sharp|rounded/.test(p[2]));
   assert.equal(own.length, 1);
   assert.match(own[0][2], /^its joint was blended in \d of \d places and left sharp in the rest: /);
   assert.equal(soft.pieces, 1);
   assert.ok(soft.volume > sharp.volume + 60, `${soft.volume} after ${sharp.volume}`);
+});
+
+const wallPlate = (depth, more = {}) => ({ id: 'plate', type: 'extrude', axis: '+Y', at: [0, 0, 0], depth, shape: { kind: 'rect', w: 30, h: 70, r: 6 }, ...more });
+const slanted = (deg, more = {}) => ({ id: 'rod', type: 'cylinder', axis: '-Y', at: [0, 2, 0], d: 10, h: 40, rot: { axis: 'X', deg }, ...more });
+// What a blend of 4 mm adds, and the volume and the problems of the part with it.
+const blendAdds = (body, f) => {
+  const [sharp, soft] = [undefined, 4].map((blend) => {
+    const out = kernel.build(part([body, { ...f, blend }]));
+    return { ...out, solid: kernel.body(), volume: meshVolume(kernel.body()) };
+  });
+  assert.equal(soft.pieces, 1);
+  boxIs(soft, sharp.box);
+  return { soft, sharp, added: soft.volume - sharp.volume };
+};
+
+test('a slanted rod blends into a thin plate as it does into a thick one', () => {
+  for (const deg of [30, 35, -35]) {
+    const [thin, thick] = [5, 15].map((depth) => blendAdds(wallPlate(depth), slanted(deg)));
+    clean(thin.soft);
+    near(thin.soft.box[1][1], 5);
+    near(thin.added, thick.added, 0.01);
+  }
+  near(blendAdds(wallPlate(5), slanted(0)).added, 2 * PI * 16 * (7 - PI / 4 * (9 - 16 / (3 * PI))), 0.01);
+});
+
+test('a bent tube blends into a thin plate as it does into a thick one', () => {
+  const tube = { id: 'rod', type: 'tube', smooth: true, d: 10, path: [[0, 2, 10], [0, -20, -5], [0, -40, 0], [0, -45, 20]] };
+  const [thin, thick] = [5, 15].map((depth) => blendAdds(wallPlate(depth), tube));
+  near(thin.added, thick.added, 0.02);
+  assert.doesNotMatch(JSON.stringify(thin.soft.problems), /left sharp/);
+});
+
+test('a slanted rod blends into the wall of a hollow body, with nothing new inside', () => {
+  const box = { id: 'box', type: 'extrude', axis: '+Z', depth: 60, shape: { kind: 'rect', w: 60, h: 60 }, hollow: { t: 5, open: '+Z' } };
+  const { soft, sharp, added } = blendAdds(box, slanted(35, { at: [0, -28, 30] }));
+  clean(soft);
+  assert.ok(added > 150, `the blend added ${added}`);
+  const space = makeBox([-24.9, -24.9, 5.1], [24.9, 24.9, 59]);
+  near(measureVolume(soft.solid.intersect(space)), measureVolume(sharp.solid.intersect(space)));
+});
+
+test('a slanted rod whose end comes out in a narrow bore is not made longer there', () => {
+  const pipe = { id: 'pipe', type: 'cylinder', d: 16, h: 60, hollow: { t: 6, open: ['+Z', '-Z'] } };
+  const { soft, sharp, added } = blendAdds(pipe, { id: 'rod', type: 'cylinder', axis: '+X', at: [3, 0, 30], d: 6, h: 40, rot: { axis: 'Y', deg: 40 } });
+  assert.ok(added > 20, `the blend added ${added}`);
+  const farHalf = makeBox([-1.9, -1, 10], [0, 1, 50]);
+  near(measureVolume(soft.solid.intersect(farHalf)), measureVolume(sharp.solid.intersect(farHalf)));
 });
 
 test('a blend softens only the line where the two meet, at every copy', () => {

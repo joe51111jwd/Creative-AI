@@ -1375,7 +1375,7 @@ test('a size is changed at once by a verb such as increase or reduce', () => {
     'lower the base by 2 mm', 'raise the base to 10 mm', // may move it
     'increase the slot by 5 mm', 'cut the wall by 1 mm', 'increase it by 5 mm', // no known size
     'increase the length by 10 mm?', 'should I reduce the width by 5 mm', "don't increase the length by 10 mm",
-    'reduce the length by half', 'increase the length by 3/8',
+    'increase the length by 3/8',
     'increase the length by 10 mm at the end', 'increase the length and width by 5 mm', 'increase the length by 10 mm and reduce the width by 5 mm', 'increase the length to 120 mm on the left',
   ];
   for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
@@ -1806,6 +1806,55 @@ test('a size is changed at once by a factor or a percentage', () => {
   assert.equal(quickEdit('double wall thickness', withParams({ t: size('Wall thickness', 2), d: size('Double wall gap', 4) })), null, 'the name of a size, not a verb');
   assert.equal(quickEdit('undo twice', p), null);
   assert.equal(stepsToUndo('undo twice'), 2);
+});
+
+test('a size is changed at once by a fraction of itself', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'said'), t: size('Wall thickness', 3), s: size('Slot width', 0.5, 'in', 'measured'), a: size('Tilt angle', 30, 'deg'), d: size('Hole diameter', 6), n: size('Holes', 3, '') });
+  const cases = [
+    ['cut the length in half', 'l', 80],
+    ['Okay, can you cut the length in half please', 'l', 80],
+    ['cut the length by half', 'l', 80],
+    ['reduce the length by half', 'l', 80],
+    ['cut the overall length of the part in half', 'l', 80],
+    ['cut the tilt angle in half', 'a', 15],
+    ['cut the slot width in half', 's', 0.25],
+    ['reduce the length by a third', 'l', 106.666667],
+    ['reduce the length by two thirds', 'l', 53.333333],
+    ['make it a third longer', 'l', 213.333333],
+    ['a third longer', 'l', 213.333333],
+    ['make the wall thickness double', 't', 6],
+    ['make the width triple', 'w', 150],
+  ];
+  const inMillimetres = [
+    ['make the length a quarter longer', 'l', 200],
+    ['increase the wall by a quarter', 't', 3.75],
+    ['make the wall a quarter thinner', 't', 2.25],
+    ['make the hole a quarter bigger', 'd', 7.5],
+    ['take a quarter off the width', 'w', 37.5],
+    ['add a quarter to the length', 'l', 200],
+  ];
+  const line = (param, value) => ({ param, value, unit: p.params[param].unit, source: p.params[param].source, label: p.params[param].label });
+  for (const [said, param, value] of cases) for (const shown of ['mm', 'in']) assert.deepEqual(quickEdits(said, p, shown), [line(param, value)], said);
+  for (const [said, param, value] of inMillimetres) {
+    assert.deepEqual(quickEdits(said, p), [line(param, value)], said);
+    assert.equal(quickEdits(said, p, 'in'), null, `${said}: it may be a quarter of an inch`);
+  }
+  for (const [said] of [...cases, ...inMillimetres]) assert.equal(quickEdits(`${said}?`, p), null, `${said}?`);
+  assert.deepEqual(quickEdits('cut the length in half and make the wall a third thicker', p)?.map((l) => [l.param, l.value]), [['l', 80], ['t', 4]]);
+
+  assert.equal(quickEdit('make the wall half a millimetre thicker', p).value, 3.5, 'an amount');
+  assert.equal(quickEdit('make the slot a quarter inch wider', p).value, 0.75, 'an amount');
+  assert.equal(quickEdit('make it a quarter inch longer', p).value, 166.35, 'an amount');
+
+  const toClaude = [
+    'cut it in half', 'slice it in half', 'cut the box in half', 'cut the wall in half', 'cut the holes in half', 'increase the holes by a third', // no known size
+    'make it 1.5 times longer', 'make the length one and a half times longer', 'make the length an eighth longer', 'reduce the wall by a sixteenth', // not clear
+    'reduce the length to a third', 'the length is a third too short', 'the length is a third longer', "don't cut the length in half", 'should the length be a third longer',
+    'cut the length in half at the end', 'cut the length and width in half', 'increase the wall by half a', 'make the wall a third longer', 'make it a third bigger', 'make it double', 'make the wall double', 'make it half longer', 'make the wall thickness half thicker',
+    'half', 'a third', 'make the width half', 'cut the length in half instead',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
 });
 
 test('a size gets a little bigger or smaller at once without a number', () => {

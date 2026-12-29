@@ -1280,6 +1280,14 @@ const THIS_ONE = new RegExp(`(?<=(?:^| )(?:this|that)) one(?=${POINTED} )`); // 
 // "Half", "two thirds", but not "two and a half" or "3/8".
 const onlyFraction = (said) => said.some((t) => Object.hasOwn(DENOM, t)) && !said.includes('and');
 
+// Whether a fraction without a unit is one of the present size: "a third longer", "reduce it by half". An eighth is mostly
+// one of an inch, and so may "a quarter longer" be on a page in inches. "By half a" was cut off before its unit.
+const SHARES = new Set([2, 3, 4]);
+function isShare(said, fallbackUnit) {
+  if (!onlyFraction(said) || !said.every((t) => !Object.hasOwn(DENOM, t) || SHARES.has(DENOM[t])) || /^an?$/.test(said.at(-1))) return false;
+  return fallbackUnit !== 'in' || said.join(' ') === 'half' || !workshopFraction(said);
+}
+
 // Label words that people leave out when they speak.
 const GENERAL = new Set(['overall', 'total', 'thickness', 'diameter']);
 
@@ -1487,6 +1495,7 @@ function roundedMeant(piece, part) {
 // The sentences that multiply a size by the # in them. "The arm is twice as long" may only describe it.
 const TIMES_AS = /^(?:(?:make )?(?<piece>.+?)(?: should be)? )?# (?<times>times )?as (?<word>\w+)$/;
 const TIMES_VERB = /^(?<verb>double|triple|halve) (?<piece>.+)$/;
+const MADE_TIMES = /^make (.+) (double|triple)$/; // "make the wall thickness double"
 const TIMES = { double: 2, triple: 3, halve: 0.5 };
 const WHOLE_PART = new Set(['it', 'the part', 'the model', 'the whole thing', 'the whole part', 'the whole model']);
 
@@ -1677,7 +1686,7 @@ function changedByFactor(text, part, asked) {
   const { words: w, sizes } = readSizes(text.replace(/\btwice\b/gi, 'two times'));
   if (sizes.length > 1 || QUESTION.test(w.join(' '))) return null;
   const [size] = sizes;
-  const said = bareSentence(size ? [...w.slice(0, size.from), '#', ...w.slice(size.to)] : w);
+  const said = size ? bareSentence([...w.slice(0, size.from), '#', ...w.slice(size.to)]) : bareSentence(w).replace(MADE_TIMES, '$2 $1');
   const { piece = 'it', times, word, verb } = (size ? TIMES_AS : TIMES_VERB).exec(said)?.groups ?? {};
   if (!verb && (!Object.hasOwn(TOO_MUCH, word ?? '') || size.unit || !(times || size.value < 1))) return null;
   const kinds = verb ? [] : TOO_MUCH[word];
@@ -1693,13 +1702,19 @@ function changedByFactor(text, part, asked) {
   return meant && changedLine(meant, meant[1].value * (verb ? TIMES[verb] : size.value));
 }
 
-// "Make the wall 1 mm thinner" or "10 percent thinner" as the new size, when it names exactly one known size
+const IN_HALF = /^(?<cut>(?:cut|reduce|decrease) .+) in #$/;
+
+// "Make the wall 1 mm thinner", "10 percent thinner" or "a quarter thinner" as the new size, when it names exactly one known size
 // that the word fits. "Reduce the width to 40 mm" says the size itself. "Make it 10 mm longer" is about the overall length.
 function changedBy(text, w, size, part, fallbackUnit, asked) {
   const { value, unit, from, to } = size;
   if (text.includes('?')) return null;
-  const percent = !unit && w[to] === 'percent';
-  const sentence = bareSentence([...w.slice(0, from), '#', ...w.slice(percent ? to + 1 : to)]);
+  const fraction = !unit && isShare(w.slice(from, to), fallbackUnit);
+  const percent = fraction || (!unit && w[to] === 'percent');
+  const share = fraction ? value : value / 100;
+  const heard = bareSentence([...w.slice(0, from), '#', ...w.slice(percent && !fraction ? to + 1 : to)]);
+  const sentence = fraction && value === 0.5 ? heard.replace(IN_HALF, '$<cut> by #') : heard; // "cut the length in half"
+  if (fraction && value === 0.5 && /# \w+$/.test(sentence)) return null; // "half longer" may be half as long, or half a millimetre
   const said = percent && sentence.startsWith('#') ? `it ${sentence}` : sentence; // "10 percent longer"
   for (const [pattern, up, down] of BY_AMOUNT) {
     const { piece, word, verb, how, cuts, adds, brings } = pattern.exec(said)?.groups ?? {};
@@ -1715,8 +1730,8 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
       ? sizeToMultiply(all, named, word, kinds)
       : sizeMeant(unit ? all.filter(([, p]) => p.unit) : all, named, word, kinds, !unit && !kinds.length);
     // "Bring the shelf down by 5 mm" may move it.
-    const mayLack = !percent && (adds || PLAIN_CHANGES.has(verb) || (brings && how === 'to'));
-    const near = !byName && mayLack ? sizesNamed(unit ? all.filter(([, p]) => p.unit) : all, named, (t) => GENERAL.has(t), !unit) : [];
+    const mayLack = PLAIN_CHANGES.has(verb) || (!percent && (adds || (brings && how === 'to')));
+    const near = !byName && mayLack ? sizesNamed(unit || percent ? all.filter(([, p]) => p.unit) : all, named, (t) => GENERAL.has(t), !unit) : [];
     const meant = byName ?? (WHOLE_PART.has(piece) ? overallMeant(all, OF_WHOLE[verb] ?? kinds, asked) : near.length === 1 ? near[0] : null);
     if (!meant) return null;
     const clear = (line) => (line && near.length && !isNear(line, meant[1]) ? null : line);
@@ -1729,7 +1744,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
       const [now, next] = [toBase(p.value, p.unit), toBase(line.value, line.unit)];
       return (grows ? next > now : next < now) ? clear(line) : null;
     }
-    if (percent) return changedLine(meant, p.value * (1 + (grows ? value : -value) / 100));
+    if (percent) return clear(changedLine(meant, p.value * (1 + (grows ? share : -share))));
     const isLength = Object.hasOwn(MM, p.unit);
     if (unit && (isLength ? !Object.hasOwn(MM, unit) : unit !== p.unit)) return null;
     // The present size does not tell whether "3/8 longer" is in inches, as it does for a whole size.
@@ -1809,7 +1824,7 @@ function hasOthers(name, part) {
 // changedByFactor(). "A little thicker" is worked out by changedBySome(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
 // "two more ribs" changes it, see countChangedBy(), and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
 // Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
-// a "half" without a unit, which may mean half of the present size, and a
+// a "half" without a unit, unless it clearly changes the present size, see isShare(), and a
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
 // have a few more words around it, see readOff(). The words of a request or a
 // correction are taken off first, see asStatement(), and so is "instead", see asPlainSize(). Of two numbers, one must be the
@@ -1902,7 +1917,8 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
   if (sizes.length !== 1) return null;
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;
-  if (QUESTION.test(w.join(' ')) || (!unit && onlyFraction(w.slice(from, to)))) return null;
+  if (QUESTION.test(w.join(' '))) return null;
+  if (!unit && onlyFraction(w.slice(from, to))) return isShare(w.slice(from, to), fallbackUnit) ? changedBy(text, w, sizes[0], part, fallbackUnit, asked) : null;
   if (inKind(w, to - 1)) return null;
   const counts = countsMeant(w, sizes[0], part);
   if (counts) {

@@ -2299,7 +2299,7 @@ function useReading() {
   const scaled = setSize(hit[0], () => {
     s.part.params[hit[0]] = { label: hit[1].label, value: reading.value, unit: reading.unit, source: 'tap' };
   });
-  s.talk.push({ who: 'person', text: `${hit[1].label} measures ${reading.value} ${reading.unit}.`, size: hit[0] });
+  s.talk.push({ who: 'person', text: `${hit[1].label} measures ${reading.value} ${reading.unit}.`, size: [hit[0]] });
   say(`${hit[1].label} is ${reading.value} ${reading.unit}.${scaled}`);
   settleAsk(hit[0]);
   save();

@@ -1140,13 +1140,14 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   return saidLine(hits[0][0], sizes[0], w, part, fallbackUnit);
 }
 
-const COMMA = /(?<!\d),|,(?!\d)/; // not the one in "1,200"
+const COMMA = /(?<!\d),|,(?!\d)|\.(?=\s+[A-Z])/; // or the end of a sentence, but not the comma in "1,200"
 const CHANGES = new Set(['add', 'take', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
 const STARTS = new Set(['make', 'set', 'change', ...CHANGES]);
 const firstVerb = (w) => w.find((t) => STARTS.has(t) || !FILLER.has(t));
 
 // "It's 160 mm long, 60 wide and 30 tall" as pieces with one size each, or null when it does not come apart
-// like that. A piece that begins with its number gets the words before the number of the piece ahead of it:
+// like that. A piece also ends after a word such as "long" behind its number: "160 long 60 wide".
+// A piece that says nothing before its number, or only "it is", gets the words before the number of the piece ahead of it:
 // "the base is 60 wide and 40 long" is about the base twice. "Reduce" and the like count for the later pieces too.
 function splitSizes(text) {
   const pieces = [];
@@ -1158,10 +1159,11 @@ function splitSizes(text) {
     if (!sizes.length && w.every((t) => FILLER.has(t))) return loose.push(...w);
     if (sizes.length !== 1) return false;
     const [{ from, to }] = sizes;
-    const before = [...loose, ...w.slice(0, from)];
+    const lead = w.slice(0, from);
     const verb = firstVerb(start);
-    if (!from) before.unshift(...start);
-    else if (CHANGES.has(verb) && !STARTS.has(firstVerb(before))) before.unshift(verb);
+    const follows = start.length > 0 && lead.every((t) => FILLER.has(t)) && !QUESTION.test(lead.join(' '));
+    const before = follows ? [...start, ...loose] : [...loose, ...lead];
+    if (!follows && CHANGES.has(verb) && !STARTS.has(firstVerb(before))) before.unshift(verb);
     pieces.push({ text: [...before, ...w.slice(from)].join(' '), units: w.slice(from, to).map((t) => UNIT_WORDS[t]).filter((u) => u && u !== 'deg'), bare: !sizes[0].unit });
     start = before;
     loose = [];
@@ -1169,11 +1171,13 @@ function splitSizes(text) {
   };
   for (const chunk of text.split(COMMA)) {
     const { words: w, sizes } = readSizes(chunk);
+    const cuts = sizes.slice(0, -1).filter(({ to }, k) => Object.hasOwn(DESCRIBES, w[to]) && !w.slice(to, sizes[k + 1].from).includes('and')).map(({ to }) => to + 1);
     let from = 0;
     for (let i = 0; i <= w.length; i++) {
-      if (i < w.length && (w[i] !== 'and' || sizes.some((size) => i > size.from && i < size.to))) continue;
+      const cut = cuts.includes(i);
+      if (!cut && i < w.length && (w[i] !== 'and' || sizes.some((size) => i > size.from && i < size.to))) continue;
       if (!add(w.slice(from, i))) return null;
-      from = i + 1;
+      from = cut ? i : i + 1;
     }
   }
   return pieces.length > 1 ? pieces : null;

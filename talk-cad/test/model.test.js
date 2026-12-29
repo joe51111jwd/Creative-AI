@@ -899,6 +899,59 @@ test('a size given for the whole part changes the overall size of that kind', ()
   }
 });
 
+test('sizes in one sentence are told apart without a comma too, and "it" is what was named before', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ l: size('Overall length', 150), w: size('Overall width', 50), h: size('Overall height', 25), t: size('Wall thickness', 2), al: size('Arm length', 50), aw: size('Arm width', 12), a: size('Tilt angle', 30, 'deg'), d: size('Hole diameter', 6), n: size('Hole count', 4, '') });
+  const edits = (...args) => quickEdits(...args)?.map((line) => [line.param, line.value, line.unit]) ?? null;
+  const mm = (sizes) => Object.entries(sizes).map(([name, value]) => [name, value, 'mm']);
+  const whole = mm({ l: 160, w: 40, h: 30 });
+  const cases = [
+    ['it is 160 long, 40 wide and 30 tall', whole],
+    ['it is 160 long 40 wide and 30 tall', whole],
+    ['It is 160 long, and it is 40 wide, and is 30 tall.', whole],
+    ['160 long 40 wide 30 tall', whole],
+    ['the whole thing is 160 long, 40 wide and 30 mm tall', whole],
+    ['length 160, width 40, height 30', whole],
+    ['the wall is 3 mm and the length is 150 mm', mm({ t: 3, l: 150 })],
+    ['The wall is 3 mm. The length is 150 mm.', mm({ t: 3, l: 150 })],
+    ['the arm is 60 long and 10 wide', mm({ al: 60, aw: 10 })],
+    ['the arm is 60 long and it is 10 wide', mm({ al: 60, aw: 10 })],
+    ['the wall is two and a half and the width is forty and a half', mm({ t: 2.5, w: 40.5 })],
+    ['make the length 10 mm longer and the width 5 mm wider', mm({ l: 160, w: 55 })],
+    ['add 10 mm to the length and 5 mm to the width', mm({ l: 160, w: 55 })],
+    ['the overall length is 6 feet 2 inches and the width is 2 inches', [['l', 74, 'in'], ['w', 2, 'in']]],
+    ['the tilt angle is 45 and the width is 40 mm', [['a', 45, 'deg'], ['w', 40, 'mm']]],
+    ['the width is 40 and the tilt angle is 45 degrees', [['w', 40, 'mm'], ['a', 45, 'deg']]],
+  ];
+  for (const [said, want] of cases) assert.deepEqual(edits(said, p), want, said);
+  assert.deepEqual(edits('it is 6 long and 2 wide', p, 'in'), [['l', 6, 'in'], ['w', 2, 'in']]);
+
+  const toClaude = [
+    'the wall is 3 mm and add a hole 5 mm from the edge', 'it is 160 long, 40 wide and round at the end', 'it is 160 long, 40 wide and 30 tall at the back', 'it is 160 long at the base, 40 wide',
+    '160 by 40 by 30', 'it is 160 by 40 by 30', 'it is 160 by 40 wide and 30 tall', 'it is 160, 40 and 30',
+    'the wall is 3 mm and the wall is 4 mm', 'the wall is 3 or 4', 'the wall is between 3 and 4', 'the length and width are 160 and 40',
+    'is it 160 long and 40 wide', 'it is 160 long and is it 40 wide', 'it is 160 long and 40 wide?', 'it is 160 long and not 40 wide',
+    'it is 16 long, 4 wide and 3 cm tall', 'the part is 16 cm long, 4 wide and 30 mm tall', 'the part is 2 long and 1 m wide', // which unit?
+    'the holes are 4 and the wall is 3 mm', // may be how many
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+
+  assert.deepEqual(quickEdits('the width is 45', p), [quickEdit('the width is 45', p)]);
+  assert.equal(quickEdits('45', p), null);
+  assert.deepEqual(edits('it is 160 long, 40 wide and 30 tall', p, 'mm', ['w']), whole, 'one of them answers the question');
+  assert.deepEqual(edits('it is 160 long and 40 wide', p, 'mm', ['aw']), null, 'it may be the arm that Claude asked about');
+  assert.deepEqual(edits("it's 11, and 60 long", p, 'mm', ['aw']), null, 'so may the second size');
+});
+
+test('sizes given together are all kept, and the longest scales the other guesses', () => {
+  const guess = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  for (const said of ['it is 85 long and 30 wide', 'it is 30 wide and 85 long']) {
+    const p = withParams({ l: guess('Overall length', 170), w: guess('Overall width', 70), t: guess('Wall thickness', 4) });
+    assert.deepEqual(applySizes(p, quickEdits(said, p), 170), ['t'], said);
+    assert.deepEqual(Object.values(p.params).map((x) => [x.value, x.source]), [[85, 'said'], [30, 'said'], [2, 'guess']], said);
+  }
+});
+
 test('several sizes in one sentence are all changed at once, or none is', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 150), w: size('Overall width', 50), h: size('Overall height', 25), t: size('Wall thickness', 4), d: size('Hole diameter', 6), a: size('Tilt angle', 30, 'deg'), bw: size('Base width', 70), bl: size('Base length', 90) });

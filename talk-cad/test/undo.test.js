@@ -122,6 +122,36 @@ test('the first real length scales the guessed sizes and plain numbers along, an
   await dimsAre('170 mm', '40 mm', '10 mm');
 });
 
+test('all the sizes in one sentence change at once, and one undo takes them back', async () => {
+  await bench.page.click('#new');
+  await count(0);
+  const param = (name, value, label) => ({ param: name, value, unit: 'mm', source: 'guess', label });
+  await told('there is a tray', [
+    { say: 'A tray.' }, param('l', 150, 'Overall length'), param('w', 50, 'Overall width'), param('h', 25, 'Overall height'), param('wall', 2, 'Wall thickness'),
+    { feature: { id: 'tray', type: 'extrude', depth: 'h', shape: { kind: 'rect', w: 'l', h: 'w' } } },
+    { feature: { id: 'lip', type: 'extrude', at: [0, 0, 'h'], depth: 'wall', shape: { kind: 'rect', w: 10, h: 10 } } },
+    { ask: 'How wide is it?', params: ['w'] },
+  ]);
+  await dimsAre('150 mm', '50 mm', '27 mm');
+  const asked = spoken().length;
+  await speak('it is 160 long 40 wide and 30 tall');
+  await saidIs('Overall length is 160 mm, overall width is 40 mm and overall height is 30 mm. The other guesses were scaled to match.');
+  await until(() => document.querySelector('#ask-text').textContent === 'Next, measure this: wall thickness.');
+  await bench.page.click('#undo');
+  await dimsAre('150 mm', '50 mm', '27 mm');
+  await speak('the wall is 3 mm and the length is 75 mm');
+  await dimsAre('75 mm', '25 mm', '15.5 mm');
+  await bench.page.click('#undo');
+  await dimsAre('150 mm', '50 mm', '27 mm');
+  await wait(1500); // longer than it waits before asking about words
+  assert.equal(spoken().length, asked, 'nothing was sent');
+
+  const both = 'the wall is 3 mm and add a hole 5 mm from the edge';
+  await told(both, [{ say: 'Seen.' }]);
+  assert.ok(spoken().at(-1).prompt.includes(`NEW words:\n${both}\n`));
+  await dimsAre('150 mm', '50 mm', '27 mm');
+});
+
 test('several sizes in one sentence change at once without a request, and one undo takes them all back', async () => {
   await bench.page.click('#new');
   await count(0);

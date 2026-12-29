@@ -288,6 +288,42 @@ test('every joint goes back to its start by one command, on an arm and on a box 
   assert.equal(commandsWith({ ...arm, asks: 'Which position is this?' })('home position'), false, 'an answer');
 });
 
+test('joints go to zero by one command, all of them or those of one piece', () => {
+  const hinge = (id, group, more) => ({ ...joint, id, group, type: 'hinge', min: -60, max: 60, now: 20, ...more });
+  const armWith = (joints, more = {}) => ({ ...partWith([body, ...joints.map(({ group }) => ({ ...lid, id: `${group}_body`, group }))], joints), name: 'Robot arm', ...more });
+  const joints = [
+    hinge('base_turn', 'turn'), hinge('shoulder', 'upper', { min: -90, max: 0, now: -30 }), hinge('elbow', 'fore', { min: 15, max: 120, now: 40 }), hinge('knee', 'shin', { min: -80, max: -10, now: -40 }),
+    hinge('wrist_tilt', 'wrist'), hinge('wrist_twist', 'roll'), hinge('tray_slide', 'tray', { type: 'slide', min: 0, max: 40 }),
+  ];
+  const arm = armWith(joints);
+  const zeroed = (said, part = arm) => {
+    const to = model.resetAsked(model.plainWords(said), part);
+    return to && Object.fromEntries(to.joints.map((j, i) => [j.id, to.places[i]]));
+  };
+  const all = { base_turn: 0, shoulder: 0, elbow: 15, knee: -10, wrist_tilt: 0, wrist_twist: 0, tray_slide: 0 };
+  for (const said of ['Set all joints to zero.', 'zero all the joints', 'set every joint back to zero', 'Can you move all of the joints to zero, please?', 'put everything to zero', 'zero everything', 'set all joints to 0', 'zero the robot arm']) assert.deepEqual(zeroed(said), all, said);
+  for (const [said, want] of [
+    ['move the shoulder back to zero', { shoulder: 0 }], ['set the elbow to zero', { elbow: 15 }], ['Zero the elbow.', { elbow: 15 }], ['turn the knee to zero', { knee: -10 }], ['set the base to zero', { base_turn: 0 }],
+    ['zero the wrist', { wrist_tilt: 0, wrist_twist: 0 }], ['turn the wrist to zero', { wrist_twist: 0 }], ['zero the shoulder and the elbow', { shoulder: 0, elbow: 15 }], ['set the tray to zero', { tray_slide: 0 }],
+  ]) assert.deepEqual(zeroed(said), want, said);
+
+  const tied = armWith(joints.slice(0, 3), { ties: [{ id: 'gears', joints: ['shoulder', 'elbow'], ratio: 1 }] });
+  assert.deepEqual(zeroed('set all joints to zero', tied), { base_turn: 0, shoulder: 0 }, 'the tie takes the elbow along');
+
+  const params = { ...arm.params, gap: { label: 'Gap', value: 2, unit: 'mm', source: 'said' }, bend: { label: 'Elbow angle', value: 20, unit: 'deg', source: 'said' } };
+  const sized = armWith(joints, { params });
+  for (const said of ['set the gap to zero', 'set the wall to zero', 'zero the gap', 'set the elbow to zero']) assert.equal(zeroed(said, sized), null, said);
+  for (const said of ['set the wall to zero', 'set it to zero', 'turn the tray to zero', 'set all joints to zero degrees', 'set the tray to 0 degrees', 'set the elbow to 30', 'set the elbow to zero and make it red', 'zero']) assert.equal(zeroed(said), null, said);
+  assert.deepEqual(zeroed('set all joints to zero degrees', armWith(joints.slice(0, 2))), { base_turn: 0, shoulder: 0 });
+
+  const { runs, splits } = appWith({ part: arm, pieces: 8 });
+  for (const said of ['Set all joints to zero.', 'move the shoulder back to zero', 'set the elbow to zero', 'zero all the joints']) {
+    assert.equal(runs(said), 'resetJoints', said);
+    assert.equal(commandsWith(STATES[0])(said), false, `${said}, without joints`);
+  }
+  assert.deepEqual(splits('Zero the elbow and make the wall 3 mm'), ['zero the elbow', 'make the wall 3 mm']);
+});
+
 test('going back to how it was, starting over and putting a lid back are no reset of the joints', () => {
   const box = STATES[12];
   const { runs } = appWith(box);

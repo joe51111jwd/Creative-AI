@@ -1473,8 +1473,9 @@ function straighten(name) {
   moveJoints(joints, joints.map(closedPlace), name, 'straight');
 }
 
-// The same after "reset the arm" or "home position", also for joints that only go one way.
-function resetJoints({ name, joints }) {
+// The same after "reset the arm" or "home position", also for joints that only go one way, or to the places that "zero the elbow" gives.
+function resetJoints({ name, joints, places }) {
+  if (places) return swingPartly({ name, joints, places });
   moveJoints(joints, joints.map(closedPlace), name, 'at the start position');
 }
 

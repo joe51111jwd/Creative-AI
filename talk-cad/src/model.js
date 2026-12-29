@@ -5541,11 +5541,19 @@ const RESETS = [
   /^put the (?<whole>.+) back$/,
 ];
 const RESETS_ALONE = new RegExp(`^(?:(?:back )?to )?(?:(?:the|its) )?${START_PLACE}$`);
+const ZEROED = '(?:(?:(?:all|every|each)(?: of)?(?: the| its)?|the|its) (?:joints|joint angles)|(?:every|each) joint|everything|the (?<name>.+?))';
+const TO_ZERO = [
+  new RegExp(`^(?<verb>set|move|put|turn|bring|send) ${ZEROED}(?: back)? to (?:zero|0)(?<degrees>°| degrees?)?$`),
+  new RegExp(`^(?<verb>zero) ${ZEROED}$`),
+];
 
 // What "reset the arm", "go back to the start position" or "home position" sends back to its closed place, as { name, joints }: all that no tie moves,
 // or for the name of a moving piece only that. `bare` is true for words without a verb, which may also answer a question or begin a description.
 // "Put the lid back" is null, as it is about a lid that is gone, and so is "put the arm back" while that is hidden. Null too when nothing named moves.
+// "Set all joints to zero" and "zero the elbow" give `places` as well, see zeroedTo().
 export function resetAsked(plain, part) {
+  const zeroed = zeroedTo(plain, part);
+  if (zeroed) return zeroed;
   const bare = RESETS_ALONE.test(plain);
   const said = bare ? {} : RESETS.map((way) => way.exec(plain)).find(Boolean);
   if (!said) return null;
@@ -5554,6 +5562,25 @@ export function resetAsked(plain, part) {
   if (whole && (isPiece || !meansWhole(whole, part) || stepsNamed(whole, part).some((f) => f.off))) return null;
   const joints = jointsReset(name ?? whole, part);
   return joints.length ? { name: name ?? whole, joints, bare } : null;
+}
+
+// "Set all joints to zero", "move the shoulder back to zero" or "zero the elbow": the joints, and as `places` 0 for each, or its end nearest to that.
+// This is not always the closed place: a joint from -90 to 0 is closed at -90.
+// Null when nothing named moves, as in "set the gap to zero", when the name is also that of an angle, and for degrees or "turn" with a slide.
+function zeroedTo(plain, part) {
+  const { verb, name, degrees } = TO_ZERO.map((way) => way.exec(plain)).find(Boolean)?.groups ?? {};
+  if (!verb || (name && verb !== 'turn' && isAngleSize(name, part, verb))) return null;
+  const joints = name ? jointsZeroed(verb, name, { ...part, name: '' }) : freeJoints(part);
+  if (!joints.length || ((degrees || (name && verb === 'turn')) && joints.some((j) => j.type === 'slide'))) return null;
+  return { name: name ?? 'everything', joints, places: joints.map((j) => within(j, 0)), bare: false };
+}
+
+// Where the verb leaves open which joint of a piece is meant, it is each of them: "zero the wrist" is for "wrist_tilt" and "wrist_twist".
+function jointsZeroed(verb, name, part) {
+  if (AN_ARM.test(plain(name)) && !jointsCalled(name, part).length) return freeJoints(part);
+  const chosen = jointsOfVerb(verb, name, part);
+  if (chosen.length) return chosen;
+  return withoutTakenAlong([...new Set([...jointsOfOne(name, part), ...workingJoints(part).filter((j) => isMovementOf(name, j))])], part);
 }
 
 // A moving piece goes before a part with that word in its name: "the lid" of a "Lid box" is only the lid.

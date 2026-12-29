@@ -1511,3 +1511,48 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: build of 40 teeth, module 2, height 10, bore 6, in seconds of processor time, first and second build in one process on a very busy Mac (load above 100): straight 0.70 and 0.31, helix 20 1.12 and 0.64, herringbone 20 0.79 and 0.76, helix 45 0.50 and 0.48. Cut out of a disc 100 across: straight 1.2 and 0.9, helix 20 3.5 and 2.3
 - Brief conflicts or change requests: none
 - Next step: `turn` in the rule for two meshing gears fits only gears that start at the same height; the prompt says so, but nothing warns when slanted ones do not
+
+### Entry 050
+- Date: 2026-12-29 15:30 PST
+- Agent: Claude Code
+- Goal: measure on the stapler session what one full question per sentence brings, T-043f-1, part of C-043f (card #1168)
+- What changed: no app code. One row in talk-cad/TRIED.md, a note under C-043f in CHECKLIST.md, this entry
+- Result: **6 s in the middle: no** (6.3 and 7.4 s). **15 s at worst: no** (66.3 and 62.8 s). The score is kept within what runs differ
+- Every run, recording 20261228-191812. Old is b3828a7c, new is de6012d6. Times in seconds, middle / worst:
+
+| | Old 1 | New 1 | Old 2 | New 2 |
+| --- | --- | --- | --- | --- |
+| Load of the Mac (18 cores) | 120 to 292 | same | 140 to 211 | same |
+| Asks for a change: to change | 12.0 / 51.9 | 6.3 / 66.3 | 14.6 / 40.4 | 7.4 / 62.8 |
+| of these, changed nothing | 17 of 51 | 16 of 51 | 5 of 51 | 18 of 51 |
+| of these, changed within 6 s | 6 | 16 | 13 | 14 |
+| of these, changed within 15 s | 21 | 31 | 25 | 25 |
+| All sentences: to change | 12.3 / 51.9 | 6.4 / 66.3 | 14.5 / 40.4 | 7.0 / 62.8 |
+| all, changed nothing | 24 of 63 | 26 of 63 | 14 of 63 | 28 of 63 |
+| In line until the full question | 4.3 / 18.8 | 0.2 / 9.4 | 7.8 / 29.9 | 0.2 / 0.4 |
+| First word of `words` | 7.5 / 18.3 | 6.9 / 20.6 | 9.7 / 18.6 | 6.2 / 18.8 |
+| `words` questions asked | 23 | 51 | 19 | 53 |
+| Most `words` at once | 1 | 5 | 1 | 4 |
+| Most full questions of any kind at once | 3 | 7 | 3 | 6 |
+| Errors, rate limits too | 0 | 0 | 0 | 0 |
+| Score, `outline-score.mjs` | 80 | 78 | 84 | 83 |
+| Score, private scale | 89 | 86 | 91 | 91 |
+| Steps in the finished model | 26 | 31 | 42 | 41 |
+| Steps there twice | none seen | the staple plate | perhaps the plate's centre mark | none seen |
+| Pieces with two joints | none | none | none | none |
+
+- The three slowest sentences of the new runs, and what held them up:
+  - "And he never talked to those it's symmetrical", 66.3 s, new 1: 4.4 s in line, answered after 13.4 s with only a note. The change came from a `check` sent at 14.0 s, whose first word took 49.6 s
+  - "There's a spring", 62.8 s, new 2: not in line; told after 13.6 s that the spring is in already. The change came from a `check` sent at 0.1 s, first word after 59.2 s
+  - "They're saying things to you there are kinds of things the front", 56.1 s, new 2: not in line; answered in words after 3.9 s. The change came from a `check` sent at 0.5 s, first word after 49.6 s
+- Decisions (and why):
+  - T-043a-5 is taken to be 1f5209d2 (card #1257): its message says it is the core of C-043a, and no commit carries the number
+  - "in line" runs from the end of a sentence to the first request other than the quick one that names it. The three rows on waiting and on 6 and 15 s are for sentences that ask for a change
+  - nothing is ticked in CHECKLIST.md: the goal is missed and C-043f also wants two things that are not a stapler
+- Problems:
+  - the middle and worst times leave out sentences that changed nothing. In the old version one answer served several sentences, which all counted as changed; now each has its own. So the middle flatters the new version, and round 2 has as many changes within 15 s as before
+  - 231 commits lie between the two versions, and the prompt of `words` grew from about 53,000 to 73,000 letters in them, so this is not the effect of T-043a-5 alone
+  - a first try was cut off after about 30 s of playing by a restart of the session. It was thrown away and is not counted
+- Evidence files: events, models and scripts in `/private/tmp/t043f1.92KqPa`, without the films and pictures; macOS clears it after a while
+- Brief conflicts or change requests: none
+- Next step: `delay.mjs` could tell a change made for the sentence from one that a `check` or `look` happened to bring, as the three slowest are all of that kind. What is left then is Claude's time to the first word of `words`, up to 20.6 s

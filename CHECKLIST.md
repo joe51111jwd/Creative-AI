@@ -465,6 +465,7 @@ Not tried: whether the finished model is as good. Two of the five answers sent t
 - [ ] C-043d A sentence about how a piece moves ("the lid opens about 100 degrees") changes the model within 10 s too. Today the quick answer only announces it
 - [ ] C-043e `scripts/delay.mjs` shows sentences that ask for no change ("Like this", "Okay") apart from the others, so that the goal is measured on those that do
 - [ ] C-043f Measured before and after with `scripts/play-again.mjs` on this session and on two things that are not a stapler, two runs each, as one run can be off by 6 points. The goal of C-040e stays: 6 s in the middle, 15 s at worst, and the models score no lower
+  - The stapler half is measured (T-043f-1, `talk-cad/TRIED.md`): 12.0 and 14.6 s in the middle before, 6.3 and 7.4 s now; 51.9 and 40.4 s at worst before, 66.3 and 62.8 s now. Goal missed, score kept. The two other things are still to do
 
 ### T-044: A finished answer never lies waiting
 James showed his stapler a third time (178 s, at f6e1f06b). The body came out closer than ever, but he said "It's very slow". For 75 s he looked at three plain boxes, although the right shape was ready after 38 s.

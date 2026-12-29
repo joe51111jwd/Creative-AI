@@ -6827,6 +6827,7 @@ export function createKernel(r) {
   // of later builds for as long as it holds.
   // `forFile` makes only the bodies that step(), stl(), stlApart() and glb() write, without what the screen
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
+  // The groups in `part.aside` are built only for what is made from them, and are not in the result.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
     check = touch = nothing;
     pick = () => null;
@@ -6994,7 +6995,7 @@ export function createKernel(r) {
     const turned = (group, s) => stretch.get(s)?.solid() ?? turn.get(group)?.move(s) ?? s;
     // An intersect that misses leaves a body with nothing in it, which cannot be measured.
     for (const made of groups.values()) made.solid ??= made.body?.solids.length || made.body?.faces.length ? made.body : null;
-    const full = [...groups].filter(([, made]) => made.solid || made.springs.length);
+    const full = [...groups].filter(([group, made]) => (made.solid || made.springs.length) && !part.aside?.includes(group));
     // Only the exports need the turned bodies, so they are not made before one asks.
     shown = once(() => {
       const bodies = full.map(([group, made]) => ({

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3690,6 +3690,37 @@ test('a piece alone keeps its own cuts, and a cut is no piece', () => {
   assert.equal(rest('knob'), 'body,hole,cover,slot,coil');
   assert.equal(rest('spring'), 'body,hole,cover,knob,slot');
   for (const name of ['hole', 'slot', 'back']) assert.equal(rest(name), null, name);
+});
+
+test('one piece to save is read from the whole sentence, with the kind of file if that is said', () => {
+  const p = { ...emptyPart(), features: [{ id: 'body', type: 'extrude' }, { id: 'hole', type: 'hole' }, { id: 'cover', type: 'extrude', group: 'top_lid' }] };
+  const asked = (said) => pieceFileAsked(withoutStart(plainWords(said)), p);
+  const cases = {
+    stl: ['Save the lid as an STL', 'save only the lid as STL', 'Okay, can you export just the lid as an S.T.L. file, please?', 'download the lid in STL format', 'save the lid for 3D printing'],
+    step: ['Export only the lid as STEP', 'export the lid to STEP', 'save the lid for Fusion', 'save the lid as a CAD file'],
+    glb: ['Save the lid as a GLB'],
+    null: ['Save the lid', 'export only the lid'],
+  };
+  for (const [format, sentences] of Object.entries(cases)) for (const said of sentences) assert.deepEqual(asked(said), { piece: 'lid', format: format === 'null' ? null : format }, said);
+  assert.deepEqual(asked('save the top lid as an STL'), { piece: 'top lid', format: 'stl' });
+  for (const said of ['Save it as an STL', 'Save the part as an STL', 'Save the model', 'Save the project', 'Save the pieces side by side', 'Save the animation', 'Save the hole as an STL', 'Save the handle as an STL', 'Save the lid as a project', 'Save the lid as an STL and make it wider', "Don't save the lid", 'Save some room for the lid', 'The lid as an STL']) assert.equal(asked(said), null, said);
+});
+
+test('a piece alone for a file has all its steps, and what it is made from stays aside', () => {
+  const p = {
+    ...emptyPart(),
+    name: 'Box',
+    features: [{ id: 'body', type: 'extrude' }, { id: 'cover', type: 'extrude', group: 'lid', off: true }, { id: 'rim', type: 'fillet', group: 'lid' }, { id: 'seat', type: 'pocket', group: 'lid', for: 'magnet' }, { id: 'disc', type: 'copy', group: 'magnet', of: 'coin' }, { id: 'round', type: 'cylinder', group: 'coin' }, { id: 'foot', type: 'cylinder', group: 'foot' }],
+  };
+  const before = clone(p);
+  const { part, steps } = pieceAlone('lid', p);
+  assert.deepEqual(p, before);
+  assert.equal(fileName(part, 'stl'), 'box-lid.stl');
+  assert.deepEqual(steps.map((f) => f.id), ['cover', 'rim', 'seat']);
+  assert.deepEqual(part.features.filter((f) => f.off).map((f) => f.id), ['body', 'foot']);
+  assert.deepEqual(part.aside, ['magnet', 'coin']);
+  assert.deepEqual(pieceAlone('foot', p).part.aside, []);
+  assert.equal(pieceAlone('handle', p), null);
 });
 
 test('the piece a sentence is about is the only one it names', () => {

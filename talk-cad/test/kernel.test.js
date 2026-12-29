@@ -6488,6 +6488,17 @@ test('a peg that comes after the pocket stands up into the tray', () => {
   near(taken, inTray(boxTray(0)).taken - PI * 2.5 ** 2 * (35 - 19.7), 1e-3);
 });
 
+test('a piece set aside shapes its pocket and is not in the file', () => {
+  const p = caseWithBud(12, ...stemmedBud(), pocketFor('bud'));
+  const wanted = kernel.build(p);
+  const alone = kernel.build({ ...p, aside: ['bud'] });
+  assert.deepEqual(alone.problems, []);
+  assert.equal(alone.bodies, 1);
+  assert.ok(alone.volume < 27000 - 900 && alone.volume < wanted.volume, `${alone.volume}`);
+  kernel.build({ ...p, aside: ['bud'] }, { forFile: true });
+  assert.deepEqual(kernel.bodies().map(({ group }) => group), ['']);
+});
+
 test('a pocket that cannot be made says why', () => {
   const problem = (...steps) => {
     const { problems } = kernel.build(caseWithBud(12, ...steps));

@@ -2984,6 +2984,26 @@ export function fileAsked(plain) {
   return [...SAVE_AS, ...GIVE_ME, ...SAVE_FOR].find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 
+// The kinds of file that one piece can be saved as.
+export const PIECE_FILES = ['step', 'stl', 'glb'];
+const SAVE_PIECE = '(?:save|export|download) (?:(?:only|just) )?the (?<piece>.+?)';
+const SAVE_PIECE_AS = [
+  ...PIECE_FILES.map((format) => [format, new RegExp(`^${SAVE_PIECE} ${asKind(FILE_KINDS[format])}$`)]),
+  ...usePatterns(`${SAVE_PIECE} `),
+  [null, new RegExp(`^${SAVE_PIECE}$`)],
+];
+
+// The one piece that a whole sentence in plain words asks to save, and as what: { piece: 'lid', format: 'stl' } for "save only the lid as an STL".
+// The format is null when none is said, as in "save the lid". Null for anything else, also when the name fits no piece or means the whole part.
+export function pieceFileAsked(plain, part) {
+  if (fileAsked(plain)) return null;
+  for (const [format, pattern] of SAVE_PIECE_AS) {
+    const { piece } = pattern.exec(plain)?.groups ?? {};
+    if (piece && !/^(?:model|part|file)$/.test(piece) && aloneNamed(piece, part)) return { piece, format };
+  }
+  return null;
+}
+
 // Kinds of file that people ask for and the app cannot make, with what it can make in their place.
 const FOR_PRINTING = 'Say "save it as an STL" for 3D printing.';
 const FOR_CAD = 'Say "save it as a STEP" for CAD programs.';
@@ -3221,6 +3241,30 @@ export function aloneNamed(name, part) {
   // The only body of its group is that whole piece, so the cuts and roundings in it stay as they are.
   const whole = part.features.every((f) => !inGroup(f) || shown.includes(f) || !(isBody(f) || f.type === 'spring'));
   return { shown, rest: part.features.filter((f) => !shown.includes(f) && !(whole && inGroup(f))) };
+}
+
+// A copy of the part for a file with only the piece of that name: { part, steps: those of the piece }. Null when the name fits no piece.
+// Hidden steps of the piece are in it. What the piece is copied from, or has a pocket for, is still built, but stays out of the file as one of the groups in `aside`.
+export function pieceAlone(name, part) {
+  const alone = aloneNamed(name, part);
+  if (!alone) return null;
+  const rest = new Set(alone.rest.map((f) => f.id));
+  const out = { ...clone(part), name: `${part.name || 'part'} ${name}` };
+  const steps = out.features.filter((f) => !rest.has(f.id));
+  const own = new Set(steps.map((f) => f.group));
+  const needed = new Set(); // grows while it is walked
+  const need = (list) => list.forEach((f) => {
+    const source = { copy: f.of, pocket: f.for }[f.type];
+    if (source && !own.has(source)) needed.add(source);
+  });
+  need(steps);
+  for (const group of needed) need(out.features.filter((f) => f.group === group && !f.off));
+  for (const f of out.features) {
+    if (!rest.has(f.id)) delete f.off;
+    else if (!needed.has(f.group)) f.off = true;
+  }
+  out.aside = [...needed];
+  return { part: out, steps };
 }
 
 const ONLY_SIDE = /^(?:front|back|left|right|top|bottom|side|inside|outside)$/;

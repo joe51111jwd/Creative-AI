@@ -297,6 +297,15 @@ test('a recording is stopped or marked only while it runs, and only by the whole
   for (const words of ['save the project', 'save it']) assert.equal(live(words), 'saveAloud', words);
 });
 
+test('one piece is saved by its name, and other sentences about saving keep their meaning', () => {
+  const [one, two] = [0, 7].map((i) => appWith(STATES[i]));
+  for (const words of ['Save the lid as an STL.', 'export only the top lid', 'save the project', 'save the pieces side by side', 'save the animation']) assert.equal(two.runs(words), 'saveAloud', words);
+  for (const words of ['save the handle as an STL', 'save the lid to my computer', 'save the lid from breaking']) assert.equal(two.runs(words), false, words);
+  assert.equal(one.runs('save the lid as an STL'), false);
+  assert.deepEqual(two.commandAfter('make the wall 4 mm and save the lid as an STL'), ['make the wall 4 mm', 'save the lid as an STL']);
+  assert.deepEqual(having('save the top lid as an STL'), having('show only the top lid'));
+});
+
 test('saving to the computer is asked for by the whole sentence', () => {
   const { runs } = appWith(STATES[0]);
   for (const words of ['Save it to my computer.', 'save the file to my computer', 'Can you download the model to this laptop, please?', 'save to the computer']) assert.equal(runs(words), 'saveAloud', words);

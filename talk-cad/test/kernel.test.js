@@ -5458,7 +5458,74 @@ test('corners before and after a curve can be rounded', () => {
   near(right, after, 0.05);
   near(lost(outline([-80, 0], [-80, 18, 4], ends(4), [80, 0])), left + right, 0.01); // the volume of the whole arm is good to a few parts in a million
   near(lost(outline([-80, 18, 4], [-80, 0], [80, 0], [80, 18], { curve: arch.slice(0, 4).reverse() })), left, 0.01);
-  near(lost(outline([80, 0], [-80, 0], arch[0], ends(60))), 0); // does not fit, so it stays sharp
+  // One that does not fit is made smaller, until it takes the whole short side.
+  const tight = archOf(outline([80, 0], [-80, 0], arch[0], ends(60)));
+  assert.match(tight.problems.map((p) => p.text).join(), /^rounded by [\d.]+ mm, because 60 mm does not fit$/);
+  assert.ok(volume - tight.volume > after * 10, `${volume - tight.volume}`);
+  assert.equal(tight.pieces, 1);
+});
+
+// What a radius takes off a square corner, 10 deep.
+const offCorner = (...radii) => radii.reduce((sum, rad) => sum + (1 - PI / 4) * rad ** 2 * 10, 0);
+const barOf = (start, ...to) => kernel.build(part([{ id: 'bar', type: 'extrude', depth: 10, shape: outline(start, ...to) }]));
+const texts = (out) => out.problems.map((p) => [p.level, p.text]);
+const less = (used, asked) => ['warning', `rounded by ${used} mm, because ${asked} mm does not fit`];
+
+test('two corners that fill a whole side make a true round end', () => {
+  for (const [out, want] of [
+    [barOf([0, 0], [40, 0, 2.5], [40, 5, 2.5], [0, 5]), 2000 - offCorner(2.5, 2.5)],
+    [barOf([0, 0], [40, 0, 1], [40, 5, 4], [0, 5]), 2000 - offCorner(1, 4)],
+    [barOf([0, 0, 2.5], [40, 0], [40, 5], [0, 5, 2.5]), 2000 - offCorner(2.5, 2.5)],
+    [barOf([0, 0, 2.5], [40, 0, 2.5], [40, 5, 2.5], [0, 5, 2.5]), 2000 - offCorner(2.5, 2.5, 2.5, 2.5)],
+    [barOf([0, 0, 5], [10, 0, 5], [10, 10, 5], [0, 10, 5]), PI * 250],
+    [barOf([0, 0], [40, 0, 5], [40, 5], [0, 5]), 2000 - offCorner(5)], // one corner takes the side alone
+    [kernel.build(part([{ id: 'bar', type: 'extrude', depth: 10, shape: { ...outline([0, 0], [40, 0], [40, 5], [0, 5]), r: 2.5 } }])), 2000 - offCorner(2.5, 2.5, 2.5, 2.5)],
+  ]) {
+    clean(out);
+    assert.equal(out.pieces, 1);
+    near(out.volume, want);
+  }
+});
+
+test('corner radii that do not fit are made smaller until they do, with one warning', () => {
+  const cases = [
+    [barOf([0, 0], [40, 0, 3], [40, 5, 3], [0, 5]), [2.5, 2.5], [less(2.5, 3)]],
+    [barOf([0, 0], [40, 0, 8], [40, 5], [0, 5]), [5], [less(5, 8)]],
+    [barOf([0, 0, 3], [40, 0], [40, 5], [0, 5, 3]), [2.5, 2.5], [less(2.5, 3)]],
+    [barOf([0, 0, 9], [40, 0, 1], [40, 5], [0, 5]), [5, 1], [less(5, 9)]], // one that fits stays as it is
+    [barOf([0, 0], [40, 0, 2], [40, 5, 8], [0, 5]), [1, 4], [['warning', `${less(1, 2)[1]}, and by 4 mm, because 8 mm does not fit`]]],
+    [kernel.build(part([{ id: 'bar', type: 'extrude', depth: 10, at: [[0, 0, 0], [0, 20, 0]], shape: { ...outline([0, 0], [40, 0], [40, 5], [0, 5]), r: 3 } }])), null, [less(2.5, 3)]],
+  ];
+  for (const [out, radii, says] of cases) {
+    assert.deepEqual(texts(out).filter(([, text]) => !/separate pieces/.test(text)), says);
+    near(out.volume, radii ? 2000 - offCorner(...radii) : 2 * (2000 - offCorner(2.5, 2.5, 2.5, 2.5)));
+  }
+});
+
+test('corners beside an arc or a curve fill a side, or are made smaller and reported', () => {
+  const half = (rad) => barOf([-10, 0, rad], [10, 0, rad], { arc: [-10, 0], via: [0, 10] });
+  const fits = half(2);
+  clean(fits);
+  const tight = half(8);
+  // The two largest circles in a half disc are one and the same, half as wide as the disc.
+  assert.match(texts(tight).join(), /^warning,rounded by (5|4\.99\d) mm, because 8 mm does not fit$/);
+  near(tight.volume, PI * 250, 0.01);
+  assert.ok(tight.volume < fits.volume && fits.volume < PI * 500);
+  // A bar with a bulging top, whose end is all round.
+  const bulge = (rad) => barOf([0, 0], [40, 0, rad], [40, 5, rad], { curve: [[20, 9], [0, 5]] });
+  const [sharp, small, large] = [0, 2, 6].map(bulge);
+  clean(small);
+  assert.match(texts(large).join(), /^warning,rounded by [23]\.\d+ mm, because 6 mm does not fit$/);
+  assert.ok(sharp.volume > small.volume && small.volume > large.volume && large.volume > sharp.volume - 60, `${large.volume}`);
+});
+
+test('the profile of a revolve takes corners that fill a side, and reports those that do not fit', () => {
+  const disc = (rad) => kernel.build(part([{ id: 'disc', type: 'revolve', profile: [[0, 0], [20, 0, rad], [20, 5, rad], [0, 5]] }]));
+  const want = 2 * PI * (17.5 * 5 * 8.75 + (PI * 2.5 ** 2 / 2) * (17.5 + (4 * 2.5) / (3 * PI)));
+  clean(disc(2.5));
+  near(disc(2.5).volume, want);
+  near(disc(3).volume, want);
+  assert.deepEqual(texts(disc(3)), [less(2.5, 3)]);
 });
 
 test('a curve with too few points is a line, or is reported', () => {

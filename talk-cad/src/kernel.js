@@ -402,13 +402,14 @@ export function createKernel(r) {
     return edge;
   }
 
-  // Rounds the corner between two lines, arcs or curves; replicad's own rounding
-  // fails next to a curve. Like there, a radius that does not fit leaves it sharp.
-  const roundCorner = (radius) => (first, second) => {
-    const sharp = [first, second];
+  // Where an arc with this radius touches the two lines, arcs or curves of a corner: `uses`, the part
+  // of the end of the first and of the start of the second that it takes, and its centre `c`.
+  // Null when no arc touches both, and no `uses` when they run on without a corner.
+  function touchCorner(first, second, radius) {
     const [a, b] = [first.tangentAt(1), second.tangentAt(0)];
     const turn = Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
-    if (Math.abs(turn) < 1e-3) return sharp;
+    const straight = first.geomType === 'LINE' && second.geomType === 'LINE';
+    if (Math.abs(turn) < (straight ? 1e-10 : 1e-3)) return {};
     const param = (curve, x) => curve.firstParameter + (curve.lastParameter - curve.firstParameter) * x;
     // Where the centre is when the arc touches the curve at x, from 0 to 1.
     const centre = (curve, x) => {
@@ -417,34 +418,118 @@ export function createKernel(r) {
       const k = (radius * Math.sign(turn)) / Math.hypot(du, dv);
       return [p[0] - dv * k, p[1] + du * k];
     };
-    const off = (x, y) => {
-      const [p, q] = [centre(first, x), centre(second, y)];
-      return [p[0] - q[0], p[1] - q[1]];
+    const share = (curve, way) => (radius * Math.tan(Math.abs(turn) / 2)) / (Math.hypot(...way) * (curve.lastParameter - curve.firstParameter));
+    const guess = [share(first, a), share(second, b)];
+    if (straight) return { uses: guess, c: centre(first, 1 - guess[0]) };
+    // From a guess to where both centres are one. The way they part tells the arc in this corner from one in another.
+    const settle = ([u, v]) => {
+      let [x, y] = [1 - u, v];
+      const off = (i, j) => {
+        const [p, q] = [centre(first, i), centre(second, j)];
+        return [p[0] - q[0], p[1] - q[1]];
+      };
+      for (let i = 0; i < 30; i++) {
+        if (!(x > -0.5 && x < 1 && y > 0 && y < 1.5)) return null;
+        const e = 1e-6;
+        const at = off(x, y);
+        const [dx, dy] = [off(x - e, y), off(x, y - e)].map((o) => [(at[0] - o[0]) / e, (at[1] - o[1]) / e]);
+        const det = dx[0] * dy[1] - dx[1] * dy[0];
+        if (Math.hypot(...at) < 1e-9) return det * turn < 0 ? [1 - x, y] : null;
+        x -= (at[0] * dy[1] - at[1] * dy[0]) / det;
+        y -= (dx[0] * at[1] - dx[1] * at[0]) / det;
+      }
+      return null;
     };
-    const back = radius * Math.tan(Math.abs(turn) / 2);
-    const share = (curve, way) => back / (Math.hypot(...way) * (curve.lastParameter - curve.firstParameter));
-    let x = 1 - share(first, a);
-    let y = share(second, b);
-    let miss = Infinity;
-    for (let i = 0; i < 30 && miss > 1e-9; i++) {
-      if (!(x > 0 && x < 1 && y > 0 && y < 1)) return sharp;
-      const e = 1e-6;
-      const at = off(x, y);
-      miss = Math.hypot(...at);
-      const [dx, dy] = [off(x - e, y), off(x, y - e)].map((o) => [(at[0] - o[0]) / e, (at[1] - o[1]) / e]);
-      const det = dx[0] * dy[1] - dx[1] * dy[0];
-      x -= (at[0] * dy[1] - at[1] * dy[0]) / det;
-      y -= (dx[0] * at[1] - dx[1] * at[0]) / det;
+    let uses = settle(guess);
+    if (!uses) {
+      // A large arc can lie too far from the guess, so it is followed there from a small one.
+      const asked = radius;
+      const steps = 16;
+      uses = guess.map((v) => v / steps);
+      for (let i = 1; i <= steps; i++) {
+        radius = (asked * i) / steps;
+        uses = settle(uses.map((v) => (v * i) / Math.max(i - 1, 1)));
+        if (!uses) return null;
+      }
     }
-    if (miss > 1e-6 || !(x > 0 && x < 1 && y > 0 && y < 1)) return sharp;
-    const before = first.splitAt([param(first, x)])[0];
-    const after = second.splitAt([param(second, y)]).at(-1);
-    const c = centre(first, x);
-    const [p, q] = [before.lastPoint, after.firstPoint];
-    const out = [p[0] + q[0] - 2 * c[0], p[1] + q[1] - 2 * c[1]];
-    const k = radius / Math.hypot(...out);
-    return [before, ...r.draw(p).threePointsArcTo(q, [c[0] + out[0] * k, c[1] + out[1] * k]).pendingCurves, after];
-  };
+    return { uses, c: centre(first, 1 - uses[0]) };
+  }
+
+  // The radii that fit the corners of a closed outline, where radii[i] is asked for between curve i and the next.
+  // Corners that need more than a side has all shrink by the same part, until they just fill it.
+  function fitRadii(curves, radii) {
+    const n = curves.length;
+    const touch = (i, k) => (radii[i] > 0 ? touchCorner(curves[i], curves[(i + 1) % n], radii[i] * k) : {});
+    const part = Array(n).fill(null); // of its radius that a corner keeps, once that is known
+    const whole = radii.map((_, i) => touch(i, 1));
+    const used = (i, k, end) => {
+      const found = (part[i] ?? k) === 1 ? whole[i] : touch(i, part[i] ?? k);
+      return found ? (found.uses?.[end] ?? 0) : Infinity;
+    };
+    // The largest part that the corners at both ends of a side can keep.
+    const limit = (i) => {
+      const before = (i + n - 1) % n;
+      if (part[i] !== null && part[before] !== null) return Infinity;
+      const fits = (k) => used(before, k, 1) + used(i, k, 0) <= 1 + 1e-9;
+      if (fits(1)) return 1;
+      let [low, high] = [0, 1];
+      for (let step = 0; step < 40; step++) {
+        const k = (low + high) / 2;
+        if (fits(k)) low = k;
+        else high = k;
+      }
+      return low;
+    };
+    const limits = curves.map((_, i) => limit(i));
+    for (;;) {
+      const least = Math.min(...limits);
+      if (least >= 1) return radii.map((rad, i) => rad * (part[i] ?? 1));
+      const side = limits.indexOf(least);
+      const ends = [(side + n - 1) % n, side].filter((i) => part[i] === null);
+      for (const i of ends) part[i] = least;
+      for (const i of ends.flatMap((end) => [end, (end + 1) % n])) limits[i] = limit(i);
+    }
+  }
+
+  // Rounds the corners of a closed outline, radii[i] between curve i and the next. Not with replicad's own
+  // rounding: that fails next to a curve, and where nothing is left of a side. Says which radii did not fit.
+  function roundCorners(curves, radii, warn) {
+    const n = curves.length;
+    const fitted = fitRadii(curves, radii);
+    const mm = (v) => +v.toFixed(3);
+    const less = new Set(radii.flatMap((rad, i) => (rad - fitted[i] > TOL ? [`by ${mm(fitted[i])} mm, because ${mm(rad)} mm does not fit`] : [])));
+    if (less.size) warn(`rounded ${[...less].join(', and ')}`);
+    const arcs = fitted.map((rad, i) => {
+      const { uses, c } = (rad > 1e-6 && touchCorner(curves[i], curves[(i + 1) % n], rad)) || {};
+      return uses ? { uses, c, rad } : null;
+    });
+    // What is left of each side, or only the point where the arcs at its ends meet.
+    const left = curves.map((curve, i) => {
+      const [from, to] = [arcs.at(i - 1)?.uses[1] ?? 0, 1 - (arcs[i]?.uses[0] ?? 0)];
+      const at = (x) => curve.value(curve.firstParameter + (curve.lastParameter - curve.firstParameter) * x);
+      const [p, q] = [at(from), at(to)];
+      const shrunk = [i, (i + n - 1) % n].some((k) => fitted[k] < radii[k]);
+      if (to <= from || (to - from < 0.01 && Math.hypot(p[0] - q[0], p[1] - q[1]) < (shrunk ? TOL : 1e-6))) {
+        const point = from <= 0 ? p : to >= 1 ? q : at((from + to) / 2);
+        return { from: point, to: point, curves: [] };
+      }
+      const cut = (c, x) => c.splitAt([c.firstParameter + (c.lastParameter - c.firstParameter) * x]);
+      const rest = from > 0 ? cut(curve, from).at(-1) : curve;
+      const piece = to < 1 ? cut(rest, (to - from) / (1 - from))[0] : rest;
+      return { from: piece.firstPoint, to: piece.lastPoint, curves: [piece] };
+    });
+    const out = left.flatMap(({ to: p, curves: piece }, i) => {
+      if (!arcs[i]) return piece;
+      const { c, rad } = arcs[i];
+      const q = left[(i + 1) % n].from;
+      const way = [p[0] + q[0] - 2 * c[0], p[1] + q[1] - 2 * c[1]];
+      const k = rad / Math.hypot(...way);
+      return [...piece, ...r.draw(p).threePointsArcTo(q, [c[0] + way[0] * k, c[1] + way[1] * k]).pendingCurves];
+    });
+    // The outline starts after the corner it closes with, when that is round.
+    if (arcs[n - 1] && left[0].curves.length) out.push(out.shift());
+    return new r.Drawing(new r.Blueprint(out));
+  }
 
   // The curves with the last end of one and the first of the next brought together at
   // the points given: [from, to] for each. They are a hair apart at most. Lines and arcs
@@ -654,7 +739,7 @@ export function createKernel(r) {
   }
 
   // With `flip`, texts are mirrored in place and all else stays as it is.
-  function drawShape(s, num, flip = s?.[FLIP] ?? false) {
+  function drawShape(s, num, warn = () => {}, flip = s?.[FLIP] ?? false) {
     if (!s || typeof s !== 'object') throw new Error('has no "shape"');
     const pos = (v, what) => {
       const n = num(v);
@@ -713,8 +798,11 @@ export function createKernel(r) {
         let closing = list.length + 1;
         const sides = []; // numbered as in the list: side 1 runs from the start to the first point
         const moved = (p) => Math.hypot(p[0] - here[0], p[1] - here[1]) > 1e-6;
-        const curved = list.some((seg) => seg.curve || seg.smooth); // needs roundCorner
-        const corner = (rad) => (curved ? roundCorner(rad) : rad);
+        const curved = list.some((seg) => seg.curve || seg.smooth);
+        const radii = []; // the one on the corner after each curve
+        const roundNext = (rad) => {
+          radii[pen.pendingCurves.length - 1] = rad;
+        };
         const all = curved && s.r !== undefined ? num(s.r) : 0; // the radius on every corner that has none of its own
         let first = s.start?.[2] ? num(s.start[2]) : all; // the radius on the corner it starts and ends at
         list.forEach((seg, i) => {
@@ -738,7 +826,7 @@ export function createKernel(r) {
             halves.forEach((half) => pen.saveCurve(half));
             pen.pointer = here = through.at(-1);
             if (!moved(start)) first ||= round;
-            else if (round > 0) pen.customCorner(corner(round));
+            else if (round > 0) roundNext(round);
             return;
           }
           // The path closes itself, so a repeated first point is dropped.
@@ -755,15 +843,21 @@ export function createKernel(r) {
           else pen.lineTo(end);
           sides.push({ n: i + 1, pts: via ? alongArc(here, via, end) : [here, end] });
           here = end;
-          if (round > 0 && (i < list.length - 1 || moved(start))) pen.customCorner(corner(round));
+          if (i === list.length - 1 && !moved(start)) first ||= round;
+          else if (round > 0) roundNext(round);
         });
         const open = moved(start);
         if (open) sides.push({ n: closing, pts: [here, start] });
         else pen.pointer = start;
         checkCrossing(sides);
+        d = pen.close();
+        const { curves } = d.innerShape;
         // An outline that is one closed curve has no second edge to round against.
-        d = first > 0 && (open || (curved && pen.pendingCurves.length > 1)) ? pen.closeWithCustomCorner(corner(first)) : pen.close();
-        if (!curved && s.r !== undefined && num(s.r) > 0) d = d.fillet(num(s.r));
+        if (curves.length < 2) break;
+        radii[curves.length - 1] = first;
+        const rest = !curved && s.r !== undefined ? num(s.r) : 0;
+        const asked = curves.map((_, i) => (radii[i] > 0 ? radii[i] : Math.max(rest, 0)));
+        if (asked.some((rad) => rad > 0)) d = roundCorners(curves, asked, warn);
         break;
       }
       case 'text':
@@ -777,18 +871,18 @@ export function createKernel(r) {
     if (s.band) d = bandOf(d, s.band, num);
     if (s.angle !== undefined) d = d.rotate(num(s.angle));
     if (c[0] || c[1]) d = d.translate(c[0], c[1]);
-    for (const x of s.also ?? []) d = d.fuse(drawShape(x, num, flip));
-    return cutHoles(d, (s.holes ?? []).map((x) => drawShape(x, num, flip)));
+    for (const x of s.also ?? []) d = d.fuse(drawShape(x, num, warn, flip));
+    return cutHoles(d, (s.holes ?? []).map((x) => drawShape(x, num, warn, flip)));
   }
 
-  const drawProfile = ({ profile }, num) => drawShape(Array.isArray(profile) ? { kind: 'path', points: profile } : { kind: 'path', ...profile }, num);
+  const drawProfile = ({ profile }, num, warn) => drawShape(Array.isArray(profile) ? { kind: 'path', points: profile } : { kind: 'path', ...profile }, num, warn);
 
   // Which way the radius of a turned outline points.
   const radial = (dir) => (Math.abs(dir[0]) > 0.5 ? [0, 1, 0] : [1, 0, 0]);
 
   // The profile that turns into a revolve, a cylinder or a cone.
-  function turnedProfile(f, num) {
-    if (f.type === 'revolve') return drawProfile(f, num);
+  function turnedProfile(f, num, warn) {
+    if (f.type === 'revolve') return drawProfile(f, num, warn);
     const [a, h] = [num(f.d) / 2, num(f.h ?? f.depth)];
     const b = f.d2 === undefined ? a : Math.max(num(f.d2) / 2, 0);
     return polyline(b > 1e-6 ? [[0, 0], [a, 0], [b, h], [0, h]] : [[0, 0], [a, 0], [0, h]]);
@@ -1242,7 +1336,7 @@ export function createKernel(r) {
   }
 
   // Where a sweep has its sections, square to one smooth curve: each place with its outline `d`, drawn at `at` along `u` and `v`.
-  function sweepLayout(f, num) {
+  function sweepLayout(f, num, warn) {
     const pts = sweepPath(f, num);
     if (pts.length < 2) throw new Error('a sweep needs at least 2 different path points');
     const given = f.sections ?? [];
@@ -1264,7 +1358,7 @@ export function createKernel(r) {
       const { at, way, u, t } = spots[i];
       const given = secs.find((s) => Math.abs(s.t - t) < 0.5 / spots.length);
       const n = way.map((v) => v * sign);
-      return { at, way, u, n, v: cross(n, u), d: drawShape(given?.shape ?? shapeAt(t), num) };
+      return { at, way, u, n, v: cross(n, u), d: given ? drawShape(given.shape, num, warn) : drawShape(shapeAt(t), num) };
     });
     return { curve, closed, spots, sign, chosen, places };
   }
@@ -1396,10 +1490,10 @@ export function createKernel(r) {
   // Whether a step's own solid is cut down to a second outline too.
   const trimmedWithin = (f) => Boolean(f.within) && f.type === 'extrude' && (f.op ?? 'add') === 'add';
 
-  function drawWithin(within, num) {
+  function drawWithin(within, num, warn) {
     try {
       const ax = axisOf(within.axis);
-      return drawShape(within.shape, num, ax.sign !== SKETCH[ax.letter].sign);
+      return drawShape(within.shape, num, warn, ax.sign !== SKETCH[ax.letter].sign);
     } catch (err) {
       throw new Error(`its "within" outline cannot be drawn: ${reason(err, { type: 'extrude', within }, 'within')}`);
     }
@@ -1416,8 +1510,8 @@ export function createKernel(r) {
     return solid.intersect(second);
   }
 
-  function keepWithin(solid, within, num) {
-    const shared = cutTo(solid, drawWithin(within, num), within, num);
+  function keepWithin(solid, within, num, warn) {
+    const shared = cutTo(solid, drawWithin(within, num, warn), within, num);
     if (volumeOf(shared) < 1e-6) throw new Error('it leaves nothing: its "within" outline does not overlap its own outline');
     return shared;
   }
@@ -1425,13 +1519,18 @@ export function createKernel(r) {
   // One solid per position. `box` gives the outer box of the body so far.
   function tools(f, num, box, warn, early = EARLY) {
     checkTexts(f, warn);
+    const said = new Set();
+    const warnOnce = (text) => { // an outline is drawn again at each position
+      if (!said.has(text)) warn?.(text);
+      said.add(text);
+    };
     if (f.type === 'tube') {
       const spots = points(f.at, num);
       const solid = tubeSolid(f, num, warn); // made once, so its warnings come once
       return f.at === undefined ? [solid] : spots.map((at) => solid.clone().translate(at));
     }
     if (f.type === 'sweep') {
-      const solid = sweepSolid(sweepLayout(f, num));
+      const solid = sweepSolid(sweepLayout(f, num, warnOnce));
       return points(f.at, num).map((at) => solid.clone().translate(at));
     }
     if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
@@ -1443,16 +1542,16 @@ export function createKernel(r) {
           const depth = num(f.depth);
           if (!(Math.abs(depth) > 1e-6)) throw new Error('depth must not be 0');
           const o = f.both ? add(at, ax.dir, -depth / 2) : at;
-          const solid = prism(drawShape(readable(f, at, num, box).shape, num), ax, o, depth);
-          return trimmedWithin(f) ? keepWithin(solid, f.within, num) : solid;
+          const solid = prism(drawShape(readable(f, at, num, box).shape, num, warnOnce), ax, o, depth);
+          return trimmedWithin(f) ? keepWithin(solid, f.within, num, warnOnce) : solid;
         }
         case 'loft': {
           const secs = f.sections ?? [];
           if (secs.length < 2) throw new Error('a loft needs at least 2 sections');
-          return loftThrough(secs.map((s) => ({ d: drawShape(s.shape, num), h: num(s.h) })), f, at, domes);
+          return loftThrough(secs.map((s) => ({ d: drawShape(s.shape, num, warnOnce), h: num(s.h) })), f, at, domes);
         }
         case 'revolve':
-          return spin(turnedProfile(f, num), at, ax.dir, f.angle === undefined ? 360 : num(f.angle));
+          return spin(turnedProfile(f, num, warnOnce), at, ax.dir, f.angle === undefined ? 360 : num(f.angle));
         case 'cylinder': {
           const a = num(f.d) / 2;
           const h = num(f.h ?? f.depth);

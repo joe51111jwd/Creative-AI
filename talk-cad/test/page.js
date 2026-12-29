@@ -109,7 +109,8 @@ export function openPage(setUp, { build = true } = {}) {
     const page = (bench.page = await context.newPage());
     page.setDefaultTimeout(9000);
     page.on('pageerror', (e) => bench.errors.push(String(e)));
-    page.on('console', (m) => m.type() === 'error' && bench.errors.push(m.text()));
+    // The fonts come from the internet, which may be away. The message does not say what failed to load, only its place does.
+    page.on('console', (m) => m.type() === 'error' && !/^https:\/\/fonts\./.test(m.location().url) && bench.errors.push(m.text()));
     if (!build) await page.addInitScript(() => localStorage.setItem('talk-cad-record-only', true));
     await page.addInitScript(() => {
       window.SpeechRecognition = window.webkitSpeechRecognition = class {

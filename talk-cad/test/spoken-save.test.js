@@ -10,7 +10,15 @@ const sizes = { long: ['Block length', 60], wide: ['Block width', 20], thick: ['
 const sized = (guessed) => Object.entries(sizes).map(([param, [label, value]]) => ({ param, label, value, unit: 'mm', source: guessed.includes(param) ? 'guess' : 'said' }));
 const sizedBlock = (guessed) => [{ say: 'A block.' }, { rename: 'Block' }, ...sized(guessed), { feature: { id: 'body', type: 'extrude', depth: 'thick', shape: { kind: 'rect', w: 'long', h: 'wide' } } }];
 const said = (want) => until((t) => document.querySelector('#said').textContent === t, want).catch(async () => assert.equal(await text('#said'), want));
+// How saving went. Not from #said, where Claude's own look at the model may answer meanwhile.
+const result = (want) => until((t) => document.querySelector('#save-result').textContent === t, want).catch(async () => assert.equal(await bench.page.locator('#save-result').textContent(), want));
 const sentAsNew = (words) => bench.asked.some((a) => a.prompt.split('NEW words:\n')[1]?.split('\n').includes(words));
+// Waits for these very words: 'Nothing new.' may be the answer to a look.
+async function sent(words) {
+  for (let i = 0; i < 90 && !sentAsNew(words); i++) await wait(100);
+  assert.ok(sentAsNew(words), words);
+  await idle();
+}
 async function type(words) {
   await bench.page.fill('#words', words);
   await bench.page.press('#words', 'Enter');
@@ -113,9 +121,7 @@ test('a bare kind of file answers "Say which", and without that question goes to
   await said('Say which: STEP, STL, GLB or project.');
   await type('zoom in'); // something else, so the question is over
   await type('Step');
-  for (let i = 0; i < 90 && !sentAsNew('Step'); i++) await wait(100);
-  assert.ok(sentAsNew('Step'));
-  await idle();
+  await sent('Step');
   bench.page.off('download', count);
   assert.equal(files, 0);
 });
@@ -152,8 +158,7 @@ test('a file is saved during a recording, and "stop and save" still ends the rec
     await until((n) => document.querySelectorAll('#sizes label').length === 3 && (document.querySelector('#save-note').hidden ? 0 : document.querySelector('#save-note').textContent.split(',').length) === n, guessed.length);
     await idle();
     await speak(words);
-    // Not #said, where Claude's own look at the model may answer meanwhile.
-    await until((w) => document.querySelector('#save-result').textContent === w, want).catch(async () => assert.equal(await page.locator('#save-result').textContent(), want));
+    await result(want);
   }
 
   const answered = page.waitForEvent('download');
@@ -166,14 +171,12 @@ test('a file is saved during a recording, and "stop and save" still ends the rec
   let files = 0;
   page.on('download', () => files++);
   await speak('step'); // nothing is asked any more, so it is about the part
-  await until(() => document.querySelector('#said').textContent === 'Nothing new.');
-  assert.ok(sentAsNew('step'));
+  await sent('step');
   await speak('Save it');
   await said('Say which: STEP, STL, GLB or project.');
   await speak('zoom in');
   await speak('the project');
-  await until(() => document.querySelector('#said').textContent === 'Nothing new.');
-  assert.ok(sentAsNew('the project'));
+  await sent('the project');
   assert.equal(files, 0);
   await speak('stop and save');
   await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
@@ -190,7 +193,7 @@ test('a part made from words alone is saved without a word about guesses', async
   await dimsAre('60 mm', '20 mm', '10 mm');
   await idle();
   await type('save it as an STL');
-  await said('Saved block.stl.');
+  await result('Saved block.stl.');
 });
 
 test('a part with two pieces is saved with the pieces side by side, and as a GLB', async () => {
@@ -206,7 +209,7 @@ test('a part with two pieces is saved with the pieces side by side, and as a GLB
     const saved = page.waitForEvent('download');
     await type(words);
     assert.equal((await saved).suggestedFilename(), name);
-    await said(`Saved ${name}.`);
+    await result(`Saved ${name}.`);
   }
   assert.equal(bench.asked.length, asked);
 });

@@ -704,6 +704,16 @@ test('"show everything" is listed only while a step is hidden', () => {
   assert.equal(commandsWith(STATES[7])('show everything'), 'hideSteps');
 });
 
+test('all that is hidden comes back by "show me everything" and its like, which mean something else while nothing is hidden', () => {
+  const [hidden, whole] = [commandsWith(STATES[7]), commandsWith(STATES[2])];
+  for (const words of ['Show me everything', 'show all', 'show all the pieces', 'show all pieces', 'Okay, show me all the pieces please', 'unhide all', 'unhide all the pieces', 'show the hidden pieces', 'show me all the hidden pieces']) {
+    assert.equal(hidden(words), 'hideSteps', words);
+    assert.notEqual(whole(words), 'hideSteps', `${words}, with nothing hidden`);
+  }
+  for (const words of ['show me the pieces', 'show all the holes', 'unhide the pieces']) assert.notEqual(hidden(words), 'hideSteps', words);
+  assert.equal(hidden('show me the pieces'), 'showApart');
+});
+
 test('showing a movement is listed only while the camera is live and the page is building', () => {
   const words = 'it goes like this';
   for (const state of STATES) {

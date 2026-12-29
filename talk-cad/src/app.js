@@ -1859,7 +1859,7 @@ const COMMANDS = [
   [/^put (?:the (.+?) back(?: (?:on|in|in place|in its place))?|back the (.+))$/, (m) => putPiecesBack(outNamed(m[1] ?? m[2], s.part, viewer.out)), (m) => outNamed(m[1] ?? m[2], s.part, viewer.out).length > 0],
   [{ exec: stepsToRedo }, onScreen((steps) => redo(steps))],
   [pieces(/^hide the /, eachNamed), onScreen((names) => hideSteps(allNamed(names), true, names))],
-  [/^(?:show|unhide) everything$/, onScreen(() => hideSteps(s.part.features, false)), () => s.part.features.some((f) => f.off)],
+  [/^(?:show(?: me)?|unhide) (?:everything|all(?: (?:the )?(?:hidden )?pieces)?|(?:the )?hidden pieces)$/, onScreen(() => hideSteps(s.part.features, false)), () => s.part.features.some((f) => f.off)],
   [{ exec: aloneAsked }, onScreen(showAlone)],
   [pieces(/^(?:show|unhide) the /, (names) => eachNamed(names) && allNamed(names).some((f) => f.off)), onScreen((names) => hideSteps(allNamed(names), false, names))], // else "show the back" turns the view
   [/^bring (?:everything back|back everything)$/, onScreen(() => returnPieces(s.part.features, viewer.out)), () => viewer.out.length > 0 || s.part.features.some((f) => f.off)],

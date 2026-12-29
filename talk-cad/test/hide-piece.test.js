@@ -57,6 +57,26 @@ test('each way to show it gives the same part as before', async () => {
   }
 });
 
+test('each other way to ask for all that is hidden brings it back at once, and one Undo hides it again', async () => {
+  for (const words of ['Show me everything', 'Show all', 'Show all the pieces.', 'Show all pieces', 'Show me all the pieces', 'Unhide all', 'Unhide all the pieces', 'Show the hidden pieces']) {
+    await speak('Hide the lid');
+    await hiddenAre('cover', 'knob');
+    await speak(words);
+    await said('Everything is back.');
+    await hiddenAre();
+    assert.equal(await part(), before);
+    await bench.page.click('#undo');
+    await hiddenAre('cover', 'knob');
+    await speak('Show the lid');
+    await hiddenAre();
+  }
+  await speak('Show me the pieces');
+  await until(() => document.querySelector('#apart').getAttribute('aria-pressed') === 'true');
+  await speak('Put it together');
+  await until(() => document.querySelector('#apart').getAttribute('aria-pressed') === 'false');
+  assert.equal(wordsSent(), sent, 'none of it went to Claude');
+});
+
 test('a step goes by its own name, and only what is named comes back', async () => {
   await speak('Hide the knob');
   await hiddenAre('knob');

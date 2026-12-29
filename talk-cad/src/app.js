@@ -677,6 +677,9 @@ function sizesSaid(lines) {
   return `${said.length ? `${said.join(', ')} and ` : ''}${last}.`;
 }
 
+const LISTED = 3; // more confirmed sizes than this are counted, as the list would be long to read or hear
+const confirmedSaid = (lines) => (lines.length > LISTED ? `${lines.length} guessed sizes confirmed.` : sizesSaid(lines));
+
 let misfit = null; // the sentence about a unit that did not fit, until a size is typed that does
 
 // Returns whether the size was taken.
@@ -1574,7 +1577,7 @@ function changeNow(text, last, clicked) {
   const names = lines.map((l) => l.param);
   const scaled = setSizes(names, () => applySizes(s.part, lines, scaleSide()));
   s.talk.push({ who: 'person', text, event: why, size: names });
-  say(`${sizesSaid(lines)}${scaled}`);
+  say(`${sized ? sizesSaid(lines) : confirmedSaid(lines)}${scaled}`);
   const answered = lines.find((l) => l.source !== 'guess' && s.ask.params.includes(l.param)); // a guess made longer is still to be measured
   if (answered) settleAsk(answered.param);
   if (dropped) afterRepair();

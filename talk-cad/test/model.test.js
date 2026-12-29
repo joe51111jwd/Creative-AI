@@ -4630,6 +4630,37 @@ test('saying that a guessed size is right confirms it with the value it has', ()
   assert.equal(p.params.w.source, 'guess');
 });
 
+test('saying that all the sizes are right confirms every guess', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), w: size('Width', 1.5, 'in'), h: size('Height', 30, 'mm', 'said'), n: size('Number of ribs', 4, '') });
+  const all = ['l', 'w', 'n'].map((param) => ({ param, value: p.params[param].value, unit: p.params[param].unit, source: 'said', label: p.params[param].label }));
+  const every = [
+    'all the sizes are right', 'All sizes are correct.', 'the sizes are all correct', 'the guesses are right', 'all the guesses are correct', 'the measurements are all right',
+    'yes, all of the dimensions are exactly right', 'okay, its sizes are right', 'every size is right', 'all the guessed sizes are right',
+  ];
+  for (const said of every) {
+    assert.deepEqual(guessesConfirmed(said, p), all, said);
+    assert.equal(quickEdits(said, p), null, said);
+  }
+  const toClaude = [
+    'all the sizes are right except the wall', 'all the sizes are right, except the width', 'except for the width, all the sizes are right', 'all the sizes but the width are right', 'all the other sizes are right',
+    'all the sizes are right?', 'are all the sizes right', 'not all the sizes are right', 'the sizes are not all right', 'all the sizes are right but make it longer', 'both the sizes are right',
+    'looks good', 'everything is right', 'they are all right', 'all right', 'all of it is right', 'my sizes are right',
+  ];
+  for (const said of toClaude) assert.equal(guessesConfirmed(said, p), null, said);
+
+  const named = withParams({ r: size('Ring size', 20), s: size('Size', 9), d: size('Dimensions', 5), w: size('Width', 40) });
+  const confirmed = (said) => guessesConfirmed(said, named)?.map((l) => l.param);
+  assert.deepEqual(confirmed('the ring size is right'), ['r']);
+  assert.deepEqual(confirmed('the size is right'), ['s']);
+  assert.deepEqual(confirmed('the dimensions are right'), ['d']);
+  assert.deepEqual(confirmed('the sizes are right'), ['r', 's', 'd', 'w']);
+
+  assert.deepEqual(applySizes(p, guessesConfirmed('all the sizes are right', p), 160), [], 'nothing is scaled');
+  assert.deepEqual(p.params.w, size('Width', 1.5, 'in', 'said'));
+  assert.equal(guessesConfirmed('all the sizes are right', p), null, 'no guess is left');
+});
+
 test('a saved file keeps the letters and digits of every language in its name', () => {
   const names = {
     'Shelf bracket': 'shelf-bracket.stl',

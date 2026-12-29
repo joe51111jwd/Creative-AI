@@ -2696,28 +2696,36 @@ export function correctable(spoken, lines, fallbackUnit) {
 }
 
 // "Yes, the length and the width are right", with nothing before or after it. A bare "that's right" names no size.
-const CONFIRMS = /^(?:(?:okay|ok|so|um|uh|and|now|actually|yes|yeah|yep) )*(?:both (?=the |its ))?(?<names>.+) (?:is|are) (?:(?:exactly|just) )?(?:right|correct)$/;
+const CONFIRMS = /^(?:(?:okay|ok|so|um|uh|and|now|actually|yes|yeah|yep) )*(?<both>both (?=the |its ))?(?<names>.+) (?:is|are(?: all)?) (?:(?:exactly|just) )?(?:right|correct)$/;
+// The names that stand for every size: "all the sizes", "the guesses", "every measurement".
+const EVERY_SIZE = /^(?:(?:all (?:of )?)?(?:(?:the|its) )?(?:guessed )?(?:sizes|guesses|measurements|dimensions)|(?:every|each) (?:guessed )?(?:size|guess|measurement|dimension))$/;
 const NAME_JOINS = new Set(['the', 'its', 'of', 'a', 'an', 'to', 'at']);
+
+// The sizes with just these words as their label.
+const labelledJust = (said, labels) => labels.filter(([, , label]) => label.length === said.length && label.every((t) => said.includes(t)));
+const wordsOfName = (name) => name.split(' ').filter((t) => !NAME_JOINS.has(t));
 
 // The one size a name means, by its label as in quickEdit(), or null. No number helps to tell here, so
 // "the hole" is clear only when a single size is about a hole.
 function sizeConfirmed(name, labels) {
-  const said = name.split(' ').filter((t) => !NAME_JOINS.has(t));
+  const said = wordsOfName(name);
   if (!said.length) return null;
   if (!said.some((t) => SIZE_KINDS.has(t)) && labels.filter(([, , label]) => said.every((t) => label.some((other) => sameButPlural(other, t)))).length > 1) return null;
-  const exact = labels.filter(([, , label]) => label.length === said.length && label.every((t) => said.includes(t)));
+  const exact = labelledJust(said, labels);
   const fits = exact.length ? exact : sizesNamed(labels, said, (t) => GENERAL.has(t), false);
   return fits.length === 1 ? fits[0] : null;
 }
 
 // The guesses that a sentence such as "the wall thickness is right" confirms, as lines with the values they have.
+// "All the sizes are right" confirms every guess, unless a size is called just that.
 // Null when it says anything else, when a name fits no size or more than one, or when none of them is a guess.
 export function guessesConfirmed(spoken, part) {
   if (spoken.includes('?')) return null;
-  const names = CONFIRMS.exec(words(spoken.replaceAll(',', ' and ')).join(' '))?.groups.names;
+  const { both, names } = CONFIRMS.exec(words(spoken.replaceAll(',', ' and ')).join(' '))?.groups ?? {};
   if (!names) return null;
   const labels = labelled(part);
-  const sizes = names.split(/(?: and)+ /).map((name) => sizeConfirmed(name, labels));
+  const every = !both && EVERY_SIZE.test(names) && !labelledJust(wordsOfName(names), labels).length;
+  const sizes = every ? labels : names.split(/(?: and)+ /).map((name) => sizeConfirmed(name, labels));
   if (!sizes.every(Boolean)) return null;
   const lines = [...new Set(sizes)].filter(([, p]) => p.source === 'guess').map(([param, { value, unit, label }]) => ({ param, value, unit, source: 'said', label }));
   return lines.length ? lines : null;

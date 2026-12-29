@@ -176,6 +176,29 @@ test('saying that a guess is right confirms it on the spot, and Undo makes it a 
   await from('guess');
 });
 
+test('saying that all the sizes are right confirms every guess on the spot, and one Undo brings them all back', async () => {
+  const { page } = bench;
+  const part = emptyPart();
+  for (const beat of EXAMPLE) for (const line of beat.lines) applyLine(part, line);
+  const sizes = Object.values(part.params);
+  for (const p of sizes) p.source = 'guess';
+  assert.ok(sizes.length > 3, 'enough to be counted, not listed');
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  const guesses = (n) => until((n) => [...document.querySelectorAll('#sizes li .from')].filter((from) => from.textContent === 'guess').length === n, n);
+  await guesses(sizes.length);
+  await idle();
+  await page.waitForTimeout(1500); // what follows the opening by itself
+  const asked = bench.asked.length;
+  await page.fill('#words', 'all the sizes are right');
+  await page.press('#words', 'Enter');
+  await guesses(0);
+  await said(`${sizes.length} guessed sizes confirmed.`);
+  await page.waitForTimeout(1500); // longer than it waits before asking about words
+  assert.equal(bench.asked.length, asked);
+  await page.click('#undo');
+  await guesses(sizes.length);
+});
+
 test('a step Claude gets wrong is counted, not said', async () => {
   const { page } = bench;
   bench.answers = [[{ say: 'A peg.' }, { feature: { id: 'peg', label: 'Peg', type: 'extrude', depth: 0, shape: { kind: 'rect', w: 5, h: 5 } } }], [{ say: 'Left as it is.' }]];

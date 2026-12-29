@@ -36,7 +36,7 @@ What works in both, and what the camera adds:
 - **Name it:** type over the name above the model, or say "rename it to phone stand" or "name the part phone stand". It changes at once, and saved files get that name.
 - **Save it:** STEP for any CAD program, STL for printing, all in one or with the pieces side by side, GLB for a 3D file that shows how the pieces move, or a project file to open here again. The project file also holds the pictures of the part, which may show the room or a face, so think of that before you pass it on. When a piece can move, **Animation** saves a film of one full round, as MP4 where the browser can make one. By voice, say "save it as an STL", "export the STEP file", "save it as a GLB", "save it for 3D printing", "export it for Fusion", "save it as a CAD file", "save the pieces side by side", "save the project" or "save the animation".
 
-Sizes Claude has judged by eye are marked as guesses, and it asks for the one that matters most next. Press **That's right** beside a guess to confirm it, or say so: "the wall thickness is right". A size you said or measured is never replaced by a guess.
+Sizes Claude has judged by eye are marked as guesses, and it asks for the one that matters most next. Press **That's right** beside a guess to confirm it, or say so: "the wall thickness is right". Say "all the sizes are right" to confirm every guess at once. A size you said or measured is never replaced by a guess.
 
 ## How it works
 

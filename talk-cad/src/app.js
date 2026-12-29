@@ -225,7 +225,7 @@ const engine = createEngine({
     if (closer) viewer.closeUp(part.features.filter((f) => closer.includes(f.id)).map((f) => ({ meshes: out.ghosts?.[f.id], piece: f.group })));
     closer = null;
     const before = report?.problems ?? [];
-    report = { empty: out.empty, box: out.box, volume: out.volume, bodies: out.bodies, problems: out.problems };
+    report = { empty: out.empty, box: out.box, volume: out.volume, bodies: out.bodies, problems: out.problems, faults: report?.faults ?? [] };
     for (const f of part.features) if (!f.off && !out.problems.some((p) => isError(p) && p.id === f.id)) good.set(f.id, clone(f));
     const repairable = turn && theirs === false; // Claude is still at it, and mends its own steps
     $('engine').textContent = !out.empty ? '' : !part.features.length ? 'The model appears here.'
@@ -235,9 +235,10 @@ const engine = createEngine({
     tellRefused(part, before, theirs);
   },
   onChecked(problems) {
-    if (!problems.length) return;
+    const { faults } = report;
     report.problems = [...report.problems, ...problems]; // on the same report, which a request may hold on to
-    draw();
+    report.faults = report.problems.filter((p) => p.overlap || p.loose); // until then those of the build before show, so they don't blink
+    if (problems.length || faults.length) draw();
   },
   onStatus(m) {
     if (m.type === 'progress') $('engine').textContent = `Loading the CAD engine, ${Math.round((m.loaded / m.total) * 100)}%`;
@@ -3711,7 +3712,7 @@ function draw() {
   $('units').textContent = bareUnit();
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
   viewer.setUnits(bareUnit());
-  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: askHidden() ? [] : s.ask.params, picked: picked?.sizes.length && picked.by === stepsAndSizes() ? picked.sizes : [], designed: s.invented });
+  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, faults: report?.faults, asked: askHidden() ? [] : s.ask.params, picked: picked?.sizes.length && picked.by === stepsAndSizes() ? picked.sizes : [], designed: s.invented });
   if (player) panel.pose(playedValues());
   const open = s.invented ? [] : openGuesses(s.part);
   $('save-note').hidden = !open.length;

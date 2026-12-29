@@ -9620,12 +9620,13 @@ export function createKernel(r) {
   }
 
   // Finds the groups that are in several pieces. The page tells this from other warnings by its `kind`. Pauses after each group it had to count.
+  // The text is for Claude. The panel makes its own sentence from `loose`, and from `overlap` in findRunThrough().
   function* findLoose(groups) {
     const found = [];
     for (const [group, made] of groups) {
       const fresh = made.pieces === undefined;
       made.pieces ??= countPieces(made);
-      if (made.pieces > 1) found.push({ id: null, level: 'warning', kind: 'loose', groups: [group], text: `${group ? `group "${group}"` : 'the part'} is in ${made.pieces} separate pieces that do not touch` });
+      if (made.pieces > 1) found.push({ id: null, level: 'warning', kind: 'loose', groups: [group], loose: { group, pieces: made.pieces }, text: `${group ? `group "${group}"` : 'the part'} is in ${made.pieces} separate pieces that do not touch` });
       if (fresh) yield;
     }
     return found;
@@ -10216,7 +10217,8 @@ export function createKernel(r) {
         const shared = known.get(second);
         if (shared) {
           const volume = shared.volume.toLocaleString('en-US', { maximumSignificantDigits: 2 });
-          found.push({ id: null, level: 'warning', kind: 'overlap', groups: [group, other], text: `"${group}" and ${other ? `"${other}"` : 'the fixed body'} run through each other by about ${+shared.deep.toFixed(1)} mm along ${shared.axis}, ${volume} mm3` });
+          const deep = +shared.deep.toFixed(1);
+          found.push({ id: null, level: 'warning', kind: 'overlap', groups: [group, other], overlap: { groups: [group, other], deep }, text: `"${group}" and ${other ? `"${other}"` : 'the fixed body'} run through each other by about ${deep} mm along ${shared.axis}, ${volume} mm3` });
         }
         if (fresh) yield;
       }

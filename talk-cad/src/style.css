@@ -280,6 +280,7 @@ aside details { border-top: 1px solid var(--line) } aside summary { padding: 12p
 #steps button, #notes button { min-height: 36px; padding: 0 8px; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--ink) 8%, transparent); font-size: 14px }
 #steps button:hover, #notes button:hover { background: color-mix(in srgb, var(--ink) 16%, transparent) }
 #steps span button { display: block; width: 100%; padding: 0; background: none; font-size: inherit; text-align: left } #steps span button:hover { background: none; text-decoration: underline }
+#faults li { padding: 4px 0 8px; font-size: 15px; color: var(--guess-ink) }
 #steps em { flex-basis: 100%; font-style: normal; font-size: 14px; color: var(--guess-ink) }
 #notes li { padding: 4px 0; font-size: 15px }
 

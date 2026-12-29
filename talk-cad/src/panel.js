@@ -13,15 +13,21 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 export const stepName = (f) => f.label ?? f.id.replaceAll('_', ' ');
+const pieceName = (group) => group.replaceAll('_', ' ') || 'fixed body';
 const guesses = (part) => Object.values(part.params).filter((p) => p.source === 'guess');
 
 // Shows which piece a row belongs to. With `shades` null there is nothing to tell apart.
 const newSwatch = (props) => el('i', { className: 'swatch', ...props });
 function drawSwatch(swatch, group = '', shades) {
-  const name = !shades ? '' : group ? group.replaceAll('_', ' ') : 'fixed body';
+  const name = !shades ? '' : pieceName(group);
   Object.assign(swatch, { hidden: !shades, title: name, textContent: name });
   swatch.style.background = shades?.get(group).color ?? '';
 }
+
+// What the kernel found wrong with whole pieces, in plain words.
+const faultText = ({ overlap, loose }, units) => (overlap
+  ? `The ${overlap.groups.map(pieceName).join(' and the ')} run into each other by about ${inUnit(overlap.deep, units)}.`
+  : `${loose.pieces} separate pieces of the ${pieceName(loose.group)} do not touch each other.`);
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
@@ -135,6 +141,17 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
       else if (!conflict.parentNode) row.append(conflict);
     };
     return { row, input, update };
+  }
+
+  // Rows are kept by what they say.
+  function drawFaults(texts) {
+    const list = $('faults');
+    const kept = new Map([...list.children].map((row) => [row.textContent, row]));
+    for (const [text, row] of kept) if (!texts.includes(text)) row.remove();
+    texts.forEach((text, i) => {
+      const row = kept.get(text) ?? el('li', { textContent: text });
+      if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
+    });
   }
 
   // Rows are kept by step, so a press or the keyboard focus outlasts a change to the part.
@@ -279,15 +296,18 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
 
   // `units` is the unit the page is using, also while the person has not picked one. `designed` is for a
   // part made from words alone: there is nothing real to guess at, so Claude has chosen those sizes.
-  // `picked` are the sizes of the step that was clicked on in the model.
+  // `picked` are the sizes of the step that was clicked on in the model. `faults` are the problems of whole pieces.
   function draw(what) {
     last = what;
-    const { part, units, asked = [], picked = [], designed = false } = what;
+    const { part, units, faults = [], asked = [], picked = [], designed = false } = what;
     const all = what.problems ?? [];
     const problems = all.filter((p) => !p.meets); // pieces that meet are told beside the joint only
     const shades = shadesShown(part);
     drawJoints(workingJoints(part), all, units, shades);
-    const bad = part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
+    const shown = new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? ''));
+    const wrong = faults.filter(({ overlap, loose }) => (overlap?.groups ?? [loose.group]).every((group) => shown.has(group)));
+    drawFaults(wrong.map((fault) => faultText(fault, units)));
+    const bad = wrong.length + part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
     drawSteps(part.features, problems, shades);
     $('steps-box').hidden = !part.features.length;

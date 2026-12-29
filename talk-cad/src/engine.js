@@ -164,18 +164,18 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     return { part: { ...part, features }, problems };
   }
 
-  // When a look fails, only its warnings are lost. The worker stops it for a newer build,
+  // When a look fails, only its warnings are lost, and onChecked() gets none. The worker stops it for a newer build,
   // whose own looks then follow.
   async function look(type, part, cause) {
     const key = JSON.stringify([part.features, part.params]);
-    if (costly[type] === key) return;
+    if (costly[type] === key) return onChecked([], part);
     const began = performance.now();
     const { stopped, problems } = await builder.call({ type }, limit).catch((e) => {
       if (e.restarted) costly[type] = key;
-      return { stopped: true };
+      return { stopped: true, problems: [] };
     });
-    if (stopped || part !== showing) return;
-    trace(type, { ms: +(performance.now() - began).toFixed(1), problems }, cause);
+    if (part !== showing) return;
+    if (!stopped) trace(type, { ms: +(performance.now() - began).toFixed(1), problems }, cause);
     onChecked(problems, part);
   }
 

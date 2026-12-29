@@ -4169,8 +4169,10 @@ test('two groups that run through each other are reported once, with how deep', 
   assert.deepEqual(warned(kernel.build(part([block(40, 30, 20), sunkBall()]))), [[null, 'warning', RUNS]]);
   assert.deepEqual(warned(kernel.build(part([sunkBall(), block(40, 30, 20)]))), [[null, 'warning', RUNS]]);
   assert.deepEqual(warned(kernel.build(part([block(40, 30, 20, { group: 'case' }), sunkBall()]))), [[null, 'warning', RUNS.replace('"bud" and the fixed body', '"case" and "bud"')]]);
-  const [{ kind, groups }] = kernel.build(part([block(40, 30, 20), sunkBall()])).problems;
+  const [{ kind, groups, overlap }] = kernel.build(part([block(40, 30, 20), sunkBall()])).problems;
   assert.deepEqual([kind, groups], ['overlap', ['bud', '']]);
+  // The page makes its own sentence from these.
+  assert.deepEqual(overlap, { groups: ['bud', ''], deep: 7 });
   // What is said of a part in a wall is not said again of its group.
   const out = kernel.build(part([openArm, blade(58, { group: 'magazine' })]));
   assert.deepEqual(warned(out), [['blade', 'warning', '"blade" sticks out through the wall of "arm"']]);
@@ -5323,7 +5325,7 @@ const pins = (more = {}) => ({ id: 't', type: 'tube', d: 4, at: [[0, -8, 12], [0
 
 test('a tube is made at each of its positions', () => {
   const rods = kernel.build(part([block(40, 30, 10), pins()]));
-  const loose = (n) => [{ id: null, level: 'warning', kind: 'loose', groups: [''], text: `the part is in ${n} separate pieces that do not touch` }];
+  const loose = (n) => [{ id: null, level: 'warning', kind: 'loose', groups: [''], loose: { group: '', pieces: n }, text: `the part is in ${n} separate pieces that do not touch` }];
   assert.deepEqual(rods.problems, loose(3)); // they float above the block
   boxIs(rods, [[-20, -15, 0], [20, 15, 14]]);
   near(rods.volume, 12000 + 2 * PI * 4 * 20);
@@ -5742,7 +5744,7 @@ test('separate pieces are only counted once the model is shown, and once for eac
   let looks = 0;
   const k = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
   const steps = [block(10, 10, 5), { ...coil, id: 'loose', at: [50, 0, 0] }, { ...coil, group: 'arm', at: [100, 0, -0.05] }, block(10, 10, 5, { id: 'foot', group: 'arm', at: [100, 0, -5] })];
-  const found = [{ id: null, level: 'warning', kind: 'loose', groups: [''], text: 'the part is in 2 separate pieces that do not touch' }];
+  const found = [{ id: null, level: 'warning', kind: 'loose', groups: [''], loose: { group: '', pieces: 2 }, text: 'the part is in 2 separate pieces that do not touch' }];
   const out = k.build(part(steps), { later: true });
   clean(out);
   assert.equal(out.pieces, undefined);

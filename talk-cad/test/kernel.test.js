@@ -2,6 +2,7 @@ import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { _3DShape, importSTEP, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
+import { clone, longestSide, scaleGuesses } from '../src/model.js';
 
 const kernel = await loadKernel();
 const PI = Math.PI;
@@ -2097,4 +2098,26 @@ test('smooth is ignored on a first segment, and reported where it cannot be met'
   assert.equal(text([40, 0], { curve: [[10, 0], [0, 20]], smooth: true }, [0, 40]), back);
   assert.match(text([40, 0], { arc: [60, 20] }, [0, 40]), /^side 2 is an arc and needs a "via" point/);
   assert.match(text({ arc: [60, 20], smooth: true }, [0, 40]), /^side 1 is an arc and needs a "via" point/);
+});
+
+test('a part with plain numbers, a spring and a hinge halves when its length does', () => {
+  const guess = (value) => ({ label: 'x', value, unit: 'mm', source: 'guess' });
+  const p = part([
+    block('length', 'width', 'base_h', { round: 1 }),
+    { id: 'recess', type: 'hole', axis: '-Z', at: ['length/2-17', 0, 'base_h'], d: 12, depth: 5 },
+    { id: 'grooves', type: 'extrude', op: 'cut', axis: '+Z', at: ['-length/2+8', 0, 0], depth: 1, shape: { kind: 'rect', w: 1.8, h: 'width-8' }, repeat: { linear: { count: 3, step: [6, 0, 0] } } },
+    { id: 'spring', type: 'spring', axis: '+Z', at: [-30, 0, 'base_h-0.5'], d: 8, wire: 1, h: 11, turns: 6 },
+    { id: 'arm', type: 'extrude', group: 'top', at: [0, 0, 30], depth: 10, shape: { kind: 'rect', w: 'length-10', h: 34 }, hollow: { t: 2, open: ['-Z'] } },
+  ], { length: guess(170), width: guess(40), base_h: guess(12) });
+  p.joints = [{ id: 'hinge', group: 'top', axis: '-Y', at: ['-length*0.4', 0, 35], min: 0, max: 180, now: 30 }];
+  const before = kernel.build(p);
+  clean(before);
+  const half = clone(p);
+  Object.assign(half.params.length, { value: 85, source: 'said' });
+  scaleGuesses(half, 'length', p.params.length, longestSide(before));
+  const after = kernel.build(half);
+  clean(after);
+  const sides = ({ box: [low, high] }) => high.map((v, k) => v - low[k]);
+  sides(after).forEach((v, k) => near(v, sides(before)[k] / 2, 0.01));
+  near(after.volume, before.volume / 8, 0.01);
 });

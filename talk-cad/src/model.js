@@ -33,6 +33,7 @@ const FN = {
   tan: (d) => Math.tan((d * Math.PI) / 180),
 };
 const CONST = { pi: Math.PI, mm: 1, cm: 10, in: 25.4 };
+const TOKENS = /\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[A-Za-z_]\w*|[-+*/(),]|\S/g;
 
 export function evaluate(expr, scope = {}) {
   if (typeof expr === 'number') {
@@ -40,7 +41,7 @@ export function evaluate(expr, scope = {}) {
     return expr;
   }
   if (typeof expr !== 'string') throw new Error(`expected a size, got ${JSON.stringify(expr)}`);
-  const tokens = expr.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[A-Za-z_]\w*|[-+*/(),]|\S/g) || [];
+  const tokens = expr.match(TOKENS) || [];
   let i = 0;
   const peek = () => tokens[i];
   const eat = (t) => {
@@ -212,9 +213,10 @@ export const longestSide = (report) => (report?.box ? Math.max(...report.box[1].
 // The first real length sets the scale: the lengths that are still guesses keep
 // their proportion to it. `old` is what that size was before, `longest` is in mm.
 // Only a guess that was a good part of the longest side counts, never a thin wall.
-// Slides go along, as their distances are plain mm. Sizes in `keep` and slides in
-// `keepSlides` stay as they are. Returns the names of the sizes it changed.
-export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSlides = new Set()) {
+// The plain lengths in the steps and joints go along, also how far a slide moves. Sizes
+// in `keep`, and steps and joints in `keepSteps`, stay as they are. Returns the names of
+// the sizes it changed.
+export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSteps = new Set()) {
   const isLength = (p) => Object.hasOwn(MM, p.unit);
   const given = part.params[name];
   if (old?.source !== 'guess' || !given || given.source === 'guess' || !isLength(old) || !isLength(given)) return [];
@@ -226,10 +228,72 @@ export function scaleGuesses(part, name, old, longest, keep = new Set(), keepSli
   const scaled = others.filter(([n]) => !keep.has(n));
   const scale = (v) => +(v * ratio).toFixed(3);
   for (const [, p] of scaled) p.value = scale(p.value);
-  for (const j of part.joints ?? []) {
-    if (j.type === 'slide' && !keepSlides.has(j.id)) Object.assign(j, { min: scale(j.min), max: scale(j.max), now: scale(j.now) });
-  }
+  const lengths = new Set(Object.keys(part.params).filter((n) => isLength(part.params[n])));
+  part.features = part.features.map((f) => (keepSteps.has(f.id) ? f : scalePlain(f, ratio, lengths)));
+  part.joints = part.joints?.map((j) => {
+    if (keepSteps.has(j.id)) return j;
+    if (j.type === 'slide') return { ...j, min: scale(j.min), max: scale(j.max), now: scale(j.now) };
+    return { ...j, at: scalePlain(j.at, ratio, lengths) }; // a hinge turns in degrees, so only its pivot
+  });
   return scaled.map(([n]) => n);
+}
+
+// A step, or a value in it, with its plain lengths times `ratio`. `lengths` names the sizes that are lengths.
+function scalePlain(v, ratio, lengths) {
+  if (typeof v === 'number') return timesRatio(v, ratio);
+  if (typeof v === 'string') return scaleExpression(v, ratio, lengths);
+  if (Array.isArray(v)) return v.map((x) => scalePlain(x, ratio, lengths));
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || NOT_LENGTHS.includes(k) ? x : scalePlain(x, ratio, lengths)]));
+}
+
+// Finer than the sizes people see, so that faces which met still meet.
+const timesRatio = (v, ratio) => +(v * ratio).toFixed(6);
+
+// Only a number that stands alone or is added or subtracted is a length: the 7 in
+// "length/2-7", nothing in "length*0.4". A sum in brackets that multiplies a length is
+// a factor, so nothing in "length*(1-0.4)" either. What cannot be read stays as it is.
+function scaleExpression(expr, ratio, lengths) {
+  const tokens = [...expr.matchAll(TOKENS)];
+  let i = 0;
+  const is = (...options) => options.includes(tokens[i]?.[0]);
+  // Each part of the expression is { plain: its tokens to scale, length: whether it
+  // has a length in it, named: whether it has any size in it }.
+  const join = (parts) => ({ plain: parts.flatMap((p) => p.plain), length: parts.some((p) => p.length), named: parts.some((p) => p.named) });
+  function list(next, ...between) {
+    const parts = [next()];
+    while (is(...between)) {
+      i++;
+      parts.push(next());
+    }
+    return parts;
+  }
+  function atom() {
+    while (is('-', '+')) i++;
+    const token = tokens[i++];
+    const word = token?.[0] ?? '';
+    if (/^[\d.]/.test(word)) return { plain: [token], number: true };
+    if (word !== '(' && !is('(')) return { plain: [], length: lengths.has(word), named: !Object.hasOwn(CONST, word) };
+    if (word !== '(') i++;
+    const inside = list(sum, ',');
+    i++;
+    if (word === '(') return inside[0];
+    const all = join(inside);
+    return ['min', 'max', 'abs'].includes(word) ? all : { ...all, plain: [] };
+  }
+  function product() {
+    const factors = list(atom, '*', '/');
+    if (factors.length === 1) return factors[0];
+    const all = join(factors);
+    return { ...all, plain: factors.flatMap((f) => (!f.number && (f.length || !all.named) ? f.plain : [])) };
+  }
+  function sum() {
+    const terms = list(product, '+', '-');
+    return terms.length === 1 ? terms[0] : join(terms);
+  }
+  const { plain } = sum();
+  if (i !== tokens.length) return expr;
+  return plain.reduceRight((text, { 0: number, index }) => text.slice(0, index) + timesRatio(+number, ratio) + text.slice(index + number.length), expr);
 }
 
 function applyFeature(part, line) {
@@ -307,6 +371,8 @@ function applyRemove(part, id) {
 // Words in a step or joint that are never sizes: what is under these keys, and these values.
 const PLAIN_KEYS = ['id', 'label', 'group', 'on', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread'];
 const PLAIN_VALUES = ['all', 'through'];
+// Keys in a step whose numbers are counts or degrees.
+const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg'];
 
 // The step or joint with its sizes under the names in `sizes`, also inside expressions.
 function renameSizes(v, sizes) {

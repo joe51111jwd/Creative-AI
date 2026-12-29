@@ -106,13 +106,13 @@ test('undoing "New part" brings the conversation and the question back, and a re
   assert.ok(earlier().includes(since));
 });
 
-test('the first real length scales the guessed sizes along, and one undo takes it all back', async () => {
+test('the first real length scales the guessed sizes and plain numbers along, and one undo takes it all back', async () => {
   await bench.page.click('#new');
   await count(0);
   const guess = (param, value, label) => ({ param, value, unit: 'mm', source: 'guess', label });
   await told('there is a plate', [
-    { say: 'A plate.' }, guess('length', 170, 'Overall length'), guess('width', 40, 'Overall width'), guess('height', 10, 'Overall height'),
-    { feature: { id: 'plate', type: 'extrude', depth: 'height', shape: { kind: 'rect', w: 'length', h: 'width' } } },
+    { say: 'A plate.' }, guess('length', 170, 'Overall length'), guess('height', 10, 'Overall height'),
+    { feature: { id: 'plate', type: 'extrude', depth: 'height', shape: { kind: 'rect', w: 'length', h: 40 } } },
   ]);
   await dimsAre('170 mm', '40 mm', '10 mm');
   await speak('The overall length is 85 millimeters');

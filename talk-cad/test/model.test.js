@@ -457,6 +457,70 @@ test('nothing is scaled by a second real size, a thin wall, or a size that was n
   assert.deepEqual(give('length', 85, 'mm', { holes: real(4, '') }).values, [85, 20, 1.5, 30, 4], 'a known count says nothing about the scale');
 });
 
+// The steps and joints of a guessed part after its length went from 170 to 85.
+function halved(features, joints = [], keepSteps = undefined) {
+  const guess = (value, unit = 'mm') => ({ label: 'x', value, unit, source: 'guess' });
+  const p = { ...withParams({ length: guess(170), a: guess(40), b: guess(3), tilt: guess(30, 'deg'), holes: guess(4, '') }), features, joints };
+  const old = p.params.length;
+  applyLine(p, { param: 'length', value: 85, unit: 'mm', source: 'said' });
+  scaleGuesses(p, 'length', old, 170, new Set(), keepSteps);
+  return p;
+}
+
+test('the first real length scales the plain lengths in steps and joints, not counts and angles', () => {
+  const steps = (k) => [
+    { id: 'body2', type: 'extrude', group: 'top', axis: '+Z', at: [[2 * k, 0, -4 * k], ['length*0.4', 0, 0]], depth: 6 * k, both: true, round: { r: 2 * k, edges: { near: [2 * k, 4 * k, 6 * k] } }, hollow: { t: 2 * k, open: ['+Z'] },
+      shape: { kind: 'path', start: [0, 0, 2 * k], to: [[8 * k, 0, 1 * k], { arc: [8 * k, 6 * k], via: [9 * k, 3 * k] }, { curve: [[4 * k, 7 * k], [0, 6 * k]], smooth: true }], angle: 20, c: [2 * k, 2 * k],
+        holes: [{ kind: 'polygon', sides: 6, af: 4 * k }, { kind: 'slot', len: 8 * k, w: 2 * k }], band: { w: 2 * k, inset: 1 * k } },
+      rot: { axis: 'Z', deg: 30, about: [2 * k, 0, 0] },
+      repeat: [{ linear: { count: 3, step: [20 * k, 0, 0], centered: true } }, { circle: { count: 6, axis: 'Z', center: [4 * k, 0, 0], angle: 360 } }, { mirror: 'X' }] },
+    { id: 'bore', type: 'hole', at: [0, 0, 6 * k], d: 4 * k, depth: 'through', thread: 'M6', cbore: { d: 8 * k, depth: 2 * k }, csink: { d: 8 * k, angle: 90 } },
+    { id: 'coil', type: 'spring', d: 8 * k, wire: 1 * k, h: 10 * k, turns: 6 },
+    { id: 'pipe', type: 'tube', d: 6 * k, wall: 1 * k, bend: 5 * k, path: [[0, 0, 0], [0, 0, 30 * k]] },
+    { id: 'knob', type: 'revolve', profile: [[0, 0], [6 * k, 0], [6 * k, 4 * k]], angle: 180 },
+    { id: 'cone', type: 'cylinder', d: 6 * k, d2: 4 * k, h: 8 * k, round: 1 * k, off: true },
+    { id: 'taper', type: 'loft', sections: [{ h: 0, shape: { kind: 'circle', d: 8 * k } }, { h: 6 * k, shape: { kind: 'circle', d: 4 * k } }] },
+    { id: 'soft', type: 'fillet', r: 2 * k, edges: [{ x: 4 * k, y: 2 * k }, { z: 6 * k, dir: 'X' }, { d: 4 * k, kind: 'circle' }, { face: '+Z' }] },
+    { id: 'walls', type: 'shell', t: 2 * k, open: ['-Z'] },
+  ];
+  const joints = (k) => [
+    { id: 'pivot', group: 'top', axis: '-Y', at: ['-length*0.4', 0, 8 * k], min: 0, max: 180, now: 20 },
+    { id: 'push', type: 'slide', group: 'pusher', axis: '+X', min: 0, max: 30 * k, now: 10 * k },
+  ];
+  const p = halved(steps(1), joints(1));
+  assert.deepEqual(p.features, steps(0.5));
+  assert.deepEqual(p.joints, joints(0.5));
+
+  const kept = halved(steps(1), joints(1), new Set(['coil', 'pivot']));
+  assert.deepEqual(kept.features[2], steps(1)[2], 'the same answer sent it, knowing the new scale');
+  assert.deepEqual(kept.joints[0], joints(1)[0]);
+  assert.deepEqual(kept.features[3], steps(0.5)[3]);
+});
+
+test('in an expression only numbers that are lengths are scaled', () => {
+  const want = {
+    'length/2-7': 'length/2-3.5',
+    '(a+b)/4-0.5': '(a+b)/4-0.25',
+    'length*0.4': 'length*0.4',
+    '-length/2 + 8': '-length/2 + 4',
+    '-7': '-3.5',
+    '(10+4)/2': '(5+2)/2',
+    '(a-4)*0.5': '(a-2)*0.5',
+    'length*(1-0.4)': 'length*(1-0.4)',
+    'a*(holes-1)/2+3': 'a*(holes-1)/2+1.5',
+    '20*(holes-1)': '20*(holes-1)',
+    'min(a/2, 6)': 'min(a/2, 3)',
+    'max(b*2,abs(-5))': 'max(b*2,abs(-2.5))',
+    'a*sin(30+tilt)+2': 'a*sin(30+tilt)+1',
+    'cos(45)*(a+6)-tan(5)': 'cos(45)*(a+3)-tan(5)',
+    'a-(b-(4+2*b))': 'a-(b-(2+2*b))',
+    'a+(2': 'a+(2',
+    'a 5': 'a 5',
+  };
+  const at = halved([{ id: 'x', type: 'sphere', d: 1, at: Object.keys(want) }]).features[0].at;
+  assert.deepEqual(at, Object.values(want));
+});
+
 test('slides are scaled along with the guesses, hinges are not', () => {
   const guess = (value) => ({ label: 'x', value, unit: 'mm', source: 'guess' });
   const slide = { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '+X', min: -5, max: 30, now: 10 };

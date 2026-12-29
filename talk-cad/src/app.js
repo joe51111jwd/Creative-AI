@@ -1394,7 +1394,7 @@ function take(given, mine) {
   }
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
   if (res.kind === 'feature' || res.kind === 'joint') mine.touched.add(res.id);
-  const resized = res.kind === 'param' && !res.isNew && mine.task !== 'piece' ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized, mine.slid)] : [];
+  const resized = res.kind === 'param' && !res.isNew && mine.task !== 'piece' ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized, new Set([...mine.touched, ...mine.slid]))] : [];
   const ghosts = res.kind === 'feature' ? [res.id] : [...new Set(resized.flatMap((name) => stepsUsing(s.part, name)))];
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) {
     auto.idle = 0;

@@ -101,6 +101,14 @@ test('the size of the whole model is answered with no request, also right after 
   await type('make it 10 mm longer');
   await type('how long is the tray');
   await said('It is 170 mm long.');
+  await type('make it 50.8 mm high');
+  await type('how tall is it in inches');
+  await said('It is 2 in high.');
+  await type('what is the overall height in centimetres');
+  await said('The overall height is 5.08 cm.');
+  assert.equal(await size('Overall height').inputValue(), '50.8 mm');
+  await type('how tall is it right now');
+  await said('It is 50.8 mm high.');
   await type('new part');
   await type('what are the measurements');
   await said('There is no model yet. Say what you want made, or show a part.');

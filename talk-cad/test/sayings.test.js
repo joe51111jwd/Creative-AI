@@ -793,7 +793,7 @@ test('a question about a known size is answered on the page, also right after Cl
   const [state] = STATES;
   for (const asks of ['', 'How wide is the slot?']) {
     const runs = commandsWith({ ...state, asks });
-    for (const words of ['How thick is the wall?', "Okay, what's the wall thickness?"]) assert.equal(runs(words), 'sayKnownSize', words);
+    for (const words of ['How thick is the wall?', "Okay, what's the wall thickness?", 'how thick is the wall in inches', 'how thick is the wall right now']) assert.equal(runs(words), 'sayKnownSize', words);
     for (const words of ['how thick is the lid', 'how thick is the wall and make it 4 mm']) assert.equal(runs(words), false, words);
   }
   assert.equal(commandsWith({ ...state, example: true })('how thick is the wall'), false, 'the example is not their part');
@@ -822,7 +822,7 @@ test('asking for units switches them, or says which there are, unless the words 
 test('a question about the size of the whole model is answered on the page, also for the example and before there is a model', () => {
   const [state] = STATES;
   for (const now of [state, { ...state, example: true }, { ...state, part: model.emptyPart() }, { ...state, asks: 'How wide is the slot?' }]) {
-    for (const words of ['How big is it?', 'how long is it', 'what are the measurements', 'tell me the dimensions', 'show me the size', 'what is the total length']) assert.equal(commandsWith(now)(words), 'sayWholeSize', words);
+    for (const words of ['How big is it?', 'how long is it', 'what are the measurements', 'tell me the dimensions', 'show me the size', 'what is the total length', 'how tall is it in inches', 'how tall is it right now']) assert.equal(commandsWith(now)(words), 'sayWholeSize', words);
     assert.equal(commandsWith(now)('how big is the lid'), false);
   }
 });

@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -792,9 +792,9 @@ function settleRuler({ use, names }) {
 const NO_MODEL = 'There is no model yet. Say what you want made, or show a part.';
 
 // The answer to "how thick is the wall": "The wall thickness is 3 mm, still a guess."
-function sayKnownSize(name) {
+function sayKnownSize({ found: name, unit: heardIn }) {
   const p = s.part.params[name];
-  const { value, unit } = shownSize(p, s.units);
+  const { value, unit } = shownSize(p, heardIn ?? s.units);
   const unsure = { guess: s.invented ? ', chosen for you' : ', still a guess', ruler: ', read from the ruler' }[p.source] ?? '';
   sayAloud(`The ${p.label.toLowerCase().replace(/^the /, '')} is ${formatSize(value, unit)}${unsure}.`);
 }
@@ -811,22 +811,22 @@ function sayGuesses() {
 }
 
 // The answer to "how big is it", once a change made just before is built.
-async function sayWholeSize(asked) {
+async function sayWholeSize({ found: asked, unit }) {
   const about = s;
   await engine.caughtUp();
   if (s !== about) return;
   if (!report?.box) return sayAloud(NO_MODEL);
-  sayAloud(wholeSizeSaid(asked, built, report.box, bareUnit(), s.invented));
+  sayAloud(wholeSizeSaid(asked, built, report.box, unit ?? bareUnit(), s.invented));
 }
 
 // The answer to "how big is the lid", measured as it is closed, however far open it stands.
-async function sayPieceSize({ asked, name, group }) {
+async function sayPieceSize({ found: { asked, name, group }, unit }) {
   const about = s;
   await engine.caughtUp();
   const box = await engine.sizeOf(group);
   if (s !== about) return;
   if (!box) return sayAloud(`The ${name} could not be measured.`);
-  sayAloud(wholeSizeSaid(asked, built, box, bareUnit(), s.invented, name));
+  sayAloud(wholeSizeSaid(asked, built, box, unit ?? bareUnit(), s.invented, name));
 }
 
 // Claude is told what they took back, or its next look would make the same change again.
@@ -1593,6 +1593,14 @@ const NEW_PART = [/^((new|next) part|start (over|again|from (scratch|zero))|(sta
 // The page calls its files projects. With a "model holder" on the part, "make a new model" may mean that, so Claude gets it.
 const NEW_PROJECT = [/^(?:new|(?:start|start on|begin|make|do) a new) (project|model)$/, nextPart, (m) => !isNameIn(m[1], { ...s.part, name: '' })];
 
+// A question about a size, with the unit it wants the answer in, if any. The units on screen stay as they are.
+const sizeQuestion = (asked) => ({
+  exec(words) {
+    const found = asked(words, s.part);
+    return found && { found, unit: unitOfAnswer(words) };
+  },
+});
+
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
   [/^put it back (to )?(the way|how) it was( before)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // like "put it back"
@@ -1601,10 +1609,10 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => rejectsLast(words) && words }, onScreen(() => undo()), (words) => canCancel() || !claudeAsks() || !/ mean|^the old |^that(?:'s| is) worse$/.test(words)],
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
   [{ exec: (words) => turnedRound(words, s.part) }, turnRound], // what follows in a longer sentence may say which way, so that goes to Claude
-  [{ exec: (words) => pieceSizeAsked(words, s.part) }, viewOnly(sayPieceSize)], // before the one size that a piece may have, such as its thickness
-  [{ exec: (words) => sizeAsked(words, s.part) }, viewOnly(sayKnownSize), ownModel],
+  [sizeQuestion(pieceSizeAsked), viewOnly(sayPieceSize)], // before the one size that a piece may have, such as its thickness
+  [sizeQuestion(sizeAsked), viewOnly(sayKnownSize), ownModel],
   [{ exec: (words) => howFarAsked(words, s.part) }, viewOnly(sayHowFar)],
-  [{ exec: (words) => wholeSizeAsked(words, s.part) }, viewOnly(sayWholeSize)],
+  [sizeQuestion(wholeSizeAsked), viewOnly(sayWholeSize)],
   [{ exec: guessesAsked }, viewOnly(sayGuesses), (asked) => asked !== 'needed' || !claudeAsks()],
   // Only alone: what follows "the drawer slides out 60 mm and" is mostly about the drawer too. "The lid only opens 90 degrees?" is a question.
   [{ exec: (words, text) => (text.includes('?') && !words.startsWith('limit ') ? null : limitSaid(words, s.part)) }, limitJoint],

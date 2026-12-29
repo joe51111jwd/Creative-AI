@@ -4817,10 +4817,23 @@ const ASKED_AS = [
   [new RegExp(`^(?:tell me )?(how \\w+) (?:did you make|you made) (?=${THE})`), '$1 is '],
 ];
 
+// What may follow a question about a size: the unit to hear it in, and words that only say it is about now.
+// plainWords() leaves "right" of a "right now" at the very end, but "the slot on the right" is a place.
+const UNITS_HEARD = { in: 'inch(?:es)?', mm: 'millimet(?:er|re)s?|mm', cm: 'centimet(?:er|re)s?|cms?' };
+const JUST_NOW = 'at the moment|currently|(?:right )?now';
+const AFTER_QUESTION = new RegExp(`^(?<question>.+?)(?: (?:${JUST_NOW}))?(?: in (?<unit>${Object.values(UNITS_HEARD).join('|')}))?(?: (?:${JUST_NOW})|(?<! (?:the|on|to|my)) right)?$`);
+const withoutAfter = (plain) => AFTER_QUESTION.exec(plain)?.groups.question ?? plain;
+
+// The unit in which a question about a size wants its answer: 'in' for "how tall is it in inches". Null when it names none.
+export function unitOfAnswer(plain) {
+  const said = AFTER_QUESTION.exec(plain)?.groups.unit;
+  return Object.keys(UNITS_HEARD).find((unit) => new RegExp(`^(?:${UNITS_HEARD[unit]})$`).test(said)) ?? null;
+}
+
 // The name of the one size or count that a whole sentence in plain words asks for: that of the "Wall thickness" for
 // "how thick is the wall". Null for anything else, and when no size fits or more than one.
 export function sizeAsked(plain, part) {
-  const asked = ASKED_AS.reduce((words, [way, question]) => words.replace(way, question), plain);
+  const asked = ASKED_AS.reduce((words, [way, question]) => words.replace(way, question), withoutAfter(plain));
   const said = asked.replace(/'s(?= )/g, (s, at) => (at === 'what'.length ? s : '')); // "the wall's thickness"
   const many = HOW_MANY_ARE.exec(said)?.groups;
   if (many) {
@@ -4931,19 +4944,36 @@ const ONLY_WHOLE = [
   /^tell me how (?<word>big|large|long|wide|tall|high|deep) (?<piece>.+) (?:is|are)$/,
 ];
 
+const AFTER_NAME = /^(?: (?:\d+|front|back|left|right|top|bottom))*$/; // "door left" and "drawer 2" are a door and a drawer, but a "hole cover" is no hole
+
+// Whether a step or group with this name may be called `said`, as a "top_lid" is a lid.
+function goesBy(name, said) {
+  const full = ` ${plain(name)}`;
+  const [before, ...after] = full.split(` ${said}`);
+  return before !== full && AFTER_NAME.test(after.at(-1));
+}
+
+// Whether "the box" means the whole of a "Tool box": the name ends in those words, and no step or piece goes by them.
+function isShortName(piece, part) {
+  const thing = piece.replace(new RegExp(`^${THE}`), '');
+  const said = words(thing);
+  if (thing === piece || !said.length || NO_NOUN.has(said.at(-1)) || !/^\p{L}{2,}$/u.test(said.at(-1))) return false;
+  const isEnd = said.join(' ') === nameWords(part.name).slice(-said.length).join(' ');
+  return isEnd && !part.features.some((f) => [f.id, f.label, f.group].some((other) => other && goesBy(other, plain(thing))));
+}
+
 // What a whole sentence in plain words asks about the outside of the whole part: 'length' for "how long is it" and
 // "what is the total length", 'all' for "how big is the model" and "tell me the dimensions". Null for anything else, such as "how big is this", which may be a hole.
 export function wholeSizeAsked(plain, part) {
-  const asked = [...HOW_BIG_WHOLE, ...ONLY_WHOLE].map((pattern) => pattern.exec(plain)).find(Boolean);
+  const asked = [...HOW_BIG_WHOLE, ...ONLY_WHOLE].map((pattern) => pattern.exec(withoutAfter(plain))).find(Boolean);
   if (!asked) return null;
   const { word, kind, piece = 'it' } = asked.groups ?? {};
-  if (['this', 'everything', 'its size'].includes(piece) || !isWhole(piece, part)) return null;
+  if (['this', 'everything', 'its size'].includes(piece) || !(isWhole(piece, part) || isShortName(piece, part))) return null;
   return kind ?? DESCRIBES[word] ?? 'all';
 }
 
 const PIECE_MEASURES = new RegExp(`^what (?:does|do) (?<piece>${THE}.+) measure$`);
 const FIXED_BODY = /^(?:(?:main|fixed) )?body$/;
-const AFTER_NAME = /^(?: (?:\d+|front|back|left|right|top|bottom))*$/; // "door left" and "drawer 2" are a door and a drawer, but a "hole cover" is no hole
 
 // The group of the one piece on show that a name means, which is '' for the fixed body, or null.
 function groupMeant(name, part) {
@@ -4951,11 +4981,7 @@ function groupMeant(name, part) {
   const solids = part.features.filter((f) => !f.off && (isBody(f) || f.type === 'spring'));
   const groups = [...new Set(solids.map((f) => f.group ?? ''))];
   const exact = groups.filter((group) => group && plain(group) === said);
-  const fits = exact.length ? exact : groups.filter((group) => {
-    if (!group) return FIXED_BODY.test(said);
-    const [before, ...after] = ` ${plain(group)}`.split(` ${said}`);
-    return before !== ` ${plain(group)}` && AFTER_NAME.test(after.at(-1));
-  });
+  const fits = exact.length ? exact : groups.filter((group) => (group ? goesBy(group, said) : FIXED_BODY.test(said)));
   // A step's own name will do when nothing else is in its piece.
   const own = fits.length ? fits : groups.filter((group) => solids.every((f) => (f.group ?? '') !== group || isCalled(f, said)));
   return own.length === 1 ? own[0] : null;
@@ -4964,7 +4990,7 @@ function groupMeant(name, part) {
 // What a whole sentence in plain words asks about the outside of one piece: { asked, name, group }, with `asked` as wholeSizeAsked()
 // gives it. Null for anything else, and for one side that has a size of its own, such as a "Lid length": sizeAsked() finds that.
 export function pieceSizeAsked(plain, part) {
-  const { word, piece = '' } = [...HOW_BIG_WHOLE, PIECE_MEASURES].map((pattern) => pattern.exec(plain)?.groups).find(Boolean) ?? {};
+  const { word, piece = '' } = [...HOW_BIG_WHOLE, PIECE_MEASURES].map((pattern) => pattern.exec(withoutAfter(plain))?.groups).find(Boolean) ?? {};
   const name = piece.replace(new RegExp(`^${THE}`), '');
   if (name === piece || isWhole(piece, part)) return null;
   const group = groupMeant(name, part);
@@ -5096,4 +5122,7 @@ export function shownSize(p, want) {
   return { value: +(toBase(p.value, p.unit) / MM[want]).toFixed(4), unit: want };
 }
 
-export const inUnit = (mm, unit) => (unit === 'in' ? formatSize(Math.round((mm / 25.4) * 1000) / 1000, 'in') : `${+mm.toFixed(1)} mm`);
+export function inUnit(mm, unit) {
+  if (unit === 'in') return formatSize(Math.round((mm / 25.4) * 1000) / 1000, 'in');
+  return unit === 'cm' ? formatSize(mm / 10, 'cm') : `${+mm.toFixed(1)} mm`;
+}

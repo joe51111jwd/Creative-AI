@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -6528,6 +6528,46 @@ test('a question about the outside size of the whole part is told from one about
   const known = withParams({ l: { label: 'Overall length', value: 50, unit: 'mm', source: 'said' } });
   assert.equal(sizeAsked('what is the overall length', known), 'l', 'a size with that very label is found first');
   for (const words of ['what is the overall size', 'what is the overall width', 'tell me the dimensions']) assert.equal(sizeAsked(words, known), null, words);
+});
+
+test('"the box" is the whole of a "Tool box", unless a step or piece goes by that name', () => {
+  const step = (id, more) => ({ id, type: 'extrude', depth: 4, shape: { kind: 'rect', w: 9, h: 9 }, ...more });
+  const named = (name, ...features) => ({ ...withParams({}), name, features: [step('body'), ...features] });
+  const asks = (words, of) => wholeSizeAsked(plainWords(words), of);
+  for (const name of ['Tool box', 'Storage box', 'Small tool box with a lid']) {
+    assert.equal(asks('How long is the box?', named(name)), 'length', name);
+    assert.equal(asks('how big is the box', named(name, step('box_lid'))), 'all', name);
+  }
+  assert.equal(asks('how wide is my tool box', named('Small tool box')), 'width');
+  assert.equal(asks('tell me how tall this pin is', named('Hinge pin')), 'height');
+  for (const [words, name] of [['how long is the tool', 'Tool box'], ['how long is the boxes', 'Tool box'], ['how big is the top', 'Table top'], ['how big is the bolt', 'Nut and bolt'], ['how big is the box and the lid', 'Tool box'], ['how big is the 2', 'Box 2']]) {
+    assert.equal(asks(words, named(name)), null, words);
+  }
+  for (const other of [step('box'), step('a', { label: 'Inner box' }), step('a', { group: 'box_2' })]) assert.equal(asks('how long is the box', named('Tool box', other)), null);
+  const apart = named('Tool box', step('tray', { group: 'box' }));
+  assert.deepEqual(pieceSizeAsked('how long is the box', apart), { asked: 'length', name: 'box', group: 'box' });
+});
+
+test('a question about a size may end in a unit for the answer and in "right now"', () => {
+  const size = (label) => ({ label, value: 50.8, unit: 'mm', source: 'said' });
+  const lid = { id: 'lid', group: 'lid', type: 'extrude', depth: 4, shape: { kind: 'rect', w: 9, h: 9 } };
+  const part = { ...withParams({ t: size('Wall thickness'), w: size('Right slot width'), x: size('Left slot width') }), name: 'Tool box', features: [lid] };
+  const ends = { '': null, ' in inches': 'in', ' in millimetres': 'mm', ' in centimeters please': 'cm', ' right now': null, ' at the moment': null, ' currently': null, ' right now in inches': 'in', ' in cm right now': 'cm' };
+  for (const [end, unit] of Object.entries(ends)) {
+    const said = (words) => plainWords(`${words}${end}?`);
+    assert.equal(sizeAsked(said('How thick is the wall'), part), 't', end);
+    assert.equal(wholeSizeAsked(said('How tall is it'), part), 'height', end);
+    assert.equal(wholeSizeAsked(said('What are the dimensions'), part), 'all', end);
+    assert.equal(pieceSizeAsked(said('How wide is the lid'), part)?.asked, 'width', end);
+    assert.equal(unitOfAnswer(said('How tall is it')), unit, end);
+  }
+  assert.equal(sizeAsked('how wide is the slot right', part), null, 'which slot is not said');
+  for (const words of ['how thick is the wall in the lid', 'how thick is the wall in inches and make it 4 mm', 'how tall is it in feet']) {
+    for (const asked of [sizeAsked, wholeSizeAsked, pieceSizeAsked]) assert.equal(asked(words, part), null, words);
+  }
+  const box = [[0, 0, 0], [100, 80, 50.8]];
+  assert.equal(wholeSizeSaid('height', part, box, 'in'), 'It is 2 in high.');
+  assert.equal(wholeSizeSaid('height', part, box, 'cm'), 'It is 5.08 cm high.');
 });
 
 test('the outside size is said in the unit on screen, with what is still a guess', () => {

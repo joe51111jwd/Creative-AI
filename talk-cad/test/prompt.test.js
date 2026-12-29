@@ -41,6 +41,27 @@ test('Claude is told to make room for a piece with a pocket step', () => {
   assert.match(pocket, /whenever one piece sits in another, instead of a pocket built by hand/);
 });
 
+test('Claude is told to use the gear step, and how two of them mesh when something can move', () => {
+  const step = /^gear +\{"id","type":"gear",.*"teeth":24,"module":2,"h":8,"bore":6\}.* instead of drawing teeth by hand with "repeat".* knurls for grip are not a gear/m;
+  const mesh = /^Two "gear" steps that mesh have the same module .* module\*\(teeth1\+teeth2\)\/2 apart.*"turn":"180 \+ 180\/teeth2 - turn1\*teeth1\/teeth2".* ratio "-teeth1\/teeth2"/m;
+  for (const guide of [GUIDE, WORDS_GUIDE]) {
+    assert.match(guide, step);
+    assert.doesNotMatch(guide, mesh);
+  }
+  for (const moving of [MOVING, WORDS_MOVING]) assert.match(moving, mesh);
+});
+
+test('one of the two ways to make a gear is for every gear, and the rules for meshing are given once', () => {
+  for (const [guide, moving] of [[GUIDE, MOVING], [WORDS_GUIDE, WORDS_MOVING]]) {
+    const ways = guide.split('\n').filter((l) => /^(gear +\{|\{"kind":"gear")/.test(l));
+    assert.equal(ways.length, 2);
+    assert.deepEqual(ways.map((l) => /[Uu]se it for every/.test(l)), [true, false]);
+    assert.match(ways[1], /only for one whose pressure angle must not be 20 degrees.* every other gear is the "gear" step/);
+    assert.equal((guide + moving).split('(teeth1+teeth2)/2').length, 2);
+    assert.equal((guide + moving).split('180/teeth2 - turn1').length, 2);
+  }
+});
+
 test('Claude is told to draw a gradual bend as one curve', () => {
   const path = stepsText().split('\n').find((l) => l.startsWith('{"kind":"path"'));
   assert.match(path, /\{"curve":\[\[u,v\],\[u,v\],\.\.\.\]\}/);

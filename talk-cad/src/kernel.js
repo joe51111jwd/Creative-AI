@@ -10,7 +10,7 @@ import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, limitFault, paramsUsed, scopeOf } from './model.js';
 import { driversIn, restOf, roundOf } from './motion.js';
 import { shadesOf } from './shades.js';
-import { holdsPoint, meetingPlaces, meshed, OFF, surelyThrough, surfacesApart, toTriangle } from './through.js';
+import { holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
 import { findTouch, SLIVER } from './touch.js';
 
 const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
@@ -7641,11 +7641,34 @@ export function createKernel(r) {
     return meshes.get(shape);
   }
 
+  // The planes of the flat faces of a solid, facing outwards, each with the middle of the box around the face.
+  const flats = new WeakMap();
+  function flatsOf(shape) {
+    if (!flats.has(shape)) {
+      // Solid by solid, as listing the faces of many at once takes far longer.
+      flats.set(shape, shape.solids.flatMap((solid) => solid.faces).filter((face) => face.geomType === 'PLANE').map((face) => {
+        const [out, at] = [unit(face.normalAt().toTuple()), face.pointOnSurface(0.5, 0.5).toTuple()];
+        return { out, end: dot(at, out), at };
+      }));
+    }
+    return flats.get(shape);
+  }
+  const flatTool = (shape) => ({ ...meshOf(shape), flats: flatsOf(shape) });
+
+  // What the later steps leave of a solid, as planeBetween() takes it.
+  function leftOf(solid, box, later) {
+    const tools = (list) => list.flatMap((m) => m.solids().filter((_, i) => m.op === 'intersect' || overlap(box, boxesOf(m)[i])).map(flatTool));
+    const { true: whole = [], false: cuts = [] } = Object.groupBy(later, (m) => m.op === 'intersect');
+    return { body: meshOf(solid), planes: planesAround(meshOf(solid), { gone: tools(cuts), only: [flatTool(solid), ...tools(whole)] }) };
+  }
+
   // What sticksOut() says, as far as boxes and meshes tell it for sure, and otherwise null.
-  function clearlyOut({ solid, box, later }, body) {
+  function clearlyOut({ solid, box, later, left }, body) {
     // Any solid in the wall lies in both boxes, and one too small for pieces() does not count.
     const common = meet(box, body.box);
     if (common[1].reduce((all, v, k) => all * Math.max(0, v - common[0][k]), 1) < 1e-3) return false;
+    // The later steps may leave the two on either side of a plane, such as a case and its lid.
+    if ((later.length || body.later.length) && planeBetween(left(), body.left())) return false;
     // Without a place where the surfaces meet it is all inside, all outside or all within the wall.
     const [mine, outer, walls] = [solid, body.outer, body.walls].map(meshOf);
     if (body.outer.solids.length === 1 && [outer, walls].some((other) => surfacesApart(mine, other))) return false;
@@ -7719,10 +7742,11 @@ export function createKernel(r) {
   // What the pairs of one check share of a step, each made when the first pair needs it.
   function sharedOf(m, made) {
     const later = laterCuts(m, made);
-    const bodies = once(() => m.bodies().map((b) => ({ ...b, box: b.outer.boundingBox.bounds, later })));
+    const withLeft = (one, solid) => ({ ...one, later, left: once(() => leftOf(solid, one.box, later)) });
+    const bodies = once(() => m.bodies().map((b) => withLeft({ ...b, box: b.outer.boundingBox.bounds }, b.outer)));
     return {
       later,
-      solids: once(() => m.solids().map((s, i) => ({ solid: s, box: boxesOf(m)[i], later }))),
+      solids: once(() => m.solids().map((s, i) => withLeft({ solid: s, box: boxesOf(m)[i] }, s))),
       bodies,
       bulk: once(() => bodies().reduce((sum, b) => sum + r.measureVolume(b.outer), 0)),
     };
@@ -7804,13 +7828,16 @@ export function createKernel(r) {
     const [p, q] = [a, b].map(looseBox);
     const room = [p[0].map((v, k) => Math.max(v, q[0][k])), p[1].map((v, k) => Math.min(v, q[1][k]))];
     if (Math.min(...sidesOf(room)) < SLIVER.deep) return null;
+    // Two that only face each other share nothing, and cutting curved ones with each other is slow.
+    if (mayFace(flatsOf(a), flatsOf(b)) && planeBetween(...[a, b].map((s) => leftOf(s, null, [])))) return null;
     if ([a, b].every(isFreeform) && surelyClear(a, b, room)) return null; // the others are cut quickly
     // A thin skin around a tight pin has a large box, so its thickness is what tells.
     const thick = (s) => 2 * r.measureVolume(s) / r.measureArea(s);
     const common = pieces(a.intersect(b, { simplify: false })).filter((s) => thick(s) >= SLIVER.deep);
     const volume = common.reduce((sum, s) => sum + r.measureVolume(s), 0);
     if (volume < SLIVER.volume) return null;
-    const sides = sidesOf(common.map((s) => s.boundingBox.bounds).reduce(join));
+    // Face by face, as the exact box of each piece is slow and only the outermost faces count.
+    const sides = sidesOf(boxOfFaces(common.flatMap((s) => s.faces), [0, 1, 2]));
     const deep = Math.min(...sides);
     return deep < SLIVER.deep ? null : { deep, axis: 'XYZ'[sides.indexOf(deep)], volume };
   }

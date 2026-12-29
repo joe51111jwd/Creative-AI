@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { holdsPoint, meetingPlaces, meshed, surelyThrough, surfacesApart } from '../src/through.js';
+import { holdsPoint, mayFace, meetingPlaces, meshed, planeBetween, planesAround, surelyThrough, surfacesApart } from '../src/through.js';
 
 // A box from one corner to the other, as twelve triangles.
 function box([x, y, z], [X, Y, Z], inwards = false) {
@@ -102,4 +102,44 @@ test('a thin pipe that goes slanted through the wall is found, one that ends in 
   assert.equal(through(pipe(-12, 20)), true);
   assert.equal(through(pipe(8, 20)), false);
   assert.equal(through(pipe(-12, 20), { gone: [solid([36, 0.5, 0.5], [41, 29.5, 19.5])] }), false, 'the wall is cut away there');
+});
+
+test('a plane keeps two bodies apart only where a flat cut leaves nothing of one on the side of the other', () => {
+  const body = solid([0, 0, 0], [40, 30, 20]);
+  // A box as a tool, with the planes of its top and bottom.
+  const tool = ([x, y, z], [X, Y, Z]) => ({ ...solid([x, y, z], [X, Y, Z]), flats: [{ out: [0, 0, 1], end: Z }, { out: [0, 0, -1], end: -z }] });
+  const left = (more) => ({ body, planes: planesAround(body, more) });
+  const above = (z, more = {}) => left({ gone: [tool([-9, -9, z], [49, 39, 50])], ...more });
+  const below = (z) => left({ gone: [tool([-9, -9, -30], [49, 39, z])] });
+  assert.equal(planeBetween(above(10), below(10.2)), true);
+  assert.equal(planeBetween(below(10), above(10)), true, 'they may touch');
+  assert.equal(planeBetween(above(10), below(9.9)), false);
+  assert.equal(planeBetween(above(10), left({ only: [tool([-9, -9, 10], [49, 39, 50])] })), true, 'only what is above is kept');
+  assert.equal(planeBetween(left({}), below(10)), false);
+  assert.deepEqual(planesAround(body, { gone: [tool([-9, -9, 10], [39, 39, 50])] }), [], 'a strip is left at the side');
+  assert.deepEqual(planesAround(body, { gone: [tool([-9, -9, 5], [49, 39, 15])] }), [], 'a slot leaves both ends');
+  const holed = { ...tool([-9, -9, 10], [49, 39, 50]) };
+  holed.triangles = [...holed.triangles, ...box([5, 5, 12], [20, 20, 18], true)];
+  assert.deepEqual(planesAround(body, { gone: [holed] }), [], 'a hollow tool leaves what is in its space');
+});
+
+test('many keys on or in a body are told from it with little work', () => {
+  const keys = (z) => {
+    const spots = Array.from({ length: 400 }, (_, i) => [(i % 20) * 10, Math.floor(i / 20) * 10]);
+    const flats = spots.flatMap(([x, y]) => [{ out: [0, 0, 1], end: z + 6, at: [x + 4, y + 4, z + 6] }, { out: [0, 0, -1], end: -z, at: [x + 4, y + 4, z] }]);
+    return { ...meshed(spots.flatMap(([x, y]) => box([x, y, z], [x + 8, y + 8, z + 6]))), flats };
+  };
+  const slab = { ...solid([-5, -5, 0], [205, 205, 20]), flats: [{ out: [0, 0, 1], end: 20, at: [100, 100, 20] }, { out: [0, 0, -1], end: 0, at: [100, 100, 0] }] };
+  // The keys are also cut with a tool that has as many flat faces, which tells nothing.
+  const left = (body, gone = []) => ({ body, planes: planesAround(body, { only: [body], gone }) });
+  const start = process.cpuUsage();
+  for (const [z, apart] of [[20, true], [17, false]]) {
+    const body = keys(z);
+    assert.equal(left(body).planes.length, 2, 'faces in one plane count once');
+    assert.equal(planeBetween(left(slab), left(body, [keys(z + 3)])), apart);
+    assert.equal(planeBetween(left(body), left(slab)), apart);
+    assert.equal(mayFace(slab.flats, body.flats), apart);
+  }
+  const { user, system } = process.cpuUsage(start);
+  assert.ok(user + system < 1e6, `${(user + system) / 1e6} s`);
 });

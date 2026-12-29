@@ -3547,6 +3547,62 @@ test.slow('a hollow spout on a hollow round body is told without exact comparing
 
 const JUST = 52.1; // so little out of the arm that only the exact shapes tell
 
+test.slow('a hollow case and its lid that only face each other are told apart without exact comparing', (t) => {
+  const meets = t.mock.method(_3DShape.prototype, 'intersect').mock;
+  const hollow = { t: 2, open: [] };
+  const rect = { kind: 'rect', w: 200, h: 200 };
+  const egg = { type: 'sphere', size: [60, 30, 46], hollow };
+  const loft = { type: 'loft', at: [0, 0, -23], sections: [[0, 40, 24, 6], [46, 60, 34, 8]].map(([h, w, d, r]) => ({ h, shape: { kind: 'rect', w, h: d, r } })), hollow };
+  const box = { type: 'extrude', at: [0, 0, -23], depth: 46, shape: { kind: 'rect', w: 60, h: 30, r: 6 }, round: 4, hollow };
+  const halves = (body, low, turned = {}) => [
+    { ...body, id: 'case' }, { id: 'top', type: 'extrude', op: 'cut', at: [0, 0, 8], depth: 40, shape: rect, ...turned },
+    { ...body, id: 'lid', group: 'lid' }, { id: 'under', type: 'extrude', op: 'cut', group: 'lid', axis: '-Z', at: [0, 0, low], depth: 60, shape: rect, ...turned },
+  ];
+  const found = (steps) => {
+    clean(kernel.build(part(steps), { later: true }));
+    meets.resetCalls();
+    const start = process.cpuUsage();
+    const texts = look(kernel).map((p) => p.text);
+    const { user, system } = process.cpuUsage(start);
+    assert.ok(user + system < 3e6, `${(user + system) / 1e6} s`);
+    return texts;
+  };
+  const slanted = { rot: { axis: 'Y', deg: 20 } };
+  for (const steps of [halves(egg, 8.2), halves(egg, 8), halves(egg, 8.2, slanted), halves(loft, 8.2), halves(box, 8.2)]) {
+    assert.deepEqual(found(steps), []);
+    assert.equal(meets.callCount(), 0);
+  }
+  const poking = { id: 'blade', type: 'extrude', group: 'blade', axis: '+X', at: [20, 0, -10], depth: 30, shape: { kind: 'rect', w: 2, h: 8 } };
+  for (const body of [egg, box]) assert.deepEqual(found([...halves(body, 8.2), poking]), ['"blade" sticks out through the wall of "case"']);
+  // A lid that reaches 3 mm into the case is still told.
+  assert.match(found(halves(box, 5)).join(), /^"lid" and the fixed body run through each other by about 3 mm along Z/);
+});
+
+test.slow('many keys in a solid body take hardly longer to check than to cut with it once', (t) => {
+  const used = (from) => Object.values(process.cpuUsage(from)).reduce((a, b) => a + b);
+  const { intersect } = _3DShape.prototype;
+  let cutting = 0;
+  t.mock.method(_3DShape.prototype, 'intersect', function (...a) {
+    const start = process.cpuUsage();
+    try {
+      return intersect.apply(this, a);
+    } finally {
+      cutting += used(start);
+    }
+  });
+  const body = { id: 'body', type: 'extrude', depth: 20, shape: { kind: 'rect', w: 120, h: 200, r: 10 }, round: 3 };
+  const at = Array.from({ length: 30 }, (_, i) => [(i % 5 - 2) * 20, (Math.floor(i / 5) - 2.5) * 30, 17]);
+  const keys = { id: 'keys', type: 'extrude', group: 'keys', at, depth: 6, shape: { kind: 'rect', w: 8, h: 8, r: 2 }, round: 1 };
+  clean(kernel.build(part([body, keys]), { later: true }));
+  cutting = 0;
+  const start = process.cpuUsage();
+  const texts = look(kernel).map((p) => p.text);
+  const rest = used(start) - cutting;
+  assert.match(texts[0], /^"keys" and the fixed body run through each other by about 3 mm along Z/);
+  assert.ok(cutting > 0);
+  assert.ok(rest < 1.5e6, `${rest / 1e6} s`);
+});
+
 test('looking for parts that poke out costs nothing without a hollow step or a change', async () => {
   let looks = 0;
   const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));

@@ -9,6 +9,8 @@ const STEPS = 12; // the lines start about so far apart, as a part of the size o
 const MOST = 600; // lines to try
 const FEW = 8; // triangles that are looked at one by one
 const PAD = 1e-3; // mm around a box of triangles, far more than a line that just touches one can be off
+const FLAT = 1e-6; // mm that points of one plane may be off it
+const LOOKS = 2e7; // points times planes: past this the exact shapes tell as soon
 const PLACES = 40; // of those where two surfaces cross, so many are looked at
 const AROUND = 0.4137; // mm around a place where surfaces may meet, odd so that its sides hardly lie in a face
 const STRIDES = 60; // a line along the material of a body is followed for so many steps each way
@@ -136,6 +138,124 @@ export function holdsPoint(body, p) {
     if (found && found.flat().every((at) => Math.abs(at) > LONG)) return within(found, 0);
   }
   return null;
+}
+
+// The part of a triangle where dot(p, out) is at most `end`, as its corners.
+function clipped(abc, { out, end }) {
+  return abc.flatMap((p, i) => {
+    const q = abc[(i + 1) % 3];
+    const [a, b] = [dot(p, out) - end, dot(q, out) - end];
+    return [...(a <= 0 ? [p] : []), ...(a * b < 0 ? [along(p, minus(q, p), a / (a - b))] : [])];
+  });
+}
+
+const flipped = ({ out, end }) => ({ out: out.map((v) => -v), end: -end });
+const sameWay = (a, b) => dot(a.out, b.out) > 1 - 1e-9;
+const isBehind = (points, { out, end }) => points.every((p) => dot(p, out) <= end);
+
+// Works something out once for each list of triangles.
+function kept(make) {
+  const known = new WeakMap();
+  return ({ triangles }) => {
+    if (!known.has(triangles)) known.set(triangles, make(triangles));
+    return known.get(triangles);
+  };
+}
+const pointsOf = kept((triangles) => [...new Set(triangles.flat())]);
+
+// Of the planes that face the same way only the farthest: no other has the whole body behind it.
+function farthest(planes) {
+  const found = new Map();
+  for (const plane of planes) {
+    const key = plane.out.map((v) => Math.round(v * 1e8) + 0).join();
+    if (!(found.get(key)?.end >= plane.end)) found.set(key, plane);
+  }
+  return [...found.values()];
+}
+
+// The planes around a tool that fills all between them, or null when it has a hollow or is too detailed to tell.
+const sidesOf = kept((triangles) => {
+  const points = pointsOf({ triangles });
+  if (triangles.length * points.length > LOOKS) return null;
+  const sides = triangles.flatMap((abc) => {
+    const out = unit(normalOf(abc));
+    return out ? [{ out, end: dot(abc[0], out) }] : [];
+  });
+  return sides.every(({ out, end }) => isBehind(points, { out, end: end + FLAT })) ? farthest(sides) : null;
+});
+
+// Whether all of a body on the inner side of a flat side of a tool lies well within the other sides. `spend` counts the looks.
+function takesAll(body, flat, others, spend) {
+  const edge = { ...flat, end: flat.end + OFF };
+  const fits = (p) => spend(others.length) && others.every(({ out, end }) => dot(p, out) <= end - CLEAR);
+  const points = pointsOf(body);
+  if (!spend(points.length)) return false;
+  const taken = points.filter((p) => dot(p, edge.out) <= edge.end);
+  if (!taken.length || !taken.every(fits)) return false; // it takes nothing away, or not all
+  return spend(body.triangles.length) && body.triangles.every((abc) => {
+    const inner = abc.filter((p) => dot(p, edge.out) <= edge.end).length;
+    return inner === 0 || inner === 3 || clipped(abc, edge).every(fits);
+  });
+}
+
+// Tells whether there are looks left, after taking some.
+function allowance() {
+  let left = LOOKS;
+  return (looks) => (left -= looks) >= 0;
+}
+
+/**
+ * Whether a flat face of one of two bodies may have them on either side, as far as the middles of their flat faces tell.
+ * It takes no mesh. `a` and `b` are the planes of those faces, each with its middle as `at`.
+ */
+export function mayFace(a, b) {
+  const [p, q] = [a, b].map((flats) => flats.map(({ at }) => at));
+  return [[a, p, q], [b, q, p]].some(([flats, own, others]) => farthest(flats).some(({ out, end }) => {
+    const beyond = flipped({ out, end });
+    return isBehind(others, { ...beyond, end: beyond.end + FLAT }) && isBehind(own, { out, end: end + FLAT });
+  }));
+}
+
+/**
+ * The planes that surely have all that is left of a body behind them, each as the way it faces and how far
+ * out it lies. Every tool is a meshed() body with its own `flats`, such planes too: `gone` are cut off the body,
+ * and it keeps only what is in all of `only`. Where it would take long to tell, planes are left out.
+ */
+export function planesAround(body, { gone = [], only = [] }) {
+  const spend = allowance();
+  const whole = only.flatMap((tool) => farthest(tool.flats).filter(({ out, end }) => (
+    spend(pointsOf(tool).length) && isBehind(pointsOf(tool), { out, end: end + FLAT })
+  )));
+  const cutOff = gone.flatMap((tool) => {
+    const sides = tool.flats.length ? sidesOf(tool) : null;
+    if (!sides) return [];
+    return farthest(tool.flats).filter((flat) => takesAll(body, flat, sides.filter((side) => !sameWay(side, flat)), spend)).map(flipped);
+  });
+  return [...whole, ...cutOff];
+}
+
+/**
+ * Whether one of the planes around what is left of two bodies surely has them on either side. They may touch there.
+ * `false` also when it would take long to tell.
+ */
+export function planeBetween(a, b) {
+  const spend = allowance();
+  return [[a, b], [b, a]].some(([one, { body, planes }]) => {
+    if (!one.planes.length) return false;
+    const points = pointsOf(body);
+    // Only a plane that cuts through the mesh changes how far that reaches.
+    const cuts = planes.map(({ out, end }) => ({ out, end: end + OFF })).filter((cut) => spend(points.length) && !isBehind(points, cut));
+    return one.planes.some((plane) => {
+      const { out, end } = flipped(plane);
+      if (planes.some((other) => sameWay(other, { out }) && other.end <= end + FLAT)) return true;
+      const far = { out, end: end + FLAT - OFF };
+      if (!spend(points.length)) return false;
+      if (isBehind(points, far)) return true;
+      return cuts.some((cut) => spend(points.length + body.triangles.length)
+        && points.every((p) => dot(p, out) <= far.end || dot(p, cut.out) > cut.end)
+        && body.triangles.every((abc) => isBehind(clipped(abc, cut), far)));
+    });
+  });
 }
 
 // Whether a line runs through a box that is `pad` larger on every side.

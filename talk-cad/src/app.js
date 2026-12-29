@@ -63,6 +63,7 @@ const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] 
 let s = fresh(); // everything worth keeping over a reload
 let past = [];
 let future = [];
+let cleared = null; // what the last "New part" threw away besides the part, which is in `past`, for when that is undone
 let report = null;
 let refused = null; // the step their own change broke, and the sentence that says so
 let claude = null;
@@ -239,6 +240,7 @@ function remember(before) {
   past.push(before);
   if (past.length > 80) past.shift();
   future = [];
+  if (!past.includes(cleared?.part)) cleared = null;
 }
 
 // The requests that were sent before what the person does by hand now, so their answers do not know of it.
@@ -302,12 +304,15 @@ function step(from, to, tell) {
   if (!from.length) return false;
   stopTurn();
   const before = clone(s.part);
+  const { ask } = s;
   to.push(before);
   s.part = from.pop();
   good.clear();
   tell(before, s.part);
   if (!s.part.features.length) owed = null;
   setAsk('');
+  if (cleared && s.part === cleared.part) bringBack(before);
+  else if (cleared && s.part === cleared.blank) clearAgain(before, ask);
   rebuild();
   draw();
   if (owed) sawSomething();
@@ -342,12 +347,33 @@ function undo() {
 }
 const redo = () => say(step(future, past, putBack) ? 'Put it back.' : 'Nothing to redo.');
 
+// "New part" was undone: `blank` is what it had made, and `since` what was said after it.
+function bringBack(blank) {
+  const { talk, asks, ask, filed } = cleared;
+  Object.assign(cleared, { blank, since: s.talk });
+  Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), filed });
+  shown = new Map([...shown, ...cleared.shown]);
+  setAsk(ask.text, ask.params);
+}
+
+// And its redo, which leaves only what was said after it.
+function clearAgain(part, ask) {
+  const { since } = cleared;
+  cleared = { part, talk: s.talk.filter((t) => !since.includes(t)), asks: s.asks, ask, filed: s.filed, shown };
+  Object.assign(s, { talk: since, asks: [], filed: false });
+  shown = new Map();
+}
+
 function newPart() {
   stopTurn();
   const units = s.units;
   // Undo must not bring the example back as if it were their own part.
-  if (s.example) [past, future] = [[], []];
-  else if (s.part.features.length || Object.keys(s.part.params).length) remember(clone(s.part));
+  if (s.example) [past, future, cleared] = [[], [], null];
+  else if (s.part.features.length || Object.keys(s.part.params).length) {
+    const part = clone(s.part);
+    remember(part);
+    cleared = { part, talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, shown };
+  }
   s = { ...fresh(), units };
   good.clear();
   shots = [];
@@ -375,7 +401,7 @@ function leaveExample() {
 }
 
 function unshelve() {
-  ({ s, past, future } = shelved);
+  ({ s, past, future, cleared } = shelved);
   shelved = null;
   good.clear();
   setAsk(s.ask.text, s.ask.params);
@@ -1516,12 +1542,13 @@ function showExample() {
 
 async function playExample() {
   stopTurn();
-  if (!s.example && s.part.features.length) shelved = { s, past, future };
+  if (!s.example && s.part.features.length) shelved = { s, past, future, cleared };
   s = { ...fresh(), example: true };
   good.clear();
   rebuild();
   draw();
   past = [];
+  cleared = null;
   const me = ++playing;
   const on = () => me === playing;
   setMode('playing');
@@ -1597,6 +1624,7 @@ function openProject(data) {
   if (!Array.isArray(data.part?.features) || !data.part.params) throw new Error();
   leaveExample();
   newPart();
+  cleared = null;
   s = { ...fresh(), ...data, part: { ...emptyPart(), ...data.part }, example: false, filed: false };
   setAsk(s.ask.text, s.ask.params);
   rebuild();

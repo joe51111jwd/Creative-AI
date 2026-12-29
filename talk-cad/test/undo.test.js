@@ -60,6 +60,7 @@ test('a redo says so, and undos in a row share one line', async () => {
 });
 
 test('undoing "New part" is not told as a change taken back', async () => {
+  await bench.page.click('#new'); // what the tests above took back would rightly come back too
   await told('there is a rib on it', [{ say: 'A rib.' }, cylinder('rib', 0)]);
   await count(1);
   await bench.page.click('#new');
@@ -67,6 +68,41 @@ test('undoing "New part" is not told as a change taken back', async () => {
   await bench.page.click('#undo');
   await count(1);
   assert.deepEqual(await told('the front is flat', [{ say: 'Fine.' }]), []);
+});
+
+test('undoing "New part" brings the conversation and the question back, and a redo clears them again', async () => {
+  const earlier = () => spoken().at(-1).prompt.split('Earlier:\n')[1]?.split('NEW words:')[0] ?? '';
+  const [first, second, since] = ['it is a bracket for a shelf', 'there is a boss on it', 'this one is made of brass'];
+  const question = 'How wide is the boss?';
+  await bench.page.click('#new');
+  await count(0);
+  await told(first, [{ say: 'A bracket.' }]);
+  await told(second, [{ say: 'A boss.' }, cylinder('boss', 0), { ask: question }]);
+  await count(1);
+  await until((t) => document.querySelector('#ask-text').textContent === t, question);
+
+  await bench.page.click('#new');
+  await count(0);
+  assert.equal(await bench.page.locator('#ask-text').textContent(), '');
+  await told(since, [{ say: 'Brass.' }]);
+  assert.ok(!earlier().includes(first));
+
+  const asked = spoken().length;
+  await bench.page.click('#undo');
+  await count(1);
+  assert.equal(await text('#ask-text'), question);
+  await wait(2000);
+  assert.equal(spoken().length, asked, 'the undo sends nothing');
+  await told('the left is flat', [{ say: 'Left.' }]);
+  const places = [first, second, since].map((words) => earlier().indexOf(`Person: ${words}`));
+  assert.ok(places[0] >= 0 && places[0] < places[1] && places[1] < places[2], earlier());
+
+  await bench.page.click('#redo');
+  await count(0);
+  assert.equal(await bench.page.locator('#ask-text').textContent(), '');
+  await told('the right is flat', [{ say: 'Right.' }]);
+  assert.ok(!earlier().includes(first) && !earlier().includes(second));
+  assert.ok(earlier().includes(since));
 });
 
 test('the first real length scales the guessed sizes along, and one undo takes it all back', async () => {

@@ -875,7 +875,7 @@ function showSayings(on) {
 
 function drawSayings() {
   if ($('sayings').hidden) return;
-  const now = { joints: hinged(), pieces: viewer.pieces > 1, recording: Boolean(recorder?.on) };
+  const now = { joints: hinged(), pieces: viewer.pieces > 1, picture: pictureOn(), recording: Boolean(recorder?.on) };
   $('sayings').firstElementChild.replaceChildren(...sayingsFor(now).map(({ group, examples }) => {
     const line = document.createElement('li');
     const name = document.createElement('b');
@@ -888,6 +888,7 @@ function drawSayings() {
 // ---------- hearing ----------
 
 const hinged = () => workingJoints(s.part).length > 0;
+const pictureOn = () => ['live', 'photo'].includes(stage.dataset.mode); // not while it is already being measured on
 const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
 const hiddenNamed = (name) => stepsNamed(name, s.part).filter((f) => f.off);
 const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
@@ -947,6 +948,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, turnView, () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
   [ASKS_SAYINGS, () => showSayings(true)],
   [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
+  [/^(freeze( (it|that|this|the picture))?|(let me )?measure (it|that|this)|measure on the picture)$/, freezePicture, pictureOn],
   [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
   [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
@@ -2444,6 +2446,7 @@ function setMode(m) {
   $('stop').textContent = recorder && m === 'photo' ? 'Back to start' : 'Stop';
   $('measure').hidden = m !== 'measure';
   $('skip').hidden = m !== 'playing';
+  drawSayings();
 }
 
 // A white frame around the camera picture, for the screen to light the part with.
@@ -2730,6 +2733,11 @@ function leavePhoto() {
 }
 
 let frozen = null;
+async function freezePicture() {
+  const shot = (await camera.grab()) ?? camera.views.at(-1);
+  if (shot) openMeasure(shot);
+  else say('There is no picture to measure on yet.');
+}
 async function openMeasure(shot) {
   frozen = shot;
   offerRemove();
@@ -3149,10 +3157,7 @@ $('skip').onclick = endExample;
 $('mic').onclick = () => (voice.on ? voice.stop() : voice.start());
 $('look').onclick = () => ask('look');
 $('compare').onclick = () => ask('check');
-$('freeze').onclick = async () => {
-  const shot = (await camera.grab()) ?? camera.views.at(-1);
-  if (shot) openMeasure(shot);
-};
+$('freeze').onclick = freezePicture;
 $('flip').onclick = () => camera.flip().catch(() => say('There is no other camera to switch to.'));
 $('aloud').onclick = (e) => {
   const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';

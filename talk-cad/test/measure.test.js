@@ -1,7 +1,7 @@
 // Measuring on a picture reads lengths only, so an angle or a count is never offered or changed.
 // Typing a size does not change what kind of size it is either.
 import assert from 'node:assert/strict';
-import { bench, dragMark, openPage, size, test, text, until } from './page.js';
+import { bench, dragMark, openPage, size, speak, test, text, until, wait } from './page.js';
 
 openPage();
 
@@ -132,6 +132,26 @@ test('a typed unit of another kind changes nothing and says why', async () => {
   assert.deepEqual([tilt.value, tilt.unit, tilt.source], [35, 'deg', 'typed']);
   assert.deepEqual([width.value, width.unit, width.source], [2, 'in', 'typed']);
   assert.equal(await undos(), steps + 2, 'the refused ones left no step');
+});
+
+test('"freeze the picture" opens the measuring view and asks Claude nothing', async () => {
+  const { page } = bench;
+  const mode = () => page.getAttribute('#stage', 'data-mode');
+  const asked = (words) => bench.asked.some(({ prompt }) => prompt.includes(words));
+  await page.click('#stop');
+  await page.click('#start');
+  await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  await speak('the slot measures 8 mm');
+  for (const end = Date.now() + 9000; !asked('the slot measures 8 mm') && Date.now() < end; ) await wait(50);
+  assert.ok(asked('the slot measures 8 mm'));
+  assert.equal(await mode(), 'live');
+  await speak('freeze the picture');
+  await page.waitForSelector('#measure', { state: 'visible' });
+  assert.equal(await mode(), 'measure');
+  await wait(500); // a request would go out after 100 ms
+  assert.ok(!asked('freeze the picture'));
+  await page.click('#measure-close');
+  assert.equal(await mode(), 'live');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

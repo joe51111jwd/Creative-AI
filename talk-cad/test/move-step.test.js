@@ -73,6 +73,16 @@ test('"there should be 6 feet" changes how many there are at once, and one Undo 
   await speak('Undo.');
   await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features[2].repeat.circle.count === 4);
   assert.deepEqual(await part(), before);
+  for (const [said, count, answer] of [['Add another foot.', 5, 'Five feet now.'], ['Remove one of the feet.', 3, 'Three feet now.']]) {
+    await idle();
+    await speak(said);
+    await saidIs(answer);
+    await idle();
+    assert.equal((await part()).features[2].repeat.circle.count, count, said);
+    await speak('Undo.');
+    await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features[2].repeat.circle.count === 4);
+    assert.deepEqual(await part(), before, `one undo after "${said}"`);
+  }
   assert.equal(wordsSent(), sent, 'none of it went to Claude');
 });
 

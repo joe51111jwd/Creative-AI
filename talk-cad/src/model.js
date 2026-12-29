@@ -5652,10 +5652,14 @@ const withoutUnits = (text) => words(text).map((t) => (Object.hasOwn(UNIT_WORDS,
 const MANY_INSTEAD = new RegExp(`^(?:make|make it|make that|there should be|${WISHES}) # (?<thing>.+) instead of #$`);
 const ASKS_LENGTH = /\b(?:long|wide|high|tall|deep|thick|big|large|far|size|length|width|height|depth|thickness|diameter)\b/;
 
+// "Another foot" and "an extra foot" are one more. Any copy will do for "one of the feet", as those left stand evenly again, but not for "the left one of the feet".
+const ONE_MORE = /\b(?:another|an (?:extra|additional))\b/;
+const SOME_LESS = /^(?:remove|delete|get rid of|erase|take away|scrap|ditch) # (?:of the )?(?!of )(?<less>.+)$/;
+
 // The count that a sentence asks for, or null: { thing, to } for a new one, with `was` in "four feet instead of six", or { thing, by } for "two more feet".
 function countAsked(spoken, question) {
   if (/\?\s*$/.test(spoken)) return null;
-  const { words: w, sizes } = readSizes(withoutUnits(withoutStart(plainWords(spoken), question)));
+  const { words: w, sizes } = readSizes(withoutUnits(withoutStart(plainWords(spoken), question).replace(ONE_MORE, 'one more')));
   if (!sizes.length || sizes.length > 2 || sizes.some(({ value, unit }) => unit || !Number.isInteger(value))) return null;
   const numberAt = new Map(sizes.map((size) => [size.from, size]));
   const sentence = bareSentence(w.flatMap((t, i) => (numberAt.has(i) ? ['#'] : sizes.some(({ from, to }) => i > from && i < to) ? [] : [t])).map((t) => t.replace(/_$/, '')));
@@ -5664,7 +5668,7 @@ function countAsked(spoken, question) {
     const { thing } = MANY_INSTEAD.exec(sentence)?.groups ?? {};
     return thing ? { thing, to: value, was: second.value } : null;
   }
-  const { more, less } = COUNT_BY.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
+  const { more, less } = [...COUNT_BY, SOME_LESS].map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
   if (more ?? less) return { thing: more ?? less, by: more ? value : -value };
   const { thing } = (!sentence.startsWith('#') && HOW_MANY.exec(sentence)?.groups) || {}; // a bare "6 feet" may be a length
   if (!thing || (Object.hasOwn(UNIT_WORDS, thing) && ASKS_LENGTH.test(plain(question)))) return null;

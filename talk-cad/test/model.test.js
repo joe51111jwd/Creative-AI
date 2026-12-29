@@ -9136,10 +9136,18 @@ test('"there should be 6 feet" gives a step that is repeated another count at on
     ['Okay, add two more feet, please.', 8, 'Eight feet now.'],
     ['one more foot', 7, 'Seven feet now.'],
     ['remove five feet', 1, 'One foot now.'],
+    ['Add another foot.', 7, 'Seven feet now.'],
+    ['another foot', 7, 'Seven feet now.'],
+    ['Okay, add an extra foot, please.', 7, 'Seven feet now.'],
+    ['add an additional foot', 7, 'Seven feet now.'],
+    ['Remove one of the feet.', 5, 'Five feet now.'],
+    ['take away two of the feet', 4, 'Four feet now.'],
+    ['get rid of one of the feet', 5, 'Five feet now.'],
     ['there should be twenty-four feet', 24, '24 feet now.'],
   ]) assert.deepEqual(read(stool, said), [[['feet', count]], answer], said);
   assert.deepEqual(stepsCounted('there should be 4 feet', stool).steps, [{ ...feet, repeat: around(4, { angle: 360 }) }], 'the circle stays full');
   for (const said of ['make it 6 feet long', 'make it 6 feet wide', 'make it 8 feet 2 inches', '8 feet', 'make four feet instead of five', 'there are 6 feet', 'remove six feet', 'there should be 0 feet', 'there should be 4.5 feet', 'should there be 4 feet?', 'there should be 4 ribs', 'I want 4 rubber feet', 'I want 4 feet of wire']) assert.equal(read(stool, said), null, said);
+  for (const said of ['add another foot 10 mm from the edge', 'add another 5 mm foot', 'add another foot on the left', 'add another foot near the edge', 'add another foot here', 'add another seat', 'add another lid', 'should I add another foot?', 'remove the left one of the feet', 'remove one of the left feet', 'remove one of the feet on the left', 'remove this one of the feet', 'remove the other foot', 'remove one of them', 'remove six of the feet']) assert.equal(read(stool, said), null, said);
   assert.equal(read(stool, 'make it 8 feet', 'How long is the seat?'), null, 'an answer in feet');
   assert.deepEqual(quickEdits('make it 6 feet long', stool)?.map((l) => [l.param, l.value, l.unit]), [['long', 72, 'in']]);
   assert.equal(read(partOf([stool.features[0]]), 'make it 6 feet'), null, 'no feet, so it is the unit');
@@ -9147,6 +9155,11 @@ test('"there should be 6 feet" gives a step that is repeated another count at on
   const ribs = { ...block('rib_1', [0, 0, 5], 3, 20, 10), label: 'Cooling ribs', repeat: [inRow(5)] };
   const plate = partOf([block('plate', [0, 0, 0], 90, 40, 5), ribs]);
   assert.deepEqual(read(plate, 'I want six ribs'), [[['rib_1', 6]], 'Six ribs now.']);
+  assert.deepEqual(read(plate, 'take away one of the ribs'), [[['rib_1', 4]], 'Four ribs now.']);
+  const holed = partOf([plate.features[0], { id: 'holes', type: 'hole', axis: '-Z', at: [0, 0, 5], d: 4, depth: 'through', repeat: inRow(5) }]);
+  assert.deepEqual(read(holed, 'add another hole'), [[['holes', 6]], 'Six holes now.']);
+  assert.deepEqual(read(holed, 'remove two of the holes'), [[['holes', 3]], 'Three holes now.']);
+  assert.equal(read(holed, 'Add another hole 10 mm from the edge.'), null, 'a place');
   assert.deepEqual(read(plate, 'make it 3 cooling ribs'), [[['rib_1', 3]], 'Three cooling ribs now.']);
   assert.deepEqual(stepsCounted('I want six ribs', plate).steps, [{ ...ribs, repeat: [inRow(6)] }], 'the spacing stays');
 
@@ -9173,6 +9186,8 @@ test('the holes through what is counted get the same count', () => {
   const both = counted([base, feet, holes, above]);
   assert.deepEqual(both.steps, [{ ...feet, repeat: repeat(6) }, { ...holes, repeat: repeat(6) }]);
   assert.equal(countedSaid(both), 'Six feet and six foot holes now.');
+  assert.equal(countedSaid(counted([base, feet, holes], 'add another foot')), 'Five feet and five foot holes now.');
+  assert.equal(countedSaid(counted([base, feet, holes], 'remove one of the feet')), 'Three feet and three foot holes now.');
   assert.equal(counted([base, feet, { ...holes, at: [30, 0, 5] }]).steps.length, 1, 'holes elsewhere stay');
   assert.equal(counted([base, feet, holes], 'there should be 6 foot holes'), null, 'the feet would stay behind');
   assert.equal(counted([base, feet, { ...holes, at: [[58, 0, 5], [0, 58, 5], [-58, 0, 5], [0, -58, 5]], repeat: undefined }]), null, 'holes in a list of places');

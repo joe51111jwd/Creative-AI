@@ -4,9 +4,29 @@ import { fileName } from './model.js';
 import { hasSteps, nameOf, newestModel, readEvents, recordingFile, viewsOf } from './newest.js';
 
 const $ = (id) => document.getElementById(id);
-const id = new URLSearchParams(location.search).get('id') ?? (await fetch('/rec/list').then((r) => r.json()))[0]?.id;
-const file = (name) => recordingFile(id, name);
 const make = (tag, text) => Object.assign(document.createElement(tag), text === undefined ? {} : { textContent: text });
+const date = (s) => new Date(s.started).toLocaleString();
+const title = (s) => [nameOf(s), date(s)].filter(Boolean).join(' · ');
+
+const NONE = 'There are no recordings yet.';
+const GONE = 'That recording is not here any more. Pick another one above.';
+const STOPPED = 'Talk CAD has stopped on this computer. Open start.command again, then reload this page.';
+/** Shows this sentence in place of the recording, and never returns: nothing below it can work without one. */
+function stop(why) {
+  $('missing').replaceChildren(`${why} `, Object.assign(make('a', 'Back to Talk CAD'), { href: './' }));
+  $('missing').hidden = false;
+  $('which').hidden = why !== GONE;
+  $('which').selectedIndex = -1; // with none chosen, picking the first one is a change too
+  for (const part of document.querySelectorAll('.films, .transport, #track, .below')) part.hidden = true;
+  return new Promise(() => {});
+}
+const list = await fetch('/rec/list').then((r) => (r.ok ? r.json() : null)).catch(() => null) ?? await stop(STOPPED);
+if (!list.length) await stop(NONE);
+const id = new URLSearchParams(location.search).get('id') ?? list[0].id;
+$('which').replaceChildren(...list.map((s) => new Option(title(s), s.id, false, s.id === id)));
+$('which').onchange = () => (location.search = `?id=${$('which').value}`);
+const session = list.find((s) => s.id === id) ?? await stop(GONE); // the list also knows a recording whose session.json is damaged
+const file = (name) => recordingFile(id, name);
 const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms / 1000) % 60).toFixed(1).padStart(4, '0')}`;
 
 const LANES = [
@@ -42,25 +62,11 @@ const WORDS = {
   mic: (e) => `Mic ${e.state}${e.reason ? ` (${e.reason})` : ''}`,
 };
 
-const date = (s) => new Date(s.started).toLocaleString();
-const title = (s) => [nameOf(s), date(s)].filter(Boolean).join(' · ');
-const list = await fetch('/rec/list').then((r) => r.json());
-$('which').replaceChildren(...list.map((s) => new Option(title(s), s.id, false, s.id === id)));
-$('which').onchange = () => (location.search = `?id=${$('which').value}`);
-
-const session = list.find((s) => s.id === id); // the list also knows a recording whose session.json is damaged
-if (!session) {
-  const gone = Object.assign(document.createElement('p'), { className: 'gone', textContent: id === undefined ? 'No recordings yet. ' : 'This recording is not here any more. ' });
-  gone.append(Object.assign(document.createElement('a'), { href: './', textContent: 'Back to Talk CAD' }));
-  $('which').selectedIndex = -1; // so that any of the others can be picked
-  $('which').hidden = !list.length;
-  document.body.replaceChildren(document.querySelector('header'), gone);
-  await new Promise(() => {}); // the rest of this file needs a recording
-}
+// The folder can be removed, or the server stopped, after the list was read.
 const [summary, events] = await Promise.all([
-  fetch(`/rec/${id}/summary`).then((r) => r.json()),
+  fetch(`/rec/${id}/summary`).then((r) => (r.ok ? r.json() : stop(r.status === 404 ? GONE : STOPPED))),
   readEvents(id),
-]);
+]).catch(() => stop(STOPPED));
 const byId = new Map(events.map((e) => [e.id, e]));
 const views = new Map(events.filter((e) => e.type === 'view').map((e) => [e.view, e.file]));
 const length = Math.max(1, summary.seconds * 1000);

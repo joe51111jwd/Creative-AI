@@ -48,7 +48,7 @@ test('two presses move it to the Trash, and the free space is read again', async
 
 test('the review page says that a recording is gone, or that there are none', async () => {
   await review(`?id=${LID}`);
-  await until(() => /This recording is not here any more\./.test(document.body.innerText));
+  await until(() => /That recording is not here any more\./.test(document.body.innerText));
   await bench.page.selectOption('#which', BRACKET);
   await until(() => document.querySelector('#title')?.textContent === 'Shelf bracket');
   await bench.page.goto(new URL('/', bench.page.url()).href);
@@ -56,7 +56,7 @@ test('the review page says that a recording is gone, or that there are none', as
   await button('Move to Trash? Shelf bracket').click();
   await until(() => document.querySelector('.sessions .none'));
   await review('');
-  await until(() => /No recordings yet\./.test(document.body.innerText));
+  await until(() => /There are no recordings yet\./.test(document.body.innerText));
   await bench.page.getByRole('link', { name: 'Back to Talk CAD' }).click();
   await until(() => document.querySelector('.sessions .none'));
 });

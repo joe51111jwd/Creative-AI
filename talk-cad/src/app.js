@@ -2232,16 +2232,18 @@ const isCheck = (mine) => mine?.task === 'check';
 // A design made from words alone has no pictures to be compared with, and there may be no next request to
 // tell Claude what the kernel warns of. So once the first full design is in and they pause, it is checked by
 // itself, one time, if there is any warning. Words go first, and overtake it as they do a look.
-const mendDue = () => auto.mend && s.invented && !owed && !failedTask && !auto.over && !finishing && building && claude;
+// After Stop, catchUp() begins it.
+const mendOwed = () => auto.mend && s.invented && !owed && !failedTask && building && claude;
+const mendDue = () => mendOwed() && !auto.over && !finishing;
 const mendWaits = () => turn || aside.length || judging || crew.length || blocked || adding || midPhrase() || s.talk.some((t) => t.fresh);
 const warnings = () => [...new Set((report?.problems ?? []).filter((p) => p.level === 'warning').map((p) => `${p.id}: ${p.text}`))].sort().join('\n');
+const toMend = () => ![auto.mended, ''].includes(warnings());
 async function mendDesign() {
   if (!mendWaits()) await engine.lookedOver();
   if (!mendDue()) return;
   settleTurn();
   if (mendWaits() || engine.busy()) return sawSomething();
-  const found = warnings();
-  if (found && found !== auto.mended) return ask('check', true);
+  if (toMend()) return ask('check', true);
   auto.mend = false;
 }
 
@@ -4639,7 +4641,8 @@ async function keepSafe() {
 // What they said last is still being modelled when they press Stop, so that is
 // let finish, and is in the recording. So are the last sides they showed: those
 // not studied yet get one look together. Then the model is compared with the pictures
-// once, if it has changed since the last time. Neither begins when it is not expected
+// once, if it has changed since the last time. A design made from words alone gets the one check
+// it is still due instead, if there is any warning. None of them begins when it is not expected
 // to end in the time that is left. Pressing again stops at once.
 let finishing = false;
 const lasted = createDurations();
@@ -4683,7 +4686,8 @@ async function catchUp(lastWords) {
   }
   const end = Date.now() + LONGEST_WAIT;
   const left = () => end - Date.now();
-  const showWait = () => finishing && behind() && rec.waiting(lastWork(), left());
+  let looking = false; // whether the engine is still looking a design over
+  const showWait = () => finishing && (looking || behind()) && rec.waiting(looking ? WORKING.design : lastWork(), left());
   showWait();
   const shown = setInterval(showWait, 200);
   await lastWords;
@@ -4699,6 +4703,17 @@ async function catchUp(lastWords) {
   if (finishing && !behind() && building && claude && !failedTask && auto.changed && comparable() && lasted.fits('check', left())) {
     ask('check', true);
     await settled();
+  }
+  const mends = () => finishing && !behind() && mendOwed() && lasted.fits('check', left());
+  if (mends()) {
+    looking = true;
+    engine.lookedOver().finally(() => (looking = false));
+    while (finishing && looking && left() > 0) await wait(50);
+    looking = false;
+    if (mends() && toMend()) {
+      ask('check', true);
+      await settled();
+    }
   }
   clearInterval(shown);
   if (!finishing) return true; // the second press is doing the rest

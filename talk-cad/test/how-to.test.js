@@ -495,8 +495,8 @@ test('a command is done and not explained', () => {
 });
 
 test('what is no piece of the model goes on as before', () => {
-  for (const words of ['how do I hide the handle', 'how do I delete a picture', 'how do I open a part', 'how do I show a part', 'how do I show the lid', 'where is the lid', 'how do I move the hinge pin', 'how do I open the vent hole', 'how do I rotate the vent hole', 'how do I slide the lid', 'how do I hide the lid and the knob']) assert.equal(answer(words, box), null, words);
-  for (const words of ['how do I move the camera', 'how do I delete a picture', 'how do I show a part', 'how do I open it']) assert.equal(answer(words, emptyPart()), null, words);
+  for (const words of ['how do I hide the handle', 'how do I delete the picture on the lid', 'how do I open a part', 'how do I show a part', 'how do I show the lid', 'where is the lid', 'how do I move the hinge pin', 'how do I open the vent hole', 'how do I rotate the vent hole', 'how do I slide the lid', 'how do I hide the lid and the knob']) assert.equal(answer(words, box), null, words);
+  for (const words of ['how do I move the camera', 'how do I show a part', 'how do I open it']) assert.equal(answer(words, emptyPart()), null, words);
 });
 
 test('the buttons and lists that these answers name are on the page', () => {
@@ -504,4 +504,59 @@ test('the buttons and lists that these answers name are on the page', () => {
   for (const name of ['Steps', 'Inside', 'Take apart', 'Play', 'Put it back']) assert.match(read('../index.html'), new RegExp(`>${name}\\b`), name);
   for (const name of ['Hide', 'Show', 'Remove']) assert.ok(read('../src/panel.js').includes(`'${name}'`), name);
   for (const name of ['Put together', 'Stop']) assert.ok(read('../src/app.js').includes(`'${name}'`), name);
+});
+
+// ---------- taking a picture out ----------
+
+const HOW_PICTURE = ['how do I delete a photo', 'how do I remove a picture', 'how do I get rid of an image', 'can I delete a photo', 'how do I take a photo out again', 'how do I remove the last picture', 'how do I delete the photo I just added', 'is there a way to remove pictures from the project', 'where is the remove picture button'];
+const SAY_PICTURE = ['remove this picture', 'delete the photo', 'remove the last picture', 'can you delete that image', 'take the photo out', 'get rid of the wrong picture', 'please remove the photos'];
+const ROW = 'ress the one to remove in the row of small pictures, and then “Remove this picture” under it.';
+
+test('how to take a picture out goes by what is on screen, with and without kept pictures', () => {
+  const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const START = '“Start camera” or “Use a photo” to see your pictures again, then p';
+  for (const words of HOW_PICTURE) {
+    for (const [now, wanted] of [
+      [{ mode: 'idle' }, `Press ${START}${ROW}`],
+      [{ mode: 'idle', filed: true }, `Press “Carry on with this part” to see your pictures again, then p${ROW}`],
+      [{ mode: 'talk', back: 'Stop' }, `Press “Stop”, then ${START}${ROW}`],
+      [{ mode: 'playing' }, `Press “Stop the example”, then ${START}${ROW}`],
+      [{ mode: 'photo' }, `P${ROW}`],
+      [{ mode: 'live', live: true }, `P${ROW}`],
+      [{ mode: 'measure', removable: true }, 'Press “Remove this picture” under the picture.'],
+      [{ mode: 'measure', removable: false }, `Press Cancel, then p${ROW}`],
+    ]) {
+      for (const part of [box, emptyPart()]) {
+        const said = answer(words, part, { ...now, kept: 2 });
+        assert.equal(said, wanted, words);
+        for (const [, button] of said.matchAll(/“(.+?)”/g)) assert.ok(page.includes(`>${button}<`), button);
+        assert.equal(answer(words, part, { ...now, kept: 0 }), 'No picture is kept now, so there is none to remove.', words);
+      }
+    }
+  }
+});
+
+test('asked to remove a picture, the page tells how and removes nothing', () => {
+  for (const words of [...HOW_PICTURE, ...SAY_PICTURE]) {
+    for (const part of [box, emptyPart()]) {
+      const app = appWith({ part, mode: 'photo', views: [{}] });
+      assert.equal(app.runs(words), 'howToSaid,sayAloud', words);
+      assert.equal(app.answers(words), `P${ROW}`, words);
+      assert.match(appWith({ part, mode: 'photo' }).answers(words), /^No picture is kept/, words);
+    }
+  }
+});
+
+test('a picture on the part, or one that Claude asks about, is not taken for a kept one', () => {
+  for (const name of ['picture', 'photo', 'image']) {
+    const sized = partWith([body], { [name]: { value: 2, unit: 'mm', label: 'Width', source: 'said' } });
+    for (const part of [partWith([body, { ...body, id: 'other', group: name }]), partWith([body, { ...body, id: 'other', label: name }]), sized]) {
+      const app = appWith({ part, mode: 'photo', views: [{}] });
+      assert.equal(app.runs(`remove this ${name}`), part === sized ? false : 'removeNamed', name); // a step of that name goes at once, as any other
+      assert.equal(app.runs(`remove the last ${name}`), false, name);
+    }
+    assert.equal(appWith({ part: sized, views: [{}] }).answers(`how do I delete a ${name}`), null, name);
+  }
+  assert.equal(appWith({ part: box, views: [{}], asks: 'Should the picture on the lid go?' }).runs('remove the picture'), false);
+  for (const words of ['remove the picture on the lid', 'remove the picture frame', 'delete the photo and make it wider']) assert.equal(appWith({ part: box, views: [{}] }).runs(words), false, words);
 });

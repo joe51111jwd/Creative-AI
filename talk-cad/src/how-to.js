@@ -147,6 +147,10 @@ const MOVES = 'move|shift|nudge|reposition';
 const SWINGS = 'open|open up|close|shut';
 const TURNS = 'turn|rotate|spin|swing';
 const SLIDES = 'slide|pull|pull out|push in';
+// A picture that was added or taken, as in "the last photo" or "that image of it". One "on the lid" is on the part.
+const PICTURE = '(?:photo|picture|image)s?';
+const KEPT_PICTURE = `(?:(?:(?:one|some|all|any) of )?(?:an?|the|my|this|that|these|those|one|some|all|all the|all my) )?(?:(?:last|latest|newest|new|first|second|third|old|older|previous|other|wrong|bad|blurry|extra|added|uploaded) )*${PICTURE}(?: of ${IT})?(?: (?:that )?i (?:just )?(?:added|took|uploaded))?(?: from (?:the|this|my) (?:project|file|project file|row|list|app|page))?`;
+const TAKES_OUT = whole(`(?:${REMOVES}|take out|throw away|throw out|discard) ${KEPT_PICTURE}`, `(?:take|throw) ${KEPT_PICTURE} (?:out|away)`);
 const MADE_TO = /^(?:make|get|let) (.+?) (?:to )?(move|open|close|shut)$/; // "how do I make the lid open"
 const MAKES_MOVE = whole(`(?:make|get|let) ${IT} (?:to )?(?:move|moving)`);
 const STOPS = whole(`(?:stop|end|pause) (?:${IT}(?: (?:from )?(?:moving|playing))?|moving|playing|the (?:movement|motion|animation))`, `make ${IT} stop`);
@@ -213,6 +217,7 @@ function nothingMoves({ part, own }, name) {
 // `recordings` is there when the page can record: the folder they are in (`home`), whether one is running (`on`) or being saved (`ending`), whether the panel has the list (`listed`), and whether it does not build (`only`).
 // `guesses` is how many sizes are still guesses, and `invented` whether the part is made from words alone: then there is nothing to confirm, and no button for it.
 // `mode` is what stands beside the model: 'idle' for the start screen, 'playing' for the example, 'talk' for the mic alone, 'live' for the camera, 'photo', or 'measure' while measuring.
+// `kept` tells how many pictures of the part are kept, `removable` whether the one being measured on is one of them, and `filed` whether the part is in a recording by the time the start screen shows.
 // `back` is the button that leads from there to the start screen, `live` whether the camera is on, also while measuring, and `unit` the one that sizes are shown in.
 const TOPICS = {
   file: {
@@ -424,6 +429,21 @@ const TOPICS = {
       return inSteps('Remove', own && working(/^remove the /, name ? [`remove the ${name}`] : TO_TRY.remove(part), (said) => removalNamed(said, part) !== null));
     },
   },
+  // After "remove", which has the pieces that are called so.
+  picture: {
+    asks: TAKES_OUT,
+    button: whole(`(?:remove|delete)(?: (?:this|the|a))? ${PICTURE}`),
+    answer: (_, now) => {
+      const { mode } = now;
+      if (!now.kept) return 'No picture is kept now, so there is none to remove.';
+      if (mode === 'measure' && now.removable) return 'Press “Remove this picture” under the picture.';
+      const open = 'press the one to remove in the row of small pictures, and then “Remove this picture” under it';
+      if (mode === 'measure') return sentence(`press Cancel, then ${open}`);
+      if (hasPicture(now)) return sentence(open);
+      // The row stands only with the camera or a photo. After a recording, Start would begin a new part without these pictures.
+      return sentence(`${toStart(now)} ${now.filed ? '“Carry on with this part”' : '“Start camera” or “Use a photo”'} to see your pictures again, then ${open}`);
+    },
+  },
   inside: {
     pieces: true,
     asks: (words, part) => insideAsked(words, part.name)
@@ -528,6 +548,12 @@ export function howToAsked(plain, part, onScreen = true, playing = false) {
   if (topic === 'units' && unitsAsked(plain) !== null) return null; // "can I see it in inches" asks to do it
   if (topic === 'measure' && how && /^where /.test(plain)) return null; // it asks for the place on the part
   return { topic, words };
+}
+
+// "Delete the photo", which is only told how, as the page cannot know which one is meant. Null when it may be about something on the part.
+export function pictureToRemove(plain, part) {
+  const named = ['photo', 'picture', 'image'].some((noun) => isOnPart(noun, part) || isOnPart(`${noun}s`, part));
+  return TAKES_OUT.test(plain) && !named ? { topic: 'picture', words: plain } : null;
 }
 
 // "Turn on the camera" and "add a photo" need a press on the page, so they get the answer to "how do I turn on the camera".

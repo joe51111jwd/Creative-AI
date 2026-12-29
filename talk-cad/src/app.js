@@ -17,7 +17,7 @@ import { createKeptMesh, shapeOf } from './kept-mesh.js';
 import { createKeptPictures } from './kept-pictures.js';
 import { picturesFromText, picturesToText } from './project-pictures.js';
 import { hollowGuesses, hollowQuestion } from './hollow.js';
-import { howToAsked, howToSaid, otherFileSaid, pressNeeded } from './how-to.js';
+import { howToAsked, howToSaid, otherFileSaid, pressNeeded, pictureToRemove } from './how-to.js';
 import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
 import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder, sortSteps } from './order.js';
@@ -2357,6 +2357,7 @@ const howTo = (words) => howToAsked(words, s.part, meansView() && clickedStep() 
 const sayHowTo = (asked) => sayAloud(howToSaid(asked, {
   empty: !hasSteps(s.part), earlier: partsToOpen().length > 0, saved: lastSaved, unit: bareUnit(),
   mode: stage.dataset.mode, live: mode === 'live', get back() { return taping() ? 'Stop and save' : $('stop').textContent; },
+  kept: camera.views.length, get removable() { return !$('remove-picture').hidden; }, get filed() { return Boolean((shelved?.s ?? s).filed) || taping(); },
   recordings: recorder && { home: recorder.info.home, on: recorder.on, ending: finishing || saving, listed: rec.listed, only: !building },
   invented: s.invented, guesses: Object.values(s.part.params).filter((p) => p.source === 'guess').length,
   part: s.part, own: ownModel(), pieces: viewer.pieces, apart: viewer.apart, out: viewer.out.length > 0, inside: viewer.inside, plays: Boolean(round), playing: Boolean(player),
@@ -2479,6 +2480,8 @@ const WHOLE_COMMANDS = [
   [/^(the )?inside$/, viewOnly(() => showInside(true)), meansView],
   SAYINGS_COMMAND,
   [{ exec: howTo }, viewOnly(sayHowTo), ({ topic }) => (topic === 'recordings' ? Boolean(recorder) : building || topic === 'mic')], // when only recording, the other buttons are of no use
+  // After "should the picture on the lid go?" it is an answer.
+  [{ exec: (words) => pictureToRemove(words, s.part) }, viewOnly(sayHowTo), () => building && !(claudeAsks() && /\b(?:photo|picture|image)s?\b/i.test(s.ask.text))],
   [{ exec: (words) => pressNeeded(words, s.part) }, viewOnly(sayHowTo), () => building && !claudeAsks()], // else it may be an answer
   [ASKS_CHECK, () => ask('check'), ownModel],
   [ASKS_CHECK, viewOnly(() => say('There is no model to check yet. Say what you want made, or show a part.'))],

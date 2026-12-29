@@ -54,6 +54,25 @@ test('a photo opened from the strip can be removed, and the model stays', async 
   assert.equal(await steps(), 1);
 });
 
+test('"delete the photo" tells how, removes nothing and is not sent to Claude', async () => {
+  const { page } = bench;
+  const count = () => bench.asked.length + bench.quick.length;
+  const from = count();
+  const answers = async (words, start) => {
+    await page.fill('#words', words);
+    await page.press('#words', 'Enter');
+    await until((want) => document.querySelector('#said').textContent.startsWith(want), start);
+  };
+  await answers('delete the photo', 'Press the one to remove in the row of small pictures');
+  await open(0);
+  await answers('how do I delete a photo', 'Press “Remove this picture” under the picture.');
+  await page.click('#measure-close');
+  await mode('photo');
+  await wait(300); // a request would go out after 100 ms
+  assert.equal(count(), from);
+  assert.deepEqual(await kept(), [right]);
+});
+
 test('neither the next sentence nor "Model this view" sends it', async () => {
   const { page } = bench;
   await sendsOnlyTheRightOne(async () => {

@@ -561,7 +561,11 @@ export function createKernel(r) {
 
   // One solid per position. `box` gives the outer box of the body so far.
   function tools(f, num, box, warn, early = EARLY) {
-    if (f.type === 'tube') return [tubeSolid(f, num, warn)];
+    if (f.type === 'tube') {
+      const spots = points(f.at, num);
+      const solid = tubeSolid(f, num, warn); // made once, so its warnings come once
+      return f.at === undefined ? [solid] : spots.map((at) => solid.clone().translate(at));
+    }
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const frame = SKETCH[ax.letter];
     return points(f.at, num).map((at) => {

@@ -1146,6 +1146,43 @@ test('a bend can use up the whole last leg', () => {
   assert.deepEqual(out.problems.map((p) => p.text), ['its bend was made 30 mm instead of 35 mm, because the legs are too short']);
 });
 
+const pins = (more = {}) => ({ id: 't', type: 'tube', d: 4, at: [[0, -8, 12], [0, 8, 12]], path: [[-10, 0, 0], [10, 0, 0]], ...more });
+
+test('a tube is made at each of its positions', () => {
+  const rods = kernel.build(part([block(40, 30, 10), pins()]));
+  const loose = (n) => [{ id: null, level: 'warning', text: `the part is in ${n} separate pieces that do not touch` }];
+  assert.deepEqual(rods.problems, loose(3)); // they float above the block
+  boxIs(rods, [[-20, -15, 0], [20, 15, 14]]);
+  near(rods.volume, 12000 + 2 * PI * 4 * 20);
+  const alone = kernel.build(part([pins()]));
+  assert.deepEqual(alone.problems, loose(2));
+  boxIs(alone, [[-10, -10, 10], [10, 10, 14]]);
+});
+
+test('a tube cuts a channel at each of its positions', () => {
+  const channels = [[0, -8, 5], [0, 8, 5]];
+  const out = kernel.build(part([block(40, 30, 10), pins({ op: 'cut', at: channels, path: [[-30, 0, 0], [30, 0, 0]] })]));
+  clean(out);
+  near(out.volume, 12000 - 2 * PI * 4 * 40);
+  // Rods that fill the channels again show that they are at y = -8 and 8.
+  const filled = kernel.build(part([block(40, 30, 10), pins({ op: 'cut', at: channels, path: [[-30, 0, 0], [30, 0, 0]] }), pins({ id: 'fill', at: channels, path: [[-20, 0, 0], [20, 0, 0]] })]));
+  near(filled.volume, 12000);
+});
+
+test('a single position moves a tube', () => {
+  const out = kernel.build(part([pins({ at: [1, 'gap', 12] })], { gap: { value: 8, unit: 'mm' } }));
+  clean(out);
+  assert.equal(out.pieces, 1);
+  boxIs(out, [[-9, 6, 10], [11, 10, 14]]);
+});
+
+test('a tube at several positions reports its bends once', () => {
+  const out = pipe({ at: [[0, 0, 0], [0, 20, 0]] });
+  assert.equal(out.pieces, 2);
+  assert.deepEqual(out.problems.filter((p) => p.id === 't').map((p) => p.text), ['its bends were widened to 5.5 mm, because a pipe this thick cannot bend tighter']);
+  boxNear(out, [[-5, -5, 0], [30, 25, 45]]);
+});
+
 const coil = { id: 's', type: 'spring', d: 10, wire: 1, h: 20, turns: 6 };
 const coilVolume = ({ d, wire, h, turns }) => (PI / 4) * wire ** 2 * Math.hypot(PI * (d - wire) * turns, h - wire);
 

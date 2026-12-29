@@ -166,7 +166,7 @@ Moves: turning the screw about its own axis draws the side blocks together. All 
   {
     name: 'Hand crank with gears',
     words: ['hand crank', 'geared crank', 'gear crank', 'crank gear', 'crank and gear', 'crank with gear', 'hand cranked gear'],
-    yields: ['Gearbox or gear train', 'Planetary gears', 'Worm drive', 'Rack and pinion', 'Linear slide with a screw or belt', 'Two-axis table or gantry'],
+    yields: ['Gearbox or gear train', 'Planetary gears', 'Worm drive', 'Rack and pinion', 'Linear slide with a screw or belt', 'Two-axis table or gantry', 'Gear pump', 'Peristaltic pump', 'Syringe pump'],
     about: `Bodies: a frame or housing, a crank arm with a knob, a drive shaft, a large gear, a small gear and a driven shaft.
 Frame: one or two flat plates 0.03 to 0.06 thick, or a closed box, with a round hole or a fixed post for each shaft.
 Crank: a flat arm 0.3 to 0.5 long, fixed to the outer end of the drive shaft. The knob, 0.08 to 0.12 across and 0.15 to 0.25 long, stands on a pin at the arm's far end, parallel to the shaft and pointing away from the frame.
@@ -499,6 +499,47 @@ Belt kind: a belt runs round a pulley on the motor's shaft and an idler at the o
 Moves: the screw turns in place and the carriage slides without turning. Upright, as a lift, a fine screw holds the load, while a belt lets it drop when the motor is off.`,
   },
   {
+    name: 'Gear pump',
+    words: ['gear pump', 'water pump', 'oil pump', 'fuel pump'],
+    about: `Bodies: a housing, its cover, two equal gears each on its own shaft, a seal, and screws.
+Gears: two "gear" steps with the same teeth N, 10 to 14, the same module M and the same "h", 1 to 2 times M * N. Their axes are parallel and M * N apart. Each is one piece with its shaft, so "bore" is 0.
+Housing: a block with one flat-bottomed chamber for both gears, two round pockets that run into each other like an 8, each on the axis of its gear and M * (N + 2) + 2 * C across. C, the room at the tips, is 0.1 to 0.2 mm when printed and far less in a real one: the liquid leaks back through it. The chamber is 0.1 to 0.2 mm deeper than the gears are thick. The walls round it are at least 2 * M and 3 mm thick.
+Inlet and outlet: two round channels in one line, square to both axes and to the line between them, from opposite outer faces into the chamber where the gears mesh. Each is at most 0.4 * M * N wide and narrower than the gears are thick, so that the wall still closes round several teeth of each gear. Outside, each ends in a short pipe for a hose.
+Cover: a flat plate over the open side, in a group of its own without a joint, with 4 to 8 "bought" screws round the chamber and clear of it.
+Shafts: each turns in the back wall and in the cover, in holes 0.1 to 0.2 mm wider. The driving one goes on through one of them, with a seal ring round it there, to a crank or motor. The other one ends inside both.
+Joints: one hinge for each gear with its shaft, both axes the same way. The driving one goes from 0 to 360, the other gets wide limits. One tie, ratio -1.
+Moves: the gears turn against each other. The liquid goes round the outside, in the gaps between teeth and wall, and not between the gears. The inlet is on the side to which the teeth move where they mesh, as they part there, and the outlet on the other. One turn moves about 2 * pi * M^2 * N * h.`,
+  },
+  {
+    name: 'Peristaltic pump',
+    words: ['peristaltic pump', 'hose pump', 'tube pump', 'tubing pump', 'roller pump', 'dosing pump'],
+    about: `Bodies: a housing with a round track, a cover, a rotor, 2 to 4 equal rollers, a soft tube, and a motor or crank.
+Sizes: the tube is D across outside with a wall W. The rollers are 2 to 3 times D across, R their radius, on pins at the distance P from the rotor's axis, at least 1.5 * R for 3 rollers and 1.8 * R for 4, so that they clear each other and the hub.
+Track: a wall round the rotor's axis with the radius P + R + G. G, the gap that squeezes the tube shut, is 1.6 to 1.8 * W: 10 to 20 percent less than its two walls. The track goes round over at least half a turn, and with 2 rollers a little more, so that one of them always presses. Then it runs on straight at both ends, so that each roller meets and leaves the tube gradually. With half a turn it is a U, with both tube ends on one side.
+Tube: in a group of its own without a joint. A model cannot be squeezed, so draw the part along the track as it is under a roller: one flat strip that follows the track, lies against it, is G - 0.2 mm thick and pi * (D - 2 * W) / 2 + 2 * W high along the rotor's axis. Make it one extrude of a "path" shape. Beyond the rollers' reach it goes on as a round "tube" step, D across. A clamp or a tight notch in the housing holds both ends, or the rollers drag the tube along.
+Rotor: two round discs with a hub and the pins between them, at most P + R - 0.5 mm in radius, so that they stay inside the tube. The rollers are longer than the flat tube is high, with 0.3 mm to each disc. The hub sits on the shaft of the "bought" motor, on the axis of the track.
+Rollers: each a group of its own with a bore 0.2 to 0.3 mm wider than its pin. Model one and make the others with "copy", turned about the rotor's axis.
+Housing: floor and track are one piece. The rotor clears the floor by 0.5 mm, and on the open side the housing clears the rollers all the way round. The cover comes off to put in the tube.
+Joints: the rotor has a hinge about its axis, 0 to 360. Each roller has a hinge about its own pin, "on" the rotor, with wide limits. All axes point the same way. One tie from the rotor to each roller, ratio -(P + R) / R, as it rolls along the tube.
+Moves: the rotor carries the rollers round, and each pushes the liquid ahead of it through the tube, the way the rotor turns. One turn moves less than 2 * pi * (P + R) times the area inside the tube.`,
+  },
+  {
+    name: 'Syringe pump',
+    words: ['syringe pump', 'syringe driver', 'infusion pump'],
+    about: `Bodies: a base with two end blocks, a motor, a coupling, a lead screw, two guide rods, a carriage that pushes, a cradle with a strap, and the syringe, which is a barrel and a plunger.
+Order along the length: motor, first end block, carriage, plunger, cradle with the barrel, with the needle end pointing away from the motor.
+Syringe: B is the barrel's width inside, F the way the plunger goes. The volume is pi / 4 * B^2 * F, so F = 4 * volume / (pi * B^2), with 1 ml = 1000 mm^3. Take B and the lengths from their syringe, or keep them as sizes to be measured.
+Barrel: a tube, closed but for its tip, with a thin flange at the open end, in a group of its own without a joint. The plunger is a rod with a disc 0.2 mm smaller in radius than the inside, and a flat thumb plate at its outer end.
+Cradle: a block on the base with a round or V-shaped trough along the barrel's axis, open at the top, under at least half the barrel. A slot across it, 0.3 mm wider than the flange is thick, holds the flange, so that the barrel moves neither way. A strap or clip over the barrel is held by screws.
+Carriage: a block on both rods, with bores 0.2 mm wider all round, and with the nut of the screw fixed in it. An upright part reaches the plunger's axis, and a slot in it holds the thumb plate, 0.3 mm wider than that is thick, so that it can pull as well as push. It clears the base and the cradle.
+Screw and rods: all parallel to the plunger, the rods one on each side of the screw, with their ends in the end blocks. The syringe lies straight above the screw and as close to it as the pieces allow, or the push tilts the carriage and it jams. The screw turns in both end blocks, passes under the cradle with room round it, and the coupling joins it to the "bought" motor behind the first block. A fine pitch, 1 to 2 mm, gives small steps and a strong push; the "bought" T8 nut needs a T8 screw.
+Travel: F, and the rods are free over at least F + the carriage's length + 2 mm, before the cradle begins. The plunger's rod is longer than F by the thumb plate's distance from the flange when it is empty.
+Model it with the syringe full: the plunger drawn out by F and the carriage near the motor. At the end the disc stops 0.5 mm before the barrel's closed end.
+Joints: screw, coupling and motor shaft turn as one, a hinge about the screw's axis, 0 to F * 360 / pitch. The carriage has a slide along the rods, away from the motor, with wide limits. The plunger is a group of its own with a joint of type "fixed", "on" the carriage.
+Tie: from screw to carriage, ratio pitch / 360 in mm per degree, with the screw's axis pointing against the slide's for a right-handed thread. With several starts, pitch is the way per full turn.
+Moves: the screw turns in place, and the carriage slides without turning and pushes the plunger into the barrel. One turn gives pi / 4 * B^2 * pitch.`,
+  },
+  {
     name: 'Telescoping pole or nested slide',
     words: [
       ...['pole', 'tube', 'arm', 'rod', 'leg', 'mast', 'boom', 'handle'].flatMap((piece) => [
@@ -661,6 +702,7 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // Car steering is not a car steering wheel, and a Land Rover is only the name of a car.
 // A robot with differential drive has a motor for each wheel and no such gears.
 // A toy car that steers is a car that steers.
+// A holder for a pump is no pump.
 // A head for a tripod is no tripod, nor is a tripod mount. A telescopic sight is an optic.
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
 const TRIPOD = '(?<! (?:(?:for|on|onto|to) (?:an?|the|any)(?: \\w+)?|my|your) )tripod(?! (?:head|mount|adapter|plate|screw|thread|socket))';
@@ -676,7 +718,7 @@ const ONLY = {
   differential: 'differential(?! (?:drives?|equations?|pressures?) )',
   tripod: TRIPOD, telescopic: 'telescopic(?! (?:sight|lens))',
 };
-const pattern = (word) => ONLY[word] ?? word.replace(/steering$/, '$&(?! wheel)');
+const pattern = (word) => ONLY[word] ?? word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )');
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
 
 // Said of many mechanisms, or a piece of many, so it adds nothing to the count: any more exact name wins.

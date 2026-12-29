@@ -64,6 +64,9 @@ test('things with linked pieces are found by the names people say', () => {
       'a steering linkage', 'the car steering', 'a car with steering', 'an RC car that steers', 'a toy car with steering', 'a model car that steers', 'the toy car steering', 'two steering knuckles', 'wheel suspension', 'a double wishbone', 'a double-wishbone suspension', 'an RC car chassis', 'a Mars rover',
     ],
     'Linear slide with a screw or belt': ['a linear stage', 'a linear slide', 'a linear slide with a motor', 'a lead screw', 'a belt-driven slide', 'a screw lift', 'a linear slide with a hand crank'],
+    'Gear pump': ['gear pump', 'a gear pump with a hand crank', 'a small water pump', 'an oil pump', 'two water pumps'],
+    'Peristaltic pump': ['peristaltic pump', 'a peristaltic pump with three rollers', 'a hose pump', 'a hose pump with a hand crank', 'a dosing pump'],
+    'Syringe pump': ['syringe pump', 'a syringe pump with a lead screw', 'two syringe pumps', 'a syringe driver', 'an infusion pump'],
     'Telescoping pole or nested slide': [
       'a telescoping pole', 'a telescopic tube', 'a telescoping arm', 'a telescopic slide', 'an extending arm', 'two drawer runners', 'a pole that extends', 'arms that extend', 'a tripod with telescoping legs', 'nested tubes',
     ],
@@ -102,6 +105,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a pole', 'a tube', 'a telescope', 'an extension cord', 'extend the arm',
     'a lamp stand', "I can't stand it", 'stand it up', 'fold it flat',
     'a frying pan', 'tilt it a little', 'pan to the left', 'turn the table',
+    'bicycle pump holder', 'a holder for a bicycle pump', 'a bike pump', 'a water pump bracket', 'pump it up', 'a soap pump', 'a heat pump', 'a syringe', 'a garden hose',
     'a different gear', 'different gears', 'a robot with differential drive', 'a differential equation',
   ]) assert.equal(find('', text), undefined, text);
 });
@@ -156,6 +160,40 @@ test('the stated ties of a gear train and a rack move the teeth that touch toget
   says('Rack and pinion', 'ratio pi * M * teeth / 360: minus', '"+Y"', '"+X"', '(-Z)');
   const rack = [turns('pinion', [0, 1, 0], [0, 0, 0]), { id: 'rack', group: 'rack', type: 'slide', dir: [1, 0, 0], min: -500, max: 500 }];
   assert.ok(meshes(rack, [{ id: 'mesh', joints: ['pinion', 'rack'], ratio: (-Math.PI * M * 20) / 360 }], 'pinion', 'pinion', 'rack', [0, 0, -M * 10], 0) < -0.01);
+});
+
+test('the stated gears of a pump fit their chamber, and the liquid goes from the stated inlet to the outlet', () => {
+  says('Gear pump', 'M * N apart', 'M * (N + 2) + 2 * C across', 'ratio -1', 'at most 0.4 * M * N wide', 'on the side to which the teeth move where they mesh');
+  const [N, C] = [12, 0.15];
+  const [apart, chamber] = [M * N, M * (N + 2) + 2 * C];
+  near(evaluate(gearAcross({ teeth: N, module: M }), {}) / 2 + C, chamber / 2);
+  const joints = [turns('driving', [0, 0, 1], [0, 0, 0]), turns('driven', [0, 0, 1], [apart, 0, 0])];
+  const ties = [{ id: 'mesh', joints: ['driving', 'driven'], ratio: -1 }];
+  const toInlet = Math.sign(meshes(joints, ties, 'driving', 'driving', 'driven', [apart / 2, 0, 0], 1));
+  const values = ride(joints, ties, 'driving', 0.1);
+  // Along the outer walls the gaps carry the liquid away from the inlet.
+  for (const [gear, x] of [['driving', -chamber / 2], ['driven', apart + chamber / 2]]) assert.equal(Math.sign(pointAt(joints, values, gear, [x, 0, 0])[1]), -toInlet);
+});
+
+test('the stated rollers of a peristaltic pump roll along the tube, clear each other and always press', () => {
+  says('Peristaltic pump', 'the radius P + R + G', '1.6 to 1.8 * W', 'at least 1.5 * R for 3 rollers and 1.8 * R for 4', 'at least half a turn', 'ratio -(P + R) / R', '"on" the rotor', 'is G - 0.2 mm thick');
+  const R = 8;
+  for (const [count, far] of [[3, 1.5], [4, 1.8]]) {
+    const P = far * R;
+    assert.ok(2 * P * Math.sin(Math.PI / count) > 2 * R, `${count} rollers clear each other`);
+    assert.ok(360 / count < 180, 'the next roller presses before the last one leaves');
+    const joints = [turns('rotor', [0, 0, 1], [0, 0, 0]), turns('roller', [0, 0, 1], [P, 0, 0], { on: 'rotor' })];
+    const values = ride(joints, [{ id: 'roll', joints: ['rotor', 'roller'], ratio: -(P + R) / R }], 'rotor', 0.1);
+    near(pointAt(joints, values, 'roller', [P + R, 0, 0])[1], 0);
+  }
+});
+
+test('the stated screw of a syringe pump pushes the plunger by the stated way', () => {
+  says('Syringe pump', 'F = 4 * volume / (pi * B^2)', '0 to F * 360 / pitch', 'ratio pitch / 360', "pointing against the slide's", 'type "fixed", "on" the carriage', 'holds the flange', 'holds the thumb plate');
+  const [volume, B, pitch] = [10000, 15, 2];
+  const F = (4 * volume) / (Math.PI * B ** 2);
+  const joints = [turns('screw', [-1, 0, 0], [0, 0, 0], { max: 36000 }), { id: 'carriage', group: 'carriage', type: 'slide', dir: [1, 0, 0], min: -500, max: 500 }];
+  near(ride(joints, [{ id: 'nut', joints: ['screw', 'carriage'], ratio: pitch / 360 }], 'screw', (F * 360) / pitch).carriage, F);
 });
 
 test('the stated ties of a differential split the turn of the carrier and move the teeth that touch together', () => {

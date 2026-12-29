@@ -27,12 +27,11 @@ const CUT = 'A closer cut of that same picture, where the part is being moved, f
 const MODEL = 'MODEL: the current CAD model from six sides. Not a photo.';
 const NEW = 'A new side of the part, not studied yet.';
 const NEW_CUT = 'A closer cut of that same new side, for small details.';
-const OTHER = 'Another side of the part, seen a little earlier.';
 
 const block = [{ say: 'A rough block.' }, { param: 'w', value: 77, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
 const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt));
 const labels = (a) => a.prompt.split('---- PICTURES ----')[1].split('---- NOW ----')[0].trim().split('\n').map((l) => l.replace(/^\d+\. /, ''));
-const kept = () => bench.page.locator('#views button').count();
+const kept = () => bench.page.evaluate(() => document.querySelector('#views button:last-child img')?.src);
 
 async function soon(done, what) {
   for (let i = 0; i < 500 && !(await done()); i++) await wait(20);
@@ -41,7 +40,7 @@ async function soon(done, what) {
 async function show(side) {
   const before = await kept();
   await bench.page.evaluate((n) => (window.side = n), side);
-  await soon(async () => (await kept()) > before, `side ${side} is kept`);
+  await soon(async () => (await kept()) !== before, `side ${side} is kept`);
 }
 async function nextLook(from) {
   await soon(() => looks().length > from, 'the waiting side is studied');
@@ -89,27 +88,41 @@ test('a new side is studied with its close-up, though the camera shows something
   assert.deepEqual(await seen(look, [0, 1, 3, 4]), [{ width: 1920, side: 0 }, { width: 960, side: 0 }, { width: 1920, side: 1 }, { width: 960, side: 1 }]);
 });
 
-test('of several, the one that has waited longest gets the close-up, and the limit drops another', async () => {
+test('three waiting sides all go in one look, newest first, in place of the closer cut of the camera', async () => {
   const from = await whileBusy('and the edge is a bit sharper', async () => {
-    for (const side of [2, 3, 4, 5]) await show(side);
+    for (const side of [2, 3, 4]) await show(side);
+    await bench.page.evaluate(() => (window.side = 0));
+    await wait(600);
   });
   const look = await nextLook(from);
-  assert.deepEqual(labels(look), [MAIN, CUT, MODEL, NEW, NEW_CUT, OTHER]);
+  assert.deepEqual(labels(look), [MAIN, MODEL, NEW, NEW_CUT, NEW, NEW]);
   assert.equal(look.images, 6);
-  assert.deepEqual(await seen(look, [0, 3, 4, 5]), [{ width: 1920, side: 5 }, { width: 1920, side: 2 }, { width: 960, side: 2 }, { width: 1920, side: 4 }]);
-  // The one that did not fit is still waiting, and is next.
+  assert.deepEqual(await seen(look, [0, 2, 3, 4, 5]), [{ width: 1920, side: 0 }, { width: 1920, side: 4 }, { width: 960, side: 4 }, { width: 1920, side: 3 }, { width: 1920, side: 2 }]);
+  await idle();
+  await wait(4500); // longer than from one look to the next
+  assert.equal(looks().length, from + 1, 'no second look for the same sides');
+});
+
+test('sides that do not fit wait for the next look, and the newest keeps its close-up when it is on camera', async () => {
+  const from = await whileBusy('and this face is a bit flatter', async () => {
+    // The first of these were let go of to make room, so they are new again.
+    for (const side of [5, 6, 0, 1, 2]) await show(side);
+  });
+  const look = await nextLook(from);
+  assert.deepEqual(labels(look), [MAIN, CUT, MODEL, NEW, NEW, NEW]);
+  assert.deepEqual(await seen(look, [0, 1, 3, 4, 5]), [{ width: 1920, side: 2 }, { width: 960, side: 2 }, { width: 1920, side: 1 }, { width: 1920, side: 0 }, { width: 1920, side: 6 }]);
   const next = await nextLook(from + 1);
   assert.deepEqual(labels(next), [MAIN, CUT, MODEL, NEW, NEW_CUT]);
-  assert.deepEqual(await seen(next, [3, 4]), [{ width: 1920, side: 3 }, { width: 960, side: 3 }]);
+  assert.deepEqual(await seen(next, [3, 4]), [{ width: 1920, side: 5 }, { width: 960, side: 5 }]);
 });
 
 test('a new side that is still in front of the camera is not sent twice', async () => {
   await idle();
   const from = looks().length;
-  await bench.page.evaluate(() => (window.side = 6));
+  await bench.page.evaluate(() => (window.side = 3));
   const look = await nextLook(from);
   assert.deepEqual(labels(look), [MAIN, CUT, MODEL]);
-  assert.deepEqual(await seen(look, [0, 1]), [{ width: 1920, side: 6 }, { width: 960, side: 6 }]);
+  assert.deepEqual(await seen(look, [0, 1]), [{ width: 1920, side: 3 }, { width: 960, side: 3 }]);
 });
 
 test('a side without a close-up is sent once', async () => {

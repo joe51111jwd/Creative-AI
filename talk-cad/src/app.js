@@ -382,8 +382,8 @@ function schedule() {
 
 // ---------- seeing ----------
 
-// The kept side that has waited longest to be studied.
-const waiting = () => camera.views.find((v) => !v.sent);
+// The newest kept side that was not studied yet.
+const waiting = () => camera.views.findLast((v) => !v.sent);
 
 // Showing a new side is enough: Claude models it unprompted, even mid-phrase,
 // since words can overtake it. Once a few sides are in and nothing new comes, it
@@ -392,7 +392,8 @@ const waiting = () => camera.views.find((v) => !v.sent);
 function sawSomething() {
   clearTimeout(auto.timer);
   if (failedTask || !(camera.stream || owed)) return; // sides kept before the camera dropped out still count
-  const side = waiting();
+  // Timed from the side that has waited longest, or each new one would put the look off again.
+  const side = camera.views.find((v) => !v.sent);
   const fresh = owed || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
   if (!fresh && (auto.checked || !s.part.features.length || camera.views.length < 3)) return;
   auto.timer = setTimeout(() => {
@@ -419,9 +420,10 @@ async function pictures(task, said) {
   let main = taken.findLast((p) => p.main && p.shot) ?? taken.at(-1);
   // Whoever has pressed Stop is no longer showing the part: that room goes to the sides still waiting.
   if (!main && camera.live && !(finishing && unseen())) main = { shot: await camera.grab(), text: 'The camera right now.' };
+  const cut = main?.shot?.close && task !== 'rough' && { blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' };
   if (main?.shot) {
     add(main.shot, main.text);
-    if (main.shot.close && task !== 'rough') out.push({ blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' });
+    if (cut) out.push(cut);
   }
   // Words go at once, also when the camera has dropped out and there is no picture.
   const enough = (task === 'rough' && out.length) || (task === 'words' && (out.length || camera.stream));
@@ -434,9 +436,15 @@ async function pictures(task, said) {
   await engine.settled();
   const model = s.part.features.length ? await viewer.sheet() : null;
   if (model) out.push({ blob: model, text: 'MODEL: the current CAD model from six sides. Not a photo.' });
-  // The side this look is for goes before the others, so the limit never drops it.
-  const side = (task === 'look' || task === 'fill') && waiting();
-  if (side && add(side, 'A new side of the part, not studied yet.') && side.close) out.push({ blob: side.close, text: 'A closer cut of that same new side, for small details.' });
+  // The sides this look is for go before the others, so the limit drops them last.
+  const newest = (task === 'look' || task === 'fill') && waiting();
+  if (newest) {
+    for (const v of camera.views.filter((o) => !o.sent).toReversed()) {
+      if (add(v, 'A new side of the part, not studied yet.') && v === newest && v.close) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
+    }
+    // Another whole side tells more than a closer cut of the camera, unless that cut shows the newest side.
+    if (cut && out.length > room && !camera.same(main.shot, newest)) out.splice(out.indexOf(cut), 1);
+  }
   for (const p of taken.toReversed()) add(p.shot, p.text);
   // Without a live camera the photos are all there is, so they go every time.
   for (const v of camera.views.toReversed()) {

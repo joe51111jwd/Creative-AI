@@ -1060,17 +1060,20 @@ async function startRecording() {
   navigator.wakeLock?.request('screen').catch(() => {});
 }
 
+let saving = false; // from the last press of Stop until everything is on disk
 async function finishRecording() {
+  saving = true;
+  $('start').disabled = true;
   stopTurn();
-  const part = clone(s.part); // a joint can be moved while the files are made
-  const solid = part.features.length > 0;
-  const made = async (format) => (solid ? engine.export(part, format).catch(() => null) : null);
-  const done = await recorder.stop({
-    'project.json': new Blob([JSON.stringify(snapshot(), null, 2)]), 'model.step': await made('step'), 'model.stl': await made('stl'),
-  });
-  if (trouble) problem((trouble = ''));
+  rec.saving();
+  const project = new Blob([JSON.stringify(snapshot(), null, 2)]);
+  const files = s.part.features.length ? { 'model.step': engine.export(s.part, 'step'), 'model.stl': engine.export(s.part, 'stl') } : {};
   s.filed = true;
   save();
+  const done = await recorder.stop({ 'project.json': project }, files);
+  saving = false;
+  $('start').disabled = false;
+  if (trouble) problem((trouble = ''));
   setAsk('');
   rec.stopped(done);
 }
@@ -1102,6 +1105,7 @@ async function catchUp(lastWords) {
 }
 
 async function stopCamera() {
+  if (saving) return;
   const lastWords = voice.stop();
   if (recorder?.on && (await catchUp(lastWords))) return;
   if (recorder?.on) finishRecording();

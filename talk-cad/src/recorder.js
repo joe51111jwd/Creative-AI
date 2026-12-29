@@ -296,8 +296,12 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
   function stopWatching(s) {
     s.timers.forEach(clearInterval);
     document.removeEventListener('click', press, true);
-    for (const [k, f] of Object.entries(watchers)) removeEventListener(k, f);
     s.over = true;
+  }
+
+  // Kept until the last file is written: one of the watchers warns against closing the page.
+  function stopWatchingPage() {
+    for (const [k, f] of Object.entries(watchers)) removeEventListener(k, f);
   }
 
   function closeMeters(s) {
@@ -309,6 +313,7 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
   function abandon(s, e) {
     s.event('error', { where: 'start', text: e.message, stack: e.stack });
     stopWatching(s);
+    stopWatchingPage();
     closeMeters(s);
     now = null;
     recordTo(null);
@@ -366,24 +371,34 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
       return s.id;
     },
     camera: (stream) => now && filmCamera(stream, now.mic),
-    // Resolves once everything is on disk (or 15 seconds have gone by without that happening).
-    async stop(extra = {}) {
+    // Ends the films and saves the files in `ready` at once. Those in `slow` are promises, and follow
+    // when they are made; one that fails is left out. Resolves once everything is on disk (or the
+    // disk has not been reached for 15 seconds).
+    async stop(ready = {}, slow = {}) {
       const s = now;
       if (!s) return null;
       s.event('stop');
       stopWatching(s);
+      const making = Object.entries(slow).map(([name, made]) => [name, Promise.resolve(made).catch((e) => void s.event('error', { where: name, text: e.message }))]);
       await Promise.all(Object.values(s.films).map((f) => f.stop()));
-      for (const [name, blob] of Object.entries(extra)) if (blob) s.write(name, blob);
+      for (const [name, blob] of Object.entries(ready)) s.write(name, blob);
       s.flush();
       s.tracks.forEach((t) => t.stop());
       s.mic?.getTracks().forEach((t) => t.stop());
       closeMeters(s);
       const seconds = s.t() / 1000;
-      const all = Promise.all([...s.pending]).then(() => true);
-      const safe = await Promise.race([all, wait(15000).then(() => false)]);
+      const onDisk = () => Promise.race([Promise.all([...s.pending]).then(() => true), wait(15000).then(() => false)]);
+      await onDisk();
+      for (const [name, made] of making) {
+        const blob = await made;
+        if (blob) s.write(name, blob);
+      }
+      s.flush();
+      const safe = await onDisk();
+      const summary = safe ? await post(`/rec/${s.id}/finish`, JSON.stringify({ seconds })).catch(() => null) : null;
+      stopWatchingPage();
       now = null;
       recordTo(null);
-      const summary = safe ? await post(`/rec/${s.id}/finish`, JSON.stringify({ seconds })).catch(() => null) : null;
       return { id: s.id, folder: s.folder, seconds, bytes: s.bytes, safe, summary };
     },
     notes: (id, notes) => post(`/rec/${id}/notes`, JSON.stringify(notes)),

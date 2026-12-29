@@ -114,6 +114,12 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.stop.textContent = `Finishing${building() ? ' the model' : ''}. Press to stop now`;
   }
 
+  // The films have ended; the last files are still being made and written.
+  function saving() {
+    live.stop.textContent = 'Saving the files';
+    live.stop.disabled = live.select.disabled = true;
+  }
+
   function stats(m) {
     if (!live) return;
     const per = (k) => m.per_second[k] ?? 0;
@@ -157,7 +163,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   before();
 
   return {
-    started, stats, finishing, stopped, mark,
+    started, stats, finishing, saving, stopped, mark,
     heard(plain, cause) {
       if (!live) return;
       if (/^(next|next side|next one)$/.test(plain)) {

@@ -336,7 +336,7 @@ test('a part with two pieces is saved with the pieces side by side, also to prin
   }
   for (const [words, name, want] of [
     ['print it', 'block-pieces.stl', "Saved block-pieces.stl. The pieces are side by side in one file. To print it, open this file in your printer's own program."],
-    ['Save it as an STL', 'block.stl', 'Saved block.stl.'],
+    ['Save it as an STL', 'block.stl', 'Saved block.stl. A piece hangs in the air, so check it before you print.'],
   ]) {
     const saved = page.waitForEvent('download');
     await type(words);

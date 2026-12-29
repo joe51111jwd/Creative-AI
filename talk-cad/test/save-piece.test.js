@@ -85,6 +85,7 @@ test('a change in the same sentence is in the file', async () => {
 
 const OVERLAP = ' Some pieces run into each other, so check them before you print.';
 const LOOSE = ' Part of it does not touch the rest, so check it before you print.';
+const FLOATING = ' A piece hangs in the air, so check it before you print.';
 async function openCrate(...features) {
   await bench.page.evaluate(() => (window.checks = 0));
   const crate = { name: 'Crate', named: true, params: {}, features: [plate('body', 20), ...features] };
@@ -115,6 +116,20 @@ test('pieces that overlap or hang loose are told once with a file to print, and 
   await said(`Saved crate-lid.stl, with only the lid.${LOOSE}`);
   await saves('save the peg as an STL', 'crate-peg.stl');
   await said('Saved crate-peg.stl, with only the peg.');
+});
+
+test('a piece that floats is told once with a file that holds the rest too', async () => {
+  const wheel = (z) => ({ id: 'wheel', type: 'cylinder', group: 'wheel', d: 20, h: 5, at: [0, 0, z] });
+  await wait(1100); // Chromium drops a download that comes after ten others within a second
+  await openCrate(wheel(30));
+  await savesFromMenu('stl', `Saved crate.stl.${FLOATING}`);
+  await savesFromMenu('pieces', 'Saved crate-pieces.stl.');
+  await type('save it as STL and STEP');
+  await said(`Saved crate.stl and crate.step.${FLOATING}`);
+  await saves('save the wheel as an STL', 'crate-wheel.stl');
+  await said('Saved crate-wheel.stl, with only the wheel.');
+  await openCrate(wheel(20));
+  await savesFromMenu('stl', 'Saved crate.stl.');
 });
 
 test('nothing is said to check for a sound part', async () => {

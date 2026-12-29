@@ -5738,16 +5738,27 @@ function lacking(steps = s.part.features.filter((f) => !f.off), hidden = hiddenT
 const TO_CHECK = {
   overlap: ' Some pieces run into each other, so check them before you print.',
   loose: ' Part of it does not touch the rest, so check it before you print.',
+  floating: ' A piece hangs in the air, so check it before you print.',
 };
 
-// What to check before printing a file made now. One with only the `steps` of a piece has just the faults of groups that are wholly in it.
-function toCheck(steps = null, toPrint = false) {
-  if (engine.busy()) return ''; // the report is still on the part before the last change
+// The kinds of fault to check before printing a file made now. One with only the `steps` of a piece has just the faults of groups that are wholly in it.
+// `apart` is for a file that holds each piece by itself, where a gap between two of them does not matter.
+function toCheck(steps = null, toPrint = false, apart = false) {
+  if (engine.busy()) return []; // the report is still on the part before the last change
   const inFile = (group) => !steps || s.part.features.every((f) => (f.group ?? '') !== group || (!f.off && steps.some(({ id }) => id === f.id)));
   const leftOut = (group) => toPrint && onlyBought(s.part.features.filter((f) => (f.group ?? '') === group && !f.off), s.part);
-  const found = (kind) => report?.problems.some((p) => p.kind === kind && p.groups.every((group) => inFile(group) && !leftOut(group)));
-  return Object.keys(TO_CHECK).filter(found).map((kind) => TO_CHECK[kind]).join('');
+  const printed = (groups) => groups.some((group) => !leftOut(group));
+  const bodies = [...new Set(s.part.features.filter((f) => !f.off && isBody(f)).map((f) => f.group ?? ''))];
+  // Pieces that hang together float as one, so it matters when any of them is printed with any of the rest.
+  const floats = ({ groups }) => !steps && !apart && printed(groups) && printed(bodies.filter((group) => !groups.includes(group)));
+  const matters = (p) => (p.kind === 'floating' ? floats(p) : p.groups.every((group) => inFile(group) && !leftOut(group)));
+  return Object.keys(TO_CHECK).filter((kind) => report?.problems.some((p) => p.kind === kind && matters(p)));
 }
+
+// The sentences for these kinds of fault, each once. A loose part and a floating piece sound the same, so only the first is told.
+const checkText = (kinds) => Object.keys(TO_CHECK)
+  .filter((kind) => kinds.includes(kind) && !(kind === 'floating' && kinds.includes('loose')))
+  .map((kind) => TO_CHECK[kind]).join('');
 
 // The part without its hidden steps and the joints of hidden pieces, to tell which guesses are in what is left.
 function withoutHidden(part) {
@@ -5887,7 +5898,7 @@ async function saveAllAloud(formats) {
   const printed = saved.filter(({ bought }) => bought?.length);
   const leftOut = leftOutText(printed[0]?.bought, ` of ${FILE_LIST.format(printed.map(({ filename }) => filename))}`);
   const later = saved[0]?.later ?? '';
-  const check = saved.find((file) => file.check)?.check ?? '';
+  const check = checkText(saved.flatMap((file) => file.check));
   const text = `${went[0].toUpperCase()}${went.slice(1)}.${other}${leftOut}${[...reasons, guesses].filter(Boolean).map((more) => ` ${more}`).join('')}${later}${check}`;
   note.textContent = text;
   say(text);
@@ -5910,7 +5921,7 @@ function fileNow(format, aloud, piece = null) {
     // The menu shows the guesses, but it is closed when a file is asked for in words.
     guesses: aloud && !s.invented && !['json', 'film'].includes(format) ? guessesText(alone ? withoutHidden(part) : part) : '',
     later: notInYet(),
-    check: ['json', 'film', 'glb'].includes(format) ? '' : toCheck(alone?.steps, TO_PRINT.includes(format)),
+    check: ['json', 'film', 'glb'].includes(format) ? [] : toCheck(alone?.steps, TO_PRINT.includes(format), format === 'pieces'),
     ...(format === 'json' && { project: { ...snapshot(), part }, views: [...camera.views] }),
   };
 }
@@ -5983,7 +5994,7 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
     const { filename, what, other, bought, pieces } = await writeFile(file, aloud ? PREPARING_FILM : '');
     const together = aloud && format === 'pieces' && pieces > 1 ? PIECES_TOGETHER : '';
     const next = toPrint ? ` ${OPEN_TO_PRINT}` : '';
-    tell(`Saved ${filename}${what}.${other}${together}${leftOutText(bought)}${next}${file.guesses && ` ${file.guesses}`}${file.later}${file.check}`, say);
+    tell(`Saved ${filename}${what}.${other}${together}${leftOutText(bought)}${next}${file.guesses && ` ${file.guesses}`}${file.later}${checkText(file.check)}`, say);
   } catch (e) {
     if (e.code === 'declined') tell('Not saved.');
     else tell(`Could not save: ${e.message || e.code}.`, problem);

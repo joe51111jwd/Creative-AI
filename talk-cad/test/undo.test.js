@@ -341,6 +341,27 @@ test('every way to say "new part" starts one at once, and words about a piece of
   assert.equal(spoken().length, asked + 2);
 });
 
+test('"start a new project" starts a new part at once, and "open a project" and "start a new one" stay as they were', async () => {
+  await bench.page.click('#new');
+  await count(0);
+  await told('there is a knob on it', [{ say: 'A knob.' }, cylinder('knob', 0)]);
+  await count(1);
+  const asked = spoken().length;
+  await speak('Open a project');
+  await until(() => /“Open a project”/.test(document.querySelector('#said').textContent));
+  await count(1);
+  await speak('Start a new project');
+  await count(0);
+  assert.equal(await bench.page.locator('#said').textContent(), 'Started a new part. Undo brings the last one back.');
+  await wait(2000);
+  assert.equal(spoken().length, asked);
+  await bench.page.click('#undo');
+  await count(1);
+  await told('Start a new one', [{ say: 'Heard.' }]);
+  assert.equal(spoken().length, asked + 1);
+  await count(1);
+});
+
 test('"delete everything" starts a new part at once, and with more words it goes to Claude', async () => {
   await bench.page.click('#new');
   await count(0);

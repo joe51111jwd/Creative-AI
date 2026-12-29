@@ -563,6 +563,26 @@ test('a new part is started by a whole sentence about everything, also when a pi
   }
 });
 
+test('"new project" and "new model" start a new part, only as the whole sentence and unless a step or piece has that name', () => {
+  const ways = (word) => [`New ${word}.`, `Start a new ${word}`, `Okay, begin a new ${word}`, `Can you make a new ${word}, please?`];
+  const { runs, splits } = appWith({ ...STATES[0], part: { ...STATES[0].part, name: 'Model project' } });
+  for (const words of [...ways('project'), ...ways('model')]) assert.equal(runs(words), 'nextPart', words);
+  for (const words of ['start a new one', 'make a new model for the lid', 'new project box', 'new model and make it 40 mm wide']) {
+    assert.equal(runs(words), false, words);
+    assert.equal(splits(words), null, words);
+  }
+  assert.equal(runs('open a project'), 'say');
+  assert.equal(runs('save the project'), 'saveAloud');
+  for (const [word, other] of [['project', 'model'], ['model', 'project']]) {
+    for (const more of [{ group: `${word}_box` }, { id: `${word}_stand` }, { label: `Small ${word}` }]) {
+      const named = commandsWith({ part: partWith([body, { ...body, id: 'extra', ...more }]), pieces: 2 });
+      for (const words of ways(word)) assert.equal(named(words), false, words);
+      for (const words of ways(other)) assert.equal(named(words), 'nextPart', words);
+      assert.equal(named('new part'), 'nextPart');
+    }
+  }
+});
+
 test('the name on a view button does what the button does, only as the whole sentence', () => {
   const runs = commandsWith(STATES[0]);
   for (const [name, view] of Object.entries(BUTTONS)) {

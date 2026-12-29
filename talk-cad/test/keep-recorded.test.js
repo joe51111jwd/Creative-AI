@@ -32,7 +32,7 @@ const type = async (words) => {
   await bench.page.press('#words', 'Enter');
 };
 const typeNew = () => type('new part');
-const NEXT = ['new part, it is a round lid 40 mm wide', 'New part. This is a round lid 40 mm wide.', 'new part and make it 40 mm wide', 'new part, a round lid'];
+const NEXT = ['new part, it is a round lid 40 mm wide', 'New part. This is a round lid 40 mm wide.', 'new part and make it 40 mm wide', 'new part, a round lid', 'start a new project', 'New project. This is a round lid 40 mm wide.'];
 const typeMore = NEXT.map((words) => () => type(words));
 const sent = (words) => bench.asked.concat(bench.quick).some((a) => a.prompt.includes(words));
 
@@ -100,7 +100,7 @@ test('the recording holds the recorded part, with what was said last', () => {
   assert.equal(project().part.features[0].depth, 25);
   assert.ok(sent('The top edge feels too low'));
   assert.ok(!sent('round lid') && !sent('40 mm wide'));
-  assert.ok(!project().talk.some((t) => /new part|lid|40 mm/i.test(t.text)));
+  assert.ok(!project().talk.some((t) => /new (part|project)|lid|40 mm/i.test(t.text)));
   assert.match(readFileSync(path.join(folder(), 'model.step'), 'utf8'), /ISO-10303/);
   assert.deepEqual(readdirSync(path.join(folder(), 'parts')), []);
 });

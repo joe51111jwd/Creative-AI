@@ -1527,6 +1527,8 @@ const UNITS_OR_ANSWER = /^(?:in |(?:use|(?:switch|change) to) feet$)/;
 const meansUnits = (words) => !UNITS_OR_ANSWER.test(words) || (!claudeAsks() && !canCancel());
 
 const NEW_PART = [/^((new|next) part|start (over|again|from (scratch|zero))|(start|start on|begin|make|do) a new part|start the next part|(clear|delete|remove) everything|clear it all|throw it all away|delete the whole (thing|model|part))$/, nextPart];
+// The page calls its files projects. With a "model holder" on the part, "make a new model" may mean that, so Claude gets it.
+const NEW_PROJECT = [/^(?:new|(?:start|start on|begin|make|do) a new) (project|model)$/, nextPart, (m) => !isNameIn(m[1], { ...s.part, name: '' })];
 
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
@@ -1551,6 +1553,7 @@ const WHOLE_COMMANDS = [
   // "Make a new part for the lid", "start a new one" and "delete it" may mean a piece of the model, so those go to Claude.
   // Before removing a piece, so that no step with a similar name is taken for "the whole thing".
   NEW_PART,
+  NEW_PROJECT,
   [pieces(/^(?:remove|delete|get rid of) the /, (names) => removalNamed(names, s.part) !== null), (names) => removeNamed(names)],
   [pieces(/^take out the /, (names) => removalNamed(names, s.part) !== null && !anySlides(names)), (names) => removeNamed(names)], // "take out the drawer" may mean sliding it
   [pieces(/^(?:remove|delete|get rid of|take out) all (?:of )?the /, (names) => removalNamed(names, s.part, true) !== null), (names) => removeNamed(names, true)],
@@ -1615,7 +1618,7 @@ function splitCommand(text) {
 
 // "Make the wall 4 mm. New part. It is a round lid" as what comes before the new part, or '' when it comes first. Null when none is asked for.
 function beforeNewPart(text) {
-  const begins = (words) => commandIn(splitBefore(words, () => true)?.[0] ?? words, [NEW_PART]) !== null;
+  const begins = (words) => commandIn(splitBefore(words, () => true)?.[0] ?? words, [NEW_PART, NEW_PROJECT]) !== null;
   return begins(text) ? '' : splitBefore(text, begins)?.[0] ?? null;
 }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
+import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -215,6 +215,16 @@ test('paramsUsed finds names inside nested expressions', () => {
   const p = withParams({ w: {}, t: {}, base: {} });
   assert.deepEqual([...paramsUsed({ id: 'x', type: 'sphere', group: 'base', d: 't' }, p)], ['t'], 'a group name is not a size');
   assert.deepEqual([...paramsUsed({ id: 'base', type: 'extrude', depth: 't*2', shape: { kind: 'rect', w: 'w/2', h: 4 } }, p)].sort(), ['t', 'w']);
+});
+
+test('only guesses that nothing uses are dropped, and only used ones are open', () => {
+  const guess = { source: 'guess' };
+  const p = withParams({ own: guess, shared: guess, hinge: guess, said: { source: 'said' }, stray: guess });
+  p.features = [{ id: 'peg', type: 'cylinder', d: 'shared', h: 2 }];
+  p.joints = [{ id: 'lid', group: 'arm', axis: 'Y', at: ['hinge', 0, 0] }];
+  assert.deepEqual(openGuesses(p).map(([name]) => name), ['shared', 'hinge']);
+  assert.deepEqual(dropGuesses(p, ['own', 'shared', 'hinge', 'said', 'unknown']), ['own']);
+  assert.deepEqual(Object.keys(p.params), ['shared', 'hinge', 'said', 'stray']);
 });
 
 test('lines are delivered as they complete, whatever the chunking', () => {

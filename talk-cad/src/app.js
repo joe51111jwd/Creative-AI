@@ -1,13 +1,13 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
 import { createEngine } from './engine.js';
 import { createMeasure } from './measure.js';
-import { createPanel, guesses, stepName, stepsUsing } from './panel.js';
+import { createPanel, stepName, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
 import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
@@ -212,11 +212,21 @@ const panel = createPanel({
     else f.off = true;
     byHand(f.off ? `I hid the step "${stepName(f)}" by hand. Keep it hidden unless I ask.` : `I showed the step "${stepName(f)}" again by hand. Do not hide it unless I ask.`);
   }),
-  onRemove: (id) => edit(() => {
-    byHand(`I removed the step "${stepName(s.part.features.find((x) => x.id === id))}" by hand. Do not add it again unless I ask.`);
-    applyLine(s.part, { remove: id });
-    inFlight().forEach((r) => r.removed.add(id));
-  }, [], 'without that step'),
+  onRemove(id) {
+    let gone;
+    edit(() => {
+      const step = s.part.features.find((x) => x.id === id);
+      byHand(`I removed the step "${stepName(step)}" by hand. Do not add it again unless I ask.`);
+      applyLine(s.part, { remove: id });
+      gone = dropGuesses(s.part, paramsUsed(step, s.part));
+      inFlight().forEach((r) => r.removed.add(id));
+    }, [], 'without that step');
+    const asked = gone.find((name) => s.ask.params.includes(name));
+    if (!asked) return;
+    settleAsk(asked);
+    draw();
+    save();
+  },
   onTurn(id, angle, first) {
     edits++;
     if (first) remember(clone(s.part));
@@ -1049,6 +1059,7 @@ async function land(mine) {
   if (now.name !== mine.part.name) s.part.name = now.name;
   if (now.named) s.part.named = true;
   for (const line of mine.held) take(line, mine);
+  for (const f of mine.part.features) if (mine.removed.has(f.id)) dropGuesses(s.part, paramsUsed(f, mine.part));
   for (const [name, p] of Object.entries(now.params)) {
     const was = mine.part.params[name];
     if (s.part.params[name] && p.source !== 'guess' && (p.value !== was?.value || p.unit !== was.unit || p.source !== was.source)) s.part.params[name] = p;
@@ -1400,7 +1411,7 @@ function stopTurn() {
 // known, ask for the next guess.
 function settleAsk(name) {
   if (!s.ask.params.includes(name)) return;
-  const next = Object.entries(s.part.params).find(([, p]) => p.source === 'guess');
+  const [next] = openGuesses(s.part);
   if (next) setAsk(`Next, measure this: ${next[1].label.toLowerCase()}.`, [next[0]]);
   else setAsk('Every size is known. Turn it to show a side I have not seen.');
 }
@@ -1436,9 +1447,9 @@ function draw() {
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
   viewer.setUnits(bareUnit());
   panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: s.ask.params });
-  const open = guesses(s.part);
+  const open = openGuesses(s.part);
   $('save-note').hidden = !open.length;
-  if (open.length) $('save-note').textContent = `Still guesses: ${open.map((p) => p.label.toLowerCase()).join(', ')}.`;
+  if (open.length) $('save-note').textContent = `Still guesses: ${open.map(([, p]) => p.label.toLowerCase()).join(', ')}.`;
 }
 
 function caption(text, partial = false) {
@@ -1825,8 +1836,8 @@ async function openMeasure(shot) {
   setMode('measure');
   await measure.open(shot.blob);
   readKnown();
-  const next = Object.values(s.part.params).find((p) => p.source === 'guess');
-  $('measured-name').value = s.ask.params.map((n) => s.part.params[n]?.label).find(Boolean) ?? next?.label ?? '';
+  const [next] = openGuesses(s.part);
+  $('measured-name').value = s.ask.params.map((n) => s.part.params[n]?.label).find(Boolean) ?? next?.[1].label ?? '';
 }
 function closeMeasure() {
   measure.close();

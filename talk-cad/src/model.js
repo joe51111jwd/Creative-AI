@@ -112,6 +112,18 @@ export function paramsUsed(feature, part) {
   return used;
 }
 
+const isUsed = (part, name) => [...part.features, ...(part.joints ?? [])].some((f) => paramsUsed(f, part).has(name));
+
+// The guesses worth measuring, as [name, size]: those a step or joint uses.
+export const openGuesses = (part) => Object.entries(part.params).filter(([name, p]) => p.source === 'guess' && isUsed(part, name));
+
+// Takes out those of the named sizes that are guesses nothing uses any more, and returns their names.
+export function dropGuesses(part, names) {
+  const gone = [...names].filter((name) => part.params[name]?.source === 'guess' && !isUsed(part, name));
+  for (const name of gone) delete part.params[name];
+  return gone;
+}
+
 // ---------- patches ----------
 // Claude answers with one JSON object per line. Each line is applied the
 // moment it arrives, so the model grows while the answer is still streaming.
@@ -283,7 +295,7 @@ function applyRemove(part, id) {
     return { kind: 'remove', id, changed: true };
   }
   if (Object.hasOwn(part.params, id)) {
-    if ([...part.features, ...joints].some((f) => paramsUsed(f, part).has(id))) {
+    if (isUsed(part, id)) {
       return { kind: 'error', text: `size "${id}" is still used, so it was kept` };
     }
     delete part.params[id];

@@ -11,7 +11,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 export const stepName = (f) => f.label ?? f.id.replaceAll('_', ' ');
-export const guesses = (part) => Object.values(part.params).filter((p) => p.source === 'guess');
+const guesses = (part) => Object.values(part.params).filter((p) => p.source === 'guess');
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemove, onTurn }) {

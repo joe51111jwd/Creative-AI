@@ -122,6 +122,52 @@ test('the first real length scales the guessed sizes along, and one undo takes i
   await dimsAre('170 mm', '40 mm', '10 mm');
 });
 
+test('a removed step takes the guesses only it used along, and no unused size is asked for', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  await count(0);
+  const param = (name, value, label, source = 'guess') => ({ param: name, value, unit: 'mm', source, label });
+  await told('there is a disc with a peg and a rod', [
+    { say: 'A disc.' }, param('stray', 9, 'Stray size'), param('disc_d', 30, 'Disc width'), param('thick', 6, 'Thickness'),
+    param('peg_d', 5, 'Peg width'), param('peg_x', 8, 'Peg place', 'said'), param('rod_d', 4, 'Rod width'),
+    { feature: { id: 'disc', type: 'cylinder', d: 'disc_d', h: 'thick', at: [0, 0, 0], axis: 'Z' } },
+    { feature: { id: 'peg', type: 'cylinder', d: 'peg_d', h: 'thick*2', at: ['peg_x', 0, 0], axis: 'Z' } },
+    { feature: { id: 'rod', type: 'cylinder', d: 'rod_d', h: 'thick*2', at: [0, 0, 0], axis: 'Z' } },
+    { ask: 'How wide is the peg?', params: ['peg_d'] },
+  ]);
+  await count(3);
+  const sizes = () => page.locator('#sizes label').allTextContents();
+  const note = () => page.locator('#save-note').textContent();
+  const asks = (words) => until((t) => document.querySelector('#ask-text').textContent === t, words);
+  const [allSizes, allGuesses] = [await sizes(), 'Still guesses: disc width, thickness, peg width, rod width.'];
+  assert.ok(allSizes.includes('Peg width'));
+  assert.equal(await note(), allGuesses);
+  await asks('How wide is the peg?');
+
+  await page.locator('#steps-box').evaluate((d) => (d.open = true));
+  await page.locator('#steps li[data-step="peg"]').getByRole('button', { name: 'Remove', exact: true }).click();
+  await count(2);
+  assert.deepEqual(await sizes(), allSizes.filter((label) => label !== 'Peg width'));
+  assert.equal(await note(), 'Still guesses: disc width, thickness, rod width.');
+  await asks('Next, measure this: disc width.');
+
+  await page.click('#undo');
+  await count(3);
+  assert.deepEqual(await sizes(), allSizes);
+  assert.equal(await note(), allGuesses);
+  await page.click('#redo');
+  await count(2);
+
+  await told('the disc is round', [{ say: 'Round.' }, { ask: 'How wide is the disc?', params: ['disc_d'] }]);
+  await asks('How wide is the disc?');
+  for (const [label, next] of [['Disc width', 'Next, measure this: thickness.'], ['Thickness', 'Next, measure this: rod width.'], ['Rod width', 'Every size is known. Turn it to show a side I have not seen.']]) {
+    await page.getByLabel(label, { exact: true }).fill('7');
+    await page.getByLabel(label, { exact: true }).press('Enter');
+    await asks(next);
+  }
+  assert.equal(await page.locator('#save-note').evaluate((p) => p.hidden), true);
+});
+
 test('a correction out loud takes the step back at once, and words about the part go to Claude as said', async () => {
   await bench.page.click('#new');
   await count(0);

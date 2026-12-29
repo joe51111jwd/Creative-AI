@@ -410,6 +410,22 @@ Ties: one for each slide, from its screw to its carriage, ratio pitch / 360 in m
 Moves: the first carriage takes the whole second slide along, and the second carriage moves across it. A third, upright slide is built the same way "on" the second carriage.`,
   },
   {
+    name: 'Stand that folds flat',
+    words: ['phone stand', 'tablet stand', 'laptop stand', 'folding stand', 'foldable stand', 'stand that folds', 'book stand', 'easel'],
+    about: `Bodies: a base plate with a lip, a back rest, a strut and two hinge pins, when it has to fold.
+Not folding: a stand that need not fold is one fixed piece without joints: a base, a leaning back and a lip. Do not give it hinges, a strut or notches that nobody asked for.
+Sizes: R is the back rest from its hinge to its top, 0.75 to 0.85, T the thickness of rest and strut, 0.04 to 0.06 of R, and G the gap around what moves, 0.3 to 0.5 mm. The rest is 0.5 to 0.8 of R wide.
+Base: a plate as long as the shelf, the rest and a border together, about 2 * T thick. The recess in its top is T + G deep and G larger all round than the folded rest, with a dent at the edge for a finger.
+Lip: across the front of the base, as high as the device is thick or a little more, with a gap in the middle, 12 to 20 mm wide, for a cable. The shelf between lip and rest is as deep as the device is thick, plus 2 mm. Only the lip stands above the base when folded.
+Back rest: a plate that fills the recess, hinged at its front end, just behind the shelf. A window through its middle takes the strut.
+Hinge: 3 or 5 knuckles, T across, that alternate between base and rest with G between them, and one pin through all of them, held in the base. Its axis is halfway up the folded rest. The rest is cut back by T / 2 + G around the base's knuckles, and the recess leaves G around its own.
+Strut: a bar in the window, T thick, with round ends, hinged on a pin across the window at P = 0.42 * R from the rest's hinge. From that pin to the middle of its foot it is S = 0.47 * R long and points to the top of the rest when folded. The window ends G past the foot, and starts 2 * T before the pin, or the opened strut runs into its edge.
+Notches: 3 to 5 grooves across the floor of the recess, T / 2 deep, for a lean of 55 to 75 degrees from the base, which is the usable range. For a lean A the middle of the foot is D = T / 2 + G below the rest's hinge and sqrt(S^2 - (P * sin(A) + D)^2) + P * cos(A) behind it. Each notch reaches T / 2 + G behind that point, with a steep back wall that stops the foot, and 0.7 * T + G in front of it. Leave at least 1 mm of floor below.
+Joints: all hinge axes are parallel, across the width. Model it folded, all joints at 0. Rest and strut are each a group with its own hinge. With the front at -Y, the rest turns about "+X", 0 to 90. The strut is "on" the back rest and turns the other way, about "-X", by A plus the angle whose sine is (P * sin(A) + D) / S: about 109, 127 and 145 degrees for a lean of 55, 65 and 75. Its max is the one for the steepest notch.
+Ties: none, as the foot is free until it drops into a notch. Send a {"motion"} instead: the rest to 90, then the strut to its angle, then the rest back to the lean, which lowers the foot into its notch. The other way round the strut runs into the base.
+Moves: the rest swings up and carries the strut, the strut swings out behind it, and its foot stands in a notch. Folded flat, rest and strut lie within the thickness of the base and nothing may run through anything else.`,
+  },
+  {
     name: 'Box with a hinged lid',
     words: ['hinged lid', 'hinged box', 'lid with a hinge', 'pill box', 'jewelry box', 'jewellery box'],
     about: `Bodies: a hollow box, a hollow lid and a hinge pin.

@@ -9,9 +9,9 @@ const said = (name) => JSON.parse(readFileSync(new URL(`./linkages/${name}.json`
 const failed = ({ lines }) => lines.filter((l) => !l.passed).map(({ check, joint }) => [joint, check].filter(Boolean).join(' '));
 const wanted = ({ lines }) => lines.filter((l) => l.check.startsWith('wanted')).map((l) => l.passed);
 
-function made({ features, joints = [], ties = [] }) {
+function made({ features, joints = [], ties = [], motions = [] }) {
   const part = emptyPart();
-  for (const [kind, lines] of Object.entries({ feature: features, joint: joints, tie: ties })) {
+  for (const [kind, lines] of Object.entries({ feature: features, joint: joints, tie: ties, motion: motions })) {
     for (const line of lines) assert.equal(applyLine(part, { [kind]: line }).kind, kind);
   }
   return part;
@@ -41,7 +41,7 @@ test.slow('machine_screw_press_tells_of_each_joint_and_how_far_its_plate_goes', 
   assert.deepEqual(wanted(result), [true, false]); // the slide's own limit of 70 is more than the screw gives it
 });
 
-// These two are written by hand after their entries in src/mechanisms.js.
+// These are written by hand after their entries in src/mechanisms.js.
 test.slow('machine_linear_stage_built_as_told_goes_its_whole_travel_and_no_further', async () => {
   const part = said('linear-stage');
   const { free, carriage_l: carriage, stop } = part.params;
@@ -58,6 +58,57 @@ test.slow('machine_xy_table_built_as_told_goes_its_whole_travel_both_ways', asyn
   const wants = [x, y].map((free) => ({ stroke: free.value - carriage.value - 2 * stop.value }));
   assert.deepEqual(failed(await machineCheck(part, wants)), []);
   assert.deepEqual(part.joints.filter((j) => j.on === 'cross_carriage').map((j) => j.group), ['upper_screw', 'table']);
+});
+
+// Its hinge is at [0, 0, 9], with R = 100, T = 6 and G = 0.5.
+function foldingStand() {
+  const box = (id, group, op, [x1, x2], [y1, y2], [z1, z2]) => ({ id, type: 'extrude', op, ...(group && { group }), at: [(x1 + x2) / 2, (y1 + y2) / 2, z1], depth: z2 - z1, shape: { kind: 'rect', w: x2 - x1, h: y2 - y1 } });
+  const rod = (id, group, op, [x1, x2], y, d) => ({ id, type: 'cylinder', op, ...(group && { group }), axis: '+X', at: [x1, y, 9], d, h: x2 - x1 });
+  const notch = (y, i) => box(`notch_${i}`, '', 'cut', [-10.5, 10.5], [y - 4.7, y + 3.5], [2.5, 6]);
+  return made({
+    features: [
+      box('plate', '', 'add', [-35, 35], [-22, 104], [0, 12]),
+      box('recess', '', 'cut', [-30.5, 30.5], [-3.5, 100.5], [5.5, 13]),
+      ...[27.1, 39.6, 51.9].map(notch),
+      ...[[-35, -8], [8, 35]].map((x, i) => box(`lip_${i}`, '', 'add', x, [-22, -18], [11, 24])),
+      ...[-12, 12].flatMap((x, i) => [box(`foot_${i}`, '', 'add', [x - 5.7, x + 5.7], [-4, 3], [5, 9]), rod(`knuckle_${i}`, '', 'add', [x - 5.7, x + 5.7], 0, 6)]),
+      rod('pin', '', 'add', [-34, 34], 0, 3),
+      box('back', 'rest', 'add', [-30, 30], [0, 100], [6, 12]),
+      rod('back_end', 'rest', 'add', [-30, 30], 0, 6),
+      ...[-12, 12].map((x, i) => box(`room_${i}`, 'rest', 'cut', [x - 6.2, x + 6.2], [-4, 3.5], [5, 13])),
+      rod('bore', 'rest', 'cut', [-31, 31], 0, 3.4),
+      box('window', 'rest', 'cut', [-10.5, 10.5], [30, 92.5], [5, 13]),
+      rod('strut_pin', 'rest', 'add', [-12, 12], 42, 3),
+      box('bar', 'strut', 'add', [-10, 10], [42, 89], [6, 12]),
+      ...[42, 89].map((y, i) => rod(`bar_end_${i}`, 'strut', 'add', [-10, 10], y, 6)),
+      rod('strut_bore', 'strut', 'cut', [-11, 11], 42, 3.4),
+    ],
+    joints: [
+      { id: 'rest_turn', group: 'rest', type: 'hinge', axis: '+X', at: [0, 0, 9], min: 0, max: 90 },
+      { id: 'strut_turn', group: 'strut', on: 'rest', type: 'hinge', axis: '-X', at: [0, 42, 9], min: 0, max: 144.8 },
+    ],
+    motions: [{ id: 'unfold', moves: [{ joint: 'rest_turn', to: 90, s: 1 }, { joint: 'strut_turn', to: 126.7, s: 1 }, { joint: 'rest_turn', to: 65, s: 1 }] }],
+  });
+}
+
+test.slow('machine_folding_stand_built_as_told_opens_and_lies_flat', async () => {
+  const part = foldingStand();
+  assert.deepEqual(failed(await machineCheck(part)), []);
+  // A way is looked at from 0, so another joint raises the rest to 90, and its own then lowers it to the lean with the strut out.
+  const lowered = async (lean, out) => {
+    const posed = structuredClone(part);
+    const [rest, strut] = posed.joints;
+    posed.joints.push({ ...rest, id: 'raise', group: 'raised' });
+    Object.assign(rest, { on: 'raised', min: lean - 90, max: 0 });
+    strut.max = out;
+    posed.motion.moves = [['raise', 90], ['strut_turn', out], ['rest_turn', lean - 90]].map(([joint, to]) => ({ joint, to, s: 1 }));
+    return (await machineCheck(posed)).lines.find((l) => l.joint === 'rest_turn' && l.check === 'hits nothing on its way');
+  };
+  for (const [lean, out] of [[55, 108.7], [65, 126.7], [75, 144.8]]) assert.equal((await lowered(lean, out)).reason, 'nothing in the way', `a lean of ${lean}`);
+  assert.match((await lowered(65, 134)).reason, /runs into/); // the foot meets the floor beside its notch
+  part.features.find((f) => f.id === 'window').at[1] += 5; // starts too close to the strut's pin
+  part.features.find((f) => f.id === 'window').shape.h -= 10;
+  assert.ok(failed(await machineCheck(part)).includes('strut_turn hits nothing on its way'));
 });
 
 test.slow('machine_engine_goes_twice_its_throw_with_no_fixed_ratio', async () => {

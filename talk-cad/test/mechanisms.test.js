@@ -49,6 +49,7 @@ test('things with linked pieces are found by the names people say', () => {
     ],
     'Linear slide with a screw or belt': ['a linear stage', 'a linear slide with a motor', 'a lead screw', 'a belt-driven slide', 'a screw lift', 'a linear slide with a hand crank'],
     'Two-axis table or gantry': ['an XY table', 'an X-Y stage', 'a two-axis table', 'a gantry', 'two gantries', 'a pen plotter', 'an XY table out of two linear stages, each linear stage with a lead screw'],
+    'Stand that folds flat': ['A phone stand that folds flat', 'a folding laptop stand', 'an easel', 'a stand that folds', 'two book stands'],
     'Box with a hinged lid': ['a pill box with a hinged lid', 'a hinged box', 'a lid with a hinge', 'two jewelry boxes', 'a jewellery box', 'a pill box\nthe hinge goes here\nmake the hinge stronger'],
     'Box with a snap-on lid': ['a small box with a snap on lid', 'a snap-on lid', 'a snap-fit lid', 'a press fit lid', 'a box with a lid that snaps shut'],
     Hinge: ['two door hinges', 'a door hinge'],
@@ -69,6 +70,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'a gantry crane', 'gantry cranes',
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
+    'a lamp stand', "I can't stand it", 'stand it up', 'fold it flat',
   ]) assert.equal(find('', text), undefined, text);
 });
 
@@ -328,6 +330,21 @@ test('the stated ties of a slide move the nut as the thread does and the belt as
   near(nut, -pointAt([{ ...screw, rise: pitch }], { screw: 360 }, 'screw', [0, 0, 0])[0]);
   const joints = [turns('pulley', [0, 1, 0], [0, 0, 0]), carriage];
   assert.ok(meshes(joints, [{ id: 'belt', joints: ['pulley', 'carriage'], ratio: (Math.PI * 12) / 360 }], 'pulley', 'pulley', 'carriage', [0, 0, 6], 0) > 0.01);
+});
+
+test('the foot of a folding stand reaches its notch at each stated lean', () => {
+  says('Stand that folds flat', 'P = 0.42 * R', 'S = 0.47 * R', 'D = T / 2 + G below', 'sqrt(S^2 - (P * sin(A) + D)^2) + P * cos(A)', '"on" the back rest', 'about "+X", 0 to 90', 'about "-X"',
+    '109, 127 and 145 degrees for a lean of 55, 65 and 75', 'one fixed piece without joints');
+  const [R, T, G] = [100, 6, 0.5];
+  const [P, S, D] = [0.42 * R, 0.47 * R, T / 2 + G];
+  const joints = [turns('rest', [1, 0, 0], [0, 0, 0]), turns('strut', [-1, 0, 0], [0, P, 0], { on: 'rest' })];
+  for (const [lean, stated] of [[55, 109], [65, 127], [75, 145]]) {
+    const a = (lean * Math.PI) / 180;
+    const strut = lean + (Math.asin((P * Math.sin(a) + D) / S) * 180) / Math.PI;
+    assert.equal(Math.round(strut), stated);
+    const foot = pointAt(joints, { rest: lean, strut }, 'strut', [0, P + S, 0]);
+    [0, Math.sqrt(S ** 2 - (P * Math.sin(a) + D) ** 2) + P * Math.cos(a), -D].forEach((v, k) => near(foot[k], v));
+  }
 });
 
 test('a lid on the stated axis opens to 110 degrees without running into the box or its lip', () => {

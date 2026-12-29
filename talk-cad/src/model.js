@@ -4,6 +4,7 @@
 // the worker and the tests share it.
 
 import { beltBox } from './belt.js';
+import { toBuy } from './bought.js';
 import { gearAcross, rackLong } from './gear.js';
 import { rackAside, rackSize } from './gear-tooth.js';
 import { shadesOf } from './shades.js';
@@ -6406,11 +6407,13 @@ const I_NEED = '(?:i|we) (?:(?:still|also) )?(?:need|have)';
 const BUYING = '(?:buy|order|purchase|get)';
 const FOR_ALL = '(?: (?:in total|altogether|for (?:it|this|that|(?:the|this|my) (?:whole )?(?:model|design|project|machine))))?';
 const ASKS_TO_BUY = [
-  `${WHICH}(?: (?:else|parts?|things?|${SOME_TO_BUY}))? do ${I_NEED} to ${BUYING}`,
-  `${WHICH}(?: (?:else|parts?|things?|${SOME_TO_BUY}))? (?:should|must) (?:i|we) ${BUYING}`,
+  `${WHICH}(?: (?:else|parts?|things?|components?|hardware|${SOME_TO_BUY}))? do ${I_NEED} to ${BUYING}`,
+  `${WHICH}(?: (?:else|parts?|things?|components?|hardware|${SOME_TO_BUY}))? (?:should|must) (?:i|we) ${BUYING}`,
   `${WHICH} ${SOME_TO_BUY} do (?:i|we) (?:(?:still|also) )?need`,
-  `(?:tell|show) me ${WHICH}(?: (?:else|parts?|things?|${SOME_TO_BUY}))? ${I_NEED} to ${BUYING}`,
-  `${WHICH}(?: (?:else|parts?|things?|${SOME_TO_BUY}))? (?:needs?|has|have) to be (?:bought|ordered|purchased)`,
+  `(?:tell|show) me ${WHICH}(?: (?:else|parts?|things?|components?|hardware|${SOME_TO_BUY}))? ${I_NEED} to ${BUYING}`,
+  `${WHICH}(?: (?:else|parts?|things?|components?|hardware|${SOME_TO_BUY}))? (?:needs?|has|have) to be (?:bought|ordered|purchased)`,
+  `${WHICH} (?:parts|components|hardware) do (?:i|we) (?:(?:still|also) )?need(?: to (?:build|make) (?:it|this|that))?`,
+  '(?:(?:give|tell|show|read|make|write)(?: me)?|(?:i|we) (?:want|need)) (?:a|the) (?:parts list|list of (?:all )?(?:the )?parts|bill of materials)',
   "(?:(?:(?:give|tell|show|read|make|write) (?:me )?|what(?:'s| is) (?:on )?)(?:the|a|my) )?shopping list",
 ].map((asked) => new RegExp(`^${asked}${FOR_ALL}$`));
 
@@ -6437,6 +6440,22 @@ const ASKS_NEEDED = /^what (?:else )?do you (?:still )?need to know$/;
 export function guessesAsked(plain) {
   if (ASKS_NEEDED.test(plain)) return 'needed';
   return ASKS_GUESSES.some((pattern) => pattern.test(plain)) ? 'guesses' : null;
+}
+
+// What to call each piece that is printed at least in part. The one without a group goes by its first step that is printed.
+function printedNames(part) {
+  const steps = part.features.filter((f) => !f.off);
+  const printed = steps.filter((f) => (isBody(f) || f.type === 'spring') && !onlyBought([f], part));
+  const first = [...Map.groupBy(printed, (f) => f.group || '').values()].map(([f]) => f);
+  return [...new Set(first.map((f) => (f.group || f.label || f.id).replaceAll('_', ' ').toLowerCase().replace(/^the /, '')))];
+}
+
+// The answer to buyAsked() when it asks for all kinds, with what to buy as the engine counts it:
+// "To buy: 4 standard servos, 8 M3 screws 12 long. To print: the base and the lid."
+export function partsSaid(part, bought) {
+  const names = printedNames(part).map((name) => `the ${name}`);
+  const buying = bought.length ? `To buy: ${toBuy(bought)}.` : 'There is nothing to buy for it.';
+  return `${buying} ${names.length ? `To print: ${new Intl.ListFormat('en-GB').format(names)}.` : 'There is nothing to print.'}`;
 }
 
 const GUESSES_NAMED = 5; // more than this is too much to listen to

@@ -272,9 +272,10 @@ test('a file for printing leaves out what is bought and says what to buy', async
   };
   await saying('save the pieces side by side', 'Saved mount-pieces.stl. Left out, to buy: 1 standard servo.');
   await saying('save it as STL and STEP', 'Saved mount.stl and mount.step. Left out of mount.stl, to buy: 1 standard servo.');
+  await saying('what do I need to buy', 'To buy: 1 standard servo. To print: the bracket.');
   await saying('print the servo', 'The servo is a bought part, so there is nothing to print.');
   const asked = bench.asked.length + bench.quick.length;
-  await saying('What do I need to buy?', 'To buy: 1 standard servo.');
+  await saying('Which motors do I need?', 'To buy: 1 standard servo.');
   await wait(2700); // longer than the page waits before it sends words
   assert.equal(bench.asked.length + bench.quick.length, asked);
 });

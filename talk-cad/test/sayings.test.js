@@ -1067,6 +1067,17 @@ test('a question about how far a piece goes is answered on the page, also on the
   assert.equal(commandsWith(STATES[0])('how far does the lid open'), false, 'nothing moves');
 });
 
+test('a question about what to buy is answered on the page once there is a model, and listed only when something is bought', () => {
+  const words = ['What do I need to buy?', 'which parts do I need to buy', 'what parts do I need', 'Can you give me a parts list, please?'];
+  const listed = (state) => appWith(state).listed.some(({ group }) => group === 'Buying');
+  for (const state of [BUYS, STATES[0], { ...BUYS, example: true }]) for (const said of words) assert.equal(commandsWith(state)(said), 'sayToBuy', said);
+  for (const said of words) assert.equal(commandsWith(STATES[5])(said), false, `${said}, with no model`);
+  for (const said of ['what do I need to buy and make the wall 3 mm', 'what do I need to know', 'add the parts I need to buy', 'which parts do I need to glue']) assert.equal(commandsWith(BUYS)(said), false, said);
+  assert.ok(listed(BUYS));
+  const hidden = { ...BUYS, part: partWith(BUYS.part.features.map((f) => ({ ...f, off: f.type === 'bought' }))) };
+  for (const state of [STATES[0], STATES[5], hidden]) assert.ok(!listed(state));
+});
+
 test('a question about a gear ratio is answered on the page and listed, only when a tie gives one', () => {
   const words = ['What is the gear ratio?', "what's the ratio", 'How many times does the small gear turn for one turn of the big one?', 'how fast does the output turn at 100 rpm'];
   const listed = (state) => appWith(state).listed.some(({ examples }) => examples.includes('what is the gear ratio'));

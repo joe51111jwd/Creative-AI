@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { getOC, measureVolume } from 'replicad';
 import { BOUGHT, boughtPart, boxAround, buySaid, hasLength, toBuy } from '../src/bought.js';
 import { withoutBought } from '../src/kernel.js';
-import { buyAsked, emptyPart, onlyBought, paramsUsed, scaleWhole } from '../src/model.js';
+import { buyAsked, emptyPart, onlyBought, paramsUsed, partsSaid, scaleWhole } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
@@ -286,6 +286,24 @@ test('what to buy counts every place, repeat and copy, and no hidden one or twin
   assert.deepEqual(bought, [{ part: 'servo standard', count: 8 }, { part: 'servo micro', count: 1 }]);
   assert.equal(toBuy(bought), '8 standard servos, 1 micro servo');
   assert.equal(kernel.bodies().length, 1);
+});
+
+test('the parts list gives the counts of a file for printing, and leaves the model that shows as it is', () => {
+  const part = partOf(
+    bracket,
+    servo('servo standard', { group: 'motor', at: [[0, 0, 0], [0, 40, 0]] }),
+    { id: 'screws', type: 'bought', group: 'motor', part: 'screw M3', len: 12, at: [0, 0, 60], repeat: { linear: { count: 4, step: [20, 0, 0] } } },
+    { id: 'nut', type: 'bought', part: 'nut M3', at: [0, 0, 80], off: true },
+    { id: 'arm', type: 'cylinder', group: 'left_arm', d: 5, h: 5, at: [0, 0, 100] },
+  );
+  build(bracket);
+  const shown = kernel.body();
+  const bought = kernel.toBuy(part);
+  assert.equal(kernel.body(), shown);
+  assert.deepEqual(bought, kernel.buildToPrint(part));
+  assert.equal(partsSaid(part, bought), `To buy: 2 standard servos, 4 M3 screws 12 long. To print: the ${bracket.id} and the left arm.`);
+  assert.equal(partsSaid(partOf(bracket), []), `There is nothing to buy for it. To print: the ${bracket.id}.`);
+  assert.equal(partsSaid(partOf(part.features[1]), [{ part: 'servo standard', count: 2 }]), 'To buy: 2 standard servos. There is nothing to print.');
 });
 
 test('what to buy names every kind of part, and screws by their length', () => {

@@ -5805,6 +5805,71 @@ test('a pocket for a piece with a closed space inside leaves nothing standing in
   assert.equal(out.pieces, 2);
 });
 
+// A case with room for a second piece that stands 20 mm deep in it, and the volume of that piece grown by the gap up to the top of the case.
+const HOST = { id: 'base', type: 'extrude', axis: '+Z', depth: 40, shape: { kind: 'rect', w: 100, h: 80, r: 12 } };
+const HOLLOW = { t: 2, open: '+Z' };
+const inTray = (step, ...more) => {
+  const out = kernel.build(part([HOST, { id: 'tray', group: 'tray', at: [0, 0, 20], ...step }, pocketFor('tray'), ...more], budSizes()));
+  const solids = kernel.body().solids.sort((a, b) => b.boundingBox.width - a.boundingBox.width);
+  return { out, solids, taken: (100 * 80 - (4 - PI) * 144) * 40 - measureVolume(solids[0]) };
+};
+const boxTray = (r, more = {}) => ({ type: 'extrude', axis: '+Z', depth: 40, shape: { kind: 'rect', w: 50, h: 30, ...(r && { r }) }, hollow: HOLLOW, ...more });
+const loftTray = { type: 'loft', axis: '+Z', sections: [{ h: 0, shape: { kind: 'rect', w: 40, h: 30, r: 5 } }, { h: 40, shape: { kind: 'rect', w: 50, h: 36, r: 5 } }], hollow: HOLLOW };
+
+// The room each needs where that is easy to tell, without the little that the edge round the bottom is rounded by the gap.
+const TRAYS = {
+  'box with sharp corners': [boxTray(0), 50.6 * 30.6 * 20.3],
+  'box with rounded corners': [boxTray(8), (50.6 * 30.6 - (4 - PI) * 8.3 ** 2) * 20.3],
+  'rounded cup': [{ type: 'cylinder', d: 40, h: 40, round: 3, hollow: HOLLOW }],
+  'turned cup': [{ type: 'revolve', axis: '+Z', profile: [[0, 0], [20, 0], [20, 40], [0, 40]], hollow: HOLLOW }, PI * 20.3 ** 2 * 20.3],
+  'loft with rounded corners': [loftTray],
+};
+for (const [name, [tray, want]] of Object.entries(TRAYS)) {
+  test(`a pocket for a hollow ${name} is that of the filled piece`, () => {
+    const { out, solids, taken } = inTray(tray);
+    clean(out);
+    assert.equal(solids.length, 2);
+    // From its corners, as OpenCascade cannot measure between some of the round faces.
+    const corners = solids[1].edges.map((e) => makeVertex(e.startPoint.toTuple()));
+    near(Math.min(...corners.map((v) => measureDistanceBetween(v, solids[0]))), 0.3, 0.05);
+    near(taken, want ?? inTray({ ...tray, hollow: undefined }).taken, 1e-3);
+  });
+}
+
+test('later steps of a hollow piece do not leave anything standing in its pocket', () => {
+  const own = (id, more) => ({ id, group: 'tray', ...more });
+  const plain = inTray(boxTray(0)).taken;
+  const hole = own('hole', { type: 'hole', axis: '+X', at: [-30, 0, 30], d: 6, depth: 10 });
+  const drain = own('drain', { type: 'hole', axis: '-Z', at: [0, 0, 22], d: 8, depth: 'through' });
+  const rib = own('rib', { type: 'extrude', axis: '+Z', at: [0, 0, 21], depth: 10, shape: { kind: 'rect', w: 2, h: 28 } });
+  for (const step of [hole, drain, rib]) {
+    const { out, solids, taken } = inTray(boxTray(0), step);
+    assert.deepEqual(out.problems, [], step.id);
+    assert.equal(solids.length, 2, step.id);
+    near(taken, plain, 1e-3);
+  }
+  const { out, taken } = inTray(boxTray(0), own('foot', { type: 'cylinder', axis: '-Z', at: [0, 0, 21], d: 10, h: 11 }));
+  clean(out);
+  near(taken, plain + PI * 5.3 ** 2 * 10, 1e-3);
+});
+
+test('a pocket for a piece made hollow with a shell is that of the filled piece', () => {
+  const shell = { id: 'thin', group: 'tray', type: 'shell', ...HOLLOW };
+  const { out, solids, taken } = inTray(boxTray(0, { hollow: undefined }), shell);
+  clean(out);
+  assert.equal(solids.length, 2);
+  near(taken, inTray(boxTray(0)).taken, 1e-3);
+});
+
+test('a peg that comes after the pocket stands up into the tray', () => {
+  const peg = { id: 'peg', type: 'cylinder', at: [0, 0, 10], d: 5, h: 25 };
+  const drain = { id: 'drain', group: 'tray', type: 'hole', axis: '-Z', at: [0, 0, 22], d: 8, depth: 'through' };
+  const { out, solids, taken } = inTray(boxTray(0), drain, peg);
+  clean(out);
+  assert.equal(solids.length, 2);
+  near(taken, inTray(boxTray(0)).taken - PI * 2.5 ** 2 * (35 - 19.7), 1e-3);
+});
+
 test('a pocket that cannot be made says why', () => {
   const problem = (...steps) => {
     const { problems } = kernel.build(caseWithBud(12, ...steps));

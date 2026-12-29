@@ -4044,7 +4044,19 @@ export function createKernel(r) {
     }
   }
 
-  const keepsClear = (skin, piece, gap) => r.measureDistanceBetween(skin, piece) > gap * 0.95;
+  // Whether a skin stays about the gap away from a piece. OpenCascade cannot measure between some round faces
+  // on one axis, such as those along a rounded corner, and then the points of the mesh of each tell.
+  function keepsClear(skin, piece, gap) {
+    try {
+      return r.measureDistanceBetween(skin, piece) > gap * 0.95;
+    } catch {
+      return [[skin, piece], [piece, skin]].every(([from, to]) => {
+        const spots = new Map(trianglesOf(from, gap / 2).flat().map((p) => [p.map((v) => v.toFixed(4)).join(), p]));
+        // All at once, as OpenCascade then passes over those that are not the nearest.
+        return r.measureDistanceBetween(r.makeCompound([...spots.values()].map((p) => r.makeVertex(p))), to) > gap * 0.95;
+      });
+    }
+  }
 
   // Whether solids made around a body leave about the gap to it: never less, and nowhere twice as much.
   function keepsGap(around, body, gap) {
@@ -4067,14 +4079,76 @@ export function createKernel(r) {
     });
   }
 
+  // Whether a cut reaches the space inside a piece, or at least its walls.
+  const opensInto = (a, b) => {
+    try {
+      return a.solids.some((x) => b.solids.some((y) => r.measureDistanceBetween(x, y) < TOL));
+    } catch {
+      return overlap(looseBox(a), looseBox(b));
+    }
+  };
+
+  // The steps of a body without what makes it hollow. A cut that opens into the space inside goes
+  // too, or a pin would stand in the pocket where it was. Null when nothing is hollow.
+  function filledChain(chain) {
+    const spaces = [];
+    const out = [];
+    chain.forEach((entry, i) => {
+      const { f, tools: list, solid: made } = entry;
+      if (f.type === 'shell') {
+        const [before, after] = [chain[i - 1], entry].map((e) => e && bodyOf(e.made.held));
+        if (before && after !== before) spaces.push(before.cut(after));
+      } else if (made?.op === 'add' && made.bodies) {
+        const bodies = made.bodies();
+        spaces.push(...bodies.map(({ space }) => space()));
+        out.push({ ...entry, tools: bodies.map(({ outer }) => outer) });
+      } else if (made?.op !== 'cut' || !spaces.some((space) => list.some((tool) => opensInto(space, tool)))) out.push(entry);
+    });
+    return spaces.length ? out : null;
+  }
+
+  // The body that these steps make. Without `edges` its later fillets and chamfers are left out.
+  function madeAgain(chain, edges, num) {
+    return chain.reduce((body, { f, tools: list, solid: made }) => {
+      if (f.type === 'fillet' || f.type === 'chamfer') {
+        try {
+          return edges ? blend(body, f, num, () => {}) : body;
+        } catch {
+          return body; // it was on an edge of the space inside
+        }
+      }
+      if (!made || !list?.length || f.type === 'spring') return body;
+      if (made.op === 'intersect') return list.reduce((a, t) => a.intersect(t), body);
+      if (made.op === 'cut') return combine(body, list, 'cut');
+      if (!body) return list.slice(1).reduce((a, t) => a.fuse(t), list[0]);
+      const joined = combine(body, list, 'fuse');
+      return takesBlend(f, () => {}) ? blendInto(joined, body, list, f, num, () => {}) : joined;
+    }, null);
+  }
+
+  // A body with its hollow spaces filled up, as { body, chain }. One that is solid stays as it is.
+  function filled(body, chain, num) {
+    try {
+      const steps = filledChain(chain);
+      for (const edges of steps ? [true, false] : []) {
+        const out = madeAgain(steps, edges, num);
+        // On the solid body a fillet may find another edge, and take away what the piece still has.
+        if (sound(out) && volumeOf(body.cut(out)) < volumeOf(body) * 1e-5) return { body: out, chain: steps };
+      }
+    } catch {
+      // the pocket is made for the piece as it is
+    }
+    return { body, chain };
+  }
+
   // The solids of a finished body, larger all round by the gap. Only the outside of each is
   // grown, so that a closed space inside the piece is not left standing in the pocket.
   function grown(source, f, num) {
     if (source.wrong) throw new Error(source.wrong);
-    const { body } = source.made;
-    if (!body?.solids.length) throw new Error(`"${f.for}" has no solid body to make a pocket for`);
+    if (!source.made.body?.solids.length) throw new Error(`"${f.for}" has no solid body to make a pocket for`);
     const gap = num(f.gap);
     if (!(gap > 0)) throw new Error('gap must be more than 0');
+    const { body, chain } = filled(source.made.body, source.chain, num);
     const whole = [];
     for (const solid of body.solids) {
       const out = offsetSolid(solid, gap);
@@ -4082,7 +4156,7 @@ export function createKernel(r) {
       if (!out || !keepsClear(outerShell(out), solid, gap)) break;
       whole.push(out);
     }
-    const out = whole.length === body.solids.length ? whole : grownSteps(body, source.chain, gap, num);
+    const out = whole.length === body.solids.length ? whole : grownSteps(body, chain, gap, num);
     if (!out) throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
     return out;
   }

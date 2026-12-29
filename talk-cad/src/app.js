@@ -171,7 +171,7 @@ let pictureTimer = 0;
 let otherPart = null; // that other one, from when its tab saved it until this tab saves
 let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
-let picked = null; // the step last clicked on in the model, or named to see it closer, and when, its sizes, its plain numbers, what was said of it, and the steps and sizes that it is true for
+let picked = null; // the step last clicked on in the model or pressed in the list, or named to see it closer, and when, its sizes, its plain numbers, what was said of it, and the steps and sizes that it is true for
 let stopped = null; // what stopped the pieces where they stand, and the joints and sizes that it is true for
 let refused = null; // the step their own change broke, and the sentence that says so
 let claude = null;
@@ -414,6 +414,7 @@ const panel = createPanel({
   onKeep: keepMine,
   onFocus: (name) => rebuild(stepsUsing(s.part, name), why, false, null),
   onPoint: (id) => rebuild([id], why, false, null),
+  onPickStep: pressStep,
   onPointPieces: (groups) => rebuild(stepsOfPieces(s.part, groups), why, false, null),
   onHide: (id) => edit(() => {
     const f = s.part.features.find((x) => x.id === id);
@@ -441,6 +442,8 @@ const stepsAndSizes = () => JSON.stringify([s.part.features, s.part.params]);
 
 const POINTING = 30000; // how long "this" means the step that was clicked on
 
+const newPick = (sizes = []) => ({ id: null, at: Date.now(), sizes, plain: [], text: '', by: stepsAndSizes() });
+
 // The id of the step they have just clicked on, or null. The example is no part of theirs to change.
 const clickedStep = () => (picked?.id && !s.example && Date.now() - picked.at <= POINTING && picked.by === stepsAndSizes() ? picked.id : null);
 
@@ -448,7 +451,7 @@ const clickedStep = () => (picked?.id && !s.example && Date.now() - picked.at <=
 async function pickStep(spot) {
   const cause = why;
   if (picked?.text && $('said').textContent === picked.text) say('');
-  const mine = (picked = { id: null, at: Date.now(), sizes: [], plain: [], text: '', by: stepsAndSizes() });
+  const mine = (picked = newPick());
   draw();
   if (!spot) return;
   const stood = JSON.stringify(built.joints);
@@ -457,6 +460,13 @@ async function pickStep(spot) {
   if (!f || mine !== picked || mine.by !== stepsAndSizes() || stood !== JSON.stringify(built.joints)) return;
   markStep(mine, f);
   rebuild([id], cause, false, null);
+}
+
+// The same for a step whose name is pressed in the list, which also reaches one that is covered in the model.
+function pressStep(id) {
+  picked = newPick();
+  markStep(picked, s.part.features.find((f) => f.id === id));
+  rebuild([id], why, false, null);
 }
 
 const capital = (text) => `${text[0].toUpperCase()}${text.slice(1)}`;
@@ -1572,7 +1582,7 @@ function zoomView(words) {
 // Goes closer to the steps with these names and marks them, as a click on one does.
 function lookCloser(names) {
   const steps = allNamed(names).filter((f) => !f.off);
-  picked = { id: null, at: Date.now(), sizes: [...new Set(steps.flatMap((f) => [...paramsUsed(f, s.part)]))], plain: [], text: '', by: stepsAndSizes() };
+  picked = newPick([...new Set(steps.flatMap((f) => [...paramsUsed(f, s.part)]))]);
   if (steps.length === 1) markStep(picked, steps[0]);
   else draw();
   closer = steps.map((f) => f.id);

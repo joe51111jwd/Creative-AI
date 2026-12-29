@@ -1,4 +1,5 @@
 // A click on the model says which step made that spot, and marks its sizes. A drag does not.
+// Pressing the name of a step in the Steps list does the same.
 import assert from 'node:assert/strict';
 import { bench, dimsAre, gate, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
 
@@ -199,6 +200,48 @@ test('one Undo brings the plain number back and takes the size away', async () =
   await bench.page.mouse.click(...(await spot()));
   await markedAre('Pin diameter', 'Pin height');
   assert.equal(await bench.page.getByLabel('Pin diameter', { exact: true }).inputValue(), '40 mm');
+});
+
+test('pressing a step in the Steps list says its sizes, which can be typed over, and "remove this" means that step', async () => {
+  await bench.page.click('#new');
+  const pin = { feature: { id: 'pin', label: 'Pin', type: 'cylinder', at: [0, 0, 10], d: 40, h: 12 } };
+  bench.answers = [[{ say: 'A plate.' }, SIZES[0], block('plate', 10), pin]];
+  await speak('It is a plate with a pin.');
+  await dimsAre('60 mm', '60 mm', '22 mm');
+  await idle();
+  await bench.page.locator('#steps-box').evaluate((d) => (d.open = true));
+  const name = (id) => bench.page.locator(`#steps li[data-step="${id}"] span button`);
+  const box = bench.page.getByLabel('Pin diameter', { exact: true });
+
+  await name('plate').click();
+  await markedAre('Plate depth', 'Width');
+  await name('pin').focus();
+  await bench.page.keyboard.press('Enter');
+  await markedAre('Pin diameter', 'Pin height');
+  assert.equal(await said(), 'Pin: diameter 40 mm, height 12 mm');
+  await wait(500);
+  assert.ok(await name('pin').evaluate((b) => b === document.activeElement), 'the focus stays on the name');
+
+  await bench.page.click('#units');
+  const before = await said();
+  await box.focus();
+  await wait(500);
+  assert.equal(await said(), before, 'going into the box of a plain number says nothing');
+  assert.deepEqual(await marked(), ['Pin diameter', 'Pin height']);
+  await bench.page.click('#units');
+
+  await box.fill('80');
+  await box.press('Enter');
+  await dimsAre('80 mm', '80 mm', '22 mm');
+  await name('plate').click();
+  await markedAre('Plate depth', 'Width');
+  await name('pin').click();
+  await markedAre('Pin height', 'Pin diameter');
+  const asked = worded().length;
+  await speak('Remove this.');
+  await until(() => [...document.querySelectorAll('#steps li')].map((li) => li.dataset.step).join() === 'plate');
+  await wait(1500);
+  assert.equal(worded().length, asked, 'Claude was not asked');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

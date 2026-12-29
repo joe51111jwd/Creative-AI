@@ -37,7 +37,7 @@ function faultText({ overlap, loose, floating }, units) {
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
-export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, onFocus, onPoint, onPointPieces, onHide, onRemove, onForget, onGrab, onTurn, onStop, onFix, onRest }) {
+export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, onFocus, onPoint, onPickStep, onPointPieces, onHide, onRemove, onForget, onGrab, onTurn, onStop, onFix, onRest }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -190,7 +190,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
   function drawName(name, f, hide) {
     const button = name.querySelector('button');
     if (!f.off) {
-      if (!button) name.replaceChildren(el('button', { title: 'Light it up in the model', onclick: () => onPoint(f.id) }));
+      if (!button) name.replaceChildren(el('button', { title: 'Light it up in the model and show its sizes', onclick: () => onPickStep(f.id) }));
       name.firstChild.textContent = stepName(f);
       return;
     }
@@ -309,7 +309,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
 
   // `units` is the unit the page is using, also while the person has not picked one. `designed` is for a
   // part made from words alone: there is nothing real to guess at, so Claude has chosen those sizes.
-  // `picked` are the sizes of the step that was clicked on in the model, and `plain` its numbers without a name.
+  // `picked` are the sizes of the step that was clicked on in the model or pressed in the list, and `plain` its numbers without a name.
   // `faults` are the problems of whole pieces, and `fixable` is whether Claude can be asked to mend them.
   function draw(what) {
     last = what;

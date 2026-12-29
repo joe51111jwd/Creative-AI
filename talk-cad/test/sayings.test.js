@@ -530,6 +530,25 @@ test('a question about a known size is answered on the page, also right after Cl
   assert.equal(commandsWith({ ...state, part: { ...state.part, features: [] } })('how thick is the wall'), false, 'there is no model yet');
 });
 
+test('asking for units switches them, or says which there are, unless the words may be an answer or belong to a size', () => {
+  const [state] = STATES;
+  const { runs, commandAfter } = appWith(state);
+  for (const words of ['in inches please', 'in inches', 'can I see it in inches', 'use inches']) assert.equal(runs(words), 'units', words);
+  assert.equal(commandsWith({ ...state, units: 'in' })('in millimetres'), 'units');
+  for (const words of ['use cm', 'show it in centimetres', 'in centimetres please', 'switch to feet']) assert.equal(runs(words), 'say', words);
+  for (const words of ['make it 5 cm', 'make it 5 inches', 'use 5 cm']) assert.equal(runs(words), false, words);
+
+  for (const other of [{ asks: 'What is the 5 in?' }, { waiting: [{ who: 'person', text: 'a box 5 by 3', fresh: true }] }]) {
+    const unsure = commandsWith({ ...state, ...other });
+    for (const words of ['in inches please', 'in centimetres', 'use feet']) assert.equal(unsure(words), false, words);
+    assert.equal(unsure('show it in inches'), 'units');
+    assert.equal(unsure('show it in centimetres'), 'say');
+  }
+
+  for (const words of ['make it 5 by 3, in inches', 'make it 5 wide and use cm']) assert.equal(commandAfter(words), null, words);
+  assert.deepEqual(commandAfter('make the wall 4 mm and show it in inches'), ['make the wall 4 mm', 'show it in inches']);
+});
+
 test('a question about the size of the whole model is answered on the page, also for the example and before there is a model', () => {
   const [state] = STATES;
   for (const now of [state, { ...state, example: true }, { ...state, part: model.emptyPart() }, { ...state, asks: 'How wide is the slot?' }]) {

@@ -34,6 +34,18 @@ test('the answer appears in the unit of the page, with no request, change or und
   assert.equal(await size('Slot width').inputValue(), '1 in');
 });
 
+test('a unit the page does not show gets an answer with no request, and "make it 5 cm" stays a size', async () => {
+  const before = bench.asked.length + bench.quick.length;
+  await type('use cm');
+  await said('I can show sizes in millimetres or inches. You can say sizes in centimetres too.');
+  await type('in millimetres please');
+  await until(() => document.querySelector('#units').getAttribute('aria-label').startsWith('Sizes in millimetres'));
+  await type('make the slot 5 cm wide');
+  await until(() => [...document.querySelectorAll('input')].some((i) => i.value === '50 mm'));
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length + bench.quick.length, before);
+});
+
 test('a size of a part made from words alone was chosen', async () => {
   await type('show it in millimetres');
   await type('new part');

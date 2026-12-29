@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3780,11 +3780,20 @@ test('a kind of file is read from a sentence that names nothing else', () => {
 });
 
 test('the unit to show sizes in is asked for in a whole sentence', () => {
-  const starts = ['use', 'switch to', 'change to', 'go back to', 'show it in', 'show the sizes in', 'show me the sizes in', 'change the units to', 'switch the units to'];
+  const starts = ['use', 'switch to', 'change to', 'go back to', 'show it in', 'in', 'can I see it in', 'let me see the sizes in', 'can we use', 'show the sizes in', 'show me the sizes in', 'change the units to', 'switch the units to'];
   const units = { in: ['inches', 'inch', 'imperial'], mm: ['millimetres', 'millimeters', 'mm', 'metric'] };
-  for (const [unit, names] of Object.entries(units)) for (const start of starts) for (const name of names) assert.equal(unitsAsked(`${start} ${name}`), unit, `${start} ${name}`);
+  for (const [unit, names] of Object.entries(units)) for (const start of starts) for (const name of names) assert.equal(unitsAsked(plainWords(`${start} ${name}`)), unit, `${start} ${name}`);
   assert.equal(unitsAsked(withoutStart(plainWords('No, wait, show it in inches, please.'))), 'in');
-  for (const said of ['Make it 5 inches', 'Change it to 3 mm', 'Change to 3 mm', 'Use 5 inches', 'Show it in inches and make it wider', 'Use metric screws', 'Go back', 'Show it', 'Inches', 'mm']) assert.equal(unitsAsked(plainWords(said)), null, said);
+  for (const said of ['In inches please', 'Can I see it in inches?']) assert.equal(unitsAsked(plainWords(said)), 'in', said);
+  for (const said of ['Make it 5 inches', 'In inches it is 5', 'Change it to 3 mm', 'Change to 3 mm', 'Use 5 inches', 'Show it in inches and make it wider', 'Use metric screws', 'Go back', 'Show it', 'Inches', 'mm']) assert.equal(unitsAsked(plainWords(said)), null, said);
+});
+
+test('a unit that the page does not show is asked for in a whole sentence', () => {
+  for (const said of ['Show it in centimetres', 'use cm', 'Switch to feet', 'In centimeters, please', 'Can I see it in metres?', 'show me the sizes in meters']) {
+    assert.equal(otherUnitsAsked(plainWords(said)), true, said);
+    assert.equal(unitsAsked(plainWords(said)), null, said);
+  }
+  for (const said of ['Make it 5 cm', 'Use 5 cm', 'Change it to 5 cm', 'In 5 cm', 'Use rubber feet', 'Show the feet', 'Show it in inches', 'use mm', 'cm', 'Show it in cm and make it wider']) assert.equal(otherUnitsAsked(plainWords(said)), false, said);
 });
 
 test('a longer sentence is split where its first half ends', () => {

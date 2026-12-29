@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1412,6 +1412,11 @@ const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check
 // Plain words have lost the "again" at their end, and "try that" alone means something else.
 const retryAsked = (words, text) => words === 'retry' || (/^try( that)?$/.test(words) && /\bagain\b/i.test(text));
 
+const sayUnitsShown = () => say('I can show sizes in millimetres or inches. You can say sizes in centimetres too.');
+// "In inches" may answer Claude or belong to a size just said, and "use feet" may answer "feet or a flat base?".
+const UNITS_OR_ANSWER = /^(?:in |(?:use|(?:switch|change) to) feet$)/;
+const meansUnits = (words) => !UNITS_OR_ANSWER.test(words) || (!claudeAsks() && !canCancel());
+
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
   [/^put it back (to )?(the way|how) it was( before)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // like "put it back"
@@ -1445,7 +1450,8 @@ const WHOLE_COMMANDS = [
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
   [/^(read (it )?aloud|read it to me|turn on read aloud)$/, () => setAloud(true)],
   [/^(stop reading( aloud)?|turn off read aloud)$/, () => setAloud(false)],
-  [{ exec: unitsAsked }, viewOnly((unit) => setUnits(unit))],
+  [{ exec: (words) => (meansUnits(words) ? unitsAsked(words) : null) }, viewOnly((unit) => setUnits(unit))],
+  [{ exec: (words) => (otherUnitsAsked(words) && meansUnits(words)) || null }, viewOnly(sayUnitsShown)],
   [{ exec: retryAsked }, viewOnly(() => tryAgain()), () => mayRetry], // like the button, it leaves the example only when it asks Claude something
 ];
 
@@ -1494,11 +1500,14 @@ const UNCLEAR_AFTER = /^(never ?mind|(forget|ignore) (about )?(it|that)|cancel( 
 // "Move the hole 5 mm and rotate it 90 degrees" is all about the hole, and so is "and flip it over".
 const mayTurnPiece = (words) => Boolean(turnAsked(words) || overAsked(words)) && !/\bthe (?:model|view|part)\b/.test(words);
 
+// "Make it 5 by 3, in inches" and "make it 5 wide and use cm" say what the numbers are in.
+const mayBeUnitOfSize = (words) => (words.startsWith('in ') && unitsAsked(words) !== null) || otherUnitsAsked(words);
+
 // "Make the wall 4 mm and save it as an STL" as what comes before the command and the command, or null.
 function commandAfter(text) {
   const [first, rest] = splitSentence(text) || [];
   const command = first ? wholeCommand(rest) : null;
-  if (!command || UNCLEAR_AFTER.test(command.words) || rejectsLast(command.words) || mayTurnPiece(command.words)) return null;
+  if (!command || UNCLEAR_AFTER.test(command.words) || rejectsLast(command.words) || mayBeUnitOfSize(command.words) || mayTurnPiece(command.words)) return null;
   return [text.includes(`${first}?`) ? `${first}?` : first, rest]; // some changes don't count as a question
 }
 

@@ -35,6 +35,8 @@ export const bench = {
   page: null,
   asked: [], // every request the page made
   answers: [], // what "Claude" says next to words, a check or a repair; an Error in it fails there
+  quicks: [], // what it says to the quick request beside words. Like the others, an answer may be a function of the prompt
+  quick: [], // every such request
   looks: [], // what it says to pictures on their own
   pieces: {}, // what it says about one piece, by the name of that piece
   judged: [], // every question which of two models matches the photos better
@@ -76,9 +78,11 @@ export function openPage(setUp, { build = true } = {}) {
       const piece = /The piece to work on: (.*)/.exec(prompt)?.[1];
       const silent = /They have just begun/.test(prompt) && !/NEW words:\n/.test(prompt);
       const judge = /\{"better":"before"\}/.test(prompt);
-      (silent ? bench.begun : judge ? bench.judged : bench.asked).push({ prompt, piece, images: images.length, pictures: images, at: Date.now() });
+      const quick = /^You are the quick hand/.test(prompt);
+      (quick ? bench.quick : silent ? bench.begun : judge ? bench.judged : bench.asked).push({ prompt, piece, images: images.length, pictures: images, at: Date.now() });
       if (bench.down) throw bench.down;
-      const next = (silent ? [] : judge ? bench.verdicts : piece ? [bench.pieces[piece]] : /No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
+      const given = (quick ? bench.quicks : silent ? [] : judge ? bench.verdicts : piece ? [bench.pieces[piece]] : /No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
+      const next = typeof given === 'function' ? given(prompt) : given;
       if (next instanceof Error) throw next;
       let text = '';
       for (const line of next) {

@@ -342,7 +342,7 @@ export function talkToKeep(talk) {
 const LAST_SAID = 4; // sentences that come with a quick request
 
 // The box is all of the report that helps to put a stand-in in its place.
-function quickPrompt({ part, talk, report, units, real, standIn }) {
+function quickPrompt({ part, talk, report, units, real, standIn = 'new_1' }) {
   const before = talk.filter((t) => !t.fresh && t.who !== 'claude').slice(-LAST_SAID);
   const n = (v) => +v.toFixed(1);
   const [a, b] = report?.box ?? [];
@@ -363,7 +363,7 @@ function quickPrompt({ part, talk, report, units, real, standIn }) {
   ].filter(Boolean).join('\n\n');
 }
 
-export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true, standIn = 'new_1' }) {
+export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true, standIn }) {
   const pictureList = pictures.map((p, i) => `${i + 1}. ${p}`).join('\n');
   if (task === 'judge') return [TASKS.judge, `The part: ${part.name}`, `The pictures:\n${pictureList}`].join('\n\n'); // nothing is modelled, so no guide
   if (task === 'quick') return quickPrompt({ part, talk, report, units, real, standIn });
@@ -395,6 +395,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     (!real && DESIGN_TASKS[task]) || TASKS[task],
     pictures.some((p) => p.startsWith('A MOVEMENT picture')) ? LINKED : '',
     task === 'piece' ? pieceText(piece) : '',
+    task === 'words' && standIn ? `A quick stand-in for what the NEW words add may already be in the model, with the id "${standIn}". Use that id for the main new step, give the step a "label" that names it, and send it whole: a stand-in that you do not send again is taken out.` : '',
     'Reply with JSON lines only.',
   ].filter(Boolean).join('\n\n');
 }

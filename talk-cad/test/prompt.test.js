@@ -751,6 +751,13 @@ test('a quick request is short and holds only what a stand-in or a new size need
   assert.match(quickAsk({ units: 'in' }), /A bare number is in inches/);
 });
 
+test('the full answer to words is told the id of their stand-in, and nothing else is', () => {
+  const told = /may already be in the model, with the id "new_7"\. Use that id for the main new step/;
+  assert.match(quickAsk({ task: 'words' }), told);
+  assert.match(quickAsk({ task: 'words', real: false }), told);
+  for (const other of [{ task: 'words', standIn: undefined }, { task: 'repair' }, { task: 'look' }]) assert.doesNotMatch(quickAsk(other), /stand-in with|quick stand-in/);
+});
+
 test('a quick request leaves remarks about the app, chat and broken-off words alone', () => {
   const none = QUICK_GUIDE.split('\n').find((l) => l.startsWith('1. '));
   assert.match(none, /about the app, the camera, the screen, the recording or the light .*chat, praise or cut off .*Send one \{"say"\} line and nothing else/);

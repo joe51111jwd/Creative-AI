@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -134,6 +134,9 @@ let misses = 0; // how many of those have failed since the last answer
 let latest = null; // the newest picture Claude was given
 let aside = []; // a look and a comparison that go on beside something else: overtaken by it, or begun during it
 let crew = []; // the pieces being worked out side by side, each with a request of its own
+let quickOne = null; // the quick request beside the words in flight, whose answer stands in until theirs begins
+let standing = null; // the stand-in of words that failed, for when they are tried again
+let standIns = 0;
 let judging = null; // the question whether a check made the model better, which nothing they say waits for
 let checkWanted = false; // they asked for a comparison while a request was running
 const good = new Map(); // step id -> its last version that built
@@ -517,7 +520,7 @@ function remember(before) {
 }
 
 // The requests that were sent before what the person does by hand now, so their answers do not know of it.
-const inFlight = () => [turn, ...aside, judging, ...crew].filter(Boolean);
+const inFlight = () => [turn, quickOne, ...aside, judging, ...crew].filter(Boolean);
 const going = (mine) => inFlight().includes(mine);
 
 // Not `fresh`, so it goes along with the next request instead of causing one.
@@ -709,17 +712,29 @@ function stepOnce(from, to, tell) {
   else if (!s.part.features.length) forgetSides();
 }
 
-// Their own words that have changed nothing yet: still waiting, or in the request in flight.
+// The stand-in for words that have changed nothing else yet, or null.
+function onlyStandIn() {
+  const stand = turn ? turn.stand : standing;
+  return stand?.before && !stand.begun ? stand : null;
+}
+
+// Their own words that have changed nothing yet, but for a stand-in: still waiting, or in the request in flight.
 function unanswered() {
   const sent = turn?.said ?? [];
   const waiting = s.talk.filter((t) => t.fresh && !sent.includes(t));
-  return turn?.before ? waiting : [...sent, ...waiting];
+  return turn?.before && !onlyStandIn() ? waiting : [...sent, ...waiting];
 }
 
 // Claude is told, or its next look would do what they asked for anyway.
 function cancel(words) {
   if (turn?.said.length && !turn.before && turn.notes) s.part.notes = turn.notes;
+  const stand = onlyStandIn();
   stopTurn();
+  if (stand) {
+    if (past.at(-1) === stand.before) s.part = past.pop();
+    else dropStandIns(s.part, stand.id, new Set(), stand.sizes);
+    rebuild();
+  }
   s.talk.push({ who: 'undo', text: `I cancelled what I just asked for ("${words.map((t) => t.text).join(' ')}"). Do not do it unless I ask again.` });
   draw();
   if (owed || auto.mend) sawSomething();
@@ -1722,7 +1737,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   const partIn = ({ blob, shot }) => (blob === shot?.blob ? (shot.box ?? boxOf(shot.seen?.boxes)) : null);
   const blobs = await Promise.all(pics.map((p) => (p.model ? p.blob : brighten(p.blob, partIn(p)))));
   if (!going(mine)) return;
-  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece, real: !s.invented };
+  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece, real: !s.invented, standIn: mine.stand?.id };
   const prompt = buildPrompt(input);
   const model = task === 'check' ? CHECK_MODEL : USUAL;
   if (recording()) {
@@ -1739,6 +1754,8 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   let answeredBy = model;
   const gone = () => !going(mine);
   const lineIn = lineReader((line) => {
+    if (task === 'quick') return gone() ? undefined : takeQuick(line, mine);
+    if (mine.stand && !gone()) beginFull(line, mine);
     if (crew.includes(mine) || mine === judging) mine.held.push(line); // it counts as a whole, once it is all there
     else if (aside.includes(mine) && !line.stop && !line.empty && !line.seen) { // what a picture shows holds whatever was said since
       mine.held.push(line);
@@ -1765,8 +1782,82 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     trace('reply', { ms: Math.round(performance.now() - began), first_ms: Math.round(first ?? 0), model: answeredBy, text: full }, mine.event);
     if (!gone()) lineIn.push(full, true);
   } finally {
-    settleJoints(mine); // also what came before it broke off
+    if (task !== 'quick') settleJoints(mine); // also what came before it broke off
   }
+}
+
+function newStandIn() {
+  const used = [s.part, ...past, ...future].flatMap((p) => p.features.map((f) => f.id));
+  let id;
+  do id = `new_${++standIns}`; while (used.some((other) => isStandIn(id, other)));
+  return { id, before: null, begun: false, sent: new Set(), sizes: new Set() };
+}
+
+// Goes out beside the words of `mine`, so that something shows while those are worked out. It is not
+// the turn, so nothing waits for it, and what it changes belongs to the undo step of the words.
+async function askQuick(mine) {
+  const { stand, said, part, talk, touched } = mine;
+  const quick = {
+    task: 'quick', stop: new AbortController(), stand, said, part, touched, errors: [], sent: new Map(),
+    sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), removed: new Set(), emptied: new Set(),
+    get before() { return mine.before; },
+    set before(was) { mine.before = stand.before = was; },
+    get notes() { return mine.notes; },
+    set notes(were) { mine.notes = were; },
+  };
+  quickOne = quick;
+  try {
+    await send({ task: 'quick', effort: 'low', mine: quick, part, talk, causes: said.map((t) => t.event).filter(Boolean) });
+  } catch (e) {
+    // The words themselves are still being answered, so nobody has to know.
+    if (going(quick)) trace('error', { where: 'Quick stand-in', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, quick.event);
+  } finally {
+    if (quickOne === quick) quickOne = null;
+  }
+}
+
+function endQuick() {
+  const quick = quickOne;
+  quickOne = null;
+  quick?.stop.abort();
+}
+
+// Only sizes, stand-ins and steps that were there: what it says is left to the full answer.
+function takeQuick(line, quick) {
+  const { stand, part } = quick;
+  const id = line.feature?.id;
+  const size = typeof line.param === 'string';
+  if (!size && !isStandIn(stand.id, id) && !part.features.some((f) => f.id === id)) return;
+  if (!stillWanted([line], part, s.part).length) return;
+  if (size && !Object.hasOwn(part.params, line.param)) stand.sizes.add(line.param);
+  take(line, quick);
+}
+
+// From the first line of the full answer that changes the model, the quick one is over.
+function beginFull(line, { stand }) {
+  if (!['param', 'feature', 'joint', 'tie', 'motion', 'remove', 'stop'].some((kind) => line[kind] !== undefined)) return;
+  stand.begun = true;
+  if (line.feature) stand.sent.add(line.feature.id);
+  endQuick();
+}
+
+// The full answer is all in, so what it left of the stand-in goes.
+function settleStandIn(mine) {
+  const { stand } = mine;
+  if (!stand) return;
+  endQuick();
+  mine.stand = null;
+  if (mine.stopped) return;
+  const gone = dropStandIns(s.part, stand.id, stand.sent, stand.sizes);
+  gone.forEach((id) => good.delete(id));
+  if (gone.length) rebuild();
+  const { before } = stand;
+  if (before && past.at(-1) === before && JSON.stringify({ ...s.part, notes: before.notes }) === JSON.stringify(before)) {
+    past.pop(); // nothing is left to undo
+    mine.before = null;
+    mine.said.forEach((t) => delete t.changed);
+  } else if (before) auto.changed = true;
+  if (gone.length || before) draw();
 }
 
 // Words are acted on at once, with just the picture each sentence ended on.
@@ -1822,6 +1913,17 @@ async function ask(task, unprompted = false, beside = false) {
   if (beside) aside.push(mine);
   else turn = mine;
   const gone = () => !going(mine);
+  if (task === 'words') {
+    const left = standing?.said.some((t) => said.includes(t)) ? standing : null; // tried again: it is in the model already
+    standing = null;
+    if (left) {
+      mine.stand = left;
+      if (past.at(-1) === left.before) mine.before = left.before;
+    } else if (!finishing) {
+      mine.stand = newStandIn();
+      askQuick(mine);
+    }
+  }
   if (!beside) { // the words may be about to bring back a step they have just removed
     for (const id of good.keys()) if (!s.part.features.some((f) => f.id === id)) good.delete(id); // removed since: the same id is now a new step
     if (building) busy(true);
@@ -1847,10 +1949,15 @@ async function ask(task, unprompted = false, beside = false) {
     if (aside.includes(mine)) await land(mine);
     mine.now = null; // a repair is about the part as it is
     if (mine !== turn) return;
+    settleStandIn(mine);
     ok = mine.ended = true;
   } catch (e) {
     if (gone()) return;
     movement?.giveBack();
+    if (mine.stand) {
+      endQuick();
+      if (mine.stand.before) standing = { ...mine.stand, said };
+    }
     trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
     if (aside.includes(mine) && !cannotAsk(e.code)) {
       // The session has moved on without it, so nothing waits for another try.
@@ -2568,7 +2675,7 @@ function take(given, mine) {
   if (res.kind === 'param') mine.sized.add(res.name); // chosen knowing the new scale, also when it stays the same
   if (res.kind === 'joint' || res.kind === 'tie' || res.kind === 'motion') mine.slid.add(res.id);
   if (!res.changed) return;
-  if (mine.task !== 'check') { // what a check mends needs no check of its own
+  if (!['check', 'quick'].includes(mine.task)) { // what a check mends needs no check of its own, and a stand-in is replaced
     const isStep = res.kind === 'feature' || (res.kind === 'remove' && s.part.features.length < had);
     if (isStep) auto.steps++;
     if (isStep || res.kind === 'param') auto.changed = true;
@@ -2617,6 +2724,8 @@ function stopTurn() {
   stopAgain();
   misses = 0;
   clearTimeout(auto.timer);
+  endQuick();
+  standing = null;
   turn?.stop.abort();
   notCompared(turn);
   turn = null;
@@ -3202,6 +3311,7 @@ async function catchUp(lastWords) {
 
 async function stopCamera() {
   if (saving) return;
+  endQuick();
   triedLast = Boolean(againTimer) && s.talk.some((t) => t.fresh);
   stopAgain(); // so the sides not studied yet still get their last look
   if (triedLast) schedule();

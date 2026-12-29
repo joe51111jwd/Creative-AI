@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -4123,6 +4123,23 @@ test('"use the ruler" and "keep mine" find the open sizes by any name', () => {
   assert.equal(settled(slot)('keep my width'), 'false slot');
   assert.equal(settled({ ...slot, w: size('Overall width', false) })('keep my width'), null, 'the overall width is not open');
   assert.equal(settled({ w: size('Width', false) })('use the ruler'), null);
+});
+
+test('stand-ins that the full answer did not send again go, with the guesses only they used', () => {
+  const p = emptyPart();
+  const box = (id, w) => applyLine(p, { feature: { id, type: 'extrude', depth: 5, shape: { kind: 'rect', w, h: 10 } } });
+  for (const [param, source] of [['w', 'guess'], ['rib_w', 'guess'], ['told', 'said'], ['old_w', 'guess'], ['spare', 'guess']]) applyLine(p, { param, value: 20, source });
+  box('body', 'w');
+  box('new_1', 'w');
+  box('new_1_2', 'rib_w+w');
+  box('new_1_3', 'told');
+  box('new_10', 4);
+  const all = clone(p);
+  assert.deepEqual(dropStandIns(p, 'new_1', new Set(['new_1']), ['old_w']), ['new_1_2', 'new_1_3']);
+  assert.deepEqual(p.features.map((f) => f.id), ['body', 'new_1', 'new_10']);
+  assert.deepEqual(Object.keys(p.params), ['w', 'told', 'spare']);
+  assert.deepEqual(dropStandIns(all, 'new_2'), []);
+  assert.equal(all.features.length, 5);
 });
 
 test('a question about one known size or count finds it by name', () => {

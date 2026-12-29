@@ -2834,6 +2834,17 @@ export function takeOut(part, ids, groups = []) {
   return new Set(before.filter((v) => !left.has(v)).flatMap((v) => [...paramsUsed(v, part)]));
 }
 
+// Whether the step `id` is one of those that a quick answer may add under the id `standIn`.
+export const isStandIn = (standIn, id) => [standIn, `${standIn}_2`, `${standIn}_3`].includes(id);
+
+// Takes out the stand-ins that the full answer did not send itself, with the guesses only they used.
+// `sent` has the ids of its steps, and `sizes` the names of the sizes that came with the stand-ins. Returns the ids taken out.
+export function dropStandIns(part, standIn, sent = new Set(), sizes = []) {
+  const ids = part.features.map((f) => f.id).filter((id) => isStandIn(standIn, id) && !sent.has(id));
+  dropGuesses(part, new Set([...takeOut(part, ids), ...sizes]));
+  return ids;
+}
+
 export const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'pocket', 'fillet', 'chamfer', 'shell', 'spring'].includes(f.type);
 const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
 

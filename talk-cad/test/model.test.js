@@ -4912,3 +4912,61 @@ test('a size corrected within the sentence counts as last said', () => {
     'make the wall 3 mm, no, 4 mm holes', 'make the wall 3 mm, no, 4 mm thicker', 'make the wall 3 mm, no, half', 'make the wall 3 mm, no, half a', 'make the wall 3 mm, no, 0 mm', 'make the wall 3 mm, no, -4 mm',
     'make the wall 3 mm, no, 45 degrees', 'make the length 170, no, 180 or 190', 'make the length 170, no', 'is the length 170, no, 180?', 'make the length 170. No, 180']) assert.equal(read(said), null, said);
 });
+
+test('"it" is the main thing of a part whose pieces have sizes of their own', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const made = (name, params, ...features) => ({ ...withParams(params), name, features });
+  const body = (id, more = {}) => ({ id, type: 'extrude', ...more });
+  const read = (said, p, ...more) => quickEdits(said, p, ...more)?.map((l) => [l.param, l.value]) ?? null;
+
+  const boxSizes = { box_length: size('Box length', 160), box_width: size('Box width', 70), box_height: size('Box height', 40), lid_length: size('Lid length', 162), lid_thickness: size('Lid thickness', 3) };
+  const box = made('Storage box', boxSizes, body('box', { label: 'Storage box' }), body('lid', { group: 'lid' }));
+  const bracket = made('Shelf bracket with an arm', { bl: size('Base length', 80), bw: size('Base width', 40), al: size('Arm length', 60), aw: size('Arm width', 20), t: size('Base thickness', 5) }, body('plate', { group: 'base' }), body('arm', { group: 'arm' }));
+  const bottle = made('Bottle with cap', { bh: size('Bottle height', 200), bd: size('Bottle diameter', 70), ch: size('Cap height', 20), cd: size('Cap diameter', 30), n: size('Neck height', 25) });
+  const cases = [
+    [box, 'make it 200 long', ['box_length', 200]],
+    [box, 'make it 200 long and 80 wide', ['box_length', 200], ['box_width', 80]],
+    [box, 'make it 200 mm long and 80 mm wide', ['box_length', 200], ['box_width', 80]],
+    [box, 'make it 200 long, 80 wide and 50 high', ['box_length', 200], ['box_width', 80], ['box_height', 50]],
+    [box, 'make it longer', ['box_length', 192]],
+    [box, 'make it 10 mm longer', ['box_length', 170]],
+    [box, 'make it twice as long', ['box_length', 320]],
+    [box, "it's 200 long", ['box_length', 200]],
+    [box, 'make the part 200 long', ['box_length', 200]],
+    [box, 'make the storage box 200 long', ['box_length', 200]],
+    [box, 'make the storage box wider', ['box_width', 84]],
+    [box, 'the length of the part is 200 mm', ['box_length', 200]],
+    [box, 'make it 200 long and the lid 4 mm thick', ['box_length', 200], ['lid_thickness', 4]],
+    [box, 'the lid is 4 mm thick and it is 170 long', ['lid_thickness', 4], ['lid_length', 170]],
+    [bracket, 'make it 100 long and 50 wide', ['bl', 100], ['bw', 50]],
+    [bracket, 'make the whole thing 10 mm wider', ['bw', 50]],
+    [bottle, 'make it 220 tall', ['bh', 220]],
+    [bottle, 'make it 80 mm in diameter', ['bd', 80]],
+    [bottle, 'make it 40 mm in radius', ['bd', 80]],
+    [bottle, 'make it taller', ['bh', 240]],
+  ];
+  for (const [p, said, ...lines] of cases) assert.deepEqual(read(said, p), lines, `${p.name}: ${said}`);
+  assert.deepEqual(quickEdits('make it 200 long', box), [{ param: 'box_length', value: 200, unit: 'mm', source: 'said', label: 'Box length' }]);
+
+  const toClaude = [
+    [box, 'make it 5 mm thick', 'make it thicker', 'make it bigger', 'make it 200', 'make it shorter', 'make the length 200', 'make this 200 long', 'make it 200 long at the back', "don't make it 200 long", 'make it 200 long and add a handle',
+      'is it 200 long', 'make it 200 degrees long', 'make it 30 mm deep', 'make the storage box lid 200 long', "make the storage box's lid 200 long"],
+    [bracket, 'make it 6 mm thick', 'make it thicker', 'make it 100 tall', 'make it 100 long and 50 tall'],
+    [bottle, 'make it 220 long', 'make it longer'],
+  ];
+  for (const [p, ...all] of toClaude) for (const said of all) assert.equal(read(said, p), null, `${p.name}: ${said}`);
+  assert.equal(read('make it 200 long', box, 'mm', ['lid_length']), null, 'it may be what Claude asked about');
+
+  const lengths = (...labels) => Object.fromEntries(labels.map((label, i) => [`l${i}`, size(label, 160)]));
+  const unclear = [
+    made('Storage box', lengths('Box length', 'Storage box length')),
+    made('Storage box', lengths('Box length', 'Tray length'), body('tray')),
+    made('Hinge', lengths('Left leaf length', 'Right leaf length')),
+    made('Nut and bolt', lengths('Nut length', 'Bolt length')),
+    made('Phone stand', lengths('Phone length', 'Arm length')),
+    made('Storage box', lengths('Box inner length', 'Lid length')),
+  ];
+  for (const p of unclear) for (const said of ['make it 200 long', 'make it longer', 'make the part 200 long']) assert.equal(read(said, p), null, `${p.name}, ${Object.values(p.params).map((x) => x.label)}: ${said}`);
+  assert.equal(read('make it longer', made('Storage box', lengths('Length', 'Total length', 'Box length'))), null, 'two overall lengths');
+  assert.deepEqual(read('make it 200 long', made('Storage box', lengths('Box length', 'Overall length'))), [['l1', 200]], 'the overall one goes first');
+});

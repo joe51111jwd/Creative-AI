@@ -2244,6 +2244,7 @@ function holeSizeNamed(named, part) {
 // "Give it 2 mm walls" is read as "2 mm walls", see editAsGiven().
 // "Make the holes M5" gives the hole a screw of that size goes through, see screwHole().
 // "All the holes" are read as "the holes", see EVERY.
+// "Make it 200 long" is about the box when the sizes are a "Box length" and a "Lid length", see editOfOutside().
 export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   const plain = uncounted(spoken).replace(EVERY, 'the ');
   if (plain !== spoken) {
@@ -2251,7 +2252,11 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
     return line && !hasOthers(line.param, part) ? line : null;
   }
   const line = screwHole(spoken, part) ?? editAsNamed(spoken, part, fallbackUnit, asked) ?? editOfWhole(spoken, part, fallbackUnit, asked);
-  if (line) return line;
+  return line ?? editInOtherWord(spoken, part, fallbackUnit, asked) ?? editOfOutside(spoken, part, fallbackUnit, asked);
+}
+
+// The line for a round size said by the other word for it, or null.
+function editInOtherWord(spoken, part, fallbackUnit, asked) {
   const said = words(spoken);
   const [word, ...more] = Object.keys(ROUND).filter((t) => said.includes(t));
   if (!word || more.length) return null;
@@ -2264,10 +2269,14 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
 // The other ways to name an overall size: "the total length", "the full length of the part", "the length of the phone stand".
 // In "6 in total length" the "in" may not be inches. The thing must end there: "the length of the part's lid" is another size.
 const WHOLE_KINDS = Object.values(DESCRIBES).filter((kind) => kind !== 'diameter').join('|');
-function wholeNamed(part) {
+function namePattern(part) {
   const name = String(part.name ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   if (['the', 'this'].includes(name[0])) name.shift();
-  const own = isWhole(name.join(' '), part) ? `|${name.join('[^\\p{L}\\p{N}]+')}` : '';
+  return isWhole(name.join(' '), part) ? name.join('[^\\p{L}\\p{N}]+') : null;
+}
+function wholeNamed(part) {
+  const name = namePattern(part);
+  const own = name ? `|${name}` : '';
   const thing = `(?:the|this)\\s+(?<thing>(?:whole|entire)\\s+(?:thing|part|model)|part|model${own})`;
   return new RegExp(`(?<!\\bin\\s+)\\b(?:(?<word>overall|total|full|entire|whole)\\s+)?(?<kind>${WHOLE_KINDS})(?:\\s+of\\s+${thing})?(?![\\p{L}\\p{N}'’-])`, 'giu');
 }
@@ -2287,6 +2296,50 @@ function editOfWhole(spoken, part, fallbackUnit, asked) {
   const text = spoken.slice(0, found.index) + label.join(' ') + spoken.slice(found.index + found[0].length);
   const line = editAsNamed(text, part, fallbackUnit, asked);
   return line?.param === name ? line : null;
+}
+
+// The kinds of size that the outside of a part has. A thickness is mostly that of a wall.
+const OUTSIDE_KINDS = ['length', 'width', 'height', 'depth', 'diameter'];
+const SAYS_WHOLE = new RegExp(`(?:^| )(?:${[...WHOLE_PART].join('|')})(?:'s)?(?= |$)`);
+
+// The words of a name that count, up to the first "with" or "for": a "Bracket with an arm" is a bracket. None for "Nut and bolt".
+function nameWords(name) {
+  const w = words(String(name ?? '').replaceAll('_', ' ').replace(/[&+,/]/g, ' and '));
+  if (w.includes('and')) return [];
+  const end = w.findIndex((t, i) => i > 0 && /^(?:with|without|for|from|of|on|in|to)$/.test(t));
+  return w.slice(0, end < 0 ? w.length : end).filter((t) => !FILLER.has(t));
+}
+
+// The part with the sizes of its main thing called overall ones, or null when it has none. A "Box length" is such a size in a
+// "Storage box", and so is a "Base length" when the first body is the base. Of a kind that has an overall size already, that one counts.
+function withOutside(part, first) {
+  const name = nameWords(part.name);
+  const bodies = [first?.label, first?.id, first?.group].map(nameWords);
+  const isSame = (a, b) => a.length === b.length && a.every((t, i) => sameButPlural(t, b[i]));
+  const isMain = (piece) => piece.length > 0 && (isSame(piece, name.slice(-piece.length)) || bodies.some((body) => isSame(piece, body)));
+  const labels = labelled(part);
+  const open = OUTSIDE_KINDS.filter((kind) => !labels.some(([, , label]) => label.includes(kind) && label.every((t) => t === kind || isOverall(t))));
+  const found = labels.flatMap(([param, p, label]) => {
+    const kinds = label.filter((t) => SIZE_KINDS.has(t));
+    const fits = isLength(p) && kinds.length === 1 && open.includes(kinds[0]) && isMain(label.filter((t) => t !== kinds[0] && !isOverall(t)));
+    return fits ? [[param, { ...p, label: `Overall ${kinds[0]}` }]] : [];
+  });
+  return found.length ? { ...part, params: { ...part.params, ...Object.fromEntries(found) } } : null;
+}
+
+// The line for a sentence about "it", "the part" or the part by its name, when the outside sizes go by the name of its main thing.
+// Null when no such size is meant, or when two fit.
+function editOfOutside(spoken, part, fallbackUnit, asked) {
+  const first = part.features.find(isBody);
+  // The main body may have the name of the part, as it is what the part is.
+  const others = part.features.filter((f) => f !== first && !(first?.group && f.group === first.group));
+  const name = namePattern({ ...part, features: others });
+  const text = name ? spoken.replace(new RegExp(`\\b(?:the|this)\\s+${name}(?![\\p{L}\\p{N}'’-])`, 'giu'), 'the part') : spoken;
+  if (!SAYS_WHOLE.test(words(text).join(' '))) return null;
+  const outside = withOutside(part, first);
+  const line = outside && quickEdit(text, outside, fallbackUnit, asked);
+  if (!line || outside.params[line.param] === part.params[line.param]) return null;
+  return { ...line, label: withoutScrew(part.params[line.param].label) };
 }
 
 // How a round size is said, each with the other word for it and how many times the number that one is.

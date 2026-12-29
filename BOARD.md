@@ -23,6 +23,8 @@ Kanban board. The work queue for every agent.
 
 ## Backlog
 <!-- Ideas and later work. Not yet committed. -->
+Talk CAD, from James (D-007 in `DECISIONS.md`): only what makes the model better or faster from words and pictures alone, or fixes a fault that spoils a session. Everything else waits.
+
 - T-008 | P1 | unassigned | CHECKLIST.md#t-008 | Talk CAD: fix what the first real recordings show (no milestone yet, needs the brief)
 - T-009 | P2 | unassigned | CHECKLIST.md#t-009 | Talk CAD: thin walls, post heights and forked parts come out wrong (no milestone yet, needs the brief)
 - T-010 | P3 | unassigned | CHECKLIST.md#t-010 | Talk CAD: split `src/app.js`, about 1,050 lines against the 300 line rule (no milestone yet, needs the brief)

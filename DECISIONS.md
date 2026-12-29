@@ -60,3 +60,13 @@ A decision may never contradict the locked `PROJECT_BRIEF.md`. If it needs to, r
 - How: a rough stand-in first, each sentence acted on alone with one picture, and the slow work from pictures done alongside.
 - Alternatives rejected: a faster model (haiku) for everything. It was no quicker to a first shape and scored 31 to 49% on three of four parts where sonnet scored 75 to 97%, one run each.
 - Consequences: words and some pictures go to Claude through his own Claude Code sign-in and use his plan. Recordings are still not uploaded.
+
+### D-007: Talk CAD is words and pictures in, a good model out, fast
+- Date: 2026-12-28
+- Status: Accepted
+- Decided by: James
+- Context: cards were spreading over many extras (notes on old recordings, reading aloud, more save buttons), while the model itself still came out wrong.
+- Decision: the one thing that counts now is making a high-quality model from only what the person says and shows, very fast, so nobody needs a 3D modelling program. Other work comes later.
+- Why: he said "the main point is that we're trying to be able to have it create stuff from just words and vision. Then we can work on more stuff later", and that there is something in "input to output really, really quickly".
+- How: every new card has to make the model better, make it faster, or need less from the person. A fault that stops or spoils a session also counts. Order: T-027, T-021 and T-026 (understands what it is shown), T-017 and T-018 (the right shapes), T-019 (each piece at the same time), T-020 (does not get worse).
+- Consequences: other ideas go in the backlog as P3 and are not built yet. Cards already in work are finished.

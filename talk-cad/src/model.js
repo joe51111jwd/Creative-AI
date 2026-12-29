@@ -6307,6 +6307,54 @@ export function howFarSaid({ name, goes, joint, stands }, part, unit, way = null
   return `The ${name} ${ends} ${size(max)}. It is at ${slides ? size(now) : number(now)} now.`;
 }
 
+// What can be counted of the things that move, with the words for one and for more of them.
+const MOVING = {
+  axes: ['axis', 'axes'],
+  freedoms: ['degree of freedom', 'degrees of freedom'],
+  joints: ['joint', 'joints'],
+  pieces: ['moving piece', 'moving pieces', 'moving part', 'moving parts'],
+};
+const WHOLE_ONE = '(?:it|the (?:model|machine|design)|(?:the|this|that|my) (?<whole>.+?))';
+const ASKS_MOVING = [
+  ...Object.entries(MOVING).flatMap(([counts, names]) => [`does ${WHOLE_ONE} have`, `has ${WHOLE_ONE} got`, `are there(?: (?:in|on) ${WHOLE_ONE})?`]
+    .map((has) => ({ counts, asked: new RegExp(`^(?:how many|which|what) (?:${names.join('|')}) ${has}$`) }))),
+  { counts: 'pieces', asked: /^(?:how many|which|what) (?:pieces|parts) (?:can |do )?move$/ },
+];
+
+// What a whole sentence in plain words such as "how many axes does it have" or "which pieces can move" wants counted: 'axes', 'freedoms', 'joints' or 'pieces'.
+// Null for anything else, for one piece of the part, when a size or step goes by such a name, and when the pieces shown do not tell how many axes there are.
+export function movingAsked(plainSaid, part) {
+  const said = withoutAfter(plainSaid);
+  const { counts, whole } = ASKS_MOVING.map(({ counts: kind, asked }) => asked.test(said) && { counts: kind, ...asked.exec(said).groups }).find(Boolean) || {};
+  if (!counts || (whole && (hasNamed(whole, part) || !meansWhole(whole, part)))) return null;
+  const isTaken = (name) => MOVING[counts].includes(plain(name ?? '').replace(/^(?:number of|no of) | (?:count|\d+)$/g, ''));
+  if (Object.values(part.params).some((p) => isTaken(p.label)) || part.features.some((f) => [f.id, f.label, f.group].some(isTaken))) return null;
+  if (counts === 'pieces') return counts;
+  // A ball joint turns about several axes, all but one of them on helpers without steps.
+  if ((part.joints ?? []).some((j) => !isFixed(j) && !part.features.some((f) => f.group === j.group))) return null;
+  return workingJoints(part).length && !freeJoints(part).length ? null : counts;
+}
+
+const UP_TO_TWELVE = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+
+// The answer to movingAsked(): "Three pieces can move: crank, rod and piston. One moves by itself and two are taken along."
+export function movingSaid(counts, part) {
+  const all = workingJoints(part);
+  if (!all.length) return 'Nothing moves yet.';
+  const free = freeJoints(part);
+  const tied = all.filter((j) => !free.includes(j));
+  const number = ({ length }) => UP_TO_TWELVE[length] ?? String(length);
+  const start = (text) => text[0].toUpperCase() + text.slice(1);
+  const names = (joints) => joints.map((j) => wheelName(j, part)).join(', ').replace(/, (?=[^,]*$)/, ' and ');
+  if (counts === 'axes' || counts === 'freedoms') {
+    const told = `It has ${number(free)} ${MOVING[counts][free.length === 1 ? 0 : 1]}: ${names(free)}.`;
+    return tied.length ? `${told} ${start(number(tied))} more ${tied.length === 1 ? 'piece is' : 'pieces are'} taken along: ${names(tied)}.` : told;
+  }
+  const told = `${start(number(all))} ${all.length === 1 ? 'piece' : 'pieces'} can move: ${names(all)}.`;
+  if (!tied.length || !free.length) return told;
+  return `${told} ${start(number(free))} ${free.length === 1 ? 'moves by itself' : 'move by themselves'} and ${number(tied)} ${tied.length === 1 ? 'is' : 'are'} taken along.`;
+}
+
 const TURN_VERB = '(?:turn|spin|rotate|revolve|go a?round)';
 const FULL_TURN_OF = `(?:for|per|with|in|on) (?:(?:one|1|a|each|every) )?(?:(?:full|whole|complete|single) )?(?:turn|rotation|revolution) of ${THE}`;
 const RPM = '(?<rpm>.+?) (?:rpm|(?:turns|rotations|revolutions|revs) (?:per|a|each) minute)';

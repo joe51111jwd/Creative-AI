@@ -1236,6 +1236,12 @@ test('a question about how far a piece goes is answered on the page, also on the
   assert.equal(commandsWith(STATES[0])('how far does the lid open'), false, 'nothing moves');
 });
 
+test('a question about what moves is answered on the page once there is a model', () => {
+  for (const now of [ARM, STATES[0], { ...ARM, example: true }]) for (const said of ['How many axes does it have?', 'how many joints are there', 'how many moving pieces does it have', 'how many degrees of freedom does it have', 'Which pieces can move?']) assert.equal(commandsWith(now)(said), 'sayMoving', said);
+  assert.equal(commandsWith(ARM)('how many axes does it have and add one more'), false);
+  assert.equal(commandsWith(STATES[5])('how many axes does it have'), false, 'no model');
+});
+
 test('a question about reach is answered on the page, and listed only for a chain of joints', () => {
   const sized = { ...ARM, part: { ...ARM.part, params: { reach: { value: 300, unit: 'mm', label: 'Reach', source: 'said' } } } };
   const listed = (state) => appWith(state).listed.some(({ examples }) => examples.includes('how far can it reach'));

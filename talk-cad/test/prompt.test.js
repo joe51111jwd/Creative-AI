@@ -114,7 +114,7 @@ test('Claude is told to make one body hollow, and to model an inside it was show
   const steps = prompt.slice(prompt.indexOf('\nSTEPS'), prompt.indexOf('\nLIMITS'));
   assert.match(steps, /"hollow":\{"t":"wall","open":\["-Z"\]\}/);
   assert.match(steps, /from the first step for housings, covers, channels and arms that are hollow on the real thing/);
-  assert.match(steps, /corners along the open side without a cornerRadius/);
+  assert.match(steps, /the open rim stays sharp\. Corners of the outline along the open side may keep their cornerRadius/);
   assert.match(steps, /shown the inside of something, model it.*\n?.*A note about it is not enough/);
 });
 
@@ -292,7 +292,7 @@ test('Claude is told to send a body again as a hollow one once its inside is see
   for (const task of ['words', 'look', 'check']) {
     const prompt = buildPrompt({ part: emptyPart(), task });
     const now = prompt.slice(prompt.indexOf('---- NOW'));
-    assert.match(now, /own step again first, with the same id, .* and "hollow"/, task);
+    assert.match(now, /own step again first, with the same id, everything else it had, and "hollow"/, task);
     assert.match(now, /Never cut pockets into a solid body/, task);
     assert.match(now, /\{"remove"\} the pockets and ribs .* stand within the new space/, task);
   }

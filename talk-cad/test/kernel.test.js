@@ -889,6 +889,7 @@ const roundedArms = {
   'one lower corner': { f: armOf(mainArm), r: 4, corners: [right] },
   'a curved top': { f: armOf(outline([-85, 28], [-83, 45], { arc: [83, 40], via: [0, 60] }, [86, 28, 4])), r: 4, corners: [right] },
   'both lower corners': { f: armOf(outline([-85, 28, 4], [-83, 52], [83, 40], [86, 28, 4])), r: 4, corners: [left, right] },
+  'both lower corners under a smooth curved top': { f: armOf(outline([-85, 28, 4], [-83, 52], { curve: [[-40, 58], [20, 56], [83, 40]] }, [86, 28, 4])), r: 4, corners: [left, right] },
   'rounded edges as well': { f: armOf(mainArm, { round: 1 }), r: 4, corners: [right] },
   'a rounded rectangle': { f: armOf({ kind: 'rect', w: 60, h: 30, r: 5 }), r: 5, corners: [{ at: [25, 18, -10], deg: 45 }, { at: [-25, 18, -10], deg: 135 }] },
 };

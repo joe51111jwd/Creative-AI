@@ -77,7 +77,11 @@ test('pieces that do not turn in each other give nothing', () => {
   const both = [hinge('arm'), hinge('pin')];
   quiet(partOf([plate, loose, ...arm(8)], both, { ties: [{ id: 'same', joints: ['arm_turn', 'pin_turn'], ratio: 1 }] }), 'tied to turn alike');
   quiet(partOf([...base, ...arm(8)], [hinge('arm', { at: [30, 0, 0] })]), 'a hinge on another axis');
-  quiet(partOf([...base, ...arm(8)], [{ ...hinge('arm'), type: 'slide', at: undefined }]), 'a slide');
+});
+
+test('a slide is left to the check of pieces in their guides, so it is told once', () => {
+  const { text } = one(partOf([...base, ...arm(8)], [{ ...hinge('arm'), type: 'slide', at: undefined }]), ['arm', ''], 0);
+  assert.match(text, /is wedged in its slide/);
 });
 
 test('bought parts, a lid on a rim, threads and pieces that run into each other give nothing', () => {

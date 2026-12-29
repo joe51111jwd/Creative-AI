@@ -4508,7 +4508,7 @@ test('groups are compared with every joint closed', () => {
 function touchOf(features, joint) {
   const p = { ...part(features), joints: [{ id: 'j', at: [0, 0, 0], now: 0, ...joint }] };
   const out = kernel.build(p);
-  clean(out);
+  clean({ ...out, problems: out.problems.filter((p) => p.kind !== 'tight') }); // these fit exactly, which slide-fit.test.js looks at
   const meshes = out.groups.map(({ name, triangles: [from, count] }) => ({ name, vertices: out.vertices, triangles: out.triangles.slice(from * 3, (from + count) * 3) }));
   return finish(findTouch(meshes, mechanismOf(p), 'j'));
 }

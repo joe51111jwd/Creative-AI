@@ -21,6 +21,7 @@ import { evaluate, isBought, isFixed, jointAxis, limitFault, onlyBought, paramsU
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { findPivots } from './pivot.js';
 import { shadesOf } from './shades.js';
+import { findTightSlides } from './slide-fit.js';
 import { goesAroundClear, holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
 import { findTouch, SLIVER } from './touch.js';
 
@@ -11022,6 +11023,35 @@ export function createKernel(r) {
     }
   }
 
+  // The faces of a body as findTightSlides() takes them, kept as long as the body.
+  const slideFaces = new WeakMap();
+  function slideFacesOf(body) {
+    if (!slideFaces.has(body)) {
+      slideFaces.set(body, body.solids.flatMap((solid) => solid.faces).map((face) => ({
+        flat: face.geomType === 'PLANE' ? { out: unit(face.normalAt().toTuple()), at: face.pointOnSurface(0.5, 0.5).toTuple() } : null,
+        round: roundWall(face),
+        box: once(() => looseBox(face)),
+        triangles: once(() => trianglesOf(face, MARK_MESH)),
+      })));
+    }
+    return slideFaces.get(body);
+  }
+
+  // Finds the pieces that slide with no room in their guide. `told` has the groups of each two that run through each other.
+  function* findWedged(groups, chains, part, told) {
+    if (!part.joints?.some((j) => j.type === 'slide')) return [];
+    const pieces = [...groups].filter(([group, { body }]) => !part.aside?.includes(group) && body?.solids.length).map(([group, { body }]) => {
+      const bought = (chains.get(group) ?? []).filter(({ f }) => onlyBought([f], part)).flatMap(({ tools: list }) => list ?? []);
+      const isBoughtFace = ({ triangles }) => bought.length > 0 && awayFrom(middleOf(triangles()[0]), bought) < 2 * MARK_MESH;
+      return { group, faces: once(() => slideFacesOf(body).map((face) => ({ ...face, bought: () => isBoughtFace(face) }))) };
+    });
+    try {
+      return yield* findTightSlides(part, pieces, (a, b) => told.has(bothOf(a, b)));
+    } catch {
+      return []; // the shapes cannot be compared, and the part itself is fine
+    }
+  }
+
   // Finds the pins that a hinge turns in a hole without room for it. What was bought has its real size, so its walls are left out.
   function* findNoRoom(groups, chains, told, part) {
     if (!part.joints?.length) return [];
@@ -12321,10 +12351,15 @@ export function createKernel(r) {
       check = function* () {
         const told = new Set();
         const filled = new Set();
+        const missing = yield* findMissing(rows);
+        const sticking = yield* findSticking(stepSolids, told);
+        const through = yield* findRunThrough(groups, chains, told, num);
+        for (const p of through) told.add(bothOf(...p.groups));
         return [
-          ...yield* findMissing(rows),
-          ...yield* findSticking(stepSolids, told),
-          ...yield* findRunThrough(groups, chains, told, num),
+          ...missing,
+          ...sticking,
+          ...through,
+          ...yield* findWedged(groups, chains, part, told),
           ...yield* findSunkSprings(chains, groups, stepSolids, filled),
           ...yield* findHidden(chains, stepSolids, filled),
           ...yield* findLoose(groups, part),

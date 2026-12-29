@@ -511,6 +511,42 @@ export function createKernel(r) {
     return whole instanceof r.Blueprint ? [whole] : [];
   }
 
+  // Whether a closed outline lies inside another without touching it.
+  function liesWithin(hole, outer) {
+    if (hole.intersects(outer)) return false;
+    const near = (a, b) => !a.boundingBox.isOut(b.boundingBox) && a.distanceFromCurve(b) < TOL;
+    if (hole.curves.some((a) => outer.curves.some((b) => near(a, b)))) return false;
+    // It does not cross, so one point would do, but isInside() can miscount when its ray meets a corner.
+    const [curve] = hole.curves;
+    return [0.5, 0.2].every((k) => outer.isInside(curve.value(curve.firstParameter + (curve.lastParameter - curve.firstParameter) * k)));
+  }
+
+  // Cuts the holes out of an outline. Each cut() compares all outlines again, so holes that are
+  // surely apart from each other and inside the outline become its inner loops in one go.
+  // Either way they stay in the order they are listed, as a loft pairs them by it.
+  function cutHoles(d, holes) {
+    if (!holes.length) return d;
+    const [outer, ...inner] = loops(d);
+    const cuts = holes.map(loops);
+    const all = [...inner, ...cuts.flat()];
+    if (outer && cuts.every((found) => found.length === 1)) {
+      const boxes = all.map((hole) => hole.boundingBox.bounds);
+      const apart = ([a, b], [c, e]) => a[0] > e[0] || c[0] > b[0] || a[1] > e[1] || c[1] > b[1];
+      if (boxes.every((box, i) => boxes.slice(0, i).every((other) => apart(box, other)))
+        && cuts.every(([hole]) => liesWithin(hole, outer))) return withHoles(outer.curves, all);
+    }
+    const left = holes.reduce((rest, hole) => rest.cut(hole), d);
+    const [around, ...found] = loops(left);
+    if (found.length < 2) return left;
+    // What is left of a hole, or of several that ran together, still runs along the first of them.
+    const place = ({ curves }) => {
+      const spots = curves.map((curve) => curve.value((curve.firstParameter + curve.lastParameter) / 2));
+      return all.findIndex((hole) => spots.some((p) => hole.curves.some((curve) => curve.distanceFromPoint(p) < TOL)));
+    };
+    const places = new Map(found.map((hole) => [hole, place(hole)]));
+    return withHoles(around.curves, found.sort((a, b) => places.get(a) - places.get(b)));
+  }
+
   // Whether outlines come nearer to another one than `limit`. Two free curves are slow to measure exactly,
   // so points on the one are measured instead, and the way between them where they come nearest.
   function comesNearer(inner, outline, limit) {
@@ -534,10 +570,10 @@ export function createKernel(r) {
     const [outer, ...holes] = loops(d);
     if (holes.length) { // offset() would make them smaller, but the material around them moves away
       const inner = inwards(new r.Drawing(outer), by);
-      const left = inner && holes.reduce((rest, hole) => {
+      const left = inner && cutHoles(inner, holes.map((hole) => {
         const { d: wider, moved } = smoothed(new r.Drawing(hole));
-        return rest.cut(wider.offset(by + moved));
-      }, inner);
+        return wider.offset(by + moved);
+      }));
       return left?.innerShape ? left : null;
     }
     const { d: smooth, moved } = smoothed(d);
@@ -682,8 +718,7 @@ export function createKernel(r) {
     if (s.angle !== undefined) d = d.rotate(num(s.angle));
     if (c[0] || c[1]) d = d.translate(c[0], c[1]);
     for (const x of s.also ?? []) d = d.fuse(drawShape(x, num));
-    for (const x of s.holes ?? []) d = d.cut(drawShape(x, num));
-    return d;
+    return cutHoles(d, (s.holes ?? []).map((x) => drawShape(x, num)));
   }
 
   const drawProfile = ({ profile }, num) => drawShape(Array.isArray(profile) ? { kind: 'path', points: profile } : { kind: 'path', ...profile }, num);
@@ -4468,10 +4503,13 @@ export function createKernel(r) {
     const { TopAbs_EDGE, TopAbs_SHAPE } = oc.TopAbs_ShapeEnum;
     const [point, normal] = [new oc.gp_Pnt(), new oc.gp_Vec()];
     // Where the edge runs at a few places, and which way the face looks there. An edge knows its
-    // way over each face, so no point has to be searched for.
+    // way over each face, so no point has to be searched for. Reading a face goes over all its
+    // edges, so each is read once.
+    const surfaces = new Map();
     const along = (edge, face) => {
       const path = new oc.BRepAdaptor_Curve2d(edge, face.wrapped);
-      const surface = new oc.BRepGProp_Face(face.wrapped, false);
+      if (!surfaces.has(face)) surfaces.set(face, new oc.BRepGProp_Face(face.wrapped, false));
+      const surface = surfaces.get(face);
       const [from, to] = [path.FirstParameter(), path.LastParameter()];
       const found = [0.02, 0.25, 0.5, 0.75, 0.98].map((t) => {
         const uv = path.Value(from + (to - from) * t);
@@ -4480,7 +4518,6 @@ export function createKernel(r) {
         return { at: [point.X(), point.Y(), point.Z()], out: unit([normal.X(), normal.Y(), normal.Z()]) };
       });
       path.delete();
-      surface.delete();
       return found;
     };
     const uses = new Map(); // edge id -> each time a face has it; the seam of a round face is there twice
@@ -4509,8 +4546,7 @@ export function createKernel(r) {
         for (const { edge } of sides) edge.delete();
       }
     }
-    point.delete();
-    normal.delete();
+    for (const reader of [...surfaces.values(), point, normal]) reader.delete();
     return smooth;
   }
 

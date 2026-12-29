@@ -207,6 +207,64 @@ test('profiles: slot, hexagon, ring, path with arc and corner radius', () => {
   near(vol({ kind: 'rect', w: 10, h: 10, r: 50 }), PI * 25, 1e-2);
 });
 
+// Holes on a grid of 7.5 mm, centred on the origin.
+const grid = (nx, ny, hole) => Array.from({ length: nx * ny }, (_, i) => ({ ...hole, c: [((i % nx) - (nx - 1) / 2) * 7.5, (Math.floor(i / nx) - (ny - 1) / 2) * 7.5] }));
+
+test('the time to build a plate grows evenly with its holes', () => {
+  // Against each other, as a busy Mac takes more processor time for the same work.
+  const time = (nx, ny) => {
+    const start = process.cpuUsage();
+    const out = kernel.build(part([block(160, 100, 3, { shape: { kind: 'rect', w: 160, h: 100, holes: grid(nx, ny, { kind: 'circle', d: 4 }) } })]));
+    const { user, system } = process.cpuUsage(start);
+    clean(out);
+    near(out.volume, (160 * 100 - nx * ny * PI * 4) * 3);
+    return user + system;
+  };
+  time(4, 3); // warms up
+  const few = time(10, 6);
+  const many = time(20, 12);
+  assert.ok(many < few * 12, `240 holes took ${(many / few).toFixed(1)} times as long as 60`); // cut one by one: over 20 times
+});
+
+test('holes of any kind are cut out of any outline', () => {
+  const vol = (shape, says = []) => {
+    const out = kernel.build(part([{ id: 'a', type: 'extrude', depth: 1, shape }]));
+    assert.deepEqual(out.problems.map((p) => p.text), says);
+    return out.volume;
+  };
+  const plate = { kind: 'rect', w: 40, h: 30 };
+  const round = (d, ...c) => ({ kind: 'circle', d, c });
+  for (const [hole, area] of [
+    [round(4), PI * 4],
+    [{ kind: 'slot', len: 6, w: 3, angle: 30 }, 9 + PI * 2.25],
+    [{ kind: 'polygon', sides: 6, af: 5 }, (Math.sqrt(3) / 2) * 25],
+  ]) {
+    near(vol({ ...plate, holes: grid(4, 3, hole) }), 1200 - 12 * area);
+    near(vol({ kind: 'circle', d: 50, holes: grid(4, 3, hole) }), PI * 625 - 12 * area);
+  }
+  const lens = 2 * 9 * Math.acos(2 / 3) - 2 * Math.sqrt(36 - 16); // what two circles of 6, 4 apart, share
+  near(vol({ ...plate, holes: [round(6, -2, 0), round(6, 2, 0), round(4, 12, 0)] }), 1200 - 2 * PI * 9 + lens - PI * 4);
+  near(vol({ ...plate, holes: [round(6, 20, 0), round(4, 0, 0)] }), 1200 - PI * 4.5 - PI * 4);
+  // A hole that has a hole of its own leaves an island.
+  near(vol({ ...plate, holes: [{ ...round(10, 0, 0), holes: [round(4, 0, 0)] }, round(4, 12, 0)] }, ['the part is in 2 separate pieces that do not touch']), 1200 - PI * 25);
+  // Inside the box of the outline, but in its notch, or across its slanted side.
+  const path = (...to) => ({ kind: 'path', start: [0, 0], to });
+  near(vol({ ...path([30, 0], [30, 10], [10, 10], [10, 30], [0, 30]), holes: [round(4, 20, 20), round(4, 5, 5)] }), 500 - PI * 4);
+  near(vol({ ...path([30, 0], [0, 30]), holes: [round(4, 15, 15), round(4, 5, 5)] }), 450 - PI * 6);
+  // In a band, where the space inside is a hole already.
+  near(vol({ ...plate, band: { w: 6 }, holes: [round(4, 17, 0), round(4, -17, 0)] }), 1200 - 28 * 18 - 2 * PI * 4);
+});
+
+test('a plate with many holes can be hollowed and gets a band', () => {
+  const shape = { kind: 'rect', w: 40, h: 30, holes: grid(4, 3, { kind: 'circle', d: 3 }) };
+  let out = kernel.build(part([block(40, 30, 10, { shape }), { id: 'h', type: 'shell', t: 1, open: ['+Z'] }]));
+  clean(out);
+  near(out.volume, (1200 - 12 * PI * 2.25) * 10 - (38 * 28 - 12 * PI * 6.25) * 9);
+  out = kernel.build(part([block(40, 30, 10, { shape }), groove({ kind: 'rect', w: 40, h: 30 }, { w: 1, inset: 0.5 })]));
+  clean(out);
+  near(out.volume, (1200 - 12 * PI * 2.25) * 10 - (39 * 29 - 37 * 27) * 0.5);
+});
+
 test('an outline that crosses itself is refused, and the rest is still built', () => {
   const refused = (shape, says, more = {}) => {
     const out = kernel.build(part([block(20, 20, 5), { id: 'a', type: 'extrude', depth: 4, shape, ...more }]));
@@ -1360,6 +1418,25 @@ test('each hole of a loft runs to the hole at the same place in the list', () =>
     clean(out);
     const holes = first.reduce((sum, [d], i) => sum + cones([[0, d / 2], [40, last[i][0] / 2]]), 0);
     near(out.volume, 40 * 50 * 40 - holes, 0.001);
+  }
+});
+
+test('the holes of a loft keep their order when their boxes overlap in one section only', () => {
+  const plate = (holes) => ({ kind: 'rect', w: 60, h: 40, holes: holes.map(([d, x, y]) => disc(d, { c: [x, y] })) });
+  const pair = (d) => [[d, -4, -4], [d, 4, 4]];
+  const side = [4, -15, 0];
+  const cases = [
+    [pair(4), pair(9), 23303.61],
+    [[side, ...pair(4)], [side, ...pair(9)], 23177.95],
+    [[...pair(4), side], [...pair(9), side], 23177.95],
+    [[pair(4)[0], side, pair(4)[1]], [pair(9)[0], side, pair(9)[1]], 23177.95],
+  ];
+  for (const [small, big, want] of cases) {
+    for (const [from, to] of [[small, big], [big, small]]) {
+      const out = kernel.build(part([{ id: 'l', type: 'loft', sections: [{ h: 0, shape: plate(from) }, { h: 10, shape: plate(to) }] }]));
+      clean(out);
+      near(out.volume, want, 1e-6);
+    }
   }
 });
 

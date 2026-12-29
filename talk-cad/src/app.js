@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
@@ -1358,10 +1358,15 @@ function swing(way, name) {
   moveJoints(joints, joints.map((j) => (way === 'open' ? j.max : closedPlace(j))), name, way);
 }
 
-// Brings all joints of the part back to where they are closed, after "straighten it" or "put it back to the start position".
-function straighten(name, where) {
+// Brings all joints of the part back to where they are closed, after "straighten it".
+function straighten(name) {
   const joints = jointsStraightened(name, s.part);
-  moveJoints(joints, joints.map(closedPlace), name, where);
+  moveJoints(joints, joints.map(closedPlace), name, 'straight');
+}
+
+// The same after "reset the arm" or "home position", also for joints that only go one way.
+function resetJoints({ name, joints }) {
+  moveJoints(joints, joints.map(closedPlace), name, 'at the start position');
 }
 
 // Moves joints to a place, as openedPartly(), slidTo(), turnedTo(), turnedPartly() or turnedUpOrDown() read it, and says where they stand.
@@ -1764,8 +1769,8 @@ const COMMANDS = [
     stopPlay(); // as above
     swingPartly(slidTo(words, s.part));
   }],
-  [/^straighten (?:it|everything|the (.+?))(?: (?:out|up))?$/, (m) => straighten(m[1], 'straight'), straightens],
-  [/^(?:put|move|bring|send) (?:it|everything|the (.+)) back (?:in)?to (?:the|its) (?:start|starting|rest|resting|home) position$/, (m) => straighten(m[1], 'at the start position'), straightens],
+  [/^straighten (?:it|everything|the (.+?))(?: (?:out|up))?$/, (m) => straighten(m[1]), straightens],
+  [{ exec: (words) => resetAsked(words, s.part) }, resetJoints, ({ bare }, alone) => !bare || (alone && !claudeAsks())], // else it may be an answer
   [/^stop (?:it|the (.+)) there$/, (m) => stopThere(stopsNamed(m[1])), (m) => stopsNamed(m[1]).length > 0],
   [{ exec: (words) => turnedTo(words, s.part) && words }, (words) => {
     stopPlay(); // the angle is added to where the pieces are on screen

@@ -4312,7 +4312,7 @@ const POLITE_START = `no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so|${OOPS
 const START = new RegExp(`^(?:(?:${POLITE_START})[\\s,.!]+)+`, 'i');
 const GOING_ON = 'alright|all right|well|then|great|cool|nice|perfect';
 const YES = 'yeah|yes|yep|yup';
-const ACTION = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|erase|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate|straighten|continue|carry on|keep going|pick up where"
+const ACTION = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|erase|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate|straighten|reset|continue|carry on|keep going|pick up where"
   + '|(?:slide|pull|push|scoot|swing|lift|fold|flip|tilt|turn|spin|stop|pause|play|hold|scrap|ditch) (?:the|it|that|this|those|them|both|everything|on|off|listening|reading)|(?:stop|pause)$';
 const COMMAND_VERB = `${ACTION}|make|let|let['’]s|the|its?|that|this|i|we|in|from|what|how|where|which|is|are|does|can|could`;
 // "I want to undo that", "just undo that": a wish counts only before a verb that begins a command. "Make" is not one of them, as
@@ -5370,12 +5370,44 @@ const AN_ARM = /^(?:(?:whole|entire|robot|robotic) )*(?:arm|robot)$/;
 // The working joints that "straighten it" or "straighten the arm" sends back to their closed place: all that no tie moves.
 // None when no joint goes both ways, as such words are then about the shape, or when the name is not that of the whole part.
 export function jointsStraightened(name, part) {
-  const isWhole = !name || AN_ARM.test(plain(name)) || (isNameIn(plain(name), { name: part.name, features: [] }) && !hasNamed(name, part));
-  const joints = workingJoints(part);
-  return isWhole && joints.some(goesBothWays) ? joints.filter((j) => !movedByTie(j, part)) : [];
+  return meansWhole(name, part) && workingJoints(part).some(goesBothWays) ? freeJoints(part) : [];
 }
 
+const freeJoints = (part) => workingJoints(part).filter((j) => !movedByTie(j, part));
+const meansWhole = (name, part) => !name || AN_ARM.test(plain(name)) || (isNameIn(plain(name), { name: part.name, features: [] }) && !hasNamed(name, part));
 const isPartName = (name, part) => plain(name) === plain(part.name);
+
+const START_PLACE = '(?:start|starting|rest|resting|home) position';
+const RESETS = [
+  /^reset (?:(?:all )?(?:the |its )?(?:joints?|joint angles|pose|positions?)|the (?<name>.+))$/,
+  new RegExp(`^(?:put|move|bring|send) (?:it|everything|the (?<name>.+)) back (?:in)?to (?:(?:the|its) ${START_PLACE}|the start)$`),
+  new RegExp(`^go (?:back )?to (?:the|its) ${START_PLACE}$`),
+  /^put the (?<whole>.+) back$/,
+];
+const RESETS_ALONE = new RegExp(`^(?:(?:back )?to )?(?:(?:the|its) )?${START_PLACE}$`);
+
+// What "reset the arm", "go back to the start position" or "home position" sends back to its closed place, as { name, joints }: all that no tie moves,
+// or for the name of a moving piece only that. `bare` is true for words without a verb, which may also answer a question or begin a description.
+// "Put the lid back" is null, as it is about a lid that is gone, and so is "put the arm back" while that is hidden. Null too when nothing named moves.
+export function resetAsked(plain, part) {
+  const bare = RESETS_ALONE.test(plain);
+  const said = bare ? {} : RESETS.map((way) => way.exec(plain)).find(Boolean);
+  if (!said) return null;
+  const { name, whole } = said.groups ?? {};
+  const isPiece = whole && !AN_ARM.test(whole) && jointsNamed(whole, { ...part, name: '' }).length > 0;
+  if (whole && (isPiece || !meansWhole(whole, part) || stepsNamed(whole, part).some((f) => f.off))) return null;
+  const joints = jointsReset(name ?? whole, part);
+  return joints.length ? { name: name ?? whole, joints, bare } : null;
+}
+
+// A moving piece goes before a part with that word in its name: "the lid" of a "Lid box" is only the lid.
+function jointsReset(name, part) {
+  if (!name || AN_ARM.test(plain(name))) return freeJoints(part);
+  const isPart = isPartName(name, part) && !jointsCalled(name, part).length;
+  const named = isPart ? [] : jointsNamed(name, part);
+  if (named.length) return named;
+  return isPart || meansWhole(name, part) ? freeJoints(part) : [];
+}
 
 const MOVEMENT = /^(?:turn|rotation|swivel|spin|pan|tilt|twist|roll|bend|pitch|hinge|pivot|slide)$/;
 

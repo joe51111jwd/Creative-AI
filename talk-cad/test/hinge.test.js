@@ -197,7 +197,7 @@ test('"close it" and "straighten the arm" bring an arm back to its middle, as on
   await places(-45, 30, 20);
   await idle();
   const from = wordsSent();
-  for (const words of ['Close it.', 'Straighten the arm.', 'Close everything']) {
+  for (const words of ['Close it.', 'Straighten the arm.', 'Go back to the start position.', 'Close everything']) {
     await speak(words);
     await places(0, 0, 0);
     await undo();

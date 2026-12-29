@@ -195,13 +195,53 @@ test('several pieces are moved by one command, and that is listed only when two 
 test('an arm is straightened by one command, and words about straightening go to Claude when no joint goes both ways', () => {
   assert.deepEqual(having('straighten it'), [15, 16]);
   const { runs, splits } = appWith(STATES[16]);
-  const said = ['Straighten it.', 'straighten it out', 'Can you straighten the arm, please?', 'straighten the robot arm', 'straighten the lamp', 'right, straighten the arm', 'Put it back to the start position', 'move the arm back to its home position'];
+  const said = ['Straighten it.', 'straighten it out', 'Can you straighten the arm, please?', 'straighten the robot arm', 'straighten the lamp', 'right, straighten the arm'];
   for (const words of said) {
     assert.equal(runs(words), 'straighten', words);
     for (const i of [0, 3, 12]) assert.equal(appWith(STATES[i]).runs(words), false, words);
   }
-  for (const words of ['straighten the edge', 'straighten the body', 'straighten the arm by 5 mm', 'put the hole back to the start position', 'put it back to the left']) assert.equal(runs(words), false, words);
+  for (const words of ['straighten the edge', 'straighten the body', 'straighten the arm by 5 mm']) assert.equal(runs(words), false, words);
   assert.deepEqual(splits('Straighten the arm and make the wall 3 mm'), ['straighten the arm', 'make the wall 3 mm']);
+});
+
+test('every joint goes back to its start by one command, on an arm and on a box with a lid and a drawer', () => {
+  assert.deepEqual(having('go back to the start position'), STATES.flatMap(({ part }, i) => (model.workingJoints(part).length ? [i] : [])));
+  const [arm, box] = [STATES[16], STATES[12]];
+  const said = ['Reset the joints.', 'reset all the joints', 'reset the pose', 'reset position', 'reset the arm', 'Can you reset the arm, please?', 'go back to the start position', 'Back to the start position', 'move it back to the start',
+    'Put it back to the start position', 'home position', 'the home position', 'go to the home position', 'put the arm back', 'move the arm back to its home position'];
+  for (const words of said) {
+    for (const state of [arm, box]) assert.equal(commandsWith(state)(words), 'resetJoints', words);
+    for (const i of [0, 2, 5]) assert.equal(commandsWith(STATES[i])(words), false, `${words}, without joints`);
+  }
+  const groups = (words, { part }) => model.resetAsked(words, part)?.joints.map((j) => j.group).join();
+  assert.equal(groups('reset the joints', arm), 'upper_arm,forearm');
+  assert.equal(groups('reset the lamp', arm), 'upper_arm,forearm');
+  assert.equal(groups('reset the elbow', arm), 'forearm');
+  assert.equal(groups('reset the joints', box), 'top_lid,drawer');
+  assert.equal(groups('reset the box', { part: { ...box.part, name: 'Box' } }), 'top_lid,drawer');
+  assert.equal(groups('reset the lid', { part: { ...box.part, name: 'Lid box' } }), 'top_lid');
+  const tied = { ...arm.part, ties: [{ id: 'gears', joints: ['shoulder', 'elbow'], ratio: 1 }] };
+  assert.equal(groups('reset the arm', { part: tied }), 'upper_arm', 'the tie takes the forearm along');
+
+  for (const words of ['reset the body', 'reset the hole', 'reset it', 'reset everything', 'put the hole back to the start position', 'put it back to the left', 'move the start position 5 mm']) assert.equal(commandsWith(arm)(words), false, words);
+  const { splits } = appWith(arm);
+  assert.deepEqual(splits('Reset the arm and make the wall 3 mm'), ['reset the arm', 'make the wall 3 mm']);
+  assert.equal(splits('Home position, 45 degrees'), null);
+  assert.equal(commandsWith({ ...arm, asks: 'Which position is this?' })('home position'), false, 'an answer');
+});
+
+test('going back to how it was, starting over and putting a lid back are no reset of the joints', () => {
+  const box = STATES[12];
+  const { runs } = appWith(box);
+  assert.equal(runs('go back to how it was'), 'undo');
+  assert.equal(runs('go back'), 'undo');
+  assert.equal(runs('start over'), 'nextPart');
+  assert.equal(runs('put the lid back'), false);
+  assert.equal(commandsWith({ ...box, part: { ...box.part, name: 'Lid box' } })('put the lid back'), false);
+  assert.equal(commandsWith({ ...box, out: ['top_lid'] })('put the lid back'), 'putPiecesBack');
+  const hidden = { ...box, part: { ...box.part, features: box.part.features.map((f) => (f.group === 'top_lid' ? { ...f, off: true } : f)) } };
+  assert.equal(commandsWith(hidden)('put the lid back'), false, 'Claude brings it back');
+  assert.equal(commandsWith(hidden)('bring back the lid'), 'returnPieces');
 });
 
 test('turning by an angle is listed for a hinge that goes both ways, and halfway only when a joint does not', () => {

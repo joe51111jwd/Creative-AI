@@ -43,7 +43,12 @@ test('things with linked pieces are found by the names people say', () => {
     'Belt or chain drive': [
       'a motor that drives a wheel with a timing belt', 'a chain drive with two sprockets', 'a belt drive', 'a belt-drive', 'a toothed belt', 'a pulley drive', 'a belt and pulleys', 'a roller chain',
     ],
-    'Crank and piston': ['a piston engine', 'a crank slider', 'a slider-crank', 'the crankshaft', 'a small piston engine', 'a model steam engine'],
+    'Crank and piston': ['a piston engine', 'a crank slider', 'a slider-crank', 'the crankshaft', 'a small piston engine', 'a model steam engine',
+      'make me a V8 engine', 'a V-6 engine', 'a V twelve engine', 'a V twin', 'a V-twin engine', 'an inline four', 'an inline-4 engine', 'an in-line six engine', 'a straight six engine',
+      'a four cylinder engine', 'a 4-cylinder engine', 'a single-cylinder engine', 'make me an engine with four cylinders', 'an engine with 6 cylinders', 'an engine that has two pistons',
+      'a car engine', 'a model car engine', 'a motorcycle engine', 'a petrol engine', 'a gas engine', 'two diesel engines', 'a two-stroke engine', 'a car engine standing on a table',
+      'a piston pump', 'make me a water pump with a piston',
+    ],
     'Scotch yoke or quick return': ['a scotch yoke', 'a Scotch-yoke engine', 'a slotted yoke', 'a quick return mechanism', 'a quick-return with a slotted lever', 'a crank and slotted lever', 'a shaper mechanism'],
     'Four-bar linkage': ['a four bar linkage', 'a 4-bar linkage', 'a rocker linkage', 'some kind of linkage'],
     'Walking leg': ['a walking robot with four legs', 'a hexapod', 'a walking mechanism', 'one robot leg', 'a Strandbeest', 'the Klann linkage', "Jansen's linkage", 'a Jansen linkage', 'a quadruped robot', 'two walking robots'],
@@ -111,9 +116,21 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a pole', 'a tube', 'a telescope', 'an extension cord', 'extend the arm',
     'a lamp stand', "I can't stand it", 'stand it up', 'fold it flat',
     'a frying pan', 'tilt it a little', 'pan to the left', 'turn the table',
+    'a search engine', 'a jet engine', 'a rocket engine', 'an engine cover', 'an engine mount', 'a toy fire engine', 'an engine',
+    'a V8 engine cover', 'a V twin engine mount', 'an inline four engine cover', 'car engine mounts', 'a cover for my car engine', 'a mount for an old four cylinder engine', 'a cover for an engine with four cylinders',
+    'an inline 4 pin header', 'a straight 4 mm rod', 'four cylinders', 'version V8',
     'bicycle pump holder', 'a holder for a bicycle pump', 'a bike pump', 'a water pump bracket', 'pump it up', 'a soap pump', 'a heat pump', 'a syringe', 'a garden hose',
     'a different gear', 'different gears', 'a robot with differential drive', 'a differential equation',
   ]) assert.equal(find('', text), undefined, text);
+});
+
+test('an engine is also found when it is asked for on a part with a name', () => {
+  assert.deepEqual(findAll('Go-kart', 'add an engine with four cylinders'), ['Crank and piston']);
+  assert.deepEqual(findAll('', 'a toy car with a V8 engine'), ['Wheels on axles', 'Crank and piston']);
+});
+
+test('the notes on engines tell where the crank pins of several cylinders stand', () => {
+  says('Crank and piston', '180 degrees apart for 2 cylinders, 120 for 3', '0, 180, 180 and 0 for 4', '0, 120, 240, 240, 120 and 0 for 6', 'In a V two rods', 'one shared pin');
 });
 
 test('a longer name is not also a mention of the shorter one inside it', () => {

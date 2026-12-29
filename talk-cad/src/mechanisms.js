@@ -5,6 +5,16 @@
 
 import { emptyPart } from './model.js';
 
+// An engine is named by how many cylinders it has: "V8 engine", "inline four", "engine with 4 cylinders".
+const MORE = ['three', '3', 'four', '4', 'five', '5', 'six', '6', 'eight', '8', 'ten', '10', 'twelve', '12'];
+const COUNTS = ['one', '1', 'single', 'two', '2', 'twin', ...MORE];
+const INLINE = MORE.map((n) => `inline ${n}`);
+const ENGINES = [
+  ...INLINE,
+  ...COUNTS.flatMap((n) => [`v${n} engine`, `v ${n} engine`, `inline ${n} engine`, `in line ${n} engine`, `straight ${n} engine`]),
+  ...[...COUNTS, 'a'].flatMap((n) => ['cylinder', 'piston'].flatMap((piece) => [`engine with ${n} ${piece}`, `engine that has ${n} ${piece}`])),
+];
+
 export const MECHANISMS = [
   {
     name: 'Hinge',
@@ -256,6 +266,10 @@ Moves: the driving shaft turns, and the belt takes all the others round with it,
     words: [
       'crank and piston', 'crank with piston', 'piston and crank', 'piston engine', 'crank slider', 'slider crank', 'crankshaft', 'crank shaft',
       'crank and slider', 'engine piston', 'steam engine', 'combustion engine',
+      'cylinder engine', 'stroke engine', 'inline engine', 'in line engine', 'v twin', ...ENGINES,
+      'car engine', 'toy car engine', 'model car engine', 'truck engine', 'motorcycle engine', 'motorbike engine',
+      'petrol engine', 'gasoline engine', 'gas engine', 'diesel engine',
+      'piston pump', 'pump with piston', 'pump with a piston',
     ],
     about: `Bodies: a fixed block with a cylinder, a crankshaft, a connecting rod and a piston with its wrist pin.
 Block: holds the crankshaft in a round bearing at each end and has a round bore, open toward the shaft. The middle line of the bore crosses the shaft's axis at a right angle.
@@ -266,7 +280,7 @@ Sizes: the stroke is twice the crank radius. The rod, from pin to pin, is at lea
 Model it with the crank pin at the top, in line with the bore, and the piston at its highest.
 Joints: the crank turns about the shaft's axis, 0 to 360. The rod turns about the crank pin, "on" the crank. The piston slides along the bore. Rod and piston get wide limits.
 Ties: one pin, groups rod and piston, at the wrist pin.
-Moves: turning the crank carries the big eye round and the piston goes down and up once in each turn. Each further cylinder has its own crank pin on the same shaft, and its own rod, piston, joints and tie. A flywheel, a disc with a heavy rim outside the block, is fixed to the shaft and in its group. An older steam engine also has a piston rod that leaves the cylinder through its end cover, to a crosshead sliding in a guide of its own, where the connecting rod begins.`,
+Moves: turning the crank carries the big eye round and the piston goes down and up once in each turn. Each further cylinder has its own rod, piston, joints and tie, and in line also its own crank pin on the same shaft: 180 degrees apart for 2 cylinders, 120 for 3, at 0, 180, 180 and 0 for 4, and at 0, 120, 240, 240, 120 and 0 for 6. In a V two rods, one from each row of bores, sit side by side on one shared pin, so a V8 has four pins, 90 degrees apart; the rows stand 60 to 90 degrees apart. A flywheel, a disc with a heavy rim outside the block, is fixed to the shaft and in its group. An older steam engine also has a piston rod that leaves the cylinder through its end cover, to a crosshead sliding in a guide of its own, where the connecting rod begins.`,
   },
   {
     name: 'Scotch yoke or quick return',
@@ -762,6 +776,7 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // A toy car that steers is a car that steers.
 // A clockwork toy is wound up and has no pendulum, and a quartz movement is bought whole.
 // A holder for a pump is no pump.
+// A water pump with a piston is a piston pump, not a gear pump.
 // A head for a tripod is no tripod, nor is a tripod mount. A telescopic sight is an optic.
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
 const TRIPOD = '(?<! (?:(?:for|on|onto|to) (?:an?|the|any)(?: \\w+)?|my|your) )tripod(?! (?:head|mount|adapter|plate|screw|thread|socket))';
@@ -778,7 +793,11 @@ const ONLY = {
   clockwork: '(?<! like )clockwork(?! (?:toy|car|train|mouse|robot|motor)s? )', 'clock movement': '(?<! (?:quartz|battery) )clock movement',
   tripod: TRIPOD, telescopic: 'telescopic(?! (?:sight|lens))',
 };
-const pattern = (word) => ONLY[word] ?? word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )');
+// An engine cover or a mount for a car engine is no engine. "Inline four" alone is one, "inline 4 pin header" is not.
+const BESIDE = '(?:cover|mount|mounting|bracket|stand|hoist|crane|holder|guard|hood|bay)';
+const engine = (word) => `${word}(?<! ${BESIDE}s? (?:for|on|to|of) (?:\\w+ ){0,3}${word})`
+  + (INLINE.includes(word) ? '(?=(?:e?s)? (?:$|with |for |that ))' : word === 'v twin' ? '(?! engine)' : word.endsWith('engine') ? `(?! ${BESIDE}s? )` : '');
+const pattern = (word) => ONLY[word] ?? (/\bengine\b|^inline |^v twin$/.test(word) ? engine(word) : word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )').replace(/^(?:water|oil|fuel) pump/, '$&(?! with (?:a )?piston)'));
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
 
 // Said of many mechanisms, or a piece of many, so it adds nothing to the count: any more exact name wins.

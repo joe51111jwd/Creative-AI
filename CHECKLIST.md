@@ -502,3 +502,23 @@ What happens on each small movement of a slider: `turnJoint()` in `talk-cad/src/
 - [ ] C-045c Measured first: milliseconds for each of the four calls per movement, on a model of 50 steps with joints
 - [ ] C-045d While a slider or a piece is dragged, only its place is worked out and shown, on every frame. Saving, the list of steps, the sizes and the engine come when the hand rests, at most a quarter second later
 - [ ] C-045e The sizes shown in the view follow during the drag or fade out, so that they never show the old value beside a moved piece
+
+### T-046: Sculpted shapes: "sheet" and "flow"
+James: "It needs to be able to build organic shapes, like interesting stuff." Eight ambitious things were tried at f2175747, first by Claude with today's steps, then by hand with the same steps. A sculpted arm link, a turbine wheel and a ribbed gearbox housing came out well. A game controller, a mouse, a shell chair and a frame that flows did not, and by hand they were not much better. So the engine is the limit there, not Claude. Two abilities are missing:
+
+- one soft skin over several forms that melt into each other, hollow if wanted
+- a thin sheet that curves in two directions
+
+**A prototype works.** It is on the local branch `try/shapes` of this repo (not on GitHub): `talk-cad/src/organic.js` (418 lines, plain arithmetic), its steps in `src/kernel.js`, tests in `test/organic.test.js`, the text for Claude in `experiments/shapes/prompt-new.mjs`, all pictures in `experiments/shapes/contact-sheet.jpg`. It works the skin out as smooth patches, and OpenCascade only sews them into a solid, so later cuts and holes work. It was written before gears and bought parts landed, so three files need merging: `src/kernel.js`, `src/model.js`, `test/fields.test.js`.
+
+Measured there, in seconds of processor time: `sheet` 1.6, `flow` 3 to 10 (a coil 26), each later cut 2 to 6. 90% of the walls of the link, mouse and controller are within 0.3 mm of the size asked for; the thinnest places are 3.1 mm of 4 and 1.5 mm of 2. Claude used the new steps rightly in three of four first tries: the chair was convincing at once, the controller came out as two hollow halves with its buttons too low, the frame had ragged thin rims, and for the mouse it did not use them.
+
+- [ ] C-046a `sheet` is a step of the app: in `GUIDE`, in the fields that are known, in the Steps list, with its sizes changeable later, saved, undone and drawn like every other step. This one first
+- [ ] C-046b `flow` the same, with a finer grid where a form is thin. A plate thinner than two cells frays today, and thin legs show creases
+- [ ] C-046c Both take under 3 s of processor time for a usual body. About two thirds of `flow` is our own arithmetic, so it can be made faster
+- [ ] C-046d Later cuts, holes and joints work on them, and STEP, STL and 3MF files of them open. Not tried yet: STEP, and `fillet`, `chamfer` and `shell` on such a body. What cannot work is refused with a plain sentence for Claude
+- [ ] C-046e The two sides of a sheet are as far apart at its rim as in its middle. Today it is about 0.1 mm too thick on each side near the rim
+- [ ] C-046f Claude picks them by itself for sculpted things, and not for plain ones. The guide's example is none of the test objects
+- [ ] C-046g A sweep that is mirrored and blended crashed the kernel twice (`arm_spines` in `experiments/shapes/claude/drone.json` on that branch). A failing step never takes the whole kernel down: it is left out and reported
+- [ ] C-046h Tried in the real browser, and on four sculpted things that are not in the prototype, two runs each. `test/kernel.test.js` and the page tests pass
+- [ ] C-046i The folder `experiments/` does not come along. What is needed for tests is small and goes to `test/`

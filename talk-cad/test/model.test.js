@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -4092,6 +4092,23 @@ test('asking to print the model asks for an STL, and words about the part or a q
     assert.equal(printAsked(plain(said)), false, said);
   }
   for (const said of ['Save it as an STL', 'Save it for 3D printing']) assert.equal(printAsked(plain(said)), false, said);
+});
+
+test('two or more kinds of file in one sentence are read in the order said', () => {
+  const asked = (said) => filesAsked(withoutStart(plainWords(said)), null, said);
+  const cases = {
+    'stl step': ['Save it as an STL and a STEP', 'save it as STL and STEP.', 'Okay, can you save it as STL and STEP, please?', 'Yeah, save it as an S.T.L. and an S.T.E.P.', 'save it as s t l and s t e p', 'Save it as STL, STEP', 'Save it as both STL and STEP', 'save it both as an STL and as a STEP', 'Export the STL and STEP files', 'save it in STL and STEP format', 'Give me the STL and the STEP', 'I need an STL and a STEP file', 'Save it for printing and for Fusion', 'Save it for 3D printing and as a CAD file', 'save it as an STL and save it as a STEP', 'save it as an STL and also as a STEP'],
+    'step stl': ['save it as STEP and STL', 'save both the STEP and the STL', 'Save the step and the STL', 'Save the STEP, and the STL'],
+    'stl json': ['export the STL and the project', 'Export the STL and save my work'],
+    'step stl glb': ['Save it as STEP, STL and GLB', 'save it as STEP, STL, and GLB', 'save it as step stl and glb', 'Save the STEP, the STL and the GLB'],
+    'json film stl': ['Save the project, the animation and the STL', 'save the project, film and STL'],
+    'pieces step': ['Save the pieces side by side and the STEP'],
+  };
+  for (const [formats, sentences] of Object.entries(cases)) for (const said of sentences) assert.deepEqual(asked(said), formats.split(' '), said);
+  for (const said of ['Save the step and the hole', 'Save the hole and the step', 'Save it as an STL', 'Save the step', 'Save it as STL and 3MF', 'Save it as a 3MF and an STL', 'Save it as STL, STEP and PDF', 'Save it as STL and STL', 'Save it as an STL and make it wider', 'Save it as STL and STEP and make it wider', 'Save the video project', 'Save the video project and the STL', 'Save the step and the project box', "Don't save it as STL and STEP", 'STL and STEP', 'The STL and the STEP', 'Save it and the STL', 'Save both', 'Save it as phone stand and STL', 'Print it and save it as STEP', 'Both the step and the film are 3 mm high']) assert.equal(asked(said), null, said);
+  const work = { ...emptyPart(), features: [{ id: 'work', type: 'extrude' }] };
+  assert.deepEqual(filesAsked('save my work and the stl'), ['json', 'stl']);
+  assert.equal(filesAsked('save my work and the stl', work), null);
 });
 
 test('asking for each piece, or for the pieces separately, saves them apart, and to print them too', () => {

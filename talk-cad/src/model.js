@@ -3675,6 +3675,41 @@ export function fileAsked(plain, part = null) {
   return [...SAVE_AS, ...GIVE_ME, ...SAVE_FOR].find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 
+const LETTERS_KIND = ['step', 'stl', 'glb'].map((format) => FILE_KINDS[format]).join('|');
+// Speech recognition writes no commas: "save it as STEP STL and GLB". Only these kinds are split there, as "the video project" may be one thing.
+const NO_COMMA = new RegExp(`\\b(${LETTERS_KIND}) (?=(?:(?:an?|the|my) )?(?:${LETTERS_KIND})\\b)`, 'g');
+
+// The things listed in plain words, split at "and" and at the commas, which only `text` still has.
+function listedIn(plain, text) {
+  const wordsOf = (said) => said.split(' ').filter((w) => w !== 'and').join(' ');
+  const all = plainWords(text.replace(/,(?!\d)/g, ' and ')).split(' ');
+  const from = all.findIndex((w, i) => w !== 'and' && wordsOf(all.slice(i).join(' ')) === wordsOf(plain)); // plain words may have lost their start
+  const said = from < 0 ? plain : all.slice(from).join(' ');
+  return said.replace(NO_COMMA, '$1 and ').split(/(?:^| )and(?: also)?(?= |$)/).map((item) => item.trim()).filter(Boolean);
+}
+
+// The kinds of file, in the order said, when a whole sentence in plain words asks for two or more: ['stl', 'step'] for "save it as STL and STEP" or "save both the STL and the STEP".
+// Null for anything else, also when one of them is no kind of file that can be made. `text` is the sentence with its commas.
+// Each kind is read as if it were the only one: "the STL" in "export the STEP and the STL" is "export the STL".
+export function filesAsked(plain, part = null, text = plain) {
+  const items = listedIn(plain, text).map((item) => item.replace(/\bboth\b/, '').replace(/\b(file|format)s$/, '$1').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (items.length < 2) return null;
+  const start = items[0].split(' ');
+  const starts = start.map((_, i) => start.slice(0, start.length - 1 - i).join(' '));
+  // Beside another kind of file "the step" is one too, and "in STEP and STL format" says "format" once.
+  const ends = ['', ' file', ...(items.at(-1).endsWith('format') ? [' format'] : [])];
+  const formats = items.map((item, i) => {
+    for (const end of ends) for (const before of i ? starts : ['']) {
+      const alone = `${before} ${item}${end}`.trim();
+      const format = printAsked(alone) ? null : fileAsked(alone, part); // printing may need another file than the one named
+      if (format) return format;
+    }
+    return null;
+  });
+  const different = [...new Set(formats)];
+  return different.length > 1 && !different.includes(null) ? different : null;
+}
+
 // The kinds of file that one piece can be saved as.
 export const PIECE_FILES = ['step', 'stl', 'glb'];
 const ONE_PIECE = '(?:(?:only|just) )?the (?<piece>.+?)';

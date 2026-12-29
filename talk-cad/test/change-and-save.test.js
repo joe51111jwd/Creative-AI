@@ -57,6 +57,17 @@ test('the file is saved once the slot is built, and Claude is sent only the chan
   await idle();
 });
 
+test('two kinds of file after a change are both saved once it is built, with one sentence', async () => {
+  const before = files.length;
+  bench.answers = [[box('body', 60, 20, 'thick')]];
+  await type('give the lid a nicer shape and save it as STL and STEP');
+  await sent('give the lid a nicer shape');
+  await saved(before + 2);
+  assert.deepEqual(files.splice(before).map((file) => file.suggestedFilename()), ['lid.stl', 'lid.step']);
+  await said('Saved lid.stl and lid.step.');
+  await idle();
+});
+
 test('"never mind" before the answer cancels the file too', async () => {
   const answer = gate();
   bench.answers = [[{ wait: answer.opened }, slot('second', 15)]];

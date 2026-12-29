@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1526,6 +1526,7 @@ const COMMANDS = [
 const SAVE_COMMANDS = [
   [{ exec: (words) => printAsked(words) && fileAsked(words, s.part) }, (format) => saveAloud(format, null, true)],
   [{ exec: (words) => fileAsked(words, s.part) }, (format) => saveAloud(format)],
+  [{ exec: (words, text) => filesAsked(words, s.part, text) }, (formats) => saveAllAloud(formats)],
   [{ exec: fileRefused }, refuseFile],
   [{ exec: fileNamed }, (format) => saveAloud(format, whichPiece), () => Date.now() < whichFile],
   [/^(save|export|download)( (it|this|that|(the|this|my) (model|part|file)|((the|this|my) )?(?<name>design|whole thing|everything|all of it)))?( (to|on) (my|the|this) (computer|laptop|desktop|mac|pc))?$/, () => saveAloud(null), ({ groups: { name } }) => !name || !hasNamed(name, s.part)],
@@ -1757,7 +1758,9 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
     const refused = fileRefused(command);
     if (refused) askWhichFile(refused);
     else {
-      toSave.push({ format: fileAsked(command, s.part), toPrint: printAsked(command), ...pieceFileAsked(command, s.part), words, by: null });
+      const files = filesAsked(command, s.part, withFile[1])?.map((format) => ({ format }))
+        ?? [{ format: fileAsked(command, s.part), toPrint: printAsked(command), ...pieceFileAsked(command, s.part) }];
+      toSave.push(...files.map((file) => ({ ...file, words, by: null })));
       say('I will save it after this.');
     }
   }
@@ -2708,11 +2711,15 @@ async function saveIfReady() {
   const files = ready();
   toSave = toSave.filter((file) => !files.includes(file));
   const different = new Map();
-  for (const { format, piece, toPrint } of files) {
+  for (const { format, piece, toPrint, words } of files) {
     const key = `${kindToSave(format, piece, toPrint)} ${piece ?? ''}`;
-    different.set(key, { format, piece, toPrint: toPrint || different.get(key)?.toPrint });
+    different.set(key, { format, piece, toPrint: toPrint || different.get(key)?.toPrint, words });
   }
-  for (const { format, piece, toPrint } of different.values()) saveAloud(format, piece, toPrint);
+  for (const together of Map.groupBy(different.values(), ({ words }) => words).values()) {
+    const [{ format, piece, toPrint }] = together;
+    if (together.length > 1) saveAllAloud(together.map((file) => file.format));
+    else saveAloud(format, piece, toPrint);
+  }
 }
 
 // Forgets those files, as the change they were to come after failed.
@@ -2720,7 +2727,7 @@ function notSaved(which = () => true) {
   const lost = toSave.filter(which);
   if (!lost.length) return;
   toSave = toSave.filter((file) => !lost.includes(file));
-  say('The file was not saved.');
+  say(lost.length > 1 ? 'The files were not saved.' : 'The file was not saved.');
 }
 
 // The comparison they asked for meanwhile. Waiting sentences, and filling in a rough sketch, go first.
@@ -4503,64 +4510,105 @@ async function saveAloud(asked, piece = null, toPrint = false) {
   if (!format || (piece && !PIECE_FILES.includes(format))) {
     return askWhichFile(piece ? 'Say which: STEP, STL or GLB.' : 'Say which: STEP, STL, GLB or project.', piece);
   }
-  if (!piece && allHidden(format)) return say(ALL_HIDDEN);
-  if (format === 'pieces' && !(report?.bodies > 1)) return say('It is one piece, so save it as an STL.');
-  if (format === 'film' && !canFilm()) return say('No piece of it can move, so there is no film to save.');
-  if (format === 'film' && filmButton().disabled) return say('The film is already being made.');
+  const reason = whyNoFile(format, piece);
+  if (reason) return say(reason);
   say(format === 'film' ? PREPARING_FILM : 'Preparing the file.');
   await saveFile(format, true, piece, toPrint);
 }
 
+// Why this kind of file cannot be made of the part now, or nothing when it can.
+function whyNoFile(format, piece = null) {
+  if (!piece && allHidden(format)) return ALL_HIDDEN;
+  if (format === 'pieces' && !(report?.bodies > 1)) return 'It is one piece, so save it as an STL.';
+  if (format === 'film' && !canFilm()) return 'No piece of it can move, so there is no film to save.';
+  if (format === 'film' && filmButton().disabled) return 'The film is already being made.';
+  return '';
+}
+
 const PREPARING_FILM = 'Preparing the film.'; // its own words, so that its progress never covers what is said about another file
+const PREPARING_FILES = 'Preparing the files.';
+const FILE_TITLES = { step: 'the STEP', stl: 'the STL', glb: 'the GLB', json: 'the project', pieces: 'the pieces side by side', film: 'the film' };
 const OPEN_TO_PRINT = "To print it, open this file in your printer's own program.";
+const FILE_LIST = new Intl.ListFormat('en-GB'); // "a, b and c"
+const PIECES_TOGETHER = ' The pieces are side by side in one file.'; // "separately" may suggest several files
 let filesInMaking = 0;
 
-async function saveFile(format, aloud = false, piece = null, toPrint = false) {
-  whichFile = 0; // the menu answers it too
+// Saves several kinds of file asked for in one sentence, one after the other, and says how all of them went at the end.
+async function saveAllAloud(formats) {
+  if (!hasSteps(s.part)) return say(NOTHING_YET);
+  whichFile = 0;
+  const reasons = new Set(formats.map((format) => whyNoFile(format)).filter(Boolean));
+  const files = formats.filter((format) => !whyNoFile(format)).map((format) => fileNow(format, true));
+  if (!files.length) return say([...reasons].join(' '));
+  if (files.some(({ format }) => format === 'film')) filmButton().disabled = true; // no second one while the other files are made
   const note = $('save-result');
-  if (!piece && allHidden(format)) {
-    note.hidden = false;
-    note.textContent = ALL_HIDDEN;
-    return;
+  note.hidden = false;
+  note.textContent = 'Preparing the files';
+  say(PREPARING_FILES);
+  filesInMaking++;
+  const saved = [];
+  const failed = [];
+  for (const file of files) {
+    try {
+      saved.push({ ...file, ...(await writeFile(file, PREPARING_FILES)) });
+    } catch (e) {
+      const title = FILE_TITLES[file.format];
+      failed.push(e.code === 'declined' ? `did not save ${title}` : `could not save ${title}: ${e.message || e.code}`);
+    }
   }
-  // All of this now, as the part may change while the file is made.
+  const alike = Map.groupBy(saved, ({ what }) => what); // a project lacks nothing, while the other files may
+  const names = [...alike].map(([what, some]) => `${FILE_LIST.format(some.map(({ filename }) => filename))}${what}`).join(', and ');
+  const went = [names && `saved ${names}`, failed.join(', and ')].filter(Boolean).join(', but ');
+  const guesses = saved.find((file) => file.guesses)?.guesses;
+  const other = saved.map((file) => `${file.other}${file.format === 'pieces' ? PIECES_TOGETHER : ''}`).join('');
+  const later = saved[0]?.later ?? '';
+  const text = `${went[0].toUpperCase()}${went.slice(1)}.${other}${[...reasons, guesses].filter(Boolean).map((more) => ` ${more}`).join('')}${later}`;
+  note.textContent = text;
+  say(text);
+  filesInMaking--;
+  hideOldResult();
+}
+
+// All that a file needs from the part as it is now, as the part may change before and while the file is made.
+function fileNow(format, aloud, piece = null) {
   const alone = piece && pieceAlone(piece, s.part);
   const part = alone?.part ?? clone(s.part);
-  const unseen = alone?.steps.some(({ id }) => s.part.features.some((f) => f.id === id && f.off)); // nobody knows yet whether those can be built
-  let without = format === 'json' ? '' : alone ? lacking(alone.steps, []) : lacking();
-  // The menu shows the guesses, but it is closed when a file is asked for in words.
-  const guesses = aloud && !s.invented && !['json', 'film'].includes(format) ? guessesText(alone ? withoutHidden(part) : part) : '';
-  const later = notInYet();
+  return {
+    format,
+    piece,
+    part,
+    steps: alone?.steps,
+    unseen: alone?.steps.some(({ id }) => s.part.features.some((f) => f.id === id && f.off)), // nobody knows yet whether those can be built
+    without: format === 'json' ? '' : alone ? lacking(alone.steps, []) : lacking(),
+    // The menu shows the guesses, but it is closed when a file is asked for in words.
+    guesses: aloud && !s.invented && !['json', 'film'].includes(format) ? guessesText(alone ? withoutHidden(part) : part) : '',
+    later: notInYet(),
+    ...(format === 'json' && { project: { ...snapshot(), part }, views: [...camera.views] }),
+  };
+}
+
+// Makes the file and hands it to the browser. `line` is what the page said when it began, which the progress of a film may replace.
+async function writeFile({ format, piece, part, steps, unseen, without, project, views }, line = '') {
+  const note = $('save-result');
   const button = document.querySelector(`[data-save=${format}]`);
-  let told = 'Preparing the file';
-  let toldAloud = PREPARING_FILM;
-  note.hidden = false;
-  note.textContent = told;
+  let told = note.textContent;
+  let toldAloud = line;
   // Another file may be saved while a film is made, and what is said about that one stays. So does anything said since on the page.
   const progress = (share) => {
     const text = `Making the film: ${Math.floor(share * 100)}%`;
     if (note.textContent === told) note.textContent = told = text;
-    if (aloud && $('said').textContent === toldAloud) $('said').textContent = toldAloud = text; // not say(), which would log every step
+    if (line && $('said').textContent === toldAloud) $('said').textContent = toldAloud = text; // not say(), which would log every step
   };
   if (format === 'film') button.disabled = true;
-  // With the menu closed nobody sees the note, so the page says it instead. What was asked for in words
-  // is always answered on the line that said the file was being prepared.
-  const tell = (text, onPage) => {
-    note.textContent = text;
-    if (aloud) say(text);
-    else if (!$('save').open) onPage?.(text);
-  };
-  filesInMaking++;
   try {
     let data;
     let extension = format;
     if (format === 'json') {
-      const project = { ...snapshot(), pictures: await picturesToText(camera.views) };
-      data = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
+      data = new Blob([JSON.stringify({ ...project, pictures: await picturesToText(views) }, null, 2)], { type: 'application/json' });
     } else if (format === 'film') ({ blob: data, extension } = await filmPart(part, progress));
     else data = await engine.export(part, format);
-    if (unseen) without = lacking(alone.steps, [], (await engine.unseen(part)).problems);
-    const what = piece ? `, with only the ${piece}${without && ` but${without}`}` : without;
+    const lacks = unseen ? lacking(steps, [], (await engine.unseen(part)).problems) : without;
+    const what = piece ? `, with only the ${piece}${lacks && ` but${lacks}`}` : lacks;
     const filename = format === 'pieces' ? fileName({ name: `${part.name || 'part'} pieces` }, 'stl') : fileName(part, extension);
     if (globalThis.claude?.use) {
       const downloads = await globalThis.claude.use('downloads');
@@ -4571,15 +4619,39 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
-    const other = format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '';
-    const together = aloud && format === 'pieces' ? ' The pieces are side by side in one file.' : ''; // "separately" may suggest several files
+    return { filename, what, other: format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '' };
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function saveFile(format, aloud = false, piece = null, toPrint = false) {
+  whichFile = 0; // the menu answers it too
+  const note = $('save-result');
+  note.hidden = false;
+  if (!piece && allHidden(format)) {
+    note.textContent = ALL_HIDDEN;
+    return;
+  }
+  const file = fileNow(format, aloud, piece);
+  note.textContent = 'Preparing the file';
+  // With the menu closed nobody sees the note, so the page says it instead. What was asked for in words
+  // is always answered on the line that said the file was being prepared.
+  const tell = (text, onPage) => {
+    note.textContent = text;
+    if (aloud) say(text);
+    else if (!$('save').open) onPage?.(text);
+  };
+  filesInMaking++;
+  try {
+    const { filename, what, other } = await writeFile(file, aloud ? PREPARING_FILM : '');
+    const together = aloud && format === 'pieces' ? PIECES_TOGETHER : '';
     const next = toPrint ? ` ${OPEN_TO_PRINT}` : '';
-    tell(`Saved ${filename}${what}.${other}${together}${next}${guesses && ` ${guesses}`}${later}`, say);
+    tell(`Saved ${filename}${what}.${other}${together}${next}${file.guesses && ` ${file.guesses}`}${file.later}`, say);
   } catch (e) {
     if (e.code === 'declined') tell('Not saved.');
     else tell(`Could not save: ${e.message || e.code}.`, problem);
   } finally {
-    button.disabled = false;
     filesInMaking--;
     hideOldResult();
   }

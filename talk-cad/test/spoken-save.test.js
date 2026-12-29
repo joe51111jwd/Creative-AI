@@ -52,6 +52,39 @@ test('typing "save it as an STL" saves the model on screen and asks Claude nothi
   assert.equal(bench.asked.length, 0);
 });
 
+test('"save it as STL and STEP" saves both files and names them in one sentence', async () => {
+  const files = [];
+  const count = (file) => files.push(file.suggestedFilename());
+  bench.page.on('download', count);
+  const guesses = 'Bottom holes from front edge and back hole height are still guesses.';
+  await type('save it as STL and STEP');
+  await said(`Saved shelf-bracket.stl and shelf-bracket.step. ${guesses}`);
+  await wait(500); // for one too many
+  assert.deepEqual(files.splice(0), ['shelf-bracket.stl', 'shelf-bracket.step']);
+  await type('save the pieces side by side, the project and the STL');
+  await said(`Saved shelf-bracket.json and shelf-bracket.stl. It is one piece, so save it as an STL. ${guesses}`);
+  await wait(2700); // longer than the page waits before it sends words
+  assert.deepEqual(files, ['shelf-bracket.json', 'shelf-bracket.stl']);
+  bench.page.off('download', count);
+  assert.equal(bench.asked.length, 0);
+});
+
+test('when one of two files fails, the sentence names the one that was saved and the one that was not', async () => {
+  await bench.page.evaluate(() => {
+    const make = URL.createObjectURL;
+    let made = 0;
+    URL.createObjectURL = (data) => {
+      if (made++) return make.call(URL, data);
+      throw new Error('the disk is full');
+    };
+  });
+  const saved = bench.page.waitForEvent('download');
+  await type('save both the STEP and the project');
+  assert.equal((await saved).suggestedFilename(), 'shelf-bracket.json');
+  await said('Saved shelf-bracket.json, but could not save the STEP: the disk is full.');
+  assert.equal(bench.asked.length, 0);
+});
+
 test('a kind of file alone answers which one to save, and leaves the example on screen', async () => {
   const saved = bench.page.waitForEvent('download');
   await type('Save it');

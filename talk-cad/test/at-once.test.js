@@ -496,8 +496,8 @@ test('once they have turned a piece of the later answer by hand, the first goes 
   await say(['groove', 'post']);
   gates.post.open();
   await idsAre('body', 'post', 'lid');
-  await until(() => document.querySelector('#joints input'));
-  await bench.page.locator('#joints input').evaluate((input) => {
+  await until(() => document.querySelector('#joints [type=range]'));
+  await bench.page.locator('#joints [type=range]').evaluate((input) => {
     input.value = 40;
     for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true }));
   });
@@ -512,7 +512,7 @@ test('once they have turned a piece of the later answer by hand, the first goes 
   await newBlock();
 });
 
-const turnTo = (value) => bench.page.locator('#joints input').evaluate((input, to) => {
+const turnTo = (value) => bench.page.locator('#joints [type=range]').evaluate((input, to) => {
   input.value = to;
   for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true }));
 }, value);
@@ -528,7 +528,7 @@ async function hingedBlock() {
   bench.quicks = [];
   await speak('It is a small flat block with a lid.');
   await idsAre('body', 'lid');
-  await until(() => document.querySelector('#rough-tag').hidden && document.querySelector('#joints input'));
+  await until(() => document.querySelector('#rough-tag').hidden && document.querySelector('#joints [type=range]'));
   await idle();
 }
 async function undoShows(...states) {

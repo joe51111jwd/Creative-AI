@@ -59,7 +59,7 @@ test('dragging the slider turns the model live, without moving the view, as one 
   const before = await place();
   await drag(0.5, 1);
   await dimsAre(...OPEN);
-  assert.equal(await bench.page.locator('#joints output').innerText(), '90°');
+  assert.equal(await bench.page.locator('#joints [type=text]').inputValue(), '90°');
   await bench.page.mouse.up();
   await wait(700);
   await drag(0);
@@ -142,7 +142,7 @@ test('"close the lid" moves only the lid, and the name of the part moves every h
     { joint: { id: 'top_hinge', group: 'top', axis: '-Y', at: [-12, 0, 9], min: 0, max: 45, now: 0 } },
   ]];
   await speak('There is a lid and a top on it as well.');
-  const angles = (...want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => i.value).join() === w, want.join());
+  const angles = (...want) => until((w) => [...document.querySelectorAll('#joints [type=range]')].map((i) => i.value).join() === w, want.join());
   await angles(90, 60, 0);
   await idle();
   const from = wordsSent();
@@ -166,7 +166,7 @@ test('"open it" leaves a sliding piece where it is, and "open the pusher" moves 
     { joint: { id: 'pusher_slide', type: 'slide', group: 'pusher', axis: '+X', min: 0, max: 30, now: 15 } },
   ]];
   await speak('A base with a lid and a pusher inside.');
-  const places = (...want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => i.value).join() === w, want.join());
+  const places = (...want) => until((w) => [...document.querySelectorAll('#joints [type=range]')].map((i) => i.value).join() === w, want.join());
   await places(0, 15);
   await idle();
   const from = wordsSent();
@@ -193,7 +193,7 @@ test('"close it" and "straighten the arm" bring an arm back to its middle, as on
     joint('grip', 'gripper', [-2, 0, 13], { min: 0, max: 40, now: 20 }),
   ]];
   await speak('A robot arm with an elbow and a gripper.');
-  const places = (...want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => i.value).join() === w, want.join());
+  const places = (...want) => until((w) => [...document.querySelectorAll('#joints [type=range]')].map((i) => i.value).join() === w, want.join());
   await places(-45, 30, 20);
   await idle();
   const from = wordsSent();
@@ -214,7 +214,7 @@ test('"bend the elbow a bit" moves the joint at once, and one undo takes it back
   await sent('An arm with an elbow.', [
     block('foot', 40, 20, 5), block('fore', 30, 10, 4, { group: 'forearm', at: [0, 0, 5] }), { joint: { ...lid, id: 'elbow', group: 'forearm', at: [-15, 0, 5], min: -60, max: 60 } },
   ]);
-  const at = (want) => until((w) => document.querySelector('#joints input')?.value === w, String(want));
+  const at = (want) => until((w) => document.querySelector('#joints [type=range]')?.value === w, String(want));
   await at(0);
   await idle();
   const from = wordsSent();
@@ -231,7 +231,7 @@ test('"bend the elbow a bit" moves the joint at once, and one undo takes it back
 });
 
 test('"raise the elbow 20 degrees" lifts the piece at once, whichever way its hinge turns, and one undo takes it back', async () => {
-  const at = (want) => until((w) => document.querySelector('#joints input')?.value === w, String(want));
+  const at = (want) => until((w) => document.querySelector('#joints [type=range]')?.value === w, String(want));
   for (const [axis, up] of [['-Y', 20], ['+Y', -20]]) {
     await idle();
     await bench.page.click('#new');
@@ -344,7 +344,7 @@ test('words that changed only a joint are asked once more when the pictures land
   await slider().waitFor();
   for (let i = 0; i < 80 && looks() === from; i++) await wait(50);
   await speak('It only goes halfway.');
-  await until(() => document.querySelector('#joints input').max === '45');
+  await until(() => document.querySelector('#joints [type=range]').max === '45');
   await until(() => document.querySelectorAll('.dim')[1].textContent === '24 mm');
   for (let i = 0; i < 50 && bench.answers.length; i++) await wait(100);
   assert.equal(bench.answers.length, 0, 'the words were asked for again');
@@ -353,7 +353,7 @@ test('words that changed only a joint are asked once more when the pictures land
 });
 
 const arm = block('top', 30, 10, 4, { group: 'arm', at: [-5, 0, 5] });
-const maxIs = (want) => until((w) => document.querySelector('#joints input').max === w, String(want));
+const maxIs = (want) => until((w) => document.querySelector('#joints [type=range]').max === w, String(want));
 const stepNames = () => bench.page.locator('#steps li').evaluateAll((rows) => rows.map((r) => r.dataset.step));
 async function removeStep(id) {
   await bench.page.evaluate(() => (document.querySelector('#steps-box').open = true));
@@ -389,7 +389,7 @@ test('an angle set by hand or by voice during an answer is kept, and the next re
   await idle();
 
   await sent('Open it only a little.', [{ joint: { ...lid, max: 60, now: 20 } }]);
-  await until(() => document.querySelector('#joints input').value === '20');
+  await until(() => document.querySelector('#joints [type=range]').value === '20');
   await idle();
 });
 
@@ -468,7 +468,7 @@ test('a slide reads as a length in the unit of the page, and opens, closes and u
     block('knob', 4, 4, 4, { group: 'knob', at: [15, 0, 5] }),
     { joint: { id: 'pusher', type: 'slide', group: 'knob', axis: '+X', min: 0, max: 30, now: 12 } },
   ]);
-  const reads = (...want) => until((w) => [...document.querySelectorAll('#joints output')].map((o) => o.textContent).join() === w, want.join());
+  const reads = (...want) => until((w) => [...document.querySelectorAll('#joints [type=text]')].map((o) => o.value).join() === w, want.join());
   const pusher = bench.page.getByLabel('pusher', { exact: true });
   const aloud = (input) => input.getAttribute('aria-valuetext');
   await reads('45°', '12 mm');
@@ -512,7 +512,7 @@ test('"open it halfway" and "open the lid to 45 degrees" act at once, each as on
     block('tray', 4, 4, 4, { group: 'drawer', at: [15, 0, 5] }),
     { joint: { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '+X', min: 0, max: 40, now: 0 } },
   ]);
-  const places = (...want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => i.value).join() === w, want.join());
+  const places = (...want) => until((w) => [...document.querySelectorAll('#joints [type=range]')].map((i) => i.value).join() === w, want.join());
   await places(0, 0);
   await idle();
   const from = wordsSent();
@@ -554,7 +554,7 @@ test('"turn the crank 90 degrees" adds to where it stands, "to 45 degrees" is a 
   await sent('A base with a crank.', [
     block('base', 40, 20, 5), block('arm', 30, 10, 4, { group: 'crank', at: [-5, 0, 5] }), { joint: { ...lid, id: 'crank_hinge', group: 'crank', max: 360 } },
   ]);
-  const at = (want) => until((w) => document.querySelector('#joints input')?.value === w, String(want));
+  const at = (want) => until((w) => document.querySelector('#joints [type=range]')?.value === w, String(want));
   await at(0);
   await idle();
   const from = wordsSent();
@@ -595,7 +595,7 @@ test('"close the lid halfway", "shut the lid" and "swing the lid open" act at on
     ['Flip it open.', '90', 'It is open.'],
   ]) {
     await speak(words);
-    await until((a) => document.querySelector('#joints input').value === a, at);
+    await until((a) => document.querySelector('#joints [type=range]').value === a, at);
     await answered(answer);
   }
   assert.equal(wordsSent(), from, 'none of it went to Claude');
@@ -704,7 +704,7 @@ test('"open the lid and the drawer" moves both at once, and one undo closes both
     block('base', 40, 20, 5), block('cover', 30, 10, 4, { group: 'lid', at: [-5, 0, 5] }), block('tray', 10, 10, 2, { group: 'drawer', at: [15, 0, 5] }),
     { joint: { ...lid, id: 'lid_hinge', group: 'lid' } }, { joint: { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '+X', min: 0, max: 30, now: 0 } },
   ]);
-  const places = (...want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => i.value).join() === w, want.join());
+  const places = (...want) => until((w) => [...document.querySelectorAll('#joints [type=range]')].map((i) => i.value).join() === w, want.join());
   await places(0, 0);
   await idle();
   const from = wordsSent();

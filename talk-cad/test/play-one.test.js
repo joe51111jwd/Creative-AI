@@ -7,10 +7,10 @@ const block = (id, w, h, depth, more) => ({ feature: { id, type: 'extrude', dept
 const reads = (want) => until((w) => document.querySelector('#play').textContent === w, want);
 // How far each slider gets, the lid's and then the drawer's, while a round goes by.
 const ways = (ms = 4500) => bench.page.evaluate((long) => new Promise((ok) => {
-  const seen = [...document.querySelectorAll('#joints input')].map(() => [Infinity, -Infinity]);
+  const seen = [...document.querySelectorAll('#joints [type=range]')].map(() => [Infinity, -Infinity]);
   const end = performance.now() + long;
   const look = (t) => {
-    document.querySelectorAll('#joints input').forEach((input, i) => {
+    document.querySelectorAll('#joints [type=range]').forEach((input, i) => {
       const at = Number(input.value);
       seen[i] = [Math.min(seen[i][0], at), Math.max(seen[i][1], at)];
     });
@@ -29,7 +29,7 @@ test('a box with a lid and a drawer that stands a bit open', async () => {
     { joint: { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '-Y', min: 0, max: 30, now: 12 } },
   ]];
   await speak('It is a box with a lid and a drawer.');
-  await until(() => document.querySelectorAll('#joints input').length === 2);
+  await until(() => document.querySelectorAll('#joints [type=range]').length === 2);
   await idle();
   await bench.page.locator('#play').waitFor();
 });

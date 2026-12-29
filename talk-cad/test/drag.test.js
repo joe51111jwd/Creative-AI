@@ -26,7 +26,7 @@ openPage(() => {
       g.drawImage(document.querySelector('#view'), 0, 0, 320, 200);
       return small.toDataURL();
     };
-    const places = () => Object.fromEntries([...document.querySelectorAll('#joints input')].map((i) => [i.id.replace('joint-', ''), i.valueAsNumber]));
+    const places = () => Object.fromEntries([...document.querySelectorAll('#joints [type=range]')].map((i) => [i.id.replace('joint-', ''), i.valueAsNumber]));
     const seen = [];
     window.builds = [];
     window.writes = [];
@@ -36,7 +36,7 @@ openPage(() => {
       move(i);
       last = performance.now();
       await frame(); // after the view has drawn, as it asked for this frame first
-      seen.push({ picture: look(), places: places(), number: document.querySelector('#joints output').textContent });
+      seen.push({ picture: look(), places: places(), number: document.querySelector('#joints [type=text]').value });
     }
     return { seen, last, builds: window.builds.length, writes: window.writes.length };
   };
@@ -45,7 +45,7 @@ openPage(() => {
 const kept = () => bench.page.evaluate(() => Object.fromEntries(JSON.parse(localStorage.getItem('talk-cad')).part.joints.map((j) => [j.id, j.now])));
 const different = (list) => new Set(list).size;
 const closed = async () => {
-  await until(() => [...document.querySelectorAll('#joints input')].every((i) => i.valueAsNumber === 0));
+  await until(() => [...document.querySelectorAll('#joints [type=range]')].every((i) => i.valueAsNumber === 0));
   assert.ok(Object.values(await kept()).every((now) => now === 0), 'the store has the old position too');
 };
 // Drags the slider of the crank through 20 positions, 4 degrees apart.

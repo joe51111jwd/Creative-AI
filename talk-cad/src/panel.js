@@ -1,5 +1,5 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
-import { faultPieces, faultsShown, formatSize, inUnit, isBody, isLength, jointStep, paramsUsed, shownSize, typedSize } from './model.js';
+import { faultPieces, faultsShown, formatSize, inUnit, isBody, isLength, jointStep, paramsUsed, shownSize, typedPlace, typedSize } from './model.js';
 import { jointsByHand } from './linkage.js';
 import { shadesOf } from './shades.js';
 
@@ -225,13 +225,16 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     return el('li', {}, el('span', { textContent: text }), remove);
   }
 
-  // Sets a slider and its number to where the joint stands.
-  function standJoint(row, j, now, units) {
-    const [, , input, out] = row.children;
+  // Sets a slider and the box beside it to where the joint stands. While they type in the box, only its default value follows.
+  // An angle is in whole degrees while it moves, and to a tenth at rest.
+  function standJoint(row, j, now, units, rests = false) {
+    const [, , input, box] = row.children;
     const slides = j.type === 'slide';
+    const angle = rests ? +now.toFixed(1) : Math.round(now);
     input.value = now;
-    out.textContent = slides ? inUnit(now, units) : `${Math.round(now)}°`;
-    input.setAttribute('aria-valuetext', slides ? out.textContent : `${Math.round(now)} degrees`);
+    box.defaultValue = slides ? inUnit(now, units) : `${angle}°`;
+    if (box !== document.activeElement) box.value = box.defaultValue;
+    input.setAttribute('aria-valuetext', slides ? box.defaultValue : `${angle} degrees`);
   }
 
   // Moves the sliders alone, with the joints at `values`, by id, until the next draw().
@@ -249,21 +252,22 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     list.hidden = !joints.length;
     if (joints.map((j) => j.id).join() !== [...list.children].map((row) => row.dataset.joint).join()) list.replaceChildren(...joints.map(jointRow));
     joints.forEach((j, i) => {
-      const [swatch, , input, out] = list.children[i].children;
+      const [swatch, , input, box] = list.children[i].children;
       drawSwatch(swatch, j.piece, shades);
       list.children[i].className = j.type === 'slide' ? 'slide' : '';
       Object.assign(input, { min: j.min, max: j.max, step: jointStep(j) });
-      standJoint(list.children[i], j, j.now, units);
-      drawJointProblems(list.children[i], out, problems.filter((p) => p.id === j.id));
+      box.setAttribute('aria-label', `${j.type === 'slide' ? 'Distance' : 'Angle'} of the ${j.id.replaceAll('_', ' ')}`);
+      standJoint(list.children[i], j, j.now, units, true);
+      drawJointProblems(list.children[i], box, problems.filter((p) => p.id === j.id));
     });
   }
 
   // Left alone while they stay the same, so a press on the button outlasts a change to the part.
-  function drawJointProblems(row, out, problems) {
+  function drawJointProblems(row, box, problems) {
     const told = JSON.stringify(problems.map((p) => [p.text, p.stop]));
     if (row.dataset.told === told) return;
     row.dataset.told = told;
-    while (out.nextSibling) out.nextSibling.remove();
+    while (box.nextSibling) box.nextSibling.remove();
     row.append(...problems.map((p) => {
       const line = el('div', { className: 'told' }, el('em', { textContent: p.text }));
       if (p.stop) line.append(el('button', { textContent: 'Stop it there', onclick: () => onStop(p.id) }));
@@ -296,9 +300,34 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
       begun = true;
     };
     input.onchange = () => dragged && onRest(); // a held key also ends in this, at every step
-    const row = el('li', {}, swatch, el('label', { htmlFor: input.id, textContent: id.replaceAll('_', ' ') }), input, el('output', { htmlFor: input.id }));
+    const row = el('li', {}, swatch, el('label', { htmlFor: input.id, textContent: id.replaceAll('_', ' ') }), input, placeBox(id));
     row.dataset.joint = id;
     return row;
+  }
+
+  // Where the joint stands, to type over. What is no angle or length leaves the joint alone.
+  function placeBox(id) {
+    const box = el('input', { type: 'text', autocomplete: 'off', spellcheck: false });
+    let before; // its text when they went into it
+    box.onfocus = () => {
+      before = box.value;
+      box.select();
+    };
+    box.onkeydown = (e) => {
+      if (e.key === 'Escape') box.value = before;
+      if (e.key === 'Enter' || e.key === 'Escape') box.blur();
+    };
+    box.onchange = () => {
+      const joint = () => jointsByHand(last.part).find((j) => j.id === id); // an answer may have taken it away
+      const to = box.value === before || !joint() ? null : typedPlace(box.value, joint(), last.units);
+      if (to === null) return;
+      onGrab(); // stops the playing, which may move the joint
+      if (joint()?.now === to) return;
+      onTurn(id, to, true);
+      onRest();
+    };
+    box.onblur = () => (box.value = box.defaultValue);
+    return box;
   }
 
   // The shade of each group, or null while fewer than two of them are to be seen.

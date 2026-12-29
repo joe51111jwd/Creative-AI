@@ -11,15 +11,15 @@ openPage(() => {
   };
 });
 const block = (id, w, h, depth, more) => ({ feature: { id, type: 'extrude', depth, shape: { kind: 'rect', w, h }, ...more } });
-const slider = () => bench.page.locator('#joints input');
+const slider = () => bench.page.locator('#joints [type=range]');
 const now = async () => Number(await slider().inputValue());
 const play = () => bench.page.click('#play');
 const undo = () => bench.page.click('#undo');
 const builds = () => bench.page.evaluate(() => window.builds);
 const reads = (want) => until((w) => document.querySelector('#play').textContent === w, want);
-const nowIs = (want) => until((w) => document.querySelector('#joints input').value === w, String(want));
+const nowIs = (want) => until((w) => document.querySelector('#joints [type=range]').value === w, String(want));
 const between = (low, high) => until(([a, b]) => {
-  const at = Number(document.querySelector('#joints input').value);
+  const at = Number(document.querySelector('#joints [type=range]').value);
   return at > a && at < b;
 }, [low, high]);
 const savedNow = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part.joints[0].now);
@@ -68,7 +68,7 @@ test('it goes to the start, opens the lid and closes it again, and nothing is bu
   await reads('Stop');
   await between(-1, 2);
   await between(80, 91);
-  assert.match(await bench.page.locator('#joints output').innerText(), /^(8|9)\d°$/);
+  assert.match(await bench.page.locator('#joints [type=text]').inputValue(), /^(8|9)\d°$/);
   await between(-1, 10);
   await between(40, 91);
   assert.equal(await builds(), before, 'no build for the frames');
@@ -136,7 +136,7 @@ test('taking hold of the lid stops it too, and pulling it on is the same undo st
   await reads('Play');
   const at = await staysPut();
   await bench.page.mouse.move(x + width / 2, y + height / 2 - 40, { steps: 5 });
-  await until((from) => Number(document.querySelector('#joints input').value) > from + 3, at);
+  await until((from) => Number(document.querySelector('#joints [type=range]').value) > from + 3, at);
   await bench.page.mouse.up();
   await undo();
   await nowIs(30);
@@ -170,7 +170,7 @@ const reaches = async (words) => {
 };
 // How long the lid takes on its way up from 20 to 70 degrees.
 const wayUp = () => bench.page.evaluate(() => new Promise((ok) => {
-  const input = document.querySelector('#joints input');
+  const input = document.querySelector('#joints [type=range]');
   let low = false;
   let began = null;
   const look = (t) => {
@@ -184,7 +184,7 @@ const wayUp = () => bench.page.evaluate(() => new Promise((ok) => {
 }));
 // The furthest the lid gets from one frame to the next, beyond what `fastest` degrees a second allows, while `words` are said.
 const jumpAt = (words, fastest) => bench.page.evaluate(([text, most]) => new Promise((ok) => {
-  const input = document.querySelector('#joints input');
+  const input = document.querySelector('#joints [type=range]');
   let before = null;
   let jump = 0;
   const end = performance.now() + 700;
@@ -265,7 +265,7 @@ test('a change that lands meanwhile plays on with the new round, until nothing m
   await play();
   bench.answers = [[{ joint: { id: 'lid_hinge', group: 'lid', axis: '-X', at: [0, 20, 16], min: 0, max: 40, now: 0 } }]];
   await speak('The lid stops much earlier than that.');
-  await until(() => document.querySelector('#joints input').max === '40');
+  await until(() => document.querySelector('#joints [type=range]').max === '40');
   await reads('Stop');
   await between(-1, 3);
   await between(35, 41);

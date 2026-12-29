@@ -44,7 +44,7 @@ async function overtakeIt(answer = []) {
   const asked = bench.asked.length;
   await speak('there is one more on the left');
   await comes(() => bench.asked.length > asked);
-  await until(() => document.querySelectorAll('#joints input').length === 1);
+  await until(() => document.querySelectorAll('#joints [type=range]').length === 1);
 }
 // Lets the answer in which `name` stands end, while the words that overtook it are still being answered.
 async function ends(answer, name) {
@@ -106,7 +106,7 @@ test('one that fills in a rough sketch leaves what words have changed on it sinc
   await idle();
   await speak('And there is something on the back');
   // They turn a joint of the answer that is still running, so that can't be taken out for the fill to go in beneath it.
-  const joint = bench.page.locator('#joints input');
+  const joint = bench.page.locator('#joints [type=range]');
   await joint.waitFor();
   await joint.fill('5');
   await ends(fill, 'fromfill');

@@ -86,13 +86,13 @@ test('a piece keeps its colour in both when another one goes', async () => {
 });
 
 test('the swatches go and come back in the kept rows with the second piece', async () => {
-  await bench.page.evaluate(() => (window.kept = document.querySelector('#joints input')));
+  await bench.page.evaluate(() => (window.kept = document.querySelector('#joints [type=range]')));
   const before = await rows();
   await press('box', 'Hide');
   assert.deepEqual(await rows(), { hinge: null, box: null, cover: null, rim: null });
   await press('box', 'Show');
   assert.deepEqual(await rows(), before);
-  assert.ok(await bench.page.evaluate(() => window.kept === document.querySelector('#joints input')), 'the slider is the same one');
+  assert.ok(await bench.page.evaluate(() => window.kept === document.querySelector('#joints [type=range]')), 'the slider is the same one');
 });
 
 const lidWithPost = (y, now) => ({
@@ -106,7 +106,7 @@ const tell = async (words) => {
   await bench.page.press('#words', 'Enter');
 };
 const stopButton = () => bench.page.getByRole('button', { name: 'Stop it there' });
-const slider = () => bench.page.locator('#joints input').evaluate((i) => ({ max: Number(i.max), now: Number(i.value) }));
+const slider = () => bench.page.locator('#joints [type=range]').evaluate((i) => ({ max: Number(i.max), now: Number(i.value) }));
 
 test('a piece that runs into another says so beside its slider, and not in the steps', async () => {
   await open(lidWithPost(45, 150));
@@ -122,7 +122,7 @@ test('the place where it runs into the other becomes the end of its joint, by th
   for (const way of ways) {
     assert.deepEqual(await slider(), { max: 170, now: 150 });
     await way();
-    await until((max) => Number(document.querySelector('#joints input').max) === max, at);
+    await until((max) => Number(document.querySelector('#joints [type=range]').max) === max, at);
     assert.deepEqual(await slider(), { max: at, now: at });
     assert.equal(await bench.page.locator('#joints em').count(), 0, 'the message goes');
     assert.equal(await stopButton().count(), 0);
@@ -137,7 +137,7 @@ test('an answer that was under way does not take the new end away, whether the p
   for (const now of [0, 150]) {
     const part = lidWithPost(45, now);
     await open(part);
-    await until((v) => Number(document.querySelector('#joints input').value) === v, now);
+    await until((v) => Number(document.querySelector('#joints [type=range]').value) === v, now);
     await told();
     const held = gate();
     bench.answers.push([{ say: 'The lid gets a new pivot.' }, { wait: held.opened }, { joint: { ...part.joints[0], at: [0, 20, 19] } }, { note: 'The pivot sits lower.' }]);
@@ -154,7 +154,7 @@ test('an answer that was under way does not take the new end away, whether the p
 
 test('pieces that are in each other from the start get no button', async () => {
   await open(lidWithPost(22, 0));
-  await until(() => document.querySelector('#joints input').value === '0' && !document.querySelector('#joints em'));
+  await until(() => document.querySelector('#joints [type=range]').value === '0' && !document.querySelector('#joints em'));
   await told();
   assert.equal(await stopButton().count(), 0);
 });

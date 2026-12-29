@@ -116,10 +116,10 @@ test('the fixed body stays and turns the view, and the lid keeps to its hinge', 
   assert.notEqual(await place(), view);
   assert.deepEqual(await stands(), {});
   await drag((await front(120, 24)).spot(0, 22), 0, -80);
-  await until(() => Number(document.querySelector('#joints input').value) > 5);
+  await until(() => Number(document.querySelector('#joints [type=range]').value) > 5);
   assert.equal(await button().isVisible(), false);
   await bench.page.click('#undo');
-  await until(() => document.querySelector('#joints input').value === '0');
+  await until(() => document.querySelector('#joints [type=range]').value === '0');
 });
 
 test('a piece goes back when its group is gone, and Inside puts all back', async () => {
@@ -155,24 +155,24 @@ test('a drawer pulled past its end comes free, and pushed against its other end 
   await drag(spot(0, 15), -100, 0);
   assert.equal(await button().isVisible(), false);
   await drag(spot(0, 15), 5 * scale + 10, 0);
-  await until(() => document.querySelector('#joints input').value === '5');
+  await until(() => document.querySelector('#joints [type=range]').value === '5');
   assert.equal(await button().isVisible(), false, 'a little past its end is still its end');
   // The model follows the slider once it is built again, and the next drag starts from where it stands.
   const wide = (want) => until((w) => document.querySelector('.dim').textContent === w, want);
   await wide('45 mm');
   await bench.page.click('#undo');
-  await until(() => document.querySelector('#joints input').value === '0');
+  await until(() => document.querySelector('#joints [type=range]').value === '0');
   await wide('40 mm');
   await drag(spot(0, 15), 5 * scale + 80, -60);
   await button().waitFor();
-  await until(() => document.querySelector('#joints input').value === '5');
+  await until(() => document.querySelector('#joints [type=range]').value === '5');
   const { drawer, fixed } = await stands();
   near(drawer.at[0], 80 / scale);
   assert.ok(drawer.at[2] > 0);
   assert.deepEqual(fixed, HOME);
   await speak('Put the drawer back.');
   await button().waitFor({ state: 'hidden' });
-  assert.equal(await bench.page.locator('#joints input').inputValue(), '5', 'its joint is left as it was');
+  assert.equal(await bench.page.locator('#joints [type=range]').inputValue(), '5', 'its joint is left as it was');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

@@ -1908,6 +1908,18 @@ export function typedSize(text, { decimalComma = false, size = null, shownIn = n
   return meant === null ? null : { value, unit: meant };
 }
 
+// Where what was typed beside the slider of joint `j` puts it, between its ends, or null unless all of it was understood.
+// An angle for a hinge. For a slide a length, in `unit` when none was typed.
+export function typedPlace(text, j, unit) {
+  const [, minus, rest] = /^\s*([-−]?)\s*(.*)$/.exec(text);
+  const read = /^[-−]/.test(rest) ? null : typedSize(rest, { decimalComma: true });
+  if (!read) return null;
+  const given = read.unit ?? (j.type === 'slide' ? unit : 'deg');
+  if (isLength({ unit: given }) !== (j.type === 'slide')) return null;
+  const to = +toBase(minus ? -read.value : read.value, given).toFixed(4);
+  return Math.min(Math.max(to, j.min), j.max);
+}
+
 const FILLER = new Set('the a an is are its it it\'s this that make set change to at be should now so ok okay um uh and of actually about exactly equals equal measures measure measured measuring reads just please let\'s'.split(' '));
 
 // "Is the width 40", "okay, so should the wall be 5". Other question words are no filler, so they go to Claude anyway.

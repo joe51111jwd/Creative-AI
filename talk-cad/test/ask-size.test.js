@@ -171,9 +171,9 @@ test('how far a piece goes is answered with no request, and a name that fits two
   const ties = [{ id: 'mesh', joints: ['crank_hinge', 'gear_hinge'], ratio: 0.5 }, { id: 'push', joints: ['crank_hinge', 'piston_slide'], follows: [[0, 0], [180, 50.8], [360, 0]] }];
   const part = { name: 'Case', named: true, params: {}, features, joints, ties, notes: [] };
   await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
-  await until(() => document.querySelectorAll('#joints input').length > 0);
+  await until(() => document.querySelectorAll('#joints [type=range]').length > 0);
   await type('show it in inches');
-  const state = () => bench.page.evaluate(() => [document.querySelector('#undo').outerHTML, ...[...document.querySelectorAll('#joints input')].map((i) => i.value)]);
+  const state = () => bench.page.evaluate(() => [document.querySelector('#undo').outerHTML, ...[...document.querySelectorAll('#joints [type=range]')].map((i) => i.value)]);
   const shown = await state();
   const before = bench.asked.length + bench.quick.length;
   for (const [words, answer] of [

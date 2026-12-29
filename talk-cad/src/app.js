@@ -277,7 +277,7 @@ const engine = createEngine({
   onBuilt(out, part, still, theirs) {
     const same = early?.shape === shapeOf(part);
     if (early && !same && early.shape === shapeOf(s.part)) return; // asked for before that part was opened, whose own build follows
-    viewer.show(out, still || same || Boolean(player) || viewer.pulling || Boolean(document.querySelector('#joints input:active')), jointsOf(part), placedJoints(part));
+    viewer.show(out, still || same || Boolean(player) || viewer.pulling || Boolean(document.querySelector('#joints [type=range]:active')), jointsOf(part), placedJoints(part));
     built = part;
     builtMesh = out;
     keptMesh.changed();
@@ -6238,7 +6238,7 @@ function pictureSoon() {
 // Only of the part as it is stored, which another tab may have replaced, and as the view shows it.
 function keepPicture() {
   if (lastOne || s.example || !changedAt || !hasSteps(s.part)) return;
-  if (engine.busy() || player || viewer.dragging || document.querySelector('#joints input:active')) return pictureSoon();
+  if (engine.busy() || player || viewer.dragging || document.querySelector('#joints [type=range]:active')) return pictureSoon();
   if (store.get(STORE)?.time !== changedAt || JSON.stringify([built?.features, built?.params]) !== stepsAndSizes()) return;
   const image = viewer.thumbnail(PICTURE_MOST);
   if (image) store.set(PICTURE_STORE, { time: changedAt, image });

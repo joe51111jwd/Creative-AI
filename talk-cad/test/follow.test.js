@@ -38,7 +38,7 @@ test('a box with a lid is built', async () => {
       return high;
     };
     window.turnTo = (deg) => {
-      const input = document.querySelector('#joints input');
+      const input = document.querySelector('#joints [type=range]');
       input.value = deg;
       input.dispatchEvent(new Event('input', { bubbles: true }));
     };
@@ -92,7 +92,7 @@ test('a build that comes in during a movement does not take the lid back', async
     for (let deg = 41.5, i = 0; i < 60; i++) {
       window.turnTo(Math.round(deg += 0.5));
       await new Promise((ok) => requestAnimationFrame(ok));
-      seen.push([Number(document.querySelector('#joints input').value), window.top3d()]);
+      seen.push([Number(document.querySelector('#joints [type=range]').value), window.top3d()]);
     }
     return { seen, builds: window.builds - before };
   });
@@ -115,7 +115,7 @@ test('cut open, a lid on the move is cut open too', async () => {
 // Each frame, until `steps` of the slider of a joint are through and the sizes are back, or for `frames`: where
 // the sliders stood when the view was last drawn, the sizes beside it, with null for a hidden one, and whether it has their lines.
 const watchSizes = (given) => bench.page.evaluate(async ({ joint, steps = [], frames = 600 }) => {
-  const sliders = [...document.querySelectorAll('#joints input[type=range]')];
+  const sliders = [...document.querySelectorAll('#joints [type=range]')];
   const lines = window.stage.children.find((o) => o.isLineSegments && o.material.transparent);
   const now = () => ({ at: sliders.map((input) => Number(input.value)), lines: lines.visible });
   let drawn = now();

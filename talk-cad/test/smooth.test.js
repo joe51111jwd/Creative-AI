@@ -79,7 +79,7 @@ test('no frame of a full round takes the page more than 33 ms of work', async ()
   await browser.startTracing(bench.page, { categories: ['-*', 'blink.user_timing', 'disabled-by-default-devtools.timeline'] });
   const { times, ends } = await bench.page.evaluate((long) => new Promise((done) => {
     const [times, ends] = [[], {}];
-    const sliders = [...document.querySelectorAll('#joints input')];
+    const sliders = [...document.querySelectorAll('#joints [type=range]')];
     let began = null;
     requestAnimationFrame(function frame(now) {
       performance.mark('smooth-frame');

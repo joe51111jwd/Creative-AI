@@ -17,8 +17,8 @@ const tell = async (words) => {
   await bench.page.press('#words', 'Enter');
 };
 // The largest value and the present one of both sliders.
-const sliders = () => bench.page.locator('#joints input').evaluateAll((all) => all.map((i) => [Number(i.max), Number(i.value)]));
-const slidersAre = (...want) => until((w) => JSON.stringify([...document.querySelectorAll('#joints input')].map((i) => [Number(i.max), Number(i.value)])) === w, JSON.stringify(want))
+const sliders = () => bench.page.locator('#joints [type=range]').evaluateAll((all) => all.map((i) => [Number(i.max), Number(i.value)]));
+const slidersAre = (...want) => until((w) => JSON.stringify([...document.querySelectorAll('#joints [type=range]')].map((i) => [Number(i.max), Number(i.value)])) === w, JSON.stringify(want))
   .catch(async () => assert.deepEqual(await sliders(), want));
 const START = [[110, 100], [100, 30]];
 
@@ -88,7 +88,7 @@ test('a piece that goes both ways gets both ends, in one undo step', async () =>
   const elbow = { id: 'elbow_hinge', group: 'elbow', axis: '+Z', at: [0, 0, 0], min: -60, max: 60, now: -50 };
   const arm = { name: 'Arm', params: {}, notes: [], joints: [elbow], features: [block('base'), block('forearm', { group: 'elbow', at: [0, 0, 20] })] };
   await bench.page.setInputFiles('#open', { name: 'arm.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: arm })) });
-  const slider = (want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => [i.min, i.max, i.value].join()).join(' ') === w, want);
+  const slider = (want) => until((w) => [...document.querySelectorAll('#joints [type=range]')].map((i) => [i.min, i.max, i.value].join()).join(' ') === w, want);
   await slider('-60,60,-50');
   const asked = bench.asked.length;
   await tell('the elbow only bends 45 degrees');
@@ -125,8 +125,8 @@ test('a sentence that names both ends sets them at once, brings the piece back i
     name: 'Robot', params: {}, notes: [], joints: [base, shoulder, carriage],
     features: [block('base'), block('column', { group: 'turret', at: [0, 0, 15] }), block('upper_arm', { group: 'shoulder', at: [0, 0, 30] }), block('sled', { group: 'carriage', at: [0, 0, -40] })],
   };
-  const reach = () => [...document.querySelectorAll('#joints input')].map((i) => [i.min, i.max, i.value].map(Number));
-  const reachIs = (...want) => until((w) => JSON.stringify([...document.querySelectorAll('#joints input')].map((i) => [i.min, i.max, i.value].map(Number))) === w, JSON.stringify(want))
+  const reach = () => [...document.querySelectorAll('#joints [type=range]')].map((i) => [i.min, i.max, i.value].map(Number));
+  const reachIs = (...want) => until((w) => JSON.stringify([...document.querySelectorAll('#joints [type=range]')].map((i) => [i.min, i.max, i.value].map(Number))) === w, JSON.stringify(want))
     .catch(async () => assert.deepEqual(await bench.page.evaluate(reach), want));
   const start = [[-45, 45, 40], [-30, 60, -20], [-50, 50, 30]];
   await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: arm })) });
@@ -208,7 +208,7 @@ test('how far an arm reaches is worked out on the page', async () => {
     joints: [turn('shoulder', 'upper_arm', 0), turn('elbow', 'forearm', 100, { on: 'upper_arm' })],
   };
   await bench.page.setInputFiles('#open', { name: 'arm.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: arm })) });
-  await until(() => document.querySelectorAll('#joints input').length === 2);
+  await until(() => document.querySelectorAll('#joints [type=range]').length === 2);
   const asked = bench.asked.length + bench.quick.length;
   await tell('how far can it reach');
   await until(() => document.querySelector('#said').textContent === 'The forearm reaches 200.1 mm from the middle of the base.');

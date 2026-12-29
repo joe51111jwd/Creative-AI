@@ -4,9 +4,9 @@ import { bench, dimsAre, idle, openPage, speak, test, until, wait } from './page
 
 openPage();
 const block = (id, w, h, depth, more) => ({ feature: { id, type: 'extrude', depth, shape: { kind: 'rect', w, h }, ...more } });
-const slider = () => bench.page.locator('#joints input');
+const slider = () => bench.page.locator('#joints [type=range]');
 const now = async () => Number(await slider().inputValue());
-const nowIs = (want) => until((w) => document.querySelector('#joints input').value === w, String(want));
+const nowIs = (want) => until((w) => document.querySelector('#joints [type=range]').value === w, String(want));
 const undo = () => bench.page.click('#undo');
 // Where the labels sit: elsewhere once the view is turned or framed again.
 const place = () => bench.page.evaluate(() => [...document.querySelectorAll('.dim')].map((d) => d.style.transform).join());
@@ -50,14 +50,14 @@ test('dragging the lid upwards opens it without moving the view, and one undo cl
   const before = await placeAtRest();
   const to = await press(await spot());
   await to(0, -120);
-  await until(() => Number(document.querySelector('#joints input').value) > 10);
+  await until(() => Number(document.querySelector('#joints [type=range]').value) > 10);
   await until(() => parseFloat(document.querySelectorAll('.dim')[2].textContent) > 25);
   await to(0, 0);
   await nowIs(0);
   await dimsAre('40 mm', '40 mm', '20 mm');
   assert.equal(await placeAtRest(), before, 'the view stayed where it was');
   await to(0, -120);
-  await until(() => Number(document.querySelector('#joints input').value) > 10);
+  await until(() => Number(document.querySelector('#joints [type=range]').value) > 10);
   await bench.page.mouse.up();
   await undo();
   await nowIs(0);
@@ -79,7 +79,7 @@ test('it opens from the front too, where the hinge lies flat across the screen, 
   assert.equal(await cursor(), 'grab');
   const to = await press([x, top]);
   await to(0, -120);
-  await until(() => Number(document.querySelector('#joints input').value) > 5);
+  await until(() => Number(document.querySelector('#joints [type=range]').value) > 5);
   await to(0, -2000);
   await nowIs(100);
   await to(0, 300);
@@ -115,7 +115,7 @@ test('a drawer slides, by mouse and by touch', async () => {
   const [x, y] = await spot();
   const to = await press([x, y]);
   await to(-60, 40); // towards the front, as seen from the corner
-  await until(() => Number(document.querySelector('#joints input').value) > 3);
+  await until(() => Number(document.querySelector('#joints [type=range]').value) > 3);
   await until(() => parseFloat(document.querySelectorAll('.dim')[1].textContent) > 43);
   await bench.page.mouse.up();
   await undo();
@@ -128,7 +128,7 @@ test('a drawer slides, by mouse and by touch', async () => {
   await touch('touchStart', { x, y });
   for (let k = 1; k <= 5; k++) await touch('touchMove', { x: x - 12 * k, y: y + 8 * k });
   await touch('touchEnd');
-  await until(() => Number(document.querySelector('#joints input').value) > 3);
+  await until(() => Number(document.querySelector('#joints [type=range]').value) > 3);
   await undo();
   await nowIs(0);
 });
@@ -147,7 +147,7 @@ test('a piece fastened to the drawer has no slider, and dragging it slides the d
   assert.equal(await slider().count(), 1);
   const to = await press(await spot());
   await to(-60, 40);
-  await until(() => Number(document.querySelector('#joints input').value) > 3);
+  await until(() => Number(document.querySelector('#joints [type=range]').value) > 3);
   await bench.page.mouse.up();
   await undo();
   await nowIs(0);

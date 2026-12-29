@@ -38,7 +38,7 @@ test('a ball mount shows three sliders, and each one turns the piece', async () 
     await set(id, 30);
     await until((old) => [...document.querySelectorAll('.dim')].map((d) => d.textContent).join() !== old, straight);
     await built();
-    assert.equal(await bench.page.locator(`#joints li[data-joint="${id}"] output`).innerText(), '30°');
+    assert.equal(await bench.page.locator(`#joints li[data-joint="${id}"] [type=text]`).inputValue(), '30°');
     seen.add(await sizesNow());
     await set(id, 0);
     await sizesAre(straight);

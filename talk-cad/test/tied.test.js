@@ -175,7 +175,7 @@ test('a ball mount has a slider for each way it goes, and each one turns the pie
   for (const id of ['phone_turn', 'phone_tilt', 'phone_roll']) {
     assert.equal(new Set(await pictures(id)).size, 4, `${id} turns the piece`);
     await near(id, 20, 0);
-    assert.equal(await joint(id).locator('xpath=../output').textContent(), '20°');
+    assert.equal(await joint(id).locator('xpath=../input[@type="text"]').inputValue(), '20°');
   }
   await bench.page.click('#undo');
   await near('phone_roll', 0, 0);

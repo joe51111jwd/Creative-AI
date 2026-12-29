@@ -24,8 +24,8 @@ const tell = async (words) => {
   await bench.page.press('#words', 'Enter');
 };
 // The largest value and the present one of both sliders.
-const sliders = () => bench.page.locator('#joints input').evaluateAll((all) => all.map((i) => [Number(i.max), Number(i.value)]));
-const slidersAre = (...want) => until((w) => JSON.stringify([...document.querySelectorAll('#joints input')].map((i) => [Number(i.max), Number(i.value)])) === w, JSON.stringify(want))
+const sliders = () => bench.page.locator('#joints [type=range]').evaluateAll((all) => all.map((i) => [Number(i.max), Number(i.value)]));
+const slidersAre = (...want) => until((w) => JSON.stringify([...document.querySelectorAll('#joints [type=range]')].map((i) => [Number(i.max), Number(i.value)])) === w, JSON.stringify(want))
   .catch(async () => assert.deepEqual(await sliders(), want));
 const joints = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part.joints);
 const undo = () => bench.page.click('#undo');
@@ -76,7 +76,7 @@ test('an end and a place set by hand meanwhile stay', async () => {
   await quickAsked(asked + 1);
   await tell('the lid only opens 90 degrees');
   await slidersAre([90, 10], [100, 30]);
-  await bench.page.locator('#joints input').nth(1).fill('20');
+  await bench.page.locator('#joints [type=range]').nth(1).fill('20');
   await slidersAre([90, 10], [100, 20]);
   quick.open();
   await slidersAre([90, 65], [80, 20]);
@@ -159,7 +159,7 @@ test('a quick joint goes when the full answer sends none, and stays where they t
   bench.answers = [[{ wait: full.opened }, { joint: { ...lid, max: 110, now: 0 } }]];
   await tell('no, the lid does open that far');
   await slidersAre([100, 30], [105, 0]);
-  await bench.page.locator('#joints input').nth(1).fill('40');
+  await bench.page.locator('#joints [type=range]').nth(1).fill('40');
   await slidersAre([100, 30], [105, 40]);
   full.open();
   await slidersAre([100, 30], [110, 40]);

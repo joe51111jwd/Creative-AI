@@ -30,7 +30,7 @@ async function side() {
 }
 const press = (name) => bench.page.locator('#angles').getByRole('button', { name, exact: true }).click();
 const sizes = () => bench.page.locator('.dim').allTextContents();
-const crank = () => bench.page.locator('#joints input[type=range]').inputValue();
+const crank = () => bench.page.locator('#joints [type=range]').inputValue();
 
 test('a part with a crank is opened', async () => {
   await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });

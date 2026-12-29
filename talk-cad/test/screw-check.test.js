@@ -53,8 +53,27 @@ test('a nut on a screw that turns in place moves one pitch for each turn', () =>
   one(press(-10, { joints: ['nut_slide', 'screw_turn'] }), 'screw_turn', /36 mm for each turn.*send "ratio":"-360\/2"$/);
 });
 
+test('a nut that moves the wrong way for its thread tells the right ratio', () => {
+  const swapped = ['nut_slide', 'screw_turn'];
+  const cases = [
+    ['-2/360', '2/360', {}],
+    ['-360/2', '360/2', { joints: swapped }],
+    ['2/360', '-2/360', { turn: { axis: '-Z' } }],
+    ['2/360', '-2/360', { go: { axis: '-Z' } }],
+    ['360/2', '-360/2', { joints: swapped, go: { axis: '-Z' } }],
+    ['-2/360', '2/360', { turn: { axis: '-Z' }, go: { axis: '-Z' } }],
+  ];
+  for (const [right, wrong, more] of cases) {
+    quiet(press(right, more), right);
+    one(press(wrong, more), 'screw_turn', new RegExp(`the wrong way for its thread.*: send "ratio":"${right}"$`));
+  }
+  quiet(press('2/360', { ridge: { repeat: { mirror: 'Z' } } }), 'a left-handed half');
+  quiet(press('2/360', { cut: { op: 'add', gap: undefined } }), 'no groove');
+  quiet(press('2/360', { go: { on: 'screw' } }), 'a nut that the screw carries');
+});
+
 test('the value to send mends the part', () => {
-  for (const part of [clamp(9), clamp(-2), press(-0.1), press(0.1, { ridge: { pitch: 'pitch*1' } }), press(-10, { joints: ['nut_slide', 'screw_turn'] })]) {
+  for (const part of [clamp(9), clamp(-2), press('2/360'), press(-0.1), press(0.1, { ridge: { pitch: 'pitch*1' } }), press(-10, { joints: ['nut_slide', 'screw_turn'] })]) {
     const [{ text }] = screwProblems(part);
     const sent = JSON.parse(`{${text.split('send ')[1]}}`);
     const line = sent.rise ? { joint: { ...part.joints[0], ...sent } } : { tie: { ...part.ties[0], ...sent } };

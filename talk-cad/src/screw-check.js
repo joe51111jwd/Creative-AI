@@ -1,4 +1,4 @@
-// Tells when a screw moves further or less per turn than its own thread, worked out from the sizes alone: no DOM and no kernel.
+// Tells when a screw moves further or less per turn than its own thread, or the wrong way, worked out from the sizes alone: no DOM and no kernel.
 
 import { chainOf, mechanismOf } from './linkage.js';
 import { fromAxis } from './meshing.js';
@@ -52,11 +52,14 @@ function tieFaults(tie, part, scope) {
 
   const first = joints[0] === screw;
   const size = first ? ridge.pitch / 360 : 360 / ridge.pitch;
-  if (fits(Math.abs(ratio), size)) return [];
-  const sign = dot(screw.dir, nut.dir) > 0 ? '-' : ''; // a right-handed screw that only turns pulls its nut against its own axis
+  const against = dot(screw.dir, nut.dir) > 0; // a right-handed screw that only turns pulls its nut against its own axis
+  if (fits(ratio, against ? -size : size)) return [];
   const pitch = /^[\w.]+$/.test(ridge.written) ? ridge.written : `(${ridge.written})`;
-  const right = `${sign}${first ? `${pitch}/360` : `360/${pitch}`}`;
-  return warning(screw.id, `joint "${screw.id}" moves "${nut.id}" by tie "${tie.id}" with a ratio of ${short(ratio)}, which is ${short(Math.abs(first ? ratio * 360 : 360 / ratio))} mm for each turn, but its thread has a pitch of ${short(ridge.pitch)} mm: send "ratio":"${right}"`);
+  const right = `${against ? '-' : ''}${first ? `${pitch}/360` : `360/${pitch}`}`;
+  const why = fits(Math.abs(ratio), size)
+    ? 'which moves the nut the wrong way for its thread, as a "thread" is always right-handed'
+    : `which is ${short(Math.abs(first ? ratio * 360 : 360 / ratio))} mm for each turn, but its thread has a pitch of ${short(ridge.pitch)} mm`;
+  return warning(screw.id, `joint "${screw.id}" moves "${nut.id}" by tie "${tie.id}" with a ratio of ${short(ratio)}, ${why}: send "ratio":"${right}"`);
 }
 
 // What to say in the build report about screws whose travel does not fit their thread. One without a "rise"

@@ -48,6 +48,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/app.js` | runs the session |
 | `src/model.js` | sizes, steps, expressions, numbers out of speech |
 | `src/kernel.js` | builds the solid from the steps |
+| `src/glb.js` | writes a 3D file (GLB) in which the pieces move |
 | `src/fields.js` | the fields each step may have, to report one that does nothing |
 | `src/prompt.js` | everything Claude is told |
 | `src/mechanisms.js` | how common mechanisms are usually built, looked up by name |

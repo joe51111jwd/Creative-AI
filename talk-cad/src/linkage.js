@@ -37,7 +37,7 @@ export function mechanismOf(part) {
 }
 
 // The joints that move a group, its own first and then those of the groups that carry it.
-function chainOf(joints, group) {
+export function chainOf(joints, group) {
   const chain = [];
   for (let j = joints.find((x) => x.group === group); j && !chain.includes(j); j = joints.find((x) => x.group === j.on)) chain.push(j);
   return chain;

@@ -946,11 +946,11 @@ const quickAsk = (input = {}) => {
 };
 
 test('a quick request is short and holds only what a stand-in or a new size needs', () => {
-  assert.ok(QUICK_GUIDE.length < 4000, `${QUICK_GUIDE.length} letters`);
+  assert.ok(QUICK_GUIDE.length < 4900, `${QUICK_GUIDE.length} letters`);
   for (const real of [true, false]) {
     const prompt = quickAsk({ real });
     assert.ok(prompt.startsWith(QUICK_GUIDE));
-    assert.ok(prompt.length < 5000, `${prompt.length} letters`);
+    assert.ok(prompt.length < 5900, `${prompt.length} letters`);
     assert.ok(!prompt.includes(GUIDE.slice(0, 80)));
     assert.match(prompt, /stop_w = 40 mm \(said\) "Width"/);
     assert.match(prompt, /"id":"wedge"/);
@@ -989,12 +989,20 @@ test('a quick request says how to place a cut so that it can be seen', () => {
   assert.match(cut, /grooves, slots, pockets and openings\. .*outer face that no other step covers, .*axis point into the part, .*big enough to see/);
 });
 
+test('a quick request writes a name with real letters, raised or engraved', () => {
+  const text = QUICK_GUIDE.split('\n').find((l) => l.includes('"kind":"text"'));
+  assert.match(text, /never a plain block\. "text" is just what they said/);
+  assert.match(text, /engrave, carve, etch or cut in, .*"op":"cut" .*axis turned to point into the part .*"depth":0\.5/);
+  assert.match(text, /whole text fits on that face/);
+  assert.match(text, /in the model already .*send its own step again with that change/);
+});
+
 test('the steps shown to a quick request can be built', async () => {
   const part = emptyPart();
   const steps = QUICK_GUIDE.split('\n').filter((l) => l.startsWith('{"id","type"')).map((l) => l.split('  ')[0]);
-  assert.equal(steps.length, 3);
+  assert.equal(steps.length, 4);
   steps.forEach((step, i) => {
-    const feature = JSON.parse(step.replace('"id"', `"id":"s${i}"`).replaceAll('[x,y,z]', i === 2 ? '[0,0,20]' : '[0,0,0]'));
+    const feature = JSON.parse(step.replace('"id"', `"id":"s${i}"`).replaceAll('[x,y,z]', ['[0,0,0]', '[0,0,0]', '[0,0,20]', '[0,0,5]'][i]));
     assert.equal(applyLine(part, { feature }).kind, 'feature');
   });
   assert.deepEqual((await loadKernel()).build(part).problems, []);

@@ -76,6 +76,7 @@ const mm = (v) => `${+v.toFixed(2)} mm`;
 const FLIP = Symbol('flip'); // on a shape whose texts are drawn mirrored, see readable()
 const ONLY = Symbol('only'); // on a text of which just the letter at this place is drawn, see alone()
 const BLOCK = Symbol('block'); // on a text around a wall that is drawn as one block larger by this much, see blocksAround()
+const HALF_ON = Symbol('halfOn'); // on a hollow sweep of which just the half on this side is drawn, see thinHalf()
 const isGiven = (v) => (v ?? null) !== null;
 /** Whether a "hollow" leaves its walls closed all round. */
 const isClosed = ({ open }) => [open ?? '+Z'].flat().length === 0;
@@ -2101,7 +2102,7 @@ export function createKernel(r) {
 
   // Where a sweep has its sections, square to one smooth curve: each place with its outline `d`, drawn at `at` along `u` and `v`.
   function sweepLayout(f, num, warn) {
-    if (f.halfOn?.layout) return f.halfOn.layout;
+    if (f[HALF_ON]?.layout) return f[HALF_ON].layout;
     const pts = sweepPath(f, num);
     if (pts.length < 2) throw new Error('a sweep needs at least 2 different path points');
     const given = f.sections ?? [];
@@ -2125,11 +2126,11 @@ export function createKernel(r) {
       const n = way.map((v) => v * sign);
       return { at, way, u, n, v: cross(n, u), d: given ? drawShape(given.shape, num, warn) : drawShape(shapeAt(t), num) };
     });
-    if (f.halfOn) {
-      const side = wayInSections(places, f.halfOn.side);
+    if (f[HALF_ON]) {
+      const side = wayInSections(places, f[HALF_ON].side);
       for (const place of places) Object.assign(place, inHalves(place.d, side));
-      f.halfOn.layout = { curve, closed, spots, sign, chosen, places, beyond: side };
-      return f.halfOn.layout;
+      f[HALF_ON].layout = { curve, closed, spots, sign, chosen, places, beyond: side };
+      return f[HALF_ON].layout;
     }
     return { curve, closed, spots, sign, chosen, places };
   }
@@ -2304,7 +2305,7 @@ export function createKernel(r) {
     }
     if (f.type === 'sweep') {
       const layout = sweepLayout(f, num, warnOnce);
-      const solid = f.halfOn ? sweptHalf(layout) : sweepSolid(layout);
+      const solid = f[HALF_ON] ? sweptHalf(layout) : sweepSolid(layout);
       return points(f.at, num).map((at) => solid.clone().translate(at));
     }
     if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
@@ -5873,7 +5874,7 @@ export function createKernel(r) {
       for (let i = 0; i < 5; i++) {
         const whole = spaceFor(by);
         const caps = sweepEnds(whole, step, at, num); // their edges are those of the other faces
-        const beside = gauge.gap(whole.faces.filter((face) => !caps.some((cap) => cap.isSame(face)) && !(step.halfOn && isBeyond(face, layout, at))), true);
+        const beside = gauge.gap(whole.faces.filter((face) => !caps.some((cap) => cap.isSame(face)) && !(step[HALF_ON] && isBeyond(face, layout, at))), true);
         if (!(beside > TOL)) return null;
         if (beside < t - TOL) {
           by *= t / beside;
@@ -6344,7 +6345,7 @@ export function createKernel(r) {
 
   // halved() for a sweep. Its rim turns along with the path, so opening() is told where it is.
   function halvedSweep(step, num, body, at) {
-    if (step.halfOn || !step.sections.every(({ shape }) => isRound(drawShape(shape, num)))) return null;
+    if (step[HALF_ON] || !step.sections.every(({ shape }) => isRound(drawShape(shape, num)))) return null;
     const { long } = sweepSides(body, step, at, num);
     if (!long.length) return null;
     const names = long.map(nameOf);
@@ -8860,7 +8861,7 @@ export function createKernel(r) {
       const sides = [f.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
       // With an open end as well OpenCascade's shell does it, which leaves a more even wall.
       if (new Set(sides.map(nameOf)).size !== 1 || ends.some((out) => dot(out, sides[0].dir) > 0.7)) return null;
-      const half = { ...f, halfOn: { side: sides[0] } };
+      const half = { ...f, [HALF_ON]: { side: sides[0] } };
       const said = [];
       const sharp = tools(half, num, box, (text) => said.push(text));
       const amiss = () => { throw new Error('the whole sweep may do better'); };

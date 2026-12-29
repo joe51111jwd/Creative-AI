@@ -86,3 +86,52 @@ test('a gear on a moving arm is not held to the ratio of its teeth', () => {
   planet.joints.push(hinge('arm', [0, 0, 0]));
   quiet(planet);
 });
+
+// The same pair with its gears drawn as outlines and extruded.
+const outline = (teeth, more) => ({ kind: 'gear', teeth, module: 2, ...more });
+const drawn = (group, teeth, at, shape, more) => ({ id: `${group}_gear`, type: 'extrude', group, at, depth: 8, shape: outline(teeth, shape), ...more });
+function drawnPair({ teeth = [12, 24], x = 36, small, big, bigStep, extra = [], ...more } = {}) {
+  const part = pair({ x, ...more });
+  part.features = [part.features[0], drawn('small', teeth[0], [0, 0, 4], small), drawn('big', teeth[1], [x, 0, 4], big, bigStep), ...extra];
+  return part;
+}
+
+test('drawn gears that mesh give nothing', () => {
+  quiet(drawnPair());
+  quiet(drawnPair({ teeth: [30, 10], x: 40, ratio: -3 }));
+  quiet(drawnPair({ teeth: [17, 41], x: 87, ratio: '-17/41', small: { module: 'm+1' }, big: { module: 3 } }));
+  quiet(drawnPair({ x: 36.15, ratio: -0.504 }), 'within what is allowed');
+  quiet(drawnPair({ ratio: 0.5, hinges: { big: { axis: '-Z' } } }), 'axes that point opposite ways');
+  quiet(drawnPair({ bigStep: { at: [36, 0, 12], depth: -8 } }), 'drawn downwards');
+  quiet(drawnPair({ big: { c: [36, 0] }, bigStep: { at: [0, 0, 4] } }), 'put in place by its outline');
+});
+
+test('drawn gears that cannot mesh tell the right value', () => {
+  one(drawnPair({ ratio: 0.5 }), /"mesh" with a ratio of 0\.5 but 12 and 24 teeth turn at -0\.5$/);
+  one(drawnPair({ ratio: -2 }), /turn at -0\.5$/);
+  one(drawnPair({ ratio: -0.51 }), /turn at -0\.5$/);
+  one(drawnPair({ teeth: [30, 10], x: 40, ratio: -1 / 3 }), /30 and 10 teeth turn at -3$/);
+  one(drawnPair({ hinges: { big: { axis: '-Z' } } }), /turn at 0\.5$/);
+  one(drawnPair({ x: 38 }), /are 38 mm apart but mesh at 36 mm$/);
+  one(drawnPair({ x: 36.3 }), /mesh at 36 mm$/);
+  one(drawnPair({ big: { module: 2.5 } }), /have modules 2 and 2\.5 but .* which is 2 for axes 36 mm apart$/);
+  const mixed = drawnPair({ ratio: 0.5 });
+  mixed.features[1] = gear('small', 12, [0, 0, 4]);
+  one(mixed, /turn at -0\.5$/);
+});
+
+test('drawn gears that are no plain pair give nothing', () => {
+  const wrong = { x: 40, ratio: 3 };
+  assert.equal(said(drawnPair(wrong)).length, 2);
+  quiet(drawnPair({ ...wrong, extra: [drawn('big', 12, [40, 0, 20])] }), 'two gears in one group');
+  quiet(drawnPair({ ...wrong, extra: [gear('big', 12, [40, 0, 20])] }), 'one of each kind in one group');
+  quiet(drawnPair({ ...wrong, bigStep: { repeat: { linear: { count: 2, step: [0, 0, 20] } } } }), 'one step that makes two');
+  quiet(drawnPair({ ...wrong, bigStep: { shape: { kind: 'circle', d: 60, holes: [outline(24)] } } }), 'a ring with teeth inside');
+  quiet(drawnPair({ ...wrong, bigStep: { op: 'cut' } }), 'a cut');
+  quiet(drawnPair({ ...wrong, bigStep: { at: [40, 0, 30] } }), 'at another height');
+  quiet(drawnPair({ ...wrong, bigStep: { at: [43, 0, 4] } }), 'not on its own axis');
+  quiet(drawnPair({ ...wrong, hinges: { big: { axis: '+X' } } }), 'axes that cross');
+  const discs = drawnPair({ x: 40, ratio: 0.5 });
+  discs.features.slice(1).forEach((f, i) => (f.shape = { kind: 'circle', d: [24, 48][i] }));
+  quiet(discs, 'a belt between two plain discs');
+});

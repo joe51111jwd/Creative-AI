@@ -22,21 +22,37 @@ function fromAxis(p, { at, dir }) {
   return Math.hypot(...way.map((v, k) => v - along * dir[k]));
 }
 
+// Every outline of a gear in a step, also one that is a hole in another outline.
+const outlinesIn = (v) => (v && typeof v === 'object' ? [...(v.kind === 'gear' ? [v] : []), ...Object.values(v).flatMap(outlinesIn)] : []);
+const isGear = (f) => f.type === 'gear' || outlinesIn(f).length > 0;
+
+// The sizes of an outer gear as { teeth, module, h }: a step of its own kind, or an outline that is extruded whole. Null for any other.
+function sizesOf(f) {
+  if (f.type === 'gear') return f.inside ? null : f;
+  const { shape } = f;
+  if (f.type !== 'extrude' || shape?.kind !== 'gear' || outlinesIn(f).length > 1 || shape.band || f.within || f.wrap) return null;
+  return { teeth: shape.teeth, module: shape.module, h: f.depth };
+}
+
 // The one gear that a joint turns about its middle, with its sizes worked out, or null when it turns none, several or a ring.
+// `drawn` is whether it is an outline: that one has to stand right on the axis to be judged.
 function gearOn(joint, part, scope) {
   const steps = part.features.filter((f) => !f.off);
-  const isGear = (f) => f.type === 'gear';
   const own = steps.filter((f) => f.group === joint.group);
   const copied = own.some((f) => f.type === 'copy' && steps.some((s) => isGear(s) && s.group === f.of));
   const [gear, ...more] = own.filter(isGear);
-  if (!gear || more.length || copied || gear.inside || (gear.op ?? 'add') !== 'add') return null;
+  if (!gear || more.length || copied || (gear.op ?? 'add') !== 'add') return null;
+  const sizes = sizesOf(gear);
+  if (!sizes) return null;
   const places = standsAt(gear, scope);
   if (places?.length !== 1) return null;
   const [{ mid, dir }] = places;
-  const [teeth, module, h, across] = [gear.teeth, gear.module, gear.h, gearAcross(gear)].map((v) => evaluate(v, scope));
+  const drawn = gear.type !== 'gear';
+  const [count, module, long, across] = [sizes.teeth, sizes.module, sizes.h, gearAcross(sizes)].map((v) => evaluate(v, scope));
+  const [teeth, h] = drawn ? [Math.round(count), Math.abs(long)] : [count, long]; // as the kernel builds them
   if (!(teeth > 0 && module > 0 && h > 0)) return null; // the build report tells
-  if (Math.abs(dot(dir, joint.dir)) < PARALLEL || fromAxis(mid, joint) > across / 2) return null; // only carried along
-  return { name: joint.group, teeth, module, h, mid, radius: across / 2 };
+  if (Math.abs(dot(dir, joint.dir)) < PARALLEL || fromAxis(mid, joint) > (drawn ? OFF * module : across / 2)) return null; // only carried along
+  return { name: joint.group, teeth, module, h, mid, radius: across / 2, drawn };
 }
 
 function faultsOf(tie, part, scope) {
@@ -53,6 +69,10 @@ function faultsOf(tie, part, scope) {
   // Further apart there is a belt or a chain between them, and on one axis they are joined by way of others.
   if (apart > a.radius + b.radius + module || apart < OFF * module) return [];
 
+  const [low, high] = [a, b].map((g) => dot(g.mid, first.dir));
+  const missed = (a.h + b.h) / 2 - Math.abs(high - low) < THIN;
+  if (missed && (a.drawn || b.drawn)) return []; // they may turn each other by way of gears between them
+
   const both = `gears "${a.name}" and "${b.name}"`;
   const found = [];
   const right = (module * (a.teeth + b.teeth)) / 2;
@@ -68,8 +88,7 @@ function faultsOf(tie, part, scope) {
     found.push(`${both} are tied by "${tie.id}" with a ratio of ${short(ratio)} but ${a.teeth} and ${b.teeth} teeth turn at ${short(turns)}`);
   }
 
-  const [low, high] = [a, b].map((g) => dot(g.mid, first.dir));
-  if ((a.h + b.h) / 2 - Math.abs(high - low) < THIN) {
+  if (missed) {
     const way = first.dir.map((v) => +(v * (low - high)).toFixed(2) || 0);
     found.push(`${both} lie at different heights along their axes, so their teeth miss each other: move "${b.name}" by [${way.join(', ')}] to bring them level`);
   }

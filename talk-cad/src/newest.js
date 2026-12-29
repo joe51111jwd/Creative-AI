@@ -68,11 +68,23 @@ export function chooseViews(events, requests = {}, part = null) {
   return [...views].filter(([view]) => !better.has(view)).map(([, shot]) => shot);
 }
 
-/** The newest of those with their pictures, oldest side first: { blob, box, seen, kept }. One that is not on disk is left out. */
-export async function keptViews(id, events, part) {
+/** The same, with what is in the request files read from that recording. */
+export async function viewsOf(id, events, part) {
   const files = [...new Set(emptyLines(events).map((line) => requestOf(events, line)).filter(Boolean))];
   const requests = Object.fromEntries(await Promise.all(files.map(async (file) => [file, await readJson(id, file)])));
-  const views = chooseViews(events, requests, part).slice(-MOST_PICTURES);
+  return chooseViews(events, requests, part);
+}
+
+/** What was said about the last part, as talk. Commands to the app say nothing about the part. */
+export function saidIn(events) {
+  const commands = new Set(events.filter((e) => e.type === 'command').map((e) => e.cause));
+  return events.slice(events.findLastIndex((e) => e.type === 'part') + 1)
+    .filter((e) => e.type === 'heard' && e.text && !commands.has(e.id)).map(({ text }) => ({ who: 'person', text }));
+}
+
+/** The newest of those with their pictures, oldest side first: { blob, box, seen, kept }. One that is not on disk is left out. */
+export async function keptViews(id, events, part) {
+  const views = (await viewsOf(id, events, part)).slice(-MOST_PICTURES);
   if (!views.length) return [];
   const started = Date.parse((await readJson(id, 'session.json'))?.started) || Date.now() - events.at(-1).t;
   const found = await Promise.all(views.map(async ({ file, box, seen, t }) => {

@@ -1,7 +1,7 @@
 // Which pictures of a recording come back when it is opened.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseViews, keptViews } from '../src/newest.js';
+import { chooseViews, keptViews, saidIn } from '../src/newest.js';
 
 const view = (n, more) => ({ id: n * 10, t: n * 1000, type: 'view', view: n, file: `views/${n}.jpg`, ...more });
 const seen = (n, side, more) => ({ type: 'seen', view: n, side, open: false, sure: true, pieces: ['body'], ...more });
@@ -46,6 +46,13 @@ test('each part has only its own pictures', () => {
   assert.deepEqual(files(events, {}, '2'), ['views/2.jpg', 'views/3.jpg']);
   assert.deepEqual(files(events, {}, '3'), []);
   assert.deepEqual(files(events), ['views/4.jpg']);
+});
+
+test('what was said about the last part comes back without the commands', () => {
+  const heard = (id, text) => ({ id, type: 'heard', text });
+  const events = [heard(1, 'a cup'), part(1), heard(2, 'a hinge'), heard(3, 'show me the back'), { id: 4, type: 'command', cause: 3 }, heard(5, '')];
+  assert.deepEqual(saidIn(events), [{ who: 'person', text: 'a hinge' }]);
+  assert.deepEqual(saidIn([view(1)]), []);
 });
 
 test('the newest 12 are fetched, and one that is missing is skipped', async (t) => {

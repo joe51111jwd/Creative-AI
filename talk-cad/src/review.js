@@ -1,7 +1,7 @@
 // Plays a recording back: camera and screen in step, every event on a timeline,
 // and for any event, what caused it and what it caused.
 import { fileName } from './model.js';
-import { hasSteps, newestModel, readEvents, recordingFile } from './newest.js';
+import { hasSteps, newestModel, readEvents, recordingFile, viewsOf } from './newest.js';
 
 const $ = (id) => document.getElementById(id);
 const id = new URLSearchParams(location.search).get('id') ?? (await fetch('/rec/list').then((r) => r.json()))[0]?.id;
@@ -73,6 +73,8 @@ $('facts').textContent = `Camera ${summary.camera.size?.join(' × ') ?? ''} at $
 const project = summary.files['project.json'] && await fetch(file('project.json')).then((r) => r.json()).catch(() => null);
 $('open-model').href = `./?open=${id}`;
 $('open-model').hidden = !hasSteps(project?.part) && !await newestModel(id, events);
+$('build-model').href = `./?build=${id}`;
+$('build-model').hidden = !$('open-model').hidden || !(await viewsOf(id, events)).length;
 $('open-model').after(...events.filter((e) => e.type === 'part').map((e) => Object.assign(document.createElement('a'), {
   className: 'button', href: `./?open=${id}&part=${/\d+/.exec(e.file)[0]}`, textContent: `Open ${e.name}`,
 })));

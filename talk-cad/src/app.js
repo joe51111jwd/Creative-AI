@@ -25,7 +25,7 @@ import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMen
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { sayingsFor } from './sayings.js';
-import { hasSteps, keptViews, newestModel, readEvents, recordingFile } from './newest.js';
+import { hasSteps, keptViews, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
 
@@ -3027,17 +3027,26 @@ async function openFile(file) {
     $('save').open = true; // it is closed when the file was dropped
   }
 }
-// The sides that were shown in that recording, unless another part is opened or begun while they load.
-async function openPictures(id, reading, part) {
-  const of = picturesOf;
+async function readPictures(id, events, part) {
   const shots = [];
-  for (const { blob, ...known } of await keptViews(id, await reading, part)) {
+  for (const { blob, ...known } of await keptViews(id, events, part)) {
     const shot = await camera.reopen(blob).catch(() => null); // only half written
     if (shot) shots.push(Object.assign(shot, known));
   }
+  return shots;
+}
+// The sides that were shown in that recording, unless another part is opened or begun while they load.
+async function openPictures(id, reading, part) {
+  const of = picturesOf;
+  const shots = await readPictures(id, await reading, part);
   if (picturesOf !== of) return;
   camera.putBack(shots);
   draw();
+}
+function forgetAddress() {
+  const url = new URL(location.href);
+  for (const name of ['open', 'part', 'build']) url.searchParams.delete(name);
+  history.replaceState(null, '', url);
 }
 async function openRecording(id, part) {
   const earlier = /^\d+$/.test(part ?? '');
@@ -3055,11 +3064,37 @@ async function openRecording(id, part) {
   } catch {
     $('idle-note').textContent = 'No model was found for that recording.';
   }
-  const url = new URL(location.href);
-  url.searchParams.delete('open');
-  url.searchParams.delete('part');
-  history.replaceState(null, '', url); // or a reload would load it again, over any changes
+  forgetAddress(); // or a reload would load it again, over any changes
   if (opened) await openPictures(id, reading, earlier ? part : null).catch(() => {}); // the model is there without them
+}
+
+// They pressed "Build the model from this" on the page of a recording without a model.
+async function buildRecording(id) {
+  forgetAddress(); // or a reload would ask Claude again
+  const note = (text) => ($('idle-note').textContent = text);
+  const again = 'Then open the recording again and press “Build the model from this”.';
+  if (!building) return note(`Untick “Only record, do not build” first. ${again}`);
+  await connecting;
+  if (!claude) return note(`Claude is not available here. Open Talk CAD on the computer where Claude Code is signed in. ${again}`);
+  if (blocked) return note(`${blocked} ${again}`);
+  const of = picturesOf;
+  const events = await readEvents(id).catch(() => []);
+  const [project, shots] = await Promise.all([
+    fetch(recordingFile(id, 'project.json')).then((r) => r.json()).catch(() => null),
+    readPictures(id, events).catch(() => []),
+  ]);
+  if (picturesOf !== of || mode !== 'idle' || !building) return; // they began something else meanwhile
+  if (!shots.length) return note('No pictures were found for that recording.');
+  leaveExample();
+  startPart(true);
+  s.talk = project?.talk?.length ? project.talk : saidIn(events);
+  auto.begun = true; // nobody is waiting for a first sketch, which is made from one picture
+  camera.putBack(shots.map((shot) => Object.assign(shot, { added: true, sent: false })));
+  setMode('photo');
+  showNewest();
+  draw();
+  save();
+  ask('look');
 }
 
 // ---------- wiring ----------
@@ -3202,4 +3237,5 @@ else {
 setMode('idle');
 if (justAsked() && !store.get(`${STORE}-camera-ok`)) $('idle-note').textContent = 'Press Start again. The page reloads once after you allow the camera or mic.';
 const asked = new URLSearchParams(location.search);
-if (asked.get('open')) await openRecording(asked.get('open'), asked.get('part'));
+if (asked.get('build')) await buildRecording(asked.get('build'));
+else if (asked.get('open')) await openRecording(asked.get('open'), asked.get('part'));

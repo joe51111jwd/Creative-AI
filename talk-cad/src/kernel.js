@@ -432,7 +432,8 @@ export function createKernel(r) {
     return valid;
   }
 
-  // `whole` takes every edge or none, instead of as many as will go.
+  // `whole` takes every edge or none, instead of as many as will go. OpenCascade
+  // can return a lump outside the part, which taking off edges never makes.
   function blend(body, f, num, warn, whole = false) {
     const rad = num(f.r ?? f.d ?? f.size);
     if (!(rad > 0)) throw new Error('radius must be more than 0');
@@ -440,9 +441,14 @@ export function createKernel(r) {
     const edges = pickEdges(body, f.edges, num).filter((e) => !f.skip?.(e.edge));
     if (!edges.length) throw new Error('no edge matches its "edges" selection');
     const volume = r.measureVolume(body);
+    const [low, high] = body.boundingBox.bounds;
+    const inside = (s) => {
+      const [a, b] = s.boundingBox.bounds;
+      return [0, 1, 2].every((k) => a[k] > low[k] - 0.01 && b[k] < high[k] + 0.01);
+    };
     const ok = (s) => {
       const v = r.measureVolume(s);
-      if (!(v > 0 && Math.abs(v - volume) < volume * 0.9 && s.faces.length > 0)) return false;
+      if (!(v > 0 && Math.abs(v - volume) < volume * 0.9 && s.faces.length > 0 && inside(s))) return false;
       return !whole || sound(s);
     };
     try {
@@ -467,7 +473,8 @@ export function createKernel(r) {
       }
     }
     if (!done) throw new Error(`${how} of ${+rad.toFixed(2)} mm does not fit on those edges`);
-    warn(`only ${done} of ${edges.length} edges could take the ${how}`);
+    const hint = how === 'fillet' ? '; to round a whole body, put "round" on the step that makes it instead of a later fillet' : '';
+    warn(`only ${done} of ${edges.length} edges could take the ${how}${hint}`);
     return out;
   }
 

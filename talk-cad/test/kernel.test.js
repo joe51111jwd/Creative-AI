@@ -126,6 +126,38 @@ test('an impossible fillet is reported and the rest of the part survives', () =>
   near(out.volume, 12000 - PI * 16 * 10);
 });
 
+// The stapler of recording 20261228-173736 at 193.4 s, cut down to the steps
+// that made its rounding grow a lump 3.7 mm past the end.
+const stapler = {
+  params: { length: { value: 170 }, width: { value: 40 }, base_h: { value: 13 }, height: { value: 58 }, top_w: { value: 34 }, corner_r: { value: 2 } },
+  solids: [
+    { id: 'base', type: 'extrude', axis: '+Y', at: [0, 0, 0], depth: 'width', both: true, shape: { kind: 'path', start: ['-length/2', 0], to: [['length/2', 0], ['length/2', 'base_h', 3], ['-length/2+4', 'base_h'], ['-length/2', 'base_h-4']] } },
+    { id: 'hinge', type: 'extrude', axis: '+Y', at: [0, 0, 0], depth: 'top_w', both: true, shape: { kind: 'path', start: ['length*0.09', 'base_h'], to: [['length/2-3', 'base_h'], ['length/2-3', 'height*0.44'], ['length*0.14', 'height*0.44']] } },
+    { id: 'top_arm', type: 'extrude', axis: '+Y', at: [0, 0, 0], depth: 'top_w', both: true, shape: { kind: 'path', start: ['-length/2+9', 'height*0.67'], to: [['length*0.12', 'height*0.41'], ['length*0.47', 'height*0.37'], ['length*0.49', 'height*0.48', 4], ['length*0.44', 'height*0.58', 8], { arc: ['-length/2+11', 'height'], via: ['length*0.08', 'height*0.86'] }, ['-length/2+9', 'height-3']] } },
+  ],
+  fillets: [
+    { id: 'base_round', type: 'fillet', r: 'corner_r', edges: [{ y: 'width/2' }, { y: '-width/2' }] },
+    { id: 'arm_round', type: 'fillet', r: 'corner_r', edges: [{ y: 'top_w/2' }, { y: '-top_w/2' }] },
+  ],
+};
+
+test('rounding never adds a lump outside the part, and says how to round it whole', () => {
+  const { params, solids, fillets } = stapler;
+  const before = kernel.build(part(solids, params));
+  clean(before);
+  const after = kernel.build(part([...solids, ...fillets], params));
+  after.box.flat().forEach((v, i) => assert.ok(Math.abs(v - before.box.flat()[i]) < 0.01, `box ${JSON.stringify(after.box)}`));
+  assert.equal(after.problems.length, 1);
+  assert.equal(after.problems[0].id, 'arm_round');
+  assert.match(after.problems[0].text, /^only \d+ of 24 edges could take the fillet; to round a whole body, put "round" on the step that makes it/);
+});
+
+test('a chamfer that takes only some edges does not suggest "round"', () => {
+  const post = { id: 'post', type: 'extrude', at: [0, 0, 10], depth: 2, shape: { kind: 'rect', w: 10, h: 10 } };
+  const out = kernel.build(part([block(40, 30, 10), post, { id: 'c', type: 'chamfer', r: 6, edges: { dir: 'Z' } }]));
+  assert.deepEqual(out.problems.map((p) => p.text), ['only 6 of 8 edges could take the chamfer']);
+});
+
 // A w x d x h block with every edge rounded: a smaller box grown by the radius.
 const softBlock = (w, d, h, r) => {
   const [a, b, c] = [w, d, h].map((v) => v - 2 * r);

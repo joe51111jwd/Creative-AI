@@ -2979,6 +2979,7 @@ async function ask(task, unprompted = false, beside = false) {
     };
     if (mine.beside) return endBeside(mine);
     mine.settling = true;
+    if (landEnded()) return; // it takes over what is left of this one, with the repair
     if (!askNext(mine)) sendWaiting(); // these words overtake the rebuild
     await engine.settled();
     mine.settling = false;
@@ -3193,6 +3194,22 @@ function endBeside(mine) {
 }
 
 const replaces = (mine) => mine.task === 'fill' || Boolean(owed); // owed: the words have made a rough sketch since
+// Whether it was to replace a sketch that words have redesigned since.
+const outdated = (mine) => replaces(mine) && redesigned(mine.sketch ?? mine.part, withoutAhead() ?? s.part, mine.redone, new Set([...(mine.stoodIn ?? []), ...mine.removed]));
+
+// Lets one that has ended go into the model before a repair or the next words are sent, so that those are about the
+// model with it. That takes no request. Not while an answer is still being written. Returns whether one lands: one that
+// no longer fits is dropped before the turn is handed on, so that the turn goes on by itself.
+const FINISHED = 'a finished look';
+function landEnded() {
+  if (turn && !canOvertake()) return false;
+  for (let late; (late = aside.find((mine) => mine.free && outdated(mine))); ) dropLate(late);
+  const ended = aside.find((mine) => mine.free);
+  if (!ended) return false;
+  if (turn) overtake(FINISHED);
+  ended.free();
+  return true;
+}
 
 // The words that let this answer go first are asked for as soon as it is in, or was dropped. Returns whether there were any.
 function askNext(mine) {
@@ -3205,9 +3222,7 @@ function askNext(mine) {
 // it has ended, and otherwise from its first line, unless it replaces a sketch.
 // One at a time: the other goes on when this one is done.
 function freeAside() {
-  if (turn) return;
-  const ended = aside.find((mine) => mine.free);
-  if (ended) return ended.free();
+  if (turn || landEnded()) return;
   const begun = aside.find((mine) => mine.held.length && !replaces(mine));
   if (begun) beneath(() => resume(begun));
 }
@@ -3287,23 +3302,30 @@ function landBeside(mine) {
 // asked for again on top if it had changed the part, or had set a size on the spot that is now gone or guessed anew.
 // Words without a word of their answer yet do not hold it up: they are asked anew, about the model it brings.
 async function land(mine) {
-  if (replaces(mine) && changesModel(mine) && isSilent(turn) && !outOfDate(mine)) stopSilent(turn);
-  while (turn && aside.includes(mine) && !fitsBeside(mine)) await new Promise((free) => (mine.free = free));
+  if (replaces(mine) && changesModel(mine) && isSilent(turn) && !outdated(mine)) stopSilent(turn);
+  while (turn && aside.includes(mine) && !fitsBeside(mine)) {
+    if (turn.settling && outdated(mine)) return dropLate(mine);
+    if (turn.settling) overtake(FINISHED); // only its rebuild is still running
+    else await new Promise((free) => (mine.free = free));
+    mine.free = null;
+  }
   if (!aside.includes(mine)) return;
   if (turn) return beneathAhead(() => landBeside(mine));
+  if (outdated(mine)) {
+    dropLate(mine);
+    if (!mine.wordsNext) freeAside(); // or the words that follow would wait for another
+    return checkIfWanted();
+  }
   if (!replaces(mine)) {
     return beneath(() => {
       resume(mine);
       settleJoints(mine);
     });
   }
-  if (outOfDate(mine)) return dropLate(mine);
   comeBack(mine);
   beneath(() => replaceSketch(mine));
 }
 
-// Whether words have redesigned the sketch it was to replace.
-const outOfDate = (mine) => redesigned(mine.sketch ?? mine.part, withoutAhead() ?? s.part, mine.redone, new Set([...(mine.stoodIn ?? []), ...mine.removed]));
 const changesModel = (mine) => mine.held.some((l) => l.param || l.feature || l.joint || l.tie || l.remove);
 
 // Words that nothing has come back for yet. Each sentence is put off once at most, or it might never be answered.
@@ -3348,8 +3370,6 @@ function dropLate(mine) {
   save();
   draw();
   sawSomething();
-  freeAside();
-  checkIfWanted();
 }
 
 function replaceSketch(mine) {

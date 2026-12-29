@@ -64,3 +64,50 @@ test('a fill still lands after words that changed one step of three', async () =
   assert.equal(events().filter((e) => e.type === 'dropped').length, 1, 'only the one before');
   assert.deepEqual(bench.errors, []);
 });
+
+// Three blocks whose fill ends while words that redesign them are being answered, with `post` in that answer.
+// `meanwhile` comes before the answer. Returns what was recorded from the moment the fill was dropped.
+async function fillEndsDuringWords(post, answers, meanwhile, shown) {
+  await idle();
+  await speak('new part');
+  await until(() => !document.querySelectorAll('#steps li').length);
+  const from = events().length;
+  const [pictures, words] = [gate(), gate()];
+  await wordsDuringFill(pictures, [{ wait: words.opened }, { say: 'A bar with a post.' }, box('one', 120), { remove: 'two' }, { remove: 'three' }, post], ...answers);
+  for (let i = 0; i < 100 && !/NEW words:\n[^]*Out to where my finger is/.test(bench.asked.at(-1).prompt); i++) await wait(50);
+  pictures.open();
+  const since = () => events().slice(from);
+  for (let i = 0; i < 100 && !since().some((e) => e.type === 'reply' && /There is a hole/.test(e.text)); i++) await wait(50);
+  await meanwhile?.();
+  assert.ok(!since().some((e) => e.type === 'dropped'), 'the words are still being answered');
+  words.open();
+  await until((text) => document.querySelector('#said').textContent === text, shown);
+  await idle();
+  await wait(800); // until it is on disk
+  const all = since();
+  const dropped = all.findIndex((e) => e.type === 'dropped');
+  assert.ok(dropped >= 0, 'the fill was dropped');
+  assert.ok(!all.some((e) => e.type === 'landed'));
+  assert.equal(await roughTag(), false);
+  return all.slice(dropped);
+}
+const names = () => bench.page.locator('#steps li').evaluateAll((all) => all.map((li) => li.dataset.step).sort());
+
+test('words that wait are sent when a fill that ended during an answer is dropped', async () => {
+  const after = await fillEndsDuringWords(box('post', 10, 65), [[{ say: 'A knob.' }, box('knob', 5, -70)]], async () => {
+    await speak('And a knob in the middle');
+    await wait(400); // longer than it waits before asking about words
+  }, 'A knob.');
+  const next = after.find((e) => e.type === 'request' && e.task !== 'quick');
+  assert.equal(next.task, 'words');
+  assert.ok(next.t - after[0].t < 1500, `${next.t - after[0].t} ms`);
+  assert.deepEqual(await names(), ['knob', 'one', 'post']);
+});
+
+test('a refused step is repaired when a fill that ended during its answer is dropped', async () => {
+  const flat = { feature: { ...box('post', 10, 65).feature, depth: 0 } };
+  const after = await fillEndsDuringWords(flat, [[{ say: 'Mended the post.' }, box('post', 10, 65)]], null, 'Mended the post.');
+  assert.deepEqual(after.filter((e) => e.type === 'request' && e.task !== 'quick').map((e) => e.task), ['repair']);
+  assert.deepEqual(await names(), ['one', 'post']);
+  assert.deepEqual(bench.errors, []);
+});

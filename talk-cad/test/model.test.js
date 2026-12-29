@@ -2104,6 +2104,45 @@ test('a size gets a little bigger or smaller at once without a number', () => {
   }
 });
 
+test('a short wish with the word for the change first is done at once too', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), t: size('Wall thickness', 2), d: size('Hole diameter', 5), s: size('Slot length', 20), h: size('Shelf height', 30), n: size('Rib count', 4, '') });
+  const cases = [
+    ['thicker walls', 't', 2.4],
+    ['I want thicker walls', 't', 2.4],
+    ['Thinner walls, please.', 't', 1.6],
+    ['slightly thicker walls', 't', 2.2],
+    ['less thick walls', 't', 1.6],
+    ['bigger holes', 'd', 6],
+    ['okay, use smaller holes', 'd', 4],
+    ['a longer slot', 's', 24],
+    ['a slightly longer slot', 's', 22],
+    ['a little longer slot', 's', 22],
+    ['give it a longer slot', 's', 24],
+    ['can you give it thicker walls', 't', 2.4],
+    ['it needs thicker walls', 't', 2.4],
+    ["I'd like a bit thicker walls", 't', 2.2],
+    ['make it with thicker walls', 't', 2.4],
+    ['bigger hole radius', 'd', 6],
+  ];
+  for (const [said, param, value] of cases) {
+    const { unit, source, label } = p.params[param];
+    assert.deepEqual(quickEdits(said, p), [{ param, value, unit, source, label }], said);
+    assert.equal(quickEdits(`${said}?`, p), null, `${said}?`);
+  }
+  const toClaude = [
+    'the bigger one', 'bigger one', 'a bigger one', 'the bigger hole', 'the thicker walls', 'bigger',
+    'bigger holes in the lid for the screws', 'thicker walls at the base', 'thicker walls than the lid', 'thicker walls and bigger holes', 'thicker walls instead',
+    'no thicker walls', "I don't want thicker walls", 'much thicker walls', 'add a bigger hole', 'make a bigger hole', 'give it 2 mm thicker walls',
+    'more holes', 'I want more holes', 'less holes', 'bigger ribs', 'longer walls', 'a longer arm', 'a lower shelf', 'a bigger part', 'would thicker walls help',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+
+  const two = withParams({ a: size('Hole diameter', 6), b: size('Large hole diameter', 9) });
+  assert.equal(quickEdits('bigger holes', two), null, 'which holes?');
+  assert.equal(quickEdits('bigger hole diameter', withParams({ a: size('Hole diameter', 6), b: size('Bigger hole diameter', 9) })), null, 'the name of a size');
+});
+
 test('"the wall is too thin" changes that size at once, and "make it 3 mm" after it gives the new one', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), h: size('Overall height', 60), t: size('Wall thickness', 2), d: size('Hole diameter', 6, 'mm', 'measured'), i: size('Lid thickness', 5), s: size('Shelf height', 40), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });

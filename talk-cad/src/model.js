@@ -1944,9 +1944,14 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
 // The sentences that change a size without a number: "make the wall a little thicker", "the hole should be smaller",
 // "the wall is a bit too thin".
 // In "make the wall much thicker" the "much" is left in the name, so no size fits.
-const SOME = '(?: (?:just )?(?<bit>slightly|a (?:little )?bit|a little|a tad|a touch))?';
+const A_BIT = '(?:just )?(?<bit>slightly|a (?:little )?bit|a little|a tad|a touch)';
+const SOME = `(?: ${A_BIT})?`;
 const CHANGE_WORD = '(?<word>(?:less )?\\w+)';
+// The word may also come first: "thicker walls", "I want a slightly longer slot". "The bigger hole" only points at one,
+// and "more holes" asks for new ones.
+const WORD_FIRST = [...Object.keys(GROWS), ...Object.keys(SHRINKS)].filter((word) => word !== 'more' && word !== 'less').join('|');
 const BY_SOME_MORE = [
+  new RegExp(`^(?:(?:${WISHES}|it needs|make it with) )?(?:a )?(?:${A_BIT} )?(?<first>${WORD_FIRST}) (?<piece>.+)$`),
   new RegExp(`^make (?<piece>.+?)${SOME} ${CHANGE_WORD}$`),
   new RegExp(`^(?<piece>.+?) should be${SOME} ${CHANGE_WORD}$`),
   new RegExp(`^(?<piece>.+?)(?: is| are|'s)${SOME} too (?<wrong>\\w+)$`),
@@ -1968,18 +1973,19 @@ function someMore(value, unit, percent, grows) {
 
 // The one known size that such a sentence is about, and which way it is to go, or null. It is never a count.
 function meantBySome(sentence, part, asked) {
-  const { piece, bit, word, wrong } = BY_SOME_MORE.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
+  const { piece, bit, first, word = first, wrong } = BY_SOME_MORE.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
   const [up, down, said = ''] = wrong ? [TOO_LITTLE, TOO_MUCH, wrong] : [GROWS, SHRINKS, word];
   const grows = Object.hasOwn(up, said);
   if (!grows && !Object.hasOwn(down, said)) return null;
   const kinds = grows ? up[said] : down[said];
   const labels = labelled(part).filter(([, p]) => Object.hasOwn(FINE_STEP, p.unit));
+  if (first && verbInLabel(labels, first)) return null; // "bigger hole" may name a "Bigger hole diameter"
   const named = pieceWords(piece);
   const isSaid = (t) => named.some((other) => sameButPlural(other, t));
   let meant = named.length && !(MAY_MOVE.has(said) && !isSaid('height')) ? sizeMeant(labels, named, said, kinds, false) : null;
   // "The hole" may also be the one of a "Large hole diameter", but "the hole diameter" is not.
   if (meant && !meant[2].every((t) => isOverall(t) || isSaid(t)) && hasOthers(meant[0], part)) return null;
-  if (!meant && WHOLE_PART.has(piece) && !(wrong && MAY_MOVE.has(said))) meant = overallMeant(labels, kinds, asked);
+  if (!meant && !first && WHOLE_PART.has(piece) && !(wrong && MAY_MOVE.has(said))) meant = overallMeant(labels, kinds, asked);
   return meant && { meant, bit, grows };
 }
 

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { plainWords } from '../src/model.js';
-import { VIEWS, insideAsked, movementShown, movementWords, nearestView, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from '../src/sides.js';
+import { VIEWS, insideAsked, movementShown, movementWords, nearestView, overAsked, sideAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from '../src/sides.js';
 
 const check = (cases) => {
   for (const [sentence, side] of cases) assert.equal(sideShown(sentence), side, sentence);
@@ -417,4 +417,48 @@ test('how far a sentence turns the view on', () => {
     'Tilt it to the left.', 'Tilt it 45 degrees.', 'Turn it over.', 'Turn it into a box.', 'Rotate the hole 90 degrees.', 'Right.', 'Turn it left and right.', 'It should rotate 90 degrees.',
     'Turn the lid 180.', 'Spin the lid.', 'Turn it 5.', 'Turn it 90 mm.', 'Rotate it to 90.', 'Tilt it 45.', 'Tilt the model.', 'Turn the model red.', 'Spin.',
   ]) assert.equal(turnAsked(plainWords(sentence)), null, sentence);
+});
+
+test('the one side that a question asks for', () => {
+  for (const [question, side] of [
+    ['Tip it so I can see the top, looking straight down.', 'top'],
+    ['Now tip it so I can look straight down on the top.', 'top'],
+    ['Close the stapler, then show me the top, facing the camera squarely.', 'top'],
+    ['Point the top of the stapler straight at the camera.', 'top'],
+    ['Show it to me from directly above.', 'top'],
+    ['Turn the stapler over so I can see the underside.', 'bottom'],
+    ['Turn it upside down so I can see the bottom of the base.', 'bottom'],
+    ['Turn the mug upside down.', 'bottom'],
+    ['Show me the under-side, please.', 'bottom'],
+    ['Open it up and hold the inside toward the camera.', 'inside'],
+    ['Open the stapler and show me the inside, then tell me what you see.', 'inside'],
+    ['Turn it round so I can see the back.', 'back'],
+    ['Show me the left-hand side.', 'left'],
+    ['Hold it with the right side facing me.', 'right'],
+    ['Let me see it from the front.', 'front'],
+  ]) assert.equal(sideAsked(question), side, question);
+});
+
+test('a question for no side, for several, or for something else on a side names none', () => {
+  for (const question of [
+    '',
+    'Turn it slowly, so every side shows.',
+    'What should we make?',
+    'Turn it to the left a bit.',
+    'Show me the front and the back.',
+    'Show me the front, back and left side.',
+    'Show me the top, then the underside.',
+    'Lay a ruler along the bottom edge, end to end.',
+    'Show me the bottom with a ruler along it.',
+    'How wide is it, seen from the top?',
+    'Hold the top closer to the camera.',
+    'Show me the top, close up.',
+    'Turn it so I can see the hinge in the back.',
+    'Show me the slots from the top.',
+    'Show me the top edge.',
+    'Open and close the top slowly, side-on, so I can see it move.',
+    'Show me the inside while it is moving.',
+    'Point the closed front tip straight at the camera so I can see the nose.',
+    'Is the bottom flat?',
+  ]) assert.equal(sideAsked(question), null, question);
 });

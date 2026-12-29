@@ -252,6 +252,31 @@ export function sidesMentioned(sentence) {
   return MENTIONED.map(([id, pattern]) => [id, plain.search(pattern)]).filter(([, at]) => at >= 0).sort((a, b) => a[1] - b[1]).map(([id]) => id);
 }
 
+const ANY_FACE = REMEMBERED.map((id) => WORDS[id].source).join('|');
+const LOOKED_AT = [ // "see the hole in the top" asks for the hole, and "turn it to the left" for no side
+  `\\b(?:see|show(?: me)?|view of|look(?:ing)?(?: (?:straight|directly|right|down|up))*(?: (?:at|on|onto|into))?|from) ${THE} (?:${ANY_FACE})\\b`,
+  `\\b${THE} (?:${ANY_FACE})(?: side)?(?: of [\\w' ]+?)?(?: is)?(?: (?:straight|directly|right|flat|squarely))? (?:towards?|at|to|faces|facing) (?:me|the camera)\\b`,
+].map((words) => new RegExp(words));
+const ONE_MORE = new RegExp(`(?:, |\\b(?:and|or|then) )(?:${THE} )?(${ANY_FACE})\\b`, 'g'); // "the front, back and left"
+const NOT_A_SIDE = [
+  /\b(?:rulers?|tape|calipers?|measur\w*|mm|cm|inch(?:es)?|size|length|width|height|depth|thickness|diameter|how|far|long|wide|deep|thick|tall)\b/,
+  /\bclose(?:r|ly|up)?\b(?! (?:it|the|its|your|this|that|them)\b)|\b(?:zoom|finger(?:tip)?|where|which)\b/, // "close the lid" is not "hold it close"
+  new RegExp(`\\b(?:${WORDS.details.source})\\b`),
+  /\b(?:moves|moving|movement|motion|works|open and close)\b|\bsee .+ move\b|\b(?:open|close)\b.* slowly\b/,
+];
+
+// The one side that a question of Claude's asks to be shown, or null: also when it asks for a size, a detail or a movement.
+export function sideAsked(question) {
+  const plain = tidy(question)
+    .replace(/\bunder side\b/g, 'underside')
+    .replace(/\bfrom (?:(?:directly|straight|right) )?(above|below|underneath|behind)\b(?! (?:the|its|your)\b)/g, (_, place) => `from the ${VIEW_OF[place]}`)
+    .replace(/\b(?:turn|flip|tip|roll|hold) (?:it|the [\w' ]+?) upside down\b/g, '$& to see the bottom');
+  if (NOT_A_SIDE.some((words) => words.test(plain)) || !LOOKED_AT.some((words) => words.test(plain))) return null;
+  const [side, ...others] = sidesMentioned(plain.replace(/ (?=(?:towards?|faces|facing|straight|directly|flat|squarely)\b)/g, ', '));
+  if (others.length || !REMEMBERED.includes(side)) return null;
+  return [...plain.matchAll(ONE_MORE)].some(([, word]) => sideCalled(word) !== side) ? null : side;
+}
+
 // How people say that a piece moves. The second list also says how something is shaped ("it folds down here"),
 // so those words count only when they are shown: "it folds like this".
 const MOVING = 'open|close|shut|slide|swing|rotate|spin|flip|pivot|swivel|unfold|retract|move';

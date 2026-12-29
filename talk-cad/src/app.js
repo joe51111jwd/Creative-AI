@@ -24,7 +24,7 @@ import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether, toStudy, withRemembered } from './choose.js';
 import { driversOf, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
-import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, closerAsked, fitAsked, insideAsked, movementWords, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
+import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, closerAsked, fitAsked, insideAsked, movementWords, overAsked, sideAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, closeSent, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { TO_TRY, sayingsFor } from './sayings.js';
@@ -181,6 +181,7 @@ const takenOut = new WeakSet(); // pictures they took out, which a request in fl
 let removed = null; // the last of those, while it can be brought back, and what was known of it
 let adding = 0; // photos still being opened, which are asked about together
 let shown = new Map(); // the last pictures of each side, and whether they named it or Claude did
+let seenAt = new Map(); // when each side was last marked as seen
 let named = []; // what each picture they named a side for looks like, with that side
 // steps: how many answers have changed since the last comparison; changed: whether a size or a step has at all
 // told: whether they know that the looks have stopped
@@ -2007,11 +2008,19 @@ const sideKnown = () => [...shown.values()].some((old) => old.length > 0);
 const knownViews = () => withRemembered(camera.views, [...shown.keys()].flatMap(shownOf).map((o) => o.shot).filter((shot) => camera.shows(shot) && !takenOut.has(shot)), shows);
 function rememberSide(side, shot, said) {
   const old = shownOf(side);
-  if (old.some((o) => o.shot === shot)) return;
+  if (old.some((o) => o.shot === shot)) return false;
   // By age, as an answer that words overtook can come after one about a newer picture.
   const same = [...old.filter((o) => o.said === said), { shot, said }].sort((a, b) => a.shot.id - b.shot.id).slice(-SIDE_PICTURES);
   shown.set(side, [...old.filter((o) => o.said !== said), ...same]);
+  return same.some((o) => o.shot === shot);
 }
+
+// A question for a side has its answer once a new picture shows that side for sure.
+function markSeen(side) {
+  seenAt.set(side, Date.now());
+  if (claudeAsks() && !s.ask.params.length && sideAsked(s.ask.text) === side) setAsk('');
+}
+const seenSince = (ask, time) => !ask.params?.length && seenAt.get(sideAsked(ask.text)) >= time;
 
 async function nameSide(side, picture) {
   const sides = shown; // a new part starts with none
@@ -2022,13 +2031,14 @@ async function nameSide(side, picture) {
     for (const v of new Set([shot, ...camera.views.filter((o) => samePicture(shot, o))])) v.seen = { pieces: [], ...v.seen, side, sure: true, said: true };
     for (const [other, old] of shown) if (other !== side) shown.set(other, old.filter((o) => o.said || !samePicture(o.shot, shot)));
   }
-  rememberSide(side, shot, true);
+  if (rememberSide(side, shot, true)) markSeen(side);
   dropHollowAsk();
   keptPictures.changed();
 }
 
 function forgetSides() {
   shown = new Map();
+  seenAt = new Map();
   named = [];
   for (const v of camera.views) delete v.seen;
   if (!removed) return;
@@ -2779,7 +2789,7 @@ async function ask(task, unprompted = false, beside = false) {
       if (!building || mine.stopped) return;
       const was = why;
       why = mine.event ?? why;
-      if (mine.ask) setAsk(mine.ask.text, mine.ask.params, true);
+      if (mine.ask && !seenSince(mine.ask, began)) setAsk(mine.ask.text, mine.ask.params, true);
       // Words, or a look that found nothing to say, leave the last question standing.
       else if (task !== 'words' && (mine.before || !unprompted) && !hollowWaits()) setAsk(task === 'rough' && camera.live ? 'Turn it slowly, so every side shows.' : '');
       why = was;
@@ -3507,7 +3517,7 @@ function takeOn(given, mine) {
         const theirs = v.seen?.said ? v.seen.side : said;
         v.seen = theirs ? { ...known, side: theirs, sure: true, said: true } : known;
       }
-      if (seen.sure && !said && REMEMBERED.includes(seen.side)) rememberSide(seen.side, shot, false);
+      if (seen.sure && !said && REMEMBERED.includes(seen.side) && rememberSide(seen.side, shot, false)) markSeen(seen.side);
       // The camera's own picture is often not kept itself, so the event names the kept side it stands for.
       trace('seen', { picture, view: (kept.includes(shot) ? shot : kept[0])?.id ?? null, ...seen }, mine.event);
       if (!seen.sure) continue;

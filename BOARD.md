@@ -33,6 +33,7 @@ Talk CAD, from James (D-007 in `DECISIONS.md`): only what makes the model better
 - T-039 | P2 | unassigned | CHECKLIST.md#t-039 | Talk CAD: save the movement as a film and as a 3D file that moves (no milestone yet, needs the brief)
 - T-034 | P1 | unassigned | CHECKLIST.md#t-034 | Talk CAD: a slower, stronger look at the whole model in the background, once the sides are in (no milestone yet, needs the brief)
 - T-032 | P0 | unassigned | CHECKLIST.md#t-032 | Talk CAD: send the best pictures, cut to the part and brightened (no milestone yet, needs the brief)
+- T-041 | P1 | unassigned | CHECKLIST.md#t-041 | Talk CAD: a piece that is lifted off is cut out of the pictures, which made the blind bottle worse (no milestone yet, needs the brief)
 - T-033 | P0 | unassigned | CHECKLIST.md#t-033 | Talk CAD: practise on the recorded staplers and keep only what scores better (no milestone yet, needs the brief)
 - T-029 | P1 | unassigned | CHECKLIST.md#t-029 | Talk CAD: organic shapes, rounded all over and hollow (no milestone yet, needs the brief)
 - T-030 | P1 | unassigned | CHECKLIST.md#t-030 | Talk CAD: things made of several pieces, that the person can take apart and move (no milestone yet, needs the brief)

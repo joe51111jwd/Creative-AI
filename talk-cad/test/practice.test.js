@@ -109,6 +109,22 @@ test('what could not be built gets one repair', async () => {
   assert.deepEqual(asked.filter((a) => a.task === 'repair').map((a) => [a.images, a.effort]), Array(2).fill([[], 'medium']));
 });
 
+test('--whole sends the pictures as filmed and keeps its files apart', async () => {
+  const out = path.join(dir, 'both');
+  const go = async (whole) => {
+    const { ask, asked } = standIn();
+    await practice({ label: `whole ${whole}`, folder, runs: 1, whole, out, ask, openSheet, say() {} });
+    return asked.flatMap((a) => a.images).filter((i) => i.startsWith('plain'));
+  };
+  assert.ok((await go(false)).every((i) => i.startsWith('plain cut')));
+  assert.deepEqual(await go(true), ['plain whole 1', 'plain whole 1']);
+  assert.deepEqual(readdirSync(out).sort(), ['lidded-1.json', 'lidded-whole-1.json', 'plain-1.json', 'plain-whole-1.json', 'rows-whole.json', 'rows.json']);
+
+  const other = path.join(dir, 'only-cut');
+  makeSet(other, 'odd', PLAIN, ['front']);
+  assert.throws(() => findSets(other, undefined, { whole: true }), /odd has no pictures in whole\//);
+});
+
 const gone = () => spawnSync(process.execPath, ['--version']).pid;
 
 test('a second run at the same time is refused, and a lock left behind is taken over', async () => {

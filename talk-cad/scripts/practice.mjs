@@ -1,14 +1,17 @@
 // Has Claude model every practice set a few times from its pictures alone, without a word, and scores each model.
-//   node scripts/practice.mjs --label "what is being tried" [--again] [--folder recordings] [--runs 3] [--out .eval/practice] [--pictures <folder>]
+//   node scripts/practice.mjs --label "what is being tried" [--again] [--folder recordings] [--runs 3] [--whole] [--out .eval/practice] [--pictures <folder>]
 // A practice set is a folder with an answer.json and JPEG pictures of a real thing in cut/, or else in whole/. As in
 // the app, the pictures cut to the part are the ones to send. The format of the answer is at the top of
 // outline-score.mjs. Its optional "requests" says which pictures go together, by their names without .jpg:
 //   "requests": [{ "task": "fill", "pictures": ["front", "side"] }, { "task": "look", "pictures": ["back"] }]
 // Without it there are three, in the order of the names: "fill" with the first six, "look" with the rest, if any, and
 // "check" with the first six again. Each gets one repair when something could not be built.
+// --whole sends the pictures in whole/, neither cut nor brightened, to compare before and after. Its files have
+// "whole" in their names, and its scores are in rows-whole.json. A set without cut/ is sent the same both ways.
 // --pictures tries other pictures in the same requests, scored the same way. The folder has the JPEG pictures for a set in
 // a folder with the name of that set, and only those sets run. In the order of their names they take the places of the
 // set's own pictures, in the order "requests" first names those. A picture without a place is not sent.
+// It can't go together with --whole, which is about the set's own pictures.
 // The sets are only read. The models and rows.json, which verdict.mjs compares, go to --out. Costs three to six Claude
 // calls per run, four runs at a time. The models are scored after the last answer, as that work would slow the others.
 // Only one practice at a time, and two finished rounds for one label unless --again is given: see practice-rounds.mjs.
@@ -65,15 +68,17 @@ function swapPictures(requests, own, others) {
 
 /**
  * Every practice set in the folder, checked before Claude is asked anything: [{ name, dir, answer, requests }].
- * With `pictures`, only the sets that have other pictures there, and with those.
+ * With `pictures`, only the sets that have other pictures there, and with those. `whole` takes the set's own pictures as filmed.
  */
-export function findSets(folder, pictures) {
+export function findSets(folder, pictures, { whole = false } = {}) {
+  if (whole && pictures !== undefined) throw new Error('Give --whole or --pictures, not both');
   if (pictures !== undefined && !existsSync(pictures)) throw new Error(`There is no folder ${pictures}`);
   const sets = [];
   for (const name of existsSync(folder) ? readdirSync(folder).sort() : []) {
     const dir = path.join(folder, name);
     if (!existsSync(path.join(dir, 'answer.json'))) continue;
-    const own = ['cut', 'whole'].map((kind) => picturesIn(path.join(dir, kind))).find((found) => found.size);
+    if (whole && !picturesIn(path.join(dir, 'whole')).size && picturesIn(path.join(dir, 'cut')).size) throw new Error(`${name} has no pictures in whole/, so it can't be sent with --whole`);
+    const own = (whole ? ['whole'] : ['cut', 'whole']).map((kind) => picturesIn(path.join(dir, kind))).find((found) => found.size);
     const others = pictures === undefined ? null : picturesIn(path.join(pictures, name));
     if (!own || others?.size === 0) continue;
     try {
@@ -141,10 +146,11 @@ function describe({ name, run, times, built, failed, score }) {
 }
 
 /** Runs every set and gives the rows. `label` names the change being tried, `openSheet` opens a way to draw models, and `say` prints a line. */
-export async function practice({ label, again = false, folder = FOLDER, runs = 3, out = OUT, pictures, ask = askClaude, openSheet, say = console.log }) {
+export async function practice({ label, again = false, folder = FOLDER, runs = 3, whole = false, out = OUT, pictures, ask = askClaude, openSheet, say = console.log }) {
   if (!Number.isInteger(runs) || runs < 1) throw new Error('--runs needs a whole number from 1 up');
   checkLabel(label);
-  const sets = findSets(folder, pictures);
+  const sets = findSets(folder, pictures, { whole });
+  const suffix = whole ? '-whole' : ''; // as in eval.mjs
   for (const dir of [folder, ...(pictures === undefined ? [] : [pictures]), ...sets.map((set) => set.dir)]) refuseInside(dir, out);
   mkdirSync(out, { recursive: true });
   const unlock = lock(folder);
@@ -153,7 +159,7 @@ export async function practice({ label, again = false, folder = FOLDER, runs = 3
     const status = await ask.status?.();
     if (STOPPED[status]) throw new Error(`${STOPPED[status]}, so nothing was run.`);
     const jobs = sets.flatMap((set) => Array.from({ length: runs }, (_, i) => ({ ...set, run: i + 1 })));
-    say(`Practising on ${sets.map((set) => set.name).join(', ')}, runs of each: ${runs}. The scores come after the last answer.`);
+    say(`Practising on ${sets.map((set) => set.name).join(', ')}, runs of each: ${runs}${whole ? ', whole pictures' : ''}. The scores come after the last answer.`);
 
     const done = [];
     const sheets = []; // those not in use, as a browser draws on a few pages only
@@ -165,7 +171,7 @@ export async function practice({ label, again = false, folder = FOLDER, runs = 3
         const sheet = sheets.pop() ?? (await openSheet());
         const made = await model({ requests, ask, sheet, kernel: await loadKernel(), signal: stop.signal });
         sheets.push(sheet);
-        writeFileSync(path.join(out, `${name}-${run}.json`), JSON.stringify(made.part, null, 1));
+        writeFileSync(path.join(out, `${name}${suffix}-${run}.json`), JSON.stringify(made.part, null, 1));
         done[i] = { ...jobs[i], ...made };
       } catch (err) {
         stop.abort(err); // every other run would fail the same way
@@ -175,7 +181,7 @@ export async function practice({ label, again = false, folder = FOLDER, runs = 3
     const kernel = await loadKernel();
     const scored = done.filter(Boolean).map((one) => ({ ...one, score: outlineScore(kernel, one.answer, one.part) }));
     const rows = scored.map(({ name, run, score, seconds }) => ({ case: name, run, score: +score.total.toFixed(1), seconds: +seconds.toFixed(1) }));
-    if (rows.length) writeFileSync(path.join(out, 'rows.json'), JSON.stringify(rows, null, 1));
+    if (rows.length) writeFileSync(path.join(out, `rows${suffix}.json`), JSON.stringify(rows, null, 1));
     scored.forEach((one) => say(describe(one)));
     for (const [name, own] of Map.groupBy(rows, (row) => row.case)) {
       const scores = own.map((row) => row.score);
@@ -195,10 +201,10 @@ export async function practice({ label, again = false, folder = FOLDER, runs = 3
 
 async function main() {
   const { values: opt } = parseArgs({
-    options: { label: { type: 'string' }, again: { type: 'boolean', default: false }, folder: { type: 'string', default: FOLDER }, runs: { type: 'string', default: '3' }, out: { type: 'string', default: OUT }, pictures: { type: 'string' } },
+    options: { label: { type: 'string' }, again: { type: 'boolean', default: false }, folder: { type: 'string', default: FOLDER }, runs: { type: 'string', default: '3' }, whole: { type: 'boolean', default: false }, out: { type: 'string', default: OUT }, pictures: { type: 'string' } },
   });
   checkLabel(opt.label); // before a browser is opened
-  await withSheets((openSheet) => practice({ label: opt.label, again: opt.again, folder: opt.folder, runs: +opt.runs, out: opt.out, pictures: opt.pictures, openSheet }));
+  await withSheets((openSheet) => practice({ label: opt.label, again: opt.again, folder: opt.folder, runs: +opt.runs, whole: opt.whole, out: opt.out, pictures: opt.pictures, openSheet }));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -313,6 +313,13 @@ With the picked pictures it found the grooves and the label recess underneath, t
 - [ ] C-032e Each side keeps its best picture of the whole session, also one taken while the part moves (builds on T-026), and a later, better one takes its place
 - [ ] C-032f Measured with T-033, before and after
 
+### T-041: A piece that is lifted off stays in the picture
+Found by T-032f (`talk-cad/TRIED.md`). With pictures cut to the part, the blind thing `shape-bottle` of `scripts/eval-cases.mjs` fell from 82.7 to 67.2, more than the 12.0 its runs differed. In all three runs the bottle came out too tall, 135 to 161 mm at about 60 wide against about 120 with whole pictures, and in two of them the cap scored 0.
+
+The pictures behind it are the two of its second turn, "the cap comes off". The cap hangs above the neck in both, and the cut keeps the bottle and leaves the cap out. `npm run eval -- shape-bottle --shots` makes them without asking Claude: `shape-bottle-1-1-0-look.jpg` and `shape-bottle-1-1-1-look.jpg`, beside the whole ones without `-look`. That the missing cap is the cause is likely, not proven: after the first turn, where nothing is cut away, the scores were lower too (63 to 69 against 60 to 84).
+- [ ] C-041a A picture in which a piece stands apart from the rest is cut around all pieces, whatever the thing is, or sent whole
+- [ ] C-041b Scored again with whole and cut pictures, three runs each, and no blind thing loses more than its spread
+
 ### T-033: Practise on the recorded staplers and keep only what scores better
 James: "use those two videos as training data to just keep training off of it, to keep training whatever's working". The practice set is in `recordings/practice-stapler/` of the main checkout, with a README: ten pictures, the real outline and widths, a scorer that needs no Claude, and a runner. It is private, like all recordings: never commit or upload anything from it.
 - [ ] C-033a `scripts/practice.mjs` runs every practice set it finds in the recordings folder through the same code the app uses, three times, and prints each score, the time and what is missing. The scorer in it is general: it takes the outlines and the list of parts from the answer file of the set

@@ -32,6 +32,18 @@ openPage(() => {
 
 const block = [{ say: 'A rough block.' }, { param: 'w', value: 77, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
 const open = (on) => bench.page.evaluate((v) => (window.open = v), on);
+// Closed by the page itself as soon as that side is kept: a look goes out 800 ms later, which a slow computer
+// can need just to tell the test, and the camera's own picture would then show the open lid.
+const openUntilKept = () => bench.page.evaluate(() => {
+  const views = document.querySelector('#views');
+  const before = views.querySelectorAll('button').length;
+  new MutationObserver((_, watcher) => {
+    if (views.querySelectorAll('button').length === before) return;
+    window.open = false;
+    watcher.disconnect();
+  }).observe(views, { childList: true });
+  window.open = true;
+});
 const kept = () => bench.page.locator('#views button').count();
 const keeps = (count) => until((n) => document.querySelectorAll('#views button').length === n, count);
 const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt));
@@ -49,9 +61,8 @@ test('opening the lid is kept as a new side, and Claude gets it though the lid i
   await speak('that corner is a bit rounder');
   for (let i = 0; i < 100 && !bench.asked.at(-1).prompt.includes('a bit rounder'); i++) await wait(50);
   const from = looks().length;
-  await open(true);
+  await openUntilKept();
   await keeps(2);
-  await open(false);
   for (let i = 0; i < 200 && looks().length === from; i++) await wait(50);
   assert.match(looks()[from]?.prompt ?? '', /\d\. A new side of the part, not studied yet\./);
 });

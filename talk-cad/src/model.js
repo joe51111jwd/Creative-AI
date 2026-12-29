@@ -1373,7 +1373,7 @@ const equalsAsWord = (text) => (text.includes('?') ? text : text.replace(EQUALS_
 // "maybe make the wall 3 mm", "I think a 5 mm hole". Nor is an amount clear with these: "I think it's 10 mm too long".
 const anyCase = (choices) => new RegExp(`\\b(?:${choices.replaceAll("'", "['’]")})\\b`, 'gi');
 const [ROUGHLY_SAID, AROUND_SAID, TENTATIVE_SAID, OR_SO] = [ROUGHLY, AROUND, TENTATIVE, 'or so'].map(anyCase);
-const SUGGESTS = new RegExp(`^(?:${VERB}|(?:an?|go|use|let's|can|could|would) )`);
+const SUGGESTS = new RegExp(`^(?:${VERB}|(?:an?|go|use|give|let's|can|could|would) )`);
 const CHOOSES = /\b(?:go with|use|try|(?:want|would like|['’]d like)\b.* for)\b/i;
 function withoutDoubt(text) {
   if (text.includes('?')) return text;
@@ -1527,7 +1527,9 @@ const pieceWords = (piece) => piece.split(' ').filter((t) => !['the', 'of'].incl
 const verbInLabel = (labels, verb) => labels.some(([, , label]) => label.some((t) => sameButPlural(t, verb)));
 
 // The sentences that say how many there are in total, which is the # in them: "there are 5 ribs". "Add 5 ribs" does not.
-const HOW_MANY = /^(?:(?:there are|there should be|it has|make it|make that|i count) )?# (?<thing>.+)$/;
+// So does a wish: "give it 6 ribs", "I want 6 ribs", "use 6 ribs". "Make 6 ribs" may ask for new ones.
+const WISHES = "(?:no )*(?:(?:(?:(?:can|could|would) you|let's) )?(?:(?:just|please|now) )*(?:give it|use)|(?:i|we) (?:(?:just|now|actually) )*(?:want|need)|(?:i|we)(?:'d| would) like)";
+const HOW_MANY = new RegExp(`^(?:(?:there are|there should be|it has|make it|make that|i count|${WISHES}) )?# (?<thing>.+)$`);
 const COUNT_WORDS = new Set(['number', 'count', 'how', 'many', 'of', 'the']);
 
 // The name of the size that "the tilt is 45 degrees" means when it is called "Tilt angle", or that "the angle is 45" means

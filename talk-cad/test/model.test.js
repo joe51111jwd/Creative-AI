@@ -1134,6 +1134,32 @@ test('a count is changed at once when the total is said with the thing that is c
   assert.equal(quickEdit('there are 5 screws', withParams({ n: size('Set screw count', 3) })), null, 'other screws may be meant');
 });
 
+test('a count is changed at once by a wish for a number of things', () => {
+  const size = (label, value, unit = '') => ({ label, value, unit, source: 'guess' });
+  const things = [['Number of ribs', 'rib', 'ribs'], ['Hole count', 'hole', 'holes'], ['Slots', 'slot', 'slots'], ['Number of teeth', 'tooth', 'teeth']];
+  for (const [label, one, many] of things) {
+    const p = withParams({ n: size(label, 4), t: size(`${one} thickness`, 3, 'mm'), o: size('Number of bosses', 2) });
+    const wishes = [
+      `give it 6 ${many}`, `I want 6 ${many}`, `I'd like 6 ${many}`, `use 6 ${many}`, `I’d like six ${many}, please.`, `we would like 6 ${many}`, `I need 6 ${many}`,
+      `Okay, can you give it 6 ${many}`, `let's use 6 ${many}`, `no, I want 6 ${many}`, `I think I want 6 ${many}`,
+    ];
+    for (const said of wishes) assert.deepEqual(quickEdits(said, p), [{ param: 'n', value: 6, unit: '', source: 'said', label }], said);
+    assert.deepEqual(quickEdits(`give it 6 ${many} and 3 bosses`, p)?.map((l) => [l.param, l.value]), [['n', 6], ['o', 3]]);
+    for (const wish of ['give it', 'I want', "I'd like", 'use']) {
+      const toClaude = [
+        `${wish} 6 more ${many}`, `${wish} 6 mm ${many}`, `${wish} 6 ${many} on the left`, `${wish} 6 of the ${many}`, `${wish} 6 left ${many}`, `${wish} 6 knobs`,
+        `${wish} 2.5 ${many}`, `${wish} 0 ${many}`, `${wish} 6 or 7 ${many}`, `${wish} 6 ${many}?`, `${wish} #6 ${many}`,
+      ];
+      for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+      assert.equal(quickEdits(`${wish} 6 ${many}`, withParams({ n: size(`Left ${one} count`, 4) })), null, 'only those on the left are counted');
+      assert.equal(quickEdits(`${wish} 6 ${many}`, withParams({ n: size(label, 4), l: size(`Left ${one} count`, 2) })), null, 'two counts fit');
+      assert.equal(quickEdits(`${wish} 6 ${many}`, withParams({ t: size(`${one} thickness`, 3, 'mm') })), null, 'nothing counts them');
+    }
+    for (const said of [`add 6 ${many}`, `don't use 6 ${many}`, `maybe give it 6 ${many}`, `maybe use 6 ${many}`]) assert.equal(quickEdits(said, p), null, said);
+  }
+  assert.equal(quickEdits('make 6 ribs', withParams({ n: size('Number of ribs', 4) })), null, 'new ones may be meant');
+});
+
 test('an amount is taken off a size at once', () => {
   const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'guess'), t: size('Wall', 2), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });

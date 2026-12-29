@@ -2218,11 +2218,7 @@ function changedFrom(w, [old, next], part, fallbackUnit, asked) {
 // The line for `next` said between the words `before` and `after`, or null when the size it is for is not `old` now.
 // Bare numbers are in the first of `pageUnits`, or in a later one when that is the size's own.
 function inPlaceOf(w, [old, next], [before, after], part, pageUnits, asked) {
-  // A unit said once counts for both, as it was said: "from 2 to 3 feet".
-  const saidUnit = (size) => w.slice(size.from, size.to).find((t) => Object.hasOwn(UNIT_WORDS, t));
-  const unit = saidUnit(next) ?? saidUnit(old);
-  const withUnit = (size) => [...w.slice(size.from, size.to), ...(unit && !size.unit ? [unit] : [])];
-  const [was, wanted] = [old, next].map((size) => readSizes(withUnit(size).join(' ')));
+  const { unit, was, wanted } = oldAndNew(w, old, next);
   if (was.sizes.length !== 1 || wanted.sizes.length !== 1) return null; // "from one sixty to 5 inches"
   for (const [i, pageUnit] of pageUnits.entries()) {
     const line = editAsNamed([before, ...wanted.words, after].join(' '), part, pageUnit, asked);
@@ -2234,6 +2230,15 @@ function inPlaceOf(w, [old, next], [before, after], part, pageUnits, asked) {
     if (Math.abs(toBase(then.value, then.unit) - toBase(now.value, now.unit)) <= SHOWN_WITHIN) return line;
   }
   return null;
+}
+
+// The old and the new size, each read on its own. A unit said once counts for both, as it was said: "from 2 to 3 feet".
+function oldAndNew(w, old, next) {
+  const saidUnit = (size) => w.slice(size.from, size.to).find((t) => Object.hasOwn(UNIT_WORDS, t));
+  const unit = saidUnit(next) ?? saidUnit(old);
+  const withUnit = (size) => [...w.slice(size.from, size.to), ...(unit && !size.unit ? [unit] : [])];
+  const [was, wanted] = [old, next].map((size) => readSizes(withUnit(size).join(' ')));
+  return { unit, was, wanted };
 }
 const SHOWN_WITHIN = 0.0501; // sizes are shown to a tenth of a millimetre or degree
 
@@ -3965,6 +3970,42 @@ function editsPointed(spoken, part, fallbackUnit, asked) {
   return lines?.some((l) => hasOthers(l.param, part)) ? null : lines;
 }
 
+// The sentences that name a size only by the value it has now, with # for both numbers.
+const NEW_FOR_OLD = /^(?:(?:make|set) (?:it|this|that)(?: to)?|(?:let's )?(?:go with|use)|(?:it|this|that) (?:should|must|has to|needs to) be) # (?:instead of|rather than|(?:and )?not) (?:the )?#$/;
+const OLD_TO_NEW = /^(?:change (?:(?:it|this|that) )?(?:from )?(?:the )?# (?:in)?to #|(?:make|set|turn) the # (?:(?:in)?to )?#|the # (?:should|must|has to|needs to) be #)$/;
+
+// The line for "make it 100 instead of 80" or "change the 80 to 100" when exactly one size reads 80 on the page, or null.
+// Sizes are shown in `shownIn`, or each in its own unit when that is null.
+function editByValue(spoken, part, shownIn) {
+  const { words: w, sizes } = readSizes(withLastSize(withoutExtras(spoken.replace(CORRECTING_START, ''))));
+  if (sizes.length !== 2) return null;
+  const [first, second] = sizes;
+  const said = bareSentence([...w.slice(0, first.from), '#', ...w.slice(first.to, second.from), '#', ...w.slice(second.to)]);
+  const [start, asks] = PLEASE.exec(said);
+  if (spoken.includes('?') && !asks) return null;
+  const sentence = said.slice(start.length);
+  const newFirst = NEW_FOR_OLD.test(sentence);
+  if (!newFirst && !OLD_TO_NEW.test(sentence)) return null;
+
+  const { was, wanted } = oldAndNew(w, ...(newFirst ? [second, first] : [first, second]));
+  if (was.sizes.length !== 1 || wanted.sizes.length !== 1) return null; // "from one sixty to 5 inches"
+  const [[old], [next]] = [was.sizes, wanted.sizes];
+  const reads = ([, p]) => {
+    if (old.unit && wrongKind(p, old.unit)) return false;
+    const { value, unit } = shownSize(p, old.unit ?? shownIn);
+    return formatSize(value, unit) === formatSize(old.value, unit);
+  };
+  const fits = Object.entries(part.params).filter(reads);
+  if (fits.length !== 1 || !(next.value > 0)) return null;
+
+  const [[name, p]] = fits;
+  const unit = next.unit ?? shownSize(p, shownIn).unit;
+  if (wrongKind(p, unit) || (!p.unit && !Number.isInteger(next.value))) return null;
+  // "Half" may be half of it, and "two fifty" 2.50 inches.
+  if (!next.unit && (onlyFraction(wanted.words) || (saysHundreds(wanted.words, 0) && isLength({ unit }) && !HUNDREDS_IN.has(unit)))) return null;
+  return { param: name, value: next.value, unit, source: 'said', label: withoutScrew(p.label) };
+}
+
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
 // "160 by 40 by 30" is read by overallSizes(), and "the slot is 6 by 40" by sizesOfThing().
 // "Make the width half the length" and "make it as wide as it is long" are read by sizeByOther().
@@ -3980,18 +4021,21 @@ function editsPointed(spoken, part, fallbackUnit, asked) {
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
 // What is not clear as it was said is read once more with "the part" for the part's own name, see withoutOwnName().
 // "How about 3 mm walls?" and the like are read once more as a clear wish, see withoutTrying(), and "that wall" as "the wall", see editsPointed().
+// "Change the 80 to 100" names a size only by its value on the page, which shows sizes in `shownIn`, see editByValue().
 // After a yes or no `question` that is not about these sizes, "yeah" is its answer, so Claude gets that sentence too.
-export function quickEdits(said, part, fallbackUnit = 'mm', asked = [], question = '') {
-  return readWithNotes(said, part, (known, text) => quickEditsIn(text, known, fallbackUnit, asked, question));
+export function quickEdits(said, part, fallbackUnit = 'mm', asked = [], question = '', shownIn = fallbackUnit) {
+  return readWithNotes(said, part, (known, text) => quickEditsIn(text, known, fallbackUnit, asked, question, shownIn));
 }
 
-function quickEditsIn(said, part, fallbackUnit, asked, question) {
+function quickEditsIn(said, part, fallbackUnit, asked, question, shownIn) {
   const start = reactingStart(said);
   const spoken = withFullIs(said.slice(start.length));
   const wish = withoutTrying(spoken);
   let lines = null;
   for (const text of new Set([spoken, wish, withoutOwnName(wish, part)])) lines ??= editsAsSaid(text, part, fallbackUnit, asked);
   lines ??= editsPointed(wish, part, fallbackUnit, asked);
+  const byValue = lines ? null : editByValue(wish, part, shownIn);
+  if (byValue) lines = [byValue];
   return lines && answersYesNo(start, question) && !lines.some((l) => asked.includes(l.param)) ? null : lines;
 }
 

@@ -2278,7 +2278,7 @@ function keepsExample(text) {
 // Not while it plays, or once a camera, photo or talk session has begun: words are about their own part then.
 function resizesExample(text) {
   if (!s.example || shelved || mode !== 'idle' || splitCommand(text).command) return false;
-  return Boolean(wholeFactor(text, s.part) || wholeToSize(text, s.part, bareUnit()) || stepsMoved(text, s.part, bareUnit(), longestSide(report), s.ask.text) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params, s.ask.text) || sizeBefore(text, s.part, past) || stepsCounted(text, s.part, s.ask.text) || plainEdit(text, s.part, bareUnit(), s.ask.text));
+  return Boolean(wholeFactor(text, s.part) || wholeToSize(text, s.part, bareUnit()) || stepsMoved(text, s.part, bareUnit(), longestSide(report), s.ask.text) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params, s.ask.text, s.units) || sizeBefore(text, s.part, past) || stepsCounted(text, s.part, s.ask.text) || plainEdit(text, s.part, bareUnit(), s.ask.text));
 }
 
 // The line for "no, 4 mm" or "a bit more" right after `last` was changed, or null, also when anything else has changed the model since.
@@ -2431,7 +2431,7 @@ function changeNow(text, last, clicked, previous) {
   }
   const corrected = correction(text, last);
   const before = corrected ? null : sizeBefore(text, s.part, past);
-  const sized = corrected || before ? [corrected ?? before] : quickEdits(text, s.part, bareUnit(), s.ask.params, s.ask.text);
+  const sized = corrected || before ? [corrected ?? before] : quickEdits(text, s.part, bareUnit(), s.ask.params, s.ask.text, s.units);
   const lines = sized ?? guessesConfirmed(text, s.part);
   if (!lines) {
     const counted = stepsCounted(text, s.part, s.ask.text);

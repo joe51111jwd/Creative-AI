@@ -2433,13 +2433,55 @@ test('a size is changed at once when the old one is said behind "instead of" or 
   const toClaude = [
     'make the wall 4 mm instead of 2', 'the length is 170 rather than 150', 'make the hole 8 mm instead of 6 inches', // not the present size
     'instead of the hole make a 5 mm slot', 'make a slot instead of the hole', 'make a 5 mm slot instead of the 6 mm hole', 'make a 5 mm slot rather than the hole',
-    'make the wall 1 mm thicker instead of 3', 'make the wall 4 mm thicker rather than 3', 'make it 170 instead of 160', // longer than what, or no size named
+    'make the wall 1 mm thicker instead of 3', 'make the wall 4 mm thicker rather than 3', // longer than what
     'make the wall 4 mm instead of 3 at the base', 'make the wall 4 mm instead of 3 and add a slot', "don't make the wall 4 mm instead of 3",
     'make the wall 4 mm instead of 3?', 'should the wall be 4 mm instead of 3', 'why is the wall 4 mm rather than 3', 'is the length 170 instead of 160',
   ];
   for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
   assert.equal(quickEdits('170 instead of 160', p, 'mm', ['l'])[0].value, 170);
   assert.equal(quickEdits('170 instead of 150', p, 'mm', ['l']), null);
+});
+
+test('a size is changed at once when only its value now is said', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const box = withParams({ l: size('Overall length', 80), w: size('Overall width', 50), t: size('Wall thickness', 3), n: size('Rib count', 6, '') });
+  const lamp = withParams({ arm: size('Shoulder to elbow', 80), rod: size('Rod diameter', 9.525), tilt: size('Tilt angle', 30, 'deg'), base: size('Base height', 4.5, 'cm') });
+  const edits = (said, part, unit = 'mm', shownIn = unit) => quickEdits(said, part, unit, [], '', shownIn)?.map((l) => [l.param, l.value, l.unit]) ?? null;
+  const sentences = (old, next) => [
+    `make it ${next} instead of ${old}`, `change the ${old} to ${next}`, `change ${old} to ${next}`, `it should be ${next}, not ${old}`, `the ${old} should be ${next}`,
+    `No, make it ${next} rather than ${old}, please.`, `can you change the ${old} to ${next}?`, `change it from ${old} to ${next}`, `how about ${next} instead of ${old}?`,
+  ];
+  for (const [part, name] of [[box, 'l'], [lamp, 'arm']]) {
+    for (const [old, next] of [['80', '100'], ['80 mm', '100 mm'], ['80 mm', '100'], ['80', '100 mm'], ['eighty', 'a hundred']]) {
+      for (const said of sentences(old, next)) assert.deepEqual(edits(said, part), [[name, 100, 'mm']], said);
+    }
+    for (const said of sentences('3.15', '4')) assert.deepEqual(edits(said, part, 'in'), [[name, 4, 'in']], said);
+    for (const said of sentences('3.15 inches', '4 inches')) assert.deepEqual(edits(said, part), [[name, 4, 'in']], said);
+    for (const said of sentences('8 cm', '10 cm')) assert.deepEqual(edits(said, part), [[name, 10, 'cm']], said);
+
+    const twice = withParams({ ...part.params, other: size('Slot length', 8, 'cm') });
+    for (const said of [...sentences('80', '100'), ...sentences('80 mm', '100 mm')]) assert.equal(edits(said, twice), null, `${said}, with two of 80`);
+    for (const said of sentences('3.15', '4')) assert.equal(edits(said, twice, 'in'), null, `${said}, with two of 3.15`);
+    for (const said of [...sentences('81', '100'), ...sentences('80', '0'), ...sentences('80 degrees', '100 degrees')]) assert.equal(edits(said, part), null, said);
+    assert.equal(edits('change the 80 to 100', part, 'in'), null, 'nothing reads 80 on a page in inches');
+  }
+  assert.deepEqual(quickEdits('change the 80 to 100', box), [{ param: 'l', value: 100, unit: 'mm', source: 'said', label: 'Overall length' }]);
+
+  assert.deepEqual(edits('change the 3/8 to 1/2', lamp, 'in'), [['rod', 0.5, 'in']]);
+  assert.deepEqual(edits('make it 10 instead of 9.53', lamp), [['rod', 10, 'mm']], 'as it is rounded on the page');
+  assert.deepEqual(edits('change the 45 to 50', lamp), [['base', 50, 'mm']]);
+  assert.deepEqual(edits('change the 4.5 to 5', lamp, 'mm', null), [['base', 5, 'cm']], 'each size in its own unit');
+  assert.equal(edits('change the 45 to 50', lamp, 'mm', null), null);
+
+  assert.deepEqual(edits('change the 6 to 8', box), [['n', 8, '']]);
+  assert.deepEqual(edits('make it 45 instead of 30', lamp), [['tilt', 45, 'deg']]);
+  assert.deepEqual(edits('change the 30 degrees to 45', lamp), [['tilt', 45, 'deg']]);
+  for (const said of ['change the 6 mm to 8', 'change the 6 to 8 mm', 'change the 6 to 6.5']) assert.equal(edits(said, box), null, said);
+  for (const said of ['make it 45 mm instead of 30', 'change the 30 to 2 inches']) assert.equal(edits(said, lamp), null, said);
+
+  assert.deepEqual(edits('change the length from 80 to 100', box), [['l', 100, 'mm']]);
+  for (const said of ['change the width from 80 to 100', "don't change the 80 to 100", 'should it be 100, not 80', 'change the 80 to 100 at the base', 'change the 80 to 100 and add a hole',
+    'make it 20 longer instead of 80', 'change the 80 to half', "it's 100, not 80", 'change the 80 mm hole to 100']) assert.equal(edits(said, box), null, said);
 });
 
 test('a size is changed at once with "instead", an equals sign, or the size before its name', () => {

@@ -83,3 +83,62 @@ test('gears that do not lie in the ring, or cannot be worked out, give nothing',
 test('a sun at another height does not count for the teeth of the ring', () => {
   quiet(gearbox({ sun: { teeth: 20, at: [0, 0, 8] } }));
 });
+
+// A drum with 60 teeth inside, driven by a gear of 20 that lies 20 mm out.
+function drum({ ratio = '1/3', x = 20, ring, pinion, hinges = {}, tie, joints = [], extra = [] } = {}) {
+  const hinge = (group, at, more) => ({ id: `${group}_turn`, group, axis: '+Z', at, min: -360, max: 360, now: 0, ...more });
+  return {
+    params: {},
+    features: [
+      { id: 'base', type: 'cylinder', d: 90, h: 3, at: [0, 0, -5] },
+      { id: 'drum_ring', type: 'gear', group: 'drum', at: [0, 0, 0], teeth: 60, module: 1, h: 8, od: 70, inside: true, ...ring },
+      gear('pinion', 20, [x, 0, 0], pinion),
+      ...extra,
+    ],
+    joints: [hinge('pinion', [x, 0, 0], hinges.pinion), hinge('drum', [0, 0, 0], hinges.drum), ...joints],
+    ties: [{ id: 'mesh', joints: ['pinion_turn', 'drum_turn'], ratio, ...tie }],
+  };
+}
+
+test('a tie between a ring and the gear in it tells the right ratio', () => {
+  quiet(drum());
+  one(drum({ ratio: '-1/3' }), 'pinion_turn', /^gears "pinion" and "drum" are tied by "mesh" with a ratio of -0\.3333 but 20 and 60 teeth turn at 0\.3333$/);
+  one(drum({ ratio: 0.5 }), 'pinion_turn', /ratio of 0\.5 but 20 and 60 teeth turn at 0\.3333$/);
+});
+
+test('a tie from the ring to the gear is judged the other way round', () => {
+  const joints = ['drum_turn', 'pinion_turn'];
+  quiet(drum({ ratio: 3, tie: { joints } }));
+  one(drum({ tie: { joints } }), 'drum_turn', /^gears "drum" and "pinion" .* 60 and 20 teeth turn at 3$/);
+});
+
+test('with one axis turned round the ring and the gear turn opposite ways', () => {
+  for (const hinges of [{ pinion: { axis: '-Z' } }, { drum: { axis: '-Z' } }]) {
+    quiet(drum({ ratio: '-1/3', hinges }));
+    one(drum({ hinges }), 'pinion_turn', /ratio of 0\.3333 but .* turn at -0\.3333$/);
+  }
+  quiet(drum({ hinges: { pinion: { axis: '-Z' }, drum: { axis: '-Z' } } }), 'both turned round');
+});
+
+test('a tie that the teeth of the two do not settle gives nothing', () => {
+  const wrong = (more) => drum({ ratio: 0.5, ...more });
+  const arm = { id: 'arm_turn', group: 'arm', axis: '+Z', at: [0, 0, 0], min: -360, max: 360, now: 0 };
+  quiet(wrong({ hinges: { pinion: { on: 'arm' } }, joints: [arm] }), 'the gear is on an arm that turns');
+  quiet(wrong({ joints: [arm], tie: { joints: ['pinion_turn', 'arm_turn', 'drum_turn'], ratio: undefined, ratios: [0.5, 1] } }), 'a joint that follows two');
+  quiet(wrong({ tie: { ratio: undefined, follows: [[0, 0], [180, 90], [360, 0]] } }), 'a joint that follows a table');
+  quiet(wrong({ pinion: { at: [20, 0, 8] } }), 'above the ring');
+  quiet(wrong({ x: 45 }), 'outside the ring');
+  quiet(wrong({ x: 0 }), 'on the axis of the ring, so by way of planets');
+  quiet(wrong({ ratio: 'gone' }), 'a ratio that is missing');
+});
+
+test('a planetary gearbox with a ring that stands still gives nothing for its ties', () => {
+  const part = gearbox();
+  const hinge = (group, at, on) => ({ id: `${group}_turn`, group, axis: '+Z', at, min: -360, max: 360, now: 0, ...(on && { on }) });
+  part.joints = [hinge('sun', [0, 0, 0]), hinge('carrier', [0, 0, 0]), ...[0, 120, 240].map((deg, i) => hinge(`p${i + 1}`, around(15, deg), 'carrier'))];
+  part.ties = [
+    { id: 'slow', joints: ['sun_turn', 'carrier_turn'], ratio: 0.2 },
+    ...[1, 2, 3].map((i) => ({ id: `roll${i}`, joints: ['carrier_turn', `p${i}_turn`], ratio: '-48/18' })),
+  ];
+  quiet(part);
+});

@@ -38,19 +38,22 @@ export function onlyStep(part, group, kind) {
   return !step || more.length || copied || (step.op ?? 'add') !== 'add' ? null : step;
 }
 
-// The sizes of a flat outer gear as { teeth, module, h }: a step of its own kind, or an outline that is extruded whole. Null for any other.
-function sizesOf(f) {
-  if (f.type === 'gear') return f.inside || isCone(f) ? null : f;
+// The sizes of a flat gear as { teeth, module, h }: a step of its own kind, or an outline that is extruded whole. Null for any
+// other. With `inside` only a step that makes a ring with teeth inside counts, and else only an outer gear.
+function sizesOf(f, inside) {
+  if (f.type === 'gear') return Boolean(f.inside) !== inside || isCone(f) ? null : f;
+  if (inside) return null;
   const { shape } = f;
   if (f.type !== 'extrude' || shape?.kind !== 'gear' || outlinesIn(f, 'gear').length > 1 || shape.inner || shape.band || f.within || f.wrap) return null;
   return { teeth: shape.teeth, module: shape.module, h: f.depth };
 }
 
 // The one gear that a joint turns about its middle, with its sizes worked out, or null when it turns none, several or a ring.
+// With `inside` it is the one ring with teeth inside instead.
 // `drawn` is whether it is an outline: that one has to stand right on the axis to be judged.
-export function gearOn(joint, part, scope) {
+export function gearOn(joint, part, scope, inside = false) {
   const gear = onlyStep(part, joint.group, 'gear');
-  const sizes = gear && sizesOf(gear);
+  const sizes = gear && sizesOf(gear, inside);
   if (!sizes) return null;
   const places = standsAt(gear, scope);
   if (places?.length !== 1) return null;
@@ -116,7 +119,7 @@ function faultsOf(tie, part, scope) {
 }
 
 // What is wrong with the ratio of a tie between two gears, where `way` is 1 or -1: the sign that the ratio should have.
-function ratioFaults(tie, ratio, way, [a, b], part, pair) {
+export function ratioFaults(tie, ratio, way, [a, b], part, pair) {
   const turns = (way * a.teeth) / b.teeth;
   if (!carriedAlike(part, pair) || Math.abs(ratio - turns) <= RATIO_OFF * Math.abs(turns)) return [];
   return [`gears "${a.name}" and "${b.name}" are tied by "${tie.id}" with a ratio of ${short(ratio)} but ${a.teeth} and ${b.teeth} teeth turn at ${short(turns)}`];

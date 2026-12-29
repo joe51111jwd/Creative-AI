@@ -100,6 +100,10 @@ test('things with linked pieces are found by the names people say', () => {
     ],
     'Two-axis table or gantry': ['an XY table', 'an X-Y stage', 'a two-axis table', 'a gantry', 'two gantries', 'a pen plotter', 'an XY table out of two linear stages, each linear stage with a lead screw'],
     'Wheels on axles': ['a toy car with four wheels', 'a small cart', 'two carts', 'a wheel on an axle, like a toy car', 'a toy truck', 'a model car', 'a wagon', 'a trolley', 'wheels on an axle', 'a wheel and axle', 'wheels and axles', 'a toy car', 'a toy car with a steering wheel'],
+    'Windmill, fan, propeller or water wheel': [
+      'a windmill', 'two windmills', 'a small wind turbine', 'a fan', 'Make me a fan with three blades', 'a desk fan', 'a desk fan with a guard', 'a fan for my desk', 'a ceiling fan', 'this fan', 'the desk fan',
+      'fan blades', 'blades for a fan', 'new blades for my desk fan', 'a propeller', 'a boat propellor', 'an impeller for a pump', 'a water wheel', 'a waterwheel', 'a paddle wheel',
+    ],
     'Vehicle on tracks': [
       'make a robot on tracks', 'a tank with tracks', 'a tracked robot', 'two tracked vehicles', 'robots with tracks', 'a robot that runs on tracks', 'tank tracks', 'crawler tracks', 'caterpillar tracks', 'a track drive',
       'a robot with rubber tracks', "a small digger's undercarriage", 'a tracked rover', 'a toy bulldozer',
@@ -142,6 +146,8 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a pole', 'a tube', 'a telescope', 'an extension cord', 'extend the arm',
     'a lamp stand', "I can't stand it", 'stand it up', 'fold it flat',
     'a frying pan', 'tilt it a little', 'pan to the left', 'turn the table',
+    'a fan mount', 'fan mounts', 'a fan cover', 'a 120 mm fan cover', 'a fan bracket', 'a fan grill', 'a desk fan mount', 'a 40 mm fan', 'a 120mm fan', 'a computer fan', 'a hole for a fan', 'a box with a hole for a 40 mm fan',
+    'a stand for a desk fan', 'something that holds a fan', 'a cover for the fan', 'the fan is loud', 'turn off the fan', "I'm a big fan of this", "I'm not a fan", 'fan them out', 'it fans out', 'a paper fan', 'a fan in my computer', 'a propeller shaft', 'a wind chime', 'a mill',
     'the iris of an eye', 'an iris flower', 'an iris scanner', 'a vase for iris flowers', 'the aperture of the camera',
     'a search engine', 'a jet engine', 'a rocket engine', 'an engine cover', 'an engine mount', 'a toy fire engine', 'an engine',
     'a V8 engine cover', 'a V twin engine mount', 'an inline four engine cover', 'car engine mounts', 'a cover for my car engine', 'a mount for an old four cylinder engine', 'a cover for an engine with four cylinders',
@@ -1065,6 +1071,39 @@ test('a lead screw alone gives way to the thing it is a piece of', () => {
   assert.equal(find('', 'a lead screw, this lead screw\nthe lead screw of a bench vise'), 'Bench vise');
   assert.equal(find('', 'a lead screw for a scissor lift'), 'Scissor lift');
   assert.equal(find('', 'a robot arm on a linear rail'), 'Robot arm');
+});
+
+test('a rotor with blades at the stated angles joins its hub and pushes the air the stated way', () => {
+  const rotor = 'Windmill, fan, propeller or water wheel';
+  says(rotor, '"loft" along the blade with "ruled":false', '"repeat":{"circle":', 'sqrt(H^2 - (W * cos(A) / 2)^2) - 1.5 mm', 'turned about "+Y", blow to the front, -Y', 'Wind from the front turns them about "-Y"', 'A flat rotor turned about "+Z" blows down', 'the rotor is "on" it', 'From the tips to a guard 5 to 10 mm', 'no twist');
+  const { about } = MECHANISMS.find((m) => m.name === rotor);
+  const angles = [/propeller about (\d+), (\d+), (\d+) and (\d+) degrees/, /wind turbine (\d+), (\d+), (\d+) and (\d+)\./].map((row) => about.match(row).slice(1).map(Number));
+  // A fan's blade follows a screw: the tangent of its angle times its radius stays about the same.
+  const rise = angles[0].map((a, i) => Math.tan((a * Math.PI) / 180) * [0.2, 0.35, 0.6, 1][i]);
+  assert.ok(Math.max(...rise) / Math.min(...rise) < 1.1, `${rise}`);
+  for (const row of angles) assert.deepEqual([...row].sort((a, b) => b - a), row);
+
+  // Seen along the blade, its width goes [cos, sin] in the two sketch directions, the second along the shaft.
+  const pushes = (axis, tip, wide, shaft) => {
+    const joints = [turns('rotor', axis, [0, 0, 0])];
+    const went = pointAt(joints, { rotor: 0.1 }, 'rotor', tip).map((v, k) => v - tip[k]);
+    const speed = went.reduce((sum, v, k) => sum + v * wide[k], 0);
+    assert.ok(Math.abs(speed) > 1e-3);
+    return -Math.sign(speed) * shaft; // the leaning face sends the air back along the shaft when it moves with the width
+  };
+  assert.equal(pushes([0, 1, 0], [0, 0, 50], [1, 0, 0], 1), -1, 'to -Y');
+  assert.equal(pushes([0, 0, 1], [50, 0, 0], [0, 1, 0], 1), -1, 'down');
+
+  const [H, W, A] = [20, 30, (50 * Math.PI) / 180];
+  const start = Math.sqrt(H ** 2 - ((W * Math.cos(A)) / 2) ** 2) - 1.5;
+  assert.ok(Math.hypot(start, (W * Math.cos(A)) / 2) < H - 1, 'the corners of the blade are inside the hub');
+});
+
+test('a fan that is bought brings no blades to a part with a name either', () => {
+  for (const said of ['add a fan mount', 'add a fan cover', 'add a hole for a fan', 'add a 40 mm fan']) assert.deepEqual(findAll('Box', said), [], said);
+  assert.deepEqual(findAll('Fan mount'), []);
+  assert.deepEqual(findAll('Fan cover'), []);
+  assert.deepEqual(findAll('Desk fan'), ['Windmill, fan, propeller or water wheel']);
 });
 
 test('a cylinder alone gives way to the thing it is a piece of', () => {

@@ -786,6 +786,33 @@ Ties: one for each slide, from its screw to its carriage, ratio pitch / 360 in m
 Moves: the first carriage takes the whole second slide along, and the second carriage moves across it. A third, upright slide is built the same way "on" the second carriage.`,
   },
   {
+    name: 'Windmill, fan, propeller or water wheel',
+    words: [
+      'windmill', 'wind mill', 'wind turbine', 'wind generator', 'pinwheel', 'fan', ...['desk', 'table', 'ceiling', 'floor', 'pedestal', 'standing'].map((kind) => `${kind} fan`),
+      'propeller', 'propellor', 'impeller', 'water wheel', 'waterwheel', 'paddle wheel', 'watermill', 'water mill',
+    ],
+    about: `Bodies: a rotor, which is a hub with its blades and shaft, two bearings and a housing or tower that holds them. A fan also has a motor, a guard and a foot, a windmill a turning head and a tail. A bought computer fan is not built like this: give it only its square frame, its screw holes and a round opening.
+Below, R is the rotor's radius to the blade tips, and a blade's angle is counted from the plane in which the rotor turns: 0 lies flat in it, 90 stands along the shaft.
+Blades: 3 for a wind turbine, 4 for an old windmill, 3 to 5 for a desk fan, 2 to 4 for a propeller. Each is wide, thick and steep at the hub and narrow, thin and nearly flat at the tip, as the tip moves much faster. A flat board is no blade.
+Width: 0.25 to 0.35 of R at the hub of a turbine or propeller and half that at the tip. A fan's blades are wider, 0.5 to 0.8 of R, and stay wide outward. Thickness 3 to 5 mm at the hub, 1.5 to 2 mm at the tip.
+Angles at 0.2, 0.35, 0.6 and 1 of R: fan or propeller about 50, 35, 22 and 14 degrees, wind turbine 25, 15, 7 and 3.
+Twisted blade: one "loft" along the blade with "ruled":false and four sections at those places, the first at the blade's start in the hub. Each is a "rect" with "w" the width, "h" the thickness, "r" 0.4 of the thickness and "angle" the angle there. Never use an "ellipse" here: it gets pinched when it twists.
+Directions: with the front at -Y the shaft lies along Y, and the first blade stands up from it, "axis":"+Z", so that "angle" is the blade's angle as it is. For a rotor that lies flat the shaft is along Z and the first blade has "axis":"+X".
+All blades: model one, and give the same step "repeat":{"circle":{"count":blades,"axis":"Y","center":a point on the shaft's axis}}, with "Z" for a rotor that lies flat. Never model the others by hand.
+Joined to the hub: H is the hub's radius, 0.12 to 0.25 of R, W and A the blade's width and angle at the hub. The blade starts sqrt(H^2 - (W * cos(A) / 2)^2) - 1.5 mm from the axis, so that its corners also go into the round hub, and outside the bore for the shaft. If that is too deep, make the hub wider or the blade narrower there. The hub is at least W * sin(A) + 4 mm long, with the blades at the middle of its length.
+Shaft: 5 to 10 mm across, fixed in the hub, by a flat or as one piece with it. It runs in two bearings, at least three of its diameters apart, in the housing behind the rotor, 0.2 mm of room round a plain one. A collar behind the rear bearing keeps it in. When a motor drives the hub directly, its shaft carries the rotor and there are no other bearings.
+Room: the blades reach W * sin(A) / 2 in front of and behind their middle. Leave 1 to 2 mm between hub and housing, at least 5 mm between the blades and anything behind them, such as the tower, and more for long ones, as they bend. The shaft's axis is at least R + 10 mm above the base. From the tips to a guard 5 to 10 mm, to a close duct 1 to 2 mm. Count it from the corners of a wide tip, which reach sqrt(R^2 + (tip width / 2)^2).
+Guard, for a fan: a cage in two halves round the whole rotor, 5 to 10 mm clear of it at the front, back and tips. Each half has rings and bars that cross and run into each other, with openings of at most 12 mm, better 8, so that no finger gets in. The back half is fixed to the motor housing and has a hole there for the shaft; the front half comes off, with clips or screws at the rim. The halves meet at the largest ring.
+Desk fan: a heavy foot 0.8 to 1.2 of R across, a stem, and a fork that holds the motor housing on a level pin, so that the head tips.
+Windmill: the rotor is in front of the tower, on the side the wind comes from. The head holds the bearings and turns on the tower: a pin under it, 10 mm or thicker and 20 mm or longer, in a bore with 0.3 mm of room. A flat upright tail behind it, on an arm about R long, turns it into the wind. The tower narrows upward and stands on a base about R across or more.
+Water wheel: no twist. Two equal rims or discs on one axle, with 8 to 16 flat paddles between them, "rect" boards that point to the axle and go 1 mm into both rims, one modelled and repeated in a circle. For water from above they are slanted buckets with a closed drum inside. A bearing post stands on each side, 2 mm clear, and the wheel is 3 to 5 mm clear of its trough.
+Impeller: a disc with a hub and 5 to 8 upright vanes on it, 1.5 to 3 mm thick, each a curved strip from the inlet to the rim that leans back against the turning, one modelled and repeated in a circle. The vanes go 0.5 mm into the disc. The housing is 0.5 to 1 mm clear of their upper edges, open in the middle for the inlet, with a channel round the rim that widens towards the outlet.
+Joints: hub, blades, shaft and collar are one group with one hinge along the shaft, -360 to 360 degrees; the blades get none of their own. A windmill's head with its tail is a group with a hinge about "+Z" on the tower, -360 to 360, and the rotor is "on" it. A desk fan's head, with housing and guard, is a group with a hinge on the level pin, about "-X" so that positive looks up, -15 to 30, and the rotor is "on" it. A motor or bought bearing is "fixed", "on" the group that holds it.
+Which way: blades as above, turned about "+Y", blow to the front, -Y, as a fan does. Wind from the front turns them about "-Y". A flat rotor turned about "+Z" blows down and lifts.
+Ties: none when the motor or a hand turns the shaft. Gears or a belt to a crank or generator get theirs.
+Moves: the rotor turns freely all the way round, and no blade touches guard, tower or housing, also when the head turns or tips.`,
+  },
+  {
     name: 'Winch, hoist or crane',
     words: ['winch', 'hoist', 'crane', 'cable drum', 'rope drum', 'windlass', 'block and tackle', 'pulley hoist'],
     about: `Bodies: a frame, a drum on its shaft with a crank or motor, a ratchet or worm that holds the load, a rope and a hook. A crane also has a base, a tower that slews on it, and a boom with a pulley at its end.
@@ -944,6 +971,12 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // A stand for an umbrella has no ribs.
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
 const TRIPOD = '(?<! (?:(?:for|on|onto|to) (?:an?|the|any)(?: \\w+)?|my|your) )tripod(?! (?:head|mount|adapter|plate|screw|thread|socket))';
+// Most fans that are talked about are bought ones, to be held or covered, and "the fan" is often one that is running
+// in the room. A paper fan has no blades that turn. Blades for a fan are part of one.
+const HELD = '(?<!(?<! (?:blades?|rotor|motor)) (?:for|on|onto|to|hold|holds|holding|fit|fits) (?:an?|the|any|this|that|my|your)(?: \\w+){0,2} )';
+const NOT_ROTOR = '(?!s? (?:mounts?|mounting|covers?|brackets?|holders?|holes?|openings?|vents?|gril(?:l|le)s?|guards?|shrouds?|ducts?|housings?|cases?|box|boxes|frames?|filters?|adapters?|plates?|clips?|screws?|controllers?|belts?|shafts?|of|out|them|it out) )';
+const BOUGHT = '(?<! (?:the|my|your|not an?|\\d*mm|pc|computer|laptop|case|cpu|gpu|cooling|paper|folding|hand|hand held|handheld) )';
+const IN_COMPUTER = '(?!s? (?:in|inside|on|from) (?:an?|the|my|your|this) (?:pc|computer|laptop|printer) )';
 const SNAPS = '(?<! (?:lid|cover|cap|case|box|battery|batteries|panel|half|halves|part|parts|piece|pieces|lids|covers|caps|panels) (?:that )?)';
 const HOLDS = '(?:stand|holder|base|foot|rack|hook|handle|grip|clip|clamp|mount|bracket|hanger|weight|cover|sleeve)s?';
 const shade = (word) => `(?<! ${HOLDS} (?:for|of|on|to) (?:(?:an?|the|my|your|our)(?: \\w+)? )?)${word}(?!s? ${HOLDS} )`;
@@ -962,6 +995,7 @@ const ONLY = {
   'model car': `model car${STEERS}`,
   digger: '(?<! hole )digger',
   differential: 'differential(?! (?:drives?|equations?|pressures?) )',
+  fan: `${BOUGHT}${HELD}fan${NOT_ROTOR}${IN_COMPUTER}`,
   pantograph: '(?<! (?:train|tram|railway|locomotive|trolley|bus) )pantograph(?!s? (?:of|on|for|from) (?:an?|the|my) (?:\\w+ )?(?:train|tram|locomotive|trolley|bus)s? )',
   iris: '(?<! (?:eye|eyes|his|her) )iris(?! (?:flowers?|scanners?|recognition|of (?:an?|the|my|your) eyes?) )',
   clockwork: '(?<! like )clockwork(?! (?:toy|car|train|mouse|robot|motor)s? )', 'clock movement': '(?<! (?:quartz|battery) )clock movement',
@@ -971,7 +1005,7 @@ const ONLY = {
 const BESIDE = '(?:cover|mount|mounting|bracket|stand|hoist|crane|holder|guard|hood|bay)';
 const engine = (word) => `${word}(?<! ${BESIDE}s? (?:for|on|to|of) (?:\\w+ ){0,3}${word})`
   + (INLINE.includes(word) ? '(?=(?:e?s)? (?:$|with |for |that ))' : word === 'v twin' ? '(?! engine)' : word.endsWith('engine') ? `(?! ${BESIDE}s? )` : '');
-const pattern = (word) => ONLY[word] ?? (VALVES.has(word) ? valve(word) : /\bengine\b|^inline |^v twin$/.test(word) ? engine(word) : word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )').replace(/^(?:water|oil|fuel) pump/, '$&(?! with (?:a )?piston)'));
+const pattern = (word) => ONLY[word] ?? (/ fan$|^propell/.test(word) ? `${HELD}${word}${NOT_ROTOR}` : VALVES.has(word) ? valve(word) : /\bengine\b|^inline |^v twin$/.test(word) ? engine(word) : word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )').replace(/^(?:water|oil|fuel) pump/, '$&(?! with (?:a )?piston)'));
 // A bracket for a valve or an adapter for a tap is neither.
 const FITTING = '(?:holder|mount|bracket|stand|hanger|cover|adapter|adaptor|connector|aerator|extender|handle|knob|key)';
 const valve = (word) => `${word}(?<! ${FITTING}s? (?:for|on|onto|to|of) (?:\\w+ ){0,3}${word})(?!s? ${FITTING}s? )`;

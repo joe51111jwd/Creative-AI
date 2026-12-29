@@ -32,18 +32,17 @@ async function lookBeside(words, answer, side, look) {
   await bench.page.evaluate((n) => (window.side = n), side);
   await once(() => looks().length > from);
 }
-// The look landed after the answer to `words` was in, and before any other request but the quick ones.
-function landedFirst(answer, look) {
+// The look that said `look` was in the model before the last request for `task` went out.
+function landedBefore(task, look) {
   const all = events();
-  const after = all.slice(all.findIndex((e) => e.type === 'reply' && e.text.includes(answer)) + 1);
-  const reply = all.find((e) => e.type === 'reply' && e.text.includes(look));
-  const landed = after.findIndex((e) => e.type === 'landed' && e.cause === reply.cause);
-  const next = after.findIndex((e) => e.type === 'request' && e.task !== 'quick');
+  const { cause } = all.find((e) => e.type === 'reply' && e.text.includes(look));
+  const landed = all.findIndex((e) => e.type === 'landed' && e.cause === cause);
+  const next = all.findLastIndex((e) => e.type === 'request' && e.task === task);
   assert.ok(landed >= 0, 'it landed');
   assert.ok(next > landed, `landed at ${landed}, the next request at ${next}`);
 }
 
-test('a look that ended during an answer lands before its repair and the words that wait', async () => {
+test('a look that ended during an answer lands before its repair, also with later words on their way', async () => {
   bench.answers = [block];
   await bench.page.click('#start');
   await until(() => document.querySelector('#stage').dataset.mode === 'live');
@@ -53,19 +52,39 @@ test('a look that ended during an answer lands before its repair and the words t
   const words = gate();
   await lookBeside('There is a post near the end', [{ wait: words.opened }, { say: 'A post.' }, peg('post', 20, 0)], 5, [{ say: 'I see a rib.' }, peg('rib', -20)]);
   await replied('I see a rib.');
+  bench.answers = [[{ say: 'A knob.' }, peg('knob', 0)]];
   await speak('And a knob in the middle');
-  await wait(400); // longer than it waits before asking about words
-  assert.ok(!sentWith('And a knob in the middle'));
-  assert.ok(!events().some((e) => e.type === 'landed'), 'the answer is still being written');
-  bench.answers = [[{ say: 'A knob.' }, peg('knob', 0)], [{ say: 'Mended the post.' }, peg('post', 20)]];
+  await replied('A knob.');
+  bench.answers = [[{ say: 'Mended the post.' }, peg('post', 20)]];
   words.open();
   await shows('knob');
   await until(() => document.querySelector('#said').textContent === 'Mended the post.');
   await idle();
   await wait(800); // until it is on disk
-  landedFirst('A post.', 'I see a rib.');
-  assert.ok(sentWith('And a knob in the middle').prompt.includes('"rib"'), 'asked with the new model');
+  landedBefore('repair', 'I see a rib.');
   const ids = await bench.page.locator('#steps li').evaluateAll((all) => all.map((li) => li.dataset.step).sort());
   assert.deepEqual(ids, ['body', 'knob', 'post', 'rib']);
   assert.equal(events().filter((e) => e.type === 'request' && e.task === 'repair').length, 1);
+});
+
+test('a look that ended during a repair is in the model before the words that end that repair', async () => {
+  const [words, pictures, repair] = [gate(), gate(), gate()];
+  await lookBeside('There is a stud at the back', [{ wait: words.opened }, { say: 'A stud.' }, peg('stud', 30, 0)], 6, [{ wait: pictures.opened }, { say: 'I see a lip.' }, peg('lip', -30)]);
+  bench.answers = [[{ wait: repair.opened }]];
+  words.open();
+  const repairs = () => events().filter((e) => e.type === 'request' && e.task === 'repair').length;
+  await once(() => repairs() === 2);
+  pictures.open();
+  await replied('I see a lip.');
+  await shows('lip');
+  assert.ok(await bench.page.evaluate(() => document.querySelector('#said').classList.contains('busy')), 'the repair is still running');
+  bench.answers = [[{ say: 'A notch.' }, peg('notch', 10)]];
+  await speak('And a notch beside it');
+  await shows('notch');
+  repair.open();
+  await idle();
+  await wait(800);
+  landedBefore('words', 'I see a lip.');
+  assert.ok(sentWith('And a notch beside it').prompt.includes('"lip"'), 'asked with the new model');
+  assert.deepEqual(bench.errors, []);
 });

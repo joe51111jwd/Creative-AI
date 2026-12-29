@@ -226,3 +226,76 @@ test('a comparison that is ready goes in the same way', async () => {
   await idle();
   assert.deepEqual(bench.errors, []);
 });
+
+const repairs = () => events().filter((e) => e.type === 'request' && e.task === 'repair').length;
+const landings = () => events().filter((e) => e.type === 'landed').length;
+const depthOf = (id) => bench.page.evaluate((i) => JSON.parse(localStorage.getItem('talk-cad')).part.features.find((f) => f.id === i)?.depth, id);
+async function comes(what) {
+  for (const end = Date.now() + 9000; !(await what()) && Date.now() < end; ) await wait(20);
+  assert.ok(await what(), String(what));
+}
+
+test('a comparison that is ready goes in while the answer before it is being repaired', async () => {
+  const [pictures, repair] = [gate(), gate()];
+  const checks = () => bench.asked.filter((a) => /whether the model matches the real part/.test(a.prompt)).length;
+  const [from, mended] = [checks(), repairs()];
+  const six = [1, 2, 3, 4, 5, 6].map((i) => peg(`edge_${i}`, i * 6 - 20, { at: [i * 6 - 20, -7, 10] }));
+  bench.answers = [
+    [{ say: 'Six at the other edge.' }, ...six],
+    [{ wait: pictures.opened }, { say: 'A hook.' }, peg('hook', 30), peg('compared', 38, { depth: 6 }), peg('edge_1', -14, { at: [-14, -7, 10], depth: 5 })],
+    [{ say: 'Longer.' }, wide(105), peg('stud', 46, { depth: 0 })],
+    [{ wait: repair.opened }, peg('stud', 46), peg('edge_1', -14, { at: [-14, -7, 10], depth: 4 }), peg('brace', -46)],
+  ];
+  await speak('There are six more pegs along the other edge');
+  for (let i = 0; i < 500 && checks() === from; i++) await wait(50);
+  assert.equal(checks(), from + 1);
+  await speak('Stretch it again, to my other finger.');
+  await comes(() => repairs() > mended);
+  pictures.open();
+  await until(() => document.querySelector('#steps li[data-step="hook"]'));
+  await comes(async () => (await depthOf('compared')) === 6 && (await depthOf('edge_1')) === 5);
+  assert.ok(await working(), 'the repair is still running');
+  repair.open();
+  await until(() => document.querySelector('#steps li[data-step="brace"]'));
+  await idle();
+  // The repair changed one of the same steps later, so there it wins. The rest of what the comparison did stays.
+  await comes(async () => (await depthOf('edge_1')) === 4 && (await depthOf('compared')) === 6 && (await depthOf('stud')) === 3);
+  assert.ok((await ids()).includes('hook'));
+  await wait(800); // until it is on disk
+  assert.equal(repairs(), mended + 1);
+  await bench.page.click('#undo');
+  await until(() => !document.querySelector('#steps li[data-step="hook"]'));
+  await comes(async () => (await depthOf('compared')) === 3 && (await depthOf('edge_1')) === 4 && (await depthOf('stud')) === 3 && (await depthOf('brace')) === 3);
+  await dimsAre('105 mm', '24 mm', '14 mm');
+});
+
+test('an undo during the repair takes back only what the look found', async () => {
+  const { pictures, words } = await overtaken([{ say: 'One more.' }, peg('found', 25)], [{ say: 'Longer.' }, wide(90)], [peg('stud', 35, { depth: 0 })]);
+  const mended = repairs();
+  bench.answers = [[{ wait: gate().opened }]];
+  words.open();
+  await comes(() => repairs() > mended);
+  pictures.open();
+  await until(() => document.querySelector('#steps li[data-step="found"]'));
+  assert.ok(await working(), 'the repair is still running');
+  await bench.page.click('#undo');
+  await until(() => !document.querySelector('#steps li[data-step="found"]'));
+  await dimsAre('90 mm', '20 mm', '13 mm');
+});
+
+test('what a look brings during a repair is mended after it', async () => {
+  const { pictures, words } = await overtaken([{ say: 'One more.' }, peg('found', 25, { depth: 0 })], [{ say: 'Longer.' }, wide(90)], [peg('stud', 35, { depth: 0 })]);
+  const [mended, landed, repair] = [repairs(), landings(), gate()];
+  bench.answers = [[{ wait: repair.opened }, peg('stud', 35)], [peg('found', 25)]];
+  words.open();
+  await comes(() => repairs() > mended);
+  pictures.open();
+  await comes(() => landings() > landed);
+  assert.equal(repairs(), mended + 1);
+  repair.open();
+  await comes(async () => (await depthOf('stud')) === 3 && (await depthOf('found')) === 3);
+  await idle();
+  await wait(800); // until it is on disk
+  assert.equal(repairs(), mended + 2);
+  assert.deepEqual(bench.errors, []);
+});

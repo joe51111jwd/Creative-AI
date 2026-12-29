@@ -4843,12 +4843,15 @@ function stepsAsked(plain, one, all, many) {
 }
 
 // Speech recognition also writes the letters apart: "s t l", "s-t-l", "mp 4".
-export const FILE_KINDS = { step: 'step|stp|s[ -]t[ -]e[ -]p', stl: 'stl|s[ -]t[ -]l', glb: 'glb|g[ -]l[ -]b', json: 'project', film: 'animation|film|movie|video|m[ -]?p[ -]?(?:4|four)' };
+export const FILE_KINDS = { step: 'step|stp|s[ -]t[ -]e[ -]p', stl: 'stl|s[ -]t[ -]l', '3mf': '\\.?(?:3|three)[ -]?m[ -]?f', glb: 'glb|g[ -]l[ -]b', json: 'project', film: 'animation|film|movie|video|m[ -]?p[ -]?(?:4|four)' };
 const THE_MODEL = '(?:it|this|that|(?:the|this|my) (?:model|part|file))';
 const SAVE_IT = `(?:save|export|download)(?: ${THE_MODEL})?`;
 const asKind = (names) => `(?:(?:as|to)(?: (?:an?|the|my))? (?:${names})(?:[ -]file)?(?:[ -]format)?|in(?: (?:an?|the|my))? (?:${names})(?:[ -]file)?[ -]format)`;
+// The kinds whose names mean nothing else. "Save a step of the part" and "make a project" may be about something else.
+const ONLY_FILES = ['stl', '3mf', 'glb'];
+const ofModel = (format) => (ONLY_FILES.includes(format) ? `(?: of ${THE_MODEL})?` : '');
 const SAVE_AS = Object.entries(FILE_KINDS).map(([format, names]) => [format, new RegExp(
-  `^(?:${SAVE_IT} ${asKind(names)}|(?:save|export|download)(?: (?:an?|the|my|this))? (?:${names})(?:[ -]file)?)$`,
+  `^(?:${SAVE_IT} ${asKind(names)}|(?:save|export|download)(?: (?:an?|the|my|this))? (?:${names})(?:[ -]file)?${ofModel(format)})$`,
 )]);
 const ASK_FOR = "(?:give me|send me|get(?: me)?|i need|i want|(?:i'd|i would) like|(?:can|could) i (?:get|have))";
 const MAKE = '(?:make|create|generate)';
@@ -4865,7 +4868,7 @@ const askedAs = (names, { bare = true } = {}) => {
   return `(?:${ASK_FOR} ${THE_MODEL} (?!to )${asKind(names)}|${intoKind})${bare ? '' : `(?<=[ -](?:file|format)|^convert .+ (?:to|into) (?:${names}))`}`;
 };
 const GIVE_ME = Object.entries(FILE_KINDS).map(([format, names]) => [format, new RegExp(
-  `^(?:${askedFor(names, { asks: format !== 'step', makes: format === 'stl' || format === 'glb' })}|${askedAs(names, { bare: format !== 'step' })})$`,
+  `^(?:${askedFor(names, { asks: format !== 'step', makes: ONLY_FILES.includes(format) })}${ofModel(format)}|${askedAs(names, { bare: format !== 'step' })})$`,
 )]);
 // "Save a film of it moving". "Record a video" alone may be about the session, and "of this" about what the camera sees, so those take more words.
 const FILM_SHOWS = `of (?:it|${THE_MODEL} (?:moving|working|in motion|in action)|how ${THE_MODEL} (?:moves|works)|(?:the|its) (?:movement|motion))`;
@@ -4888,30 +4891,38 @@ const MY_WORK = /^(?:save|export|download) (?:my|the|our) (work|progress)(?: for
 const WANT_TO = "(?:(?:i|we) (?:want|need|would like)|(?:i'd|we'd) like|(?:i'm|i am|we're|we are) ready) to";
 const PRINT_IT = new RegExp(`^(?:${WANT_TO} )?(?:${THREE_D}print ${THE_MODEL}|(?:get|make) ${THE_MODEL} ready (?:${FILE_USES.stl})|send ${THE_MODEL} to (?:the|my) ${THREE_D}printer)$|^(?:${ASK_FOR}|${MAKE}) (?:an?|the|my|this) file (?:${FILE_USES.stl})$`);
 const AS_STL = asKind(FILE_KINDS.stl);
+const AS_3MF = asKind(FILE_KINDS['3mf']);
 const PIECES = '(?:all )?(?:(?:the|my|its) )?pieces';
 const EVERY_PIECE = '(?:(?:each|every) piece|all (?:of )?(?:(?:the|my|its) )?pieces)';
 const SET_APART = '(?:side[ -]by[ -]side|apart|separately|on (?:its|their) own)';
 // "Save the pieces" alone does not say that they go apart.
 const SAVE_PIECES = new RegExp(`^(?:save|export|download) (?:${EVERY_PIECE}(?: ${SET_APART})?(?: ${AS_STL})?|${PIECES} (?:${SET_APART}(?: ${AS_STL})?|${AS_STL}))$`);
+// A 3MF holds each piece by itself anyway.
+const PIECES_3MF = new RegExp(`^(?:save|export|download) (?:${EVERY_PIECE}|${PIECES})(?: ${SET_APART})? ${AS_3MF}$`);
 const PRINT_PIECES = new RegExp(`^(?:${WANT_TO} )?${THREE_D}print (?:${EVERY_PIECE}|${PIECES})(?: ${SET_APART})?$`);
 
-// Whether a whole sentence in plain words asks to print the model: "print it", "I want to 3D print this", "get it ready for printing", "send it to my printer", "I need a file for my printer", "print all the pieces".
-// Not "print the name on the lid", which is about the part, or "can I print this", which is a question.
-export const printAsked = (plain) => PRINT_IT.test(plain) || PRINT_PIECES.test(plain);
+const PRINT_AS = new RegExp(`(?<=\\bprint .+) (?:${AS_STL}|(?<threeMf>${AS_3MF}))$`);
+const withoutPrintKind = (plain) => plain.replace(PRINT_AS, '');
 
-// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL" or "print it", 'step' for "export it for Fusion" or "get the STEP file", 'json' for "save the project" or "save my work", 'pieces' for "save the pieces side by side" or "print each piece", 'film' for "save the animation" or "record a video of it moving".
+// Whether a whole sentence in plain words asks to print the model: "print it", "I want to 3D print this", "get it ready for printing", "send it to my printer", "I need a file for my printer", "print all the pieces".
+// It may say as what: "print it as a 3MF".
+// Not "print the name on the lid", which is about the part, or "can I print this", which is a question.
+export const printAsked = (plain) => [PRINT_IT, PRINT_PIECES].some((pattern) => pattern.test(withoutPrintKind(plain)));
+
+// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL" or "print it", '3mf' for "save each piece as a 3MF" or "print it as a 3MF", 'step' for "export it for Fusion" or "get the STEP file", 'json' for "save the project" or "save my work", 'pieces' for "save the pieces side by side" or "print each piece", 'film' for "save the animation" or "record a video of it moving".
 // Null for anything else. "Save the step" may be about a step of the part, so there it takes "file", and "save the work" is about the step or piece of `part` with that very name.
 export function fileAsked(said, part = null) {
   const plain = withoutPlace(said);
   if (/^save (?:a|the|my|this) step$/.test(plain)) return null;
-  if (SAVE_PIECES.test(plain) || PRINT_PIECES.test(plain)) return 'pieces';
+  if (PIECES_3MF.test(plain) || (printAsked(plain) && PRINT_AS.exec(plain)?.groups.threeMf)) return '3mf';
+  if (SAVE_PIECES.test(plain) || PRINT_PIECES.test(withoutPrintKind(plain))) return 'pieces';
   if (printAsked(plain)) return 'stl';
   const [, work] = MY_WORK.exec(plain) ?? [];
   if (work) return part && hasNamed(work, part) ? null : 'json';
   return [...SAVE_AS, ...GIVE_ME, ...SAVE_FOR, ['film', FILM_OF]].find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 
-const LETTERS_KIND = ['step', 'stl', 'glb'].map((format) => FILE_KINDS[format]).join('|');
+const LETTERS_KIND = ['step', ...ONLY_FILES].map((format) => FILE_KINDS[format]).join('|');
 // Speech recognition writes no commas: "save it as STEP STL and GLB". Only these kinds are split there, as "the video project" may be one thing.
 const NO_COMMA = new RegExp(`\\b(${LETTERS_KIND}) (?=(?:(?:an?|the|my) )?(?:${LETTERS_KIND})\\b)`, 'g');
 
@@ -4953,16 +4964,18 @@ export function filesAsked(plain, part = null, text = plain) {
 }
 
 // The kinds of file that one piece can be saved as.
-export const PIECE_FILES = ['step', 'stl', 'glb'];
+export const PIECE_FILES = ['step', ...ONLY_FILES];
 const ALL_BUT = '(?:everything|all(?: of it| (?:of )?(?:the )?(?:pieces|parts))?|the whole thing|(?:each|every) piece)(?: and)? (?:except(?: for)?|but|apart from|other than)'; // the "and" may stand for a comma
 const ONE_PIECE = `(?:(?:only|just) )?(?:(?<allBut>${ALL_BUT}) (?:the )?|the )(?<piece>.+?)`;
 const SAVE_PIECE = `(?:save|export|download) ${ONE_PIECE}`;
-const PRINT_PIECE = new RegExp(`^(?:${WANT_TO} )?${THREE_D}print ${ONE_PIECE}$`);
+const PRINT_PIECE = `(?:${WANT_TO} )?${THREE_D}print ${ONE_PIECE}`;
+// Each with the kind of file, and whether it is to print.
 const SAVE_PIECE_AS = [
   ...PIECE_FILES.map((format) => [format, new RegExp(`^${SAVE_PIECE} ${asKind(FILE_KINDS[format])}$`)]),
   ...usePatterns(`${SAVE_PIECE} `),
   [null, new RegExp(`^${SAVE_PIECE}$`)],
-  ['stl', PRINT_PIECE],
+  ['3mf', new RegExp(`^${PRINT_PIECE} ${AS_3MF}$`), true],
+  ['stl', new RegExp(`^${PRINT_PIECE}(?: ${AS_STL})?$`), true],
 ];
 
 // The piece that a whole sentence in plain words asks to save, and as what: { piece: 'lid', format: 'stl' } for "save only the lid as an STL".
@@ -4971,10 +4984,9 @@ const SAVE_PIECE_AS = [
 export function pieceFileAsked(plain, part, text = plain) {
   if (fileAsked(plain, part)) return null;
   for (const said of new Set([plain, withAnds(plain, text)])) {
-    for (const [format, pattern] of SAVE_PIECE_AS) {
+    for (const [format, pattern, toPrint] of SAVE_PIECE_AS) {
       const { piece, allBut } = pattern.exec(said)?.groups ?? {};
       if (!piece) continue;
-      const toPrint = pattern === PRINT_PIECE;
       const meansAll = (name) => /^(?:model|part|file)$/.test(name)
         || (name === 'design' && (!format || toPrint) && !hasNamed(name, part)); // also with a piece called "design plate"
       const names = piecesListed(/^the /, `the ${piece}`, `the ${piece}`, (all) => !all.some(meansAll) && aloneNamed(all, part) !== null);
@@ -4985,11 +4997,10 @@ export function pieceFileAsked(plain, part, text = plain) {
 }
 
 // Kinds of file that people ask for and the app cannot make, with what it can make in their place.
-const FOR_PRINTING = 'Say "save it as an STL" for 3D printing.';
+const FOR_PRINTING = 'Say "save it as an STL" or "save it as a 3MF" for 3D printing.';
 const FOR_CAD = 'Say "save it as a STEP" for CAD programs.';
-const ALL_KINDS = 'I can save STEP, STL, GLB or a project.';
+const ALL_KINDS = 'I can save STEP, STL, 3MF, GLB or a project.';
 const NOT_MADE = [
-  ['\\.?(?:3|three)[ -]?m[ -]?f', `I cannot make a 3MF. ${FOR_PRINTING}`],
   ['obj|o[ -]b[ -]j', `I cannot make an OBJ. ${FOR_PRINTING}`],
   ['dxf|d[ -]x[ -]f', `I cannot make a DXF. ${FOR_CAD}`],
   ['dwg|d[ -]w[ -]g', `I cannot make a DWG. ${FOR_CAD}`],
@@ -5002,7 +5013,7 @@ const NOT_MADE = [
   `^(?:${SAVE_IT} ${asKind(names)}|(?:save|export|download)(?: (?:an?|the|my|this))? (?:${names})(?:[ -]file)?|${askedFor(names)}|${askedAs(names)})(?: of ${THE_MODEL})?$`,
 )]);
 
-// What to say to a whole sentence in plain words that asks for a kind of file the app cannot make: "save it as a 3MF", "I want an OBJ", "save a picture of it".
+// What to say to a whole sentence in plain words that asks for a kind of file the app cannot make: "save it as an OBJ", "I want a PDF", "save a picture of it".
 // Null for anything else, such as "add a picture frame".
 export function fileRefused(said) {
   const plain = withoutPlace(said);

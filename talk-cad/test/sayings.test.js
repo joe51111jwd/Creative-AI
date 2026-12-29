@@ -552,7 +552,7 @@ test('saving under a name counts only as the whole sentence, and a kind of file 
   const runs = commandsWith(STATES[0]);
   assert.equal(runs('Okay, save it as Phone Stand.'), 'saveNamed');
   assert.equal(runs('save it as an STL'), 'saveAloud');
-  assert.equal(runs('save it as a 3MF'), 'refuseFile');
+  assert.equal(runs('save it as an OBJ'), 'refuseFile');
   for (const words of ['save it as something smaller', 'save it as phone stand and make it wider']) assert.equal(runs(words), false, words);
 });
 
@@ -1033,7 +1033,7 @@ test('"stop" and "I\'m done" only say that the recording goes on, and end nothin
 
 test('a kind of file that cannot be made is answered on the page, also at the end of a longer sentence', () => {
   const { runs, commandAfter } = appWith(STATES[0]);
-  for (const words of ['save it as a 3MF', 'Export it as an OBJ.', 'save a picture of it']) {
+  for (const words of ['save it as a DXF', 'Export it as an OBJ.', 'save a picture of it']) {
     assert.equal(runs(words), 'refuseFile', words);
     assert.deepEqual(commandAfter(`Make the wall 4 mm and ${words}`), ['Make the wall 4 mm', words]);
   }

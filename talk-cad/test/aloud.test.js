@@ -179,7 +179,7 @@ const ANSWERS = [
   ['how big is it', 'It is 60 mm long, 40 mm wide and 3 mm high.'],
   ['how big is the lid', 'The lid is 30 mm long, 20 mm wide and 2 mm high.'],
   ['use cm', 'I can show sizes in millimetres or inches. You can say sizes in centimetres too.'],
-  ['save it', 'Say which: STEP, STL, GLB or project.'],
+  ['save it', 'Say which: STEP, STL, 3MF, GLB or project.'],
 ];
 const shows = (words) => until((w) => document.querySelector('#said').textContent === w, words);
 const open = async (part) => {

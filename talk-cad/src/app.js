@@ -953,7 +953,7 @@ function renamePiece({ group, name, taken }) {
 function saveNamed(name) {
   if (!hasSteps(s.part)) return say(NOTHING_YET);
   takeName(name);
-  askWhichFile(`Named it ${s.part.name}. Say which: STEP, STL, GLB or project.`);
+  askWhichFile(`Named it ${s.part.name}. Say which: STEP, STL, 3MF, GLB or project.`);
 }
 
 // The longest side, by which the first real size sets the scale of the guesses. Pictures show how big things are
@@ -6741,7 +6741,7 @@ function thingsIn(steps, features) {
 
 const hiddenThings = (steps = s.part.features) => thingsIn(steps.filter((f) => f.off), s.part.features);
 
-// What a STEP, STL or GLB file or a film made now will lack, as the end of the sentence that says it is saved.
+// What a STEP, STL, 3MF or GLB file or a film made now will lack, as the end of the sentence that says it is saved.
 // A file with only one piece has the `steps` of that piece, none of them hidden.
 function lacking(steps = s.part.features.filter((f) => !f.off), hidden = hiddenThings(), problems = report?.problems) {
   const failed = steps.filter((f) => problems?.some((p) => isError(p) && p.id === f.id));
@@ -6830,9 +6830,9 @@ function refuseFile(answer) {
 
 const namesSaid = (piece) => [piece.except ?? piece].flat();
 
-// A printer needs the pieces apart, so a whole part to print, or several pieces of it, is saved with them side by side.
+// A printer needs the pieces apart, so a whole part to print, or several pieces of it, is saved with them side by side. A 3MF has them so anyway.
 const countOf = (piece) => new Set(aloneNamed(piece, s.part)?.shown.map((f) => f.group ?? '')).size;
-const kindToSave = (format, piece, toPrint) => (toPrint && (piece ? countOf(piece) : report?.bodies) > 1 ? 'pieces' : format);
+const kindToSave = (format, piece, toPrint) => (toPrint && format !== '3mf' && (piece ? countOf(piece) : report?.bodies) > 1 ? 'pieces' : format);
 
 // Saves what was asked for in words, or only the `piece`, as in askWhichFile(). The menu is closed then, so the page says how it went.
 // The page cannot start a printer, so for a file `toPrint` it says where to open it.
@@ -6850,7 +6850,7 @@ async function saveAloud(asked, piece = null, toPrint = false) {
   if (gone) return say(piece.except ? `There is no ${gone} to leave out any more.` : `There is no ${gone} to save any more.`);
   if (piece?.except && !aloneNamed(piece, s.part).shown.length) return say(`Without ${theNames(piece.except)} nothing is left to save.`);
   if (!format || (piece && !PIECE_FILES.includes(asked))) {
-    return askWhichFile(piece ? 'Say which: STEP, STL or GLB.' : 'Say which: STEP, STL, GLB or project.', piece);
+    return askWhichFile(piece ? 'Say which: STEP, STL, 3MF or GLB.' : 'Say which: STEP, STL, 3MF, GLB or project.', piece);
   }
   const reason = whyNoFile(format, piece);
   if (reason) return say(reason);

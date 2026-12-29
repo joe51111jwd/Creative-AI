@@ -704,7 +704,7 @@ test('the page itself follows every sentence that Claude tells people to say', (
   const { runs } = appWith({ part, pieces: 2, mode: 'live', earlier: [{ name: 'Phone stand' }] });
   const does = Object.fromEntries(APP_DOES.map(([, words]) => [words, runs(words)]));
   for (const [words, called] of Object.entries(does)) assert.ok(called, words);
-  for (const words of ['save it as an STL', 'save it as a STEP', 'save it as a GLB', 'save a film of it moving', 'save the project', 'print the lid']) assert.match(does[words], /saveAloud/, words);
+  for (const words of ['save it as an STL', 'save it as a STEP', 'save it as a 3MF', 'save it as a GLB', 'save a film of it moving', 'save the project', 'print the lid']) assert.match(does[words], /saveAloud/, words);
   assert.equal(runs('send it by email'), false);
 });
 

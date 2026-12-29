@@ -4989,7 +4989,7 @@ test('two or more kinds of file in one sentence are read in the order said', () 
     'pieces step': ['Save the pieces side by side and the STEP'],
   };
   for (const [formats, sentences] of Object.entries(cases)) for (const said of sentences) assert.deepEqual(asked(said), formats.split(' '), said);
-  for (const said of ['Save the step and the hole', 'Save the hole and the step', 'Save it as an STL', 'Save the step', 'Save it as STL and 3MF', 'Save it as a 3MF and an STL', 'Save it as STL, STEP and PDF', 'Save it as STL and STL', 'Save it as an STL and make it wider', 'Save it as STL and STEP and make it wider', 'Save the video project', 'Save the video project and the STL', 'Save the step and the project box', "Don't save it as STL and STEP", 'STL and STEP', 'The STL and the STEP', 'Save it and the STL', 'Save both', 'Save it as phone stand and STL', 'Print it and save it as STEP', 'Both the step and the film are 3 mm high']) assert.equal(asked(said), null, said);
+  for (const said of ['Save the step and the hole', 'Save the hole and the step', 'Save it as an STL', 'Save the step', 'Save it as STL and OBJ', 'Save it as an OBJ and an STL', 'Save it as STL, STEP and PDF', 'Save it as STL and STL', 'Save it as an STL and make it wider', 'Save it as STL and STEP and make it wider', 'Save the video project', 'Save the video project and the STL', 'Save the step and the project box', "Don't save it as STL and STEP", 'STL and STEP', 'The STL and the STEP', 'Save it and the STL', 'Save both', 'Save it as phone stand and STL', 'Print it and save it as STEP', 'Both the step and the film are 3 mm high']) assert.equal(asked(said), null, said);
   const work = { ...emptyPart(), features: [{ id: 'work', type: 'extrude' }] };
   assert.deepEqual(filesAsked('save my work and the stl'), ['json', 'stl']);
   assert.equal(filesAsked('save my work and the stl', work), null);
@@ -5008,16 +5008,15 @@ test('asking for each piece, or for the pieces separately, saves them apart, and
     assert.equal(fileAsked(plain(said)), 'pieces', said);
     assert.equal(printAsked(plain(said)), true, said);
   }
-  for (const said of ['Save each piece as a STEP', 'Save every piece as a GLB', 'Save the pieces separately as a STEP', 'Export all the pieces as a STEP file', 'Save each piece as a 3MF', 'Save each piece and make it wider', 'Save all the pieces on the left', 'Print each piece in red', 'Print the name on each piece', 'Print the pieces and make them wider', "Don't print the pieces", 'Can I print the pieces?']) {
+  for (const said of ['Save each piece as a STEP', 'Save every piece as a GLB', 'Save the pieces separately as a STEP', 'Export all the pieces as a STEP file', 'Save each piece as an OBJ', 'Save each piece and make it wider', 'Save all the pieces on the left', 'Print each piece in red', 'Print the name on each piece', 'Print the pieces and make them wider', "Don't print the pieces", 'Can I print the pieces?']) {
     assert.equal(fileAsked(plain(said)), null, said);
     assert.equal(printAsked(plain(said)), false, said);
   }
 });
 
 test('a kind of file that cannot be made is answered with the closest one that can', () => {
-  const [printing, cad, all] = ['Say "save it as an STL" for 3D printing.', 'Say "save it as a STEP" for CAD programs.', 'I can save STEP, STL, GLB or a project.'];
+  const [printing, cad, all] = ['Say "save it as an STL" or "save it as a 3MF" for 3D printing.', 'Say "save it as a STEP" for CAD programs.', 'I can save STEP, STL, 3MF, GLB or a project.'];
   const kinds = {
-    [`I cannot make a 3MF. ${printing}`]: ['3MF', '.3mf', '3 M F', 'three m f', '3-m-f'],
     [`I cannot make an OBJ. ${printing}`]: ['OBJ', '.obj', 'O.B.J.', 'o b j'],
     [`I cannot make a DXF. ${cad}`]: ['DXF', 'd x f'],
     [`I cannot make a DWG. ${cad}`]: ['DWG', 'd-w-g'],

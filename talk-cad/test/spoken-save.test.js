@@ -1,6 +1,8 @@
 // Saving a file in words, with the Save menu closed.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { howToAsked, howToSaid } from '../src/how-to.js';
+import { emptyPart, fileAsked, fileNamed, fileRefused, filesAsked, pieceFileAsked, plainWords, printAsked, withoutStart } from '../src/model.js';
 import { bench, dimsAre, idle, openPage, speak, steadyCamera, test, text, until, wait } from './page.js';
 
 openPage(steadyCamera);
@@ -29,6 +31,43 @@ async function type(words) {
   await bench.page.press('#words', 'Enter');
 }
 
+const plain = (words) => withoutStart(plainWords(words));
+
+test('a 3MF is asked for by voice like any other kind of file, for all of it or one piece', () => {
+  const part = { ...emptyPart(), features: [{ id: 'box', type: 'extrude' }, { id: 'top', type: 'extrude', group: 'lid' }] };
+  const whole = ['save it as a 3MF', 'Save it as three mf.', 'export it as a 3 m f file', 'save a 3MF of it', 'I want a 3MF of the part', 'make a 3MF', 'save each piece as a 3MF', 'save the pieces side by side as a 3MF'];
+  const toPrint = ['print it as a 3MF', 'print all the pieces as a 3MF'];
+  for (const words of [...whole, ...toPrint]) {
+    assert.equal(fileAsked(plain(words)), '3mf', words);
+    assert.equal(printAsked(plain(words)), toPrint.includes(words), words);
+    assert.equal(fileRefused(plain(words)), null, words);
+  }
+  assert.equal(fileNamed(plain('the 3MF')), '3mf');
+  assert.deepEqual(filesAsked(plain('save it as 3MF and STEP')), ['3mf', 'step']);
+  assert.deepEqual(filesAsked(plain('save it as STEP 3MF and GLB')), ['step', '3mf', 'glb']);
+  const piece = (words) => pieceFileAsked(plain(words), part, words);
+  assert.deepEqual(piece('Save the lid as a 3MF'), { piece: 'lid', format: '3mf' });
+  assert.deepEqual(piece('Print the lid as a 3MF'), { piece: 'lid', format: '3mf', toPrint: true });
+  assert.deepEqual(piece('Print the lid as an STL'), { piece: 'lid', format: 'stl', toPrint: true });
+  assert.deepEqual(piece('Print the lid'), { piece: 'lid', format: 'stl', toPrint: true });
+  assert.equal(fileAsked('print it'), 'stl');
+  assert.equal(fileAsked('print it as an stl'), 'stl');
+  assert.equal(fileAsked('print each piece'), 'pieces');
+  for (const words of ['print it as a step', 'print the name on the lid as a 3MF', 'save it as a 3MF and make it wider']) {
+    assert.equal(fileAsked(plain(words), part), null, words);
+    assert.equal(piece(words), null, words);
+  }
+  assert.match(fileRefused('save it as an obj'), /^I cannot make an OBJ\..*3MF/);
+  assert.match(fileRefused('save it as a pdf'), /STEP, STL, 3MF, GLB or a project/);
+});
+
+test('"how do I save a 3MF" tells where to press', () => {
+  const answer = (words) => howToSaid(howToAsked(plainWords(words), emptyPart()), { empty: false });
+  assert.equal(answer('How do I save a 3MF?'), 'Press Save at the top, or say "save it as a 3MF".');
+  assert.equal(answer('How do I print it as a 3MF?'), 'Press Save at the top and then 3MF, or say "print it as a 3MF".');
+  assert.equal(answer('How do I print it?'), 'Press Save at the top and then STL, or say "print it".');
+});
+
 test('typing "save it as an STL" saves the model on screen and asks Claude nothing', async () => {
   await dimsAre('60 mm', '40 mm', '35 mm');
   const saved = bench.page.waitForEvent('download');
@@ -40,7 +79,7 @@ test('typing "save it as an STL" saves the model on screen and asks Claude nothi
   await said('Saved shelf-bracket.stl. Bottom holes from front edge and back hole height are still guesses.');
   assert.equal(await bench.page.locator('#save-result').textContent(), 'Saved shelf-bracket.stl. Bottom holes from front edge and back hole height are still guesses.');
   await type('Save it.');
-  await said('Say which: STEP, STL, GLB or project.');
+  await said('Say which: STEP, STL, 3MF, GLB or project.');
   let files = 0;
   const count = () => files++;
   bench.page.on('download', count);
@@ -88,7 +127,7 @@ test('when one of two files fails, the sentence names the one that was saved and
 test('a kind of file alone answers which one to save, and leaves the example on screen', async () => {
   const saved = bench.page.waitForEvent('download');
   await type('Save it');
-  await said('Say which: STEP, STL, GLB or project.');
+  await said('Say which: STEP, STL, 3MF, GLB or project.');
   await type('STL');
   assert.equal((await saved).suggestedFilename(), 'shelf-bracket.stl');
   await said('Saved shelf-bracket.stl. Bottom holes from front edge and back hole height are still guesses.');
@@ -107,7 +146,7 @@ test('"save my work" saves the project file, and "save everything" asks which ki
   for (const words of ['save the design', 'save my design', 'save this design', 'save all of it', 'save the whole thing', 'save everything']) {
     await type('zoom in'); // so that the question before is over
     await type(words);
-    await said('Say which: STEP, STL, GLB or project.');
+    await said('Say which: STEP, STL, 3MF, GLB or project.');
   }
   await saves('STL', 'shelf-bracket.stl');
   await wait(2700); // longer than the page waits before it sends words
@@ -116,9 +155,9 @@ test('"save my work" saves the project file, and "save everything" asks which ki
 
 test('a kind of file that cannot be made is answered at once, and then a kind alone saves it', async () => {
   await type('save a picture of it');
-  await said('I cannot save a picture. I can save STEP, STL, GLB or a project.');
-  await type('save it as a 3MF');
-  await said('I cannot make a 3MF. Say "save it as an STL" for 3D printing.');
+  await said('I cannot save a picture. I can save STEP, STL, 3MF, GLB or a project.');
+  await type('save it as an OBJ');
+  await said('I cannot make an OBJ. Say "save it as an STL" or "save it as a 3MF" for 3D printing.');
   const saved = bench.page.waitForEvent('download');
   await type('STL');
   assert.equal((await saved).suggestedFilename(), 'shelf-bracket.stl');
@@ -132,7 +171,7 @@ test('"save the file as STEP" saves it, and "save it to my computer" asks which 
   assert.equal((await saved).suggestedFilename(), 'shelf-bracket.step');
   await said('Saved shelf-bracket.step. Bottom holes from front edge and back hole height are still guesses.');
   await type('save it to my computer');
-  await said('Say which: STEP, STL, GLB or project.');
+  await said('Say which: STEP, STL, 3MF, GLB or project.');
   await wait(2700); // longer than the page waits before it sends words
   assert.equal(bench.asked.length, 0);
 });
@@ -141,7 +180,7 @@ test('what the file is for says which kind to save, at once or as the answer to 
   for (const [words, name] of [['save it for 3D printing', 'shelf-bracket.stl'], ['for Fusion', 'shelf-bracket.step']]) {
     if (words.startsWith('for')) {
       await type('Save it');
-      await said('Say which: STEP, STL, GLB or project.');
+      await said('Say which: STEP, STL, 3MF, GLB or project.');
     }
     const saved = bench.page.waitForEvent('download');
     await type(words);
@@ -210,10 +249,10 @@ test('a bare kind of file answers "Say which", and without that question goes to
     await said(`Saved ${name}.`);
   };
   await type('save it');
-  await said('Say which: STEP, STL, GLB or project.');
+  await said('Say which: STEP, STL, 3MF, GLB or project.');
   await saves('STL', 'pencil-box.stl');
   await type('save it');
-  await said('Say which: STEP, STL, GLB or project.');
+  await said('Say which: STEP, STL, 3MF, GLB or project.');
   await saves('the project file', 'pencil-box.json');
   await wait(2700); // longer than the page waits before it sends words
   assert.equal(bench.asked.length, 0);
@@ -221,7 +260,7 @@ test('a bare kind of file answers "Say which", and without that question goes to
   const count = () => files++;
   bench.page.on('download', count);
   await type('save it');
-  await said('Say which: STEP, STL, GLB or project.');
+  await said('Say which: STEP, STL, 3MF, GLB or project.');
   await type('zoom in'); // something else, so the question is over
   await type('Step');
   await sent('Step');
@@ -235,7 +274,7 @@ test('with an empty model there is nothing to save', async () => {
   await type('save the project');
   await said('There is nothing to save yet.');
   await type('zoom in');
-  await type('save it as a 3MF');
+  await type('save it as an OBJ');
   await said('There is nothing to save yet.');
 });
 
@@ -273,7 +312,7 @@ test('a file is saved during a recording, and "stop and save" still ends the rec
 
   const answered = page.waitForEvent('download');
   await speak('Save it');
-  await said('Say which: STEP, STL, GLB or project.');
+  await said('Say which: STEP, STL, 3MF, GLB or project.');
   await speak('um'); // still thinking
   await speak('the STL');
   assert.equal((await answered).suggestedFilename(), 'block.stl');
@@ -283,7 +322,7 @@ test('a file is saved during a recording, and "stop and save" still ends the rec
   await speak('step'); // nothing is asked any more, so it is about the part
   await sent('step');
   await speak('Save it');
-  await said('Say which: STEP, STL, GLB or project.');
+  await said('Say which: STEP, STL, 3MF, GLB or project.');
   await speak('zoom in');
   await speak('the project');
   await sent('the project');
@@ -325,18 +364,21 @@ test('a part with two pieces is saved with the pieces side by side, also to prin
   await idle();
   const asked = bench.asked.length;
   await type('Save the lid');
-  await said('Say which: STEP, STL or GLB.');
+  await said('Say which: STEP, STL, 3MF or GLB.');
   const together = ' The pieces are side by side in one file.';
   for (const [words, name, more] of [
     ['Save the pieces side by side', 'block-pieces.stl', together],
     ['Save it as a GLB', 'block.glb', ''],
     ['save each piece as an STL', 'block-pieces.stl', together],
+    ['save each piece as a 3MF', 'block.3mf', ''],
+    ['print it as a 3MF', 'block.3mf', " To print it, open this file in your printer's own program."],
+    ['print the lid as a 3MF', 'block-lid.3mf', ", with only the lid. To print it, open this file in your printer's own program."],
     ['print all the pieces', 'block-pieces.stl', `${together} To print it, open this file in your printer's own program.`],
   ]) {
     const saved = page.waitForEvent('download');
     await type(words);
     assert.equal((await saved).suggestedFilename(), name);
-    await result(`Saved ${name}.${more}`);
+    await result(more.startsWith(',') ? `Saved ${name}${more}` : `Saved ${name}.${more}`);
   }
   for (const [words, name, want] of [
     ['print it', 'block-pieces.stl', "Saved block-pieces.stl. The pieces are side by side in one file. To print it, open this file in your printer's own program."],
@@ -412,7 +454,7 @@ test('"save it as phone stand" names the part and asks which file, and the answe
   assert.equal(await page.inputValue('#part-name'), 'Block');
   await type('save it as phone stand');
   assert.equal(await page.inputValue('#part-name'), 'Phone stand');
-  await said('Named it Phone stand. Say which: STEP, STL, GLB or project.');
+  await said('Named it Phone stand. Say which: STEP, STL, 3MF, GLB or project.');
   const saved = page.waitForEvent('download');
   await type('STL');
   assert.equal((await saved).suggestedFilename(), 'phone-stand.stl');

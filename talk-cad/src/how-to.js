@@ -28,12 +28,12 @@ const ON_COMPUTER = '(?: (?:to|on) (?:my|the|this) (?:computer|laptop|desktop|ma
 const EARLIER = '(?:saved|earlier|old|older|previous|last|other)';
 
 // What to say for each kind of file that fileAsked() knows.
-const SAVE_WORDS = { stl: 'save it as an STL', step: 'save it as a STEP', glb: 'save it as a GLB', json: 'save the project', film: 'save the animation', pieces: 'save the pieces side by side' };
+const SAVE_WORDS = { stl: 'save it as an STL', '3mf': 'save it as a 3MF', step: 'save it as a STEP', glb: 'save it as a GLB', json: 'save the project', film: 'save the animation', pieces: 'save the pieces side by side' };
 
 // "Where is my file", "where did you save it": about a file that was just saved. An earlier or old one is in the app's own list.
 // "My step" may be a step of the part, and "the film" the one that plays, so those need "file" or "save".
 const KINDS = Object.values(FILE_KINDS).join('|');
-const FILE = `(?:(?:the|my|that|this|your) )?(?:(?:new|saved|downloaded|exported) )?(?:(?:(?:${KINDS})[ -])?(?:file|download)|${FILE_KINDS.stl}|${FILE_KINDS.glb})s?`;
+const FILE = `(?:(?:the|my|that|this|your) )?(?:(?:new|saved|downloaded|exported) )?(?:(?:(?:${KINDS})[ -])?(?:file|download)|${FILE_KINDS.stl}|${FILE_KINDS['3mf']}|${FILE_KINDS.glb})s?`;
 const SAVED = `(?:${IT}|them|those|${FILE}|(?:the|my) (?:${KINDS}|pieces|parts|work))`;
 const WHERE = '(?:where|(?:in |to )?(?:what|which) (?:folder|place))';
 const ASKS_FILE = whole(...[
@@ -228,7 +228,10 @@ const TOPICS = {
   print: {
     asks: (words) => printAsked(words) || whole(`(?:(?:3|three)[- ]?d[- ])?print(?: ${IT})?(?: (?:on|with) (?:a|my|the) (?:(?:3|three)[- ]?d[- ])?printer)?`).test(words),
     button: whole('(?:(?:3|three)[- ]?d[- ])?print(?:ing)?'),
-    answer: (_, { empty }) => (empty ? 'There is nothing to print yet.' : 'Press Save at the top and then STL, or say "print it".'),
+    answer: (words, { empty }) => {
+      if (empty) return 'There is nothing to print yet.';
+      return `Press Save at the top and then ${fileAsked(words) === '3mf' ? '3MF, or say "print it as a 3MF"' : 'STL, or say "print it"'}.`;
+    },
   },
   save: {
     asks: (words, part) => fileAsked(words, part) !== null || whole(`(?:save|export|download)(?: (?:${IT}|(?:the|my) file|everything))?${ON_COMPUTER}`).test(words),

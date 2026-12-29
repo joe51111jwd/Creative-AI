@@ -53,7 +53,7 @@ test('each topic is found in every form of the question', () => {
 test('what is about the part, asks for more or is no question goes on as before', () => {
   for (const words of [
     'can I make it wider', 'how do I open the lid', 'can I make the wall 3 mm', 'how do I change the wall thickness', 'how do I print the name on the lid', 'how do I save this and make it wider',
-    'can I turn it on', 'how do I save weight', 'can I save the lid', 'where is the hole', 'where is the button', 'how do I start', 'save it', 'undo', 'can we undo that', 'how do I print it in PETG', 'can I save it as a 3MF',
+    'can I turn it on', 'how do I save weight', 'can I save the lid', 'where is the hole', 'where is the button', 'how do I start', 'save it', 'undo', 'can we undo that', 'how do I print it in PETG', 'can I save it as an OBJ',
     'how do I turn the crank', 'can I add a new part', 'can I open it', 'where is the lid',
     'how do I take the lid off', 'how do I take the lid apart', 'how do I rename the lid', 'how do I change the name on the lid', 'how do I put it back', 'how do I redo the lid', 'how do I see the lid', 'take it apart', 'where is the name',
     'where did it go', 'where is it', 'where is my step', 'where is the film', 'where did you put the hole', 'where did you save weight', 'where is the file holder',

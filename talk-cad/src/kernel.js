@@ -2797,9 +2797,91 @@ export function createKernel(r) {
     return Math.max(t * Math.hypot(1, slant), ...needs);
   }
 
+  // Whether the sections of a loft are turned against each other and their sides run smoothly into one another.
+  // OpenCascade's shell seldom fits such a loft: it takes long to fail, or even breaks the engine.
+  function twistsSoftly(secs) {
+    const outlines = secs.map(({ d }) => loops(d)[0]?.curves ?? []);
+    if (new Set(outlines.map((curves) => curves.length)).size > 1) return false;
+    const turns = outlines.slice(1).map((curves, i) => curves.map((curve, k) => {
+      const [a, b] = [outlines[i][k].tangentAt(0.5), curve.tangentAt(0.5)];
+      return Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
+    }));
+    return turns.some((list) => [1, -1].some((way) => list.every((turn) => turn * way > 0.01)))
+      && outlines.some((curves) => curves.some((curve, k) => turnAt(curves.at(k - 1), curve) < 1e-3));
+  }
+
+  // How much of each section is in the surface of a loft at `v`, with the sections at `places`:
+  // it is one polynomial through them all, which for two sections is a straight line.
+  const mixAt = (places, v) => places.map((p, i) => places.reduce((k, q, j) => (j === i ? k : (k * (v - q)) / (p - q)), 1));
+
+  // How far the sections of a twisted loft must move in so that its walls are `t` thick. Between two sections
+  // the walls slant and the space comes nearer to them. The `sides` of the body tell which points of the
+  // sections belong together, so where the space will run is known without making it, which would be slow.
+  // `heights` are those of the sections, `ends` those the space runs between, and `heightOf` gives that of a point.
+  // Null when the sides do not tell.
+  function twistMove(sides, dir, heightOf, heights, ends, t) {
+    const oc = r.getOC();
+    const [low, high] = [Math.min(...ends) - TOL, Math.max(...ends) + TOL];
+    const used = [];
+    try {
+      const spots = sides.flatMap((face) => {
+        const surface = oc.BRep_Tool.Surface(face.wrapped);
+        const tools = [new oc.gp_Pnt(), new oc.gp_Vec(), new oc.gp_Vec()];
+        used.push(surface, ...tools);
+        const { uMin, uMax, vMin, vMax } = face.UVBounds;
+        const look = (u, v) => {
+          surface.D1(u, v, ...tools);
+          return tools.map((x) => [x.X(), x.Y(), x.Z()]);
+        };
+        const level = (v) => heightOf(look((uMin + uMax) / 2, v)[0]);
+        const [first, last] = [level(vMin), level(vMax)];
+        const levels = (list) => list.filter((h) => h > Math.min(first, last) - TOL && h < Math.max(first, last) + TOL).map((h) => {
+          let [a, b] = [vMin, vMax];
+          for (let i = 0; i < 40; i++) {
+            const middle = (a + b) / 2;
+            if ((level(middle) < h) === (first < last)) a = middle;
+            else b = middle;
+          }
+          return (a + b) / 2;
+        }).sort((a, b) => a - b);
+        const places = levels(heights);
+        const middle = look((uMin + uMax) / 2, (vMin + vMax) / 2);
+        const out = Math.sign(dot(cross(middle[1], middle[2]), face.normalAt(middle[0]).toTuple()));
+        // A smooth side is often steepest right where the space ends.
+        const vs = [...levels(ends), ...places.slice(1).flatMap((v, i) => Array.from({ length: 9 }, (_, j) => places[i] + ((v - places[i]) * j) / 8).slice(i ? 1 : 0))];
+        return Array.from({ length: 9 }, (_, i) => uMin + ((uMax - uMin) * i) / 8).flatMap((u) => {
+          const ins = places.map((v) => unit(cross(look(u, v)[1], dir)).map((x) => -x * out));
+          return vs.map((v) => {
+            const [at, along, up] = look(u, v);
+            const way = mixAt(places, v).reduce((sum, k, i) => add(sum, ins[i], k), [0, 0, 0]);
+            const on = (step) => look(u + step[0] / size(along), Math.min(vMax, Math.max(vMin, v + step[1] / size(up))))[0];
+            return { at, way, on, keeps: -out * dot(way, unit(cross(along, up))) };
+          });
+        });
+      }).filter(({ at, keeps }) => keeps > 0.1 && heightOf(at) > low && heightOf(at) < high).sort((a, b) => a.keeps - b.keeps).slice(0, 8);
+      if (!spots.length) return null;
+      const aim = t * 1.002; // less than what counts as too thick
+      let by = aim / spots[0].keeps;
+      for (let i = 0; i < 2; i++) {
+        const gap = Math.min(...spots.map(({ at, way, on }) => {
+          const p = add(at, way, by);
+          return lowest((step) => dist(p, on(step)), 2, t / 4, TOL).v;
+        }));
+        if (!(gap > TOL)) return null;
+        by *= aim / gap;
+      }
+      return by;
+    } catch {
+      return null;
+    } finally {
+      used.forEach((x) => x.delete());
+    }
+  }
+
   // OpenCascade's shell breaks on a loft between circles and fails on many with
   // more sections, so this lofts the space inside through sections moved inwards.
-  function carveLoft(body, step, at, t, num) {
+  // With `even` it gives null for a twisted loft whose walls would be thicker in some places than they have to be.
+  function carveLoft(body, step, at, t, num, even = false) {
     const ax = axisOf(step.axis);
     const secs = step.sections.map(({ h, shape }) => ({ h: num(h), shape, d: drawShape(shape, num) }));
     const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
@@ -2858,15 +2940,25 @@ export function createKernel(r) {
     };
     if (coaxial(step)) return result(spaceFor(coneMoves(secs.map(({ h, shape }) => ({ h, rad: num(shape.d) / 2 })), t)));
     const level = (by) => spaceFor(secs.map(() => ({ by, up: 0 })));
-    let by = levelMove(secs, domes, t);
+    const soft = twistsSoftly(secs);
+    const twist = soft && !domed && twistMove(
+      body.faces.filter((face) => !isCap(face) && face.geomType !== 'PLANE'), ax.dir, (p) => dot(add(p, at, -1), ax.dir), secs.map(({ h }) => h),
+      ends.map(({ h, way, cap }) => h + (isOpen(cap) ? 0 : way * t)), t,
+    );
+    let by = twist || levelMove(secs, domes, t);
     let space = level(by);
     if (!space) {
       by = t;
       space = level(by);
     }
     if (!space) return null;
+    // Moved in, the sections of an oval may be joined at other points than those of the body, which narrows the space.
+    if (even && soft) {
+      const most = body.faces.reduce((sum, face) => sum + r.measureArea(face) * (!isCap(face) ? by : isOpen(face) ? 0 : t), 0);
+      if (volumeOf(body) - volumeOf(space) > most * 1.02) return null;
+    }
     // Sides in one plane, joined into one face, often let the shell work after all.
-    if (!domed && !long.length) {
+    if (!domed && !long.length && !soft) {
       try {
         const joined = body.simplify();
         return hollowed(joined, step.hollow, num);
@@ -3503,6 +3595,10 @@ export function createKernel(r) {
         if (made) return made;
       }
       if (!coaxial(step) && !domed) {
+        if (!long && twistsSoftly(step.sections.map(({ shape }) => ({ d: drawShape(shape, num) })))) {
+          const made = carveLoft(body, step, at, t, num, true);
+          if (made) return made;
+        }
         try {
           return carveShell(body, f, t, num);
         } catch {

@@ -1940,6 +1940,30 @@ test('a round loft that cannot open on its long sides stays solid and says why',
   }
 });
 
+// Lofts whose sections are turned against each other: OpenCascade's shell fails on most of them, slowly.
+const twisted = (list, more = {}) => ({ id: 'vase', type: 'loft', axis: 'Z', at: [0, 0, 0], sections: list.map(([h, shape, angle]) => ({ h, shape: { ...shape, angle } })), hollow: { t: 2, open: ['+Z'] }, ...more });
+const softSquare = (w, r) => ({ kind: 'rect', w, h: w, r });
+const smoothVase = twisted([50, 65, 50, 65].map((w, i) => [i * 40, softSquare(w, 8), i * 20]), { ruled: false });
+for (const [name, f, volume, seconds] of [
+  ['a smooth vase', smoothVase, 71866, 3],
+  ['two squares at 45 degrees', twisted([[0, softSquare(50, 4), 0], [80, softSquare(50, 4), 45]]), 37212, 3],
+  ['one that widens', twisted([[0, softSquare(40, 5), 0], [90, softSquare(70, 8), 30]]), 40067],
+  ['a slot', twisted([0, 20, 40].map((angle, i) => [i * 40, { kind: 'slot', len: 60, w: 30 }, angle])), 26334],
+  ['an oval', twisted([0, 30].map((angle, i) => [i * 80, { kind: 'ellipse', w: 60, h: 40 }, angle])), 27430],
+]) {
+  test.slow(`a twisted loft is hollow, with its wall in all places: ${name}`, (t) => {
+    const from = process.cpuUsage();
+    const out = kernel.build(part([f]));
+    const { user, system } = process.cpuUsage(from);
+    const took = (user + system) / 1e6;
+    t.diagnostic(`${took.toFixed(2)} s of processor time`);
+    clean(out);
+    assert.equal(out.pieces, 1);
+    near(out.volume, volume, 0.01);
+    if (seconds) assert.ok(took < seconds * 1.5, `${took} s`); // the engine warms up in here too
+  });
+}
+
 test('a loft between two rectangles keeps its walls, and one without room stays solid', () => {
   const two = hollowLoft([[0, 60, 40], [20, 40, 30]], '-Z');
   clean(two);

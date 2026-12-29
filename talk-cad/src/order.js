@@ -57,21 +57,32 @@ function changesOf(line, part, replaces) {
   return set.map(([key]) => [key, true]);
 }
 
+// Whether a sentence after this one changed that last. A repair also mends the answers to the sentences in `mends`, so those do not count.
+const isLater = (order, key, sentence, mends) => order.get(key)?.sentence > sentence && !mends?.has(order.get(key).sentence);
+
+/** Whether a line sets or removes what a later sentence last changed. */
+export const changesLater = (order, line, sentence, mends) => keysOf(line).some((key) => isLater(order, key, sentence, mends));
+
+/** Whether all that has this id, as the report on a part names it, was last changed by later sentences. */
+export function isOfLater(order, id, sentence, mends) {
+  const known = ['step', 'joint', 'tie'].map((kind) => `${kind}:${id}`).filter((key) => order.has(key));
+  return known.length > 0 && known.every((key) => isLater(order, key, sentence, mends));
+}
+
 /**
  * Whether a line of the answer to this sentence, a rising number, goes onto the part as it is now.
  * `replaces` is the id of the joint that has to be removed first, as the line has another one for its group.
  * Hand `changes` to noteOrder() once the line is on the part: one that turned out to be no good changes nothing.
  */
-export function judgeOrder(order, line, sentence, part) {
-  const later = (key) => order.get(key)?.sentence > sentence;
-  const goneLater = (key) => later(key) && order.get(key).gone;
+export function judgeOrder(order, line, sentence, part, mends) {
+  const goneLater = (key) => isLater(order, key, sentence, mends) && order.get(key).gone;
   const it = typeof line.param === 'string' ? undefined : objectIn(line);
   const usesGone = () => {
     if (it === line.motion) return false; // it has plain numbers only
     const params = Object.fromEntries([...order.keys()].filter((key) => key.startsWith('size:') && goneLater(key)).map((key) => [key.slice(5), true]));
     return paramsUsed(it, { params }).size > 0;
   };
-  if (keysOf(line).some(later) || (it && (needsOf(it).some(goneLater) || usesGone()))) return { goesIn: false, replaces: null, changes: [] };
+  if (changesLater(order, line, sentence, mends) || (it && (needsOf(it).some(goneLater) || usesGone()))) return { goesIn: false, replaces: null, changes: [] };
   const other = it && it === line.joint ? part.joints?.find((j) => j.group === it.group && j.id !== it.id) : null;
   const replaces = other?.id ?? null;
   return { goesIn: true, replaces, changes: changesOf(line, part, replaces) };

@@ -18,7 +18,7 @@ import { hollowGuesses, hollowQuestion } from './hollow.js';
 import { howToAsked, howToSaid } from './how-to.js';
 import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
-import { judgeOrder, newOrder, noteOrder } from './order.js';
+import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder } from './order.js';
 import { questionsFrom } from './questions.js';
 import { createPanel, stepName, stepsOfPieces, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
@@ -220,8 +220,8 @@ let judging = null; // the question whether a check made the model better, which
 let checkWanted = false; // they asked for a comparison while a request was running
 const good = new Map(); // step id -> its last version that built
 let owed = null; // while the part is only roughed out: what was there before
-const nothingLeft = () => ({ touched: [], errors: [], first: null, last: null });
-let unmended = nothingLeft(); // steps and errors of answers that words overtook before they could be repaired, and the part from before the first and the last of them
+const nothingLeft = () => ({ touched: [], sentences: [], errors: [], first: null, last: null });
+let unmended = nothingLeft(); // steps, sentences and errors of answers that words overtook before they could be repaired, and the part from before the first and the last of them
 let loose = []; // the last phrases that were answered but changed nothing: the next may finish them
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent, each with the `words` it was taken for, if any
@@ -2392,9 +2392,10 @@ function schedule() {
 }
 
 // What was said during an answer has waited long enough. Words that failed go when their own wait is over.
-// A sentence whose full request is out already goes on at once.
+// A sentence whose full request is out already goes on at once. One whose answer is in the model has nothing to wait for, so the
+// one before it is mended first, in its own undo step.
 function sendWaiting() {
-  if (coming.length) overtake();
+  if (coming.length && !coming[0].landed) overtake();
   if (!againTimer && s.talk.some((t) => isWaiting(t) && !onItsWay(t))) schedule();
 }
 
@@ -3420,7 +3421,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
   settleTurn();
   const mine = {
     task, unprompted, asked: !unprompted && wanted !== 'talk', // what follows their words by itself, with pictures left over, they did not ask for
-    askedAt: Date.now(), stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, sentence: Math.max(0, ...said.map((t) => numbers.get(t))), edits, report: null,
+    askedAt: Date.now(), stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, sentence: Math.max(0, ...said.map((t) => numbers.get(t))), mends: new Set(), edits, report: null,
     uncompared: task === 'check' && { steps, changed, together, mend },
     part: clone(s.part), talk: talkAbout(said, s.talk.filter(isIn)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
     lines: [], quickLines: [], whole: false, // what it has said so far, what its quick answers have put in, and whether a whole model took the place of the sketch it was asked about: see takeSketchPlace()
@@ -3781,6 +3782,7 @@ function handOn(mine) {
   mine.showAsk(); // it stands unless the next answer brings another
   if (mine.task !== 'rough') { // a sketch is not mended, but filled in
     unmended.touched.push(...mine.touched);
+    unmended.sentences.push(mine.sentence);
     unmended.errors.push(...mine.errors);
     unmended.first ??= mine.before;
     unmended.last = mine.before ?? unmended.last;
@@ -4354,10 +4356,12 @@ const besideBroken = () => unmended.errors.length > 0 || Boolean(report?.problem
 // afterwards goes back to its last good version, or shows in the steps list.
 async function repair(mine) {
   unmended.touched.forEach((id) => mine.touched.add(id));
+  unmended.sentences.forEach((n) => mine.mends.add(n));
   mine.errors.unshift(...unmended.errors);
   const { first, last } = unmended;
   unmended = nothingLeft();
-  const badIn = (made) => made?.problems?.filter((p) => !p.meets && (p.id === null || mine.touched.has(p.id))) ?? []; // pieces that meet wait for the next request
+  const isOwn = (id) => mine.touched.has(id) && !(mine.task === 'words' && isOfLater(order, id, mine.sentence, mine.mends)); // a later sentence mends its own when it gets the turn
+  const badIn = (made) => made?.problems?.filter((p) => !p.meets && (p.id === null || isOwn(p.id))) ?? []; // pieces that meet wait for the next request
   let bad = badIn(report);
   if (bad.length && withoutAhead()) {
     bad = badIn(await ownReport());
@@ -4671,12 +4675,15 @@ function asTheyLeftIt(line, mine) {
 const take = (line, mine) => (isAhead(mine) || mine.beside ? takeOn(line, mine) : beneath(() => takeOn(line, mine)));
 
 // Puts in a line of a full answer. One to words may come after the answers to later sentences, as those that fail are tried
-// again: then it leaves alone what these have changed. A repair is sent the part as it is, so all of it goes in.
+// again: then it leaves alone what these have changed. A repair is sent the part with the later answers in it, so what it says of
+// theirs is left out before beneath() takes them off, or it would stay behind when they are undone.
 function takeSaid(line, mine, mends = false) {
   if (mine.task !== 'words') return void take(line, mine);
+  const leaveOut = () => void trace('line', { line, result: 'outdated', changed: false }, mine.event);
+  if (mends && changesLater(order, line, mine.sentence, mine.mends)) return leaveOut();
   const put = () => {
     const { goesIn, replaces, changes } = judgeSaid(line, mine, mends);
-    if (!goesIn) return void trace('line', { line, result: 'outdated', changed: false }, mine.event);
+    if (!goesIn) return leaveOut();
     noteSaid(mine, takeOn(line, mine, replaces), changes);
   };
   if (mine.beside) put();
@@ -4685,7 +4692,7 @@ function takeSaid(line, mine, mends = false) {
 
 // A joint that it was told of makes no room for its own, unless that only stands in for an earlier sentence.
 function judgeSaid(line, mine, mends = false) {
-  const judged = judgeOrder(order, line, mends ? Infinity : mine.sentence, s.part);
+  const judged = judgeOrder(order, line, mine.sentence, s.part, mine.mends);
   const { replaces } = judged;
   const standsIn = [...standInsOf(turn?.stand), ...(ahead?.stands ?? [])].some(({ joints }) => joints.has(replaces));
   const known = mends || (!standsIn && mine.part.joints?.some((j) => j.id === replaces));

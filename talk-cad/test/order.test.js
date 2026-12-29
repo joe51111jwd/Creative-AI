@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyLine, clone, emptyPart } from '../src/model.js';
-import { judgeOrder, newOrder, noteOrder } from '../src/order.js';
+import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder } from '../src/order.js';
 
 const step = (id, depth, more) => ({ feature: { id, type: 'extrude', at: [0, 0, 0], depth, shape: { kind: 'rect', w: 40, h: 20 }, ...more } });
 const joint = (id, group, max = 90) => ({ joint: { id, group, axis: 'X', at: [0, 0, 0], min: 0, max, now: 0 } });
@@ -108,4 +108,24 @@ test('a line that did not go onto the part does not hold back an older one', () 
   const order = newOrder();
   assert.ok(judgeOrder(order, step('base', 9), 2, part).goesIn);
   assert.ok(judgeOrder(order, step('base', 7), 1, part).goesIn);
+});
+
+test('a repair leaves alone what a later sentence changed, unless it mends the answer to that one too', () => {
+  const part = hinged();
+  const order = newOrder();
+  const lines = [[1, step('peg', 0)], [1, step('lid', 5, { group: 'lid' })], [2, step('base', 7)], [2, size(60)], [2, joint('lid', 'lid')], [3, step('knob', 0)]];
+  for (const [sentence, line] of lines) {
+    noteOrder(order, judgeOrder(order, line, sentence, part).changes, sentence);
+    applyLine(part, line);
+  }
+  const theirs = (mends) => [step('peg', 4), step('new', 4), size(5, 'd'), step('base', 9), size(50), { remove: 'base' }, joint('lid_turn', 'lid'), step('knob', 2)].map((line) => {
+    const left = changesLater(order, line, 1, mends);
+    assert.equal(judgeOrder(order, line, 1, part, mends).goesIn, !left);
+    return left;
+  });
+  assert.deepEqual(theirs(new Set()), [false, false, false, true, true, true, true, true]);
+  assert.deepEqual(theirs(new Set([2])), [false, false, false, false, false, false, false, true]);
+  const problemsOfLater = (mends) => ['peg', 'arm', 'base', 'lid', 'knob'].filter((id) => isOfLater(order, id, 1, mends));
+  assert.deepEqual(problemsOfLater(new Set()), ['base', 'knob'], 'the step "lid" is its own, though the joint of that name is not');
+  assert.deepEqual(problemsOfLater(new Set([2])), ['knob']);
 });

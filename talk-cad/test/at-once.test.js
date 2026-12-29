@@ -407,6 +407,70 @@ test('once they have turned a piece of the later answer by hand, the first goes 
   await newBlock();
 });
 
+const flat = (id, x) => ({ feature: { ...peg(id, x).feature, depth: 0 } });
+const repairsSince = (from) => bench.asked.slice(from).filter((a) => /could not build/.test(a.prompt));
+const faultsIn = (prompt) => [...prompt.matchAll(/^error in "(\w+)"/gm)].map(([, id]) => id);
+const depthOf = async (id) => (await partNow()).features.find((f) => f.id === id).depth;
+
+test('the repair of an earlier sentence leaves alone what a later one has made', async () => {
+  // Its first answer is late, or it failed and is tried again once the later one is done.
+  for (const again of [false, true]) {
+    await idle();
+    const { gates, answers } = pegs(['groove', 'post']);
+    const broken = [flat('groove', -28)];
+    const mends = [peg('groove', -28), { feature: { ...peg('post', 20).feature, depth: 9 } }, width(50)];
+    answers.groove = [{ wait: gates.groove.opened }, ...(again ? [new Error('gone')] : broken)];
+    answers.post.push(width(60));
+    const byWords = answersFor(answers, 1)[0];
+    bench.answers = Array(4).fill((prompt) => (/could not build/.test(prompt) ? mends : byWords(prompt)));
+    const from = bench.asked.length;
+    await say(['groove', 'post']);
+    if (again) {
+      gates.groove.open();
+      await failing();
+      answers.groove = broken;
+    }
+    gates.post.open();
+    await idsAre('body', 'post');
+    gates.groove.open();
+    await idsAre('body', ...(again ? ['post', 'groove'] : ['groove', 'post']));
+    await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features.find((f) => f.id === 'groove').depth === 6);
+    await idle();
+    const repairs = repairsSince(from);
+    assert.equal(repairs.length, 1);
+    assert.deepEqual(faultsIn(repairs[0].prompt), ['groove']);
+    assert.equal(await depthOf('post'), 6);
+    assert.equal((await partNow()).params.w.value, 60);
+    await undo();
+    await idsAre('body', again ? 'post' : 'groove');
+    await undo();
+    await idsAre('body');
+  }
+});
+
+test('a step of the later sentence that cannot be built is repaired in its own turn', async () => {
+  await idle();
+  const { gates, answers } = pegs(['groove', 'post']);
+  answers.groove = [{ wait: gates.groove.opened }, flat('groove', -28)];
+  answers.post = [{ wait: gates.post.opened }, flat('post', 0)];
+  const byWords = answersFor(answers, 1)[0];
+  const mends = [[peg('groove', -28)], [peg('post', 0)]];
+  bench.answers = Array(4).fill((prompt) => (/could not build/.test(prompt) ? mends.shift() : byWords(prompt)));
+  const from = bench.asked.length;
+  await say(['groove', 'post']);
+  gates.post.open();
+  await idsAre('body', 'post');
+  gates.groove.open();
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features.filter((f) => f.depth === 6).length === 2);
+  await idle();
+  assert.deepEqual(repairsSince(from).map(({ prompt }) => faultsIn(prompt)), [['groove'], ['post']]);
+  await undo();
+  await idsAre('body', 'groove');
+  assert.equal(await depthOf('groove'), 6);
+  await undo();
+  await idsAre('body');
+});
+
 test('a sentence that is tried again leaves the size a later one has set, until that is undone', async () => {
   await idle();
   const names = NAMES.slice(0, 2);

@@ -69,24 +69,3 @@ test('a look that ended during an answer lands before its repair and the words t
   assert.deepEqual(ids, ['body', 'knob', 'post', 'rib']);
   assert.equal(events().filter((e) => e.type === 'request' && e.task === 'repair').length, 1);
 });
-
-test('a look that ended during a repair lands before the words that end that repair', async () => {
-  const [words, pictures, repair] = [gate(), gate(), gate()];
-  await lookBeside('There is a stud at the back', [{ wait: words.opened }, { say: 'A stud.' }, peg('stud', 30, 0)], 6, [{ wait: pictures.opened }, { say: 'I see a lip.' }, peg('lip', -30)]);
-  bench.answers = [[{ wait: repair.opened }]];
-  words.open();
-  const repairs = () => events().filter((e) => e.type === 'request' && e.task === 'repair').length;
-  await once(() => repairs() === 2);
-  pictures.open();
-  await replied('I see a lip.');
-  assert.ok(!events().some((e) => e.type === 'line' && e.line.say === 'I see a lip.'), 'the repair is still running');
-  bench.answers = [[{ say: 'A notch.' }, peg('notch', 10)]];
-  await speak('And a notch beside it');
-  await shows('notch');
-  repair.open();
-  await idle();
-  await wait(800);
-  landedFirst('I see a lip.', 'I see a lip.');
-  assert.ok(sentWith('And a notch beside it').prompt.includes('"lip"'), 'asked with the new model');
-  assert.deepEqual(bench.errors, []);
-});

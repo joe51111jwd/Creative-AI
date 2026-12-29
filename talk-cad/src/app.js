@@ -3391,6 +3391,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
     if (mine !== turn) return;
     mine.showAsk(); // before the repair, which words may cut short
     if (task !== 'rough') await repair(mine);
+    while (mine === turn && !mine.stopped && besideBroken()) await repair(mine);
     if (mine !== turn) return;
     if (task === 'words') oweMend(mine); // a step that could not be read at first came with the repair
     if (task === 'check' && mine.before) {
@@ -3726,8 +3727,8 @@ function noteLanded(mine) {
 }
 
 // Whether a picture answer can go in beside the answer in flight. Not beside a first sketch, nor a joint that only stands in
-// until the words bring theirs, nor once that answer is all in: then it is being built and mended, and is soon over.
-const fitsBeside = (mine) => !turn.ended && turn.task !== 'rough' && !replaces(mine) && !standInsOf(turn.stand).some(({ joints }) => joints.size);
+// until the words bring theirs, nor once that answer is all in and only being built, which is soon over. A repair of it takes long again.
+const fitsBeside = (mine) => (!turn.ended || turn.mending) && turn.task !== 'rough' && !replaces(mine) && !standInsOf(turn.stand).some(({ joints }) => joints.size);
 
 // Puts in what has come so far, as an undo point of its own on top. The answer in flight stays the turn: see beneathLanded().
 function goOnBeside(mine, ended = false) {
@@ -3741,6 +3742,14 @@ function goOnBeside(mine, ended = false) {
     turn.onTop.push(mine);
     turn.joined = true; // so not all that is different by its end is its own
   });
+}
+
+// Those that had to wait until the repair was sent.
+function letInBeside() {
+  for (const mine of aside.filter(fitsBeside)) {
+    if (mine.free) mine.free();
+    else if (mine.held.length) goOnBeside(mine);
+  }
 }
 
 function landBeside(mine) {
@@ -4137,7 +4146,10 @@ function keepGood(mine) {
   draw();
 }
 
-// One go at fixing steps the CAD kernel refused. No loops: what is still wrong
+// Whether something is wrong with what went in beside a repair, which did not know of it.
+const besideBroken = () => unmended.errors.length > 0 || Boolean(report?.problems.some((p) => !p.meets && unmended.touched.includes(p.id)));
+
+// One go at fixing steps the CAD kernel refused, and one for what lands meanwhile. No loops: what is still wrong
 // afterwards goes back to its last good version, or shows in the steps list.
 async function repair(mine) {
   unmended.touched.forEach((id) => mine.touched.add(id));
@@ -4161,15 +4173,19 @@ async function repair(mine) {
   mine.flipped.clear();
   mine.removed.clear();
   mine.emptied.clear();
-  mine.repairing = true;
+  mine.repairing = true; // until it changes something
+  mine.mending = true; // until its answer is all in
   sendWaiting();
   try {
-    await send({ task: 'repair', effort: 'medium', mine, part: withoutAhead() ?? s.part, talk: s.talk.filter((t) => !t.fresh), causes: [mine.event].filter(Boolean), seen: { ...report, problems } });
+    const sent = send({ task: 'repair', effort: 'medium', mine, part: withoutAhead() ?? clone(s.part), talk: s.talk.filter((t) => !t.fresh), causes: [mine.event].filter(Boolean), seen: { ...report, problems } });
+    if (mine === turn) letInBeside();
+    await sent;
   } catch {
     /* whatever it changed before it failed stays */
   } finally {
-    mine.repairing = false;
+    mine.repairing = mine.mending = false;
   }
+  if (mine === turn && !mine.stopped) passOn(mine);
   await engine.settled();
   if (mine !== turn || mine.stopped) return;
   keepGood(mine);

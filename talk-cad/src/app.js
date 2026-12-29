@@ -1599,8 +1599,10 @@ const WHOLE_COMMANDS = [
   [/^(freeze( (it|that|this|the picture))?|(let me )?measure (it|that|this)|measure on the picture)$/, freezePicture, pictureOn],
   [/^(stop listening|(don't|do not) listen|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off|mute( (yourself|the (mic|microphone)))?)$/, viewOnly(() => turnMicOff())],
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
-  [/^(read (it )?aloud|read it to me|turn on read aloud)$/, () => setAloud(true)],
-  [/^(stop reading( aloud)?|turn off read aloud)$/, () => setAloud(false)],
+  [/^(read ((it|the answers) )?(aloud|out loud)|read it to me|turn on read aloud|turn read aloud on)$/, () => setAloud(true)],
+  [/^talk to me$/, () => setAloud(true), () => !readsAloud()],
+  [/^(stop reading( aloud| out loud)?|(don't|do not) read ((it|the answers) )?(aloud|out loud)|turn off read aloud|turn read aloud off)$/, () => setAloud(false)],
+  [/^(stop talking|(be )?quiet|shush)$/, () => setAloud(false), () => readsAloud()], // else there is no voice to stop
   [{ exec: (words) => (meansUnits(words) ? unitsAsked(words) : null) }, viewOnly((unit) => setUnits(unit))],
   [{ exec: (words) => (otherUnitsAsked(words) && meansUnits(words)) || null }, viewOnly(sayUnitsShown)],
   [{ exec: retryAsked }, viewOnly(() => tryAgain()), () => mayRetry], // like the button, it leaves the example only when it asks Claude something

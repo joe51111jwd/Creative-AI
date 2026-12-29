@@ -135,6 +135,45 @@ test('"stop reading" cuts the sentence off, and it stays off after a reload', as
   await pressed(false);
 });
 
+const ON = ['read out loud', 'read it out loud', 'read the answers aloud', 'read the answers out loud', 'turn read aloud on', 'Talk to me.'];
+const OFF = ['stop reading out loud', 'stop talking', 'quiet', 'shush', 'Don’t read aloud.', 'turn read aloud off', 'Okay, be quiet!'];
+
+test('other words for it switch it on and off too, without asking Claude', async () => {
+  const from = sent().length;
+  for (const [i, off] of OFF.entries()) {
+    await type(ON[i % ON.length]);
+    await pressed(true);
+    await reads(FIRST);
+    const cut = await bench.page.evaluate(() => window.cutOff);
+    await type(off);
+    await pressed(false);
+    await cuts(cut + 1);
+  }
+  await wait(500);
+  assert.equal(sent().length, from);
+});
+
+test('"be quiet" with it off and "talk to me" with it on are no commands, so Claude gets them', async () => {
+  const goesToClaude = async (words) => {
+    const from = sent().length;
+    bench.answers = [[{ say: 'Noted.' }, { ask: FIRST }]];
+    await type(words);
+    for (let i = 0; i < 80 && sent().length === from; i++) await wait(100);
+    assert.ok(sent()[from]?.prompt.includes(`NEW words:\n${words}`), words);
+    await idle();
+  };
+  await goesToClaude('be quiet');
+  await pressed(false);
+  await type('read aloud');
+  await pressed(true);
+  await goesToClaude('talk to me');
+  await pressed(true);
+  await type('stop reading');
+  await pressed(false);
+  await bench.page.reload(); // the next test counts what is read out from here
+  await until((w) => document.querySelector('#ask-text').textContent === w, FIRST);
+});
+
 const ANSWERS = [
   ['how thick is the wall', 'The wall thickness is 3 mm.'],
   ['how big is it', 'It is 60 mm long, 40 mm wide and 3 mm high.'],

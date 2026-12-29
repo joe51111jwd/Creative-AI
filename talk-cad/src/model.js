@@ -1197,8 +1197,15 @@ const QUESTION = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )*(?:is|
 // What people say around a number they read off a ruler: "no, I think it's just over 160 from end to end".
 // These count only in the answer to a question for one size. "No" must come first, as "it's no 160" denies it.
 const REPLY = /^(?:(?:okay|ok|so|um|uh|and|now|actually|please|no|yeah|yes) )+/;
-const HEDGES = /(?<=^| )(?:i think|i'd say|looks like|comes to|just over|just under|roughly|around|maybe) /g;
-const SPAN = /(?: (?:(?:from )?(?:end to end|edge to edge)|across|in total|or so|on the ruler))+$/;
+const UNSURE = "i think|i guess|i'd say|roughly|approximately|maybe|probably";
+const HEDGES = new RegExp(`(?<=^| )(?:${UNSURE}|looks like|comes to|just over|just under|nearly|almost|(?:somewhere )?(?:around|about|close to)) `, 'g');
+const TOOL = '(?:the|my) (?:ruler|tape measure|tape|callipers?|calipers?)';
+const SPAN = new RegExp(`(?: (?:(?:from )?(?:end to end|edge to edge)|across|in total|or so|on ${TOOL}|${UNSURE}))+$`);
+// "That's", "this one is", "it says", "the ruler says", "I'm reading", "I measured".
+const SHOWS = '(?:says?|reads?|shows?|gives?)';
+const POINTED = `(?:'s| is|(?: would|'d| will|'ll| should) be| measures| ${SHOWS})`;
+const READING = new RegExp(`^(?:(?:(?:this|that|it)${POINTED}|${TOOL} ${SHOWS}|(?:i|we)(?:(?:'m|'re| am| are) (?:getting|reading|seeing|measuring)|(?:'ve| have)? (?:got|measured)| (?:get|read|see|measure))) )+`);
+const THIS_ONE = new RegExp(`(?<=(?:^| )(?:this|that)) one(?=${POINTED} )`); // its "one" is no number
 
 // "Half", "two thirds", but not "two and a half" or "3/8".
 const onlyFraction = (said) => said.some((t) => Object.hasOwn(DENOM, t)) && !said.includes('and');
@@ -1531,7 +1538,10 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   const multiplied = changedByFactor(spoken, part, asked);
   if (multiplied) return multiplied;
   const { words: w, sizes } = readSizes(text);
-  if (sizes.length === 2) return changedFrom(w, sizes, part, fallbackUnit, asked) ?? corrected(text, w, sizes, part, fallbackUnit, asked);
+  const read = asked.length === 1 ? readOff(text) : null;
+  const readAnswer = () => read && answer(asked[0], read.size, read.words, part, fallbackUnit);
+  // "This one is 45" seems to have two numbers.
+  if (sizes.length === 2) return changedFrom(w, sizes, part, fallbackUnit, asked) ?? corrected(text, w, sizes, part, fallbackUnit, asked) ?? readAnswer();
   if (sizes.length !== 1) return null;
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;
@@ -1551,8 +1561,7 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   if (whole) return saidLine(whole, sizes[0], w, part, fallbackUnit);
   const rest = w.filter((t, i) => (i < from || i >= to) && !FILLER.has(t));
   if (!rest.length) return asked.length === 1 ? answer(asked[0], sizes[0], w, part, fallbackUnit) : null;
-  const read = asked.length === 1 ? readOff(text) : null;
-  if (read) return answer(asked[0], read.size, read.words, part, fallbackUnit);
+  if (read) return readAnswer();
   const labels = labelled(part);
   const hits = labels.filter(([, , label]) => label.length === rest.length && label.every((t) => rest.includes(t)));
   if (!hits.length) {
@@ -1759,11 +1768,11 @@ function stored(line) {
 function readOff(text) {
   if (text.includes('?')) return null;
   // The end goes first, as the "in" of "160 in total" would be read as inches.
-  const { words: w, sizes } = readSizes(words(text).join(' ').replace(SPAN, ''));
+  const { words: w, sizes } = readSizes(words(text).join(' ').replace(SPAN, '').replace(THIS_ONE, ''));
   if (sizes.length !== 1) return null;
   const { unit, from, to } = sizes[0];
   if (!unit && onlyFraction(w.slice(from, to))) return null;
-  const before = w.slice(0, from).map((t) => `${t} `).join('').replace(REPLY, '').replace(HEDGES, '');
+  const before = w.slice(0, from).map((t) => `${t} `).join('').replace(REPLY, '').replace(HEDGES, '').replace(READING, '');
   if (QUESTION.test(before)) return null;
   const rest = [...before.split(' ').filter(Boolean), ...w.slice(to)];
   return rest.every((t) => FILLER.has(t)) ? { words: w, size: sizes[0] } : null;

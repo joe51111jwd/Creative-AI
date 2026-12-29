@@ -1720,6 +1720,24 @@ test('a few words around the size Claude just asked for do not send it to Claude
   assert.equal(quickEdit('I think 160 mm', p, 'mm', ['a']), null, 'a length is no angle');
 });
 
+test('a size read off a ruler answers Claude in everyday words', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const p = withParams({ length: size('Overall length', 100), d: size('Hole diameter', 50) });
+  const answers = ["that's 45 mm", 'that’s 45 mm', "that's about 45 mm", 'that would be 45 mm', 'this one is 45 mm', 'I get 45 mm', "I'm reading 45 mm", 'I measured 45 mm', 'it says 45 mm', 'the ruler says 45 mm', 'somewhere around 45 mm', '45 mm I think',
+    "No, that one's 45 mm", 'okay, so this one measures 45', "I think that's 45", "the ruler says it's 45 mm", 'my calipers read 45 mm', "we've got 45 mm", "I measured it, it's 45 mm", "it'd be close to 45 mm", '45 mm across, I guess', '45 on the tape measure'];
+  const given = { param: 'length', value: 45, unit: 'mm', source: 'said', label: 'Overall length' };
+  for (const said of answers) {
+    assert.deepEqual(quickEdits(said, p, 'mm', ['length']), [given], said);
+    assert.equal(quickEdits(said, p), null, `${said}, with nothing asked for`);
+    assert.equal(quickEdits(said, p, 'mm', ['length', 'd']), null, `${said}, with two sizes asked for`);
+  }
+  const toClaude = ["that's 45 mm from the edge", 'the ruler says 45 mm for the hole', 'I measured 45 mm to the hole', 'the other one is 45 mm', 'I get 45 mm without the lid',
+    "that's 45 mm?", 'is that 45 mm', 'is this one 45 mm', 'would that be 45 mm', 'do I get 45 mm', 'am I reading 45 mm',
+    'between 44 and 45', "that's between 44 and 45 mm", 'somewhere between 44 and 45 mm', 'this one is 44 or 45 mm', 'I measured 44 and 45 mm',
+    "that's not 45 mm", "that's no 45 mm", 'this one is not 45 mm', "that isn't 45 mm", "the ruler doesn't say 45 mm", "I don't think that's 45 mm", 'not 45 mm I think'];
+  for (const said of toClaude) assert.equal(quickEdits(said, p, 'mm', ['length']), null, said);
+});
+
 test('filler is told apart from talk', () => {
   for (const t of ['Um', 'Umm...', 'Okay so', 'There you go.', 'Oh, well, right', 'YEAH!', 'Hmm, ok. There you go']) assert.equal(onlyFiller(t), true, t);
   for (const t of ['okay make it longer', 'right side', '', '...', 'so 5', 'there you', 'yes', 'no']) assert.equal(onlyFiller(t), false, t);

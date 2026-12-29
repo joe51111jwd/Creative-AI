@@ -51,7 +51,7 @@ process.stdin.on('data', (d) => (sent += d)).on('end', () => {
     if (++thoughts < 10) return thoughts % 2 ? say({ type: 'ping' }) : console.error('still here');
     clearInterval(thinking);
     answer();
-  }, 300);
+  }, 400);
 });
 `);
 chmodSync(path.join(dir, 'claude'), 0o755);
@@ -68,6 +68,14 @@ async function sentBy(request) {
   const { args, sent } = JSON.parse(readFileSync(path.join(dir, file)));
   rmSync(path.join(dir, file));
   return { system: args[args.indexOf('--system-prompt') + 1], content: sent.message.content };
+}
+
+// On a busy computer a process can take seconds to start, which is no silence of a running one.
+async function startedAhead() {
+  ask.close();
+  writeFileSync(starts, '');
+  ask.warm({ ready: 1 });
+  for (let i = 0; i < 300 && !readFileSync(starts, 'utf8'); i++) await new Promise((ok) => setTimeout(ok, 50));
 }
 
 const prompt = buildPrompt({ part: emptyPart(), talk: [{ who: 'you', text: 'a 40 mm “cube” é', fresh: true }] });
@@ -115,7 +123,8 @@ test('more are started ahead when the page asks for them, up to five', async () 
 });
 
 test('an answer that never comes is given up, and its process is gone', async () => {
-  await assert.rejects(ask({ prompt: 'Hang.', silence: 1500 }), { code: 'slow' });
+  await startedAhead();
+  await assert.rejects(ask({ prompt: `${prompt} Hang.`, silence: 3000 }), { code: 'slow' });
   const [file] = readdirSync(dir).filter((f) => f.endsWith('.json'));
   const pid = Number(path.basename(file, '.json'));
   rmSync(path.join(dir, file));
@@ -132,9 +141,10 @@ test('an answer that never comes is given up, and its process is gone', async ()
 });
 
 test('one that prints a line now and then is not cut off', async () => {
+  await startedAhead();
   const began = Date.now();
-  await sentBy({ prompt: 'Think.', silence: 1500 });
-  assert.ok(Date.now() - began > 2500, 'it took longer than the limit');
+  await sentBy({ prompt: `${prompt} Think.`, silence: 3000 });
+  assert.ok(Date.now() - began > 3500, 'it took longer than the limit');
 });
 
 test('a character split between two pieces of what the CLI prints arrives whole', async () => {

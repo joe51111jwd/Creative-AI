@@ -467,6 +467,26 @@ Motion: one move of the escape wheel by 5 teeth, "to" 1800 / N, in "s" 5 * T, sh
 Moves: the wheel pushes one pallet aside, drops half a tooth on to the other and is held there until the pendulum comes back. The hands creep on with it.`,
   },
   {
+    name: 'Umbrella or other ribs that open together',
+    words: [
+      'umbrella', 'parasol', 'sunshade', 'sun shade', 'folding rib', 'ribs that open', 'ribs that fold',
+      'rotary clothes dryer', 'rotary dryer', 'rotary airer', 'rotary clothes line', 'rotary clothesline', 'rotary washing line', 'folding clothes dryer', 'folding dryer',
+      'folding antenna', 'umbrella antenna',
+    ],
+    // The lengths, the axes and the catch are tried in test/mechanisms.test.js.
+    about: `Bodies: a pole, a crown fixed at its top, a runner that slides on the pole below it, 6 to 8 ribs hinged at the crown, a strut for each rib from the runner to a pin on the rib, and a catch. Each rib and each strut is a group of its own. Cloth and lines cannot fold in the model: leave them out and say so.
+Sizes: L is the length of a rib. All hinges at the crown and all at the runner lie at the same distance a from the pole's middle. The pin lies b along the rib from its hinge, 0.35 to 0.5 of L, and the strut is s long from hinge to pin, 1.2 to 1.3 of b. With s below b the ribs stop on the way up and fold back again.
+Runner and angle: D is the height from the runner's hinges up to the crown's, and A the angle between a rib and the pole, 0 when folded flat. cos(A) = (b^2 + D^2 - s^2) / (2 * b * D), and the other way round D = b * cos(A) + sqrt(s^2 - (b * sin(A))^2). The runner's way is D folded minus D open. At D = b + s rib and strut lie in one line and lock: the runner can no longer push the ribs out. So stop at 12 to 15 degrees folded, and at 75 to 85 degrees open.
+Example: L = 100, b = 40, s = 50. Folded D = 88 gives 13.6 degrees, half open D = 70 gives 44.4, open D = 36 gives 82.1. The way is 52, and D = 90 would lock.
+Model it half open, never flat or fully closed, with every joint at 0 there: D = 70 in the example. With H the height of the crown's hinges and q = cos(A), the rib toward +X runs from [a, 0, H] to [a + L * sqrt(1 - q^2), 0, H - L * q], its pin is at [a + b * sqrt(1 - q^2), 0, H - b * q], and the strut runs from [a, 0, H - D] to that pin. Make the other ribs and struts with "copy", each in its own group, with "rot" about "Z" by B = 360 / count, twice that and so on.
+Room: the folded ribs and struts stand round the pole, so a is at least the pole's radius + 0.2 play + the runner's wall + half a strut's thickness + 0.5, and 2 * a * sin(180 / count) is at least a rib's width + 2. The crown is a disc with a slot for each rib, open outward and below, and the runner a sleeve with a slot for each strut, open outward and above, each slot 0.4 wider than what turns in it. The strut lies beside its rib, or forks round it, as the two lie along each other when folded. The pole goes on below the runner's lowest place and the tips of the folded ribs, at H - L * cos(A), for the handle or foot.
+Joints: the runner is a slide along "+Z", the one that a person or motor moves, from -(D folded - D as modelled) to D as modelled - D open: -18 to 34 in the example. Each rib has a hinge at the crown and each strut a hinge at the runner, "on" the runner. For the rib and strut at B degrees round the pole from +X both have the axis ["sin(B)","-cos(B)",0], which is [0,-1,0] for the first, with "at" ["a*cos(B)","a*sin(B)",height]. A rib then opens with positive angles. All ribs and struts get -360 to 360.
+Ties: one pin for each pair, groups strut and rib, "at" its pin, ["r*cos(B)","r*sin(B)",height] with r = a + b * sqrt(1 - q^2). No ties between the ribs: the one runner moves them all alike.
+Catch: a small block in a slot of the pole, on a spring, that sticks out 2 mm under the open runner and holds it up; pressing it in lets the runner down. Its top is 1 mm below the open runner's lower end, and its lower side slants so that the runner pushes it in. It is a slide toward the pole's middle, "-X" on the +X side, 0 to 2, tied from runner to catch with "follows": [["-down",0],["c-2",0],["c",2],["up-1",2],["up",0]], where -down and up are the ends of the runner's slide and c = up - 1 - the runner's height - the catch's height. c is above 2, or else both are too tall. With a runner 10 and a catch 8 tall the example gives [[-18,0],[13,0],[15,2],[33,2],[34,0]].
+Upside down: a rotary clothes dryer or an antenna often has the crown low, ribs that fold upward and a runner above it that is pushed down to open. Mirror all heights, slide the runner along "-Z" and turn each axis round, ["-sin(B)","cos(B)",0].
+Moves: the runner goes toward the crown, the struts push all ribs out by the same angle, and the catch springs out under it.`,
+  },
+  {
     name: 'Scissor lift',
     words: ['scissor lift', 'scissors lift', 'scissor lift table', 'scissor table', 'lift table', 'lifting table'],
     about: `Bodies: a base, a table, two crossed bars on each side, a sliding foot, and pins. A screw or a cylinder often pushes the foot.
@@ -842,9 +862,13 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // The pantograph on the roof of a train takes current from a wire and copies nothing.
 // A water pump with a piston is a piston pump, not a gear pump.
 // A head for a tripod is no tripod, nor is a tripod mount. A telescopic sight is an optic.
+// A stand for an umbrella has no ribs.
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
 const TRIPOD = '(?<! (?:(?:for|on|onto|to) (?:an?|the|any)(?: \\w+)?|my|your) )tripod(?! (?:head|mount|adapter|plate|screw|thread|socket))';
+const HOLDS = '(?:stand|holder|base|foot|rack|hook|handle|grip|clip|clamp|mount|bracket|hanger|weight|cover|sleeve)s?';
+const shade = (word) => `(?<! ${HOLDS} (?:for|of|on|to) (?:(?:an?|the|my|your|our)(?: \\w+)? )?)${word}(?!s? ${HOLDS} )`;
 const ONLY = {
+  ...Object.fromEntries(['umbrella', 'parasol', 'sunshade', 'sun shade'].map((word) => [word, shade(word)])),
   robot: '(?<=^ )robot(?=s? $)',
   gimbal: 'gimbal(?! joint)',
   gantry: 'gantry(?! cranes? )',

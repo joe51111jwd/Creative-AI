@@ -58,6 +58,10 @@ test('things with linked pieces are found by the names people say', () => {
     'Walking leg': ['a walking robot with four legs', 'a hexapod', 'a walking mechanism', 'one robot leg', 'a Strandbeest', 'the Klann linkage', "Jansen's linkage", 'a Jansen linkage', 'a quadruped robot', 'two walking robots'],
     'Cam and follower': ['a cam and follower', 'a cam follower', 'the camshaft'],
     'Scissor lift': ['a scissor lift', 'a scissors lift', 'a lift table', 'a small scissor table'],
+    'Umbrella or other ribs that open together': [
+      'an umbrella', 'two umbrellas', 'a beach umbrella', 'a parasol', 'a parasol with a base', 'a frame for an umbrella', 'a sunshade', 'a sun shade', 'folding ribs', 'a pole with ribs that open together',
+      'a rotary clothes dryer', 'a rotary washing line', 'a folding clothes dryer', 'a folding antenna',
+    ],
     'Universal joint': ['a universal joint', 'a U-joint', 'two u joints', 'a cardan joint', 'the cardan shaft'],
     Ratchet: ['a ratchet', 'the pawl', 'a ratchet wheel', 'a ratchet and pawl', 'a pawl and a ratchet wheel'],
     'Geneva drive': ['make a geneva drive with six slots', 'a Geneva wheel', 'the Geneva mechanism', 'a Maltese cross', 'two Maltese crosses', 'an indexing table', 'an indexing wheel', 'an intermittent drive'],
@@ -131,6 +135,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a V8 engine cover', 'a V twin engine mount', 'an inline four engine cover', 'car engine mounts', 'a cover for my car engine', 'a mount for an old four cylinder engine', 'a cover for an engine with four cylinders',
     'an inline 4 pin header', 'a straight 4 mm rod', 'four cylinders', 'version V8',
     'bicycle pump holder', 'a holder for a bicycle pump', 'a bike pump', 'a water pump bracket', 'pump it up', 'a soap pump', 'a heat pump', 'a syringe', 'a garden hose',
+    'an umbrella stand', 'umbrella holders', 'a stand for my umbrella', 'a base for a big parasol', 'a parasol base', 'a hook for umbrellas', 'an antenna', 'a clothes dryer', 'ribs under the shelf',
     'a train pantograph', 'the pantograph of a model train', 'a copy of this', 'copy the arm', 'trace the drawing',
     'a different gear', 'different gears', 'a robot with differential drive', 'a differential equation',
   ]) assert.equal(find('', text), undefined, text);
@@ -572,6 +577,62 @@ test('the stated anchor lets the escape wheel pass tooth by tooth and holds it i
     const values = ride(joints, ties, 'wheel', to);
     assert.ok(Math.min(...gapsAt({ ...values, wheel: to + 1.2 })) < 0, `held at ${to}`);
   }
+});
+
+test('the runner of an umbrella opens all ribs by the same angle over its whole way', () => {
+  const name = 'Umbrella or other ribs that open together';
+  says(name, 'L = 100, b = 40, s = 50', 'Folded D = 88 gives 13.6 degrees, half open D = 70 gives 44.4, open D = 36 gives 82.1', '-18 to 34', '["sin(B)","-cos(B)",0]', '["-sin(B)","cos(B)",0]', '["a*cos(B)","a*sin(B)",height]',
+    '["r*cos(B)","r*sin(B)",height]', '"on" the runner', '[["-down",0],["c-2",0],["c",2],["up-1",2],["up",0]]', '[[-18,0],[13,0],[15,2],[33,2],[34,0]]');
+  const { about } = MECHANISMS.find((m) => m.name === name);
+  const [a, b, s, H, D] = [10, 40, 50, 150, 70];
+  const cosAt = (d) => (b ** 2 + d ** 2 - s ** 2) / (2 * b * d);
+  const angleAt = (d) => (Math.acos(cosAt(d)) * 180) / Math.PI;
+  for (const [d, stated] of [[88, 13.6], [70, 44.4], [36, 82.1]]) {
+    near(angleAt(d), stated, 0.05);
+    const angle = Math.acos(cosAt(d));
+    near(b * Math.cos(angle) + Math.sqrt(s ** 2 - (b * Math.sin(angle)) ** 2), d);
+  }
+  const q = cosAt(D);
+  const r = a + b * Math.sqrt(1 - q ** 2);
+  const follows = JSON.parse(about.match(/\[\[-18,0\].*?\]\]/)[0]);
+  assert.deepEqual(tableOf([['-down', 0], ['c-2', 0], ['c', 2], ['up-1', 2], ['up', 0]], { down: 18, up: 34, c: 34 - 1 - 10 - 8 }), follows);
+
+  // `up` is 1 for a crown at the top and -1 for one below, with all heights mirrored.
+  const made = (count, up, min = -18) => {
+    const part = {
+      ...emptyPart(),
+      joints: [
+        { id: 'runner', group: 'runner', type: 'slide', axis: up > 0 ? '+Z' : '-Z', min, max: 34, now: 0 },
+        { id: 'catch', group: 'catch', type: 'slide', axis: '-X', min: 0, max: 2, now: 0 },
+      ],
+      ties: [{ id: 'press', joints: ['runner', 'catch'], follows }],
+    };
+    for (let k = 0; k < count; k++) {
+      const B = (360 * k) / count;
+      const round = (far, z) => [`${far}*cos(${B})`, `${far}*sin(${B})`, up * z];
+      const hinge = (group, at, on) => ({ id: group, group, on, type: 'hinge', axis: up > 0 ? [`sin(${B})`, `-cos(${B})`, 0] : [`-sin(${B})`, `cos(${B})`, 0], at, min: -360, max: 360, now: 0 });
+      part.joints.push(hinge(`rib_${k}`, round(a, H)), hinge(`strut_${k}`, round(a, H - D), 'runner'));
+      part.ties.push({ id: `pin_${k}`, groups: [`strut_${k}`, `rib_${k}`], at: round(r, H - b * q) });
+    }
+    return part;
+  };
+  for (const [count, up] of [[3, 1], [8, 1], [6, -1]]) {
+    const part = made(count, up);
+    assert.deepEqual(linkageProblems(part), []);
+    const mechanism = mechanismOf(part);
+    let values = Object.fromEntries(part.joints.map((j) => [j.id, 0]));
+    for (const to of [...Array.from({ length: 19 }, (_, i) => -i), ...Array.from({ length: 53 }, (_, i) => i - 18)]) {
+      const moved = drive(mechanism, values, 'runner', to);
+      assert.equal(moved.stuck, null, `at ${to}`);
+      values = moved.values;
+      near(values.runner, to);
+      for (let k = 0; k < count; k++) near(values[`rib_${k}`], angleAt(D - to) - angleAt(D), 0.01);
+    }
+    near(values.catch, 0);
+    near(drive(mechanism, values, 'runner', 25).values.catch, 2);
+  }
+  // Past the place where rib and strut lie in one line there is no way on.
+  assert.notDeepEqual(linkageProblems(made(3, 1, -25)), []);
 });
 
 test('a cam takes its follower along by the stated tie and comes back to where it started', () => {

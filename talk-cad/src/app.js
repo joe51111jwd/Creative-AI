@@ -16,6 +16,7 @@ import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck } from './choose.js';
 import { REMEMBERED, SIDE_NAMES, insideAsked, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
+import { hasSteps, newestModel, readEvents, recordingFile } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
 
@@ -2283,9 +2284,14 @@ async function openFile(file) {
   }
 }
 async function openRecording(id, part) {
-  const file = /^\d+$/.test(part ?? '') ? `parts/${part}.json` : 'project.json';
+  const earlier = /^\d+$/.test(part ?? '');
   try {
-    openProject(await fetch(`/rec/${encodeURIComponent(id)}/file/${file}`).then((r) => r.json()));
+    let project = await fetch(recordingFile(id, earlier ? `parts/${part}.json` : 'project.json')).then((r) => r.json()).catch(() => null);
+    if (!earlier && !hasSteps(project?.part)) {
+      const newest = await newestModel(id, await readEvents(id));
+      if (newest) project = { part: newest, talk: [] };
+    }
+    openProject(project);
     if (!building) $('idle-note').textContent = `${s.part.name} is open. Untick “Only record, do not build” to see it.`;
   } catch {
     $('idle-note').textContent = 'No model was found for that recording.';

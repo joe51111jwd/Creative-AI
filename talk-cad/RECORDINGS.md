@@ -16,7 +16,7 @@ Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`
 | `parts/1.json` | a part that was finished before “next part” or New part in the same recording, numbered in order. Only when building live, and only if there was one. `review.html` opens each of them |
 | `frames.csv` | one line per camera frame the page drew: time, capture time, running count, size |
 | `events.ndjson` | everything that happened, one JSON object per line |
-| `project.json`, `model.step`, `model.stl` | the part as it stood when recording stopped. `review.html` saves the last two, and opens the first to go on working on it |
+| `project.json`, `model.step`, `model.stl` | the part as it stood when recording stopped. `review.html` saves the last two, and opens the first to go on working on it. A recording that was cut off has none of them: there `review.html` opens the newest of `models/` that can be read |
 
 ## Time
 

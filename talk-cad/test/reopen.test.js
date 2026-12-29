@@ -1,8 +1,8 @@
 // The model of an earlier recording can be saved, and worked on again, from that recording's page.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { bench, dimsAre, idle, openPage, size, speak, steadyCamera, steps, test, text, until } from './page.js';
+import { bench, dimsAre, idle, openPage, size, speak, steadyCamera, steps, test, text, until, wait } from './page.js';
 
 openPage(steadyCamera);
 const recordings = () => readdirSync(process.env.TALK_CAD_RECORDINGS).sort();
@@ -121,6 +121,9 @@ test('after a reload, the saved part can be carried on with', async () => {
   await dimsAre('70 mm', '20 mm', '10 mm');
   assert.equal(await steps(), 2);
   assert.equal(await bench.page.locator('#part-name').inputValue(), 'Third block');
+  await bench.page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  await bench.page.getByRole('button', { name: 'All recordings' }).click();
 });
 
 test('a part finished before “next part” is saved too, and opens from the recording’s page', async () => {
@@ -155,6 +158,42 @@ test('a part finished before “next part” is saved too, and opens from the re
   await dimsAre('45 mm', '20 mm', '10 mm');
   assert.equal(await bench.page.locator('#part-name').inputValue(), 'First block');
   assert.equal(new URL(bench.page.url()).search, '');
+});
+
+test('a recording cut off by a reload still opens its newest model', async () => {
+  await bench.page.click('#new');
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  bench.answers = [block('Cut block', 75)];
+  await speak('A small block with a hole.');
+  await dimsAre('75 mm', '20 mm', '10 mm');
+  await idle();
+  const id = recordings().at(-1);
+  const inside = (...file) => path.join(process.env.TALK_CAD_RECORDINGS, id, ...file);
+  for (let i = 0; i < 90 && !/"type":"model"/.test(readFileSync(inside('events.ndjson'), 'utf8')); i++) await wait(100);
+  await bench.page.reload();
+  await dimsAre('75 mm', '20 mm', '10 mm');
+  await bench.page.click('#new');
+  assert.equal(existsSync(inside('project.json')), false);
+  writeFileSync(inside('models', '999.json'), '{"name": "Half wri');
+  appendFileSync(inside('events.ndjson'), `${JSON.stringify({ id: 99999, t: 99999, type: 'model', part: 'models/999.json' })}\n`);
+
+  await goTo(`review.html?id=${id}`);
+  await bench.page.getByRole('link', { name: 'Open this model' }).click();
+  await dimsAre('75 mm', '20 mm', '10 mm');
+  assert.equal(await steps(), 2);
+  assert.equal(await bench.page.locator('#part-name').inputValue(), 'Cut block');
+});
+
+test('a recording cut off before any model has nothing to open', async () => {
+  await bench.page.click('#new');
+  await bench.page.click('#start');
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  await bench.page.reload();
+  await goTo(`review.html?id=${recordings().at(-1)}`);
+  await until(() => document.querySelector('#detail p')); // the last thing the page fills in
+  assert.match(await text('#facts'), /cut off early/);
+  assert.equal(await bench.page.getByRole('link', { name: 'Open this model' }).count(), 0);
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_|status of 404/.test(e)), []));

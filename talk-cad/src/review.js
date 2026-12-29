@@ -1,10 +1,11 @@
 // Plays a recording back: camera and screen in step, every event on a timeline,
 // and for any event, what caused it and what it caused.
 import { fileName } from './model.js';
+import { hasSteps, newestModel, readEvents, recordingFile } from './newest.js';
 
 const $ = (id) => document.getElementById(id);
 const id = new URLSearchParams(location.search).get('id') ?? (await fetch('/rec/list').then((r) => r.json()))[0]?.id;
-const file = (name) => `/rec/${id}/file/${name}`;
+const file = (name) => recordingFile(id, name);
 const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms / 1000) % 60).toFixed(1).padStart(4, '0')}`;
 
 const LANES = [
@@ -47,13 +48,7 @@ $('which').onchange = () => (location.search = `?id=${$('which').value}`);
 const session = list.find((s) => s.id === id); // the list also knows a recording whose session.json is damaged
 const [summary, events] = await Promise.all([
   fetch(`/rec/${id}/summary`).then((r) => r.json()),
-  fetch(file('events.ndjson')).then((r) => r.text()).then((t) => t.split('\n').flatMap((l) => {
-    try {
-      return l ? [JSON.parse(l)] : [];
-    } catch {
-      return [];
-    }
-  })),
+  readEvents(id),
 ]);
 const byId = new Map(events.map((e) => [e.id, e]));
 const views = new Map(events.filter((e) => e.type === 'view').map((e) => [e.view, e.file]));
@@ -68,7 +63,7 @@ $('facts').textContent = `Camera ${summary.camera.size?.join(' × ') ?? ''} at $
 // A recording that ended without a shape has a project.json too, with no steps in it.
 const project = summary.files['project.json'] && await fetch(file('project.json')).then((r) => r.json()).catch(() => null);
 $('open-model').href = `./?open=${id}`;
-$('open-model').hidden = !project?.part?.features?.length;
+$('open-model').hidden = !hasSteps(project?.part) && !await newestModel(id, events);
 $('open-model').after(...events.filter((e) => e.type === 'part').map((e) => Object.assign(document.createElement('a'), {
   className: 'button', href: `./?open=${id}&part=${/\d+/.exec(e.file)[0]}`, textContent: `Open ${e.name}`,
 })));

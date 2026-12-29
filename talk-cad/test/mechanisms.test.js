@@ -1291,6 +1291,27 @@ test('a robot arm with a turntable is still a robot arm', () => {
   assert.deepEqual(findAll('Box', 'put it on a lazy susan, add a lazy susan'), ['Pan and tilt mount or turntable']);
 });
 
+test('the links of a robot arm just clear each other at the least angle that is stated', () => {
+  says('Robot arm', 'atan(w / c) + asin((h + p) / sqrt(w^2 + c^2))', 'atan(k / s) + asin((w + p) / sqrt(s^2 + k^2))', 'With c = h + p it is 90', 'With w = -(h + p) it is 0', '180 is straight', 'by 90 less the least angle');
+  const deg = 180 / Math.PI;
+  const folded = (w, c, reach) => (Math.atan(w / c) + Math.asin(reach / Math.hypot(w, c))) * deg;
+  // The axis is at 0, the link before hangs down from it with its solid part at x <= w, z <= -c, and the next link folds from +X.
+  const lies = (angle, s, k) => {
+    const a = angle / deg;
+    return [s * Math.sin(a) - k * Math.cos(a), -s * Math.cos(a) - k * Math.sin(a)];
+  };
+  const crosses = (angle, w, c, h) => Array.from({ length: 4001 }, (_, i) => lies(angle, i / 20, h)).some(([x, z]) => x < w && z < -c);
+  const p = 1;
+  for (const [w, c, h] of [[10, 24, 12], [14, 20, 9], [0, 30, 14], [-5, 20, 10]]) {
+    const least = folded(w, c, h + p);
+    assert.ok(!crosses(least, w, c, h), `${[w, c, h]} at ${least}`);
+    assert.ok(crosses(least - 8, w, c, h), `${[w, c, h]} below ${least}`);
+  }
+  near(folded(10, 13, 13), 90);
+  near(folded(-13, 26, 13), 0);
+  for (const [w, s, k] of [[12, 80, 20], [30, 110, 25]]) near(lies(folded(k, s, w + p), s, k)[0], w + p); // a thicker part further out
+});
+
 test('a SCARA robot wins over a robot arm, which is still found by its own name', () => {
   for (const said of ['make me a SCARA robot', 'a scara', 'a scara arm', 'a selective compliance arm', 'a robot arm, a robotic arm of the SCARA kind', 'a SCARA robot with a turntable']) {
     assert.deepEqual(findAll('', said), ['SCARA robot'], said);

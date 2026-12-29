@@ -27,6 +27,7 @@
 // --cut also cuts the photos of a fill, a look and a check to the part when it is found, as the app did until T-041b (TRIED.md).
 // --whole sends the photos uncut and as drawn, never brighter, also to the judge and for one piece.
 // The files of these two have "cut" or "whole" in their names, and their results are in rows-cut.json or rows-whole.json.
+// "given" says in each row which photos it had, and verdict.mjs does not compare rows where it differs.
 // Rows from before 2026-12-30 that have no "given" were made with cut photos: compare them with those of --cut.
 // A movement goes out as the app sends it, too: six frames in one picture, <case>-<run>-<turn>-movement.jpg, with
 // the words said with it, or after a rough sketch with the request that follows. One in a turn without words goes
@@ -132,7 +133,7 @@ const kind = wordsOnly ? '-words' : asDrawn ? '-whole' : opt.cut ? '-cut' : '';
 const KEPT_EVERY = 4000; // milliseconds between two photos of a silent run
 const WITH_SIDES = ['fill', 'look', 'check']; // the tasks that ask for the sides, and with --cut get photos cut to the part
 const baseOf = (name, run) => join(opt.out, `${name}${kind}${opt.silent ? '-silent' : ''}-${run}`);
-const asked = wordsOnly ? { given: 'words only, as a design', instructions: WORDS_ALONE } : asDrawn ? { given: 'whole pictures' } : opt.cut ? { given: 'cut pictures' } : {};
+const asked = wordsOnly ? { given: 'words only, as a design', instructions: WORDS_ALONE } : asDrawn ? { given: 'whole pictures' } : opt.cut ? { given: 'cut pictures' } : { given: 'whole pictures, brightened' };
 const givenFor = (c) => ({ ...asked, ...(c.truth.joints.length && { pose: TRUE_POSE }) });
 mkdirSync(opt.out, { recursive: true });
 const chosen = CASES.filter((c) => !only.length || only.some((o) => c.name.startsWith(o)));

@@ -81,6 +81,20 @@ test('rows asked for in two ways are not compared', () => {
   assert.match(judge(rows(before), mixed, ['bottle']).reason, /^bottle .* as for a real part and made from words alone after it/);
 });
 
+test('rows made with different pictures are not compared', () => {
+  const after = { lever: [90, 91, 92], clamp: [90, 91, 92], bottle: [80, 82, 81] };
+  const made = (things, given) => rows(things).map((row) => ({ ...row, given }));
+  const whole = 'whole pictures, brightened';
+  const r = judge(rows(before), made(after, whole), ['bottle']); // the old rows do not say that theirs were cut
+  assert.equal(r.verdict, 'unknown');
+  assert.equal(r.reason, "lever was made with different pictures, so its scores can't be compared: cut pictures before the change, whole pictures, brightened after it.");
+  assert.match(judge(made(before, 'whole pictures'), made(after, whole), ['bottle']).reason, /^lever was made with different pictures/);
+  const mixed = [...made(after, whole).slice(0, -1), ...made(after, 'cut pictures').slice(-1)];
+  assert.match(judge(made(before, whole), mixed, ['bottle']).reason, /^bottle was made with different pictures.* whole pictures, brightened and cut pictures after it\.$/);
+  assert.deepEqual(judge(made(before, whole), made(after, whole), ['bottle']), verdict(after));
+  assert.deepEqual(judge(rows(before), made(after, 'cut pictures'), ['bottle']), verdict(after));
+});
+
 test('rows scored as the model was left are not compared with those in the pose of the true part', () => {
   const after = { lever: [90, 91, 92], clamp: [90, 91, 92], bottle: [80, 82, 81] };
   const posed = (things) => rows(things).map((row) => (row.case === 'bottle' ? { ...row, pose: TRUE_POSE } : row)); // the others have no joints

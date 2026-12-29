@@ -6,7 +6,7 @@
 // second round, which writes over it. Rows with a `score` in place of a `shape` count the same.
 // --blind names the things that are only scored, never looked at or tuned on. All others are practice.
 // Rows of one thing that were asked for with different instructions, as `npm run eval` notes in them, give no verdict.
-// The same goes for rows of a thing with joints from before and after its models were scored in the pose of the true part.
+// The same goes for rows made with different pictures, as `given` says in them, and for rows of a thing with joints from before and after its models were scored in the pose of the true part.
 // --log adds one line to a Markdown table of what was tried.
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,8 @@ const REAL_PART = 'as for a real part';
 /** The `pose` of a row whose model was scored with its joints as in the true part. A row without any was scored as Claude left it, or has no joints. */
 export const TRUE_POSE = 'as in the true part';
 const AS_LEFT = 'as it was left';
+/** The `given` of a row made with photos cut to the part. A row without any is from when that was the default. */
+const CUT = 'cut pictures';
 const HEAD = '| Date | What was tried | Practice | Blind | Verdict |\n| --- | --- | --- | --- | --- |\n';
 const WORDS = { keep: 'kept', drop: 'dropped', unknown: 'cannot tell' };
 
@@ -37,6 +39,7 @@ function scoreOf(row) {
 // What has to be the same in all rows of a thing before they can be compared.
 const WAYS = [
   { of: (row) => row.instructions ?? REAL_PART, differ: 'asked for with different instructions' },
+  { of: (row) => row.given ?? CUT, differ: 'made with different pictures' },
   { of: (row) => row.pose ?? AS_LEFT, differ: 'scored in different poses' },
 ];
 const waysOf = (rows, name, of) => [...new Set(rows.filter((r) => r.case === name).map(of))];

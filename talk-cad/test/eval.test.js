@@ -207,7 +207,7 @@ test('with pictures the photos go along, and the results of both are kept', asyn
   assert.deepEqual(requests.map((r) => r.pictures.filter((p) => !isModel(p)).length), [1, 2, 2]);
   assert.deepEqual(requests.map((r) => r.images), [1, 3, 3]);
   assert.ok(requests.every((r) => !r.invented), 'there is a real part');
-  assert.equal(row('rows.json').given, undefined);
+  assert.equal(row('rows.json').given, 'whole pictures, brightened');
   assert.equal(row('rows.json').instructions, undefined);
   for (const key of ['pose', 'as posed']) assert.equal(row('rows.json')[key], undefined, `${key} is only for things with joints`);
   for (const from of ['side', 'front', 'above']) assert.ok(row('rows.json')[`outline ${from}`] > 0, from);

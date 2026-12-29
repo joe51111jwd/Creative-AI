@@ -2,7 +2,7 @@
 // recent talk and what the kernel reported all travel with every request.
 
 import { findMechanism } from './mechanisms.js';
-import { formatSize, MM, toBase } from './model.js';
+import { formatSize, MM, onlyFiller, toBase } from './model.js';
 
 // The same in every request, so scripts/ask.mjs can send it where Claude caches it.
 export const GUIDE = `You are the modelling half of a hands-free CAD tool. A person holds a real part up to a camera, turns it around, holds a ruler against it and talks. You turn what they say and what the pictures show into an exact parametric CAD model, a step at a time, while they are still talking.
@@ -153,8 +153,31 @@ function asksText(asks, lastAsk) {
   ].filter(Boolean).join('\n\n');
 }
 
+const SENTENCES = 60; // how many of their own sentences Claude is reminded of
+const REPLIES = 4; // and of its own lines
+const EARLIER = 6000; // characters, for all of that together
+
+// A bare "Okay" counts only right after Claude spoke, when it may be an answer.
+const tellsSomething = (t, i, talk) => t.who !== 'claude' && (!onlyFiller(t.text) || talk[i - 1]?.who === 'claude');
+
+function earlierText(talk) {
+  const theirs = talk.filter((t, i) => !t.fresh && tellsSomething(t, i, talk)).slice(-SENTENCES);
+  const own = talk.filter((t) => !t.fresh && t.who === 'claude').slice(-REPLIES);
+  const sent = new Set([...theirs, ...own]);
+  const lines = talk.filter((t) => sent.has(t)).map((t) => `${t.who === 'claude' ? 'You' : 'Person'}: ${t.text}`);
+  const block = () => `Earlier:\n${lines.join('\n')}`;
+  while (lines.length && block().length > EARLIER) lines.shift();
+  return lines.length ? block() : '';
+}
+
+// The end of the talk that still holds every sentence above, with the line before the first to tell an answer from filler.
+export function talkToKeep(talk) {
+  const theirs = talk.flatMap((t, i) => (tellsSomething(t, i, talk) ? [i] : []));
+  return talk.slice(Math.max(0, (theirs.at(-SENTENCES) ?? 0) - 1));
+}
+
 export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, task = 'talk', lastAsk = '', asks = [], units = 'mm' }) {
-  const old = talk.filter((t) => !t.fresh).slice(-12);
+  const old = earlierText(talk);
   const fresh = talk.filter((t) => t.fresh);
   return [
     GUIDE,
@@ -167,7 +190,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     `Your notes:\n${part.notes.length ? part.notes.map((n) => `- ${n}`).join('\n') : 'none yet'}`,
     `Kernel report: ${reportText(report)}`,
     '---- THE CONVERSATION ----',
-    old.length ? `Earlier:\n${old.map((t) => `${t.who === 'claude' ? 'You' : 'Person'}: ${t.text}`).join('\n')}` : 'This is the start.',
+    old || 'This is the start.',
     asksText(asks, lastAsk),
     fresh.length && unfinished.length ? `They had just said this and nothing was changed for it. The new words may finish that sentence, so read them together:\n${unfinished.join('\n')}` : '',
     fresh.length ? `NEW words:\n${fresh.map((t) => t.text).join('\n')}` : '',

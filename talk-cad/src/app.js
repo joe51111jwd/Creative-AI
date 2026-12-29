@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
+import { buildPrompt, talkToKeep } from './prompt.js';
 import { MM, answersYesNo, applyLine, clone, emptyPart, formatSize, lineReader, onlyFiller, quickEdit, readSizes, stillWanted, toBase, workingJoints } from './model.js';
-import { buildPrompt } from './prompt.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
@@ -1168,7 +1168,7 @@ function endExample() {
 
 // ---------- keeping and saving ----------
 
-const snapshot = () => ({ ...s, talk: s.talk.slice(-40).map(({ who, text }) => ({ who, text })) });
+const snapshot = () => ({ ...s, talk: talkToKeep(s.talk).map(({ who, text }) => ({ who, text })) });
 function save() {
   if (!s.example) store.set(STORE, snapshot());
 }

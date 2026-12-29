@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyLine, emptyPart } from '../src/model.js';
-import { buildPrompt } from '../src/prompt.js';
+import { buildPrompt, talkToKeep } from '../src/prompt.js';
 import { loadKernel } from './load-kernel.js';
 
 test('Claude is told how and when to round a step', () => {
@@ -155,4 +155,42 @@ test('a phrase that changed nothing is read together with the new words', () => 
   assert.match(conversation({ talk, unfinished: ['the circles on the'] }), /read them together:\nthe circles on the\n\nNEW words:\nstaple part\n/);
   assert.doesNotMatch(conversation({ talk }), /read them together/);
   assert.doesNotMatch(conversation({ unfinished: ['the circles on the'] }), /read them together/, 'only new words can finish it');
+});
+
+const person = (text) => ({ who: 'person', text });
+const claude = (text) => ({ who: 'claude', text });
+const earlier = (talk) => conversation({ talk }).match(/Earlier:\n[^]*?(?=\n\n)/)[0];
+
+test('what they said first is still known after twenty exchanges', () => {
+  const fact = 'It is hollow underneath with a 2 mm wall';
+  const talk = [person(fact)];
+  for (let i = 1; i <= 20; i++) talk.push(claude(`Reply ${i}.`), person(`Detail ${i}.`), person('Um'));
+  const theirs = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `Person: Detail ${from + i}.`);
+  const last = [17, 18, 19, 20].flatMap((i) => [`You: Reply ${i}.`, `Person: Detail ${i}.`]);
+  assert.deepEqual(earlier(talk).split('\n'), ['Earlier:', `Person: ${fact}`, ...theirs(1, 16), ...last]);
+});
+
+test('a bare okay is kept only as an answer to Claude', () => {
+  const talk = [person('Okay'), claude('Is it hollow?'), person('Yeah'), person('Um'), person('With a spring')];
+  assert.equal(earlier(talk), 'Earlier:\nYou: Is it hollow?\nPerson: Yeah\nPerson: With a spring');
+});
+
+test('long talk loses its oldest lines first', () => {
+  const talk = Array.from({ length: 70 }, (_, i) => person(`Detail ${i + 1}.`));
+  assert.equal(earlier(talk).split('\n')[1], 'Person: Detail 11.');
+  const long = talk.map((t) => person(`${t.text} ${'x'.repeat(190)}`));
+  const block = earlier(long);
+  assert.ok(block.length <= 6000 && block.length > 5700, `${block.length} characters`);
+  assert.match(block, /Detail 70\. x+$/);
+  assert.doesNotMatch(block, /Detail 11\./);
+});
+
+test('a reload keeps every sentence Claude is reminded of', () => {
+  const talk = [person('Too old'), person('Too old as well')];
+  for (let i = 1; i <= 60; i++) talk.push(claude(`Reply ${i}.`), person(i === 1 ? 'Yeah' : `Detail ${i}.`), person('Um'));
+  const kept = talkToKeep(talk);
+  assert.equal(kept.length, 180);
+  assert.equal(earlier(kept), earlier(talk));
+  assert.match(earlier(kept), /^Earlier:\nPerson: Yeah\n/);
+  assert.deepEqual(talkToKeep(talk.slice(0, 5)), talk.slice(0, 5));
 });

@@ -946,11 +946,11 @@ const quickAsk = (input = {}) => {
 };
 
 test('a quick request is short and holds only what a stand-in or a new size needs', () => {
-  assert.ok(QUICK_GUIDE.length < 5200, `${QUICK_GUIDE.length} letters`);
+  assert.ok(QUICK_GUIDE.length < 5900, `${QUICK_GUIDE.length} letters`);
   for (const real of [true, false]) {
     const prompt = quickAsk({ real });
     assert.ok(prompt.startsWith(QUICK_GUIDE));
-    assert.ok(prompt.length < 6200, `${prompt.length} letters`);
+    assert.ok(prompt.length < 6900, `${prompt.length} letters`);
     assert.ok(!prompt.includes(GUIDE.slice(0, 80)));
     assert.match(prompt, /stop_w = 40 mm \(said\) "Width"/);
     assert.match(prompt, /"id":"wedge"/);
@@ -979,9 +979,26 @@ test('a quick request leaves remarks about the app, chat and broken-off words al
 
 test('a quick request adds what is named and missing, and never announces that something is removed', () => {
   const rule = (n) => QUICK_GUIDE.split('\n').find((l) => l.startsWith(`${n}. `));
-  assert.match(rule(4), /not in the model yet, also in passing .*or in words that seem to take it away .*misheard.*Add a stand-in/);
-  assert.match(rule(5), /take away something that is in the model\. .*misheard.*change nothing and never say that it is or will be removed\. .*looking at it/);
-  assert.doesNotMatch(rule(6), /tak(e|ing)|remov/);
+  assert.match(rule(5), /not in the model yet, also in passing .*or in words that seem to take it away .*misheard.*Add a stand-in/);
+  assert.match(rule(6), /take away something that is in the model\. .*misheard.*change nothing and never say that it is or will be removed\. .*looking at it/);
+  assert.doesNotMatch(rule(7), /tak(e|ing)|remov/);
+});
+
+test('a quick request hollows the body that is said to be hollow or open, in the form that can be built', async () => {
+  const rule = QUICK_GUIDE.split('\n').find((l) => l.startsWith('4. '));
+  assert.match(rule, /hollow, empty inside or open on a side .*own step again, with its id and everything else it had, .*wall size from the list .*Never cut an inside out/);
+  assert.match(rule, /Opening, closing or lifting a lid is a movement and makes nothing hollow: that is 3 when its joint is listed, or else 7\./);
+  assert.match(QUICK_GUIDE, /\n7\. Anything else: /);
+  const { hollow } = JSON.parse(`{${rule.match(/"hollow":\{.*?\}/)[0]}}`);
+  const part = emptyPart();
+  const lid = { id: 'lid', type: 'extrude', depth: 20, shape: { kind: 'rect', w: 60, h: 40 } };
+  const kernel = await loadKernel();
+  for (const [sent, volume] of [[lid, 48000], [{ ...lid, hollow }, 48000 - 56 * 36 * 18], [{ ...lid, hollow: { ...hollow, open: [] } }, 48000 - 56 * 36 * 16]]) {
+    applyLine(part, { feature: sent });
+    const built = kernel.build(part);
+    assert.deepEqual(built.problems, []);
+    assert.ok(Math.abs(built.volume - volume) < 1, `${built.volume}`);
+  }
 });
 
 test('a quick request may move and limit the joints that are there, and lists them', () => {

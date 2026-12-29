@@ -76,7 +76,7 @@ const mm = (v) => `${+v.toFixed(2)} mm`;
 const FLIP = Symbol('flip'); // on a shape whose texts are drawn mirrored, see readable()
 const ONLY = Symbol('only'); // on a text of which just the letter at this place is drawn, see alone()
 const BLOCK = Symbol('block'); // on a text around a wall that is drawn as one block larger by this much, see blocksAround()
-const HALF_ON = Symbol('halfOn'); // on a hollow sweep of which just the half on this side is drawn, see thinHalf()
+const HALF_ON = Symbol('halfOn'); // on a hollow sweep of which just the half away from this side is made, see thinHalf()
 const isGiven = (v) => (v ?? null) !== null;
 /** Whether a "hollow" leaves its walls closed all round. */
 const isClosed = ({ open }) => [open ?? '+Z'].flat().length === 0;

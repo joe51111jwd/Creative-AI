@@ -642,14 +642,16 @@ function forgetSides() {
 // beside the words too, or the sides would wait for it, and then a side goes first again.
 // Looks that keep changing nothing stop until the person asks for something.
 // Without a live camera only added photos count, and those go on until all were sent.
+// Then the model is compared with them once, and once more when later photos change it.
+const photosDone = () => !camera.stream && building && mode === 'photo' && !adding && !finishing && !auto.checked && auto.changed && comparable() && !newPhotos().length;
 function sawSomething() {
   clearTimeout(auto.timer);
   const photo = !camera.stream && !adding && !finishing && auto.idle < IDLE_LOOKS && newPhotos()[0];
-  if (failedTask || !(camera.stream || owed || photo)) return; // sides kept before the camera dropped out still count
+  if (failedTask || !(camera.stream || owed || photo || photosDone())) return; // sides kept before the camera dropped out still count
   // Timed from the side that has waited longest, or each new one would put the look off again.
   const side = photo || camera.views.find((v) => !v.sent);
   const look = owed || photo || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
-  const due = !owed && !auto.over && auto.steps >= MANY_STEPS && comparable() && !(look && auto.sideFirst);
+  const due = camera.stream && !owed && !auto.over && auto.steps >= MANY_STEPS && comparable() && !(look && auto.sideFirst);
   const fresh = look && !due;
   if (!fresh && !due && (auto.checked || !comparable())) return;
   auto.timer = setTimeout(() => {
@@ -658,6 +660,7 @@ function sawSomething() {
     const beside = talking && (fresh || due) && !owed && building && claude && !blocked && s.part.features.length > 0;
     if (aside || judging || crew.length || ((turn || talking) && !beside) || (adding && !camera.stream) || (!owed && since < (fresh || due ? BETWEEN : 9000))) return sawSomething();
     if (!fresh && !due && midPhrase()) return sawSomething();
+    if (!fresh && !camera.stream && !photosDone()) return; // they went back to the start meanwhile
     auto.last = Date.now();
     if (fresh) {
       auto.count++;
@@ -1777,6 +1780,7 @@ async function usePhotos(files) {
   const which = unread.length > 1 ? `${unread.length} photos could not be opened: ${unread.join(', ')}.` : `${unread} could not be opened.`;
   const failed = unread.length && `${which} Try a JPEG or PNG.`;
   if (unread.length === files.length) return problem(failed);
+  if (!camera.stream) auto.checked = false;
   if (!s.part.features.length && !s.ask.text) setAsk('Tell me what it is and any size you know.');
   if (building && !claude) await connecting; // or ask() would wait for it, and clear the message after it is shown
   ask('look');

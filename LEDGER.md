@@ -659,3 +659,46 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
   - one run of a thing takes 7 to 25 minutes here, most of it spent comparing rounded solids and waiting for a turn
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: score a thing that opens in the pose of the true one, or have the app close it once the look inside is over, and see whether a hollow that no picture shows should be asked about first
+
+### Entry 024
+- Date: 2026-12-29 02:01 PST
+- Agent: Claude Code
+- Goal: read width against length off one and the same rim, so thin-walled things are not too narrow, T-009d (C-009a, card #977)
+- What changed: nothing in the code or the prompts. A sentence was tried in `TASKS.fill` and `TASKS.check` of `talk-cad/src/prompt.js` and taken out again. Measured at commit 720ff85b, Sonnet at low effort, `--runs 3 --check low --at-once 1`, before and after side by side on the same Mac
+
+  **Not kept.** After the check the open case went from 86.8 to 87.8 on average. That is 1.0 more, while its runs differ by 14.4 before the change and 11.0 after it. The other case shows no clear drop, but it differs too much to rule one out.
+
+  | thing | prompt | run | width in % of the length | shape before the check | shape after | outline side | outline front | outline above |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | shape-open-case (true width 70.0) | old | 1 | 70.0 | 94.9 | 95.7 | 100 | 100 | 99.8 |
+  | shape-open-case | old | 2 | 68.9 | 81.3 | 81.3 | 94.8 | 95 | 97.5 |
+  | shape-open-case | old | 3 | 68.9 | 66.3 | 83.3 | 94.8 | 95 | 97.2 |
+  | shape-open-case | new | 1 | 68.9 | 81.0 | 81.0 | 94.5 | 94.7 | 97.5 |
+  | shape-open-case | new | 2 | 70.0 | 91.1 | 90.3 | 96.5 | 95 | 90.1 |
+  | shape-open-case | new | 3 | 70.0 | 89.4 | 92.0 | 96.5 | 95 | 99.9 |
+  | shape-pebble-case (true width 69.9) | old | 1 | 73.3 | 50.1 | 50.8 | 90.9 | 88.4 | 95.1 |
+  | shape-pebble-case | old | 2 | 75.0 | 43.7 | 42.8 | 91.5 | 86.8 | 93.1 |
+  | shape-pebble-case | old | 3 | 75.0 | 42.7 | 42.6 | 86.5 | 81.6 | 93 |
+  | shape-pebble-case | new | 1 | 71.7 | 60.6 | 60.6 | 94.4 | 93.6 | 97.3 |
+  | shape-pebble-case | new | 2 | 71.6 | 15.0 | 31.8 | 94.3 | 93 | 97.3 |
+  | shape-pebble-case | new | 3 † | 75.4 | 47.7 | missing | missing | missing | missing |
+
+  | mean of the runs | shape before the check, old > new | shape after, old > new | width, old > new |
+  | --- | --- | --- | --- |
+  | shape-open-case | 80.8 > 87.2 | 86.8 > 87.8 | 69.3 > 69.6 |
+  | shape-pebble-case | 45.5 > 41.1 | 45.4 > 46.2 (two runs) | 74.4 > 72.9 |
+
+  - † stopped at the limit of 10 minutes during the check, on a Mac with a load of 100 to 300, and not started again, as the open case had already decided it. Its saved model was scored afterwards with `shapeScore()`. The same way gives exactly the recorded 92.0 for run 3 of the open case
+  - the width is the middle side of the finished model's box over its longest side
+- What it shows:
+  - **the width does decide the score of the open case.** The three runs with 70.0 % have 95.7, 90.3 and 92.0, the three with 68.9 % have 81.3, 83.3 and 81.0, whichever prompt they had. That confirms entry 017
+  - **telling Claude how to measure does not make it sure to do so.** The width was right in 2 of 3 runs instead of 1 of 3, which can be chance. In all six runs the length was guessed as 90 mm and the width sent in whole millimetres, 62 or 63. One millimetre is the whole difference
+  - the photo does hold the answer: read by eye off the one from above, the rim is about 70 % as wide as it is long
+- The sentence that was tried, in one constant used by both tasks: "For a hollow or thin-walled body, read the outside length and the outside width off one and the same edge loop, such as the rim of its opening, in the one photo that looks most squarely at it, for both are then equally far from the camera. Divide width by length there and send the width as that fraction of the length; do not judge it from a slanted photo when there is a square one, and do not mix the rim with the floor, which is further away and looks smaller. Sizes that were said or measured stay as they are."
+- Decisions (and why):
+  - judged by the scores after the check, as that is the model a person is left with. Before the check the gain is 6.4, but the runs differ by 28.6 there, so the answer is the same
+- Problems:
+  - three runs are too few to see a gain of a few points on either thing. The pebble case differs by 28.8 after the check with the new prompt
+- Evidence: the pictures, answers, models, both prompts, the scripts and the change itself (`change.patch`) are in `/tmp/t009d.ojHR`, which macOS clears after a while
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: let the app measure width against length in the squarest photo, where it already finds the part to cut it out, and send Claude that number, instead of asking Claude to measure more carefully. Not tried yet

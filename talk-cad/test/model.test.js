@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -4196,6 +4196,34 @@ test('what one answer changed is taken back, and what has changed since stays', 
   const theirs = withoutChange(changed(after, { param: 'd', value: 7, source: 'typed' }, step('base', 11), { remove: 'peg' }), before, after);
   assert.equal(theirs.params.d.value, 7);
   assert.deepEqual(theirs.features.map((f) => [f.id, f.depth]), [['base', 11], ['top', 5], ['rib', 5], ['lid', 2]]);
+});
+
+test('what an earlier answer changes later goes into the undo steps since, without what came between', () => {
+  const step = (id, depth, w = 20) => ({ feature: { id, type: 'extrude', group: id, depth, shape: { kind: 'rect', w, h: 20 } } });
+  const changed = (part, ...lines) => {
+    const next = clone(part);
+    for (const line of lines) assert.notEqual(applyLine(next, line).kind, 'error');
+    return next;
+  };
+  const undo = changed(emptyPart(), { param: 'w', value: 40 }, step('base', 5, 'w'), step('top', 5)); // from before the pictures' answer
+  const was = changed(undo, { param: 'w', value: 45 }, step('rib', 3), step('top', 7));
+  const later = (line, mends) => withLater(undo, was, changed(was, line), line, mends);
+  const depths = (part) => part.features.map((f) => [f.id, f.depth]);
+
+  assert.deepEqual(depths(later(step('knob', 6))), [['base', 5], ['top', 5], ['knob', 6]]);
+  assert.deepEqual(depths(later(step('top', 9))), [['base', 5], ['top', 9]], 'both changed it, and this one last');
+  assert.deepEqual(depths(later({ remove: 'top' })), [['base', 5]]);
+  assert.equal(later({ param: 'w', value: 60 }).params.w.value, 60);
+  assert.equal(later(step('knob', 6)).params.w.value, 40);
+
+  assert.deepEqual(later(step('rib', 4), true), undo, 'mending a step of the later answer');
+  assert.deepEqual(depths(later(step('base', 8, 'w'), true)), [['base', 8], ['top', 5]], 'mending one of its own');
+
+  const sized = changed(was, { param: 'd', value: 3 });
+  const first = withLater(undo, was, sized, { param: 'd', value: 3 });
+  assert.deepEqual(first, undo, 'a new size waits for what uses it');
+  const both = withLater(first, sized, changed(sized, step('peg', 4, 'd')), step('peg', 4, 'd'));
+  assert.deepEqual([both.params.d.value, both.features.at(-1).id], [3, 'peg']);
 });
 
 test('a new scale is told apart from a size that only changes itself', () => {

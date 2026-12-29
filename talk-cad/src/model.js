@@ -1292,6 +1292,30 @@ function leaveOut(now, before, after) {
   return { part, turned };
 }
 
+// An undo step `part` with what a `line` of an earlier answer has made of the model since, which was `was` before it and is `now` after.
+// What the line names becomes as it says, and all else only where the step has it as it was. With `mends` that holds for what it
+// names too, as that may be of a later answer. The step as it is when that cannot be done cleanly.
+export function withLater(part, was, now, line = {}, mends = false) {
+  const from = clone(was);
+  const take = (key, id) => {
+    if (Object.hasOwn(part[key], id)) from[key][id] = part[key][id];
+    else delete from[key][id];
+  };
+  for (const name of paramsUsed(line.feature ?? line.joint ?? line.tie ?? {}, now)) if (!Object.hasOwn(part.params, name)) take('params', name);
+  if (!mends) {
+    const size = line.param ?? line.remove;
+    if (typeof size === 'string') take('params', size);
+    for (const [key, id] of [['features', line.feature?.id ?? line.remove], ['joints', line.joint?.id ?? line.remove], ['ties', line.tie?.id ?? line.remove]]) {
+      if (id) from[key] = [...(from[key] ?? []).filter((v) => v.id !== id), ...(part[key] ?? []).filter((v) => v.id === id)];
+    }
+  }
+  const next = withoutChange(part, now, from);
+  if (!next) return part;
+  const used = paramsUsed([next.features, next.joints ?? [], next.ties ?? []], next);
+  for (const name of Object.keys(next.params)) if (!Object.hasOwn(part.params, name) && !used.has(name)) delete next.params[name]; // it comes along with what uses it
+  return next;
+}
+
 // Whether all that is named in the part is there. `params` has every size there was, and `now` is the part it was made from.
 function holdsTogether(part, now, params) {
   const joints = part.joints ?? [];

@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -2700,10 +2700,11 @@ function changeBare(bare, change, putBack) {
 function beneathLanded(change, first = 0) {
   const under = turn;
   const landed = under?.onTop.slice(first) ?? [];
-  if (!landed.length || landed.some((mine, i) => past.at(i - landed.length) !== mine.before)) return change();
+  const steps = landed.map((mine) => mine.before).filter(Boolean);
+  if (!landed.length || steps.some((before, i) => past.at(i - steps.length) !== before)) return change();
   const bare = landed.reduceRight((part, { alone }) => part && withoutChange(part, alone.from, alone.to), s.part);
   if (!bare) return change();
-  past.splice(-landed.length);
+  past.splice(past.length - steps.length);
   return changeBare(bare, change, () => (turn === under || under.putOff) && !under.stopped && landed.forEach(putLanded));
 }
 
@@ -2711,13 +2712,12 @@ function beneathLanded(change, first = 0) {
 const inPlace = (mine, change) => (mine.beside && turn ? beneathAhead(() => beneathLanded(change, (turn.onTop.indexOf(mine) + 1) || turn.onTop.length)) : beneath(change));
 
 // Puts what has come in of an answer beside the turn on top again, judged anew: what the turn has changed since wins,
-// and what had to give way to something that is gone by now comes in after all.
+// and what had to give way to something that is gone by now comes in after all. No undo point while nothing of it shows.
 function putLanded(mine) {
   const was = s.part;
   mine.alone = null;
   const { wanted, overtaken } = sortLate(mine.late, mine.part, asItStands(mine));
   if (overtaken) notCompared(mine);
-  past.push((mine.before = was));
   s.part = clone(was);
   const sent = new Map();
   const waiting = mine.ended ? [] : unusedSizes(wanted, was);
@@ -2734,8 +2734,23 @@ function putLanded(mine) {
   }
   settleSent(s.part, sent, mine.turned);
   takePose();
+  mine.before = JSON.stringify({ ...s.part, notes: was.notes }) === JSON.stringify(was) ? null : was;
+  if (mine.before) past.push(was);
   mine.alone = { from: clone(was), to: clone(s.part) };
   if (mine.from) Object.assign(mine, { from: mine.known ? withoutChange(was, mine.known.from, mine.known.to) : clone(was), to: clone(s.part) }); // for judge()
+}
+
+// Where that cannot be done, as they changed the part by hand since or it is a repair, what the answer changes goes into the undo steps
+// after its own as well, or undoing one of those would take it back too.
+function intoLaterSteps(mine, was, line) {
+  const at = mine.joined ? past.indexOf(mine.before) : -1;
+  if (at < 0 || at === past.length - 1) return;
+  for (const part of past.slice(at + 1)) {
+    const next = withLater(part, was, s.part, line, mine.ended);
+    for (const key of Object.keys(part)) delete part[key]; // in place, as others hold on to it
+    Object.assign(part, next);
+  }
+  stored = [];
 }
 
 function putOnTop(early) {
@@ -4068,7 +4083,7 @@ function takeOn(given, mine) {
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   const had = s.part.features.length;
   const old = s.part.params[line.param];
-  const was = (isNoted(mine) || isAhead(mine) || mine.now) && clone(s.part);
+  const was = (isNoted(mine) || isAhead(mine) || mine.now || mine.joined) && clone(s.part);
   const res = applySent(s.part, line, mine.sent);
   if (renamed && res.kind === 'joint') res.changed = true;
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed || res.moves), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
@@ -4167,6 +4182,7 @@ function takeOn(given, mine) {
     if (mine.task !== 'piece') rebuild(ghosts); // a piece is shown whole, by landPiece()
   }
   noteChange(isAhead(mine) ? ahead : mine, was);
+  intoLaterSteps(mine, was, line);
   if (mine.now) noteOwn(mine, was);
   draw();
 }
@@ -4181,11 +4197,12 @@ function settleJoints(mine) {
   if (!(mine.before || mine.sent.size)) return;
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   if (standsClosed(mine)) closeSent(s.part, mine.sent, mine.stood ?? mine.part.joints);
-  const was = mine.now && clone(s.part);
+  const was = (mine.now || mine.joined) && clone(s.part);
   const moved = settleSent(s.part, mine.sent, mine.turned);
   mine.sent.clear();
   if (!moved) return;
   if (!mine.before) remember((mine.before = before));
+  intoLaterSteps(mine, was);
   loose = [];
   mine.said.forEach((t) => (t.changed = true));
   auto.idle = 0;

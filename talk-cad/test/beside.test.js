@@ -78,6 +78,39 @@ test('one undo takes back what the look found, and the next one what the words d
   await dimsAre('77 mm', '20 mm', '13 mm');
 });
 
+test('Redo twice brings both back', async () => {
+  await bench.page.click('#redo');
+  await listed('body', 'button', 'left_peg', 'later');
+  await dimsAre('90 mm', '20 mm', '13 mm');
+  await bench.page.click('#redo');
+  await listed('body', 'found', 'button', 'left_peg', 'later');
+  await dimsAre('90 mm', '20 mm', '13 mm');
+});
+
+test('an undo while the words are still being answered takes back only what the look found', async () => {
+  const { pictures, words } = await overtaken([{ say: 'One more.' }, peg('found', 25)], [{ say: 'Longer.' }, wide(90)], [peg('later', -30)]);
+  pictures.open();
+  await listed('body', 'left_peg', 'right_peg', 'found');
+  assert.ok(await working());
+  await bench.page.click('#undo');
+  await listed('body', 'left_peg', 'right_peg');
+  await dimsAre('90 mm', '20 mm', '13 mm');
+  words.open();
+  await bench.page.click('#undo');
+  await dimsAre('77 mm', '20 mm', '13 mm');
+});
+
+test('what the look found is no undo step once the words have made all of it anew', async () => {
+  const { pictures, words } = await overtaken([{ say: 'One more.' }, peg('found', 25)], [{ say: 'Longer.' }, wide(90)], [peg('found', 28)]);
+  pictures.open();
+  await listed('body', 'left_peg', 'right_peg', 'found');
+  words.open();
+  await idle();
+  await bench.page.click('#undo');
+  await listed('body', 'left_peg', 'right_peg');
+  await dimsAre('77 mm', '20 mm', '13 mm');
+});
+
 test('a step they have taken out meanwhile stays away', async () => {
   const { pictures, words } = await overtaken(
     [{ say: 'Longer pegs.' }, peg('left_peg', -15, { depth: 6 }), peg('found_peg', 25)],
@@ -96,6 +129,17 @@ test('a step they have taken out meanwhile stays away', async () => {
   await listed('body', 'right_peg', 'later');
   await idle();
   assert.deepEqual((await ids()).sort(), ['body', 'later', 'right_peg']);
+});
+
+test('what the words did after a change by hand stays until their own undo', async () => {
+  for (const left of [['right_peg', 'found_peg', 'later'], ['right_peg', 'later'], ['left_peg', 'right_peg', 'later'], ['left_peg', 'right_peg']]) {
+    await bench.page.click('#undo');
+    await listed('body', ...left);
+  }
+  await dimsAre('77 mm', '20 mm', '13 mm');
+  for (let i = 0; i < 4; i++) await bench.page.click('#redo');
+  await listed('body', 'right_peg', 'later');
+  await dimsAre('90 mm', '20 mm', '13 mm');
 });
 
 test('the lines of a look go in one by one while the words after it are still being answered', async () => {

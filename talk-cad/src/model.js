@@ -106,7 +106,7 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group'].includes(k)) walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'on'].includes(k)) walk(x);
   };
   walk(feature);
   return used;
@@ -235,6 +235,7 @@ function applyFeature(part, line) {
 
 // A hinge: the body of `group` turns about `axis` through `at`, in degrees.
 // A slide: it moves along `axis`, in mm. Only a slide keeps its type.
+// `on` names the group that carries this one along when it moves itself.
 function applyJoint(part, j) {
   if (!isName(j.id)) return { kind: 'error', text: 'a joint has no usable id' };
   const bad = (text) => ({ kind: 'error', text: `joint "${j.id}" ${text}` });
@@ -249,7 +250,14 @@ function applyJoint(part, j) {
   const joints = (part.joints ??= []); // parts saved before there were joints have none
   const other = joints.find((x) => x.group === j.group && x.id !== j.id);
   if (other) return bad(`cannot move "${j.group}": joint "${other.id}" already does`);
-  const joint = { id: j.id, ...(slides && { type }), group: j.group, axis: j.axis, ...(!slides && { at: j.at }), min, max, now: Math.min(Math.max(now, min), max) };
+  const on = j.on ?? undefined;
+  if (on !== undefined && !isName(on)) return bad('has no usable group name in "on"');
+  if (on === j.group) return bad(`cannot have "${on}" carry itself: "on" names another group`);
+  const carrier = (group) => joints.find((x) => x.group === group && x.id !== j.id)?.on;
+  for (let g = carrier(on); g; g = carrier(g)) {
+    if (g === j.group) return bad(`cannot put "${g}" on "${on}": "${on}" is itself carried by "${g}", so they would carry each other in a circle`);
+  }
+  const joint = { id: j.id, ...(slides && { type }), group: j.group, ...(on && { on }), axis: j.axis, ...(!slides && { at: j.at }), min, max, now: Math.min(Math.max(now, min), max) };
   const at = joints.findIndex((x) => x.id === j.id);
   if (at < 0) joints.push(joint);
   else if (JSON.stringify(joints[at]) === JSON.stringify(joint)) return { kind: 'joint', id: j.id, changed: false };
@@ -280,7 +288,7 @@ function applyRemove(part, id) {
 }
 
 // Words in a step or joint that are never sizes: what is under these keys, and these values.
-const PLAIN_KEYS = ['id', 'label', 'group', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread'];
+const PLAIN_KEYS = ['id', 'label', 'group', 'on', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread'];
 const PLAIN_VALUES = ['all', 'through'];
 
 // The step or joint with its sizes under the names in `sizes`, also inside expressions.

@@ -1186,7 +1186,8 @@ export function createKernel(r) {
 
   // How far each group is turned or slid: group -> { stand, rows, shift, move }. A point p
   // ends up at rows * p + shift, `move` gives a moved copy of a shape, and `stand` tells
-  // one place from another.
+  // one place from another. A group moves on its own joint first, and then with the group
+  // that carries it, and so on up.
   function turns(part, num, problems) {
     const out = new Map();
     for (const j of part.joints ?? []) {
@@ -1210,7 +1211,25 @@ export function createKernel(r) {
         problems.push({ id: j.id, level: 'error', text: reason(err) });
       }
     }
-    return out;
+    const carriers = new Map((part.joints ?? []).map((j) => [j.group, j.on]));
+    const carried = new Map();
+    for (const group of carriers.keys()) {
+      const chain = new Set(); // stops at a group it has met, so a circle does no harm
+      for (let g = group; g && !chain.has(g); g = carriers.get(g)) chain.add(g);
+      const moves = [...chain].flatMap((g) => out.get(g) ?? []);
+      if (moves.length) carried.set(group, moves.reduce(thenTurn));
+    }
+    return carried;
+  }
+
+  // Two turns in one: the first, and then the second.
+  function thenTurn(a, b) {
+    return {
+      stand: a.stand + b.stand,
+      rows: b.rows.map((row) => [0, 1, 2].map((k) => dot(row, a.rows.map((r) => r[k])))),
+      shift: b.rows.map((row, k) => dot(row, a.shift) + b.shift[k]),
+      move: (s) => b.move(a.move(s)),
+    };
   }
 
   // ---------- outer box ----------

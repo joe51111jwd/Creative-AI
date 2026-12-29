@@ -39,6 +39,7 @@ test('Claude is told about groups, joints and matching the pose', () => {
   assert.match(steps, /\{"joint":\{"id","group","axis":"-X","at":\[x,y,z\],"min":0,"max":90,"now":0\}\}/);
   assert.match(steps, /a stapler's pusher, a pen's button, a drawer or a latch bolt, add "type":"slide"/);
   assert.match(steps, /in mm along the axis, with 0 as closed/);
+  assert.match(steps, /"on":"arm" for a pusher in a swinging arm.* positions stay those of the closed pose/);
   assert.match(steps, /each moving piece in its own group and add its hinge as soon as the pivot is known/);
   assert.match(steps, /every group in its closed position/);
   assert.match(steps, /opened or closed, set "now" to match that angle, even if nothing else changed/);

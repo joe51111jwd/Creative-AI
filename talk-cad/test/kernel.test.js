@@ -1320,6 +1320,36 @@ test('a sliding joint moves the kept mesh, the box and the exported body', () =>
   boxIs({ box: kernel.body().boundingBox.bounds }, out.box);
 });
 
+// The hinged arm with a 6 x 6 x 4 pusher on top of it, which slides along the arm.
+function pushed(angle, slide, on = 'arm') {
+  const p = hinged(angle, [block(6, 6, 4, { id: 'push', group: 'pusher', at: [5, 0, 9] })]);
+  p.joints.unshift({ id: 'slide', type: 'slide', group: 'pusher', on, axis: '+X', min: 0, max: 20, now: slide });
+  return p;
+}
+const only = (p, group) => ({ ...p, features: p.features.filter((f) => f.group === group) });
+
+test('a piece goes along with the moving piece that carries it', () => {
+  boxIs(kernel.build(only(pushed(0, 0), 'pusher')), [[2, -3, 9], [8, 3, 13]]);
+  boxIs(kernel.build(only(pushed(90, 0), 'pusher')), [[-28, -3, 27], [-24, 3, 33]]);
+  boxIs(kernel.build(only(pushed(90, 10), 'pusher')), [[-28, -3, 37], [-24, 3, 43]]);
+  boxIs(kernel.build(only(pushed(90, 10, undefined), 'arm')), [[-24, -5, 5], [-20, 5, 35]]);
+  for (const angle of [37, 38]) {
+    const out = kernel.build(pushed(angle, 10));
+    clean(out);
+    boxIs(out, kernel.body().boundingBox.bounds);
+    const heights = out.vertices.filter((v, i) => i % 3 === 2);
+    near(Math.max(...heights), out.box[1][2], 1e-3);
+  }
+});
+
+test('a piece is carried through every piece in between, and stays put on one without a joint', () => {
+  const p = pushed(90, 10);
+  p.joints.push({ id: 'lift', type: 'slide', group: 'tray', axis: '+Z', min: 0, max: 50, now: 7 });
+  p.joints[1].on = 'tray';
+  boxIs(kernel.build(only(p, 'pusher')), [[-28, -3, 44], [-24, 3, 50]]);
+  boxIs(kernel.build(only(pushed(90, 10, 'shelf'), 'pusher')), [[12, -3, 9], [18, 3, 13]]);
+});
+
 test.slow('a group that an intersect leaves empty does no harm to the others', async () => {
   const rod = (id, x, more) => ({ id, type: 'cylinder', axis: '+Z', at: [x, 0, 0], d: 10, h: 6, ...more });
   const lid = [rod('lid', 30, { group: 'lid' }), rod('cutoff', 200, { group: 'lid', op: 'intersect' })];

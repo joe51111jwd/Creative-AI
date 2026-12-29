@@ -156,6 +156,26 @@ test('a joint can slide, and only a slide keeps its type', () => {
   assert.equal(applyLine(p, { joint: lid }).changed, false);
 });
 
+test('a joint keeps the group that carries it, and no group carries itself', () => {
+  const p = emptyPart();
+  const joint = (group, on) => applyLine(p, { joint: { id: `${group}_slide`, type: 'slide', group, ...(on !== undefined && { on }), axis: '+X', max: 30 } });
+  assert.equal(joint('pusher', 'arm').isNew, true);
+  assert.equal(p.joints[0].on, 'arm');
+  assert.equal(joint('pusher', 'arm').changed, false);
+  assert.match(joint('pusher', 'pusher').text, /carry itself/);
+  assert.match(joint('pusher', 'the arm').text, /no usable group name in "on"/);
+  assert.match(joint('arm', 'pusher').text, /in a circle/);
+  assert.equal(joint('arm', 'base').changed, true);
+  assert.match(joint('base', 'pusher').text, /in a circle/);
+  assert.deepEqual(p.joints.map((j) => j.on), ['arm', 'base']);
+  joint('pusher', null);
+  assert.equal(Object.hasOwn(p.joints[0], 'on'), false);
+  assert.equal(joint('base', 'pusher').changed, true, 'nothing carries the pusher any more');
+
+  applyLine(p, { param: 'arm', value: 40 }); // a size with the name of a group
+  assert.equal(applyLine(p, { remove: 'arm' }).changed, true, '"on" is not a use of a size');
+});
+
 test('a joint works while its group has a step that is not hidden', () => {
   const p = emptyPart();
   const ids = () => workingJoints(p).map((j) => j.id);

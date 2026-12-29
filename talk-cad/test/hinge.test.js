@@ -311,6 +311,21 @@ test('what is done by hand while the pictures are studied on the side is kept as
   assert.deepEqual(await stepNames(), ['base', 'top', 'foot']);
 });
 
+test('dragging the slider of the arm takes the pusher in it along', async () => {
+  await idle();
+  await bench.page.click('#new');
+  const push = block('push', 6, 6, 4, { group: 'pusher', at: [5, 0, 9] });
+  const slide = { id: 'pusher_slide', type: 'slide', group: 'pusher', on: 'arm', axis: '+X', min: 0, max: 20, now: 0 };
+  await sent('A base, an arm on a hinge and a pusher in the arm.', [block('base', 40, 20, 5), arm, push, { joint: lid }, { joint: slide }]);
+  await dimsAre('40 mm', '20 mm', '13 mm');
+  await idle();
+  await drag(0.5, 1);
+  await dimsAre('48 mm', '20 mm', '35 mm');
+  await bench.page.mouse.up();
+  await bench.page.getByLabel('pusher slide', { exact: true }).fill('10');
+  await dimsAre('48 mm', '20 mm', '43 mm');
+});
+
 test('a slide reads as a length in the unit of the page, and opens, closes and undoes like a hinge', async () => {
   await idle();
   await bench.page.click('#new');

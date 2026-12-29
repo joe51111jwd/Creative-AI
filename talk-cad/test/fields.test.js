@@ -42,7 +42,7 @@ test('a field that only works on other steps is reported once', async () => {
 test('a step without a size it needs names that field, and those that are not known beside it', async () => {
   const kernel = await loadKernel();
   const told = (step) => {
-    const { problems } = kernel.build({ name: 't', params: {}, notes: [], features: [{ id: 'base', type: 'extrude', depth: 5, shape: { ...rect, w: 30 } }, { id: 'a', ...step }] });
+    const { problems } = kernel.build({ name: 't', params: {}, notes: [], features: [{ id: 'base', type: 'extrude', depth: 4, shape: { ...rect, w: 30 } }, { id: 'a', ...step }] });
     return problems.filter((p) => p.id === 'a').map((p) => `${p.level}: ${p.text}`);
   };
   const block = { type: 'extrude', depth: 5, shape: rect };

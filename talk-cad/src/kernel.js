@@ -27,7 +27,9 @@ const HOLLOWS = [...OWN, 'sphere']; // steps that take "hollow"
 const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend"
 const NOTHING = 'it removes nothing: it does not touch the solid';
 const DOME = [16.6, 33.2, 49.8, 66.4, 83]; // where along the quarter turn of a dome its sections lie, in degrees; uneven steps make it bulge
+const HIDDEN = 'it adds nothing: it lies wholly inside the body, so remove it or move it to where it shows';
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
+const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
 const EARLY = 0.01; // a hole's tool starts this far before its point, to cut the face cleanly
 const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
 const SMOOTH = Math.cos(Math.PI / 60); // faces that look the same way within 3 degrees meet without a crease
@@ -4146,6 +4148,62 @@ export function createKernel(r) {
     return found;
   }
 
+  // ---------- steps that add nothing ----------
+
+  // What a step is added to: the body before it, or the one its row starts from and the solids that came before it in the row.
+  const under = (place) => (place.row?.how === 'fuse' ? [place.row.from.body, ...place.row.parts.flatMap((p) => p.list)] : [bodyOf(place)]);
+
+  // Whether all of a step was solid already. Most steps show by a volume that is already known,
+  // by their box or by a point on one of their edges, and only what is left after that is cut with the body. Pauses after each solid it cuts.
+  function* addsNothing(m, before, after) {
+    const [was, is] = [before.body, after.body].map((body) => volumes.get(body));
+    if (is - was > was * 1e-5) return false; // not known for every step, but it saves the slow looks at points
+    const around = under(before.held).map((solid) => ({ solid, box: looseBox(solid) }));
+    const [low, high] = around.map(({ box }) => box).reduce(join);
+    const room = [low.map((v) => v - TOL), high.map((v) => v + TOL)];
+    if (!boxesOf(m).every((box) => holds(room, box))) return false;
+    // Solid by solid: measured to a compound, a point enclosed in it seems to be away from it.
+    const solids = once(() => around.flatMap(({ solid }) => solid.solids.map((s) => ({ solid: s, box: looseBox(s) }))));
+    const filled = (p) => solids().some(({ solid, box }) => overlap(box, [p, p]) && r.measureDistanceBetween(r.makeVertex(p), solid) < TOL);
+    for (const [i, s] of m.solids().entries()) {
+      if (!s.edges.slice(0, LOOKS).every((e) => filled(e.pointAt(0.5).toTuple()))) return false;
+      const least = r.measureVolume(s) * 1e-5;
+      let left = s;
+      for (const { solid, box } of around) {
+        if (!overlap(box, boxesOf(m)[i])) continue;
+        left = left.cut(solid);
+        if (r.measureVolume(left) < least) break;
+      }
+      if (r.measureVolume(left) >= least) return false;
+      yield;
+    }
+    return true;
+  }
+
+  // Finds the steps that lie in what their group already was. One that a later step cuts into, or
+  // that comes before a shell, may show after all. What is found is kept with the step.
+  function* findHidden(chains, made) {
+    const found = [];
+    for (const chain of chains.values()) {
+      const lastShell = chain.findLastIndex(({ f }) => f.type === 'shell');
+      for (const [i, { solid: m, made: after }] of chain.entries()) {
+        const before = chain[i - 1]?.made;
+        if (i < lastShell || m?.op !== 'add' || !(before?.held.body || before?.held.row)) continue;
+        if (after.springs.length > before.springs.length || laterCuts(m, made).length) continue;
+        if (m.hidden === undefined) {
+          try {
+            m.hidden = yield* addsNothing(m, before, after);
+          } catch {
+            m.hidden = false; // the shapes cannot be compared, and the part itself is fine
+          }
+          yield;
+        }
+        if (m.hidden) found.push({ id: m.id, level: 'warning', text: HIDDEN });
+      }
+    }
+    return found;
+  }
+
   // ---------- copies that miss the part ----------
 
   function missed(f, body, box, list) {
@@ -4201,8 +4259,8 @@ export function createKernel(r) {
   // Rebuilds each group from the first step that none of its kept chains has. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
   // id of each step just before it is built. With `later`, copies that miss the part, parts
-  // that stick out, groups that run through each other and springs without room are not looked
-  // for: check() does that, and returns only those problems. It is a generator that pauses
+  // that stick out, groups that run through each other, springs without room and steps that add
+  // nothing are not looked for: check() does that, and returns only those problems. It is a generator that pauses
   // after each comparison, and may be left there for a newer build.
   // touch() is one more such look, at the ways of the joints. What it found is among the problems
   // of later builds for as long as it holds.
@@ -4345,6 +4403,7 @@ export function createKernel(r) {
           ...yield* findSticking(stepSolids, told),
           ...yield* findRunThrough(groups, told),
           ...yield* findSunkSprings(chains, groups, stepSolids),
+          ...yield* findHidden(chains, stepSolids),
         ];
       };
     }

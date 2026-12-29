@@ -2194,6 +2194,55 @@ test('a spring that has room is not reported', () => {
   staysIn([block(20, 20, 5), lying({ axis: '+Z', h: 1.6, turns: 1, at: [0, 0, 4.6] })]); // nothing left between its ends
 });
 
+const ADDS_NOTHING = 'it adds nothing: it lies wholly inside the body, so remove it or move it to where it shows';
+const lump = (more = {}) => block(10, 10, 3, { id: 'lump', at: [0, 0, 5], ...more });
+const hides = (steps, ...ids) => assert.deepEqual(warned(kernel.build(part(steps))), ids.map((id) => [id, 'warning', ADDS_NOTHING]));
+
+test('a step that lies wholly inside the body of its group is reported', () => {
+  const big = block(80, 40, 20);
+  const hole = { id: 'hole', type: 'hole', axis: '-Z', at: [30, 0, 20], d: 5 };
+  hides([big, lump()], 'lump');
+  hides([big, lump({ at: [0, 0, 17] })], 'lump'); // level with the top
+  hides([big, hole, lump()], 'lump');
+  hides([big, lump(), hole], 'lump'); // drilled beside it
+  hides([big, lump({ repeat: { linear: { count: 3, step: [15, 0, 0], centered: true } } })], 'lump');
+  hides([big, lump({ id: 'top', at: [0, 0, 20], depth: 4 }), { id: 'ball', type: 'sphere', d: 6, at: [0, 0, 20] }], 'ball'); // partly in each of the two
+  hides([archedTop, { ...hole, at: [30, 0, 40] }, lump(), { ...hole, id: 'hole2', at: [-30, 0, 40] }], 'lump'); // under a curved top
+  hides([big, { id: 'edge', type: 'fillet', r: 2, edges: 'top' }, lump({ blend: 0 }), lump({ id: 'again' })], 'lump', 'again');
+});
+
+test('a step that shows, or that a later step lays bare, is not reported', () => {
+  const big = block(80, 40, 20);
+  const slot = { id: 'slot', type: 'extrude', op: 'cut', at: [0, 0, 6], depth: 20, shape: { kind: 'rect', w: 20, h: 6 } };
+  hides([lump(), big]);
+  hides([big, lump({ at: [0, 0, 18] })]); // 1 mm out of the top
+  hides([big, lump({ repeat: { linear: { count: 2, step: [0, 0, 13] } } })]); // one of the two is out
+  hides([block(80, 40, 20, { hollow: { t: 2, open: ['+Z'] } }), block(2, 36, 10, { id: 'rib', at: [0, 0, 2] })]);
+  hides([big, lid, block(2, 36, 10, { id: 'rib', at: [0, 0, 2] })]);
+  hides([big, lump(), slot]);
+  hides([big, lump(), lid]);
+  hides([big, lump(), { ...slot, op: 'intersect', at: [0, 0, 0] }]);
+});
+
+test('a hidden step is looked for after the model shows, and again only when a step before it changes', async () => {
+  let looks = 0;
+  const k = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
+  const steps = [block(80, 40, 20), lump()];
+  const found = () => {
+    looks = 0;
+    clean(k.build(part(steps), { later: true }));
+    assert.equal(looks, 0);
+    return [look(k).map((p) => p.id), looks > 0];
+  };
+  assert.deepEqual(found(), [['lump'], true]);
+  steps.push({ id: 'edge', type: 'fillet', r: 2, edges: 'top' });
+  assert.deepEqual(found(), [['lump'], false]);
+  steps[0] = block(80, 40, 19);
+  assert.deepEqual(found(), [['lump'], true]);
+  k.build(part([block(80, 40, 18), lump()]), { later: true });
+  assert.equal(k.check().next().done, false, 'it pauses, so a newer build can stop it');
+});
+
 // A case of 60 x 40 x 20 mm, and a ball of 16 mm in a group of its own.
 const solidCase = (more = {}) => block(60, 40, 20, { id: 'case', ...more });
 const looseBall = (at, more = {}) => ({ id: 'orb', type: 'sphere', group: 'ball', at, d: 16, ...more });

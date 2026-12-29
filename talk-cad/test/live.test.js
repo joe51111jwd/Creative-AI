@@ -12,7 +12,8 @@ openPage(`(${steadyCamera})();
   };`);
 const HOME = process.env.TALK_CAD_RECORDINGS;
 const events = () => readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1), 'events.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-const block = (w) => [{ say: 'A rough block.' }, { param: 'w', value: w, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
+// One size is known, so a real width does not scale the rest along.
+const block = (w) => [{ say: 'A rough block.' }, { param: 'deep', value: 20, source: 'said' }, { param: 'w', value: w, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 'deep' } } }];
 
 const hole = { feature: { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 5 } };
 const wordsSent = () => bench.asked.filter((a) => /NEW words:\n/.test(a.prompt)).length;

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { plainWords } from '../src/model.js';
-import { VIEWS, insideAsked, movementShown, movementWords, nearestView, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from '../src/sides.js';
+import { VIEWS, insideAsked, movementShown, movementWords, nearestView, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from '../src/sides.js';
 
 const check = (cases) => {
   for (const [sentence, side] of cases) assert.equal(sideShown(sentence), side, sentence);
@@ -236,6 +236,16 @@ test('turning the model over shows the bottom, and the top when the bottom is on
   }
   for (const sentence of ['Flip it over.', 'Turn it over.', 'Turn it upside down.', 'Flip the lid over.', 'Turn the lid upside down.', 'Flip the stapler over.', 'Flip the model.', 'The model is upside down.', 'Flip the model over the edge.']) {
     assert.equal(viewAsked(plainWords(sentence), 'Stapler'), null, sentence);
+  }
+});
+
+test('"flip it over" turns the model over too, but is told apart, as it may be the part in their hands', () => {
+  for (const sentence of ['Turn it over.', 'Flip it over.', 'Turn it upside down.', 'Flip it upside-down.', 'Okay, flip it over please.']) {
+    assert.equal(overAsked(plainWords(sentence)), 'over', sentence);
+    assert.equal(viewAsked(plainWords(sentence)), null, sentence);
+  }
+  for (const sentence of ['Flip it.', 'Turn it.', 'Flip the lid over.', 'It is upside down.', 'Turn it over the edge.', 'Flip it over and make it longer.', 'I turn it over.']) {
+    assert.equal(overAsked(plainWords(sentence)), null, sentence);
   }
 });
 

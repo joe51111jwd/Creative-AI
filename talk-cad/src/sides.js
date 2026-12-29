@@ -132,7 +132,7 @@ const VIEW_ASKED = [
   `${ASK} the (whole)(?: thing| model)`,
   'reset the (view)',
   '(?:turn|rotate) the (?:whole )?model (around)', // "turn it around" may mean the part in their hands
-  '(?:turn|flip) the (?:whole )?(?:model|view) (over|upside down)', // so may "flip it over"
+  '(?:turn|flip) the (?:whole )?(?:model|view) (over|upside down)', // so may "flip it over": see overAsked()
 ].map((words) => new RegExp(`^${words}$`));
 const VIEW_OF = { side: 'right', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', behind: 'back', around: 'other', upsidedown: 'over', whole: 'iso', normal: 'iso', view: 'iso', isometric: 'iso', '3d': 'iso', corner: 'iso' };
 const INSIDE_ASKED = [
@@ -158,6 +158,9 @@ export function viewAsked(plain, name = '') {
   }
   return null;
 }
+
+// The same for "flip it over" and "turn it upside down", which mean the view only when no part can be in someone's hands.
+export const overAsked = (plain) => (/^(?:turn|flip) it (?:over|upside down)$/.test(tidy(plain)) ? 'over' : null);
 
 const FAR = '(?:(?:by )?#|a (?:little bit|bit|little)(?: more| further)?)'; // with # for an angle
 const TURN_ASKED = new RegExp(`^(?<verb>turn|rotate|spin|tilt)(?: (?:it|the (?:model|view|part)))?(?: (?<before>${FAR}))?(?: (?:(?:to the )?(?<side>left|right)|(?<rise>up|down)|(?<round>a?round)))?(?: (?<after>${FAR}))?$`);

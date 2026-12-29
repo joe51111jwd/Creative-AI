@@ -22,7 +22,7 @@ import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether, toStudy } from './choose.js';
 import { driversOf, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
-import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
+import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { TO_TRY, sayingsFor } from './sayings.js';
@@ -1386,6 +1386,7 @@ const COMMANDS = [
     swingPartly(turnedTo(words, s.part));
   }],
   [{ exec: turnAsked }, viewOnly(({ around, down }) => viewer.turnBy(around, down)), meansView], // after "turn it to the left", which is a side, and after the joints
+  [{ exec: overAsked }, viewOnly(turnView), meansView],
   [/^(show (me )?how it works|how does it work|play (it|the animation)|animate it|make it move|let it run)$/, () => player || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0]))],
   [/^(stop( it| the animation)?|pause|hold it there)$/, stopPlay, isPlaying],
   [/^((play it )?slower|slow (it )?down)$/, () => changePace(1 / 2), isPlaying],
@@ -1485,8 +1486,8 @@ function splitCommand(text) {
 // After a change these may take it back, or "go back" may mean the back of the real part, so Claude gets the whole sentence.
 const UNCLEAR_AFTER = /^(never ?mind|(forget|ignore) (about )?(it|that)|cancel( it)?|go back)$/;
 
-// "Move the hole 5 mm and rotate it 90 degrees" is all about the hole.
-const mayTurnPiece = (words) => Boolean(turnAsked(words)) && !/\bthe (?:model|view|part)\b/.test(words);
+// "Move the hole 5 mm and rotate it 90 degrees" is all about the hole, and so is "and flip it over".
+const mayTurnPiece = (words) => Boolean(turnAsked(words) || overAsked(words)) && !/\bthe (?:model|view|part)\b/.test(words);
 
 // "Make the wall 4 mm and save it as an STL" as what comes before the command and the command, or null.
 function commandAfter(text) {

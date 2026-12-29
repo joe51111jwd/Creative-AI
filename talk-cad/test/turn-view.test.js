@@ -68,6 +68,22 @@ test('each sentence turns the view the way the front is to go, and the part and 
   assert.equal(bench.asked.length, 0);
 });
 
+test('"flip it over" shows the bottom, and the top the next time, without a request to Claude', async () => {
+  const seen = {};
+  for (const name of ['Bottom', 'Top', 'Front']) {
+    await press(name);
+    seen[name] = await side();
+  }
+  assert.notEqual(seen.Bottom, seen.Top);
+  for (const [words, name] of [['flip it over', 'Bottom'], ['flip it over', 'Top'], ['turn it upside down', 'Bottom']]) {
+    await type(words);
+    assert.equal(await side(), seen[name], `${words} shows the ${name} view`);
+  }
+  await wait(1500); // longer than it waits before asking about words
+  await idle();
+  assert.equal(bench.asked.length, 0);
+});
+
 test('"turn the crank 90 degrees" still turns the crank', async () => {
   await type('turn the crank 90 degrees');
   await until(() => !document.querySelector('#undo').disabled);

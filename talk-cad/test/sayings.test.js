@@ -556,3 +556,16 @@ test('a turn by some degrees turns the view, but not a crank, what the camera sh
   assert.equal(commandAfter('make the wall 3 mm and rotate it 90 degrees'), null);
   assert.deepEqual(commandAfter('make the wall 3 mm and rotate the view 90 degrees'), ['make the wall 3 mm', 'rotate the view 90 degrees']);
 });
+
+test('"flip it over" turns the view over, but not what the camera shows or what Claude asked about', () => {
+  const [state] = STATES;
+  const { runs, splits, commandAfter } = appWith(state);
+  for (const words of ['turn it over', 'Flip it over.', 'turn it upside down', 'Okay, flip it upside down please']) {
+    assert.equal(runs(words), 'turn over', words);
+    assert.equal(commandsWith({ ...state, live: true })(words), false, `${words}, in front of the camera`);
+    assert.equal(commandsWith({ ...state, asks: 'Which side is up?' })(words), false, `${words}, as an answer`);
+    assert.equal(commandAfter(`make the wall 3 mm and ${words}`), null, 'after a change it may be the piece that was changed');
+  }
+  assert.deepEqual(splits('flip it over and make the wall 3 mm'), ['flip it over', 'make the wall 3 mm']);
+  assert.equal(commandsWith({ ...state, live: true })('flip the model over'), 'turn over');
+});

@@ -510,12 +510,66 @@ test('a shell whose wall does not fit is reported and leaves the body as it was'
   const thick = shell(15);
   clean(thick);
   near(thick.volume, 48000 - 30 * 10 * 5);
-  // The kernel gives back a solid, or with 0.5 mm a broken one, without complaining.
-  for (const [t, more] of [[21, {}], [2, { round: 1 }], [0.5, { round: 1 }]]) {
+  // The kernel gives back a solid without complaining.
+  for (const [t, more] of [[21, {}], [21, { round: 1 }]]) {
     const out = shell(t, more);
     assert.deepEqual(out.problems, [{ id: 's', level: 'error', text: `a wall of ${t} mm does not fit` }]);
     near(out.volume, kernel.build(part([block(60, 40, 20, more)])).volume);
   }
+});
+
+const softBox = (more) => block(80, 50, 30, { shape: { kind: 'rect', w: 80, h: 50, r: 10 }, ...more });
+const lid = { id: 's', type: 'shell', t: 2, open: ['+Z'] };
+
+test('a shell after one rounded step makes it hollow and spares the rim', () => {
+  for (const round of [1, 2, 6]) {
+    const out = kernel.build(part([softBox({ round }), lid]));
+    clean(out);
+    boxIs(out, [[-40, -25, 0], [40, 25, 30]]);
+    assert.ok(out.volume > 15000 && out.volume < 25000, `round ${round}: ${out.volume}`);
+    near(out.volume, kernel.build(part([softBox({ round, hollow: { t: 2, open: ['+Z'] } })])).volume);
+  }
+});
+
+test('a shell opens the side it names on a rounded step that is turned', () => {
+  const f = block(40, 30, 20, { round: 1 });
+  const want = kernel.build(part([{ ...f, hollow: { t: 2, open: ['-X'] } }])).volume;
+  const out = kernel.build(part([{ ...f, at: [5, 0, 0], rot: { axis: 'Y', deg: 90 } }, lid]));
+  clean(out);
+  near(out.volume, want);
+  const rod = { id: 'rod', type: 'cylinder', op: 'intersect', at: [15, 0, -50], d: 1, h: 100 };
+  const met = kernel.build(part([{ ...f, at: [5, 0, 0], rot: { axis: 'Y', deg: 90 } }, lid, rod]));
+  near(met.volume, PI * 0.25 * 2, 1e-3); // only the floor is left on the way
+  near(met.box[0][2], out.box[0][2], 1e-3);
+});
+
+test('a shell on a rounded body with more steps says to use "hollow"', () => {
+  const boss = { id: 'boss', type: 'cylinder', at: [0, 0, 30], d: 10, h: 5 };
+  const steps = [softBox({ round: 2 }), boss];
+  const out = kernel.build(part([...steps, lid]));
+  assert.deepEqual(out.problems.map((p) => [p.id, p.level]), [['s', 'error']]);
+  assert.match(out.problems[0].text, /"hollow"/);
+  assert.doesNotMatch(out.problems[0].text, /does not fit/);
+  near(out.volume, kernel.build(part(steps)).volume);
+});
+
+test('a shell on a rounded step is made again when that step or a size changes', () => {
+  const p = part([softBox({ round: 'soft' }), { ...lid, t: 'wall' }], { soft: { value: 1, unit: 'mm' }, wall: { value: 2, unit: 'mm' } });
+  const volume = () => {
+    const out = kernel.build(p);
+    clean(out);
+    return out.volume;
+  };
+  const seen = [volume()];
+  p.params.soft.value = 6;
+  seen.push(volume());
+  p.params.wall.value = 3;
+  seen.push(volume());
+  p.features[0].depth = 40;
+  seen.push(volume());
+  assert.equal(new Set(seen.map((v) => v.toFixed(1))).size, 4, seen.join(', '));
+  const fresh = part([softBox({ round: 6, depth: 40, hollow: { t: 3, open: ['+Z'] } })]);
+  near(seen.at(-1), kernel.build(fresh).volume);
 });
 
 // A plate with a 20 x 20 x 15 cover standing on it.

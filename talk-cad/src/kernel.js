@@ -111,7 +111,7 @@ function checkCrossing(sides) {
 }
 
 export function createKernel(r) {
-  // group -> [{ key, made, problems, tools, solid }] after each of its steps in the last build.
+  // group -> [{ key, f, made, problems, tools, solid }] after each of its steps in the last build.
   // `made` is the group's body and springs with what was measured of them, `tools` the step's own shapes to light up,
   // `solid` what the step itself is, to find parts that stick out and springs without room.
   let cache = new Map();
@@ -1078,23 +1078,74 @@ export function createKernel(r) {
   function thin(soft, sharp, f, num, warn) {
     if (!takes(f, 'hollow', warn)) return soft.map(({ solid }) => solid);
     let failed = null;
-    const out = soft.map(({ solid: s, used }, i) => {
+    const out = soft.map((one, i) => {
       try {
-        // Whether the wall fits is far quicker to tell without the rounding.
-        const plain = carve(sharp[i], f, points(f.at, num)[i], num);
-        if (s === sharp[i]) return plain.out;
-        // Rounded edges cannot shrink by their radius or more, but then the space
-        // inside the unrounded solid leaves walls that are thick enough.
-        const made = num(f.hollow.t) < used ? hollow(s, f.hollow, num) : s.cut(plain.space);
-        if (!sound(made) || !(r.measureVolume(made) < r.measureVolume(s) - 1e-6)) throw new Error('the wall does not fit its rounded edges');
-        return made;
+        return thinOne(one, sharp[i], points(f.at, num)[i], f, num);
       } catch (err) {
         failed = reason(err);
-        return s;
+        return one.solid;
       }
     });
     if (failed) warn(`it was left solid: ${failed}`);
     return out;
+  }
+
+  function thinOne({ solid: s, used }, sharp, at, f, num) {
+    // Whether the wall fits is far quicker to tell without the rounding.
+    const plain = carve(sharp, f, at, num);
+    if (s === sharp) return plain.out;
+    // Rounded edges cannot shrink by their radius or more, but then the space
+    // inside the unrounded solid leaves walls that are thick enough.
+    const made = num(f.hollow.t) < used ? hollow(s, f.hollow, num) : s.cut(plain.space);
+    if (!sound(made) || !(r.measureVolume(made) < r.measureVolume(s) - 1e-6)) throw new Error('the wall does not fit its rounded edges');
+    return made;
+  }
+
+  // The sides that "rot" turns into the named ones, or null when it turns them askew.
+  function beforeRot(sides, rot, num) {
+    const dirs = [sides ?? '+Z'].flat().map((o) => axisOf(o).dir);
+    const about = axisOf(rot.axis).dir;
+    const back = -num(rot.deg) * Math.PI / 180;
+    const out = dirs.map((v) => {
+      const turned = add(add(v.map((x) => x * Math.cos(back)), cross(about, v), Math.sin(back)), about, dot(about, v) * (1 - Math.cos(back)));
+      const k = turned.findIndex((x) => Math.abs(x) > 1 - 1e-6);
+      return k < 0 ? null : (turned[k] < 0 ? '-' : '+') + 'XYZ'[k];
+    });
+    return out.includes(null) ? null : out;
+  }
+
+  // Whether a step rounds its solid and is not hollow yet.
+  function onlyRounded(f, num) {
+    if (f.round === undefined || f.round === null || f.hollow || !takes(f, 'round', () => {})) return false;
+    try {
+      return num(typeof f.round === 'object' ? f.round.r : f.round) > 0;
+    } catch {
+      return false; // the step itself reports it
+    }
+  }
+
+  // `earlier` has the steps of the group so far. A rounded rim cannot be opened, so
+  // a body that is one rounded step is made again with "hollow", which spares the rim.
+  function shell(body, f, num, warn, earlier) {
+    const [first] = earlier;
+    if (earlier.length === 1 && onlyRounded(first.f, num) && ![first.f.repeat ?? []].flat().length) {
+      const open = first.f.rot ? beforeRot(f.open, first.f.rot, num) : f.open;
+      const again = { ...first.f, hollow: { t: f.t, open } };
+      const sharp = open === null ? [] : tools(again, num, null, () => {});
+      if (sharp.length === 1) {
+        const [soft] = soften(sharp, again, num, (text) => {
+          if (!first.problems.some((p) => p.text === text)) warn(text);
+        });
+        return place([thinOne(soft, sharp[0], points(again.at, num)[0], again, num)], again, num)[0];
+      }
+    }
+    try {
+      return hollowed(body, f, num).out;
+    } catch (err) {
+      const rounded = earlier.some((e) => onlyRounded(e.f, num));
+      if (!rounded || !(num(f.t) > 0) || !body.faces.some(opening(body, f.open))) throw err;
+      throw new Error('a shell does not work on this body with its rounded edges: put "hollow" on the step that makes the body instead of a shell');
+    }
   }
 
   // ---------- one step ----------
@@ -1113,14 +1164,14 @@ export function createKernel(r) {
 
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
   // fused in, its long round wire would be meshed as finely as the rest every time.
-  function step(body, f, num, warn, keepTool, keepSprings) {
+  function step(body, f, num, warn, keepTool, keepSprings, earlier) {
     if (f.type === 'fillet' || f.type === 'chamfer') {
       if (!body) throw new Error('there is no solid yet');
       return blend(body, f, num, warn);
     }
     if (f.type === 'shell') {
       if (!body) throw new Error('there is no solid yet');
-      return hollowed(body, f, num).out;
+      return shell(body, f, num, warn, earlier);
     }
     const op = f.type === 'hole' ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
@@ -1602,7 +1653,7 @@ export function createKernel(r) {
       let entry = old?.[at]?.key === key && (at === 0 || chain[at - 1] === old[at - 1]) ? old[at] : null;
       if (!entry) {
         if (i > 400) throw new Error('too many steps');
-        entry = { key, made: groups.get(group) ?? { body: null, springs: [] }, problems: [], tools: null, solid: null };
+        entry = { key, f, made: groups.get(group) ?? { body: null, springs: [] }, problems: [], tools: null, solid: null };
         onStep?.(f.id);
         try {
           let { springs } = entry.made;
@@ -1611,7 +1662,7 @@ export function createKernel(r) {
             entry.solid = { id: f.id, key, group, op: f.type === 'hole' ? 'cut' : (f.op ?? 'add'), ...more };
           }, (list) => {
             springs = [...springs, ...list];
-          });
+          }, chain);
           entry.made = { body, springs };
         } catch (err) {
           entry.problems.push({ id: f.id, level: 'error', text: reason(err) });

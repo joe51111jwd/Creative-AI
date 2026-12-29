@@ -66,6 +66,30 @@ export const MACHINES = [
     blind: false,
   },
   {
+    name: 'belt-conveyor',
+    say: 'Make me a small belt conveyor with a hand crank, to carry little things from one end to the other. The rollers at both ends should go around once for each turn of the crank.',
+    wants: [{ joints: 2 }, { ratio: 1 }],
+    blind: false,
+  },
+  {
+    name: 'indexing-table',
+    say: 'I want a round table that moves on by a sixth of a turn at a time and stands still in between. I turn a crank round and round, and each turn of it should move the table on once.',
+    wants: [{ joints: 2 }], // no want tells a sixth of a turn with a stop after it
+    blind: false,
+  },
+  {
+    name: 'walking-toy',
+    say: 'Make a little toy animal that walks on its legs when I turn a crank.',
+    wants: [{ joints: 3 }], // the crank and at least two legs
+    blind: false,
+  },
+  {
+    name: 'rising-stand',
+    say: 'I need a stand for a small lamp that gets 150 mm taller when I turn a handle. When I turn it the other way, it should go down again.',
+    wants: [{ joints: 2 }, { stroke: 150 }],
+    blind: false,
+  },
+  {
     name: 'drill-stand',
     say: 'Make me a bench stand for a drill, with a base, a column and a head that holds the drill. When I pull the lever down, the head should come down by 50 mm.',
     wants: [{ joints: 2 }, { stroke: 50 }],

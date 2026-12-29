@@ -16,6 +16,13 @@ async function type(words) {
   await bench.page.fill('#words', words);
   await bench.page.press('#words', 'Enter');
 }
+// All in one go: a slow computer takes longer to type the next than the page waits before it sends words.
+const typeTogether = (...all) => bench.page.evaluate((sentences) => {
+  for (const words of sentences) {
+    document.querySelector('#words').value = words;
+    document.querySelector('#type').requestSubmit();
+  }
+}, all);
 async function undone() {
   await type('undo');
   await wallIs(3);
@@ -131,8 +138,7 @@ test('with another sentence between the two, the correction goes to Claude', asy
   await type('make the wall 5 mm');
   await wallIs(5);
   const asked = bench.asked.length;
-  await type('the edges look nice and sharp');
-  await type('no, 4 mm');
+  await typeTogether('the edges look nice and sharp', 'no, 4 mm');
   for (let i = 0; i < 90 && bench.asked.length === asked; i++) await wait(100);
   assert.match(bench.asked.at(-1).prompt, /NEW words:\nthe edges look nice and sharp\nno, 4 mm\n/);
   await answered();

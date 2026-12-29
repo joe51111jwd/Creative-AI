@@ -44,6 +44,7 @@ test('things with linked pieces are found by the names people say', () => {
     'Belt or chain drive': [
       'a motor that drives a wheel with a timing belt', 'a chain drive with two sprockets', 'a belt drive', 'a belt-drive', 'a toothed belt', 'a pulley drive', 'a belt and pulleys', 'a roller chain',
     ],
+    Conveyor: ['a conveyor belt', 'a roller conveyor', 'a conveyor', 'two conveyor belts', 'a belt conveyor with a motor', 'a transport belt', 'a conveyor belt with a hand crank', 'a hand crank conveyor', 'a conveyor with a belt and two pulleys'],
     'Crank and piston': ['a piston engine', 'a crank slider', 'a slider-crank', 'the crankshaft', 'a small piston engine', 'a model steam engine',
       'make me a V8 engine', 'a V-6 engine', 'a V twelve engine', 'a V twin', 'a V-twin engine', 'an inline four', 'an inline-4 engine', 'an in-line six engine', 'a straight six engine',
       'a four cylinder engine', 'a 4-cylinder engine', 'a single-cylinder engine', 'make me an engine with four cylinders', 'an engine with 6 cylinders', 'an engine that has two pistons',
@@ -955,6 +956,46 @@ test('tracks take nothing over from a toy car, a cart or a belt drive', () => {
   assert.deepEqual(findAll('', 'a timing belt'), ['Belt or chain drive']);
   assert.deepEqual(findAll('', 'a belt drive with a sprocket'), ['Belt or chain drive']);
   assert.deepEqual(findAll('', 'a tracked robot with a gripper'), ['Vehicle on tracks', 'Gripper']);
+});
+
+test('a conveyor and a belt drive are told apart', () => {
+  for (const said of ['a conveyor belt', 'a roller conveyor']) assert.deepEqual(findAll('', said), ['Conveyor'], said);
+  for (const said of ['a belt drive', 'a belt drive with two pulleys']) assert.deepEqual(findAll('', said), ['Belt or chain drive'], said);
+  assert.deepEqual(findAll('', 'a conveyor belt with a chain drive'), ['Conveyor', 'Belt or chain drive']);
+});
+
+test('a conveyor of the stated sizes keeps its pieces clear, and its belt turns drums and rollers the same way', () => {
+  says('Conveyor', 'The middles of the drums are 0.84 apart, each 0.08 from the end', '1 long, 0.1 high', "The belt's top then stands 0.01 above them", 'bars 0.03 across', 'middle 0.02 below that of the drums', 'both 0.1 across', '0.01 thick',
+    'a flat smooth plate 0.015 thick', 'its top 0.3 mm below', '0.06 from the middle of the driven drum and 0.08 from that of the idler', '0.05 across and as long as the drums', 'at least 0.1 from the middle of a drum',
+    'a block 0.07 long and high', '0.04 longer than itself', 'All axes are "+Y"', 'from 0 to 360 times its ratio', "ratio driven drum's diameter over the other's", 'the carrying rollers if any from there to the idler', 'no tie: each turns freely');
+  const L = 300;
+  const [drum, small, t, end] = [0.1 * L, 0.05 * L, 0.01 * L, 0.42 * L];
+  const rollers = [0.3, 0.2, 0.1, 0, -0.1, -0.2, -0.3].map((x, i) => ({ name: `roller_${i + 1}`, c: [x * L, (drum - small) / 2], d: small }));
+  const round = [{ name: 'driven', c: [end, 0], d: drum }, ...rollers, { name: 'idler', c: [-end, 0], d: drum }];
+  const shape = { kind: 'belt', around: round.map(({ c, d }) => ({ c, d })), t };
+  const belt = { id: 'belt', type: 'extrude', group: 'belt', axis: '+Y', at: [0, -0.1 * L, 0], depth: 0.2 * L, shape };
+  const joints = round.map(({ name, c: [x, z], d }) => ({ id: name, group: name, type: 'hinge', axis: '+Y', at: [x, 0, z], min: 0, max: (360 * drum) / d, now: 0 }));
+  const ties = round.slice(1).map(({ name, d }) => ({ id: `${name}_tie`, joints: ['driven', name], ratio: drum / d }));
+  const turning = round.map(({ name, c: [x, z], d }) => ({ id: name, type: 'cylinder', group: name, axis: '+Y', at: [x, -0.11 * L, z], d, h: 0.22 * L }));
+  const part = { ...emptyPart(), features: [...turning, belt], joints, ties };
+  assert.deepEqual(linkageProblems(part), []);
+  assert.deepEqual(beltProblems(part), []);
+  assert.equal(beltProblems({ ...part, ties: ties.slice(1) }).length, 1);
+
+  const { values, stuck } = drive(mechanismOf(part), Object.fromEntries(joints.map((j) => [j.id, 0])), 'driven', 90);
+  assert.equal(stuck, null);
+  for (const { name, d } of round) near(values[name] * d, 90 * drum);
+  // The top of the drum starts towards +X.
+  assert.ok(pointAt([turns('driven', [0, 1, 0], [0, 0, 0])], { driven: 5 }, 'driven', [0, 0, drum / 2])[0] > 0);
+
+  const ends = beltOutline(shape, Number).outer.sides.map(({ to }) => to[1]);
+  near(Math.max(...ends), 0.05 * L + 0.01 * L);
+  near(Math.min(...ends), -0.06 * L);
+  const [bedLow, barHigh, barLow] = [drum / 2 - 0.3 - 0.015 * L, -0.005 * L, -0.035 * L];
+  assert.ok(barHigh < bedLow && barHigh < drum / 2 - small && barLow > -drum / 2);
+  // The idler still clears the bed and the first roller when it is moved all the way in, and its slot stays inside the side frame.
+  assert.ok(0.08 * L - 0.02 * L > drum / 2 && Math.hypot(0.1 * L - 0.02 * L, (drum - small) / 2) > (drum + small) / 2);
+  assert.ok((0.07 + 0.04) / 2 < 0.08 && 0.07 < 0.1);
 });
 
 test('a telescoping pole gets a gap, an overlap, stops and slides on each other', () => {

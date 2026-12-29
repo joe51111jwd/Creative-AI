@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scopeOf, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -2847,4 +2847,25 @@ test('the whole part is scaled, whatever the source of its sizes, but no angle o
   assert.deepEqual(p.motion.moves.map((m) => m.to), [90, 20]);
   assert.deepEqual(p.ties[0].at, [45, 0, 0]);
   assert.ok(Math.abs(p.ties[1].ratio - was.ties[1].ratio / 2) < 1e-8);
+});
+
+test('a saved file keeps the letters and digits of every language in its name', () => {
+  const names = {
+    'Shelf bracket': 'shelf-bracket.stl',
+    'Ständer': 'ständer.stl',
+    'Sta\u0308nder': 'st\u00e4nder.stl',
+    'Café cup': 'café-cup.stl',
+    'Ø 12 Rør': 'ø-12-rør.stl',
+    'Держатель полки': 'держатель-полки.stl',
+    '书架支架 2': '书架支架-2.stl',
+    'हिन्दी': 'हिन्दी.stl',
+    'a/b:c': 'a-b-c.stl',
+    'a\\b*c?d"e<f>g|h': 'a-b-c-d-e-f-g-h.stl',
+    ' -- (Lid) -- ': 'lid.stl',
+    '../..': 'part.stl',
+    '❤️': 'part.stl',
+    '': 'part.stl',
+  };
+  for (const [name, file] of Object.entries(names)) assert.equal(fileName({ name }, 'stl'), file, name);
+  assert.equal(fileName(undefined, 'step'), 'part.step');
 });

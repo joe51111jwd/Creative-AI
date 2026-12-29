@@ -281,8 +281,8 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
 
   const every = (ms, run) => now.timers.push(setInterval(run, ms));
   const press = (e) => {
-    const el = e.target.closest?.('button, a, summary, label, select, [data-side]');
-    if (el) now?.pressed?.(el.id || el.dataset.view || el.dataset.save || el.dataset.side || '', el.textContent.trim().slice(0, 60));
+    const el = e.target.closest?.('button, a, summary, label, select');
+    if (el) now?.pressed?.(el.id || el.dataset.view || el.dataset.save || '', el.textContent.trim().slice(0, 60));
   };
   const watchers = {
     error: (e) => now.event('error', { where: 'page', text: e.message, at: `${e.filename}:${e.lineno}`, stack: e.error?.stack }),

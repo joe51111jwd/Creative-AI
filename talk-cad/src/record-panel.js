@@ -1,18 +1,19 @@
-// The recording side of the screen: what is being captured right now, what to
-// show next so the shape is all there, and the sessions kept so far.
+// The recording side of the screen: what is being captured right now, which
+// sides have been seen, and the sessions kept so far.
 import { sideShown } from './sides.js';
 import { trace } from './trace.js';
 
 const SHOW = [
-  ['front', 'Front', 'Say what the part is, then show its front.'],
-  ['back', 'Back', 'Turn it round. Show the back.'],
-  ['left', 'Left side', 'Show the left side.'],
-  ['right', 'Right side', 'Show the right side.'],
-  ['top', 'Top', 'Tip it to show the top.'],
-  ['bottom', 'Bottom', 'Now the bottom.'],
-  ['edge', 'Edge-on', 'Hold it edge-on, to show how thick it is and where it bends.'],
-  ['details', 'Holes, slots, steps', 'Bring each hole, slot and step up close, one at a time.'],
+  ['front', 'Front'],
+  ['back', 'Back'],
+  ['left', 'Left side'],
+  ['right', 'Right side'],
+  ['top', 'Top'],
+  ['bottom', 'Bottom'],
+  ['edge', 'Edge-on'],
+  ['details', 'Holes, slots, steps'],
 ];
+const GUIDE = 'Turn it slowly all the way round, then bring holes and small details up close.';
 const time = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const bytes = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
 const el = (tag, props = {}, ...kids) => {
@@ -24,7 +25,6 @@ const el = (tag, props = {}, ...kids) => {
 export function createRecordPanel({ recorder, building, onBuild, onDevice, onGuide, onSide, onStop }) {
   const box = document.getElementById('record');
   let live = null; // the parts that change while recording
-  let seen = new Set();
 
   // ---------- before ----------
 
@@ -48,19 +48,14 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
 
   // ---------- during ----------
 
-  function guide() {
-    const next = SHOW.find(([id]) => !seen.has(id));
-    onGuide(next ? next[2] : 'That is every side. Press Stop, or show anything else that matters.');
-    live.sides.forEach((b) => {
-      b.setAttribute('aria-pressed', String(seen.has(b.dataset.side)));
-      b.classList.toggle('next', b.dataset.side === next?.[0]);
-    });
-  }
   function side(id, by, cause) {
-    seen.add(id);
+    const entry = live.sides.find((li) => li.dataset.side === id);
+    if (!entry.classList.contains('seen')) {
+      entry.classList.add('seen');
+      entry.append(el('span', { className: 'aloud-only' }, ', seen'));
+    }
     trace('side', { side: id, by }, cause);
-    if (!building()) guide();
-    if (by !== 'said next') onSide(id); // "next" names no side
+    onSide(id);
   }
   function mark(cause) {
     const id = trace('mark', {}, cause);
@@ -71,7 +66,6 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   }
 
   async function started(stream) {
-    seen = new Set();
     const fact = (name) => {
       const value = el('dd', {}, '…');
       facts.append(el('dt', {}, name), value);
@@ -89,19 +83,19 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.select = el('select', { ariaLabel: 'Camera', onchange: () => onDevice(live.select.value) });
     live.picture.replaceChildren(live.camera, live.select, (live.tip = el('p', { className: 'where' })));
     live.sides = SHOW.map(([id, name]) => {
-      const b = el('button', { onclick: () => side(id, 'pressed') }, name);
-      b.dataset.side = id;
-      return b;
+      const li = el('li', {}, name);
+      li.dataset.side = id;
+      return li;
     });
     box.replaceChildren(
       el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), el('span', { className: 'grow' }), live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
-      el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), el('div', { className: 'sides' }, ...live.sides),
+      el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), el('ul', { className: 'sides' }, ...live.sides),
         el('h2', {}, 'Being recorded'), facts));
     const [track] = stream.getVideoTracks();
     limits(track);
     const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
     live?.select.replaceChildren(...cameras.map((c) => el('option', { value: c.deviceId, selected: c.deviceId === track.getSettings().deviceId }, c.label || 'Camera')));
-    if (!building()) guide();
+    if (!building()) onGuide(GUIDE);
   }
   // The picture may still be starting when this first runs.
   function limits(track) {
@@ -166,10 +160,6 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     started, stats, finishing, saving, stopped, mark,
     heard(plain, cause) {
       if (!live) return;
-      if (/^(next|next side|next one)$/.test(plain)) {
-        const next = SHOW.find(([id]) => !seen.has(id));
-        return next && side(next[0], 'said next', cause);
-      }
       const shown = sideShown(plain);
       if (shown) side(shown, 'said', cause);
     },

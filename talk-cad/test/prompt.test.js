@@ -280,3 +280,9 @@ test('a reload keeps every sentence Claude is reminded of', () => {
   assert.match(earlier(kept), /^Earlier:\nPerson: Yeah\n/);
   assert.deepEqual(talkToKeep(talk.slice(0, 5)), talk.slice(0, 5));
 });
+
+test('Claude is told never to ask which side is being shown', () => {
+  const ask = buildPrompt({ part: emptyPart() }).split('\n').find((l) => l.startsWith('{"ask"'));
+  assert.match(ask, /Never ask them to say or press which side they are showing/);
+  assert.match(ask, /may still ask them to turn the part over or to open it/);
+});

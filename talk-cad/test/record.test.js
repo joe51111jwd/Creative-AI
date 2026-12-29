@@ -13,21 +13,29 @@ const read = (id, file) => readFileSync(path.join(HOME, id, file), 'utf8');
 const events = (id) => read(id, 'events.ndjson').trim().split('\n').map((l) => JSON.parse(l));
 const recording = () => until(() => document.querySelector('.clock')?.textContent > '0:00');
 
+// The list may name the sides. Nothing else may, and none of them can be pressed.
+async function namesNoSide() {
+  assert.equal(await bench.page.locator('.sides li').count(), 8);
+  assert.equal(await bench.page.locator('#record :is(button, a, [role=button])').filter({ hasText: /front|back|left|right|top|bottom|edge|next/i }).filter({ hasNotText: 'Stop' }).count(), 0);
+  assert.doesNotMatch(await text('#ask-text'), /\b(front|back|left|right|top|bottom|edge)\b/i);
+}
+
 test('one press records, and the screen says what is being kept', async () => {
   await bench.page.click('#start');
   await recording();
   await until(() => /Being written down/.test(document.querySelector('#record').textContent));
   assert.match(await text('#record'), /frames a second/);
-  assert.match(await text('#ask-text'), /show its front/);
+  assert.match(await text('#ask-text'), /^Turn it slowly all the way round/);
+  await namesNoSide();
 });
 
 test('words, sides and marks are kept', async () => {
   await speak('It is an L shaped bracket with two holes in the bottom.');
   await wait(1200);
   await speak('this is the back');
-  await until(() => document.querySelector('[data-side=back]').getAttribute('aria-pressed') === 'true');
-  await bench.page.click('[data-side=front]');
-  await until(() => /left side/.test(document.querySelector('#ask-text').textContent));
+  await until(() => document.querySelector('[data-side=back]').textContent === 'Back, seen');
+  assert.equal(await bench.page.locator('.sides .seen').count(), 1);
+  await namesNoSide();
   await bench.page.keyboard.press('m');
   await speak("That's wrong.");
   await until(() => /\(2\)/.test(document.querySelector('#mark').textContent));
@@ -46,6 +54,7 @@ test('stopping saves a complete session', async () => {
   assert.ok(summary.camera.fps > 15, `camera at ${summary.camera.fps}`);
   assert.ok(summary.per_second.stills > 1 && summary.per_second.stills < 2.6, `${summary.per_second.stills} stills a second`);
   assert.equal(summary.events.mark, 2);
+  assert.deepEqual(all.filter((e) => e.type === 'side').map((e) => [e.side, e.by]), [['back', 'said']]);
   for (const film of summary.films) assert.ok(statSync(path.join(HOME, id, film.file)).size > 50000, film.file);
   assert.deepEqual(summary.films.map((f) => f.file.split('-')[0]).sort(), ['camera', 'screen']);
   // Every still an event names is a real picture.
@@ -165,6 +174,22 @@ test('the notes can be read and changed while watching back', async () => {
   await until(() => document.querySelector('#name').value === 'Left shelf bracket');
   assert.equal(await page.inputValue('#notes'), 'Both holes go right through.');
   assert.deepEqual(await titles(), want);
+});
+
+test('building live asks for no side either, and a side they name is still ticked', async () => {
+  const { page } = bench;
+  await page.goto(new URL('./', page.url()).href);
+  await page.getByLabel('Only record, do not build').uncheck();
+  await page.click('#start');
+  await recording();
+  await namesNoSide();
+  await speak('this is the back');
+  await until(() => document.querySelector('[data-side=back]').textContent === 'Back, seen');
+  await namesNoSide();
+  await page.click('#stop-recording');
+  await until(() => /Watch it back|Press to stop now/.test(document.querySelector('#record').textContent));
+  if (await page.locator('#stop-recording').count()) await page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
 });
 
 test('another website cannot use the recorder', async () => {

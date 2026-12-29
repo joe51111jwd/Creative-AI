@@ -976,6 +976,11 @@ test('a quick request adds what is named and missing, and never announces that s
   assert.doesNotMatch(rule(5), /tak(e|ing)|remov/);
 });
 
+test('a quick request says how to place a cut so that it can be seen', () => {
+  const cut = QUICK_GUIDE.split('\n').find((l) => l.startsWith('"op":"cut"'));
+  assert.match(cut, /grooves, slots, pockets and openings\. .*outer face that no other step covers, .*axis point into the part, .*big enough to see/);
+});
+
 test('the steps shown to a quick request can be built', async () => {
   const part = emptyPart();
   const steps = QUICK_GUIDE.split('\n').filter((l) => l.startsWith('{"id","type"')).map((l) => l.split('  ')[0]);

@@ -140,7 +140,7 @@ STEPS
 {"id","type":"extrude","op":"add","axis":"+Z","at":[x,y,z],"depth":5,"shape":{"kind":"rect","w":20,"h":10,"r":2}}  A box. It starts at "at" and grows along axis (+X -X +Y -Y +Z -Z). The shape is centred on "at"; w and h run along X and Y for a Z axis, X and Z for a Y axis, Y and Z for an X axis. "r" rounds its corners and may be left out.
 {"id","type":"cylinder","op":"add","axis":"+Z","at":[x,y,z],"d":10,"h":20}  "at" is the centre of the end it starts from.
 {"id","type":"hole","axis":"-Z","at":[x,y,z],"d":4,"depth":"through"}  "at" is on the surface where the drill goes in, axis is the way it goes in, depth is "through" or a number.
-"op":"cut" takes the box or cylinder away instead: use it for slots, pockets and openings. Start a cut on the surface and let its axis point into the part. Something added has to touch the part, so let it reach 1 mm into it. The rest of it has to stand clear of the part and be big enough to see: a rib between two walls fills most of the corner between them.
+"op":"cut" takes the box or cylinder away instead: use it for grooves, slots, pockets and openings. Start a cut on an outer face that no other step covers, let its axis point into the part, and make it big enough to see: at least 3 mm wide and 2 mm deep. Something added has to touch the part, so let it reach 1 mm into it. The rest of it has to stand clear of the part and be big enough to see: a rib between two walls fills most of the corner between them.
 "at" may be a list of positions, for several of the same: "at":[[-20,0,5],[20,0,5]].
 When the step it sits on or cuts into has a "group", give the new step the same "group". When that step has none, leave "group" out: the id of a step is not a group. Steps with "off":true are hidden: leave them alone.
 

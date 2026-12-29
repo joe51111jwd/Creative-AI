@@ -117,6 +117,14 @@ test('Claude is asked which photos do not show the part, except when it has to b
   for (const task of ['rough', 'words', 'repair']) assert.doesNotMatch(now(task), /"empty"/, task);
 });
 
+test('a check may take steps away, but not what the person set or removed', () => {
+  const now = buildPrompt({ part: emptyPart(), task: 'check' }).split('---- NOW ----')[1];
+  assert.match(now, /remove every step that is not on the real part/);
+  assert.match(now, /send a better body under the same id and remove the patches/);
+  assert.match(now, /Keep every size that is "said", "ruler", "tap" or "typed"/);
+  assert.match(now, /Leave what the person hid or removed by hand as it is/);
+});
+
 test('Claude is asked which side each photo shows, except when it has to be quick', () => {
   const prompt = (task) => buildPrompt({ part: emptyPart(), task }).split('---- NOW ----');
   for (const task of ['fill', 'look', 'check']) assert.match(prompt(task)[1], /every photo that shows the part, .* in a \{"seen"\} line right after \{"say"\}/, task);

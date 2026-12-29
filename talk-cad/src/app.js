@@ -23,6 +23,7 @@ const QUIET = 100; // pause after a phrase before Claude is asked: only finished
 const PATIENCE = 2500; // longest wait for someone who keeps talking
 const IDLE_LOOKS = 4; // looks in a row that change nothing before waiting for the person
 const MOST_LOOKS = 60; // sides modelled without a word, per part
+const MANY_STEPS = 6; // steps changed before the model is compared with the pictures again
 const SETTLE = 800; // from keeping a new side to studying it
 const BETWEEN = 3000; // from one look to the next
 const ASKS = 8; // how many of its own questions Claude is reminded of
@@ -87,7 +88,8 @@ let shots = []; // pictures for words not yet sent
 let lately = []; // the last pictures taken with a sentence, sent or not
 let adding = 0; // photos still being opened, which are asked about together
 let shown = new Map(); // the last pictures of each side they named while showing it
-const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0 });
+// steps: how many answers have changed since the last comparison; changed: whether a size or a step has at all
+const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed: false, sideFirst: false });
 let auto = noLooks();
 let playing = 0;
 let shelved = null; // the person's own part while the example plays
@@ -237,6 +239,7 @@ function edit(change, ghosts = [], theirs = 'after that change') {
   edits++;
   remember(clone(s.part));
   change();
+  if (theirs === SIZED) auto.changed = true;
   rebuild(ghosts, why, false, theirs);
   draw();
   save();
@@ -452,6 +455,7 @@ function schedule() {
 
 // The newest kept side that was not studied yet.
 const waiting = () => camera.views.findLast((v) => !v.sent);
+const comparable = () => s.part.features.length > 0 && camera.views.length >= 3;
 const newPhotos = () => camera.views.filter((v) => v.added && !v.sent);
 // Whether a picture that is sent stands for this kept side too. Without a live camera
 // each photo was picked by hand, so one that looks much like another still goes itself.
@@ -460,6 +464,7 @@ const shows = (shot, side) => shot === side || ((camera.stream || !side.added ||
 // Showing a new side is enough: Claude models it unprompted, even mid-phrase,
 // since words can overtake it. Once a few sides are in and nothing new comes, it
 // waits for a quiet moment and checks the shape against all of them, one time per part.
+// After many changed steps a check goes before the waiting sides, and then a side goes first again.
 // Looks that keep changing nothing stop until the person asks for something.
 // Without a live camera only added photos count, and those go on until all were sent.
 function sawSomething() {
@@ -468,19 +473,21 @@ function sawSomething() {
   if (failedTask || !(camera.stream || owed || photo)) return; // sides kept before the camera dropped out still count
   // Timed from the side that has waited longest, or each new one would put the look off again.
   const side = photo || camera.views.find((v) => !v.sent);
-  const fresh = owed || photo || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
-  if (!fresh && (auto.checked || !s.part.features.length || camera.views.length < 3)) return;
+  const look = owed || photo || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
+  const due = !owed && !auto.over && auto.steps >= MANY_STEPS && comparable() && !(look && auto.sideFirst);
+  const fresh = look && !due;
+  if (!fresh && !due && (auto.checked || !comparable())) return;
   auto.timer = setTimeout(() => {
     const since = Date.now() - auto.last;
-    if (turn || aside || (adding && !camera.stream) || (!owed && (s.talk.some((t) => t.fresh) || since < (fresh ? BETWEEN : 9000)))) return sawSomething();
-    if (!fresh && midPhrase()) return sawSomething();
+    if (turn || aside || (adding && !camera.stream) || (!owed && (s.talk.some((t) => t.fresh) || since < (fresh || due ? BETWEEN : 9000)))) return sawSomething();
+    if (!fresh && !due && midPhrase()) return sawSomething();
     auto.last = Date.now();
     if (fresh) {
       auto.count++;
       auto.idle++; // until it changes something
     }
     ask(fresh ? 'look' : 'check', true);
-  }, owed ? RETRY : fresh ? Math.max(RETRY, side.kept + SETTLE - Date.now()) : 4000);
+  }, owed || due ? RETRY : fresh ? Math.max(RETRY, side.kept + SETTLE - Date.now()) : 4000);
 }
 
 async function rememberSide(side, picture) {
@@ -628,7 +635,9 @@ async function ask(task, unprompted = false) {
   if (task !== 'talk') dropAside();
   leaveExample();
   problem('');
-  if (task === 'check') auto.checked = true;
+  const { steps, changed } = auto;
+  const early = task === 'check' && unprompted && steps >= MANY_STEPS;
+  if (task === 'check') Object.assign(auto, { checked: true, steps: 0, changed: false, sideFirst: true });
   waitingSince = 0;
   failedTask = null;
   const wanted = task;
@@ -639,9 +648,11 @@ async function ask(task, unprompted = false) {
   if (task === 'look' && owed) task = 'fill';
   if (building && blank && (task === 'talk' || (task === 'look' && !auto.begun))) task = 'rough';
   if (building && task === 'talk') task = 'words';
+  if (task === 'look' || task === 'fill') auto.sideFirst = false;
   const quick = task === 'rough' || task === 'words';
   const mine = (turn = {
     task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), errors: [], ask: null, said, edits, report: null,
+    uncompared: task === 'check' && { steps, changed },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
     turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
   });
@@ -667,6 +678,7 @@ async function ask(task, unprompted = false) {
       dropAside();
       return sawSomething();
     }
+    if (mine === turn) notCompared(mine);
     failedTask = wanted;
     if (e.code === 'usage_limit') unblock(); // it is signed in after all
     if (!block(e.code)) problem(errorCopy(e), true);
@@ -684,7 +696,8 @@ async function ask(task, unprompted = false) {
     if (!quick) {
       // The rest of the photos get their look, whatever this one changed or found empty.
       if (!camera.stream && pics.some((p) => p.shot?.added && !p.shot.sent)) auto.idle = 0;
-      for (const v of camera.views) if (pics.some((p) => p.shot && shows(p.shot, v))) v.sent = true;
+      // A check that went before the waiting sides leaves them their look.
+      if (!early) for (const v of camera.views) if (pics.some((p) => p.shot && shows(p.shot, v))) v.sent = true;
     }
     if (task === 'rough') auto.begun = true;
     if (!mine.stopped && task !== 'words') owed = task === 'rough' && s.part.features.length ? mine.before : null;
@@ -859,9 +872,17 @@ async function land(mine) {
   draw();
 }
 
+// A check that was cut short has compared nothing, so what it was for still counts.
+function notCompared(mine) {
+  if (!mine?.uncompared) return;
+  auto.steps += mine.uncompared.steps;
+  auto.changed ||= mine.uncompared.changed;
+}
+
 function dropAside() {
   const was = aside;
   aside = null;
+  notCompared(was);
   was?.stop.abort();
   was?.free?.();
 }
@@ -921,6 +942,7 @@ function take(given, mine) {
   const line = asTheyLeftIt(given, mine);
   if (!line) return;
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
+  const had = s.part.features.length;
   const old = s.part.params[line.param];
   const res = applyLine(s.part, line);
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
@@ -967,6 +989,11 @@ function take(given, mine) {
   }
   if (res.kind === 'param') mine.sized.add(res.name); // chosen knowing the new scale, also when it stays the same
   if (!res.changed) return;
+  if (mine.task !== 'check') { // what a check mends needs no check of its own
+    const isStep = res.kind === 'feature' || (res.kind === 'remove' && s.part.features.length < had);
+    if (isStep) auto.steps++;
+    if (isStep || res.kind === 'param') auto.changed = true;
+  }
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
   if (res.kind === 'feature' || res.kind === 'joint') mine.touched.add(res.id);
   const resized = res.kind === 'param' && !res.isNew ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized)] : [];
@@ -985,6 +1012,7 @@ function stopTurn() {
   clearTimeout(tryTimer);
   clearTimeout(auto.timer);
   turn?.stop.abort();
+  notCompared(turn);
   turn = null;
   dropAside();
   s.talk.forEach((t) => delete t.fresh);
@@ -1270,7 +1298,8 @@ async function finishRecording() {
 
 // What they said last is still being modelled when they press Stop, so that is
 // let finish, and is in the recording. So are the last sides they showed: those
-// not studied yet get one look together. Pressing again stops at once.
+// not studied yet get one look together. Then the model is compared with the pictures
+// once, if it has changed since the last time. Pressing again stops at once.
 let finishing = false;
 const behind = () => building && !failedTask && (turn || aside || owed || s.talk.some((t) => t.fresh));
 const unseen = () => building && claude && !failedTask && s.part.features.length > 0 && camera.views.some((v) => !v.sent);
@@ -1288,6 +1317,10 @@ async function catchUp(lastWords) {
   await settled();
   if (finishing && !behind() && unseen()) {
     ask('look', true);
+    await settled();
+  }
+  if (finishing && !behind() && building && claude && !failedTask && auto.changed && comparable() && Date.now() < end) {
+    ask('check', true);
     await settled();
   }
   if (!finishing) return true; // the second press is doing the rest

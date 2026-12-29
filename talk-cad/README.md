@@ -4,7 +4,7 @@ Hold a real part up to the camera, turn it around, put a ruler on it and say wha
 
 - **Watch it build:** a rough shape is up a few seconds after your first words. Each thing you say changes it at once, and the details from the pictures are worked in while you go on talking.
 - **Say it:** "It's a bracket, sixty millimetres wide, four mil plate, two six mil holes forty apart."
-- **Show it:** new sides are noticed and modelled as you turn the part, even if you say nothing. Once a few sides are in, the shape is checked against all of them. After four looks in a row that change nothing it waits until you say something or press **Model this view**.
+- **Show it:** new sides are noticed and modelled as you turn the part, even if you say nothing. Once a few sides are in, the shape is checked against all of them. It is checked again after every six changed steps, and once when you press Stop if the model has changed since. After four looks in a row that change nothing it waits until you say something or press **Model this view**.
 - **Measure it:** lay a ruler on the part and Claude reads it, or freeze the picture and drag marks for a more careful reading.
 - **Fix it:** say "make the wall three millimetres", or type over any size. "Undo" and "check it" work by voice too.
 - **Turn it:** press Front, Top, Side, Back, Left or Bottom under the 3D view, or say "show me the back" or "show me the underside". While recording it also turns by itself to the side you say you are showing, as in "let's check out the bottom".

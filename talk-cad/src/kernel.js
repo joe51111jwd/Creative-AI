@@ -10,6 +10,7 @@ import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
 import { coneOf, gearOutline, PLAY as GEAR_PLAY, rackOutline as barOutline } from './gear.js';
 import { gearTooth, rackOutline, ringSpace } from './gear-tooth.js';
+import { findTight } from './fit.js';
 import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
@@ -9876,8 +9877,8 @@ export function createKernel(r) {
     return again.length && !again.some(isSliver) ? { joined: out, shared: again } : null;
   }
 
-  // The round wall that a face is a part of: { at, dir, rad }, with `low` and `high` along `dir` from `at`, whether it goes
-  // all the way `round`, and whether it is the wall of a `bore`. Null for any other face.
+  // The round wall that a face is a part of: { at, dir, rad }, with `low` and `high` along `dir` from `at`, how far round it
+  // goes as `turn`, whether that is all the way `round`, and whether it is the wall of a `bore`. Null for any other face.
   function roundWall(face) {
     if (face.geomType !== 'CYLINDRE') return null;
     const made = [];
@@ -9893,7 +9894,7 @@ export function createKernel(r) {
       const spot = face.pointOnSurface(0.5, 0.5);
       const off = add(spot.toTuple(), at, -1);
       const bore = dot(face.normalAt(spot).toTuple(), add(off, dir, -dot(off, dir))) < 0;
-      return { at, dir, rad: cylinder.Radius(), low: vMin, high: vMax, round: uMax - uMin > 2 * Math.PI - 1e-6, bore };
+      return { at, dir, rad: cylinder.Radius(), low: vMin, high: vMax, turn: uMax - uMin, round: uMax - uMin > 2 * Math.PI - 1e-6, bore };
     } finally {
       for (const x of made) x.delete();
     }
@@ -10878,6 +10879,24 @@ export function createKernel(r) {
     }
   }
 
+  // Finds the pins that a hinge turns in a hole without room for it. What was bought has its real size, so its walls are left out.
+  function* findNoRoom(groups, chains, told, part) {
+    if (!part.joints?.length) return [];
+    const wallsIn = (solids) => solids.flatMap((s) => s.faces).flatMap((face) => roundWall(face) ?? []);
+    const pieces = [...groups].filter(([group, made]) => !part.aside?.includes(group) && made.body?.solids.length).map(([group, made]) => ({
+      group,
+      walls: () => made.walls ??= (() => {
+        const bought = wallsIn((chains.get(group) ?? []).flatMap(({ f, solid }) => (solid && isBought(f) ? solid.solids() : [])));
+        return wallsIn(made.body.solids).filter((w) => !bought.some((b) => b.bore === w.bore && Math.abs(b.rad - w.rad) < TOL && sameAxis(b, w)));
+      })(),
+    }));
+    try {
+      return yield* findTight(part, pieces, (a, b) => told.has(bothOf(a, b)));
+    } catch {
+      return []; // the faces cannot be read, and the part itself is fine
+    }
+  }
+
   // The ids of the edges where a body runs on without a crease: both faces beside the edge, or
   // both ends of one face that closes on itself, look the same way all along it.
   function smoothEdges(faces) {
@@ -11430,7 +11449,7 @@ export function createKernel(r) {
   }
 
   // Compares the finished bodies of every two groups, before the joints turn them, but not
-  // those in `told`. Springs are left to findSunkSprings(). Pauses as findSticking() does.
+  // those in `told`, which gets the ones it reports too. Springs are left to findSunkSprings(). Pauses as findSticking() does.
   // A pocket is made for a piece without its text, so there the piece is compared without it too.
   function* findRunThrough(groups, chains, told, num) {
     const found = [];
@@ -11462,6 +11481,7 @@ export function createKernel(r) {
           const volume = shared.volume.toLocaleString('en-US', { maximumSignificantDigits: 2 });
           const deep = +shared.deep.toFixed(1);
           found.push({ id: null, level: 'warning', kind: 'overlap', groups: [group, other], overlap: { groups: [group, other], deep }, text: `"${group}" and ${other ? `"${other}"` : 'the fixed body'} run through each other by about ${deep} mm along ${shared.axis}, ${volume} mm3` });
+          told.add(bothOf(group, other));
         }
         if (fresh) yield;
       }
@@ -12157,6 +12177,7 @@ export function createKernel(r) {
           ...yield* findLooseLetters(chains, groups),
           ...yield* findFloating(groups, part),
           ...yield* findAstray(groups, part),
+          ...yield* findNoRoom(groups, chains, told, part),
         ];
       };
     }

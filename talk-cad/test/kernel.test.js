@@ -8234,6 +8234,12 @@ test('a pocket for a hollow box with rounded corners leaves the gap all round it
   pocketRound([roundedTray([])], { away: besideTray, close: [...inTrayGap, ...inside] });
 });
 
+test('a pocket for a hollow box with a hole in its floor has room for the rib that stands in it', () => {
+  const drain = { id: 'drain', type: 'hole', group: 'tray', axis: '-Z', at: [12, 0, 12], d: 20, depth: 'through' };
+  const rib = { id: 'rib', type: 'extrude', group: 'tray', axis: '+Z', at: [0, 0, 11], depth: 10, shape: { kind: 'rect', w: 2, h: 30 } };
+  pocketRound([roundedTray(['+Z']), drain, rib], { away: [...besideTray, [1.45, 0, 18], [0, 0, 21.45]], close: [...inTrayGap, [1.35, 0, 18], [0, 0, 21.35], [12, 0, 11]] });
+});
+
 test('a pocket for a rounded box counts its later steps, and a shell as well as a hollow', () => {
   const knob = { id: 'knob', type: 'cylinder', group: 'tray', axis: '+X', at: [24, 0, 30], d: 8, h: 8 };
   pocketRound([roundedTray(['+Z']), knob], { away: [[32.45, 0, 30], [30, 4.45, 30], [0, 0, 30]], close: [[32.35, 0, 30], [30, 4.35, 30]] });
@@ -8429,6 +8435,39 @@ test('a pocket for a piece made hollow with a shell is that of the filled piece'
   clean(out);
   assert.equal(solids.length, 2);
   near(taken, inTray(boxTray(0)).taken, 1e-3);
+});
+
+// The part with a piece in it that the pocket is for: what is left of the block, how many solids there are and how long it took.
+const inCase = (own, piece, ...later) => {
+  const from = now();
+  const out = own.build(part([block(80, 50, 40, { shape: { kind: 'rect', w: 80, h: 50, r: 8 } }), { id: 'egg', type: 'sphere', group: 'egg', at: [0, 0, 34], ...piece }, ...later, pocketFor('egg', { gap: 0.3 })]), { later: true });
+  const seconds = minus(now(), from).processor / 1000;
+  clean(out);
+  assert.deepEqual(look(own), []);
+  const solids = own.body().solids.toSorted((x, y) => y.boundingBox.width - x.boundingBox.width);
+  assert.equal(solids.length, 2);
+  return { left: measureVolume(solids[0]), seconds };
+};
+const CLOSED = { hollow: { t: 2, open: [] } };
+
+test('a pocket for an egg that is hollow and closed is that of the solid egg, in less than four seconds', async (t) => {
+  const own = await loadKernel();
+  for (const size of [[50, 30, 24], [30, 30, 60]]) {
+    const { left, seconds } = inCase(own, { size, ...CLOSED });
+    t.diagnostic(`${size}: ${seconds.toFixed(2)} s of processor time`);
+    assert.ok(seconds < 4, `${size}: ${seconds} s`);
+    near(left, inCase(own, { size }).left, 1e-3);
+  }
+});
+
+test('a pocket for a closed egg that a later cut opens is that of the whole egg, as for a ball', () => {
+  const cut = (more) => ({ id: 'cut', type: 'extrude', group: 'egg', op: 'cut', axis: '+Z', depth: 40, ...more });
+  const slit = cut({ at: [0, 0, 38], shape: { kind: 'circle', d: 6 } });
+  const half = cut({ at: [0, 0, 34], shape: { kind: 'rect', w: 90, h: 90 } });
+  for (const size of [[50, 30, 24], [30, 30, 30]]) {
+    const { left } = inCase(kernel, { size });
+    for (const step of [slit, half]) near(inCase(kernel, { size, ...CLOSED }, step).left, left, 1e-3);
+  }
 });
 
 test('a peg that comes after the pocket stands up into the tray', () => {

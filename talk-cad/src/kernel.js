@@ -8002,8 +8002,9 @@ export function createKernel(r) {
     return null;
   }
 
-  // One solid larger all round by the gap, or null.
-  function largerSolid(solid, gap) {
+  // One solid larger all round by the gap, or null. Closed spaces inside it do not count, and are slow to measure to.
+  function largerSolid(hollow, gap) {
+    const solid = shellsOf(hollow).length > 1 ? closed(outerShell(hollow)) : hollow;
     const straight = largerStraight(solid, gap);
     if (straight) return straight;
     const out = offsetSolid(solid, gap);
@@ -8355,7 +8356,22 @@ export function createKernel(r) {
   // The faces through which a shallow cut comes in, of what it takes away: straight in from anywhere on those is a
   // floor within SHALLOW, and nothing lies further from them. Null when it is deeper, or goes through a thin wall.
   function mouthsOf(faces) {
-    const all = faces.flatMap(({ triangles, on }) => triangles.map((triangle) => ({ triangle, on })));
+    const all = faces.flatMap(({ triangles, on }) => triangles.map((triangle) => ({ triangle, on, box: boxOfPoints(triangle) })))
+      .sort((a, b) => a.box[0][0] - b.box[0][0]);
+    const wide = all.reduce((most, { box }) => Math.max(most, box[1][0] - box[0][0]), 0);
+    // Those near the first stretch of a ray, as what it meets further on is no floor. They are in the order of where they start along X.
+    const nearRay = (from, way) => {
+      const box = boxOfPoints([from, add(from, way, SHALLOW + TOL)]);
+      let [first, end] = [0, all.length];
+      while (first < end) {
+        const half = (first + end) >> 1;
+        if (all[half].box[0][0] < box[0][0] - wide - TOL) first = half + 1;
+        else end = half;
+      }
+      const near = [];
+      for (let i = first; i < all.length && all[i].box[0][0] < box[1][0] + TOL; i++) if (overlap(all[i].box, box)) near.push(all[i]);
+      return near;
+    };
     const mouths = [];
     for (const side of faces.filter(({ on }) => on)) {
       let floors = true;
@@ -8363,7 +8379,7 @@ export function createKernel(r) {
         const way = facingOf(triangle).map((v) => -v);
         const from = middleOf(triangle);
         let hit = { far: Infinity };
-        for (const other of all) {
+        for (const other of nearRay(from, way)) {
           const far = other.triangle === triangle ? Infinity : rayTo(from, way, other.triangle);
           if (far < hit.far) hit = { far, ...other };
         }
@@ -8488,28 +8504,39 @@ export function createKernel(r) {
   // what reaches in through its open side can stay, but not the holes in its walls, or a pin would hold the block inside it.
   // Next comes the piece filled up, for a hollow that cannot be grown.
   function* pocketShapes(body, chain, num) {
-    let full = null;
     let hollow = null;
     try {
       hollow = filledChain(chain);
-      for (const edges of hollow ? [true, false] : []) {
+    } catch {
+      // the pocket is made for the piece as it is
+    }
+    // A closed space changes nothing about the outside, so the piece is mostly not even filled up.
+    if (!hollow?.opened) yield { body, chain };
+    if (!hollow) return;
+    // Filled up, or with fewer cuts, a piece holds all it had, as long as no edge is softened. Cutting them from each
+    // other to see that can take forever on an egg, whose whole outside is the same in both.
+    const holdsAll = !hollow.steps.some(({ f }) => ['fillet', 'chamfer'].includes(f.type) || isGiven(f.blend));
+    let full = null;
+    try {
+      for (const edges of holdsAll ? [true] : [true, false]) {
         const out = madeAgain(hollow.steps, edges, num, () => hollow.spaces);
         // On the solid body a fillet may find another edge, and take away what the piece still has.
-        if (!sound(out) || volumeOf(body.cut(out)) >= volumeOf(body) * 1e-5) continue;
+        if (!sound(out) || (!holdsAll && volumeOf(body.cut(out)) >= volumeOf(body) * 1e-5)) continue;
         full = { body: out, chain: hollow.steps };
         break;
       }
     } catch {
-      // the pocket is made for the piece as it is
+      // the same
     }
     if (full && hollow.opened) {
       try {
-        const walls = combine(full.body, hollow.spaces, 'cut').fuse(body);
+        const again = holdsAll && !hollow.unopened.some(({ f }) => f.type === 'shell');
+        const walls = again ? madeAgain(hollow.unopened, true, num) : combine(full.body, hollow.spaces, 'cut').fuse(body);
         if (sound(walls)) yield { body: walls, chain: hollow.unopened };
       } catch {
         // filled up, then
       }
-    } else yield { body, chain };
+    } else if (hollow.opened) yield { body, chain };
     if (full) yield full;
   }
 
@@ -10779,6 +10806,8 @@ export function createKernel(r) {
       for (const m of made) {
         if (m === h || m.op !== 'add') continue;
         const [mine, its] = [shared.get(m), shared.get(h)];
+        // A later pocket for the hollow piece leaves nothing in its walls. If it went wrong, findRunThrough() tells.
+        if (mine.later.some(({ roomFor }) => roomFor === h.group)) continue;
         const pair = JSON.stringify([[m, ...mine.later], [h, ...its.later]].map((list) => list.map(mark)));
         let out = compared.find((old) => old.has(pair))?.get(pair);
         const fresh = out === undefined;
@@ -10833,12 +10862,14 @@ export function createKernel(r) {
   // The walls of a pocket for an egg are offsets of its surface, and as slow to cut as that.
   const isFreeform = (body) => body.faces.some((face) => /BSPLINE|BEZIER|OFFSET|OTHER/.test(face.geomType));
 
+  // The group that a pocket goes all round, if this step is one. One that is turned or repeated may lie elsewhere.
+  const roomMadeBy = (f) => (f.type === 'pocket' && !f.rot && ![f.repeat ?? []].flat().length ? sourceOf(f) : null);
+
   // Whether the last steps of a group only cut it, and one of them is the pocket for this other group. Then the two
   // have nothing in common, as grown() goes all round that one. A few places tell whether the cut went well.
   function madeRoomFor(chain, body, group, other) {
     const cuts = chain.slice(chain.findLastIndex(({ f, solid }) => !solid || !isCut(f)) + 1);
-    // One that is turned or repeated may lie elsewhere.
-    if (!cuts.some(({ f }) => f.type === 'pocket' && sourceOf(f) === group && !f.rot && ![f.repeat ?? []].flat().length)) return false;
+    if (!cuts.some(({ f }) => roomMadeBy(f) === group)) return false;
     return other.edges.slice(0, LOOKS).every((edge) => (
       r.measureDistanceBetween(r.makeVertex(edge.pointAt(0.5).toTuple()), body) > TOL));
   }
@@ -11407,7 +11438,7 @@ export function createKernel(r) {
       try {
         const body = step(from.body, f, key, num, (text) => entry.problems.push({ id: f.id, level: 'warning', text }), (list, more) => {
           entry.tools = list;
-          entry.solid = { id: f.id, key, group, op: isCut(f) ? 'cut' : (f.op ?? 'add'), ...more };
+          entry.solid = { id: f.id, key, group, op: isCut(f) ? 'cut' : (f.op ?? 'add'), roomFor: roomMadeBy(f), ...more };
         }, (list) => {
           springs = [...springs, ...list];
         }, (before, box, list) => {

@@ -260,3 +260,37 @@ Why: it compares every hollow step with every other step, and each comparison ta
 - [ ] C-028b A newer change does not wait for a check of an older one. That check stops, or runs in the second engine that makes the files (T-016b)
 - [ ] C-028c The check itself is much cheaper: pairs that a new step does not touch are not worked out again, and what several pairs share is made once
 - [ ] C-028d Measured on a part with two hollow bodies, one with a smooth curve, and at least 6 cuts: no single step takes more than twice as long as without the check, and the existing tests for parts that stick out still pass
+
+### T-029: Organic shapes, rounded all over and hollow
+James will test a pair of wireless earbuds in their charging case next: a pebble-shaped case with a hinged lid, and two buds whose round head runs smoothly into a stem. Nothing may be made for that object alone. The same shapes are in a computer mouse, a bottle, a spoon or a game controller.
+
+Measured at 9171d1a with parts written by hand, straight into `talk-cad/src/kernel.js`:
+- a smooth loft (`"ruled":false`) of four rounded rectangles with `round` 4 and `hollow` 1.5 took 25.6 s and came out solid: "it was left solid: the shape is not possible with these sizes". The same body without `hollow` took 3.6 s and was right
+- a sphere with `"scale":[1,0.7,1.2]` came out as a plain sphere, and nothing said that `scale` is not known. There is no step for an egg or bean shape
+- a ball joined to a stem, then a fillet where they meet: "no edge matches its edges selection". No SELECT finds the line where two bodies meet unless it is a circle or lies in a plane, so a head cannot run softly into a stem
+- these do work: a smooth loft with sections that are moved sideways, a circle that turns into a rounded rectangle, and a revolve whose profile is a smooth curve
+- [ ] C-029a A smooth body with several sections and soft edges comes out hollow, in a few seconds, open on a named side. When it really cannot be made hollow, that is known quickly
+- [ ] C-029b One step makes an egg, bean or pebble: a ball with its own size in each direction
+- [ ] C-029c A step can say that it blends into what is already there, with a radius: the line where the two bodies meet becomes a soft hollow curve, whatever shape that line has. A radius that is too large is made smaller and reported, as `round` does
+- [ ] C-029d A loft can end in a soft dome instead of a flat face, at either end
+- [ ] C-029e A section can run along a smooth path and change its size and shape on the way, for handles, stems and spouts
+- [ ] C-029f A field that a step does not know is reported back to Claude, never silently left out
+- [ ] C-029g `GUIDE` says when to use which of these, with one short example that is not one of the test objects. Claude picks them for rounded things instead of blocks with rounded edges
+- [ ] C-029h The mesh of a rounded body looks smooth on screen and still turns without a hitch
+
+### T-030: Things made of several pieces, that the person can take apart and move
+James: "especially with multiple parts in an assembly and it being able to move those around". Now a piece moves only by a slider in the panel, along the one joint of its group, and every piece has the same grey.
+- [ ] C-030a Drag a piece in the 3D view with the mouse and it moves the way its joint lets it: a lid turns, a drawer slides. Dragging beside the part still turns the view
+- [ ] C-030b A piece with no joint, or one that comes right out of its place, can be lifted out and moved and turned freely, and goes back to its place with one press or "put it back"
+- [ ] C-030c "Take it apart" and "put it together", by voice or with one button, spread the pieces out so that each can be seen whole. This changes the view, not the model, and is not saved as sizes
+- [ ] C-030d Each piece has its own shade, the same in the 3D view, the list of pieces and the MODEL picture that Claude gets, so that Claude can tell the pieces apart too
+- [ ] C-030e A pair, such as left and right, is modelled once and mirrored or copied as its own piece, with its own joint. A change to one changes both
+- [ ] C-030f A piece that sits in another gets a pocket that follows its shape with a small gap, made from the piece itself, so that the two never run through each other. When two pieces do overlap in the closed position, Claude is told which and by how much
+- [ ] C-030g Checked in a real browser with a case, a hinged lid and two pieces that lift out
+
+### T-031: Test organic things and things of several pieces, with a score
+The test parts in `talk-cad/scripts/eval-cases.mjs` are mostly plates and blocks, so nobody can see whether T-029 and T-030 make the app better.
+- [ ] C-031a At least five new test things, made as CAD by hand so that the right answer is known: a pebble case with a lid and two pieces that lift out, a computer mouse, a bottle with a cap, a spoon or a handle that bends, and one thing with a spring and a hinge. None is a copy of a real product
+- [ ] C-031b Their pictures are drawn from many sides, open and closed, some dark and some slanted, the way a person would turn them before a camera
+- [ ] C-031c Each is run with pictures only, with words only, and with both, at least twice, and scored with `scripts/shape-score.mjs`. Each piece also gets its own score, and so does the way it moves
+- [ ] C-031d The scores before and after T-029 and T-030 are in the notes, with the time until the first shape and until the last change

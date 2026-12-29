@@ -1,17 +1,9 @@
 // How common hand-held mechanisms are usually built, so the inside of one can be
 // worked out from what it is. Fractions are of the longest outside length.
 
+import { emptyPart } from './model.js';
+
 export const MECHANISMS = [
-  {
-    name: 'Desk stapler',
-    words: ['stapler'],
-    about: `Bodies: a long flat base; a hollow top arm; a metal staple channel between them; a pusher and its spring inside the channel; a rear pivot pin; a return spring; a rubber foot.
-Base: a shallow tray or bar, the full length, 0.2 wide and 0.05 to 0.08 thick, with two upright ears at the rear for the pin. A small metal forming plate, about 0.08 by 0.07 with two short curved grooves, is set in its top near the front, right under the slot the staples leave by. The rubber foot covers most of the underside, or is a pad at each end.
-Top arm: an inverted U shell, hollow and open underneath, walls about 0.01, rounded along the top and at the nose, 0.9 to 1 long and 0.15 to 0.2 wide. A thin driver blade hangs down inside the nose.
-Staple channel: a straight sheet metal U, open at the top, 0.75 to 0.85 long and 0.07 to 0.09 wide, partly inside the arm, with a narrow slot at its front end. The pusher is a small block sliding along it, pressed forward by a long thin coil spring that lies lengthwise in the channel behind it.
-Pivot: one pin across the width, 0.05 to 0.12 from the rear end, through the ears, the channel and the arm. The return spring, a leaf or a short coil, stands between the base and the channel just ahead of the pin and holds the front open.
-Moves: arm and channel swing up about the pin, together to clear the base, and the arm alone to load staples. Overall height at rest 0.25 to 0.35.`,
-  },
   {
     name: 'Hinge',
     words: ['hinge'],
@@ -112,8 +104,8 @@ function mostNamed(text) {
   return found[0]?.mechanism ?? null;
 }
 
-// The part's name decides. Failing that, whatever they mentioned most, then
-// first: someone showing a stapler may well point out its hinge.
+// Once the part has a name, only the name decides: someone showing a drill may
+// well point out its latch. Until then it is whatever they mentioned most.
 export function findMechanism(name = '', said = '') {
-  return mostNamed(plain(name)) ?? mostNamed(plain(said));
+  return mostNamed(plain(name && name !== emptyPart().name ? name : said));
 }

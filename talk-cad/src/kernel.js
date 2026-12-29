@@ -6646,22 +6646,95 @@ export function createKernel(r) {
 
   // The body that these steps make. Without `edges` its later fillets and chamfers are left out, and
   // `spare` gives for each of those which edges it leaves sharp.
-  function madeAgain(chain, edges, num, spare = () => undefined) {
-    return chain.reduce((body, { f, tools: list, solid: made }) => {
-      if (f.type === 'fillet' || f.type === 'chamfer') {
-        try {
-          return edges ? blend(body, { ...f, skip: spare(f) }, num, () => {}) : body;
-        } catch {
-          return body; // it was on an edge of the space inside
-        }
+  const madeAgain = (chain, edges, num, spare) => chain.reduce((body, entry) => stepAgain(body, entry, edges, num, spare), null);
+
+  // The body after one more of these steps.
+  function stepAgain(body, { f, tools: list, solid: made }, edges, num, spare = () => undefined) {
+    if (f.type === 'fillet' || f.type === 'chamfer') {
+      try {
+        return edges ? blend(body, { ...f, skip: spare(f) }, num, () => {}) : body;
+      } catch {
+        return body; // it was on an edge of what was left out
       }
-      if (!made || !list?.length || f.type === 'spring') return body;
-      if (made.op === 'intersect') return list.reduce((a, t) => a.intersect(t), body);
-      if (made.op === 'cut') return combine(body, list, 'cut');
-      if (!body) return list.slice(1).reduce((a, t) => a.fuse(t), list[0]);
-      const joined = combine(body, list, 'fuse');
-      return takesBlend(f, () => {}) ? blendInto(joined, body, list, f, num, () => {}) : joined;
-    }, null);
+    }
+    if (!made || !list?.length || f.type === 'spring') return body;
+    if (made.op === 'intersect') return list.reduce((a, t) => a.intersect(t), body);
+    if (made.op === 'cut') return combine(body, list, 'cut');
+    if (!body) return list.slice(1).reduce((a, t) => a.fuse(t), list[0]);
+    const joined = combine(body, list, 'fuse');
+    return takesBlend(f, () => {}) ? blendInto(joined, body, list, f, num, () => {}) : joined;
+  }
+
+  // A shape without the texts in it and in its "also": null when nothing is left, and the shape itself when it has none,
+  // or when what is left cannot be drawn as one shape.
+  function shapeWithoutText(s) {
+    if (!textShapes(s).length) return s;
+    const also = [s.also ?? []].flat().map(shapeWithoutText).filter(Boolean);
+    if (s.kind !== 'text') return { ...s, also };
+    if (!also.length) return null;
+    // Another one takes the place of the text. One with holes of its own can't, as those would go through the others too.
+    const first = also.find((x) => !x.holes?.length && !textShapes(x).length);
+    if (!first) return s;
+    return { ...first, also: [...first.also ?? [], ...also.filter((x) => x !== first)], holes: s.holes };
+  }
+
+  // A step without its text: null when it is nothing else, and the entry itself when it has none. `before` gives the
+  // body it goes into, and `earlier` has the steps before it.
+  function stepWithoutText(entry, before, earlier, num) {
+    const { f, tools: list, solid } = entry;
+    if (!solid) return entry;
+    if (f.type === 'copy') {
+      const from = copiedFrom.get(list[0]);
+      const plain = from && withoutText(from.source.made.body, from.source.chain, num).body;
+      if (!plain || plain === from.source.made.body) return entry;
+      const copy = from.put(plain);
+      copiedFrom.set(copy, from);
+      return { ...entry, tools: [copy], solid: { ...solid, solids: () => [copy] } };
+    }
+    if (f.type !== 'extrude' || solid.op === 'intersect') return entry;
+    const shape = shapeWithoutText(f.shape);
+    if (shape === f.shape) return entry;
+    if (!shape) return null;
+    const own = { ...f, shape };
+    const box = once(() => before() && boxOf(before()));
+    const out = placedSolids(own, num, box, () => {}, null, null, takesWhenAdding(f, 'outside', () => {}) ? earlier : null);
+    return { ...entry, f: own, tools: out.list, solid: { ...solid, ...out.more } };
+  }
+
+  const plainOf = new WeakMap(); // body -> it without its text, see withoutText()
+
+  // A finished body and its steps without the text raised on it or cut into it, as { body, chain }. The same body
+  // when it has none, or when what is left is not sound, as with a piece that is only letters.
+  function withoutText(body, chain, num) {
+    if (!plainOf.has(body)) plainOf.set(body, madeWithoutText(chain, num) ?? { body, chain });
+    return plainOf.get(body);
+  }
+
+  function madeWithoutText(chain, num) {
+    try {
+      const steps = [];
+      let out = null;
+      let found = false;
+      for (const [i, entry] of chain.entries()) {
+        // Up to the first text the body is there already.
+        const before = () => (found || !i ? out : bodyOf(chain[i - 1].made.held));
+        const plain = stepWithoutText(entry, before, steps, num);
+        if (plain !== entry) {
+          out = before();
+          found = true;
+        }
+        if (!plain) continue;
+        // What the letters kept from being rounded or hollowed in full stays whole, or the room gets too tight for the piece.
+        if (found && ['fillet', 'chamfer', 'shell'].includes(entry.f.type) && entry.problems.length) continue;
+        if (found) {
+          out = plain.f.type === 'shell' ? shell(out, plain.f, num, () => {}, steps) : stepAgain(out, plain, true, num);
+          steps.push({ ...plain, made: madeOf(held(out), entry.made.springs) });
+        } else steps.push(plain);
+      }
+      return found && out.solids.length && sound(out) && volumeOf(out) > 1e-6 ? { body: out, chain: steps } : null;
+    } catch {
+      return null;
+    }
   }
 
   // The shapes of a piece to make its pocket for, best first, as { body, chain }. A hollow piece keeps its hollow, so that
@@ -6732,7 +6805,9 @@ export function createKernel(r) {
     if (!source.made.body?.solids.length) throw new Error(`"${f.for}" has no solid body to make a pocket for`);
     const gap = num(f.gap);
     if (!(gap > 0)) throw new Error('gap must be more than 0');
-    const larger = ({ made: { body }, chain }) => {
+    const larger = (piece) => {
+      // Letters are slow to move out or fail, and the room for the piece is wide enough without them.
+      const { body, chain } = withoutText(piece.made.body, piece.chain, num);
       if (!grownOf.has(body)) grownOf.set(body, new Map());
       const known = grownOf.get(body);
       if (!known.has(gap)) {
@@ -8334,14 +8409,21 @@ export function createKernel(r) {
 
   // Compares the finished bodies of every two groups, before the joints turn them, but not
   // those in `told`. Springs are left to findSunkSprings(). Pauses as findSticking() does.
-  function* findRunThrough(groups, chains, told) {
+  // A pocket is made for a piece without its text, so there the piece is compared without it too.
+  function* findRunThrough(groups, chains, told, num) {
     const found = [];
+    const seenBy = (group, other) => {
+      const { body } = groups.get(group);
+      const sits = chains.get(other)?.some(({ f, solid }) => f.type === 'pocket' && f.for === group && solid);
+      return sits ? withoutText(body, chains.get(group), num).body : body;
+    };
     const full = [...groups].filter(([, { body }]) => body?.solids.length).sort(([a], [b]) => !a - !b); // the fixed body is named last
-    for (const [i, [group, { body }]] of full.entries()) {
-      if (!shares.has(body)) shares.set(body, new WeakMap());
-      const known = shares.get(body);
-      for (const [other, { body: second }] of full.slice(i + 1)) {
+    for (const [i, [group]] of full.entries()) {
+      for (const [other] of full.slice(i + 1)) {
         if (told.has(bothOf(group, other))) continue;
+        const [body, second] = [seenBy(group, other), seenBy(other, group)];
+        if (!shares.has(body)) shares.set(body, new WeakMap());
+        const known = shares.get(body);
         const fresh = !known.has(second);
         if (fresh) {
           let out = null;
@@ -8928,7 +9010,7 @@ export function createKernel(r) {
         return [
           ...yield* findMissing(rows),
           ...yield* findSticking(stepSolids, told),
-          ...yield* findRunThrough(groups, chains, told),
+          ...yield* findRunThrough(groups, chains, told, num),
           ...yield* findSunkSprings(chains, groups, stepSolids),
           ...yield* findHidden(chains, stepSolids),
           ...yield* findLoose(groups),

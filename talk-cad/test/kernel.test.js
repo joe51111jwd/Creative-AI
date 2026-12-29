@@ -7513,6 +7513,121 @@ test('a piece set aside shapes its pocket and is not in the file', () => {
   assert.deepEqual(kernel.bodies().map(({ group }) => group), ['']);
 });
 
+// Pieces with a name on them, which `name` puts on the side that faces -Y: it gets where that side is, and more of the step.
+const NAMED = {
+  lid: (name) => [
+    { id: 'box', type: 'extrude', group: 'g', at: [0, 0, 20], depth: 12, shape: { kind: 'rect', w: 80, h: 30, r: 6 } },
+    { id: 'soft', type: 'fillet', group: 'g', r: 2, edges: { at: 'top' } },
+    ...name([0, -15, 26]),
+  ],
+  // The name stands between the other steps here.
+  drawer: (name) => [
+    { id: 'tray', type: 'extrude', group: 'g', at: [0, 0, 12], depth: 24, shape: { kind: 'rect', w: 80, h: 40, r: 3 }, hollow: { t: 2, open: '+Z' } },
+    ...name([0, -20, 18]),
+    { id: 'pull', type: 'extrude', group: 'g', axis: '+Y', at: [0, 19, 28], depth: 5, shape: { kind: 'rect', w: 20, h: 4 } },
+  ],
+  lever: (name) => [
+    { id: 'hub', type: 'cylinder', group: 'g', at: [-30, 0, 14], d: 24, h: 14 },
+    { id: 'arm', type: 'extrude', group: 'g', at: [10, 0, 14], depth: 9, shape: { kind: 'rect', w: 70, h: 12 } },
+    ...name([14, -6, 18.5], { shape: { kind: 'text', text: 'SWINGLINE', h: 5 } }),
+  ],
+};
+const writing = {
+  none: () => [],
+  raised: (at, more) => [{ id: 'name', type: 'extrude', group: 'g', axis: '-Y', at, depth: 0.6, shape: { kind: 'text', text: 'SWINGLINE', h: 6 }, ...more }],
+  'cut in': (at, more) => [{ id: 'name', type: 'extrude', op: 'cut', group: 'g', axis: '+Y', at, depth: 0.6, shape: { kind: 'text', text: 'SWINGLINE', h: 6 }, ...more }],
+};
+const namedCase = (steps, gap = 0.4, ...more) => part([block(120, 70, 25), ...steps, pocketFor('g', { gap }), { id: 'foot', type: 'cylinder', axis: '-Z', d: 10, h: 3 }, ...more]);
+const blockVolume = () => measureVolume(kernel.body().solids.toSorted((a, b) => b.boundingBox.width - a.boundingBox.width)[0]);
+
+for (const [piece, steps] of Object.entries(NAMED)) {
+  test(`a pocket for a ${piece} with a name on it is that of the ${piece} without it, and as quick`, (t) => {
+    const ways = Object.keys(writing);
+    const lifted = (how, by) => steps(writing[how]).map((f) => (f.at ? { ...f, at: [f.at[0], f.at[1], f.at[2] + by] } : f));
+    const volumes = ways.map((how) => {
+      clean(kernel.build(namedCase(lifted(how, 0))));
+      return blockVolume();
+    });
+    volumes.forEach((volume) => near(volume, volumes[0], 1e-6));
+    // Each time at another height, so that nothing is known from the time before.
+    const took = ways.map((how, i) => Math.min(...[1, 2, 3].map((k) => {
+      let from;
+      let ms;
+      clean(kernel.build(namedCase(lifted(how, (i * 3 + k) / 100)), { onStep: (id) => {
+        if (id === 'g_pocket') from = now();
+        if (id === 'foot') ms = minus(now(), from).processor;
+      } }));
+      return ms;
+    })));
+    t.diagnostic(ways.map((how, i) => `${how}: ${took[i].toFixed(0)} ms`).join(', '));
+    took.forEach((ms, i) => assert.ok(ms < took[0] * 1.5, `${ways[i]}: ${ms} ms, and ${took[0]} without it`));
+  });
+}
+
+test.slow('a pocket leaves out a name around a round wall, on a copy, before a rounding or a shell, and next to other shapes', () => {
+  const cup = { id: 'cup', type: 'cylinder', group: 'g', at: [0, 0, 12], d: 40, h: 30 };
+  const around = { id: 'name', type: 'extrude', group: 'g', axis: '-Y', at: [0, -20, 18], depth: 0.6, wrap: 40, shape: { kind: 'text', text: 'CUP', h: 6 } };
+  const bar = { kind: 'rect', w: 30, h: 2, c: [0, -5] };
+  const [box] = NAMED.lid(writing.none);
+  const soft = { id: 'soft', type: 'fillet', group: 'g', r: 0.2, edges: { at: 'bottom' } };
+  const [name] = writing.raised([0, -15, 26]);
+  const tall = { ...name, axis: '+Z', at: [0, 0, 32], depth: 4, shape: { kind: 'text', text: 'I', h: 14 } };
+  const thin = { id: 'thin', type: 'shell', group: 'g', t: 1, open: '-Z' };
+  const mixed = (shape) => [box, { ...name, shape }];
+  const cases = {
+    wrapped: [[cup, around], [cup]],
+    'before a rounding': [[box, name, soft], [box, soft]],
+    'before a shell': [[box, tall, thin], [box, thin]],
+    'with a bar in "also"': [mixed({ ...name.shape, also: [bar] }), mixed(bar)],
+    'in the "also" of a bar': [mixed({ ...bar, also: [name.shape] }), mixed(bar)],
+  };
+  for (const [what, [named, plain]] of Object.entries(cases)) {
+    const [got, want] = [named, plain].map((steps) => {
+      const { problems } = kernel.build(namedCase(steps));
+      assert.deepEqual(problems, [], what);
+      return blockVolume();
+    });
+    near(got, want, 1e-6);
+  }
+  const copied = [[name], []].map((more) => {
+    const twin = { id: 'twin', type: 'copy', of: 'src', group: 'g', move: [0, 0, 60] };
+    clean(kernel.build(namedCase([...[box, ...more].map((f) => ({ ...f, group: 'src', at: [f.at[0], f.at[1], f.at[2] - 60] })), twin])));
+    return blockVolume();
+  });
+  near(copied[0], copied[1], 1e-6);
+});
+
+test.slow('a pocket keeps room for what a name kept from being rounded or hollowed in full', () => {
+  const [box] = NAMED.lid(writing.none);
+  const low = { ...box, at: [0, 0, 14] };
+  const [name] = writing.raised([0, -15, 20]);
+  clean(kernel.build(namedCase([low])));
+  const want = blockVolume();
+  for (const step of [{ id: 'soft', type: 'fillet', group: 'g', r: 2, edges: { at: 'top' } }, { id: 'thin', type: 'shell', group: 'g', t: 2, open: '+Z' }]) {
+    const { problems } = kernel.build(namedCase([low, name, step]));
+    assert.deepEqual(problems.map(({ id }) => id), [step.id]);
+    near(blockVolume(), want, 1e-6);
+  }
+});
+
+test('pieces with a name on them that run through each other are still reported', () => {
+  const lid = NAMED.lid(writing.raised);
+  const runs = (p) => kernel.build(p).problems.map(({ text }) => text).join();
+  // A post that comes after the pocket stands in the lid.
+  const post = { id: 'post', type: 'cylinder', at: [20, 0, 15], d: 8, h: 12 };
+  assert.match(runs(namedCase(lid, 0.4, post)), /^"g" and the fixed body run through each other by about \S+ mm along Z/);
+  // Without a pocket the letters count too.
+  const wall = { id: 'wall', type: 'extrude', group: 'wall', at: [0, -20.2, 20], depth: 12, shape: { kind: 'rect', w: 80, h: 10 } };
+  assert.match(runs(part([...lid, wall])), /^"g" and "wall" run through each other by about 0.4 mm along Y/);
+});
+
+test('a pocket for a piece that is only letters is made for those', () => {
+  const letters = { id: 'name', type: 'extrude', group: 'g', at: [0, 0, 20], depth: 10, shape: { kind: 'text', text: 'I', h: 20 } };
+  clean(kernel.build(namedCase([letters])));
+  const left = 120 * 70 * 25 + PI * 25 * 3 - blockVolume();
+  assert.ok(left > 100, `only ${left} mm3 was cut out`);
+});
+
 test('a pocket that cannot be made says why', () => {
   const problem = (...steps) => {
     const { problems } = kernel.build(caseWithBud(12, ...steps));

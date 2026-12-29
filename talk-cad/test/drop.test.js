@@ -62,6 +62,19 @@ test('a project opens, and ends the example', async () => {
   await dimsAre('44 mm', '20 mm', '10 mm');
   await mode('idle');
   assert.equal(await bench.page.locator('#part-name').inputValue(), 'Dropped box');
+  assert.equal(await text('#said'), 'Opened Dropped box.', 'there was only the example');
+});
+
+test('dropped while the example plays over a part of their own, it says that Undo brings that part back', async () => {
+  await bench.page.click('#example');
+  await mode('playing');
+  const other = { ...box, name: 'Other box', features: [{ ...box.features[0], shape: { kind: 'rect', w: 66, h: 20 } }] };
+  await drop([file('other.json', 'application/json', JSON.stringify({ part: other }))]);
+  await dimsAre('66 mm', '20 mm', '10 mm');
+  assert.equal(await text('#said'), 'Opened Other box. Undo brings the last part back.');
+  await bench.page.click('#undo');
+  await dimsAre('44 mm', '20 mm', '10 mm');
+  assert.equal(await bench.page.locator('#part-name').inputValue(), 'Dropped box');
 });
 
 test('a .json file that is no project says so where it can be seen', async () => {

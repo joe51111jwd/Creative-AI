@@ -47,6 +47,7 @@ test('its model opens, and is still there after a reload', async () => {
   assert.equal(await steps(), 2);
   assert.equal(await bench.page.locator('#part-name').inputValue(), 'Shelf Block');
   assert.equal(new URL(bench.page.url()).search, '');
+  assert.equal(await text('#said'), 'Opened Shelf Block. Undo brings the last part back.');
 });
 
 test('Undo brings back the part that was there before', async () => {
@@ -243,6 +244,7 @@ test('Undo after opening a project brings back what was said about the earlier p
   await openFile(project('Clamp', ...CLAMP));
   await partIs('Clamp');
   assert.equal(await text('#ask-text'), CLAMP[1]);
+  assert.equal(await text('#said'), 'Opened Clamp. Undo brings the last part back.');
 
   await bench.page.click('#undo');
   await partIs('Mug');
@@ -293,6 +295,8 @@ test('opened over the example, Undo leaves an empty part without its talk', asyn
   await until(() => !document.querySelector('#sample-tag').hidden && document.querySelector('#steps li'));
   await openFile(project('Clamp', ...CLAMP));
   await partIs('Clamp');
+  assert.equal(await text('#said'), 'Opened Clamp.');
+  assert.equal(await text('#ask-text'), CLAMP[1]);
   await bench.page.click('#undo');
   await until(() => !document.querySelector('#steps li'));
   assert.equal(await bench.page.locator('#sample-tag').isVisible(), false);

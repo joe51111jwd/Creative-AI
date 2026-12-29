@@ -3518,6 +3518,8 @@ function hideOldResult() {
 }
 function openProject({ pictures, ...data }) { // the pictures would fill the browser's storage
   if (!Array.isArray(data.part?.features) || !data.part.params) throw new Error();
+  const before = shelved?.s ?? s;
+  const theirs = !before.example && isPart(before.part);
   if (mode === 'playing') endExample();
   leaveExample();
   startPart(true);
@@ -3526,6 +3528,7 @@ function openProject({ pictures, ...data }) { // the pictures would fill the bro
   rebuild();
   draw();
   save();
+  say(`Opened ${s.part.name}.${theirs ? ' Undo brings the last part back.' : ''}`);
   if (pictures) openSavedPictures(pictures);
 }
 // Unless another part is opened or begun while they are read.

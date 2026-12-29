@@ -1,6 +1,6 @@
 // Tells when a motor has no screw holes in the piece it is mounted on, worked out from sizes and places alone: no DOM and no kernel.
 
-import { boughtPart } from './bought.js';
+import { boughtPart, screwHoles } from './bought.js';
 import { placesIn } from './load.js';
 import { PARALLEL, THIN, dot, fromAxis, minus } from './meshing.js';
 import { evaluate, isBody, isBought, isFixed, onlyBought, scopeOf, standsAt } from './model.js';
@@ -22,9 +22,9 @@ function roundsOf(f, scope) {
   const num = (v) => evaluate(v, scope);
   if (f.type === 'bought') {
     if (f.op !== 'cut') return [];
-    const { screws, solids } = boughtPart(f.part, f.len === undefined ? undefined : num(f.len));
-    const round = solids.filter(({ d }) => d).map(({ at, from, to }) => ({ c: at, from, to, slack: OFF }));
-    return [...round, ...(screws?.at ?? []).map((c) => ({ c, from: screws.from, to: screws.to, slack: OFF }))];
+    const sold = boughtPart(f.part, f.len === undefined ? undefined : num(f.len));
+    const round = sold.solids.filter(({ d }) => d).map(({ at, from, to }) => ({ c: at, from, to, slack: OFF }));
+    return [...round, ...screwHoles(sold).map(({ at, from, to }) => ({ c: at, from, to, slack: OFF }))];
   }
   const cuts = f.op === 'cut';
   if (f.type !== 'hole' && f.type !== 'extrude' && !(f.type === 'cylinder' && cuts)) return [];

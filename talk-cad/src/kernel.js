@@ -5,7 +5,7 @@ import { findBallLimits } from './ball-check.js';
 import { beltLengths, beltOutline } from './belt.js';
 import { findBallHolds } from './ball-hold.js';
 import { keepsAway } from './clear.js';
-import { boughtPart, boxAround as boxOfBought, hasLength, isPressedIn, openingFor, withoutGrip } from './bought.js';
+import { boughtPart, boxAround as boxOfBought, hasLength, isPressedIn, openingFor, screwHoles, withoutGrip } from './bought.js';
 import { camDrive, camOutline } from './cam.js';
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { ballSides } from './egg.js';
@@ -1833,8 +1833,7 @@ export function createKernel(r) {
     };
     const solid = (one) => (one.box ? block(one.box) : one.ball ? sphere(one) : one.af ? hexagon(one) : rod(one));
     const whole = (cuts ? openingFor(part, gap) : part.solids).map(solid).reduce((a, b) => a.fuse(b));
-    const { at: spots = [], clear, ...screw } = part.screws ?? {};
-    const holes = spots.map((one) => ({ ...screw, d: cuts ? clear ?? screw.d : screw.d, at: one }));
+    const holes = screwHoles(part).map(({ clear, ...hole }) => ({ ...hole, d: cuts ? clear ?? hole.d : hole.d }));
     // Those that lie apart go in at once: one by one, the holes of a long rail or the slots of a profile take ten times as long.
     const layers = [];
     for (const one of cuts ? holes : [...holes, ...(part.hollows ?? [])]) {

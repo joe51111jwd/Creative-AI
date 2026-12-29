@@ -5,7 +5,7 @@
 //     or a ball { ball: diameter, at, mid: the z of its centre }, each touching the one before it.
 //     One with `seat` lies flat against the bracket, so its opening is only wider and not deeper.
 //     One with `open` goes on to there in an opening, so that a screwdriver gets to it.
-//   screws: { d, at: [[x, y], ...], from, to }, holes through the part. An opening has them from `from` to `to`.
+//   screws: { d, at: [[x, y], ...], from, to }, holes through the part, or a list of such rows. An opening has them from `from` to `to`.
 //   hollows: more solids that are taken out of the part, but not out of its opening. One with `inner` is a ring around that diameter.
 //   shaft: the diameter of the shaft of a motor.
 //   weight: in g, where the maker gives it.    stall: the torque at which a servo stands still, in kgf cm, at the lowest voltage given.
@@ -108,6 +108,47 @@ function bearing(bore, d, wide) {
       { ...groove, from: 0, to: 0.1 * wide },
       { ...groove, from: 0.9 * wide, to: wide },
     ],
+  };
+}
+
+// Holes evenly round a circle, the first of them on X.
+const circleOf = ({ count, circle }) => Array.from({ length: count }, (_, i) => (2 * Math.PI * i) / count).map((a) => [Math.cos(a), Math.sin(a)].map((v) => (v * circle) / 2));
+
+// A bearing that carries a whole turning base alone, with screw holes in both of its rings. "at" is the centre of the face that lies on
+// the fixed piece, and "axis" points to the turning piece. The holes of both circles go on into the pieces on either side.
+const ringScrews = (wide, rings) => rings.map(({ d, clear, ...row }) => ({ d, clear, at: circleOf(row), from: -INTO_PIECE, to: wide + INTO_PIECE }));
+
+// A crossed-roller bearing. The heads of the screws of its outer ring sink into the face of the turning piece, so that ring goes on the base.
+//   between: { inner, d }, the widest that may lie on the inner ring and the narrowest on the outer one: the groove is drawn there
+//   inner: { d, clear, count, circle }, threaded    outer: { d, count, circle, head: { d, deep } }
+function crossedRoller({ bore, d, wide, between, inner, outer: { head, ...outer }, weight }) {
+  const groove = { ...between, at: [0, 0] };
+  return {
+    solids: [{ d, at: [0, 0], from: 0, to: wide, seat: true }],
+    screws: ringScrews(wide, [inner, outer]),
+    hollows: [
+      { d: bore, at: [0, 0], from: 0, to: wide },
+      { ...groove, from: 0, to: 0.1 * wide },
+      { ...groove, from: 0.9 * wide, to: wide },
+      ...circleOf(outer).map((at) => ({ d: head.d, at, from: wide - head.deep, to: wide })),
+    ],
+    weight,
+  };
+}
+
+// A slewing bearing with a high inner ring, which goes on the base, and a thinner outer one that stands out halfway up and carries the
+// turning piece. The step between the two is where they part, so there is no groove. An opening leaves 1 mm above the inner ring.
+//   inner: { d: its outside, high, screws }    outer: { d, high, screws }
+function slewing({ bore, inner, outer, weight }) {
+  const under = (inner.high - outer.high) / 2;
+  return {
+    solids: [
+      { d: outer.d, at: [0, 0], from: under, to: under + outer.high, seat: true },
+      { d: inner.d, at: [0, 0], from: 0, to: inner.high, seat: true, open: inner.high + 1 },
+    ],
+    screws: ringScrews(inner.high, [inner.screws, outer.screws]),
+    hollows: [{ d: bore, at: [0, 0], from: 0, to: inner.high }],
+    weight,
   };
 }
 
@@ -438,6 +479,25 @@ const PARTS = {
   'bearing LM6UU': linearBearing(6, 12, 19, { d: 11.5, wide: 1.1, apart: 13.5 }),
   'bearing LM8UU': linearBearing(8, 15, 24, { d: 14.3, wide: 1.1, apart: 17.5 }),
   'bearing LM10UU': linearBearing(10, 19, 29, { d: 18, wide: 1.3, apart: 22 }),
+  // THK's cross-roller rings, catalogue 501E, pages A18-20 and A18-21, with all sizes, both circles and the weight:
+  // https://web.archive.org/web/2020id_/https://tech.thk.com/en/products/pdf/en_a18_020.pdf
+  // How the one circle is turned against the other has no number there: here both start on X.
+  // Their names don't start with "bearing", as they are held by screws and a shaft may go through them freely.
+  'crossed-roller bearing RU42': crossedRoller({
+    bore: 20, d: 70, wide: 12, between: { inner: 37, d: 47 }, weight: 290,
+    inner: { d: 3, clear: CLEAR[3], count: 6, circle: 28 }, outer: { d: 3.4, count: 6, circle: 57, head: { d: 6.5, deep: 3.3 } },
+  }),
+  'crossed-roller bearing RU66': crossedRoller({
+    bore: 35, d: 95, wide: 15, between: { inner: 59, d: 74 }, weight: 620,
+    inner: { d: 4, clear: CLEAR[4], count: 8, circle: 45 }, outer: { d: 4.5, count: 8, circle: 83, head: { d: 8, deep: 4.4 } },
+  }),
+  // igus iglide PRT-01-30, a slewing ring that slides on plastic: https://www.igus.com/_Product_Files/Download/pdf/PRT.pdf, pages 17.2
+  // (0.88 lb) and 17.3 (the sizes). That the outer ring is halfway up is read off the drawing.
+  'slewing bearing PRT-01-30': slewing({
+    bore: 30, weight: 399,
+    inner: { d: 82, high: 29, screws: { d: 4, clear: CLEAR[4], count: 8, circle: 42.5 } },
+    outer: { d: 100, high: 10, screws: { d: 4.5, count: 8, circle: 91 } },
+  }),
   // Smooth rods, as linear bearings slide on. They are sold by their diameter and cut to any length.
   'rod 3mm': rod(3),
   'rod 4mm': rod(4),
@@ -608,6 +668,9 @@ export function buySaid(list, { kinds, named }) {
   const wanted = kinds ? list.filter(({ part }) => kinds.includes(kindOf(part))) : list;
   return wanted.length ? `To buy: ${toBuy(wanted)}.` : `The model has no ${named} to buy.`;
 }
+
+/** Every screw hole of a part by itself, as { d, clear, at: [x, y], from, to }. */
+export const screwHoles = ({ screws = [] }) => [screws].flat().flatMap(({ at, ...hole }) => at.map((one) => ({ ...hole, at: one })));
 
 /** The solids of the opening for a part, with `gap` mm of room around it. */
 export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, open, clear = 0, hole, ...rod }) => {

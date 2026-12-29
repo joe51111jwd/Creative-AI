@@ -56,6 +56,9 @@ const outside = { // from the data sheets and the standards; the screws, rods, p
   'bearing LM6UU': [12, 12, 19],
   'bearing LM8UU': [15, 15, 24],
   'bearing LM10UU': [19, 19, 29],
+  'crossed-roller bearing RU42': [70, 70, 12],
+  'crossed-roller bearing RU66': [95, 95, 15],
+  'slewing bearing PRT-01-30': [100, 100, 29],
   'rod 3mm': [3, 3, 12],
   'rod 4mm': [4, 4, 12],
   'rod 5mm': [5, 5, 12],
@@ -371,6 +374,51 @@ for (const [part, bore, bottom, wide, apart] of [
     near(cutOut(part, { gap: 0.1 }), disc(d + 0.2) * long);
   });
 }
+
+// From the data sheets: each circle as [holes, circle, diameter in the bearing, diameter in the pieces].
+const turning = {
+  'crossed-roller bearing RU42': { bore: 20, inner: [6, 28, 3, 3.4], outer: [6, 57, 3.4, 3.4] },
+  'crossed-roller bearing RU66': { bore: 35, inner: [8, 45, 4, 4.5], outer: [8, 83, 4.5, 4.5] },
+  'slewing bearing PRT-01-30': { bore: 30, inner: [8, 42.5, 4, 4.5], outer: [8, 91, 4.5, 4.5] },
+};
+// How much of a solid lies within a rod that stands on each hole of a circle, one number for each hole.
+const atHoles = (solid, [count, circle], d, from, h) => Array.from({ length: count }, (_, i) => {
+  const at = [Math.cos, Math.sin].map((f) => (f((2 * Math.PI * i) / count) * circle) / 2);
+  return measureVolume(solid.intersect(made({ id: 'pin', type: 'cylinder', at: [...at, from + h / 2], d, h })));
+});
+
+for (const [part, { bore, ...rings }] of Object.entries(turning)) {
+  test(`a ${part} has open holes in both rings, and the pieces on either side get the same circles`, () => {
+    const [across, , high] = outside[part];
+    const solid = made(servo(part));
+    near(measureVolume(solid.intersect(made({ id: 'rod', type: 'cylinder', at: [0, 0, high / 2], d: bore, h: high }))), 0);
+    for (const [name, ring] of Object.entries(rings)) {
+      for (const lost of atHoles(solid, ring, ring[2], 0, high)) near(lost, 0, 0.01, name);
+      for (const left of atHoles(solid, ring, ring[2] + 0.2, 0, high)) assert.ok(left > 0.1, `${name} is no wider`);
+    }
+    const [inner, outer] = [rings.inner, rings.outer];
+    for (const from of [-5, high + 2]) {
+      const plate = { id: 'plate', type: 'extrude', at: [0, 0, from], depth: 3, shape: { kind: 'rect', w: 120, h: 120 } };
+      const holed = made(plate, servo(part, { op: 'cut', gap: 0.2 }));
+      near(measureVolume(holed), 3 * (120 * 120 - inner[0] * disc(inner[3]) - outer[0] * disc(outer[3])));
+      for (const ring of [inner, outer]) for (const left of atHoles(holed, ring, ring[3], from, 3)) near(left, 0);
+    }
+    assert.equal(boughtPart(part).solids[0].d, across);
+    assert.equal(buySaid([{ part, count: 1 }], buyAsked('what bearings do i need')), `To buy: 1 ${part.split(' ').at(-1)} ${part.split(' ').slice(0, -1).join(' ')}.`);
+  });
+}
+
+test('a crossed-roller bearing has a groove between its rings and sunk heads in the outer one', () => {
+  const heads = 6 * (disc(6.5) - disc(3.4)) * 3.3;
+  near(measureVolume(made(servo('crossed-roller bearing RU42'))), 12 * (disc(70) - disc(20) - 6 * disc(3) - 6 * disc(3.4)) - 2.4 * (disc(47) - disc(37)) - heads);
+});
+
+test('a piece on the outer ring of a slewing bearing lies flat on it and clears the inner ring', () => {
+  const part = 'slewing bearing PRT-01-30';
+  const table = made({ id: 'table', type: 'extrude', at: [0, 0, 19.5], depth: 20, shape: { kind: 'circle', d: 110 } }, servo(part, { op: 'cut', gap: 0.2 }));
+  near(measureVolume(table.intersect(made(servo(part)))), 0);
+  near(measureVolume(table), 20 * disc(110) - 10.5 * disc(82.4) - 8 * 9 * disc(4.5) - 8 * 19.5 * disc(4.5));
+});
 
 for (const [part, first, second] of [['coupling 5x5', 5, 5], ['coupling 5x8', 5, 8], ['coupling 6.35x8', 6.35, 8], ['coupling 8x8', 8, 8]]) {
   test(`a ${part} has its first bore at "at" and its second at the other end, and its opening is wider by the gap`, () => {

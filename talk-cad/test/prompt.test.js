@@ -61,6 +61,8 @@ test('Claude is told every bought part by name, and how to put one into a machin
     assert.match(entry, /on "gearmotor TT".* the motor lies to the minus side of the first sketch direction.* two flats, 3\.6 apart/);
     assert.match(entry, /"len" is only for screws, rods, lead screws, profiles and linear rails, which always need it/);
     assert.match(entry, /A piece driven by a servo is instead fastened to its horn/);
+    assert.match(entry, /turning base of a robot arm, a crane or a large turntable gets one "crossed-roller bearing" or "slewing bearing".* one of its rings is screwed to the base and the other to the piece that turns/);
+    assert.match(entry, /at most 37 \("crossed-roller bearing RU42"\) or 59 \("crossed-roller bearing RU66"\) across.* at least 47 .* or 74 .* lies on the outer one, 19\.5 from "at"/);
     assert.match(entry, /"type":"fixed","group":"flap_motor","on":"flap"/);
   }
   assert.match(buildPrompt({ part: emptyPart(), real: false }), /has its motor in the model as a "bought" step/);

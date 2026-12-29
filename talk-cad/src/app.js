@@ -3331,7 +3331,7 @@ async function openRecording(id, part) {
     let project = await fetch(recordingFile(id, earlier ? `parts/${part}.json` : 'project.json')).then((r) => r.json()).catch(() => null);
     if (!earlier && !hasSteps(project?.part)) {
       const newest = await newestModel(id, await reading);
-      if (newest) project = { part: newest, talk: [] };
+      if (newest) project = { part: newest, talk: saidIn(await reading) };
     }
     openProject(project);
     opened = true;

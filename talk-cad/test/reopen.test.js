@@ -321,11 +321,18 @@ test('a recording cut off by a reload still opens its newest model', async () =>
   writeFileSync(inside('models', '999.json'), '{"name": "Half wri');
   appendFileSync(inside('events.ndjson'), `${JSON.stringify({ id: 99999, t: 99999, type: 'model', part: 'models/999.json' })}\n`);
 
+  const from = bench.asked.length;
   await goTo(`review.html?id=${id}`);
   await bench.page.getByRole('link', { name: 'Open this model' }).click();
   await dimsAre('75 mm', '20 mm', '10 mm');
   assert.equal(await steps(), 2);
   assert.equal(await bench.page.locator('#part-name').inputValue(), 'Cut block');
+
+  await wait(5000); // a look would begin within a second, a comparison after 4
+  assert.equal(bench.asked.length, from, 'nothing is asked by itself');
+  const prompt = await sentWith('make it a bit longer');
+  assert.match(prompt, /Person: A small block with a hole\./);
+  assert.doesNotMatch(prompt.split('NEW words:\n')[1], /A small block with a hole/);
 });
 
 test('a recording cut off before any model has nothing to open', async () => {

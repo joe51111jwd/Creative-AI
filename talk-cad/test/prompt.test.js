@@ -82,8 +82,27 @@ test('Claude is told to make one body hollow, and to model an inside it was show
   const prompt = buildPrompt({ part: emptyPart() });
   const steps = prompt.slice(prompt.indexOf('\nSTEPS'), prompt.indexOf('\nLIMITS'));
   assert.match(steps, /"hollow":\{"t":"wall","open":\["-Z"\]\}/);
-  assert.match(steps, /housings, covers, channels and arms whose inside can be seen in a picture/);
+  assert.match(steps, /from the first step for housings, covers, channels and arms that are hollow on the real thing/);
+  assert.match(steps, /corners along the open side without a cornerRadius/);
   assert.match(steps, /shown the inside of something, model it.*\n?.*A note about it is not enough/);
+});
+
+test('Claude is told to decide first whether a body is a shell, bent sheet or solid', () => {
+  const prompt = buildPrompt({ part: emptyPart(), task: 'fill' });
+  const shape = prompt.slice(prompt.indexOf('\nSHAPE FIRST'), prompt.indexOf('\nSIZES'));
+  assert.match(shape, /Before you send a body, decide from the pictures and from what the thing is/);
+  assert.match(shape, /moulded shell or cover gets "hollow" in that step, open on the side that is open on the real thing/);
+  assert.match(shape, /Bent sheet, .* is a thin-walled outline or a hollow body/);
+  assert.match(shape, /Plates, shafts and blocks are solid/);
+  assert.match(shape, /Never send a solid block to carve out later/);
+  assert.match(prompt.slice(prompt.indexOf('---- NOW')), /every body whether it is a shell, bent sheet or solid, and send it that way at once/);
+});
+
+test('Claude is told to fit inside pieces between the walls that hold them', () => {
+  const prompt = buildPrompt({ part: emptyPart() });
+  const shape = prompt.slice(prompt.indexOf('\nSHAPE FIRST'), prompt.indexOf('\nSIZES'));
+  assert.match(shape, /Springs, rods, sliders .* lie in the space of the body that holds them/);
+  assert.match(shape, /from that body's walls and named sizes, so that they fit between the walls and do not cut through them/);
 });
 
 test('Claude is asked which photos do not show the part, except when it has to be quick', () => {

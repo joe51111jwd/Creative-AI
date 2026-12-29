@@ -334,8 +334,16 @@ test('a step that would leave a body without a volume or a box is refused with a
   let Shape = r.Solid.prototype;
   while (!Object.hasOwn(Shape, 'fuse')) Shape = Object.getPrototypeOf(Shape);
   const { fuse, cut, intersect } = Shape;
-  const fresh = () => loadKernel((all) => ({ measureVolume: (s) => (made.has(s) ? NaN : all.measureVolume(s)) }));
+  let castTo = null; // what the other ways to join give, which are tried when the first one goes wrong
+  const fresh = () => loadKernel((all) => ({
+    measureVolume: (s) => (made.has(s) ? NaN : all.measureVolume(s)),
+    cast: (s) => castTo?.(all.cast(s)) ?? all.cast(s),
+  }));
   try {
+    castTo = (out) => {
+      made.add(out);
+      return out;
+    };
     for (const [name, how] of Object.entries({ fuse, cut, intersect })) {
       Shape[name] = function (...a) {
         const out = how.apply(this, a);
@@ -353,6 +361,7 @@ test('a step that would leave a body without a volume or a box is refused with a
     Object.assign(Shape, { cut, intersect });
     await goesOn();
     Shape.fuse = () => makeCompound([]);
+    castTo = () => makeCompound([]);
     kept((await fresh()).build(part([base, knob])));
     await goesOn();
   } finally {
@@ -4370,6 +4379,68 @@ test('a smooth hook keeps its shank straight between the points', () => {
   const out = wire([[0, 0, 0], [0, 0, 40], [10, 0, 55], [25, 0, 50], [25, 0, 38]]);
   clean(out);
   assert.ok(out.box[0][0] > -5, `box ${JSON.stringify(out.box)}`);
+});
+
+// OpenCascade loses one of two smooth tubes that share a stretch, or leaves both lying in each other, and does not say so.
+const arm = (id, d, path, more = {}) => ({ id, type: 'tube', d, smooth: true, at: [0, 0, 0], path, ...more });
+const firstArm = (d, more) => arm('a', d, [[0, 0, 0], [0, 0, 40], [30, 0, 80]], more);
+const reachesBothSides = (out, x) => assert.ok(out.box[0][0] < -x && out.box[1][0] > x, `box ${JSON.stringify(out.box)}`);
+
+test('a second smooth arm on the same stem is in the part, whichever comes first', () => {
+  const [a, b] = [firstArm(8), arm('b', 8, [[0, 0, 30], [0, 0, 50], [-30, 0, 90]])];
+  for (const features of [[a, b], [b, a]]) {
+    const out = kernel.build(part(features));
+    clean(out);
+    assert.equal(out.pieces, 1);
+    near(out.volume, 7332, 1e-3);
+    reachesBothSides(out, 30);
+    assert.ok(out.box[0][2] < 0 && out.box[1][2] > 90);
+  }
+});
+
+test('two pipes that branch from one stem are both on their plate', () => {
+  const plate = block(80, 60, 5, { at: [0, 0, -4] });
+  const wide = { wall: 2 };
+  const out = kernel.build(part([plate, firstArm(20, wide), arm('b', 20, [[0, 0, 0], [0, 0, 40], [-30, 0, 80]], wide)]));
+  clean(out);
+  assert.equal(out.pieces, 1);
+  assert.ok(out.volume > 40000, `got ${out.volume}`);
+  assert.ok(out.box[1][2] > 80);
+});
+
+test('a plate stays when a smooth tube is put on it at two places that overlap', () => {
+  const out = kernel.build(part([block(80, 60, 5, { at: [0, 0, -4] }), firstArm(8, { at: [[0, 0, 0], [0, 0, 10]] })]));
+  clean(out);
+  assert.equal(out.pieces, 1);
+  assert.ok(out.volume > 24000 + 4565, `got ${out.volume}`);
+  boxIs({ box: [out.box[0]] }, [[-40, -30, -4]]);
+});
+
+test('the mirrored copy of a smooth arm joins what its group has already', () => {
+  const b = arm('b', 8, [[0, 0, 0], [0, 0, 40], [-40, 0, 80]], { group: 'left' });
+  const out = kernel.build(part([b, { ...b, id: 'a', group: 'right', path: [[0, 0, 0], [0, 0, 40], [0, 40, 80]] }, { id: 'c', type: 'copy', of: 'left', group: 'right', mirror: 'X' }]));
+  assert.deepEqual(out.problems.filter(({ level }) => level === 'error'), []);
+  near(out.volume, 4915 + 8368, 1e-3); // the arm by itself, and the two of the other group with their stem once
+  reachesBothSides(out, 40);
+});
+
+test('two smooth arms that lie in each other are not counted twice', () => {
+  const mirrored = [[0, 0, 0], [0, 0, 40], [-40, 0, 80]];
+  const out = kernel.build(part([arm('a', 8, mirrored.map(([x, y, z]) => [-x, y, z])), arm('b', 8, mirrored)]));
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, 8737, 1e-3); // 9831 for both apart
+  reachesBothSides(out, 40);
+});
+
+test('an arm that cannot be joined is left out with an error, and the part stays as it was', () => {
+  const thin = { wall: 1.5 };
+  const a = arm('a', 6, [[0, 0, 0], [0, 0, 40], [45, 0, 80]], thin);
+  const alone = kernel.build(part([a]));
+  const out = kernel.build(part([a, arm('b', 6, [[0, 0, 0], [0, 0, 50], [-45, 0, 90]], thin)]));
+  assert.deepEqual(out.problems.map(({ id, level }) => [id, level]), [['b', 'error']]);
+  assert.match(out.problems[0].text, /^it was left out, because joining it to the part went wrong/);
+  near(out.volume, alone.volume);
 });
 
 test('a smooth tube between two points is a straight rod', () => {

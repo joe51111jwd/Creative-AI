@@ -35,6 +35,8 @@ const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend" and "outsi
 const NOTHING = 'it removes nothing: it does not touch the solid';
 const DOME = [16.6, 33.2, 49.8, 66.4, 83]; // where along the quarter turn of a dome its sections lie, in degrees; uneven steps make it bulge
 const BROKEN = 'the part would vanish with it, so it was left out: move it or change its sizes a little, or leave out its "round", "blend" or "repeat"';
+const LOST = 'it was left out, because joining it to the part went wrong and a piece would have gone missing: move it or change its sizes or its path a little';
+const FUZZ = 1e-3; // mm that faces may lie apart and still count as one, for a join that goes wrong without it
 const HIDDEN = 'it adds nothing: it lies wholly inside the body, so remove it or move it to where it shows';
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
 const SPOTS = 60; // on so many points of a copy it is looked at whether it lies on another one
@@ -2723,6 +2725,76 @@ export function createKernel(r) {
     return added > -least && added < list.reduce((sum, s) => sum + volumeOf(s), 0) + least && sound(out);
   }
 
+  // The body with these solids joined to it. OpenCascade can lose a piece of either, or leave two solids lying in each
+  // other, and not say so. Then other ways are tried, and when none goes well the step is refused.
+  function joinTo(body, list, plain = () => combine(body, list, 'fuse')) {
+    let first = null;
+    let failure = null;
+    try {
+      first = plain();
+      if (joinsWell(body, list, first)) return first;
+    } catch (err) {
+      failure = err;
+    }
+    const [front, ...rest] = list;
+    const swapped = (fuzz) => () => allAtOnce(front, [body, ...rest], 'fuse', fuzz).out;
+    const out = firstGood([() => allAtOnce(body, list, 'fuse', FUZZ).out, swapped(0), swapped(FUZZ)], (made) => joinsWell(body, list, made) && sound(made));
+    if (out) return out;
+    throw failure ?? new Error(isReal(first) ? LOST : BROKEN);
+  }
+
+  // The solids of a step that has no body to go into yet, as one.
+  function joinEach(list) {
+    const [first, ...rest] = list;
+    return rest.length ? joinTo(first, rest, () => rest.reduce((a, t) => a.fuse(t), first)) : first;
+  }
+
+  // Whether a join has all of what went into it, and nothing twice.
+  function joinsWell(body, list, out) {
+    if (!isReal(out)) return false;
+    const all = [body, ...list];
+    const covers = (boxFor) => {
+      const [low, high] = boxFor(out);
+      return all.every((s) => boxFor(s).every((corner, i) => corner.every((v, k) => (i ? v < high[k] + 0.01 : v > low[k] - 0.01))));
+    };
+    if (!covers(looseBox) && !covers(boxOf)) return false;
+    const volume = volumeOf(out);
+    const sizes = all.map(volumeOf);
+    const most = sizes.reduce((sum, v) => sum + v, 0);
+    const off = most * 1e-4; // the volume of a smooth body is not measured more exactly
+    if (!(volume > Math.max(...sizes) - off && volume < most + off)) return false;
+    // With next to nothing gained, the solids have to lie inside the body. And of a curved one a part can be lost.
+    const hidden = volume - sizes[0] < (most - sizes[0]) * 1e-3;
+    const isCurved = (s) => eachOf(s, 'face').some((face) => !PLAIN.has(face.geomType));
+    const faces = once(() => eachOf(out, 'face').map((face) => ({ face, box: looseBox(face) })));
+    const few = Math.ceil((2 * LOOKS) / all.length);
+    if (!all.every((s) => !((hidden && s !== body) || isCurved(s)) || liesIn(s, out, faces, few))) return false;
+    const { solids } = out;
+    return solids.length <= body.solids.length || !solids.some((a, i) => solids.slice(i + 1).some((b) => runInto(a, b)));
+  }
+
+  // Whether the first few edges of a solid lie on or in a body. Its distance to the whole body is slow to measure and
+  // can be wrong for a spot inside it, so that is only measured to the faces close by, and the mesh tells the rest.
+  const liesIn = (solid, body, faces, few) => eachOf(solid, 'edge').slice(0, few).every((edge) => [0.2, 0.5, 0.8].every((t) => {
+    const p = edge.pointAt(t).toTuple();
+    const spot = r.makeVertex(p);
+    return faces().some(({ face, box }) => overlap(box, [p, p]) && r.measureDistanceBetween(spot, face) < 0.01)
+      || holdsPoint(meshOf(body), p) !== false;
+  }));
+
+  // Whether two solids lie partly or wholly in each other, and do not just touch.
+  function runInto(a, b) {
+    const boxes = [a, b].map(looseBox);
+    if (!overlap(...boxes)) return false;
+    return [[a, b, boxes[1]], [b, a, boxes[0]]].some(([one, other, box]) => {
+      const spots = meshOf(one).triangles.map((corners) => [0, 1, 2].map((k) => corners.reduce((sum, p) => sum + p[k], 0) / 3))
+        .filter((p) => overlap(box, [p, p]));
+      const skin = once(() => r.makeCompound(other.faces));
+      const every = Math.ceil(spots.length / SPOTS);
+      return spots.some((p, i) => i % every === 0 && holdsPoint(meshOf(other), p) && r.measureDistanceBetween(r.makeVertex(p), skin()) > 2 * OFF);
+    });
+  }
+
   // Whether a cut took no more than its tools can, and left a sound body.
   function cutsWell(body, list, out) {
     const before = volumeOf(body);
@@ -2781,29 +2853,29 @@ export function createKernel(r) {
   // when that fails, or it is not certain that this gives the same without a word about any step.
   function rowBody({ from, how, parts }) {
     try {
-      if (how === 'fuse' && parts.length === 1) {
-        const joined = combine(from.body, parts[0].list, how);
-        return isReal(joined) ? joined : null;
+      const all = parts.flatMap(({ list }) => list);
+      if (how === 'fuse') {
+        if (parts.length === 1) return joinTo(from.body, all);
+        return firstGood([0, FUZZ].map((fuzz) => () => allAtOnce(from.body, all, how, fuzz).out), (out) => joinsWell(from.body, all, out) && sound(out));
       }
       const before = volumeOf(from.body);
       const least = Math.max(before * 1e-7, 1e-6);
-      const all = parts.flatMap(({ list }) => list);
       const { out, left } = allAtOnce(from.body, all, how);
       const volume = volumeOf(out);
       const most = all.reduce((sum, s) => sum + r.measureVolume(s), 0) + least;
-      const change = how === 'cut' ? before - volume : volume - before;
+      const change = before - volume;
       if (!(volume > 1e-6 && change > -least && change < most) || !sound(out)) return null;
-      if (how === 'cut' && !staysWithin(from.body, out)) return null;
+      if (!staysWithin(from.body, out)) return null;
       // Only right after a pocket is cut can one tell what that has set loose.
       if (parts.some((part) => part.pocket) && out.solids.length > 1) return null;
-      return how === 'fuse' || allReach(from.body, parts, left, least) ? out : null;
+      return allReach(from.body, parts, left, least) ? out : null;
     } catch {
       return null;
     }
   }
 
   // One operation with several tools, which may overlap. `left` has the faces that each tool of a cut leaves on the result.
-  function allAtOnce(body, list, how) {
+  function allAtOnce(body, list, how, fuzz = 0) {
     const oc = r.getOC();
     const [mine, others] = [[body], list].map((shapes) => {
       const out = new oc.NCollection_List_TopoDS_Shape();
@@ -2815,6 +2887,7 @@ export function createKernel(r) {
       maker.SetNonDestructive(true); // the solids are lit up later, and may go into another row
       maker.SetArguments(mine);
       maker.SetTools(others);
+      if (fuzz) maker.SetFuzzyValue(fuzz);
       maker.Build();
       if (maker.HasErrors() || !maker.IsDone()) throw new Error('the steps cannot be joined at once');
       const left = how === 'cut' ? new Map(list.map((s) => [s, s.faces.flatMap((face) => facesLeft(maker, face))])) : null;
@@ -7041,8 +7114,8 @@ export function createKernel(r) {
     if (!made || !list?.length || f.type === 'spring') return body;
     if (made.op === 'intersect') return list.reduce((a, t) => a.intersect(t), body);
     if (made.op === 'cut') return combine(body, list, 'cut');
-    if (!body) return list.slice(1).reduce((a, t) => a.fuse(t), list[0]);
-    const joined = combine(body, list, 'fuse');
+    if (!body) return joinEach(list);
+    const joined = joinTo(body, list);
     return takesBlend(f, () => {}) ? blendInto(joined, body, list, f, num, () => {}) : joined;
   }
 
@@ -7386,7 +7459,7 @@ export function createKernel(r) {
     }));
     keepTool([...solids, ...springs], { op: 'add', solids: () => solids });
     keepSprings(springs);
-    return body && solids.length ? combine(body, solids, 'fuse') : solids[0] ?? body;
+    return body && solids.length ? joinTo(body, solids) : solids[0] ?? body;
   }
 
   // ---------- one step ----------
@@ -7839,8 +7912,8 @@ export function createKernel(r) {
     if (op === 'add') {
       if (wait) return wait(list);
       if (!body && blends) warn(NO_BLEND);
-      if (!body) return list.length === 1 ? list[0] : list.slice(1).reduce((a, t) => a.fuse(t), list[0]);
-      const joined = combine(body, list, 'fuse');
+      if (!body) return joinEach(list);
+      const joined = joinTo(body, list);
       return blends ? blendInto(joined, body, list, f, num, warn) : joined;
     }
     if (op === 'intersect') {

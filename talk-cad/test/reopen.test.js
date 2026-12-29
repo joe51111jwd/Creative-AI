@@ -160,6 +160,99 @@ test('a part finished before “next part” is saved too, and opens from the re
   assert.equal(new URL(bench.page.url()).search, '');
 });
 
+const partIs = (name) => until((n) => document.querySelector('#part-name').value === n, name);
+const openFile = (project) => bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+const project = (name, said, question) => ({
+  part: { name, params: {}, features: [{ id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 33, h: 20 } }] },
+  talk: [{ who: 'person', text: said }], ask: { text: question, params: [] }, asks: [question],
+});
+// Types a phrase, and gives the request it caused.
+async function sentWith(words, answer = [{ say: 'Noted.' }]) {
+  bench.answers = [answer];
+  await bench.page.fill('#words', words);
+  await bench.page.press('#words', 'Enter');
+  const find = () => bench.asked.find((a) => a.prompt.split('NEW words:\n')[1]?.includes(words));
+  for (let i = 0; i < 200 && !find(); i++) await wait(50);
+  assert.ok(find(), `"${words}" is sent`);
+  await idle();
+  return find().prompt;
+}
+function holds(prompt, own, others) {
+  for (const words of own) assert.ok(prompt.includes(words), `"${words}" is in: ${prompt}`);
+  for (const words of [...others, 'I took back', 'I put that change back']) assert.ok(!prompt.includes(words), `"${words}" is not in: ${prompt}`);
+}
+const CLAMP = ['This is a red clamp.', 'How wide is the jaw?'];
+const VISE = ['This is a green vise.', 'How long is the screw?'];
+const MUG = ['it is a blue mug', 'How tall is the handle?'];
+
+test('Undo after opening a project brings back what was said about the earlier part, and Redo that of the project', async () => {
+  await bench.page.click('#new');
+  await sentWith(MUG[0], [...block('Mug', 41), { ask: MUG[1] }]);
+  await partIs('Mug');
+  await openFile(project('Clamp', ...CLAMP));
+  await partIs('Clamp');
+  assert.equal(await text('#ask-text'), CLAMP[1]);
+
+  await bench.page.click('#undo');
+  await partIs('Mug');
+  assert.equal(await text('#ask-text'), MUG[1]);
+  holds(await sentWith('the mug is shiny'), MUG, CLAMP);
+
+  await bench.page.click('#redo');
+  await partIs('Clamp');
+  assert.equal(await text('#ask-text'), CLAMP[1]);
+  holds(await sentWith('the clamp is dull'), CLAMP, [...MUG, 'the mug is shiny']);
+});
+
+test('two projects opened in a row are undone one by one, each with its own talk', async () => {
+  await openFile(project('Vise', ...VISE));
+  await partIs('Vise');
+  await bench.page.click('#undo');
+  await partIs('Clamp');
+  holds(await sentWith('the clamp is old'), [CLAMP[0], 'the clamp is dull'], [...VISE, ...MUG]);
+  await bench.page.click('#undo');
+  await partIs('Mug');
+  holds(await sentWith('the mug is old'), [MUG[0], 'the mug is shiny'], [...VISE, ...CLAMP]);
+  await bench.page.click('#redo');
+  await partIs('Clamp');
+  await bench.page.click('#redo');
+  await partIs('Vise');
+  assert.equal(await text('#ask-text'), VISE[1]);
+  holds(await sentWith('the vise is old'), VISE, [...CLAMP, ...MUG]);
+});
+
+test('it also holds when nothing was modelled yet', async () => {
+  const hinge = 'it will be a yellow hinge';
+  await bench.page.click('#new');
+  await sentWith(hinge);
+  await openFile(project('Clamp', ...CLAMP));
+  await partIs('Clamp');
+  await bench.page.click('#undo');
+  await until(() => !document.querySelector('#steps li'));
+  holds(await sentWith('it is thin'), [hinge], CLAMP);
+  await bench.page.click('#redo');
+  await partIs('Clamp');
+  assert.equal(await text('#ask-text'), CLAMP[1]);
+  holds(await sentWith('the clamp is thin'), CLAMP, [hinge, 'it is thin']);
+});
+
+test('opened over the example, Undo leaves an empty part without its talk', async () => {
+  await bench.page.evaluate(() => localStorage.removeItem('talk-cad'));
+  await bench.page.reload();
+  await until(() => !document.querySelector('#sample-tag').hidden && document.querySelector('#steps li'));
+  await openFile(project('Clamp', ...CLAMP));
+  await partIs('Clamp');
+  await bench.page.click('#undo');
+  await until(() => !document.querySelector('#steps li'));
+  assert.equal(await bench.page.locator('#sample-tag').isVisible(), false);
+  assert.equal(await bench.page.locator('#ask-text').textContent(), '');
+  holds(await sentWith('it is a wheel'), [], CLAMP);
+  await bench.page.click('#redo');
+  await partIs('Clamp');
+  assert.equal(await text('#ask-text'), CLAMP[1]);
+  holds(await sentWith('the clamp is wide'), CLAMP, ['it is a wheel']);
+});
+
 test('a recording cut off by a reload still opens its newest model', async () => {
   await bench.page.click('#new');
   await bench.page.click('#start');

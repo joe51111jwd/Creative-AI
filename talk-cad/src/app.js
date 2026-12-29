@@ -81,7 +81,7 @@ let past = [];
 let future = [];
 let stored = []; // the undo and redo steps as last written to the browser's storage
 let mark = ''; // written with those steps and with the part they belong to, and new whenever they change
-let cleared = null; // what the last "New part" threw away besides the part, which is in `past`, for when that is undone
+let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
 let refused = null; // the step their own change broke, and the sentence that says so
 let claude = null;
@@ -301,7 +301,7 @@ function remember(before) {
   past.push(before);
   if (past.length > 80) past.shift();
   future = [];
-  if (!past.includes(cleared?.part)) cleared = null;
+  cleared = cleared.filter((c) => past.includes(c.part));
 }
 
 // The requests that were sent before what the person does by hand now, so their answers do not know of it.
@@ -393,18 +393,22 @@ function step(from, to, tell, times = 1) {
 
 function stepOnce(from, to, tell) {
   const before = clone(s.part);
-  const { ask } = s;
+  const left = conversation();
   to.push(before);
   s.part = from.pop();
   const { partEnds } = s.part;
   delete s.part.partEnds;
   good.clear();
-  tell(before, s.part);
+  const back = cleared.find((c) => c.part === s.part);
+  const again = cleared.find((c) => c.blank === s.part);
+  const opened = [back, again].find((c) => c?.opened);
+  if (!opened) tell(before, s.part); // Claude did not open the project
   if (partEnds) before.partEnds = true; // the way back crosses the same "New part"
   if (!s.part.features.length) owed = null;
   setAsk('');
-  if (cleared && s.part === cleared.part) bringBack(before);
-  else if (cleared && s.part === cleared.blank) clearAgain(before, ask);
+  if (opened) swapTalk(opened, back ? { blank: before } : { part: before }, left);
+  else if (back) bringBack(back, before);
+  else if (again) clearAgain(again, before, left);
   else if (!s.part.features.length) forgetSides();
 }
 
@@ -442,22 +446,36 @@ function undo(steps = 1) {
 }
 const redo = () => say(step(future, past, putBack) ? 'Put it back.' : 'Nothing to redo.');
 
+// What belongs to the part on screen besides the part itself.
+const conversation = () => ({ talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, units: s.units, shown, named });
+
 // "New part" was undone: `blank` is what it had made, and `since` what was said after it.
-function bringBack(blank) {
-  const { talk, asks, ask, filed } = cleared;
-  Object.assign(cleared, { blank, since: s.talk });
+function bringBack(c, blank) {
+  const { talk, asks, ask, filed } = c;
+  Object.assign(c, { blank, since: s.talk });
   Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), filed });
-  shown = new Map([...shown, ...cleared.shown]);
-  named = [...named, ...cleared.named];
+  shown = new Map([...shown, ...c.shown]);
+  named = [...named, ...c.named];
   setAsk(ask.text, ask.params);
 }
 
 // And its redo, which leaves only what was said after it.
-function clearAgain(part, ask) {
-  const { since } = cleared;
-  cleared = { part, talk: s.talk.filter((t) => !since.includes(t)), asks: s.asks, ask, filed: s.filed, shown, named };
+function clearAgain(c, part, left) {
+  const { since } = c;
+  Object.assign(c, left, { part, talk: s.talk.filter((t) => !since.includes(t)) });
   Object.assign(s, { talk: since, asks: [], filed: false });
   forgetSides();
+}
+
+// Opening a project was undone or redone. What was said about the one is not about the other, so nothing is mixed.
+function swapTalk(c, parts, left) {
+  const { talk, asks, ask, filed, units, shown: sides, named: names } = c;
+  Object.assign(c, left, parts);
+  Object.assign(s, { talk, asks, filed, units });
+  owed = null;
+  forgetSides();
+  [shown, named] = [sides, names];
+  setAsk(ask.text, ask.params);
 }
 
 // Stop saves only the part on screen, so one finished earlier in the same recording gets a file of its own.
@@ -467,16 +485,18 @@ function keepPart() {
   trace('part', { file, name: s.part.name }, why);
 }
 
-function newPart() {
+const newPart = () => startPart();
+
+function startPart(opened = false) {
   stopTurn();
   keepPart();
   const units = s.units;
   // Undo must not bring the example back as if it were their own part.
-  if (s.example) [past, future, cleared] = [[], [], null];
-  else if (s.part.features.length || Object.keys(s.part.params).length) {
+  if (s.example) [past, future, cleared] = [[], [], []];
+  else if (opened || s.part.features.length || Object.keys(s.part.params).length) {
     const part = clone(s.part);
     remember(part);
-    cleared = { part, talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, shown, named };
+    cleared.push({ part, opened, ...conversation() });
   }
   if (past.length) {
     past.at(-1).partEnds = true; // "undo everything" stops here
@@ -2186,7 +2206,7 @@ async function playExample() {
   rebuild();
   draw();
   past = [];
-  cleared = null;
+  cleared = [];
   const me = ++playing;
   const on = () => me === playing;
   setMode('playing');
@@ -2303,8 +2323,7 @@ async function saveFile(format) {
 function openProject(data) {
   if (!Array.isArray(data.part?.features) || !data.part.params) throw new Error();
   leaveExample();
-  newPart();
-  cleared = null;
+  startPart(true);
   s = { ...fresh(), ...data, part: { ...emptyPart(), ...data.part }, example: false, filed: false };
   setAsk(s.ask.text, s.ask.params);
   rebuild();

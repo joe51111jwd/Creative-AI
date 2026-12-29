@@ -116,6 +116,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/turned.js` | what Claude is told of when a side was shown and what came before it |
 | `src/recorder.js`, `record-panel.js`, `trace.js`, `review.js`, `notes.js`, `newest.js` | recording a session and watching it back |
 | `src/kept-pictures.js` | keeps the pictures of the part in this browser, so that they outlast a reload |
+| `src/kept-mesh.js` | keeps the finished mesh of the last part in this browser, which shows while the engine builds that part again |
 | `src/earlier-parts.js` | keeps the last finished parts in this browser, for the list in the Save menu, and finds the one that words ask for |
 | `src/project-pictures.js` | puts those pictures into a project file as text, and gets them out again |
 | `src/awake.js` | keeps the screen on while the camera is live |

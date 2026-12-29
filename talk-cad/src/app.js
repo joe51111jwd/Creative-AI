@@ -11,6 +11,7 @@ import { asksLast, asksLastAlone, createEarlierParts, earlierAsked, MOST as MOST
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { LONGEST_WAIT, createDurations } from './finish.js';
+import { createKeptMesh, shapeOf } from './kept-mesh.js';
 import { createKeptPictures } from './kept-pictures.js';
 import { picturesFromText, picturesToText } from './project-pictures.js';
 import { hollowGuesses, hollowQuestion } from './hollow.js';
@@ -246,6 +247,9 @@ let spoken = []; // what was read aloud lately: its words, and until when the mi
 // ---------- pieces ----------
 
 let built = null; // the part as the view last got it from the engine
+let builtMesh = null; // and the mesh of it
+let engineFailed = false; // it did not load, so nothing will be built
+let early = null; // while the kept mesh of an opened part shows, until the engine has built it: its `shape`, and `over`, which end() resolves
 const REST = 150; // ms without a step after which the hand rests
 const TO_START = 400; // ms in which the pieces glide to where a round begins
 let round = null; // one full round of how the model on show works, or null when nothing of it moves
@@ -260,8 +264,12 @@ const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('di
 const engine = createEngine({
   limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one
   onBuilt(out, part, still, theirs) {
-    viewer.show(out, still || Boolean(player) || viewer.pulling || Boolean(document.querySelector('#joints input:active')), jointsOf(part), placedJoints(part));
+    const same = early?.shape === shapeOf(part);
+    if (early && !same && early.shape === shapeOf(s.part)) return; // asked for before that part was opened, whose own build follows
+    viewer.show(out, still || same || Boolean(player) || viewer.pulling || Boolean(document.querySelector('#joints input:active')), jointsOf(part), placedJoints(part));
     built = part;
+    builtMesh = out;
+    keptMesh.changed();
     findRound();
     poseJoints(); // they may have moved on since it was asked for
     for (const [id, meshes] of Object.entries(out.ghosts ?? {})) {
@@ -274,6 +282,7 @@ const engine = createEngine({
     report = { empty: out.empty, box: out.box, volume: out.volume, bodies: out.bodies, belts: out.belts, problems: out.problems, faults: report?.faults ?? [] };
     for (const f of part.features) if (!f.off && !out.problems.some((p) => isError(p) && p.id === f.id)) good.set(f.id, clone(f));
     const repairable = turn && theirs === false; // Claude is still at it, and mends its own steps
+    endEarly();
     $('engine').textContent = !out.empty ? '' : !part.features.length ? 'The model appears here.'
       : out.problems.some(isError) && !repairable ? 'Nothing can be built with these sizes.' : '';
     if (!turn) dropHollowAsk(); // an answer that is still coming may put the body back
@@ -287,6 +296,9 @@ const engine = createEngine({
     if (problems.length || faults.length) draw();
   },
   onStatus(m) {
+    if (m.type === 'failed') engineFailed = true;
+    if (m.type === 'failed' || m.type === 'broken') endEarly();
+    if (early) return; // its own line stays
     if (m.type === 'progress') $('engine').textContent = `Loading the CAD engine, ${Math.round((m.loaded / m.total) * 100)}%`;
     if (m.type === 'ready') $('engine').textContent = '';
     if (m.type === 'failed') $('engine').textContent = `The CAD engine did not load (${m.text}). Reload the page to try again.`;
@@ -302,6 +314,12 @@ const camera = createCamera($('video'), {
     const id = store.get(`${STORE}-device`);
     return { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 }, ...(id && { deviceId: { ideal: id }, facingMode: undefined }) };
   },
+});
+// Not of the example, nor of a model that is about to change.
+const keptMesh = createKeptMesh(() => {
+  if (s.example || !built || !builtMesh || builtMesh.empty || engine.busy()) return null;
+  const shape = shapeOf(built);
+  return shape === shapeOf(s.part) ? { shape, mesh: builtMesh } : null;
 });
 const keptPictures = createKeptPictures(() => ({ mark: picturesOf, views: camera.views }));
 // Those of the part that is only offered stay until something new has begun.
@@ -619,6 +637,33 @@ function rebuild(ghosts = [], cause = why, still = false, theirs = false) {
   takePose();
   if (builds) return void builds.push(ghosts);
   engine.build(s.part, ghosts, cause, still, theirs);
+}
+
+// Shows an opened part as it was last built, while the engine still builds it again.
+async function showKeptMesh() {
+  if (!hasSteps(s.part)) return;
+  const shape = shapeOf(s.part);
+  const mesh = await keptMesh.read(shape);
+  if (!mesh || shape !== shapeOf(s.part) || engineFailed || !engine.busy() || (built && shapeOf(built) === shape)) return;
+  endEarly();
+  let end;
+  const over = new Promise((ok) => (end = ok));
+  early = { shape, over, end };
+  built = clone(s.part);
+  viewer.show(mesh, false, jointsOf(built), placedJoints(built));
+  findRound();
+  poseJoints();
+  $('engine').textContent = 'This is your last model. The exact one is still being prepared.';
+  $('engine').classList.add('early');
+  draw();
+}
+
+function endEarly() {
+  if (!early) return;
+  early.end();
+  early = null;
+  $('engine').textContent = '';
+  $('engine').classList.remove('early');
 }
 
 // Works out the round of the model on show when it may go another way than before.
@@ -5375,6 +5420,7 @@ function showKept(kept) {
   loadPictures(kept.part);
   setAsk(s.ask.text, s.ask.params);
   rebuild();
+  showKeptMesh();
   draw();
 }
 
@@ -5632,6 +5678,9 @@ async function saveAloud(asked, piece = null, toPrint = false) {
   if (toPrint && engine.busy()) {
     say('Preparing the file.');
     await engine.settled(); // a change said just before may add or remove a piece
+  } else if (early && asked !== 'json') {
+    say('Preparing the file.');
+    await early.over; // nobody knows yet how many pieces it has
   }
   const format = kindToSave(asked, piece, toPrint);
   if (!hasSteps(s.part)) return say(NOTHING_YET);
@@ -5682,6 +5731,10 @@ let filesInMaking = 0;
 async function saveAllAloud(formats) {
   if (!hasSteps(s.part)) return say(NOTHING_YET);
   whichFile = 0;
+  if (early) {
+    say(PREPARING_FILES);
+    await early.over;
+  }
   const reasons = new Set(formats.map((format) => whyNoFile(format)).filter(Boolean));
   const files = formats.filter((format) => !whyNoFile(format)).map((format) => fileNow(format, true));
   if (!files.length) return say([...reasons].join(' '));
@@ -5786,8 +5839,13 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
     note.textContent = reason;
     return;
   }
-  const file = fileNow(format, aloud, piece);
   note.textContent = 'Preparing the file';
+  if (early && format !== 'json') {
+    filesInMaking++; // keeps that line
+    await early.over; // what cannot be built is told with the file
+    filesInMaking--;
+  }
+  const file = fileNow(format, aloud, piece);
   // With the menu closed nobody sees the note, so the page says it instead. What was asked for in words
   // is always answered on the line that said the file was being prepared.
   const tell = (text, onPage) => {

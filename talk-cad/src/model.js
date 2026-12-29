@@ -14,7 +14,7 @@ export const UNITS = ['mm', 'cm', 'in', 'deg', ''];
 //   tap:   measured on a frozen photo said:  spoken    typed: typed in the list
 export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
 
-export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'thread', 'gear', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
+export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'thread', 'gear', 'bought', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
 
 // What a picture can show, in the frame of the model.
 const SEEN_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'inside'];
@@ -123,7 +123,7 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'text', 'case'].includes(k) && !namesGroup(k, x)) walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'text', 'case', 'part'].includes(k) && !namesGroup(k, x)) walk(x);
   };
   walk(feature);
   return used;
@@ -507,7 +507,8 @@ function scalePlain(v, ratio, inText) {
   if (Array.isArray(v)) return v.map((x) => scalePlain(x, ratio, inText));
   if (!v || typeof v !== 'object') return v;
   const isPlace = (k) => k === 't' && v.shape; // how far along a sweep a section is; elsewhere "t" is a wall
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || NOT_LENGTHS.includes(k) || isPlace(k) || namesGroup(k, x) ? x : scalePlain(x, ratio, inText)]));
+  const isReal = (k) => k === 'gap' && v.type === 'bought'; // the part keeps its size, and so does the room around it
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || NOT_LENGTHS.includes(k) || isPlace(k) || isReal(k) || namesGroup(k, x) ? x : scalePlain(x, ratio, inText)]));
 }
 
 // Finer than the sizes people see, so that faces which met still meet.
@@ -820,7 +821,7 @@ function applyRemove(part, id) {
 }
 
 // Words in a step, joint or tie that are never sizes: what is under these keys, and these values.
-const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'text', 'case'];
+const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'text', 'case', 'part'];
 const PLAIN_VALUES = ['all', 'through'];
 // The axis of a joint may also be a direction, with sizes in it.
 const isPlain = (key, value) => PLAIN_KEYS.includes(key) && !(key === 'axis' && Array.isArray(value));

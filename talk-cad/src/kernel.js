@@ -2,10 +2,11 @@
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
 import { keepsAway } from './clear.js';
+import { boughtPart, openingFor } from './bought.js';
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
-import { gearOutline, PLAY } from './gear.js';
+import { gearOutline, PLAY as GEAR_PLAY } from './gear.js';
 import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
@@ -1611,7 +1612,7 @@ export function createKernel(r) {
 
   // One outline with all the teeth, extruded once. Positive "turn" goes round the axis as "rot" does.
   function gearSolid(f, at, ax, num) {
-    const [teeth, module, h, bore, play, turn] = [f.teeth, f.module, f.h, f.bore, f.play ?? PLAY, f.turn ?? 0].map(num);
+    const [teeth, module, h, bore, play, turn] = [f.teeth, f.module, f.h, f.bore, f.play ?? GEAR_PLAY, f.turn ?? 0].map(num);
     if (!(h > 0)) throw new Error('gear height must be more than 0');
     const { u, n, sign } = SKETCH[ax.letter];
     const v = cross(n, u);
@@ -1623,6 +1624,25 @@ export function createKernel(r) {
     // A hole has to run the other way round than the outline, or the solid is not sound.
     const holes = bore > 0 ? [r.assembleWire([r.makeCircle(bore / 2, at, n.map((x) => -x))])] : [];
     return r.basicFaceExtrusion(r.makeFace(r.assembleWire(edges), holes), new r.Vector(ax.dir.map((x) => x * h)));
+  }
+
+  // A bought part, or with "op":"cut" the opening for it: larger by the gap, with a rod for each of its screws.
+  function boughtSolid(f, at, ax, num) {
+    const part = boughtPart(f.part);
+    const cuts = f.op === 'cut';
+    const gap = cuts ? num(f.gap ?? 0) : 0;
+    if (!(gap >= 0)) throw new Error('"gap" must not be less than 0');
+    const { u } = SKETCH[ax.letter];
+    const v = cross(ax.dir, u);
+    const spot = ([x, y, z]) => add(add(add(at, u, x), v, y), ax.dir, z);
+    const rod = ({ d, at: [x, y], from, to }) => r.makeCylinder(d / 2, to - from, spot([x, y, from]), ax.dir);
+    const block = (corners) => {
+      const [a, b] = corners.map(spot);
+      return r.makeBox(a.map((p, k) => Math.min(p, b[k])), a.map((p, k) => Math.max(p, b[k])));
+    };
+    const whole = (cuts ? openingFor(part, gap) : part.solids).map((one) => (one.box ? block(one.box) : rod(one))).reduce((a, b) => a.fuse(b));
+    const { at: spots, ...screw } = part.screws;
+    return spots.map((one) => rod({ ...screw, at: one })).reduce((a, b) => (cuts ? a.fuse(b) : a.cut(b)), whole);
   }
 
   // Tells joinRidges() how each placed ridge of a thread was made and where it went.
@@ -2330,6 +2350,7 @@ export function createKernel(r) {
     }
     if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
     if (f.type === 'thread' && isGiven(f.gap)) warn('"gap" was left out: it only works on a thread with "op":"cut"');
+    if (f.type === 'bought' && isGiven(f.gap) && f.op !== 'cut') warn('"gap" was left out: it only works on a bought part with "op":"cut"');
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const domes = f.type === 'loft' ? domesOf(f, num, warn) : null;
     return points(f.at, num).map((at) => {
@@ -2361,6 +2382,8 @@ export function createKernel(r) {
           return threadSolid(f, at, ax.dir, num);
         case 'gear':
           return gearSolid(f, at, ax, num);
+        case 'bought':
+          return boughtSolid(f, at, ax, num);
         case 'sphere':
           return (f.size === undefined ? r.makeSphere(num(f.d) / 2) : eggSolid(halfWidths(f.size, num))).translate(at);
         case 'hole':

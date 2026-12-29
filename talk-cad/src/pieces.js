@@ -1,5 +1,6 @@
 // The pieces of a part, such as the base, the arm and a spring, and the few
 // pictures that show each one best. Plain logic with no DOM, like model.js.
+import { boughtPart, boxAround } from './bought.js';
 import { gearAcross } from './gear.js';
 import { layOut } from './letters.js';
 import { evaluate, paramsUsed, scopeOf } from './model.js';
@@ -57,6 +58,10 @@ function dimensions(f, num) {
     }
     case 'sphere': return (f.size ?? [f.d, f.d, f.d]).map(num);
     case 'gear': return [gearAcross(f), gearAcross(f), f.h].map(num);
+    case 'bought': {
+      const [low, high] = boxAround(boughtPart(f.part));
+      return high.map((v, k) => v - low[k]);
+    }
     default: { // cylinder and spring
       const across = Math.max(num(f.d), num(f.d2 ?? 0));
       return [across, across, num(f.h ?? f.depth)];

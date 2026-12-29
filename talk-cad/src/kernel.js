@@ -60,6 +60,7 @@ const FUZZ = 1e-3; // mm that faces may lie apart and still count as one, for a 
 const HIDDEN = 'it adds nothing: it lies wholly inside the body, so remove it or move it to where it shows';
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
 const SPOTS = 60; // on so many points of a copy it is looked at whether it lies on another one
+const MANY_PATCHES = 100; // a body with more smooth patches than this is a sheet or a flow, and is meshed for a file with a larger angle
 const MOST_FACES = 200; // a copy with more faces than this is compared with another one by cutting them
 // The lines two copies are weighed about: together they tell every way a weight can be spread, up to its second moments.
 const TURNS = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]];
@@ -11512,10 +11513,19 @@ export function createKernel(r) {
     return { data: new Blob([out.buffer], { type: 'application/sla' }), box };
   }
 
+  // How finely a body is meshed for a file. Around a thin rim made of patches the smaller angle gives ten times the
+  // triangles of all the rest, and with the larger one the mesh is still within the same tolerance of the body.
+  function fineness(solid) {
+    const faces = eachOf(solid, 'face');
+    const patches = faces.filter((face) => face.geomType === 'BSPLINE_SURFACE').length;
+    for (const face of faces) face.delete();
+    return { tolerance: 0.02, angularTolerance: patches > MANY_PATCHES ? 0.2 : 0.1 };
+  }
+
   // The meshes for a file. A spring's long round wire is meshed coarser: as finely as the
   // rest it takes many seconds and tens of megabytes.
   const fileMeshes = ({ solid, springs }) => [
-    ...(solid ? [solid.mesh({ tolerance: 0.02, angularTolerance: 0.1 })] : []),
+    ...(solid ? [solid.mesh(fineness(solid))] : []),
     ...springs.map((s) => s.mesh({ tolerance: 0.02, angularTolerance: 0.5 })),
   ];
 

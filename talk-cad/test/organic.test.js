@@ -1,9 +1,11 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
+import { importSTEP, measureVolume } from 'replicad';
 import { applyLine, clone, emptyPart, scaleGuesses, scaleWhole, scopeOf, spanOf } from '../src/model.js';
 import { boxAround, fieldOf, inside, patchesOf, pointOf, sheetNet, skinOf } from '../src/organic.js';
 import { GUIDE } from '../src/prompt.js';
 import { refusedAfter, refusedField } from '../src/sculpted.js';
+import { finish } from '../src/kernel.js';
 import { loadKernel } from './load-kernel.js';
 
 const near = (a, b, slack, text) => assert.ok(Math.abs(a - b) <= slack, `${text ?? ''} ${a} is not within ${slack} of ${b}`);
@@ -292,4 +294,79 @@ test.slow('a sheet is as large as its points say, and is scaled, turned, moved a
   const mirrored = build(partOf({ ...square, at: [60, 5, 0], rot: { axis: 'Z', deg: 90 }, repeat: { mirror: 'X' } }));
   nearBox(mirrored.box, [[-91, -36, -1], [91, 46, 17]], 'turned and mirrored');
   near(mirrored.volume / whole.volume, 2, 1e-3, 'mirrored');
+});
+
+// The volume and the sizes of a list of triangles, each three points. Every edge must be walked as often one way as the other.
+function whole(triangles, text) {
+  const walked = new Map();
+  const box = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+  let volume = 0;
+  for (const [a, b, c] of triangles) {
+    volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+    for (const [p, q] of [[a, b], [b, c], [c, a]]) walked.set(`${p} ${q}`, (walked.get(`${p} ${q}`) ?? 0) + 1);
+    for (const p of [a, b, c]) p.forEach((v, k) => { box[0][k] = Math.min(box[0][k], v); box[1][k] = Math.max(box[1][k], v); });
+  }
+  const open = [...walked].filter(([edge, times]) => walked.get(edge.split(' ').reverse().join(' ')) !== times);
+  assert.equal(open.length, 0, `${text}: open edges`);
+  return { volume, sizes: sizesOf(box) };
+}
+const sizesOf = ([low, high]) => high.map((v, k) => v - low[k]);
+const threes = (list) => Array.from({ length: list.length / 3 }, (_, i) => Array.from(list.slice(i * 3, i * 3 + 3)));
+
+const READERS = {
+  STEP: async (kernel) => {
+    const solid = await importSTEP(kernel.step('Body'));
+    const { vertices, triangles } = solid.mesh({ tolerance: 0.05, angularTolerance: 0.3 });
+    const points = threes(vertices);
+    whole(threes(triangles).map((t) => t.map((i) => points[i])), 'STEP');
+    return { volume: measureVolume(solid), sizes: sizesOf(solid.boundingBox.bounds) };
+  },
+  STL: async (kernel) => {
+    const file = new DataView(await kernel.stl().data.arrayBuffer());
+    const corner = (at) => [0, 4, 8].map((k) => file.getFloat32(at + k, true));
+    const read = whole(Array.from({ length: file.getUint32(80, true) }, (_, i) => [12, 24, 36].map((k) => corner(84 + i * 50 + k))), 'STL');
+    return { ...read, bytes: file.byteLength };
+  },
+  '3MF': async (kernel, part) => {
+    const text = await kernel.threeMf(part).text();
+    const read = (tag) => [...text.matchAll(new RegExp(`<${tag} \\w+="([^"]+)" \\w+="([^"]+)" \\w+="([^"]+)"/>`, 'g'))].map((m) => m.slice(1).map(Number));
+    const points = read('vertex');
+    return whole(read('triangle').map((t) => t.map((i) => points[i])), '3MF');
+  },
+};
+
+for (const [name, most, steps] of [
+  ['a sheet with a hole', 2.5e6, [curved, { ...bore, at: [20, 10, 30] }]],
+  ['a solid flow', 4e6, [flow()]],
+  ['a hollow flow with a bore', 7e6, [flow({ wall: 2 }), { ...bore, axis: '+Y', at: [-50, -30, 0], depth: undefined }]],
+]) test(`the STEP, STL and 3MF of ${name} open again, closed and as large as the model`, async () => {
+  const kernel = await loadKernel();
+  const part = partOf(...steps);
+  const out = kernel.build(part, { later: true });
+  assert.deepEqual(out.problems, []);
+  if (steps[0].wall) assert.ok(out.volume < 30000, 'it is hollow'); // 92000 when solid
+  for (const [format, read] of Object.entries(READERS)) {
+    const { volume, sizes, bytes = 0 } = await read(kernel, part);
+    assert.ok(bytes < most, `${format}: ${bytes} bytes`);
+    near(volume, out.volume, out.volume * 0.01, `${format} volume`);
+    sizes.forEach((v, k) => near(v, sizesOf(out.box)[k], 0.1, `${format} size`));
+  }
+});
+
+test('a sheet turns on a hinge without a false warning', async () => {
+  const kernel = await loadKernel();
+  const along = (id, group, x, depth, d, more) => ({ id, group, type: 'extrude', axis: '+X', at: [x, -36, 8], depth, shape: { kind: 'circle', d }, ...more });
+  const ear = (id, x) => along(id, 'base', x, 5, 0, { at: [x, -38, 8], shape: { kind: 'rect', w: 12, h: 8 } });
+  const steps = [
+    { id: 'wall', group: 'base', type: 'extrude', at: [0, -47, -10], depth: 24, shape: { kind: 'rect', w: 50, h: 8 } },
+    ear('left', -15), ear('right', 10), along('pin', 'base', -12, 24, 4),
+    { ...curved, group: 'cover' }, along('barrel', 'cover', -9.5, 19, 12), along('eye', 'cover', -9.6, 19.2, 4.4, { op: 'cut' }),
+  ];
+  const tops = [0, 40, 70].map((now) => {
+    const out = kernel.build({ ...partOf(...steps), joints: [{ id: 'hinge', group: 'cover', axis: '+X', at: [0, -36, 8], min: 0, max: 70, now }] });
+    assert.deepEqual([...out.problems, ...finish(kernel.check())], [], `at ${now} degrees`);
+    assert.equal(out.bodies, 2);
+    return out.box[1][2];
+  });
+  assert.ok(tops[0] < tops[1] && tops[1] < tops[2], `it opens: ${tops}`);
 });

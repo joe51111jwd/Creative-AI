@@ -404,7 +404,8 @@ export function createKernel(r) {
   }
 
   const ridges = new WeakMap(); // solid of a thread -> { ridge, frame }, see joinRidges()
-  const ringWith = new WeakMap(); // copy -> { dir, center } it was turned around, one and the same for all copies of one solid
+  const ringWith = new WeakMap(); // copy -> { dir, center, turned } it was turned around, one and the same for all copies of one solid. `turned` has the degrees for each
+  const cutClear = new WeakMap(); // solid -> the hollow bodies, each by its outer solid, whose space inside was cut off it, see keptOutside()
   const springMeshes = new WeakMap(); // spring -> { mesh, tolerance, fine } as it was last meshed
   const sleeveOf = new WeakMap(); // spring -> gives the sleeve around it, where the spring is
   const links = new WeakMap(); // spring with "to" or "legs" -> { id, to, dir, h, spring, frame }, see linkSprings()
@@ -2397,10 +2398,11 @@ export function createKernel(r) {
         const step = fullCircle(sweep) ? sweep / n : sweep / Math.max(n - 1, 1);
         if (n > 200) throw new Error('too many copies');
         for (const s of out) {
-          const ring = { dir: ax.dir, center };
+          const ring = { dir: ax.dir, center, turned: new WeakMap() };
           for (let i = 0; i < n; i++) {
             const copy = s.clone().rotate(step * i, center, ax.dir);
             ringWith.set(copy, ring);
+            ring.turned.set(copy, step * i);
             next.push(copy);
           }
         }
@@ -3112,13 +3114,37 @@ export function createKernel(r) {
   }
 
   // Whether the first few edges of a solid lie on or in a body. Its distance to the whole body is slow to measure and
-  // can be wrong for a spot inside it, so that is only measured to the faces close by, and the mesh tells the rest.
+  // can be wrong for a spot inside it, so that is only measured to the faces close by, and the nearest face or the mesh tells the rest.
   const liesIn = (solid, body, faces, few) => eachOf(solid, 'edge').slice(0, few).every((edge) => [0.2, 0.5, 0.8].every((t) => {
     const p = edge.pointAt(t).toTuple();
     const spot = r.makeVertex(p);
     return faces().some(({ face, box }) => overlap(box, [p, p]) && r.measureDistanceBetween(spot, face) < 0.01)
-      || holdsPoint(meshOf(body), p) !== false;
+      || isBehind(p, faces()) || holdsPoint(meshOf(body), p) !== false;
   }));
+
+  // Whether a spot is surely inside a body: then it lies behind each of its faces that meet at the nearest place, and
+  // from outside it never lies behind all of them. That is far quicker than a mesh of a whole curved body.
+  function isBehind(p, faces) {
+    const away = ([low, high]) => size(p.map((v, k) => Math.max(low[k] - v, 0, v - high[k])));
+    const spot = r.makeVertex(p);
+    const found = [];
+    let least = Infinity;
+    for (const { face, far } of faces.map((x) => ({ face: x.face, far: away(x.box) })).sort((a, b) => a.far - b.far)) {
+      if (far > least + TOL) break;
+      const tool = new (r.getOC().BRepExtrema_DistShapeShape)(spot.wrapped, face.wrapped);
+      try {
+        if (!tool.IsDone()) return false;
+        const on = tool.PointOnShape2(1);
+        found.push({ face, gap: tool.Value(), on: [on.X(), on.Y(), on.Z()] });
+        on.delete();
+      } finally {
+        tool.delete();
+      }
+      least = Math.min(least, found.at(-1).gap);
+    }
+    return least > TOL && found.length > 0 && found.filter(({ gap }) => gap < least + TOL)
+      .every(({ face, on }) => dot(unit(face.normalAt(on).toTuple()), unit(add(on, p, -1))) > -1e-4); // 0 in line with a side that starts there
+  }
 
   // Whether two solids lie partly or wholly in each other, and do not just touch.
   function runInto(a, b) {
@@ -6032,7 +6058,7 @@ export function createKernel(r) {
     const volume = (widths) => (4 / 3) * Math.PI * widths.reduce((a, b) => a * b) / 2 ** open.filter(Boolean).length;
     const want = volume(half) - volume(smaller);
     if (!sound(out) || Math.abs(volumeOf(out) - want) > want * 0.01) throw tooThick(t);
-    return { whole, out };
+    return { whole, out, space: once(() => openBall(smaller, null, open, at)) };
   }
 
   // Leaves a space inside that no side opens, which OpenCascade's shell cannot do. The step's own
@@ -8342,11 +8368,28 @@ export function createKernel(r) {
     if (!named.solid?.bodies) return leftOut(`"${f.outside}" is not a step with "hollow"`);
     let kept;
     try {
-      const into = Math.min(INTO_WALL, num(named.f.hollow.t) / 4);
-      const bodies = named.solid.bodies().map((b) => ({ box: looseBox(b.outer), space: once(() => intoWall(b.space(), into)) }));
-      kept = list.map((shape) => {
+      const t = num(named.f.hollow.t);
+      const into = Math.min(INTO_WALL, t / 4);
+      const larger = (space) => (named.f.type === 'sphere' && scaledUp(space, into, t / 4)) || offsetSolid(space, into);
+      const bodies = named.solid.bodies().map((b) => ({ outer: b.outer, inside: b.space, box: looseBox(b.outer), space: once(() => intoWall(b.space(), into, larger)) }));
+      const trimmed = (shape) => {
         const near = bodies.filter(({ box }) => overlap(box, looseBox(shape)));
-        return near.length ? shape.solids.flatMap((solid) => near.reduce((left, { space }) => left.flatMap((s) => nearSide(s, space())), [solid])) : [shape];
+        if (!near.length) return [shape];
+        const left = shape.solids.flatMap((solid) => near.reduce((some, { space }) => some.flatMap((s) => nearSide(s, space())), [solid]));
+        // One that nothing came off is still looked at by the check: the cut may have missed.
+        for (const s of left.filter((x) => !shape.solids.some((y) => y.isSame(x)))) cutClear.set(s, new Set(near.map(({ outer }) => outer)));
+        return left;
+      };
+      const rings = new Map(); // ring -> its first copy as { deg, solids, even }, where `even` tells whether the others are the same, turned
+      kept = list.map((shape) => {
+        const ring = bodies.length === 1 && ringWith.get(shape);
+        if (!ring) return trimmed(shape);
+        const deg = ring.turned.get(shape);
+        const first = rings.get(ring);
+        if (first?.even()) return first.solids.map((s) => turnedCopy(s, deg - first.deg, ring));
+        const solids = trimmed(shape);
+        if (!first) rings.set(ring, { deg, solids, even: once(() => evenAround(bodies[0].inside(), ring, into / 4)) });
+        return solids;
       });
     } catch (err) {
       return leftOut(reason(err));
@@ -8357,11 +8400,42 @@ export function createKernel(r) {
     return kept.flat();
   }
 
+  // A copy turned on around its ring, that is clear of the same bodies.
+  function turnedCopy(solid, deg, ring) {
+    const copy = solid.clone().rotate(deg, ring.center, ring.dir);
+    ringWith.set(copy, ring);
+    if (cutClear.has(solid)) cutClear.set(copy, cutClear.get(solid));
+    return copy;
+  }
+
+  // Whether a space is as good as round about the axis of a ring: turned around it, no face moves by more than `most`.
+  // An egg that is as wide as it is deep is drawn with free surfaces, which are round only to a few microns.
+  function evenAround(space, { dir, center }, most) {
+    if (space.solids.length !== 1) return false;
+    // Spread unevenly, so that they don't all lie on a mirror plane.
+    const spots = [[0.04, 0.37], [0.13, 0.81], [0.29, 0.11], [0.42, 0.58], [0.57, 0.94], [0.68, 0.26], [0.83, 0.71], [0.96, 0.46]];
+    return space.faces.every((face) => spots.every(([u, v]) => {
+      const on = face.pointOnSurface(u, v);
+      const aside = cross(dir, add(on.toTuple(), center, -1));
+      return Math.abs(dot(unit(face.normalAt(on).toTuple()), aside)) * Math.PI < most;
+    }));
+  }
+
+  // A solid that bulges out all over, such as a ball or a part of one, scaled up so that each face moves out by `by`
+  // or more. That keeps its simple surfaces, where an offset gives ones that are slow to cut. Null where any moves over `most`.
+  function scaledUp(solid, by, most) {
+    const middle = r.measureShapeVolumeProperties(solid).centerOfMass;
+    const gap = r.measureDistanceBetween(r.makeVertex(middle), outerShell(solid));
+    if (!(gap > TOL && (by / gap) * dist(...looseBox(solid)) < most)) return null;
+    const larger = solid.clone().scale(1 + by / gap, middle);
+    return sound(larger) ? larger : null;
+  }
+
   // The space inside a hollow body, reaching a hair into its walls all round. A solid cut off right at the wall
   // shares a face with it, and seams that lie in line, as on a ball, also make a join go wrong. So it is turned
   // too, by so little that it still covers all of the space.
-  function intoWall(space, by) {
-    const larger = offsetSolid(space, by);
+  function intoWall(space, by, enlarge) {
+    const larger = enlarge(space);
     if (!larger) return space;
     const [low, high] = looseBox(larger);
     return larger.rotate((by / dist(low, high)) * (180 / Math.PI), between(low, high), unit([1, 2, 3]));
@@ -8370,11 +8444,12 @@ export function createKernel(r) {
   // What is left of a solid on its own side of a space: the largest piece, as those past the space
   // are cut off from it. A bar that comes out evenly on both sides keeps both its ends.
   function nearSide(solid, space) {
-    const cut = solid.cut(space);
-    const [before, after] = [solid, cut].map((s) => r.measureVolume(s));
-    if (before - after < Math.max(before * 1e-7, 1e-6)) return [solid];
-    const left = pieces(cut);
-    if (!left.every(sound)) throw new Error('it could not be cut off at the wall');
+    const before = r.measureVolume(solid);
+    const partsBy = (cut) => (before - r.measureVolume(cut) < Math.max(before * 1e-7, 1e-6) ? [solid] : pieces(cut));
+    const isGood = (left) => left[0] === solid || left.every(sound);
+    // replicad's own cut works everything out twice.
+    const left = firstGood([() => partsBy(allAtOnce(solid, [space], 'cut').out)], (list) => list.length && isGood(list)) ?? partsBy(solid.cut(space));
+    if (!isGood(left)) throw new Error('it could not be cut off at the wall');
     const sizes = left.map((s) => r.measureVolume(s));
     const most = Math.max(...sizes);
     return left.filter((_, i) => sizes[i] > most * 0.99);
@@ -8784,7 +8859,9 @@ export function createKernel(r) {
       if (wait) return wait(list);
       if (!body && blends) warn(NO_BLEND);
       if (!body) return joinEach(list);
-      const joined = joinTo(body, list);
+      // Next to a curved wall replicad's own fuse is slow, as it works everything out twice.
+      const quickly = () => firstGood([() => allAtOnce(body, list, 'fuse').out], (out) => joinsWell(body, list, out));
+      const joined = (staysOut && quickly()) || joinTo(body, list);
       return blends ? blendInto(joined, body, list, f, num, warn) : joined;
     }
     if (op === 'intersect') {
@@ -9776,7 +9853,7 @@ export function createKernel(r) {
         const fresh = out === undefined;
         if (fresh) {
           try {
-            const near = mine.solids().flatMap((s) => its.bodies().filter((b) => overlap(s.box, b.box)).map((b) => [s, b]));
+            const near = mine.solids().flatMap((s) => its.bodies().filter((b) => overlap(s.box, b.box) && !cutClear.get(s.solid)?.has(b.outer)).map((b) => [s, b]));
             // Of two hollow steps, the smaller one is the part inside.
             out = near.length > 0 && !(m.bodies && mine.bulk() > its.bulk()) && unlike(near).some((two) => clearlyOut(...two) ?? sticksOut(...two));
           } catch {

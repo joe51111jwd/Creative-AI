@@ -122,6 +122,76 @@ test('"outside" goes with "repeat", and what comes out past the space is taken a
   assert.ok(Math.abs(even.box[0][0] + 60) < 1e-3 && Math.abs(even.box[1][0] - 60) < 1e-3, 'one that is even keeps both ends');
 });
 
+const deep = { id: 'b', type: 'sphere', size: [100, 100, 60], hollow: { t: 3, open: ['+Z'] } };
+const leg = { id: 'h', type: 'cylinder', axis: '-Z', at: [25, 0, -20], d: 8, h: 15, outside: 'b' };
+// How far the finished part reaches into the space of a bowl that is open at the top: every corner of its mesh is looked
+// at, as cutting it with the whole space takes many seconds.
+function reachesIn({ size, hollow }) {
+  const half = size.map((v) => v / 2 - hollow.t);
+  const { vertices } = kernel.body().mesh({ tolerance: 0.05, angularTolerance: 0.3 });
+  let most = 0;
+  for (let i = 0; i < vertices.length; i += 3) {
+    if (vertices[i + 2] > -1e-3) continue;
+    most = Math.max(most, (1 - Math.hypot(...half.map((v, k) => vertices[i + k] / v))) * Math.min(...half));
+  }
+  return most;
+}
+const ringOf = (count) => ({ repeat: { circle: { count, axis: 'Z' } } });
+
+for (const [name, foot, sizes] of [
+  ['round legs', leg, [32620, 33533]],
+  ['tapered legs', { ...leg, d2: 5 }, [32415, 32917]],
+  ['square legs', { id: 'h', type: 'extrude', axis: '-Z', at: [25, 0, -20], depth: 15, shape: { kind: 'rect', w: 8, h: 6 }, outside: 'b' }, [32600, 33473]],
+]) {
+  test.slow(`${name} under a hollow bowl end at its wall, one or a circle of them`, () => {
+    for (const [i, more] of [{}, ringOf(3)].entries()) {
+      for (const blend of [undefined, 2]) {
+        const h = { ...foot, ...more, blend };
+        const out = build(deep, h);
+        assert.deepEqual(texts(out), []);
+        assert.equal(out.pieces, 1);
+        assert.ok(isSound(kernel.body()));
+        if (blend) assert.ok(out.volume > sizes[i] + 5 && out.volume < sizes[i] * 1.01, `${out.volume} with a blend`);
+        else assert.ok(Math.abs(out.volume - sizes[i]) < sizes[i] * 1e-3, `${out.volume} is not ${sizes[i]}`);
+        assert.ok(reachesIn(deep) < 0.01, `${reachesIn(deep)} mm into the space`);
+      }
+    }
+    build(deep, { ...foot, outside: undefined });
+    assert.ok(reachesIn(deep) > 1, 'without it a leg does stick in');
+  });
+}
+
+test.slow('a circle of legs is cut off once where the bowl is round about its axis, and each by itself where it is not', async () => {
+  let cuts = 0;
+  const counting = await loadKernel((r) => ({
+    getOC: () => new Proxy(r.getOC(), { get: (oc, key) => {
+      if (key === 'BRepAlgoAPI_Cut') cuts++;
+      return oc[key];
+    } }),
+  }));
+  const cutsFor = (...steps) => {
+    cuts = 0;
+    const out = counting.build(part(steps));
+    assert.deepEqual(texts(out), []);
+    return { cuts, volume: out.volume };
+  };
+  const one = cutsFor(deep, leg);
+  assert.ok(one.cuts > 0);
+  assert.equal(cutsFor(deep, { ...leg, ...ringOf(3) }).cuts, one.cuts);
+
+  const ellipse = { ...deep, size: [100, 80, 60] };
+  const alone = volume(ellipse);
+  const turned = [0, 1, 2].map((i) => [25 * Math.cos((i * 2 * Math.PI) / 3), 25 * Math.sin((i * 2 * Math.PI) / 3), -20]);
+  const apart = turned.reduce((sum, at) => sum + volume(ellipse, { ...leg, at }) - alone, alone);
+  const three = cutsFor(ellipse, { ...leg, ...ringOf(3) });
+  assert.ok(three.cuts >= one.cuts + 2);
+  assert.ok(Math.abs(three.volume - apart) < 1, `${three.volume} is not ${apart}`);
+  const beside = { ...leg, repeat: { circle: { count: 3, axis: 'Z', center: [5, 0, 0] } } };
+  assert.ok(cutsFor(deep, beside).cuts >= one.cuts + 2, 'turned around another axis they are not alike');
+  build(deep, beside);
+  assert.ok(reachesIn(deep) < 0.01);
+});
+
 test('a step whose "outside" cannot be followed is built as usual and reported', () => {
   const plain = volume(mug, mugHandle);
   const solid = { ...mug, hollow: undefined };

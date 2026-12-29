@@ -580,6 +580,29 @@ Ties: none. Pan and tilt move independently, and a knob only locks. A motor besi
 Moves: the plate turns on the ring and takes yoke, cradle and tilt servo along. The cradle tips between the cheeks, and its axis goes round with the plate. A plain turntable has only the first joint.`,
   },
   {
+    name: 'Arm moved by cylinders',
+    words: [
+      'excavator', 'excavator arm', 'digger', 'digger arm', 'backhoe', 'hydraulic arm', 'loader arm', 'loader bucket', 'front end loader', 'wheel loader', 'skid steer',
+      'dump truck', 'dump truck bed', 'dump bed', 'dump trailer', 'dumper truck', 'tipper truck', 'tipping truck', 'tipping truck bed', 'tipping bed', 'tipping trailer',
+      'hydraulic cylinder', 'hydraulic ram', 'pneumatic cylinder', 'air cylinder', 'linear actuator',
+    ],
+    about: `Bodies: a base, one or more arms, each on its own hinge pin, and for each arm a cylinder of two bodies: a tube and a rod. The tube has a pin on the piece before the arm, the rod's eye has a pin on the arm. The two pins and the hinge form a triangle whose third side changes its length. All pins are parallel.
+Excavator: tracks 0.4 of the whole length, a house that turns on them about the upright axis, a boom 0.45 from pin to pin, bent upward in the middle, a stick 0.25 and a bucket 0.12. Three cylinders: from the house to the middle of the boom, one on each side or one below; from the boom's back to a lug on the stick's tail, which reaches past the hinge; along the stick to a lug on the bucket behind its hinge. Loader: two equal arms joined by a cross bar are one body, with a bucket at their front. Tipping bed: a long frame, the bed's hinge at its rear end, and one cylinder between the frame's rails that leans from the frame toward the hinge and pushes under the bed, 45 to 50 degrees up.
+Model everything with all cylinders shut: boom low, stick reaching out, bucket open, bed flat.
+Triangle: p is from the hinge to the tube's pin, q from the hinge to the rod's eye, f the angle between those two lines at the hinge. The cylinder is c = sqrt(p^2 + q^2 - 2 * p * q * cos(f)) long from pin to pin: "shut" at the first f and "open" at the last. The arm turns by the difference of the two f. Never 0 or 180, where the cylinder points at the hinge and cannot push.
+Pairs that work: a boom or loader arm has p = 0.4 q, f from 40 to 100. A stick or bucket has q = 0.4 p, f from 70 to 120. A bed has q = 0.35 p, f from 8 to 58. With q less than p, all f lie on one side of the angle whose cosine is q / p, as the tube turns back there.
+Cylinder: D is the tube's outside, 0.08 to 0.15 of shut; the rod is 0.55 D. Stroke = open - shut, and shut is at least stroke + 2.2 D: else the rod comes out of the tube. If it is not, turn the arm less or move the pins. The tube goes from its pin to shut - 0.7 D, closed at the pin's end; its bore starts 0.7 D from the pin, is open at the far end and 0.2 mm wider than the rod all round. The rod goes from 0.75 D to shut, so that it still sits 0.7 D deep at full stroke. Each end has an eye D across, with a bore for its pin.
+Linear actuator: the same with a square or round tube, and a motor beside its pin end that is one body with the tube.
+Fork: each eye sits between two cheeks or lugs, 0.5 to 1 mm clear on both sides, that carry its pin; the tube fits between them, too. The pin is a step in the group of those cheeks, long enough to join both, and not a group of its own.
+Room: no bar crosses the triangle that the cylinder sweeps. As it opens, a stick or bucket cylinder dips toward the arm that it lies along: at the last f its middle line passes the hinge at only p * q * sin(f) / c. So that arm stays D / 2 + 2 mm away from the line from the tube's pin to there: it is slim near the hinge, or slotted wider than the tube, and the tube's pin stands on lugs clear of its edge.
+Folding: a stick or bucket turns toward the underside of the piece that carries it by the whole difference of the two f, so turn its outline by that much about the hinge and see what comes there. Only a round hub, and ears on both sides of the carrying piece, may lie nearer to the hinge than that piece's tip reaches. A bucket hangs from two such ears, its shell all beyond the tip.
+Tilted cylinder: with the machine's length along X, choose the angle a above +X at which the shut cylinder stands. The rod's eye is exactly at the tube's pin + shut * (cos(a), 0, sin(a)); put the arm's lug there. Draw tube, bore and rod along "+X" from the tube's pin and give each the "rot" {"axis":"Y","deg":-a,"about":the tube's pin}.
+Joints: the arm has a hinge at its own pin, "on" the piece before it. The tube is a group with a hinge at its pin, "on" the piece that carries it. The rod is a group with a slide "on" the tube, axis ["cos(a)",0,"sin(a)"]. Two cylinders side by side move as one: both tubes are one group and both rods another, each joined into one piece by a cross bar or by its own long pin, with one tie.
+Tie: one pin for each cylinder, groups rod and arm, at the rod's eye. It closes the triangle; no ratio.
+Limits: the tube's hinge is the one that moves the others, so it alone gets the real ends, 0 and the angle that it turns. With t = acos((p^2 + c^2 - q^2) / (2 * p * c)) that is the difference of t shut and t open. It turns the same way as the arm when t gets smaller, and against it when t grows. Arm and rod get wide limits, -360 to 360.
+Moves: the rod slides out and the arm swings about its hinge while the tube tips a little on its pin. A stick with its cylinder goes along with the boom, and so on outward.`,
+  },
+  {
     name: 'Gripper',
     words: [
       'gripper', 'robot gripper', 'robotic gripper', 'robot arm gripper', 'robotic arm gripper', 'parallel gripper', 'robot claw', 'robotic claw', 'gripper claw', 'claw gripper',
@@ -884,6 +907,7 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // A gimbal joint is a universal joint.
 // Car steering is not a car steering wheel, and a Land Rover is only the name of a car.
 // A robot with differential drive has a motor for each wheel and no such gears.
+// A post hole digger is a hand tool.
 // A toy car that steers is a car that steers.
 // The iris of an eye and the flower are no mechanism.
 // A clockwork toy is wound up and has no pendulum, and a quartz movement is bought whole.
@@ -911,6 +935,7 @@ const ONLY = {
   rover: '(?<! (?:land|range) )rover',
   'toy car': `toy car${STEERS}`,
   'model car': `model car${STEERS}`,
+  digger: '(?<! hole )digger',
   differential: 'differential(?! (?:drives?|equations?|pressures?) )',
   pantograph: '(?<! (?:train|tram|railway|locomotive|trolley|bus) )pantograph(?!s? (?:of|on|for|from) (?:an?|the|my) (?:\\w+ )?(?:train|tram|locomotive|trolley|bus)s? )',
   iris: '(?<! (?:eye|eyes|his|her) )iris(?! (?:flowers?|scanners?|recognition|of (?:an?|the|my|your) eyes?) )',
@@ -925,7 +950,7 @@ const pattern = (word) => ONLY[word] ?? (/\bengine\b|^inline |^v twin$/.test(wor
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
 
 // Said of many mechanisms, or a piece of many, so it adds nothing to the count: any more exact name wins.
-const VAGUE = new Set(['linkage', 'lead screw', 'leadscrew', 'ball screw', 'ballscrew', 'linear guide', 'linear rail']);
+const VAGUE = new Set(['linkage', 'lead screw', 'leadscrew', 'ball screw', 'ballscrew', 'linear guide', 'linear rail', 'hydraulic cylinder', 'hydraulic ram', 'pneumatic cylinder', 'air cylinder', 'linear actuator']);
 
 // A Map keeps the order of first mention, and so does the sort when counts are equal.
 function mentions(text) {

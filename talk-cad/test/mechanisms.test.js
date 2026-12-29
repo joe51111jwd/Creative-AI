@@ -78,6 +78,9 @@ test('things with linked pieces are found by the names people say', () => {
       'a lazy susan', 'a Lazy Susan with a worm gear', 'a rotating stand', 'a rotating display stand', 'a revolving platform',
       'a pan and tilt mount for two servos', 'a pan-tilt head', 'a pan/tilt bracket', 'a camera gimbal', 'a three axis gimbal', 'a turntable on a bearing', 'a lazy Susan', 'a rotating platform',
     ],
+    'Arm moved by cylinders': [
+      'make a excavator arm', 'a toy excavator', 'a digger arm', 'a digger', 'a hydraulic arm', 'a loader bucket', 'a dump truck bed', 'a tipping truck bed', 'a toy dump truck', 'two hydraulic cylinders', 'a flap with a linear actuator',
+    ],
     Gripper: ['a gripper with two fingers that close together', 'a robot claw', 'a robotic arm gripper', 'a gripper for a robot arm'],
     'Robot hand': [
       'make a robot hand with fingers', 'a robotic hand', 'two robot hands', 'a prosthetic hand', 'a mechanical hand', 'a bionic hand', 'a finger that bends', 'fingers that can bend', 'one robot finger on a stand', 'a hand with bending fingers',
@@ -127,6 +130,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a clock', 'a clock stand', 'a wall clock case', 'a stand for an alarm clock', 'turn it clockwise', 'my hands', 'it runs like clockwork', 'a clockwork toy', 'a case for a quartz clock movement',
     'a lid that clicks into place', 'the battery clicks into place', 'the two halves click into place', 'when I click stop', 'click stop recording', 'click on it', 'a ball', 'catch the ball', 'a position',
     'a trip to Geneva', 'a Maltese dog', 'my index finger', 'hold it in your hand', 'a notch for your finger', 'bend it with your fingers', 'on the other hand',
+    'a post hole digger', 'an engine cylinder',
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
     'a car phone holder', 'a steering wheel', 'a cartridge', 'a wheel', 'a car',
@@ -993,6 +997,23 @@ test('a lead screw alone gives way to the thing it is a piece of', () => {
   assert.equal(find('', 'a lead screw, this lead screw\nthe lead screw of a bench vise'), 'Bench vise');
   assert.equal(find('', 'a lead screw for a scissor lift'), 'Scissor lift');
   assert.equal(find('', 'a robot arm on a linear rail'), 'Robot arm');
+});
+
+test('a cylinder alone gives way to the thing it is a piece of', () => {
+  assert.deepEqual(findAll('', 'a robot arm with linear actuators, each linear actuator with a motor'), ['Robot arm']);
+  assert.deepEqual(findAll('', 'a scissor lift with a hydraulic cylinder'), ['Scissor lift']);
+  assert.deepEqual(findAll('', 'an excavator with three hydraulic cylinders'), ['Arm moved by cylinders']);
+});
+
+test('the pairs of pins stated for cylinders fit their stroke and never turn the tube back', () => {
+  says('Arm moved by cylinders', 'c = sqrt(p^2 + q^2 - 2 * p * q * cos(f))', 'p = 0.4 q, f from 40 to 100', 'q = 0.4 p, f from 70 to 120', 'q = 0.35 p, f from 8 to 58', 'at least stroke + 2.2 D', '0.08 to 0.15 of shut', 't = acos((p^2 + c^2 - q^2) / (2 * p * c))');
+  for (const [p, q, from, to] of [[0.4, 1, 40, 100], [1, 0.4, 70, 120], [1, 0.35, 8, 58]]) {
+    const long = (f) => Math.sqrt(p * p + q * q - 2 * p * q * Math.cos((f * Math.PI) / 180));
+    const tube = (f) => Math.acos((p * p + long(f) ** 2 - q * q) / (2 * p * long(f)));
+    assert.ok(long(from) >= long(to) - long(from) + 2.2 * 0.15 * long(from), `${p} ${q}: the rod comes out`);
+    const way = Math.sign(tube(to) - tube(from));
+    for (let f = from; f < to; f++) assert.equal(Math.sign(tube(f + 1) - tube(f)), way, `${p} ${q}: the tube turns back at ${f}`);
+  }
 });
 
 test('no two mechanisms share a name or a word', () => {

@@ -220,6 +220,55 @@ function panTilt() {
   });
 }
 
+// The names are those of the entry: the arm's hinge is H, the tube's pin A and the rod's eye P when the cylinder is shut.
+const CYLINDER = { D: 12, a: 36, shut: 82, stroke: 47, swing: 34.4 };
+function cylinderArm() {
+  const { D, a, shut, swing } = CYLINDER;
+  const [H, A] = [[0, 0, 80], [24, 0, 20]];
+  const P = [A[0] + shut * Math.cos((a * Math.PI) / 180), 0, A[2] + shut * Math.sin((a * Math.PI) / 180)];
+  const across = (id, group, op, [x, , z], d, w) => ({ id, type: 'cylinder', op, ...(group && { group }), axis: '+Y', at: [x, -w / 2, z], d, h: w });
+  const tilted = (id, group, op, d, from, to) => ({ id, type: 'cylinder', op, group, axis: '+X', at: [A[0] + from, 0, A[2]], d, h: to - from, rot: { axis: 'Y', deg: -a, about: A } });
+  const wide = { min: -360, max: 360 };
+  return made({
+    features: [
+      box('foot', '', 'add', [-30, 50], [-20, 20], [0, 8]),
+      ...[-9, 9].map((y, i) => ({ id: `cheek_${i}`, type: 'extrude', axis: '+Y', both: true, at: [0, y, 0], depth: 4, shape: { kind: 'path', points: [[-14, 4], [34, 4], [34, 28], [10, 76], [10, 88], [-10, 88]] } })),
+      across('hinge_pin', '', 'add', H, 6, 22),
+      across('tube_pin', '', 'add', A, 5, 22),
+      across('hub', 'arm', 'add', H, 16, 13),
+      box('neck', 'arm', 'add', [0, 24], [-6.5, 6.5], [74, 88]),
+      box('beam', 'arm', 'add', [20, 160], [-11, 11], [78, 92]),
+      ...[-9, 9].map((y, i) => box(`lug_${i}`, 'arm', 'add', [P[0] - 7, P[0] + 7], [y - 2, y + 2], [P[2] - 7, 80])),
+      across('arm_bore', 'arm', 'cut', H, 6.4, 14),
+      across('eye_pin', 'arm', 'add', P, 5, 22),
+      tilted('tube', 'tube', 'add', D, 0, shut - 0.7 * D),
+      across('tube_eye', 'tube', 'add', A, D, 13),
+      tilted('tube_inside', 'tube', 'cut', 0.55 * D + 0.4, 0.7 * D, shut),
+      across('tube_bore', 'tube', 'cut', A, 5.4, 14),
+      tilted('rod', 'rod', 'add', 0.55 * D, 0.75 * D, shut),
+      across('rod_eye', 'rod', 'add', P, D, 13),
+      across('rod_bore', 'rod', 'cut', P, 5.4, 14),
+    ],
+    joints: [
+      { id: 'arm_turn', group: 'arm', type: 'hinge', axis: '-Y', at: H, ...wide },
+      { id: 'tube_turn', group: 'tube', type: 'hinge', axis: '-Y', at: A, min: 0, max: swing },
+      { id: 'rod_slide', group: 'rod', on: 'tube', type: 'slide', axis: [`cos(${a})`, 0, `sin(${a})`], ...wide },
+    ],
+    ties: [{ id: 'rod_end', groups: ['rod', 'arm'], at: P }],
+  });
+}
+
+test.slow('machine_arm_moved_by_a_cylinder_built_as_told_swings_and_keeps_its_rod_in_the_tube', async () => {
+  const { D, shut, stroke } = CYLINDER;
+  assert.ok(shut >= stroke + 2.2 * D);
+  const part = cylinderArm();
+  const result = await machineCheck(part, [{ joints: 3 }, { stroke }]);
+  assert.deepEqual(failed(result), [], describe(result));
+  assert.match(result.lines.find((l) => l.joint === 'arm_turn').reason, /taken along by tube_turn, from 0 to 49\.\d+ degrees/);
+  part.ties = [];
+  assert.ok(failed(await machineCheck(part)).length > 0, 'without the pin at its eye the rod is not held');
+});
+
 // Both turn a crank about Z at the origin and slide along X. R, D, W, G, F, C and L are those of their entry.
 const [R, D, W, G] = [15, 6, 5, 0.5];
 const F = D / 2 + G + W;

@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -200,7 +200,7 @@ let quicks = []; // the quick requests for words in flight or waiting, whose ans
 let ahead = null; // the words that wait for the answer in flight to end, with the stand-ins they have already: one for each group of sentences
 let builds = null; // the builds asked for while beneath() has the stand-in off, each as the steps to show
 let standing = null; // the stand-in of words that failed, for when they are tried again
-const putOff = new WeakSet(); // the sentences whose question was stopped for a whole model: see stopSilent()
+const putOff = new WeakSet(); // the sentences whose question was stopped for a whole model: see stopWords()
 let standIns = 0;
 let judging = null; // the question whether a check made the model better, which nothing they say waits for
 let checkWanted = false; // they asked for a comparison while a request was running
@@ -2513,7 +2513,10 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
       if (turn && fitsBeside(mine)) goOnBeside(mine);
       else freeAside();
     } else if (mine === turn && mine.now) beneath(() => takeLate([line], mine));
-    else if (aside.includes(mine) || mine === turn) take(line, mine);
+    else if (aside.includes(mine) || mine === turn) {
+      mine.lines?.push(line);
+      take(line, mine);
+    }
   }, (text) => {
     if (gone()) return;
     trace('line', { line: text, result: 'error', error: 'not readable as JSON' }, mine.event);
@@ -2624,7 +2627,8 @@ const isAhead = (quick) => Boolean(ahead?.quicks.includes(quick));
 // The full request `mine` for those words starts, so the stand-ins are its own from here on.
 // `left` is that of words before them that failed and go along: one undo step for all.
 function takeAhead(mine, left) {
-  const { stands: [stand, ...others], quicks: asked, before } = ahead;
+  const { stands: [stand, ...others], quicks: asked, lines, before } = ahead;
+  mine.quickLines.push(...lines.filter(({ line }) => !line.joint));
   for (const quick of asked) {
     quick.words = mine;
     quick.touched.forEach((id) => mine.touched.add(id));
@@ -2695,7 +2699,7 @@ function beneathLanded(change, first = 0) {
   const bare = landed.reduceRight((part, { alone }) => part && withoutChange(part, alone.from, alone.to), s.part);
   if (!bare) return change();
   past.splice(-landed.length);
-  return changeBare(bare, change, () => turn === under && !under.stopped && landed.forEach(putLanded));
+  return changeBare(bare, change, () => (turn === under || under.putOff) && !under.stopped && landed.forEach(putLanded));
 }
 
 // Makes a change of an answer that goes in beside the turn, under what has landed on top of it. One that has changed nothing yet goes on top of all.
@@ -2810,7 +2814,7 @@ function takeQuick(line, quick) {
   for (const later of size ? quicks.slice(quicks.indexOf(quick) + 1) : []) {
     if (Object.hasOwn(later.part.params, line.param)) applyLine(later.expected, clone(line));
   }
-  if (isAhead(quick)) ahead.lines.push({ line, quick });
+  (isAhead(quick) ? ahead.lines : quick.words.quickLines).push({ line, quick });
   take(line, quick);
 }
 
@@ -2902,6 +2906,7 @@ async function ask(task, unprompted = false, beside = false) {
     askedAt: Date.now(), stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
     uncompared: task === 'check' && { steps, changed, together, mend },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
+    lines: [], quickLines: [], whole: false, // what it has said so far, what its quick answers have put in, and whether a whole model took the place of the sketch it was asked about: see takeSketchPlace()
     alone: null, known: null, sealed: new Set(), // the part without and with what it has changed since it landed, the same for what is an undo point already, and the lines of that
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), emptied: new Set(), // joints moved, joints given an end, joints and ties turned round, steps removed, numbers in a step typed over and groups removed whole by hand since it was sent
@@ -2931,7 +2936,7 @@ async function ask(task, unprompted = false, beside = false) {
       mine.stand = newStandIn();
       askQuick(mine);
     }
-    if (left) for (const quick of quicks) if (standInsOf(left).includes(quick.stand)) Object.assign(quick, { words: mine, touched: mine.touched }); // see stopSilent()
+    if (left) for (const quick of quicks) if (standInsOf(left).includes(quick.stand)) Object.assign(quick, { words: mine, touched: mine.touched }); // see stopWords()
     const others = said.filter((t) => !covered.includes(t)); // said just before this one began
     if (covered.length && !finishing) askEach(mine, others, covered, mine.stand.older); // before this request goes out, as its prompt names them
   }
@@ -2968,7 +2973,7 @@ async function ask(task, unprompted = false, beside = false) {
       lasted.add(task, Date.now() - began);
     }
     mine.now = null; // a repair is about the part as it is
-    if (mine.dropped || (mine !== turn && !mine.beside)) return void askNext(mine); // dropped instead of put in
+    if (mine.dropped || (mine !== turn && !mine.beside && !mine.passed)) return void askNext(mine); // dropped instead of put in
     if (!mine.beside) beneath(() => settleStandIn(mine));
     ok = mine.ended = true;
   } catch (e) {
@@ -3039,6 +3044,10 @@ async function ask(task, unprompted = false, beside = false) {
       else if (task !== 'words' && (mine.before || !unprompted) && !hollowWaits()) setAsk(task === 'rough' && camera.live ? 'Turn it slowly, so every side shows.' : '');
       why = was;
     };
+    if (mine.passed) { // words are still being answered, and go on
+      handOn(mine);
+      return draw();
+    }
     if (mine.beside) return endBeside(mine);
     mine.settling = true;
     if (landEnded()) return; // it takes over what is left of this one, with the repair
@@ -3257,7 +3266,7 @@ function endBeside(mine) {
 
 const replaces = (mine) => mine.task === 'fill' || Boolean(owed); // owed: the words have made a rough sketch since
 // Whether it was to replace a sketch that words have redesigned since.
-const outdated = (mine) => replaces(mine) && redesigned(mine.sketch ?? mine.part, withoutAhead() ?? s.part, mine.redone, new Set([...(mine.stoodIn ?? []), ...mine.removed]));
+const outdated = (mine, redone = mine.redone) => replaces(mine) && redesigned(mine.sketch ?? mine.part, withoutAhead() ?? s.part, redone, new Set([...(mine.stoodIn ?? []), ...mine.removed]));
 
 // Lets one that has ended go into the model before a repair or the next words are sent, so that those are about the
 // model with it. That takes no request. Not while an answer is still being written. Returns whether one lands: one that
@@ -3320,7 +3329,12 @@ function asItStands(mine) {
 function takeLate(lines, mine, ended = false) {
   mine.late.push(...lines);
   mine.now = asItStands(mine);
+  if (mine.whole) {
+    mine.now = withoutStandIns(mine.now, mine);
+    letSizesStand(mine.late, mine);
+  }
   const { wanted, overtaken } = sortLate(mine.late, mine.part, mine.now);
+  if (mine.whole && mine.late.some((line) => !mine.done.has(line) && !wanted.includes(line) && !line.ask && asTheyLeftIt(line, mine))) return askAnew(mine);
   if (overtaken) notCompared(mine); // so the model is compared again as it is now
   const waiting = ended ? [] : unusedSizes(wanted, mine.now);
   for (const line of wanted) {
@@ -3383,9 +3397,13 @@ function landBeside(mine) {
 // For one that has ended. A rough sketch is replaced, unless words have redesigned it: what it found goes onto the part it was given, and sizes and
 // joint angles they have set since are kept, and steps they have removed stay away. What they said since is
 // asked for again on top if it had changed the part, or had set a size on the spot that is now gone or guessed anew.
-// Words without a word of their answer yet do not hold it up: they are asked anew, about the model it brings.
+// Words that are being answered do not hold it up. Without a word of their answer yet they are asked anew, about the
+// model it brings, and otherwise their answer goes on with that model.
 async function land(mine) {
-  if (replaces(mine) && changesModel(mine) && isSilent(turn) && !outdated(mine)) stopSilent(turn);
+  if (replaces(mine) && changesModel(mine) && canMakeRoom(turn) && !outdated(mine)) {
+    if (!turn.spoke) stopWords(turn);
+    else if (takeSketchPlace(mine, turn)) return;
+  }
   while (turn && aside.includes(mine) && !fitsBeside(mine)) {
     if (turn.settling && outdated(mine)) return dropLate(mine);
     if (turn.settling) overtake(FINISHED); // only its rebuild is still running
@@ -3456,28 +3474,139 @@ function fillAround(mine) {
 
 const changesModel = (mine) => mine.held.some((l) => l.param || l.feature || l.joint || l.tie || l.remove);
 
-// Words that nothing has come back for yet. Each sentence is put off once at most, or it might never be answered.
-const isSilent = (mine) => mine?.task === 'words' && !mine.spoke && !mine.said.some((t) => putOff.has(t));
+const thatChange = (lines) => lines.filter((l) => ['param', 'feature', 'joint', 'tie', 'motion', 'remove', 'rename', 'note'].some((kind) => l[kind] !== undefined));
 
-// Stops words that are still being thought through on a sketch that is about to be replaced. They and their pictures
-// count as sent only once answered, so they go out again by themselves, with the new model. A quick question in flight goes on for them.
-function stopSilent(mine) {
+// Words that are still being answered. Each sentence is put off once at most, or it might never be answered.
+const canMakeRoom = (mine) => mine?.task === 'words' && !mine.ended && !mine.said.some((t) => putOff.has(t));
+
+// Puts a whole model in the place of the sketch while `words` are being answered, all in one step. What those have changed
+// so far goes on top of it again as an undo step of its own, and the rest of their answer follows. When some of it no longer
+// fits, or sentences before them have to be asked again, they are asked anew. Returns whether it is in: not when the words
+// are making something else of the sketch, or what they changed cannot be told from what was done by hand since.
+function takeSketchPlace(mine, words) {
+  const redone = words.before ? stepsRedone(words.before, withoutAhead() ?? s.part) : [];
+  if (outdated(mine, new Set([...mine.redone, ...redone]))) return false;
+  return beneath(() => inOneBuild(() => {
+    const { params } = s.part;
+    const byHand = (name) => words.to && params[name] && JSON.stringify(params[name]) !== JSON.stringify(words.to.params[name]);
+    const lines = thatChange(words.lines).map((line) => (typeof line.param === 'string' && byHand(line.param) ? { param: line.param, ...params[line.param] } : line));
+    if (!takeOutAnswer(words)) return false;
+    noteLanded(mine);
+    replaceSketch(mine);
+    aside = aside.filter((other) => other !== mine);
+    words.whole = true;
+    words.part = withoutStandIns(words.part, words); // they are gone from the model as well
+    if (s.talk.findIndex((t) => t.fresh) < s.talk.indexOf(words.said[0])) stopWords(words); // in the order they were said
+    else takeLate(lines, words);
+    if (turn === words) {
+      putQuickBack(words);
+      mine.passed = true;
+    } else comeBack(mine);
+    return true;
+  }));
+}
+
+// The part without the stand-ins of these words, to hold the lines of their answer against.
+function withoutStandIns(part, { stand, part: given }) {
+  const stands = standInsOf(stand);
+  const isNew = (name) => stands.some(({ sizes }) => sizes.has(name)) && !Object.hasOwn(given.params, name);
+  return {
+    ...part,
+    params: Object.fromEntries(Object.entries(part.params).filter(([name]) => !isNew(name))),
+    features: part.features.filter((f) => !stands.some(({ id }) => isStandIn(id, f.id))),
+    ...(part.joints && { joints: part.joints.filter((j) => !stands.some(({ joints }) => joints.has(j.id))) }),
+  };
+}
+
+// What the quick answers have put in shows until the full one begins to change the model.
+function putQuickBack(words) {
+  if (!words.stand || words.stand.begun) return;
+  const lines = words.quickLines.map(({ line }) => line);
+  letSizesStand(lines, words);
+  const wanted = stillWanted(lines, words.part, words.now);
+  for (const { line, quick } of words.quickLines) if (wanted.includes(line)) take(line, quick);
+}
+
+// A size that they gave holds for the whole model too, whatever that one guesses for it.
+function letSizesStand(lines, { part, now }) {
+  for (const { param, source } of lines) {
+    if (RANK[source] > RANK.guess && part.params[param] && now.params[param]) now.params[param] = part.params[param];
+  }
+}
+
+// Builds once for all that `change` does, so that nothing halfway is ever on show.
+function inOneBuild(change) {
+  if (builds) return change();
+  builds = [];
+  try {
+    return change();
+  } finally {
+    const asked = builds;
+    builds = null;
+    if (asked.length) rebuild(asked.flat());
+  }
+}
+
+// Takes out what an answer to words has changed so far, with its stand-ins and its undo step. Returns false, and
+// leaves all as it is, when that cannot be told from what was done by hand since.
+function takeOutAnswer(mine) {
+  const { before, from, to, stand } = mine;
+  const { name, named, forgotten } = s.part;
+  const alone = Boolean(before) && past.at(-1) === before;
+  const bare = alone ? before : from ? withoutChange(s.part, from, to) : s.part;
+  if (!bare) return false;
+  if (alone) past.pop();
+  else if (from) forgetStep(before, from, to);
+  if (!before && mine.notes) bare.notes = mine.notes;
+  s.part = bare;
+  forgetNotes(bare, forgotten);
+  if (named && !bare.named) Object.assign(bare, { name, named });
+  if (stand) {
+    takeOutStandIns(stand);
+    stand.before = null;
+  }
+  Object.assign(mine, { before: null, notes: null, from: null, to: null, alone: null, known: null }); // what still comes gets an undo step of its own
+  mine.sent.clear();
+  mine.said.forEach((t) => delete t.changed);
+  return true;
+}
+
+// Takes one change out of the undo points: its own, and what it did in those since.
+function forgetStep(before, from, to) {
+  const at = past.indexOf(before);
+  past = past.map((p, i) => (i > at && withoutChange(p, from, to)) || p).filter((p) => p !== before);
+}
+
+// Stops words that are still being answered about a sketch that a whole model replaces. They and their pictures count
+// as sent only once answered, so they go out again by themselves, with the new model. A quick question in flight goes on for them.
+function stopWords(mine) {
   const { stand, said } = mine;
   trace('overtaken', { task: mine.task, by: 'the whole model' }, mine.event);
   said.forEach((t) => putOff.add(t));
-  mine.stop.abort();
-  turn = null;
   waitingSince = Date.now() - PATIENCE; // they have waited already
-  if (!stand) return;
-  if (stand.before) {
-    beneath(() => {
-      if (past.at(-1) === stand.before) s.part = past.pop();
-      else takeOutStandIns(stand);
+  mine.putOff = true; // what landed on top of it stays
+  mine.stop.abort();
+  beneathAhead(() => {
+    turn = mine; // for beneathLanded()
+    beneathLanded(() => {
+      turn = null;
+      takeOutAnswer(mine);
     });
-  }
-  mine.before = stand.before = null; // what still comes gets an undo step of its own, on the new model
+  });
+  passOn(mine);
+  if (!stand) return;
   const running = quicks.filter((quick) => standInsOf(stand).includes(quick.stand));
   if (running.length) standing = Object.assign(stand, { said: running.flatMap((quick) => quick.said) }); // the others get a new one
+}
+
+// The answer was about the sketch, and does not fit the model that has taken its place.
+function askAnew(words) {
+  stopWords(words);
+  busy(false);
+  rebuild();
+  draw();
+  save();
+  sendWaiting();
 }
 
 // Those put aside learn what this answer made of the sketch that they may be about to replace.
@@ -3795,9 +3924,11 @@ function onlyChecked({ task, stopped, before, said, edits: had, part, joined }) 
 }
 
 // Keeps `from` and `to`, the part without and with what this comparison has changed so far. What
-// others changed between two of its lines is in both, so it never counts as the comparison's. The same for a stand-in put in ahead.
+// others changed between two of its lines is in both, so it never counts as the comparison's. The same for a stand-in put in
+// ahead, and for words about a sketch that a whole model may replace before they are answered.
+const isNoted = (mine) => isCheck(mine) || mine === ahead || (mine.task === 'words' && Boolean(owed || mine.whole));
 function noteChange(mine, was) {
-  if (!isCheck(mine) && mine !== ahead) return;
+  if (!isNoted(mine)) return;
   mine.from = !mine.to ? was : JSON.stringify(was) === JSON.stringify(mine.to) ? mine.from : mine.from && withoutChange(was, mine.from, mine.to);
   mine.to = clone(s.part);
 }
@@ -3931,7 +4062,7 @@ function takeOn(given, mine) {
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   const had = s.part.features.length;
   const old = s.part.params[line.param];
-  const was = (isCheck(mine) || isAhead(mine) || mine.now) && clone(s.part);
+  const was = (isNoted(mine) || isAhead(mine) || mine.now) && clone(s.part);
   const res = applySent(s.part, line, mine.sent);
   if (renamed && res.kind === 'joint') res.changed = true;
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed || res.moves), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;

@@ -113,21 +113,95 @@ test('a quick question that is running goes on, and its stand-in lands on the wh
   never.open();
 });
 
-test('words whose answer has begun are let finish first', async () => {
+test('the whole model takes the place of the sketch while an answer goes on, with what that has changed so far', async () => {
   const [look, rest] = [gate(), gate()];
-  const words = 'There is a fourth boss in the middle.';
-  await sketch(look, [{ say: 'Looking at the boss.' }, { wait: rest.opened }, { say: 'Noted.' }]);
+  const words = 'It is 90 wide, and there is a fourth boss.';
+  const peg = { feature: { id: 'peg', type: 'extrude', at: [-25, 0, 9], depth: 21, shape: { kind: 'circle', d: 4 } } };
+  await sketch(look, (prompt) => [{ say: 'Wider, with a boss.' }, { param: 'w', value: 90, source: 'said' }, tall(prompt), { wait: rest.opened }, peg]);
+  bench.looks[0]?.splice(2, 0, { param: 'w', value: 70, source: 'guess' });
   await speak(words);
-  await until(() => document.querySelector('#said').textContent === 'Looking at the boss.');
-  look.open();
-  await wait(1500);
-  assert.equal(asking(words)[0].ended, null, 'the question goes on');
-  await count(1);
-  rest.open();
+  await dimsAre('90 mm', '20 mm', '22 mm');
   await count(2);
+  look.open();
+  await count(3);
+  const boss = idIn(asking(words)[0].prompt);
+  await savedAs('body', 'side_hole', boss);
+  await dimsAre('90 mm', '20 mm', '22 mm');
+  assert.ok(await bench.page.locator('#rough-tag').isHidden(), 'it is no rough shape any more');
+  assert.equal(asking(words)[0].ended, null, 'the question goes on');
+  rest.open();
+  await count(4);
+  await idle();
+  await dimsAre('90 mm', '20 mm', '30 mm');
+  await wait(1500); // longer than it waits before asking about words
+  assert.equal(asking(words).length, 1);
+  await bench.page.click('#undo');
+  await savedAs('body', 'side_hole');
+  await bench.page.click('#undo');
+  await savedAs('body');
+  await dimsAre('77 mm', '20 mm', '10 mm');
+});
+
+test('a stand-in stays on show when its answer has only said something so far', async () => {
+  const [look, rest] = [gate(), gate()];
+  const words = 'There is a fifth boss in the middle.';
+  await sketch(look, (prompt) => [{ say: 'Looking at the boss.' }, { wait: rest.opened }, tall(prompt)]);
+  bench.quicks = [standIn];
+  await speak(words);
+  await count(2);
+  await until(() => document.querySelector('#said').textContent === 'Looking at the boss.' || document.querySelector('#said').textContent === 'A boss.');
+  await wait(300);
+  look.open();
+  await savedAs('body', 'side_hole', idIn(asking(words)[0].prompt));
+  await dimsAre('77 mm', '20 mm', '15 mm');
+  rest.open();
+  await dimsAre('77 mm', '20 mm', '22 mm');
+  await idle();
+  assert.equal(asking(words).length, 1);
+  await bench.page.click('#undo');
+  await savedAs('body', 'side_hole');
+});
+
+test('an answer that no longer fits the whole model is asked for once more', async () => {
+  const [look, rest] = [gate(), gate()];
+  const words = 'There is a hole on the right side.';
+  const wider = { feature: { ...hole.feature, d: 9 } };
+  await sketch(look, [{ say: 'A hole.' }, { wait: rest.opened }, wider, { say: 'Not reached.' }], [{ say: 'It is wider now.' }, wider]);
+  await speak(words);
+  await until(() => document.querySelector('#said').textContent === 'A hole.');
+  look.open();
+  await savedAs('body', 'side_hole');
+  assert.equal(asking(words)[0].ended, null, 'nothing misfits so far');
+  rest.open();
+  await soon(() => asking(words).length === 2, 'the words are asked anew');
+  assert.match(asking(words)[1].prompt, /side_hole/);
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features[1]?.d === 9);
   await idle();
   await wait(1500);
-  assert.equal(asking(words).length, 1);
+  assert.equal(asking(words).length, 2);
+  await savedAs('body', 'side_hole');
+});
+
+test('an earlier sentence that the whole model lacks is asked again together with the one being answered', async () => {
+  const [look, rest] = [gate(), gate()];
+  const [first, second] = ['There is a peg on the left.', 'There is a sixth boss in the middle.'];
+  const peg = { feature: { id: 'peg', type: 'extrude', at: [-25, 0, 9], depth: 6, shape: { kind: 'circle', d: 4 } } };
+  await sketch(look, [{ say: 'A peg.' }, peg], (prompt) => [tall(prompt), { wait: rest.opened }], (prompt) => [peg, tall(prompt)]);
+  await speak(first);
+  await count(2);
+  await idle();
+  await speak(second);
+  await count(3);
+  look.open();
+  await soon(() => asking(second).length === 2, 'the words are asked anew');
+  assert.equal(asking(first).length, 2);
+  assert.ok(asking(second)[0].ended, 'the first question was stopped');
+  assert.equal(asking(second)[1], asking(first)[1], 'in one request');
+  await count(4);
+  await idle();
+  await wait(1500);
+  assert.deepEqual([asking(first).length, asking(second).length], [2, 2]);
+  rest.open();
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors, []));

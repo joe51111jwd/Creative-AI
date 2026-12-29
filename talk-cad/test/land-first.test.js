@@ -1,4 +1,5 @@
-// A look that is all in goes into the model before the next sentence is sent, however many are waiting.
+// A look that is all in goes into the model before the next sentence is sent, however many are waiting. One that replaces a rough sketch
+// does not even wait for the sentence that is being answered.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -23,7 +24,8 @@ async function comes(what, ms = 9000) {
 }
 
 // With a look under way: a sentence overtakes it, a second one waits, the look ends, and only then the first is answered.
-async function twoSentences({ look, name, first, second }) {
+// `atOnce`: the look goes in before that, and the first is asked anew with the second.
+async function twoSentences({ look, name, first, second, atOnce = false }) {
   const words = gate();
   bench.answers = [[{ wait: words.opened }, ...first.answer], second.answer];
   await speak(first.text);
@@ -32,7 +34,7 @@ async function twoSentences({ look, name, first, second }) {
   look.open();
   await comes(() => events().some((e) => e.type === 'reply' && e.text.includes(name)));
   await wait(300);
-  assert.ok(!(await names()).includes(name), 'it does not go in while the words are being answered');
+  assert.equal((await names()).includes(name), atOnce, 'only a whole model goes in while the words are being answered');
   await bench.page.evaluate(() => (window.slow = 1500)); // so the second sentence is due during the rebuild
   words.open();
   await comes(() => sentWith(second.text).length);
@@ -41,12 +43,13 @@ async function twoSentences({ look, name, first, second }) {
   await bench.page.evaluate(() => (window.slow = 0));
   await until((id) => document.querySelector(`#steps li[data-step="${id}"]`), second.name);
   await idle();
+  await comes(() => events().some((e) => e.type === 'reply' && e.text.includes(second.name))); // the recording is written a little later
   const all = events();
   const asked = all.findLast((e) => e.type === 'request' && ['look', 'fill'].includes(e.task) && all.some((r) => r.type === 'reply' && r.cause === e.id && r.text.includes(name)));
   const landed = all.filter((e) => e.type === 'landed' && e.cause === asked.id);
   assert.equal(landed.length, 1);
   assert.ok(all.indexOf(landed[0]) < all.findLastIndex((e) => e.type === 'request' && e.task === 'words'), 'it went in before the second sentence was sent');
-  assert.ok(all.some((e) => e.type === 'overtaken' && e.task === 'rebuild' && e.cause === asked.id), 'its rebuild was not waited for');
+  if (!atOnce) assert.ok(all.some((e) => e.type === 'overtaken' && e.task === 'rebuild' && e.cause === asked.id), 'its rebuild was not waited for');
   return next;
 }
 
@@ -62,7 +65,7 @@ test('a look that replaces a rough sketch goes in first, and the words it lacks 
   await size('Width').fill('95');
   await size('Width').press('Enter');
   const next = await twoSentences({
-    look, name: 'fromfill',
+    look, name: 'fromfill', atOnce: true,
     first: { text: 'There is a peg on the left', answer: [{ say: 'A peg.' }, peg('leftpeg', -25)] },
     second: { text: 'And there is one in the middle', name: 'midpeg', answer: [{ say: 'Both pegs.' }, peg('leftpeg', -25), peg('midpeg', 0)] },
   });
@@ -105,7 +108,7 @@ test('a sentence that waits is sent at once when the fill before it is dropped',
   const [fill, words] = [gate(), gate()];
   bench.answers = [
     [{ say: 'Three blocks.' }, box('one', 30), box('two', 30, 30), box('three', 30, 60)],
-    [{ wait: words.opened }, { say: 'One long bar with a post.' }, box('one', 120), { remove: 'two' }, { remove: 'three' }, box('post', 10, 65)],
+    [{ say: 'One long bar with a post.' }, box('one', 120), { remove: 'two' }, { remove: 'three' }, { wait: words.opened }, box('post', 10, 65)],
     [{ say: 'A knob.' }, peg('knob', 0)],
   ];
   bench.looks = [[{ wait: fill.opened }, { say: 'Filled in.' }, box('one', 32), peg('fromlate', 5)]];
@@ -115,6 +118,7 @@ test('a sentence that waits is sent at once when the fill before it is dropped',
   await dimsAre('90 mm', '20 mm', '10 mm');
   await speak('Out to where my finger is');
   await comes(() => sentWith('Out to where my finger is').length);
+  await dimsAre('120 mm', '20 mm', '10 mm'); // the sketch is redesigned before the fill is in
   await speak('And there is a knob on top of it');
   fill.open();
   await comes(() => events().some((e) => e.type === 'reply' && e.text.includes('fromlate')));

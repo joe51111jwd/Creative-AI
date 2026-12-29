@@ -74,7 +74,8 @@ function gaps({ joints, ties }, values, size) {
     const slot = tie.along && chainOf(joints, tie.groups[0]).reduce((v, j) => moveDir(j, values[j.id], v), tie.along);
     const flat = (v) => (slot ? plus(v, slot, -dot(v, slot)) : v);
     const gap = flat(plus(a.q, b.q, -1));
-    const ids = new Set([...a.pulls.keys(), ...b.pulls.keys()]);
+    // What carries both groups cannot bring them together.
+    const ids = new Set([...a.pulls.keys(), ...b.pulls.keys()].filter((id) => !(a.pulls.has(id) && b.pulls.has(id))));
     const pulls = [...ids].map((id) => [id, flat(plus(a.pulls.get(id) ?? [0, 0, 0], b.pulls.get(id) ?? [0, 0, 0], -1))]);
     return [0, 1, 2].map((k) => ({ gap: gap[k], pulls: new Map(pulls.map(([id, v]) => [id, v[k]])) }));
   });

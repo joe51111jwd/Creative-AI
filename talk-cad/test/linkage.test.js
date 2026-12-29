@@ -110,6 +110,17 @@ test('drive_joints_that_are_not_tied_stay_where_they_are', () => {
   assert.equal(drive(two, { ...still(two), lid: 35 }, 'crank', 90).values.lid, 35);
 });
 
+test('drive_pinned_pair_leaves_the_door_that_carries_it_alone', () => {
+  const lock = {
+    joints: [hinge('door', [0, 0, 0], { min: 0, max: 90 }), slide('bolt', [1, 0, 0], { on: 'door' }), hinge('knob', [0, 0, 0], { on: 'door' })],
+    ties: [pin('bolt', 'knob', [0, 0, 20], { along: [0, 0, 1] })],
+  };
+  const { values, stuck } = drive(lock, still(lock), 'knob', -40);
+  assert.equal(stuck, null);
+  assert.equal(values.door, 0);
+  near(values.bolt, 20 * Math.sin((40 * Math.PI) / 180));
+});
+
 test('drive_a_whole_turn_is_quick_enough_for_every_frame', () => {
   const start = performance.now();
   drive(engine, still(engine), 'crank', 360);

@@ -50,6 +50,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/model.js` | sizes, steps, expressions, numbers out of speech |
 | `src/kernel.js` | builds the solid from the steps |
 | `src/round.js` | works out what to show of how a part moves: one full round of every joint |
+| `src/motion.js` | works out by itself which joints to move, and one full round of that to play |
 | `src/coil.js` | draws a coil spring at any length without the CAD engine, fast enough for a moving part |
 | `src/glb.js` | writes a 3D file (GLB) in which the pieces move |
 | `src/fields.js` | the fields each step may have, to report one that does nothing |

@@ -1,0 +1,152 @@
+// What moves by itself to show how a part works, and one full round of it.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { mechanismOf } from '../src/linkage.js';
+import { driversOf, roundOf, valuesAt } from '../src/motion.js';
+
+const near = (a, b, off = 0.01) => assert.ok(Math.abs(a - b) < off, `${a} is not ${b}`);
+const said = (name) => JSON.parse(readFileSync(new URL(`./linkages/${name}.json`, import.meta.url), 'utf8'));
+const hinge = (group, more) => ({ id: group, group, axis: '-Y', at: [0, 0, 0], min: 0, max: 90, now: 0, ...more });
+const slide = (group, more) => ({ id: group, type: 'slide', group, axis: '+X', min: 0, max: 30, now: 0, ...more });
+const partOf = (joints, ties) => ({ name: 'Part', params: {}, features: joints.map((j) => ({ id: `${j.group}_body`, type: 'extrude', group: j.group })), joints, ties });
+const names = (part) => driversOf(part).map((j) => j.id);
+const range = (list) => [Math.min(...list), Math.max(...list)];
+
+// The round, after checking what holds for every one.
+function round(part) {
+  const { seconds, moments } = roundOf(part);
+  const joints = part.joints;
+  assert.equal(moments[0].t, 0);
+  assert.equal(moments.at(-1).t, seconds);
+  moments.forEach(({ t, values }, i) => {
+    assert.deepEqual(Object.keys(values).sort(), joints.map((j) => j.id).sort());
+    for (const j of joints) {
+      assert.ok(values[j.id] >= j.min - 1e-6 && values[j.id] <= j.max + 1e-6, `${j.id} at ${values[j.id]}`);
+      if (i && j.type !== 'slide') assert.ok(Math.abs(values[j.id] - moments[i - 1].values[j.id]) < 180, `${j.id} jumps`);
+    }
+    if (i) assert.ok(t > moments[i - 1].t);
+  });
+  for (const j of joints) {
+    const off = moments.at(-1).values[j.id] - moments[0].values[j.id];
+    near(j.type === 'slide' ? off : off - Math.round(off / 360) * 360, 0, 0.05);
+  }
+  return { seconds, moments, of: (id) => moments.map(({ values }) => values[id]) };
+}
+
+test('motion_engine_is_driven_by_its_crank_and_goes_round', () => {
+  const engine = said('engine');
+  assert.deepEqual(names(engine), ['crank_turn']);
+  const { seconds, of } = round(engine);
+  assert.equal(seconds, 3);
+  const crank = of('crank_turn');
+  assert.deepEqual([crank[0], crank.at(-1)], [0, 360]);
+  crank.slice(1).forEach((v, i) => near(v - crank[i], 4, 1e-6));
+  const [low, high] = range(of('piston_slide'));
+  near(high - low, 28, 0.5); // twice the throw
+});
+
+test('motion_gears_are_driven_by_one_and_end_where_they_began', () => {
+  const gears = said('gears');
+  assert.deepEqual(names(gears), ['small_turn']);
+  const { of } = round(gears);
+  assert.deepEqual(range(of('small_turn')), [0, 360]);
+  near(range(of('big_turn'))[0], -180);
+});
+
+test('motion_lamp_goes_to_and_fro', () => {
+  const lamp = said('lamp');
+  assert.deepEqual(names(lamp), ['lower_hinge']);
+  const arm = round(lamp).of('lower_hinge');
+  assert.deepEqual([...range(arm), arm[0], arm.at(-1)], [-8, 55, -8, -8]);
+});
+
+test('motion_lid_opens_and_closes_calmly', () => {
+  const { seconds, of } = round(partOf([hinge('lid')]));
+  assert.equal(seconds, 3);
+  const lid = of('lid');
+  assert.deepEqual([lid[0], lid[45], lid.at(-1)], [0, 90, 0]);
+  const steps = lid.slice(1, 46).map((v, i) => v - lid[i]);
+  assert.ok(steps[0] < steps[22] / 10 && steps[44] < steps[22] / 10, 'slow at both ends');
+});
+
+test('motion_drawer_on_a_door_moves_after_the_door_and_back_before_it', () => {
+  const { of } = round(partOf([slide('drawer', { on: 'door' }), hinge('door')]));
+  const [door, drawer] = [of('door'), of('drawer')];
+  [...range(door), ...range(drawer)].forEach((v, i) => near(v, [0, 90, 0, 30][i], 1e-6));
+  assert.ok(drawer.every((v, i) => v < 1e-6 || door[i] > 90 - 1e-6));
+});
+
+test('motion_what_went_round_does_not_spin_back', () => {
+  const { seconds, of } = round(partOf([hinge('door'), hinge('knob', { on: 'door', min: -360, max: 360 })]));
+  assert.equal(seconds, 6);
+  const knob = of('knob');
+  assert.ok(knob.every((v, i) => !i || v >= knob[i - 1]));
+  assert.equal(knob.at(-1), 360);
+});
+
+test('motion_turns_round_where_a_linkage_locks', () => {
+  // The coupler is 104.4 long and the rocker 40, so the crank cannot go all the way round.
+  const free = { min: -360, max: 360 };
+  const part = partOf([hinge('crank', free), hinge('coupler', { ...free, on: 'crank', at: [0, 0, 70] }), hinge('rocker', { ...free, at: [100, 0, 0] })], [{ id: 'pin', groups: ['coupler', 'rocker'], at: [100, 0, 40] }]);
+  assert.deepEqual(names(part), ['crank']);
+  const crank = round(part).of('crank');
+  const [low, high] = range(crank);
+  assert.ok(low < -5 && high > 5 && high - low < 360, `${low} to ${high}`);
+  assert.deepEqual([crank[0], crank.at(-1)], [low, low]);
+  assert.ok(high - crank[crank.indexOf(high) - 1] < 1, 'it slows down first');
+});
+
+test('motion_set_without_a_driver_gets_one_of_its_own', () => {
+  const ring = (joints) => partOf(joints, joints.map((j, i) => ({ id: `t${i}`, joints: [j.id, joints[(i + 1) % joints.length].id], ratio: 1 })));
+  const wheel = { min: 0, max: 360 };
+  const rack = slide('rack', { max: 400 });
+  assert.deepEqual(names(ring([rack, hinge('first', wheel), hinge('second', wheel)])), ['first']);
+  assert.deepEqual(names(ring([rack, hinge('arm'), hinge('wheel', wheel)])), ['arm']); // the arm holds the wheel back
+  assert.deepEqual(names(ring([slide('a'), slide('b')])), ['a']);
+  // A narrow lever and a wheel that move each other: the wheel goes round and the lever a tenth as far.
+  const pair = [{ id: 'a', joints: ['lever', 'wheel'], ratio: 10 }, { id: 'b', joints: ['wheel', 'lever'], ratio: 0.1 }];
+  assert.deepEqual(names(partOf([hinge('lever'), hinge('wheel', wheel)], pair)), ['wheel']);
+});
+
+test('motion_pinned_pair_on_a_door_is_not_driven_by_the_door', () => {
+  const part = partOf([hinge('door'), slide('bolt', { on: 'door' }), hinge('knob', { on: 'door', min: -40, max: 40 })], [{ id: 'pin', groups: ['bolt', 'knob'], at: [0, 0, 20], along: '+Z' }]);
+  assert.deepEqual(names(part), ['door', 'knob']);
+  const { of } = round(part);
+  assert.ok(range(of('bolt'))[1] > 10);
+});
+
+test('motion_rack_and_fast_gear_come_back', () => {
+  const free = { min: -36000, max: 36000 };
+  const { of } = round(partOf([hinge('gear', free), slide('rack', { max: 100 }), hinge('pinion', free)], [{ id: 'a', joints: ['gear', 'rack'], ratio: 0.2 }, { id: 'b', joints: ['gear', 'pinion'], ratio: -60 }]));
+  near(range(of('rack'))[1], 72);
+  near(range(of('pinion'))[0], -21600);
+});
+
+test('motion_begins_inside_the_way_of_a_joint', () => {
+  assert.deepEqual(range(round(partOf([hinge('flap', { min: 10, max: 40 })])).of('flap')), [10, 40]);
+  const pair = partOf([hinge('a'), hinge('b', { min: 20, max: 60 })], [{ id: 'mesh', joints: ['a', 'b'], ratio: 1 }]);
+  range(round(pair).of('a')).forEach((v, i) => near(v, [20, 60][i], 0.05));
+});
+
+test('motion_nothing_to_move_gives_null', () => {
+  const lid = partOf([hinge('lid')]);
+  assert.equal(roundOf({ ...lid, joints: undefined }), null);
+  assert.equal(roundOf({ ...lid, joints: [] }), null);
+  assert.equal(roundOf({ ...lid, features: lid.features.map((f) => ({ ...f, off: true })) }), null);
+  assert.equal(roundOf(partOf([hinge('lid', { max: 0 })])), null);
+  assert.deepEqual(driversOf({ ...lid, joints: [] }), []);
+});
+
+test('motion_values_between_two_moments_repeat_for_ever', () => {
+  const made = { seconds: 2, moments: [{ t: 0, values: { lid: 0 } }, { t: 0.5, values: { lid: 10 } }, { t: 2, values: { lid: 0 } }] };
+  for (const [t, lid] of [[0, 0], [0.25, 5], [0.5, 10], [1.25, 5], [2, 0], [2.25, 5], [200.25, 5], [-0.75, 5]]) near(valuesAt(made, t).lid, lid, 1e-9);
+});
+
+test('motion_goes_into_the_3d_file', async () => {
+  const { writeGLB } = await import('../src/glb.js');
+  const engine = said('engine');
+  const mesh = { vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1], triangles: [0, 1, 2] };
+  const file = writeGLB([{ name: 'piston', color: '#cfd6dc', mesh }], mechanismOf(engine), roundOf(engine).moments);
+  assert.ok(new TextDecoder().decode(file).includes('"animations"'));
+});

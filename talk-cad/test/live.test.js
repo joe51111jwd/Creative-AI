@@ -26,7 +26,7 @@ test('the first words make a rough shape at once, and the pictures then fill it 
   await until(() => document.querySelector('#stage').dataset.mode === 'live');
   await speak('It is a small flat block with a hole in it.');
   await dimsAre('77 mm', '20 mm', '10 mm');
-  assert.equal(await bench.page.locator('#rough-tag').isVisible(), true);
+  await until(() => !document.querySelector('#rough-tag').hidden);
   assert.equal(await steps(), 1);
   await until(() => document.querySelectorAll('#steps li').length === 2);
   await until(() => document.querySelector('#rough-tag').hidden);
@@ -56,6 +56,52 @@ test('what they say while it studies the pictures is done at once, and neither i
   await bench.page.click('#undo');
   await until(() => document.querySelectorAll('#steps li').length === 2);
   await dimsAre('90 mm', '30 mm', '10 mm');
+});
+
+test('what the pictures show goes in line by line, also after they spoke', async () => {
+  await idle();
+  const count = await steps();
+  const boss = (id, x) => ({ feature: { id, type: 'extrude', at: [x, 0, 10], depth: 2, shape: { kind: 'circle', d: 4 } } });
+  bench.looks = [[{ wait: 5000 }, { say: 'Two bosses.' }, { param: 'w', value: 70, source: 'said' }, boss('one', -10), { wait: 2000 }, { param: 'w', value: 71, source: 'said' }, boss('two', 10)]];
+  bench.answers = [[{ say: 'Longer.' }, { param: 'w', value: 95, source: 'said' }]];
+  const from = looks();
+  for (let i = 0; i < 150 && looks() === from; i++) await wait(100);
+  assert.equal(looks(), from + 1);
+  await speak('Stretch it out to where my finger is.');
+  await dimsAre('95 mm', '30 mm', '10 mm');
+  await until((n) => document.querySelectorAll('#steps li').length === n, count + 1);
+  await dimsAre('95 mm', '30 mm', '12 mm');
+  assert.equal(await steps(), count + 1, 'the first is on screen before the second is sent');
+  await until((n) => document.querySelectorAll('#steps li').length === n, count + 2);
+  await idle();
+  await dimsAre('95 mm', '30 mm', '12 mm');
+  const all = events();
+  const look = all.filter((e) => e.type === 'request' && e.task === 'look').at(-1);
+  assert.equal(all.filter((e) => e.type === 'landed' && e.cause === look.id).length, 1);
+});
+
+test('new words still go ahead of a look that has come back but changed nothing yet', async () => {
+  await idle();
+  await speak('new part'); // so there are sides it has not studied
+  const third = { feature: { id: 'third', type: 'hole', axis: '-Z', at: [-20, 0, 10], d: 4 } };
+  bench.looks = [[{ say: 'Nothing to add.' }], [{ wait: 4000 }, { say: 'Looking closer.' }, { wait: 5000 }, { param: 'w', value: 72, source: 'said' }, third]];
+  bench.answers = [block(77), [{ say: 'Noted.' }], [{ say: 'Longer still.' }, { param: 'w', value: 99, source: 'said' }]];
+  const from = looks();
+  await speak('It is a small flat block.');
+  for (let i = 0; i < 200 && looks() < from + 2; i++) await wait(100);
+  assert.equal(looks(), from + 2, 'the sketch was filled in, and then a side was studied');
+  await speak('That is the plain side.');
+  await until(() => document.querySelector('#said').textContent === 'Looking closer.');
+  await speak('Stretch it a little more, to my thumb.');
+  await dimsAre('99 mm', '20 mm', '10 mm');
+  assert.equal(await steps(), 1);
+  await until((n) => document.querySelectorAll('#steps li').length === n, 2);
+  await idle();
+  await dimsAre('99 mm', '20 mm', '10 mm');
+  const all = events();
+  const look = all.filter((e) => e.type === 'request' && e.task === 'look').at(-1);
+  assert.equal(all.filter((e) => e.type === 'overtaken' && e.cause === look.id).length, 2);
+  assert.equal(all.filter((e) => e.type === 'landed' && e.cause === look.id).length, 1);
 });
 
 // How often a sentence was sent as something new to act on.

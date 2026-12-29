@@ -334,7 +334,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     if (dropped) {
       // No request follows to pick up what was waiting for the repair to end.
       sawSomething();
-      aside?.free?.();
+      freeAside();
     }
     return save();
   }
@@ -442,8 +442,10 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   let first = null;
   const gone = () => mine !== turn && mine !== aside;
   const lineIn = lineReader((line) => {
-    if (mine === turn || (mine === aside && line.stop)) take(line, mine);
-    else if (mine === aside) mine.held.push(line);
+    if (mine === aside && !line.stop) {
+      mine.held.push(line);
+      freeAside();
+    } else if (mine === aside || (mine === turn && (!mine.now || stillWanted([line], mine.part, mine.now).length))) take(line, mine);
   }, (text) => {
     if (gone()) return;
     trace('line', { line: text, result: 'error', error: 'not readable as JSON' }, mine.event);
@@ -486,7 +488,7 @@ async function ask(task, unprompted = false) {
   const quick = task === 'rough' || task === 'words';
   const mine = (turn = {
     task, unprompted, stop: new AbortController(), before: null, touched: new Set(), errors: [], ask: null, said,
-    part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], // what it was given, and what it says once overtaken
+    part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
   });
   const gone = () => mine !== turn && mine !== aside;
   if (building) busy(true);
@@ -498,6 +500,7 @@ async function ask(task, unprompted = false) {
     const causes = [...said.map((t) => t.event), ...pics.map((p) => p.shot?.event)].filter(Boolean);
     await send({ task, pics, effort: task === 'check' ? 'medium' : 'low', lastAsk: s.ask.text, mine, part: mine.part, talk: mine.talk, unfinished: unfinished.map((t) => t.text), causes: said.length ? causes : [...causes, why].filter(Boolean) });
     if (mine === aside) await land(mine);
+    mine.now = null; // a repair is about the part as it is
     if (mine !== turn) return;
     ok = true;
   } catch (e) {
@@ -555,7 +558,7 @@ async function ask(task, unprompted = false) {
   const more = ok && (s.talk.some((t) => t.fresh) || shots.length);
   if (more) schedule();
   if (!more || owed) sawSomething();
-  aside?.free?.();
+  freeAside();
 }
 
 // Signed out, or not installed: every request would fail, so what they say waits.
@@ -585,7 +588,7 @@ function tryAgain() {
 
 // Someone who talks without a break would never see their pictures worked in if
 // each sentence started that over. So words overtake it: it is thought through
-// to the end on the side. Once it is changing the part, it is let finish.
+// on the side. Once it is changing the part, it is let finish.
 // A repair that has changed nothing yet is dropped: the next request is told
 // about the refused step anyway.
 const canOvertake = () => turn.repairing || (turn.unprompted && !turn.before);
@@ -603,22 +606,41 @@ function overtake() {
   return true;
 }
 
+const replaces = (mine) => mine.task === 'fill' || Boolean(owed); // owed: the words have made a rough sketch since
+
+// Lets what words have overtaken go on, now that no other request is running: at the
+// end if it has ended, and otherwise from its first line, unless it replaces a sketch.
+function freeAside() {
+  if (!aside || turn) return;
+  if (aside.free) aside.free();
+  else if (aside.held.length && !replaces(aside)) resume(aside);
+}
+
 // What it found goes onto the part as it is now, except where that has changed since.
-// A rough sketch is replaced instead: what it found goes onto the part it was given, and sizes and
+// The lines still to come are held against the same part, so its own do not count as changes.
+function resume(mine) {
+  comeBack(mine);
+  mine.now = clone(s.part);
+  for (const line of stillWanted(mine.held.splice(0), mine.part, mine.now)) take(line, mine);
+}
+
+function comeBack(mine) {
+  aside = null;
+  turn = mine;
+  busy(true);
+  if (!mine.landed) trace('landed', { task: mine.task, lines: mine.held.length }, mine.event);
+  mine.landed = true; // words may overtake it again
+}
+
+// For one that has ended. A rough sketch is replaced: what it found goes onto the part it was given, and sizes and
 // joint angles they have set since are kept. What they said since is asked for again on top if it
 // had changed the part, or had set a size on the spot that is now gone.
 async function land(mine) {
   if (turn) await new Promise((free) => (mine.free = free));
   if (mine !== aside) return;
-  aside = null;
-  turn = mine;
-  busy(true);
-  trace('landed', { task: mine.task, lines: mine.held.length }, mine.event);
+  if (!replaces(mine)) return resume(mine);
+  comeBack(mine);
   if (!mine.held.some((l) => l.param || l.feature || l.joint || l.remove)) return;
-  if (mine.task !== 'fill' && !owed) { // owed: the words have made a rough sketch since
-    for (const line of stillWanted(mine.held, mine.part, s.part)) take(line, mine);
-    return;
-  }
   const now = s.part;
   remember((mine.before = clone(now)));
   s.part = clone(mine.part);

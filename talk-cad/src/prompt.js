@@ -499,6 +499,12 @@ function quickPrompt({ part, talk, report, units, real, standIn = 'new_1' }) {
   ].filter(Boolean).join('\n\n');
 }
 
+function standInText(ids) {
+  if (!ids.length) return '';
+  if (ids.length === 1) return `A quick stand-in for what the NEW words add may already be in the model, with the id "${ids[0]}". Use that id for the main new step, give the step a "label" that names it, and send it whole: a stand-in that you do not send again is taken out.`;
+  return `Quick stand-ins for what the NEW words add may already be in the model, with the ids ${ids.map((id) => `"${id}"`).join(', ')}, each for other words. Use the id of each for the main new step that takes its place, give the step a "label" that names it, and send it whole: a stand-in that you do not send again is taken out.`;
+}
+
 export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true, standIn }) {
   const pictureList = pictures.map((p, i) => `${i + 1}. ${p}`).join('\n');
   if (task === 'judge') return [TASKS.judge, `The part: ${part.name}`, `The pictures:\n${pictureList}`].join('\n\n'); // nothing is modelled, so no guide
@@ -534,7 +540,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     typeof orders === 'function' ? orders(momentOf({ part, said: [...(fresh.length ? unfinished : []), ...fresh.map((t) => t.text)], pictures })) : orders,
     pictures.some(isMovement) ? LINKED : '',
     task === 'piece' ? pieceText(piece) : '',
-    task === 'words' && standIn ? `A quick stand-in for what the NEW words add may already be in the model, with the id "${standIn}". Use that id for the main new step, give the step a "label" that names it, and send it whole: a stand-in that you do not send again is taken out.` : '',
+    task === 'words' ? standInText([standIn ?? []].flat()) : '',
     'Reply with JSON lines only.',
   ].filter(Boolean).join('\n\n');
 }

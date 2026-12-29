@@ -147,7 +147,9 @@ let misses = 0; // how many of those have failed since the last answer
 let latest = null; // the newest picture Claude was given
 let aside = []; // a look and a comparison that go on beside something else: overtaken by it, or begun during it
 let crew = []; // the pieces being worked out side by side, each with a request of its own
-let quickOne = null; // the quick request beside the words in flight, whose answer stands in until theirs begins
+let quicks = []; // the quick requests for words in flight or waiting, whose answers stand in until the full ones begin
+let ahead = null; // the words that wait for the answer in flight to end, with the stand-ins they have already: one for each time some were due
+let builds = null; // the builds asked for while beneath() has the stand-in off, each as the steps to show
 let standing = null; // the stand-in of words that failed, for when they are tried again
 let standIns = 0;
 let judging = null; // the question whether a check made the model better, which nothing they say waits for
@@ -487,6 +489,7 @@ function drawStopped() {
 function rebuild(ghosts = [], cause = why, still = false, theirs = false) {
   const pose = poseOf(s.part);
   for (const j of s.part.joints ?? []) j.now = pose[j.id];
+  if (builds) return void builds.push(ghosts);
   engine.build(s.part, ghosts, cause, still, theirs);
 }
 
@@ -640,7 +643,7 @@ function remember(before) {
 }
 
 // The requests that were sent before what the person does by hand now, so their answers do not know of it.
-const inFlight = () => [turn, quickOne, ...aside, judging, ...crew].filter(Boolean);
+const inFlight = () => [turn, ...quicks, ...aside, judging, ...crew].filter(Boolean);
 const going = (mine) => inFlight().includes(mine);
 
 // Not `fresh`, so it goes along with the next request instead of causing one.
@@ -925,13 +928,15 @@ function cancel() {
   asked.forEach(dropAsked);
   if (words.length) {
     if (turn?.said.length && !turn.before && turn.notes) s.part.notes = turn.notes;
+    const early = ahead?.before;
+    beneath(dropAhead);
     const stand = onlyStandIn();
     stopTurn();
     if (stand) {
       if (past.at(-1) === stand.before) s.part = past.pop();
-      else dropStandIns(s.part, stand.id, new Set(), stand.sizes);
-      rebuild();
+      else takeOutStandIns(stand);
     }
+    if (stand || early) rebuild();
     // Claude is told, or its next look would do what they asked for anyway.
     s.talk.push({ who: 'undo', text: `I cancelled what I just asked for ("${words.map((t) => t.text).join(' ')}"). Do not do it unless I ask again.` });
   }
@@ -2205,7 +2210,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   const partIn = ({ blob, shot }) => (blob === shot?.blob ? (shot.box ?? boxOf(shot.seen?.boxes)) : null);
   const blobs = await Promise.all(pics.map((p) => (p.model ? p.blob : brighten(p.blob, partIn(p)))));
   if (!going(mine)) return;
-  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece, real: !s.invented, standIn: mine.stand?.id };
+  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit(), piece, real: !s.invented, standIn: task === 'quick' ? mine.stand.id : standInsOf(mine.stand).map(({ id }) => id) };
   const prompt = buildPrompt(input);
   const model = task === 'check' ? CHECK_MODEL : USUAL;
   if (recording()) {
@@ -2250,7 +2255,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     trace('reply', { ms: Math.round(performance.now() - began), first_ms: Math.round(first ?? 0), model: answeredBy, text: full }, mine.event);
     if (!gone()) lineIn.push(full, true);
   } finally {
-    if (task !== 'quick') settleJoints(mine); // also what came before it broke off
+    if (task !== 'quick') beneath(() => settleJoints(mine)); // also what came before it broke off
   }
 }
 
@@ -2258,37 +2263,124 @@ function newStandIn() {
   const used = [s.part, ...past, ...future].flatMap((p) => p.features.map((f) => f.id));
   let id;
   do id = `new_${++standIns}`; while (used.some((other) => isStandIn(id, other)));
-  return { id, before: null, begun: false, sent: new Set(), sizes: new Set() };
+  return { id, before: null, begun: false, sent: new Set(), sizes: new Set(), older: [] }; // `older`: the others that the same request replaces
 }
+
+const standInsOf = (stand) => (stand ? [stand, ...stand.older] : []);
+
+// Returns the ids of the steps taken out.
+const takeOutStandIns = (stand, sent = new Set()) => standInsOf(stand).flatMap(({ id, sizes }) => dropStandIns(s.part, id, sent, sizes));
 
 // Goes out beside the words of `mine`, so that something shows while those are worked out. It is not
 // the turn, so nothing waits for it, and what it changes belongs to the undo step of the words.
-async function askQuick(mine) {
-  const { stand, said, part, talk, touched } = mine;
+async function askQuick(mine, { stand, said, part, talk } = mine) {
+  const { touched } = mine;
   const quick = {
+    words: mine, // the request it belongs to
     task: 'quick', stop: new AbortController(), stand, said, part, touched, errors: [], sent: new Map(),
     expected: clone(part), // `part` with its own lines in it, which are no change that someone made meanwhile
     sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(),
-    get before() { return mine.before; },
-    set before(was) { mine.before = stand.before = was; },
-    get notes() { return mine.notes; },
-    set notes(were) { mine.notes = were; },
+    get before() { return this.words.before; },
+    set before(was) { this.words.before = this.words.stand.before = was; },
+    get notes() { return this.words.notes; },
+    set notes(were) { this.words.notes = were; },
   };
-  quickOne = quick;
+  quicks.push(quick);
+  mine.quicks?.push(quick);
   try {
     await send({ task: 'quick', effort: 'low', mine: quick, part, talk, causes: said.map((t) => t.event).filter(Boolean) });
   } catch (e) {
     // The words themselves are still being answered, so nobody has to know.
     if (going(quick)) trace('error', { where: 'Quick stand-in', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, quick.event);
   } finally {
-    if (quickOne === quick) quickOne = null;
+    quicks = quicks.filter((other) => other !== quick);
   }
 }
 
-function endQuick() {
-  const quick = quickOne;
-  quickOne = null;
-  quick?.stop.abort();
+// Those of this stand-in and the others with it, or all of them.
+function endQuick(stand = null) {
+  const ended = quicks.filter((quick) => !stand || standInsOf(stand).includes(quick.stand));
+  quicks = quicks.filter((quick) => !ended.includes(quick));
+  ended.forEach((quick) => quick.stop.abort());
+}
+
+// The conversation for a quick question about `said`. The words in `covered` have an answer on its way, so they are not new to it.
+const talkAbout = (said, covered) => s.talk.filter((t) => !t.fresh || said.includes(t) || covered.includes(t)).map((t) => (t.fresh && covered.includes(t) ? { ...t, fresh: false } : t));
+
+// Words that have to wait for the answer in flight get their stand-in now, each time some are due.
+// A first sketch is quick enough by itself.
+function askAhead() {
+  if (!building || blocked || finishing || turn.task === 'rough' || !s.part.features.length) return;
+  const covered = [...turn.said, ...(ahead?.said ?? [])];
+  const said = s.talk.filter((t) => t.fresh && !covered.includes(t));
+  if (!said.length) return;
+  const stand = newStandIn();
+  if (ahead) ahead.stand.older.push(stand);
+  // `lines` is what its quick answers have put in, and `from` and `to` are the part without and with that.
+  else ahead = { said: [], stand, quicks: [], lines: [], touched: new Set(), before: null, notes: null, from: null, to: null };
+  ahead.said.push(...said);
+  askQuick(ahead, { stand, said, part: clone(s.part), talk: talkAbout(said, covered) });
+}
+const isAhead = (quick) => Boolean(ahead?.quicks.includes(quick));
+
+// The full request `mine` for those words starts, so the stand-ins are its own from here on.
+// `left` is that of words before them that failed and go along: one undo step for all.
+function takeAhead(mine, left) {
+  const { stand, touched, before } = ahead;
+  for (const quick of ahead.quicks) quick.words = mine;
+  ahead = null;
+  Object.assign(mine, { stand, touched });
+  if (before && past.at(-1) === before) mine.before = before;
+  if (!left) return;
+  stand.older.push(...standInsOf(left));
+  if (past.at(mine.before ? -2 : -1) !== left.before) return;
+  if (mine.before) past.pop();
+  mine.before = stand.before = left.before;
+}
+
+function dropAhead() {
+  if (!ahead) return;
+  const { stand } = ahead;
+  ahead = null;
+  endQuick(stand);
+  takeOutStandIns(stand);
+}
+
+// Makes a change of an earlier answer as if the words that wait had no stand-in yet, and puts that on top again.
+// So each keeps an undo step of its own, and neither undoes the other. Not once they changed the part by hand since.
+function beneath(change) {
+  const early = ahead;
+  const bare = early?.before && past.at(-1) === early.before && early.from ? withoutChange(s.part, early.from, early.to) : null;
+  if (!bare) return change();
+  past.pop();
+  s.part = bare;
+  builds = [];
+  try {
+    return change();
+  } finally {
+    const asked = builds;
+    builds = null;
+    if (ahead === early) putOnTop(early);
+    if (asked.length) rebuild(asked.flat());
+    draw();
+  }
+}
+
+function putOnTop(early) {
+  early.before = early.stand.before = s.part;
+  past.push(s.part);
+  s.part = clone(s.part);
+  const known = new Map(early.quicks.map((quick) => [quick, clone(quick.part)]));
+  for (const { line, quick } of early.lines) {
+    const old = s.part.params[line.param];
+    const resized = old && quick.part.params[line.param]; // the later words decide on a size
+    if (!resized && !stillWanted([line], known.get(quick), s.part).length) continue;
+    applyLine(known.get(quick), clone(line));
+    const res = applyLine(s.part, clone(line));
+    if (res.kind === 'param' && res.changed && old) scaleGuesses(s.part, res.name, old, scaleSide(), quick.sized, quick.touched);
+  }
+  early.from = clone(early.before);
+  early.to = clone(s.part);
 }
 
 // Only sizes, stand-ins and steps that were there: what it says is left to the full answer.
@@ -2300,6 +2392,7 @@ function takeQuick(line, quick) {
   if (!stillWanted([line], expected, s.part).length) return;
   if (size && !Object.hasOwn(part.params, line.param)) stand.sizes.add(line.param);
   applyLine(expected, clone(line));
+  if (isAhead(quick)) ahead.lines.push({ line, quick });
   take(line, quick);
 }
 
@@ -2308,17 +2401,17 @@ function beginFull(line, { stand }) {
   if (!['param', 'feature', 'joint', 'tie', 'motion', 'remove', 'stop'].some((kind) => line[kind] !== undefined)) return;
   stand.begun = true;
   if (line.feature) stand.sent.add(line.feature.id);
-  endQuick();
+  endQuick(stand);
 }
 
 // The full answer is all in, so what it left of the stand-in goes.
 function settleStandIn(mine) {
   const { stand } = mine;
   if (!stand) return;
-  endQuick();
+  endQuick(stand);
   mine.stand = null;
   if (mine.stopped) return;
-  const gone = dropStandIns(s.part, stand.id, stand.sent, stand.sizes);
+  const gone = takeOutStandIns(stand, stand.sent);
   gone.forEach((id) => good.delete(id));
   if (gone.length) rebuild();
   const { before } = stand;
@@ -2344,7 +2437,10 @@ async function ask(task, unprompted = false, beside = false) {
   if (building && !claude) await connecting;
   if (building && !claude) notSaved();
   if (building && !claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
-  if (!beside && turn && (blocked || !(task === 'talk' && overtake()))) return; // whatever was said meanwhile goes in the next one
+  if (!beside && turn && (blocked || !(task === 'talk' && overtake()))) { // whatever was said meanwhile goes in the next one
+    if (task === 'talk') askAhead();
+    return;
+  }
   if (building && blocked && Date.now() < nextTry && !(serverGone && task === 'talk')) return tryLater(task);
   if (!unprompted) auto.idle = 0;
   if (task !== 'talk') dropAside(task === 'look' && !owed ? aside.filter((mine) => !isCheck(mine)) : aside);
@@ -2386,15 +2482,24 @@ async function ask(task, unprompted = false, beside = false) {
   if (beside) aside.push(mine);
   else turn = mine;
   const gone = () => !going(mine);
+  if (ahead && said.length && task !== 'words') takeAhead(mine);
   if (task === 'words') {
     const left = standing?.said.some((t) => said.includes(t)) ? standing : null; // tried again: it is in the model already
     standing = null;
-    if (left) {
+    const covered = [...(left?.said ?? []), ...(ahead?.said ?? [])];
+    if (ahead) takeAhead(mine, left);
+    else if (left) {
       mine.stand = left;
       if (past.at(-1) === left.before) mine.before = left.before;
     } else if (!finishing) {
       mine.stand = newStandIn();
       askQuick(mine);
+    }
+    const others = said.filter((t) => !covered.includes(t)); // said just before this one began
+    if (covered.length && others.length && !finishing) {
+      const stand = newStandIn();
+      mine.stand.older.push(stand);
+      askQuick(mine, { stand, said: others, part: mine.part, talk: talkAbout(others, covered) });
     }
   }
   if (!beside) { // the words may be about to bring back a step they have just removed
@@ -2422,13 +2527,13 @@ async function ask(task, unprompted = false, beside = false) {
     if (aside.includes(mine)) await land(mine);
     mine.now = null; // a repair is about the part as it is
     if (mine !== turn) return;
-    settleStandIn(mine);
+    beneath(() => settleStandIn(mine));
     ok = mine.ended = true;
   } catch (e) {
     if (gone()) return;
     movement?.giveBack();
     if (mine.stand) {
-      endQuick();
+      endQuick(mine.stand);
       if (mine.stand.before) standing = { ...mine.stand, said };
     }
     trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
@@ -2686,7 +2791,7 @@ function freeAside() {
   const ended = aside.find((mine) => mine.free);
   if (ended) return ended.free();
   const begun = aside.find((mine) => mine.held.length && !replaces(mine));
-  if (begun) resume(begun);
+  if (begun) beneath(() => resume(begun));
 }
 
 // What it found goes onto the part as it is now, except where that has changed since.
@@ -2738,10 +2843,16 @@ async function land(mine) {
   while (turn && aside.includes(mine)) await new Promise((free) => (mine.free = free));
   if (!aside.includes(mine)) return;
   if (!replaces(mine)) {
-    resume(mine);
-    return settleJoints(mine);
+    return beneath(() => {
+      resume(mine);
+      settleJoints(mine);
+    });
   }
   comeBack(mine);
+  beneath(() => replaceSketch(mine));
+}
+
+function replaceSketch(mine) {
   if (!mine.held.some((l) => l.param || l.feature || l.joint || l.tie || l.remove)) return;
   const now = s.part;
   remember((mine.before = clone(now)));
@@ -2972,7 +3083,7 @@ async function landPiece(mine) {
   if (mine.errors.length) return pieceFailed(mine, mine.errors.join('; '));
   const wanted = stillWanted(late, mine.part, s.part);
   for (const line of lines) if (!mine.stopped && wanted.includes(line)) take(line, mine);
-  settleJoints(mine);
+  beneath(() => settleJoints(mine));
   if (!mine.before || mine.stopped) return save();
   rebuild([...mine.touched]);
   const landed = JSON.stringify(s.part); // with the joints where rebuild() has put them
@@ -3013,7 +3124,7 @@ function keepEarlier(mine) {
   const every = mendsDesign(mine);
   if (!onlyChecked(mine) || !gotWorse(mine.report, report, every)) return false;
   why = trace('kept', { before: faults(mine.report, every), after: faults(report, every) }, mine.first) ?? why;
-  takeBack(mine.before, mine, 'I kept the earlier model, the new one did not hold together.');
+  beneath(() => takeBack(mine.before, mine, 'I kept the earlier model, the new one did not hold together.'));
   return true;
 }
 
@@ -3023,9 +3134,9 @@ function onlyChecked({ task, stopped, before, said, edits: had, part }) {
 }
 
 // Keeps `from` and `to`, the part without and with what this comparison has changed so far. What
-// others changed between two of its lines is in both, so it never counts as the comparison's.
+// others changed between two of its lines is in both, so it never counts as the comparison's. The same for a stand-in put in ahead.
 function noteChange(mine, was) {
-  if (!isCheck(mine)) return;
+  if (!isCheck(mine) && mine !== ahead) return;
   mine.from = !mine.to ? was : JSON.stringify(was) === JSON.stringify(mine.to) ? mine.from : mine.from && withoutChange(was, mine.from, mine.to);
   mine.to = clone(s.part);
 }
@@ -3085,12 +3196,16 @@ async function judge(check) {
   const better = mine.held.find((l) => ['before', 'after', 'same'].includes(l.better))?.better;
   while (better === 'before' && mine === judging && turn) await wait(RETRY); // never in the middle of another answer
   if (mine !== judging) return;
-  const mixed = late || !onlyChecked(check) || JSON.stringify(s.part) !== now;
-  const back = better !== 'before' ? null : mixed ? undone() : midPhrase() ? null : before;
-  if (better) why = trace('judged', { better, kept: Boolean(back) }, mine.event) ?? why;
-  if (back) {
-    takeBack(back, check, 'I kept the earlier model, it matched the pictures better.', mixed);
+  const back = beneath(() => {
+    const mixed = late || !onlyChecked(check) || JSON.stringify(s.part) !== now;
+    const kept = better !== 'before' ? null : mixed ? undone() : midPhrase() ? null : before;
+    if (better) why = trace('judged', { better, kept: Boolean(kept) }, mine.event) ?? why;
+    if (!kept) return false;
+    takeBack(kept, check, 'I kept the earlier model, it matched the pictures better.', mixed);
     if (!hollowWaits() && (!mixed || s.ask.params.some((name) => !s.part.params[name]))) setAsk(''); // it was about the model that is gone
+    return true;
+  });
+  if (back) {
     save();
     await engine.settled();
     if (mine !== judging) return;
@@ -3142,13 +3257,14 @@ function asTheyLeftIt(line, mine) {
 
 // A note does not show, so it is no undo point of its own: `mine.notes` keeps the notes from before
 // the answer's first one, and undoing a later change of the same answer takes its notes back too.
-function take(given, mine) {
+const take = (line, mine) => (isAhead(mine) ? takeOn(line, mine) : beneath(() => takeOn(line, mine)));
+function takeOn(given, mine) {
   const line = asTheyLeftIt(given, mine);
   if (!line) return;
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   const had = s.part.features.length;
   const old = s.part.params[line.param];
-  const was = isCheck(mine) && clone(s.part);
+  const was = (isCheck(mine) || isAhead(mine)) && clone(s.part);
   const res = applySent(s.part, line, mine.sent);
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed || res.moves), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
   const visible = res.changed && res.kind !== 'note';
@@ -3197,6 +3313,7 @@ function take(given, mine) {
   }
   if (res.kind === 'stop') {
     const { mend } = auto;
+    dropAhead();
     if (aside.includes(mine)) stopTurn();
     else dropAside();
     auto.mend = mend;
@@ -3236,7 +3353,7 @@ function take(given, mine) {
     auto.idle = 0;
     if (mine.task !== 'piece') rebuild(ghosts); // a piece is shown whole, by landPiece()
   }
-  noteChange(mine, was);
+  noteChange(isAhead(mine) ? ahead : mine, was);
   draw();
 }
 
@@ -3277,6 +3394,7 @@ function stopTurn() {
   clearTimeout(auto.timer);
   toSave = toSave.filter(({ words }) => !words.fresh && !turn?.said.includes(words));
   endQuick();
+  ahead = null;
   standing = null;
   turn?.stop.abort();
   notCompared(turn);
@@ -4154,7 +4272,7 @@ function keepOther() {
   inStore = filed;
   if (!isPart(part) || filed === asFiled(s.part)) return;
   // Below the steps of answers still being worked in, which may be taken back as they are.
-  const open = [owed, ...inFlight().flatMap((r) => [r.before, r.since])].map((p) => past.indexOf(p)).filter((i) => i >= 0);
+  const open = [owed, ahead?.before, ...inFlight().flatMap((r) => [r.before, r.since])].map((p) => past.indexOf(p)).filter((i) => i >= 0);
   past.splice(Math.min(past.length, ...open), 0, { ...emptyPart(), ...part });
   drawUndo();
 }

@@ -104,6 +104,139 @@ test('when the full answer fails the stand-in stays, and the next try takes its 
   await count(1);
 });
 
+const at = (x, line) => ({ feature: { ...line.feature, at: [x, 0, 9] } });
+const left = (prompt) => [at(-25, boss(idIn(prompt), 5)), { say: 'A post.' }];
+const hasStep = (id) => until((want) => JSON.parse(localStorage.getItem('talk-cad')).part.features.some((f) => f.id === want), id);
+
+test('a sentence shows while the answer before it is still on its way, and each keeps an undo of its own', async () => {
+  await idle();
+  const asked = bench.quick.length;
+  bench.quicks = [standIn, left];
+  bench.answers = [
+    [{ wait: 6000 }, { say: 'A hole.' }, hole('side_hole')],
+    (prompt) => [{ wait: 2000 }, { say: 'A tall post.' }, at(-25, boss(idIn(prompt), 12))],
+  ];
+  const full = bench.asked.length;
+  await speak('There is a hole near the edge of it.');
+  await count(3);
+  const began = Date.now();
+  await speak('There is a tall post at the left end.');
+  await count(4);
+  assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms`);
+  assert.equal(bench.asked.length, full + 1, 'the first answer is still on its way');
+  const { prompt } = bench.quick.at(-1);
+  const id = idIn(prompt);
+  assert.notEqual(id, idIn(bench.quick.at(-2).prompt));
+  assert.doesNotMatch(prompt.split(/^NEW words.*$/m)[1], /hole near the edge/);
+
+  await hasStep('side_hole');
+  assert.deepEqual(await ids(), ['body', 'side_hole', id], 'the first answer took out only its own stand-in');
+  await until(() => document.querySelector('#said').textContent === 'A tall post.');
+  await idle();
+  await dimsAre('90 mm', '20 mm', '22 mm');
+  assert.equal(bench.quick.length, asked + 2);
+  assert.equal(idIn(bench.asked.at(-1).prompt), id);
+  assert.deepEqual(await ids(), ['body', 'side_hole', id]);
+  await undo();
+  await count(2);
+  assert.deepEqual(await ids(), ['body', 'side_hole']);
+  await undo();
+  await count(1);
+  await dimsAre('90 mm', '20 mm', '10 mm');
+});
+
+test('a remark during an answer that is changing the part leaves only what that answer did', async () => {
+  await idle();
+  bench.quicks = [[{ say: 'It comes.' }], left];
+  bench.answers = [[hole('side_hole'), { wait: 3000 }, { feature: { ...hole('other_hole').feature, at: [-10, 0, 10] } }], [{ wait: 1000 }, { say: 'Noted as a wish.' }]];
+  await speak('There are two holes in the top of it.');
+  await count(2);
+  await speak('We need some sort of a ring light feature.');
+  await count(3);
+  await until(() => document.querySelector('#said').textContent === 'Noted as a wish.');
+  await idle();
+  await count(3);
+  assert.deepEqual(await ids(), ['body', 'side_hole', 'other_hole']);
+  await undo();
+  await count(1);
+});
+
+test('when the answer before it fails, both sentences are asked again and one undo takes back both', async () => {
+  await idle();
+  bench.quicks = [standIn, left];
+  bench.answers = [[{ wait: 2000 }, new Error('gone')], (prompt) => [{ wait: 500 }, { say: 'Both are in.' }, at(-25, boss(idIn(prompt), 12)), hole('side_hole')]];
+  await speak('There is a hole near the edge of it.');
+  await count(3);
+  await speak('There is a tall post at the left end.');
+  await count(4);
+  await until(() => document.querySelector('#said').textContent === 'Both are in.');
+  await idle();
+  await count(3);
+  assert.deepEqual(await ids(), ['body', idIn(bench.quick.at(-1).prompt), 'side_hole']);
+  await undo();
+  await count(1);
+  await idle();
+});
+
+test('one undo while both sentences wait takes back both stand-ins', async () => {
+  await idle();
+  bench.quicks = [standIn, left];
+  bench.answers = [[{ wait: 2500 }, hole('side_hole')]];
+  await speak('There is a hole near the edge of it.');
+  await count(3);
+  await speak('There is a tall post at the left end.');
+  await count(4);
+  await undo();
+  await count(1);
+  await wait(3000);
+  assert.deepEqual(await ids(), ['body']);
+});
+
+test('every sentence during a long answer gets its stand-in, and one answer then replaces them all', async () => {
+  await idle();
+  const [asked, full] = [bench.quick.length, bench.asked.length];
+  const right = (prompt) => [at(25, boss(idIn(prompt), 5)), { say: 'A knob.' }];
+  bench.quicks = [[{ say: 'It comes.' }], left, right];
+  const first = gate();
+  let sent = [];
+  bench.answers = [
+    [{ wait: first.opened }, { say: 'A hole.' }, { feature: { ...hole('side_hole').feature, at: [10, 0, 10] } }],
+    (prompt) => {
+      sent = [...new Set(prompt.split(/^NEW words.*$/m)[1].match(/\bnew_\d+(?=")/g))];
+      return [{ wait: 1500 }, { say: 'Both are in.' }, at(-25, boss(sent[0], 12)), at(25, boss(sent[1], 14))];
+    },
+  ];
+  await speak('There is a hole near the edge of it.');
+  await until(() => document.querySelector('#said').classList.contains('busy'));
+  for (const [words, steps] of [['There is a tall post at the left end.', 2], ['There is a round knob at the right end.', 3]]) {
+    const began = Date.now();
+    await speak(words);
+    await count(steps);
+    assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms`);
+  }
+  assert.equal(bench.asked.length, full + 1, 'the first answer is still on its way');
+  const news = bench.quick.slice(-2).map((q) => q.prompt.split(/^NEW words.*$/m)[1]);
+  assert.match(news[0], /tall post/);
+  assert.match(news[1], /round knob/);
+  assert.doesNotMatch(news[1], /tall post|hole near/);
+  const stands = bench.quick.slice(-2).map((q) => idIn(q.prompt));
+
+  first.open();
+  await hasStep('side_hole');
+  assert.deepEqual(await ids(), ['body', 'side_hole', ...stands]);
+  await until(() => document.querySelector('#said').textContent === 'Both are in.');
+  await dimsAre('90 mm', '20 mm', '24 mm');
+  await idle();
+  assert.deepEqual(sent, stands);
+  assert.equal(bench.quick.length, asked + 3, 'none was asked twice');
+  assert.deepEqual(await ids(), ['body', 'side_hole', ...stands]);
+  await undo();
+  await count(2);
+  assert.deepEqual(await ids(), ['body', 'side_hole']);
+  await undo();
+  await count(1);
+});
+
 test('one undo while the full answer is still coming takes the stand-in back and stops both', async () => {
   await idle();
   bench.quicks = [standIn];

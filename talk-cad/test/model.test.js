@@ -62,6 +62,20 @@ test('steps are replaced by id, inserted, removed; used sizes are kept', () => {
   assert.equal(applyLine(p, { remove: 'r' }).changed, true);
 });
 
+test('a hidden step that is sent again stays hidden and takes the new sizes', () => {
+  const p = emptyPart();
+  const pin = { id: 'rear_pin', type: 'cylinder', d: 4, h: 10 };
+  applyLine(p, { feature: { ...pin } });
+  p.features[0].off = true;
+  assert.equal(applyLine(p, { feature: { ...pin } }).changed, false);
+  assert.equal(applyLine(p, { feature: { ...pin, d: 6 } }).changed, true);
+  assert.deepEqual(p.features, [{ ...pin, d: 6, off: true }]);
+  applyLine(p, { feature: { ...pin, off: false } });
+  assert.equal(p.features[0].off, false, 'shown again when that is what was sent');
+  applyLine(p, { feature: { ...pin, d: 7 } });
+  assert.equal(p.features[0].off, undefined);
+});
+
 test('joints are added, replaced by id, clamped and removed', () => {
   const p = emptyPart();
   const lid = { id: 'lid', group: 'arm', axis: 'Y', at: ['w/2', 0, 5], min: 0, max: 90, now: 0 };

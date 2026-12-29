@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bench, dimsAre, openPage, size, steps, test, text, until } from './page.js';
+import { bench, dimsAre, openPage, size, steps, test, text, until, wait } from './page.js';
 
 openPage();
 
@@ -90,6 +90,36 @@ test('the part is still there after a reload', async () => {
   await dimsAre('60 mm', '40 mm', '35 mm');
   assert.equal(await steps(), 4);
   assert.equal(await bench.page.locator('#sample-tag').isVisible(), false);
+});
+
+test('Claude hears of a step removed or hidden by hand, but only with the next words', async () => {
+  const { page } = bench;
+  await page.locator('#steps-box').evaluate((d) => (d.open = true));
+  const last = page.locator('#steps li').last();
+  const press = (name) => last.getByRole('button', { name, exact: true }).click();
+  const from = bench.asked.length;
+  const removed = await last.locator('span').innerText();
+  await press('Hide');
+  await press('Show');
+  await press('Remove');
+  await until(() => document.querySelectorAll('#steps li').length === 3);
+  await press('Hide');
+  const stillHidden = await last.locator('span').innerText();
+  await wait(1200);
+  assert.equal(bench.asked.length, from, 'the buttons ask for nothing');
+  await page.fill('#words', 'there is a mark on the bottom');
+  await page.click('#type button');
+  for (let i = 0; i < 60 && bench.asked.length === from; i++) await wait(100);
+  const { prompt } = bench.asked[from];
+  assert.ok(prompt.includes(`Person: I hid the step "${removed}" by hand.`));
+  assert.ok(prompt.includes(`Person: I showed the step "${removed}" again by hand.`));
+  assert.ok(prompt.includes(`Person: I removed the step "${removed}" by hand. Do not add it again unless I ask.`));
+  assert.ok(prompt.includes(`Person: I hid the step "${stillHidden}" by hand.`));
+  assert.match(prompt, /They must stay hidden/);
+  assert.match(prompt, /NEW words:\nthere is a mark on the bottom\n/, 'and those are the only new words');
+  await until(() => !document.querySelector('#said').classList.contains('busy'));
+  for (let i = 0; i < 4; i++) await page.click('#undo');
+  await until(() => document.querySelectorAll('#steps li').length === 4 && !document.querySelector('#steps .off'));
 });
 
 test('watching the example leaves their own part alone', async () => {

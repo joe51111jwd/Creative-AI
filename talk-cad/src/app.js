@@ -168,8 +168,12 @@ const panel = createPanel({
     const f = s.part.features.find((x) => x.id === id);
     if (f.off) delete f.off;
     else f.off = true;
+    byHand(f.off ? `I hid the step "${stepName(f)}" by hand. Keep it hidden unless I ask.` : `I showed the step "${stepName(f)}" again by hand. Do not hide it unless I ask.`);
   }),
-  onRemove: (id) => edit(() => applyLine(s.part, { remove: id }), [], 'without that step'),
+  onRemove: (id) => edit(() => {
+    byHand(`I removed the step "${stepName(s.part.features.find((x) => x.id === id))}" by hand. Do not add it again unless I ask.`);
+    applyLine(s.part, { remove: id });
+  }, [], 'without that step'),
   onTurn(id, angle, first) {
     if (first) remember(clone(s.part));
     s.part.joints.find((j) => j.id === id).now = angle;
@@ -205,6 +209,9 @@ function remember(before) {
   if (past.length > 80) past.shift();
   future = [];
 }
+
+// Not `fresh`, so it goes along with the next request instead of causing one.
+const byHand = (text) => s.talk.push({ who: 'person', text });
 
 const SIZED = 'with that size';
 function edit(change, ghosts = [], theirs = 'after that change') {

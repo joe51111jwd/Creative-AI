@@ -160,6 +160,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     '---- THE PART SO FAR ----',
     `Name: ${part.name}`,
     `Sizes:\n${sizesTable(part, report)}`,
+    part.features.some((f) => f.off) ? 'The person hid the steps marked "off":true. They must stay hidden. Only if the person asks to see one again, send it with "off":false.' : '',
     `Steps, in order:\n${stepsList(part)}`,
     jointsList(part),
     `Your notes:\n${part.notes.length ? part.notes.map((n) => `- ${n}`).join('\n') : 'none yet'}`,

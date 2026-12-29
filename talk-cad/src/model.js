@@ -173,12 +173,13 @@ function applyParam(part, line) {
 }
 
 function applyFeature(part, line) {
-  const f = line.feature;
+  let f = line.feature;
   if (typeof f.id !== 'string' || !NAME.test(f.id)) return { kind: 'error', text: 'a step has no usable id' };
   if (!TYPES.includes(f.type)) return { kind: 'error', text: `step "${f.id}" has unknown type "${f.type}"` };
   if (f.group !== undefined && !isName(f.group)) return { kind: 'error', text: `step "${f.id}" has no usable group name` };
   const at = part.features.findIndex((x) => x.id === f.id);
   if (at >= 0) {
+    if (part.features[at].off && f.off === undefined) f = { ...f, off: true }; // they hid it, so new sizes do not show it
     if (JSON.stringify(part.features[at]) === JSON.stringify(f)) return { kind: 'feature', id: f.id, changed: false };
     part.features[at] = f;
     return { kind: 'feature', id: f.id, changed: true };

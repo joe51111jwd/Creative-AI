@@ -62,6 +62,14 @@ test('the prompt lists each joint with its angle, and nothing without one', () =
   assert.match(buildPrompt({ part }), /\nJoints, .*\n\{"id":"pivot","group":"arm",.*"now":35\}\n/, 'a hidden step is still in its group');
 });
 
+test('hidden steps are explained only when there are some', () => {
+  const part = emptyPart();
+  applyLine(part, { feature: { id: 'rear_pin', type: 'cylinder', d: 4, h: 10 } });
+  assert.doesNotMatch(buildPrompt({ part }), /must stay hidden/);
+  part.features[0].off = true;
+  assert.match(buildPrompt({ part }), /The person hid the steps marked "off":true\. They must stay hidden\..*\n\nSteps, in order:\n/);
+});
+
 test('Claude is told to make one body hollow, and to model an inside it was shown', () => {
   const prompt = buildPrompt({ part: emptyPart() });
   const steps = prompt.slice(prompt.indexOf('\nSTEPS'), prompt.indexOf('\nLIMITS'));

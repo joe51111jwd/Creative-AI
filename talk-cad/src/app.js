@@ -964,7 +964,11 @@ function drawSayings() {
   const now = {
     joints: hinged(),
     slides: workingJoints(s.part).some((j) => j.type === 'slide'),
+    playable: Boolean(round) && !player,
+    playing: Boolean(player),
     pieces: viewer.pieces > 1,
+    out: viewer.out.length > 0,
+    cut: viewer.inside,
     piece: pieceToHide(s.part),
     hidden: s.part.features.some((f) => f.off),
     watching: live && building,

@@ -112,6 +112,17 @@ test('a part with a hinge has the line on opening, and a recording has its own',
   assert.ok(!bench.asked.some((a) => /what can (you do|i say)/i.test(a.prompt)));
 });
 
+test('the open list follows the playing', async () => {
+  const { page } = bench;
+  assert.match(await text('#sayings'), /show me how it works[\s\S]*save the project/);
+  assert.doesNotMatch(await text('#sayings'), /slower/);
+  await page.press('#play', 'Enter'); // a press with the mouse would close the list
+  await until(() => /slower/.test(document.querySelector('#sayings').textContent));
+  assert.doesNotMatch(await text('#sayings'), /show me how it works/);
+  await page.press('#play', 'Enter');
+  await until(() => !/slower/.test(document.querySelector('#sayings').textContent));
+});
+
 test('it leaves the camera and the model in sight, and the next sentence closes it', async () => {
   const boxes = () => bench.page.evaluate(() => Object.fromEntries(['#sayings ul', '#stage', '#model'].map((q) => {
     const { left, right, top, bottom } = document.querySelector(q).getBoundingClientRect();

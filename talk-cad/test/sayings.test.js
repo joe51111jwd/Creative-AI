@@ -15,7 +15,7 @@ assert.ok(conditions);
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0 }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false }) {
   const called = [];
   const known = {
     ...model, ...sides, part, round, player, why: null, finishing, building, whichFile,
@@ -23,7 +23,7 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     camera: { live },
     turnView: (view) => called.push(`turn ${view}`),
     stage: { dataset: { mode } },
-    viewer: { pieces, out: [], inside: false },
+    viewer: { pieces, out, inside, turn: () => called.push('turn') },
     rec: { mark: () => called.push('mark') },
     recorder: { on: recording },
     mode,
@@ -65,6 +65,9 @@ const STATES = [
   { part: model.emptyPart(), pieces: 0 },
   { part: model.emptyPart(), pieces: 0, example: true },
   { part: partWith([{ ...body, group: 'case' }, { ...lid, group: 'top_lid' }, { ...body, id: 'knob', group: 'knob', off: true }]), pieces: 2 },
+  { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, player: {} },
+  { part: partWith([body, { ...lid, off: true }]), pieces: 1, inside: true },
+  { part: partWith([body, { ...lid, group: 'top_lid' }]), pieces: 2, out: ['top_lid'] },
 ];
 
 // "make the wall 3 mm" needs a wall, and is there to show how to say it.
@@ -91,20 +94,30 @@ test('a group is listed only when it has something to say', () => {
   assert.deepEqual(groups(0), ['Sizes', 'Units', 'Undo', 'View', 'Checking', 'Reading aloud', 'Saving', 'Start again']);
   assert.deepEqual(groups(1), ['Sizes', 'Units', 'Undo', 'View', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Saving', 'Start again', 'Recording']);
   assert.deepEqual(groups(2), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Checking', 'Reading aloud', 'Saving', 'Start again']);
-  assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => group !== 'Hiding'));
+  assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Hiding', 'Playing'].includes(group)));
   assert.deepEqual(groups(5), ['Sizes', 'Units', 'Undo', 'View', 'Checking', 'Reading aloud']);
   assert.deepEqual(groups(7), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Checking', 'Reading aloud', 'Saving', 'Start again']);
 });
 
+const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.some(({ examples }) => examples.includes(words)) ? [i] : []));
+
 test('the light, the units, a sliding piece and "never mind" are listed only when they do something', () => {
-  const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.some(({ examples }) => examples.includes(words)) ? [i] : []));
   assert.deepEqual(having('light on'), [1, 4]);
   assert.deepEqual(having('light off'), [3]);
-  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7]);
+  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.deepEqual(having('use millimetres'), [2]);
   assert.deepEqual(having('pull it out 10 mm'), [4]);
   assert.deepEqual(having('never mind'), [4]);
-  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7]);
+  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10]);
+});
+
+test('closing the cut, putting back and playing are listed only when they do something', () => {
+  for (const words of ['slower', 'stop']) assert.deepEqual(having(words), [8], words);
+  assert.deepEqual(having('show me how it works'), [3, 4]);
+  assert.deepEqual(having('close the cut'), [9]);
+  assert.deepEqual(having('put it back'), [10]);
+  assert.equal(commandsWith(STATES[10])('put it back'), 'putPiecesBack');
+  assert.ok(!appWith({ ...STATES[3], round: null }).listed.some(({ examples }) => examples.includes('show me how it works')));
 });
 
 const listedIn = (state) => appWith(state).listed.flatMap(({ examples }) => examples);
@@ -129,7 +142,7 @@ test('hiding is listed with a piece of this very part, while two named ones are 
 });
 
 test('"show everything" is listed only while a step is hidden', () => {
-  assert.deepEqual(STATES.map((state) => listedIn(state).includes('show everything')), STATES.map((_, i) => i === 7));
+  assert.deepEqual(STATES.map((state) => listedIn(state).includes('show everything')), STATES.map(({ part }) => part.features.some((f) => f.off)));
   assert.equal(commandsWith(STATES[7])('show everything'), 'hideSteps');
 });
 

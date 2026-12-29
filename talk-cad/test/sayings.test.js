@@ -140,7 +140,7 @@ test('several pieces are moved by one command, and that is listed only when two 
 
 test('how far a piece can go is set only by the whole sentence, and moving it stays what it was', () => {
   const { runs, splits } = appWith(STATES[12]);
-  for (const words of ['The lid only opens 80 degrees.', 'No, the lid opens to 120 degrees at most', 'Can you limit the lid to 80 degrees?', 'the drawer slides out 60 mm at most']) assert.equal(runs(words), 'limitJoint', words);
+  for (const words of ['The lid only opens 80 degrees.', 'No, the lid opens to 120 degrees at most', 'Can you limit the lid to 80 degrees?', 'the drawer slides out 60 mm at most', 'the lid should be able to open to 180 degrees', 'Make the lid open to 180 degrees.', 'let the drawer slide out 300 mm']) assert.equal(runs(words), 'limitJoint', words);
   assert.match(runs('open the lid to 45 degrees'), /swingPartly/);
   for (const words of ['The lid only opens 80 degrees?', 'the handle only opens 80 degrees']) assert.equal(runs(words), false, words);
   assert.equal(splits('The drawer slides out 60 mm and it is 40 mm wide'), null);

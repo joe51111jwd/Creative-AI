@@ -4167,18 +4167,23 @@ const negative = (ratio) => (typeof ratio === 'number' ? -ratio : /^-\(([^()]*)\
 
 const GOES = '(?:opens?|swings?(?: open)?|(?:slides?|pulls?|comes?)(?: out)?|turns?|rotates?)';
 const AT_MOST = 'at (?:the )?most|max(?:imum)?|and no (?:more|further)';
-// The ways to say how far a piece can go, with # for the size.
+const MAY = '(?:can|should|must|may|has to|needs to)';
+// The ways to say how far a piece can go, with # for the size. It is `beyond` where the words may also say where to put the piece.
 const LIMITS = [
   new RegExp(`^the (?<name>.+?)(?: (?:can|should|must|may))?(?<only> only)? ${GOES}(?<just> only)?(?<to> (?:up )?to| by| no (?:more|further) than)? #(?<most> (?:${AT_MOST}))?$`),
   new RegExp(`^the (?<name>.+?) (?:can't|cannot|can not|must not|mustn't|should not|shouldn't) ${GOES} (?:more|further|wider) than #$`),
   /^the (?<name>.+?) (?:opens|can open|slides out|can slide out)(?<to> to)? #$/,
   /^limit the (?<name>.+?)(?<to> to) #$/,
+  new RegExp(`^(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})?(?: (?:be )?able to)? ${GOES} all the way(?<to> (?:up )?to) #$`),
+  new RegExp(`^(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY}| is)? (?:be )?able to ${GOES}(?<to> (?:up )?to)? #$`),
+  new RegExp(`^(?=let |make |the .+ ${MAY} )(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})? ${GOES}(?<to> (?:up )?to)? (?<beyond>#)$`),
 ];
 
-// "The lid only opens 90 degrees", "the lid opens to 120 degrees at most", "limit the lid to 90 degrees" or "the drawer slides out 60 mm at most":
+// "The lid only opens 90 degrees", "the lid opens to 120 degrees at most", "limit the lid to 90 degrees", "the drawer slides out 60 mm at most",
+// "the lid should be able to open to 180 degrees" or "let the drawer slide out 80 mm":
 // the joint of the named piece and its new open end `at`, in degrees or mm. Null for anything else, also when the name means several joints,
 // when the unit does not fit the joint, and for "limit the drawer to 60 mm", which may be about its size.
-// "The lid should open to 45 degrees" is null too: that may be where to put it.
+// "The lid should open to 45 degrees" and "let the lid open to 45 degrees" are null too, unless the lid can't go that far yet: that may be where to put it.
 export function limitSaid(plain, part) {
   const { words: w, sizes } = readSizes(plain);
   const size = sizes.at(-1);
@@ -4195,7 +4200,7 @@ export function limitSaid(plain, part) {
     // From a closed end that is not 0, "90 degrees" may be counted from there or from 0.
     if (joint.min < 0 || (joint.min > 0 && !m.to?.endsWith(' to'))) return null;
     const at = +toBase(size.value, size.unit).toFixed(6);
-    return at > joint.min ? { joint, at } : null;
+    return at > (m.beyond ? joint.max : joint.min) ? { joint, at } : null;
   }
   return null;
 }

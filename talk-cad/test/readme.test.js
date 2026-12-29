@@ -36,7 +36,8 @@ test('what the README says you can say to the 3D view, about reading aloud, and 
   assert.ok(patterns.length > 5);
   const part = { name: 'Box', params: {}, features: [{ id: 'cover', group: 'lid' }], joints: [{ id: 'lid', group: 'lid', type: 'hinge', axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 0 }] };
   const sliding = { ...part, features: [{ id: 'tray', group: 'tray' }], joints: [{ id: 'tray_slide', group: 'tray', type: 'slide', axis: '+X', min: 0, max: 40, now: 0 }] };
-  const turning = { ...part, features: [{ id: 'crank', group: 'crank' }], joints: [{ ...part.joints[0], id: 'crank_hinge', group: 'crank' }] };
+  const turns = ['crank', 'elbow', 'wrist', 'arm'];
+  const turning = { ...part, features: turns.map((group) => ({ id: group, group })), joints: turns.map((group) => ({ ...part.joints[0], id: `${group}_hinge`, group })) };
   const known = (words) => fileAsked(words) || filesAsked(words) || nameToSave(words) || pieceFileAsked(words, part) || viewAsked(words) || turnAsked(words) || overAsked(words) || fitAsked(words) || closerAsked(words, words, part) || centerAsked(words) || insideAsked(words) || sideShown(words) || openedPartly(words, part) || slidTo(words, sliding) || turnedTo(words, turning) || patterns.some((p) => p.test(asOpenOrClose(withThe(words, words, part) ?? words, part)));
   assert.ok(!known('open sesame'));
   for (const name of ['Turn it', 'Look closer', 'Open it', 'Look inside', 'Take it apart', 'Hear it', 'Mute it', 'Save it']) {

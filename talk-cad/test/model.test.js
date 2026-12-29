@@ -5674,6 +5674,31 @@ test('a piece on a hinge turns by an angle from where it stands, or to one, held
   assert.deepEqual(turned('Turn the crank 90 degrees'), ['crank', 'crank', 190], 'a piece with the same name as the part');
 });
 
+test('bend, tilt, swing, move and set turn a hinge by or to an angle', () => {
+  const hinge = (group, min, max, now) => ({ id: `${group}_hinge`, group, type: 'hinge', min, max, now });
+  const part = (elbow = 0, params = {}) => ({ ...emptyPart(), name: 'Arm', params, features: ['elbow', 'wrist', 'tray'].map((group) => ({ id: `${group}_body`, group })), joints: [hinge('elbow', -60, 60, elbow), hinge('wrist', -45, 45, 10), { ...hinge('tray', 0, 40, 0), type: 'slide' }] });
+  const turned = (said, on = part()) => turnedTo(plainWords(said), on)?.places ?? null;
+  const cases = {
+    'Bend the elbow 30 degrees.': [30], 'Bend the elbow 90 degrees': [60], 'Bend the elbow back 30 degrees': [-30], 'Can you bend the elbow by thirty degrees, please?': [30],
+    'Tilt the wrist 20 degrees': [30], 'Tilt the wrist to 20 degrees': [20], 'Swing the wrist 5°': [15], 'Move the wrist back 20 degrees': [-10], 'Move the elbow to 45 degrees': [45],
+    'Set the elbow to 30 degrees': [30], 'Set the elbow back to 0 degrees': [0], 'Set the elbow to 90 degrees': [60], 'Bend the elbow and the wrist 20 degrees': [20, 30],
+  };
+  for (const [said, want] of Object.entries(cases)) assert.deepEqual(turned(said), want, said);
+  assert.deepEqual(turned('Bend the elbow 30 degrees', part(10)), [40], 'from where it stands');
+  assert.deepEqual(turned('Set the elbow to 30 degrees', part(10)), [30], 'to a place');
+  for (const said of [
+    'Set the elbow 30 degrees', 'Set the elbow by 30 degrees', 'Set the elbow back 30 degrees', 'Set the elbow to 30', 'Set the elbow to 30 mm', 'Bend the elbow', 'Bend it 30 degrees',
+    'Move the tray 10 degrees', 'Set the tray to 10 degrees', 'Move the arm 30 degrees', 'Set the arm to 30 degrees', 'Tilt the shelf 20 degrees', 'Tilt it up', 'Tilt it up 20 degrees', 'Tilt the model up 20 degrees',
+  ]) assert.equal(turned(said), null, said);
+  const size = (label, unit) => part(0, { bend: { label, value: 20, unit, source: 'said' } });
+  for (const said of ['Set the elbow to 30 degrees', 'Bend the elbow 30 degrees']) {
+    for (const label of ['Elbow', 'Elbow angle']) assert.equal(turned(said, size(label, 'deg')), null, `${said}, with the size ${label}`);
+    assert.deepEqual(turned(said, size('Elbow', 'mm')), [30], 'a length is no angle');
+    assert.deepEqual(turned(said, size('Wrist angle', 'deg')), [30], 'the angle of something else');
+  }
+  assert.deepEqual(turned('Turn the elbow 30 degrees', size('Elbow angle', 'deg')), [30]);
+});
+
 test('a joint called after the piece it stands on and a movement is meant by the name of that piece, only to move it', () => {
   const joint = (id, group, more) => ({ id, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: 0, max: 180, now: 0, ...more });
   const arm = (...joints) => ({ ...emptyPart(), name: 'Arm', features: ['base', ...joints.map((j) => j.group)].map((group) => ({ id: `${group}_body`, group, type: 'cylinder', d: 5, h: 5 })), joints });

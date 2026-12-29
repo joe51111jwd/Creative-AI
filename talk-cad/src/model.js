@@ -5033,21 +5033,28 @@ export function slidTo(plain, part) {
   return null;
 }
 
-// "Turn the crank 90 degrees", "rotate the knob to 45 degrees" or "spin the wheel back 90 degrees": the same as openedPartly() gives, for hinges only.
+// "Turn the crank 90 degrees", "bend the elbow to 45 degrees" or "spin the wheel back 90 degrees": the same as openedPartly() gives, for hinges only.
 // Without "to" the angle is added to where the joint stands, or taken away after "back" or "minus". Null for anything else, also for a slide or
 // the name of the whole part: turning all of it is no matter of its hinges.
+// "Set the elbow to 30 degrees" needs its "to". It may also give a size, as bend, tilt, swing and move may, so with an "Elbow angle" on the part all of these are null.
 export function turnedTo(plain, part) {
   const { words: w, sizes } = readSizes(plain.replace(/ [-−–] ?(?=\.?\d)/g, ' minus ')); // "-30 degrees"
   const size = sizes.at(-1);
   if (size?.unit !== 'deg' || size.to < w.length) return null;
-  const said = /^(?:turn|rotate|spin) the (?<name>.+?)(?<back> back)?(?: (?<way>to|by))?(?<minus> minus| negative)?$/.exec(w.slice(0, size.from).join(' '));
+  const said = /^(?:turn|rotate|spin|(?<maySize>bend|tilt|swing|move|set(?=.* to(?: minus| negative)?$))) the (?<name>.+?)(?<back> back)?(?: (?<way>to|by))?(?<minus> minus| negative)?$/.exec(w.slice(0, size.from).join(' '));
   if (!said) return null;
-  const { name, back, way, minus } = said.groups;
+  const { maySize, name, back, way, minus } = said.groups;
   if (back && minus && way !== 'to') return null; // "back minus 30 degrees" may mean either way
   const joints = (isPartName(name, part) ? jointsNamed : jointsMoved)(name, { ...part, name: '' });
-  if (!joints.length || joints.some((j) => j.type === 'slide')) return null;
+  if (!joints.length || joints.some((j) => j.type === 'slide') || (maySize && isAngleSize(name, part))) return null;
   const angle = minus ? 0 - size.value : size.value;
   return { name, joints, places: joints.map((j) => within(j, way === 'to' ? angle : j.now + (back ? -angle : angle))) };
+}
+
+// Whether a size in degrees has this name: "elbow" for an "Elbow angle".
+function isAngleSize(name, part) {
+  const angles = labelled(part).filter(([, p]) => p.unit === 'deg');
+  return sizesNamed(angles, words(name), (t) => t === 'angle', false).length > 0;
 }
 
 const EITHER_WAY = 'open(?:s|ing)?|clos(?:es?|ing)|shut(?:s|ting)?|mov(?:es?|ing)|lift(?:s|ing)?';

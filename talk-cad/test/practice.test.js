@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { findSets, practice } from '../scripts/practice.mjs';
@@ -11,6 +11,8 @@ import { addRound, checkRounds, lock } from '../scripts/practice-rounds.mjs';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-practice-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
+const LOCK = path.join(dir, 'practice.lock');
+process.env.TALK_CAD_PRACTICE_LOCK = LOCK; // never the real one, which a practice may hold right now
 
 const outline = (top, bottom) => [[100, top], [500, top], [500, bottom], [100, bottom]];
 function makeSet(folder, name, answer, pictures, kind = 'cut') {
@@ -107,7 +109,6 @@ test('what could not be built gets one repair', async () => {
   assert.deepEqual(asked.filter((a) => a.task === 'repair').map((a) => [a.images, a.effort]), Array(2).fill([[], 'medium']));
 });
 
-const LOCK = path.join(folder, 'practice.lock');
 const gone = () => spawnSync(process.execPath, ['--version']).pid;
 
 test('a second run at the same time is refused, and a lock left behind is taken over', async () => {
@@ -127,7 +128,6 @@ test('a second run at the same time is refused, and a lock left behind is taken 
 
 test('the lock is gone after Control-C, and after a kill it is taken over', async () => {
   const home = mkdtempSync(path.join(dir, 'signals-'));
-  const file = path.join(home, 'practice.lock');
   const script = `import { lock } from ${JSON.stringify(new URL('../scripts/practice-rounds.mjs', import.meta.url).href)};
     lock(${JSON.stringify(home)}); console.log('held'); setInterval(() => {}, 1000);`;
   const end = async (signal) => {
@@ -138,11 +138,42 @@ test('the lock is gone after Control-C, and after a kill it is taken over', asyn
     return (await once(child, 'exit'))[0];
   };
   assert.equal(await end('SIGINT'), 130);
-  assert.ok(!existsSync(file));
+  assert.ok(!existsSync(LOCK));
   await end('SIGKILL');
-  assert.ok(existsSync(file));
+  assert.ok(existsSync(LOCK));
   lock(home)();
-  assert.deepEqual(readdirSync(home), []);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith('practice.lock')), []);
+});
+
+test('a run on another folder is refused with the time and the folder of the first, until that one is over', async () => {
+  const [one, two] = ['one-', 'two-'].map((name) => mkdtempSync(path.join(dir, name)));
+  const { ask, asked } = standIn();
+  makeSet(two, 'plain', PLAIN, ['1']);
+  const go = () => practice({ label: 'elsewhere', folder: two, runs: 1, out: path.join(dir, 'elsewhere'), ask, openSheet, say() {} });
+
+  const unlock = lock(path.relative('', one));
+  const { started } = JSON.parse(readFileSync(LOCK, 'utf8'));
+  await assert.rejects(go(), (err) => err.message.includes(`since ${started} (process ${process.pid}) in the folder ${one}.`));
+  assert.equal(asked.length, 0);
+  unlock();
+  assert.equal((await go()).length, 1);
+
+  writeFileSync(LOCK, JSON.stringify({ pid: gone(), started, folder: one }));
+  assert.equal((await go()).length, 1);
+  assert.ok(!existsSync(LOCK));
+});
+
+test('without another place given, the lock has one place for the user, whatever TMPDIR says', () => {
+  const place = (env) => {
+    const script = `import { lockPlace } from ${JSON.stringify(new URL('../scripts/practice-rounds.mjs', import.meta.url).href)}; console.log(lockPlace());`;
+    const { TALK_CAD_PRACTICE_LOCK, ...rest } = process.env;
+    return spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd: dir, env: { ...rest, ...env }, encoding: 'utf8' }).stdout.trim();
+  };
+  const usual = place({});
+  assert.ok(path.isAbsolute(usual), usual);
+  assert.ok(path.basename(usual).includes(String(userInfo().uid)), usual);
+  if (process.platform !== 'win32') assert.equal(place({ TMPDIR: dir }), usual);
+  assert.equal(place({ TALK_CAD_PRACTICE_LOCK: LOCK }), LOCK);
 });
 
 test('a third round with one label is refused with the scores of the first two, unless it is asked for', async () => {

@@ -1,9 +1,10 @@
-// One practice run at a time, and two rounds for one change. Both files lie in the recordings folder, which every
-// copy of the repo can share by naming it with --folder, and which git leaves out.
+// One practice run at a time, and two rounds for one change. The lock has one place for the whole computer and user, as
+// runs slow each other down whatever folder they practise on. The list of rounds lies in the recordings folder, which
+// every copy of the repo can share by naming it with --folder, and which git leaves out.
 import { appendFileSync, existsSync, linkSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 
-const LOCK = 'practice.lock'; // { pid, started }
 const ROUNDS = 'practice-rounds.jsonl'; // a line for each finished round: { label, time, mean }
 const MOST_ROUNDS = 2;
 const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
@@ -28,16 +29,22 @@ function holder(file) {
   }
 }
 
-/** Takes the lock, or says since when another run has held it. Gives what takes it away again. */
+/** Where the lock lies: { pid, started, folder }. Not in $TMPDIR, which can differ from one agent to the next. */
+export function lockPlace() {
+  const usual = path.join(process.platform === 'win32' ? tmpdir() : '/tmp', `talk-cad-practice-${userInfo().uid}.lock`);
+  return path.resolve(process.env.TALK_CAD_PRACTICE_LOCK || usual);
+}
+
+/** Takes the lock for a run on this folder, or says since when and where another has held it. Gives what takes it away again. */
 export function lock(folder) {
-  const file = path.join(folder, LOCK);
+  const file = lockPlace();
   const own = `${file}.${process.pid}`;
-  const refuse = ({ pid, started }) => {
-    throw new Error(`Another practice run has been under way since ${started} (process ${pid}). If that is not so, delete ${file}`);
+  const refuse = ({ pid, started, folder: where }) => {
+    throw new Error(`Another practice run has been under way since ${started} (process ${pid}) in the folder ${where}. If that is not so, delete ${file}`);
   };
   // Linked into place when it is whole, so that nobody reads half a lock.
   const take = () => {
-    writeFileSync(own, JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
+    writeFileSync(own, JSON.stringify({ pid: process.pid, started: new Date().toISOString(), folder: path.resolve(folder) }));
     try {
       linkSync(own, file);
       return true;

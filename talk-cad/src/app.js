@@ -1341,7 +1341,7 @@ const SAVE_COMMANDS = [
   [/^(save|export|download)( (it|this|that|(the|this|my) (model|part|file)))?( (to|on) (my|the|this) (computer|laptop|desktop|mac|pc))?$/, () => saveAloud(null)],
 ];
 
-const ASKS_SAYINGS = /^(what can i say|what can you do|show me the commands)$/;
+const ASKS_SAYINGS = /^(help( me)?|what (else )?can i (say|do)( (here|now))*|what can you do|show me what i can say|(show( me)?|list) the commands)$/;
 const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/;
 
 // Plain words have lost the "again" at their end, and "try that" alone means something else.

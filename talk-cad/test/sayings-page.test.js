@@ -195,6 +195,28 @@ test('undo, redo, hide and show work on the example and leave it on screen', asy
   bench.asked.length = 0;
 });
 
+test('typing "help" opens it and leaves the example alone, and "help me make a phone stand" goes to Claude', async () => {
+  const { page } = bench;
+  await type('help');
+  await opens();
+  await page.waitForTimeout(500); // a request would go out after 100 ms
+  assert.equal(bench.asked.length, 0);
+  assert.equal(await page.locator('#sample-tag').isVisible(), true);
+
+  bench.answers = [[{ say: 'A phone stand.' }]];
+  await type('help me make a phone stand');
+  await closes();
+  await page.locator('#sample-tag').waitFor({ state: 'hidden' });
+  await page.waitForTimeout(500);
+  await idle();
+  assert.equal(bench.asked.length, 1);
+  assert.match(bench.asked[0].prompt, /help me make a phone stand/);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  bench.asked.length = 0;
+});
+
 test('typing the question opens it, asks Claude nothing and leaves the example alone', async () => {
   await type('What can I say?');
   await opens();

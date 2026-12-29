@@ -268,8 +268,13 @@ test('what ends the recording and what describes the part is no command for the 
 });
 
 test('asking for the list is a command of its own', () => {
-  const { runs } = appWith(STATES[0]);
-  for (const words of ['What can I say?', 'okay, what can you do', 'show me the commands please']) assert.ok(runs(words), words);
+  const { runs, splits } = appWith(STATES[0]);
+  const asks = ['What can I say?', 'okay, what can you do', 'show me the commands please', 'Help!', 'help me', 'Can you help me, please?', 'what else can I say', 'What can I say here?', 'what can I say now', 'what can I do', 'what can I do here', 'show me what I can say', 'show the commands', 'list the commands'];
+  for (const words of asks) assert.equal(runs(words), 'showSayings', words);
+  for (const words of ['help me make a phone stand', 'what can I do to make it stronger', 'help me and make the wall 3 mm', 'show the commands on the lid']) {
+    assert.equal(runs(words), false, words);
+    assert.equal(splits(words), null, words);
+  }
 });
 
 test('the model is compared with the part or the pictures only by the whole sentence', () => {

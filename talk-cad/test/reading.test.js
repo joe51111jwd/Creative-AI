@@ -69,7 +69,9 @@ test('it is still there 2 s later with the dots, and a new sentence replaces it 
   assert.deepEqual((await seen()).map((l) => l.text), ['Got it.'], 'nothing comes between, and the end of the request leaves it');
 });
 
-test('New part clears the sentence and its time', async () => {
+const NEW_PART = 'Started a new part. Undo brings the last one back.';
+
+test('New part takes the old sentence away with its time, and says how to get the part back', async () => {
   bench.answers = [[{ say: 'A dent, noted.' }], [{ wait: 4000 }]];
   const from = bench.asked.length;
   await type('there is a dent on the left');
@@ -78,10 +80,45 @@ test('New part clears the sentence and its time', async () => {
   await type('the dent is a small one');
   await asked(from + 2);
   await bench.page.click('#new');
-  await said('');
+  await said(NEW_PART);
   await watch();
   await wait(3000);
-  assert.deepEqual(await seen(), []);
+  assert.deepEqual(await seen(), [], 'neither the old sentence nor Looking comes after it');
+  assert.equal(await text('#said'), NEW_PART);
+});
+
+const steps = (count) => until((n) => document.querySelectorAll('#steps li').length === n, count);
+const ways = { pressed: () => bench.page.click('#new'), said: () => type('new part') };
+
+test('pressed or said, New part tells that Undo brings the part back, and it does', async () => {
+  await bench.page.click('#undo');
+  await said('Took that back.');
+  const count = await bench.page.locator('#steps li').count();
+  assert.ok(count > 0);
+  for (const begin of Object.values(ways)) {
+    await begin();
+    await said(NEW_PART);
+    await steps(0);
+    await bench.page.click('#undo');
+    await said('Took that back.');
+    await steps(count);
+  }
+});
+
+test('with only the example or an empty page there is nothing to bring back, so it says nothing', async () => {
+  const { page } = bench;
+  for (const [way, begin] of Object.entries(ways)) {
+    await page.evaluate(() => ['talk-cad', 'talk-cad-undo'].forEach((key) => localStorage.removeItem(key)));
+    await page.reload();
+    await page.locator('#sample-tag').waitFor();
+    await watch();
+    await begin();
+    await steps(0);
+    await begin();
+    await wait(300);
+    assert.ok(!(await seen()).some((l) => l.text === NEW_PART), way);
+    assert.equal(await text('#said'), '', way);
+  }
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

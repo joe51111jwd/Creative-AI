@@ -865,6 +865,13 @@ function startPart(opened = false) {
 const isPart = (part) => hasSteps(part) || Object.keys(part?.params ?? {}).length > 0;
 const hasWork = (part) => isPart(part) || Boolean(part?.named) || past.length > 0 || future.length > 0;
 
+// The person asked for a new part. Pressed by accident or misheard, it would look as if their own were lost.
+function newPartAsked() {
+  const theirs = !s.example && isPart(s.part);
+  newPart();
+  if (theirs) say('Started a new part. Undo brings the last one back.');
+}
+
 // The example is a demonstration: the first real thing someone does replaces it.
 function leaveExample() {
   playing++;
@@ -2997,7 +3004,7 @@ function leavePhoto() {
 
 // Said out loud. Without a recording the photo's own screen stays.
 function nextPart() {
-  newPart();
+  newPartAsked();
   if (taping() && mode === 'photo') leavePhoto();
 }
 
@@ -3520,7 +3527,7 @@ $('undo').onclick = () => undo();
 $('redo').onclick = () => redo();
 $('new').onclick = () => {
   if (mode === 'playing') endExample();
-  newPart();
+  newPartAsked();
   if (recorder && mode === 'photo') leavePhoto();
 };
 $('part-name').onchange = (e) => {

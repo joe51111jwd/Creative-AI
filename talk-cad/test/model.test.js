@@ -560,16 +560,18 @@ test('what differs between two versions of a part is named', () => {
   assert.deepEqual(changedNames(was, now).joints, ['pivot']);
 });
 
-test('a report is worse with more errors, or more warnings that the part does not hold together', () => {
+test('a report is worse with more errors, or more warnings that the part does not hold together or is solid where it should be hollow', () => {
   const error = { id: 'a', level: 'error', text: 'it removes nothing: it does not touch the solid' };
   const pieces = { id: null, level: 'warning', text: 'the part is in 2 separate pieces that do not touch' };
   const poking = { id: 'a', level: 'warning', text: '"a" sticks out through the wall of "b"' };
   const missing = { id: 'a', level: 'warning', text: '1 of 4 copies do not touch the part, the first one with its centre at [0, 0, 0]' };
+  const solid = { id: 'a', level: 'warning', text: 'it was left solid: a wall of 2 mm does not fit' };
+  const buried = { id: 'a', level: 'warning', text: '"a" lies inside the solid of "b": make that body hollow, or move the spring into its space' };
   const small = { id: 'a', level: 'warning', text: 'only 2 of 4 edges could take the fillet' };
   const worse = (a, b) => gotWorse({ problems: a }, { problems: b });
-  assert.deepEqual(faults({ problems: [error, pieces, poking, missing, small] }), { errors: 1, warnings: 3 });
+  assert.deepEqual(faults({ problems: [error, pieces, poking, missing, solid, buried, small] }), { errors: 1, warnings: 5 });
   assert.deepEqual(faults(null), { errors: 0, warnings: 0 });
-  for (const p of [error, pieces, poking, missing]) {
+  for (const p of [error, pieces, poking, missing, solid, buried]) {
     assert.equal(worse([], [p]), true, p.text);
     assert.equal(worse([p], [p]), false, p.text);
     assert.equal(worse([p], []), false, p.text);

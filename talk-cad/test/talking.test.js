@@ -565,4 +565,32 @@ test('words during the wait go first', async () => {
   assert.equal(await bench.page.locator('#problem').isVisible(), false);
 });
 
+test('words that failed are asked again without a press', async () => {
+  await idle();
+  await bench.page.click('#new');
+  const from = bench.asked.length;
+  bench.answers = [Object.assign(new Error('overloaded'), { code: 'failed' }), [{ say: 'A knob.' }, lump('knob', 0)]];
+  await speak('it is a round knob');
+  await tryingAgain();
+  assert.equal(await bench.page.locator('#retry').isVisible(), true);
+  await stepsAre(1);
+  await until(() => document.querySelector('#problem').hidden);
+  const [failed, next, ...more] = spoken(from);
+  for (const { prompt } of [failed, next]) assert.match(prompt, /NEW words:\nit is a round knob/);
+  assert.ok(next.at - failed.at >= 2900, `${next.at - failed.at} ms`);
+  assert.equal(more.length, 0);
+});
+
+test('undo cancels words that wait to be asked again', async () => {
+  await idle();
+  bench.answers = [new Error('gone')];
+  await speak('it has a second knob');
+  await tryingAgain();
+  const from = bench.asked.length;
+  await bench.page.click('#undo');
+  await until(() => document.querySelector('#problem').hidden);
+  await wait(3500);
+  assert.equal(spoken(from).length, 0);
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/ERR_INCOMPLETE_CHUNKED|status of 502|fonts\./.test(e)), []));

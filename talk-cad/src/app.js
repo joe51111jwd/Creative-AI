@@ -39,7 +39,7 @@ const RETRY = 200; // how soon to try again when something is in the way
 const LATELY = 8; // pictures taken with the last sentences, kept for when the part goes out of view
 const JUDGED_SIDES = 3; // most photos, each of another side, that two models are judged by
 const SIDE_PICTURES = 3; // kept of each side, of those they named and of those Claude did, as the newest may turn out not to show the part
-const AGAIN = [3000, 10000, 30000]; // until a look that failed is tried again: the first time, the second, and from then on
+const AGAIN = [3000, 10000, 30000]; // until a request that failed is tried again: the first time, the second, and from then on
 const REMINDERS = 2; // most pictures of sides and pieces shown earlier that go with one request
 const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.';
 const PAUSED = 'The last sides changed nothing, so I have stopped looking. Say what is missing, or press Model this view.';
@@ -103,7 +103,8 @@ let turn = null; // the request in flight
 let timer = 0;
 let waitingSince = 0;
 let failedTask = null;
-let againTimer = 0; // set while a request nobody asked for waits to be tried again
+let againTimer = 0; // set while a request that failed waits to be tried again
+let triedLast = false; // whether words that failed were tried once more since Stop was pressed
 let misses = 0; // how many of those have failed since the last answer
 let latest = null; // the newest picture Claude was given
 let aside = null; // a look at the pictures that goes on beside the words: overtaken by them, or begun during them
@@ -927,9 +928,13 @@ async function ask(task, unprompted = false, beside = false) {
     if (mine === turn) notCompared(mine);
     failedTask = wanted;
     if (!block(e)) {
-      // Showing a side is enough, so a look that failed needs no word or press either.
-      if (mine === turn && unprompted && !blocked && !finishing && mode === 'live' && passes(e)) tryAgainSoon();
-      else problem(errorCopy(e), true);
+      // Showing a side or saying it once is enough, as both hands may be on the part.
+      const words = wanted === 'talk' && said.length > 0;
+      const again = finishing ? words && !triedLast : words || unprompted;
+      if (mine === turn && again && !blocked && mode === 'live' && passes(e)) {
+        triedLast = finishing;
+        tryAgainSoon();
+      } else problem(errorCopy(e), true);
     }
     if (blocked) {
       nextTry = Date.now() + Math.min(pause, resetTime(e.message)?.wait ?? pause);
@@ -994,7 +999,7 @@ async function ask(task, unprompted = false, beside = false) {
   draw();
   if (ok) judge(mine);
   if (ok && auto.pieces === 'due' && byPiece() && !finishing) makePieces();
-  const more = (ok || againTimer) && (s.talk.some((t) => t.fresh) || (ok && shots.length));
+  const more = (ok || againTimer) && (s.talk.some((t) => t.fresh && !said.includes(t)) || (ok && shots.length));
   if (more) schedule();
   sawSomething(); // also with more to send: a side may be studied beside it
   freeAside();
@@ -1018,6 +1023,8 @@ function keepModel(mine, part) {
 // Signed out, not installed, or the plan is used up: every request would fail, so what they say waits.
 function block(e) {
   if (!cannotAsk(e.code) && !usedUp(e)) return false;
+  clearTimeout(againTimer);
+  againTimer = 0;
   pause = usedUp(e) ? USED_UP : SIGNED_OUT;
   blocked = errorCopy(e);
   problem(blocked);
@@ -1042,7 +1049,8 @@ function tryAgain() {
 }
 function tryAgainSoon() {
   problem('Claude did not answer. Trying again.', true);
-  againTimer = setTimeout(tryAgain, AGAIN[Math.min(misses++, AGAIN.length - 1)]);
+  // Someone in the middle of a sentence is let finish, so it goes along.
+  againTimer = setTimeout(() => (midPhrase() && s.talk.some((t) => t.fresh) ? schedule() : tryAgain()), AGAIN[Math.min(misses++, AGAIN.length - 1)]);
 }
 function stopAgain() {
   if (!againTimer) return;
@@ -1931,7 +1939,7 @@ async function finishRecording() {
 // not studied yet get one look together. Then the model is compared with the pictures
 // once, if it has changed since the last time. Pressing again stops at once.
 let finishing = false;
-const behind = () => building && !failedTask && (turn || aside || judging || crew.length || owed || s.talk.some((t) => t.fresh));
+const behind = () => building && (!failedTask || againTimer) && (turn || aside || judging || crew.length || owed || s.talk.some((t) => t.fresh));
 const unseen = () => building && claude && !failedTask && s.part.features.length > 0 && camera.views.some((v) => !v.sent);
 async function catchUp(lastWords) {
   if (finishing) return (finishing = false);
@@ -1959,8 +1967,10 @@ async function catchUp(lastWords) {
 
 async function stopCamera() {
   if (saving) return;
+  triedLast = Boolean(againTimer) && s.talk.some((t) => t.fresh);
   stopAgain(); // so the sides not studied yet still get their last look
-  if (owed) sawSomething();
+  if (triedLast) schedule();
+  else if (owed) sawSomething();
   if (checkWanted) say('');
   checkWanted = false;
   const lastWords = voice.stop();

@@ -23,7 +23,7 @@ test('an answer that never comes is reported, and the page is free again', async
   await until(() => document.querySelector('#stage').dataset.mode === 'live');
   await speak('This is a flat block.');
   await bench.page.locator('#retry').waitFor();
-  assert.equal(await text('#problem span'), 'Claude did not answer. Press Try again, or just go on talking.');
+  assert.equal(await text('#problem span'), 'Claude did not answer. Trying again.');
   await idle();
 });
 
@@ -33,6 +33,8 @@ test('the next sentence sends both, and the part is built', async () => {
   await dimsAre('77 mm', '20 mm', '10 mm');
   assert.match(bench.asked[from].prompt, /NEW words:\nThis is a flat block\.\nIt is seventy seven long\./);
   assert.equal(await bench.page.locator('#problem').isVisible(), false);
+  await wait(3500); // longer than the wait those words cut short
+  assert.equal(bench.asked.filter((a) => /NEW words:\nThis is a flat block/.test(a.prompt)).length, 2, 'the one that failed, and one with both');
 });
 
 test('a look that words have overtaken is dropped without a warning, and the next one still comes', async () => {

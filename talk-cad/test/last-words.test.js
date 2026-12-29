@@ -139,6 +139,26 @@ test('a stop on the part is talk, and "stop and save" said twice is not a second
   assert.ok(!bench.asked.some((a) => a.prompt.split('NEW words:\n')[1]?.split('\n').includes('stop and save')));
 });
 
+test('words that failed are tried once more after Stop', async () => {
+  await record();
+  bench.answers = [new Error('gone'), hole];
+  await speak('it has a bore');
+  await until(() => document.querySelector('#problem span').textContent === 'Claude did not answer. Trying again.');
+  await bench.page.click('#stop-recording');
+  await saved();
+  assert.equal(sentAsNew('it has a bore'), 2);
+  assert.equal(kept().part.features.length, 2);
+
+  await record();
+  bench.answers = [[{ wait: 800 }, new Error('gone')], new Error('gone'), hole];
+  await speak('it has a slot');
+  await until(() => document.querySelector('#said').classList.contains('busy'));
+  await bench.page.click('#stop-recording');
+  await saved();
+  assert.equal(sentAsNew('it has a slot'), 2);
+  assert.equal(kept().part.features.length, 1);
+});
+
 test('a second press stops at once', async () => {
   await record();
   await onStop('', { ends: false });
@@ -149,5 +169,5 @@ test('a second press stops at once', async () => {
   assert.ok(Date.now() - began < 1000, `${Date.now() - began} ms`);
   await saved();
   assert.equal(kept().part.features.length, 1);
-  assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []);
+  assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_|status of 502/.test(e)), []);
 });

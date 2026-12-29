@@ -1965,6 +1965,11 @@ test('filler is told apart from talk', () => {
   for (const t of ['okay make it longer', 'right side', '', '...', 'so 5', 'there you', 'yes', 'no']) assert.equal(onlyFiller(t), false, t);
 });
 
+test('words said while thinking are filler only when nothing else is said', () => {
+  for (const t of ['And', 'But...', 'Then', 'Now', 'Later', "Let's see", 'Let’s see.', 'lets see', 'Let me see', 'you know', 'I mean', 'like', 'Hold on', 'Wait, wait', 'okay now', 'And then, um', "but that's better"]) assert.equal(onlyFiller(t), true, t);
+  for (const t of ['and a hole', 'now the left', 'like this', 'let me see the back', "let's", 'I know', 'hold it', 'wait, no', 'and 5', 'yes', 'no', 'and yes']) assert.equal(onlyFiller(t), false, t);
+});
+
 test('praise and thanks are filler only when nothing else is said', () => {
   const remarks = ['alright', 'all right', 'uh huh', 'Uh-huh.', 'Perfect!', 'nice', 'great', 'cool', 'Thank you.', 'thanks', 'Good work on that', "that's a lot better", 'That’s a lot better', "it's pretty good",
     "Oh that's a lot better okay it's pretty good it's pretty good", 'Okay so this is a lot better', 'perfect perfect', 'Oh nice, thank you'];

@@ -1045,7 +1045,12 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     checkIfWanted();
     return save();
   }
-  if (filler) return;
+  if (filler) {
+    // They are still thinking, so the next phrase may yet finish the one before.
+    const at = Date.now();
+    for (const t of s.talk) if (at - t.at <= JOIN) t.at = at;
+    return;
+  }
   s.talk.push({ who: 'person', text, fresh: true, event: why, ...(via === 'voice' && { at: Date.now() }) });
   if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.', frozen: true });
   else {

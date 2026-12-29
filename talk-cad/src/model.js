@@ -1939,11 +1939,12 @@ function isNear(line, p) {
 const spokenWords = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
 const SOUNDS = 'u+m+|u+h+(?: huh)?|h+m+|okay|ok|right|alright|all right|yeah|so|well|oh|there you go';
+const THINKING = 'and|but|then|now|later|let ?s see|let me see|you know|i mean|like|hold on|wait';
 const PRAISE = '(?:(?:that|this|it) ?i?s )?(?:(?:pretty|really|very) )?(?:perfect|nice|great|cool|good|(?:(?:a lot|much) )?better)';
 const THANKS = 'thanks|thank you|(?:good|nice|great) work(?: on (?:that|this|it))?';
-const ONLY_REMARKS = new RegExp(`^(?:(?:${SOUNDS}|${THANKS}|${PRAISE})(?: |$))+$`);
+const ONLY_REMARKS = new RegExp(`^(?:(?:${SOUNDS}|${THINKING}|${THANKS}|${PRAISE})(?: |$))+$`);
 
-// "Um", "Okay so", "Oh, that's a lot better": nothing in it for Claude to act on.
+// "Um", "Okay so", "Let's see", "Oh, that's a lot better": nothing in it for Claude to act on.
 // Every word must belong to such a remark, as "nice round corners" asks for something.
 export function onlyFiller(text) {
   return ONLY_REMARKS.test(spokenWords(text).join(' '));

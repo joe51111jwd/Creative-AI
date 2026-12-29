@@ -478,6 +478,22 @@ test('a sentence cut in two is read as one', async () => {
   assert.equal(spoken(from).length, 2, 'no extra request');
 });
 
+test('a hesitation keeps a cut sentence waiting for its other half', async () => {
+  await idle();
+  await wait(5200);
+  const from = bench.asked.length;
+  bench.answers = [[{ say: 'Which circles?' }]];
+  await answered('the circles on the', 'Which circles?');
+  await wait(3000);
+  await speak('And');
+  await heard('And');
+  await wait(3000);
+  await idle();
+  bench.answers = [[{ say: 'That staple part?' }]]; // only now, as a check during the pause would take it
+  assert.equal(together(await answered('staple part', 'That staple part?')), 'the circles on the');
+  assert.equal(spoken(from).length, 2, 'the hesitation is not sent');
+});
+
 test('an unfinished phrase is forgotten after a while', async () => {
   await wait(5200);
   bench.answers = [[{ say: 'Go on.' }], [{ say: 'What about it?' }]];

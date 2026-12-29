@@ -2370,6 +2370,25 @@ test.slow('a curve in a path is one smooth face through all its points', () => {
   }
 });
 
+test('a curve in a turned profile is one smooth face, also when hollow', () => {
+  const profile = [[0, 0], [20, 0], { curve: [[26, 20], [22, 45], [10, 60]] }, [0, 60]];
+  const turned = (more) => {
+    const out = kernel.build(part([{ id: 'knob', type: 'revolve', axis: 'Z', profile, ...more }]));
+    clean(out);
+    const sides = kernel.body().faces.filter((f) => f.geomType !== 'PLANE');
+    return { volume: out.volume, sides: sides.map((f) => f.boundingBox.bounds.map((p) => p[2])) };
+  };
+  const whole = ([from, to]) => Math.abs(from) < 0.01 && Math.abs(to - 60) < 0.01;
+  const solid = turned();
+  near(solid.volume, 98558, 1e-3);
+  assert.equal(solid.sides.length, 1);
+  assert.ok(whole(solid.sides[0]), `side from ${solid.sides[0]}`);
+  const hollow = turned({ hollow: { t: 2, open: ['+Z'] } });
+  near(hollow.volume, 19486, 1e-3);
+  assert.equal(hollow.sides.length, 2, 'one outside and one inside');
+  assert.equal(hollow.sides.filter(whole).length, 1);
+});
+
 test('a curve may be the first or the last segment, and hold expressions', () => {
   const { volume } = archOf(archShape);
   const back = { curve: arch.slice(0, 4).reverse() };

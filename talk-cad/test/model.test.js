@@ -1524,6 +1524,28 @@ test('a polite or corrective sentence changes a size at once', () => {
   for (const said of ['the arm length needs to be 55 mm', 'change the arm length from 50 to 55 mm', 'make the arm length longer by 5 mm']) assert.equal(quickEdit(said, two), null, 'two sizes fit');
 });
 
+test('words that add nothing to a size do not keep it from changing at once', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = { ...withParams({ t: size('Wall thickness', 2), l: size('Overall length', 160), w: size('Overall width', 60) }), features: [{ id: 'base', type: 'extrude', label: 'Base plate' }] };
+  const values = (said) => quickEdits(said, p)?.map((l) => [l.param, l.value]) ?? null;
+  for (const said of [
+    'make the wall 3 mm for me', 'can you make the wall 3 mm for me', 'Can you make the wall 3 mm for me?', 'make the wall 3 mm for now', 'make the wall 3 mm then', 'make the wall 3 mm again',
+    'Make the wall 3 mm thick for me, please.', 'make the wall 3 mm again now please', 'make the wall 1 mm thicker again',
+    "let's say the wall is 3 mm", 'Let’s say the wall is 3 mm.', 'say the wall is 3 mm', 'Okay, say the wall is 3 mm for now.',
+  ]) assert.deepEqual(values(said), [['t', 3]], said);
+  assert.deepEqual(values('the length is 170 and the width is 50 for now'), [['l', 170], ['w', 50]]);
+  assert.deepEqual(values('make it 170 by 50 then'), [['l', 170], ['w', 50]]);
+  assert.deepEqual(values('make the width half the length for me'), [['w', 80]]);
+  assert.equal(correctedSize("no, let's say 4 mm then", p, 'mm', 't')?.value, 4);
+  for (const [said, factor] of [['make it 10 percent bigger for me', 1.1], ['can you make it twice as big for now please', 2], ['double it again', 2]]) assert.equal(wholeFactor(said, p), factor, said);
+
+  for (const said of [
+    'make the wall 3 mm on the left side', 'make the wall 3 mm at the bottom', 'make the wall 3 mm at the bottom for now', 'then make the wall 3 mm', 'make the wall 3 mm then round it', 'make the wall 3 mm and then',
+    'make the wall thinner again', 'make the length half as long again', 'would you say the wall is 3 mm', 'is the wall 3 mm then',
+  ]) assert.equal(values(said), null, said);
+  for (const said of ['make it half as big again', 'make it 10 percent bigger for me?', 'make it 10 percent bigger at the bottom']) assert.equal(wholeFactor(said, p), null, said);
+});
+
 test('a size is changed at once with "give it", "I want", "use" or "with" ahead of it', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ t: size('Wall thickness', 3), d: size('Hole diameter', 6), c: size('Corner radius', 2), l: size('Overall length', 160), a: size('Tilt angle', 40, 'deg'), r: size('Rib thickness', 3), n: size('Rib count', 4, ''), s: size('Slot depth', 6), h: size('Handle length', 22), m: size('Screw diameter', 3.5) });

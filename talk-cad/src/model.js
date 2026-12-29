@@ -2340,22 +2340,39 @@ function sameForEach(text, part, fallbackUnit, asked) {
   return unclear ? null : lines.map(stored);
 }
 
+// The words around a sentence that add nothing to a size: "let's say the wall is 3 mm", "make the wall 3 mm for me then".
+// After "and then" more is to come. The commas and the end mark stay, as they tell sizes apart and mark a question.
+const SAY = /^((?:(?:okay|ok|so|um|uh|oh|and|now|actually|just|please|no|yeah|yes)[\s,.]+)*)(?:let['’]?s\s+)?(?:(?:just|now)\s+)?say[\s,:]+/i;
+const ENDING = /(?<!\b(?:and|or|but)[\s,]*)(?:[\s,]+(?:for\s+(?:me|now)|then|again|please|now))+(?=[\s,.!?]*$)/i;
+function withoutExtras(spoken) {
+  const text = spoken.replace(SAY, '$1');
+  return againCounts(text) ? text : text.replace(ENDING, '');
+}
+
+// "Half as big again" is one and a half times as big, and "make the wall thinner again" may ask for the size it had before.
+function againCounts(text) {
+  const w = words(text);
+  if (!w.includes('again')) return false;
+  if (w.some((t, i) => t === 'as' && w[i + 2] === 'again')) return true;
+  return w.some((t) => Object.hasOwn(GROWS, t) || Object.hasOwn(SHRINKS, t)) && !readSizes(text).sizes.length;
+}
+
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
 // "160 by 40 by 30" is read by overallSizes().
 // "Make the width half the length" is read by sizeByOther().
 // "The width and height are both 50" is read by sameForEach().
-// Words such as "roughly" and "I think" are read by withoutDoubt().
+// Words such as "roughly" and "I think" are read by withoutDoubt(), and those that add nothing are dropped by withoutExtras().
 // A start such as "sorry" or "no wait" is left out.
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
-export function quickEdits(heard, part, fallbackUnit = 'mm', asked = []) {
-  const spoken = heard.replace(CORRECTING_START, '');
-  const text = withoutDoubt(equalsAsWord(uncounted(spoken)));
+export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
+  const said = withoutExtras(spoken.replace(CORRECTING_START, ''));
+  const text = withoutDoubt(equalsAsWord(uncounted(said)));
   if (changesInstead(text)) return null;
   const one = quickEdit(text, part, fallbackUnit, asked);
   if (one) return [one];
   const overall = overallSizes(text, part, fallbackUnit, asked);
   if (overall) return overall;
-  const byOther = sizeByOther(spoken, part); // a typed "length = width" may be meant to hold from then on
+  const byOther = sizeByOther(said, part); // a typed "length = width" may be meant to hold from then on
   if (byOther) return [byOther];
   const same = sameForEach(text, part, fallbackUnit, asked);
   if (same) return same;
@@ -2387,7 +2404,7 @@ const CORRECTS = /^(?:(?:okay|ok|so|um|uh|oh|wait|and|now|just|please) )*(?:(?:(
 // The line that sets the size `name`, changed just before, to the new number in a short correction, or null when anything else is said.
 export function correctedSize(spoken, part, fallbackUnit, name) {
   if (spoken.includes('?') || !Object.hasOwn(part.params, name ?? '')) return null;
-  const { words: w, sizes } = readSizes(spoken);
+  const { words: w, sizes } = readSizes(withoutExtras(spoken));
   if (sizes.length !== 1) return null;
   const [{ value, unit, from, to }] = sizes;
   if (!(value > 0) || !CORRECTS.test([...w.slice(0, from), '#', ...w.slice(to)].join(' '))) return null;
@@ -2469,7 +2486,7 @@ function isWhole(piece, part) {
 // 2 for "the whole thing is twice as big", 0.8 for "make it 20 percent smaller".
 export function wholeFactor(spoken, part) {
   if (spoken.includes('?') || !part.features.length) return null;
-  const { words: w, sizes } = readSizes(asStatement(spoken).replace(/\btwice\b/gi, 'two times').replace(/\bby a factor of\b/gi, 'by'));
+  const { words: w, sizes } = readSizes(asStatement(withoutExtras(spoken)).replace(/\btwice\b/gi, 'two times').replace(/\bby a factor of\b/gi, 'by'));
   const [size] = sizes;
   if (sizes.length > 1 || size?.unit) return null;
   if (!size) {

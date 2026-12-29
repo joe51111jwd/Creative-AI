@@ -95,6 +95,38 @@ test('the hinged lid in the prompt builds, and opens upwards', async () => {
   assert.ok(Math.abs(out.box[1][2] - (20 + 44 * Math.SQRT1_2)) < 0.01, `${out.box[1][2]}`);
 });
 
+const withinText = () => stepsText().split('\n').find((l) => l.startsWith('within '));
+
+test('Claude is told to shape a body from its side and its top outline', () => {
+  const within = withinText();
+  assert.match(within, /"within":\{"axis":"\+Z","at":\[x,y,z\],"shape":SHAPE\} is a second outline, seen from another side, that the same solid must also fit inside/);
+  assert.match(within, /tapers or curves seen from above as well as seen from the side, as handles, arms, housings and computer mice do/);
+  assert.match(within, /"hollow" and "round" go on that same step/);
+  assert.match(within, /Never use a separate "intersect" step .* already hollow .* cuts the walls away/);
+  assert.doesNotMatch(within, /stapl/i);
+});
+
+test('the body with two outlines in the prompt builds, hollow and narrower at one end', async () => {
+  const line = JSON.parse(withinText().match(/\{"feature":.*\}$/)[0]);
+  const kernel = await loadKernel();
+  const build = (feature, ...more) => {
+    const part = emptyPart();
+    for (const f of [feature, ...more]) assert.equal(applyLine(part, { feature: f }).kind, 'feature');
+    const out = kernel.build(part);
+    assert.deepEqual(out.problems, []);
+    return out;
+  };
+  const { hollow, ...solid } = line.feature;
+  assert.ok(build(line.feature).volume < build(solid).volume / 2, 'hollow');
+  const widthAt = (x) => {
+    const slice = { id: 'slice', type: 'extrude', op: 'intersect', axis: '+X', at: [x, 0, 0], depth: 1, shape: { kind: 'rect', w: 200, h: 200 } };
+    const [low, high] = build(line.feature, slice).box;
+    return high[1] - low[1];
+  };
+  const [left, right] = [widthAt(-50), widthAt(49)];
+  assert.ok(right < left * 0.7, `${left} wide at the left and ${right} at the right`);
+});
+
 test('the prompt lists each joint with its angle, and nothing without one', () => {
   const part = emptyPart();
   const without = buildPrompt({ part });

@@ -1979,11 +1979,15 @@ export function createKernel(r) {
 
   // Just past the largest radius that fits, the fillet comes back inside out or
   // in pieces instead of failing.
+  // Looked at once for each solid, like its volume.
+  const valid = new WeakMap();
   function sound(solid) {
-    const check = new (r.getOC().BRepCheck_Analyzer)(solid.wrapped, true);
-    const valid = check.IsValid();
-    check.delete();
-    return valid;
+    if (!valid.has(solid)) {
+      const check = new (r.getOC().BRepCheck_Analyzer)(solid.wrapped, true);
+      valid.set(solid, check.IsValid());
+      check.delete();
+    }
+    return valid.get(solid);
   }
 
   // `whole` takes every edge or none, instead of as many as will go. OpenCascade
@@ -2004,10 +2008,11 @@ export function createKernel(r) {
     // that it reaches far enough.
     const within = ([a, b], [low, high]) => [0, 1, 2].every((k) => a[k] > low[k] - 0.01 && b[k] < high[k] + 0.01);
     const known = listed.flatMap((e) => e.pts).reduce((all, p) => join(all, [p, p]), NONE);
-    const box = () => boxOf(body);
+    const box = once(() => boxOfFaces(body.faces, [0, 1, 2]));
     const inside = (pieces) => pieces.every((piece) => {
-      const loose = quickBox(piece);
-      return within(loose, known) || within(loose, box()) || within(boxOf(piece), box());
+      if (within(looseBox(piece), known)) return true;
+      const quick = quickBox(piece);
+      return within(quick, known) || within(quick, box()) || within(boxOf(piece), box());
     });
     const ok = (s) => {
       const v = volumeOf(s);
@@ -2236,7 +2241,7 @@ export function createKernel(r) {
       const top = Math.max(...square.map(({ level }) => level));
       // The exact box of a curved face is slow, so only one that may reach past the flat ones is measured.
       const past = (box) => box[end][k] * ax.sign > top + 0.01;
-      if (square.length && !body.faces.some((face) => past(looseBox(face)) && past(face.boundingBox.bounds))) {
+      if (square.length && !body.faces.some((face) => past(looseBox(face)) && past(quickBox(face)) && past(face.boundingBox.bounds))) {
         return square.filter(({ level }) => level > top - 0.01).map(({ face }) => face);
       }
       const slanted = flat.filter((face) => slope(face) > 0.7);
@@ -2517,10 +2522,12 @@ export function createKernel(r) {
   }
 
   // Sews faces to a solid, far quicker than a cut. Null unless it is sound and has the volume.
-  function sewn(make, volume) {
+  // `volume` is measured on other faces, and on flat ones with a curved outline that is only right
+  // to a few parts in 100,000 of all the space they are around, which is `around`.
+  function sewn(make, volume, around = volume) {
     try {
       const solid = r.makeSolid(make());
-      return Math.abs(volumeOf(solid) - volume) < volume * 1e-5 && sound(solid) ? solid : null;
+      return Math.abs(volumeOf(solid) - volume) < around * 1e-4 && sound(solid) ? solid : null;
     } catch {
       return null;
     }
@@ -2543,7 +2550,7 @@ export function createKernel(r) {
         return own.length ? r.addHolesInFace(face, own) : face;
       });
       return [...solid.faces.filter((face) => !isOpen(face)), ...rims, ...parts.inner];
-    }, volumeOf(solid) - parts.volume)) ?? solid.cut(plain.space());
+    }, volumeOf(solid) - parts.volume, volumeOf(solid))) ?? solid.cut(plain.space());
   }
 
   // Cuts the space inside out of a body. Its walls run close to each other all over, so the boxes
@@ -3417,6 +3424,8 @@ export function createKernel(r) {
         return other;
       }
     }
+    const quick = step.type === 'extrude' && carveEnds(body, step, at, t, num);
+    if (quick) return quick;
     try {
       return carveShell(body, f, t, num);
     } catch (err) {
@@ -3606,6 +3615,36 @@ export function createKernel(r) {
       curves = runOut(curves, onOpen, way, reachOf(d, way) + 2 * t);
     }
     return inwards(withHoles(curves, holes), t);
+  }
+
+  // Extrudes the space inside of an extrude with a free curve in its outline that is open at an end.
+  // It is the one that OpenCascade's shell makes, but moving the outline takes far less time than
+  // moving the walls. Null where it does not work out: the shell can still do it then.
+  function carveEnds(body, step, at, t, num) {
+    const ax = axisOf(step.axis);
+    const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
+    if (trimmedWithin(step) || sides.some(({ letter }) => letter !== ax.letter)) return null;
+    const isOpen = opening(body, step.hollow.open);
+    const ends = body.faces.filter((face) => face.geomType === 'PLANE' && Math.abs(dot(unit(face.normalAt().toTuple()), ax.dir)) > 0.999);
+    const [open, lids] = [body.faces.filter(isOpen), ends.filter((face) => !isOpen(face))];
+    if (ends.length !== 2 || !open.length || open.length + lids.length !== 2 || open[0].wires.length !== 1) return null;
+    if (open[0].edges.every((e) => ['LINE', 'CIRCLE'].includes(e.geomType))) return null;
+    try {
+      const way = unit(open[0].normalAt().toTuple()).map((v) => -v);
+      const length = Math.abs(dot(add(ends[0].center.toTuple(), ends[1].center.toTuple(), -1), way)) - t * lids.length;
+      if (!(length > TOL)) return null;
+      const inner = inwards(drawShape(step.shape, num), t);
+      const level = dot(add(open[0].center.toTuple(), at, -1), ax.dir);
+      const space = prism(inner, ax, add(at, ax.dir, level), length * Math.sign(dot(way, ax.dir)));
+      const volume = volumeOf(space);
+      const parts = { ...insideOf(body, space, open), volume };
+      const out = without(body, { parts, space: () => space }, isOpen);
+      const taken = volumeOf(body) - volumeOf(out);
+      if (space.solids.length !== 1 || !(volume > 1e-6) || Math.abs(taken - volume) > volumeOf(body) * 1e-4 || !sound(out)) return null;
+      return keepsWall(body, out, parts, () => space, isOpen, t) ? { out, space: () => space, parts, moved: true } : null;
+    } catch {
+      return null;
+    }
   }
 
   // Where an extrude is drawn, and `fill`, which extrudes the outline of the space inside from one
@@ -3812,13 +3851,21 @@ export function createKernel(r) {
   // Hollows a rounded solid. `plain` is what carve() made of the unrounded one.
   function thinSoft({ solid: s, used }, sharp, at, plain, f, num) {
     const t = num(f.hollow.t);
-    const fits = (made) => sound(made) && r.measureVolume(made) < r.measureVolume(s) - 1e-6;
+    const fits = (made) => sound(made) && volumeOf(made) < volumeOf(s) - 1e-6;
     // Rounded edges cannot shrink by their radius or more, but then the space
     // inside the unrounded solid leaves walls that are thick enough.
     if (t >= used) {
       const made = plain.turned ? carveRounded(s, plain.turned, f.hollow.open, t, used) : without(s, plain, openingOf(s, f, at, num));
       if (!fits(made)) throw new Error('the wall does not fit its rounded edges');
       return { whole: s, made };
+    }
+    const roundSpace = once(() => thinRounded(s, sharp, at, plain, used, f, num));
+    if (plain.moved) { // the shell rarely works on the rounding along a free curve, and is slow to fail
+      try {
+        if (roundSpace().used === used) return roundSpace();
+      } catch {
+        // the shell may still do it
+      }
     }
     try {
       if (plain.turned) return { whole: s, made: carveRounded(s, plain.turned, f.hollow.open, t, used) };
@@ -3831,7 +3878,7 @@ export function createKernel(r) {
     } catch {
       // the space inside is rounded instead
     }
-    const rounded = thinRounded(s, sharp, at, plain, used, f, num);
+    const rounded = roundSpace();
     if (rounded.used === used) return rounded;
     return { ...rounded, less: lessRound(rounded.used, used, t) };
   }
@@ -4527,8 +4574,47 @@ export function createKernel(r) {
     return [add(center, reach, -1), add(center, reach)];
   }
 
-  // The loose box, drawn closer for a rounded corner, whose own sticks out so far that it would be measured each time.
-  const quickBox = (s) => (s.geomType === 'TORUS' ? meet(looseBox(s), ringBox(s)) : looseBox(s));
+  // The box around a free surface with a few long rows of poles, such as the rounding along a curved
+  // edge. Each point of it lies between the curves that the rows give, and those are quick to
+  // measure. Null where the rows are many.
+  function rowsBox(face) {
+    const { oc } = face;
+    const used = [];
+    const keep = (x) => (used.push(x), x);
+    try {
+      const surface = keep(new oc.Geom_BSplineSurface(keep(keep(new oc.BRepAdaptor_Surface(face.wrapped, false)).BSpline())));
+      if (Math.min(surface.NbUPoles(), surface.NbVPoles()) > 4 || surface.IsUPeriodic() || surface.IsVPeriodic()) return null;
+      const { uMin, uMax, vMin, vMax } = face.UVBounds;
+      const [us, vs] = [surface.NbUKnots(), surface.NbVKnots()];
+      surface.Segment(Math.max(uMin, surface.UKnot(1)), Math.min(uMax, surface.UKnot(us)), Math.max(vMin, surface.VKnot(1)), Math.min(vMax, surface.VKnot(vs)));
+      if (surface.NbUPoles() > surface.NbVPoles()) surface.ExchangeUV();
+      const rows = surface.NbUPoles();
+      const n = surface.NbVPoles();
+      const [knots, times] = [keep(surface.VKnots()), keep(surface.VMultiplicities())];
+      return Array.from({ length: rows }, (_, i) => i + 1).reduce((all, i) => {
+        const [poles, weights] = [keep(new oc.NCollection_Array1_gp_Pnt(1, n)), keep(new oc.NCollection_Array1_double(1, n))];
+        for (let j = 1; j <= n; j++) {
+          const p = surface.Pole(i, j);
+          poles.SetValue(j, p);
+          p.delete();
+          weights.SetValue(j, surface.Weight(i, j));
+        }
+        const row = edgeAlong(new oc.Geom_BSplineCurve(poles, weights, knots, times, surface.VDegree(), false));
+        return join(all, row.boundingBox.bounds);
+      }, NONE);
+    } finally {
+      used.forEach((x) => x.delete());
+    }
+  }
+
+  // The loose box, drawn closer for a face whose own sticks out so far that it would be measured
+  // each time: a rounded corner or the rounding along a curved edge.
+  function quickBox(s) {
+    const loose = looseBox(s);
+    const { geomType } = s;
+    if (geomType === 'TORUS') return meet(loose, ringBox(s));
+    return geomType === 'BSPLINE_SURFACE' ? meet(loose, rowsBox(s) ?? loose) : loose;
+  }
 
   // The exact box around faces, along the axes `along`. Simple faces go first: they take no
   // time, and a slow rounded one often only touches the plane that one of them lies in.
@@ -4536,9 +4622,8 @@ export function createKernel(r) {
     const simple = (face) => ['PLANE', 'CYLINDRE', 'CONE'].includes(face.geomType);
     return [...faces].sort((a, b) => simple(b) - simple(a)).reduce((box, face) => {
       const there = move(face);
-      const loose = quickBox(there);
-      const inside = along.every((k) => box[0][k] < loose[0][k] + 1e-6 && loose[1][k] - 1e-6 < box[1][k]);
-      return inside ? box : join(box, there.boundingBox.bounds);
+      const inside = (quick) => along.every((k) => box[0][k] < quick[0][k] + 1e-6 && quick[1][k] - 1e-6 < box[1][k]);
+      return inside(looseBox(there)) || inside(quickBox(there)) ? box : join(box, there.boundingBox.bounds);
     }, NONE);
   }
 

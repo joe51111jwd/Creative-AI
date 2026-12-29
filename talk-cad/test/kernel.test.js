@@ -43,6 +43,22 @@ test('extrudes point the way their axis says, on every axis', () => {
   boxIs(kernel.build(part([{ id: 'a', type: 'extrude', axis: '+Y', both: true, depth: 6, shape: s }])), [[0, -3, 0], [10, 3, 4]]);
 });
 
+test('a tray with a curved outline is rounded and hollowed to its full size', () => {
+  const tray = (start, there, back, more) => kernel.build(part([{
+    id: 'e', type: 'extrude', shape: { kind: 'path', start, to: [{ curve: there }, { curve: back, smooth: true }] }, ...more,
+  }]));
+  const soft = (t) => tray([-40, 0], [[-20, 28], [15, 20], [40, 0]], [[15, -20], [-20, -28], [-40, 0]], { depth: 20, hollow: { t, open: ['+Z'] }, round: 3 });
+  const wavy = (t) => tray([-30, 0], [[-25, 20], [0, 16], [30, 25], [45, 0]], [[20, -24], [-10, -18], [-30, 0]], { depth: 15, hollow: { t, open: ['+Z'] }, round: 2.5 });
+  const softBox = [[-39.7078, -29.1833, 0], [41.8376, 29.2088, 20]];
+  const wavyBox = [[-29.9685, -24.9779, 0], [45.5203, 25.1447, 15]];
+  for (const [make, t, volume, box] of [[soft, 2, 13409, softBox], [soft, 3, 19477, softBox], [wavy, 1.6, 8454.5, wavyBox], [wavy, 3, 15030, wavyBox]]) {
+    const out = make(t);
+    clean(out);
+    near(out.volume, volume, 1e-3);
+    boxIs(out, box);
+  }
+});
+
 test('holes: through, blind, counterbore, countersink', () => {
   const solid = 40 * 40 * 10;
   const drill = (h) => kernel.build(part([block(40, 40, 10), { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], ...h }]));

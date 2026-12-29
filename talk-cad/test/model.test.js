@@ -2654,6 +2654,60 @@ test('a size gets a little bigger or smaller at once without a number', () => {
   }
 });
 
+test('two or three changes without a number in one sentence are done at once', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const box = { l: size('Overall length', 160), w: size('Overall width', 50), h: size('Overall height', 40), t: size('Wall thickness', 2), d: size('Hole diameter', 5) };
+  const p = withParams(box);
+  const edit = (said, part = p, ...more) => quickEdits(said, part, 'mm', ...more)?.map((l) => [l.param, l.value]) ?? null;
+  const cases = [
+    ['make it wider and taller', [['w', 60], ['h', 48]]],
+    ['make it a bit wider and taller', [['w', 55], ['h', 44]]],
+    ['Can you make it a bit longer and wider, please.', [['l', 176], ['w', 55]]],
+    ['make it wider and a bit taller', [['w', 60], ['h', 44]]],
+    ['Okay, so, make it longer, wider and taller', [['l', 192], ['w', 60], ['h', 48]]],
+    ['No, make it wider and taller', [['w', 60], ['h', 48]]],
+    ['no no, make it wider and taller', [['w', 60], ['h', 48]]],
+    ['okay, no, make it wider and taller', [['w', 60], ['h', 48]]],
+    ['no, make the wall thicker and the holes bigger', [['t', 2.4], ['d', 6]]],
+    ['make it a bit wider and much taller', [['w', 55], ['h', 60]]],
+    ['make it longer, wider and taller', [['l', 192], ['w', 60], ['h', 48]]],
+    ['make it wider and make it taller', [['w', 60], ['h', 48]]],
+    ['make it wider and then make it a bit taller', [['w', 60], ['h', 44]]],
+    ['make it less wide and also taller', [['w', 40], ['h', 48]]],
+    ['it should be wider and taller', [['w', 60], ['h', 48]]],
+    ["it's too wide and too tall", [['w', 40], ['h', 32]]],
+    ['make the wall thicker and the holes bigger', [['t', 2.4], ['d', 6]]],
+    ['make the wall a bit thicker and the holes bigger', [['t', 2.2], ['d', 6]]],
+    ['make the wall thicker and the hole smaller', [['t', 2.4], ['d', 4]]],
+    ['the wall needs to be thicker and the holes bigger', [['t', 2.4], ['d', 6]]],
+    ['the wall is too thin and the holes are too small', [['t', 2.4], ['d', 6]]],
+    ['make it wider and the wall thicker', [['w', 60], ['t', 2.4]]],
+    ['thicker walls and bigger holes', [['t', 2.4], ['d', 6]]],
+  ];
+  for (const [said, wanted] of cases) {
+    assert.deepEqual(edit(said), wanted, said);
+    assert.equal(edit(`${said}?`), null, `${said}?`);
+  }
+  const toClaude = [
+    'make it longer but not wider', 'make it longer and not wider', 'make it wider, no, taller', 'make it wider, not taller', 'make it wider and no taller', 'make it wider and taller but not longer', "don't make it wider and taller", 'make it wider or taller',
+    'make it wider and shorter', // the length or the height
+    'make it wider and thicker', 'make it wider and nicer', 'make it wider and the arm longer', 'make it wider and bigger',
+    'make it wider and narrower', 'make it wider and wider', 'make it wider and taller at the base', 'make it wider and add a hole', 'make it 5 mm wider and taller',
+    'make the wall and the holes bigger', 'make the wall thicker and make it taller', 'make the wall thicker and it should be taller', 'make it wider, taller, longer and the wall thicker',
+  ];
+  for (const said of toClaude) assert.equal(edit(said), null, said);
+
+  const { l, ...flat } = box;
+  assert.deepEqual(edit('make it wider and shorter', withParams(flat)), [['w', 60], ['h', 32]], 'only the height can get shorter');
+  const lid = withParams({ ...box, a: size('Lid width', 30), b: size('Lid height', 10) });
+  assert.deepEqual(edit('make the lid wider and taller', lid), [['a', 36], ['b', 12]]);
+  for (const said of ['make the lid wider and make it taller', 'make the lid wider and the height bigger']) assert.equal(edit(said, lid), null, `${said}: of the lid?`);
+  assert.equal(edit('make the holes bigger', withParams({ ...box, e: size('Large hole diameter', 9) })), null);
+  assert.equal(edit('make the wall thicker and the holes bigger', withParams({ ...box, e: size('Large hole diameter', 9) })), null, 'which holes?');
+  assert.equal(edit('make it wider and taller', p, ['t']), null, 'it may be what Claude asked about');
+  assert.deepEqual(edit('make it wider and taller', p, ['w']), [['w', 60], ['h', 48]]);
+});
+
 test('two sizes get bigger or smaller at once in one sentence', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ l: size('Overall length', 120), w: size('Overall width', 80), h: size('Lid height', 8), t: size('Wall thickness', 2), d: size('Hole diameter', 6), k: size('Lid width', 50) });
@@ -2798,7 +2852,7 @@ test('a short wish with the word for the change first is done at once too', () =
   }
   const toClaude = [
     'the bigger one', 'bigger one', 'a bigger one', 'the bigger hole', 'the thicker walls', 'bigger',
-    'bigger holes in the lid for the screws', 'thicker walls at the base', 'thicker walls than the lid', 'thicker walls and bigger holes', 'thicker walls instead',
+    'bigger holes in the lid for the screws', 'thicker walls at the base', 'thicker walls than the lid', 'thicker walls instead',
     'no thicker walls', "I don't want thicker walls", 'add a bigger hole', 'make a bigger hole', 'give it 2 mm thicker walls',
     'more holes', 'I want more holes', 'less holes', 'bigger ribs', 'longer walls', 'a longer arm', 'a lower shelf', 'a bigger part', 'would thicker walls help',
   ];

@@ -2380,6 +2380,60 @@ function changedBySome(text, w, part, asked) {
   return found && changedSome(found.meant, found);
 }
 
+// A change without a number: the words before it, how much, and the word for it. In "taller" there is nothing before it.
+const COMPARED = new RegExp(`^(?:(?<start>.+?) )??(?<how>(?:${HOW_MUCH} )?)(?<too>(?:too )?)(?<word>(?:further|farther) apart|closer together|(?:(?:less|more) )?\\w+)$`);
+// What may stand around the name of the thing: "make the wall", "the wall should be", "the wall is".
+const FRAME = /^(?<before>(?:.* )?make )?(?<piece>.+?)(?<after> should be| is| are|'s)?$/;
+
+const ONLY_POLITE = new RegExp(`^(?:(?:${POLITE})(?: |$))+$`); // the "okay" of "okay, make it wider and taller"
+const ONLY_NO = new RegExp(`^(?:(?:${POLITE}|no)(?: |$))+$`); // that of "no, make it wider and taller", but "wider, no, taller" is no list of two
+
+// "Make it a bit wider and taller", "make the wall thicker and the holes bigger" or "make it wider and make it taller" as two or
+// three sentences with one change each, or null when it does not come apart like that. What a later one leaves out is that of the
+// one before it. "A bit" counts for the next word too, as long as that is about the same thing: "a bit wider and taller".
+function splitChanges(text, part) {
+  const halves = text.split(COMMA).flatMap((chunk) => words(chunk).join(' ').split(/(?:^| )and(?: |$)/)).filter((half) => half && !ONLY_POLITE.test(half));
+  while (ONLY_NO.test(halves[0] ?? '')) halves.shift();
+  if (halves.length < 2 || halves.length > 3 || readSizes(text).sizes.length) return null;
+  const labels = labelled(part);
+  const pieces = [];
+  let last = null;
+  for (const half of halves) {
+    const said = bareSentence(asStatement(half.replace(/^(?:also|then) /, '')).split(' '));
+    const wordFirst = BY_SOME_MORE[0].exec(said)?.groups;
+    if (wordFirst) { // "thicker walls"
+      pieces.push(said);
+      last = { piece: wordFirst.piece };
+      continue;
+    }
+    const { start, how, too, word } = COMPARED.exec(said)?.groups ?? {};
+    if (!word) return null;
+    if (!start) {
+      if (!last?.start) return null;
+      last = { ...last, how: how || (too ? '' : last.how), too: too || last.too };
+    } else {
+      const own = FRAME.exec(start).groups;
+      const { before = '', after = '' } = own.before || own.after ? own : last ?? {};
+      if (!before && !after) return null;
+      if (last && !isClearAfter(own.piece, last.piece, labels)) return null;
+      last = { start: `${before}${own.piece}${after}`, piece: own.piece, before, after, how, too };
+    }
+    pieces.push(`${last.start} ${last.how}${last.too}${word}`);
+  }
+  return pieces;
+}
+
+// Whether a thing named after another one is not that one, or a size of it: "make the lid wider and make it taller" may be about
+// the lid twice, and so may "make the lid wider and the height bigger" when there is a "Lid height".
+function isClearAfter(piece, previous, labels) {
+  if (WHOLE_PART.has(previous)) return true;
+  if (/\bits?\b/.test(piece)) return false;
+  const named = pieceWords(piece);
+  const thing = pieceWords(previous).filter((t) => !SIZE_KINDS.has(t) && !isOverall(t));
+  if (!thing.length || !named.every((t) => SIZE_KINDS.has(t))) return true;
+  return !labels.some(([, , label]) => [...thing, ...named].every((t) => label.some((other) => sameButPlural(other, t))));
+}
+
 // The sentences that change the distance between equal things without a number: "move the holes a bit further apart".
 const FURTHER = '(?:(?<further>further|farther) apart|closer together)';
 const SPACED_BY_SOME = [
@@ -3241,8 +3295,9 @@ function editsPointed(spoken, part, fallbackUnit, asked) {
 // "Make the width half the length" and "make it as wide as it is long" are read by sizeByOther().
 // "Swap the length and the width" is read by swappedSizes().
 // "The width and height are both 50" is read by sameForEach().
-// "Make it longer and wider" is read by changedBoth().
+// "Make it a bit longer and 5 mm wider" is read by changedBoth().
 // "I measured the width, it's 58" is read by editAsMeasured().
+// "Make it a bit wider and taller" is taken apart by splitChanges().
 // Words such as "roughly" and "I think" are read by withoutDoubt(), and those that add nothing are dropped by withoutExtras().
 // "170, no, 180" is read by withLastSize(), ahead of all of these.
 // A start such as "sorry" or "no wait" is left out, and the "back" of "put the length back to 150" by withoutBack().
@@ -3276,9 +3331,12 @@ function editsAsSaid(spoken, part, fallbackUnit, asked) {
   if (swapped) return swapped;
   const same = sameForEach(text, part, fallbackUnit, asked);
   if (same) return same;
-  const both = changedBoth(text, part, fallbackUnit, asked);
+  if (text.includes('?')) return null;
+  const changes = splitChanges(text, part);
+  if (changes) return editsOfPieces(changes, part, fallbackUnit, asked);
+  const both = readSizes(text).sizes.length ? changedBoth(text, part, fallbackUnit, asked) : null; // without a number, splitChanges() has the say
   if (both) return both;
-  const pieces = text.includes('?') ? null : splitSizes(text);
+  const pieces = splitSizes(text);
   if (!pieces) return null;
   // In "the hole is 8 mm and 5 mm from the edge" it is not clear what each size is about.
   if (pieces.some((p) => {
@@ -3294,8 +3352,13 @@ function editsAsSaid(spoken, part, fallbackUnit, asked) {
   const [unit = fallbackUnit] = units;
   const given = pieces.findIndex((p) => p.units.length);
   if (pieces.some((p, i) => p.bare && (units.size > 1 || units.has('thou') || (i < given && unit !== fallbackUnit)))) return null;
+  return editsOfPieces(pieces.map((p) => p.text), part, unit, asked);
+}
+
+// The lines for sentences with one size each, or null when one is not clear or two name the same size.
+function editsOfPieces(texts, part, unit, asked) {
   const read = (asked) => {
-    const lines = pieces.map((p) => quickEdit(p.text, part, unit, asked));
+    const lines = texts.map((text) => quickEdit(text, part, unit, asked));
     return lines.every(Boolean) && new Set(lines.map((l) => l.param)).size === lines.length ? lines.map(stored) : null;
   };
   const lines = read(asked);
